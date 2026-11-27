@@ -4,7 +4,8 @@ pub mod downsample;
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use core::ops::Deref;
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use self::downsample::{area_downsample, validate};
 
@@ -30,6 +31,62 @@ pub enum Sampling {
     Smooth,
 }
 
+/// RGBA8 pixel bytes, shared by every clone of an image, with what is known about them. The
+/// opacity answer lives with the bytes: clones read what their source learned, and new bytes
+/// start unknown.
+#[derive(Debug)]
+pub struct Pixels {
+    bytes: Arc<[u8]>,
+    opaque: AtomicU8,
+}
+
+impl Pixels {
+    fn new(bytes: Arc<[u8]>) -> Self {
+        Self {
+            bytes,
+            opaque: AtomicU8::new(UNKNOWN),
+        }
+    }
+
+    /// The shared byte buffer, for caches keyed by the buffer's identity.
+    pub fn shared_bytes(&self) -> &Arc<[u8]> {
+        &self.bytes
+    }
+
+    fn opacity(&self) -> Option<bool> {
+        match self.opaque.load(Ordering::Relaxed) {
+            OPAQUE => Some(true),
+            TRANSLUCENT => Some(false),
+            _ => None,
+        }
+    }
+
+    fn record(&self, opaque: bool) {
+        let state = if opaque { OPAQUE } else { TRANSLUCENT };
+        self.opaque.store(state, Ordering::Relaxed);
+    }
+}
+
+impl Deref for Pixels {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl From<Vec<u8>> for Pixels {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::new(bytes.into())
+    }
+}
+
+impl From<Arc<[u8]>> for Pixels {
+    fn from(bytes: Arc<[u8]>) -> Self {
+        Self::new(bytes)
+    }
+}
+
 /// Image for rendering.
 #[derive(Debug, Clone)]
 pub struct Image {
@@ -37,11 +94,9 @@ pub struct Image {
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// RGBA8 pixel data.
-    pub data: Arc<[u8]>,
+    /// RGBA8 pixel data, shared by clones.
+    pub data: Arc<Pixels>,
     id: u64,
-    /// Whether every pixel is at full alpha, once known, for the data at one address.
-    opaque: OpaqueCache,
 }
 
 impl Image {
@@ -57,9 +112,8 @@ impl Image {
         Self {
             width,
             height,
-            data,
+            data: Arc::new(Pixels::new(data)),
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            opaque: OpaqueCache::unknown(),
         }
     }
 
@@ -91,13 +145,14 @@ impl Image {
     /// worker, say), so the first draw doesn't read the whole image to find out. A wrong `true`
     /// hides what is drawn under the image's see-through pixels.
     #[must_use]
-    pub fn with_opaque(mut self, opaque: bool) -> Self {
-        self.opaque = OpaqueCache::known(self.data.as_ptr() as usize, opaque);
+    pub fn with_opaque(self, opaque: bool) -> Self {
+        self.data.record(opaque);
         self
     }
 
-    /// Whether the data covers every pixel at full alpha. Read once and kept, or taken from
-    /// [`with_opaque`](Self::with_opaque), so renderers can skip what an opaque image hides.
+    /// Whether the data covers every pixel at full alpha. Read once per pixel buffer and kept,
+    /// or taken from [`with_opaque`](Self::with_opaque), so renderers can skip what an opaque
+    /// image hides.
     pub fn is_opaque(&self) -> bool {
         let fits = (self.width as usize)
             .checked_mul(self.height as usize)
@@ -106,65 +161,12 @@ impl Image {
         if !fits {
             return false;
         }
-        let at = self.data.as_ptr() as usize;
-        match self.opaque.state_for(at) {
-            Some(opaque) => opaque,
-            None => {
-                let opaque = self.data.iter().skip(3).step_by(4).all(|&a| a == 255);
-                self.opaque.record(at, opaque);
-                opaque
-            }
+        if let Some(opaque) = self.data.opacity() {
+            return opaque;
         }
-    }
-}
-
-/// What is known about one image's pixel data: the address it was learned from, and whether
-/// every pixel is opaque. Each image owns its cache, so a clone that replaces `data` never reads
-/// the answer for the old pixels.
-#[derive(Debug)]
-struct OpaqueCache {
-    at: AtomicUsize,
-    state: AtomicU8,
-}
-
-impl OpaqueCache {
-    fn unknown() -> Self {
-        Self {
-            at: AtomicUsize::new(0),
-            state: AtomicU8::new(UNKNOWN),
-        }
-    }
-
-    fn known(at: usize, opaque: bool) -> Self {
-        let cache = Self::unknown();
-        cache.record(at, opaque);
-        cache
-    }
-
-    fn state_for(&self, at: usize) -> Option<bool> {
-        if self.at.load(Ordering::Acquire) != at {
-            return None;
-        }
-        match self.state.load(Ordering::Relaxed) {
-            OPAQUE => Some(true),
-            TRANSLUCENT => Some(false),
-            _ => None,
-        }
-    }
-
-    fn record(&self, at: usize, opaque: bool) {
-        self.state
-            .store(if opaque { OPAQUE } else { TRANSLUCENT }, Ordering::Relaxed);
-        self.at.store(at, Ordering::Release);
-    }
-}
-
-impl Clone for OpaqueCache {
-    fn clone(&self) -> Self {
-        Self {
-            at: AtomicUsize::new(self.at.load(Ordering::Acquire)),
-            state: AtomicU8::new(self.state.load(Ordering::Relaxed)),
-        }
+        let opaque = self.data.iter().skip(3).step_by(4).all(|&a| a == 255);
+        self.data.record(opaque);
+        opaque
     }
 }
 
@@ -207,9 +209,9 @@ mod tests {
     fn worker_downsampling_preserves_alpha_and_averages_odd_edges() {
         let source = Image::new(3, 1, vec![255, 0, 0, 255, 255, 255, 255, 0, 0, 0, 255, 255]);
         let small = source.downsampled(1, 1).unwrap();
-        assert_eq!(&*small.data, [128, 0, 128, 170]);
+        assert_eq!(&small.data[..], [128, 0, 128, 170]);
         let clear = Image::new(2, 2, vec![0; 16]).downsampled(1, 1).unwrap();
-        assert_eq!(&*clear.data, [0; 4]);
+        assert_eq!(&clear.data[..], [0; 4]);
         let opaque = Image::new(
             2,
             2,
@@ -218,11 +220,11 @@ mod tests {
             ],
         );
         assert_eq!(
-            &*opaque.downsampled(1, 1).unwrap().data,
+            &opaque.downsampled(1, 1).unwrap().data[..],
             [128, 128, 128, 255]
         );
         assert_eq!(
-            &*opaque.downsampled(2, 1).unwrap().data,
+            &opaque.downsampled(2, 1).unwrap().data[..],
             [128, 0, 128, 255, 128, 255, 128, 255]
         );
     }
@@ -244,11 +246,21 @@ mod tests {
     }
 
     #[test]
+    fn clones_share_the_opacity_their_source_learned() {
+        let image = Image::new(1, 1, vec![9, 9, 9, 255]);
+        assert!(image.is_opaque());
+        let clone = image.clone();
+        assert!(Arc::ptr_eq(&image.data, &clone.data));
+        assert_eq!(clone.data.opacity(), Some(true));
+        assert_eq!(Image::new(1, 1, vec![9, 9, 9, 255]).data.opacity(), None);
+    }
+
+    #[test]
     fn opacity_follows_the_pixel_data() {
         let mut image = Image::new(2, 1, vec![9, 9, 9, 255, 1, 2, 3, 255]);
         assert!(image.is_opaque());
         assert!(image.clone().is_opaque());
-        image.data = vec![9, 9, 9, 255, 1, 2, 3, 254].into();
+        image.data = Arc::new(vec![9, 9, 9, 255, 1, 2, 3, 254].into());
         assert!(!image.is_opaque(), "new data is read again");
         assert!(
             !Image::new(2, 2, vec![255; 8]).is_opaque(),
@@ -271,7 +283,7 @@ mod tests {
             "short data"
         );
         let mut hinted = Image::new(1, 1, vec![0, 0, 0, 255]).with_opaque(true);
-        hinted.data = vec![0, 0, 0, 7].into();
+        hinted.data = Arc::new(vec![0, 0, 0, 7].into());
         assert!(!hinted.is_opaque(), "new data is read again");
     }
 

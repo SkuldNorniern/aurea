@@ -34,7 +34,7 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     }
     for draw in &batches.images {
         if let ImageSource::Pixels(image) = &draw.source {
-            cache.pin(&image.data, image.width, image.height, frame);
+            cache.pin(image.data.shared_bytes(), image.width, image.height, frame);
         }
     }
     for text in &batches.texts {
@@ -93,7 +93,7 @@ fn upload_plain_images<B: Gpu2dBackend>(
                 let (iw, ih) = draw.source.size();
                 let expected = (iw as usize).saturating_mul(ih as usize).saturating_mul(4);
                 (iw > 0 && ih > 0 && image.data.len() == expected).then_some((
-                    &image.data,
+                    image.data.shared_bytes(),
                     (iw, ih),
                     draw.sampling == Sampling::Smooth,
                 ))
@@ -124,7 +124,7 @@ fn resolve_images<B: Gpu2dBackend>(
                     return Err(AureaError::RenderingFailed);
                 }
                 let smooth = draw.sampling == Sampling::Smooth;
-                cache.resolve(&image.data, (iw, ih), smooth, backend, frame)?
+                cache.resolve(image.data.shared_bytes(), (iw, ih), smooth, backend, frame)?
             }
             ImageSource::Texture(texture) => cache.bind_texture(*texture, backend)?,
         };

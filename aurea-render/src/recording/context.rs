@@ -233,13 +233,6 @@ fn fill_with(color: Color) -> Paint {
     Paint::new().color(color).style(PaintStyle::Fill)
 }
 
-/// A handle on `image` for a command. Its opacity is learned on the borrowed image first, so the
-/// handle copies the answer instead of scanning the pixels again each frame.
-fn shared(image: &Image) -> Image {
-    image.is_opaque();
-    image.clone()
-}
-
 /// Whether `command` covers every pixel of its box with opaque paint.
 fn is_opaque(command: &DrawCommand) -> bool {
     match command {
@@ -749,10 +742,10 @@ impl DrawingContext for RecordingContext<'_> {
     fn draw_image_rect(&mut self, image: &Image, dest: Rect) -> AureaResult<()> {
         self.ensure_image_transform()?;
         let command = if self.upright_image() {
-            DrawCommand::DrawImageRect(shared(image), self.s_rect(dest), self.state.sampling)
+            DrawCommand::DrawImageRect(image.clone(), self.s_rect(dest), self.state.sampling)
         } else {
             DrawCommand::DrawImageQuad(
-                shared(image),
+                image.clone(),
                 Rect::new(0.0, 0.0, image.width as f32, image.height as f32),
                 self.image_quad(dest),
                 self.state.sampling,
@@ -765,10 +758,10 @@ impl DrawingContext for RecordingContext<'_> {
     fn draw_image_region(&mut self, image: &Image, src: Rect, dest: Rect) -> AureaResult<()> {
         self.ensure_image_transform()?;
         let command = if self.upright_image() {
-            DrawCommand::DrawImageRegion(shared(image), src, self.s_rect(dest), self.state.sampling)
+            DrawCommand::DrawImageRegion(image.clone(), src, self.s_rect(dest), self.state.sampling)
         } else {
             DrawCommand::DrawImageQuad(
-                shared(image),
+                image.clone(),
                 src,
                 self.image_quad(dest),
                 self.state.sampling,
