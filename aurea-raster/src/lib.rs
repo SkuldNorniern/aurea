@@ -10,7 +10,7 @@ extern crate alloc;
 pub mod clip;
 pub mod geometry;
 pub mod image;
-/// Float functions over `libm`.
+/// Float functions for the rasterizer, computed from `core`.
 pub mod math;
 /// Clamped float-to-integer conversions.
 #[allow(unsafe_code)]

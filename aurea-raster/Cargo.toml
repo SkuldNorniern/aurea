@@ -9,9 +9,6 @@ repository.workspace = true
 keywords = ["raster", "rasterizer", "no_std", "graphics"]
 categories = ["graphics", "rendering", "no-std"]
 
-[dependencies]
-libm = "0.2"
-
 [lints]
 workspace = true
 
