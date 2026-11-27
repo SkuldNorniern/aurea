@@ -104,6 +104,12 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
     }
 }
 
+/// Encodes `image` as a PNG file: RGBA8 rows with no compression, so each row is stored
+/// verbatim in deflate stored blocks.
+pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
+    png::encode(image)
+}
+
 /// Decodes `bytes` into a new [`Image`].
 pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
     let mut pixels = Vec::new();

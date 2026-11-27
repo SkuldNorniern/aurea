@@ -7,8 +7,11 @@
     clippy::cast_lossless
 )]
 
+mod encode;
 mod filter;
 mod inflate;
+
+pub use encode::encode;
 
 use crate::{Error, Limits};
 use alloc::vec::Vec;
