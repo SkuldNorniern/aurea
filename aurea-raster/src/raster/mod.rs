@@ -2,4 +2,7 @@
 
 pub mod band;
 pub mod blend;
+pub mod circle;
 pub mod pixel;
+pub mod rect;
+pub mod round_rect;
