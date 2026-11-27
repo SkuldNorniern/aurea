@@ -1,34 +1,23 @@
-//! Corner radii and smoothing for rounded shapes, and the outline they make.
+use super::path::{FillRule, Path, PathCommand};
+use super::point::Point;
+use super::rect::Rect;
+use crate::math::{cos, hypot, sin, tan};
+use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
-
-use super::{FillRule, Path, PathCommand, Point, Rect};
-
-/// A radius for each corner, and how smoothly each corner runs into its edges.
-///
-/// `smoothing` 0 is a circular corner; above that the curve starts further along the edge and
-/// eases in, as Apple's continuous corners do (about 0.6). The construction is Figma's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Corners {
-    /// Top left radius.
     pub top_left: f32,
-    /// Top right radius.
     pub top_right: f32,
-    /// Bottom right radius.
     pub bottom_right: f32,
-    /// Bottom left radius.
     pub bottom_left: f32,
-    /// How smoothly the corners ease into the edges, from 0 (circular) to 1.
     pub smoothing: f32,
 }
 
 impl Corners {
-    /// Every corner `radius`, circular.
     pub const fn all(radius: f32) -> Self {
         Self::new(radius, radius, radius, radius)
     }
 
-    /// Each corner its own radius, clockwise from the top left, circular.
     pub const fn new(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> Self {
         Self {
             top_left,
@@ -39,7 +28,6 @@ impl Corners {
         }
     }
 
-    /// The same radii with corners smoothed by `smoothing`, from 0 to 1.
     #[must_use]
     pub fn smooth(mut self, smoothing: f32) -> Self {
         self.smoothing = smoothing.clamp(0.0, 1.0);
@@ -47,26 +35,20 @@ impl Corners {
     }
 }
 
-/// One corner's outline in its own frame: `s` back along the edge coming in, `t` along the edge
-/// going out, both from the corner point.
 struct Corner {
-    /// Where the curve leaves the edge coming in, as `s`.
     p: f32,
     radius: f32,
     a: f32,
     b: f32,
     c: f32,
     d: f32,
-    /// The circular part's sweep, in radians.
     sweep: f32,
 }
 
 impl Corner {
-    /// `radius` smoothed by `smoothing`, kept within `limit` of the corner along each edge.
     fn new(radius: f32, smoothing: f32, limit: f32) -> Self {
         let (mut radius, mut smoothing) = (radius.max(0.0), smoothing.clamp(0.0, 1.0));
         if (1.0 + smoothing) * radius > limit {
-            // less smoothing first, then a smaller radius
             smoothing = if radius > 0.0 {
                 limit / radius - 1.0
             } else {
@@ -79,12 +61,12 @@ impl Corner {
         }
         let p = (1.0 + smoothing) * radius;
         let sweep = FRAC_PI_2 * (1.0 - smoothing);
-        let arc = (sweep / 2.0).sin() * radius * SQRT_2;
+        let arc = sin(sweep / 2.0) * radius * SQRT_2;
         let alpha = (FRAC_PI_2 - sweep) / 2.0;
-        let to_arc = radius * (alpha / 2.0).tan();
+        let to_arc = radius * tan(alpha / 2.0);
         let beta = FRAC_PI_4 * smoothing;
-        let c = to_arc * beta.cos();
-        let d = c * beta.tan();
+        let c = to_arc * cos(beta);
+        let d = c * tan(beta);
         let b = (p - arc - c - d) / 3.0;
         Self {
             p,
@@ -97,8 +79,6 @@ impl Corner {
         }
     }
 
-    /// Adds the corner at `at`, the edge coming in along `u` and going out along `v`, after a line
-    /// to where the curve starts unless `first`.
     fn push(&self, path: &mut Path, at: Point, u: (f32, f32), v: (f32, f32), first: bool) {
         let world = |s: f32, t: f32| Point::new(at.x - u.0 * s + v.0 * t, at.y - u.1 * s + v.1 * t);
         let start = world(self.p, 0.0);
@@ -119,12 +99,11 @@ impl Corner {
         ));
         let to = world(d, p - a - b - c);
         let center = world(self.radius, self.radius);
-        let k = 4.0 / 3.0 * (self.sweep / 4.0).tan() * self.radius;
+        let k = 4.0 / 3.0 * tan(self.sweep / 4.0) * self.radius;
         let tangent = |point: Point| {
             let (rx, ry) = (point.x - center.x, point.y - center.y);
-            let len = rx.hypot(ry).max(f32::EPSILON);
+            let len = hypot(rx, ry).max(f32::EPSILON);
             let (tx, ty) = (-ry / len, rx / len);
-            // the way the corner runs
             if tx * (to.x - from.x) + ty * (to.y - from.y) < 0.0 {
                 (-tx, -ty)
             } else {
@@ -146,14 +125,12 @@ impl Corner {
 }
 
 impl Path {
-    /// The outline of `rect` with `corners`, each kept to half the shorter side.
     pub fn rounded(rect: Rect, corners: Corners) -> Self {
         let mut path = Self::new();
         path.push_rounded(rect, corners);
         path
     }
 
-    /// Adds [`Path::rounded`]'s outline to this path.
     pub fn push_rounded(&mut self, rect: Rect, corners: Corners) {
         let limit = rect.width.min(rect.height).max(0.0) / 2.0;
         let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
@@ -192,8 +169,6 @@ impl Path {
 }
 
 impl Path {
-    /// The band `width` wide just inside [`Path::rounded`]'s outline, filled even-odd: fill a
-    /// gradient through it for a rim that changes along the edge.
     pub fn rounded_ring(rect: Rect, corners: Corners, width: f32) -> Self {
         let mut path = Self::rounded(rect, corners);
         let width = width.clamp(0.0, rect.width.min(rect.height) / 2.0);
@@ -214,6 +189,8 @@ impl Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
+    use alloc::vec::Vec;
 
     fn points(path: &Path) -> Vec<Point> {
         path.commands
@@ -236,7 +213,6 @@ mod tests {
         let rect = Rect::new(10.0, 20.0, 100.0, 60.0);
         let ours = points(&Path::rounded(rect, Corners::all(12.0)));
         let circle = points(&Path::rounded_rect(rect, 12.0));
-        // ours has a zero length lead in cubic per corner; the corner ends must match
         for p in &circle {
             assert!(ours.iter().any(|q| close(*p, *q)), "{p:?} missing");
         }

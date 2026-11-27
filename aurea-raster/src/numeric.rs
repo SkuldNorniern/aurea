@@ -1,14 +1,12 @@
-//! Float-to-integer conversion helpers.
-
 #[inline]
-pub(crate) fn f32_to_u8_clamped(v: f32) -> u8 {
+pub fn f32_to_u8_clamped(v: f32) -> u8 {
     let v = if v.is_nan() { 0.0 } else { v.clamp(0.0, 255.0) };
     // SAFETY: v is clamped to u8::MIN..=u8::MAX (as f32) on the line above.
     unsafe { v.to_int_unchecked() }
 }
 
 #[inline]
-pub(crate) fn f32_to_u32_clamped(v: f32) -> u32 {
+pub fn f32_to_u32_clamped(v: f32) -> u32 {
     let v = if v.is_nan() {
         0.0
     } else {
@@ -19,7 +17,7 @@ pub(crate) fn f32_to_u32_clamped(v: f32) -> u32 {
 }
 
 #[inline]
-pub(crate) fn f32_to_usize_clamped(v: f32) -> usize {
+pub fn f32_to_usize_clamped(v: f32) -> usize {
     let v = if v.is_nan() {
         0.0
     } else {
@@ -30,7 +28,7 @@ pub(crate) fn f32_to_usize_clamped(v: f32) -> usize {
 }
 
 #[inline]
-pub(crate) fn f32_to_i32_clamped(v: f32) -> i32 {
+pub fn f32_to_i32_clamped(v: f32) -> i32 {
     let v = if v.is_nan() {
         0.0
     } else {

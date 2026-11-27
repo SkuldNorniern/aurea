@@ -1,46 +1,33 @@
-use std::f32::consts::{FRAC_PI_2, TAU};
+use super::arc::Arc;
+use super::point::Point;
+use super::rect::Rect;
+use crate::math::{ceil, cos, rem_euclid, sin, tan};
+use alloc::vec::Vec;
+use core::f32::consts::{FRAC_PI_2, TAU};
 
-use super::{Point, Rect};
-use crate::vector::path_data::Arc;
-
-/// Path command for drawing paths.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathCommand {
-    /// Move to a point.
     MoveTo(Point),
-    /// Line to a point.
     LineTo(Point),
-    /// Quadratic curve to a point.
     QuadTo(Point, Point),
-    /// Cubic curve to a point.
     CubicTo(Point, Point, Point),
-    /// Close the path.
     Close,
 }
 
-/// Which points a path's outline encloses when its contours overlap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FillRule {
-    /// Inside where the contours wind around a point a nonzero number of times: a contour wound the
-    /// other way cuts a hole.
     #[default]
     NonZero,
-    /// Inside where an odd number of contours cross on the way out.
     EvenOdd,
 }
 
-/// Path for drawing shapes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Path {
-    /// Commands in order.
     pub commands: Vec<PathCommand>,
-    /// Rule for filling self-intersecting shapes.
     pub fill_rule: FillRule,
 }
 
 impl Path {
-    /// Where the next command starts from: the last point, or the start of the shape a `Close` just
-    /// closed.
     pub fn current_point(&self) -> Option<Point> {
         let mut start = None;
         let mut at = None;
@@ -61,8 +48,6 @@ impl Path {
         at
     }
 
-    /// An elliptical arc to `to`, as SVG's `A` command: `radii`, the ellipse turned by `rotation`
-    /// radians, and which of the four arcs.
     pub fn arc_to(
         &mut self,
         radii: (f32, f32),
@@ -86,8 +71,6 @@ impl Path {
         }
     }
 
-    /// A circular arc around `center` from angle `start` to `end` (radians, clockwise on screen, as
-    /// y grows down), going the other way when `counter_clockwise`.
     pub fn arc(
         &mut self,
         center: Point,
@@ -97,8 +80,8 @@ impl Path {
     ) {
         let point = |angle: f32| {
             Point::new(
-                center.x + radius * angle.cos(),
-                center.y + radius * angle.sin(),
+                center.x + radius * cos(angle),
+                center.y + radius * sin(angle),
             )
         };
         let first = point(start);
@@ -110,22 +93,21 @@ impl Path {
             Some(_) => {}
         }
         let sweep = arc_sweep(start, end, counter_clockwise);
-        let segments = (sweep.abs() / FRAC_PI_2).ceil().max(1.0);
+        let segments = ceil(sweep.abs() / FRAC_PI_2).max(1.0);
         let step = sweep / segments;
-        let k = 4.0 / 3.0 * (step / 4.0).tan() * radius;
+        let k = 4.0 / 3.0 * tan(step / 4.0) * radius;
         let mut angle = start;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         for _ in 0..segments as u32 {
             let next = angle + step;
             let (a, b) = (point(angle), point(next));
-            let c1 = Point::new(a.x - k * angle.sin(), a.y + k * angle.cos());
-            let c2 = Point::new(b.x + k * next.sin(), b.y - k * next.cos());
+            let c1 = Point::new(a.x - k * sin(angle), a.y + k * cos(angle));
+            let c2 = Point::new(b.x + k * sin(next), b.y - k * cos(next));
             self.commands.push(PathCommand::CubicTo(c1, c2, b));
             angle = next;
         }
     }
 
-    /// The smallest rect holding every point and control point: never smaller than the shape.
     pub fn bounds(&self) -> Option<Rect> {
         let mut points = self.commands.iter().flat_map(|command| match *command {
             PathCommand::MoveTo(p) | PathCommand::LineTo(p) => [Some(p), None, None],
@@ -142,7 +124,6 @@ impl Path {
         Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
     }
 
-    /// An empty path.
     pub fn new() -> Self {
         Self {
             commands: Vec::new(),
@@ -150,8 +131,6 @@ impl Path {
         }
     }
 
-    /// The outline of `rect` with corners of `radius`, kept to half the shorter side, as four cubic
-    /// arcs.
     pub fn rounded_rect(rect: Rect, radius: f32) -> Self {
         let mut path = Self {
             commands: Vec::with_capacity(10),
@@ -161,8 +140,6 @@ impl Path {
         path
     }
 
-    /// Adds [`Path::rounded_rect`]'s outline to this path, so one path can be refilled every frame
-    /// without allocating again.
     pub fn push_rounded_rect(&mut self, rect: Rect, radius: f32) {
         let r = radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0);
         let k = r * 0.552_284_8;
@@ -195,7 +172,7 @@ fn arc_sweep(start: f32, end: f32, counter_clockwise: bool) -> f32 {
     if raw.abs() >= TAU {
         return if counter_clockwise { -TAU } else { TAU };
     }
-    let turn = raw.rem_euclid(TAU);
+    let turn = rem_euclid(raw, TAU);
     if counter_clockwise {
         if turn == 0.0 { 0.0 } else { turn - TAU }
     } else {
@@ -206,6 +183,7 @@ fn arc_sweep(start: f32, end: f32, counter_clockwise: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::hypot;
 
     fn end(path: &Path) -> Point {
         path.current_point().expect("a point")
@@ -235,7 +213,7 @@ mod tests {
             (start.x + 3.0 * c1.x + 3.0 * c2.x + p.x) / 8.0,
             (start.y + 3.0 * c1.y + 3.0 * c2.y + p.y) / 8.0,
         );
-        assert!((mid.x.hypot(mid.y) - 10.0).abs() < 0.01, "{mid:?}");
+        assert!((hypot(mid.x, mid.y) - 10.0).abs() < 0.01, "{mid:?}");
     }
 
     #[test]

@@ -1,0 +1,22 @@
+[package]
+name = "aurea-raster"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "CPU raster primitives for Aurea: geometry, colour, paint, blending and scan conversion, without std"
+license.workspace = true
+repository.workspace = true
+keywords = ["raster", "rasterizer", "no_std", "graphics"]
+categories = ["graphics", "rendering", "no-std"]
+
+[dependencies]
+libm = "0.2"
+
+[lints.clippy]
+absolute_paths = "deny"
+unwrap_used = "deny"
+cognitive_complexity = "deny"
+panic = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_lossless = "deny"
