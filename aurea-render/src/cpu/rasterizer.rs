@@ -6,7 +6,6 @@ use crate::cpu::damage::{
     FrameDamage, is_known_bounds, mark_occluded, resolve_frame_damage, union_rect,
 };
 use crate::cpu::raster::effect;
-use crate::cpu::raster::gradient;
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::tiles::{
     mark_tile_range_dirty, tile_grid_dims, tile_range, union_dirty_tile_rects,
@@ -150,7 +149,6 @@ impl CpuRasterizer {
     pub fn trim_memory(&mut self) {
         self.display_list.trim_memory();
         self.scratch = Scratch::default();
-        gradient::trim_scratch();
         stroke::trim_scratch();
         pool::release();
     }
@@ -637,7 +635,6 @@ impl CpuRasterizer {
 mod diff_damage_tests {
     use super::*;
     use crate::cpu::damage::FrameDamage;
-    use crate::cpu::raster::gradient;
     #[cfg(not(feature = "effects"))]
     use crate::effect::Effect;
 
@@ -978,10 +975,10 @@ mod diff_damage_tests {
         let mut r = rasterizer();
         render(&mut r, 200);
         let shown = r.pixels().to_vec();
-        assert!(gradient::RAMP_INDICES.with_borrow(|v| !v.is_empty()));
+        assert!(!r.scratch.row.ramp.is_empty());
         r.trim_memory();
         assert_eq!(r.pixels(), &shown[..], "the frame buffer is kept");
-        assert!(gradient::RAMP_INDICES.with_borrow(|v| v.capacity() == 0));
+        assert!(r.scratch.row.ramp.capacity() == 0);
         assert!(r.scratch.dirty.capacity() == 0 && r.scratch.covered.capacity() == 0);
 
         render(&mut r, 90);

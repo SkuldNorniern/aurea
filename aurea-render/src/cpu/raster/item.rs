@@ -1,7 +1,7 @@
 //! One display item: the command to the shape that draws it.
 
 use crate::cpu::raster::image::ImageScratch;
-use crate::cpu::raster::{effect, glyph, gradient, image};
+use crate::cpu::raster::{effect, glyph, image};
 use crate::cpu::stroke;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
@@ -15,6 +15,7 @@ use aurea_raster::paint::PaintStyle;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::circle;
 use aurea_raster::raster::fill::{self, PathScratch};
+use aurea_raster::raster::gradient;
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
 use aurea_raster::raster::round_rect;
@@ -181,7 +182,15 @@ pub(crate) fn render(
             } else {
                 grad
             };
-            gradient::fill_linear(grad, *rect, item.blend_mode, buf, bw, clip);
+            gradient::fill_linear(
+                grad,
+                *rect,
+                item.blend_mode,
+                buf,
+                bw,
+                clip,
+                &mut scratch_row.ramp,
+            );
         }
         DrawCommand::FillRadialGradient(grad, rect) => {
             let faded;

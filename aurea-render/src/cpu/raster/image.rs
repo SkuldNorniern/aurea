@@ -25,6 +25,7 @@ pub(crate) struct ImageScratch {
     pub(crate) source_cols: Vec<usize>,
     pub(crate) clip: ClipScratch,
     pub(crate) effect: super::effect::EffectScratch,
+    pub(crate) ramp: Vec<usize>,
 }
 
 #[allow(clippy::too_many_arguments)]
