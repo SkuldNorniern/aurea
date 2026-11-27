@@ -3,7 +3,6 @@
 
 use crate::{AureaError, AureaResult};
 use aurea_image::{Error as ImageError, Format, Limits, decode_into, sniff};
-use std::fmt::Display;
 
 // Windows puts clipboard images in DIB; tests check it everywhere.
 #[cfg(all(feature = "clipboard", any(windows, test)))]
@@ -115,6 +114,10 @@ fn pixel_bytes(width: u32, height: u32, max_bytes: usize) -> AureaResult<usize> 
     Ok(bytes)
 }
 
+#[cfg(all(feature = "clipboard", any(windows, test)))]
+use std::fmt::Display;
+
+#[cfg(all(feature = "clipboard", any(windows, test)))]
 fn invalid(_: impl Display) -> AureaError {
     AureaError::ElementOperationFailed
 }

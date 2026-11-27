@@ -1,24 +1,19 @@
-//! PNG encoding through the `png` crate. Decoding goes through `aurea_image`.
+//! PNG encoding through `aurea_image`, which writes 8-bit RGBA. Decoding goes through it too.
 
-use super::{ClipboardImage, invalid, pixel_bytes};
+use super::{ClipboardImage, pixel_bytes};
 use crate::{AureaError, AureaResult};
-use ::png::{BitDepth, ColorType, Compression, Encoder};
+use aurea_image::encode_png as encode_rgba_png;
 
 pub(crate) fn encode_png(image: &ClipboardImage) -> AureaResult<Vec<u8>> {
     if pixel_bytes(image.width, image.height, usize::MAX)? != image.rgba.len() {
         return Err(AureaError::ElementOperationFailed);
     }
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = Encoder::new(&mut bytes, image.width, image.height);
-        encoder.set_color(ColorType::Rgba);
-        encoder.set_depth(BitDepth::Eight);
-        encoder.set_compression(Compression::Fast);
-        let mut writer = encoder.write_header().map_err(invalid)?;
-        writer.write_image_data(&image.rgba).map_err(invalid)?;
-        writer.finish().map_err(invalid)?;
-    }
-    Ok(bytes)
+    let rgba = aurea_image::Image {
+        width: image.width,
+        height: image.height,
+        pixels: image.rgba.clone(),
+    };
+    encode_rgba_png(&rgba).map_err(|_| AureaError::ElementOperationFailed)
 }
 
 pub(crate) fn decode_png(bytes: &[u8], max_bytes: usize) -> AureaResult<ClipboardImage> {

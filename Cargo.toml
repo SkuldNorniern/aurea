@@ -79,7 +79,6 @@ aurea-ffi = { path = "aurea-ffi", version = "0.1.0" }
 aurea-render = { path = "aurea-render", version = "0.1.0", default-features = false }
 aurea-runtime = { path = "aurea-runtime", version = "0.1.0" }
 log = "0.4.29"
-png = "0.18"
 aurea-image = { path = "aurea-image", version = "0.1.0" }
 accesskit = { version = "0.25", optional = true }
 aurea-animation = { path = "aurea-animation", version = "0.1.0", optional = true }
@@ -103,6 +102,10 @@ accesskit_macos = { version = "0.27.1", optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 accesskit_unix = { version = "0.23", optional = true }
 libc = { version = "0.2", optional = true }
+
+# Test fixtures in colour types the RGBA encoder does not write.
+[dev-dependencies]
+png = "0.18"
 
 [features]
 # No GPU backend by default: the GPU 2D path does not yet reach parity with the
