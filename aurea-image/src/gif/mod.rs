@@ -30,6 +30,7 @@ fn screen(bytes: &[u8]) -> Result<(usize, usize), Error> {
 struct Control {
     delay_ms: u32,
     transparent: Option<u8>,
+    disposal: u8,
 }
 
 /// Where a frame sits on the canvas and how its rows are stored.
@@ -98,6 +99,7 @@ fn walk(
     canvas.resize(count, 0);
     let mut control = Control::default();
     let mut delivered = false;
+    let mut saved = Vec::new();
     loop {
         match *bytes.get(at).ok_or(Error::Damaged)? {
             0x21 => {
@@ -105,6 +107,7 @@ fn walk(
                 if label == 0xF9 && bytes.get(at + 2).copied() == Some(4) {
                     let packed = *bytes.get(at + 3).ok_or(Error::Damaged)?;
                     control.delay_ms = le16(bytes, at + 4)? as u32 * 10;
+                    control.disposal = (packed >> 2) & 7;
                     control.transparent = if packed & 1 != 0 {
                         Some(*bytes.get(at + 6).ok_or(Error::Damaged)?)
                     } else {
@@ -152,6 +155,10 @@ fn walk(
                     return Err(Error::TooLarge);
                 }
                 let indices = lzw::decode(&data, min_code, pixels)?;
+                if control.disposal == 3 {
+                    saved.clear();
+                    saved.extend_from_slice(canvas);
+                }
                 draw(
                     canvas,
                     (width, height),
@@ -164,6 +171,7 @@ fn walk(
                 if !on_frame(canvas, control.delay_ms)? {
                     return Ok(());
                 }
+                dispose(canvas, (width, height), place, control.disposal, &saved);
                 control = Control::default();
             }
             0x3B if delivered => return Ok(()),
@@ -208,6 +216,29 @@ fn draw(
     }
 }
 
+/// Applies a frame's disposal method once the frame has been shown. Methods 0 and 1 keep the
+/// canvas, 2 clears the frame's area to transparent, 3 restores the canvas from before the frame.
+/// Methods 4 to 7 are undefined and keep the canvas.
+fn dispose(
+    canvas: &mut [u8],
+    (width, height): (usize, usize),
+    place: Placement,
+    method: u8,
+    saved: &[u8],
+) {
+    match method {
+        2 => {
+            let right = (place.left + place.width).min(width);
+            let left = place.left.min(width);
+            for row in place.top..(place.top + place.height).min(height) {
+                canvas[(row * width + left) * 4..(row * width + right) * 4].fill(0);
+            }
+        }
+        3 => canvas.copy_from_slice(saved),
+        _ => {}
+    }
+}
+
 /// Canvas rows in the order a frame stores them: top to bottom, or in the four interlace passes.
 fn row_order(height: usize, interlaced: bool) -> impl Iterator<Item = usize> {
     let passes: &'static [(usize, usize)] = if interlaced {
@@ -240,6 +271,7 @@ mod tests {
     const RED: [u8; 4] = [255, 0, 0, 255];
     const GREEN: [u8; 4] = [0, 255, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
     /// Packs `(code, width)` pairs least significant bit first, as GIF sub-blocks carry them.
     fn lzw_bytes(codes: &[(u16, u8)]) -> Vec<u8> {
@@ -277,8 +309,8 @@ mod tests {
         out
     }
 
-    fn control(delay_cs: u16, transparent: Option<u8>) -> Vec<u8> {
-        let packed = u8::from(transparent.is_some());
+    fn control(delay_cs: u16, disposal: u8, transparent: Option<u8>) -> Vec<u8> {
+        let packed = (disposal << 2) | u8::from(transparent.is_some());
         let [lo, hi] = delay_cs.to_le_bytes();
         vec![0x21, 0xF9, 4, packed, lo, hi, transparent.unwrap_or(0), 0]
     }
@@ -325,9 +357,9 @@ mod tests {
     #[test]
     fn two_frame_gif_yields_two_frames_with_delays() {
         let mut gif = header(2, 1);
-        gif.extend(control(5, None));
+        gif.extend(control(5, 0, None));
         gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[1, 2])));
-        gif.extend(control(30, None));
+        gif.extend(control(30, 0, None));
         gif.extend(image([1, 0, 1, 1], 0, &[], &lzw_literal(&[3])));
         let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
         let delays: Vec<u32> = animation.frames.iter().map(|f| f.delay_ms).collect();
@@ -340,7 +372,7 @@ mod tests {
     fn first_frame_decode_stops_before_later_frames() {
         let mut gif = header(1, 1);
         gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
-        gif.extend(control(1, None));
+        gif.extend(control(1, 0, None));
         gif.extend_from_slice(&[0x2C, 0, 0]);
         let mut rgba = Vec::new();
         assert_eq!(decode(&gif, &Limits::default(), &mut rgba).unwrap(), (1, 1));
@@ -355,7 +387,7 @@ mod tests {
     fn transparent_index_leaves_the_canvas_pixel_unchanged() {
         let mut gif = header(1, 1);
         gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
-        gif.extend(control(1, Some(2)));
+        gif.extend(control(1, 0, Some(2)));
         gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[2])));
         let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
         assert_eq!(animation.frames[1].image.pixels, RED);
@@ -382,6 +414,42 @@ mod tests {
         gif.extend(image([0, 0, 1, 1], 0x81, &local, &lzw_literal(&[1])));
         let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
         assert_eq!(animation.frames[0].image.pixels, yellow);
+    }
+
+    #[test]
+    fn disposal_to_background_clears_the_previous_frame_area() {
+        let mut gif = header(2, 1);
+        gif.extend(control(1, 2, None));
+        gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[1, 1])));
+        gif.extend(control(1, 0, None));
+        gif.extend(image([1, 0, 1, 1], 0, &[], &lzw_literal(&[3])));
+        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
+        assert_eq!(animation.frames[1].image.pixels, rgba(&[CLEAR, BLUE]));
+    }
+
+    #[test]
+    fn disposal_none_keeps_the_previous_frame_area() {
+        let mut gif = header(2, 1);
+        gif.extend(control(1, 1, None));
+        gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[1, 1])));
+        gif.extend(control(1, 0, None));
+        gif.extend(image([1, 0, 1, 1], 0, &[], &lzw_literal(&[3])));
+        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
+        assert_eq!(animation.frames[1].image.pixels, rgba(&[RED, BLUE]));
+    }
+
+    #[test]
+    fn disposal_to_previous_restores_the_canvas_before_the_frame() {
+        let mut gif = header(2, 1);
+        gif.extend(control(1, 0, None));
+        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
+        gif.extend(control(1, 3, None));
+        gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[2, 2])));
+        gif.extend(control(1, 0, None));
+        gif.extend(image([1, 0, 1, 1], 0, &[], &lzw_literal(&[3])));
+        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
+        assert_eq!(animation.frames[1].image.pixels, rgba(&[GREEN, GREEN]));
+        assert_eq!(animation.frames[2].image.pixels, rgba(&[RED, BLUE]));
     }
 
     #[test]

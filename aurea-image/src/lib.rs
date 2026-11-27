@@ -155,7 +155,8 @@ pub fn decode_into(
 }
 
 /// Decodes every frame of `bytes`. A GIF yields one [`Frame`] per image in the file; PNG and JPEG
-/// yield their single image as one frame with a delay of zero.
+/// yield their single image as one frame with a delay of zero. Area a GIF frame clears is
+/// transparent black, whatever the file's background colour index says.
 pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
     if bytes.len() > limits.max_bytes {
         return Err(Error::TooLarge);
