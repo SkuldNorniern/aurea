@@ -1,7 +1,14 @@
 //! Float functions the rasterizer needs, computed by `libm` so the same arithmetic runs with and
 //! without `std`.
 
-use libm::{atan2f, ceilf, cosf, expf, floorf, hypotf, powf as pow, roundf, sinf, sqrtf, tanf};
+use libm::{
+    acosf, atan2f, ceilf, cosf, expf, floorf, hypotf, powf as pow, roundf, sinf, sqrtf, tanf,
+};
+
+/// Arc cosine, in radians.
+pub fn acos(x: f32) -> f32 {
+    acosf(x)
+}
 
 /// Rounds down to the nearest integer.
 pub fn floor(x: f32) -> f32 {

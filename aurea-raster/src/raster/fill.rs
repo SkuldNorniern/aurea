@@ -12,6 +12,7 @@ use crate::paint::color::Color;
 use crate::raster::band::Band;
 use crate::raster::blend::{ConstSrc, blend_pixel};
 use crate::raster::path::{Edge, tessellate_path_into};
+use crate::raster::stroke::StrokeScratch;
 use alloc::vec::Vec;
 
 const NO_COVERAGE: f32 = 0.5 / 255.0;
@@ -26,6 +27,8 @@ pub struct PathScratch {
     pub shifted: Vec<PathCommand>,
     /// A stroke's outline, reused from one stroke to the next.
     pub outline: Vec<PathCommand>,
+    /// The buffers a stroke builds in, reused from one stroke to the next.
+    pub stroke: StrokeScratch,
 }
 
 /// Fills `path` in `color` into `buf` (`bw` pixels wide), inside `clip`.

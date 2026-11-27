@@ -9,3 +9,4 @@ pub mod path;
 pub mod pixel;
 pub mod rect;
 pub mod round_rect;
+pub mod stroke;
