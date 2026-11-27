@@ -13,3 +13,4 @@ pub mod math;
 pub mod numeric;
 /// Paint.
 pub mod paint;
+pub mod raster;

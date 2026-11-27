@@ -1,42 +1,17 @@
 //! Pixel-level blend modes for compositing.
 
-use aurea_raster::numeric::f32_to_u8_clamped;
-use aurea_raster::numeric::f32_to_u32_clamped;
-use aurea_raster::numeric::f32_to_usize_clamped;
-use aurea_raster::paint::BlendMode;
-use std::sync::LazyLock;
+mod tables;
 
-static SRGB_TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
-    let mut lut = [0.0f32; 256];
-    for (i, slot) in lut.iter_mut().enumerate() {
-        let c = i as f32 / 255.0;
-        *slot = if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        };
-    }
-    lut
-});
+use self::tables::{LINEAR_TO_SRGB, SRGB_TO_LINEAR, SRGB_TO_LINEAR_12};
+use crate::math::sqrt;
+use crate::numeric::f32_to_u32_clamped;
+use crate::numeric::f32_to_usize_clamped;
+use crate::paint::BlendMode;
 
 /// sRGB-encoded 8-bit channel value -> linear light (0.0..=1.0).
 pub fn srgb_to_linear(c: u8) -> f32 {
-    SRGB_TO_LINEAR[c as usize]
+    SRGB_TO_LINEAR[usize::from(c)]
 }
-
-static LINEAR_TO_SRGB: LazyLock<[u8; 4097]> = LazyLock::new(|| {
-    let mut lut = [0u8; 4097];
-    for (i, slot) in lut.iter_mut().enumerate() {
-        let c = i as f32 / 4096.0;
-        let s = if c <= 0.0031308 {
-            c * 12.92
-        } else {
-            1.055 * c.powf(1.0 / 2.4) - 0.055
-        };
-        *slot = f32_to_u8_clamped((s * 255.0).round());
-    }
-    lut
-});
 
 /// Linear-light (0.0..=1.0) -> sRGB-encoded 8-bit channel value.
 #[inline]
@@ -44,15 +19,6 @@ pub fn linear_to_srgb_u8(c: f32) -> u32 {
     let idx = f32_to_usize_clamped(c.clamp(0.0, 1.0) * 4096.0);
     u32::from(LINEAR_TO_SRGB[idx])
 }
-
-static SRGB_TO_LINEAR_12: LazyLock<[u16; 256]> = LazyLock::new(|| {
-    let mut lut = [0u16; 256];
-    for (i, slot) in lut.iter_mut().enumerate() {
-        let linear = SRGB_TO_LINEAR[i];
-        *slot = u16::try_from(f32_to_u32_clamped((linear * 4096.0).round())).unwrap_or(4096);
-    }
-    lut
-});
 
 /// Both linear-light tables, looked up once for a run of pixels rather than through their lazy
 /// statics per channel.
@@ -462,7 +428,7 @@ fn soft_light_channel(s: u32, d: u32) -> u32 {
                 * (if d <= 0.25 {
                     ((16.0 * d - 12.0) * d + 4.0) * d
                 } else {
-                    d.sqrt() - d
+                    sqrt(d) - d
                 }))
     };
     f32_to_u32_clamped(r * 255.0)
@@ -503,7 +469,8 @@ fn blend_exclusion(src: u32, dst: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurea_raster::paint::BlendMode;
+    use crate::paint::BlendMode;
+    use alloc::vec::Vec;
 
     fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
         (u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
