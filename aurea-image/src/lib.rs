@@ -79,6 +79,22 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+/// One frame of an animation: the full canvas after the frame is drawn, and how long it stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    /// The canvas as shown for this frame, the size of the logical screen.
+    pub image: Image,
+    /// How long the frame stays on screen, in milliseconds, as the file stores it.
+    pub delay_ms: u32,
+}
+
+/// Every frame of an animated file, in display order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Animation {
+    /// Frames in display order. A still image is one frame with a delay of zero.
+    pub frames: Vec<Frame>,
+}
+
 /// The encoding of a file, told apart by its leading bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -86,7 +102,7 @@ pub enum Format {
     Png,
     /// JPEG (JFIF or Adobe), baseline or progressive Huffman.
     Jpeg,
-    /// Graphics Interchange Format, first frame only.
+    /// Graphics Interchange Format. [`decode`] reads the first frame; [`decode_animation`] reads all.
     Gif,
 }
 
@@ -135,5 +151,22 @@ pub fn decode_into(
         Format::Png => png::decode(bytes, limits, pixels),
         Format::Jpeg => jpeg::decode(bytes, limits, pixels),
         Format::Gif => gif::decode(bytes, limits, pixels),
+    }
+}
+
+/// Decodes every frame of `bytes`. A GIF yields one [`Frame`] per image in the file; PNG and JPEG
+/// yield their single image as one frame with a delay of zero.
+pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
+    if bytes.len() > limits.max_bytes {
+        return Err(Error::TooLarge);
+    }
+    match sniff(bytes).ok_or(Error::NotAnImage)? {
+        Format::Gif => gif::decode_animation(bytes, limits),
+        Format::Png | Format::Jpeg => Ok(Animation {
+            frames: alloc::vec![Frame {
+                image: decode(bytes, limits)?,
+                delay_ms: 0,
+            }],
+        }),
     }
 }
