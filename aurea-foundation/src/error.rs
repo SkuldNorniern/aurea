@@ -1,4 +1,5 @@
 use crate::platform::Platform;
+use aurea_raster::image::DownsampleError;
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::result::Result as StdResult;
@@ -138,6 +139,12 @@ impl Display for AureaError {
 }
 
 impl Error for AureaError {}
+
+impl From<DownsampleError> for AureaError {
+    fn from(_: DownsampleError) -> Self {
+        Self::RenderingFailed
+    }
+}
 
 #[cfg(test)]
 mod tests {
