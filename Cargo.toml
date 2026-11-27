@@ -44,7 +44,7 @@ workspace = true
 
 [workspace]
 resolver = "3"
-members = ["aurea-foundation", "aurea-ffi", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build"]
+members = ["aurea-foundation", "aurea-ffi", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image"]
 exclude = ["ZenGPU"]
 
 # The published crates move together. They are one library split for build

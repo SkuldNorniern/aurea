@@ -1,0 +1,15 @@
+[package]
+name = "aurea-image"
+description = "PNG, JPEG and GIF decoding to RGBA8 under explicit byte and pixel caps, no_std with alloc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["image", "png", "jpeg", "gif", "no_std"]
+categories = ["multimedia::images", "no-std"]
+
+[lints]
+workspace = true
+
+[dependencies]

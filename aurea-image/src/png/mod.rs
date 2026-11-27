@@ -1,0 +1,277 @@
+//! PNG: every colour type and bit depth, Adam7 interlacing and tRNS transparency, expanded to
+//! straight RGBA8. The chunk CRCs are not checked; the zlib stream is.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::cast_lossless
+)]
+
+mod filter;
+mod inflate;
+
+use crate::{Error, Limits};
+use alloc::vec::Vec;
+use core::mem;
+
+#[derive(Clone, Copy)]
+struct Header {
+    width: u32,
+    height: u32,
+    depth: u8,
+    colour: u8,
+    interlaced: bool,
+}
+
+impl Header {
+    fn channels(self) -> usize {
+        match self.colour {
+            0 | 3 => 1,
+            4 => 2,
+            2 => 3,
+            _ => 4,
+        }
+    }
+
+    /// Bytes from one pixel to the next within a scanline, for the filter.
+    fn bytes_per_pixel(self) -> usize {
+        (self.channels() * usize::from(self.depth)).div_ceil(8)
+    }
+}
+
+/// One pass of the image: pixels `x0 + i * dx` by `y0 + j * dy` for `i < width`, `j < height`.
+#[derive(Clone, Copy)]
+struct Pass {
+    x0: usize,
+    y0: usize,
+    dx: usize,
+    dy: usize,
+    width: usize,
+    height: usize,
+}
+
+const ADAM7: [(usize, usize, usize, usize); 7] = [
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+];
+
+impl Pass {
+    fn of(header: Header) -> Vec<Self> {
+        let (width, height) = (header.width as usize, header.height as usize);
+        let whole = |x0, y0, dx, dy| Pass {
+            x0,
+            y0,
+            dx,
+            dy,
+            width: if width > x0 {
+                (width - x0).div_ceil(dx)
+            } else {
+                0
+            },
+            height: if height > y0 {
+                (height - y0).div_ceil(dy)
+            } else {
+                0
+            },
+        };
+        if header.interlaced {
+            ADAM7
+                .iter()
+                .map(|&(x0, y0, dx, dy)| whole(x0, y0, dx, dy))
+                .filter(|pass| pass.width > 0 && pass.height > 0)
+                .collect()
+        } else {
+            alloc::vec![whole(0, 0, 1, 1)]
+        }
+    }
+
+    fn stride(self, header: Header) -> usize {
+        (self.width * header.channels() * usize::from(header.depth)).div_ceil(8)
+    }
+}
+
+/// Filtered scanline bytes the header implies, summed over the passes.
+fn raw_len(header: Header) -> usize {
+    Pass::of(header)
+        .iter()
+        .map(|pass| pass.height * (pass.stride(header) + 1))
+        .sum()
+}
+
+pub(crate) fn decode(
+    bytes: &[u8],
+    limits: &Limits,
+    out: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
+    let mut at = 8;
+    let mut header = None;
+    let mut palette: &[u8] = &[];
+    let mut transparency: &[u8] = &[];
+    let mut compressed = Vec::new();
+    while at + 8 <= bytes.len() {
+        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        let tag = &bytes[at + 4..at + 8];
+        let body = bytes
+            .get(at + 8..)
+            .and_then(|rest| rest.get(..length as usize))
+            .ok_or(Error::Damaged)?;
+        at += 12 + length as usize;
+        match tag {
+            b"IHDR" => header = Some(parse_header(body, limits)?),
+            b"PLTE" => palette = body,
+            b"tRNS" => transparency = body,
+            b"IDAT" => compressed.extend_from_slice(body),
+            b"IEND" => break,
+            _ => {}
+        }
+    }
+    let header = header.ok_or(Error::Damaged)?;
+    if header.colour == 3 && palette.is_empty() {
+        return Err(Error::Damaged);
+    }
+    let rgba = limits.rgba_len(header.width, header.height)?;
+    let mut raw = Vec::new();
+    inflate::inflate(&compressed, raw_len(header), &mut raw)?;
+    out.clear();
+    out.try_reserve_exact(rgba).map_err(|_| Error::TooLarge)?;
+    out.resize(rgba, 0);
+    let mut cursor = 0;
+    for pass in Pass::of(header) {
+        let stride = pass.stride(header);
+        let mut above = alloc::vec![0u8; stride];
+        let mut row = alloc::vec![0u8; stride];
+        let bpp = header.bytes_per_pixel();
+        for line in 0..pass.height {
+            let kind = *raw.get(cursor).ok_or(Error::Damaged)?;
+            row.copy_from_slice(
+                raw.get(cursor + 1..cursor + 1 + stride)
+                    .ok_or(Error::Damaged)?,
+            );
+            cursor += 1 + stride;
+            filter::unfilter(kind, &mut row, &above, bpp)?;
+            for column in 0..pass.width {
+                let x = pass.x0 + column * pass.dx;
+                let y = pass.y0 + line * pass.dy;
+                let at = (y * header.width as usize + x) * 4;
+                let pixel = expand(&row, column, header, palette, transparency);
+                out[at..at + 4].copy_from_slice(&pixel);
+            }
+            mem::swap(&mut above, &mut row);
+        }
+    }
+    Ok((header.width, header.height))
+}
+
+fn parse_header(body: &[u8], limits: &Limits) -> Result<Header, Error> {
+    if body.len() < 13 {
+        return Err(Error::Damaged);
+    }
+    let header = Header {
+        width: u32::from_be_bytes([body[0], body[1], body[2], body[3]]),
+        height: u32::from_be_bytes([body[4], body[5], body[6], body[7]]),
+        depth: body[8],
+        colour: body[9],
+        interlaced: match body[12] {
+            0 => false,
+            1 => true,
+            _ => return Err(Error::Damaged),
+        },
+    };
+    if body[10] != 0 || body[11] != 0 {
+        return Err(Error::Damaged);
+    }
+    let valid = match header.colour {
+        0 => matches!(header.depth, 1 | 2 | 4 | 8 | 16),
+        3 => matches!(header.depth, 1 | 2 | 4 | 8),
+        2 | 4 | 6 => matches!(header.depth, 8 | 16),
+        _ => false,
+    };
+    if !valid {
+        return Err(Error::Damaged);
+    }
+    limits.rgba_len(header.width, header.height)?;
+    Ok(header)
+}
+
+/// The sample at `index` of an unfiltered scanline, at the image's bit depth.
+fn sample(row: &[u8], depth: u8, index: usize) -> u16 {
+    match depth {
+        16 => u16::from_be_bytes([row[2 * index], row[2 * index + 1]]),
+        8 => u16::from(row[index]),
+        _ => {
+            let per_byte = 8 / usize::from(depth);
+            let shift = 8 - usize::from(depth) * (index % per_byte + 1);
+            let mask = (1u16 << depth) - 1;
+            (u16::from(row[index / per_byte]) >> shift) & mask
+        }
+    }
+}
+
+/// An 8-bit channel from a sample. Sub-byte depths scale to the full range, 16-bit keeps the
+/// high byte.
+fn channel(value: u16, depth: u8) -> u8 {
+    match depth {
+        16 => (value >> 8) as u8,
+        8 => value as u8,
+        _ => (u32::from(value) * 255 / ((1u32 << depth) - 1)) as u8,
+    }
+}
+
+/// The RGBA8 of pixel `index` in an unfiltered scanline.
+fn expand(
+    row: &[u8],
+    index: usize,
+    header: Header,
+    palette: &[u8],
+    transparency: &[u8],
+) -> [u8; 4] {
+    let depth = header.depth;
+    let key = |at: usize| {
+        transparency
+            .get(at..at + 2)
+            .map(|k| u16::from_be_bytes([k[0], k[1]]))
+    };
+    let at = index * header.channels();
+    let s = |offset: usize| sample(row, depth, at + offset);
+    match header.colour {
+        0 => {
+            let value = s(0);
+            let alpha = if key(0) == Some(value) { 0 } else { 255 };
+            let grey = channel(value, depth);
+            [grey, grey, grey, alpha]
+        }
+        2 => {
+            let (r, g, b) = (s(0), s(1), s(2));
+            let keyed = key(0) == Some(r) && key(2) == Some(g) && key(4) == Some(b);
+            [
+                channel(r, depth),
+                channel(g, depth),
+                channel(b, depth),
+                if keyed { 0 } else { 255 },
+            ]
+        }
+        3 => {
+            let entry = usize::from(s(0));
+            let alpha = transparency.get(entry).copied().unwrap_or(255);
+            match palette.get(entry * 3..entry * 3 + 3) {
+                Some(rgb) => [rgb[0], rgb[1], rgb[2], alpha],
+                None => [0, 0, 0, alpha],
+            }
+        }
+        4 => {
+            let grey = channel(s(0), depth);
+            [grey, grey, grey, channel(s(1), depth)]
+        }
+        _ => [
+            channel(s(0), depth),
+            channel(s(1), depth),
+            channel(s(2), depth),
+            channel(s(3), depth),
+        ],
+    }
+}
