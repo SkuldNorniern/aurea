@@ -13,3 +13,7 @@ categories = ["multimedia::images", "no-std"]
 workspace = true
 
 [dependencies]
+
+[[bench]]
+name = "decode"
+harness = false
