@@ -37,7 +37,10 @@ pub(crate) fn over_const(pixels: &mut [u32], rgb: u32, alpha: u8) {
     x86::over_const(pixels, rgb, alpha);
     #[cfg(target_arch = "aarch64")]
     aarch64::over_const(pixels, rgb, alpha);
-    #[cfg(not(any(all(target_arch = "x86_64", target_feature = "sse2"), target_arch = "aarch64")))]
+    #[cfg(not(any(
+        all(target_arch = "x86_64", target_feature = "sse2"),
+        target_arch = "aarch64"
+    )))]
     {
         for p in pixels {
             *p = over_scalar(*p, rgb, u32::from(alpha));
