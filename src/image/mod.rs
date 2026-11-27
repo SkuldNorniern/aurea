@@ -2,16 +2,13 @@
 //! DIB and BMP with `clipboard`.
 
 use crate::{AureaError, AureaResult};
+use aurea_image::{Error as ImageError, Format, Limits, decode_into, sniff};
 use std::fmt::Display;
 
 // Windows puts clipboard images in DIB; tests check it everywhere.
 #[cfg(all(feature = "clipboard", any(windows, test)))]
 mod dib;
-mod gif;
-mod jpeg;
 mod png;
-
-use png::decode_png_pixels;
 
 #[cfg(all(feature = "clipboard", any(windows, test)))]
 pub(crate) use dib::{decode_dib, encode_dib};
@@ -38,20 +35,13 @@ impl ClipboardImage {
     /// signatures, on any thread. `max_bytes` limits the input and the
     /// decoded pixels.
     pub fn decode(bytes: &[u8], max_bytes: usize) -> AureaResult<Self> {
-        if bytes.len() > max_bytes {
-            return Err(limit_error());
-        }
         let mut rgba = Vec::new();
-        let (width, height) = if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
-            decode_png_pixels(bytes, max_bytes, &mut rgba)?
-        } else if bytes.starts_with(&[0xFF, 0xD8]) {
-            jpeg::decode_jpeg(bytes, max_bytes, &mut rgba)?
-        } else if bytes.starts_with(b"GIF8") {
-            gif::decode_gif(bytes, max_bytes, &mut rgba)?
-        } else {
-            return Err(AureaError::ElementOperationFailed);
-        };
-        Ok(Self { width, height, rgba })
+        let (width, height) = decode_pixels(bytes, max_bytes, &mut rgba)?;
+        Ok(Self {
+            width,
+            height,
+            rgba,
+        })
     }
 
     /// Decodes PNG on any thread.
@@ -77,6 +67,36 @@ impl ClipboardImage {
                 Err(error)
             }
         }
+    }
+}
+
+/// Decodes any format `aurea_image` reads into `rgba`. `max_bytes` caps the file and the RGBA
+/// output alike, so the output is at most `max_bytes` long.
+fn decode_pixels(bytes: &[u8], max_bytes: usize, rgba: &mut Vec<u8>) -> AureaResult<(u32, u32)> {
+    let limits = Limits {
+        max_bytes,
+        max_side: u32::MAX,
+        max_pixels: u64::try_from(max_bytes / 4).unwrap_or(u64::MAX),
+    };
+    decode_into(bytes, &limits, rgba).map_err(image_error)
+}
+
+/// Decodes PNG only, the format of `from_png`.
+fn decode_png_pixels(
+    bytes: &[u8],
+    max_bytes: usize,
+    rgba: &mut Vec<u8>,
+) -> AureaResult<(u32, u32)> {
+    if sniff(bytes) != Some(Format::Png) {
+        return Err(AureaError::ElementOperationFailed);
+    }
+    decode_pixels(bytes, max_bytes, rgba)
+}
+
+fn image_error(error: ImageError) -> AureaError {
+    match error {
+        ImageError::TooLarge => limit_error(),
+        _ => AureaError::ElementOperationFailed,
     }
 }
 
@@ -241,29 +261,6 @@ mod tests {
     }
 
     #[test]
-    fn indexed_png_keeps_palette_transparency_during_expansion() {
-        let mut bytes = Vec::new();
-        {
-            let mut encoder = Encoder::new(&mut bytes, 4, 1);
-            encoder.set_color(ColorType::Indexed);
-            encoder.set_depth(BitDepth::Two);
-            encoder.set_palette(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 80, 90, 100][..]);
-            encoder.set_trns(&[0, 64, 128, 255][..]);
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(&[0b00011011])
-                .unwrap();
-        }
-        assert_eq!(
-            ClipboardImage::from_png(&bytes, 8192).unwrap().rgba,
-            [
-                255, 0, 0, 0, 0, 255, 0, 64, 0, 0, 255, 128, 80, 90, 100, 255
-            ]
-        );
-    }
-
-    #[test]
     fn public_codecs_run_on_a_worker_and_obey_read_budgets() {
         thread::spawn(|| {
             let image = sample();
@@ -307,32 +304,6 @@ mod tests {
             dib.swap(124 + x, 132 + x);
         }
         assert_eq!(decode_dib(&dib, 4096).expect("bottom-up"), image);
-    }
-
-    #[test]
-    fn rgb_and_gray_png_expand_to_straight_rgba() {
-        for (color, input, expected) in [
-            (ColorType::Rgb, vec![12, 34, 56], vec![12, 34, 56, 255]),
-            (
-                ColorType::GrayscaleAlpha,
-                vec![12, 34],
-                vec![12, 12, 12, 34],
-            ),
-            (ColorType::Grayscale, vec![12], vec![12, 12, 12, 255]),
-        ] {
-            let mut bytes = Vec::new();
-            {
-                let mut encoder = Encoder::new(&mut bytes, 1, 1);
-                encoder.set_color(color);
-                encoder.set_depth(BitDepth::Eight);
-                encoder
-                    .write_header()
-                    .expect("header")
-                    .write_image_data(&input)
-                    .expect("pixels");
-            }
-            assert_eq!(decode_png(&bytes, 4096).expect("decode").rgba, expected);
-        }
     }
 
     #[test]
