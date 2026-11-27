@@ -76,6 +76,7 @@ fn decode_pixels(bytes: &[u8], max_bytes: usize, rgba: &mut Vec<u8>) -> AureaRes
         max_bytes,
         max_side: u32::MAX,
         max_pixels: u64::try_from(max_bytes / 4).unwrap_or(u64::MAX),
+        ..Limits::default()
     };
     decode_into(bytes, &limits, rgba).map_err(image_error)
 }

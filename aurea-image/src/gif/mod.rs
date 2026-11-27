@@ -60,6 +60,12 @@ pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animatio
     let mut canvas = Vec::new();
     let mut frames = Vec::new();
     walk(bytes, limits, &mut canvas, |pixels, delay_ms| {
+        if frames.len() == limits.max_frames {
+            return Err(Error::TooManyFrames);
+        }
+        if pixels.len().saturating_mul(frames.len() + 1) > limits.max_total_bytes {
+            return Err(Error::TooLarge);
+        }
         frames.push(Frame {
             image: Image {
                 width: width as u32,
@@ -450,6 +456,45 @@ mod tests {
         let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
         assert_eq!(animation.frames[1].image.pixels, rgba(&[GREEN, GREEN]));
         assert_eq!(animation.frames[2].image.pixels, rgba(&[RED, BLUE]));
+    }
+
+    #[test]
+    fn frame_count_over_limit_is_refused() {
+        let mut gif = header(1, 1);
+        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
+        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[2])));
+        let gif = finish(gif);
+        let at_limit = Limits {
+            max_frames: 2,
+            ..Limits::default()
+        };
+        let over = Limits {
+            max_frames: 1,
+            ..Limits::default()
+        };
+        assert!(decode_animation(&gif, &at_limit).is_ok());
+        assert_eq!(
+            decode_animation(&gif, &over).err(),
+            Some(Error::TooManyFrames)
+        );
+    }
+
+    #[test]
+    fn total_frame_bytes_over_limit_is_refused() {
+        let mut gif = header(2, 1);
+        gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[1, 1])));
+        gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[2, 2])));
+        let gif = finish(gif);
+        let at_limit = Limits {
+            max_total_bytes: 16,
+            ..Limits::default()
+        };
+        let over = Limits {
+            max_total_bytes: 15,
+            ..Limits::default()
+        };
+        assert!(decode_animation(&gif, &at_limit).is_ok());
+        assert_eq!(decode_animation(&gif, &over).err(), Some(Error::TooLarge));
     }
 
     #[test]

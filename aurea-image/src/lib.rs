@@ -17,7 +17,8 @@ mod png;
 use alloc::vec::Vec;
 
 /// Caps applied before an image is decoded. The default is the wallpaper budget: 32 MiB of file,
-/// 16384 pixels a side, and 16384 x 16384 pixels of RGBA8 (1 GiB) in all.
+/// 16384 pixels a side, and 16384 x 16384 pixels of RGBA8 (1 GiB) in all. An animation may also
+/// hold 4096 frames and 1 GiB of RGBA8 across them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Longest encoded file accepted, in bytes.
@@ -26,6 +27,10 @@ pub struct Limits {
     pub max_side: u32,
     /// Largest width times height accepted. The RGBA8 output is four bytes per pixel.
     pub max_pixels: u64,
+    /// Most frames an animation may hold.
+    pub max_frames: usize,
+    /// Most RGBA8 bytes an animation may hold across all its frames.
+    pub max_total_bytes: usize,
 }
 
 impl Default for Limits {
@@ -34,6 +39,8 @@ impl Default for Limits {
             max_bytes: 32 * 1024 * 1024,
             max_side: 16_384,
             max_pixels: 16_384 * 16_384,
+            max_frames: 4096,
+            max_total_bytes: 1024 * 1024 * 1024,
         }
     }
 }
@@ -60,6 +67,8 @@ impl Limits {
 pub enum Error {
     /// Larger than the [`Limits`] allow, or its pixels could not be allocated.
     TooLarge,
+    /// An animation with more frames than [`Limits::max_frames`] allows.
+    TooManyFrames,
     /// Not a PNG, JPEG or GIF file.
     NotAnImage,
     /// A valid image in a feature this decoder does not read, such as arithmetic-coded JPEG.
