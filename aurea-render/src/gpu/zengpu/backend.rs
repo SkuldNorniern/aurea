@@ -34,12 +34,12 @@ use crate::gpu::batch::{
     BackdropDraw, BackdropStep, DrawRef, RectInstance, ShapeInstance, valid_rgba_image,
 };
 use crate::gpu::{FramePlan, Gpu2dBackend, Gpu2dRenderer, PixelFormat};
-use crate::image::area_downsample;
 use crate::memory::smaller_buffer;
 use crate::renderer::FrameOutcome;
 use crate::surface::pixel_size;
 use crate::types::{GpuTexture, Image, Sampling};
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::image::downsample::area_downsample;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
 use super::buffer::GrowableBuffer;
