@@ -8,6 +8,7 @@ extern crate alloc;
 /// Geometry.
 pub mod clip;
 pub mod geometry;
+pub mod image;
 /// Float functions over `libm`.
 pub mod math;
 /// Clamped float-to-integer conversions.
