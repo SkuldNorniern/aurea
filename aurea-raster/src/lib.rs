@@ -2,6 +2,7 @@
 //! draws them into caller-owned buffers. The crate does not allocate pixel storage or threads.
 
 #![no_std]
+#![deny(unsafe_code)]
 
 extern crate alloc;
 
@@ -12,6 +13,7 @@ pub mod image;
 /// Float functions over `libm`.
 pub mod math;
 /// Clamped float-to-integer conversions.
+#[allow(unsafe_code)]
 pub mod numeric;
 /// Paint.
 pub mod paint;

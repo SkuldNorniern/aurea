@@ -7,6 +7,7 @@ use crate::math::sqrt;
 use crate::numeric::f32_to_u32_clamped;
 use crate::numeric::f32_to_usize_clamped;
 use crate::paint::BlendMode;
+use crate::raster::simd;
 
 /// The space a blend mixes channel values in. `Srgb` mixes the stored sRGB values directly, the
 /// way the surface is encoded; `Linear` decodes them to linear light, mixes, and encodes again.
@@ -146,6 +147,9 @@ impl ConstSrc {
     /// Composite this source at a per-pixel alpha, in `0..=255`.
     #[inline]
     pub fn over_at_alpha(self, dst: u32, alpha: u32) -> u32 {
+        if self.space == BlendSpace::Srgb {
+            return simd::over_scalar(dst, self.rgb, alpha);
+        }
         if alpha == 0 {
             return dst;
         }
@@ -156,14 +160,6 @@ impl ConstSrc {
         let out_a = alpha + ((255 - alpha) * da) / 255;
         if out_a == 0 {
             return 0;
-        }
-        if self.space == BlendSpace::Srgb {
-            let mix =
-                |src: u32, dst: u8| (src * alpha + u32::from(dst) * (255 - alpha) + 127) / 255;
-            let out_r = mix(sr(self.rgb), dr8(dst));
-            let out_g = mix(sg(self.rgb), dg8(dst));
-            let out_b = mix(sb(self.rgb), db8(dst));
-            return (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b;
         }
         let cov = if da == 255 {
             alpha as f32 / 255.0
@@ -190,6 +186,11 @@ impl ConstSrc {
     /// [`Self::over_span`] at a per-span alpha, in `0..=255`.
     #[inline]
     pub fn over_span_at_alpha(self, pixels: &mut [u32], alpha: u32) {
+        if self.space == BlendSpace::Srgb && pixels.len() >= simd::MIN_SPAN {
+            let alpha = u8::try_from(alpha.min(255)).unwrap_or(u8::MAX);
+            simd::over_const(pixels, self.rgb, alpha);
+            return;
+        }
         let Some(&first) = pixels.first() else {
             return;
         };

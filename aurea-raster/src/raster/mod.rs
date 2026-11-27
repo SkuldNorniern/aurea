@@ -12,4 +12,5 @@ pub mod pixel;
 pub mod rect;
 pub mod round_rect;
 pub mod sample;
+mod simd;
 pub mod stroke;
