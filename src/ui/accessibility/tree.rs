@@ -8,7 +8,12 @@ use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "android", test))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "android",
+    test
+))]
 use accesskit::Affine;
 use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, Rect as Bounds,
