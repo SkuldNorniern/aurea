@@ -9,7 +9,6 @@ use aurea_foundation::{AureaError, AureaResult};
 use super::counters::{CommandKind, Tally};
 use super::damage::{is_known_bounds, should_render_item, uncovered_runs};
 use super::pool;
-use super::raster::fill::PathScratch;
 use super::raster::image::ImageScratch;
 use super::raster::mask;
 use crate::scene::command::DrawCommand;
@@ -17,6 +16,7 @@ use crate::scene::display_list::DisplayItem;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::raster::band::Band;
+use aurea_raster::raster::fill::PathScratch;
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
 

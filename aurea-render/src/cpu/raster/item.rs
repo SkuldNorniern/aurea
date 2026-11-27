@@ -1,6 +1,5 @@
 //! One display item: the command to the shape that draws it.
 
-use crate::cpu::raster::fill::{self, PathScratch};
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::raster::{effect, glyph, gradient, image};
 use crate::cpu::stroke;
@@ -15,6 +14,7 @@ use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::circle;
+use aurea_raster::raster::fill::{self, PathScratch};
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
 use aurea_raster::raster::round_rect;

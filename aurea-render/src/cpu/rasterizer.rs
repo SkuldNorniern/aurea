@@ -6,7 +6,6 @@ use crate::cpu::damage::{
     FrameDamage, is_known_bounds, mark_occluded, resolve_frame_damage, union_rect,
 };
 use crate::cpu::raster::effect;
-use crate::cpu::raster::fill::PathScratch;
 use crate::cpu::raster::gradient;
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::tiles::{
@@ -23,6 +22,7 @@ use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
+use aurea_raster::raster::fill::PathScratch;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 use std::{mem, thread};

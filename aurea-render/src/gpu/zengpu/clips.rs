@@ -10,13 +10,13 @@ use zengpu::{
     SubmissionStatus, TexDim, TextureDesc, TextureHandle, TextureUsage,
 };
 
-use crate::cpu::path::{Edge, tessellate_path_into};
 use crate::gpu::FramePlan;
 use aurea_raster::geometry::path::FillRule;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::raster::path::{Edge, tessellate_path_into};
 
 const CACHE_BYTES: u64 = 32 << 20;
 const CACHE_MASKS: usize = 256;
