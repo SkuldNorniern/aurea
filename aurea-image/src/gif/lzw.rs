@@ -1,6 +1,3 @@
-//! Variable-width LZW as GIF uses it: codes start at `min_code + 1` bits and the table resets on
-//! the clear code, with entries built from the previous code and the first byte of the current one.
-
 use crate::Error;
 use alloc::vec::Vec;
 

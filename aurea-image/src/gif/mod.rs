@@ -1,5 +1,3 @@
-//! GIF: every frame composed onto a transparent canvas of the logical screen size, with local or
-//! global colour tables, transparency, interlacing and per-frame delays.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -25,7 +23,6 @@ fn screen(bytes: &[u8]) -> Result<(usize, usize), Error> {
     Ok((le16(bytes, 6)?, le16(bytes, 8)?))
 }
 
-/// What the graphic control extension before a frame says about it.
 #[derive(Clone, Copy, Default)]
 struct Control {
     delay_ms: u32,
@@ -33,7 +30,6 @@ struct Control {
     disposal: u8,
 }
 
-/// Where a frame sits on the canvas and how its rows are stored.
 #[derive(Clone, Copy)]
 struct Placement {
     left: usize,
@@ -43,7 +39,6 @@ struct Placement {
     interlaced: bool,
 }
 
-/// Decodes the first frame of `bytes` into `rgba`.
 pub(crate) fn decode(
     bytes: &[u8],
     limits: &Limits,
@@ -54,7 +49,6 @@ pub(crate) fn decode(
     Ok((width as u32, height as u32))
 }
 
-/// Decodes every frame of `bytes`, each as a full canvas with its delay.
 pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
     let (width, height) = screen(bytes)?;
     let mut canvas = Vec::new();
@@ -79,8 +73,6 @@ pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animatio
     Ok(Animation { frames, loop_count })
 }
 
-/// Composes frames into `canvas` in order and hands each composed canvas to `on_frame` with its
-/// delay, until `on_frame` returns `false` or the trailer is reached.
 #[allow(clippy::cognitive_complexity)]
 fn walk(
     bytes: &[u8],
@@ -197,8 +189,6 @@ fn walk(
     }
 }
 
-/// Paints one frame's opaque pixels over `canvas`. Transparent indices and indices missing from
-/// the colour table leave the canvas as it was.
 fn draw(
     canvas: &mut [u8],
     (width, height): (usize, usize),
@@ -233,9 +223,6 @@ fn draw(
     }
 }
 
-/// Applies a frame's disposal method once the frame has been shown. Methods 0 and 1 keep the
-/// canvas, 2 clears the frame's area to transparent, 3 restores the canvas from before the frame.
-/// Methods 4 to 7 are undefined and keep the canvas.
 fn dispose(
     canvas: &mut [u8],
     (width, height): (usize, usize),
@@ -256,7 +243,6 @@ fn dispose(
     }
 }
 
-/// Canvas rows in the order a frame stores them: top to bottom, or in the four interlace passes.
 fn row_order(height: usize, interlaced: bool) -> impl Iterator<Item = usize> {
     let passes: &'static [(usize, usize)] = if interlaced {
         &PROGRESSIVE
@@ -290,7 +276,6 @@ mod tests {
     const BLUE: [u8; 4] = [0, 0, 255, 255];
     const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
-    /// Packs `(code, width)` pairs least significant bit first, as GIF sub-blocks carry them.
     fn lzw_bytes(codes: &[(u16, u8)]) -> Vec<u8> {
         let (mut out, mut buffer, mut bits) = (Vec::new(), 0u32, 0u32);
         for &(code, width) in codes {
@@ -308,8 +293,6 @@ mod tests {
         out
     }
 
-    /// Two-colour-index LZW stream for `indices` at a minimum code size of two: a clear code, one
-    /// code per index, then end. Table growth never reaches the width of the end code.
     fn lzw_literal(indices: &[u8]) -> Vec<u8> {
         let mut codes = vec![(4u16, 3u8)];
         codes.extend(indices.iter().map(|&i| (u16::from(i), 3u8)));
@@ -332,7 +315,6 @@ mod tests {
         vec![0x21, 0xF9, 4, packed, lo, hi, transparent.unwrap_or(0), 0]
     }
 
-    /// An image descriptor with `packed` flags; `local` is written only when the flags ask for it.
     fn image(geometry: [u16; 4], packed: u8, local: &[u8], data: &[u8]) -> Vec<u8> {
         let mut out = vec![0x2C];
         for v in geometry {
