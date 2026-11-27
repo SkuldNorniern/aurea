@@ -122,9 +122,10 @@ mod tests {
 
     use crate::cpu::raster::fill::PathScratch;
     use crate::cpu::raster::image::ImageScratch;
-    use crate::cpu::raster::{item, rect};
+    use crate::cpu::raster::item;
     use aurea_raster::clip::ClipBox;
     use aurea_raster::raster::band::Band;
+    use aurea_raster::raster::rect;
 
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};

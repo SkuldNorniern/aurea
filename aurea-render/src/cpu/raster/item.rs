@@ -2,7 +2,7 @@
 
 use crate::cpu::raster::fill::{self, PathScratch};
 use crate::cpu::raster::image::ImageScratch;
-use crate::cpu::raster::{circle, effect, glyph, gradient, image, rect, round_rect};
+use crate::cpu::raster::{effect, glyph, gradient, image};
 use crate::cpu::stroke;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
@@ -14,7 +14,10 @@ use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::raster::band::Band;
+use aurea_raster::raster::circle;
 use aurea_raster::raster::pixel;
+use aurea_raster::raster::rect;
+use aurea_raster::raster::round_rect;
 use std::mem;
 
 #[allow(clippy::too_many_arguments)]
