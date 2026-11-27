@@ -7,4 +7,3 @@ pub(crate) mod glyph;
 pub(crate) mod image;
 pub(crate) mod item;
 pub(crate) mod mask;
-pub(crate) mod sample;

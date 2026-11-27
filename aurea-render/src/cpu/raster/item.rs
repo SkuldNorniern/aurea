@@ -1,8 +1,9 @@
 //! One display item: the command to the shape that draws it.
 
+use crate::cpu::raster::effect;
 use crate::cpu::raster::image::ImageScratch;
-use crate::cpu::raster::{effect, glyph, image};
 use crate::scene::command::DrawCommand;
+use crate::scene::command::quad_bounds;
 use crate::scene::display_list::DisplayItem;
 use aurea_foundation::AureaResult;
 use aurea_raster::clip::ClipBox;
@@ -14,7 +15,9 @@ use aurea_raster::paint::PaintStyle;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::circle;
 use aurea_raster::raster::fill::{self, PathScratch};
+use aurea_raster::raster::glyph;
 use aurea_raster::raster::gradient;
+use aurea_raster::raster::image;
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
 use aurea_raster::raster::round_rect;
@@ -135,11 +138,12 @@ pub(crate) fn render(
                 image,
                 *src,
                 *quad,
+                quad_bounds(quad),
                 *sampling,
                 item.blend_mode,
                 alpha,
                 buf,
-                scratch_row,
+                &mut scratch_row.draw,
                 true,
                 bw,
                 clip,
@@ -155,7 +159,7 @@ pub(crate) fn render(
                 item.blend_mode,
                 alpha,
                 buf,
-                scratch_row,
+                &mut scratch_row.draw,
                 bw,
                 clip,
             );
@@ -169,7 +173,7 @@ pub(crate) fn render(
                 item.blend_mode,
                 alpha,
                 buf,
-                scratch_row,
+                &mut scratch_row.draw,
                 bw,
                 clip,
             );
