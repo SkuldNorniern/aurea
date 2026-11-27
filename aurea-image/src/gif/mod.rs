@@ -59,7 +59,7 @@ pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animatio
     let (width, height) = screen(bytes)?;
     let mut canvas = Vec::new();
     let mut frames = Vec::new();
-    walk(bytes, limits, &mut canvas, |pixels, delay_ms| {
+    let loop_count = walk(bytes, limits, &mut canvas, |pixels, delay_ms| {
         if frames.len() == limits.max_frames {
             return Err(Error::TooManyFrames);
         }
@@ -76,7 +76,7 @@ pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animatio
         });
         Ok(true)
     })?;
-    Ok(Animation { frames })
+    Ok(Animation { frames, loop_count })
 }
 
 /// Composes frames into `canvas` in order and hands each composed canvas to `on_frame` with its
@@ -87,7 +87,7 @@ fn walk(
     limits: &Limits,
     canvas: &mut Vec<u8>,
     mut on_frame: impl FnMut(&[u8], u32) -> Result<bool, Error>,
-) -> Result<(), Error> {
+) -> Result<Option<u16>, Error> {
     let (width, height) = screen(bytes)?;
     let count = limits.rgba_len(width as u32, height as u32)?;
     let flags = *bytes.get(10).ok_or(Error::Damaged)?;
@@ -106,10 +106,21 @@ fn walk(
     let mut control = Control::default();
     let mut delivered = false;
     let mut saved = Vec::new();
+    let mut loop_count = None;
     loop {
         match *bytes.get(at).ok_or(Error::Damaged)? {
             0x21 => {
                 let label = *bytes.get(at + 1).ok_or(Error::Damaged)?;
+                let identity = bytes.get(at + 3..at + 14);
+                let netscape = identity == Some(b"NETSCAPE2.0".as_slice())
+                    || identity == Some(b"ANIMEXTS1.0".as_slice());
+                if let Some(&[low, high]) = bytes.get(at + 16..at + 18)
+                    && label == 0xFF
+                    && netscape
+                    && bytes.get(at + 14..at + 16) == Some(&[3, 1][..])
+                {
+                    loop_count = Some(u16::from_le_bytes([low, high]));
+                }
                 if label == 0xF9 && bytes.get(at + 2).copied() == Some(4) {
                     let packed = *bytes.get(at + 3).ok_or(Error::Damaged)?;
                     control.delay_ms = le16(bytes, at + 4)? as u32 * 10;
@@ -175,12 +186,12 @@ fn walk(
                 );
                 delivered = true;
                 if !on_frame(canvas, control.delay_ms)? {
-                    return Ok(());
+                    return Ok(loop_count);
                 }
                 dispose(canvas, (width, height), place, control.disposal, &saved);
                 control = Control::default();
             }
-            0x3B if delivered => return Ok(()),
+            0x3B if delivered => return Ok(loop_count),
             _ => return Err(Error::Damaged),
         }
     }
@@ -495,6 +506,25 @@ mod tests {
         };
         assert!(decode_animation(&gif, &at_limit).is_ok());
         assert_eq!(decode_animation(&gif, &over).err(), Some(Error::TooLarge));
+    }
+
+    #[test]
+    fn netscape_block_sets_the_loop_count() {
+        let mut gif = header(1, 1);
+        gif.extend_from_slice(&[0x21, 0xFF, 11]);
+        gif.extend_from_slice(b"NETSCAPE2.0");
+        gif.extend_from_slice(&[3, 1, 3, 0, 0]);
+        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
+        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
+        assert_eq!(animation.loop_count, Some(3));
+    }
+
+    #[test]
+    fn a_gif_without_a_netscape_block_has_no_loop_count() {
+        let mut gif = header(1, 1);
+        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
+        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
+        assert_eq!(animation.loop_count, None);
     }
 
     #[test]

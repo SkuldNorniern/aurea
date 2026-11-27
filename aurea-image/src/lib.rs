@@ -102,6 +102,9 @@ pub struct Frame {
 pub struct Animation {
     /// Frames in display order. A still image is one frame with a delay of zero.
     pub frames: Vec<Frame>,
+    /// Times the animation repeats after its first play, from the NETSCAPE2.0 extension. `Some(0)`
+    /// loops forever; `None` means the file names no count and plays once.
+    pub loop_count: Option<u16>,
 }
 
 /// The encoding of a file, told apart by its leading bytes.
@@ -177,6 +180,7 @@ pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Erro
                 image: decode(bytes, limits)?,
                 delay_ms: 0,
             }],
+            loop_count: None,
         }),
     }
 }
