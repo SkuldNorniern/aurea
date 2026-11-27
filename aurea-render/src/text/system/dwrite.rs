@@ -1,7 +1,7 @@
 //! The parts of DirectWrite text needs, over its COM interfaces.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsString, c_void};
 use std::iter::once;
 use std::mem::zeroed;
 use std::ops::Deref;
@@ -13,24 +13,15 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use aurea_foundation::lock;
-use winapi::Interface;
-use winapi::ctypes::c_void;
-use winapi::shared::guiddef::{IsEqualGUID, REFIID};
-use winapi::shared::minwindef::{BOOL, ULONG};
-use winapi::shared::windef::RECT;
-use winapi::shared::winerror::{E_FAIL, E_NOINTERFACE, HRESULT, S_OK, SUCCEEDED};
-use winapi::um::dcommon::DWRITE_MEASURING_MODE_NATURAL;
-use winapi::um::dwrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_METRICS, DWRITE_FONT_SIMULATIONS_NONE,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_GLYPH_RUN, DWRITE_RENDERING_MODE_NATURAL, DWRITE_TEXTURE_CLEARTYPE_3x1,
-    DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteFontFace, IDWriteFontFamily,
-    IDWriteFontFile, IDWriteFontFileLoader, IDWriteFontFileLoaderVtbl, IDWriteFontFileStream,
-    IDWriteFontFileStreamVtbl, IDWriteLocalFontFileLoader,
+
+use super::dwrite_sys::{
+    AxisValue, Bool, DWriteCreateFactory, E_FAIL, E_NOINTERFACE, FACTORY_TYPE_SHARED,
+    FONT_STRETCH_NORMAL, FONT_STYLE_ITALIC, FONT_STYLE_NORMAL, FontMetrics, GlyphRun, Guid,
+    Hresult, IDWriteFactory, IDWriteFontCollection, IDWriteFontFace, IDWriteFontFace5,
+    IDWriteFontFamily, IDWriteFontFile, IDWriteFontFileLoader, IDWriteFontFileLoaderVtbl,
+    IDWriteFontFileStream, IDWriteFontFileStreamVtbl, IDWriteLocalFontFileLoader, IUnknown,
+    IUnknownVtbl, Interface, Rect, S_OK, TEXTURE_CLEARTYPE_3X1, succeeded,
 };
-use winapi::um::dwrite_3::{DWRITE_FONT_AXIS_VALUE, IDWriteFontFace5};
-use winapi::um::unknwnbase::{IUnknown, IUnknownVtbl};
-use winapi::um::winnt::WCHAR;
 
 use crate::text::glyph::FontBytes;
 use crate::text::platform::SubpixelGlyph;
@@ -46,9 +37,9 @@ unsafe impl<T> Sync for Com<T> {}
 
 impl<T> Com<T> {
     /// The object `call` writes out, when it succeeds.
-    fn created(call: impl FnOnce(*mut *mut T) -> HRESULT) -> Option<Self> {
+    fn created(call: impl FnOnce(*mut *mut T) -> Hresult) -> Option<Self> {
         let mut out = null_mut();
-        if !SUCCEEDED(call(&raw mut out)) {
+        if !succeeded(call(&raw mut out)) {
             return None;
         }
         NonNull::new(out).map(Self)
@@ -67,7 +58,7 @@ impl<T> Com<T> {
     fn cast<U: Interface>(&self) -> Option<Com<U>> {
         Com::created(|out: *mut *mut U| {
             // SAFETY: `out` receives a reference of the asked type.
-            unsafe { self.unknown().QueryInterface(&U::uuidof(), out.cast()) }
+            unsafe { self.unknown().query_interface(&U::IID, out.cast()) }
         })
     }
 }
@@ -84,7 +75,7 @@ impl<T> Deref for Com<T> {
 impl<T> Clone for Com<T> {
     fn clone(&self) -> Self {
         // SAFETY: the object is alive; this adds the reference the clone releases.
-        unsafe { self.unknown().AddRef() };
+        unsafe { self.unknown().add_ref() };
         Self(self.0)
     }
 }
@@ -92,7 +83,7 @@ impl<T> Clone for Com<T> {
 impl<T> Drop for Com<T> {
     fn drop(&mut self) {
         // SAFETY: gives back the reference this holds.
-        unsafe { self.unknown().Release() };
+        unsafe { self.unknown().release() };
     }
 }
 
@@ -103,18 +94,14 @@ fn factory() -> Option<&'static Com<IDWriteFactory>> {
             Com::created(|out: *mut *mut IDWriteFactory| {
                 // SAFETY: `out` receives a reference of the asked type.
                 unsafe {
-                    DWriteCreateFactory(
-                        DWRITE_FACTORY_TYPE_SHARED,
-                        &IDWriteFactory::uuidof(),
-                        out.cast(),
-                    )
+                    DWriteCreateFactory(FACTORY_TYPE_SHARED, &IDWriteFactory::IID, out.cast())
                 }
             })
         })
         .as_ref()
 }
 
-fn wide(text: &str) -> Vec<WCHAR> {
+fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(once(0)).collect()
 }
 
@@ -125,18 +112,18 @@ impl FontCollection {
     pub(super) fn system() -> Option<Self> {
         let factory = factory()?;
         // SAFETY: `out` receives a collection reference.
-        Com::created(|out| unsafe { factory.GetSystemFontCollection(out, 0) }).map(Self)
+        Com::created(|out| unsafe { factory.get_system_font_collection(out, 0) }).map(Self)
     }
 
     pub(super) fn family_by_name(&self, name: &str) -> Option<FontFamily> {
         let name = wide(name);
-        let (mut index, mut exists): (u32, BOOL) = (0, 0);
+        let (mut index, mut exists): (u32, Bool) = (0, 0);
         // SAFETY: `name` ends in a NUL and the outputs are valid.
         let found = unsafe {
             self.0
-                .FindFamilyName(name.as_ptr(), &raw mut index, &raw mut exists)
+                .find_family_name(name.as_ptr(), &raw mut index, &raw mut exists)
         };
-        if !SUCCEEDED(found) || exists == 0 {
+        if !succeeded(found) || exists == 0 {
             return None;
         }
         self.family(index)
@@ -144,13 +131,13 @@ impl FontCollection {
 
     fn family(&self, index: u32) -> Option<FontFamily> {
         // SAFETY: `out` receives a family reference.
-        Com::created(|out| unsafe { self.0.GetFontFamily(index, out) }).map(FontFamily)
+        Com::created(|out| unsafe { self.0.family(index, out) }).map(FontFamily)
     }
 
     /// Every family's name, in English when it has one.
     pub(super) fn family_names(&self) -> Vec<String> {
         // SAFETY: takes no arguments.
-        let count = unsafe { self.0.GetFontFamilyCount() };
+        let count = unsafe { self.0.family_count() };
         let mut names: Vec<String> = (0..count)
             .filter_map(|index| self.family(index)?.name())
             .collect();
@@ -167,46 +154,42 @@ impl FontFamily {
     /// The closest face to a weight and style, at normal width.
     pub(super) fn matching_face(&self, weight: u16, italic: bool) -> Option<FontFace> {
         let style = if italic {
-            DWRITE_FONT_STYLE_ITALIC
+            FONT_STYLE_ITALIC
         } else {
-            DWRITE_FONT_STYLE_NORMAL
+            FONT_STYLE_NORMAL
         };
         let font = Com::created(|out| {
             // SAFETY: `out` receives a font reference.
             unsafe {
-                self.0.GetFirstMatchingFont(
-                    u32::from(weight),
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    style,
-                    out,
-                )
+                self.0
+                    .first_matching_font(u32::from(weight), FONT_STRETCH_NORMAL, style, out)
             }
         })?;
         // SAFETY: `out` receives a face reference.
-        Com::created(|out| unsafe { font.CreateFontFace(out) }).map(FontFace)
+        Com::created(|out| unsafe { font.create_font_face(out) }).map(FontFace)
     }
 
     fn name(&self) -> Option<String> {
         // SAFETY: `out` receives a strings reference.
-        let names = Com::created(|out| unsafe { self.0.GetFamilyNames(out) })?;
+        let names = Com::created(|out| unsafe { self.0.family_names(out) })?;
         let locale = wide("en-us");
-        let (mut index, mut exists): (u32, BOOL) = (0, 0);
+        let (mut index, mut exists): (u32, Bool) = (0, 0);
         // SAFETY: `locale` ends in a NUL and the outputs are valid.
         let found =
-            unsafe { names.FindLocaleName(locale.as_ptr(), &raw mut index, &raw mut exists) };
-        if !SUCCEEDED(found) || exists == 0 {
+            unsafe { names.find_locale_name(locale.as_ptr(), &raw mut index, &raw mut exists) };
+        if !succeeded(found) || exists == 0 {
             index = 0;
         }
         let mut length = 0;
         // SAFETY: the output is valid.
-        if !SUCCEEDED(unsafe { names.GetStringLength(index, &raw mut length) }) {
+        if !succeeded(unsafe { names.string_length(index, &raw mut length) }) {
             return None;
         }
-        let mut name: Vec<WCHAR> = vec![0; length as usize + 1];
+        let mut name: Vec<u16> = vec![0; length as usize + 1];
         // SAFETY: the buffer holds `length` characters and their NUL.
-        let copied = unsafe { names.GetString(index, name.as_mut_ptr(), length + 1) };
+        let copied = unsafe { names.string(index, name.as_mut_ptr(), length + 1) };
         name.pop();
-        SUCCEEDED(copied).then(|| String::from_utf16_lossy(&name))
+        succeeded(copied).then(|| String::from_utf16_lossy(&name))
     }
 }
 
@@ -219,33 +202,24 @@ impl FontFace {
     pub(super) fn from_bytes(bytes: FontBytes, index: u32) -> Option<Self> {
         let factory = factory()?;
         let file = memory_file(factory, bytes)?;
-        let (mut supported, mut file_type, mut face_type, mut faces): (BOOL, u32, u32, u32) =
+        let (mut supported, mut file_type, mut face_type, mut faces): (Bool, u32, u32, u32) =
             (0, 0, 0, 0);
         // SAFETY: the outputs are valid.
         let analyzed = unsafe {
-            file.Analyze(
+            file.analyze(
                 &raw mut supported,
                 &raw mut file_type,
                 &raw mut face_type,
                 &raw mut faces,
             )
         };
-        if !SUCCEEDED(analyzed) || supported == 0 {
+        if !succeeded(analyzed) || supported == 0 {
             return None;
         }
         let files = [file.as_ptr()];
         Com::created(|out| {
             // SAFETY: `files` holds the one file it says, alive through the call.
-            unsafe {
-                factory.CreateFontFace(
-                    face_type,
-                    1,
-                    files.as_ptr(),
-                    index,
-                    DWRITE_FONT_SIMULATIONS_NONE,
-                    out,
-                )
-            }
+            unsafe { factory.create_font_face(face_type, 1, files.as_ptr(), index, out) }
         })
         .map(Self)
     }
@@ -254,34 +228,32 @@ impl FontFace {
     pub(super) fn varied(&self, variations: &[FontVariation]) -> Option<Self> {
         let face = self.0.cast::<IDWriteFontFace5>()?;
         // SAFETY: takes no arguments.
-        let count = unsafe { face.GetFontAxisValueCount() };
+        let count = unsafe { face.axis_value_count() };
         if count == 0 {
             return None;
         }
         // SAFETY: an axis value is plain integers and floats.
-        let mut axes: Vec<DWRITE_FONT_AXIS_VALUE> = vec![unsafe { zeroed() }; count as usize];
+        let mut axes: Vec<AxisValue> = vec![unsafe { zeroed() }; count as usize];
         // SAFETY: `axes` holds `count` values.
-        if !SUCCEEDED(unsafe { face.GetFontAxisValues(axes.as_mut_ptr(), count) }) {
+        if !succeeded(unsafe { face.axis_values(axes.as_mut_ptr(), count) }) {
             return None;
         }
         for variation in variations {
             let tag = u32::from_le_bytes(variation.tag);
-            match axes.iter_mut().find(|axis| axis.axisTag == tag) {
+            match axes.iter_mut().find(|axis| axis.tag == tag) {
                 Some(axis) => axis.value = variation.value,
-                None => axes.push(DWRITE_FONT_AXIS_VALUE {
-                    axisTag: tag,
+                None => axes.push(AxisValue {
+                    tag,
                     value: variation.value,
                 }),
             }
         }
         // SAFETY: `out` receives a resource reference.
-        let resource = Com::created(|out| unsafe { face.GetFontResource(out) })?;
+        let resource = Com::created(|out| unsafe { face.font_resource(out) })?;
         let count = u32::try_from(axes.len()).ok()?;
         let varied = Com::created(|out| {
-            // SAFETY: `axes` holds `count` values and `out` receives a face reference.
-            unsafe {
-                resource.CreateFontFace(DWRITE_FONT_SIMULATIONS_NONE, axes.as_ptr(), count, out)
-            }
+            // SAFETY: `axes` holds `count` values for the call and `out` receives a face reference.
+            unsafe { resource.create_font_face(axes.as_ptr(), count, out) }
         })?;
         varied.cast().map(Self)
     }
@@ -289,13 +261,13 @@ impl FontFace {
     /// Ascent, descent and units per em.
     pub(super) fn metrics(&self) -> (f32, f32, f32) {
         // SAFETY: the metrics are plain integers.
-        let mut metrics: DWRITE_FONT_METRICS = unsafe { zeroed() };
+        let mut metrics: FontMetrics = unsafe { zeroed() };
         // SAFETY: the output is valid.
-        unsafe { self.0.GetMetrics(&raw mut metrics) };
+        unsafe { self.0.metrics(&raw mut metrics) };
         (
             f32::from(metrics.ascent),
             f32::from(metrics.descent),
-            f32::from(metrics.designUnitsPerEm.max(1)),
+            f32::from(metrics.design_units_per_em.max(1)),
         )
     }
 
@@ -306,15 +278,15 @@ impl FontFace {
         // SAFETY: one code point in, one glyph out.
         let found = unsafe {
             self.0
-                .GetGlyphIndices(&raw const code_point, 1, &raw mut glyph)
+                .glyph_indices(&raw const code_point, 1, &raw mut glyph)
         };
-        (SUCCEEDED(found) && glyph != 0).then_some(glyph)
+        (succeeded(found) && glyph != 0).then_some(glyph)
     }
 
     /// Which face of its font file this is.
     pub(super) fn index(&self) -> u32 {
         // SAFETY: takes no arguments.
-        unsafe { self.0.GetIndex() }
+        unsafe { self.0.index() }
     }
 
     /// The font file the face comes from.
@@ -322,8 +294,8 @@ impl FontFace {
         let mut count = 1;
         let mut file = null_mut();
         // SAFETY: there is room for the one file; a face made of more fails here and has no file.
-        let found = unsafe { self.0.GetFiles(&raw mut count, &raw mut file) };
-        if !SUCCEEDED(found) {
+        let found = unsafe { self.0.files(&raw mut count, &raw mut file) };
+        if !succeeded(found) {
             return None;
         }
         NonNull::new(file).map(|file| FontFile(Com(file)))
@@ -333,38 +305,26 @@ impl FontFace {
     pub(super) fn subpixel_glyph(&self, glyph: u16, size: f32) -> Option<SubpixelGlyph> {
         let factory = factory()?;
         let glyphs = [glyph];
-        let run = DWRITE_GLYPH_RUN {
-            fontFace: self.0.as_ptr(),
-            fontEmSize: size,
-            glyphCount: 1,
-            glyphIndices: glyphs.as_ptr(),
-            glyphAdvances: null(),
-            glyphOffsets: null(),
-            isSideways: 0,
-            bidiLevel: 0,
+        let run = GlyphRun {
+            font_face: self.0.as_ptr(),
+            font_em_size: size,
+            glyph_count: 1,
+            glyph_indices: glyphs.as_ptr(),
+            glyph_advances: null(),
+            glyph_offsets: null(),
+            is_sideways: 0,
+            bidi_level: 0,
         };
         let analysis = Com::created(|out| {
             // SAFETY: `run` and the glyphs it points at outlive the call.
-            unsafe {
-                factory.CreateGlyphRunAnalysis(
-                    &raw const run,
-                    1.0,
-                    null(),
-                    DWRITE_RENDERING_MODE_NATURAL,
-                    DWRITE_MEASURING_MODE_NATURAL,
-                    0.0,
-                    0.0,
-                    out,
-                )
-            }
+            unsafe { factory.create_glyph_run_analysis(&run, out) }
         })?;
         // SAFETY: the bounds are plain integers.
-        let mut bounds: RECT = unsafe { zeroed() };
+        let mut bounds: Rect = unsafe { zeroed() };
         // SAFETY: the output is valid.
-        let measured = unsafe {
-            analysis.GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1, &raw mut bounds)
-        };
-        if !SUCCEEDED(measured) {
+        let measured =
+            unsafe { analysis.alpha_texture_bounds(TEXTURE_CLEARTYPE_3X1, &raw mut bounds) };
+        if !succeeded(measured) {
             return None;
         }
         let width = u32::try_from(bounds.right - bounds.left).unwrap_or(0);
@@ -382,14 +342,14 @@ impl FontFace {
         let mut coverage = vec![0; size as usize];
         // SAFETY: `coverage` holds the `size` bytes these bounds take in this texture type.
         let drawn = unsafe {
-            analysis.CreateAlphaTexture(
-                DWRITE_TEXTURE_CLEARTYPE_3x1,
+            analysis.alpha_texture(
+                TEXTURE_CLEARTYPE_3X1,
                 &raw const bounds,
                 coverage.as_mut_ptr(),
                 size,
             )
         };
-        SUCCEEDED(drawn).then_some(SubpixelGlyph {
+        succeeded(drawn).then_some(SubpixelGlyph {
             width,
             height,
             left: bounds.left,
@@ -406,13 +366,13 @@ impl FontFile {
     fn key(&self) -> Option<(*const c_void, u32)> {
         let (mut key, mut size) = (null(), 0);
         // SAFETY: the outputs are valid; the key lives as long as the file.
-        let found = unsafe { self.0.GetReferenceKey(&raw mut key, &raw mut size) };
-        SUCCEEDED(found).then_some((key, size))
+        let found = unsafe { self.0.reference_key(&raw mut key, &raw mut size) };
+        succeeded(found).then_some((key, size))
     }
 
     fn loader(&self) -> Option<Com<IDWriteFontFileLoader>> {
         // SAFETY: `out` receives a loader reference.
-        Com::created(|out| unsafe { self.0.GetLoader(out) })
+        Com::created(|out| unsafe { self.0.loader(out) })
     }
 
     /// Where the file is on disk, when it is on disk.
@@ -421,16 +381,15 @@ impl FontFile {
         let loader = self.loader()?.cast::<IDWriteLocalFontFileLoader>()?;
         let mut length = 0;
         // SAFETY: the key belongs to this loader and the output is valid.
-        let measured = unsafe { loader.GetFilePathLengthFromKey(key, key_size, &raw mut length) };
-        if !SUCCEEDED(measured) {
+        let measured = unsafe { loader.file_path_length(key, key_size, &raw mut length) };
+        if !succeeded(measured) {
             return None;
         }
-        let mut path: Vec<WCHAR> = vec![0; length as usize + 1];
+        let mut path: Vec<u16> = vec![0; length as usize + 1];
         // SAFETY: the buffer holds `length` characters and their NUL.
-        let copied =
-            unsafe { loader.GetFilePathFromKey(key, key_size, path.as_mut_ptr(), length + 1) };
+        let copied = unsafe { loader.file_path(key, key_size, path.as_mut_ptr(), length + 1) };
         path.pop();
-        SUCCEEDED(copied).then(|| OsString::from_wide(&path).into())
+        succeeded(copied).then(|| OsString::from_wide(&path).into())
     }
 
     /// The whole file, read where DirectWrite holds it: a file on disk stays mapped, shared with
@@ -439,17 +398,18 @@ impl FontFile {
         let (key, key_size) = self.key()?;
         let loader = self.loader()?;
         // SAFETY: the key belongs to this loader and `out` receives a stream reference.
-        let stream = Com::created(|out| unsafe { loader.CreateStreamFromKey(key, key_size, out) })?;
+        let stream =
+            Com::created(|out| unsafe { loader.create_stream_from_key(key, key_size, out) })?;
         let mut size = 0;
         // SAFETY: the output is valid.
-        if !SUCCEEDED(unsafe { stream.GetFileSize(&raw mut size) }) {
+        if !succeeded(unsafe { stream.file_size(&raw mut size) }) {
             return None;
         }
         let len = usize::try_from(size).ok()?;
         let (mut start, mut context) = (null(), null_mut());
         // SAFETY: the file holds this range and the outputs are valid.
-        let read = unsafe { stream.ReadFileFragment(&raw mut start, 0, size, &raw mut context) };
-        if !SUCCEEDED(read) || (start.is_null() && len > 0) {
+        let read = unsafe { stream.read_file_fragment(&raw mut start, 0, size, &raw mut context) };
+        if !succeeded(read) || (start.is_null() && len > 0) {
             return None;
         }
         Some(FileView {
@@ -493,7 +453,7 @@ impl AsRef<[u8]> for FileView {
 impl Drop for FileView {
     fn drop(&mut self) {
         // SAFETY: releases the fragment `view` read, once; nothing borrows it past `self`.
-        unsafe { self.stream.ReleaseFileFragment(self.context) };
+        unsafe { self.stream.release_file_fragment(self.context) };
     }
 }
 
@@ -510,7 +470,7 @@ fn memory_file(factory: &Com<IDWriteFactory>, bytes: FontBytes) -> Option<Com<ID
     let loader = from_ref(&MEMORY_LOADER).cast_mut().cast();
     let added = *LOADER_ADDED.get_or_init(|| {
         // SAFETY: the loader is static, so it outlives the factory's use of it.
-        SUCCEEDED(unsafe { factory.RegisterFontFileLoader(loader) })
+        succeeded(unsafe { factory.register_font_file_loader(loader) })
     });
     if !added {
         return None;
@@ -521,7 +481,12 @@ fn memory_file(factory: &Com<IDWriteFactory>, bytes: FontBytes) -> Option<Com<ID
     Com::created(|out| {
         // SAFETY: the key is copied by the call and the loader is registered.
         unsafe {
-            factory.CreateCustomFontFileReference((&raw const key).cast(), KEY_SIZE, loader, out)
+            factory.create_custom_font_file_reference(
+                (&raw const key).cast(),
+                KEY_SIZE,
+                loader,
+                out,
+            )
         }
     })
 }
@@ -534,42 +499,41 @@ struct MemoryLoader(IDWriteFontFileLoader);
 unsafe impl Sync for MemoryLoader {}
 
 static MEMORY_LOADER: MemoryLoader = MemoryLoader(IDWriteFontFileLoader {
-    lpVtbl: &LOADER_TABLE,
+    vtbl: &LOADER_TABLE,
 });
 
 static LOADER_TABLE: IDWriteFontFileLoaderVtbl = IDWriteFontFileLoaderVtbl {
-    parent: IUnknownVtbl {
-        QueryInterface: loader_query,
-        AddRef: static_reference,
-        Release: static_reference,
+    unknown: IUnknownVtbl {
+        query_interface: loader_query,
+        add_ref: static_reference,
+        release: static_reference,
     },
-    CreateStreamFromKey: loader_open,
+    create_stream_from_key: loader_open,
 };
 
-unsafe extern "system" fn static_reference(_: *mut IUnknown) -> ULONG {
+unsafe extern "system" fn static_reference(_: *mut c_void) -> u32 {
     1
 }
 
 unsafe extern "system" fn loader_query(
-    this: *mut IUnknown,
-    id: REFIID,
+    this: *mut c_void,
+    id: *const Guid,
     out: *mut *mut c_void,
-) -> HRESULT {
+) -> Hresult {
     // SAFETY: COM passes a valid id and output.
     unsafe {
-        let known = IsEqualGUID(&*id, &IUnknown::uuidof())
-            || IsEqualGUID(&*id, &IDWriteFontFileLoader::uuidof());
-        *out = if known { this.cast() } else { null_mut() };
+        let known = *id == IUnknown::IID || *id == IDWriteFontFileLoader::IID;
+        *out = if known { this } else { null_mut() };
         if known { S_OK } else { E_NOINTERFACE }
     }
 }
 
 unsafe extern "system" fn loader_open(
-    _: *mut IDWriteFontFileLoader,
+    _: *mut c_void,
     key: *const c_void,
     key_size: u32,
-    out: *mut *mut IDWriteFontFileStream,
-) -> HRESULT {
+    out: *mut *mut c_void,
+) -> Hresult {
     if key_size != KEY_SIZE {
         return E_FAIL;
     }
@@ -580,7 +544,7 @@ unsafe extern "system" fn loader_open(
     };
     let stream = Box::new(MemoryStream {
         base: IDWriteFontFileStream {
-            lpVtbl: &STREAM_TABLE,
+            vtbl: &STREAM_TABLE,
         },
         references: AtomicU32::new(1),
         bytes,
@@ -599,43 +563,42 @@ struct MemoryStream {
 }
 
 static STREAM_TABLE: IDWriteFontFileStreamVtbl = IDWriteFontFileStreamVtbl {
-    parent: IUnknownVtbl {
-        QueryInterface: stream_query,
-        AddRef: stream_add_reference,
-        Release: stream_release,
+    unknown: IUnknownVtbl {
+        query_interface: stream_query,
+        add_ref: stream_add_reference,
+        release: stream_release,
     },
-    ReadFileFragment: stream_read,
-    ReleaseFileFragment: stream_release_fragment,
-    GetFileSize: stream_size,
-    GetLastWriteTime: stream_write_time,
+    read_file_fragment: stream_read,
+    release_file_fragment: stream_release_fragment,
+    get_file_size: stream_size,
+    get_last_write_time: stream_write_time,
 };
 
 unsafe extern "system" fn stream_query(
-    this: *mut IUnknown,
-    id: REFIID,
+    this: *mut c_void,
+    id: *const Guid,
     out: *mut *mut c_void,
-) -> HRESULT {
+) -> Hresult {
     // SAFETY: COM passes a valid id and output, and `this` is a live stream.
     unsafe {
-        let known = IsEqualGUID(&*id, &IUnknown::uuidof())
-            || IsEqualGUID(&*id, &IDWriteFontFileStream::uuidof());
+        let known = *id == IUnknown::IID || *id == IDWriteFontFileStream::IID;
         if !known {
             *out = null_mut();
             return E_NOINTERFACE;
         }
         stream_add_reference(this);
-        *out = this.cast();
+        *out = this;
     }
     S_OK
 }
 
-unsafe extern "system" fn stream_add_reference(this: *mut IUnknown) -> ULONG {
+unsafe extern "system" fn stream_add_reference(this: *mut c_void) -> u32 {
     // SAFETY: `this` is a live stream.
     let stream = unsafe { &*this.cast::<MemoryStream>() };
     stream.references.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-unsafe extern "system" fn stream_release(this: *mut IUnknown) -> ULONG {
+unsafe extern "system" fn stream_release(this: *mut c_void) -> u32 {
     let stream = this.cast::<MemoryStream>();
     // SAFETY: `this` is a live stream.
     let left = unsafe { (*stream).references.fetch_sub(1, Ordering::AcqRel) } - 1;
@@ -647,12 +610,12 @@ unsafe extern "system" fn stream_release(this: *mut IUnknown) -> ULONG {
 }
 
 unsafe extern "system" fn stream_read(
-    this: *mut IDWriteFontFileStream,
+    this: *mut c_void,
     start: *mut *const c_void,
     offset: u64,
     size: u64,
     context: *mut *mut c_void,
-) -> HRESULT {
+) -> Hresult {
     // SAFETY: `this` is a live stream.
     let contents: &[u8] = unsafe { (*(*this.cast::<MemoryStream>()).bytes).as_ref() };
     let fragment = usize::try_from(offset).ok().zip(usize::try_from(size).ok());
@@ -674,9 +637,9 @@ unsafe extern "system" fn stream_read(
     }
 }
 
-unsafe extern "system" fn stream_release_fragment(_: *mut IDWriteFontFileStream, _: *mut c_void) {}
+unsafe extern "system" fn stream_release_fragment(_: *mut c_void, _: *mut c_void) {}
 
-unsafe extern "system" fn stream_size(this: *mut IDWriteFontFileStream, size: *mut u64) -> HRESULT {
+unsafe extern "system" fn stream_size(this: *mut c_void, size: *mut u64) -> Hresult {
     // SAFETY: `this` is a live stream and COM passes a valid output.
     unsafe {
         let contents: &[u8] = (*(*this.cast::<MemoryStream>()).bytes).as_ref();
@@ -685,10 +648,7 @@ unsafe extern "system" fn stream_size(this: *mut IDWriteFontFileStream, size: *m
     S_OK
 }
 
-unsafe extern "system" fn stream_write_time(
-    _: *mut IDWriteFontFileStream,
-    time: *mut u64,
-) -> HRESULT {
+unsafe extern "system" fn stream_write_time(_: *mut c_void, time: *mut u64) -> Hresult {
     // SAFETY: COM passes a valid output. Memory has no write time; zero says so.
     unsafe { *time = 0 };
     S_OK
@@ -704,7 +664,7 @@ mod tests {
     fn stream(bytes: &FontBytes) -> *mut MemoryStream {
         Box::into_raw(Box::new(MemoryStream {
             base: IDWriteFontFileStream {
-                lpVtbl: &STREAM_TABLE,
+                vtbl: &STREAM_TABLE,
             },
             references: AtomicU32::new(1),
             bytes: bytes.clone(),
@@ -712,7 +672,7 @@ mod tests {
     }
 
     /// `stream_read`'s result, and the bytes it gave.
-    unsafe fn read(this: *mut MemoryStream, offset: u64, size: u64) -> (HRESULT, Vec<u8>) {
+    unsafe fn read(this: *mut MemoryStream, offset: u64, size: u64) -> (Hresult, Vec<u8>) {
         let (mut start, mut context) = (null(), null_mut());
         // SAFETY: the caller's stream is live and the outputs are valid.
         unsafe {
@@ -751,7 +711,7 @@ mod tests {
     #[test]
     fn a_stream_frees_its_font_on_the_last_release() {
         let bytes: FontBytes = Arc::new(TUFFY);
-        let this = stream(&bytes).cast::<IUnknown>();
+        let this = stream(&bytes).cast::<c_void>();
         assert_eq!(Arc::strong_count(&bytes), 2);
         // SAFETY: a live stream, with each reference released once.
         let counts = unsafe {

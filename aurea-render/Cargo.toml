@@ -21,7 +21,7 @@ default = ["effects", "system-fonts"]
 effects = []
 # Installed OS fonts, looked up by family name and used as fallbacks. Off: only registered fonts
 # and the built-in one draw.
-system-fonts = ["dep:winapi"]
+system-fonts = []
 # Aurea's own GPU backend, and where accelerated work goes: ZenGPU on the
 # platform's own graphics API, Metal on macOS and Vulkan elsewhere. Opt-in.
 zengpu = ["dep:zengpu"]
@@ -50,6 +50,3 @@ wgpu = { version = "29.0.1", optional = true }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Windows: hinted ClearType glyph rasterization via DirectWrite.
-[target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", optional = true, features = ["dwrite", "dwrite_3", "dcommon", "guiddef", "minwindef", "unknwnbase", "winnt", "windef", "winerror"] }

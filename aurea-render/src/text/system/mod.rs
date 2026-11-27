@@ -6,6 +6,8 @@
 mod directwrite;
 #[cfg(all(windows, feature = "system-fonts"))]
 mod dwrite;
+#[cfg(all(windows, feature = "system-fonts"))]
+mod dwrite_sys;
 #[cfg(feature = "system-fonts")]
 mod lookup;
 #[cfg(unix)]
