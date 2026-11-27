@@ -371,8 +371,7 @@ where
             ui.ctx.restore()?;
             drawn?;
         }
-        for b in 0..dock.layout.bars.len() {
-            let bar = dock.layout.bars[b];
+        for &bar in &dock.layout.bars {
             bar_part(ui, id, bar, &style, &mut change)?;
         }
         float::show(
