@@ -1,6 +1,5 @@
 //! Circles: analytic coverage, row by row.
 
-use crate::cpu::blend::ConstSrc;
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::pixel;
@@ -10,6 +9,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
+use aurea_raster::raster::blend::ConstSrc;
 
 /// Padding, in pixels, on each outer-chord span edge so rounding never drops a pixel.
 const STROKE_SPAN_PAD: i32 = 2;

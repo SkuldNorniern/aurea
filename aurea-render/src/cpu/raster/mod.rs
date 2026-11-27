@@ -2,7 +2,6 @@
 //! analytically.
 
 pub(crate) mod band;
-pub mod blend;
 pub(crate) mod circle;
 pub mod clip;
 pub(crate) mod coverage;

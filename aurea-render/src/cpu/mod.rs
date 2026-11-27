@@ -8,7 +8,7 @@ pub mod raster;
 pub mod rasterizer;
 mod tiles;
 
-pub use raster::{blend, clip, path, stroke};
+pub use raster::{clip, path, stroke};
 
 pub use crate::recording::{
     RecordingContext, face_data, font_covers, font_metrics, glyph_coverage, glyph_ink_rows,

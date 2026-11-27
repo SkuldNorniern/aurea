@@ -1,6 +1,5 @@
 //! Images: copied, scaled, filtered and drawn through a quad.
 
-use crate::cpu::blend::blend_pixel;
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::mask::ClipScratch;
@@ -13,6 +12,7 @@ use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::numeric::f32_to_usize_clamped;
 use aurea_raster::paint::BlendMode;
+use aurea_raster::raster::blend::blend_pixel;
 
 #[derive(Default)]
 pub(crate) struct ImageScratch {

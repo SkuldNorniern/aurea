@@ -1,6 +1,5 @@
 //! One pixel at a time: colours as words, and writes that respect the clip.
 
-use crate::cpu::blend::blend_pixel;
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use aurea_raster::numeric::f32_to_u8_clamped;
@@ -8,6 +7,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::blend::blend_pixel;
 
 #[inline]
 pub(crate) fn put(

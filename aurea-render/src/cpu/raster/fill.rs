@@ -1,6 +1,5 @@
 //! Path filling with exact area coverage.
 
-use crate::cpu::blend::{ConstSrc, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::path::{Edge, tessellate_path_into};
 use crate::cpu::raster::band::Band;
@@ -11,6 +10,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::numeric::f32_to_usize_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::blend::{ConstSrc, blend_pixel};
 
 const NO_COVERAGE: f32 = 0.5 / 255.0;
 

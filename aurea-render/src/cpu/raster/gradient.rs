@@ -1,6 +1,5 @@
 //! Gradients: a 256 step table per draw, walked per row or per pixel.
 
-use crate::cpu::blend::{LinearLuts, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::pixel;
@@ -13,6 +12,7 @@ use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::gradient::GradientStop;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
+use aurea_raster::raster::blend::{LinearLuts, blend_pixel};
 use std::cell::RefCell;
 
 /// Frees this thread's ramp buffer.

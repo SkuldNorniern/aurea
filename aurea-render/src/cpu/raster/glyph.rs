@@ -1,6 +1,5 @@
 //! Glyph masks: per-channel coverage, mixed in linear light.
 
-use crate::cpu::blend::{ConstSrc, LinearLuts, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::pixel;
@@ -9,6 +8,7 @@ use aurea_raster::geometry::point::Point;
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::blend::{ConstSrc, LinearLuts, blend_pixel};
 
 #[cfg(test)]
 pub(crate) fn draw(
