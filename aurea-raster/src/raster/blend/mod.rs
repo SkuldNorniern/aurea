@@ -8,6 +8,39 @@ use crate::numeric::f32_to_u32_clamped;
 use crate::numeric::f32_to_usize_clamped;
 use crate::paint::BlendMode;
 
+/// The space a blend mixes channel values in. `Srgb` mixes the stored sRGB values directly, the
+/// way the surface is encoded; `Linear` decodes them to linear light, mixes, and encodes again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BlendSpace {
+    /// Mixes the stored sRGB values.
+    #[default]
+    Srgb,
+    /// Mixes in linear light.
+    Linear,
+}
+
+#[allow(clippy::cast_possible_truncation)]
+const IDENTITY_TO_LINEAR: [u16; 256] = {
+    let mut table = [0u16; 256];
+    let mut i = 0;
+    while i < 256 {
+        table[i] = i as u16;
+        i += 1;
+    }
+    table
+};
+
+#[allow(clippy::cast_possible_truncation)]
+const IDENTITY_TO_SRGB: [u8; 4097] = {
+    let mut table = [0u8; 4097];
+    let mut i = 0;
+    while i < 4097 {
+        table[i] = if i < 255 { i as u8 } else { 255 };
+        i += 1;
+    }
+    table
+};
+
 /// sRGB-encoded 8-bit channel value -> linear light (0.0..=1.0).
 pub fn srgb_to_linear(c: u8) -> f32 {
     SRGB_TO_LINEAR[usize::from(c)]
@@ -24,17 +57,32 @@ pub fn linear_to_srgb_u8(c: f32) -> u32 {
 /// statics per channel.
 #[derive(Clone, Copy)]
 pub struct LinearLuts {
+    space: BlendSpace,
     to_linear: &'static [u16; 256],
     to_srgb: &'static [u8; 4097],
 }
 
 impl LinearLuts {
-    /// Loads both tables.
-    pub fn get() -> Self {
-        Self {
-            to_linear: &SRGB_TO_LINEAR_12,
-            to_srgb: &LINEAR_TO_SRGB,
+    /// Loads both tables for `space`. In sRGB space the "linear" values are the stored channels.
+    pub fn get(space: BlendSpace) -> Self {
+        match space {
+            BlendSpace::Linear => Self {
+                space,
+                to_linear: &SRGB_TO_LINEAR_12,
+                to_srgb: &LINEAR_TO_SRGB,
+            },
+            BlendSpace::Srgb => Self {
+                space,
+                to_linear: &IDENTITY_TO_LINEAR,
+                to_srgb: &IDENTITY_TO_SRGB,
+            },
         }
+    }
+
+    /// The space these tables mix in.
+    #[inline]
+    pub fn space(self) -> BlendSpace {
+        self.space
     }
 
     /// `c` in linear light, `0..=4096`.
@@ -57,6 +105,7 @@ impl LinearLuts {
 /// Precomputed linear-light source channels for a constant-color span.
 #[derive(Clone, Copy)]
 pub struct ConstSrc {
+    space: BlendSpace,
     rgb: u32,
     /// Source alpha, `0..=255`.
     pub sa: u32,
@@ -77,10 +126,11 @@ pub struct ConstSrc {
 impl ConstSrc {
     /// Precomputes the channels of the packed `0xAARRGGBB` color `src`.
     #[inline]
-    pub fn new(src: u32) -> Self {
+    pub fn new(src: u32, space: BlendSpace) -> Self {
         let sa = sa(src);
         let cov = sa as f32 / 255.0;
         Self {
+            space,
             rgb: src & 0x00ff_ffff,
             sa,
             da_scale: (255 - sa) as f32 / 255.0,
@@ -106,6 +156,14 @@ impl ConstSrc {
         let out_a = alpha + ((255 - alpha) * da) / 255;
         if out_a == 0 {
             return 0;
+        }
+        if self.space == BlendSpace::Srgb {
+            let mix =
+                |src: u32, dst: u8| (src * alpha + u32::from(dst) * (255 - alpha) + 127) / 255;
+            let out_r = mix(sr(self.rgb), dr8(dst));
+            let out_g = mix(sg(self.rgb), dg8(dst));
+            let out_b = mix(sb(self.rgb), db8(dst));
+            return (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b;
         }
         let cov = if da == 255 {
             alpha as f32 / 255.0
@@ -153,9 +211,9 @@ impl ConstSrc {
 }
 
 /// Composites a source pixel onto a destination pixel using the given blend mode.
-pub fn blend_pixel(src: u32, dst: u32, mode: BlendMode) -> u32 {
+pub fn blend_pixel(src: u32, dst: u32, mode: BlendMode, space: BlendSpace) -> u32 {
     if mode == BlendMode::Normal {
-        return blend_over(src, dst);
+        return blend_over(src, dst, space);
     }
     let source_alpha = sa(src);
     let dest_alpha = da(dst);
@@ -184,7 +242,7 @@ pub fn blend_pixel(src: u32, dst: u32, mode: BlendMode) -> u32 {
 
 fn blend_opaque(src: u32, dst: u32, mode: BlendMode) -> u32 {
     match mode {
-        BlendMode::Normal => blend_over(src, dst),
+        BlendMode::Normal => blend_over(src, dst, BlendSpace::Srgb),
         BlendMode::Multiply => blend_multiply(src, dst),
         BlendMode::Screen => blend_screen(src, dst),
         BlendMode::Overlay => blend_overlay(src, dst),
@@ -242,7 +300,7 @@ fn da(dst: u32) -> u32 {
     (dst >> 24) & 0xff
 }
 
-fn blend_over(src: u32, dst: u32) -> u32 {
+fn blend_over(src: u32, dst: u32, space: BlendSpace) -> u32 {
     let sa = sa(src);
     if sa >= 255 {
         return src;
@@ -250,7 +308,7 @@ fn blend_over(src: u32, dst: u32) -> u32 {
     if sa == 0 {
         return dst;
     }
-    ConstSrc::new(src).over(dst)
+    ConstSrc::new(src, space).over(dst)
 }
 
 fn blend_multiply(src: u32, dst: u32) -> u32 {
@@ -472,6 +530,25 @@ mod tests {
     use crate::paint::BlendMode;
     use alloc::vec::Vec;
 
+    #[test]
+    fn srgb_source_over_mixes_channels_by_integer_coverage() {
+        let src = rgba(250, 10, 77, 0);
+        for alpha in [1u32, 64, 128, 200, 254] {
+            for held in [0u32, 100, 255] {
+                let dst = (held << 24) | rgba(30, 140, 220, 0);
+                let got = ConstSrc::new(src, BlendSpace::Srgb).over_at_alpha(dst, alpha);
+                let expected = if held == 0 {
+                    (alpha << 24) | (src & 0x00ff_ffff)
+                } else {
+                    let mix = |s: u32, d: u32| (s * alpha + d * (255 - alpha) + 127) / 255;
+                    let rgb = (mix(0xfa, 30) << 16) | (mix(10, 140) << 8) | mix(77, 220);
+                    ((alpha + held * (255 - alpha) / 255) << 24) | rgb
+                };
+                assert_eq!(got, expected, "alpha {alpha}, held {held}");
+            }
+        }
+    }
+
     fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
         (u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
     }
@@ -491,7 +568,7 @@ mod tests {
             rgba(255, 0, 0, 1),
             rgba(10, 250, 30, 254),
         ] {
-            let source = ConstSrc::new(src);
+            let source = ConstSrc::new(src, BlendSpace::Linear);
             for alpha in [0, 1, 77, 200, 255] {
                 let mut span = row.clone();
                 source.over_span_at_alpha(&mut span, alpha);
@@ -505,7 +582,7 @@ mod tests {
             source.over_span(&mut span);
             let each: Vec<u32> = row
                 .iter()
-                .map(|&d| blend_pixel(src, d, BlendMode::Normal))
+                .map(|&d| blend_pixel(src, d, BlendMode::Normal, BlendSpace::Linear))
                 .collect();
             assert_eq!(span, each, "src {src:08x}");
         }
@@ -532,12 +609,12 @@ mod tests {
         let dst = rgba(30, 160, 90, 96);
         for mode in MODES {
             assert_eq!(
-                blend_pixel(rgba(250, 10, 200, 0), dst, mode),
+                blend_pixel(rgba(250, 10, 200, 0), dst, mode, BlendSpace::Linear),
                 dst,
                 "{mode:?}"
             );
             assert_eq!(
-                blend_pixel(src, rgba(10, 250, 20, 0), mode),
+                blend_pixel(src, rgba(10, 250, 20, 0), mode, BlendSpace::Linear),
                 src,
                 "{mode:?}"
             );
@@ -553,6 +630,7 @@ mod tests {
                         rgba(200, 80, 20, source_alpha),
                         rgba(20, 100, 220, dest_alpha),
                         mode,
+                        BlendSpace::Linear,
                     );
                     let expected = u32::from(source_alpha)
                         + (255 - u32::from(source_alpha)) * u32::from(dest_alpha) / 255;
@@ -568,7 +646,8 @@ mod tests {
             blend_pixel(
                 rgba(255, 0, 0, 128),
                 rgba(0, 0, 255, 128),
-                BlendMode::Multiply
+                BlendMode::Multiply,
+                BlendSpace::Linear,
             ),
             rgba(85, 0, 85, 191)
         );
@@ -577,12 +656,20 @@ mod tests {
     #[test]
     fn normal_translucent_layers_preserve_straight_rgb() {
         let src = rgba(255, 0, 0, 128);
-        assert_eq!(blend_pixel(src, 0, BlendMode::Normal), src);
-        let result = blend_pixel(src, rgba(0, 0, 255, 128), BlendMode::Normal);
+        assert_eq!(
+            blend_pixel(src, 0, BlendMode::Normal, BlendSpace::Linear),
+            src
+        );
+        let result = blend_pixel(
+            src,
+            rgba(0, 0, 255, 128),
+            BlendMode::Normal,
+            BlendSpace::Linear,
+        );
         assert_eq!(result >> 24, 191);
         assert!(sr(result).abs_diff(213) <= 1, "{result:#010x}");
         assert!(sb(result).abs_diff(156) <= 1, "{result:#010x}");
-        assert_eq!(ConstSrc::new(src).over(0), src);
+        assert_eq!(ConstSrc::new(src, BlendSpace::Linear).over(0), src);
     }
 
     #[test]
@@ -598,10 +685,10 @@ mod tests {
         for (r, g, b) in [(120u8, 200u8, 255u8), (255, 0, 0), (10, 200, 40)] {
             for alpha in [1u8, 26, 64, 128, 200, 254] {
                 let src = rgba(r, g, b, alpha);
-                let hoisted = ConstSrc::new(rgba(r, g, b, 255));
+                let hoisted = ConstSrc::new(rgba(r, g, b, 255), BlendSpace::Linear);
 
                 for dst in destinations {
-                    let direct = blend_pixel(src, dst, BlendMode::Normal);
+                    let direct = blend_pixel(src, dst, BlendMode::Normal, BlendSpace::Linear);
                     let via_const = hoisted.over_at_alpha(dst, u32::from(alpha));
                     assert_eq!(
                         direct, via_const,
@@ -615,14 +702,14 @@ mod tests {
     #[test]
     fn zero_alpha_leaves_the_destination_alone() {
         let dst = rgba(30, 33, 40, 255);
-        let src = ConstSrc::new(rgba(255, 0, 0, 255));
+        let src = ConstSrc::new(rgba(255, 0, 0, 255), BlendSpace::Linear);
         assert_eq!(src.over_at_alpha(dst, 0), dst);
     }
 
     #[test]
     fn full_alpha_replaces_the_destination() {
         let dst = rgba(30, 33, 40, 255);
-        let src = ConstSrc::new(rgba(255, 0, 0, 255));
+        let src = ConstSrc::new(rgba(255, 0, 0, 255), BlendSpace::Linear);
         let out = src.over_at_alpha(dst, 255);
         assert_eq!(out >> 24, 255, "opaque result");
         assert_eq!((out >> 16) & 0xFF, 255, "the source colour");

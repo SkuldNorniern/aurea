@@ -147,7 +147,7 @@ fn fill_vertical_ramp(
     bw: u32,
     buf: &mut Band<'_>,
 ) {
-    let luts = LinearLuts::get();
+    let luts = LinearLuts::get(buf.space());
     let steps = gradient_steps(lut, luts);
     let (x0, x1) = cols;
     for cy in rows.0..rows.1 {
@@ -169,7 +169,7 @@ fn fill_horizontal_ramp(
     buf: &mut Band<'_>,
     indices: &mut Vec<usize>,
 ) {
-    let luts = LinearLuts::get();
+    let luts = LinearLuts::get(buf.space());
     let steps = gradient_steps(lut, luts);
     let (x0, x1) = cols;
     let dt_x = ramp.dx / ramp.len_sq;
@@ -204,7 +204,7 @@ fn fill_linear_general(
     bw: u32,
     buf: &mut Band<'_>,
 ) {
-    let luts = LinearLuts::get();
+    let luts = LinearLuts::get(buf.space());
     let steps = (mode == BlendMode::Normal).then(|| gradient_steps(lut, luts));
     let dt_x = ramp.dx / ramp.len_sq;
     for cy in rows.0..rows.1 {
@@ -215,7 +215,7 @@ fn fill_linear_general(
             let idx = row + cx.unsigned_abs() as usize;
             buf[idx] = match &steps {
                 Some(steps) => gradient_over(&steps[t_idx], buf[idx], luts),
-                None => blend_pixel(lut[t_idx], buf[idx], mode),
+                None => blend_pixel(lut[t_idx], buf[idx], mode, buf.space()),
             };
             t += dt_x;
         }
@@ -274,7 +274,7 @@ pub fn fill_radial(
 
     let inv_radius = 1.0 / grad.radius;
     let thresholds = radial_thresholds(inv_radius);
-    let luts = LinearLuts::get();
+    let luts = LinearLuts::get(buf.space());
     let steps = (mode == BlendMode::Normal).then(|| gradient_steps(&lut, luts));
 
     for cy in y0..y1 {
@@ -297,7 +297,7 @@ pub fn fill_radial(
             let idx = row + cx.unsigned_abs() as usize;
             buf[idx] = match &steps {
                 Some(steps) => gradient_over(&steps[step], buf[idx], luts),
-                None => blend_pixel(lut[step], buf[idx], mode),
+                None => blend_pixel(lut[step], buf[idx], mode, buf.space()),
             };
         }
     }
@@ -357,7 +357,7 @@ fn gradient_over(step: &GradientStep, dst: u32, luts: LinearLuts) -> u32 {
                 | (luts.mix(g, dg, alpha) << 8)
                 | luts.mix(b, db, alpha)
         }
-        _ => blend_pixel(step.color, dst, BlendMode::Normal),
+        _ => blend_pixel(step.color, dst, BlendMode::Normal, luts.space()),
     }
 }
 

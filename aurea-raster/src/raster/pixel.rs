@@ -24,7 +24,7 @@ pub fn put(buf: &mut Band<'_>, w: u32, clip: ClipBox, x: i32, y: i32, color: u32
         buf[idx as usize] = color;
     } else {
         let dst = buf[idx as usize];
-        buf[idx as usize] = blend_pixel(color, dst, mode);
+        buf[idx as usize] = blend_pixel(color, dst, mode, buf.space());
     }
 }
 

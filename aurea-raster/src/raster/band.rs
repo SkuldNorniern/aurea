@@ -3,11 +3,14 @@
 
 use core::ops::{Index, IndexMut, Range, RangeFrom, RangeInclusive};
 
+use crate::raster::blend::BlendSpace;
+
 /// Rows of the frame buffer from pixel `start` on, as `buf[start..start + data.len()]` of the
 /// whole one. Indexing outside them panics, as indexing past a slice does.
 pub struct Band<'a> {
     data: &'a mut [u32],
     start: usize,
+    space: BlendSpace,
 }
 
 impl<'a> Band<'a> {
@@ -16,12 +19,27 @@ impl<'a> Band<'a> {
         Self {
             data: buf,
             start: 0,
+            space: BlendSpace::Srgb,
         }
     }
 
     /// `rows`, which begin at pixel `start` of the whole buffer.
     pub fn new(rows: &'a mut [u32], start: usize) -> Self {
-        Self { data: rows, start }
+        Self {
+            data: rows,
+            start,
+            space: BlendSpace::Srgb,
+        }
+    }
+
+    /// The same rows, blended in `space`.
+    pub fn in_space(self, space: BlendSpace) -> Self {
+        Self { space, ..self }
+    }
+
+    /// The space this band blends in.
+    pub fn space(&self) -> BlendSpace {
+        self.space
     }
 
     /// One past the last pixel, in the whole buffer's numbering.

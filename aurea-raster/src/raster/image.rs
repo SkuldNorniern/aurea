@@ -461,7 +461,7 @@ fn draw_scaled(
             for (i, &c) in row.iter().enumerate() {
                 if c >> 24 != 0 {
                     let idx = start + i;
-                    buf[idx] = blend_pixel(c, buf[idx], mode);
+                    buf[idx] = blend_pixel(c, buf[idx], mode, buf.space());
                 }
             }
         }

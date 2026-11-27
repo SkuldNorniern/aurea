@@ -10,7 +10,7 @@ use crate::numeric::f32_to_usize_clamped;
 use crate::paint::BlendMode;
 use crate::paint::color::Color;
 use crate::raster::band::Band;
-use crate::raster::blend::{ConstSrc, blend_pixel};
+use crate::raster::blend::{BlendSpace, ConstSrc, blend_pixel};
 use crate::raster::path::{Edge, tessellate_path_into};
 use crate::raster::stroke::StrokeScratch;
 use alloc::vec::Vec;
@@ -41,8 +41,9 @@ pub fn fill_path(
     clip: ClipBox,
     s: &mut PathScratch,
 ) {
+    let space = buf.space();
     fill_path_with(path, buf, bw, clip, s, |area, row, rule| {
-        composite_row(area, row, rule, color, mode);
+        composite_row(area, row, rule, color, mode, space);
     });
 }
 
@@ -175,20 +176,22 @@ struct Paint {
     alpha: f32,
     solid: bool,
     mode: BlendMode,
+    space: BlendSpace,
 }
 
 impl Paint {
-    fn new(color: Color, mode: BlendMode) -> Self {
+    fn new(color: Color, mode: BlendMode, space: BlendSpace) -> Self {
         let opaque = (u32::from(color.a) << 24)
             | (u32::from(color.r) << 16)
             | (u32::from(color.g) << 8)
             | u32::from(color.b);
         Self {
-            source: ConstSrc::new(opaque),
+            source: ConstSrc::new(opaque, space),
             opaque,
             alpha: f32::from(color.a),
             solid: mode == BlendMode::Normal && color.a == 255,
             mode,
+            space,
         }
     }
 
@@ -205,7 +208,12 @@ impl Paint {
         if self.mode == BlendMode::Normal {
             self.source.over_at_alpha(dst, a)
         } else {
-            blend_pixel((a << 24) | (self.opaque & 0x00FF_FFFF), dst, self.mode)
+            blend_pixel(
+                (a << 24) | (self.opaque & 0x00FF_FFFF),
+                dst,
+                self.mode,
+                self.space,
+            )
         }
     }
 
@@ -221,14 +229,21 @@ impl Paint {
         } else {
             let src = (a << 24) | (self.opaque & 0x00FF_FFFF);
             for p in px {
-                *p = blend_pixel(src, *p, self.mode);
+                *p = blend_pixel(src, *p, self.mode, self.space);
             }
         }
     }
 }
 
-fn composite_row(area: &[f32], row: &mut [u32], rule: FillRule, color: Color, mode: BlendMode) {
-    let paint = Paint::new(color, mode);
+fn composite_row(
+    area: &[f32],
+    row: &mut [u32],
+    rule: FillRule,
+    color: Color,
+    mode: BlendMode,
+    space: BlendSpace,
+) {
+    let paint = Paint::new(color, mode, space);
     let n = area.len().min(row.len());
     let (area, row) = (&area[..n], &mut row[..n]);
     let mut sum = 0.0;
@@ -451,7 +466,12 @@ mod tests {
                     continue;
                 }
                 let a = f32_to_u32_clamped(round(f32::from(color.a) * cov));
-                *px = blend_pixel((a << 24) | (opaque & 0x00FF_FFFF), *px, mode);
+                *px = blend_pixel(
+                    (a << 24) | (opaque & 0x00FF_FFFF),
+                    *px,
+                    mode,
+                    BlendSpace::Srgb,
+                );
             }
         }
     }

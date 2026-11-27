@@ -92,7 +92,7 @@ fn fill_circle_region(
         c_full: pixel::color_to_u32(paint.color),
         opaque_fast: mode == BlendMode::Normal && paint.color.a == 255,
         const_src: (mode == BlendMode::Normal)
-            .then(|| ConstSrc::new(pixel::color_to_u32(paint.color))),
+            .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space())),
     };
 
     for y in y0..y1 {

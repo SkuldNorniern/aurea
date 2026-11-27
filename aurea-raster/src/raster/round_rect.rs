@@ -13,7 +13,7 @@ use crate::paint::Paint;
 use crate::paint::PaintStyle;
 use crate::paint::color::Color;
 use crate::raster::band::Band;
-use crate::raster::blend::{ConstSrc, blend_pixel};
+use crate::raster::blend::{BlendSpace, ConstSrc, blend_pixel};
 
 /// Fills or strokes a rounded rectangle with `paint`, blended with `mode`, inside `clip`.
 pub fn draw(
@@ -251,6 +251,7 @@ struct Pixels<'a, 'b> {
     color: Color,
     mode: BlendMode,
     full: u32,
+    space: BlendSpace,
     src: Option<ConstSrc>,
 }
 
@@ -260,6 +261,7 @@ impl<'a, 'b> Pixels<'a, 'b> {
             | (u32::from(color.r) << 16)
             | (u32::from(color.g) << 8)
             | u32::from(color.b);
+        let space = buf.space();
         Self {
             buf,
             bw,
@@ -267,7 +269,8 @@ impl<'a, 'b> Pixels<'a, 'b> {
             color,
             mode,
             full,
-            src: (mode == BlendMode::Normal).then(|| ConstSrc::new(full)),
+            space,
+            src: (mode == BlendMode::Normal).then(|| ConstSrc::new(full, space)),
         }
     }
 
@@ -293,7 +296,7 @@ impl<'a, 'b> Pixels<'a, 'b> {
             Some(src) => src.over_at_alpha(dst, alpha),
             None => {
                 let c = (alpha << 24) | (self.full & 0x00FF_FFFF);
-                blend_pixel(c, dst, self.mode)
+                blend_pixel(c, dst, self.mode, self.space)
             }
         };
     }
@@ -316,7 +319,7 @@ impl<'a, 'b> Pixels<'a, 'b> {
             None => {
                 let c = (alpha << 24) | (self.full & 0x00FF_FFFF);
                 for p in row {
-                    *p = blend_pixel(c, *p, self.mode);
+                    *p = blend_pixel(c, *p, self.mode, self.space);
                 }
             }
         }

@@ -42,7 +42,7 @@ pub fn draw_blended(
     {
         return;
     }
-    let luts = LinearLuts::get();
+    let luts = LinearLuts::get(buf.space());
     let (tr, tg, tb) = (
         luts.linear(color.r),
         luts.linear(color.g),
@@ -50,7 +50,7 @@ pub fn draw_blended(
     );
     let opaque_pixel =
         0xFF00_0000 | (u32::from(color.r) << 16) | (u32::from(color.g) << 8) | u32::from(color.b);
-    let source = ConstSrc::new(opaque_pixel);
+    let source = ConstSrc::new(opaque_pixel, luts.space());
     let dx = f32_to_i32_clamped(round(origin.x));
     let dy = f32_to_i32_clamped(round(origin.y));
 
@@ -104,7 +104,7 @@ pub fn draw_blended(
                 *dst = if normal {
                     source.over_at_alpha(*dst, coverage)
                 } else {
-                    blend_pixel((coverage << 24) | rgb, *dst, mode)
+                    blend_pixel((coverage << 24) | rgb, *dst, mode, luts.space())
                 };
                 continue;
             }

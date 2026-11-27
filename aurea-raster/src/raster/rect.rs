@@ -126,8 +126,8 @@ fn fill_rect_region_translucent(
         .clamp(y0 as i32, y1 as i32)
         .unsigned_abs();
 
-    let const_src =
-        (mode == BlendMode::Normal).then(|| ConstSrc::new(pixel::color_to_u32(paint.color)));
+    let const_src = (mode == BlendMode::Normal)
+        .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space()));
     let ctx = RectFillCtx {
         clip,
         paint,
@@ -294,8 +294,8 @@ fn stroke_rect_region(
         let fill = paint.clone().style(PaintStyle::Fill);
         return fill_rect_region(&outer, &fill, mode, buf, bw, clip, x0, y0, x1, y1);
     }
-    let const_src =
-        (mode == BlendMode::Normal).then(|| ConstSrc::new(pixel::color_to_u32(paint.color)));
+    let const_src = (mode == BlendMode::Normal)
+        .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space()));
     let ctx = RectFillCtx {
         clip,
         paint,
