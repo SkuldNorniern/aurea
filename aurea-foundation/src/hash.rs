@@ -12,6 +12,15 @@ pub struct FastHasher {
 }
 
 impl FastHasher {
+    /// `finish` with the high bits folded into the low ones, for use as a key that
+    /// is compared for equality.
+    #[inline]
+    pub fn finish_mixed(&self) -> u64 {
+        let x = (self.hash ^ (self.hash >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        x ^ (x >> 31)
+    }
+
     #[inline]
     fn add(&mut self, word: u64) {
         self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(SEED);

@@ -16,13 +16,14 @@ use crate::recording::RecordingContext;
 use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
+use aurea_foundation::hash::FastHasher as DefaultHasher;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::fill::PathScratch;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::Hash;
 use std::time::Instant;
 use std::{mem, thread};
 
@@ -37,13 +38,13 @@ const TILE_HASH_MUL: u64 = 0xBF58_476D_1CE4_E5B9;
 
 /// An item's cache key and bounds as one hash, for the tile fold.
 fn item_hash(item: &DisplayItem) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = DefaultHasher::default();
     item.cache_key.0.hash(&mut h);
     let b = item.bounds;
     for v in [b.x, b.y, b.width, b.height] {
         v.to_bits().hash(&mut h);
     }
-    h.finish()
+    h.finish_mixed()
 }
 
 /// An offscreen frame as RGBA8 bytes, rows top to bottom, in physical pixels.
