@@ -4,6 +4,7 @@ pub mod band;
 pub mod blend;
 pub mod circle;
 pub mod fill;
+pub mod gradient;
 pub mod path;
 pub mod pixel;
 pub mod rect;
