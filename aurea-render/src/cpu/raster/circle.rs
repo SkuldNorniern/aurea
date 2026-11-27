@@ -1,15 +1,15 @@
 //! Circles: analytic coverage, row by row.
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
-use crate::cpu::raster::pixel;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
+use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::ConstSrc;
+use aurea_raster::raster::pixel;
 
 /// Padding, in pixels, on each outer-chord span edge so rounding never drops a pixel.
 const STROKE_SPAN_PAD: i32 = 2;
@@ -267,13 +267,13 @@ fn circle_coverage(center: Point, radius: f32, px: f32, py: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
+    use aurea_raster::clip::ClipBox;
     use aurea_raster::geometry::point::Point;
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::band::Band;
     use std::f32::consts::PI;
 
     const SIDE: u32 = 128;

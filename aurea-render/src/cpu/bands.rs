@@ -6,17 +6,18 @@ use std::ops::Range;
 
 use aurea_foundation::{AureaError, AureaResult};
 
-use super::clip::ClipBox;
 use super::counters::{CommandKind, Tally};
 use super::damage::{is_known_bounds, should_render_item, uncovered_runs};
 use super::pool;
-use super::raster::band::Band;
 use super::raster::fill::PathScratch;
 use super::raster::image::ImageScratch;
-use super::raster::{mask, pixel, rect};
+use super::raster::{mask, rect};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::raster::band::Band;
+use aurea_raster::raster::pixel;
 
 /// Damage smaller than this many pixels a band draws on one thread: spawning would cost more.
 pub(super) const BAND_MIN_PIXELS: usize = 1 << 17;

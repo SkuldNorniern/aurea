@@ -3,8 +3,7 @@
 use std::f32::consts::SQRT_2;
 use std::ops::Range;
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
@@ -12,6 +11,7 @@ use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::{ConstSrc, blend_pixel};
 
 pub(crate) fn draw(

@@ -1,16 +1,16 @@
 //! A path's coverage as bytes, drawn white off to the side.
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
 use crate::cpu::raster::fill::PathScratch;
 use crate::cpu::raster::item;
 use aurea_foundation::AureaResult;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::band::Band;
 use std::sync::Arc;
 use std::{iter, mem};
 

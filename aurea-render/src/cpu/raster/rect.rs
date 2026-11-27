@@ -1,15 +1,15 @@
 //! Rects: analytic coverage at the edges, spans between them.
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
-use crate::cpu::raster::pixel;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
+use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::ConstSrc;
+use aurea_raster::raster::pixel;
 
 struct RectFillCtx<'a> {
     clip: ClipBox,
@@ -394,8 +394,8 @@ fn rect_cov_y(y: u32, yl: f32, yr: f32) -> f32 {
 #[cfg(test)]
 mod outline {
 
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
+    use aurea_raster::clip::ClipBox;
+    use aurea_raster::raster::band::Band;
 
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::BlendMode;
@@ -458,13 +458,13 @@ mod outline {
 #[cfg(test)]
 mod coverage {
     use super::draw;
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
+    use aurea_raster::clip::ClipBox;
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::band::Band;
 
     const SIDE: u32 = 64;
 

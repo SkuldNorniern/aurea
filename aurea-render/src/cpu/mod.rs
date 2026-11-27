@@ -8,14 +8,14 @@ pub mod raster;
 pub mod rasterizer;
 mod tiles;
 
-pub use raster::{clip, path, stroke};
+pub use raster::{path, stroke};
 
 pub use crate::recording::{
     RecordingContext, face_data, font_covers, font_metrics, glyph_coverage, glyph_ink_rows,
     glyph_outline, layout_text, measure_text, shape_text, warm_text,
 };
 pub use crate::scene::hit_test::{self, *};
-pub use clip::ClipBox;
+pub use aurea_raster::clip::ClipBox;
 pub use counters::{CommandKind, FrameCounters, KindTiming};
 pub use path::*;
 pub use rasterizer::*;

@@ -6,6 +6,7 @@
 extern crate alloc;
 
 /// Geometry.
+pub mod clip;
 pub mod geometry;
 /// Float functions over `libm`.
 pub mod math;

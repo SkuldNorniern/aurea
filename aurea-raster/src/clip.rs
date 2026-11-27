@@ -1,7 +1,8 @@
 //! Pixel-space scissor rectangle for the CPU rasterizer.
 
-use aurea_raster::geometry::rect::Rect;
-use aurea_raster::numeric::f32_to_u32_clamped;
+use crate::geometry::rect::Rect;
+use crate::math::floor;
+use crate::numeric::f32_to_u32_clamped;
 
 /// A half-open pixel rectangle, `x0..x1` by `y0..y1`, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +35,7 @@ impl ClipBox {
 
     /// Narrows to `rect` (physical pixels), snapping to the pixel grid.
     pub fn intersect(self, rect: Rect) -> Self {
-        let snap = |v: f32| f32_to_u32_clamped((v + 0.5).floor().max(0.0));
+        let snap = |v: f32| f32_to_u32_clamped(floor(v + 0.5).max(0.0));
         Self {
             x0: self.x0.max(snap(rect.x)),
             y0: self.y0.max(snap(rect.y)),

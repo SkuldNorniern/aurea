@@ -1,3 +1,5 @@
 //! Rasterization primitives: each draw writes into a caller-owned buffer inside a clip.
 
+pub mod band;
 pub mod blend;
+pub mod pixel;

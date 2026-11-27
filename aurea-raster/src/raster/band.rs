@@ -1,7 +1,7 @@
 //! A run of whole rows of the frame buffer, indexed as the whole buffer is, so drawing code keeps
 //! its `y * width + x` and rows apart can be drawn on threads apart.
 
-use std::ops::{Index, IndexMut, Range, RangeFrom, RangeInclusive};
+use core::ops::{Index, IndexMut, Range, RangeFrom, RangeInclusive};
 
 /// Rows of the frame buffer from pixel `start` on, as `buf[start..start + data.len()]` of the
 /// whole one. Indexing outside them panics, as indexing past a slice does.
@@ -25,6 +25,7 @@ impl<'a> Band<'a> {
     }
 
     /// One past the last pixel, in the whole buffer's numbering.
+    #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.start + self.data.len()
     }
@@ -126,6 +127,7 @@ impl IndexMut<RangeInclusive<usize>> for Band<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     #[test]
     fn a_band_reads_and_writes_by_whole_buffer_index() {

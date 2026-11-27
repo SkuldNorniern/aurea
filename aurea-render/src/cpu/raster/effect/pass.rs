@@ -2,14 +2,14 @@
 
 use std::thread::available_parallelism;
 
-use crate::cpu::clip::ClipBox;
 use crate::cpu::pool;
-use crate::cpu::raster::band::Band;
 use crate::effect::{BackdropPixels, Effect};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::band::Band;
 
 /// Buffers a backdrop reuses from one frame to the next.
 #[derive(Default)]

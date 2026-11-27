@@ -769,11 +769,11 @@ fn cubic(p0: Point, p1: Point, p2: Point, p3: Point, t: f32) -> Point {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
     use crate::cpu::raster::fill::{PathScratch, fill_path};
+    use aurea_raster::clip::ClipBox;
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::band::Band;
 
     #[test]
     fn a_line_too_long_for_its_dashes_strokes_solid() {

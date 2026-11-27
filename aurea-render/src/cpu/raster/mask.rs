@@ -1,19 +1,19 @@
 //! Clip paths: an antialiased mask, applied only where it is less than full.
 
-use crate::cpu::clip::ClipBox;
 use crate::cpu::damage::is_known_bounds;
-use crate::cpu::raster::band::Band;
 use crate::cpu::raster::fill::PathScratch;
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::raster::{coverage, item};
 use crate::scene::display_list::DisplayItem;
 use aurea_foundation::AureaResult;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u8_clamped;
 use aurea_raster::paint::Paint;
+use aurea_raster::raster::band::Band;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -372,11 +372,11 @@ fn item_clip_box(item: &DisplayItem, clip: ClipBox) -> ClipBox {
 #[cfg(test)]
 mod tests {
     use super::{ClipScratch, Mask};
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
     use crate::cpu::raster::fill::PathScratch;
     use crate::cpu::raster::image::ImageScratch;
     use crate::cpu::raster::{coverage, item};
+    use aurea_raster::clip::ClipBox;
+    use aurea_raster::raster::band::Band;
 
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};

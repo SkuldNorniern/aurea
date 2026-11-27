@@ -1,19 +1,20 @@
 //! One display item: the command to the shape that draws it.
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
 use crate::cpu::raster::fill::{self, PathScratch};
 use crate::cpu::raster::image::ImageScratch;
-use crate::cpu::raster::{circle, effect, glyph, gradient, image, pixel, rect, round_rect};
+use crate::cpu::raster::{circle, effect, glyph, gradient, image, rect, round_rect};
 use crate::cpu::stroke;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
 use aurea_foundation::AureaResult;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
+use aurea_raster::raster::band::Band;
+use aurea_raster::raster::pixel;
 use std::mem;
 
 #[allow(clippy::too_many_arguments)]

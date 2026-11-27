@@ -1,8 +1,6 @@
 //! Gradients: a 256 step table per draw, walked per row or per pixel.
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
-use crate::cpu::raster::pixel;
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_i32_clamped;
@@ -12,7 +10,9 @@ use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::gradient::GradientStop;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
+use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::{LinearLuts, blend_pixel};
+use aurea_raster::raster::pixel;
 use std::cell::RefCell;
 
 /// Frees this thread's ramp buffer.
@@ -393,8 +393,8 @@ fn gradient_over_span(step: &GradientStep, pixels: &mut [u32], luts: LinearLuts)
 mod tests {
     use super::{fill_linear, fill_radial};
 
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
+    use aurea_raster::clip::ClipBox;
+    use aurea_raster::raster::band::Band;
 
     use aurea_raster::geometry::point::Point;
     use aurea_raster::geometry::rect::Rect;

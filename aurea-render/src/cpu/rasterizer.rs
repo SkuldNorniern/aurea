@@ -1,12 +1,10 @@
 //! CPU rasterizer — flat framebuffer, no tile overhead.
 
 use crate::cpu::bands::{BAND_MIN_PIXELS, BandScratch, FramePlan, MAX_BANDS, draw_bands};
-use crate::cpu::clip::ClipBox;
 use crate::cpu::counters::{FrameCounters, Tally};
 use crate::cpu::damage::{
     FrameDamage, is_known_bounds, mark_occluded, resolve_frame_damage, union_rect,
 };
-use crate::cpu::raster::band::Band;
 use crate::cpu::raster::effect;
 use crate::cpu::raster::fill::PathScratch;
 use crate::cpu::raster::gradient;
@@ -21,8 +19,10 @@ use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::band::Band;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 use std::{mem, thread};
@@ -1352,7 +1352,6 @@ mod occlusion_tests {
 #[cfg(test)]
 mod tile_cache_tests {
     use super::*;
-    use crate::cpu::raster::pixel;
     use crate::cpu::tiles::{tile_grid_dims, tile_range};
     use crate::renderer::Renderer;
     use crate::scene::command::DrawCommand;
@@ -1365,6 +1364,7 @@ mod tile_cache_tests {
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::pixel;
 
     fn tile() -> f32 {
         TILE_SIZE as f32
@@ -1659,7 +1659,6 @@ mod tile_cache_tests {
 #[cfg(test)]
 mod scale_tests {
     use super::*;
-    use crate::cpu::raster::pixel;
     use crate::geometry::Transform;
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface, SurfaceInfo};
@@ -1669,6 +1668,7 @@ mod scale_tests {
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::pixel;
 
     fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
         let mut r = CpuRasterizer::new(40, 40);
@@ -1895,7 +1895,7 @@ mod frame_counter_tests {
 #[cfg(test)]
 mod band_tests {
     use super::*;
-    use crate::cpu::clip::ClipBox;
+    use aurea_raster::clip::ClipBox;
 
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface, SurfaceInfo};

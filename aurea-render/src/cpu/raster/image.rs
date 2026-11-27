@@ -1,18 +1,19 @@
 //! Images: copied, scaled, filtered and drawn through a quad.
 
-use crate::cpu::clip::ClipBox;
-use crate::cpu::raster::band::Band;
 use crate::cpu::raster::mask::ClipScratch;
-use crate::cpu::raster::{pixel, sample};
+use crate::cpu::raster::sample;
 use crate::scene::command::quad_bounds;
 use crate::types::{Image, Sampling};
+use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::numeric::f32_to_usize_clamped;
 use aurea_raster::paint::BlendMode;
+use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::blend_pixel;
+use aurea_raster::raster::pixel;
 
 #[derive(Default)]
 pub(crate) struct ImageScratch {
@@ -464,15 +465,15 @@ fn draw_scaled(
 #[cfg(test)]
 mod bad_sources {
 
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
     use crate::cpu::raster::glyph;
     use crate::cpu::raster::image::ImageScratch;
     use crate::types::{GlyphMask, Image, Sampling};
+    use aurea_raster::clip::ClipBox;
     use aurea_raster::geometry::point::Point;
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::band::Band;
 
     const CLIP: ClipBox = ClipBox {
         x0: 0,
@@ -538,13 +539,14 @@ mod bad_sources {
 
 #[cfg(test)]
 mod enlarged {
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
     use crate::cpu::raster::image::ImageScratch;
-    use crate::cpu::raster::{pixel, sample};
+    use crate::cpu::raster::sample;
     use crate::types::{Image, Sampling};
+    use aurea_raster::clip::ClipBox;
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::BlendMode;
+    use aurea_raster::raster::band::Band;
+    use aurea_raster::raster::pixel;
 
     fn pattern(w: u32, h: u32, alpha: impl Fn(u32, u32) -> u8) -> Image {
         let mut data = Vec::with_capacity((w * h * 4) as usize);
@@ -632,8 +634,8 @@ mod enlarged {
 #[cfg(test)]
 mod quads {
 
-    use crate::cpu::clip::ClipBox;
-    use crate::cpu::raster::band::Band;
+    use aurea_raster::clip::ClipBox;
+    use aurea_raster::raster::band::Band;
 
     use crate::cpu::raster::image::ImageScratch;
     use crate::types::{Image, Sampling};
