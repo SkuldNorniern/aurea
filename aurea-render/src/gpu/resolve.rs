@@ -5,8 +5,8 @@ use aurea_foundation::{AureaError, AureaResult};
 use crate::gpu::batch::{
     GradientInstance as BatchGradient, ImageDraw, ImageSource, RenderBatches, TextDraw,
 };
-use crate::numeric::f32_to_u32_clamped;
 use crate::types::Sampling;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::frame_plan::{FramePlan, GradientPlanEntry, ImagePlanEntry, TextPlanEntry};

@@ -4,8 +4,12 @@ use crate::cpu::blend::ConstSrc;
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::pixel;
-use crate::numeric::{f32_to_i32_clamped, f32_to_u32_clamped};
-use crate::types::{BlendMode, Paint, PaintStyle, Rect};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
 
 struct RectFillCtx<'a> {
     clip: ClipBox,
@@ -393,7 +397,11 @@ mod outline {
     use crate::cpu::clip::ClipBox;
     use crate::cpu::raster::band::Band;
 
-    use crate::types::{BlendMode, Color, Paint, PaintStyle, Rect};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
 
     fn stroke_split(split: u32) -> Vec<u32> {
         let (w, h) = (20, 10);
@@ -452,7 +460,11 @@ mod coverage {
     use super::draw;
     use crate::cpu::clip::ClipBox;
     use crate::cpu::raster::band::Band;
-    use crate::types::{BlendMode, Color, Paint, PaintStyle, Rect};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
 
     const SIDE: u32 = 64;
 
@@ -491,7 +503,9 @@ mod coverage {
 #[cfg(test)]
 mod columns {
     use crate::cpu::CpuRasterizer;
-    use crate::types::{Color, Paint, Rect};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
 
     fn spans() -> Vec<(f32, f32)> {
         (0..40)

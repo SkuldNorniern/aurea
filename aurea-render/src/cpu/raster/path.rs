@@ -1,7 +1,9 @@
 //! Path tessellation for the CPU rasterizer.
 
-use crate::numeric::f32_to_u32_clamped;
-use crate::types::{Path, PathCommand, Point};
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// One edge for path filling: y range, x at the top, and dx/dy slope.
 #[derive(Debug, Clone, Copy)]

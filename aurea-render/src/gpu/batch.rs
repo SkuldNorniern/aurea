@@ -3,13 +3,21 @@
 use crate::capabilities::GpuFeatures;
 use crate::cpu::raster::coverage;
 use crate::effect::Effect;
-use crate::numeric::{f32_to_u8_clamped, f32_to_u32_clamped};
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::display_list::{DisplayItem, DisplayList};
-use crate::types::{
-    BlendMode, Color, GlyphMask, GpuTexture, GradientStop, Image, LinearGradient, Paint,
-    PaintStyle, Path, Point, RadialGradient, Rect, Sampling,
-};
+use crate::types::{GlyphMask, GpuTexture, Image, Sampling};
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
+use aurea_raster::paint::color::Color;
+use aurea_raster::paint::gradient::GradientStop;
+use aurea_raster::paint::gradient::LinearGradient;
+use aurea_raster::paint::gradient::RadialGradient;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::iter;
@@ -832,8 +840,11 @@ mod tests {
     }
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::types::{BlendMode, Paint, Rect};
-    use crate::types::{Path, PathCommand};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
 
     #[test]
     fn backdrop_steps_keep_their_order_and_skip_nothing_blurs() {
@@ -908,7 +919,7 @@ mod tests {
 
     #[test]
     fn fill_circle_is_collected() {
-        use crate::types::Point;
+        use aurea_raster::geometry::point::Point;
         let mut list = DisplayList::new();
         let paint = Paint::new().color(Color::rgb(0, 128, 255));
         list.push(item(DrawCommand::DrawCircle(
@@ -929,7 +940,7 @@ mod tests {
 
     #[test]
     fn stroked_shapes_carry_their_width() {
-        use crate::types::Point;
+        use aurea_raster::geometry::point::Point;
         let mut list = DisplayList::new();
         let ring = Paint::new().style(PaintStyle::Stroke).stroke_width(2.0);
         list.push(item(DrawCommand::DrawCircle(
@@ -957,7 +968,8 @@ mod tests {
 
     #[test]
     fn linear_gradient_is_collected() {
-        use crate::types::{GradientStop, LinearGradient};
+        use aurea_raster::paint::gradient::GradientStop;
+        use aurea_raster::paint::gradient::LinearGradient;
         let mut list = DisplayList::new();
         let grad = LinearGradient {
             start: Point::new(0.0, 0.0),
@@ -986,7 +998,8 @@ mod tests {
 
     #[test]
     fn radial_gradient_carries_radius_and_kind() {
-        use crate::types::{GradientStop, RadialGradient};
+        use aurea_raster::paint::gradient::GradientStop;
+        use aurea_raster::paint::gradient::RadialGradient;
         let mut list = DisplayList::new();
         let grad = RadialGradient {
             center: Point::new(50.0, 50.0),

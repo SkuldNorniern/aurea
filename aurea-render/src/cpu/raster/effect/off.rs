@@ -4,7 +4,7 @@ use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::effect::Effect;
 use crate::scene::display_list::DisplayItem;
-use crate::types::Rect;
+use aurea_raster::geometry::rect::Rect;
 
 /// Buffers a backdrop reuses from one frame to the next. None without effects.
 #[derive(Default)]

@@ -1,8 +1,8 @@
 //! The tile grid partial repaint works in: which tiles a region covers, which are dirty, and
 //! clearing them.
 
-use crate::numeric::f32_to_u32_clamped;
-use crate::types::Rect;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 use super::damage::union_rect;
 

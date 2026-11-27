@@ -20,8 +20,9 @@ use crate::recording::RecordingContext;
 use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
-use crate::types::{Color, Rect};
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::color::Color;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 use std::{mem, thread};
@@ -644,9 +645,15 @@ mod diff_damage_tests {
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
     use crate::surface::{Surface, SurfaceInfo};
-    use crate::types::{
-        BlendMode, Color, GradientStop, LinearGradient, Paint, Path, PathCommand, Point, Rect,
-    };
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
+    use aurea_raster::paint::gradient::GradientStop;
+    use aurea_raster::paint::gradient::LinearGradient;
 
     fn item(key: u64, bounds: Rect) -> DisplayItem {
         DisplayItem::new(
@@ -778,7 +785,7 @@ mod diff_damage_tests {
 
     #[test]
     fn static_scene_skips_present_on_repeat_frame() {
-        use crate::types::Paint;
+        use aurea_raster::paint::Paint;
 
         let mut r = CpuRasterizer::new(32, 32);
         let paint = Paint::new();
@@ -803,7 +810,7 @@ mod diff_damage_tests {
 
     #[test]
     fn each_renderer_publishes_only_its_own_frame() {
-        use crate::types::Paint;
+        use aurea_raster::paint::Paint;
 
         let mut first = CpuRasterizer::new(16, 16);
         {
@@ -993,7 +1000,12 @@ mod occlusion_tests {
     use crate::renderer::{DrawingContext, Renderer};
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
-    use crate::types::{BlendMode, Color, Image, Paint, Point, Rect};
+    use crate::types::Image;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
 
     const W: u32 = TILE_SIZE * 4;
     const H: u32 = TILE_SIZE * 2;
@@ -1103,7 +1115,7 @@ mod occlusion_tests {
     #[test]
     fn a_backdrop_reads_what_a_later_opaque_draw_hides() {
         use crate::effect::Effect;
-        use crate::types::Path;
+        use aurea_raster::geometry::path::Path;
         let frame = |cover: Color| {
             let mut r = CpuRasterizer::new(256, 256);
             frame_of(&mut r, |ctx| {
@@ -1345,7 +1357,14 @@ mod tile_cache_tests {
     use crate::renderer::Renderer;
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::types::{BlendMode, Color, Image, Paint, PaintStyle, Path, Point, Rect};
+    use crate::types::Image;
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
 
     fn tile() -> f32 {
         TILE_SIZE as f32
@@ -1642,10 +1661,14 @@ mod scale_tests {
     use super::*;
     use crate::cpu::raster::pixel;
     use crate::geometry::Transform;
-    use crate::numeric::f32_to_u32_clamped;
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface, SurfaceInfo};
-    use crate::types::{Color, Image, Paint, PaintStyle, Rect, Sampling};
+    use crate::types::{Image, Sampling};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::numeric::f32_to_u32_clamped;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
 
     fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
         let mut r = CpuRasterizer::new(40, 40);
@@ -1825,7 +1848,8 @@ mod frame_counter_tests {
     use super::*;
     use crate::cpu::CommandKind;
     use crate::renderer::{FrameOutcome, Renderer};
-    use crate::types::{Paint, Rect};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::Paint;
     use std::time::Duration;
 
     #[test]
@@ -1873,14 +1897,22 @@ mod band_tests {
     use super::*;
     use crate::cpu::clip::ClipBox;
 
-    use crate::geometry::{FillRule, PathCommand};
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface, SurfaceInfo};
-    use crate::types::{
-        BlendMode, Color, GradientStop, Image, LinearGradient, Paint, PaintStyle, Path, Point,
-        RadialGradient, Rect, Sampling,
-    };
+    use crate::types::{Image, Sampling};
     use aurea_foundation::AureaResult;
+    use aurea_raster::geometry::path::FillRule;
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
+    use aurea_raster::paint::gradient::GradientStop;
+    use aurea_raster::paint::gradient::LinearGradient;
+    use aurea_raster::paint::gradient::RadialGradient;
 
     fn path(points: &[(f32, f32)], rule: FillRule) -> Path {
         let mut path = Path::new();
@@ -2065,8 +2097,10 @@ mod offscreen_tests {
     use super::*;
 
     use crate::renderer::DrawingContext;
-    use crate::types::{Color, Paint, Rect};
     use aurea_foundation::AureaResult;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
 
     fn draw_rects(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
         ctx.draw_rect(
@@ -2112,11 +2146,18 @@ mod offscreen_tests {
 mod clip_band_tests {
     use super::*;
 
-    use crate::geometry::{FillRule, PathCommand};
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface, SurfaceInfo};
-    use crate::types::{BlendMode, Color, Paint, PaintStyle, Path, Point, Rect};
     use aurea_foundation::AureaResult;
+    use aurea_raster::geometry::path::FillRule;
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
 
     type Scene = fn(&mut dyn DrawingContext) -> AureaResult<()>;
 

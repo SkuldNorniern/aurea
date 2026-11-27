@@ -1,6 +1,5 @@
 //! Font files found on disk, drawn from their outlines: the backend everywhere but Windows.
 
-use crate::numeric::f32_to_u8_clamped;
 use crate::text::fonts;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey};
 use crate::text::outline::outline_coverage;
@@ -9,6 +8,7 @@ use crate::text::system::{Installed, WeakBytes, file_bytes};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::types::{FontStyle, FontVariation, FontWeight};
 use aurea_foundation::{AureaError, AureaResult, lock};
+use aurea_raster::numeric::f32_to_u8_clamped;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, Weak};

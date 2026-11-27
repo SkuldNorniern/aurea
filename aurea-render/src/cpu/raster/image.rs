@@ -5,9 +5,14 @@ use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::mask::ClipScratch;
 use crate::cpu::raster::{pixel, sample};
-use crate::numeric::{f32_to_i32_clamped, f32_to_u32_clamped, f32_to_usize_clamped};
 use crate::scene::command::quad_bounds;
-use crate::types::{BlendMode, Image, Point, Rect, Sampling};
+use crate::types::{Image, Sampling};
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::numeric::f32_to_usize_clamped;
+use aurea_raster::paint::BlendMode;
 
 #[derive(Default)]
 pub(crate) struct ImageScratch {
@@ -463,7 +468,11 @@ mod bad_sources {
     use crate::cpu::raster::band::Band;
     use crate::cpu::raster::glyph;
     use crate::cpu::raster::image::ImageScratch;
-    use crate::types::{BlendMode, Color, GlyphMask, Image, Point, Rect, Sampling};
+    use crate::types::{GlyphMask, Image, Sampling};
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::color::Color;
 
     const CLIP: ClipBox = ClipBox {
         x0: 0,
@@ -533,7 +542,9 @@ mod enlarged {
     use crate::cpu::raster::band::Band;
     use crate::cpu::raster::image::ImageScratch;
     use crate::cpu::raster::{pixel, sample};
-    use crate::types::{BlendMode, Image, Rect, Sampling};
+    use crate::types::{Image, Sampling};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
 
     fn pattern(w: u32, h: u32, alpha: impl Fn(u32, u32) -> u8) -> Image {
         let mut data = Vec::with_capacity((w * h * 4) as usize);
@@ -625,7 +636,10 @@ mod quads {
     use crate::cpu::raster::band::Band;
 
     use crate::cpu::raster::image::ImageScratch;
-    use crate::types::{BlendMode, Image, Point, Rect, Sampling};
+    use crate::types::{Image, Sampling};
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
 
     fn tile() -> Image {
         let mut seed = 0x12345678u32;

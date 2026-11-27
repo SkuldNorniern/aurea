@@ -1,7 +1,7 @@
 //! Pixel-space scissor rectangle for the CPU rasterizer.
 
-use crate::numeric::f32_to_u32_clamped;
-use crate::types::Rect;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// A half-open pixel rectangle, `x0..x1` by `y0..y1`, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

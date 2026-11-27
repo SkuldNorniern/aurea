@@ -1,6 +1,6 @@
 //! wgpu 2D backend — `impl Gpu2dBackend for WgpuBackend`.
 
-use crate::numeric::f32_to_u32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
 use std::collections::HashMap;
 use std::mem::{self, size_of};
 use std::sync::OnceLock;
@@ -14,7 +14,7 @@ use crate::gpu::backend::full_frame_plan;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, Gpu2dBackend, Gpu2dRenderer, PixelFormat};
 use crate::renderer::FrameOutcome;
-use crate::types::Rect;
+use aurea_raster::geometry::rect::Rect;
 
 use super::buffer::InstanceBuffer;
 use super::shaders::{GRADIENT_SHADER, IMAGE_SHADER, RECT_SHADER, SHAPE_SHADER, TEXT_SHADER};

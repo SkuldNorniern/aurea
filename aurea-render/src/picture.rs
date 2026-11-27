@@ -2,8 +2,10 @@
 
 use crate::cpu::CpuRasterizer;
 use crate::drawing::DrawingContext;
-use crate::types::{Image, Point, Rect};
+use crate::types::Image;
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
 
 /// What `draw` drew, at one scale. Good for art that is costly and rarely changes, such as a
 /// colour ring of dozens of paths. Record it again when its content or the scale changes.
@@ -64,7 +66,8 @@ impl Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{Color, Paint};
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
 
     #[test]
     fn a_picture_draws_what_was_recorded_where_it_is_asked() {

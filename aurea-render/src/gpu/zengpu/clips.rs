@@ -11,10 +11,12 @@ use zengpu::{
 };
 
 use crate::cpu::path::{Edge, tessellate_path_into};
-use crate::geometry::FillRule;
 use crate::gpu::FramePlan;
-use crate::numeric::f32_to_u32_clamped;
-use crate::types::{Path, PathCommand, Rect};
+use aurea_raster::geometry::path::FillRule;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 const CACHE_BYTES: u64 = 32 << 20;
 const CACHE_MASKS: usize = 256;
@@ -408,7 +410,8 @@ mod tests {
     use crate::cpu::raster::coverage;
     use crate::gpu::batch::DrawRef;
     use crate::gpu::zengpu::{ZenGpuContext, pipelines::Pipelines};
-    use crate::types::{Paint, Point};
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::paint::Paint;
     use zengpu::TextureRegion;
 
     #[test]

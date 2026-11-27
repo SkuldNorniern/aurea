@@ -8,10 +8,11 @@ use std::sync::Arc;
 use unicode_bidi::{Direction, get_base_direction};
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
-use crate::geometry::{Point, Rect};
 use crate::text::platform::{FontRef, TextRenderer};
 use crate::text::shape::{ShapedGlyph, ShapedText};
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
 
 /// Where lines may break inside a run of letters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

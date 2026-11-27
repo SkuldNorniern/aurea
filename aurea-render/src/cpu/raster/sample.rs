@@ -1,7 +1,9 @@
 //! Reading an image between its pixels: bilinear for enlarging, a box average for shrinking.
 
-use crate::numeric::{f32_to_i32_clamped, f32_to_u32_clamped, f32_to_usize_clamped};
 use crate::types::Image;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::numeric::f32_to_usize_clamped;
 use std::sync::Arc;
 
 /// At most one tile's premultiplied texels per band. Large images and small dirty

@@ -36,10 +36,11 @@ use crate::gpu::batch::{
 use crate::gpu::{FramePlan, Gpu2dBackend, Gpu2dRenderer, PixelFormat};
 use crate::image::area_downsample;
 use crate::memory::smaller_buffer;
-use crate::numeric::f32_to_u32_clamped;
 use crate::renderer::FrameOutcome;
 use crate::surface::pixel_size;
-use crate::types::{GpuTexture, Image, Rect, Sampling};
+use crate::types::{GpuTexture, Image, Sampling};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 use super::buffer::GrowableBuffer;
 use super::clips::ClipMasks;
@@ -1711,7 +1712,13 @@ mod context_tests {
     use crate::effect::Effect;
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface as RenderSurface, SurfaceInfo};
-    use crate::types::{BlendMode, Color, Paint, PaintStyle, Path, PathCommand, Point};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
+    use aurea_raster::paint::color::Color;
 
     fn scene(ctx: &mut dyn DrawingContext, image: &Image) {
         ctx.clear(Color::rgb(20, 24, 30)).unwrap();
@@ -2493,7 +2500,9 @@ mod context_tests {
     #[test]
     #[allow(clippy::cognitive_complexity)] // Compare all painter pipelines against the same clip oracle.
     fn native_path_clips_cover_every_painter_pipeline() {
-        use crate::types::{Font, GradientStop, LinearGradient};
+        use crate::types::Font;
+        use aurea_raster::paint::gradient::GradientStop;
+        use aurea_raster::paint::gradient::LinearGradient;
         let Ok(context) = ZenGpuContext::new() else {
             return;
         };

@@ -1,7 +1,9 @@
 //! Pixel-level blend modes for compositing.
 
-use crate::numeric::{f32_to_u8_clamped, f32_to_u32_clamped, f32_to_usize_clamped};
-use crate::types::BlendMode;
+use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::numeric::f32_to_usize_clamped;
+use aurea_raster::paint::BlendMode;
 use std::sync::LazyLock;
 
 static SRGB_TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
@@ -501,7 +503,7 @@ fn blend_exclusion(src: u32, dst: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::BlendMode;
+    use aurea_raster::paint::BlendMode;
 
     fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
         (u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)

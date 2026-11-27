@@ -1,12 +1,13 @@
 //! SVG path data (`d="M 2 2 L 22 22 ..."`) into a [`Path`].
 
 use std::error::Error;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::str::from_utf8;
 
-use crate::numeric::f32_to_usize_clamped;
-use crate::types::{Path, PathCommand, Point};
+use aurea_raster::geometry::arc::Arc;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
 
 /// Why some SVG text didn't parse, and the byte it stopped at.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,73 +262,6 @@ impl Pen {
 
 fn reflect(control: Option<Point>, at: Point) -> Point {
     control.map_or(at, |c| Point::new(2.0 * at.x - c.x, 2.0 * at.y - c.y))
-}
-
-pub(crate) struct Arc {
-    pub radii: (f32, f32),
-    /// Radians.
-    pub rotation: f32,
-    pub large: bool,
-    pub sweep: bool,
-}
-
-impl Arc {
-    /// Cubic segments from `from` to `to`, as (control, control, end).
-    pub fn cubics(&self, from: Point, to: Point) -> Vec<(Point, Point, Point)> {
-        let (mut rx, mut ry) = (self.radii.0.abs(), self.radii.1.abs());
-        if rx == 0.0 || ry == 0.0 || (from.x == to.x && from.y == to.y) {
-            return vec![(from, to, to)];
-        }
-        let (sin, cos) = self.rotation.sin_cos();
-        let (dx, dy) = ((from.x - to.x) / 2.0, (from.y - to.y) / 2.0);
-        let (x1, y1) = (cos * dx + sin * dy, -sin * dx + cos * dy);
-        let grow = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry);
-        if grow > 1.0 {
-            rx *= grow.sqrt();
-            ry *= grow.sqrt();
-        }
-        let num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
-        let den = rx * rx * y1 * y1 + ry * ry * x1 * x1;
-        let mut k = (num / den).max(0.0).sqrt();
-        if self.large == self.sweep {
-            k = -k;
-        }
-        let (cx1, cy1) = (k * rx * y1 / ry, -k * ry * x1 / rx);
-        let cx = cos * cx1 - sin * cy1 + (from.x + to.x) / 2.0;
-        let cy = sin * cx1 + cos * cy1 + (from.y + to.y) / 2.0;
-        let angle = |ux: f32, uy: f32| uy.atan2(ux);
-        let theta = angle((x1 - cx1) / rx, (y1 - cy1) / ry);
-        let mut delta = angle((-x1 - cx1) / rx, (-y1 - cy1) / ry) - theta;
-        if self.sweep && delta < 0.0 {
-            delta += TAU;
-        } else if !self.sweep && delta > 0.0 {
-            delta -= TAU;
-        }
-        let pieces = (delta.abs() / FRAC_PI_2 - 1e-3).ceil().max(1.0);
-        let step = delta / pieces;
-        let arm = 4.0 / 3.0 * (step / 4.0).tan();
-        let on = |t: f32| {
-            let (s, c) = t.sin_cos();
-            (rx * c, ry * s)
-        };
-        let place = |(x, y): (f32, f32)| Point::new(cos * x - sin * y + cx, sin * x + cos * y + cy);
-        let count = f32_to_usize_clamped(pieces);
-        let mut out = Vec::with_capacity(count);
-        let mut t = theta;
-        for i in 0..count {
-            let t2 = t + step;
-            let (a, b) = (on(t), on(t2));
-            let (sa, ca) = t.sin_cos();
-            let (sb, cb) = t2.sin_cos();
-            let c1 = (a.0 - arm * rx * sa, a.1 + arm * ry * ca);
-            let c2 = (b.0 + arm * rx * sb, b.1 - arm * ry * cb);
-            let end = if i + 1 == count { to } else { place(b) };
-            out.push((place(c1), place(c2), end));
-            t = t2;
-        }
-        debug_assert!(delta.abs() <= TAU + PI);
-        out
-    }
 }
 
 #[cfg(test)]

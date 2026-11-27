@@ -4,9 +4,13 @@ use crate::cpu::blend::{ConstSrc, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::path::{Edge, tessellate_path_into};
 use crate::cpu::raster::band::Band;
-use crate::geometry::FillRule;
-use crate::numeric::{f32_to_u32_clamped, f32_to_usize_clamped};
-use crate::types::{BlendMode, Color, Path, PathCommand};
+use aurea_raster::geometry::path::FillRule;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::numeric::f32_to_usize_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::color::Color;
 
 const NO_COVERAGE: f32 = 0.5 / 255.0;
 
@@ -245,7 +249,8 @@ fn composite_row(area: &[f32], row: &mut [u32], rule: FillRule, color: Color, mo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{PathCommand, Point};
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
     use std::f32::consts::{FRAC_PI_2, TAU};
 
     fn square(path: &mut Path, x: f32, y: f32, size: f32, clockwise: bool) {

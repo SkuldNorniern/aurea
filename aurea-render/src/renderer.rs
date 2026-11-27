@@ -7,8 +7,8 @@ use crate::capabilities::GpuFeatures;
 use crate::gpu::{GpuCacheLimits, GpuCacheStats, GpuFrameTimings};
 use crate::scene::display_list::DisplayList;
 use crate::surface::{Surface, SurfaceInfo};
-use crate::types::Rect;
 use aurea_foundation::AureaResult;
+use aurea_raster::geometry::rect::Rect;
 
 /// A renderer belongs to the thread that draws with it.
 pub trait Renderer {

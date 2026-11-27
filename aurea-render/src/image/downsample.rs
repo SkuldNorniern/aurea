@@ -2,7 +2,8 @@
 
 use aurea_foundation::{AureaError, AureaResult};
 
-use crate::numeric::{f32_to_u8_clamped, f32_to_u32_clamped};
+use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 pub(super) fn validate(
     src: &[u8],

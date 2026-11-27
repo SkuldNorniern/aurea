@@ -8,8 +8,12 @@ use crate::cpu::raster::{circle, effect, glyph, gradient, image, pixel, rect, ro
 use crate::cpu::stroke;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
-use crate::types::{BlendMode, Paint, PaintStyle, Path, Rect};
 use aurea_foundation::AureaResult;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
 use std::mem;
 
 #[allow(clippy::too_many_arguments)]

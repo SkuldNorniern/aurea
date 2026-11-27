@@ -4,11 +4,19 @@ use aurea_foundation::AureaResult;
 
 use super::path_data::{SvgError, append_path_data};
 use crate::drawing::DrawingContext;
-use crate::numeric::f32_to_u8_clamped;
-use crate::types::{
-    Color, Dash, FillRule, LineCap, LineJoin, Paint, PaintStyle, Path, PathCommand, Point, Rect,
-    Transform,
-};
+use crate::types::Transform;
+use aurea_raster::geometry::path::FillRule;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_raster::paint::Dash;
+use aurea_raster::paint::LineCap;
+use aurea_raster::paint::LineJoin;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
+use aurea_raster::paint::color::Color;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Ink {

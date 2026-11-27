@@ -1,10 +1,11 @@
 //! Masks a shaped run is drawn into, and the ink rows of one glyph.
 
 use super::{PlatformTextRasterizer, RunMask, SubpixelGlyph};
-use crate::numeric::{f32_to_i32_clamped, f32_to_u32_clamped};
 use crate::text::shape::ShapedText;
 use crate::types::GlyphMask;
 use aurea_foundation::AureaResult;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// The most a run's mask may take; text larger than this draws nothing.
 const MAX_MASK_BYTES: usize = 1 << 28;

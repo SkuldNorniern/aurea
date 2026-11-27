@@ -6,8 +6,13 @@ use std::ops::Range;
 use crate::cpu::blend::{ConstSrc, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
-use crate::numeric::{f32_to_i32_clamped, f32_to_u32_clamped};
-use crate::types::{BlendMode, Color, Paint, PaintStyle, Rect};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
+use aurea_raster::paint::color::Color;
 
 pub(crate) fn draw(
     rect: Rect,

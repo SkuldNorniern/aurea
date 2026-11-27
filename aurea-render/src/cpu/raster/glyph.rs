@@ -4,8 +4,11 @@ use crate::cpu::blend::{ConstSrc, LinearLuts, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::pixel;
-use crate::numeric::f32_to_i32_clamped;
-use crate::types::{BlendMode, Color, GlyphMask, Point};
+use crate::types::GlyphMask;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::color::Color;
 
 #[cfg(test)]
 pub(crate) fn draw(
@@ -125,7 +128,11 @@ mod tests {
 
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::types::{BlendMode, Color, GlyphMask, Point, Rect};
+    use crate::types::GlyphMask;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::color::Color;
 
     #[test]
     fn clear_under_a_clip_off_the_surface_draws_nothing() {

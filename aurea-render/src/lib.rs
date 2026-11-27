@@ -12,8 +12,6 @@ mod gpu;
 mod image;
 mod interaction;
 mod memory;
-mod numeric;
-mod paint;
 mod picture;
 mod renderer;
 mod scene;

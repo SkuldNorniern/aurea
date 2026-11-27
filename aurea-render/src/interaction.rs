@@ -3,8 +3,9 @@
 use crate::cpu::hit_test;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{DisplayItem, DisplayList};
-use crate::types::{InteractiveId, Point};
+use crate::types::InteractiveId;
 use aurea_foundation::{AureaResult, lock};
+use aurea_raster::geometry::point::Point;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -174,7 +175,9 @@ mod tests {
     use super::*;
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::types::{BlendMode, Paint, Rect};
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn interactive_rect(id: InteractiveId, rect: Rect) -> DisplayItem {

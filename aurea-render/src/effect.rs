@@ -5,7 +5,7 @@ use std::fmt::Debug;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::sync::Arc;
 
-use crate::types::Color;
+use aurea_raster::paint::color::Color;
 
 /// One step a backdrop runs on what is drawn under its shape, in the order given.
 ///

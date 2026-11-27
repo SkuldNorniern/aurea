@@ -4,8 +4,13 @@ use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::fill::PathScratch;
 use crate::cpu::raster::item;
-use crate::types::{BlendMode, Color, Paint, Path, PathCommand, Point};
 use aurea_foundation::AureaResult;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::color::Color;
 use std::sync::Arc;
 use std::{iter, mem};
 
@@ -94,7 +99,10 @@ pub(crate) fn of_path(
 #[cfg(test)]
 mod tests {
 
-    use crate::types::{Paint, Path, PathCommand, Point};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::paint::Paint;
 
     #[test]
     fn a_paths_coverage_is_its_alpha_in_every_byte() {

@@ -13,6 +13,17 @@ use crate::text::{
 };
 use crate::types::*;
 use aurea_foundation::{AureaError, AureaResult, Platform};
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::LineJoin;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
+use aurea_raster::paint::color::Color;
+use aurea_raster::paint::gradient::LinearGradient;
+use aurea_raster::paint::gradient::RadialGradient;
 use geom::{
     axis_aligned_rect, command_bounds, corners, intersect_rects, quad_path, snap_rect, snap_rule,
 };

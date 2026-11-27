@@ -3,10 +3,14 @@
 use std::sync::Arc;
 
 use crate::effect::Effect;
-use crate::types::{
-    Color, GlyphMask, GpuTexture, Image, LinearGradient, Paint, Path, Point, RadialGradient, Rect,
-    Sampling,
-};
+use crate::types::{GlyphMask, GpuTexture, Image, Sampling};
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::color::Color;
+use aurea_raster::paint::gradient::LinearGradient;
+use aurea_raster::paint::gradient::RadialGradient;
 
 /// A single drawing operation.
 #[derive(Debug, Clone)]

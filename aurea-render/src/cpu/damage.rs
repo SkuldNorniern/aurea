@@ -5,7 +5,9 @@ use std::f32::consts::FRAC_1_SQRT_2;
 
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
-use crate::types::{BlendMode, Point, Rect};
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::BlendMode;
 
 use super::tiles::{item_overlaps_dirty_tiles, round_out_clamp, tile_range, tile_rect};
 

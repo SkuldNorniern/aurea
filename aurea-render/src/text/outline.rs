@@ -7,10 +7,14 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::fill::{PathScratch, fill_path};
-use crate::geometry::{Path, PathCommand, Point};
-use crate::numeric::{f32_to_i32_clamped, f32_to_u32_clamped};
 use crate::text::glyph::{FaceData, GlyphCoverage};
-use crate::types::{BlendMode, Color};
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::color::Color;
 
 struct PathPen(Path);
 

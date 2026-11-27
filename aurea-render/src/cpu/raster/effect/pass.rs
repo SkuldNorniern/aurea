@@ -8,7 +8,8 @@ use crate::cpu::raster::band::Band;
 use crate::effect::{BackdropPixels, Effect};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
-use crate::types::{Color, Rect};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::color::Color;
 
 /// Buffers a backdrop reuses from one frame to the next.
 #[derive(Default)]
@@ -446,7 +447,8 @@ mod tests {
 
     use crate::cpu::CpuRasterizer;
     use crate::renderer::Renderer;
-    use crate::types::{Paint, Path};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::paint::Paint;
 
     /// Stripes 8 pixels wide, black and white, with the white column at `shift` moved.
     fn stripes(raster: &mut CpuRasterizer, shift: f32, glass: Option<f32>) -> Vec<u32> {

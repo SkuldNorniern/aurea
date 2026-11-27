@@ -6,10 +6,14 @@ use crate::cpu::raster::band::Band;
 use crate::cpu::raster::fill::PathScratch;
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::raster::{coverage, item};
-use crate::numeric::f32_to_u8_clamped;
 use crate::scene::display_list::DisplayItem;
-use crate::types::{Paint, Path, PathCommand, Point, Rect};
 use aurea_foundation::AureaResult;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_raster::paint::Paint;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -376,7 +380,13 @@ mod tests {
 
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::types::{BlendMode, Color, Paint, Path, PathCommand, Point, Rect};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
 
     use std::sync::Arc;
 

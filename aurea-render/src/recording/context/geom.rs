@@ -2,7 +2,14 @@
 
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::hit_test::path_bounds;
-use crate::types::*;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::LineCap;
+use aurea_raster::paint::LineJoin;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
 use std::f32::consts::SQRT_2;
 
 /// The rectangle a path traces, when it is one axis-aligned rectangle.

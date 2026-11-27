@@ -4,8 +4,15 @@ use crate::cpu::blend::{LinearLuts, blend_pixel};
 use crate::cpu::clip::ClipBox;
 use crate::cpu::raster::band::Band;
 use crate::cpu::raster::pixel;
-use crate::numeric::{f32_to_i32_clamped, f32_to_u8_clamped, f32_to_usize_clamped};
-use crate::types::{BlendMode, GradientStop, LinearGradient, Point, RadialGradient, Rect};
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_i32_clamped;
+use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_raster::numeric::f32_to_usize_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::gradient::GradientStop;
+use aurea_raster::paint::gradient::LinearGradient;
+use aurea_raster::paint::gradient::RadialGradient;
 use std::cell::RefCell;
 
 /// Frees this thread's ramp buffer.
@@ -389,9 +396,13 @@ mod tests {
     use crate::cpu::clip::ClipBox;
     use crate::cpu::raster::band::Band;
 
-    use crate::types::{
-        BlendMode, Color, GradientStop, LinearGradient, Point, RadialGradient, Rect,
-    };
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::color::Color;
+    use aurea_raster::paint::gradient::GradientStop;
+    use aurea_raster::paint::gradient::LinearGradient;
+    use aurea_raster::paint::gradient::RadialGradient;
 
     /// Draws `fill` on a dark frame of `side` by `side`.
     fn painted(side: u32, fill: impl FnOnce(&mut Band<'_>, ClipBox)) -> Vec<u32> {

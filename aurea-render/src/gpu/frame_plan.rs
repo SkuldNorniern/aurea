@@ -1,9 +1,10 @@
 //! Backend-neutral frame description produced by the resolve step.
 
-use crate::types::Color;
+use aurea_raster::paint::color::Color;
 
 use crate::gpu::batch::{BackdropDraw, DrawRef};
-use crate::types::{Path, Rect};
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::rect::Rect;
 use std::sync::Arc;
 
 /// A resolved gradient instance: LUT texture slot assigned.

@@ -4,7 +4,12 @@ use super::State;
 use crate::effect::Effect;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::CacheKey;
-use crate::types::*;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::Paint;
+use aurea_raster::paint::gradient::GradientStop;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 

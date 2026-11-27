@@ -1,7 +1,11 @@
 //! Display list management with cacheability metadata.
 
 use crate::scene::command::DrawCommand;
-use crate::types::{BlendMode, InteractiveId, Path, PathCommand, Rect};
+use crate::types::InteractiveId;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::BlendMode;
 use std::sync::Arc;
 
 /// Where an item sits in this frame's display list.
@@ -227,7 +231,8 @@ impl DisplayList {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{Paint, Point};
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::paint::Paint;
 
     fn path_item(commands: Vec<PathCommand>) -> DisplayItem {
         let mut path = Path::new();

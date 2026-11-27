@@ -3,7 +3,7 @@
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::numeric::f32_to_u32_clamped;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// Platform-specific surface types.
 #[derive(Debug)]

@@ -1,4 +1,4 @@
-use super::Point;
+use aurea_raster::geometry::point::Point;
 
 /// 2D transformation matrix (3x3 homogeneous coordinates).
 #[derive(Debug, Clone, Copy, PartialEq)]

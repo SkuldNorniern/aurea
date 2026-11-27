@@ -1,7 +1,14 @@
 //! Turning a stroked path into something the filler can fill.
 
 use super::path::{cubic_steps, quad_steps};
-use crate::types::{Dash, FillRule, LineCap, LineJoin, Paint, Path, PathCommand, Point};
+use aurea_raster::geometry::path::FillRule;
+use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::PathCommand;
+use aurea_raster::geometry::point::Point;
+use aurea_raster::paint::Dash;
+use aurea_raster::paint::LineCap;
+use aurea_raster::paint::LineJoin;
+use aurea_raster::paint::Paint;
 use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::mem::take;
@@ -765,7 +772,8 @@ mod tests {
     use crate::cpu::clip::ClipBox;
     use crate::cpu::raster::band::Band;
     use crate::cpu::raster::fill::{PathScratch, fill_path};
-    use crate::types::{BlendMode, Color};
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::color::Color;
 
     #[test]
     fn a_line_too_long_for_its_dashes_strokes_solid() {

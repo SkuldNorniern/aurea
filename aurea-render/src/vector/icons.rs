@@ -7,7 +7,8 @@ use aurea_foundation::AureaResult;
 
 use super::svg::VectorImage;
 use crate::drawing::DrawingContext;
-use crate::types::{Color, Rect};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::paint::color::Color;
 
 /// A built-in icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

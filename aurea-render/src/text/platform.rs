@@ -3,7 +3,6 @@
 mod cache;
 mod mask;
 
-use crate::geometry::Path;
 use crate::text::file_backend::FontFileRasterizer;
 use crate::text::glyph::{FaceData, FaceId, GlyphCoverage};
 use crate::text::layout::{LayoutOptions, TextLayout, layout_text};
@@ -15,6 +14,7 @@ use crate::types::{
     Font, FontFeature, FontMetrics, FontStyle, FontVariation, FontWeight, GlyphMask, TextMetrics,
 };
 use aurea_foundation::AureaResult;
+use aurea_raster::geometry::path::Path;
 use cache::{Ident, Memo, Mode};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};

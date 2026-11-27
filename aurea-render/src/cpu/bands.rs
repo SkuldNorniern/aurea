@@ -16,7 +16,7 @@ use super::raster::image::ImageScratch;
 use super::raster::{mask, pixel, rect};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
-use crate::types::Rect;
+use aurea_raster::geometry::rect::Rect;
 
 /// Damage smaller than this many pixels a band draws on one thread: spawning would cost more.
 pub(super) const BAND_MIN_PIXELS: usize = 1 << 17;

@@ -11,13 +11,16 @@ use crate::cpu::CpuRasterizer;
 use crate::frame::FrameOutput;
 use crate::gpu::batch::RenderBatches;
 use crate::memory::smaller_buffer;
-use crate::numeric::f32_to_u32_clamped;
 use crate::recording::RecordingContext;
 use crate::renderer::{DrawingContext, FrameOutcome, Renderer};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo, pixel_size};
-use crate::types::{BlendMode, Color, Image, Rect, Sampling};
+use crate::types::{Image, Sampling};
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::color::Color;
 
 use super::backend::{Gpu2dBackend, PixelFormat};
 use super::frame_plan::FramePlan;
@@ -718,7 +721,11 @@ mod tests {
     use super::*;
     use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
     use crate::types::GpuTexture;
-    use crate::types::{Color, Paint, Path, PathCommand, Point};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
     use std::sync::Arc;
     #[cfg(feature = "zengpu")]
     use zengpu::TextureHandle;
