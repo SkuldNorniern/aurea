@@ -5,7 +5,6 @@ pub mod capability;
 /// Error type and result alias.
 pub mod error;
 pub mod events;
-pub mod geometry;
 pub mod hash;
 pub mod os_version;
 pub mod pen;
@@ -19,9 +18,10 @@ pub use events::{
     PenPhase, PenSample, PenTapAction, PenTool, PointerKind, ScrollEvent, ScrollPhase,
     ScrollSource, WindowEvent,
 };
-pub use geometry::{Point, Rect};
 pub use hash::{FastBuild, FastHasher};
 pub use os_version::OsVersion;
 pub use pen::{PenSampler, PenSampling};
 pub use platform::{DesktopPlatform, MobilePlatform, Platform};
+pub use aurea_raster::geometry::point::Point;
+pub use aurea_raster::geometry::rect::Rect;
 pub use sync::lock;

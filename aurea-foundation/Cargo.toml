@@ -12,4 +12,7 @@ categories = ["gui"]
 [lints]
 workspace = true
 
+[dependencies]
+aurea-raster = { path = "../aurea-raster" }
+
 [lib]
