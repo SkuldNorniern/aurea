@@ -22,6 +22,7 @@ use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
+use aurea_raster::raster::blend::BlendSpace;
 use aurea_raster::raster::fill::PathScratch;
 use std::hash::Hash;
 use std::time::Instant;
@@ -76,6 +77,7 @@ pub struct CpuRasterizer {
     counters: Option<FrameCounters>,
     threads: Option<usize>,
     band_min: usize,
+    blend_space: BlendSpace,
 }
 
 /// What the last frame drew, which the next one's damage is found against.
@@ -140,6 +142,7 @@ impl CpuRasterizer {
             counters: None,
             threads: None,
             band_min: BAND_MIN_PIXELS,
+            blend_space: BlendSpace::Srgb,
         }
     }
 
@@ -184,6 +187,12 @@ impl CpuRasterizer {
         });
         let (w, h) = ((clip.x1 - clip.x0) as usize, (clip.y1 - clip.y0) as usize);
         threads.min(w * h / self.band_min.max(1)).min(h).max(1)
+    }
+
+    /// The space the frame's colours are mixed in: sRGB by default, linear light for the older
+    /// blend. Takes effect on the next frame.
+    pub fn set_blend_space(&mut self, space: BlendSpace) {
+        self.blend_space = space;
     }
 
     /// Turns per-frame counters on or off. Turning them off drops the stored counters.
@@ -568,6 +577,7 @@ impl CpuRasterizer {
             dims: (tiles_x, tiles_y, bw, bh),
             clip: surface_clip,
             range: 0..0,
+            space: self.blend_space,
         };
         let bands = self.band_count(surface_clip);
         // Bands run apart, but a backdrop reads across their edges: draw up to it in bands, then it
@@ -582,7 +592,7 @@ impl CpuRasterizer {
             };
             if bands <= 1 || backdrop.is_some_and(|at| at == start) {
                 segment.draw(
-                    &mut Band::whole(&mut self.frame_buffer),
+                    &mut Band::whole(&mut self.frame_buffer).in_space(self.blend_space),
                     &mut self.scratch.path,
                     &mut self.scratch.row,
                     &mut tally,
@@ -608,7 +618,7 @@ impl CpuRasterizer {
                 ..plan.clone()
             };
             effect.draw(
-                &mut Band::whole(&mut self.frame_buffer),
+                &mut Band::whole(&mut self.frame_buffer).in_space(self.blend_space),
                 &mut self.scratch.path,
                 &mut self.scratch.row,
                 &mut tally,

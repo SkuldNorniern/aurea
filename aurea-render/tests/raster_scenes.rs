@@ -1,6 +1,7 @@
 //! Pins the CPU rasterizer's output for a fixed set of scenes. Each hash covers every pixel of
 //! the frame, so any change to a primitive's arithmetic or blending shows up here.
 
+use aurea_raster::raster::blend::BlendSpace;
 use aurea_render::{
     BlendMode, Color, CpuRasterizer, DrawingContext, FillRule, GradientStop, Image, LineCap,
     LineJoin, LinearGradient, Paint, PaintStyle, Path, PathCommand, Point, RadialGradient, Rect,
@@ -14,8 +15,9 @@ const H: u32 = 96;
 
 type Scene = fn(&mut dyn DrawingContext);
 
-fn render(scene: Scene) -> Vec<u32> {
+fn render(space: BlendSpace, scene: Scene) -> Vec<u32> {
     let mut r = CpuRasterizer::new(W, H);
+    r.set_blend_space(space);
     let info = SurfaceInfo {
         width: W,
         height: H,
@@ -408,6 +410,19 @@ const SCENES: [(&str, Scene); 10] = [
     ("clipping_and_alpha", clipping_and_alpha),
 ];
 
+const SRGB_EXPECTED: [(&str, u64); 10] = [
+    ("fill_rects", 2230359471646792221),
+    ("round_rects", 12605581725168624090),
+    ("shadows", 13771462821143584858),
+    ("circles", 15050972814409821759),
+    ("curves", 7017536964161077799),
+    ("strokes", 1024416218307622002),
+    ("gradients", 1534848259600016250),
+    ("blend_modes", 3041340318293823781),
+    ("images", 5449241556334453335),
+    ("clipping_and_alpha", 7335068226484685811),
+];
+
 const EXPECTED: [(&str, u64); 10] = [
     ("fill_rects", 5561848724855874203),
     ("round_rects", 13444566662162019591),
@@ -422,14 +437,30 @@ const EXPECTED: [(&str, u64); 10] = [
 ];
 
 #[test]
-fn scene_hashes_are_pinned() {
+fn linear_scene_hashes_are_pinned() {
     let mut changed = Vec::new();
     for ((name, scene), (expected_name, expected)) in SCENES.iter().zip(EXPECTED.iter()) {
         assert_eq!(name, expected_name);
-        let hash = fnv1a(&render(*scene));
+        let hash = fnv1a(&render(BlendSpace::Linear, *scene));
         if hash != *expected {
             changed.push(format!("{name} {hash}"));
         }
     }
-    assert!(changed.is_empty(), "scene hashes changed: {changed:?}");
+    assert!(
+        changed.is_empty(),
+        "linear scene hashes changed: {changed:?}"
+    );
+}
+
+#[test]
+fn srgb_scene_hashes_are_pinned() {
+    let mut changed = Vec::new();
+    for ((name, scene), (expected_name, expected)) in SCENES.iter().zip(SRGB_EXPECTED.iter()) {
+        assert_eq!(name, expected_name);
+        let hash = fnv1a(&render(BlendSpace::Srgb, *scene));
+        if hash != *expected {
+            changed.push(format!("{name} {hash}"));
+        }
+    }
+    assert!(changed.is_empty(), "sRGB scene hashes changed: {changed:?}");
 }

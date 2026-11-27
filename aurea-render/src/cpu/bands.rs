@@ -16,6 +16,7 @@ use crate::scene::display_list::DisplayItem;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::raster::band::Band;
+use aurea_raster::raster::blend::BlendSpace;
 use aurea_raster::raster::fill::PathScratch;
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
@@ -46,6 +47,8 @@ pub(super) struct FramePlan<'f> {
     pub(super) clip: ClipBox,
     /// The items this pass draws.
     pub(super) range: Range<usize>,
+    /// The space every band blends in.
+    pub(super) space: BlendSpace,
 }
 
 impl FramePlan<'_> {
@@ -145,7 +148,7 @@ pub(super) fn draw_bands(
             };
             let start = top as usize * width;
             move || {
-                let mut band = Band::new(&mut *chunk, start);
+                let mut band = Band::new(&mut *chunk, start).in_space(plan.space);
                 *result = plan.draw(&mut band, &mut *path, &mut *row, &mut Tally(None));
             }
         })
