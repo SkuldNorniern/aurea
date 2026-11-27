@@ -11,6 +11,8 @@ pub mod pen;
 pub mod platform;
 pub mod sync;
 
+pub use aurea_raster::geometry::point::Point;
+pub use aurea_raster::geometry::rect::Rect;
 pub use capability::{Capability, CapabilityChecker, Support};
 pub use error::{AureaError, AureaResult};
 pub use events::{
@@ -22,6 +24,4 @@ pub use hash::{FastBuild, FastHasher};
 pub use os_version::OsVersion;
 pub use pen::{PenSampler, PenSampling};
 pub use platform::{DesktopPlatform, MobilePlatform, Platform};
-pub use aurea_raster::geometry::point::Point;
-pub use aurea_raster::geometry::rect::Rect;
 pub use sync::lock;
