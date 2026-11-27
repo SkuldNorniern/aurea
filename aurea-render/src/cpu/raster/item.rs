@@ -2,7 +2,6 @@
 
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::raster::{effect, glyph, image};
-use crate::cpu::stroke;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
 use aurea_foundation::AureaResult;
@@ -19,6 +18,7 @@ use aurea_raster::raster::gradient;
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
 use aurea_raster::raster::round_rect;
+use aurea_raster::raster::stroke;
 use std::mem;
 
 #[allow(clippy::too_many_arguments)]
@@ -219,7 +219,12 @@ pub(crate) fn draw_path(
 ) -> AureaResult<()> {
     if paint.style == PaintStyle::Stroke {
         let reused = mem::take(&mut scratch_path.outline);
-        let outline = stroke::outline_path_in(path, &stroke::StrokeStyle::of(paint), reused);
+        let outline = stroke::outline_path(
+            path,
+            &stroke::StrokeStyle::of(paint),
+            reused,
+            &mut scratch_path.stroke,
+        );
         let drawn = fill_path(&outline, paint, mode, buf, scratch_path, bw, clip);
         scratch_path.outline = outline.commands;
         return drawn;

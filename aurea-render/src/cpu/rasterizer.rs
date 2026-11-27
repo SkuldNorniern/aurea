@@ -5,12 +5,12 @@ use crate::cpu::counters::{FrameCounters, Tally};
 use crate::cpu::damage::{
     FrameDamage, is_known_bounds, mark_occluded, resolve_frame_damage, union_rect,
 };
+use crate::cpu::pool;
 use crate::cpu::raster::effect;
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::tiles::{
     mark_tile_range_dirty, tile_grid_dims, tile_range, union_dirty_tile_rects,
 };
-use crate::cpu::{pool, stroke};
 use crate::memory::smaller_buffer;
 use crate::recording::RecordingContext;
 use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
@@ -149,7 +149,6 @@ impl CpuRasterizer {
     pub fn trim_memory(&mut self) {
         self.display_list.trim_memory();
         self.scratch = Scratch::default();
-        stroke::trim_scratch();
         pool::release();
     }
 
