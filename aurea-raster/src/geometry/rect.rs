@@ -1,14 +1,20 @@
 use super::point::Point;
 
+/// A rectangle, given by its top-left corner and its size.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rect {
+    /// Horizontal position.
     pub x: f32,
+    /// Vertical position.
     pub y: f32,
+    /// Width.
     pub width: f32,
+    /// Height.
     pub height: f32,
 }
 
 impl Rect {
+    /// A rectangle from its top-left corner and size.
     pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
         Self {
             x,
@@ -18,11 +24,13 @@ impl Rect {
         }
     }
 
+    /// From `f64`, for timelines and the like.
     #[allow(clippy::cast_possible_truncation)]
     pub const fn from_f64(x: f64, y: f64, width: f64, height: f64) -> Self {
         Self::new(x as f32, y as f32, width as f32, height as f32)
     }
 
+    /// A rectangle spanning two corners.
     pub fn from_points(top_left: Point, bottom_right: Point) -> Self {
         Self {
             x: top_left.x,
@@ -32,18 +40,22 @@ impl Rect {
         }
     }
 
+    /// The x just past the right edge.
     pub fn right(self) -> f32 {
         self.x + self.width
     }
 
+    /// The y just past the bottom edge.
     pub fn bottom(self) -> f32 {
         self.y + self.height
     }
 
+    /// Whether no buttons are held.
     pub fn is_empty(self) -> bool {
         self.width <= 0.0 || self.height <= 0.0
     }
 
+    /// Whether `point` falls inside, edges included.
     pub fn contains(self, point: Point) -> bool {
         point.x >= self.x
             && point.x <= self.right()
@@ -51,6 +63,7 @@ impl Rect {
             && point.y <= self.bottom()
     }
 
+    /// Whether the two rectangles share any area.
     pub fn intersects(self, other: Self) -> bool {
         self.x < other.right()
             && other.x < self.right()
@@ -58,6 +71,7 @@ impl Rect {
             && other.y < self.bottom()
     }
 
+    /// The area the two have in common, or `None` when they have none.
     pub fn intersection(self, other: Self) -> Option<Self> {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -69,6 +83,7 @@ impl Rect {
         Some(Self::new(x, y, right - x, bottom - y))
     }
 
+    /// The smallest rectangle holding both.
     pub fn union(self, other: Self) -> Self {
         if self.is_empty() {
             return other;
@@ -83,14 +98,17 @@ impl Rect {
         Self::new(x, y, right - x, bottom - y)
     }
 
+    /// The middle point.
     pub fn center(self) -> Point {
         Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
     }
 
+    /// Shrunk by `by` on every side, never below zero size; a negative `by` grows it.
     pub fn inset(self, by: f32) -> Self {
         self.inset_xy(by, by)
     }
 
+    /// Shrunk by `x` on the left and right and `y` on the top and bottom.
     pub fn inset_xy(self, x: f32, y: f32) -> Self {
         Self::new(
             self.x + x,
@@ -100,6 +118,7 @@ impl Rect {
         )
     }
 
+    /// The strip `width` wide on the left, and what is left past it and a `gap`.
     pub fn split_left(self, width: f32, gap: f32) -> (Self, Self) {
         let width = width.clamp(0.0, self.width.max(0.0));
         let rest = (self.width - width - gap).max(0.0);
@@ -109,6 +128,7 @@ impl Rect {
         )
     }
 
+    /// The strip `width` wide on the right, and what is left before it and a `gap`.
     pub fn split_right(self, width: f32, gap: f32) -> (Self, Self) {
         let width = width.clamp(0.0, self.width.max(0.0));
         let rest = (self.width - width - gap).max(0.0);
@@ -118,6 +138,7 @@ impl Rect {
         )
     }
 
+    /// The strip `height` tall at the top, and what is left under it and a `gap`.
     pub fn split_top(self, height: f32, gap: f32) -> (Self, Self) {
         let height = height.clamp(0.0, self.height.max(0.0));
         let rest = (self.height - height - gap).max(0.0);
@@ -127,6 +148,7 @@ impl Rect {
         )
     }
 
+    /// The strip `height` tall at the bottom, and what is left above it and a `gap`.
     pub fn split_bottom(self, height: f32, gap: f32) -> (Self, Self) {
         let height = height.clamp(0.0, self.height.max(0.0));
         let rest = (self.height - height - gap).max(0.0);
@@ -136,6 +158,7 @@ impl Rect {
         )
     }
 
+    /// Column `index` of `count` equal columns with `gap` between them.
     pub fn column(self, index: usize, count: usize, gap: f32) -> Self {
         let count = count.max(1);
         #[allow(clippy::cast_precision_loss)]
@@ -144,6 +167,7 @@ impl Rect {
         Self::new(self.x + (width + gap) * i, self.y, width, self.height)
     }
 
+    /// A `width` by `height` rectangle centred in this one.
     pub fn centered(self, width: f32, height: f32) -> Self {
         let c = self.center();
         Self::new(c.x - width / 2.0, c.y - height / 2.0, width, height)

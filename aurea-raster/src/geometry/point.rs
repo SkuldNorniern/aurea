@@ -1,21 +1,27 @@
 use crate::math::hypot;
 
+/// A position, in whatever space the caller is working in.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point {
+    /// Horizontal position.
     pub x: f32,
+    /// Vertical position.
     pub y: f32,
 }
 
 impl Point {
+    /// A point at `x`, `y`.
     pub const fn new(x: f32, y: f32) -> Self {
         Self { x, y }
     }
 
+    /// From `f64`, for timelines and the like.
     #[allow(clippy::cast_possible_truncation)]
     pub const fn from_f64(x: f64, y: f64) -> Self {
         Self::new(x as f32, y as f32)
     }
 
+    /// Distance to another point.
     pub fn distance_to(self, other: Self) -> f32 {
         hypot(other.x - self.x, other.y - self.y)
     }

@@ -5,29 +5,44 @@ use crate::math::{ceil, cos, rem_euclid, sin, tan};
 use alloc::vec::Vec;
 use core::f32::consts::{FRAC_PI_2, TAU};
 
+/// Path command for drawing paths.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathCommand {
+    /// Move to a point.
     MoveTo(Point),
+    /// Line to a point.
     LineTo(Point),
+    /// Quadratic curve to a point.
     QuadTo(Point, Point),
+    /// Cubic curve to a point.
     CubicTo(Point, Point, Point),
+    /// Close the path.
     Close,
 }
 
+/// Which points a path's outline encloses when its contours overlap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FillRule {
+    /// Inside where the contours wind around a point a nonzero number of times: a contour wound the
+    /// other way cuts a hole.
     #[default]
     NonZero,
+    /// Inside where an odd number of contours cross on the way out.
     EvenOdd,
 }
 
+/// Path for drawing shapes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Path {
+    /// Commands in order.
     pub commands: Vec<PathCommand>,
+    /// Rule for filling self-intersecting shapes.
     pub fill_rule: FillRule,
 }
 
 impl Path {
+    /// Where the next command starts from: the last point, or the start of the shape a `Close` just
+    /// closed.
     pub fn current_point(&self) -> Option<Point> {
         let mut start = None;
         let mut at = None;
@@ -48,6 +63,8 @@ impl Path {
         at
     }
 
+    /// An elliptical arc to `to`, as SVG's `A` command: `radii`, the ellipse turned by `rotation`
+    /// radians, and which of the four arcs.
     pub fn arc_to(
         &mut self,
         radii: (f32, f32),
@@ -71,6 +88,8 @@ impl Path {
         }
     }
 
+    /// A circular arc around `center` from angle `start` to `end` (radians, clockwise on screen, as
+    /// y grows down), going the other way when `counter_clockwise`.
     pub fn arc(
         &mut self,
         center: Point,
@@ -108,6 +127,7 @@ impl Path {
         }
     }
 
+    /// The smallest rect holding every point and control point: never smaller than the shape.
     pub fn bounds(&self) -> Option<Rect> {
         let mut points = self.commands.iter().flat_map(|command| match *command {
             PathCommand::MoveTo(p) | PathCommand::LineTo(p) => [Some(p), None, None],
@@ -124,6 +144,7 @@ impl Path {
         Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
     }
 
+    /// A checker for the current platform.
     pub fn new() -> Self {
         Self {
             commands: Vec::new(),
@@ -131,6 +152,8 @@ impl Path {
         }
     }
 
+    /// The outline of `rect` with corners of `radius`, kept to half the shorter side, as four cubic
+    /// arcs.
     pub fn rounded_rect(rect: Rect, radius: f32) -> Self {
         let mut path = Self {
             commands: Vec::with_capacity(10),
@@ -140,6 +163,8 @@ impl Path {
         path
     }
 
+    /// Adds [`Path::rounded_rect`]'s outline to this path, so one path can be refilled every frame
+    /// without allocating again.
     pub fn push_rounded_rect(&mut self, rect: Rect, radius: f32) {
         let r = radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0);
         let k = r * 0.552_284_8;

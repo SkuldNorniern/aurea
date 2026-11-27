@@ -5,14 +5,20 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
+/// An SVG elliptical arc: radii, rotation, and the two flags that pick one of four arcs.
 pub struct Arc {
+    /// Horizontal and vertical radii.
     pub radii: (f32, f32),
+    /// Radians.
     pub rotation: f32,
+    /// Whether the arc spans more than half the ellipse.
     pub large: bool,
+    /// Whether the arc turns clockwise.
     pub sweep: bool,
 }
 
 impl Arc {
+    /// Cubic segments from `from` to `to`, as (control, control, end).
     pub fn cubics(&self, from: Point, to: Point) -> Vec<(Point, Point, Point)> {
         let (mut rx, mut ry) = (self.radii.0.abs(), self.radii.1.abs());
         if rx == 0.0 || ry == 0.0 || (from.x == to.x && from.y == to.y) {

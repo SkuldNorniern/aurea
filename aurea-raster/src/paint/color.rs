@@ -3,31 +3,41 @@ use core::fmt;
 use crate::math::{rem_euclid, round};
 use crate::numeric::f32_to_u8_clamped;
 
+/// Color representation in RGBA format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
+    /// Red channel.
     pub r: u8,
+    /// Green channel.
     pub g: u8,
+    /// Blue channel.
     pub b: u8,
+    /// Alpha channel.
     pub a: u8,
 }
 
 impl Color {
+    /// Create a color from RGB values (alpha defaults to 255).
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b, a: 255 }
     }
 
+    /// Create a color from RGBA values.
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
     }
 
+    /// From `[r, g, b, a]`.
     pub const fn from_rgba8([r, g, b, a]: [u8; 4]) -> Self {
         Self { r, g, b, a }
     }
 
+    /// As `[r, g, b, a]`.
     pub const fn to_rgba8(self) -> [u8; 4] {
         [self.r, self.g, self.b, self.a]
     }
 
+    /// Convert to f32 values in range [0.0, 1.0].
     pub fn to_f32(self) -> (f32, f32, f32, f32) {
         (
             f32::from(self.r) / 255.0,
@@ -37,10 +47,12 @@ impl Color {
         )
     }
 
+    /// This colour with alpha `a`.
     pub const fn with_alpha(self, a: u8) -> Self {
         Self { a, ..self }
     }
 
+    /// This colour with its alpha scaled by `factor`, kept to `0..=1`.
     pub fn fade(self, factor: f32) -> Self {
         Self {
             a: lerp_u8(0, self.a, factor),
@@ -48,6 +60,7 @@ impl Color {
         }
     }
 
+    /// The colour `t` of the way from this one to `other`, `t` kept to `0..=1`, alpha included.
     pub fn mix(self, other: Self, t: f32) -> Self {
         Self {
             r: lerp_u8(self.r, other.r, t),
@@ -57,6 +70,7 @@ impl Color {
         }
     }
 
+    /// Hue, saturation and value, for a picker to move through.
     pub fn to_hsv(self) -> Hsv {
         let (r, g, b, a) = self.to_f32();
         let max = r.max(g).max(b);
@@ -74,6 +88,7 @@ impl Color {
         Hsv { h, s, v: max, a }
     }
 
+    /// `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional.
     pub fn from_hex(text: &str) -> Option<Self> {
         let digits = text.trim().strip_prefix('#').unwrap_or(text.trim());
         if !digits.is_ascii() {
@@ -92,24 +107,33 @@ impl Color {
         }
     }
 
+    /// Writes as `#rrggbb`, or `#rrggbbaa` when not opaque, without allocating until the caller
+    /// asks for a `String`.
     pub fn hex(self) -> Hex {
         Hex(self)
     }
 }
 
+/// A colour by hue (degrees, `0..360`), saturation and value (`0..=1`) and alpha (`0..=1`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hsv {
+    /// Hue in degrees, `0..360`.
     pub h: f32,
+    /// Saturation, `0..=1`.
     pub s: f32,
+    /// Value, `0..=1`.
     pub v: f32,
+    /// Alpha, `0..=1`.
     pub a: f32,
 }
 
 impl Hsv {
+    /// Creates a colour from hue, saturation, value and alpha.
     pub const fn new(h: f32, s: f32, v: f32, a: f32) -> Self {
         Self { h, s, v, a }
     }
 
+    /// The colour, rounded to 8 bits a channel.
     pub fn to_color(self) -> Color {
         let h = rem_euclid(self.h, 360.0) / 60.0;
         let s = self.s.clamp(0.0, 1.0);
@@ -135,6 +159,7 @@ impl Hsv {
     }
 }
 
+/// A colour written as hex, from [`Color::hex`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hex(Color);
 

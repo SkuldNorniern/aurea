@@ -12,11 +12,5 @@ categories = ["graphics", "rendering", "no-std"]
 [dependencies]
 libm = "0.2"
 
-[lints.clippy]
-absolute_paths = "deny"
-unwrap_used = "deny"
-cognitive_complexity = "deny"
-panic = "deny"
-cast_possible_truncation = "deny"
-cast_sign_loss = "deny"
-cast_lossless = "deny"
+[lints]
+workspace = true
