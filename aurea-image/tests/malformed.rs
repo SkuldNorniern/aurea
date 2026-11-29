@@ -45,6 +45,7 @@ fn check(bytes: &[u8]) {
         max_bytes: 1 << 20,
         max_side: 4096,
         max_pixels: 1 << 22,
+        ..Limits::default()
     };
     let _ = decode(bytes, &limits);
 }
