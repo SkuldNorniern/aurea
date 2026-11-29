@@ -2,13 +2,13 @@
 
 use super::{ClipboardImage, pixel_bytes};
 use crate::{AureaError, AureaResult};
-use aurea_image::encode_png as encode_rgba_png;
+use aurea_image::{Image, encode_png as encode_rgba_png};
 
 pub(crate) fn encode_png(image: &ClipboardImage) -> AureaResult<Vec<u8>> {
     if pixel_bytes(image.width, image.height, usize::MAX)? != image.rgba.len() {
         return Err(AureaError::ElementOperationFailed);
     }
-    let rgba = aurea_image::Image {
+    let rgba = Image {
         width: image.width,
         height: image.height,
         pixels: image.rgba.clone(),
