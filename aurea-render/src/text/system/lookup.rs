@@ -1,7 +1,7 @@
 //! Installed fonts: the font folders walked once, the faces in them read when a family is first
 //! asked for by name, and the generic and fallback families.
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), any(unix, windows)))]
 use std::env::var;
 #[cfg(target_os = "windows")]
 use std::env::var_os;
@@ -24,7 +24,7 @@ fn font_search_dirs() -> Vec<PathBuf> {
     ]
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), any(unix, windows)))]
 fn font_search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
 
@@ -83,6 +83,11 @@ fn font_search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+#[cfg(not(any(unix, windows)))]
+fn font_search_dirs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 fn fallback_stems() -> &'static [&'static str] {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
@@ -134,6 +139,16 @@ fn fallback_stems() -> &'static [&'static str] {
             "dejavusansmono",
             "liberationmonoregular",
         ]
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "windows",
+        target_os = "android",
+        unix
+    )))]
+    {
+        &[]
     }
 }
 
