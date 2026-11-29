@@ -2,6 +2,7 @@
 //! backend (Metal on macOS, Vulkan elsewhere).
 
 use std::{error::Error, result::Result as StdResult};
+use zengpu::hal::RasterState;
 use zengpu::zsl;
 use {
     aurea::{Window, WindowEvent},
@@ -10,7 +11,6 @@ use {
         GpuAdapter, GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, LoadOp, PresentMode,
         PrimitiveTopology, RenderCommands, RenderPassDesc, Result, Surface, SurfaceConfig,
         Viewport, ViewportScissor, ZslShader,
-        hal::RasterState,
         native::{NativeInstance, shader},
     },
 };

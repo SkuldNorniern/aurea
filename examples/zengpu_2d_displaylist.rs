@@ -8,7 +8,8 @@ use aurea::{
     },
 };
 use std::error::Error;
-use zengpu::{Format, GpuDevice, TextureDesc, TextureUsage, hal::TexDim};
+use zengpu::hal::TexDim;
+use zengpu::{Format, GpuDevice, TextureDesc, TextureUsage};
 
 const W: i32 = 800;
 const H: i32 = 600;

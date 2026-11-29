@@ -1,11 +1,10 @@
 //! ZenGPU render-to-texture rendered into an aurea window — unified graphics API, on the platform's
 //! native backend (Metal on macOS, Vulkan elsewhere).
 
-use std::{error::Error, result::Result as StdResult};
+use std::{error::Error, result::Result as StdResult, time::Instant};
 use zengpu::zsl;
 use {
     aurea::{Window, WindowEvent},
-    std::time::Instant,
     zengpu::{
         Acquire, Bindings, ColorAttachment, ColorTargetState, DepthState, DeviceRequest,
         FilterMode, Format, Frame, GpuAdapter, GpuDevice, GpuError, GraphicsDevice,
