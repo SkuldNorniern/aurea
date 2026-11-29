@@ -6,6 +6,22 @@ use std::fs::read_dir;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
+/// Whether the native sources are compiled for this target. docs.rs only documents, and its
+/// machines have none of the platform SDKs. Apple's native layer needs Xcode; off a Mac only a
+/// type-check can run, which needs no objects.
+fn builds_native_layer(target: &str, host: &str) -> bool {
+    if env::var_os("DOCS_RS").is_some() {
+        return false;
+    }
+    if target.contains("apple") && !host.contains("apple") {
+        println!(
+            "cargo:warning=aurea-ffi: {target} built on {host}: native sources skipped, so this only type-checks"
+        );
+        return false;
+    }
+    true
+}
+
 fn main() {
     let manifest_dir =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set by cargo"));
@@ -19,16 +35,8 @@ fn main() {
     };
     let native = root.join("native");
     let target = env::var("TARGET").expect("TARGET is set by cargo");
-    // docs.rs only documents, and its machines have none of the platform SDKs.
-    if env::var_os("DOCS_RS").is_some() {
-        return;
-    }
-    // Apple's native layer needs Xcode; off a Mac only a type-check can run, which needs no objects.
     let host = env::var("HOST").unwrap_or_default();
-    if target.contains("apple") && !host.contains("apple") {
-        println!(
-            "cargo:warning=aurea-ffi: {target} built on {host}: native sources skipped, so this only type-checks"
-        );
+    if !builds_native_layer(&target, &host) {
         return;
     }
     let is_windows = target.contains("windows");
