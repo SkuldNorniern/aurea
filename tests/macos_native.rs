@@ -28,6 +28,7 @@ mod appkit {
     unsafe extern "C" {
         fn CGEventCreateKeyboardEvent(source: Id, key: u16, down: bool) -> Id;
         fn CGEventSetFlags(event: Id, flags: u64);
+        fn CGEventCreateMouseEvent(source: Id, kind: u32, at: Point, button: u32) -> Id;
         fn CFRelease(object: Id);
     }
 
@@ -62,6 +63,34 @@ mod appkit {
     sender!(id_float4, (a: f64, b: f64, c: f64, d: f64) -> Id);
     sender!(float, () -> f64);
     sender!(boolean_id, (a: Id) -> bool);
+    sender!(void_id_range_range, (a: Id, b: Range, c: Range) -> ());
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Range {
+        pub location: usize,
+        pub length: usize,
+    }
+
+    #[repr(C)]
+    pub struct Point {
+        x: f64,
+        y: f64,
+    }
+
+    pub const LEFT_DOWN: u32 = 1;
+    pub const RIGHT_DOWN: u32 = 3;
+
+    /// A button press at a point of the main screen; `kind` is a CGEventType such as
+    /// [`LEFT_DOWN`].
+    pub fn press(kind: u32) -> Id {
+        let button = u32::from(kind == RIGHT_DOWN);
+        let at = Point { x: 200.0, y: 200.0 };
+        let event = unsafe { CGEventCreateMouseEvent(null_mut(), kind, at, button) };
+        let wrapped = id_id(class(c"NSEvent"), c"eventWithCGEvent:", event);
+        unsafe { CFRelease(event) };
+        wrapped
+    }
 
     pub fn string(text: Id) -> String {
         if text.is_null() {
@@ -924,6 +953,60 @@ mod checks {
         Ok(())
     }
 
+    pub fn a_press_commits_what_an_input_method_composes() -> AureaResult<()> {
+        #[cfg(feature = "ime")]
+        {
+            use aurea::WindowEvent;
+            const NOT_FOUND: usize = isize::MAX as usize;
+            for (kind, selector) in [
+                (appkit::LEFT_DOWN, c"mouseDown:"),
+                (appkit::RIGHT_DOWN, c"rightMouseDown:"),
+            ] {
+                let window = Window::new("compose", 300, 200)?;
+                window.show();
+                let heard = Rc::new(RefCell::new(Vec::new()));
+                let sink = Rc::clone(&heard);
+                window.on_event(move |event| match event {
+                    WindowEvent::TextInput { text } => {
+                        sink.borrow_mut().push(format!("text {text}"))
+                    }
+                    WindowEvent::ImePreedit { text, .. } if !text.is_empty() => {
+                        sink.borrow_mut().push(format!("composing {text}"));
+                    }
+                    WindowEvent::MouseButton { pressed: true, .. } => {
+                        sink.borrow_mut().push("press".into());
+                    }
+                    _ => {}
+                });
+                settle(&window);
+                let content = appkit::id(window.handle(), c"contentView");
+                // what the Korean input method does with ㅎ before the syllable is finished
+                appkit::void_id_range_range(
+                    content,
+                    c"setMarkedText:selectedRange:replacementRange:",
+                    appkit::ns_string("ㅎ"),
+                    appkit::Range {
+                        location: 1,
+                        length: 0,
+                    },
+                    appkit::Range {
+                        location: NOT_FOUND,
+                        length: 0,
+                    },
+                );
+                settle(&window);
+                appkit::void_id(content, selector, appkit::press(kind));
+                settle(&window);
+                assert_eq!(
+                    heard.borrow().as_slice(),
+                    ["composing ㅎ", "text ㅎ", "press"],
+                    "{selector:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", 420, 340)?;
         let mut root = Stack::new(Orientation::Vertical)?;
@@ -1565,6 +1648,7 @@ fn main() {
         focus_brings_a_minimized_window_back_in_front,
         an_inserted_menu_row_lands_at_its_index,
         the_device_reports_this_mac,
+        a_press_commits_what_an_input_method_composes,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
