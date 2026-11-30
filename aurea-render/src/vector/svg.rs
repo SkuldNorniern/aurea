@@ -95,13 +95,28 @@ impl Default for Style {
 }
 
 impl VectorImage {
-    /// Reads SVG text.
+    /// Reads SVG text. Translucent groups whose shapes overlap are an error:
+    /// drawing them exactly needs a separate layer.
     pub fn parse(svg: &str) -> Result<Self, SvgError> {
+        Self::read(svg, false)
+    }
+
+    /// Like [`parse`](Self::parse), but a translucent group's opacity is
+    /// folded into its shapes even where they overlap, so overlaps come out
+    /// darker than in an isolated group. For web content, where drawing an
+    /// approximation beats drawing nothing.
+    pub fn parse_approximate(svg: &str) -> Result<Self, SvgError> {
+        Self::read(svg, true)
+    }
+
+    fn read(svg: &str, approximate: bool) -> Result<Self, SvgError> {
         let mut image = Self {
             view_box: Rect::new(0.0, 0.0, 0.0, 0.0),
             shapes: Vec::new(),
         };
         let mut stack: Vec<Style> = vec![Style::default()];
+        // For each open group: where its shapes start, if it is translucent.
+        let mut groups: Vec<Option<(usize, usize)>> = vec![None];
         let mut tags = Tags { s: svg, i: 0 };
         while let Some(tag) = tags.next()? {
             let Tag {
@@ -114,17 +129,22 @@ impl VectorImage {
             if closing {
                 if matches!(name, "g" | "svg") && stack.len() > 1 {
                     stack.pop();
+                    if let Some(Some((start, at))) = groups.pop() {
+                        // Folding the group's opacity into each shape is exact
+                        // only while no two of its shapes overlap.
+                        if !approximate && overlapping(&image.shapes[start..]) {
+                            return Err(SvgError {
+                                at,
+                                reason: "isolated SVG group opacity is unsupported",
+                            });
+                        }
+                    }
                 }
                 continue;
             }
             let parent = *stack.last().unwrap_or(&Style::default());
             let style = apply_style(parent, attrs, at)?;
-            if matches!(name, "svg" | "g") && style.opacity != 1.0 {
-                return Err(SvgError {
-                    at,
-                    reason: "isolated SVG group opacity is unsupported",
-                });
-            }
+            let translucent = matches!(name, "svg" | "g") && style.opacity != parent.opacity;
             match name {
                 "svg" => {
                     image.view_box = view_box(attrs, at)?;
@@ -148,6 +168,7 @@ impl VectorImage {
             }
             if matches!(name, "g" | "svg") && !empty {
                 stack.push(style);
+                groups.push(translucent.then_some((image.shapes.len(), at)));
             }
         }
         Ok(image)
@@ -254,6 +275,30 @@ impl VectorImage {
             stroke_opacity: style.stroke_opacity * style.opacity,
         });
     }
+}
+
+/// Whether any two shapes' painted bounds overlap.
+fn overlapping(shapes: &[Shape]) -> bool {
+    // Past this many shapes, assume they do rather than compare every pair.
+    const MAX_SHAPES: usize = 256;
+    if shapes.len() > MAX_SHAPES {
+        return true;
+    }
+    let bounds: Vec<Option<Rect>> = shapes
+        .iter()
+        .map(|shape| {
+            let b = shape.path.bounds()?;
+            // Strokes reach half their width outside the path, and
+            // anti-aliasing a pixel further.
+            let pad = if shape.stroke == Ink::None { 0.0 } else { shape.stroke_width / 2.0 } + 0.5;
+            Some(Rect::new(b.x - pad, b.y - pad, b.width + 2.0 * pad, b.height + 2.0 * pad))
+        })
+        .collect();
+    bounds.iter().enumerate().any(|(i, a)| {
+        bounds[i + 1..]
+            .iter()
+            .any(|b| matches!((a, b), (Some(a), Some(b)) if a.intersects(*b)))
+    })
 }
 
 fn map_command(c: PathCommand, f: &impl Fn(Point) -> Point) -> PathCommand {
@@ -732,13 +777,20 @@ mod tests {
     }
 
     #[test]
-    fn translucent_groups_are_rejected_instead_of_double_composited() {
+    fn translucent_groups_fold_into_apart_shapes_and_reject_overlap() {
         let overlapping = "<svg viewBox='0 0 4 4'><g opacity='0.5'><rect width='4' height='4' fill='red'/><rect width='4' height='4' fill='red'/></g></svg>";
         let err = VectorImage::parse(overlapping).unwrap_err();
         assert_eq!(err.reason, "isolated SVG group opacity is unsupported");
-        assert!(VectorImage::parse("<svg opacity='0.5' viewBox='0 0 4 4'/>").is_err());
+        let nested = "<svg viewBox='0 0 8 4' opacity='0.5'><g><rect width='4' height='4'/></g><rect x='2' width='4' height='4'/></svg>";
+        assert!(VectorImage::parse(nested).is_err());
+        let folded = VectorImage::parse_approximate(overlapping).unwrap();
+        assert!(folded.shapes.iter().all(|s| s.fill_opacity == 0.5));
+        // Apart, each shape composites once either way: the opacity folds in.
+        let apart = VectorImage::parse("<svg viewBox='0 0 10 4'><g opacity='0.5'><rect width='3' height='4' fill='red'/><rect x='6' width='3' height='4' fill='red'/></g></svg>").unwrap();
+        assert!(apart.shapes.iter().all(|s| s.fill_opacity == 0.5));
+        assert!(VectorImage::parse("<svg opacity='0.5' viewBox='0 0 4 4'/>").is_ok());
         assert!(
-            VectorImage::parse("<svg viewBox='0 0 4 4'><g style='opacity:0.5'/></svg>").is_err()
+            VectorImage::parse("<svg viewBox='0 0 4 4'><g style='opacity:0.5'/></svg>").is_ok()
         );
         assert!(VectorImage::parse("<svg viewBox='0 0 4 4'><g opacity='1'><rect opacity='0.5' width='4' height='4'/></g></svg>").is_ok());
     }
