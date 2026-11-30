@@ -619,6 +619,52 @@ mod checks {
         Ok(())
     }
 
+    pub fn weighted_children_share_the_box() -> AureaResult<()> {
+        use aurea::render::{Canvas, RendererBackend};
+        let size = |view: Id| {
+            let (_, _, w, h) = appkit::rect(view, c"frame");
+            (w, h)
+        };
+        // a lone weighted canvas takes the whole window, no band around it
+        let mut window = Window::new("weights", 600, 400)?;
+        let mut root = Stack::new(Orientation::Vertical)?;
+        let canvas = Canvas::new(10, 10, RendererBackend::Cpu)?;
+        let lone = canvas.handle();
+        root.add_weighted(canvas, 1.0)?;
+        window.set_content(root)?;
+        settle(&window);
+        assert_eq!(size(lone), (600.0, 400.0));
+
+        // weights 1 and 2 split the height 1:2
+        let mut root = Stack::new(Orientation::Vertical)?;
+        let (one, two) = (
+            Canvas::new(10, 10, RendererBackend::Cpu)?,
+            Canvas::new(10, 10, RendererBackend::Cpu)?,
+        );
+        let (a, b) = (one.handle(), two.handle());
+        root.add_weighted(one, 1.0)?;
+        root.add_weighted(two, 2.0)?;
+        window.set_content(root)?;
+        settle(&window);
+        let (ha, hb) = (size(a).1, size(b).1);
+        assert!((hb / ha - 2.0).abs() < 0.02, "{ha} and {hb} are not 1:2");
+        assert_eq!((size(a).0, size(b).0), (size(a).0, size(a).0));
+
+        // without weights it stacks from the top
+        let mut root = Stack::new(Orientation::Vertical)?;
+        let label = Label::new("first")?;
+        let first = label.handle();
+        root.add(label)?;
+        let stack = root.handle();
+        window.set_content(root)?;
+        settle(&window);
+        let (_, y, _, h) = appkit::rect(first, c"frame");
+        let flipped = appkit::boolean(stack, c"isFlipped");
+        let top = if flipped { y } else { size(stack).1 - (y + h) };
+        assert!(top < 12.0, "the label sits {top} below the top");
+        Ok(())
+    }
+
     pub fn the_input_method_can_be_kept_out_and_let_back() -> AureaResult<()> {
         let window = Window::new("ime", 300, 200)?;
         settle(&window);
@@ -1200,6 +1246,7 @@ fn main() {
         custom_cursors_replace_and_validate_pixels,
         replacing_window_content_destroys_the_old_content,
         zooming_keeps_the_placed_rect,
+        weighted_children_share_the_box,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
