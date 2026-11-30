@@ -1,5 +1,11 @@
-//! Float functions for the rasterizer, computed from `core` alone so the same arithmetic runs with
-//! and without `std`. Transcendental functions evaluate in `f64` and round once to `f32`.
+//! Float functions computed from `core` alone, so the results are the same with and without `std`
+//! and on every target. No platform math library is called. Transcendental functions evaluate in
+//! `f64` and round once to `f32`.
+//!
+//! The one hardware path is [`sqrt`], which uses the instruction where it is correctly rounded.
+
+#![no_std]
+#![deny(unsafe_code)]
 
 mod exp;
 mod trig;

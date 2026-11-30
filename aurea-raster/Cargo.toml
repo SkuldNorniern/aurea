@@ -9,6 +9,9 @@ repository.workspace = true
 keywords = ["raster", "rasterizer", "no_std", "graphics"]
 categories = ["graphics", "rendering", "no-std"]
 
+[dependencies]
+aurea-math = { path = "../aurea-math", version = "0.1.0" }
+
 [lints]
 workspace = true
 

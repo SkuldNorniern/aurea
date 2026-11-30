@@ -224,4 +224,4 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Build without std
-        run: cargo build -p aurea-raster -p aurea-image -p aurea-foundation -p aurea-animation -p aurea-runtime --no-default-features --target ${{ matrix.target }}
+        run: cargo build -p aurea-math -p aurea-raster -p aurea-image -p aurea-foundation -p aurea-animation -p aurea-runtime --no-default-features --target ${{ matrix.target }}

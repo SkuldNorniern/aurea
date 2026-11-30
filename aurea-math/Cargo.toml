@@ -1,0 +1,13 @@
+[package]
+name = "aurea-math"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Float math for Aurea from core alone: the same results with and without std."
+license.workspace = true
+repository.workspace = true
+keywords = ["math", "float", "no_std", "libm"]
+categories = ["science", "no-std"]
+
+[lints]
+workspace = true

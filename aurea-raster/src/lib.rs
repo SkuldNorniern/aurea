@@ -11,8 +11,8 @@ pub mod clip;
 pub mod geometry;
 mod id;
 pub mod image;
-/// Float functions for the rasterizer, computed from `core`.
-pub mod math;
+/// Float math, from `aurea-math`.
+pub use aurea_math as math;
 /// Clamped float-to-integer conversions.
 #[allow(unsafe_code)]
 pub mod numeric;
