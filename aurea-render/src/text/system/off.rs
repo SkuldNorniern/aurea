@@ -1,29 +1,19 @@
-//! Without `system-fonts`: no installed fonts, so no lookup finds one.
+//! Without `std`: no files, so no font paths, no file bytes and no platform rasterizer.
 
-use super::Located;
-use crate::text::platform::FontRef;
-use alloc::string::String;
-use alloc::vec::Vec;
-use std::path::PathBuf;
+use crate::text::glyph::FontBytes;
+use crate::text::platform::PlatformTextRasterizer;
+use alloc::boxed::Box;
 
-/// The installed fonts: none.
-#[derive(Default)]
-pub(crate) struct Installed;
+/// A path to a font file. Without `std` there are no files, so no font is ever found by one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PathBuf;
 
-impl Installed {
-    pub(crate) fn new() -> Self {
-        Self
-    }
+/// The bytes of a font file. Without `std` there is no file to read.
+pub(crate) fn file_bytes(_path: &PathBuf) -> Option<FontBytes> {
+    None
+}
 
-    pub(crate) fn find(&self, _font: FontRef) -> Option<Located> {
-        None
-    }
-
-    pub(crate) fn families(&self) -> Vec<String> {
-        Vec::new()
-    }
-
-    pub(crate) fn fallbacks(&self) -> &[PathBuf] {
-        &[]
-    }
+/// The platform's own rasterizer. Without `std` there is none.
+pub(crate) fn native_rasterizer() -> Option<Box<dyn PlatformTextRasterizer>> {
+    None
 }

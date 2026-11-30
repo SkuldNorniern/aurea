@@ -13,15 +13,18 @@
 //! Without the `system-fonts` feature there are no system fallbacks: only registered fonts and
 //! the built-in one draw.
 
-use alloc::borrow::Cow;
+#[cfg(feature = "std")]
+mod files;
+#[cfg(feature = "std")]
+pub use files::register_file;
+
+use alloc::borrow::{Cow, ToOwned};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::path::Path;
-#[cfg(test)]
 #[cfg(test)]
 use std::sync::RwLock;
 
@@ -34,7 +37,6 @@ use skrifa::{FontRef as SkrifaFont, MetadataProvider, Tag};
 
 use crate::text::glyph::{FaceData, FontBytes};
 use crate::text::platform::{FontRef, get_platform_rasterizer};
-use crate::text::system::file_bytes;
 use crate::types::{FontStyle, FontVariation};
 
 const WGHT: [u8; 4] = *b"wght";
@@ -325,16 +327,6 @@ pub fn register(data: impl Into<Cow<'static, [u8]>>) -> AureaResult<Vec<String>>
     add(&(Arc::new(data.into()) as FontBytes))
 }
 
-/// Adds a font from a file; see [`register`]. A file in a folder the system keeps read-only is
-/// mapped, not read.
-///
-/// # Errors
-///
-/// [`AureaError::InvalidFont`] when the file cannot be read or holds no font.
-pub fn register_file(path: impl AsRef<Path>) -> AureaResult<Vec<String>> {
-    add(&file_bytes(path.as_ref()).ok_or(AureaError::InvalidFont)?)
-}
-
 fn add(bytes: &FontBytes) -> AureaResult<Vec<String>> {
     let families = REGISTRY
         .lock()
@@ -578,13 +570,5 @@ mod tests {
     #[test]
     fn no_system_families_without_the_feature() {
         assert!(system_families().is_empty());
-    }
-
-    #[test]
-    fn a_missing_file_is_an_invalid_font() {
-        assert!(matches!(
-            register_file("__no_such_font__.ttf"),
-            Err(AureaError::InvalidFont)
-        ));
     }
 }

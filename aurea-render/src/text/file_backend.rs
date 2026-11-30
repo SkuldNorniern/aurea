@@ -5,18 +5,18 @@ use crate::text::fonts;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey};
 use crate::text::outline::outline_coverage;
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph, variation_hash};
-use crate::text::system::{Installed, WeakBytes, file_bytes};
+use crate::text::system::{Installed, PathBuf, WeakBytes, file_bytes};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::types::{FontStyle, FontVariation, FontWeight};
 use alloc::string::String;
 use alloc::sync::{Arc, Weak};
+use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_math::round;
 use aurea_raster::numeric::f32_to_u8_clamped;
-use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -220,7 +220,7 @@ impl FontFileRasterizer {
     }
 
     /// The face of the file at `path`, with no variations. A file that fails is not read again.
-    fn load_file(&self, path: &Path) -> Option<FaceId> {
+    fn load_file(&self, path: &PathBuf) -> Option<FaceId> {
         if let Some(&hit) = self
             .file_faces
             .lock()
@@ -229,11 +229,11 @@ impl FontFileRasterizer {
         {
             return hit;
         }
-        let face = self.load(FaceSource::File(path.to_path_buf(), 0), &[]);
+        let face = self.load(FaceSource::File(path.clone(), 0), &[]);
         self.file_faces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(path.to_path_buf(), face);
+            .insert(path.clone(), face);
         face
     }
 

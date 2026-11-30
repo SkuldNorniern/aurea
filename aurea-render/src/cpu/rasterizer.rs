@@ -1,5 +1,6 @@
 //! CPU rasterizer — flat framebuffer, no tile overhead.
 
+use crate::clock::Instant;
 use crate::cpu::bands::{BAND_MIN_PIXELS, BandScratch, FramePlan, MAX_BANDS, draw_bands};
 use crate::cpu::counters::{FrameCounters, Tally};
 use crate::cpu::damage::{
@@ -17,6 +18,7 @@ use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
 use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::FastHasher;
 use aurea_foundation::{AureaError, AureaResult};
@@ -28,8 +30,6 @@ use aurea_raster::raster::blend::BlendSpace;
 use aurea_raster::raster::fill::PathScratch;
 use core::hash::Hash;
 use core::mem;
-#[cfg(feature = "std")]
-use std::time::Instant;
 
 #[cfg(test)]
 use crate::cpu::damage::*;

@@ -1,7 +1,8 @@
 //! What `CpuRasterizer::end_frame` counts and times when asked to.
 
-use std::time::{Duration, Instant};
+use core::time::Duration;
 
+use crate::clock::Instant;
 use crate::scene::command::DrawCommand;
 
 /// Command kinds that [`FrameCounters`] times apart.

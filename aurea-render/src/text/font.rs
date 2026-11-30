@@ -1,5 +1,8 @@
 //! Fonts and what measuring text in one gives back.
 
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
 /// Font for text rendering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {

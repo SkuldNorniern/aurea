@@ -5,11 +5,12 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_math::{ceil, floor};
 use core::iter::repeat_n;
-use std::time::{Duration, Instant};
+use core::time::Duration;
 
 use aurea_foundation::{AureaError, AureaResult};
 
 use crate::capabilities::{Fallback, GpuFeatures};
+use crate::clock::Instant;
 use crate::cpu::CpuRasterizer;
 use crate::frame::FrameOutput;
 use crate::gpu::batch::RenderBatches;

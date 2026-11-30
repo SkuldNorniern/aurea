@@ -98,6 +98,7 @@ pub(crate) fn budget(kind: CacheKind, default: usize) -> usize {
 
 use crate::collections::HashMap;
 use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
 use aurea_foundation::FastBuild;
 use aurea_foundation::sync::{Mutex, MutexGuard, PoisonError};
 use core::hash::Hash;

@@ -9,6 +9,7 @@ extern crate alloc;
 #[cfg(all(test, not(feature = "std")))]
 extern crate std;
 
+mod clock;
 mod collections;
 mod drawing;
 mod effect;

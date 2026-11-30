@@ -1,5 +1,6 @@
 //! A small SVG reader for icons and simple vector art.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
 use aurea_math::{round, sqrt};

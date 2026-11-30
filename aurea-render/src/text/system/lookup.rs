@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use super::{Located, file_bytes};
 use crate::text::fonts::{FaceInfo, normalise};
 use crate::text::platform::FontRef;
+use crate::text::system::{Located, file_bytes};
 use crate::types::{FontStyle, FontWeight};
 
 #[cfg(target_os = "android")]

@@ -8,9 +8,11 @@ pub mod raster;
 pub mod rasterizer;
 mod tiles;
 
+#[cfg(feature = "std")]
+pub use crate::recording::warm_text;
 pub use crate::recording::{
     RecordingContext, face_data, font_covers, font_metrics, glyph_coverage, glyph_ink_rows,
-    glyph_outline, layout_text, measure_text, shape_text, warm_text,
+    glyph_outline, layout_text, measure_text, shape_text,
 };
 pub use crate::scene::hit_test::{self, *};
 pub use aurea_raster::clip::ClipBox;

@@ -2,6 +2,11 @@
 
 mod geom;
 mod key;
+#[cfg(feature = "std")]
+mod warm;
+
+#[cfg(feature = "std")]
+pub use warm::warm_text;
 
 use crate::effect::Effect;
 use crate::renderer::DrawingContext;
@@ -12,11 +17,10 @@ use crate::text::{
     FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, TextLayout, TextRenderer,
 };
 use crate::types::*;
-use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::LazyLock;
-use aurea_foundation::{AureaError, AureaResult, Platform};
+use aurea_foundation::{AureaError, AureaResult};
 use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
@@ -34,7 +38,6 @@ use geom::{
     axis_aligned_rect, command_bounds, corners, intersect_rects, quad_path, snap_rect, snap_rule,
 };
 use key::{clip_paths_hash, command_key, under_clip};
-use std::thread::{self, JoinHandle};
 
 static TEXT_RENDERER: LazyLock<TextRenderer> = LazyLock::new(TextRenderer::new);
 static DEFAULT_FONT: LazyLock<Font> =
@@ -56,25 +59,6 @@ pub fn measure_text(text: &str, font: &Font) -> AureaResult<TextMetrics> {
         return Ok(NO_TEXT);
     }
     TEXT_RENDERER.measure_text(text, FontRef::with_size(font, font.size))
-}
-
-/// Rasterizes the glyphs of `text` in `font` at each of `scales` on a thread of its own, so the
-/// first frame using them needn't: for a language's label set at start, or a new display scale.
-pub fn warm_text(font: &Font, text: &str, scales: &[f32]) -> JoinHandle<()> {
-    let (font, text, scales) = (font.clone(), text.to_string(), scales.to_vec());
-    thread::spawn(move || {
-        let mut one = String::new();
-        for scale in scales {
-            let sized = FontRef::with_size(&font, font.size * scale);
-            for ch in text.chars() {
-                one.clear();
-                one.push(ch);
-                if let Err(error) = TEXT_RENDERER.render_text_directed(&one, sized, None) {
-                    log::debug!("warming {ch:?}: {error}");
-                }
-            }
-        }
-    })
 }
 
 /// `text` in `font` shaped as one line at logical size, by the engine that draws it: glyph ids, the
@@ -382,10 +366,7 @@ impl<'list> RecordingContext<'list> {
         if is_upright_affine(self.state.transform) {
             Ok(())
         } else {
-            Err(AureaError::Unsupported {
-                operation: "non-affine image transform",
-                platform: Platform::current(),
-            })
+            Err(AureaError::unsupported("non-affine image transform"))
         }
     }
 
@@ -846,10 +827,9 @@ impl DrawingContext for RecordingContext<'_> {
             return Ok(());
         }
         if !self.path_clips {
-            return Err(AureaError::Unsupported {
-                operation: "clip_path with a non-rectangular path",
-                platform: Platform::current(),
-            });
+            return Err(AureaError::unsupported(
+                "clip_path with a non-rectangular path",
+            ));
         }
         let b = path_bounds(&physical);
         let (x, y) = (floor(b.x), floor(b.y));
@@ -893,17 +873,6 @@ impl DrawingContext for RecordingContext<'_> {
 #[cfg(test)]
 mod tests {
     use aurea_math::{cos, sin};
-
-    #[test]
-    fn warming_fills_the_glyph_cache_off_the_ui_thread() {
-        use super::{Font, FontRef, TEXT_RENDERER, warm_text};
-        let font = Font::new("", 19.0);
-        warm_text(&font, "warm ?쒓?", &[1.0, 2.0])
-            .join()
-            .expect("warm");
-        let again = TEXT_RENDERER.render_text_directed("w", FontRef::with_size(&font, 38.0), None);
-        assert!(again.is_ok());
-    }
 
     use std::thread::spawn;
 
