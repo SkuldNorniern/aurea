@@ -27,6 +27,7 @@ mod appkit {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGEventCreateKeyboardEvent(source: Id, key: u16, down: bool) -> Id;
+        fn CGEventSetFlags(event: Id, flags: u64);
         fn CFRelease(object: Id);
     }
 
@@ -89,14 +90,19 @@ mod appkit {
     }
 
     /// A real key press, the way the window server delivers it.
-    pub fn key(code: u16) -> Id {
+    /// A key press with `flags`, CGEventFlags such as [`COMMAND`].
+    pub fn key(code: u16, flags: u64) -> Id {
         let event = unsafe { CGEventCreateKeyboardEvent(null_mut(), code, true) };
+        unsafe { CGEventSetFlags(event, flags) };
         let wrapped = id_id(class(c"NSEvent"), c"eventWithCGEvent:", event);
         unsafe { CFRelease(event) };
         wrapped
     }
 
+    pub const KEY_A: u16 = 0;
     pub const KEY_RETURN: u16 = 36;
+    pub const COMMAND: u64 = 0x0010_0000;
+    pub const CONTROL: u64 = 0x0004_0000;
     pub const KEY_DOWN: u16 = 125;
 
     /// Selects `row` the way a click does: the table reports it to its delegate.
@@ -279,7 +285,7 @@ mod checks {
         settle(&window);
         assert_eq!(seen.borrow().as_slice(), [Some(9)]);
         list.borrow_mut().set_selected(Some(8))?;
-        appkit::void_id(table, c"keyDown:", appkit::key(appkit::KEY_DOWN));
+        appkit::void_id(table, c"keyDown:", appkit::key(appkit::KEY_DOWN, 0));
         settle(&window);
         assert_eq!(seen.borrow().as_slice(), [Some(9), Some(9)]);
         assert_eq!(list.borrow().selected(), Some(9));
@@ -295,7 +301,7 @@ mod checks {
         list.borrow_mut().add_row(42, row("second", "")?.0)?;
         list.borrow_mut().set_selected(Some(42))?;
         let table = appkit::document(list.handle());
-        appkit::void_id(table, c"keyDown:", appkit::key(appkit::KEY_RETURN));
+        appkit::void_id(table, c"keyDown:", appkit::key(appkit::KEY_RETURN, 0));
         settle(&window);
         assert_eq!(opened.borrow().as_slice(), [42]);
         Ok(())
@@ -375,7 +381,7 @@ mod checks {
         appkit::user_selects(view, 1);
         settle(&window);
         assert_eq!(seen.borrow().as_slice(), [Some(9)]);
-        appkit::void_id(view, c"keyDown:", appkit::key(appkit::KEY_RETURN));
+        appkit::void_id(view, c"keyDown:", appkit::key(appkit::KEY_RETURN, 0));
         settle(&window);
         assert_eq!(opened.borrow().as_slice(), [9]);
         Ok(())
@@ -677,6 +683,34 @@ mod checks {
         assert!(appkit::id(content, c"inputContext").is_null(), "kept out");
         window.set_ime_allowed(true)?;
         assert!(!appkit::id(content, c"inputContext").is_null(), "let back");
+        Ok(())
+    }
+
+    pub fn typing_reaches_a_window_without_an_input_method() -> AureaResult<()> {
+        use aurea::WindowEvent;
+        let window = Window::new("typing", 300, 200)?;
+        window.show();
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&heard);
+        window.on_event(move |event| match event {
+            WindowEvent::TextInput { text } => sink.borrow_mut().push(format!("text {text}")),
+            WindowEvent::ImePreedit { text, .. } if !text.is_empty() => {
+                sink.borrow_mut().push(format!("composing {text}"));
+            }
+            _ => {}
+        });
+        window.set_ime_allowed(false)?;
+        settle(&window);
+        let content = appkit::id(window.handle(), c"contentView");
+        for flags in [0, appkit::COMMAND, appkit::CONTROL] {
+            appkit::void_id(content, c"keyDown:", appkit::key(appkit::KEY_A, flags));
+            settle(&window);
+        }
+        assert_eq!(
+            heard.borrow().as_slice(),
+            ["text a"],
+            "shortcuts type nothing"
+        );
         Ok(())
     }
 
@@ -1247,6 +1281,7 @@ fn main() {
         replacing_window_content_destroys_the_old_content,
         zooming_keeps_the_placed_rect,
         weighted_children_share_the_box,
+        typing_reaches_a_window_without_an_input_method,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
