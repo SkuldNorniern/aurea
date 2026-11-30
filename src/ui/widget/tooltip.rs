@@ -299,11 +299,13 @@ mod tests {
             rig.state.next_frame_at(),
             Some(since + Duration::from_millis(40))
         );
-        sleep_until(rig.state.next_frame_at().expect("wake"));
-        frame(&mut rig);
-        let at = rig.state.next_frame_at().expect("fade ends");
-        sleep_until(at);
-        frame(&mut rig);
+        // follow the wakes: a slow machine may wake past the fade in one step
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Some(at) = rig.state.next_frame_at() {
+            assert!(Instant::now() < deadline, "the tip settles");
+            sleep_until(at);
+            frame(&mut rig);
+        }
         assert_ne!(
             rig.pixel(50, 47),
             rig.pixel(150, 47),
