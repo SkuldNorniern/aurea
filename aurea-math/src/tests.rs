@@ -498,7 +498,10 @@ fn powf_stays_within_bound_for_general_operands() {
         assert_within(
             "powi",
             POW_ULP,
-            powi_in.iter().map(|&x| (x, powi(x, n), x.powi(n))),
+            // std's f32 powi multiplies in f32 and differs by platform; f64 is the reference
+            powi_in
+                .iter()
+                .map(|&x| (x, powi(x, n), narrow(f64::from(x).powi(n)))),
         );
     }
 }
