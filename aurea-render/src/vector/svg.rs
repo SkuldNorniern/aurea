@@ -290,8 +290,17 @@ fn overlapping(shapes: &[Shape]) -> bool {
             let b = shape.path.bounds()?;
             // Strokes reach half their width outside the path, and
             // anti-aliasing a pixel further.
-            let pad = if shape.stroke == Ink::None { 0.0 } else { shape.stroke_width / 2.0 } + 0.5;
-            Some(Rect::new(b.x - pad, b.y - pad, b.width + 2.0 * pad, b.height + 2.0 * pad))
+            let pad = if shape.stroke == Ink::None {
+                0.0
+            } else {
+                shape.stroke_width / 2.0
+            } + 0.5;
+            Some(Rect::new(
+                b.x - pad,
+                b.y - pad,
+                b.width + 2.0 * pad,
+                b.height + 2.0 * pad,
+            ))
         })
         .collect();
     bounds.iter().enumerate().any(|(i, a)| {
