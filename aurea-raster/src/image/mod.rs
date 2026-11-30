@@ -5,9 +5,10 @@ pub mod downsample;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Deref;
-use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, Ordering};
 
 use self::downsample::{area_downsample, validate};
+use crate::id;
 
 const UNKNOWN: u8 = 0;
 const OPAQUE: u8 = 1;
@@ -108,12 +109,11 @@ impl Image {
     /// An image of `width` by `height` RGBA8 pixels in a buffer that is already shared, so no
     /// copy is made.
     pub fn from_shared(width: u32, height: u32, data: Arc<[u8]>) -> Self {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         Self {
             width,
             height,
             data: Arc::new(Pixels::new(data)),
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: id::next(),
         }
     }
 
@@ -185,12 +185,11 @@ pub struct GlyphMask {
 impl GlyphMask {
     /// Builds a mask and assigns it a fresh identity.
     pub fn new(width: u32, height: u32, coverage: Arc<[u8]>) -> Self {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         Self {
             width,
             height,
             coverage,
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: id::next(),
         }
     }
 

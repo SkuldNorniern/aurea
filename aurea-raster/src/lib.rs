@@ -9,6 +9,7 @@ extern crate alloc;
 /// Geometry.
 pub mod clip;
 pub mod geometry;
+mod id;
 pub mod image;
 /// Float functions for the rasterizer, computed from `core`.
 pub mod math;
