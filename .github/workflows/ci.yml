@@ -225,3 +225,8 @@ jobs:
 
       - name: Build without std
         run: cargo build -p aurea-math -p aurea-raster -p aurea-image -p aurea-foundation -p aurea-animation -p aurea-runtime --no-default-features --target ${{ matrix.target }}
+
+      # aurea-render still counts in 64-bit atomics, so 32-bit targets wait
+      - name: Render without std
+        if: matrix.target == 'aarch64-unknown-none'
+        run: cargo build -p aurea-render --no-default-features --features no-std-math --target ${{ matrix.target }}
