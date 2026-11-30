@@ -142,7 +142,7 @@ impl CpuRasterizer {
             counters: None,
             threads: None,
             band_min: BAND_MIN_PIXELS,
-            blend_space: BlendSpace::Srgb,
+            blend_space: BlendSpace::Linear,
         }
     }
 
@@ -189,8 +189,9 @@ impl CpuRasterizer {
         threads.min(w * h / self.band_min.max(1)).min(h).max(1)
     }
 
-    /// The space the frame's colours are mixed in: sRGB by default, linear light for the older
-    /// blend. Takes effect on the next frame.
+    /// The space the frame's colours are mixed in: linear light by default, which matches how
+    /// frames looked before the space could be picked; sRGB mixes the stored values, as the GPU
+    /// backends do. Takes effect on the next frame.
     pub fn set_blend_space(&mut self, space: BlendSpace) {
         self.blend_space = space;
     }

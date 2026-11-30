@@ -1847,13 +1847,24 @@ mod context_tests {
             cpu.frame_output().expect("cpu"),
             gpu.frame_output().expect("gpu"),
         );
-        // both blend the stored sRGB values, so coverage reads straight off each channel
-        let coverage = |v: u32| (255.0 - (v & 0xFF) as f32) / 255.0 / (200.0 / 255.0);
+        let linear = |v: u32| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let alpha = 200.0 / 255.0;
         let worst = got
             .words()
             .iter()
             .zip(want.words())
-            .map(|(&g, &c)| (coverage(g) - coverage(c)).abs())
+            .map(|(&g, &c)| {
+                let gpu = (255.0 - (g & 0xFF) as f32) / 255.0 / alpha;
+                let cpu = (1.0 - linear(c & 0xFF)) / alpha;
+                (gpu - cpu).abs()
+            })
             .fold(0.0, f32::max);
         assert!(
             worst < 0.04,
