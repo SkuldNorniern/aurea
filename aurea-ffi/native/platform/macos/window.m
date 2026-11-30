@@ -545,9 +545,14 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
     }
 }
 
-/* the zoom starts from the frame the window has now, unless it is zoomed already */
+/* the zoom starts from the frame the window has now, unless it is zoomed already. isZoomed
+   asks this method, so zoomed here is sitting at the standard frame */
 - (NSRect)windowWillUseStandardFrame:(NSWindow *)window defaultFrame:(NSRect)newFrame {
-    ng_macos_keep_frame(self, window);
+    BOOL full = ([window styleMask] & NSWindowStyleMaskFullScreen) != 0;
+    if (!full && !NSEqualRects([window frame], newFrame)) {
+        self.restoredFrame = [window frame];
+        self.hasRestoredFrame = YES;
+    }
     return newFrame;
 }
 
