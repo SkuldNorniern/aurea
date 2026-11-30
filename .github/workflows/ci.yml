@@ -210,14 +210,18 @@ jobs:
       - run: cargo test --workspace --doc --all-features
 
   no_std:
-    name: no_std (aarch64-unknown-none)
+    name: no_std (${{ matrix.target }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-unknown-none, thumbv7em-none-eabihf, riscv32imac-unknown-none-elf]
     steps:
       - uses: actions/checkout@v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-unknown-none
+          targets: ${{ matrix.target }}
 
       - name: Build without std
-        run: cargo build -p aurea-raster -p aurea-image -p aurea-foundation -p aurea-animation --no-default-features --target aarch64-unknown-none
+        run: cargo build -p aurea-raster -p aurea-image -p aurea-foundation -p aurea-animation -p aurea-runtime --no-default-features --target ${{ matrix.target }}
