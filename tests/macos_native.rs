@@ -716,6 +716,91 @@ mod checks {
         Ok(())
     }
 
+    /// Every title, label and text value under `element` in the accessibility tree.
+    #[cfg(feature = "accessibility")]
+    fn spoken(element: Id, out: &mut Vec<String>) {
+        let ns_string = appkit::class(c"NSString");
+        for selector in [
+            c"accessibilityTitle",
+            c"accessibilityLabel",
+            c"accessibilityValue",
+        ] {
+            let text = appkit::id(element, selector);
+            if !text.is_null() && appkit::boolean_id(text, c"isKindOfClass:", ns_string) {
+                let text = appkit::string(text);
+                if !text.is_empty() {
+                    out.push(text);
+                }
+            }
+        }
+        let children = appkit::id(element, c"accessibilityChildren");
+        if children.is_null() {
+            return;
+        }
+        for i in 0..appkit::int(children, c"count") {
+            spoken(appkit::id_int(children, c"objectAtIndex:", i), out);
+        }
+    }
+
+    pub fn a_canvas_dialog_is_all_voiceover_reads() -> AureaResult<()> {
+        #[cfg(feature = "accessibility")]
+        {
+            use aurea::render::{Canvas, DrawingContext, Rect, RendererBackend};
+            use aurea::ui::{Button, Dialog, Theme, UiState};
+            let mut window = Window::new("dialog", 500, 360)?;
+            let canvas = Canvas::new(500, 360, RendererBackend::Cpu)?;
+            let state = Rc::new(RefCell::new(UiState::<u32>::new()));
+            state
+                .borrow_mut()
+                .enable_accessibility(&canvas, "Dialog test")?;
+            let drawn = Rc::clone(&state);
+            canvas.set_draw_callback(move |ctx: &mut dyn DrawingContext| {
+                let mut state = drawn.borrow_mut();
+                let theme = Theme::light();
+                let mut ui = state.frame(ctx, &theme);
+                Button::new("Behind").show(&mut ui, 1, Rect::new(10.0, 10.0, 100.0, 32.0))?;
+                Dialog::new("Save changes?")
+                    .message("Your edits go away otherwise.")
+                    .buttons(&["Discard", "Save"])
+                    .show(&mut ui, |button| 10 + u32::try_from(button).unwrap_or(0))?;
+                Ok(())
+            })?;
+            let view = canvas.handle();
+            let mut root = Stack::new(Orientation::Vertical)?;
+            root.add_weighted(canvas.clone(), 1.0)?;
+            window.set_content(root)?;
+            window.show();
+            // asking for the children turns the tree on; it comes with the next frames
+            let mut heard = Vec::new();
+            for _ in 0..10 {
+                appkit::id(view, c"accessibilityChildren");
+                window.poll_events();
+                window.process_frames()?;
+                heard.clear();
+                spoken(view, &mut heard);
+                if heard.iter().any(|t| t == "Discard") {
+                    break;
+                }
+            }
+            for want in [
+                "Save changes?",
+                "Your edits go away otherwise.",
+                "Discard",
+                "Save",
+            ] {
+                assert!(
+                    heard.iter().any(|t| t == want),
+                    "{want} missing from {heard:?}"
+                );
+            }
+            assert!(
+                !heard.iter().any(|t| t == "Behind"),
+                "behind the card: {heard:?}"
+            );
+        }
+        Ok(())
+    }
+
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", 420, 340)?;
         let mut root = Stack::new(Orientation::Vertical)?;
@@ -1351,6 +1436,7 @@ fn main() {
         full_screen_keeps_the_placed_rect,
         weighted_children_share_the_box,
         typing_reaches_a_window_without_an_input_method,
+        a_canvas_dialog_is_all_voiceover_reads,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
