@@ -129,16 +129,7 @@ impl VectorImage {
             if closing {
                 if matches!(name, "g" | "svg") && stack.len() > 1 {
                     stack.pop();
-                    if let Some(Some((start, at))) = groups.pop() {
-                        // Folding the group's opacity into each shape is exact
-                        // only while no two of its shapes overlap.
-                        if !approximate && overlapping(&image.shapes[start..]) {
-                            return Err(SvgError {
-                                at,
-                                reason: "isolated SVG group opacity is unsupported",
-                            });
-                        }
-                    }
+                    image.close_group(groups.pop().flatten(), approximate)?;
                 }
                 continue;
             }
@@ -150,21 +141,7 @@ impl VectorImage {
                     image.view_box = view_box(attrs, at)?;
                 }
                 "g" => {}
-                _ => {
-                    if let Some(path) = shape_path(name, attrs, at)? {
-                        if style.opacity != 1.0
-                            && style.fill != Ink::None
-                            && style.stroke != Ink::None
-                            && style.stroke_width > 0.0
-                        {
-                            return Err(SvgError {
-                                at,
-                                reason: "isolated SVG object opacity is unsupported",
-                            });
-                        }
-                        image.push(path, style);
-                    }
-                }
+                _ => image.add_shape(name, attrs, style, at)?,
             }
             if matches!(name, "g" | "svg") && !empty {
                 stack.push(style);
@@ -172,6 +149,48 @@ impl VectorImage {
             }
         }
         Ok(image)
+    }
+
+    /// Ends a group; a translucent one (`start` of its shapes, where it began) must not overlap
+    /// itself unless `approximate`, since folding its opacity into each shape is exact only then.
+    fn close_group(
+        &self,
+        group: Option<(usize, usize)>,
+        approximate: bool,
+    ) -> Result<(), SvgError> {
+        match group {
+            Some((start, at)) if !approximate && overlapping(&self.shapes[start..]) => {
+                Err(SvgError {
+                    at,
+                    reason: "isolated SVG group opacity is unsupported",
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn add_shape(
+        &mut self,
+        name: &str,
+        attrs: &str,
+        style: Style,
+        at: usize,
+    ) -> Result<(), SvgError> {
+        let Some(path) = shape_path(name, attrs, at)? else {
+            return Ok(());
+        };
+        if style.opacity != 1.0
+            && style.fill != Ink::None
+            && style.stroke != Ink::None
+            && style.stroke_width > 0.0
+        {
+            return Err(SvgError {
+                at,
+                reason: "isolated SVG object opacity is unsupported",
+            });
+        }
+        self.push(path, style);
+        Ok(())
     }
 
     /// An image that draws nothing.
