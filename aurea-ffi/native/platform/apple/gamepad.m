@@ -39,10 +39,14 @@ int ng_apple_pads_read(NGPadState* out, int max) {
         press(&bits, 3, g.buttonY);
         press(&bits, 4, g.leftShoulder);
         press(&bits, 5, g.rightShoulder);
-        press(&bits, 6, g.leftThumbstickButton);
-        press(&bits, 7, g.rightThumbstickButton);
-        press(&bits, 8, g.buttonOptions);
-        press(&bits, 9, g.buttonMenu);
+        if (@available(macOS 10.14.1, iOS 12.1, *)) {
+            press(&bits, 6, g.leftThumbstickButton);
+            press(&bits, 7, g.rightThumbstickButton);
+        }
+        if (@available(macOS 10.15, iOS 13.0, *)) {
+            press(&bits, 8, g.buttonOptions);
+            press(&bits, 9, g.buttonMenu);
+        }
         if (@available(macOS 11.0, iOS 14.0, *)) press(&bits, 10, g.buttonHome);
         press(&bits, 11, g.dpad.up);
         press(&bits, 12, g.dpad.down);
