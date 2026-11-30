@@ -1,9 +1,12 @@
 //! Window event types for external event loop integration.
 
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::slice;
+use core::time::Duration;
+#[cfg(feature = "std")]
 use std::path::PathBuf;
-use std::rc::Rc;
-use std::slice;
-use std::time::Duration;
 
 /// A window event delivered to the app. More kinds come in later versions, so a match keeps a
 /// `_` arm.
@@ -124,6 +127,7 @@ pub enum WindowEvent {
         modifiers: Modifiers,
     },
     /// Files dragged over the window, at a position in its content.
+    #[cfg(feature = "std")]
     FilesHovered {
         /// Paths of the dragged files.
         paths: Vec<PathBuf>,
@@ -135,6 +139,7 @@ pub enum WindowEvent {
     /// The drag of [`WindowEvent::FilesHovered`] left or was called off.
     FilesHoverEnded,
     /// Files dropped on the window, at a position in its content.
+    #[cfg(feature = "std")]
     FilesDropped {
         /// Paths of the dropped files.
         paths: Vec<PathBuf>,

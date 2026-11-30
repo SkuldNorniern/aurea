@@ -7,10 +7,15 @@ description = "Core types, errors, and platform detection for Aurea"
 license.workspace = true
 repository.workspace = true
 keywords = ["gui", "types", "events"]
-categories = ["gui"]
+categories = ["gui", "no-std"]
 
 [lints]
 workspace = true
+
+[features]
+default = ["std"]
+# Platform detection, OS version, locking and the file events. Off: `no_std` with `alloc`.
+std = []
 
 [dependencies]
 aurea-raster = { path = "../aurea-raster" }

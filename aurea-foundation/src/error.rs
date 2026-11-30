@@ -1,8 +1,8 @@
 use crate::platform::Platform;
 use aurea_raster::image::DownsampleError;
-use std::error::Error;
-use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::result::Result as StdResult;
+use core::error::Error;
+use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::result::Result as StdResult;
 
 /// Errors that might occur during native GUI operations.
 #[derive(Debug, Clone)]
@@ -64,6 +64,7 @@ impl AureaError {
     }
 
     /// [`AureaError::Unsupported`] for `operation` on the platform running now.
+    #[cfg(feature = "std")]
     pub fn unsupported(operation: &'static str) -> Self {
         Self::Unsupported {
             operation,
@@ -150,6 +151,7 @@ impl From<DownsampleError> for AureaError {
 mod tests {
     use super::*;
     use crate::platform::MobilePlatform;
+    use alloc::string::ToString;
 
     #[test]
     fn abi_version_mismatch_display() {

@@ -1,6 +1,7 @@
 //! What can be done here.
 
 use crate::platform::{DesktopPlatform, MobilePlatform, Platform};
+use alloc::vec::Vec;
 
 /// How well Aurea supports something on a platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -298,6 +299,7 @@ pub struct CapabilityChecker {
 
 impl CapabilityChecker {
     /// A checker for the current platform.
+    #[cfg(feature = "std")]
     pub fn new() -> Self {
         Self {
             platform: Platform::current(),
@@ -357,6 +359,7 @@ impl CapabilityChecker {
     }
 }
 
+#[cfg(feature = "std")]
 impl Default for CapabilityChecker {
     fn default() -> Self {
         Self::new()

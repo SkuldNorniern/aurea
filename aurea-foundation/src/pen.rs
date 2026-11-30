@@ -1,6 +1,6 @@
 //! App-owned pen sampling and stabilization. Native readings stay unchanged.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use crate::{PenPhase, PenSample};
 
@@ -153,7 +153,7 @@ impl PenSampler {
             if !controls_changed
                 && (raw.time.saturating_sub(emitted.time) < self.options.min_interval
                     || (distance > 0.0
-                        && (filtered.x - emitted.x).hypot(filtered.y - emitted.y) < distance))
+                        && within(filtered.x - emitted.x, filtered.y - emitted.y, distance)))
             {
                 return None;
             }
@@ -169,10 +169,16 @@ impl PenSampler {
     }
 }
 
+/// Whether `(dx, dy)` is closer than `distance`, without a square root (`core` has none).
+fn within(dx: f64, dy: f64, distance: f64) -> bool {
+    dx * dx + dy * dy < distance * distance
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{PenTool, WindowEvent};
+    use alloc::vec::Vec;
 
     fn reading(ms: u64, x: f64, phase: PenPhase) -> PenSample {
         PenSample {

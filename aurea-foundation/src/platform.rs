@@ -1,6 +1,6 @@
 //! Platform detection and platform-specific functionality.
 
-use std::fmt::{Display, Formatter, Result as FmtResult};
+use core::fmt::{Display, Formatter, Result as FmtResult};
 
 /// Represents the target platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,6 +33,7 @@ pub enum MobilePlatform {
 
 impl Platform {
     /// The platform this build targets.
+    #[cfg(feature = "std")]
     pub fn current() -> Self {
         #[cfg(target_os = "macos")]
         {
@@ -156,7 +157,7 @@ impl Display for MobilePlatform {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
 

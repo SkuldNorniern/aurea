@@ -1,7 +1,7 @@
 //! A fast hasher for small keys that come from the app, not from outside: widget ids, glyph keys,
 //! text being measured.
 
-use std::hash::{BuildHasherDefault, Hasher};
+use core::hash::{BuildHasherDefault, Hasher};
 
 const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 
@@ -76,7 +76,7 @@ pub type FastBuild = BuildHasherDefault<FastHasher>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::hash::Hash;
+    use core::hash::Hash;
 
     fn hash(value: impl Hash) -> u64 {
         let mut h = FastHasher::default();
