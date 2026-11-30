@@ -37,6 +37,9 @@ static void ng_macos_cursor_confine(NSWindow* window);
 @property (nonatomic, assign) BOOL hasRestoredFrame;
 /* A placement set in full screen is applied when the window leaves it. */
 @property (nonatomic, assign) BOOL restoreOnFullScreenExit;
+/* A zoom animating towards zoomTarget: its in-between frames are not the restored one. */
+@property (nonatomic, assign) BOOL zooming;
+@property (nonatomic, assign) NSRect zoomTarget;
 @end
 
 unsigned int ng_macos_modifiers(NSEvent* event) {
@@ -446,7 +449,12 @@ static BOOL ng_macos_window_unsized(NSWindow* window) {
 
 /* Keeps the live frame as the restored one, unless the window is zoomed or full screen now. */
 static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
-    if (!delegate || ng_macos_window_unsized(window)) return;
+    if (!delegate) return;
+    if (delegate.zooming) {
+        if (!NSEqualRects([window frame], delegate.zoomTarget) && ![window isZoomed]) return;
+        delegate.zooming = NO;
+    }
+    if (ng_macos_window_unsized(window)) return;
     delegate.restoredFrame = [window frame];
     delegate.hasRestoredFrame = YES;
 }
@@ -545,15 +553,13 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
     }
 }
 
-/* the zoom starts from the frame the window has now, unless it is zoomed already. isZoomed
-   asks this method, so zoomed here is sitting at the standard frame */
-- (NSRect)windowWillUseStandardFrame:(NSWindow *)window defaultFrame:(NSRect)newFrame {
-    BOOL full = ([window styleMask] & NSWindowStyleMaskFullScreen) != 0;
-    if (!full && !NSEqualRects([window frame], newFrame)) {
-        self.restoredFrame = [window frame];
-        self.hasRestoredFrame = YES;
-    }
-    return newFrame;
+/* the zoom starts from the frame the window has now, unless it is zoomed already. Only a real
+   zoom asks this; isZoomed asks windowWillUseStandardFrame, which so keeps no state */
+- (BOOL)windowShouldZoom:(NSWindow *)window toFrame:(NSRect)newFrame {
+    ng_macos_keep_frame(self, window);
+    self.zooming = YES;
+    self.zoomTarget = newFrame;
+    return YES;
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
@@ -894,7 +900,9 @@ int ng_macos_window_request_attention(NGHandle window, int critical) {
 /* The frame to report: the one kept from before a zoom or full screen, else the live frame. */
 static NSRect ng_macos_restored_frame(NSWindow* window) {
     WindowDelegate* delegate = ng_macos_delegate(window);
-    if (ng_macos_window_unsized(window) && delegate.hasRestoredFrame) return delegate.restoredFrame;
+    if ((ng_macos_window_unsized(window) || delegate.zooming) && delegate.hasRestoredFrame) {
+        return delegate.restoredFrame;
+    }
     return [window frame];
 }
 
