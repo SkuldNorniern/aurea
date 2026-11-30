@@ -168,7 +168,9 @@ mod checks {
         TextView,
     };
     use aurea::render::Image;
-    use aurea::{AureaError, AureaResult, CursorIcon, Element, RadioGroup, Window};
+    use aurea::{
+        AureaError, AureaResult, CursorIcon, Element, RadioGroup, Window, WindowPlacement,
+    };
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -1168,8 +1170,28 @@ mod checks {
         Ok(())
     }
 
+    /// Lets an animation run out: zoom and full screen animate the frame.
+    fn animate(window: &Window, ms: u64) {
+        use std::thread::sleep;
+        use std::time::Duration;
+        for _ in 0..ms / 25 {
+            settle(window);
+            sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn placed(width: i32, height: i32) -> WindowPlacement {
+        WindowPlacement {
+            x: 120,
+            y: 120,
+            width,
+            height,
+            maximized: false,
+            minimized: false,
+        }
+    }
+
     pub fn zooming_keeps_the_placed_rect() -> AureaResult<()> {
-        use aurea::WindowPlacement;
         use std::ptr::null_mut;
         let window = Window::new("zoom", 700, 500)?;
         window.show();
@@ -1179,21 +1201,13 @@ mod checks {
             c"isKindOfClass:",
             appkit::class(c"NSWindow")
         ));
-        let placed = WindowPlacement {
-            x: 120,
-            y: 120,
-            width: 700,
-            height: 500,
-            maximized: false,
-            minimized: false,
-        };
-        window.set_placement(&placed)?;
+        window.set_placement(&placed(700, 500))?;
         settle(&window);
         let before = window.placement()?;
         assert!(!before.maximized);
         // the green button
         appkit::void_id(ns_window, c"zoom:", null_mut());
-        settle(&window);
+        animate(&window, 500);
         let zoomed = window.placement()?;
         assert!(zoomed.maximized, "zoomed reads as maximized");
         assert_eq!(
@@ -1202,10 +1216,63 @@ mod checks {
             "while zoomed, placement is the rect it goes back to"
         );
         appkit::void_id(ns_window, c"zoom:", null_mut());
-        settle(&window);
+        animate(&window, 500);
         let back = window.placement()?;
         assert!(!back.maximized);
         assert_eq!((back.width, back.height), (700, 500));
+        Ok(())
+    }
+
+    pub fn a_zoomed_placement_reopens_zoomed() -> AureaResult<()> {
+        let window = Window::new("zoom again", 300, 200)?;
+        window.show();
+        window.set_placement(&WindowPlacement {
+            maximized: true,
+            ..placed(700, 500)
+        })?;
+        animate(&window, 500);
+        let reopened = window.placement()?;
+        assert!(reopened.maximized, "opens zoomed");
+        assert_eq!((reopened.width, reopened.height), (700, 500));
+        // a plain placement while zoomed unzooms to the new rect
+        window.set_placement(&placed(640, 420))?;
+        animate(&window, 500);
+        let moved = window.placement()?;
+        assert!(!moved.maximized);
+        assert_eq!((moved.width, moved.height), (640, 420));
+        Ok(())
+    }
+
+    pub fn full_screen_keeps_the_placed_rect() -> AureaResult<()> {
+        use std::ptr::null_mut;
+        const FULL_SCREEN: isize = 1 << 14;
+        let window = Window::new("full screen", 300, 200)?;
+        window.show();
+        window.set_placement(&placed(640, 420))?;
+        settle(&window);
+        let ns_window = window.handle();
+        // the mask flips as the transition starts, and a toggle during it is dropped
+        let toggle = |full: bool| {
+            appkit::void_id(ns_window, c"toggleFullScreen:", null_mut());
+            for _ in 0..120 {
+                animate(&window, 50);
+                if (appkit::int(ns_window, c"styleMask") & FULL_SCREEN != 0) == full {
+                    animate(&window, 1500);
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(toggle(true), "full screen did not start");
+        let full = window.placement()?;
+        assert_eq!(
+            (full.width, full.height),
+            (640, 420),
+            "full screen keeps the rect"
+        );
+        assert!(toggle(false), "full screen did not end");
+        let left = window.placement()?;
+        assert_eq!((left.width, left.height), (640, 420), "leaving restores it");
         Ok(())
     }
 
@@ -1280,6 +1347,8 @@ fn main() {
         custom_cursors_replace_and_validate_pixels,
         replacing_window_content_destroys_the_old_content,
         zooming_keeps_the_placed_rect,
+        a_zoomed_placement_reopens_zoomed,
+        full_screen_keeps_the_placed_rect,
         weighted_children_share_the_box,
         typing_reaches_a_window_without_an_input_method,
         a_window_keeps_its_minimum_size,
