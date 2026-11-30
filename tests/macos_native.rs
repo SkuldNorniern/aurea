@@ -677,14 +677,14 @@ mod checks {
         let window = Window::new("ime", 300, 200)?;
         settle(&window);
         let content = appkit::id(window.handle() as appkit::Id, c"contentView");
-        assert!(
-            !appkit::id(content, c"inputContext").is_null(),
-            "on by default"
-        );
+        let has = || !appkit::id(content, c"inputContext").is_null();
+        // without ime there is never an input method to let in
+        let ime = cfg!(feature = "ime");
+        assert_eq!(has(), ime, "on by default");
         window.set_ime_allowed(false)?;
-        assert!(appkit::id(content, c"inputContext").is_null(), "kept out");
+        assert!(!has(), "kept out");
         window.set_ime_allowed(true)?;
-        assert!(!appkit::id(content, c"inputContext").is_null(), "let back");
+        assert_eq!(has(), ime, "let back");
         Ok(())
     }
 
