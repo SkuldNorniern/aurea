@@ -1,13 +1,19 @@
 //! Time-based animations and eased values, with no dependency on a window: `Animation` for a timed
 //! run, `Tweens` for values that ease towards targets. `aurea::animation` is this crate.
+//!
+//! Without `std`: `Animation`, `EaseMode` and `smoothstep`. `Tweens` needs `std` for its clock and map.
+
+#![cfg_attr(not(feature = "std"), no_std)]
 
 /// Easing functions.
 pub mod easing;
+#[cfg(feature = "std")]
 pub mod tweens;
-pub use easing::EaseMode;
-pub use tweens::{Tweens, smoothstep};
+pub use easing::{EaseMode, smoothstep};
+#[cfg(feature = "std")]
+pub use tweens::Tweens;
 
-use std::time::Duration;
+use core::time::Duration;
 
 /// A time-based animation that produces eased progress values.
 ///

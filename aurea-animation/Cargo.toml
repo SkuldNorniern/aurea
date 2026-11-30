@@ -7,10 +7,14 @@ description = "Animation primitives for the Aurea GUI toolkit"
 license.workspace = true
 repository.workspace = true
 keywords = ["animation", "easing", "tween", "gui"]
-categories = ["gui", "graphics"]
-
-[dependencies]
-aurea-foundation = { path = "../aurea-foundation", version = "0.1.0" }
+categories = ["gui", "graphics", "no-std"]
 
 [lints]
 workspace = true
+
+[features]
+default = ["std"]
+std = ["aurea-foundation/std"]
+
+[dependencies]
+aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-features = false }
