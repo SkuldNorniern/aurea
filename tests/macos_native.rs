@@ -1088,6 +1088,47 @@ mod checks {
         Ok(())
     }
 
+    pub fn zooming_keeps_the_placed_rect() -> AureaResult<()> {
+        use aurea::WindowPlacement;
+        use std::ptr::null_mut;
+        let window = Window::new("zoom", 700, 500)?;
+        window.show();
+        let ns_window = window.handle();
+        assert!(appkit::boolean_id(
+            ns_window,
+            c"isKindOfClass:",
+            appkit::class(c"NSWindow")
+        ));
+        let placed = WindowPlacement {
+            x: 120,
+            y: 120,
+            width: 700,
+            height: 500,
+            maximized: false,
+            minimized: false,
+        };
+        window.set_placement(&placed)?;
+        settle(&window);
+        let before = window.placement()?;
+        assert!(!before.maximized);
+        // the green button
+        appkit::void_id(ns_window, c"zoom:", null_mut());
+        settle(&window);
+        let zoomed = window.placement()?;
+        assert!(zoomed.maximized, "zoomed reads as maximized");
+        assert_eq!(
+            (zoomed.x, zoomed.y, zoomed.width, zoomed.height),
+            (before.x, before.y, before.width, before.height),
+            "while zoomed, placement is the rect it goes back to"
+        );
+        appkit::void_id(ns_window, c"zoom:", null_mut());
+        settle(&window);
+        let back = window.placement()?;
+        assert!(!back.maximized);
+        assert_eq!((back.width, back.height), (700, 500));
+        Ok(())
+    }
+
     pub fn a_window_keeps_its_minimum_size() -> AureaResult<()> {
         let window = Window::new("min size", 400, 300)?;
         window.set_min_size(501, 351)?;
@@ -1158,6 +1199,7 @@ fn main() {
         canvases_draw_retained_immediate_and_per_frame,
         custom_cursors_replace_and_validate_pixels,
         replacing_window_content_destroys_the_old_content,
+        zooming_keeps_the_placed_rect,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
