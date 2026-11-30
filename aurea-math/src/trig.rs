@@ -1,15 +1,16 @@
-//! Sine, cosine, tangent, arc tangent and arc cosine.
+//! Sine, cosine, tangent, the inverse functions and two-argument arc tangent.
 //!
-//! Arguments up to 2^19 reduce with a three-part pi/2 (34 + 34 + 53 bits), so `k * part` is exact
-//! and the reduced argument is exact to well below the f64 rounding of `r`. Larger finite arguments reduce with
-//! a 256-bit expansion of 2/pi (Payne-Hanek style): the integer and fraction bits of
-//! `|x| * 2/pi` are read off one exact multi-word product, so every finite `f32` is covered.
+//! Arguments up to 2^19 reduce with a four-part pi/2 (33 + 33 + 33 + 53 bits): each `k * part`
+//! is exact for |k| < 2^19, so the reduced argument is correct to well below the `f64` rounding
+//! of `r`. Larger finite arguments reduce with a 1280-bit expansion of 2/pi (Payne-Hanek style):
+//! the integer and fraction bits of `|x| * 2/pi` are read off one exact multi-word product, so
+//! every finite `f64` is covered.
 //!
-//! Constants are computed with 150-digit mpmath, not copied. `PIO2_*` split pi/2 with the top two
-//! parts at 34 bits each. `TWO_OVER_PI_256` is floor(2/pi * 2^256) as little-endian 64-bit limbs.
-//! `SIN_COEFFS` and `COS_COEFFS` are the Taylor series of sin(r)/r and cos(r) in r^2, truncated
-//! where the next term is below 2^-53 on |r| <= pi/4. `ATAN_COEFFS` is a degree-9 Chebyshev-node
-//! interpolant of atan(t)/t in t^2 on [0, (sqrt2 - 1)^2], with relative error 2^-49.9.
+//! Constants are computed with 150-digit arithmetic, not copied. `PIO2_*` split pi/2.
+//! `TWO_OVER_PI` is floor(2/pi * 2^1280) as little-endian 64-bit limbs. `SIN_COEFFS` and
+//! `COS_COEFFS` are the Taylor series of sin(r)/r and cos(r) in r^2, truncated where the next
+//! term is below 2^-54 on |r| <= pi/4. `ATAN_COEFFS` is a degree-9 Chebyshev-node interpolant of
+//! atan(t)/t in t^2 on [0, (sqrt2 - 1)^2], with relative error 2^-49.9.
 
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, PI};
 
@@ -19,10 +20,29 @@ use super::{narrow, poly};
 const MAGIC: f64 = 6_755_399_441_055_744.0;
 const PIO2_1: f64 = 1.5707963267341256;
 const PIO2_2: f64 = 6.077100506303966e-11;
-const PIO2_3: f64 = 2.0222662487959506e-21;
-/// Largest |x| that uses the three-part reduction (2^19).
-const FAST_LIMIT: f32 = 524_288.0;
-const TWO_OVER_PI_256: [u64; 4] = [
+const PIO2_3: f64 = 2.0222662487111665e-21;
+const PIO2_4: f64 = 8.4784276603689e-32;
+/// Largest |x| that uses the four-part reduction (2^19).
+const FAST_LIMIT: f64 = 524_288.0;
+/// Fraction bits of the 2/pi expansion.
+const TWO_OVER_PI_BITS: i64 = 1280;
+const TWO_OVER_PI: [u64; 20] = [
+    0xf0cf_bc20_9af4_361d,
+    0x5603_3046_fc7b_6bab,
+    0x6bfb_5fb1_1f8d_5d08,
+    0x3d07_39f7_8a52_92ea,
+    0x7527_bac7_ebe5_f17b,
+    0x4f46_3f66_9e5f_ea2d,
+    0x6d36_7ecf_27cb_09b7,
+    0xef2f_118b_5a0a_6d1f,
+    0x1ff8_97ff_de05_980f,
+    0x9c84_5f8b_bdf9_283b,
+    0x3991_d639_8353_39f4,
+    0xe99c_7026_b45f_7e41,
+    0xe882_35f5_2ebb_4484,
+    0xfe1d_eb1c_b129_a73e,
+    0x0649_2eea_09d1_921c,
+    0xb724_6e3a_424d_d2e0,
     0xfe51_63ab_debb_c561,
     0xdb62_9599_3c43_9041,
     0xfc27_57d1_f534_ddc0,
@@ -67,6 +87,8 @@ const TAN_PI_8: f64 = 0.414_213_562_373_095_03;
 const TAN_3PI_8: f64 = 2.414_213_562_373_095;
 /// 2^-64, the weight of one limb of the fraction.
 const LIMB_SCALE: f64 = 5.421_010_862_427_522e-20;
+/// Limbs in the product `m * TWO_OVER_PI`: twenty from the table, one for the carry.
+const PRODUCT_LIMBS: usize = 21;
 
 /// Reduces `x` to `r` in [-pi/4, pi/4] (up to rounding) and a quadrant `q`, so `x = q * pi/2 + r`.
 /// `q` is kept as an `i64` and only its low two bits are used.
@@ -74,73 +96,47 @@ const LIMB_SCALE: f64 = 5.421_010_862_427_522e-20;
 #[inline]
 fn reduce_fast(x: f64) -> (f64, i64) {
     let kf = (x * FRAC_2_PI + MAGIC) - MAGIC;
-    let r = ((x - kf * PIO2_1) - kf * PIO2_2) - kf * PIO2_3;
+    let r = (((x - kf * PIO2_1) - kf * PIO2_2) - kf * PIO2_3) - kf * PIO2_4;
     (r, kf as i64)
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+/// `bits [pos, pos + 64)` of the little-endian multi-limb integer `limbs`.
 #[inline]
-fn shl(z: [u64; 8], n: u32) -> [u64; 8] {
-    let w = usize::try_from(n / 64).unwrap_or(8);
-    let b = n % 64;
-    let mut out = [0u64; 8];
-    for (i, slot) in out.iter_mut().enumerate().skip(w) {
-        let src = i - w;
-        let high = if b > 0 && src > 0 {
-            z[src - 1] >> (64 - b)
-        } else {
-            0
-        };
-        *slot = (z[src] << b) | high;
+fn take64(limbs: &[u64], pos: u32) -> u64 {
+    let idx = (pos / 64) as usize;
+    let off = pos % 64;
+    let lo = limbs.get(idx).copied().unwrap_or(0);
+    if off == 0 {
+        return lo;
     }
-    out
+    let hi = limbs.get(idx + 1).copied().unwrap_or(0);
+    (lo >> off) | (hi << (64 - off))
 }
 
+/// Payne-Hanek reduction for `|x| > 2^19`. With `x = m * 2^s` (`m` a 53-bit integer), the
+/// product `m * TWO_OVER_PI` has the integer part of `x * 2/pi` above bit `1280 - s`; the bits
+/// below it are the fraction, and the top 192 of those give the residual.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-#[inline]
-fn shr(z: [u64; 8], n: u32) -> [u64; 8] {
-    let w = usize::try_from(n / 64).unwrap_or(8);
-    let b = n % 64;
-    let mut out = [0u64; 8];
-    for (i, slot) in out.iter_mut().enumerate() {
-        let src = i + w;
-        if src < 8 {
-            let low = if b > 0 && src + 1 < 8 {
-                z[src + 1] << (64 - b)
-            } else {
-                0
-            };
-            *slot = (z[src] >> b) | low;
-        }
-    }
-    out
-}
-
-/// Payne-Hanek reduction for `|x| > 2^19`. `|x| = m * 2^shift` with a 24-bit `m`, so
-/// `|x| * 2/pi = (m * T) * 2^shift / 2^256`, and the bits above 2^256 give the quadrant.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn reduce_large(x: f32) -> (f64, i64) {
+fn reduce_large(x: f64) -> (f64, i64) {
     let bits = x.to_bits();
-    let m = u64::from((bits & 0x007f_ffff) | 0x0080_0000);
-    let shift = i64::from((bits >> 23) & 0xff) - 150;
-    let mut z = [0u64; 8];
-    let mut carry = 0u128;
-    for (slot, &t) in z.iter_mut().zip(TWO_OVER_PI_256.iter()) {
-        let p = u128::from(m) * u128::from(t) + carry;
-        *slot = p as u64;
-        carry = p >> 64;
-    }
-    z[4] = carry as u64;
-    let z = if shift >= 0 {
-        shl(z, shift as u32)
-    } else {
-        shr(z, (-shift) as u32)
-    };
+    let biased = ((bits >> 52) & 0x7ff) as i64;
+    let m = (bits & ((1 << 52) - 1)) | (1 << 52);
+    let s = biased - 1075;
 
-    let mut quadrant = (z[4] & 3) as i64;
-    let mut frac = [z[0], z[1], z[2], z[3]];
+    let mut p = [0u64; PRODUCT_LIMBS];
+    let mut carry = 0u128;
+    for (slot, &t) in p.iter_mut().zip(TWO_OVER_PI.iter()) {
+        let v = u128::from(m) * u128::from(t) + carry;
+        *slot = v as u64;
+        carry = v >> 64;
+    }
+    p[PRODUCT_LIMBS - 1] = carry as u64;
+
+    let b = (TWO_OVER_PI_BITS - s) as u32;
+    let mut frac = [take64(&p, b - 192), take64(&p, b - 128), take64(&p, b - 64)];
+    let mut quadrant = (take64(&p, b) & 3) as i64;
     let mut negative = false;
-    if frac[3] >> 63 == 1 {
+    if frac[2] >> 63 == 1 {
         // Nearest integer is one above: the residual is F - 1, so negate the fraction.
         let mut borrow = 1u64;
         for limb in frac.iter_mut() {
@@ -151,7 +147,7 @@ fn reduce_large(x: f32) -> (f64, i64) {
         quadrant += 1;
         negative = true;
     }
-    // Horner over the limbs, least significant first: v = sum limb_i * 2^(-64 (4 - i)).
+    // Horner over the limbs, least significant first, then one scale by 2^-64.
     let mut v = 0.0;
     for &limb in frac.iter() {
         v = v * LIMB_SCALE + limb as f64;
@@ -168,9 +164,9 @@ fn reduce_large(x: f32) -> (f64, i64) {
 }
 
 #[inline]
-fn reduce(x: f32) -> (f64, i64) {
+fn reduce(x: f64) -> (f64, i64) {
     if x.abs() <= FAST_LIMIT {
-        reduce_fast(f64::from(x))
+        reduce_fast(x)
     } else {
         reduce_large(x)
     }
@@ -202,7 +198,7 @@ fn flip(v: f64, flag: bool) -> f64 {
 /// `(sin x, cos x)` for finite `x`, in `f64`. The quadrant only selects and signs the two
 /// kernels, so it is applied without branches (random quadrants would mispredict).
 #[inline]
-fn sin_cos64(x: f32) -> (f64, f64) {
+fn sin_cos64(x: f64) -> (f64, f64) {
     let (r, q) = reduce(x);
     let (s, c) = (sin_kernel(r), cos_kernel(r));
     let odd = q & 1 == 1;
@@ -212,42 +208,29 @@ fn sin_cos64(x: f32) -> (f64, f64) {
     )
 }
 
-/// Sine of `x` radians. Within 1 ulp of `f32::sin` on every finite input (tested against `std`).
 #[inline]
-pub fn sin(x: f32) -> f32 {
+fn sin64(x: f64) -> f64 {
     if !x.is_finite() {
-        return f32::NAN;
+        return f64::NAN;
     }
-    narrow(sin_cos64(x).0)
+    sin_cos64(x).0
 }
 
-/// Cosine of `x` radians. Within 1 ulp of `f32::cos` on every finite input (tested against `std`).
 #[inline]
-pub fn cos(x: f32) -> f32 {
+fn cos64(x: f64) -> f64 {
     if !x.is_finite() {
-        return f32::NAN;
+        return f64::NAN;
     }
-    narrow(sin_cos64(x).1)
+    sin_cos64(x).1
 }
 
-/// Tangent of `x` radians. Within 1 ulp of `f32::tan` on every finite input (tested against `std`).
 #[inline]
-pub fn tan(x: f32) -> f32 {
+fn tan64(x: f64) -> f64 {
     if !x.is_finite() {
-        return f32::NAN;
+        return f64::NAN;
     }
     let (s, c) = sin_cos64(x);
-    narrow(s / c)
-}
-
-/// Sine and cosine of `x` radians, from one reduction. Each within 1 ulp of `std`.
-#[inline]
-pub fn sin_cos(x: f32) -> (f32, f32) {
-    if !x.is_finite() {
-        return (f32::NAN, f32::NAN);
-    }
-    let (s, c) = sin_cos64(x);
-    (narrow(s), narrow(c))
+    s / c
 }
 
 /// atan(t) for |t| <= tan(pi/8).
@@ -284,14 +267,42 @@ fn atan2_64(y: f64, x: f64) -> f64 {
     if y.is_sign_negative() { -a } else { a }
 }
 
-/// `sqrt(s)` for `s` in [0, 1]: an `f32` hardware seed refined by one Newton step in `f64`.
 #[inline]
-fn sqrt64(s: f64) -> f64 {
-    let seed = f64::from(super::sqrt(narrow(s)));
-    if seed == 0.0 {
-        return seed;
+fn asin64(x: f64) -> f64 {
+    atan2_64(x, super::round::sqrt64((1.0 - x) * (1.0 + x)))
+}
+
+#[inline]
+fn acos64(x: f64) -> f64 {
+    atan2_64(super::round::sqrt64((1.0 - x) * (1.0 + x)), x)
+}
+
+/// Sine of `x` radians. Within 1 ulp of `f32::sin` on every finite input (tested against `std`).
+#[inline]
+pub fn sin(x: f32) -> f32 {
+    narrow(sin64(f64::from(x)))
+}
+
+/// Cosine of `x` radians. Within 1 ulp of `f32::cos` on every finite input (tested against `std`).
+#[inline]
+pub fn cos(x: f32) -> f32 {
+    narrow(cos64(f64::from(x)))
+}
+
+/// Tangent of `x` radians. Within 1 ulp of `f32::tan` on every finite input (tested against `std`).
+#[inline]
+pub fn tan(x: f32) -> f32 {
+    narrow(tan64(f64::from(x)))
+}
+
+/// Sine and cosine of `x` radians, from one reduction. Each within 1 ulp of `std`.
+#[inline]
+pub fn sin_cos(x: f32) -> (f32, f32) {
+    if !x.is_finite() {
+        return (f32::NAN, f32::NAN);
     }
-    0.5 * (seed + s / seed)
+    let (s, c) = sin_cos64(f64::from(x));
+    (narrow(s), narrow(c))
 }
 
 /// Angle of the point `(x, y)` from the positive x axis, in radians. Within 1 ulp of
@@ -301,9 +312,77 @@ pub fn atan2(y: f32, x: f32) -> f32 {
     narrow(atan2_64(f64::from(y), f64::from(x)))
 }
 
+/// Arc sine, in radians. Within 1 ulp of `f32::asin` on [-1, 1] (tested against `std`).
+#[inline]
+pub fn asin(x: f32) -> f32 {
+    narrow(asin64(f64::from(x)))
+}
+
 /// Arc cosine, in radians. Within 1 ulp of `f32::acos` on [-1, 1] (tested against `std`).
 #[inline]
 pub fn acos(x: f32) -> f32 {
-    let x = f64::from(x);
-    narrow(atan2_64(sqrt64(1.0 - x * x), x))
+    narrow(acos64(f64::from(x)))
+}
+
+/// Arc tangent, in radians. Within 1 ulp of `f32::atan` (tested against `std`).
+#[inline]
+pub fn atan(x: f32) -> f32 {
+    narrow(atan2_64(f64::from(x), 1.0))
+}
+
+/// `f64` versions of the functions in this file.
+pub mod double {
+    use super::{acos64, asin64, atan2_64, cos64, sin_cos64, sin64, tan64};
+
+    /// Sine of `x` radians. Within 8 ulp of `f64::sin` on every finite input (tested).
+    #[inline]
+    pub fn sin(x: f64) -> f64 {
+        sin64(x)
+    }
+
+    /// Cosine of `x` radians. Within 8 ulp of `f64::cos` on every finite input (tested).
+    #[inline]
+    pub fn cos(x: f64) -> f64 {
+        cos64(x)
+    }
+
+    /// Tangent of `x` radians. Within 8 ulp of `f64::tan` on every finite input (tested).
+    #[inline]
+    pub fn tan(x: f64) -> f64 {
+        tan64(x)
+    }
+
+    /// Sine and cosine of `x` radians, from one reduction. Each within 8 ulp of `std`.
+    #[inline]
+    pub fn sin_cos(x: f64) -> (f64, f64) {
+        if !x.is_finite() {
+            return (f64::NAN, f64::NAN);
+        }
+        sin_cos64(x)
+    }
+
+    /// Angle of the point `(x, y)` from the positive x axis, in radians. Within 8 ulp of
+    /// `f64::atan2` (tested against `std`).
+    #[inline]
+    pub fn atan2(y: f64, x: f64) -> f64 {
+        atan2_64(y, x)
+    }
+
+    /// Arc sine, in radians. Within 16 ulp of `f64::asin` on [-1, 1] (tested against `std`).
+    #[inline]
+    pub fn asin(x: f64) -> f64 {
+        asin64(x)
+    }
+
+    /// Arc cosine, in radians. Within 16 ulp of `f64::acos` on [-1, 1] (tested against `std`).
+    #[inline]
+    pub fn acos(x: f64) -> f64 {
+        acos64(x)
+    }
+
+    /// Arc tangent, in radians. Within 16 ulp of `f64::atan` (tested against `std`).
+    #[inline]
+    pub fn atan(x: f64) -> f64 {
+        atan2_64(x, 1.0)
+    }
 }
