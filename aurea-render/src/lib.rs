@@ -25,6 +25,7 @@ pub mod recording;
 pub mod text;
 pub mod vector;
 
+pub use aurea_raster::raster::blend::BlendSpace;
 pub use capabilities::{Fallback, GpuFeatures};
 pub use cpu::{CommandKind, CpuRasterizer, FrameCounters, KindTiming, RgbaPixels};
 pub use effect::{BackdropFilter, BackdropPixels, Effect};
