@@ -9,6 +9,8 @@ pub enum Platform {
     Desktop(DesktopPlatform),
     /// A mobile platform.
     Mobile(MobilePlatform),
+    /// Any other target, such as bare metal, where Aurea draws but has no native platform.
+    Other,
 }
 
 /// A desktop operating system.
@@ -33,7 +35,6 @@ pub enum MobilePlatform {
 
 impl Platform {
     /// The platform this build targets.
-    #[cfg(feature = "std")]
     pub fn current() -> Self {
         #[cfg(target_os = "macos")]
         {
@@ -68,7 +69,7 @@ impl Platform {
             target_os = "android"
         )))]
         {
-            compile_error!("Unsupported platform")
+            Platform::Other
         }
     }
 
@@ -86,15 +87,15 @@ impl Platform {
     pub fn as_desktop(&self) -> Option<DesktopPlatform> {
         match self {
             Platform::Desktop(platform) => Some(*platform),
-            Platform::Mobile(_) => None,
+            Platform::Mobile(_) | Platform::Other => None,
         }
     }
 
     /// The mobile platform, if this is one.
     pub fn as_mobile(&self) -> Option<MobilePlatform> {
         match self {
-            Platform::Desktop(_) => None,
             Platform::Mobile(platform) => Some(*platform),
+            Platform::Desktop(_) | Platform::Other => None,
         }
     }
 
@@ -106,14 +107,16 @@ impl Platform {
             Platform::Desktop(DesktopPlatform::Linux) => "Linux",
             Platform::Mobile(MobilePlatform::IOS) => "iOS",
             Platform::Mobile(MobilePlatform::Android) => "Android",
+            Platform::Other => "other",
         }
     }
 
-    /// `Desktop` or `Mobile`.
+    /// `Desktop`, `Mobile` or `Other`.
     pub fn family(&self) -> &'static str {
         match self {
             Platform::Desktop(_) => "Desktop",
             Platform::Mobile(_) => "Mobile",
+            Platform::Other => "Other",
         }
     }
 }

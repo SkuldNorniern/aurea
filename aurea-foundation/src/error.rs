@@ -64,7 +64,6 @@ impl AureaError {
     }
 
     /// [`AureaError::Unsupported`] for `operation` on the platform running now.
-    #[cfg(feature = "std")]
     pub fn unsupported(operation: &'static str) -> Self {
         Self::Unsupported {
             operation,

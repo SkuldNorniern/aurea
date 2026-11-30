@@ -94,6 +94,7 @@ impl Capability {
         match platform {
             Platform::Desktop(desktop) => self.is_available_on_desktop(desktop),
             Platform::Mobile(mobile) => self.is_available_on_mobile(mobile),
+            Platform::Other => false,
         }
     }
 
@@ -179,7 +180,7 @@ impl Capability {
         let desktop = match platform {
             Platform::Desktop(desktop) => desktop,
             Platform::Mobile(MobilePlatform::IOS) => return self.support_on_ios(),
-            Platform::Mobile(_) => return Support::Unimplemented,
+            Platform::Mobile(_) | Platform::Other => return Support::Unimplemented,
         };
         match self {
             Self::MultipleWindows | Self::WindowResizing => Support::Supported,
@@ -299,7 +300,6 @@ pub struct CapabilityChecker {
 
 impl CapabilityChecker {
     /// A checker for the current platform.
-    #[cfg(feature = "std")]
     pub fn new() -> Self {
         Self {
             platform: Platform::current(),
@@ -359,7 +359,6 @@ impl CapabilityChecker {
     }
 }
 
-#[cfg(feature = "std")]
 impl Default for CapabilityChecker {
     fn default() -> Self {
         Self::new()

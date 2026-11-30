@@ -1,8 +1,8 @@
 //! Core shared types, errors, platform detection, and events for Aurea. The `aurea` crate re-exports
 //! what apps need.
 //!
-//! Without `std`: geometry, errors, capabilities, pen sampling, hashing, the platform enum and spin
-//! locks. Not there: `Platform::current`, `OsVersion`, and the file events `FilesHovered` and
+//! Without `std`: geometry, errors, capabilities, pen sampling, hashing, the platform (`Other` on
+//! bare metal) and spin locks. Not there: `OsVersion`, and the file events `FilesHovered` and
 //! `FilesDropped`.
 
 #![cfg_attr(not(feature = "std"), no_std)]
