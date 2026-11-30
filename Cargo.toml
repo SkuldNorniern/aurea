@@ -44,7 +44,7 @@ workspace = true
 
 [workspace]
 resolver = "3"
-members = ["aurea-foundation", "aurea-ffi", "aurea-math", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image"]
+members = ["aurea-foundation", "aurea-ffi", "aurea-math", "aurea-math/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image"]
 exclude = ["ZenGPU"]
 
 # The published crates move together. They are one library split for build
@@ -355,8 +355,11 @@ required-features = ["ui-color", "widgets"]
 name = "window"
 required-features = ["widgets", "menu"]
 
-# zengpu 0.2.0 from git until it is on crates.io
+# Our core_maths (aurea-math/core_maths): skrifa, harfrust and read-fonts use it for float math
+# under their `libm` feature. It is backed by aurea-math instead of libm.
 [patch.crates-io]
+core_maths = { path = "aurea-math/core_maths" }
+# zengpu 0.2.0 from git until it is on crates.io
 zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
 zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
 zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }

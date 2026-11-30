@@ -1,0 +1,19 @@
+[package]
+name = "core_maths"
+# Same version and trait surface as crates.io core_maths 0.1.1, so `core_maths = "0.1"` requirements
+# (skrifa, harfrust and read-fonts under their `libm` feature) resolve to this crate.
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Float extension trait for no_std, backed by aurea-math instead of libm."
+# The name core_maths is taken on crates.io. Downstream workspaces point at this crate with
+# `[patch.crates-io] core_maths = { path = ... }`, as the aurea workspace does.
+publish = false
+
+[dependencies]
+aurea-math = { path = ".." }
+
+[lints]
+workspace = true
