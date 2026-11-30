@@ -35,6 +35,7 @@ static const ng_platform_ops_t macos_ops = {
     .frame_idle = ng_macos_frame_idle,
     .create_window = ng_macos_create_window,
     .create_window_with_type = ng_macos_create_window_with_type,
+    .create_sheet = ng_macos_create_sheet,
     .destroy_window = ng_macos_destroy_window,
     .destroy_element = ng_macos_destroy_element,
     .detach_element = ng_macos_detach_element,

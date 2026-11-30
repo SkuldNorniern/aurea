@@ -183,8 +183,8 @@ unsafe extern "C" {
         height: c_int,
         window_type: c_int,
     ) -> *mut c_void;
-    /// Creates a sheet over `parent`. Only Windows and Linux have one; other platforms do not link it.
-    #[cfg(any(windows, target_os = "linux"))]
+    /// Creates a sheet over `parent`. Only the desktops have one; other platforms do not link it.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub fn ng_platform_create_sheet(
         parent: *mut c_void,
         title: *const c_char,

@@ -37,6 +37,8 @@ static void ng_macos_cursor_confine(NSWindow* window);
 @property (nonatomic, assign) BOOL hasRestoredFrame;
 /* A placement set in full screen is applied when the window leaves it. */
 @property (nonatomic, assign) BOOL restoreOnFullScreenExit;
+/* The window a sheet is attached to; shown again, the sheet goes back on it. */
+@property (nonatomic, weak) NSWindow* sheetOwner;
 /* A zoom animating towards zoomTarget: its in-between frames are not the restored one. */
 @property (nonatomic, assign) BOOL zooming;
 @property (nonatomic, assign) NSRect zoomTarget;
@@ -736,6 +738,26 @@ NGHandle ng_macos_create_window_with_type(const char* title, int width, int heig
     return (__bridge_retained void*)window;
 }
 
+/* A document-modal sheet: it slides from the parent's title bar and blocks only the parent. */
+NGHandle ng_macos_create_sheet(NGHandle parent, const char* title, int width, int height) {
+    NSWindow* owner = (__bridge NSWindow*)parent;
+    if (!owner || ![owner isKindOfClass:[NSWindow class]]) return NULL;
+    NGHandle handle = ng_macos_create_window_with_type(title, width, height, 4);
+    if (!handle) return NULL;
+    NSWindow* sheet = (__bridge NSWindow*)handle;
+    ng_macos_delegate(sheet).sheetOwner = owner;
+    /* created ordered front; a sheet is shown by its parent */
+    [sheet orderOut:nil];
+    [owner beginSheet:sheet completionHandler:nil];
+    return handle;
+}
+
+/* Takes a sheet off its parent, which can take input again. */
+static void ng_macos_end_sheet(NSWindow* window) {
+    NSWindow* owner = [window sheetParent];
+    if (owner) [owner endSheet:window];
+}
+
 float ng_macos_get_scale_factor(NGHandle window) {
     if (!window) return 1.0f;
     NSWindow* nsWindow = (__bridge NSWindow*)window;
@@ -762,6 +784,7 @@ void ng_macos_destroy_window(NGHandle handle) {
     }
     ng_shortcuts_clear(handle);
     ng_macos_notify_destroyed([window contentView]);
+    ng_macos_end_sheet(window);
     [window close];
 }
 
@@ -1375,6 +1398,11 @@ void ng_macos_window_show(NGHandle window) {
     if (!window) return;
     NSWindow* nsWindow = (__bridge NSWindow*)window;
     ng_macos_activate();
+    NSWindow* owner = ng_macos_delegate(nsWindow).sheetOwner;
+    if (owner) {
+        if (![nsWindow sheetParent]) [owner beginSheet:nsWindow completionHandler:nil];
+        return;
+    }
     [nsWindow makeKeyAndOrderFront:nil];
     NSView* contentView = [nsWindow contentView];
     id responder = [nsWindow firstResponder];
@@ -1386,6 +1414,7 @@ void ng_macos_window_show(NGHandle window) {
 void ng_macos_window_hide(NGHandle window) {
     if (!window) return;
     NSWindow* nsWindow = (__bridge NSWindow*)window;
+    ng_macos_end_sheet(nsWindow);
     [nsWindow orderOut:nil];
 }
 

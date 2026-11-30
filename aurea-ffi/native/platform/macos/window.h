@@ -13,6 +13,7 @@ extern "C" {
 
 NGHandle ng_macos_create_window(const char* title, int width, int height);
 NGHandle ng_macos_create_window_with_type(const char* title, int width, int height, int window_type);
+NGHandle ng_macos_create_sheet(NGHandle parent, const char* title, int width, int height);
 void ng_macos_destroy_window(NGHandle handle);
 void ng_macos_destroy_element(NGHandle element);
 /* Tells destroy watchers on element and everything inside it that they are gone. */

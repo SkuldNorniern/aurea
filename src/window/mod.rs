@@ -57,7 +57,7 @@ use aurea_foundation::CapabilityChecker;
 use aurea_foundation::lock;
 use aurea_foundation::{DesktopPlatform, Platform};
 use aurea_runtime::{DamageRegion, FrameScheduler};
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use std::ptr::null_mut;
 use std::{
     ffi::CString,
@@ -169,7 +169,8 @@ impl Window {
     /// entry, and while it is shown the parent takes no input; closing the sheet gives the parent
     /// its input back and brings it forward.
     ///
-    /// Windows and Linux only. Other platforms return [`AureaError::Unsupported`].
+    /// On macOS it is a document-modal sheet that slides from the parent's title bar. Windows,
+    /// macOS and Linux only; other platforms return [`AureaError::Unsupported`].
     pub fn sheet(parent: &Self, title: &str, width: i32, height: i32) -> AureaResult<Self> {
         Self::create(title, width, height, WindowType::Sheet, Some(parent))
     }
@@ -222,7 +223,9 @@ impl Window {
         if parent.is_some()
             && !matches!(
                 platform,
-                Platform::Desktop(DesktopPlatform::Windows | DesktopPlatform::Linux)
+                Platform::Desktop(
+                    DesktopPlatform::MacOS | DesktopPlatform::Windows | DesktopPlatform::Linux
+                )
             )
         {
             return Err(AureaError::Unsupported {
@@ -1155,12 +1158,12 @@ impl Drop for WindowBuildGuard {
 
 /// The native sheet over `parent`. `create` refuses a parent on the other platforms, so the
 /// symbol is only linked where it exists.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn native_sheet(parent: *mut c_void, title: &CString, width: i32, height: i32) -> *mut c_void {
     unsafe { ng_platform_create_sheet(parent, title.as_ptr(), width, height) }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn native_sheet(_parent: *mut c_void, _title: &CString, _width: i32, _height: i32) -> *mut c_void {
     null_mut()
 }
