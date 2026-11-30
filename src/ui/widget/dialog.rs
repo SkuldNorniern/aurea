@@ -244,7 +244,7 @@ impl<'t> Dialog<'t> {
         let mark = self.mark(&ui.theme.palette);
         let at = layout(ui, body_height, mark.is_some());
         ui.interact(id, BACKDROP, at.canvas, Sense::Hover, true);
-        ui.take_wheel();
+        take_wheel_off_card(ui, at.card);
         ui.fill(at.canvas, ui.theme.palette.shadow)?;
         ui.accessible_modal();
 
@@ -293,6 +293,14 @@ impl<'t> Dialog<'t> {
             ui.mark_changed();
         }
         Ok(answer)
+    }
+}
+
+/// Takes the wheel, so nothing under the dialog scrolls, but not over the card, where its message
+/// may scroll.
+fn take_wheel_off_card<Id: WidgetId>(ui: &mut Ui<'_, Id>, card: Rect) {
+    if !ui.pointer().is_some_and(|at| card.contains(at)) {
+        ui.take_wheel();
     }
 }
 
@@ -434,7 +442,7 @@ impl<'t> Dialog<'t> {
         let mark = self.mark(&ui.theme.palette);
         let at = layout(ui, body_height, mark.is_some());
         ui.interact(id, BACKDROP, at.canvas, Sense::Hover, true);
-        ui.take_wheel();
+        take_wheel_off_card(ui, at.card);
         ui.accessible_modal();
         let input = ui.interact(id, CARD, at.card, Sense::Hover, true);
         ui.accessible_dialog(id, CARD, self.kind.role(), self.title, self.message);
@@ -865,5 +873,27 @@ mod tests {
         });
         rig.click(yes.center().x, yes.center().y);
         assert_eq!(show_long(&mut rig), DialogAnswer::Button(1));
+    }
+
+    #[test]
+    fn the_wheel_over_a_long_message_scrolls_it() {
+        let mut rig = Rig::new(400, 300).still();
+        let long = "a long line of text that wraps and wraps again. ".repeat(40);
+        // the message's scroll is the button after the last: id 2.
+        let show_long = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                let answer = Dialog::new("Terms")
+                    .message(&long)
+                    .buttons(&["No", "Yes"])
+                    .show(ui, |i| u8::try_from(i).unwrap_or(0))
+                    .expect("draw");
+                (answer, ui.animated(2, MESSAGE, SCROLL).unwrap_or(0.0))
+            })
+        };
+        assert_eq!(show_long(&mut rig), (DialogAnswer::Open, 0.0));
+        rig.wheel(200.0, 150.0, 0.0, -3.0);
+        let (answer, offset) = show_long(&mut rig);
+        assert_eq!(answer, DialogAnswer::Open);
+        assert!(offset > 0.0, "the wheel over the message moves it");
     }
 }
