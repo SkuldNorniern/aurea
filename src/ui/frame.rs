@@ -3,9 +3,9 @@
 use crate::ui::paint::Label;
 use std::borrow::Cow;
 use std::fmt::{self, Write};
-use std::mem;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use std::{iter, mem};
 
 use super::scroll_input::ScrollInput;
 use super::state::{
@@ -229,8 +229,9 @@ impl<Id: WidgetId> Ui<'_, Id> {
             .interact(Key::new(id, part), rect, sense, enabled)
     }
 
-    /// Like [`Ui::interact`], but never a Tab stop nor focused by a press, for a control the
-    /// pointer alone works, such as a splitter in a tool layout.
+    /// Like [`Ui::interact`], but never a Tab stop nor focused by a press, and a press leaves the
+    /// keyboard focus where it is, for a control the pointer alone works, such as a splitter in a
+    /// tool layout.
     pub fn interact_without_focus(
         &mut self,
         id: Id,
@@ -240,7 +241,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
         enabled: bool,
     ) -> Interaction {
         self.state
-            .interact_with_focus(Key::new(id, part), rect, sense, enabled, false)
+            .interact_with_focus(Key::new(id, part), rect, sense, enabled, false, true)
     }
 
     /// Hover, press and focus for `input` on that part, eased.
@@ -703,8 +704,23 @@ impl<Id: WidgetId> Ui<'_, Id> {
             .unwrap_or_else(|| Rc::new(Fonts::new(self.theme)))
     }
 
-    /// Measures `text`, from a cache while it keeps being drawn.
+    /// Measures `text`, from a cache while it keeps being drawn. Line breaks start new lines: the
+    /// width is the widest line's, the height the lines' added up.
     pub fn measure(&mut self, text: &str, font: &Font) -> TextMetrics {
+        if text.contains('\n') {
+            let mut total: Option<TextMetrics> = None;
+            for line in hard_lines(text) {
+                let m = self.measure(&line, font);
+                total = Some(total.map_or(m, |t| TextMetrics {
+                    width: t.width.max(m.width),
+                    height: t.height + m.height,
+                    ..t
+                }));
+            }
+            if let Some(total) = total {
+                return total;
+            }
+        }
         let ctx = &mut *self.ctx;
         self.state.measure(text, font, || {
             ctx.measure_text(text, font)
@@ -712,13 +728,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
         })
     }
 
-    /// The width `text` takes in `font`.
+    /// The width `text` takes in `font`: the widest line's, with line breaks honoured.
     pub fn text_width(&mut self, text: &str, font: &Font) -> f32 {
         self.measure(text, font).width
     }
 
     /// `text` across `rect`, centred top to bottom. Each line, split at `\n`, is drawn in turn,
-    /// the lines stacked and the block centred.
+    /// the lines stacked and the block centred. Lines past `rect` are drawn past it; use
+    /// [`Self::text_clipped`] to keep them in.
     pub fn text(
         &mut self,
         text: &str,
@@ -757,8 +774,9 @@ impl<Id: WidgetId> Ui<'_, Id> {
             .draw_text_with_font(text, Point::new(x, baseline), font, &fill(color))
     }
 
-    /// Like [`Self::text`], each line cut short with an ellipsis when it is wider than `rect`.
-    /// Returns whether any line was cut.
+    /// Like [`Self::text`], but within `rect`: the lines that fit its height, the first always,
+    /// and the last one shown ends with an ellipsis when it is cut or lines are left out. A line
+    /// wider than `rect` is cut the same way. Returns whether anything was cut.
     pub fn text_clipped(
         &mut self,
         text: &str,
@@ -767,15 +785,19 @@ impl<Id: WidgetId> Ui<'_, Id> {
         color: Color,
         align: Align,
     ) -> AureaResult<bool> {
-        let lines = hard_lines(text).count();
-        let mut cut = false;
-        for (i, line) in hard_lines(text).enumerate() {
-            let at = line_rect(rect, font, lines, i);
-            cut |= self.clip_line(&line, at, font, color, align)?;
+        let all = hard_lines(text).count();
+        let shown = all.min(fitting_lines(rect, font)).max(1);
+        let hidden = all > shown;
+        let mut cut = hidden;
+        for (i, line) in hard_lines(text).take(shown).enumerate() {
+            let at = line_rect(rect, font, shown, i);
+            let more = hidden && i + 1 == shown;
+            cut |= self.clip_line(&line, at, font, color, align, more)?;
         }
         Ok(cut)
     }
 
+    /// One line in `rect`, cut with an ellipsis when it is wider, or when `more` lines follow it.
     fn clip_line(
         &mut self,
         text: &str,
@@ -783,8 +805,9 @@ impl<Id: WidgetId> Ui<'_, Id> {
         font: &Font,
         color: Color,
         align: Align,
+        more: bool,
     ) -> AureaResult<bool> {
-        if self.text_width(text, font) <= rect.width {
+        if !more && self.text_width(text, font) <= rect.width {
             self.draw_line(text, rect, font, color, align)?;
             return Ok(false);
         }
@@ -823,8 +846,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
                 .map_or(text.len(), |(i, _)| i)
         };
         let mut probe = mem::take(&mut self.state.probe);
-        // The whole text is known not to fit, so the longest prefix is shorter.
-        let (mut lo, mut hi) = (0, text.chars().count().saturating_sub(1));
+        let (mut lo, mut hi) = (0, text.chars().count());
         while lo < hi {
             let mid = (lo + hi).div_ceil(2);
             probe.clear();
@@ -868,6 +890,10 @@ impl<Id: WidgetId> Ui<'_, Id> {
     ) -> AureaResult<f32> {
         let mut lines = 0;
         for line in hard_lines(wrapped) {
+            // whole lines only: one past the rect's bottom is left out
+            if line_height * (lines + 1) as f32 > rect.height + 0.5 {
+                break;
+            }
             let at = Rect::new(
                 rect.x,
                 rect.y + line_height * lines as f32,
@@ -881,7 +907,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Breaks `text` into lines of at most `width` at word boundaries, `\n` between them. A word
-    /// wider than `width` keeps its own line.
+    /// wider than `width` is broken, after the last character that fits, onto lines of its own.
     fn wrap_into(&mut self, text: &str, font: &Font, width: f32, out: &mut String) {
         out.clear();
         let space = self.text_width(" ", font);
@@ -893,21 +919,41 @@ impl<Id: WidgetId> Ui<'_, Id> {
             let mut empty = true;
             for word in paragraph.split_whitespace() {
                 let word_w = self.text_width(word, font);
-                if empty {
-                    out.push_str(word);
-                    line_w = word_w;
-                    empty = false;
-                } else if line_w + space + word_w <= width {
+                if !empty && line_w + space + word_w <= width {
                     out.push(' ');
                     out.push_str(word);
                     line_w += space + word_w;
-                } else {
-                    out.push('\n');
-                    out.push_str(word);
-                    line_w = word_w;
+                    continue;
                 }
+                if !empty {
+                    out.push('\n');
+                }
+                let mut rest = word;
+                line_w = word_w;
+                while line_w > width && !rest.is_empty() {
+                    let cut = self.fitting_prefix(rest, font, width);
+                    out.push_str(&rest[..cut]);
+                    out.push('\n');
+                    rest = &rest[cut..];
+                    line_w = self.text_width(rest, font);
+                }
+                out.push_str(rest);
+                empty = false;
             }
         }
+    }
+
+    /// The longest prefix of `word` ending at a cluster boundary that is no wider than `width`,
+    /// or its first cluster when none is.
+    fn fitting_prefix(&mut self, word: &str, font: &Font, width: f32) -> usize {
+        let mut fit = 0;
+        for end in cluster_ends(word) {
+            if fit > 0 && self.text_width(&word[..end], font) > width {
+                break;
+            }
+            fit = end;
+        }
+        fit
     }
 
     /// `rect` filled with `color`.
@@ -1057,6 +1103,43 @@ pub(crate) fn line_pitch(font: &Font) -> f32 {
     font.size * 1.45
 }
 
+/// How many lines of `font` stacked fit in the height of `rect`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn fitting_lines(rect: Rect, font: &Font) -> usize {
+    (rect.height / line_pitch(font)).floor().max(0.0) as usize
+}
+
+/// The byte offsets where the clusters of `word` end, the last one `word.len()`. This approximates
+/// grapheme clusters: what joins the character before it stays with it, see [`joins_previous`].
+fn cluster_ends(word: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut joined = false;
+    word.char_indices()
+        .skip(1)
+        .filter_map(move |(at, c)| {
+            let stays = joined || joins_previous(c);
+            joined = c == '\u{200D}';
+            (!stays).then_some(at)
+        })
+        .chain(iter::once(word.len()))
+}
+
+/// Whether `c` belongs to the cluster before it: a combining mark, a joiner, a variation selector,
+/// a skin tone, or a Hangul vowel or final consonant. A character after a joiner does too.
+fn joins_previous(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{1160}'..='\u{11FF}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{200D}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FE20}'..='\u{FE2F}'
+            | '\u{1F3FB}'..='\u{1F3FF}'
+    )
+}
+
 /// The rect of line `i` of `lines` stacked in `rect`, the block centred top to bottom.
 #[allow(clippy::cast_precision_loss)]
 fn line_rect(rect: Rect, font: &Font, lines: usize, i: usize) -> Rect {
@@ -1118,6 +1201,74 @@ mod tests {
             .collect();
         assert_eq!(lines, ["a", "b c", "", "de"]);
         assert_eq!(hard_lines("").count(), 1);
+    }
+
+    #[test]
+    fn a_line_break_measures_as_the_widest_line() {
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            let font = ui.fonts().text.clone();
+            let text = "line one\nline two";
+            let widest = ui
+                .text_width("line one", &font)
+                .max(ui.text_width("line two", &font));
+            assert_eq!(ui.text_width(text, &font), widest);
+            assert_eq!(ui.measure(text, &font).width, widest);
+            assert_eq!(ui.lines_width(text, &font), widest);
+        });
+    }
+
+    #[test]
+    fn text_clipped_keeps_its_lines_in_the_rect_and_says_so() {
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        let rect = Rect::new(20.0, 30.0, 110.0, 20.0);
+        let cut = rig.frame(|ui| {
+            let font = ui.fonts().text.clone();
+            let color = ui.theme.palette.text;
+            ui.text_clipped(
+                "line one\nline two\nline three",
+                rect,
+                &font,
+                color,
+                Align::Start,
+            )
+            .expect("draws")
+        });
+        assert!(cut, "two of the three lines are left out");
+        let blank = rig.pixel(199, 99);
+        let drawn = |x: u32, y: u32| rig.pixel(x, y) != blank;
+        assert!(
+            (20..130).any(|x| (30..50).any(|y| drawn(x, y))),
+            "the first line is drawn"
+        );
+        // a little past the rect's edges is glyph overhang
+        assert!((0..200).all(|x| (0..28).chain(52..100).all(|y| !drawn(x, y))));
+    }
+
+    #[test]
+    fn a_wrapped_word_breaks_after_the_last_cluster_that_fits() {
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            let font = ui.fonts().small.clone();
+            let word = "Containers";
+            let width = ui.text_width("Cont", &font) + 0.5;
+            let mut out = String::new();
+            ui.wrap_into(word, &font, width, &mut out);
+            let lines: Vec<&str> = out.split('\n').collect();
+            assert!(lines.len() >= 2, "{out:?}");
+            assert_eq!(lines.concat(), word);
+            for line in lines {
+                assert!(ui.text_width(line, &font) <= width, "{line:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn clusters_do_not_split_at_a_mark_or_a_joiner() {
+        assert_eq!(cluster_ends("e\u{301}x").collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(cluster_ends("👨\u{200D}👩").collect::<Vec<_>>(), [11]);
+        assert_eq!(cluster_ends("한글").collect::<Vec<_>>(), [3, 6]);
+        assert_eq!(cluster_ends("").collect::<Vec<_>>(), [0]);
     }
 
     #[test]

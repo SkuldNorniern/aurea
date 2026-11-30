@@ -176,10 +176,12 @@ pub enum TextSize {
 /// What a label does with text wider than its rect.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Overflow {
-    /// Cut short with an ellipsis.
+    /// Cut short with an ellipsis: the lines that fit the rect's height, the first always, and
+    /// the last one shown ends with an ellipsis when lines are left out.
     #[default]
     Ellipsis,
-    /// Wrapped at words, lines this far apart, from the top of the rect.
+    /// Wrapped at words, lines this far apart, from the top of the rect. A word wider than the
+    /// rect is broken between characters, and only the whole lines that fit are drawn.
     Wrap(f32),
     /// Drawn past the rect.
     Visible,
@@ -536,7 +538,10 @@ mod tests {
             );
             assert_eq!(wrap.height(ui, 1000.0), 60.0);
             let words = Label::new("aaa bbb", c).overflow(Overflow::Wrap(20.0));
-            assert_eq!(words.lines(ui, 1.0), 2, "wrapped at the words");
+            let one = Label::new("aaa", c)
+                .width(ui)
+                .max(Label::new("bbb", c).width(ui));
+            assert_eq!(words.lines(ui, one), 2, "wrapped at the words");
         });
         rig.frame(|ui| {
             Label::new("one\ttwo\u{7}\nthree", c)
@@ -544,6 +549,30 @@ mod tests {
                 .paint(ui, Rect::new(0.0, 0.0, 30.0, 60.0))
                 .expect("draws")
         });
+    }
+
+    #[test]
+    fn a_word_wider_than_its_wrapped_label_stays_in_the_label() {
+        let c = Color::rgb(200, 200, 200);
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        let cell = Rect::new(20.0, 20.0, 40.0, 60.0);
+        rig.frame(|ui| {
+            Label::new("Containers", c)
+                .small()
+                .overflow(Overflow::Wrap(15.0))
+                .paint(ui, cell)
+                .expect("draws")
+        });
+        let blank = rig.pixel(190, 90);
+        let drawn = |x: u32, y: u32| rig.pixel(x, y) != blank;
+        assert!(
+            (20..60).any(|x| (20..80).any(|y| drawn(x, y))),
+            "drawn in the cell"
+        );
+        assert!(
+            (60..200).all(|x| (0..100).all(|y| !drawn(x, y))),
+            "nothing past it"
+        );
     }
 
     #[test]
