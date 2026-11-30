@@ -25,7 +25,10 @@ static BOOL report(AureaContentView* view, id<NSDraggingInfo> info, unsigned int
 }
 
 void ng_macos_drop_register(AureaContentView* view) {
-    [view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    /* the same UTI; the constant is 10.13+ */
+    NSPasteboardType files = @"public.file-url";
+    if (@available(macOS 10.13, *)) files = NSPasteboardTypeFileURL;
+    [view registerForDraggedTypes:@[files]];
 }
 
 NSDragOperation ng_macos_drop_hover(AureaContentView* view, id<NSDraggingInfo> info) {
