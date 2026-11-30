@@ -717,8 +717,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.measure(text, font).width
     }
 
-    /// `text` across `rect`, centred top to bottom. Each line (see [`hard_lines`]) is drawn in
-    /// turn, the lines stacked and the block centred.
+    /// `text` across `rect`, centred top to bottom. Each line, split at `\n`, is drawn in turn,
+    /// the lines stacked and the block centred.
     pub fn text(
         &mut self,
         text: &str,

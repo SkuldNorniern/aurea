@@ -214,7 +214,7 @@ fn blend_translucent(texels: [u32; 4], x: Taps, y: Taps, af: u32) -> u32 {
         | u32::from(channel(2))
 }
 
-/// [`bilinear_taps`] in integers, for one read: within 1 of the float one.
+/// `bilinear_taps` in integers, for one read: within 1 of the float one.
 pub fn bilinear_fast(image: &Image, b: Bounds, u: f32, v: f32, alpha: f32) -> u32 {
     if b.x0 > b.x1 || b.y0 > b.y1 {
         return 0;
@@ -262,9 +262,9 @@ fn between_rows(top: &[u8], bottom: &[u8], x: Taps, y: Taps, alpha: f32, af: u32
     0xFF00_0000 | ((rb & 0xFF) << 16) | (g << 8) | (rb >> 16)
 }
 
-/// One row of [`bilinear_taps`] reads into `out`, one per column; returns whether all came out
+/// One row of `bilinear_taps` reads into `out`, one per column; returns whether all came out
 /// opaque. Opaque texels at full alpha blend two channels per integer multiply; all others go
-/// through [`blend_translucent`]. Both stay within 1 of the float read.
+/// through `blend_translucent`. Both stay within 1 of the float read.
 pub fn bilinear_row(image: &Image, columns: &[Taps], y: Taps, alpha: f32, out: &mut [u32]) -> bool {
     let stride = image.width as usize * 4;
     let row = |at: i32| {
