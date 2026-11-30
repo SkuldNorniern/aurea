@@ -76,7 +76,7 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 aurea-foundation = { path = "aurea-foundation", version = "0.1.0" }
 aurea-ffi = { path = "aurea-ffi", version = "0.1.0" }
-aurea-render = { path = "aurea-render", version = "0.1.0", default-features = false }
+aurea-render = { path = "aurea-render", version = "0.1.0", default-features = false, features = ["std"] }
 aurea-runtime = { path = "aurea-runtime", version = "0.1.0" }
 log = "0.4.29"
 aurea-image = { path = "aurea-image", version = "0.1.0" }
