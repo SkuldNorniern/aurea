@@ -801,6 +801,40 @@ mod checks {
         Ok(())
     }
 
+    pub fn the_clipboard_round_trips_text_and_images() -> AureaResult<()> {
+        #[cfg(feature = "clipboard")]
+        {
+            use aurea::clipboard::{
+                ClipboardImage, clear_clipboard, clipboard_image, set_clipboard_image,
+            };
+            use aurea::{clipboard_text, set_clipboard_text};
+            // the person's own clipboard goes back afterwards
+            let theirs = clipboard_text();
+            let check = || -> AureaResult<()> {
+                set_clipboard_text("aurea 클립보드 ✓")?;
+                assert_eq!(clipboard_text().as_deref(), Some("aurea 클립보드 ✓"));
+                clear_clipboard()?;
+                assert_eq!(clipboard_text().filter(|t| !t.is_empty()), None);
+                let image = ClipboardImage {
+                    width: 2,
+                    height: 1,
+                    rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+                };
+                set_clipboard_image(&image, &[])?;
+                let back = clipboard_image(1 << 20)?.expect("an image");
+                assert_eq!((back.width, back.height, back.rgba), (2, 1, image.rgba));
+                Ok(())
+            };
+            let result = check();
+            match theirs {
+                Some(text) => set_clipboard_text(&text)?,
+                None => clear_clipboard()?,
+            }
+            result?;
+        }
+        Ok(())
+    }
+
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", 420, 340)?;
         let mut root = Stack::new(Orientation::Vertical)?;
@@ -1437,6 +1471,7 @@ fn main() {
         weighted_children_share_the_box,
         typing_reaches_a_window_without_an_input_method,
         a_canvas_dialog_is_all_voiceover_reads,
+        the_clipboard_round_trips_text_and_images,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
