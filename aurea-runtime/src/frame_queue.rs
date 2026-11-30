@@ -1,5 +1,6 @@
 //! Frame queue for scheduling and processing redraws.
 
+use crate::frame_clock::FrameClock;
 use aurea_foundation::{AureaError, lock};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -13,63 +14,6 @@ type CanvasRedrawCallback = Rc<dyn Fn() -> Result<(), AureaError>>;
 type FrameCallback = Rc<dyn Fn() + 'static>;
 type TickerFn = Rc<RefCell<dyn FnMut(FrameInfo) -> bool>>;
 type RequestFrameHook = Option<Box<dyn Fn() + Send + Sync>>;
-
-/// A gap longer than this is idle time or a hang, not a frame rate.
-const MAX_FRAME_GAP: f64 = 0.1;
-/// How far a gap can be from the frame period and still count as on time.
-const ON_TIME: f64 = 0.25;
-/// Late or early frames in a row that mean the rate changed.
-const NEW_RATE: u32 = 3;
-
-/// Frame times with the timer's jitter taken out, so motion doesn't wobble: frames reach the screen
-/// on a steady beat, whenever their timer happened to fire.
-#[derive(Default)]
-struct FrameClock {
-    /// The steady time of the last frame, and when it really ran.
-    last: Option<(Instant, Instant)>,
-    period: Option<f64>,
-    off_beat: u32,
-}
-
-impl FrameClock {
-    fn advance(&mut self, now: Instant) -> (Instant, Duration) {
-        let Some((time, real)) = self.last else {
-            self.last = Some((now, now));
-            return (now, Duration::ZERO);
-        };
-        let gap = now.saturating_duration_since(real).as_secs_f64();
-        let elapsed = now.saturating_duration_since(time);
-        if gap > MAX_FRAME_GAP {
-            self.period = None;
-            self.off_beat = 0;
-            self.last = Some((now, now));
-            return (now, elapsed);
-        }
-        let period = self.period.unwrap_or(gap);
-        if (gap - period).abs() > period * ON_TIME {
-            self.off_beat += 1;
-            self.period = Some(if self.off_beat >= NEW_RATE {
-                gap
-            } else {
-                period
-            });
-            self.last = Some((now, now));
-            return (now, elapsed);
-        }
-        self.off_beat = 0;
-        let period = period + (gap - period) / 16.0;
-        self.period = Some(period);
-        let behind = elapsed.as_secs_f64() - period;
-        if behind.abs() > period / 2.0 {
-            self.last = Some((now, now));
-            return (now, elapsed);
-        }
-        let step = Duration::from_secs_f64(period + behind / 4.0);
-        let steady = time + step;
-        self.last = Some((steady, now));
-        (steady, step)
-    }
-}
 
 /// Handle for a per-frame callback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,7 +41,9 @@ static PENDING_CANVASES: LazyLock<Mutex<HashSet<usize>>> =
 static FRAME_CALLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
 static TICKER_COUNTER: AtomicU64 = AtomicU64::new(0);
 static FRAME_COUNTER: AtomicU64 = AtomicU64::new(0);
-static CLOCK: LazyLock<Mutex<FrameClock>> = LazyLock::new(|| Mutex::new(FrameClock::default()));
+static CLOCK: LazyLock<Mutex<FrameClock>> = LazyLock::new(|| Mutex::new(FrameClock::new()));
+/// Zero for the frame clock.
+static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
 static REQUEST_FRAME_HOOK: LazyLock<Mutex<RequestFrameHook>> = LazyLock::new(|| Mutex::new(None));
 
 thread_local! {
@@ -242,7 +188,10 @@ impl FrameScheduler {
             return Ok(());
         }
 
-        let (time, delta) = lock(&CLOCK).advance(Instant::now());
+        let origin = *ORIGIN;
+        let now = Instant::now().saturating_duration_since(origin);
+        let (steady, delta) = lock(&CLOCK).advance(now);
+        let time = origin + steady;
         let frame = FRAME_COUNTER.fetch_add(1, Ordering::Relaxed);
         let frame_info = FrameInfo { time, delta, frame };
 
@@ -332,77 +281,12 @@ mod tests {
         lock(&PENDING_CANVASES).clear();
         FRAME_CALLBACKS.with(|c| c.borrow_mut().clear());
         TICKERS.with(|t| t.borrow_mut().clear());
-        *lock(&CLOCK) = FrameClock::default();
+        *lock(&CLOCK) = FrameClock::new();
         *lock(&REQUEST_FRAME_HOOK) = None;
     }
 
     fn handle(id: usize) -> *mut c_void {
         id as *mut c_void
-    }
-
-    /// Runs the clock over gaps in milliseconds; returns each step in milliseconds and how far the
-    /// clock ended from real time.
-    fn run_clock(gaps: &[f64]) -> (Vec<f64>, f64) {
-        let start = Instant::now();
-        let mut clock = FrameClock::default();
-        clock.advance(start);
-        let (mut real, mut time) = (start, start);
-        let steps = gaps
-            .iter()
-            .map(|gap| {
-                real += Duration::from_secs_f64(gap / 1000.0);
-                let (at, step) = clock.advance(real);
-                time = at;
-                step.as_secs_f64() * 1000.0
-            })
-            .collect();
-        let off = real.saturating_duration_since(time) + time.saturating_duration_since(real);
-        (steps, off.as_secs_f64() * 1000.0)
-    }
-
-    #[test]
-    fn jitter_stays_out_of_frame_times() {
-        let gaps: Vec<f64> = (0..600)
-            .map(|i| 16.667 + if i % 2 == 0 { 1.5 } else { -1.5 })
-            .collect();
-        let (steps, off) = run_clock(&gaps);
-        for step in &steps[120..] {
-            assert!((step - 16.667).abs() < 0.5, "step {step}");
-        }
-        assert!(off < 3.0, "ended {off} ms from real time");
-    }
-
-    #[test]
-    fn slow_jitter_never_drifts_from_real_time() {
-        let gaps: Vec<f64> = (0..2000)
-            .map(|i| 16.667 + 2.0 * (f64::from(i) * 0.05).sin() + 0.02)
-            .collect();
-        let (_, off) = run_clock(&gaps);
-        assert!(off < 8.4, "ended {off} ms from real time");
-    }
-
-    #[test]
-    fn a_dropped_frame_keeps_the_rate_and_a_new_rate_is_learned() {
-        let mut gaps = vec![16.667; 120];
-        gaps.push(33.3);
-        gaps.extend([16.667; 60]);
-        gaps.extend([6.944; 60]);
-        let (steps, _) = run_clock(&gaps);
-        assert!((steps[120] - 33.3).abs() < 0.5, "step {}", steps[120]);
-        assert!((steps[121] - 16.667).abs() < 0.1, "after {}", steps[121]);
-        let last = steps[steps.len() - 1];
-        assert!((last - 6.944).abs() < 0.3, "settled on {last}");
-    }
-
-    #[test]
-    fn idle_time_is_not_smoothed_away() {
-        let mut gaps = vec![16.667; 30];
-        gaps.push(5000.0);
-        gaps.extend([16.667; 30]);
-        let (steps, off) = run_clock(&gaps);
-        assert!((steps[30] - 5000.0).abs() < 1.0);
-        assert!((steps[60] - 16.667).abs() < 0.5);
-        assert!(off < 1.0);
     }
 
     #[test]

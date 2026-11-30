@@ -12,6 +12,10 @@ categories = ["gui"]
 [lints]
 workspace = true
 
+[features]
+default = ["std"]
+std = ["aurea-foundation/std", "log/std"]
+
 [dependencies]
-aurea-foundation = { path = "../aurea-foundation", version = "0.1.0" }
-log = "0.4.29"
+aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-features = false }
+log = { version = "0.4.29", default-features = false }
