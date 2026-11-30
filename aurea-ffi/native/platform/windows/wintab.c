@@ -164,8 +164,50 @@ static void ng_windows_wintab_close(void) {
     g_wt.skip = 0;
 }
 
+/* A driver can hang in WTOpen for good (a Huion one did), and the window would never draw. So the
+   first open is tried on a thread of its own, the window waits for it a short while, and a driver
+   that has not answered is not called from the window. */
+enum { AUREA_WT_PROBE_NONE, AUREA_WT_PROBE_RUNNING, AUREA_WT_PROBE_OK, AUREA_WT_PROBE_FAILED };
+#define AUREA_WT_PROBE_MS 300
+static volatile LONG g_wt_probe = AUREA_WT_PROBE_NONE;
+
+static DWORD WINAPI ng_windows_wintab_probe(LPVOID done) {
+    int ok = 0;
+    HWND hwnd = CreateWindowExW(0, L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+    WtContext lc;
+    ZeroMemory(&lc, sizeof(lc));
+    if (hwnd && g_wt_api.info(WTI_DEFSYSCTX, 0, &lc) != 0) {
+        HCTX context = g_wt_api.open(hwnd, &lc, FALSE);
+        if (context) g_wt_api.close(context);
+        ok = context != NULL;
+    }
+    if (hwnd) DestroyWindow(hwnd);
+    InterlockedExchange(&g_wt_probe, ok ? AUREA_WT_PROBE_OK : AUREA_WT_PROBE_FAILED);
+    SetEvent((HANDLE)done);
+    return 0;
+}
+
+/* Whether the driver opened a context on the probe thread. A probe still running is a driver that
+   hangs: its thread and event are left to it. */
+static int ng_windows_wintab_answers(void) {
+    LONG state = InterlockedCompareExchange(&g_wt_probe, AUREA_WT_PROBE_RUNNING, AUREA_WT_PROBE_NONE);
+    if (state == AUREA_WT_PROBE_NONE) {
+        HANDLE done = CreateEventA(NULL, TRUE, FALSE, NULL);
+        HANDLE thread = done ? CreateThread(NULL, 0, ng_windows_wintab_probe, done, 0, NULL) : NULL;
+        if (!thread) {
+            if (done) CloseHandle(done);
+            InterlockedExchange(&g_wt_probe, AUREA_WT_PROBE_FAILED);
+            return 0;
+        }
+        CloseHandle(thread);
+        if (WaitForMultipleObjects(1, &done, FALSE, AUREA_WT_PROBE_MS) == WAIT_OBJECT_0) CloseHandle(done);
+    }
+    return g_wt_probe == AUREA_WT_PROBE_OK;
+}
+
 static void ng_windows_wintab_open(HWND root) {
     if (!ng_windows_wintab_api() || g_wt_api.info(0, 0, NULL) == 0) return;
+    if (!ng_windows_wintab_answers()) return;
     WtContext lc;
     ZeroMemory(&lc, sizeof(lc));
     if (g_wt_api.info(WTI_DEFSYSCTX, 0, &lc) == 0) return;

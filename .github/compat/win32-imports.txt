@@ -39,6 +39,7 @@ CreatePopupMenu
 CreateRectRgnIndirect
 CreateSolidBrush
 CreateStreamOnHGlobal
+CreateThread
 CreateWaitableTimerW
 CreateWindowExA
 CreateWindowExW
