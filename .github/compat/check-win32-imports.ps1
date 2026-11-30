@@ -5,7 +5,9 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
 if (-not $dumpbin) { throw "dumpbin not found" }
 
-$libs = Get-ChildItem "$Target\debug\build\aurea-ffi-*\out\native_gui*.lib" |
+# cargo before 1.100 builds into build\aurea-ffi-<hash>\out, later ones into build\aurea-ffi\<hash>\out
+$libs = Get-ChildItem "$Target\debug\build" -Recurse -Filter "native_gui*.lib" |
+    Where-Object { $_.FullName -match '\\aurea-ffi[-\\]' } |
     Sort-Object LastWriteTime -Descending | Group-Object Name | ForEach-Object { $_.Group[0] }
 if (-not $libs) { throw "native_gui libs not found under $Target" }
 
@@ -24,7 +26,8 @@ if ($new) {
 }
 Write-Host "$(($imports | Sort-Object -Unique).Count) Win32 imports, all allowed"
 
-$exes = Get-ChildItem "$Target\debug\deps\aurea-*.exe", "$Target\debug\examples\*.exe" -ErrorAction SilentlyContinue |
+$tests = Get-ChildItem "$Target\debug\deps", "$Target\debug\build" -Recurse -Filter "aurea-*.exe" -ErrorAction SilentlyContinue
+$exes = @($tests) + @(Get-ChildItem "$Target\debug\examples\*.exe" -ErrorAction SilentlyContinue) |
     Where-Object { $_.LastWriteTime -ge ($libs | Measure-Object LastWriteTime -Maximum).Maximum }
 $v5 = $exes | Where-Object { (& $dumpbin /nologo /dependents $_.FullName) -match '^\s+comctl32\.dll$' }
 if ($v5) {
