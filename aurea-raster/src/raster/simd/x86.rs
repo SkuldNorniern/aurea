@@ -36,11 +36,14 @@ fn level() -> u8 {
 }
 
 fn avx2_enabled() -> bool {
-    if __cpuid(0).eax < 7 {
-        return false;
-    }
-    let leaf1 = __cpuid(1).ecx;
-    let leaf7 = __cpuid_count(7, 0).ebx;
+    // SAFETY: CPUID is always there on x86_64. Newer Rust made it safe, the MSRV still needs the block.
+    #[allow(unused_unsafe)]
+    let (leaf1, leaf7) = unsafe {
+        if __cpuid(0).eax < 7 {
+            return false;
+        }
+        (__cpuid(1).ecx, __cpuid_count(7, 0).ebx)
+    };
     let osxsave_and_avx = leaf1 & (1 << 27) != 0 && leaf1 & (1 << 28) != 0;
     if !osxsave_and_avx || leaf7 & (1 << 5) == 0 {
         return false;
