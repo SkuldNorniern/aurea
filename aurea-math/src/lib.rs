@@ -18,6 +18,26 @@ pub use trig::{acos, atan2, cos, sin, sin_cos, tan};
 
 const SIGN: u32 = 0x8000_0000;
 
+/// Evaluates `c[0] + c[1] u + ... + c[N-1] u^(N-1)` by Estrin's scheme: pairs are combined with
+/// powers `u, u^2, u^4, ...`, so the dependency chain is about log2(N) multiplies long.
+#[inline]
+fn poly<const N: usize>(u: f64, c: &[f64; N]) -> f64 {
+    let mut v = *c;
+    let mut n = N;
+    let mut p = u;
+    while n > 1 {
+        let half = n.div_ceil(2);
+        for i in 0..half {
+            let lo = v[2 * i];
+            let hi = if 2 * i + 1 < n { v[2 * i + 1] } else { 0.0 };
+            v[i] = lo + p * hi;
+        }
+        n = half;
+        p *= p;
+    }
+    v[0]
+}
+
 #[allow(clippy::cast_possible_truncation)]
 #[inline]
 fn narrow(x: f64) -> f32 {
@@ -155,7 +175,7 @@ fn sqrt_soft(x: f32) -> f32 {
     f32::from_bits((biased_out << 23) | (u32::try_from(q).unwrap_or(0) & MANTISSA_MASK))
 }
 
-/// Length of the vector `(x, y)`, without overflow.
+/// Length of the vector `(x, y)`, without overflow. Within 2 ulp of `f32::hypot` (tested).
 #[inline]
 pub fn hypot(x: f32, y: f32) -> f32 {
     let (a, b) = (x.abs(), y.abs());

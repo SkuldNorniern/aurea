@@ -1,6 +1,7 @@
 extern crate std;
 
 use super::*;
+use std::eprintln;
 use std::f32::consts::PI;
 use std::vec::Vec;
 
@@ -42,13 +43,29 @@ impl Lcg {
     fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.unit()
     }
+
+    fn finite(&mut self) -> f32 {
+        loop {
+            let v = f32::from_bits(self.next_u32());
+            if v.is_finite() {
+                return v;
+            }
+        }
+    }
 }
 
+/// Every 40 009th bit pattern: about 107k values per sign, covering all exponents.
 fn dense_bits() -> impl Iterator<Item = f32> {
     (0..u32::MAX).step_by(40_009).map(f32::from_bits)
 }
 
-fn worst(points: impl Iterator<Item = (f32, f32, f32)>) -> (u64, f32) {
+fn dense_finite() -> impl Iterator<Item = f32> {
+    dense_bits().filter(|v| v.is_finite())
+}
+
+/// Largest ulp error over the points, with the input that produced it. Prints the result so a run
+/// with `--nocapture` shows the measured accuracy.
+fn worst(name: &str, points: impl Iterator<Item = (f32, f32, f32)>) -> (u64, f32) {
     let mut max = (0, 0.0);
     for (input, got, want) in points {
         let d = ulps(got, want);
@@ -56,9 +73,22 @@ fn worst(points: impl Iterator<Item = (f32, f32, f32)>) -> (u64, f32) {
             max = (d, input);
         }
     }
-
+    eprintln!("{name}: max {} ulp at {}", max.0, max.1);
     max
 }
+
+fn assert_within(name: &str, bound: u64, points: impl Iterator<Item = (f32, f32, f32)>) {
+    let (d, at) = worst(name, points);
+    assert!(d <= bound, "{name} worst {d} ulp at {at}, bound {bound}");
+}
+
+/// Ulp bounds against `std`, as stated in each public function's doc. The sweeps measured
+/// 1 ulp for every transcendental; `hypot` keeps its older two-ulp bound.
+const HYPOT_ULP: u64 = 2;
+const TRIG_ULP: u64 = 1;
+const ATAN_ULP: u64 = 1;
+const EXP_ULP: u64 = 1;
+const POW_ULP: u64 = 2;
 
 #[test]
 fn rounding_matches_std_over_a_dense_sweep() {
@@ -100,13 +130,20 @@ fn sqrt_is_correctly_rounded_on_every_path() {
 }
 
 #[test]
-fn hypot_stays_within_two_ulp_for_large_operands() {
+fn hypot_stays_within_bound_for_any_operands() {
     let mut rng = Lcg(7);
-    let pairs: Vec<(f32, f32)> = (0..200_000)
-        .map(|_| (rng.range(-1e30, 1e30), rng.range(-1e30, 1e30)))
-        .collect();
-    let (d, at) = worst(pairs.iter().map(|&(a, b)| (a, hypot(a, b), a.hypot(b))));
-    assert!(d <= 2, "hypot worst {d} ulp at {at}");
+    let pairs: Vec<(f32, f32)> = (0..200_000).map(|_| (rng.finite(), rng.finite())).collect();
+    assert_within(
+        "hypot",
+        HYPOT_ULP,
+        pairs.iter().map(|&(a, b)| (a, hypot(a, b), a.hypot(b))),
+    );
+    let dense: Vec<f32> = dense_finite().collect();
+    assert_within(
+        "hypot dense",
+        HYPOT_ULP,
+        dense.iter().map(|&a| (a, hypot(a, 0.75), a.hypot(0.75))),
+    );
     assert_eq!(hypot(3e38, 3e38), f32::INFINITY);
     assert_eq!(hypot(3e-38, 4e-38), 5e-38);
     assert_eq!(hypot(f32::INFINITY, f32::NAN), f32::INFINITY);
@@ -114,40 +151,92 @@ fn hypot_stays_within_two_ulp_for_large_operands() {
 }
 
 #[test]
-fn trig_stays_within_two_ulp_up_to_1e5() {
+fn trig_stays_within_bound_over_every_finite_input() {
+    let xs: Vec<f32> = dense_finite().collect();
+    assert_within("sin", TRIG_ULP, xs.iter().map(|&x| (x, sin(x), x.sin())));
+    assert_within("cos", TRIG_ULP, xs.iter().map(|&x| (x, cos(x), x.cos())));
+    assert_within("tan", TRIG_ULP, xs.iter().map(|&x| (x, tan(x), x.tan())));
+    assert_within(
+        "sin_cos.0",
+        TRIG_ULP,
+        xs.iter().map(|&x| (x, sin_cos(x).0, x.sin())),
+    );
+    assert_within(
+        "sin_cos.1",
+        TRIG_ULP,
+        xs.iter().map(|&x| (x, sin_cos(x).1, x.cos())),
+    );
+}
+
+#[test]
+fn trig_stays_within_bound_for_random_arguments() {
     let mut rng = Lcg(11);
-    let xs: Vec<f32> = (0..300_000).map(|_| rng.range(-1e5, 1e5)).collect();
-    let (s, at) = worst(xs.iter().map(|&x| (x, sin(x), x.sin())));
-    assert!(s <= 2, "sin worst {s} ulp at {at}");
-    let (c, at) = worst(xs.iter().map(|&x| (x, cos(x), x.cos())));
-    assert!(c <= 2, "cos worst {c} ulp at {at}");
-    let (t, at) = worst(xs.iter().map(|&x| (x, tan(x), x.tan())));
-    assert!(t <= 2, "tan worst {t} ulp at {at}");
-    let (sc, at) = worst(xs.iter().map(|&x| (x, sin_cos(x).0, x.sin())));
-    assert!(sc <= 2, "sin_cos worst {sc} ulp at {at}");
+    let near: Vec<f32> = (0..300_000).map(|_| rng.range(-1e5, 1e5)).collect();
+    assert_within(
+        "sin near",
+        TRIG_ULP,
+        near.iter().map(|&x| (x, sin(x), x.sin())),
+    );
+    assert_within(
+        "cos near",
+        TRIG_ULP,
+        near.iter().map(|&x| (x, cos(x), x.cos())),
+    );
+    assert_within(
+        "tan near",
+        TRIG_ULP,
+        near.iter().map(|&x| (x, tan(x), x.tan())),
+    );
+    let far: Vec<f32> = (0..300_000).map(|_| rng.finite()).collect();
+    assert_within(
+        "sin far",
+        TRIG_ULP,
+        far.iter().map(|&x| (x, sin(x), x.sin())),
+    );
+    assert_within(
+        "cos far",
+        TRIG_ULP,
+        far.iter().map(|&x| (x, cos(x), x.cos())),
+    );
 }
 
 #[test]
 fn trig_handles_zero_infinity_and_nan() {
     assert_eq!(sin(0.0).to_bits(), 0.0f32.to_bits());
     assert_eq!(sin(-0.0).to_bits(), (-0.0f32).to_bits());
+    assert_eq!(tan(-0.0).to_bits(), (-0.0f32).to_bits());
     assert_eq!(cos(0.0), 1.0);
     assert!(sin(f32::INFINITY).is_nan() && cos(f32::NEG_INFINITY).is_nan());
+    assert!(tan(f32::NAN).is_nan());
     assert!((sin(PI) - 0.0).abs() < 1e-7);
     assert_eq!(sin_cos(0.0), (0.0, 1.0));
 }
 
 #[test]
-fn atan2_and_acos_stay_within_two_ulp() {
+fn atan2_and_acos_stay_within_bound() {
     let mut rng = Lcg(13);
     let pairs: Vec<(f32, f32)> = (0..200_000)
         .map(|_| (rng.range(-1e3, 1e3), rng.range(-1e3, 1e3)))
         .collect();
-    let (a, at) = worst(pairs.iter().map(|&(y, x)| (y, atan2(y, x), y.atan2(x))));
-    assert!(a <= 2, "atan2 worst {a} ulp at {at}");
+    assert_within(
+        "atan2",
+        ATAN_ULP,
+        pairs.iter().map(|&(y, x)| (y, atan2(y, x), y.atan2(x))),
+    );
+    let wild: Vec<(f32, f32)> = (0..200_000).map(|_| (rng.finite(), rng.finite())).collect();
+    assert_within(
+        "atan2 wide",
+        ATAN_ULP,
+        wild.iter().map(|&(y, x)| (y, atan2(y, x), y.atan2(x))),
+    );
     let xs: Vec<f32> = (0..200_000).map(|_| rng.range(-1.0, 1.0)).collect();
-    let (c, at) = worst(xs.iter().map(|&x| (x, acos(x), x.acos())));
-    assert!(c <= 2, "acos worst {c} ulp at {at}");
+    assert_within("acos", ATAN_ULP, xs.iter().map(|&x| (x, acos(x), x.acos())));
+    let tiny: Vec<f32> = dense_finite().filter(|v| v.abs() <= 1.0).collect();
+    assert_within(
+        "acos dense",
+        ATAN_ULP,
+        tiny.iter().map(|&x| (x, acos(x), x.acos())),
+    );
 }
 
 #[test]
@@ -174,10 +263,16 @@ fn atan2_and_acos_handle_edge_cases() {
         (-1.0, -inf),
         (0.0, 0.0),
         (-0.0, -0.0),
+        (f32::MIN_POSITIVE, f32::MAX),
+        (f32::MAX, f32::MIN_POSITIVE),
+        (1e-45, -1e-45),
     ];
     for (y, x) in cases {
         let (got, want) = (atan2(y, x), y.atan2(x));
-        assert!(ulps(got, want) <= 2, "atan2({y}, {x}) = {got}, want {want}");
+        assert!(
+            ulps(got, want) <= ATAN_ULP,
+            "atan2({y}, {x}) = {got}, want {want}"
+        );
     }
     assert!(atan2(f32::NAN, 1.0).is_nan());
     assert_eq!(acos(1.0), 0.0);
@@ -187,11 +282,18 @@ fn atan2_and_acos_handle_edge_cases() {
 }
 
 #[test]
-fn exp_stays_within_two_ulp_and_saturates() {
+fn exp_stays_within_bound_and_saturates() {
     let mut rng = Lcg(17);
     let xs: Vec<f32> = (0..300_000).map(|_| rng.range(-104.0, 89.0)).collect();
-    let (e, at) = worst(xs.iter().map(|&x| (x, exp(x), x.exp())));
-    assert!(e <= 2, "exp worst {e} ulp at {at}");
+    assert_within("exp", EXP_ULP, xs.iter().map(|&x| (x, exp(x), x.exp())));
+    let dense: Vec<f32> = dense_finite()
+        .filter(|v| (-104.0..=89.0).contains(v))
+        .collect();
+    assert_within(
+        "exp dense",
+        EXP_ULP,
+        dense.iter().map(|&x| (x, exp(x), x.exp())),
+    );
     assert_eq!(exp(100.0), f32::INFINITY);
     assert_eq!(exp(-200.0), 0.0);
     assert_eq!(exp(0.0), 1.0);
@@ -199,13 +301,37 @@ fn exp_stays_within_two_ulp_and_saturates() {
 }
 
 #[test]
-fn powf_stays_within_four_ulp_on_the_transfer_domain() {
+fn powf_stays_within_bound_on_the_transfer_domain() {
     let mut rng = Lcg(19);
     let xs: Vec<f32> = (0..300_000).map(|_| rng.range(0.0, 4.0)).collect();
     for y in [2.4f32, 1.0 / 2.4, 3.0, 0.5] {
-        let (p, at) = worst(xs.iter().map(|&x| (x, powf(x, y), x.powf(y))));
-        assert!(p <= 4, "powf worst {p} ulp at {at} for exponent {y}");
+        assert_within(
+            "powf",
+            POW_ULP,
+            xs.iter().map(|&x| (x, powf(x, y), x.powf(y))),
+        );
     }
+}
+
+#[test]
+fn powf_stays_within_bound_for_general_operands() {
+    let mut rng = Lcg(23);
+    let pairs: Vec<(f32, f32)> = (0..200_000)
+        .map(|_| (rng.range(1e-3, 1e3), rng.range(-12.0, 12.0)))
+        .collect();
+    assert_within(
+        "powf general",
+        POW_ULP,
+        pairs.iter().map(|&(x, y)| (x, powf(x, y), x.powf(y))),
+    );
+    let signed: Vec<(f32, f32)> = (0..50_000)
+        .map(|_| (rng.range(-50.0, 50.0), (rng.range(-20.0, 20.0)).round()))
+        .collect();
+    assert_within(
+        "powf integer",
+        POW_ULP,
+        signed.iter().map(|&(x, y)| (x, powf(x, y), x.powf(y))),
+    );
 }
 
 #[test]
