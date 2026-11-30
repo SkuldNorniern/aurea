@@ -39,6 +39,8 @@ static void ng_macos_cursor_confine(NSWindow* window);
 @property (nonatomic, assign) BOOL restoreOnFullScreenExit;
 /* The window a sheet is attached to; shown again, the sheet goes back on it. */
 @property (nonatomic, weak) NSWindow* sheetOwner;
+/* Going in or out of full screen: the in-between frames are not the restored one either. */
+@property (nonatomic, assign) BOOL fullScreenMoving;
 /* A zoom animating towards zoomTarget: its in-between frames are not the restored one. */
 @property (nonatomic, assign) BOOL zooming;
 @property (nonatomic, assign) NSRect zoomTarget;
@@ -451,7 +453,7 @@ static BOOL ng_macos_window_unsized(NSWindow* window) {
 
 /* Keeps the live frame as the restored one, unless the window is zoomed or full screen now. */
 static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
-    if (!delegate) return;
+    if (!delegate || delegate.fullScreenMoving) return;
     if (delegate.zooming) {
         if (!NSEqualRects([window frame], delegate.zoomTarget) && ![window isZoomed]) return;
         delegate.zooming = NO;
@@ -566,9 +568,31 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
     ng_macos_keep_frame(self, [notification object]);
+    self.fullScreenMoving = YES;
+}
+
+- (void)windowDidEnterFullScreen:(NSNotification *)notification {
+    (void)notification;
+    self.fullScreenMoving = NO;
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
+    (void)window;
+    self.fullScreenMoving = NO;
+}
+
+- (void)windowWillExitFullScreen:(NSNotification *)notification {
+    (void)notification;
+    self.fullScreenMoving = YES;
+}
+
+- (void)windowDidFailToExitFullScreen:(NSWindow *)window {
+    (void)window;
+    self.fullScreenMoving = NO;
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
+    self.fullScreenMoving = NO;
     NSWindow* window = [notification object];
     if (self.restoreOnFullScreenExit) {
         self.restoreOnFullScreenExit = NO;
@@ -923,7 +947,8 @@ int ng_macos_window_request_attention(NGHandle window, int critical) {
 /* The frame to report: the one kept from before a zoom or full screen, else the live frame. */
 static NSRect ng_macos_restored_frame(NSWindow* window) {
     WindowDelegate* delegate = ng_macos_delegate(window);
-    if ((ng_macos_window_unsized(window) || delegate.zooming) && delegate.hasRestoredFrame) {
+    BOOL moving = delegate.zooming || delegate.fullScreenMoving;
+    if ((ng_macos_window_unsized(window) || moving) && delegate.hasRestoredFrame) {
         return delegate.restoredFrame;
     }
     return [window frame];
