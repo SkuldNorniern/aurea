@@ -708,11 +708,13 @@ mod checks {
             appkit::void_id(content, c"keyDown:", appkit::key(appkit::KEY_A, flags));
             settle(&window);
         }
-        assert_eq!(
-            heard.borrow().as_slice(),
-            ["text a"],
-            "shortcuts type nothing"
-        );
+        // without text-input typing simply does not arrive
+        let typed: &[&str] = if cfg!(feature = "text-input") {
+            &["text a"]
+        } else {
+            &[]
+        };
+        assert_eq!(heard.borrow().as_slice(), typed, "shortcuts type nothing");
         Ok(())
     }
 
