@@ -169,7 +169,7 @@ mod checks {
     };
     use aurea::render::Image;
     use aurea::{
-        AureaError, AureaResult, CursorIcon, Element, RadioGroup, Window, WindowPlacement,
+        AureaError, AureaResult, CursorIcon, Element, RadioGroup, Window, WindowPlacement, device,
     };
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -859,6 +859,71 @@ mod checks {
         Ok(())
     }
 
+    pub fn focus_brings_a_minimized_window_back_in_front() -> AureaResult<()> {
+        use std::ptr::null_mut;
+        let behind = Window::new("behind", 300, 200)?;
+        let front = Window::new("front", 300, 200)?;
+        front.show();
+        behind.show();
+        settle(&behind);
+        appkit::void_id(front.handle(), c"miniaturize:", null_mut());
+        animate(&front, 800);
+        assert!(appkit::boolean(front.handle(), c"isMiniaturized"));
+        front.focus();
+        animate(&front, 800);
+        assert!(
+            !appkit::boolean(front.handle(), c"isMiniaturized"),
+            "restored"
+        );
+        let app = appkit::id(appkit::class(c"NSApplication"), c"sharedApplication");
+        let first = appkit::id(appkit::id(app, c"orderedWindows"), c"firstObject");
+        assert_eq!(first, front.handle(), "in front of the others");
+        Ok(())
+    }
+
+    pub fn an_inserted_menu_row_lands_at_its_index() -> AureaResult<()> {
+        let mut window = Window::new("insert", 300, 200)?;
+        let bar = window.create_menu_bar()?;
+        let mut recent = bar.add_submenu("Recent")?;
+        recent.add_item("first", || {})?;
+        recent.add_separator()?;
+        recent.add_item("last", || {})?;
+        recent.insert_item(1, "inserted", || {})?;
+        recent.insert_item(99, "past the end", || {})?;
+        settle(&window);
+        let app = appkit::id(appkit::class(c"NSApplication"), c"sharedApplication");
+        let main = appkit::id(app, c"mainMenu");
+        let item = appkit::id_id(main, c"itemWithTitle:", appkit::ns_string("Recent"));
+        let menu = appkit::id(item, c"submenu");
+        let rows: Vec<String> = (0..appkit::int(menu, c"numberOfItems"))
+            .map(|i| {
+                appkit::string(appkit::id(
+                    appkit::id_int(menu, c"itemAtIndex:", i),
+                    c"title",
+                ))
+            })
+            .collect();
+        assert_eq!(rows, ["first", "inserted", "", "last", "past the end"]);
+        Ok(())
+    }
+
+    pub fn the_device_reports_this_mac() -> AureaResult<()> {
+        let device = device();
+        assert!(
+            device.total_memory > 1 << 30,
+            "{} bytes",
+            device.total_memory
+        );
+        if let Some(used) = device.app_memory {
+            assert!(
+                used > 0 && used < device.total_memory,
+                "{used} of {}",
+                device.total_memory
+            );
+        }
+        Ok(())
+    }
+
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", 420, 340)?;
         let mut root = Stack::new(Orientation::Vertical)?;
@@ -1497,6 +1562,9 @@ fn main() {
         a_canvas_dialog_is_all_voiceover_reads,
         the_clipboard_round_trips_text_and_images,
         a_sheet_attaches_to_its_parent_until_it_goes,
+        focus_brings_a_minimized_window_back_in_front,
+        an_inserted_menu_row_lands_at_its_index,
+        the_device_reports_this_mac,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
