@@ -837,6 +837,28 @@ mod checks {
         Ok(())
     }
 
+    pub fn a_sheet_attaches_to_its_parent_until_it_goes() -> AureaResult<()> {
+        let parent = Window::new("parent", 500, 400)?;
+        parent.show();
+        settle(&parent);
+        let sheet = Window::sheet(&parent, "sheet", 300, 160)?;
+        animate(&parent, 600);
+        let owner = parent.handle();
+        let attached = || appkit::id(owner, c"attachedSheet");
+        assert_eq!(attached(), sheet.handle(), "attached to its parent");
+        assert_eq!(appkit::id(sheet.handle(), c"sheetParent"), owner);
+        sheet.hide();
+        animate(&parent, 600);
+        assert!(attached().is_null(), "hiding ends the sheet");
+        sheet.show();
+        animate(&parent, 600);
+        assert_eq!(attached(), sheet.handle(), "shown again on the same parent");
+        drop(sheet);
+        animate(&parent, 600);
+        assert!(attached().is_null(), "gone with the sheet");
+        Ok(())
+    }
+
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", 420, 340)?;
         let mut root = Stack::new(Orientation::Vertical)?;
@@ -1474,6 +1496,7 @@ fn main() {
         typing_reaches_a_window_without_an_input_method,
         a_canvas_dialog_is_all_voiceover_reads,
         the_clipboard_round_trips_text_and_images,
+        a_sheet_attaches_to_its_parent_until_it_goes,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         menus_and_cursors_survive_being_rebuilt,
