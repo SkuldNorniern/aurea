@@ -215,8 +215,12 @@ impl<'v> Dropdown<'v> {
     }
 
     /// The nearest enabled option from `from` in one direction, or `from` when there is none.
+    /// Past the options, the first enabled one going down and the last going up.
     fn step(&self, from: usize, forward: bool) -> usize {
         let n = self.options.len();
+        if from >= n {
+            return self.end(from, forward);
+        }
         let mut at = from;
         loop {
             at = match (forward, at) {
@@ -705,5 +709,37 @@ mod tests {
         rig.key(KeyCode::Down);
         show(&mut rig, &mut picked);
         assert_eq!(picked, 2, "B is off, so C");
+    }
+
+    #[test]
+    fn keys_from_past_the_options_pick_at_once() {
+        let options = [
+            DropdownOption::new("A"),
+            DropdownOption::new("B").enabled(false),
+            DropdownOption::new("C"),
+        ];
+        let mut rig = Rig::new(320, 260).still();
+        let show = |rig: &mut Rig, picked: &mut usize| {
+            rig.frame(|ui| {
+                Dropdown::with_options(&options, picked)
+                    .show(ui, 1, BOX)
+                    .expect("draw")
+            })
+        };
+        let mut picked = usize::MAX;
+        show(&mut rig, &mut picked);
+        rig.key(KeyCode::Tab);
+        show(&mut rig, &mut picked);
+        for (key, want) in [
+            (KeyCode::Up, 2),
+            (KeyCode::Down, 0),
+            (KeyCode::Home, 0),
+            (KeyCode::End, 2),
+        ] {
+            picked = usize::MAX;
+            rig.key(key);
+            show(&mut rig, &mut picked);
+            assert_eq!(picked, want, "{key:?} from past the options");
+        }
     }
 }
