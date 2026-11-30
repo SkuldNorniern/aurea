@@ -45,6 +45,8 @@ impl TextOutcome {
         ui: &mut Ui<'_, Id>,
         key: Key<Id>,
         input: Interaction,
+        text: &mut String,
+        rules: Rules<'_>,
         commit_on_blur: bool,
     ) {
         ui.state.text_submitted |= self.submitted;
@@ -54,6 +56,20 @@ impl TextOutcome {
         let session = ui.state.editing.entry(key).or_default();
         self.editing_started = !session.focused && (focused || targeted);
         self.focus_lost = (session.focused || self.editing_started) && !focused;
+        if self.focus_lost {
+            // as a click does: typed in, and the input method told to drop its copy
+            let edit = if ui.state.edit_for == Some(key) {
+                Some(&mut ui.state.edit)
+            } else {
+                ui.state.edits.get_mut(&key)
+            };
+            if let Some(edit) = edit
+                && !edit.preedit().is_empty()
+            {
+                self.changed |= edit.commit_composition(text, rules);
+                ui.state.ime_finish = true;
+            }
+        }
         session.dirty |= self.changed;
         self.committed = !self.cancelled
             && input.enabled
@@ -62,13 +78,6 @@ impl TextOutcome {
             session.dirty = false;
         }
         session.focused = focused;
-        if self.focus_lost {
-            if ui.state.edit_for == Some(key) {
-                ui.state.edit.cancel_composition();
-            } else if let Some(edit) = ui.state.edits.get_mut(&key) {
-                edit.cancel_composition();
-            }
-        }
     }
 }
 
@@ -168,7 +177,14 @@ impl<'v> EditableText<'v> {
                 ui.mark_changed();
             }
         }
-        outcome.lifecycle(ui, key, input, self.commit_on_blur);
+        outcome.lifecycle(
+            ui,
+            key,
+            input,
+            &mut *self.text,
+            self.rules,
+            self.commit_on_blur,
+        );
         self.draw(ui, rect, input.focused && !outcome.cancelled, input.enabled)?;
         Ok(outcome)
     }

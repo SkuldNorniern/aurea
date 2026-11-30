@@ -692,7 +692,7 @@ fn losing_window_focus_ends_editing_and_rejects_background_typing() {
 }
 
 #[test]
-fn focus_loss_discards_uncommitted_ime_composition() {
+fn focus_loss_commits_the_composition_unless_the_window_lost_focus() {
     for window_loss in [false, true] {
         let mut rig = rig();
         let mut text = "saved".to_string();
@@ -715,7 +715,8 @@ fn focus_loss_discards_uncommitted_ime_composition() {
         rig.state.focus(1, 0);
         rig.frame(|ui| editor(ui, &mut text, false, true));
         assert!(rig.state.edit.preedit().is_empty());
-        assert_eq!(text, "saved");
+        // a click leaves it typed, as the platform does; losing the window drops it
+        assert_eq!(text, if window_loss { "saved" } else { "draft" });
     }
 }
 

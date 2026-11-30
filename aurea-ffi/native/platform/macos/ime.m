@@ -40,3 +40,11 @@ int ng_macos_window_set_ime_allowed(NGHandle window, int allowed) {
     content.imeBlocked = !allowed;
     return NG_SUCCESS;
 }
+
+int ng_macos_window_end_ime_composition(NGHandle window) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    NSView* view = [(__bridge NSWindow*)window contentView];
+    if (![view isKindOfClass:[AureaContentView class]]) return NG_ERROR_PLATFORM_SPECIFIC;
+    ng_macos_text_drop((AureaContentView*)view);
+    return NG_SUCCESS;
+}

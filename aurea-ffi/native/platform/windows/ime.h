@@ -9,6 +9,9 @@ int ng_windows_window_set_ime_cursor_area(NGHandle window, float x, float y, flo
 /* Lets the input method compose in `window`, or detaches it so keys type as they are. */
 int ng_windows_window_set_ime_allowed(NGHandle window, int allowed);
 
+/* Cancels a composition in flight in `window`, its text already taken by the app. */
+int ng_windows_window_end_ime_composition(NGHandle window);
+
 /* Handles WM_IME_ for a window. */
 int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LRESULT* result);
 

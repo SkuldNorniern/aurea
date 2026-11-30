@@ -49,6 +49,7 @@ static const ng_platform_ops_t linux_ops = {
     .window_set_cursor_rgba = ng_linux_window_set_cursor_rgba,
     .window_set_ime_cursor_area = ng_linux_window_set_ime_cursor_area,
     .window_set_ime_allowed = ng_linux_window_set_ime_allowed,
+    .window_end_ime_composition = ng_linux_window_end_ime_composition,
     .window_set_shortcuts = ng_shortcuts_set,
     .window_get_content_view = ng_linux_window_get_content_view,
     .window_show = ng_linux_window_show,

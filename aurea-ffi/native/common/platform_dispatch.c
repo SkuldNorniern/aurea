@@ -174,6 +174,12 @@ int ng_platform_window_set_ime_allowed(NGHandle w, int allowed) {
                                                      : NG_SUCCESS;
 }
 
+int ng_platform_window_end_ime_composition(NGHandle w) {
+    ENTER();
+    return (g_ops && g_ops->window_end_ime_composition) ? g_ops->window_end_ime_composition(w)
+                                                         : NG_SUCCESS;
+}
+
 int ng_platform_window_set_shortcuts(NGHandle w, const unsigned int* keycodes, const unsigned int* modifiers, int count) {
     DISPATCH_INT(window_set_shortcuts, w, keycodes, modifiers, count);
 }

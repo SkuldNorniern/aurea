@@ -16,6 +16,11 @@ int ng_windows_window_set_ime_allowed(NGHandle window, int allowed) {
     return NG_SUCCESS;
 }
 
+int ng_windows_window_end_ime_composition(NGHandle window) {
+    (void)window;
+    return NG_SUCCESS;
+}
+
 int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LRESULT* result) {
     (void)hwnd;
     (void)msg;

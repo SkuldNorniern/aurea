@@ -26,6 +26,7 @@ use super::widget::popup::Popup;
 use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
 use crate::fonts;
+use crate::input::ime;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
@@ -145,8 +146,19 @@ struct Hit<Id> {
     enabled: bool,
     /// Takes focus: a Tab stop, and focused by a press.
     focusable: bool,
+    /// A press leaves keyboard focus where it is, as for a splitter the pointer alone moves.
+    keeps_focus: bool,
     /// Gets Tab and Shift+Tab itself when focused, instead of moving focus.
     keeps_tab: bool,
+}
+
+/// The keyboard focus after a press on `hit`, the topmost enabled hit under the pointer.
+fn press_focus<Id: WidgetId>(focus: Option<Key<Id>>, hit: Option<&Hit<Id>>) -> Option<Key<Id>> {
+    match hit {
+        Some(hit) if hit.focusable => Some(hit.key),
+        Some(hit) if hit.keeps_focus => focus,
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -371,6 +383,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) ime_area: Option<Rect>,
     /// The focused field hides what is typed: the input method stays out of it.
     pub(crate) ime_secure: bool,
+    /// A field took its composition as focus left: the window's input method drops its copy.
+    pub(crate) ime_finish: bool,
     pub(crate) changed: bool,
     wants_frame: bool,
     pub(crate) wake_at: Option<Instant>,
@@ -461,6 +475,7 @@ impl<Id: WidgetId> UiState<Id> {
             cursor: CursorIcon::Default,
             ime_area: None,
             ime_secure: false,
+            ime_finish: false,
             changed: false,
             wants_frame: false,
             wake_at: None,
@@ -808,10 +823,7 @@ impl<Id: WidgetId> UiState<Id> {
             focus = self.focus_after_keys(focus, &self.typed[start..*index]);
             start = *index;
             if let Pointer::Press(at, ..) = pointer {
-                focus = self
-                    .hit_at(*at)
-                    .filter(|hit| hit.enabled && hit.focusable)
-                    .map(|hit| hit.key);
+                focus = press_focus(focus, self.hit_at(*at).filter(|hit| hit.enabled));
             }
         }
         self.focus_after_keys(focus, &self.typed[start..])
@@ -833,7 +845,7 @@ impl<Id: WidgetId> UiState<Id> {
     /// [`Self::resolve_widget_key`] does, so text typed after Escape still reaches it.
     fn escape_leaves(&self, focus: Option<Key<Id>>) -> bool {
         let sense = focus.and_then(|key| self.hit_of(key)).map(|hit| hit.sense);
-        sense != Some(Sense::Text)
+        !takes_text(sense)
     }
 
     fn pending_sense(&self) -> Option<Sense> {
@@ -958,12 +970,23 @@ impl<Id: WidgetId> UiState<Id> {
             }
             self.sent.1 = self.ime_area;
         }
+        self.sync_ime(window);
+    }
+
+    /// Whether an input method may compose in `window`, and whether it must drop its composition
+    /// because a field has taken the text.
+    fn sync_ime(&mut self, window: &Window) {
         let allowed = self.ime_allowed();
         if self.sent.2 != Some(allowed) {
             match window.set_ime_allowed(allowed) {
                 Ok(()) => self.sent.2 = Some(allowed),
                 Err(e) => log::debug!("input method on or off: {e}"),
             }
+        }
+        if mem::take(&mut self.ime_finish)
+            && let Err(e) = ime::end_composition(window.handle())
+        {
+            log::debug!("input method finish: {e}");
         }
     }
 
@@ -1075,7 +1098,7 @@ impl<Id: WidgetId> UiState<Id> {
                         .map(|_| hit.key)
                 });
                 self.active = hit.map(|hit| hit.key);
-                self.focus = hit.filter(|hit| hit.focusable).map(|hit| hit.key);
+                self.focus = press_focus(self.focus, hit.as_ref());
                 self.focus_visible = false;
                 self.drag_from = hit.map(|hit| (hit.key, at, false));
                 if let Some(hit) = hit {
@@ -1182,7 +1205,7 @@ impl<Id: WidgetId> UiState<Id> {
                 self.clicked.extend(self.focus);
                 true
             }
-            KeyCode::Escape if sense != Some(Sense::Text) => {
+            KeyCode::Escape if !takes_text(sense) => {
                 self.escaped = true;
                 self.focus = None;
                 true
@@ -1376,10 +1399,11 @@ impl<Id: WidgetId> UiState<Id> {
         sense: Sense,
         enabled: bool,
     ) -> Interaction {
-        self.interact_with_focus(key, rect, sense, enabled, sense != Sense::Hover)
+        self.interact_with_focus(key, rect, sense, enabled, sense != Sense::Hover, false)
     }
 
-    /// Like [`Self::interact`], taking focus only if `focusable`.
+    /// Like [`Self::interact`], taking focus only if `focusable`, and a press on it leaves focus
+    /// where it is if `keeps_focus`.
     pub(crate) fn interact_with_focus(
         &mut self,
         key: Key<Id>,
@@ -1387,6 +1411,7 @@ impl<Id: WidgetId> UiState<Id> {
         sense: Sense,
         enabled: bool,
         focusable: bool,
+        keeps_focus: bool,
     ) -> Interaction {
         let rect = match self.clip {
             Some(clip) => rect
@@ -1402,6 +1427,7 @@ impl<Id: WidgetId> UiState<Id> {
             sense,
             enabled,
             focusable,
+            keeps_focus,
             keeps_tab: false,
         });
         if enabled && focusable {
@@ -1765,33 +1791,40 @@ mod tests {
 
     #[test]
     fn escape_in_a_text_field_keeps_the_text_typed_after_it() {
-        let mut state = UiState::<u8>::new();
-        let theme = Theme::dark();
-        let field = Key::new(1, 0);
-        state.begin(&theme);
-        state.interact(field, Rect::new(0.0, 0.0, 40.0, 30.0), Sense::Text, true);
-        state.give_focus(Some(field));
-        state.end();
-        let escape = WindowEvent::KeyInput {
-            key: KeyCode::Escape,
-            pressed: true,
-            modifiers: Modifiers::default(),
-        };
-        assert!(state.handle_input(&escape).consumed);
-        let text = WindowEvent::TextInput { text: "a".into() };
-        assert!(
-            state.handle_input(&text).consumed,
-            "same batch, still typing"
-        );
-        state.begin(&theme);
-        assert_eq!(state.focus, Some(field), "Escape left the field focused");
-        assert_eq!(
-            state.typed,
-            [
-                Typed::Key(KeyCode::Escape, Modifiers::default()),
-                Typed::Text("a".into())
-            ]
-        );
+        for sense in [Sense::Text, Sense::Typing] {
+            let mut state = UiState::<u8>::new();
+            let theme = Theme::dark();
+            let field = Key::new(1, 0);
+            state.begin(&theme);
+            state.interact(field, Rect::new(0.0, 0.0, 40.0, 30.0), sense, true);
+            state.give_focus(Some(field));
+            state.end();
+            let escape = WindowEvent::KeyInput {
+                key: KeyCode::Escape,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            };
+            assert!(state.handle_input(&escape).consumed, "{sense:?}");
+            let text = WindowEvent::TextInput { text: "a".into() };
+            assert!(
+                state.handle_input(&text).consumed,
+                "{sense:?}: same batch, still typing"
+            );
+            state.begin(&theme);
+            assert_eq!(
+                state.focus,
+                Some(field),
+                "{sense:?}: Escape left the field focused"
+            );
+            assert_eq!(
+                state.typed,
+                [
+                    Typed::Key(KeyCode::Escape, Modifiers::default()),
+                    Typed::Text("a".into())
+                ],
+                "{sense:?}"
+            );
+        }
     }
 
     #[test]

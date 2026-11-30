@@ -23,3 +23,8 @@ int ng_macos_window_set_ime_allowed(NGHandle window, int allowed) {
     (void)allowed;
     return NG_SUCCESS;
 }
+
+int ng_macos_window_end_ime_composition(NGHandle window) {
+    (void)window;
+    return NG_SUCCESS;
+}

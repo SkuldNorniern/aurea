@@ -101,6 +101,12 @@ int ng_windows_window_set_ime_allowed(NGHandle window, int allowed) {
     return NG_SUCCESS;
 }
 
+int ng_windows_window_end_ime_composition(NGHandle window) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    ng_windows_ime_cancel((HWND)window);
+    return NG_SUCCESS;
+}
+
 static char* ng_windows_ime_string(HIMC imc, DWORD kind, LONG* units) {
     LONG bytes = ImmGetCompositionStringW(imc, kind, NULL, 0);
     if (units) *units = 0;

@@ -129,6 +129,12 @@ int ng_linux_window_set_ime_allowed(NGHandle window, int allowed) {
     return NG_SUCCESS;
 }
 
+int ng_linux_window_end_ime_composition(NGHandle window) {
+    if (!ime_of((GtkWidget*)window)) return NG_ERROR_INVALID_HANDLE;
+    ng_linux_ime_reset((GtkWidget*)window);
+    return NG_SUCCESS;
+}
+
 int ng_linux_window_set_ime_cursor_area(NGHandle window, float x, float y, float width, float height) {
     NgIme* ime = ime_of((GtkWidget*)window);
     if (!ime) return NG_ERROR_INVALID_HANDLE;

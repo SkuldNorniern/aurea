@@ -294,6 +294,8 @@ unsafe extern "C" {
     ) -> c_int;
     /// Lets an input method compose in a window, or keeps it out.
     pub fn ng_platform_window_set_ime_allowed(window: *mut c_void, allowed: c_int) -> c_int;
+    /// Drops the input method's composition in a window, without a result.
+    pub fn ng_platform_window_end_ime_composition(window: *mut c_void) -> c_int;
     /// Sets the IME candidate area for a window.
     pub fn ng_platform_window_set_ime_cursor_area(
         window: *mut c_void,

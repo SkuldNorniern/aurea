@@ -56,6 +56,9 @@ int ng_platform_window_set_ime_cursor_area(NGHandle window, float x, float y, fl
 /* Lets an input method compose in `window`, or keeps it out so keys type as they are: off where no
    text field has focus, and for a password. A system without it keeps the input method on. */
 int ng_platform_window_set_ime_allowed(NGHandle window, int allowed);
+/* Drops the input method's composition in `window`, without a result: the app has taken the text
+   already. A system with no composition to drop does nothing. */
+int ng_platform_window_end_ime_composition(NGHandle window);
 int ng_platform_window_set_shortcuts(NGHandle window, const unsigned int* keycodes, const unsigned int* modifiers, int count);
 NGHandle ng_platform_window_get_content_view(NGHandle window);
 void ng_platform_window_show(NGHandle window);

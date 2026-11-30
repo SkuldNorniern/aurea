@@ -259,6 +259,14 @@ impl TextEdit {
         self.preedit_caret = None;
     }
 
+    /// Types the composition into `text` as if committed, so it stays when focus leaves; whether
+    /// anything was typed.
+    pub fn commit_composition(&mut self, text: &mut String, rules: Rules<'_>) -> bool {
+        let composing = self.preedit.clone();
+        self.cancel_composition();
+        !composing.is_empty() && self.insert(text, &composing, rules)
+    }
+
     /// Goes back one step.
     pub fn undo(&mut self, text: &mut String) -> bool {
         self.step_history(text, true)

@@ -377,7 +377,7 @@ mod tests {
     use super::*;
     use crate::ui::rig::Rig;
     use crate::ui::state::Key;
-    use crate::window::KeyCode;
+    use crate::window::{KeyCode, WindowEvent};
 
     fn field(
         ui: &mut Ui<'_, u8>,
@@ -543,5 +543,41 @@ mod tests {
             !rig.state.edit.has_selection(),
             "selection survived later keys"
         );
+    }
+
+    #[test]
+    fn tab_types_the_composition_into_the_field_it_leaves() {
+        let mut rig = Rig::new(240, 160);
+        let (mut a, mut b) = (String::new(), String::new());
+        let show = |rig: &mut Rig, a: &mut String, b: &mut String| {
+            rig.frame(|ui| {
+                let fa = TextField::new(a)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 160.0, 40.0))
+                    .expect("field");
+                let fb = TextField::new(b)
+                    .show(ui, 2, Rect::new(0.0, 60.0, 160.0, 40.0))
+                    .expect("field");
+                (fa.focused, fb.focused)
+            })
+        };
+        show(&mut rig, &mut a, &mut b);
+        rig.click(40, 20);
+        assert_eq!(show(&mut rig, &mut a, &mut b), (true, false));
+        rig.send(WindowEvent::ImePreedit {
+            text: "라".into(),
+            cursor: Some(3),
+        });
+        show(&mut rig, &mut a, &mut b);
+        assert_eq!(a, "", "still composing");
+        rig.key(KeyCode::Tab);
+        assert_eq!(show(&mut rig, &mut a, &mut b), (false, true));
+        assert_eq!(a, "라", "the composition went into the field it left");
+        assert!(
+            rig.state.ime_finish,
+            "and the input method is told to drop its copy"
+        );
+        rig.type_text("x");
+        show(&mut rig, &mut a, &mut b);
+        assert_eq!((a.as_str(), b.as_str()), ("라", "x"));
     }
 }

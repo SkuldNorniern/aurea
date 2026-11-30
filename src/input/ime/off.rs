@@ -18,3 +18,7 @@ pub(crate) fn set_cursor_area(_: *mut c_void, _: Rect) -> AureaResult<()> {
 pub(crate) fn set_allowed(_: *mut c_void, _: bool) -> AureaResult<()> {
     Ok(())
 }
+
+pub(crate) fn end_composition(_: *mut c_void) -> AureaResult<()> {
+    Ok(())
+}

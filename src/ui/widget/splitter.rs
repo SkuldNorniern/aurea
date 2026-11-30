@@ -404,6 +404,7 @@ fn settle(at: f32, room: f32, (first, second): (f32, f32)) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::TextField;
     use crate::ui::rig::Rig;
     use std::cell::Cell;
 
@@ -561,6 +562,45 @@ mod tests {
         rig.drag_to(152, 50);
         show(&mut rig, &mut at);
         assert_eq!(at, 150.0, "it still drags");
+    }
+
+    #[test]
+    fn a_press_on_an_unfocusable_one_leaves_the_focus_in_the_field() {
+        let mut rig = Rig::new(400, 200).still();
+        let (mut field, mut next, mut at) = (String::new(), String::new(), 120.0_f32);
+        let mut show = |rig: &mut Rig, at: &mut f32| {
+            rig.frame(|ui| {
+                let a = TextField::new(&mut field)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 400.0, 30.0))
+                    .expect("draw");
+                Splitter::new(at)
+                    .focusable(false)
+                    .show(ui, 2, Rect::new(0.0, 40.0, 400.0, 100.0))
+                    .expect("draw");
+                let b = TextField::new(&mut next)
+                    .show(ui, 3, Rect::new(0.0, 150.0, 400.0, 30.0))
+                    .expect("draw");
+                (a.focused, b.focused)
+            })
+        };
+        show(&mut rig, &mut at);
+        rig.click(50, 15);
+        assert_eq!(show(&mut rig, &mut at), (true, false));
+        rig.at(122, 90);
+        show(&mut rig, &mut at);
+        rig.button(122, 90, true);
+        assert_eq!(show(&mut rig, &mut at), (true, false), "the press keeps it");
+        rig.drag_to(152, 90);
+        show(&mut rig, &mut at);
+        rig.button(152, 90, false);
+        assert_eq!(show(&mut rig, &mut at), (true, false));
+        assert_eq!(at, 150.0, "it still drags");
+        rig.key(KeyCode::Tab);
+        assert_eq!(
+            show(&mut rig, &mut at),
+            (false, true),
+            "Tab goes on past the field"
+        );
     }
 
     #[test]

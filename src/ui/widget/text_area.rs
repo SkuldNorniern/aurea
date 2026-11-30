@@ -466,7 +466,14 @@ impl Look<TextAreaParts<'_>> {
             cancelled: typed.cancelled,
             ..TextOutcome::default()
         };
-        outcome.lifecycle(ui, Key::new(id, 0), input, edit.commit_on_blur);
+        outcome.lifecycle(
+            ui,
+            Key::new(id, 0),
+            input,
+            &mut *edit.text,
+            edit.rules,
+            edit.commit_on_blur,
+        );
         {
             ui.accessible_description(
                 id,

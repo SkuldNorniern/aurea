@@ -36,6 +36,11 @@ int ng_linux_window_set_ime_allowed(NGHandle window, int allowed) {
     return NG_SUCCESS;
 }
 
+int ng_linux_window_end_ime_composition(NGHandle window) {
+    (void)window;
+    return NG_SUCCESS;
+}
+
 int ng_linux_window_set_ime_cursor_area(NGHandle window, float x, float y, float width, float height) {
     (void)window;
     (void)x;
