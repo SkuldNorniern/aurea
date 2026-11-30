@@ -357,11 +357,11 @@ required-features = ["widgets", "menu"]
 
 # zengpu 0.2.0 from git until it is on crates.io
 [patch.crates-io]
-zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
-zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a8cf1261056d4ff8a357c07fa00991f3524f3ac2" }
+zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
