@@ -1,9 +1,10 @@
 //! Laying text out in lines: hard breaks, wrapping at Unicode line break opportunities, alignment,
 //! and the carets, hit tests and selection highlights an editor needs.
 
-use std::mem::size_of;
-use std::ops::Range;
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::mem::size_of;
+use core::ops::Range;
 
 use unicode_bidi::{Direction, get_base_direction};
 use unicode_linebreak::{BreakOpportunity, linebreaks};

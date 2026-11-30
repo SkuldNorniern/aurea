@@ -1,8 +1,9 @@
 //! Platform-agnostic surface abstraction.
 
-use std::os::raw::c_void;
-use std::ptr::null_mut;
+use core::ffi::c_void;
+use core::ptr::null_mut;
 
+use aurea_math::round;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// Platform-specific surface types.
@@ -94,8 +95,8 @@ pub(crate) fn pixel_size(
         return (pw, ph);
     }
     (
-        f32_to_u32_clamped(scaled(width).round()).max(1),
-        f32_to_u32_clamped(scaled(height).round()).max(1),
+        f32_to_u32_clamped(round(scaled(width))).max(1),
+        f32_to_u32_clamped(round(scaled(height))).max(1),
     )
 }
 

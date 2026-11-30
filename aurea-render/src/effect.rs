@@ -1,10 +1,11 @@
 //! What a backdrop does to the pixels already drawn under a shape: blur, saturate, tint, or an
 //! app's own filter. Without the `effects` feature a backdrop draws nothing.
 
-use std::fmt::Debug;
-use std::panic::{RefUnwindSafe, UnwindSafe};
-use std::sync::Arc;
+use alloc::sync::Arc;
+use core::fmt::Debug;
+use core::panic::{RefUnwindSafe, UnwindSafe};
 
+use aurea_math::round;
 use aurea_raster::paint::color::Color;
 
 /// One step a backdrop runs on what is drawn under its shape, in the order given.
@@ -49,7 +50,7 @@ impl Effect {
     pub fn reach(&self) -> f32 {
         match self {
             // three box passes of `half` each way, not `radius`: they read past it when rounded
-            Self::Blur(radius) => 3.0 * (radius.max(0.0) / 3.0).round(),
+            Self::Blur(radius) => 3.0 * round(radius.max(0.0) / 3.0),
             Self::Custom(filter) => filter.reach().max(0.0),
             _ => 0.0,
         }

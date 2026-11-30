@@ -1,3 +1,4 @@
+use aurea_math::{cos, sin};
 use aurea_raster::geometry::point::Point;
 
 /// 2D transformation matrix (3x3 homogeneous coordinates).
@@ -71,8 +72,8 @@ impl Transform {
 
     /// Rotation by `angle` radians.
     pub fn rotate(angle: f32) -> Self {
-        let cos_a = angle.cos();
-        let sin_a = angle.sin();
+        let cos_a = cos(angle);
+        let sin_a = sin(angle);
         Self {
             m11: cos_a,
             m12: sin_a,
@@ -137,7 +138,7 @@ impl Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f32::consts::FRAC_PI_2;
+    use core::f32::consts::FRAC_PI_2;
 
     fn assert_pt(actual: Point, x: f32, y: f32) {
         assert!(

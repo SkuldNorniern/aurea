@@ -1,5 +1,6 @@
 //! The single backend seam for the shared GPU-2D core ([`super::Gpu2dRenderer`]).
 
+use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
 
 use crate::capabilities::GpuFeatures;

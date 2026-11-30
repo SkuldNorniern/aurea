@@ -1,6 +1,7 @@
-use aurea_foundation::{Occlusion, lock};
+use aurea_foundation::Occlusion;
 use std::collections::HashMap;
 use std::os::raw::c_void;
+use std::sync::PoisonError;
 use std::sync::{Arc, LazyLock, Mutex};
 
 /// Lifecycle event types that can be triggered by the platform.
@@ -61,7 +62,9 @@ static LIFECYCLE_CALLBACKS: LazyLock<Mutex<HashMap<usize, WindowLifecycle>>> =
 /// Registers Aurea's own bridge for a window, replacing any previous one.
 pub fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
     // dropped after the lock: a listener's drop may reach back into lifecycle
-    let replaced = lock(&LIFECYCLE_CALLBACKS)
+    let replaced = LIFECYCLE_CALLBACKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
         .entry(window as usize)
         .or_default()
         .internal
@@ -71,7 +74,9 @@ pub fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallb
 
 /// Adds an application listener for a window's lifecycle events.
 pub fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
-    let mut callbacks = lock(&LIFECYCLE_CALLBACKS);
+    let mut callbacks = LIFECYCLE_CALLBACKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     callbacks
         .entry(window as usize)
         .or_default()
@@ -82,13 +87,18 @@ pub fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCall
 /// Unregister the lifecycle callback for a specific window.
 pub fn unregister_lifecycle_callback(window: *mut c_void) {
     // dropped after the lock: a listener's drop may reach back into lifecycle
-    let removed = lock(&LIFECYCLE_CALLBACKS).remove(&(window as usize));
+    let removed = LIFECYCLE_CALLBACKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&(window as usize));
     drop(removed);
 }
 
 /// Invoke the lifecycle callback for a specific window.
 pub fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEvent) {
-    let listeners = lock(&LIFECYCLE_CALLBACKS)
+    let listeners = LIFECYCLE_CALLBACKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
         .get(&(window as usize))
         .map(WindowLifecycle::listeners)
         .unwrap_or_default();
@@ -99,7 +109,9 @@ pub fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEvent) {
 
 /// Invoke a global lifecycle callback (not tied to a specific window).
 pub fn invoke_global_lifecycle_callback(event: LifecycleEvent) {
-    let listeners: Vec<LifecycleCallback> = lock(&LIFECYCLE_CALLBACKS)
+    let listeners: Vec<LifecycleCallback> = LIFECYCLE_CALLBACKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
         .values()
         .flat_map(WindowLifecycle::listeners)
         .collect();
@@ -223,14 +235,19 @@ mod tests {
             subscribe_lifecycle_callback(
                 window,
                 Arc::new(move |_| {
-                    lock(&seen).push(tag);
+                    seen.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(tag);
                 }),
             );
         }
 
         invoke_lifecycle_callback(window, LifecycleEvent::WindowRestored);
 
-        assert_eq!(*lock(&order), vec![1, 2, 3]);
+        assert_eq!(
+            *order.lock().unwrap_or_else(PoisonError::into_inner),
+            vec![1, 2, 3]
+        );
         unregister_lifecycle_callback(window);
     }
 

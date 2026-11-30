@@ -1,6 +1,8 @@
 //! A small SVG reader for icons and simple vector art.
 
+use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
+use aurea_math::{round, sqrt};
 
 use super::path_data::{SvgError, append_path_data};
 use crate::drawing::DrawingContext;
@@ -283,12 +285,12 @@ impl VectorImage {
         }
         let det = (t.m11 * t.m22 - t.m12 * t.m21).abs();
         let mut line = style.line;
-        line.dash = line.dash.map(|dash| dash.scaled(det.sqrt()));
+        line.dash = line.dash.map(|dash| dash.scaled(sqrt(det)));
         self.shapes.push(Shape {
             path,
             fill: style.fill,
             stroke: style.stroke,
-            stroke_width: style.stroke_width * det.sqrt(),
+            stroke_width: style.stroke_width * sqrt(det),
             line,
             fill_opacity: style.fill_opacity * style.opacity,
             stroke_opacity: style.stroke_opacity * style.opacity,
@@ -345,7 +347,7 @@ fn resolve(ink: Ink, current: Color, opacity: f32) -> Option<Color> {
         Ink::Color(c) => c,
         Ink::Current => current,
     };
-    let a = (f32::from(c.a) * opacity.clamp(0.0, 1.0)).round();
+    let a = round(f32::from(c.a) * opacity.clamp(0.0, 1.0));
     (a > 0.0).then(|| Color::rgba(c.r, c.g, c.b, f32_to_u8_clamped(a)))
 }
 
@@ -599,7 +601,7 @@ fn ink(v: &str) -> Option<Ink> {
     }
     if let Some(args) = v.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
         let n: Vec<f32> = numbers(args).collect();
-        let byte = |f: f32| f32_to_u8_clamped(f.round());
+        let byte = |f: f32| f32_to_u8_clamped(round(f));
         if let [r, g, b] = n[..] {
             return Some(Ink::Color(Color::rgb(byte(r), byte(g), byte(b))));
         }

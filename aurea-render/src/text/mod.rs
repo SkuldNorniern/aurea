@@ -96,10 +96,12 @@ pub(crate) fn budget(kind: CacheKind, default: usize) -> usize {
     text_cache_limits().of(kind).unwrap_or(default)
 }
 
-use std::collections::HashMap;
-use std::hash::Hash;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use crate::collections::HashMap;
+use alloc::sync::{Arc, Weak};
+use aurea_foundation::FastBuild;
+use aurea_foundation::sync::{Mutex, MutexGuard, PoisonError};
+use core::hash::Hash;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 /// Hits, misses and what a text cache holds now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -290,7 +292,7 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
 
     pub(crate) fn with_budget(cap: usize, budget: usize) -> Self {
         Self {
-            map: HashMap::with_capacity(cap.min(256)),
+            map: HashMap::with_capacity_and_hasher(cap.min(256), FastBuild::default()),
             clock: 0,
             cap,
             budget,
@@ -335,7 +337,7 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
 
     /// Drops every entry. Hit and miss counts are kept.
     pub(crate) fn clear(&mut self) {
-        self.map = HashMap::new();
+        self.map = HashMap::default();
         self.bytes = 0;
     }
 

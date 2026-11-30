@@ -4,18 +4,19 @@ use super::State;
 use crate::effect::Effect;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::CacheKey;
-use aurea_foundation::hash::FastHasher as DefaultHasher;
+use alloc::format;
+use aurea_foundation::FastHasher;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::gradient::GradientStop;
-use std::hash::{Hash, Hasher};
+use core::hash::{Hash, Hasher};
 
 /// The key of `command` recorded under `state` at `scale`.
 pub(super) fn command_key(command: &DrawCommand, state: &State, scale: f32) -> CacheKey {
-    let mut hasher = DefaultHasher::default();
+    let mut hasher = FastHasher::default();
     hash_command(command, &mut hasher);
     state.opacity.to_bits().hash(&mut hasher);
     scale.to_bits().hash(&mut hasher);
@@ -32,14 +33,14 @@ pub(super) fn command_key(command: &DrawCommand, state: &State, scale: f32) -> C
 
 /// `key` made apart from items under other clip paths, which `clip_hash` identifies.
 pub(super) fn under_clip(key: CacheKey, clip_hash: u64) -> CacheKey {
-    let mut hasher = DefaultHasher::default();
+    let mut hasher = FastHasher::default();
     key.0.hash(&mut hasher);
     clip_hash.hash(&mut hasher);
     CacheKey(hasher.finish_mixed())
 }
 
 pub(super) fn clip_paths_hash(paths: &[Path]) -> u64 {
-    let mut hasher = DefaultHasher::default();
+    let mut hasher = FastHasher::default();
     for path in paths {
         path.commands.len().hash(&mut hasher);
         hash_path(path, &mut hasher);

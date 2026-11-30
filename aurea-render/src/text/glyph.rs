@@ -1,7 +1,8 @@
 //! Glyphs by font face and glyph id: the keys rasterizers cache them under, the font data shaping
 //! and outlines read, and grayscale coverage.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use harfrust::font::{Blob, NormalizedCoord, Variation};
 use harfrust::{Font, Tag};

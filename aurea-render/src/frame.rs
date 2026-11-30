@@ -1,7 +1,7 @@
 //! What a frame comes to: the pixels a renderer produced, and whether the frame reached its target.
 
-use std::mem::size_of_val;
-use std::slice;
+use core::mem::size_of_val;
+use core::slice;
 
 /// A renderer's finished pixels, borrowed for as long as the renderer is.
 #[derive(Debug, Clone, Copy)]
@@ -64,7 +64,7 @@ impl<'a> FrameOutput<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ptr::null;
+    use core::ptr::null;
 
     #[test]
     fn pixels_are_borrowed_and_extents_are_checked() {

@@ -3,11 +3,11 @@
 
 use std::cell::RefCell;
 use std::mem::take;
+use std::sync::PoisonError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-use aurea_foundation::lock;
 use aurea_runtime::FrameScheduler;
 
 #[cfg(target_os = "android")]
@@ -34,7 +34,10 @@ thread_local! {
 /// });
 /// ```
 pub fn on_ui_thread(call: impl FnOnce() + Send + 'static) {
-    lock(&QUEUE).push(Box::new(call));
+    QUEUE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Box::new(call));
     wake_host();
 }
 
@@ -130,7 +133,7 @@ fn wake_host() {
 }
 
 pub(crate) fn drain() {
-    let calls = take(&mut *lock(&QUEUE));
+    let calls = take(&mut *QUEUE.lock().unwrap_or_else(PoisonError::into_inner));
     for call in calls {
         call();
     }
@@ -157,7 +160,7 @@ mod tests {
 
     #[test]
     fn queued_calls_run_once_in_order_and_may_queue_more() {
-        let _serial = lock(&TEST_QUEUE);
+        let _serial = TEST_QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
         let seen = Arc::new(Mutex::new(Vec::new()));
         let runs = Arc::new(AtomicUsize::new(0));
         for n in 0..3 {
@@ -165,17 +168,25 @@ mod tests {
             let runs = runs.clone();
             on_ui_thread(move || {
                 runs.fetch_add(1, Ordering::SeqCst);
-                lock(&seen).push(n);
+                seen.lock().unwrap_or_else(PoisonError::into_inner).push(n);
                 if n == 2 {
                     let seen = seen.clone();
-                    on_ui_thread(move || lock(&seen).push(9));
+                    on_ui_thread(move || {
+                        seen.lock().unwrap_or_else(PoisonError::into_inner).push(9)
+                    });
                 }
             });
         }
         drain();
-        assert_eq!(*lock(&seen), [0, 1, 2]);
+        assert_eq!(
+            *seen.lock().unwrap_or_else(PoisonError::into_inner),
+            [0, 1, 2]
+        );
         drain();
-        assert_eq!(*lock(&seen), [0, 1, 2, 9]);
+        assert_eq!(
+            *seen.lock().unwrap_or_else(PoisonError::into_inner),
+            [0, 1, 2, 9]
+        );
         drain();
         assert_eq!(runs.load(Ordering::SeqCst), 3);
     }
@@ -193,7 +204,7 @@ mod tests {
 
     #[test]
     fn put_off_calls_run_at_the_next_drain_and_may_hold_rc() {
-        let _serial = lock(&TEST_QUEUE);
+        let _serial = TEST_QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
         use std::rc::Rc;
         let seen = Rc::new(RefCell::new(Vec::new()));
         let held = Rc::clone(&seen);

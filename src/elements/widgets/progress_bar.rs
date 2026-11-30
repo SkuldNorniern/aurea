@@ -2,8 +2,8 @@ use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::render::Rect;
 use crate::{AureaError, AureaResult, ffi::*};
-use aurea_foundation::lock;
 use aurea_runtime::{FrameInfo, FrameScheduler, TickerId};
+use std::sync::PoisonError;
 use std::{
     os::raw::c_void,
     sync::{Arc, Mutex},
@@ -95,7 +95,7 @@ impl ProgressBar {
     }
 
     fn start_ticker(&self) {
-        let mut ticker = lock(&self.ticker);
+        let mut ticker = self.ticker.lock().unwrap_or_else(PoisonError::into_inner);
         if ticker.is_some() {
             return;
         }
@@ -106,7 +106,9 @@ impl ProgressBar {
 
         let id = FrameScheduler::register_ticker(move |info: FrameInfo| {
             let advanced = {
-                let mut state = lock(&animation_state);
+                let mut state = animation_state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 state.update(info.delta.as_secs_f64())
             };
 
@@ -119,7 +121,7 @@ impl ProgressBar {
                     true
                 }
                 None => {
-                    *lock(&slot) = None;
+                    *slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
                     false
                 }
             }
@@ -129,7 +131,12 @@ impl ProgressBar {
     }
 
     fn stop_ticker(&self) {
-        if let Some(id) = lock(&self.ticker).take() {
+        if let Some(id) = self
+            .ticker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
             FrameScheduler::unregister_ticker(id);
         }
     }
@@ -137,7 +144,10 @@ impl ProgressBar {
     /// Sets the value, leaving indeterminate mode and stopping any animation.
     pub fn set_value(&mut self, value: f64) -> AureaResult<()> {
         {
-            let mut state = lock(&self.animation_state);
+            let mut state = self
+                .animation_state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             state.enabled = false;
         }
 
@@ -159,7 +169,10 @@ impl ProgressBar {
     /// Start automatic animation (oscillates between 0 and 1).
     pub fn start_animation(&self) -> AureaResult<()> {
         {
-            let mut state = lock(&self.animation_state);
+            let mut state = self
+                .animation_state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             state.enabled = true;
             state.current_value = 0.0;
             state.target_value = 1.0;
@@ -177,14 +190,20 @@ impl ProgressBar {
 
     /// Stop automatic animation.
     pub fn stop_animation(&self) -> AureaResult<()> {
-        lock(&self.animation_state).enabled = false;
+        self.animation_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .enabled = false;
         self.stop_ticker();
         Ok(())
     }
 
     /// Set animation speed, as progress per second.
     pub fn set_animation_speed(&self, speed: f64) -> AureaResult<()> {
-        let mut state = lock(&self.animation_state);
+        let mut state = self
+            .animation_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         state.speed = speed.clamp(0.03, 3.0);
         Ok(())
     }
@@ -192,7 +211,10 @@ impl ProgressBar {
     /// Switches between determinate and indeterminate mode.
     pub fn set_indeterminate(&mut self, indeterminate: bool) -> AureaResult<()> {
         {
-            let mut state = lock(&self.animation_state);
+            let mut state = self
+                .animation_state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             state.enabled = false;
         }
 

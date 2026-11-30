@@ -1,5 +1,7 @@
 //! Glyph outlines as [`Path`]s, for apps that draw text as vector shapes.
 
+use alloc::vec;
+use aurea_math::{ceil, floor};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
@@ -98,10 +100,10 @@ pub(crate) fn outline_coverage(
         lo = Point::new(lo.x.min(p.x), lo.y.min(p.y));
         hi = Point::new(hi.x.max(p.x), hi.y.max(p.y));
     });
-    let (left, top) = (lo.x.floor(), lo.y.floor());
+    let (left, top) = (floor(lo.x), floor(lo.y));
     each_point(&mut path, |p| *p = Point::new(p.x - left, p.y - top));
-    let width = f32_to_u32_clamped(hi.x.ceil() - left).max(1);
-    let height = f32_to_u32_clamped(hi.y.ceil() - top).max(1);
+    let width = f32_to_u32_clamped(ceil(hi.x) - left).max(1);
+    let height = f32_to_u32_clamped(ceil(hi.y) - top).max(1);
     let mut buf = vec![0u32; (width * height) as usize];
     fill_path(
         &path,

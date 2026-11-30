@@ -1,6 +1,7 @@
 //! Best-effort replacement of large temporary pixel buffers after a resize.
 
-use std::mem::size_of;
+use alloc::vec::Vec;
+use core::mem::size_of;
 
 pub(crate) fn smaller_buffer<T>(capacity: usize, needed: usize) -> Option<Vec<T>> {
     if capacity <= needed.saturating_mul(4)

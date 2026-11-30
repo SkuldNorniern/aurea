@@ -2,8 +2,9 @@
 
 use super::handle_key;
 use crate::window::{WindowEvent, WindowId};
-use aurea_foundation::{EventCallback, lock};
+use aurea_foundation::EventCallback;
 use aurea_runtime::{EventQueue, FrameScheduler};
+use std::sync::PoisonError;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -50,21 +51,31 @@ pub(crate) fn take_unread(handle: *mut c_void) -> Vec<WindowEvent> {
 
 /// Associates `queue` with the window handle.
 pub fn register_event_queue(handle: *mut c_void, queue: &Arc<EventQueue>) {
-    let mut by_handle = lock(&WINDOW_QUEUE_BY_HANDLE);
+    let mut by_handle = WINDOW_QUEUE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     by_handle.insert(handle_key(handle), Arc::downgrade(queue));
 }
 
 /// Forgets the event queue and scale of the window handle.
 pub fn unregister_event_queue(handle: *mut c_void) {
-    let mut by_handle = lock(&WINDOW_QUEUE_BY_HANDLE);
+    let mut by_handle = WINDOW_QUEUE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     by_handle.remove(&handle_key(handle));
-    lock(&SCALE_BY_HANDLE).remove(&handle_key(handle));
+    SCALE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&handle_key(handle));
     take_unread(handle);
 }
 
 /// Records `scale` for the window, returning whether it differs from the last one recorded.
 pub fn scale_factor_changed(handle: *mut c_void, scale: f32) -> bool {
-    let previous = lock(&SCALE_BY_HANDLE).insert(handle_key(handle), scale);
+    let previous = SCALE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(handle_key(handle), scale);
     previous.is_none_or(|old| (old - scale).abs() > f32::EPSILON)
 }
 
@@ -252,7 +263,9 @@ mod dispatch_tests {
 /// Queues `event` for the window and wakes the frame loop.
 pub fn push_window_event(handle: *mut c_void, event: WindowEvent) {
     let queue = {
-        let mut by_handle = lock(&WINDOW_QUEUE_BY_HANDLE);
+        let mut by_handle = WINDOW_QUEUE_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         match by_handle
             .get(&handle_key(handle))
             .and_then(|weak| weak.upgrade())
@@ -274,7 +287,9 @@ pub fn push_window_event(handle: *mut c_void, event: WindowEvent) {
 /// Queues `event` for every live window, for a change that belongs to none in particular.
 pub fn push_event_to_all_windows(event: WindowEvent) {
     let queues: Vec<Arc<EventQueue>> = {
-        let by_handle = lock(&WINDOW_QUEUE_BY_HANDLE);
+        let by_handle = WINDOW_QUEUE_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         by_handle.values().filter_map(Weak::upgrade).collect()
     };
     for queue in &queues {
@@ -288,7 +303,9 @@ pub fn push_event_to_all_windows(event: WindowEvent) {
 /// Dispatches queued events for every live window.
 pub fn process_all_window_events() {
     let live: Vec<(usize, Arc<EventQueue>)> = {
-        let mut by_handle = lock(&WINDOW_QUEUE_BY_HANDLE);
+        let mut by_handle = WINDOW_QUEUE_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         by_handle.retain(|_, weak| weak.strong_count() > 0);
         by_handle
             .iter()

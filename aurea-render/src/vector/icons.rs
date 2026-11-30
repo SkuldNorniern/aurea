@@ -1,7 +1,8 @@
 //! A small set of line icons for editor chrome, drawn on a 24-unit grid with 2-unit strokes in
 //! whatever colour they're given.
 
-use std::sync::LazyLock;
+use alloc::vec::Vec;
+use aurea_foundation::sync::LazyLock;
 
 use aurea_foundation::AureaResult;
 

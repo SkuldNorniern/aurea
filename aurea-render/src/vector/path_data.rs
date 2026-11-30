@@ -1,8 +1,8 @@
 //! SVG path data (`d="M 2 2 L 22 22 ..."`) into a [`Path`].
 
-use std::error::Error;
-use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::str::from_utf8;
+use core::error::Error;
+use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::str::from_utf8;
 
 use aurea_raster::geometry::arc::Arc;
 use aurea_raster::geometry::path::Path;

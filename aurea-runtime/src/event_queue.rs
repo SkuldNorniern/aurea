@@ -1,8 +1,9 @@
 //! Event queue for window-level events.
 
-use aurea_foundation::{ScrollEvent, ScrollPhase, WindowEvent, lock};
+use aurea_foundation::{ScrollEvent, ScrollPhase, WindowEvent};
 use std::mem::{discriminant, take};
 use std::sync::Mutex;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A window's pending native events.
@@ -43,12 +44,14 @@ impl EventQueue {
 
     /// Queues `event`, merging it into a pending one of the same kind when possible.
     pub fn push(&self, mut event: WindowEvent) {
-        let mut events = lock(&self.events);
+        let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut event {
             WindowEvent::MouseMove { x, y, .. } | WindowEvent::MouseButton { x, y, .. } => {
-                *lock(&self.pointer) = (*x, *y);
+                *self.pointer.lock().unwrap_or_else(PoisonError::into_inner) = (*x, *y);
             }
-            WindowEvent::Scroll(scroll) => (scroll.x, scroll.y) = *lock(&self.pointer),
+            WindowEvent::Scroll(scroll) => {
+                (scroll.x, scroll.y) = *self.pointer.lock().unwrap_or_else(PoisonError::into_inner)
+            }
             _ => {}
         }
         let pen_batch_size = self.pen_batch_size();
@@ -118,7 +121,7 @@ impl EventQueue {
 
     /// Takes every queued event, leaving the queue empty.
     pub fn pop_all(&self) -> Vec<WindowEvent> {
-        let mut events = lock(&self.events);
+        let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
         take(&mut *events)
     }
 }

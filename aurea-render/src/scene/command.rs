@@ -1,6 +1,7 @@
 //! Draw commands shared between display list and rasterizer.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use crate::effect::Effect;
 use crate::types::{GlyphMask, GpuTexture, Image, Sampling};

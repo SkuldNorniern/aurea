@@ -1,11 +1,12 @@
 //! Backdrop effects on the CPU: the box under a shape copied out, changed, and written back.
 
-use std::thread::available_parallelism;
+use alloc::vec::Vec;
 
 use crate::cpu::pool;
 use crate::effect::{BackdropPixels, Effect};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;
+use aurea_math::{ceil, round};
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
@@ -31,7 +32,7 @@ fn by_rows(pixels: &mut [u32], w: usize, f: impl Fn(&mut [u32], usize) + Sync) {
     let runs = if pixels.len() < SPREAD_PIXELS {
         1
     } else {
-        available_parallelism().map_or(1, usize::from).min(MAX_RUNS)
+        pool::cores().min(MAX_RUNS)
     };
     if runs <= 1 || rows < 2 {
         f(pixels, 0);
@@ -65,7 +66,7 @@ pub(crate) fn backdrop(
     if write.is_empty() || effects.is_empty() {
         return;
     }
-    let reach = effects.iter().map(Effect::reach).sum::<f32>().ceil();
+    let reach = ceil(effects.iter().map(Effect::reach).sum::<f32>());
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let reach = reach.max(0.0) as u32;
     let (x0, y0) = (
@@ -116,7 +117,7 @@ fn run(
 /// `amount` in 256ths, for integer steps.
 fn fixed(amount: f32) -> i32 {
     #[allow(clippy::cast_possible_truncation)]
-    let v = (amount * 256.0).round().clamp(-65_536.0, 65_536.0) as i32;
+    let v = round(amount * 256.0).clamp(-65_536.0, 65_536.0) as i32;
     v
 }
 
@@ -198,7 +199,7 @@ fn shrink_step(radius: f32) -> usize {
 
 fn box_passes(pixels: &mut [u32], w: usize, h: usize, radius: f32, line: &mut Vec<u32>) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let half = (radius / PASSES as f32).round().max(0.0) as usize;
+    let half = round(radius / PASSES as f32).max(0.0) as usize;
     if half == 0 {
         return;
     }

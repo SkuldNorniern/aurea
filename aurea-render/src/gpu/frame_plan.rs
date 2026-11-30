@@ -1,11 +1,12 @@
 //! Backend-neutral frame description produced by the resolve step.
 
+use alloc::vec::Vec;
 use aurea_raster::paint::color::Color;
 
 use crate::gpu::batch::{BackdropDraw, DrawRef};
+use alloc::sync::Arc;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
-use std::sync::Arc;
 
 /// A resolved gradient instance: LUT texture slot assigned.
 #[derive(Clone, Copy, Default)]

@@ -1,12 +1,12 @@
 //! Reaching the UI thread from somewhere else.
 
 use super::{Window, WindowId};
-use aurea_foundation::lock;
 use aurea_runtime::FrameScheduler;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::mem::take;
+use std::sync::PoisonError;
 use std::sync::{LazyLock, Mutex};
 
 type QueuedCall = Box<dyn FnOnce(&Window) + Send>;
@@ -50,7 +50,7 @@ impl WindowProxy {
         F: FnOnce(&Window) + Send + 'static,
     {
         {
-            let mut pending = lock(&PENDING);
+            let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(queue) = pending.get_mut(&self.id) else {
                 return Err(WindowClosed);
             };
@@ -68,13 +68,17 @@ impl WindowProxy {
 
     /// How many calls are queued and not yet run.
     pub fn pending(&self) -> usize {
-        lock(&PENDING).get(&self.id).map_or(0, Vec::len)
+        PENDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&self.id)
+            .map_or(0, Vec::len)
     }
 }
 
 pub(super) fn drain_for(window: &Window) {
     let calls = {
-        let mut pending = lock(&PENDING);
+        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
         match pending.get_mut(&window.proxy_id()) {
             Some(queue) if !queue.is_empty() => take(queue),
             _ => return,
@@ -87,11 +91,18 @@ pub(super) fn drain_for(window: &Window) {
 }
 
 pub(super) fn clear_for(id: WindowId) {
-    lock(&PENDING).remove(&id);
+    PENDING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id);
 }
 
 pub(super) fn register(id: WindowId) {
-    lock(&PENDING).entry(id).or_default();
+    PENDING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(id)
+        .or_default();
 }
 
 /// Returned by [`WindowProxy::dispatch`] when the window is gone.

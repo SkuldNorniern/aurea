@@ -1,7 +1,7 @@
 //! The languages the user asked the system to show apps in.
 
-use aurea_foundation::lock;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 
 /// A menu row every app has, so its name is the same across them. See [`standard_label`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,7 +102,10 @@ static SEEN: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// Whether the languages differ from when this was last asked; false the first time.
 #[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
 pub(crate) fn changed() -> bool {
-    moved_on(locales(), &mut lock(&SEEN))
+    moved_on(
+        locales(),
+        &mut SEEN.lock().unwrap_or_else(PoisonError::into_inner),
+    )
 }
 
 fn moved_on(now: Vec<String>, seen: &mut Option<Vec<String>>) -> bool {

@@ -1,7 +1,8 @@
 //! What a frame has to repaint: the damage a new display list causes, and which items in it can be
 //! skipped because something opaque covers them.
 
-use std::f32::consts::FRAC_1_SQRT_2;
+use alloc::vec::Vec;
+use core::f32::consts::FRAC_1_SQRT_2;
 
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::DisplayItem;

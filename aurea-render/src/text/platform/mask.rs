@@ -3,7 +3,10 @@
 use super::{PlatformTextRasterizer, RunMask, SubpixelGlyph};
 use crate::text::shape::ShapedText;
 use crate::types::GlyphMask;
+use alloc::vec;
+use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
+use aurea_math::{ceil, round};
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
@@ -38,14 +41,14 @@ pub(super) fn draw_run(
     } else {
         (shaped.width, ascent + shaped.ink_descent.max(0.0))
     };
-    let dev_w = f32_to_u32_clamped((w + PAD * 2.0).ceil().max(1.0));
-    let dev_h = f32_to_u32_clamped((h + PAD * 2.0).ceil().max(1.0));
+    let dev_w = f32_to_u32_clamped(ceil(w + PAD * 2.0).max(1.0));
+    let dev_h = f32_to_u32_clamped(ceil(h + PAD * 2.0).max(1.0));
     let Some(bytes) = mask_bytes(dev_w, dev_h) else {
         return Ok((GlyphMask::new(0, 0, Vec::new().into()), ascent, PAD));
     };
     let mut coverage = vec![0u8; bytes];
 
-    let baseline = (ascent + PAD).round();
+    let baseline = round(ascent + PAD);
     let centre = PAD + shaped.size / 2.0;
     for (pen, glyph) in shaped.pen_positions() {
         let g = rasterizer.rasterize_subpixel(glyph.face, glyph.id, shaped.size)?;
@@ -57,8 +60,8 @@ pub(super) fn draw_run(
         } else {
             (PAD + pen + glyph.offset_x, baseline + glyph.offset_y)
         };
-        let left = f32_to_i32_clamped(x.round()).saturating_add(g.left);
-        let top = f32_to_i32_clamped(y.round()).saturating_add(g.top);
+        let left = f32_to_i32_clamped(round(x)).saturating_add(g.left);
+        let top = f32_to_i32_clamped(round(y)).saturating_add(g.top);
         blit_max(&mut coverage, (dev_w, dev_h), &g, (left, top));
     }
 

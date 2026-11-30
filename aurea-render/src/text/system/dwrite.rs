@@ -1,5 +1,6 @@
 //! The parts of DirectWrite text needs, over its COM interfaces.
 
+use aurea_foundation::sync::PoisonError;
 use std::collections::HashMap;
 use std::ffi::{OsString, c_void};
 use std::iter::once;
@@ -11,8 +12,6 @@ use std::ptr::{NonNull, from_ref, null, null_mut, read_unaligned};
 use std::slice::from_raw_parts;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
-
-use aurea_foundation::lock;
 
 use super::dwrite_sys::{
     AxisValue, Bool, DWriteCreateFactory, E_FAIL, E_NOINTERFACE, FACTORY_TYPE_SHARED,
@@ -477,7 +476,10 @@ fn memory_file(factory: &Com<IDWriteFactory>, bytes: FontBytes) -> Option<Com<ID
     }
     let contents: &[u8] = (*bytes).as_ref();
     let key = contents.as_ptr() as u64;
-    lock(&MEMORY_FONTS).insert(key, bytes);
+    MEMORY_FONTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, bytes);
     Com::created(|out| {
         // SAFETY: the key is copied by the call and the loader is registered.
         unsafe {
@@ -539,7 +541,12 @@ unsafe extern "system" fn loader_open(
     }
     // SAFETY: the key is the `u64` `memory_file` gave, at any alignment.
     let key = unsafe { read_unaligned(key.cast::<u64>()) };
-    let Some(bytes) = lock(&MEMORY_FONTS).get(&key).cloned() else {
+    let Some(bytes) = MEMORY_FONTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned()
+    else {
         return E_FAIL;
     };
     let stream = Box::new(MemoryStream {

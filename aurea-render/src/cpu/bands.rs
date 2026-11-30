@@ -1,8 +1,9 @@
 //! Drawing a frame as runs of rows on the pool's threads: rows apart touch pixels apart, and each
 //! run draws every item in order, so the pixels match one thread's.
 
-use std::iter;
-use std::ops::Range;
+use alloc::vec::Vec;
+use core::iter;
+use core::ops::Range;
 
 use aurea_foundation::{AureaError, AureaResult};
 

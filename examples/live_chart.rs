@@ -3,9 +3,9 @@
 use aurea::prelude::*;
 use aurea::render::request_canvas_redraw;
 use aurea::ui::{GraphView, Theme, UiState};
-use aurea_foundation::lock;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 
 const W: u32 = 800;
@@ -26,7 +26,7 @@ fn main() -> AureaResult<()> {
     let mut t = 0.0f64;
     canvas.on_frame(move |info| {
         t += info.delta.as_secs_f64();
-        let mut chart = lock(&feed);
+        let mut chart = feed.lock().unwrap_or_else(PoisonError::into_inner);
         chart.push(load, 50.0 + 40.0 * (t * 1.7).sin());
         chart.push(latency, 30.0 + 20.0 * (t * 0.6).cos());
         true
@@ -38,7 +38,11 @@ fn main() -> AureaResult<()> {
         let area = Rect::new(0.0, 0.0, ctx.width() as f32, ctx.height() as f32);
         let mut state = drawn.borrow_mut();
         let mut ui = state.frame(ctx, &theme);
-        GraphView::new(&mut lock(&chart)).show(&mut ui, 0, area.inset(12.0))?;
+        GraphView::new(&mut chart.lock().unwrap_or_else(PoisonError::into_inner)).show(
+            &mut ui,
+            0,
+            area.inset(12.0),
+        )?;
         Ok(())
     })?;
 

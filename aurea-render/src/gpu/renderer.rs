@@ -1,7 +1,10 @@
 //! The GPU renderer shared by every backend.
 
-use std::iter::repeat_n;
-use std::sync::Arc;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use aurea_math::{ceil, floor};
+use core::iter::repeat_n;
 use std::time::{Duration, Instant};
 
 use aurea_foundation::{AureaError, AureaResult};
@@ -660,10 +663,10 @@ fn layer_extent(list: &DisplayList, width: u32, height: u32) -> Option<(u32, u32
         drawn = Some(drawn.map_or(b, |all| all.union(b)));
     }
     let drawn = drawn?.inset(-LAYER_PAD);
-    let x = f32_to_u32_clamped(drawn.x.floor()).min(width);
-    let y = f32_to_u32_clamped(drawn.y.floor()).min(height);
-    let right = f32_to_u32_clamped(drawn.right().ceil()).min(width);
-    let bottom = f32_to_u32_clamped(drawn.bottom().ceil()).min(height);
+    let x = f32_to_u32_clamped(floor(drawn.x)).min(width);
+    let y = f32_to_u32_clamped(floor(drawn.y)).min(height);
+    let right = f32_to_u32_clamped(ceil(drawn.right())).min(width);
+    let bottom = f32_to_u32_clamped(ceil(drawn.bottom())).min(height);
     Some((x, y, right.saturating_sub(x), bottom.saturating_sub(y)))
 }
 
@@ -721,12 +724,12 @@ mod tests {
     use super::*;
     use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
     use crate::types::GpuTexture;
+    use alloc::sync::Arc;
     use aurea_raster::geometry::path::Path;
     use aurea_raster::geometry::path::PathCommand;
     use aurea_raster::geometry::point::Point;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
-    use std::sync::Arc;
     #[cfg(feature = "zengpu")]
     use zengpu::TextureHandle;
 

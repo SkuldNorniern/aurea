@@ -16,7 +16,9 @@ use crate::recording::RecordingContext;
 use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
-use aurea_foundation::hash::FastHasher as DefaultHasher;
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use aurea_foundation::FastHasher;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
@@ -24,9 +26,10 @@ use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::BlendSpace;
 use aurea_raster::raster::fill::PathScratch;
-use std::hash::Hash;
+use core::hash::Hash;
+use core::mem;
+#[cfg(feature = "std")]
 use std::time::Instant;
-use std::{mem, thread};
 
 #[cfg(test)]
 use crate::cpu::damage::*;
@@ -39,7 +42,7 @@ const TILE_HASH_MUL: u64 = 0xBF58_476D_1CE4_E5B9;
 
 /// An item's cache key and bounds as one hash, for the tile fold.
 fn item_hash(item: &DisplayItem) -> u64 {
-    let mut h = DefaultHasher::default();
+    let mut h = FastHasher::default();
     item.cache_key.0.hash(&mut h);
     let b = item.bounds;
     for v in [b.x, b.y, b.width, b.height] {
@@ -182,9 +185,7 @@ impl CpuRasterizer {
         if self.counting || clip.is_empty() {
             return 1;
         }
-        let threads = self.threads.unwrap_or_else(|| {
-            thread::available_parallelism().map_or(1, |n| n.get().min(MAX_BANDS))
-        });
+        let threads = self.threads.unwrap_or_else(|| pool::cores().min(MAX_BANDS));
         let (w, h) = ((clip.x1 - clip.x0) as usize, (clip.y1 - clip.y0) as usize);
         threads.min(w * h / self.band_min.max(1)).min(h).max(1)
     }
@@ -1003,6 +1004,7 @@ mod diff_damage_tests {
 mod occlusion_tests {
     use super::*;
     use crate::cpu::damage::mark_occluded;
+    use aurea_math::hypot;
 
     use crate::recording::RecordingContext;
     use crate::renderer::{DrawingContext, Renderer};
@@ -1256,7 +1258,7 @@ mod occlusion_tests {
 
         assert!(square.width < radius * 2.0, "smaller than the bounds");
         assert!(
-            (center.x - square.x).hypot(center.y - square.y) <= radius + 0.001,
+            hypot(center.x - square.x, center.y - square.y) <= radius + 0.001,
             "and its corner is still inside the circle"
         );
     }
@@ -1671,6 +1673,7 @@ mod scale_tests {
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface, SurfaceInfo};
     use crate::types::{Image, Sampling};
+    use aurea_math::{floor, round};
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::numeric::f32_to_u32_clamped;
     use aurea_raster::paint::Paint;
@@ -1707,9 +1710,9 @@ mod scale_tests {
                     .unwrap();
             });
             let (_, _, w, h) = r.get_buffer();
-            let side = f32_to_u32_clamped((40.0 * scale).round());
+            let side = f32_to_u32_clamped(round(40.0 * scale));
             assert_eq!((w, h), (side, side), "buffer at {scale}");
-            let at = |logical: f32| f32_to_u32_clamped((logical * scale).floor());
+            let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
             let buf = r.pixels();
             assert_eq!(
                 pixel::pixel_at(buf, w, at(10.5), at(10.5)),
@@ -1788,7 +1791,7 @@ mod scale_tests {
                 let soft = column.iter().filter(|&&v| v > 8 && v < 247).count();
                 let lit = column.iter().filter(|&&v| v >= 247).count();
                 if snap {
-                    let rule = f32_to_u32_clamped(scale.round()) as usize;
+                    let rule = f32_to_u32_clamped(round(scale)) as usize;
                     assert_eq!(soft, 0, "soft rows at {scale}: {column:?}");
                     assert_eq!(
                         lit,
@@ -1797,7 +1800,7 @@ mod scale_tests {
                     );
                 }
                 if snap {
-                    let border = f32_to_u32_clamped(scale.round()) as usize;
+                    let border = f32_to_u32_clamped(round(scale)) as usize;
                     let row = f32_to_u32_clamped(20.0 * scale);
                     let line: Vec<u32> = (0..w)
                         .map(|x| pixel::pixel_at(r.pixels(), w, x, row) & 0xFF)
@@ -1835,7 +1838,7 @@ mod scale_tests {
                     }
                 });
                 let (_, _, w, _) = r.get_buffer();
-                let at = |logical: f32| f32_to_u32_clamped((logical * scale).floor());
+                let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
                 let px = |x: f32, y: f32| pixel::pixel_at(r.pixels(), w, at(x), at(y));
                 let case = format!("at {scale}, zoomed {zoomed}");
                 assert_eq!(px(10.5, 10.5), pixel::color_to_u32(green), "inside {case}");
@@ -1858,7 +1861,7 @@ mod frame_counter_tests {
     use crate::renderer::{FrameOutcome, Renderer};
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::Paint;
-    use std::time::Duration;
+    use core::time::Duration;
 
     #[test]
     fn counted_frame_reports_hidden_rect_and_rect_time() {

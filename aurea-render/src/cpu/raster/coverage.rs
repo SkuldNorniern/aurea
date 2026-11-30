@@ -1,6 +1,8 @@
 //! A path's coverage as bytes, drawn white off to the side.
 
 use crate::cpu::raster::item;
+use alloc::sync::Arc;
+use alloc::vec;
 use aurea_foundation::AureaResult;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
@@ -11,8 +13,7 @@ use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::fill::PathScratch;
-use std::sync::Arc;
-use std::{iter, mem};
+use core::{iter, mem};
 
 /// Draws `path` white into `buf` and keeps only each pixel's alpha, in all four bytes.
 fn draw_all(

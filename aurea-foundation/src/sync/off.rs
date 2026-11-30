@@ -1,0 +1,166 @@
+//! Without `std`: spin locks for a single thread, and a lazy static that spins while another
+//! caller initializes it. Same shapes as std's: `lock` returns a `LockResult`, but never `Err`,
+//! because nothing here poisons. A panic while a guard is held leaves the lock taken.
+
+#![allow(unsafe_code)]
+
+use core::cell::UnsafeCell;
+use core::hint::spin_loop;
+use core::mem::MaybeUninit;
+use core::ops::{Deref, DerefMut};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+/// Std's poisoned-lock error. Never produced here; `into_inner` gives the guard back.
+pub struct PoisonError<T> {
+    guard: T,
+}
+
+impl<T> PoisonError<T> {
+    /// The guard the poisoned lock was holding.
+    pub fn into_inner(self) -> T {
+        self.guard
+    }
+}
+
+/// Std's result of locking. Always `Ok` here.
+pub type LockResult<T> = Result<T, PoisonError<T>>;
+
+/// A mutual exclusion lock that spins.
+pub struct Mutex<T: ?Sized> {
+    locked: AtomicBool,
+    data: UnsafeCell<T>,
+}
+
+// SAFETY: the lock hands the data to one caller at a time.
+unsafe impl<T: ?Sized + Send> Sync for Mutex<T> {}
+// SAFETY: as above.
+unsafe impl<T: ?Sized + Send> Send for Mutex<T> {}
+
+impl<T> Mutex<T> {
+    /// A mutex holding `data`, unlocked.
+    pub const fn new(data: T) -> Self {
+        Self {
+            locked: AtomicBool::new(false),
+            data: UnsafeCell::new(data),
+        }
+    }
+}
+
+impl<T: Default> Default for Mutex<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
+}
+
+impl<T: ?Sized> Mutex<T> {
+    /// Locks the mutex, spinning while it is held.
+    pub fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            spin_loop();
+        }
+        Ok(MutexGuard { lock: self })
+    }
+}
+
+/// Holds the lock; the data is reachable through it.
+pub struct MutexGuard<'a, T: ?Sized> {
+    lock: &'a Mutex<T>,
+}
+
+impl<T: ?Sized> Drop for MutexGuard<'_, T> {
+    fn drop(&mut self) {
+        self.lock.locked.store(false, Ordering::Release);
+    }
+}
+
+impl<T: ?Sized> Deref for MutexGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // SAFETY: the guard holds the lock.
+        unsafe { &*self.lock.data.get() }
+    }
+}
+
+impl<T: ?Sized> DerefMut for MutexGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the guard holds the lock exclusively.
+        unsafe { &mut *self.lock.data.get() }
+    }
+}
+
+const EMPTY: u8 = 0;
+const INITIALIZING: u8 = 1;
+const READY: u8 = 2;
+
+/// A value made on first use, once, by whichever caller gets there first.
+pub struct LazyLock<T, F = fn() -> T> {
+    state: AtomicU8,
+    init: UnsafeCell<Option<F>>,
+    value: UnsafeCell<MaybeUninit<T>>,
+}
+
+// SAFETY: the value is written once, before `READY` is published, and only read after.
+unsafe impl<T: Sync + Send, F: Send> Sync for LazyLock<T, F> {}
+// SAFETY: as above.
+unsafe impl<T: Send, F: Send> Send for LazyLock<T, F> {}
+
+impl<T, F> LazyLock<T, F> {
+    /// A lazy value that `init` makes on first use.
+    pub const fn new(init: F) -> Self {
+        Self {
+            state: AtomicU8::new(EMPTY),
+            init: UnsafeCell::new(Some(init)),
+            value: UnsafeCell::new(MaybeUninit::uninit()),
+        }
+    }
+}
+
+impl<T, F: FnOnce() -> T> LazyLock<T, F> {
+    /// The value, made now if nothing has made it yet.
+    pub fn force(this: &Self) -> &T {
+        if this.state.load(Ordering::Acquire) != READY {
+            Self::initialize(this);
+        }
+        // SAFETY: `READY` means the value was written.
+        unsafe { (*this.value.get()).assume_init_ref() }
+    }
+
+    fn initialize(this: &Self) {
+        if this
+            .state
+            .compare_exchange(EMPTY, INITIALIZING, Ordering::Acquire, Ordering::Acquire)
+            .is_ok()
+        {
+            // SAFETY: only the caller that moved the state to `INITIALIZING` takes `init`.
+            if let Some(init) = unsafe { (*this.init.get()).take() } {
+                // SAFETY: nothing reads `value` before `READY` is published below.
+                unsafe { (*this.value.get()).write(init()) };
+            }
+            this.state.store(READY, Ordering::Release);
+        } else {
+            while this.state.load(Ordering::Acquire) != READY {
+                spin_loop();
+            }
+        }
+    }
+}
+
+impl<T, F: FnOnce() -> T> Deref for LazyLock<T, F> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        Self::force(self)
+    }
+}
+
+impl<T, F> Drop for LazyLock<T, F> {
+    fn drop(&mut self) {
+        if *self.state.get_mut() == READY {
+            // SAFETY: `READY` means the value was written and is dropped only here.
+            unsafe { self.value.get_mut().assume_init_drop() };
+        }
+    }
+}

@@ -1,11 +1,17 @@
 //! The threads row bands draw on, kept between frames: starting them per frame costs more than
 //! drawing a simple frame. One set for the process, so more windows don't mean more threads.
 
+use alloc::vec::Vec;
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::panic::{self, AssertUnwindSafe};
-use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, TryLockError};
+use std::thread::{self, JoinHandle, available_parallelism};
+
+/// Threads a frame can use: the machine's cores, at least one.
+pub(crate) fn cores() -> usize {
+    available_parallelism().map_or(1, usize::from)
+}
 
 /// One task, with its type erased so a worker can hold it.
 struct Job {
@@ -61,14 +67,10 @@ static FINISH: Finish = Finish {
     panicked: AtomicBool::new(false),
 };
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn work(slot: &Slot) {
     loop {
         let job = {
-            let mut inbox = lock(&slot.inbox);
+            let mut inbox = slot.inbox.lock().unwrap_or_else(PoisonError::into_inner);
             loop {
                 if let Some(job) = inbox.job.take() {
                     break job;
@@ -87,7 +89,7 @@ fn work(slot: &Slot) {
         if ran.is_err() {
             FINISH.panicked.store(true, Ordering::Relaxed);
         }
-        let mut left = lock(&FINISH.left);
+        let mut left = FINISH.left.lock().unwrap_or_else(PoisonError::into_inner);
         *left -= 1;
         if *left == 0 {
             FINISH.done.notify_one();
@@ -100,7 +102,7 @@ struct Wait;
 
 impl Drop for Wait {
     fn drop(&mut self) {
-        let mut left = lock(&FINISH.left);
+        let mut left = FINISH.left.lock().unwrap_or_else(PoisonError::into_inner);
         while *left > 0 {
             left = FINISH
                 .done
@@ -130,7 +132,7 @@ fn grow(workers: &mut Vec<Worker>, count: usize) {
 
 /// Runs every task, the first on this thread, and returns false if a worker's panicked. Tasks run
 /// here one by one while another frame has the workers, or when no thread can start.
-pub(super) fn run<F: FnMut() + Send>(tasks: &mut [F]) -> bool {
+pub(crate) fn run<F: FnMut() + Send>(tasks: &mut [F]) -> bool {
     let Some((own, rest)) = tasks.split_first_mut() else {
         return true;
     };
@@ -151,10 +153,15 @@ pub(super) fn run<F: FnMut() + Send>(tasks: &mut [F]) -> bool {
     // A frame that panicked here never read this.
     FINISH.panicked.store(false, Ordering::Relaxed);
     let (given, left_over) = rest.split_at_mut(workers.len().min(rest.len()));
-    *lock(&FINISH.left) = given.len();
+    *FINISH.left.lock().unwrap_or_else(PoisonError::into_inner) = given.len();
     let wait = Wait;
     for (task, worker) in given.iter_mut().zip(workers.iter()) {
-        lock(&worker.slot.inbox).job = Some(Job::of(task));
+        worker
+            .slot
+            .inbox
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .job = Some(Job::of(task));
         worker.slot.wake.notify_one();
     }
     own();
@@ -164,10 +171,15 @@ pub(super) fn run<F: FnMut() + Send>(tasks: &mut [F]) -> bool {
 }
 
 /// Ends the workers and what their threads hold. The next frame starts them again.
-pub(super) fn release() {
-    let mut workers = lock(&WORKERS);
+pub(crate) fn release() {
+    let mut workers = WORKERS.lock().unwrap_or_else(PoisonError::into_inner);
     for worker in workers.drain(..) {
-        lock(&worker.slot.inbox).stop = true;
+        worker
+            .slot
+            .inbox
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stop = true;
         worker.slot.wake.notify_one();
         let _ = worker.thread.join();
     }
@@ -176,7 +188,7 @@ pub(super) fn release() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use core::time::Duration;
 
     /// Whether a run gets workers: other tests can hold them, so it is tried a few times.
     fn reaches_a_worker() -> bool {

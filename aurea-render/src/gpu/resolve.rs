@@ -1,5 +1,6 @@
 //! Resolves a lowered [`RenderBatches`] into a [`FramePlan`].
 
+use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
 
 use crate::gpu::batch::{

@@ -1,6 +1,6 @@
-use aurea_foundation::lock;
 use std::collections::HashMap;
 use std::os::raw::c_void;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -34,20 +34,34 @@ static IDS_BY_HANDLE: LazyLock<Mutex<HashMap<usize, WindowId>>> =
 impl WindowId {
     pub(crate) fn claim(handle: *mut c_void) -> Self {
         let id = Self(NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed));
-        lock(&IDS_BY_HANDLE).insert(handle as usize, id);
+        IDS_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(handle as usize, id);
         id
     }
 
     pub(crate) fn forget(handle: *mut c_void) {
-        lock(&IDS_BY_HANDLE).remove(&(handle as usize));
+        IDS_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(handle as usize));
     }
 
     pub(crate) fn of_handle(handle: *mut c_void) -> Option<Self> {
-        lock(&IDS_BY_HANDLE).get(&(handle as usize)).copied()
+        IDS_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&(handle as usize))
+            .copied()
     }
 
     pub(crate) fn of_key(key: usize) -> Option<Self> {
-        lock(&IDS_BY_HANDLE).get(&key).copied()
+        IDS_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .copied()
     }
 
     /// The raw value, for logging or as a key of the caller's own.

@@ -2,11 +2,12 @@
 
 use crate::scene::command::DrawCommand;
 use crate::types::InteractiveId;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
-use std::sync::Arc;
 
 /// Where an item sits in this frame's display list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -15,7 +16,7 @@ pub struct DisplayIndex(pub u64);
 impl DisplayIndex {
     /// A process-unique value, for a caller that needs one outside a frame.
     pub fn new() -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
+        use core::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(1);
         Self(COUNTER.fetch_add(1, Ordering::Relaxed))
     }
@@ -39,10 +40,10 @@ impl CacheKey {
 
     /// Compute cache key from multiple components.
     pub fn compute(content_hash: u64, style_hash: u64, scale: f32, font_hash: u64) -> Self {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
+        use aurea_foundation::FastHasher;
+        use core::hash::{Hash, Hasher};
 
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::default();
         content_hash.hash(&mut hasher);
         style_hash.hash(&mut hasher);
         (scale.to_bits()).hash(&mut hasher);

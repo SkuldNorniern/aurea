@@ -12,7 +12,12 @@ use crate::text::{
     FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, TextLayout, TextRenderer,
 };
 use crate::types::*;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use aurea_foundation::sync::LazyLock;
 use aurea_foundation::{AureaError, AureaResult, Platform};
+use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -24,12 +29,11 @@ use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
+use core::f32::consts::TAU;
 use geom::{
     axis_aligned_rect, command_bounds, corners, intersect_rects, quad_path, snap_rect, snap_rule,
 };
 use key::{clip_paths_hash, command_key, under_clip};
-use std::f32::consts::TAU;
-use std::sync::{Arc, LazyLock};
 use std::thread::{self, JoinHandle};
 
 static TEXT_RENDERER: LazyLock<TextRenderer> = LazyLock::new(TextRenderer::new);
@@ -402,7 +406,7 @@ impl<'list> RecordingContext<'list> {
     fn transform_scale(&self) -> f32 {
         let t = self.state.transform;
         let det = t.m11 * t.m22 - t.m12 * t.m21;
-        det.abs().sqrt()
+        sqrt(det.abs())
     }
 
     fn s_rect(&self, r: Rect) -> Rect {
@@ -722,7 +726,7 @@ impl DrawingContext for RecordingContext<'_> {
         }
 
         let anchor = self.s_pt(point);
-        let origin = Point::new((anchor.x - pad).round(), (anchor.y - ascent - pad).round());
+        let origin = Point::new(round(anchor.x - pad), round(anchor.y - ascent - pad));
         self.add_command(DrawCommand::DrawGlyphMask(mask, origin, paint.color));
         Ok(())
     }
@@ -848,13 +852,8 @@ impl DrawingContext for RecordingContext<'_> {
             });
         }
         let b = path_bounds(&physical);
-        let (x, y) = (b.x.floor(), b.y.floor());
-        let rect = Rect::new(
-            x,
-            y,
-            (b.x + b.width).ceil() - x,
-            (b.y + b.height).ceil() - y,
-        );
+        let (x, y) = (floor(b.x), floor(b.y));
+        let rect = Rect::new(x, y, ceil(b.x + b.width) - x, ceil(b.y + b.height) - y);
         self.clips.push(physical);
         self.narrow_clip(rect);
         Ok(())
@@ -893,6 +892,8 @@ impl DrawingContext for RecordingContext<'_> {
 
 #[cfg(test)]
 mod tests {
+    use aurea_math::{cos, sin};
+
     #[test]
     fn warming_fills_the_glyph_cache_off_the_ui_thread() {
         use super::{Font, FontRef, TEXT_RENDERER, warm_text};
@@ -950,8 +951,8 @@ mod tests {
             let DrawCommand::DrawGlyphMask(mask, origin, _) = &list.items()[0].command else {
                 panic!("glyph mask")
             };
-            assert_eq!(origin.x, origin.x.round());
-            assert_eq!(origin.y, origin.y.round());
+            assert_eq!(origin.x, round(origin.x));
+            assert_eq!(origin.y, round(origin.y));
             heights.push(mask.height);
         }
         assert!(
@@ -1208,12 +1209,12 @@ mod tests {
     }
 
     fn polygon_clip(points: usize, cx: f32, cy: f32, radius: f32) -> Path {
-        use std::f32::consts::TAU;
+        use core::f32::consts::TAU;
 
         let mut path = Path::new();
         for i in 0..points {
             let angle = i as f32 / points as f32 * TAU;
-            let p = Point::new(cx + radius * angle.cos(), cy + radius * angle.sin());
+            let p = Point::new(cx + radius * cos(angle), cy + radius * sin(angle));
             path.commands.push(if i == 0 {
                 PathCommand::MoveTo(p)
             } else {

@@ -6,6 +6,7 @@ use crate::scene::command::DrawCommand;
 use crate::scene::command::quad_bounds;
 use crate::scene::display_list::DisplayItem;
 use aurea_foundation::AureaResult;
+use aurea_math::floor;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
@@ -22,7 +23,7 @@ use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
 use aurea_raster::raster::round_rect;
 use aurea_raster::raster::stroke;
-use std::mem;
+use core::mem;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render(
@@ -56,7 +57,7 @@ pub(crate) fn render(
         DrawCommand::DrawColumns(x, wide, spans, color) => {
             let paint = Paint::new().color(pixel::fade_color(*color, alpha));
             // A column past the clip costs nothing but this step.
-            let first = ((clip.left() - x) / wide).floor().max(0.0);
+            let first = floor((clip.left() - x) / wide).max(0.0);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             for (i, (top, bottom)) in spans.iter().enumerate().skip(first as usize) {
                 let left = x + i as f32 * wide;

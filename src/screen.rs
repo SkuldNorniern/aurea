@@ -1,8 +1,7 @@
 //! The shape of the screen around the UI: what a touch host knows and a desktop has none of.
 
 use std::sync::Mutex;
-
-use aurea_foundation::lock;
+use std::sync::PoisonError;
 
 use crate::render::Rect;
 
@@ -110,17 +109,17 @@ static SCREEN: Mutex<Screen> = Mutex::new(Screen {
 /// Pretends the screen is `screen`, for trying a phone's insets on the desktop. A real touch host
 /// sets its own.
 pub fn simulate_screen(screen: Screen) {
-    *lock(&SCREEN) = screen;
+    *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = screen;
 }
 
 /// The screen as the host last reported it.
 pub fn screen() -> Screen {
-    *lock(&SCREEN)
+    *SCREEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn set(screen: Screen) {
-    *lock(&SCREEN) = screen;
+    *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = screen;
 }
 
 #[cfg(test)]

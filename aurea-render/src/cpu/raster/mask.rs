@@ -4,7 +4,10 @@ use crate::cpu::damage::is_known_bounds;
 use crate::cpu::raster::image::ImageScratch;
 use crate::cpu::raster::{coverage, item};
 use crate::scene::display_list::DisplayItem;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
+use aurea_math::round;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
@@ -14,8 +17,7 @@ use aurea_raster::numeric::f32_to_u8_clamped;
 use aurea_raster::paint::Paint;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::fill::PathScratch;
-use std::ops::Range;
-use std::sync::Arc;
+use core::ops::Range;
 
 /// Most runs a row keeps; a row with more becomes one run from its first to its last.
 const MAX_ROW_RUNS: usize = 8;
@@ -226,7 +228,7 @@ impl ClipScratch {
                 *c = if i == 0 {
                     m
                 } else {
-                    f32_to_u8_clamped((f32::from(*c) * f32::from(m) / 255.0).round())
+                    f32_to_u8_clamped(round(f32::from(*c) * f32::from(m) / 255.0))
                 };
             }
         }
@@ -388,7 +390,7 @@ mod tests {
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
 
-    use std::sync::Arc;
+    use alloc::sync::Arc;
 
     /// The largest difference of any channel of any pixel.
     fn worst_difference(a: &[u32], b: &[u32]) -> u8 {

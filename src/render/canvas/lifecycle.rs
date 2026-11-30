@@ -13,7 +13,6 @@ use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aurea_foundation::lock;
 use aurea_render::Renderer;
 use aurea_runtime::{FrameInfo, FrameScheduler};
 
@@ -36,7 +35,10 @@ pub(super) fn register_native_canvas(cleanup: &Rc<CanvasCleanup>) {
 
 /// Whether canvas `id` is still up. Judged by id: a native handle can be reused by a later canvas.
 pub(super) fn canvas_id_is_live(id: CanvasId) -> bool {
-    lock(&CANVAS_HANDLES).contains_key(&id)
+    CANVAS_HANDLES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(&id)
 }
 
 /// Trims the renderer of every live canvas on this thread, between frames. A renderer busy
@@ -141,14 +143,19 @@ type HostCanvas = (CanvasId, fn());
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn register_host_canvas(wake: fn()) -> CanvasId {
     let id = next_canvas_id();
-    lock(&HOST_CANVASES).push((id, wake));
+    HOST_CANVASES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((id, wake));
     id
 }
 
 fn host_wake(id: CanvasId) -> Option<fn()> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
-        lock(&HOST_CANVASES)
+        HOST_CANVASES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .find(|(host, _)| *host == id)
             .map(|(_, wake)| *wake)
@@ -165,7 +172,10 @@ pub(super) fn next_canvas_id() -> CanvasId {
 }
 
 pub(super) fn register_canvas_state(id: CanvasId, handle: usize) {
-    lock(&CANVAS_HANDLES).insert(id, handle);
+    CANVAS_HANDLES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(id, handle);
 }
 
 #[derive(Default)]
@@ -211,18 +221,37 @@ static CANVAS_DEADLINES: LazyLock<(Mutex<Deadlines>, Condvar)> =
 static DEADLINE_THREAD: Mutex<bool> = Mutex::new(false);
 
 fn unregister_canvas_state(id: CanvasId) {
-    lock(&CANVAS_HANDLES).remove(&id);
-    lock(&FULL_REDRAW_REQUESTS).remove(&id);
-    lock(&FRAME_REDRAW_REQUESTS).remove(&id);
-    lock(&CANVAS_DEADLINES.0).forget(id);
+    CANVAS_HANDLES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id);
+    FULL_REDRAW_REQUESTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id);
+    FRAME_REDRAW_REQUESTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id);
+    CANVAS_DEADLINES
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .forget(id);
 }
 
 pub(super) fn take_full_redraw_request(id: CanvasId) -> bool {
-    lock(&FULL_REDRAW_REQUESTS).remove(&id)
+    FULL_REDRAW_REQUESTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id)
 }
 
 pub(super) fn take_frame_request(id: CanvasId) -> bool {
-    lock(&FRAME_REDRAW_REQUESTS).remove(&id)
+    FRAME_REDRAW_REQUESTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&id)
 }
 
 /// Request a full redraw of a canvas from anywhere.
@@ -237,13 +266,21 @@ pub(super) fn request_canvas_frame(id: CanvasId) {
 }
 
 fn schedule_canvas(id: CanvasId, pending: &Mutex<HashSet<CanvasId>>) {
-    let Some(handle) = lock(&CANVAS_HANDLES).get(&id).copied() else {
+    let Some(handle) = CANVAS_HANDLES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&id)
+        .copied()
+    else {
         if let Some(wake) = host_wake(id) {
             wake();
         }
         return;
     };
-    lock(pending).insert(id);
+    pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(id);
     FrameScheduler::schedule_canvas(handle as *mut c_void);
 }
 
@@ -254,7 +291,11 @@ where
     F: FnMut(FrameInfo) -> bool,
 {
     move |info| {
-        if !lock(&CANVAS_HANDLES).contains_key(&id) {
+        if !CANVAS_HANDLES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&id)
+        {
             return false;
         }
         let keep = tick(info);
@@ -265,11 +306,19 @@ where
 
 /// Request a redraw of a canvas at `at`, or as soon as possible if `at` has already passed.
 pub fn request_canvas_redraw_at(id: CanvasId, at: Instant) {
-    if !lock(&CANVAS_HANDLES).contains_key(&id) && host_wake(id).is_none() {
+    if !CANVAS_HANDLES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(&id)
+        && host_wake(id).is_none()
+    {
         return;
     }
     let (deadlines, wake) = &*CANVAS_DEADLINES;
-    lock(deadlines).insert(at, id);
+    deadlines
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(at, id);
     wake.notify_one();
     ensure_deadline_thread(&DEADLINE_THREAD, spawn_deadline_thread);
 }
@@ -277,7 +326,7 @@ pub fn request_canvas_redraw_at(id: CanvasId, at: Instant) {
 /// Starts the deadline thread through `spawn` unless it runs. A failed start leaves it not running,
 /// so the next request tries again.
 fn ensure_deadline_thread(started: &Mutex<bool>, spawn: impl FnOnce() -> io::Result<()>) {
-    let mut started = lock(started);
+    let mut started = started.lock().unwrap_or_else(PoisonError::into_inner);
     if *started {
         return;
     }
@@ -296,7 +345,7 @@ fn spawn_deadline_thread() -> io::Result<()> {
 
 fn run_deadlines() {
     let (deadlines, wake) = &*CANVAS_DEADLINES;
-    let mut pending = lock(deadlines);
+    let mut pending = deadlines.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
         let now = Instant::now();
         let due = pending.take_due(now);
@@ -305,7 +354,7 @@ fn run_deadlines() {
             for id in due {
                 request_canvas_redraw(id);
             }
-            pending = lock(deadlines);
+            pending = deadlines.lock().unwrap_or_else(PoisonError::into_inner);
             continue;
         }
         pending = match pending.earliest() {
@@ -314,7 +363,7 @@ fn run_deadlines() {
             Some(at) if at.saturating_duration_since(now) <= PRECISE_WAIT => {
                 drop(pending);
                 thread::sleep(at.saturating_duration_since(now));
-                lock(deadlines)
+                deadlines.lock().unwrap_or_else(PoisonError::into_inner)
             }
             Some(at) => {
                 let early = at.saturating_duration_since(now) - PRECISE_WAIT;
@@ -528,7 +577,12 @@ mod deadline_tests {
             request_canvas_redraw(id);
         }
 
-        assert!(!lock(&FULL_REDRAW_REQUESTS).contains(&gone));
+        assert!(
+            !FULL_REDRAW_REQUESTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains(&gone)
+        );
         assert_eq!(deadlines.earliest(), None);
     }
 
@@ -537,7 +591,13 @@ mod deadline_tests {
         let gone = next_canvas_id();
         request_canvas_redraw_at(gone, Instant::now());
 
-        assert!(!lock(&CANVAS_DEADLINES.0).queued(gone));
+        assert!(
+            !CANVAS_DEADLINES
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .queued(gone)
+        );
     }
 
     #[test]

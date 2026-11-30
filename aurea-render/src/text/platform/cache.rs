@@ -4,10 +4,12 @@ use super::FontRef;
 use crate::text::fonts;
 use crate::text::layout::{TextAlign, WordBreak};
 use crate::text::{CacheKind, LruCache, budget, shared};
-use aurea_foundation::lock;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use aurea_foundation::FastHasher;
+use aurea_foundation::sync::Mutex;
+use aurea_foundation::sync::PoisonError;
+use core::hash::{Hash, Hasher};
 
 /// What a cached run or layout was built from beyond its text and font.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,7 +34,7 @@ pub(super) struct Ident {
 impl Ident {
     pub(super) fn new(text: &str, font: FontRef, mode: Mode) -> Self {
         let font = font_check(font, mode);
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::default();
         text.hash(&mut hasher);
         font.hash(&mut hasher);
         Self {
@@ -43,7 +45,7 @@ impl Ident {
 }
 
 fn font_check(font: FontRef, mode: Mode) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = FastHasher::default();
     0x6175_7265_6166_6f6eu64.hash(&mut hasher);
     mode.hash(&mut hasher);
     hash_font(font, &mut hasher);
@@ -85,7 +87,7 @@ impl<V: Clone + Send + 'static> Memo<V> {
 
     /// The value stored under `id`, when its text and font also match.
     pub(super) fn get(&self, id: Ident, text: &str) -> Option<V> {
-        let mut lru = lock(&self.lru);
+        let mut lru = self.lru.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = lru.get(&id.key)?;
         if entry.font == id.font && *entry.text == *text {
             Some(entry.value.clone())
@@ -101,11 +103,17 @@ impl<V: Clone + Send + 'static> Memo<V> {
             font: id.font,
             value,
         };
-        lock(&self.lru).insert_sized(id.key, entry, bytes + text.len());
+        self.lru
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert_sized(id.key, entry, bytes + text.len());
     }
 
     #[cfg(test)]
     pub(super) fn bytes(&self) -> usize {
-        lock(&self.lru).bytes()
+        self.lru
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .bytes()
     }
 }

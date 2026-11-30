@@ -13,13 +13,16 @@ use crate::text::{CacheKind, LAYOUT_BYTES, MASK_BYTES, SHAPED_BYTES, layout_byte
 use crate::types::{
     Font, FontFeature, FontMetrics, FontStyle, FontVariation, FontWeight, GlyphMask, TextMetrics,
 };
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
+use aurea_foundation::FastHasher;
 use aurea_raster::geometry::path::Path;
 use cache::{Ident, Memo, Mode};
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::mem::size_of;
-use std::sync::Arc;
+use core::hash::{Hash, Hasher};
+use core::mem::size_of;
 
 /// Borrowed font reference for the text-rendering hot path.
 #[derive(Clone, Copy)]
@@ -66,7 +69,7 @@ impl<'a> From<&'a Font> for FontRef<'a> {
 }
 
 pub(crate) fn variation_hash(variations: &[FontVariation]) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = FastHasher::default();
     for v in variations {
         v.tag.hash(&mut hasher);
         v.value.to_bits().hash(&mut hasher);

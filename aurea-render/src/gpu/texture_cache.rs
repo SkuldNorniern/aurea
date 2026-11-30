@@ -1,7 +1,8 @@
 //! Backend-agnostic LRU texture cache for the GPU-2D core.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use crate::collections::{HashMap, HashSet};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use aurea_foundation::AureaResult;
 
@@ -130,14 +131,14 @@ impl TextureCache {
 
     pub fn with_budget(cap: usize, budget: usize) -> Self {
         Self {
-            map: HashMap::new(),
+            map: HashMap::default(),
             retired: Vec::new(),
             retired_bytes: 0,
             clock: 0,
             cap,
             budget,
             bytes: 0,
-            bound: HashMap::new(),
+            bound: HashMap::default(),
         }
     }
 
@@ -274,7 +275,7 @@ impl TextureCache {
             .filter(|(_, _, smooth)| *smooth)
             .map(|&(pixels, (width, height), _)| CacheKey::from_pixels(pixels, width, height))
             .collect();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut fresh = Vec::new();
         for &(pixels, (width, height), _) in pending {
             let key = CacheKey::from_pixels(pixels, width, height);

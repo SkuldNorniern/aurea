@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::iter;
 use std::mem;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -19,7 +20,6 @@ use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, Rect as Bounds,
     TreeId, TreeInfo, TreeUpdate,
 };
-use aurea_foundation::lock;
 
 use super::platform;
 use super::{AccessibleAction, Action, ActionData, Node, Role};
@@ -39,7 +39,11 @@ static ATTACHED: LazyLock<Mutex<HashSet<CanvasId>>> = LazyLock::new(|| Mutex::ne
 struct Attachment(CanvasId);
 impl Attachment {
     fn new(canvas: CanvasId) -> AureaResult<Self> {
-        if !lock(&ATTACHED).insert(canvas) {
+        if !ATTACHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(canvas)
+        {
             return Err(AureaError::ElementOperationFailed);
         }
         Ok(Self(canvas))
@@ -47,7 +51,10 @@ impl Attachment {
 }
 impl Drop for Attachment {
     fn drop(&mut self) {
-        lock(&ATTACHED).remove(&self.0);
+        ATTACHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.0);
     }
 }
 
@@ -74,7 +81,11 @@ impl ActivationHandler for Handler {
 
 impl ActionHandler for Handler {
     fn do_action(&mut self, request: ActionRequest) {
-        let mut requests = lock(&self.0.requests);
+        let mut requests = self
+            .0
+            .requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if !self.0.alive.load(Ordering::Acquire) {
             return;
         }
@@ -237,7 +248,13 @@ impl<Id: WidgetId> Bridge<Id> {
         self.menu_order.clear();
         self.menu_focus = None;
         self.modal = None;
-        let requests = mem::take(&mut *lock(&self.shared.requests));
+        let requests = mem::take(
+            &mut *self
+                .shared
+                .requests
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
         let mut actions = Vec::new();
         for request in requests {
             if request.target_tree != TreeId::ROOT {
@@ -676,7 +693,11 @@ impl Generation {
 impl<Id: WidgetId> Drop for Bridge<Id> {
     fn drop(&mut self) {
         self.shared.alive.store(false, Ordering::Release);
-        lock(&self.shared.requests).clear();
+        self.shared
+            .requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 }
 

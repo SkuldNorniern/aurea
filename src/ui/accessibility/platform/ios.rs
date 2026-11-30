@@ -6,11 +6,11 @@ use std::collections::HashSet;
 use std::ffi::{CString, c_int};
 use std::ptr;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 
 use accesskit::{
     Action, ActionHandler, ActionRequest, ActivationHandler, NodeId, TreeId, TreeUpdate,
 };
-use aurea_foundation::lock;
 
 use super::super::flat::flatten;
 use super::super::tree::Handler;
@@ -28,7 +28,9 @@ struct Live {
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
 unsafe extern "C" fn on_action(id: u64, kind: c_int) {
-    let Some((mut handler, clicks)) = lock(&LIVE)
+    let Some((mut handler, clicks)) = LIVE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
         .map(|live| (live.handler.clone(), live.clicks.contains(&id)))
     else {
@@ -49,7 +51,11 @@ unsafe extern "C" fn on_action(id: u64, kind: c_int) {
 }
 
 unsafe extern "C" fn on_activate() {
-    let handler = lock(&LIVE).as_ref().map(|live| live.handler.clone());
+    let handler = LIVE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map(|live| live.handler.clone());
     if let Some(mut handler) = handler {
         // the tree comes with the next frame
         let _ = handler.request_initial_tree();
@@ -68,7 +74,7 @@ impl Adapter {
 
     /// The bridge for the screen the app draws.
     pub(in crate::ui::accessibility) fn host(handler: Handler) -> AureaResult<Self> {
-        *lock(&LIVE) = Some(Live {
+        *LIVE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Live {
             handler,
             clicks: HashSet::new(),
         });
@@ -79,7 +85,7 @@ impl Adapter {
 
     pub(in crate::ui::accessibility) fn update(&mut self, update: TreeUpdate) {
         let elements = flatten(&update);
-        if let Some(live) = lock(&LIVE).as_mut() {
+        if let Some(live) = LIVE.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
             live.clicks = elements.iter().filter(|e| e.clicks).map(|e| e.id).collect();
         }
         let text = |s: &str| CString::new(s.replace('\0', "")).unwrap_or_default();
@@ -110,7 +116,7 @@ impl Adapter {
 
 impl Drop for Adapter {
     fn drop(&mut self) {
-        *lock(&LIVE) = None;
+        *LIVE.lock().unwrap_or_else(PoisonError::into_inner) = None;
         unsafe {
             ng_ios_ax_set_handler(None, None);
             ng_ios_ax_update(ptr::null(), 0, 0);

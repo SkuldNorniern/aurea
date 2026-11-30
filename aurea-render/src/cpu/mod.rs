@@ -26,13 +26,15 @@ mod conformance_tests {
         Color, CpuRasterizer, DrawingContext, Image, LineCap, Paint, PaintStyle, Path, PathCommand,
         Point, Rect, Renderer, Sampling, Surface, SurfaceInfo, Transform,
     };
-    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use alloc::sync::Arc;
+    use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
+    use aurea_math::round;
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn f32_to_u32(v: f32) -> u32 {
-        v.round().max(0.0) as u32
+        round(v).max(0.0) as u32
     }
 
     const W: u32 = 32;

@@ -7,6 +7,7 @@ use crate::capabilities::GpuFeatures;
 use crate::gpu::{GpuCacheLimits, GpuCacheStats, GpuFrameTimings};
 use crate::scene::display_list::DisplayList;
 use crate::surface::{Surface, SurfaceInfo};
+use alloc::boxed::Box;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::rect::Rect;
 

@@ -3,6 +3,7 @@
 
 use super::effect::EffectScratch;
 use super::mask::ClipScratch;
+use alloc::vec::Vec;
 use aurea_raster::raster::image::ImageScratch as DrawScratch;
 
 #[derive(Default)]

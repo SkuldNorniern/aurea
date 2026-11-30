@@ -1,9 +1,15 @@
 //! Aurea's rendering framework: a display list, the CPU rasterizer, optional GPU backends and the text
 //! pipeline. Apps normally reach it through `aurea::render`.
 
+#![cfg_attr(not(feature = "std"), no_std)]
 // Clippy flags const thread_locals on Android too.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
+extern crate alloc;
+#[cfg(all(test, not(feature = "std")))]
+extern crate std;
+
+mod collections;
 mod drawing;
 mod effect;
 mod frame;

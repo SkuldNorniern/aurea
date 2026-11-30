@@ -1,5 +1,6 @@
 //! Font files found on disk, drawn from their outlines: the backend everywhere but Windows.
 
+use crate::collections::HashMap;
 use crate::text::fonts;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey};
 use crate::text::outline::outline_coverage;
@@ -7,11 +8,15 @@ use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph, vari
 use crate::text::system::{Installed, WeakBytes, file_bytes};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::types::{FontStyle, FontVariation, FontWeight};
-use aurea_foundation::{AureaError, AureaResult, lock};
+use alloc::string::String;
+use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
+use aurea_foundation::sync::PoisonError;
+use aurea_foundation::sync::{LazyLock, Mutex};
+use aurea_foundation::{AureaError, AureaResult};
+use aurea_math::round;
 use aurea_raster::numeric::f32_to_u8_clamped;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -24,10 +29,10 @@ struct FontKey {
 
 impl FontKey {
     fn from_font(font: FontRef) -> Self {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
+        use aurea_foundation::FastHasher;
+        use core::hash::{Hash, Hasher};
 
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::default();
         for c in font.family.chars().flat_map(char::to_lowercase) {
             c.hash(&mut hasher);
         }
@@ -91,10 +96,10 @@ impl FontFileRasterizer {
         Self {
             system: Installed::new(),
             ids: Mutex::new(Ids::default()),
-            pinned: Mutex::new(HashMap::new()),
+            pinned: Mutex::new(HashMap::default()),
             varied: shared(CacheKind::Face, LruCache::new(VARIED_FACES)),
-            file_bytes: Mutex::new(HashMap::new()),
-            file_faces: Mutex::new(HashMap::new()),
+            file_bytes: Mutex::new(HashMap::default()),
+            file_faces: Mutex::new(HashMap::default()),
             font_cache: Mutex::new(LruCache::new(32)),
             subpixel_cache: shared(
                 CacheKind::Glyph,
@@ -104,14 +109,25 @@ impl FontFileRasterizer {
     }
 
     fn get(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
-        if let Some(pinned) = lock(&self.pinned).get(&face) {
+        if let Some(pinned) = self
+            .pinned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&face)
+        {
             return Ok(pinned.clone());
         }
-        if let Some(hit) = lock(&self.varied).get(&face).cloned() {
+        if let Some(hit) = self
+            .varied
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&face)
+            .cloned()
+        {
             return Ok(hit);
         }
         let (source, variations) = {
-            let ids = lock(&self.ids);
+            let ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
             let recipe = ids
                 .recipes
                 .get(face.0 as usize)
@@ -122,7 +138,10 @@ impl FontFileRasterizer {
             .build(&source, &variations)
             .ok_or(AureaError::RenderingFailed)?;
         let built = Arc::new(built);
-        lock(&self.varied).insert(face, built.clone());
+        self.varied
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(face, built.clone());
         Ok(built)
     }
 
@@ -132,7 +151,10 @@ impl FontFileRasterizer {
             FaceSource::Embedded => Some((EMBEDDED.clone(), 0)),
             FaceSource::Registered(id) => fonts::get(*id).map(|f| (f.bytes.clone(), f.index)),
             FaceSource::File(path, index) => {
-                let mut shared = lock(&self.file_bytes);
+                let mut shared = self
+                    .file_bytes
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 if let Some(bytes) = shared.get(path).and_then(Weak::upgrade) {
                     return Some((bytes, *index));
                 }
@@ -152,7 +174,7 @@ impl FontFileRasterizer {
     /// evicted later and is then built again under the same id.
     fn load(&self, source: FaceSource, variations: &[FontVariation]) -> Option<FaceId> {
         let key = (source, variation_hash(variations));
-        let mut ids = lock(&self.ids);
+        let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(&id) = ids.by_key.get(&key) {
             return Some(id);
         }
@@ -168,9 +190,15 @@ impl FontFileRasterizer {
         });
         ids.by_key.insert(key, id);
         if variations.is_empty() {
-            lock(&self.pinned).insert(id, face);
+            self.pinned
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id, face);
         } else {
-            lock(&self.varied).insert(id, face);
+            self.varied
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id, face);
         }
         Some(id)
     }
@@ -193,11 +221,19 @@ impl FontFileRasterizer {
 
     /// The face of the file at `path`, with no variations. A file that fails is not read again.
     fn load_file(&self, path: &Path) -> Option<FaceId> {
-        if let Some(&hit) = lock(&self.file_faces).get(path) {
+        if let Some(&hit) = self
+            .file_faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+        {
             return hit;
         }
         let face = self.load(FaceSource::File(path.to_path_buf(), 0), &[]);
-        lock(&self.file_faces).insert(path.to_path_buf(), face);
+        self.file_faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), face);
         face
     }
 
@@ -235,11 +271,19 @@ impl Default for FontFileRasterizer {
 impl PlatformTextRasterizer for FontFileRasterizer {
     fn face(&self, font: FontRef) -> AureaResult<FaceId> {
         let key = FontKey::from_font(font);
-        if let Some(&hit) = lock(&self.font_cache).get(&key) {
+        if let Some(&hit) = self
+            .font_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
             return Ok(hit);
         }
         let id = self.load_for_key(font)?;
-        lock(&self.font_cache).insert(key, id);
+        self.font_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, id);
         Ok(id)
     }
 
@@ -278,14 +322,23 @@ impl PlatformTextRasterizer for FontFileRasterizer {
         size: f32,
     ) -> AureaResult<Arc<SubpixelGlyph>> {
         let key = GlyphKey::new(face, glyph, size);
-        if let Some(hit) = lock(&self.subpixel_cache).get(&key).cloned() {
+        if let Some(hit) = self
+            .subpixel_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned()
+        {
             return Ok(hit);
         }
 
         let glyph = outline_subpixel(self.get(face)?.as_ref(), glyph, size);
         let bytes = glyph.coverage.len();
         let g = Arc::new(glyph);
-        lock(&self.subpixel_cache).insert_sized(key, g.clone(), bytes);
+        self.subpixel_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert_sized(key, g.clone(), bytes);
         Ok(g)
     }
 
@@ -348,7 +401,7 @@ fn lcd_filter(acc: &[f32], sub_w: usize, dev_h: usize) -> Vec<u8> {
                     }
                 })
                 .sum();
-            coverage[y * sub_w + x] = f32_to_u8_clamped((s * 255.0).round());
+            coverage[y * sub_w + x] = f32_to_u8_clamped(round(s * 255.0));
         }
     }
     coverage
@@ -384,10 +437,20 @@ mod tests {
                 .load(FaceSource::Embedded, &[variation(f32::from(i) + 1000.0)])
                 .expect("varied face");
             assert_ne!(id, first, "ids are not reused");
-            assert!(lock(&r.varied).len() <= VARIED_FACES);
+            assert!(
+                r.varied
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .len()
+                    <= VARIED_FACES
+            );
         }
         assert!(
-            lock(&r.varied).get(&first).is_none(),
+            r.varied
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&first)
+                .is_none(),
             "the oldest face was evicted"
         );
         assert_eq!(
@@ -406,7 +469,12 @@ mod tests {
             Some(plain),
             "plain faces are never evicted"
         );
-        assert!(lock(&r.pinned).contains_key(&plain));
+        assert!(
+            r.pinned
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains_key(&plain)
+        );
     }
 
     #[cfg(feature = "system-fonts")]
@@ -422,7 +490,13 @@ mod tests {
             .expect("varied face");
         let bytes_at = |face: FaceId| r.face_data(face).expect("data").bytes().as_ptr();
         assert_eq!(bytes_at(plain), bytes_at(varied));
-        let weak = lock(&r.file_bytes).get(&path).cloned().expect("tracked");
+        let weak = r
+            .file_bytes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&path)
+            .cloned()
+            .expect("tracked");
         assert!(weak.upgrade().is_some());
         drop(r);
         let _ = remove_file(&path);
@@ -440,7 +514,12 @@ mod tests {
             .expect("varied face");
         let h = r.get(face).expect("face").glyph_index('H');
         let before = r.rasterize_gray(face, h, 24.0).expect("coverage");
-        let tally = lock(&r.varied).tally.clone();
+        let tally = r
+            .varied
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tally
+            .clone();
         let source = Arc::downgrade(&r.varied);
         let weak: Weak<Mutex<dyn Measured + Send>> = source;
         let reg = Registry {
@@ -452,7 +531,13 @@ mod tests {
             retired: [(0, 0); KINDS],
         };
         trim_registry(&reg);
-        assert_eq!(lock(&r.varied).len(), 0);
+        assert_eq!(
+            r.varied
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len(),
+            0
+        );
         let again = r.rasterize_gray(face, h, 24.0).expect("coverage");
         assert_eq!(again.coverage, before.coverage);
     }

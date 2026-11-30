@@ -1,5 +1,6 @@
 //! Device-rasterized path coverage, shared by every draw under the same clip.
 
+use aurea_math::{ceil, floor};
 use std::mem::{size_of, size_of_val, take};
 use std::sync::Arc;
 
@@ -110,10 +111,10 @@ fn same_paths(a: &[Path], b: &[Path]) -> bool {
 fn mask_rect(clip: Option<Rect>, width: u32, height: u32) -> Rect {
     let (w, h) = (width as f32, height as f32);
     let r = clip.unwrap_or(Rect::new(0.0, 0.0, w, h));
-    let (x0, y0) = (r.x.floor().clamp(0.0, w), r.y.floor().clamp(0.0, h));
+    let (x0, y0) = (floor(r.x).clamp(0.0, w), floor(r.y).clamp(0.0, h));
     let (x1, y1) = (
-        r.right().ceil().clamp(0.0, w),
-        r.bottom().ceil().clamp(0.0, h),
+        ceil(r.right()).clamp(0.0, w),
+        ceil(r.bottom()).clamp(0.0, h),
     );
     Rect::new(x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0))
 }

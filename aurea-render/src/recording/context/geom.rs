@@ -2,6 +2,7 @@
 
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::hit_test::path_bounds;
+use aurea_math::round;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -10,7 +11,7 @@ use aurea_raster::paint::LineCap;
 use aurea_raster::paint::LineJoin;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
-use std::f32::consts::SQRT_2;
+use core::f32::consts::SQRT_2;
 
 /// The rectangle a path traces, when it is one axis-aligned rectangle.
 pub(super) fn axis_aligned_rect(path: &Path) -> Option<Rect> {
@@ -130,7 +131,7 @@ fn stroke_bounds(rect: Rect, paint: &Paint) -> Rect {
 pub(super) fn snap_rect(rect: Rect, paint: &Paint) -> (Rect, f32) {
     let stroke = paint.style == PaintStyle::Stroke && paint.stroke_width > 0.0;
     let width = if stroke {
-        paint.stroke_width.round().max(1.0)
+        round(paint.stroke_width).max(1.0)
     } else {
         paint.stroke_width
     };
@@ -143,10 +144,10 @@ pub(super) fn snap_rect(rect: Rect, paint: &Paint) -> (Rect, f32) {
 /// One axis of a snapped fill or stroke: its edges round on their own, `inset` in from each.
 fn snap_span(start: f32, len: f32, inset: f32) -> (f32, f32) {
     if len <= 0.0 {
-        return (start.round(), 0.0);
+        return (round(start), 0.0);
     }
-    let outer = (start - inset).round();
-    let end = (start + len + inset).round();
+    let outer = round(start - inset);
+    let end = round(start + len + inset);
     let size = (end - outer).max(1.0 + 2.0 * inset);
     (outer + inset, size - 2.0 * inset)
 }
@@ -164,14 +165,14 @@ pub(super) fn snap_rule(rect: Rect, horizontal: bool) -> Rect {
 
 /// Thickness rounded to whole pixels, centred on the original.
 fn keep(start: f32, len: f32) -> (f32, f32) {
-    let size = len.round().max(1.0);
-    ((start + (len - size) / 2.0).round(), size)
+    let size = round(len).max(1.0);
+    (round(start + (len - size) / 2.0), size)
 }
 
 /// Both ends rounded to whole pixels.
 fn edges(start: f32, len: f32) -> (f32, f32) {
-    let outer = start.round();
-    (outer, ((start + len).round() - outer).max(1.0))
+    let outer = round(start);
+    (outer, (round(start + len) - outer).max(1.0))
 }
 
 /// The box a recorded command can paint, for damage and hit tests.

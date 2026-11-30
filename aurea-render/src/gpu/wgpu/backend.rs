@@ -1,5 +1,6 @@
 //! wgpu 2D backend — `impl Gpu2dBackend for WgpuBackend`.
 
+use aurea_math::round;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use std::collections::HashMap;
 use std::mem::{self, size_of};
@@ -85,8 +86,8 @@ impl<'w> WgpuRenderer<'w> {
         scale_factor: f32,
     ) -> Self {
         let scale = scale_factor.max(1.0);
-        let lw = f32_to_u32_clamped((config.width as f32 / scale).round().max(1.0));
-        let lh = f32_to_u32_clamped((config.height as f32 / scale).round().max(1.0));
+        let lw = f32_to_u32_clamped(round(config.width as f32 / scale).max(1.0));
+        let lh = f32_to_u32_clamped(round(config.height as f32 / scale).max(1.0));
         let backend = WgpuBackend::new(device, queue, surface, config);
         Gpu2dRenderer::from_backend(backend, lw, lh, scale)
     }
@@ -502,10 +503,10 @@ fn set_clip(pass: &mut wgpu::RenderPass<'_>, clip: Option<Rect>, vw: u32, vh: u3
     let (x, y, w, h) = match clip {
         None => (0, 0, vw, vh),
         Some(r) => {
-            let x0 = f32_to_u32_clamped(r.x.max(0.0).round()).min(vw);
-            let y0 = f32_to_u32_clamped(r.y.max(0.0).round()).min(vh);
-            let x1 = f32_to_u32_clamped((r.x + r.width).round()).min(vw);
-            let y1 = f32_to_u32_clamped((r.y + r.height).round()).min(vh);
+            let x0 = f32_to_u32_clamped(round(r.x.max(0.0))).min(vw);
+            let y0 = f32_to_u32_clamped(round(r.y.max(0.0))).min(vh);
+            let x1 = f32_to_u32_clamped(round(r.x + r.width)).min(vw);
+            let y1 = f32_to_u32_clamped(round(r.y + r.height)).min(vh);
             (x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))
         }
     };

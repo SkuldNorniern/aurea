@@ -2,6 +2,7 @@
 
 pub use aurea_raster::image::{GlyphMask, Image, Sampling};
 
+use alloc::vec::Vec;
 #[cfg(feature = "zengpu")]
 use zengpu::TextureHandle;
 

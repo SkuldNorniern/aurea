@@ -1,6 +1,7 @@
 //! The tile grid partial repaint works in: which tiles a region covers, which are dirty, and
 //! clearing them.
 
+use aurea_math::{ceil, floor};
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
@@ -36,12 +37,12 @@ pub(super) fn tile_grid_dims(bw: u32, bh: u32) -> (u32, u32) {
 
 pub(super) fn tile_range(bounds: Rect, tiles_x: u32, tiles_y: u32) -> (u32, u32, u32, u32) {
     let tile = TILE_SIZE as f32;
-    let x0 = f32_to_u32_clamped((bounds.x / tile).floor().max(0.0)).min(tiles_x);
-    let y0 = f32_to_u32_clamped((bounds.y / tile).floor().max(0.0)).min(tiles_y);
-    let x1 = f32_to_u32_clamped(((bounds.x + bounds.width) / tile).ceil().max(0.0))
+    let x0 = f32_to_u32_clamped(floor(bounds.x / tile).max(0.0)).min(tiles_x);
+    let y0 = f32_to_u32_clamped(floor(bounds.y / tile).max(0.0)).min(tiles_y);
+    let x1 = f32_to_u32_clamped(ceil((bounds.x + bounds.width) / tile).max(0.0))
         .min(tiles_x)
         .max(x0);
-    let y1 = f32_to_u32_clamped(((bounds.y + bounds.height) / tile).ceil().max(0.0))
+    let y1 = f32_to_u32_clamped(ceil((bounds.y + bounds.height) / tile).max(0.0))
         .min(tiles_y)
         .max(y0);
     (x0, y0, x1, y1)
@@ -75,9 +76,9 @@ pub(super) fn mark_tile_range_dirty(rect: Rect, tiles_x: u32, tiles_y: u32, dirt
 }
 
 pub(super) fn round_out_clamp(r: Rect, bw: u32, bh: u32) -> Rect {
-    let x0 = r.x.floor().max(0.0);
-    let y0 = r.y.floor().max(0.0);
-    let x1 = (r.x + r.width).ceil().min(bw as f32);
-    let y1 = (r.y + r.height).ceil().min(bh as f32);
+    let x0 = floor(r.x).max(0.0);
+    let y0 = floor(r.y).max(0.0);
+    let x1 = ceil(r.x + r.width).min(bw as f32);
+    let y1 = ceil(r.y + r.height).min(bh as f32);
     Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }

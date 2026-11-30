@@ -5,11 +5,11 @@ use aurea::render::{Canvas, Color, Rect, RendererBackend};
 use aurea::ui::graph::{Channel, Scope, Timebase, Trigger};
 use aurea::ui::{ScopeStyle, ScopeView, Stroke, Theme, UiState};
 use aurea::{AureaResult, Container, Window};
-use aurea_foundation::lock;
 use aurea_runtime::FrameScheduler;
 use std::cell::RefCell;
 use std::f64::consts::TAU;
 use std::rc::Rc;
+use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 
 const W: u32 = 900;
@@ -61,7 +61,7 @@ fn main() -> AureaResult<()> {
         let seconds = info.delta.as_secs_f64().min(0.1);
         let count = samples_for(seconds);
 
-        let mut scope = lock(&feed);
+        let mut scope = feed.lock().unwrap_or_else(PoisonError::into_inner);
         for _ in 0..count {
             phase = (phase + 400.0 * TAU / SAMPLE_RATE) % TAU;
             scope.push(0, phase.sin());
@@ -75,7 +75,7 @@ fn main() -> AureaResult<()> {
         let area = Rect::new(0.0, 0.0, ctx.width() as f32, ctx.height() as f32);
         let mut state = ui.borrow_mut();
         let mut ui = state.frame(ctx, &theme);
-        ScopeView::new(&mut lock(&scope))
+        ScopeView::new(&mut scope.lock().unwrap_or_else(PoisonError::into_inner))
             .style(style)
             .show(&mut ui, 0, area)?;
         Ok(())

@@ -1,11 +1,12 @@
 //! Frame queue for scheduling and processing redraws.
 
 use crate::frame_clock::FrameClock;
-use aurea_foundation::{AureaError, lock};
+use aurea_foundation::AureaError;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::os::raw::c_void;
 use std::rc::Rc;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -66,11 +67,17 @@ pub struct FrameScheduler;
 impl FrameScheduler {
     /// Sets the hook that wakes the platform when a frame is requested.
     pub fn set_request_frame_hook<F: Fn() + Send + Sync + 'static>(f: F) {
-        *lock(&REQUEST_FRAME_HOOK) = Some(Box::new(f));
+        *REQUEST_FRAME_HOOK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Box::new(f));
     }
 
     fn notify_platform() {
-        if let Some(hook) = lock(&REQUEST_FRAME_HOOK).as_ref() {
+        if let Some(hook) = REQUEST_FRAME_HOOK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
             hook();
         }
     }
@@ -90,7 +97,9 @@ impl FrameScheduler {
 
     /// Asks for a frame that repaints the canvas `handle`.
     pub fn schedule_canvas(handle: *mut c_void) {
-        let mut pending = lock(&PENDING_CANVASES);
+        let mut pending = PENDING_CANVASES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         pending.insert(handle as usize);
         FRAME_SCHEDULED.store(true, Ordering::Relaxed);
         drop(pending);
@@ -115,7 +124,10 @@ impl FrameScheduler {
     /// Drops the redraw callback and any pending redraw for canvas `handle`.
     pub fn unregister_canvas(handle: *mut c_void) {
         CANVAS_REGISTRY.with(|r| r.borrow_mut().remove(&(handle as usize)));
-        lock(&PENDING_CANVASES).remove(&(handle as usize));
+        PENDING_CANVASES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(handle as usize));
     }
 
     /// Registers a callback run once per frame, on the UI thread.
@@ -190,7 +202,10 @@ impl FrameScheduler {
 
         let origin = *ORIGIN;
         let now = Instant::now().saturating_duration_since(origin);
-        let (steady, delta) = lock(&CLOCK).advance(now);
+        let (steady, delta) = CLOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .advance(now);
         let time = origin + steady;
         let frame = FRAME_COUNTER.fetch_add(1, Ordering::Relaxed);
         let frame_info = FrameInfo { time, delta, frame };
@@ -219,7 +234,9 @@ impl FrameScheduler {
         let process_all_canvases = ALL_CANVASES_SCHEDULED.swap(false, Ordering::Relaxed);
         let callbacks = CANVAS_REGISTRY.with(|registry| {
             let registry = registry.borrow();
-            let mut pending = lock(&PENDING_CANVASES);
+            let mut pending = PENDING_CANVASES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if process_all_canvases {
                 pending.clear();
                 drop(pending);
@@ -259,7 +276,7 @@ mod tests {
 
     impl TestGuard {
         fn new() -> Self {
-            let guard = lock(&TEST_LOCK);
+            let guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
             reset_scheduler_state();
             Self { _guard: guard }
         }
@@ -278,11 +295,16 @@ mod tests {
         TICKER_COUNTER.store(0, Ordering::Relaxed);
         FRAME_COUNTER.store(0, Ordering::Relaxed);
         CANVAS_REGISTRY.with(|r| r.borrow_mut().clear());
-        lock(&PENDING_CANVASES).clear();
+        PENDING_CANVASES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         FRAME_CALLBACKS.with(|c| c.borrow_mut().clear());
         TICKERS.with(|t| t.borrow_mut().clear());
-        *lock(&CLOCK) = FrameClock::new();
-        *lock(&REQUEST_FRAME_HOOK) = None;
+        *CLOCK.lock().unwrap_or_else(PoisonError::into_inner) = FrameClock::new();
+        *REQUEST_FRAME_HOOK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     fn handle(id: usize) -> *mut c_void {

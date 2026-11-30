@@ -34,6 +34,7 @@ use crate::lifecycle::{
     unregister_lifecycle_callback,
 };
 use crate::menu::{self, MenuBar};
+use std::sync::PoisonError;
 mod proxy;
 
 pub use proxy::{WindowClosed, WindowProxy};
@@ -54,7 +55,6 @@ use crate::render::{Image, ImageSet, Rect};
 use crate::{AureaError, AureaResult};
 use aurea_foundation::Capability;
 use aurea_foundation::CapabilityChecker;
-use aurea_foundation::lock;
 use aurea_foundation::{DesktopPlatform, Platform};
 use aurea_runtime::{DamageRegion, FrameScheduler};
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -80,7 +80,7 @@ static PLATFORM: LazyLock<Mutex<PlatformState>> = LazyLock::new(|| {
 });
 
 pub(crate) fn acquire_platform() -> AureaResult<()> {
-    let mut state = lock(&PLATFORM);
+    let mut state = PLATFORM.lock().unwrap_or_else(PoisonError::into_inner);
     if !state.ready {
         // claim first, AppKit throws if init runs off the main thread
         ui_thread::claim()?;
@@ -98,7 +98,7 @@ pub(crate) fn acquire_platform() -> AureaResult<()> {
 }
 
 pub(crate) fn release_platform() {
-    let mut state = lock(&PLATFORM);
+    let mut state = PLATFORM.lock().unwrap_or_else(PoisonError::into_inner);
     state.windows = state.windows.saturating_sub(1);
     if state.windows == 0 && state.ready {
         unsafe { ng_platform_cleanup() };
@@ -392,26 +392,32 @@ impl Window {
 
     /// Adds `rect` to the damage that needs redrawing, and schedules a frame.
     pub fn add_damage(&self, rect: Rect) {
-        let mut damage = lock(&self.damage);
+        let mut damage = self.damage.lock().unwrap_or_else(PoisonError::into_inner);
         damage.add(rect);
         self.schedule_frame();
     }
 
     /// Takes the accumulated damage, if any.
     pub fn take_damage(&self) -> Option<Rect> {
-        let mut damage = lock(&self.damage);
+        let mut damage = self.damage.lock().unwrap_or_else(PoisonError::into_inner);
         damage.take()
     }
 
     /// Returns the window's current scale factor.
     pub fn scale_factor(&self) -> f32 {
-        *lock(&self.scale_factor)
+        *self
+            .scale_factor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Reads the scale factor from the native window.
     pub fn update_scale_factor(&self) {
         let new_scale = unsafe { ng_platform_get_scale_factor(self.handle) };
-        *lock(&self.scale_factor) = new_scale;
+        *self
+            .scale_factor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = new_scale;
     }
 
     /// Registers a callback for window lifecycle events.
@@ -586,7 +592,10 @@ impl Window {
         let queued = self.event_queue.pop_all();
         for event in events.iter().chain(&queued) {
             if let WindowEvent::ScaleFactorChanged { scale_factor } = event {
-                *lock(&self.scale_factor) = *scale_factor;
+                *self
+                    .scale_factor
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = *scale_factor;
             }
         }
         dispatch_window_events(self.handle, &queued);
@@ -1482,6 +1491,7 @@ mod gtk_multi_window_tests {
     use crate::{AureaResult, Window};
     use std::os::raw::{c_int, c_void};
     use std::ptr::null_mut;
+    use std::sync::PoisonError;
     use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
     unsafe extern "C" {
@@ -1550,7 +1560,13 @@ mod gtk_multi_window_tests {
 
         drop(first);
         drop(second);
-        assert_eq!(super::lock(&super::PLATFORM).windows, 0);
+        assert_eq!(
+            super::PLATFORM
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .windows,
+            0
+        );
 
         assert!(
             LEVEL_AFTER_FIRST_CLOSE.load(Ordering::SeqCst) > 0,
@@ -2055,6 +2071,7 @@ mod win32_multi_window_tests {
     use crate::{AureaResult, Window};
     use std::os::raw::c_void;
     use std::ptr::null_mut;
+    use std::sync::PoisonError;
 
     const WM_QUIT: u32 = 0x0012;
     const PM_REMOVE: u32 = 0x0001;
@@ -2118,7 +2135,13 @@ mod win32_multi_window_tests {
 
         drop(first);
         drop(second);
-        assert_eq!(super::lock(&super::PLATFORM).windows, 0);
+        assert_eq!(
+            super::PLATFORM
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .windows,
+            0
+        );
         Ok(())
     }
 

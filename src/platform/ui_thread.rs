@@ -1,7 +1,8 @@
 //! Which thread owns the native UI.
 
-use aurea_foundation::{AureaError, AureaResult, lock};
+use aurea_foundation::{AureaError, AureaResult};
 use log::error;
+use std::sync::PoisonError;
 use std::sync::{LazyLock, Mutex};
 use std::thread::{ThreadId, current};
 
@@ -14,7 +15,7 @@ pub(crate) fn claim() -> AureaResult<()> {
     if !is_process_main_thread() {
         return Err(AureaError::NotMainThread);
     }
-    *lock(&UI_THREAD) = Some(current().id());
+    *UI_THREAD.lock().unwrap_or_else(PoisonError::into_inner) = Some(current().id());
     Ok(())
 }
 
@@ -32,12 +33,12 @@ pub(crate) fn is_process_main_thread() -> bool {
 }
 
 pub(crate) fn release() {
-    *lock(&UI_THREAD) = None;
+    *UI_THREAD.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 /// Whether the calling thread owns the native UI.
 pub fn is_ui_thread() -> bool {
-    match *lock(&UI_THREAD) {
+    match *UI_THREAD.lock().unwrap_or_else(PoisonError::into_inner) {
         Some(id) => id == current().id(),
         None => true,
     }

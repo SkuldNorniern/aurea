@@ -1,13 +1,16 @@
 //! Interaction system for Canvas shapes.
 
+use crate::collections::HashMap;
 use crate::cpu::hit_test;
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{DisplayItem, DisplayList};
 use crate::types::InteractiveId;
-use aurea_foundation::{AureaResult, lock};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use aurea_foundation::AureaResult;
+use aurea_foundation::sync::Mutex;
+use aurea_foundation::sync::PoisonError;
 use aurea_raster::geometry::point::Point;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 
 /// Callback for click events.
 pub type ClickCallback = Arc<dyn Fn(Point) -> AureaResult<()> + Send + Sync>;
@@ -26,33 +29,48 @@ impl InteractionRegistry {
     /// Creates an empty registry.
     pub fn new() -> Self {
         Self {
-            click_callbacks: Mutex::new(HashMap::new()),
-            hover_callbacks: Mutex::new(HashMap::new()),
-            hover_state: Mutex::new(HashMap::new()),
+            click_callbacks: Mutex::new(HashMap::default()),
+            hover_callbacks: Mutex::new(HashMap::default()),
+            hover_state: Mutex::new(HashMap::default()),
         }
     }
 
     /// Register a click callback.
     pub fn register_click(&self, id: InteractiveId, callback: ClickCallback) {
-        let mut callbacks = lock(&self.click_callbacks);
+        let mut callbacks = self
+            .click_callbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         callbacks.insert(id, callback);
     }
 
     /// Register a hover callback.
     pub fn register_hover(&self, id: InteractiveId, callback: HoverCallback) {
-        let mut callbacks = lock(&self.hover_callbacks);
+        let mut callbacks = self
+            .hover_callbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         callbacks.insert(id, callback);
     }
 
     /// Unregister callbacks for an ID.
     pub fn unregister(&self, id: InteractiveId) {
-        let mut click_callbacks = lock(&self.click_callbacks);
+        let mut click_callbacks = self
+            .click_callbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         click_callbacks.remove(&id);
 
-        let mut hover_callbacks = lock(&self.hover_callbacks);
+        let mut hover_callbacks = self
+            .hover_callbacks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         hover_callbacks.remove(&id);
 
-        let mut hover_state = lock(&self.hover_state);
+        let mut hover_state = self
+            .hover_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         hover_state.remove(&id);
     }
 
@@ -66,7 +84,12 @@ impl InteractionRegistry {
                     continue;
                 }
 
-                let callback = lock(&self.click_callbacks).get(&interactive_id).cloned();
+                let callback = self
+                    .click_callbacks
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get(&interactive_id)
+                    .cloned();
                 if let Some(callback) = callback {
                     callback(point)?;
                 }
@@ -89,7 +112,7 @@ impl InteractionRegistry {
         point: Point,
     ) -> HashMap<InteractiveId, bool> {
         let items = display_list.items();
-        let mut current_hovered = HashMap::new();
+        let mut current_hovered = HashMap::default();
 
         for item in items.iter().rev() {
             if let Some(interactive_id) = item.interactive_id.filter(|_| item_hit(item, point)) {
@@ -106,8 +129,14 @@ impl InteractionRegistry {
         current_hovered: &HashMap<InteractiveId, bool>,
     ) -> AureaResult<()> {
         let pending: Vec<(HoverCallback, bool)> = {
-            let mut hover_state = lock(&self.hover_state);
-            let hover_callbacks = lock(&self.hover_callbacks);
+            let mut hover_state = self
+                .hover_state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let hover_callbacks = self
+                .hover_callbacks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             let mut pending = Vec::new();
 
             for id in current_hovered.keys() {
@@ -178,7 +207,7 @@ mod tests {
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::Paint;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use core::sync::atomic::{AtomicUsize, Ordering};
 
     fn interactive_rect(id: InteractiveId, rect: Rect) -> DisplayItem {
         DisplayItem::new_interactive(

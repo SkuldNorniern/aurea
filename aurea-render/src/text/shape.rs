@@ -1,6 +1,7 @@
 //! Shaping: text to positioned glyphs.
 
-use std::ops::Range;
+use alloc::vec::Vec;
+use core::ops::Range;
 
 use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShaperFont, Tag, shape};
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};

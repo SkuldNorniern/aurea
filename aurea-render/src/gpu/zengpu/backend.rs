@@ -1,5 +1,6 @@
 //! ZenGPU 2D painter on the unified graphics API — `impl Gpu2dBackend for ZenGpuBackend`.
 
+use aurea_math::{ceil, floor, round};
 use std::collections::HashMap;
 use std::iter::once;
 use std::mem::{discriminant, size_of, size_of_val};
@@ -857,10 +858,10 @@ fn backdrop_region(
     }
     let reach = draw.reach as f32;
     let region = [
-        (x0.floor() - reach).max(0.0),
-        (y0.floor() - reach).max(0.0),
-        (x1.ceil() + reach).min(vw),
-        (y1.ceil() + reach).min(vh),
+        (floor(x0) - reach).max(0.0),
+        (floor(y0) - reach).max(0.0),
+        (ceil(x1) + reach).min(vw),
+        (ceil(y1) + reach).min(vh),
     ];
     (region[2] > region[0] && region[3] > region[1]).then_some(region)
 }
@@ -913,8 +914,8 @@ impl ZenGpuRenderer {
         scale_factor: f32,
     ) -> AureaResult<Self> {
         let scale = scale_factor.max(1.0);
-        let pw = f32_to_u32_clamped((width as f32 * scale).round()).max(1);
-        let ph = f32_to_u32_clamped((height as f32 * scale).round()).max(1);
+        let pw = f32_to_u32_clamped(round(width as f32 * scale)).max(1);
+        let ph = f32_to_u32_clamped(round(height as f32 * scale)).max(1);
 
         let surface = create_surface(context.device(), handles, pw, ph).map_err(gpu_err)?;
         Self::on_target(

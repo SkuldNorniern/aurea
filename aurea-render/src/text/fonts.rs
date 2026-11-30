@@ -13,14 +13,19 @@
 //! Without the `system-fonts` feature there are no system fallbacks: only registered fonts and
 //! the built-in one draw.
 
-use std::borrow::Cow;
+use alloc::borrow::Cow;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use aurea_foundation::sync::PoisonError;
+use aurea_foundation::sync::{LazyLock, Mutex};
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::path::Path;
 #[cfg(test)]
+#[cfg(test)]
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
 
-use aurea_foundation::{AureaError, AureaResult, lock};
+use aurea_foundation::{AureaError, AureaResult};
 use skrifa::attribute::Style;
 #[cfg(feature = "system-fonts")]
 use skrifa::raw::TableProvider;
@@ -331,20 +336,28 @@ pub fn register_file(path: impl AsRef<Path>) -> AureaResult<Vec<String>> {
 }
 
 fn add(bytes: &FontBytes) -> AureaResult<Vec<String>> {
-    let families = lock(&REGISTRY).add(bytes)?;
+    let families = REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .add(bytes)?;
     GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(families)
 }
 
 /// Draws text that names no family, or a generic sans one, in the registered `family`.
 pub fn set_default_family(family: &str) {
-    lock(&REGISTRY).default = Some(family.to_owned());
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .default = Some(family.to_owned());
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
 /// The family names registered so far.
 pub fn families() -> Vec<String> {
-    let mut families: Vec<String> = lock(&REGISTRY)
+    let mut families: Vec<String> = REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
         .faces
         .iter()
         .map(|f| f.info.family.clone())
@@ -367,15 +380,26 @@ pub fn generation() -> u64 {
 }
 
 pub(crate) fn get(id: u32) -> Option<Arc<Face>> {
-    lock(&REGISTRY).faces.get(id as usize).cloned()
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .faces
+        .get(id as usize)
+        .cloned()
 }
 
 pub(crate) fn find(font: FontRef) -> Option<Arc<Face>> {
-    lock(&REGISTRY).find(font)
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .find(font)
 }
 
 pub(crate) fn covering(font: FontRef, ch: char) -> Option<Arc<Face>> {
-    lock(&REGISTRY).covering(font, ch)
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .covering(font, ch)
 }
 
 /// Taken shared by tests that count cache hits, and exclusively by one that registers.
@@ -533,7 +557,10 @@ mod tests {
         let plain = Font::new("", 24.0);
         let default = raster.face((&plain).into()).expect("the default");
         let bytes = raster.face_data(default).expect("data").bytes().to_vec();
-        lock(&REGISTRY).default = None;
+        REGISTRY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .default = None;
         GENERATION.fetch_add(1, Ordering::Relaxed);
         assert_eq!(bytes, TUFFY);
     }

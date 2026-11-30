@@ -2,6 +2,8 @@
 
 use super::Located;
 use crate::text::platform::FontRef;
+use alloc::string::String;
+use alloc::vec::Vec;
 use std::path::PathBuf;
 
 /// The installed fonts: none.

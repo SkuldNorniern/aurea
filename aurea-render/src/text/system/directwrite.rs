@@ -6,7 +6,8 @@ use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphKey};
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::types::{FontStyle, FontVariation, FontWeight};
-use aurea_foundation::{AureaError, AureaResult, lock};
+use aurea_foundation::sync::PoisonError;
+use aurea_foundation::{AureaError, AureaResult, FastHasher};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -22,10 +23,9 @@ struct FaceKey {
 
 impl FaceKey {
     fn from_font(font: FontRef) -> Self {
-        use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
 
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = FastHasher::default();
         font.family.hash(&mut hasher);
         Self {
             family_hash: hasher.finish(),
@@ -100,7 +100,10 @@ impl DirectWriteRasterizer {
         let Some(path) = file.path() else {
             return view(file);
         };
-        let mut cache = lock(&self.file_bytes);
+        let mut cache = self
+            .file_bytes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(bytes) = cache.get(&path).and_then(Weak::upgrade) {
             return Some(bytes);
         }
@@ -111,7 +114,9 @@ impl DirectWriteRasterizer {
     }
 
     fn get(&self, face: FaceId) -> AureaResult<Arc<FaceEntry>> {
-        lock(&self.faces)
+        self.faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .get(face.0 as usize)
             .cloned()
             .ok_or(AureaError::RenderingFailed)
@@ -176,17 +181,25 @@ fn entry(
 impl PlatformTextRasterizer for DirectWriteRasterizer {
     fn face(&self, font: FontRef) -> AureaResult<FaceId> {
         let key = FaceKey::from_font(font);
-        if let Some(&id) = lock(&self.by_key).get(&key) {
+        if let Some(&id) = self
+            .by_key
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
             return Ok(id);
         }
         let entry = match fonts::find(font).and_then(|f| Self::registered(&f, font)) {
             Some(entry) => entry,
             None => self.resolve(font)?,
         };
-        let mut faces = lock(&self.faces);
+        let mut faces = self.faces.lock().unwrap_or_else(PoisonError::into_inner);
         let id = FaceId(u32::try_from(faces.len()).map_err(|_| AureaError::RenderingFailed)?);
         faces.push(Arc::new(entry));
-        lock(&self.by_key).insert(key, id);
+        self.by_key
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, id);
         Ok(id)
     }
 
@@ -195,7 +208,12 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
             return primary;
         }
         let key = (primary, ch, fonts::generation());
-        if let Some(&face) = lock(&self.char_faces).get(&key) {
+        if let Some(&face) = self
+            .char_faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
             return face;
         }
         let face = if self.has_glyph(primary, ch) {
@@ -211,7 +229,10 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
                 .find(|&face| self.has_glyph(face, ch))
                 .unwrap_or(primary)
         };
-        let mut cache = lock(&self.char_faces);
+        let mut cache = self
+            .char_faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= CHAR_FACE_CAP {
             cache.clear();
         }
@@ -255,7 +276,13 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
         size: f32,
     ) -> AureaResult<Arc<SubpixelGlyph>> {
         let key = GlyphKey::new(face, glyph, size);
-        if let Some(cached) = lock(&self.glyphs).get(&key).cloned() {
+        if let Some(cached) = self
+            .glyphs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned()
+        {
             return Ok(cached);
         }
         let glyph = self
@@ -265,7 +292,10 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
             .ok_or(AureaError::RenderingFailed)?;
         let bytes = glyph.coverage.len();
         let glyph = Arc::new(glyph);
-        lock(&self.glyphs).insert_sized(key, glyph.clone(), bytes);
+        self.glyphs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert_sized(key, glyph.clone(), bytes);
         Ok(glyph)
     }
 }
@@ -386,7 +416,7 @@ mod tests {
             r.rasterize_subpixel(face, 58, 8.0 + f32::from(step) * 0.25)
                 .expect("glyph");
         }
-        let glyphs = lock(&r.glyphs);
+        let glyphs = r.glyphs.lock().unwrap_or_else(PoisonError::into_inner);
         assert!(glyphs.len() <= 512);
         assert!(glyphs.bytes() <= GLYPH_BYTES);
     }

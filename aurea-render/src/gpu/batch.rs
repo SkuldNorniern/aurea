@@ -1,11 +1,16 @@
 //! Backend-agnostic 2D batches lowered from a [`DisplayList`].
 
 use crate::capabilities::GpuFeatures;
+use crate::collections::HashMap;
 use crate::cpu::raster::coverage;
 use crate::effect::Effect;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::display_list::{DisplayItem, DisplayList};
 use crate::types::{GlyphMask, GpuTexture, Image, Sampling};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use aurea_foundation::FastHasher;
+use aurea_math::{ceil, floor, round};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
@@ -18,11 +23,9 @@ use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::GradientStop;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::iter;
-use std::mem;
-use std::sync::Arc;
+use core::hash::{Hash, Hasher};
+use core::iter;
+use core::mem;
 
 /// One solid-colour rectangle, ready to upload as a GPU instance.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,7 +131,7 @@ fn color_f32(c: Color) -> [f32; 4] {
 }
 
 fn gradient_lut_key(stops: &[GradientStop]) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = FastHasher::default();
     stops.len().hash(&mut hasher);
     for stop in stops {
         stop.offset.to_bits().hash(&mut hasher);
@@ -153,7 +156,7 @@ fn gradient_color_at(stops: &[GradientStop], t: f32) -> Color {
                 (t - a) / (b - a)
             };
             let lerp = |a: u8, b: u8| {
-                f32_to_u8_clamped((f32::from(a) + (f32::from(b) - f32::from(a)) * s).round())
+                f32_to_u8_clamped(round(f32::from(a) + (f32::from(b) - f32::from(a)) * s))
             };
             let (c0, c1) = (pair[0].color, pair[1].color);
             return Color::rgba(
@@ -300,7 +303,7 @@ fn shape_stroke(paint: &Paint) -> Option<f32> {
 fn on_pixel_grid(rect: Rect) -> bool {
     [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height]
         .iter()
-        .all(|v| (v - v.round()).abs() < 1e-3)
+        .all(|v| (v - round(*v)).abs() < 1e-3)
 }
 
 fn stroke_edges(rect: Rect, width: f32) -> [Rect; 4] {
@@ -326,7 +329,7 @@ fn fade(color: Color, factor: f32) -> Color {
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn scale_u8(value: u8, factor: f32) -> u8 {
-    (f32::from(value) * factor).clamp(0.0, 255.0).round() as u8
+    round((f32::from(value) * factor).clamp(0.0, 255.0)) as u8
 }
 
 /// One primitive reference in original display-list submission order.
@@ -396,12 +399,12 @@ impl BackdropDraw {
     /// The draw for `effects` over `bounds`. Custom filters have no step: frames with one go to
     /// the CPU.
     pub fn new(bounds: Rect, effects: &[Effect]) -> Self {
-        let reach = effects.iter().map(Effect::reach).sum::<f32>().ceil();
+        let reach = ceil(effects.iter().map(Effect::reach).sum::<f32>());
         let steps = effects
             .iter()
             .filter_map(|e| match e {
                 Effect::Blur(r) => {
-                    let half = f32_to_u32_clamped((r / 3.0).round());
+                    let half = f32_to_u32_clamped(round(r / 3.0));
                     (half > 0).then_some(BackdropStep::Blur(half))
                 }
                 e => colour_step(e).map(BackdropStep::Colour),
@@ -628,8 +631,8 @@ impl RenderBatches {
                     self.push_text(TextDraw {
                         mask: rgba,
                         rect: Rect::new(
-                            origin.x.round(),
-                            origin.y.round(),
+                            round(origin.x),
+                            round(origin.y),
                             mask.width as f32,
                             mask.height as f32,
                         ),
@@ -647,8 +650,8 @@ impl RenderBatches {
 
     fn lower_path(&mut self, item: &DisplayItem, path: &Path, paint: &Paint, alpha: f32) {
         let b = item.bounds;
-        let (x0, y0) = (b.x.floor(), b.y.floor());
-        let (x1, y1) = ((b.x + b.width).ceil(), (b.y + b.height).ceil());
+        let (x0, y0) = (floor(b.x), floor(b.y));
+        let (x1, y1) = (ceil(b.x + b.width), ceil(b.y + b.height));
         let (w, h) = (f32_to_u32_clamped(x1 - x0), f32_to_u32_clamped(y1 - y0));
         if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PATH_PIXELS {
             self.dropped += 1;
@@ -1235,7 +1238,7 @@ mod tests {
             let batches = RenderBatches::lower(&list);
             assert_eq!(
                 batches.texts[0].rect,
-                Rect::new(origin.x.round(), origin.y.round(), 2.0, 1.0)
+                Rect::new(round(origin.x), round(origin.y), 2.0, 1.0)
             );
         }
     }
