@@ -12,16 +12,14 @@ mod tree;
 mod off;
 
 #[cfg(feature = "accessibility")]
-pub(crate) use accesskit::Live;
-#[cfg(feature = "accessibility")]
-pub use accesskit::{Action, ActionData, Node, Role};
+pub use accesskit::{Action, ActionData, Live, Node, Role, Toggled};
 #[cfg(feature = "accessibility")]
 pub(crate) use tree::{Bridge, Generation};
 
 #[cfg(not(feature = "accessibility"))]
-pub use off::{Action, ActionData, Node, Role};
+pub use off::{Action, ActionData, Live, Node, Role, Toggled};
 #[cfg(not(feature = "accessibility"))]
-pub(crate) use off::{Bridge, Generation, Live};
+pub(crate) use off::{Bridge, Generation};
 
 use crate::ui::component::editable::Typing;
 use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};

@@ -178,7 +178,15 @@ impl<Id: WidgetId> UiState<Id> {
     pub(crate) fn accessibility_focused(&mut self, _: bool) {}
 
     #[inline]
-    pub(crate) fn accessibility_register(&mut self, _: Key<Id>, _: Rect, _: Sense, _: bool) {}
+    pub(crate) fn accessibility_register(
+        &mut self,
+        _: Key<Id>,
+        _: Rect,
+        _: Sense,
+        _: bool,
+        _: bool,
+    ) {
+    }
 
     #[inline]
     pub(crate) fn accessibility_finish(&mut self) {}

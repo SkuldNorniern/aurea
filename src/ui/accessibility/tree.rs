@@ -293,7 +293,14 @@ impl<Id: WidgetId> Bridge<Id> {
         actions
     }
 
-    pub(crate) fn register(&mut self, key: Key<Id>, rect: Rect, sense: Sense, enabled: bool) {
+    pub(crate) fn register(
+        &mut self,
+        key: Key<Id>,
+        rect: Rect,
+        sense: Sense,
+        enabled: bool,
+        focusable: bool,
+    ) {
         if !self.shared.active.load(Ordering::Acquire) || rect.is_empty() {
             return;
         }
@@ -324,7 +331,7 @@ impl<Id: WidgetId> Bridge<Id> {
         entry.node.set_bounds(bounds(rect));
         if enabled {
             entry.node.clear_disabled();
-            if sense != Sense::Hover {
+            if focusable {
                 entry.node.add_action(Action::Focus);
             }
             if sense == Sense::Click {
@@ -594,9 +601,10 @@ impl<Id: WidgetId> UiState<Id> {
         rect: Rect,
         sense: Sense,
         enabled: bool,
+        focusable: bool,
     ) {
         if let Some(bridge) = &mut self.accessibility {
-            bridge.register(key, rect, sense, enabled);
+            bridge.register(key, rect, sense, enabled, focusable);
         }
     }
 
@@ -786,7 +794,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
         };
         let key = Key::new(id, part);
         self.state
-            .accessibility_register(key, rect, Sense::Hover, true);
+            .accessibility_register(key, rect, Sense::Hover, true, false);
         if let Some(bridge) = &mut self.state.accessibility {
             // AccessKit names a label from its value; the iOS bridge reads the label.
             bridge.describe(key, Role::Label, text, Some(text));
@@ -1026,7 +1034,7 @@ mod tests {
     use super::*;
     use crate::Window;
     use crate::render::{CpuRasterizer, Point, Renderer, RendererBackend};
-    use crate::ui::{Button, MenuItem, Slider, TextField, Theme, Toggle};
+    use crate::ui::{Button, MenuItem, Slider, TabBar, TextField, Theme, Toggle};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -1034,7 +1042,8 @@ mod tests {
     };
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-        IUIAutomationValuePattern, UIA_InvokePatternId, UIA_ValuePatternId,
+        IUIAutomationSelectionItemPattern, IUIAutomationValuePattern, UIA_InvokePatternId,
+        UIA_SelectionItemPatternId, UIA_ValuePatternId,
     };
     use windows::core::BSTR;
 
@@ -1214,5 +1223,59 @@ mod tests {
         assert!(unsafe { invoke.Invoke() }.is_err());
         state.disable_accessibility();
         assert!(state.accessibility.is_none());
+    }
+
+    const TABS: [&str; 12] = [
+        "Tab 1", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Tab 8", "Tab 9", "Tab 10",
+        "Tab 11", "Tab 12",
+    ];
+
+    fn draw_tabs(state: &mut UiState<u8>, raster: &mut CpuRasterizer, picked: &mut usize) {
+        let theme = Theme::dark();
+        let mut ctx = raster.begin_frame().expect("begin");
+        {
+            let mut ui = state.frame(&mut *ctx, &theme);
+            TabBar::new(&TABS, picked)
+                .show(&mut ui, 1, Rect::new(10.0, 10.0, 160.0, 36.0))
+                .expect("tabs");
+        }
+        drop(ctx);
+        raster.end_frame().expect("end");
+    }
+
+    #[test]
+    #[ignore = "native UI Automation; run serially on the UI thread"]
+    fn native_tab_bar_lists_tabs_out_of_view_and_names_its_edge_zones() {
+        let mut window = Window::new("Aurea tab accessibility test", 320, 120).expect("window");
+        let canvas = Canvas::new(320, 120, RendererBackend::Cpu).expect("canvas");
+        window.set_content(canvas.clone()).expect("content");
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
+        let _com = ComGuard;
+        let automation: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.expect("UIA");
+        let mut state = UiState::new();
+        state.set_reduced_motion(true);
+        state.enable_accessibility(&canvas, "Tabs").expect("bridge");
+        let mut raster = CpuRasterizer::new(320, 120);
+        let mut picked = 0;
+        draw_tabs(&mut state, &mut raster, &mut picked);
+        let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
+            .expect("native root");
+        draw_tabs(&mut state, &mut raster, &mut picked);
+        for label in TABS {
+            assert!(named(&automation, &root, label).is_some(), "{label}");
+        }
+        let zone = named(&automation, &root, "Scroll tabs right").expect("right zone");
+        assert!(
+            !unsafe { zone.CurrentIsKeyboardFocusable() }
+                .expect("focusable")
+                .as_bool()
+        );
+        let last = named(&automation, &root, "Tab 12").expect("Tab 12");
+        let select: IUIAutomationSelectionItemPattern =
+            unsafe { last.GetCurrentPatternAs(UIA_SelectionItemPatternId) }.expect("select");
+        unsafe { select.Select() }.expect("select");
+        draw_tabs(&mut state, &mut raster, &mut picked);
+        assert_eq!(picked, 11, "a tab out of view picks by the tree");
     }
 }

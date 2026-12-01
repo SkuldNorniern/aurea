@@ -894,6 +894,14 @@ impl<Id: WidgetId> UiState<Id> {
         self.focus_seen = key.is_some();
     }
 
+    /// Keeps the keyboard on `key` this frame though nothing draws it, as for a tab scrolled out of
+    /// view. Whether the window has the keyboard there.
+    pub(crate) fn hold_focus(&mut self, key: Key<Id>) -> bool {
+        let held = self.focus == Some(key);
+        self.focus_seen |= held;
+        held && self.window_focused
+    }
+
     /// Gives the keyboard to part `part` of widget `id`, as if Tab had got there: a text field
     /// selects all of its text. Its ring shows only when the keyboard was the last thing used, so
     /// a finger or a click opening a card leaves none.
@@ -1420,7 +1428,7 @@ impl<Id: WidgetId> UiState<Id> {
             None => rect,
         };
         let enabled = enabled && rect.width > 0.0 && rect.height > 0.0;
-        self.accessibility_register(key, rect, sense, enabled);
+        self.accessibility_register(key, rect, sense, enabled, focusable);
         self.hits.push(Hit {
             rect,
             key,

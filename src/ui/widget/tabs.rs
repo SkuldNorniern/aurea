@@ -45,7 +45,8 @@ pub enum TabOverflow {
     #[default]
     Scroll,
     /// The tabs that do not fit go behind a trailing "More" button, which opens a menu of them.
-    /// Picking one shows it in place of the last tab shown.
+    /// Picking one shows it in place of the last tab shown. A bar no wider than the button scrolls
+    /// as with [`Self::Scroll`].
     Menu,
 }
 
@@ -431,14 +432,22 @@ fn tab_states<'v, Id: WidgetId>(
     let mut flags = (false, false);
     for (i, &label) in labels.iter().enumerate() {
         let part = tab_part(i);
+        let key = Key::new(id, part);
         let cell = visible(rect, strip.cells[i], offset);
         let input = ui.interact(id, part, cell, Sense::Click, enabled);
+        let span = strip.cells[i].unwrap_or(strip.row[i]);
+        let place = Rect::new(rect.x + span.x - offset, rect.y, span.w, rect.height);
+        ui.state
+            .accessibility_register(key, place, Sense::Click, enabled, true);
         let on = selected == i;
         ui.accessible_description(id, part, Role::Tab, label, None);
         ui.with_accessible(id, part, |node| node.set_selected(on));
+        // A tab scrolled out of view keeps the keyboard, and an assistive technology's click picks
+        // it: its hit is empty.
+        let held = enabled && cell.width <= 0.0 && ui.state.hold_focus(key);
         flags.0 |= input.hovered;
-        flags.1 |= input.focused;
-        if input.clicked && !on {
+        flags.1 |= input.focused || held;
+        if enabled && ui.state.clicked.contains(&key) && !on {
             clicked = Some(i);
         }
         let state = ui.eased(id, part, input);
@@ -506,9 +515,13 @@ fn edge_zones<Id: WidgetId>(
             zones[1] = Some(Rect::new(x, rect.y, EDGE.min(rect.width), rect.height));
         }
     }
-    for (part, zone) in [(LEFT_PART, zones[0]), (RIGHT_PART, zones[1])] {
+    for (part, label, zone) in [
+        (LEFT_PART, "Scroll tabs left", zones[0]),
+        (RIGHT_PART, "Scroll tabs right", zones[1]),
+    ] {
         let Some(zone) = zone else { continue };
         let input = ui.interact_without_focus(id, part, zone, Sense::Click, enabled);
+        ui.accessible_description(id, part, Role::Button, label, None);
         if input.clicked {
             offset += if part == LEFT_PART {
                 -EDGE_STEP
@@ -682,6 +695,9 @@ impl Span {
 #[derive(Clone, Debug, PartialEq)]
 struct Strip {
     cells: Vec<Option<Span>>,
+    /// Each tab's span at its natural width, shown or not: where a tab that is not shown is placed
+    /// in the accessibility tree.
+    row: Vec<Span>,
     /// The row can scroll: its content is `width` wide.
     scrolls: bool,
     /// Tabs are behind the More button, which takes room at the right.
@@ -711,6 +727,7 @@ fn strip(
         TabOverflow::Shrink => {
             shrink_strip(nat, width, gap, min).unwrap_or_else(|| plain(nat, gap, true))
         }
+        TabOverflow::Menu if more >= width => plain(nat, gap, true),
         TabOverflow::Menu => menu_strip(nat, selected, width, gap, more),
     }
 }
@@ -718,8 +735,10 @@ fn strip(
 /// Every tab at its natural width in a row.
 fn plain(nat: &[f32], gap: f32, scrolls: bool) -> Strip {
     let width = nat.iter().sum::<f32>() + gap * index_f32(nat.len().saturating_sub(1));
+    let spans = row(nat, gap);
     Strip {
-        cells: row(nat, gap).into_iter().map(Some).collect(),
+        cells: spans.iter().map(|&span| Some(span)).collect(),
+        row: spans,
         scrolls,
         more: false,
         width,
@@ -735,8 +754,10 @@ fn shrink_strip(nat: &[f32], width: f32, gap: f32, min: f32) -> Option<Strip> {
     }
     let cap = cap(nat, room, min);
     let widths: Vec<f32> = nat.iter().map(|w| w.min(cap)).collect();
+    let spans = row(&widths, gap);
     Some(Strip {
-        cells: row(&widths, gap).into_iter().map(Some).collect(),
+        cells: spans.iter().map(|&span| Some(span)).collect(),
+        row: spans,
         scrolls: false,
         more: false,
         width: widths.iter().sum::<f32>() + gap * index_f32(n.saturating_sub(1)),
@@ -779,6 +800,7 @@ fn menu_strip(nat: &[f32], selected: usize, width: f32, gap: f32, more: f32) -> 
     }
     Strip {
         cells,
+        row: row(nat, gap),
         scrolls: false,
         more: true,
         width: nat.iter().sum::<f32>() + gap * index_f32(n.saturating_sub(1)),
@@ -1053,5 +1075,57 @@ mod tests {
         rig.click(more.x + more.width / 2.0, 18.0);
         let d = draw(&mut rig, &mut picked, TabOverflow::Menu);
         assert!(d.menu, "the menu opened");
+    }
+
+    #[test]
+    fn a_focused_tab_scrolled_out_keeps_the_keyboard() {
+        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut picked = 0;
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        rig.key(KeyCode::Tab);
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        for _ in 0..10 {
+            rig.wheel(10.0, 18.0, 0.0, -3.0);
+            draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        }
+        assert_eq!(
+            draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[0].width,
+            0.0
+        );
+        let focused = rig.frame(|ui| {
+            TabBar::new(&LONG, &mut picked)
+                .look(ui, 1, BAR)
+                .response
+                .focused
+        });
+        assert!(focused, "the bar keeps the keyboard");
+        rig.key(KeyCode::Right);
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        assert_eq!(picked, 1, "and the arrows pick on from it");
+    }
+
+    #[test]
+    fn a_click_on_a_tab_not_shown_picks_it_and_scrolls_it_in() {
+        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut picked = 0;
+        assert_eq!(
+            draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[5].width,
+            0.0
+        );
+        rig.state.clicked.push(Key::new(1, tab_part(5)));
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        assert_eq!(picked, 5, "the click picks it");
+        let shown = draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[5];
+        assert!(shown.width > 0.0 && shown.right() <= BAR.right() + 1e-3);
+    }
+
+    #[test]
+    fn a_menu_bar_no_wider_than_its_more_button_scrolls_and_shows_the_pick() {
+        let nat = [50.0; 5];
+        let s = strip(TabOverflow::Menu, &nat, 4, 40.0, 2.0, 40.0, 58.0);
+        assert!(s.scrolls && !s.more);
+        assert!(s.cells.iter().all(Option::is_some));
+        let s = strip(TabOverflow::Menu, &nat, 4, 200.0, 2.0, 40.0, 58.0);
+        assert!(s.more && s.cells[4].is_some());
     }
 }
