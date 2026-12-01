@@ -12,5 +12,10 @@ categories = ["text-processing", "no-std"]
 [lints]
 workspace = true
 
+[features]
+default = ["std"]
+# Links std. Everything reads from `core` alone, so off loses nothing yet.
+std = []
+
 [dev-dependencies]
 skrifa = { version = "0.48", default-features = false, features = ["std"] }
