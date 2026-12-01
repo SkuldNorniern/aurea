@@ -1,8 +1,8 @@
 //! `cmap`: characters to glyphs.
 //!
-//! A face has one or more subtables, each for a platform and encoding. [`Cmap::new`] keeps the one
-//! that covers the most of Unicode: a full-repertoire map first, then a BMP map, then a symbol map.
-//! Formats 0, 4, 6, 12 and 13 are read.
+//! A face has one or more subtables, each for a platform and encoding. [`Cmap::new`] picks like
+//! FreeType and HarfBuzz: a symbol map first, then a full Unicode map, then a BMP one, the last
+//! record winning a tie. Formats 4, 12 and 13 count; 0 and 6 only when nothing else is there.
 
 use crate::data::Data;
 
@@ -22,12 +22,12 @@ fn readable(table: Data) -> bool {
     matches!(table.u16(0), Some(0 | 4 | 6 | 12 | 13))
 }
 
-/// How well a (platform, encoding) pair covers Unicode, best first, or `None` when not Unicode.
-fn rank(platform: u16, encoding: u16) -> Option<u8> {
+/// How good a (platform, encoding) pair is, higher better, or `None` when it is not Unicode.
+fn kind(platform: u16, encoding: u16) -> Option<u8> {
     match (platform, encoding) {
-        (3, 10) | (0, 4 | 6) => Some(0),
-        (3, 1) | (0, 0..=3) => Some(1),
-        (3, 0) => Some(2),
+        (3, 0) => Some(3),
+        (3, 10) | (0, 4 | 6) => Some(2),
+        (3, 1) | (2, _) | (0, 0..=3) => Some(1),
         _ => None,
     }
 }
@@ -35,14 +35,19 @@ fn rank(platform: u16, encoding: u16) -> Option<u8> {
 impl<'a> Cmap<'a> {
     /// The best subtable of the `cmap` table `data`, which starts `base` bytes into the file.
     pub(crate) fn new(data: Data<'a>, base: usize) -> Option<Self> {
+        Self::best(data, base, true).or_else(|| Self::best(data, base, false))
+    }
+
+    /// The best subtable in formats 4, 12 and 13, or with `modern` off in formats 0 and 6.
+    fn best(data: Data<'a>, base: usize, modern: bool) -> Option<Self> {
         let count = data.u16_usize(2)?;
         let mut best: Option<(u8, Self)> = None;
-        for i in 0..count {
+        for i in (0..count).rev() {
             let at = 4 + i * 8;
             let (Some(platform), Some(encoding)) = (data.u16(at), data.u16(at + 2)) else {
-                break;
+                continue;
             };
-            let Some(rank) = rank(platform, encoding) else {
+            let Some(kind) = kind(platform, encoding) else {
                 continue;
             };
             let Some((offset, table)) = data
@@ -51,10 +56,15 @@ impl<'a> Cmap<'a> {
             else {
                 continue;
             };
-            if readable(table) && best.is_none_or(|(r, _)| rank < r) {
-                let symbol = platform == 3 && encoding == 0;
+            let format_fits = match table.u16(0) {
+                Some(4 | 12 | 13) => modern,
+                Some(0 | 6) => !modern,
+                _ => false,
+            };
+            if format_fits && best.is_none_or(|(k, _)| kind > k) {
+                let symbol = kind == 3;
                 best = Some((
-                    rank,
+                    kind,
                     Self {
                         table,
                         offset,
@@ -191,35 +201,65 @@ impl<'a> Cmap<'a> {
 #[cfg(test)]
 mod tests {
     use super::Cmap;
+    use crate::Data;
     use crate::{Font, samples};
     use skrifa::MetadataProvider;
+    use std::vec::Vec;
 
-    /// Every scalar value maps as skrifa maps it.
-    fn same_as_skrifa(bytes: &[u8], index: u32) -> usize {
-        let ours = Font::from_index(bytes, index)
-            .expect("face")
-            .cmap()
-            .expect("cmap");
+    /// Every scalar value maps as skrifa maps it. A face skrifa can't map is skipped: ours may
+    /// still read its format 0 or 6 map.
+    fn same_as_skrifa(name: &str, bytes: &[u8], index: u32) {
         let theirs = skrifa::FontRef::from_index(bytes, index)
             .expect("face")
             .charmap();
+        if !theirs.has_map() {
+            return;
+        }
+        let ours = Font::from_index(bytes, index)
+            .expect("face")
+            .cmap()
+            .unwrap_or_else(|| panic!("{name} {index}: no cmap here, skrifa has one"));
+        assert_eq!(
+            ours.is_symbol(),
+            theirs.is_symbol(),
+            "{name} {index} symbol"
+        );
         let kept = Cmap::at(bytes, ours.offset(), ours.is_symbol()).expect("kept subtable");
-        let mut mapped = 0;
-        // The whole BMP, then every character skrifa maps past it.
+        // the whole BMP, then every character skrifa maps past it
         let past_bmp = theirs.mappings().map(|(c, _)| c).filter(|&c| c > 0xffff);
         for ch in (0..=0xffff).chain(past_bmp).filter_map(char::from_u32) {
             let want = theirs.map(ch).map(|g| g.to_u32()).filter(|&g| g != 0);
-            assert_eq!(ours.map(ch).map(u32::from), want, "U+{:04X}", u32::from(ch));
+            let got = ours.map(ch).map(u32::from);
+            assert_eq!(got, want, "{name} {index} U+{:04X}", u32::from(ch));
             assert_eq!(kept.map(ch), ours.map(ch));
-            mapped += usize::from(want.is_some());
         }
-        mapped
+    }
+
+    /// A cmap with a (0, 3) format 6 map of ASCII, then a (3, 1) format 4 map of U+0080 alone.
+    fn ascii_then_bmp() -> Vec<u8> {
+        let words = |w: &[u16]| w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<_>>();
+        let mut six = words(&[6, 10 + 2 * 95, 0, 0x20, 95]);
+        six.extend((1..=95u16).flat_map(u16::to_be_bytes));
+        let four = words(&[
+            4, 32, 0, 4, 4, 1, 0, 0x80, 0xffff, 0, 0x80, 0xffff, 1, 1, 0, 0,
+        ]);
+        let second = u16::try_from(20 + six.len()).expect("small");
+        let mut cmap = words(&[0, 2, 0, 3, 0, 20, 3, 1, 0, second]);
+        cmap.extend(six);
+        cmap.extend(four);
+        cmap
+    }
+
+    #[test]
+    fn a_format_4_map_beats_an_earlier_format_6_one() {
+        let bytes = ascii_then_bmp();
+        let cmap = Cmap::new(Data::new(&bytes), 0).expect("a map");
+        assert_eq!(cmap.map('\u{80}'), Some(129));
+        assert_eq!(cmap.map('A'), None, "the ASCII map is not used");
     }
 
     #[test]
     fn every_sample_maps_like_skrifa() {
-        samples::each_face(|name, bytes, index| {
-            assert!(same_as_skrifa(bytes, index) > 0, "{name} face {index}");
-        });
+        samples::each_face(same_as_skrifa);
     }
 }
