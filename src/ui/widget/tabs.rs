@@ -10,7 +10,7 @@ use crate::ui::MenuItem;
 use crate::ui::accessibility::Role;
 use crate::ui::component::{FocusRing, StateColors};
 use crate::ui::frame::{Eased, Response, Ui};
-use crate::ui::paint::{Component, Label, Surface, TextSize};
+use crate::ui::paint::{Component, Label, Mark, MarkShape, Surface, TextSize};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
 use crate::window::KeyCode;
@@ -28,6 +28,8 @@ const SCROLL: Channel = Channel::Custom(0x7AB0);
 const ANCHOR: Channel = Channel::Custom(0x7AB1);
 const SEEN: Channel = Channel::Custom(0x7AB2);
 const MORE_LABEL: &str = "More";
+/// Side of the More button's drop-down mark.
+const MORE_MARK: f32 = 8.0;
 /// Logical pixels a pointer must move before a press on a tab scrolls the row.
 const DRAG_SLOP: f32 = 6.0;
 /// Width of each edge zone that scrolls the row one step.
@@ -125,6 +127,8 @@ pub struct TabBarParts<'v> {
     pub rule: Rect,
     /// The More button, under [`TabOverflow::Menu`] while tabs are behind it.
     pub more: Option<Tab<'v>>,
+    /// The More button's drop-down mark, when it has one.
+    pub more_mark: Option<Rect>,
     /// The zones at the left and right edge that step a scrolled row, when it can go that way.
     pub edges: [Option<Rect>; 2],
     /// Whether tabs take input; the default look fades when not.
@@ -147,6 +151,8 @@ pub struct TabBar<'v> {
     style: Option<TabStyle>,
     enabled: bool,
     overflow: TabOverflow,
+    more_label: &'v str,
+    more_mark: bool,
 }
 
 impl<'v> TabBar<'v> {
@@ -158,6 +164,8 @@ impl<'v> TabBar<'v> {
             style: None,
             enabled: true,
             overflow: TabOverflow::default(),
+            more_label: MORE_LABEL,
+            more_mark: false,
         }
     }
 
@@ -179,6 +187,20 @@ impl<'v> TabBar<'v> {
     #[must_use]
     pub fn overflow(mut self, overflow: TabOverflow) -> Self {
         self.overflow = overflow;
+        self
+    }
+
+    /// The More button's label, "More" by default.
+    #[must_use]
+    pub fn more_label(mut self, label: &'v str) -> Self {
+        self.more_label = label;
+        self
+    }
+
+    /// Whether the More button draws a drop-down mark after its label.
+    #[must_use]
+    pub fn more_mark(mut self, mark: bool) -> Self {
+        self.more_mark = mark;
         self
     }
 
@@ -217,10 +239,16 @@ impl<'v> TabBar<'v> {
                     + style.padding * 2.0
             })
             .collect();
-        let more_w = Label::new(MORE_LABEL, style.text)
+        let mark_w = if self.more_mark {
+            MORE_MARK + style.padding * 0.5
+        } else {
+            0.0
+        };
+        let more_w = Label::new(self.more_label, style.text)
             .size(style.text_size)
             .width(ui)
-            + style.padding * 2.0;
+            + style.padding * 2.0
+            + mark_w;
         let mut response = Response {
             rect,
             ..Response::default()
@@ -277,12 +305,28 @@ impl<'v> TabBar<'v> {
         }
 
         let mut more = None;
+        let mut more_mark = None;
         if strip.more {
             let at = Rect::new(rect.right() - more_w, rect.y, more_w, rect.height);
-            let shown = more_button(ui, id, at, self.enabled, self.labels, &strip);
+            let shown = more_button(
+                ui,
+                id,
+                at,
+                self.enabled,
+                self.more_label,
+                self.labels,
+                &strip,
+            );
             response.hovered |= shown.1.hovered;
             response.focused |= shown.1.focused;
             more = Some(shown.0);
+            let mark = Rect::new(
+                at.right() - style.padding - MORE_MARK,
+                at.y + (at.height - MORE_MARK) / 2.0,
+                MORE_MARK,
+                MORE_MARK,
+            );
+            more_mark = self.more_mark.then_some(mark);
         }
         if let Some(i) = ui
             .menu_picked_tag(id)
@@ -332,6 +376,7 @@ impl<'v> TabBar<'v> {
                 line,
                 rule: Rect::new(rect.x, rect.bottom() - 1.0, rect.width, 1.0),
                 more,
+                more_mark,
                 edges,
                 enabled: self.enabled,
                 style,
@@ -469,11 +514,12 @@ fn more_button<'v, Id: WidgetId>(
     id: Id,
     at: Rect,
     enabled: bool,
+    label: &'v str,
     labels: &[&'v str],
     strip: &Strip,
 ) -> (Tab<'v>, Interaction) {
     let input = ui.interact(id, MORE_PART, at, Sense::Click, enabled);
-    ui.accessible_description(id, MORE_PART, Role::Button, MORE_LABEL, None);
+    ui.accessible_description(id, MORE_PART, Role::Button, label, None);
     if input.clicked {
         let items: Vec<MenuItem<'v>> = labels
             .iter()
@@ -488,7 +534,7 @@ fn more_button<'v, Id: WidgetId>(
     }
     let state = ui.eased(id, MORE_PART, input);
     let tab = Tab {
-        label: MORE_LABEL,
+        label,
         rect: at,
         state,
         picked: f32::from(u8::from(ui.menu_open(id))),
@@ -585,7 +631,7 @@ impl Look<TabBarParts<'_>> {
     /// tab that is not shown.
     pub fn paint_tab<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, i: usize) -> AureaResult<()> {
         match self.parts.tabs.get(i) {
-            Some(tab) if tab.rect.width > 0.0 => self.paint_face(ui, tab),
+            Some(tab) if tab.rect.width > 0.0 => self.paint_face(ui, tab, None),
             _ => Ok(()),
         }
     }
@@ -593,7 +639,7 @@ impl Look<TabBarParts<'_>> {
     /// The More button, when tabs are behind it.
     pub fn paint_more<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         match &self.parts.more {
-            Some(tab) => self.paint_face(ui, tab),
+            Some(tab) => self.paint_face(ui, tab, self.parts.more_mark),
             None => Ok(()),
         }
     }
@@ -633,7 +679,13 @@ impl Look<TabBarParts<'_>> {
         Ok(())
     }
 
-    fn paint_face<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, tab: &Tab<'_>) -> AureaResult<()> {
+    /// A tab's face and label. With a `mark`, the label is centred left of it and the mark is drawn.
+    fn paint_face<Id: WidgetId>(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        tab: &Tab<'_>,
+        mark: Option<Rect>,
+    ) -> AureaResult<()> {
         let style = &self.parts.style;
         let face = Rect::new(
             tab.rect.x,
@@ -649,10 +701,18 @@ impl Look<TabBarParts<'_>> {
             .text
             .mix(style.picked_text, tab.picked)
             .fade(tab.state.enabled);
+        let label = match mark {
+            Some(mark) => Rect::new(tab.rect.x, tab.rect.y, mark.x - tab.rect.x, tab.rect.height),
+            None => tab.rect,
+        };
         Label::new(tab.label, color)
             .size(style.text_size)
             .centered()
-            .paint(ui, tab.rect)
+            .paint(ui, label)?;
+        match mark {
+            Some(mark) => Mark::new(MarkShape::ChevronDown, color).paint(ui, mark),
+            None => Ok(()),
+        }
     }
 }
 
@@ -1075,6 +1135,36 @@ mod tests {
         rig.click(more.x + more.width / 2.0, 18.0);
         let d = draw(&mut rig, &mut picked, TabOverflow::Menu);
         assert!(d.menu, "the menu opened");
+    }
+
+    #[test]
+    fn the_more_button_takes_the_apps_label_and_an_optional_mark() {
+        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut picked = 0;
+        let plain = rig.frame(|ui| {
+            TabBar::new(&LONG, &mut picked)
+                .overflow(TabOverflow::Menu)
+                .look(ui, 1, BAR)
+                .parts
+        });
+        assert_eq!(plain.more.map(|t| t.label), Some("More"));
+        assert_eq!(plain.more_mark, None);
+        let marked = rig.frame(|ui| {
+            TabBar::new(&LONG, &mut picked)
+                .overflow(TabOverflow::Menu)
+                .more_label("Mehr")
+                .more_mark(true)
+                .look(ui, 1, BAR)
+                .parts
+        });
+        let more = marked.more.expect("more");
+        assert_eq!(more.label, "Mehr");
+        let mark = marked.more_mark.expect("mark");
+        assert!(
+            mark.x > more.rect.x && mark.right() <= more.rect.right(),
+            "inside the button"
+        );
+        assert_eq!(mark.width, MORE_MARK);
     }
 
     #[test]
