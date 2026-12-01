@@ -2,6 +2,7 @@
 
 pub mod cmap;
 pub mod fvar;
+pub mod glyf;
 pub mod head;
 pub mod hhea;
 pub mod hmtx;

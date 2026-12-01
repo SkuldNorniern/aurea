@@ -11,6 +11,7 @@ mod attributes;
 mod data;
 mod font;
 mod metrics;
+mod outline;
 #[cfg(test)]
 mod samples;
 pub mod table;
@@ -19,3 +20,4 @@ pub use attributes::{Attributes, Style};
 pub use data::Data;
 pub use font::{Error, Font, Tag};
 pub use metrics::{Decoration, Metrics};
+pub use outline::{OutlineError, Pen};

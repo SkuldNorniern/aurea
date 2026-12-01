@@ -4,8 +4,8 @@ use core::{error, fmt};
 
 use crate::data::Data;
 use crate::table::{
-    cmap::Cmap, fvar::Fvar, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name, os2::Os2,
-    post::Post,
+    cmap::Cmap, fvar::Fvar, glyf::Glyf, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name,
+    os2::Os2, post::Post,
 };
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
@@ -149,6 +149,18 @@ impl<'a> Font<'a> {
     /// The face's names.
     pub fn name(&self) -> Option<Name<'a>> {
         self.table(*b"name").and_then(Name::new)
+    }
+
+    /// TrueType outlines, when the face has them.
+    pub fn glyf(&self) -> Option<Glyf<'a>> {
+        let long = self.head()?.long_offsets();
+        let count = self.maxp()?.glyph_count();
+        Some(Glyf::new(
+            self.table(*b"loca")?,
+            self.table(*b"glyf")?,
+            long,
+            count,
+        ))
     }
 
     /// The best character map for Unicode text.
