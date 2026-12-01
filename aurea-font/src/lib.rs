@@ -20,4 +20,4 @@ pub use attributes::{Attributes, Style};
 pub use data::Data;
 pub use font::{Error, Font, Tag};
 pub use metrics::{Decoration, Metrics};
-pub use outline::{OutlineError, Pen};
+pub use outline::{OutlineError, Outlines, Pen};

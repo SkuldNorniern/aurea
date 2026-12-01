@@ -32,6 +32,11 @@ impl<'a> Glyf<'a> {
         }
     }
 
+    /// How many glyphs the face has.
+    pub fn glyph_count(&self) -> u16 {
+        self.count
+    }
+
     /// The record of `glyph`: `Ok(None)` for a glyph with no outline, such as a space; `Err` when
     /// the record is out of range or malformed.
     pub fn glyph(&self, glyph: u16) -> Result<Option<Glyph<'a>>, Malformed> {
@@ -103,44 +108,18 @@ pub struct Simple<'a> {
     contours: usize,
     points: usize,
     flags: usize,
-    xs: usize,
-    ys: usize,
 }
 
 impl<'a> Simple<'a> {
     fn new(data: Data<'a>, contours: usize) -> Result<Self, Malformed> {
         let ends = 10;
         let last = data.u16_usize(ends + (contours - 1) * 2).ok_or(Malformed)?;
-        let points = last + 1;
         let instructions = data.u16_usize(ends + contours * 2).ok_or(Malformed)?;
-        let flags = ends + contours * 2 + 2 + instructions;
-        // One pass over the flags finds where the x and y arrays start.
-        let (mut at, mut seen, mut x_len) = (flags, 0, 0);
-        while seen < points {
-            let flag = data.u8(at).ok_or(Malformed)?;
-            at += 1;
-            let mut times = 1;
-            if flag & REPEAT != 0 {
-                times += usize::from(data.u8(at).ok_or(Malformed)?);
-                at += 1;
-            }
-            let size = if flag & X_SHORT != 0 {
-                1
-            } else if flag & X_SAME_OR_POSITIVE != 0 {
-                0
-            } else {
-                2
-            };
-            x_len += size * times.min(points - seen);
-            seen += times;
-        }
         Ok(Self {
             data,
             contours,
-            points,
-            flags,
-            xs: at,
-            ys: at + x_len,
+            points: last + 1,
+            flags: ends + contours * 2 + 2 + instructions,
         })
     }
 
@@ -159,19 +138,52 @@ impl<'a> Simple<'a> {
         self.data.u16_usize(10 + contour * 2)
     }
 
-    /// Every point in order.
+    /// Every point in order. A record cut short yields fewer than [`Simple::point_count`].
     pub fn points(&self) -> Points<'a> {
+        let bytes = self.data.bytes();
+        let arrays = self.coordinates().and_then(|(xs, ys)| {
+            Some((
+                bytes.get(self.flags..xs)?,
+                bytes.get(xs..ys)?,
+                bytes.get(ys..)?,
+            ))
+        });
+        let (flags, xs, ys) = arrays.unwrap_or_default();
         Points {
-            data: self.data,
-            left: self.points,
-            flags: self.flags,
-            xs: self.xs,
-            ys: self.ys,
+            left: if arrays.is_some() { self.points } else { 0 },
+            flags,
+            xs,
+            ys,
             flag: 0,
             repeat: 0,
             x: 0,
             y: 0,
         }
+    }
+
+    /// Where the x and y arrays start, found by one pass over the flags.
+    fn coordinates(&self) -> Option<(usize, usize)> {
+        let data = self.data;
+        let (mut at, mut seen, mut x_len) = (self.flags, 0, 0);
+        while seen < self.points {
+            let flag = data.u8(at)?;
+            at += 1;
+            let mut times = 1;
+            if flag & REPEAT != 0 {
+                times += usize::from(data.u8(at)?);
+                at += 1;
+            }
+            let size = if flag & X_SHORT != 0 {
+                1
+            } else if flag & X_SAME_OR_POSITIVE != 0 {
+                0
+            } else {
+                2
+            };
+            x_len += size * times.min(self.points - seen);
+            seen += times;
+        }
+        Some((at, at + x_len))
     }
 }
 
@@ -189,11 +201,10 @@ pub struct Point {
 /// The points of a simple glyph, read as they are needed.
 #[derive(Clone, Copy, Debug)]
 pub struct Points<'a> {
-    data: Data<'a>,
     left: usize,
-    flags: usize,
-    xs: usize,
-    ys: usize,
+    flags: &'a [u8],
+    xs: &'a [u8],
+    ys: &'a [u8],
     flag: u8,
     repeat: u8,
     x: i32,
@@ -206,20 +217,26 @@ impl Points<'_> {
         let mut ahead = *self;
         ahead.nth(n)
     }
+}
 
-    fn delta(&mut self, short: u8, same: u8, x_axis: bool) -> Option<i32> {
-        let at = if x_axis { &mut self.xs } else { &mut self.ys };
-        if self.flag & short != 0 {
-            let v = i32::from(self.data.u8(*at)?);
-            *at += 1;
-            Some(if self.flag & same != 0 { v } else { -v })
-        } else if self.flag & same != 0 {
-            Some(0)
-        } else {
-            let v = i32::from(self.data.i16(*at)?);
-            *at += 2;
-            Some(v)
-        }
+/// Takes the first byte of `bytes`.
+fn take_u8(bytes: &mut &[u8]) -> Option<u8> {
+    let (&first, rest) = bytes.split_first()?;
+    *bytes = rest;
+    Some(first)
+}
+
+/// One coordinate's change: a byte with its sign in the flag, none, or a signed word.
+fn delta(bytes: &mut &[u8], flag: u8, short: u8, same_or_positive: u8) -> Option<i32> {
+    if flag & short != 0 {
+        let v = i32::from(take_u8(bytes)?);
+        Some(if flag & same_or_positive != 0 { v } else { -v })
+    } else if flag & same_or_positive != 0 {
+        Some(0)
+    } else {
+        let (word, rest) = bytes.split_first_chunk::<2>()?;
+        *bytes = rest;
+        Some(i32::from(i16::from_be_bytes(*word)))
     }
 }
 
@@ -234,15 +251,13 @@ impl Iterator for Points<'_> {
         if self.repeat > 0 {
             self.repeat -= 1;
         } else {
-            self.flag = self.data.u8(self.flags)?;
-            self.flags += 1;
+            self.flag = take_u8(&mut self.flags)?;
             if self.flag & REPEAT != 0 {
-                self.repeat = self.data.u8(self.flags)?;
-                self.flags += 1;
+                self.repeat = take_u8(&mut self.flags)?;
             }
         }
-        self.x += self.delta(X_SHORT, X_SAME_OR_POSITIVE, true)?;
-        self.y += self.delta(Y_SHORT, Y_SAME_OR_POSITIVE, false)?;
+        self.x += delta(&mut self.xs, self.flag, X_SHORT, X_SAME_OR_POSITIVE)?;
+        self.y += delta(&mut self.ys, self.flag, Y_SHORT, Y_SAME_OR_POSITIVE)?;
         Some(Point {
             x: self.x,
             y: self.y,

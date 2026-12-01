@@ -36,14 +36,25 @@ const MAX_DEPTH: u8 = 16;
 
 /// A 2x3 affine transform in design units: x' = a·x + c·y + e, y' = b·x + d·y + f.
 #[derive(Clone, Copy, Debug)]
-struct Affine([f32; 6]);
+struct Affine {
+    m: [f32; 6],
+    /// Whether it only moves, decided once rather than per point.
+    moves_only: bool,
+}
 
 impl Affine {
+    fn new(m: [f32; 6]) -> Self {
+        Self {
+            m,
+            moves_only: [m[0], m[1], m[2], m[3]] == [1.0, 0.0, 0.0, 1.0],
+        }
+    }
+
     /// Places a point: through the matrix, rounded to whole design units when the matrix is not
     /// the identity (as FreeType does, so components meet exactly), then moved.
     fn place(&self, x: f32, y: f32) -> (f32, f32) {
-        let [a, b, c, d, e, f] = self.0;
-        if [a, b, c, d] == [1.0, 0.0, 0.0, 1.0] {
+        let [a, b, c, d, e, f] = self.m;
+        if self.moves_only {
             return (x + e, y + f);
         }
         // Each product rounds on its own, as FreeType's fixed-point multiply does.
@@ -71,29 +82,53 @@ impl Chain<'_> {
     }
 }
 
+/// A face's outlines with the tables they need found once, for drawing many glyphs.
+#[derive(Clone, Copy, Debug)]
+pub struct Outlines<'a> {
+    glyf: Glyf<'a>,
+    hmtx: Option<Hmtx<'a>>,
+    units_per_em: u16,
+}
+
 impl<'a> Font<'a> {
+    /// The face's outlines, when it has outlines this crate reads.
+    pub fn outlines(&self) -> Option<Outlines<'a>> {
+        Some(Outlines {
+            glyf: self.glyf()?,
+            hmtx: self.hmtx(),
+            units_per_em: self.head()?.units_per_em(),
+        })
+    }
+
+    /// Draws `glyph` at `size` pixels per em into `pen`, unhinted; see [`Outlines::draw`].
+    pub fn draw(&self, glyph: u16, size: f32, pen: &mut impl Pen) -> Result<(), OutlineError> {
+        self.outlines()
+            .ok_or(OutlineError::NoOutlines)?
+            .draw(glyph, size, pen)
+    }
+}
+
+impl Outlines<'_> {
     /// Draws `glyph` at `size` pixels per em into `pen`, unhinted. A glyph with no outline, such
     /// as a space, draws nothing and is `Ok`.
     pub fn draw(&self, glyph: u16, size: f32, pen: &mut impl Pen) -> Result<(), OutlineError> {
-        let glyf = self.glyf().ok_or(OutlineError::NoOutlines)?;
-        if glyph >= self.maxp().map_or(0, |m| m.glyph_count()) {
+        if glyph >= self.glyf.glyph_count() {
             return Err(OutlineError::NoGlyph);
         }
-        let units = self.head().map_or(0, |h| h.units_per_em());
-        let scale = if units == 0 {
+        let scale = if self.units_per_em == 0 {
             0.0
         } else {
-            size / f32::from(units)
+            size / f32::from(self.units_per_em)
         };
-        let shift = match self.hmtx() {
-            Some(hmtx) => -phantom_x(&glyf, &hmtx, glyph, 0)?,
+        let shift = match &self.hmtx {
+            Some(hmtx) => -phantom_x(&self.glyf, hmtx, glyph, 0)?,
             None => 0.0,
         };
         let origin = Chain {
-            local: Affine([1.0, 0.0, 0.0, 1.0, shift, 0.0]),
+            local: Affine::new([1.0, 0.0, 0.0, 1.0, shift, 0.0]),
             outer: None,
         };
-        draw_glyph(&glyf, glyph, Some(&origin), scale, 0, pen)
+        draw_glyph(&self.glyf, glyph, Some(&origin), scale, 0, pen)
     }
 }
 
@@ -112,48 +147,41 @@ fn draw_glyph(
         None => Ok(()),
         Some(Glyph::Simple(simple)) => draw_simple(&simple, chain, scale, pen),
         Some(Glyph::Composite(components)) => {
-            let mut before = 0;
             for (i, component) in components.enumerate() {
-                let local = placement(glyf, glyph, i, &component, before, depth)?;
+                let local = placement(glyf, glyph, i, &component, depth)?;
                 let inner = Chain {
                     local,
                     outer: chain,
                 };
                 draw_glyph(glyf, component.glyph, Some(&inner), scale, depth + 1, pen)?;
-                before += point_count(glyf, component.glyph, depth + 1)?;
             }
             Ok(())
         }
     }
 }
 
-/// Where component `index` of `parent` goes: its matrix and offset. `before` counts the points
-/// of the components ahead of it, which an anchor may name.
+/// Where component `index` of `parent` goes: its matrix and offset. An anchor may name only a
+/// point of the components ahead of it.
 fn placement(
     glyf: &Glyf,
     parent: u16,
     index: usize,
     component: &Component,
-    before: usize,
     depth: u8,
 ) -> Result<Affine, OutlineError> {
     let [xx, yx, xy, yy] = component.matrix;
-    let matrix = Affine([xx, yx, xy, yy, 0.0, 0.0]);
+    let matrix = Affine::new([xx, yx, xy, yy, 0.0, 0.0]);
     let (dx, dy) = match component.placement {
         Placement::Offset(dx, dy) if component.scaled_offset => matrix.place(dx, dy),
         Placement::Offset(dx, dy) => (dx, dy),
         Placement::Anchor(ours, theirs) => {
-            let ours = usize::from(ours);
-            if ours >= before {
-                return Err(OutlineError::Malformed);
-            }
-            let (px, py) = point(glyf, parent, ours, Some(index), depth)?;
+            let (px, py) = point(glyf, parent, usize::from(ours), Some(index), depth)?;
             let (cx, cy) = point(glyf, component.glyph, usize::from(theirs), None, depth + 1)?;
             let (cx, cy) = matrix.place(cx, cy);
             (px - cx, py - cy)
         }
     };
-    Ok(Affine([xx, yx, xy, yy, dx, dy]))
+    Ok(Affine::new([xx, yx, xy, yy, dx, dy]))
 }
 
 /// Where `glyph`'s origin is in its own design units: its x min less its side bearing, the left
@@ -217,7 +245,7 @@ fn point(
                 }
                 let count = point_count(glyf, component.glyph, depth + 1)?;
                 if n < before + count {
-                    let local = placement(glyf, glyph, i, &component, before, depth)?;
+                    let local = placement(glyf, glyph, i, &component, depth)?;
                     let (x, y) = point(glyf, component.glyph, n - before, None, depth + 1)?;
                     return Ok(local.place(x, y));
                 }
@@ -252,29 +280,33 @@ fn draw_simple(
             return Err(OutlineError::Malformed);
         }
         let len = end - start + 1;
-        let mut walker = points;
-        let first = walker.next().ok_or(OutlineError::Malformed)?;
-        let last = points.nth_copy(len - 1).ok_or(OutlineError::Malformed)?;
         let at = |p: Point| {
             let (x, y) = (to_f32(p.x), to_f32(p.y));
             let (x, y) = chain.map_or((x, y), |c| c.place(x, y));
             (x * scale, y * scale)
         };
         let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        // Where the contour starts, and the points walked after it: the rest after an on-curve
-        // first point; all but the last when the last is the start; all of them otherwise.
-        let (origin, walk) = if first.on_curve {
-            (at(first), len - 1)
-        } else if last.on_curve {
-            walker = points;
-            (at(last), len - 1)
+        // Where the contour starts, the points walked after it, and whether the last is left
+        // over: the rest after an on-curve first point; all but the last when the last is the
+        // start; all of them otherwise. Only an off-curve start reads ahead for the last point.
+        let mut walker = points;
+        let first = walker.next().ok_or(OutlineError::Malformed)?;
+        let (origin, walk, last_left) = if first.on_curve {
+            (at(first), len - 1, false)
         } else {
+            let last = points.nth_copy(len - 1).ok_or(OutlineError::Malformed)?;
             walker = points;
-            (mid(at(last), at(first)), len)
+            if last.on_curve {
+                (at(last), len - 1, true)
+            } else {
+                (mid(at(last), at(first)), len, false)
+            }
         };
         pen.move_to(origin.0, origin.1);
         let mut control: Option<(f32, f32)> = None;
-        for p in walker.take(walk) {
+        let mut walked = 0;
+        for p in walker.by_ref().take(walk) {
+            walked += 1;
             let q = at(p);
             match (p.on_curve, control) {
                 (true, Some(c)) => {
@@ -295,9 +327,10 @@ fn draw_simple(
             pen.quad_to(c.0, c.1, origin.0, origin.1);
         }
         pen.close();
-        if points.nth(len - 1).is_none() {
+        if walked < walk || (last_left && walker.next().is_none()) {
             return Err(OutlineError::Malformed);
         }
+        points = walker;
         start = end + 1;
     }
     Ok(())
