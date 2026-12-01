@@ -50,9 +50,10 @@ impl Font<'_> {
             (Some(os2), _) if os2.use_typo_metrics() => os2.typo(),
             (_, Some(line)) if line[0] != 0 || line[1] != 0 => line,
             (Some(os2), _) if os2.typo()[..2] != [0, 0] => os2.typo(),
-            (Some(os2), _) => {
+            // the hhea line gap stays, as in FreeType
+            (Some(os2), line) => {
                 let [up, down] = os2.win().map(|v| i16::try_from(v).unwrap_or(i16::MAX));
-                [up, -down, 0]
+                [up, -down, line.map_or(0, |l| l[2])]
             }
             (None, line) => line.unwrap_or_default(),
         };
@@ -93,6 +94,7 @@ mod tests {
     use skrifa::instance::{LocationRef, Size};
     use skrifa::metrics::Decoration as SkrifaDecoration;
     use skrifa::{FontRef, GlyphId, MetadataProvider};
+    use std::format;
 
     const SIZES: [f32; 3] = [12.0, 16.0, 37.5];
 
@@ -105,9 +107,9 @@ mod tests {
         let a = ours.metrics(size);
         let b = theirs.metrics(Size::new(size), LocationRef::default());
         assert_eq!(a.units_per_em, b.units_per_em, "{name} units");
-        close(a.ascent, b.ascent, name);
-        close(a.descent, b.descent, name);
-        close(a.leading, b.leading, name);
+        close(a.ascent, b.ascent, &format!("{name} ascent"));
+        close(a.descent, b.descent, &format!("{name} descent"));
+        close(a.leading, b.leading, &format!("{name} leading"));
         assert_eq!(a.cap_height, b.cap_height, "{name} cap");
         assert_eq!(a.x_height, b.x_height, "{name} x");
         assert_eq!(a.is_monospace, b.is_monospace, "{name} mono");

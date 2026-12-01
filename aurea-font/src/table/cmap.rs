@@ -1,6 +1,6 @@
 //! `cmap`: characters to glyphs.
 //!
-//! A face has one or more subtables, each for a platform and encoding. [`Cmap::new`] picks like
+//! A face has one or more subtables, each for a platform and encoding. [`Font::cmap`](crate::Font::cmap) picks like
 //! FreeType and HarfBuzz: a symbol map first, then a full Unicode map, then a BMP one, the last
 //! record winning a tie. Formats 4, 12 and 13 count; 0 and 6 only when nothing else is there.
 
