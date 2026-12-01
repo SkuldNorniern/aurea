@@ -8,7 +8,7 @@
 
 use crate::Error;
 use crate::adler::Adler;
-use alloc::vec;
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 const LENGTH_BASE: [u16; 29] = [
@@ -75,14 +75,22 @@ impl Alphabet {
 
 /// Two level lookup. The first level is indexed by the next [`FIRST`] input bits; it is a fixed
 /// array, so that index needs no bounds check. Codes longer than [`FIRST`] bits link to a run of
-/// the second level.
+/// the second level. A stream makes its tables once and rebuilds them for each block.
 struct Table {
-    first: [u32; FIRST_SIZE],
+    first: Box<[u32; FIRST_SIZE]>,
     second: Vec<u32>,
 }
 
 impl Table {
-    fn new(lengths: &[u8], alphabet: Alphabet) -> Result<Self, Error> {
+    fn empty() -> Self {
+        Self {
+            first: Box::new([0; FIRST_SIZE]),
+            second: Vec::new(),
+        }
+    }
+
+    /// The table for code `lengths`, in place of what it held.
+    fn build(&mut self, lengths: &[u8], alphabet: Alphabet) -> Result<(), Error> {
         let mut count = [0u32; 16];
         for &length in lengths {
             count[usize::from(length)] += 1;
@@ -99,10 +107,9 @@ impl Table {
             }
         }
         let rest = longest.saturating_sub(FIRST);
-        let mut table = Self {
-            first: [0; FIRST_SIZE],
-            second: Vec::new(),
-        };
+        let table = self;
+        table.first.fill(0);
+        table.second.clear();
         for (symbol, &length) in lengths.iter().enumerate() {
             if length == 0 {
                 continue;
@@ -133,7 +140,7 @@ impl Table {
                 table.second[start + index] = entry;
             }
         }
-        Ok(table)
+        Ok(())
     }
 }
 
@@ -257,6 +264,7 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
         count: 0,
     };
     let mut adler = Adler::default();
+    let (mut codes, mut literals, mut distances) = (Table::empty(), Table::empty(), Table::empty());
     loop {
         let last = bits.take(1)?;
         let block_start = out.at;
@@ -272,12 +280,12 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
                         _ => 8,
                     };
                 }
-                let literals = Table::new(&lengths, Alphabet::Lengths)?;
-                let distances = Table::new(&[5u8; 30], Alphabet::Distances)?;
+                literals.build(&lengths, Alphabet::Lengths)?;
+                distances.build(&[5u8; 30], Alphabet::Distances)?;
                 block(&mut bits, &literals, &distances, &mut out)?;
             }
             2 => {
-                let (literals, distances) = dynamic_tables(&mut bits)?;
+                dynamic_tables(&mut bits, &mut codes, &mut literals, &mut distances)?;
                 block(&mut bits, &literals, &distances, &mut out)?;
             }
             _ => return Err(Error::Damaged),
@@ -378,7 +386,13 @@ fn stored(bits: &mut Bits<'_>, out: &mut Output) -> Result<(), Error> {
     Ok(())
 }
 
-fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Table, Table), Error> {
+/// Reads a dynamic block's code lengths and builds its tables, `codes` for the lengths' own code.
+fn dynamic_tables(
+    bits: &mut Bits<'_>,
+    codes: &mut Table,
+    literals: &mut Table,
+    distances: &mut Table,
+) -> Result<(), Error> {
     let literal_count = bits.take(5)? as usize + 257;
     let distance_count = bits.take(5)? as usize + 1;
     let code_count = bits.take(4)? as usize + 4;
@@ -386,11 +400,14 @@ fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Table, Table), Error> {
     for &index in &ORDER[..code_count] {
         code_lengths[index] = bits.take(3)? as u8;
     }
-    let codes = Table::new(&code_lengths, Alphabet::Codes)?;
-    let mut lengths = vec![0u8; literal_count + distance_count];
+    codes.build(&code_lengths, Alphabet::Codes)?;
+    let mut all = [0u8; 286 + 32];
+    let lengths = all
+        .get_mut(..literal_count + distance_count)
+        .ok_or(Error::Damaged)?;
     let mut at = 0usize;
     while at < lengths.len() {
-        let symbol = bits.symbol(&codes)?;
+        let symbol = bits.symbol(codes)?;
         match symbol {
             0..=15 => {
                 lengths[at] = symbol as u8;
@@ -402,7 +419,7 @@ fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Table, Table), Error> {
                 }
                 let previous = lengths[at - 1];
                 let times = bits.take(2)? as usize + 3;
-                repeat(&mut lengths, &mut at, previous, times)?;
+                repeat(lengths, &mut at, previous, times)?;
             }
             17 | 18 => {
                 let times = if symbol == 17 {
@@ -410,15 +427,13 @@ fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Table, Table), Error> {
                 } else {
                     bits.take(7)? as usize + 11
                 };
-                repeat(&mut lengths, &mut at, 0, times)?;
+                repeat(lengths, &mut at, 0, times)?;
             }
             _ => return Err(Error::Damaged),
         }
     }
-    Ok((
-        Table::new(&lengths[..literal_count], Alphabet::Lengths)?,
-        Table::new(&lengths[literal_count..], Alphabet::Distances)?,
-    ))
+    literals.build(&lengths[..literal_count], Alphabet::Lengths)?;
+    distances.build(&lengths[literal_count..], Alphabet::Distances)
 }
 
 fn repeat(lengths: &mut [u8], at: &mut usize, value: u8, times: usize) -> Result<(), Error> {
