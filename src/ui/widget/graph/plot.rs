@@ -160,7 +160,11 @@ impl Graph {
         self.plot_area = area;
     }
 
-    pub(crate) fn mappings(&self) -> (Mapping, Mapping) {
+    /// The x and y mappings of the last frame: x from the plot area's left edge to its right,
+    /// y from its bottom edge up to its top. Each turns a value into a pixel with
+    /// [`Mapping::place`] and a pixel back with [`Mapping::value_at`]. Zero-sized before the
+    /// first frame.
+    pub fn mappings(&self) -> (Mapping, Mapping) {
         let area = self.plot_area;
         (
             Mapping::new(self.x.range(), self.x.scale, area.x, area.right()),
@@ -216,6 +220,21 @@ mod tests {
             "{x}, {y}"
         );
         assert_eq!(graph.value_at(Point::new(1.0, 1.0)), None, "in the margin");
+    }
+
+    #[test]
+    fn mappings_turn_values_into_pixels_and_back_under_the_plot_too() {
+        let mut graph = Graph::new()
+            .with_x(Axis::fixed(0.0, 10.0))
+            .with_y(Axis::fixed(0.0, 100.0));
+        graph.resolve(Rect::new(20.0, 10.0, 200.0, 100.0));
+        let (x_map, y_map) = graph.mappings();
+        assert_eq!(x_map.place(5.0).pixel(), Some(120.0));
+        assert_eq!(y_map.place(50.0).pixel(), Some(60.0));
+        assert_eq!(y_map.place(0.0).pixel(), Some(110.0), "y runs up");
+        assert_eq!(x_map.value_at(120.0), Some(5.0));
+        assert_eq!(y_map.value_at(115.0), Some(-5.0), "under the plot");
+        assert_eq!(graph.value_at(Point::new(120.0, 115.0)), None);
     }
 
     #[test]
