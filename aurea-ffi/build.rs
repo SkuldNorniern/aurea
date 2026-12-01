@@ -313,7 +313,10 @@ fn main() {
     if is_windows {
         add_sources(&mut build, &root, common_c);
         add_sources(&mut build, &root, windows_c);
-        build.define("_WIN32", None);
+        build
+            .define("_WIN32", None)
+            .define("_WIN32_WINNT", "0x0A00")
+            .define("WINVER", "0x0A00");
 
         link_windows_libs();
 
@@ -394,7 +397,13 @@ fn main() {
     // Without `widgets` no C++ source is left, and an empty archive cannot be made.
     if is_windows && windows_cpp.iter().any(|source| source_enabled(source)) {
         let mut cpp_build = Build::new();
-        cpp_build.cpp(true).include(&native).define("_WIN32", None);
+        cpp_build
+            .cpp(true)
+            .include(&native)
+            .define("_WIN32", None)
+            .define("_WIN32_WINNT", "0x0A00")
+            .define("WINVER", "0x0A00");
+        gnu_cpp_flags(&mut cpp_build, &target);
         define_features(&mut cpp_build);
         add_sources(&mut cpp_build, &root, windows_cpp);
         cpp_build.compile("native_gui_cpp");
@@ -445,6 +454,17 @@ fn main() {
         macos_headers,
         linux_headers,
     );
+}
+
+/// GNU builds of the C++ file: nothing in it throws or uses RTTI, and without these flags GCC links
+/// libstdc++, a DLL the program would then need beside it.
+fn gnu_cpp_flags(build: &mut Build, target: &str) {
+    if target.contains("windows-gnu") {
+        build
+            .flag_if_supported("-fno-exceptions")
+            .flag_if_supported("-fno-rtti")
+            .cpp_link_stdlib(None);
+    }
 }
 
 /// Windows system libraries. Only `ime` needs imm32 and only `dialog` needs comdlg32; OLE serves
