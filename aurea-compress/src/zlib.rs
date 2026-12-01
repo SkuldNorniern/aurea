@@ -7,6 +7,7 @@
 )]
 
 use crate::Error;
+use crate::adler::Adler;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -292,53 +293,6 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
     Ok(())
 }
 
-/// Adler-32 kept as the output grows.
-struct Adler {
-    a: u32,
-    b: u32,
-}
-
-impl Default for Adler {
-    fn default() -> Self {
-        Self { a: 1, b: 0 }
-    }
-}
-
-impl Adler {
-    const MOD: u32 = 65521;
-    const WEIGHTS: [u16; 16] = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
-
-    /// Sums run 5552 bytes between reductions, the most that can't overflow.
-    fn update(&mut self, bytes: &[u8]) {
-        let (mut a, mut b) = (self.a, self.b);
-        for chunk in bytes.chunks(5552) {
-            // 16 bytes at a time: b gains 16 a plus each byte weighted by how many sums it is in
-            let (groups, rest) = chunk.as_chunks::<16>();
-            for group in groups {
-                // a group's sums fit 16 bits, which SSE2 multiplies
-                let (mut sum, mut weighted) = (0u16, 0u16);
-                for (&byte, weight) in group.iter().zip(Self::WEIGHTS) {
-                    sum += u16::from(byte);
-                    weighted += weight * u16::from(byte);
-                }
-                b += 16 * a + u32::from(weighted);
-                a += u32::from(sum);
-            }
-            for &byte in rest {
-                a += u32::from(byte);
-                b += a;
-            }
-            a %= Self::MOD;
-            b %= Self::MOD;
-        }
-        (self.a, self.b) = (a, b);
-    }
-
-    fn value(&self) -> u32 {
-        self.b << 16 | self.a
-    }
-}
-
 /// The output, sized up front, and how much of it is written.
 struct Output<'a> {
     buf: &'a mut [u8],
@@ -370,7 +324,11 @@ impl Output<'_> {
         if distance == 0 || distance > at || length > self.buf.len() - at {
             return Err(Error::Damaged);
         }
-        if distance >= 16 && at + length + 16 <= self.buf.len() {
+        if distance >= length && length > 32 {
+            // no overlap and long: one move, at memmove's full width
+            self.buf
+                .copy_within(at - distance..at - distance + length, at);
+        } else if distance >= 16 && at + length + 16 <= self.buf.len() {
             // whole 16 byte chunks, the last may run past: what follows overwrites it
             let mut done = 0;
             while done < length {
@@ -499,7 +457,7 @@ fn block(
 
 #[cfg(test)]
 mod tests {
-    use super::{Adler, inflate};
+    use super::inflate;
     use crate::Error;
     use alloc::vec::Vec;
 
@@ -508,21 +466,6 @@ mod tests {
         0x78, 0xda, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x27, 0x75, 0x14, 0x12, 0x4b,
         0x8b, 0x52, 0x13, 0x15, 0x33, 0x28, 0x92, 0x06, 0x00, 0x37, 0x95, 0x21, 0x82,
     ];
-
-    #[test]
-    fn adler_matches_the_reference() {
-        let mut adler = Adler::default();
-        adler.update(b"Wiki");
-        adler.update(b"pedia");
-        assert_eq!(adler.value(), 0x11e6_0398);
-        let mut long = Adler::default();
-        long.update(&[0xff; 100_000]);
-        let mut slow = Adler::default();
-        for _ in 0..100_000 {
-            slow.update(&[0xff]);
-        }
-        assert_eq!(long.value(), slow.value());
-    }
 
     #[test]
     fn inflates_and_checks_the_checksum() {

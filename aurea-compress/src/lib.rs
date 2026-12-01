@@ -6,6 +6,7 @@
 
 extern crate alloc;
 
+mod adler;
 pub mod zlib;
 
 /// Why a stream did not decompress.
