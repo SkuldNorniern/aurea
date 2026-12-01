@@ -88,21 +88,17 @@ fn any_bpp(kind: u8, row: &mut [u8], above: &[u8], bpp: usize) {
     }
 }
 
-/// Picks without branches, so a pixel's channels go side by side in vector lanes.
+/// Picks with masks, no branches: on photos the pick is close to random, and a pixel's channels
+/// go side by side in vector lanes.
 fn paeth(left: u8, up: u8, corner: u8) -> u8 {
     let (a, b, c) = (i16::from(left), i16::from(up), i16::from(corner));
     let from_left = (b - c).abs();
     let from_up = (a - c).abs();
     let from_corner = (a + b - c - c).abs();
-    let use_left = from_left <= from_up && from_left <= from_corner;
-    let use_up = from_up <= from_corner;
-    if use_left {
-        left
-    } else if use_up {
-        up
-    } else {
-        corner
-    }
+    let use_left = u8::from(from_left <= from_up && from_left <= from_corner).wrapping_neg();
+    let use_up = u8::from(from_up <= from_corner).wrapping_neg();
+    let up_or_corner = (up & use_up) | (corner & !use_up);
+    (left & use_left) | (up_or_corner & !use_left)
 }
 
 #[cfg(test)]
