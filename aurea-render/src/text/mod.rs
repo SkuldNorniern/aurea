@@ -451,7 +451,8 @@ mod lru_tests {
         use super::{
             CacheKind, KINDS, Measured, Registered, Registry, TextCacheLimits, limit_registry,
         };
-        use std::sync::{Arc, Mutex, Weak};
+        use alloc::sync::{Arc, Weak};
+        use aurea_foundation::sync::Mutex;
 
         let glyphs = Arc::new(Mutex::new(LruCache::with_budget(512, 10_000)));
         let faces = Arc::new(Mutex::new(LruCache::with_budget(512, 10_000)));
@@ -505,7 +506,8 @@ mod lru_tests {
     #[test]
     fn trim_empties_registered_caches_and_keeps_counts() {
         use super::{CacheKind, KINDS, Measured, Registered, Registry, trim_registry};
-        use std::sync::{Arc, Mutex, Weak};
+        use alloc::sync::{Arc, Weak};
+        use aurea_foundation::sync::Mutex;
 
         // A registry of its own, so the shared caches other tests read stay as they are.
         let cache = Arc::new(Mutex::new(LruCache::with_budget(512, 1000)));

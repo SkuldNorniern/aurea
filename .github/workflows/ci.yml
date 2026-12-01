@@ -230,3 +230,8 @@ jobs:
 
       - name: Render without std
         run: cargo build -p aurea-render --no-default-features --features no-std-math --target ${{ matrix.target }}
+
+      # tests run on the host, once
+      - name: Tests without std
+        if: matrix.target == 'aarch64-unknown-none'
+        run: cargo test -p aurea-math -p aurea-raster -p aurea-image -p aurea-foundation -p aurea-animation -p aurea-runtime -p aurea-render --lib --no-default-features --features aurea-render/no-std-math

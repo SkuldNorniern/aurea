@@ -1515,6 +1515,7 @@ mod tests {
         assert!(CpuRasterizer::new(1, 1).gpu_cache_stats().is_none());
     }
 
+    #[cfg(feature = "std")] // times read zero without a clock
     #[test]
     #[allow(clippy::cognitive_complexity)] // Exercise the timer's complete frame lifecycle.
     fn frame_timers_are_opt_in_and_clear_on_skipped_and_failed_frames() {

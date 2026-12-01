@@ -1857,14 +1857,17 @@ mod scale_tests {
 #[cfg(test)]
 mod frame_counter_tests {
     use super::*;
-    use crate::cpu::CommandKind;
-    use crate::renderer::{FrameOutcome, Renderer};
+    use crate::renderer::Renderer;
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::Paint;
-    use core::time::Duration;
 
+    #[cfg(feature = "std")] // times read zero without a clock
     #[test]
     fn counted_frame_reports_hidden_rect_and_rect_time() {
+        use crate::cpu::CommandKind;
+        use crate::renderer::FrameOutcome;
+        use core::time::Duration;
+
         let mut r = CpuRasterizer::new(256, 256);
         r.set_counting(true);
         let paint = Paint::new();

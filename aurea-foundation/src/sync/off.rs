@@ -5,6 +5,7 @@
 #![allow(unsafe_code)]
 
 use core::cell::UnsafeCell;
+use core::fmt::{self, Debug, Formatter};
 use core::hint::spin_loop;
 use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut};
@@ -19,6 +20,12 @@ impl<T> PoisonError<T> {
     /// The guard the poisoned lock was holding.
     pub fn into_inner(self) -> T {
         self.guard
+    }
+}
+
+impl<T> Debug for PoisonError<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("PoisonError { .. }")
     }
 }
 

@@ -412,9 +412,12 @@ mod tests {
     use super::*;
     use crate::text::{KINDS, Measured, Registered, Registry, trim_registry};
     use crate::types::Font;
-    use std::env::temp_dir;
-    use std::fs::{create_dir_all, remove_dir_all, remove_file, write};
-    use std::process::id;
+    #[cfg(feature = "std")]
+    use std::{
+        env::temp_dir,
+        fs::{create_dir_all, remove_dir_all, remove_file, write},
+        process::id,
+    };
 
     fn variation(value: f32) -> FontVariation {
         FontVariation {
@@ -553,6 +556,7 @@ mod tests {
         assert!(r.has_glyph(face, 'A'));
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn a_fallback_that_fails_to_load_is_read_once() {
         let root = temp_dir().join(format!("aurea-broken-fallback-{}", id()));
