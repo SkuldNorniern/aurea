@@ -4,6 +4,8 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+use aurea_font::Font as OurFont;
+use aurea_font::table::cmap::Cmap;
 use harfrust::font::{Blob, NormalizedCoord, Variation};
 use harfrust::{Font, Tag};
 use skrifa::instance::{LocationRef, Size};
@@ -44,6 +46,8 @@ pub struct FaceData {
     bytes: FontBytes,
     index: u32,
     font: Font,
+    /// Where the face's character map is in `bytes`, and whether it is a symbol map.
+    cmap: Option<(usize, bool)>,
 }
 
 impl FaceData {
@@ -61,7 +65,16 @@ impl FaceData {
                 )
                 .build();
         }
-        Some(Self { bytes, index, font })
+        let cmap = OurFont::from_index((*bytes).as_ref(), index)
+            .ok()
+            .and_then(|f| f.cmap())
+            .map(|c| (c.offset(), c.is_symbol()));
+        Some(Self {
+            bytes,
+            index,
+            font,
+            cmap,
+        })
     }
 
     /// Where on its axes the face is, normalized; empty at the defaults.
@@ -111,10 +124,9 @@ impl FaceData {
 
     /// The face's glyph for `ch`, 0 when it has none.
     pub(crate) fn glyph_index(&self, ch: char) -> u16 {
-        SkrifaFont::from_index(self.bytes(), self.index)
-            .ok()
-            .and_then(|font| font.charmap().map(ch))
-            .and_then(|g| u16::try_from(g.to_u32()).ok())
+        self.cmap
+            .and_then(|(offset, symbol)| Cmap::at(self.bytes(), offset, symbol))
+            .and_then(|cmap| cmap.map(ch))
             .unwrap_or(0)
     }
 
