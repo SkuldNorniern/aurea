@@ -280,8 +280,14 @@ impl Registry {
     }
 }
 
-fn closest<'a>(faces: impl Iterator<Item = &'a Arc<Face>>, font: FontRef) -> Option<Arc<Face>> {
+/// The face nearest `font`'s style. Of faces equally near, the one registered last, so a font
+/// registered later stands in for one with the same names, as a later CSS `@font-face` does.
+fn closest<'a>(
+    faces: impl DoubleEndedIterator<Item = &'a Arc<Face>>,
+    font: FontRef,
+) -> Option<Arc<Face>> {
     faces
+        .rev()
         .min_by(|a, b| a.info.distance(font).total_cmp(&b.info.distance(font)))
         .cloned()
 }
@@ -418,6 +424,17 @@ mod tests {
         let info = &registry.faces[0].info;
         assert!(!info.full.is_empty());
         assert!(!info.symbol);
+    }
+
+    #[test]
+    fn a_font_registered_later_stands_in_for_one_named_the_same() {
+        let mut registry = Registry::default();
+        registry.add(&tuffy()).expect("first");
+        registry.add(&tuffy()).expect("second");
+        let found = registry
+            .find((&Font::new("Tuffy", 14.0)).into())
+            .expect("Tuffy");
+        assert_eq!(found.id, 1);
     }
 
     #[test]
