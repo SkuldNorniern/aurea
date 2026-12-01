@@ -62,7 +62,7 @@ impl<'a> Data<'a> {
     /// The `Fixed` 16.16 number at `offset`.
     pub fn fixed(self, offset: usize) -> Option<f32> {
         let bits = i32::from_be_bytes(self.array(offset)?);
-        // 16.16 has 32 bits; f32 keeps 24, plenty for axis values and angles.
+        // f32 keeps 24 of the 32 bits, enough for axis values and angles
         #[allow(clippy::cast_precision_loss)]
         let value = bits as f32;
         Some(value / 65536.0)

@@ -1,6 +1,6 @@
 //! `loca` and `glyf`: TrueType outlines.
 //!
-//! Points are read straight from the bytes as they are drawn; nothing is buffered.
+//! Points are read from the bytes while drawing, no buffers.
 
 use crate::data::Data;
 

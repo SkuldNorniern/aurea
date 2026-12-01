@@ -1,8 +1,7 @@
-//! OpenType font reading from `core` alone: the table directory of a font or collection, and the
-//! tables Aurea needs to map characters and size text. Reads the bytes in place; nothing is copied.
+//! OpenType font reading for Aurea. Reads the table directory of a font or collection and the
+//! tables needed to map characters, size text and draw outlines, straight from the bytes.
 //!
-//! Written from the OpenType specification. The `std` feature (default) links std; without it the
-//! crate is `no_std` and reads the same.
+//! Written from the OpenType spec. `std` is on by default, off it is `no_std` and works the same.
 
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![deny(unsafe_code)]

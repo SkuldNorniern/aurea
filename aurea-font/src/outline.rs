@@ -31,14 +31,14 @@ pub enum OutlineError {
     Malformed,
 }
 
-/// How deep components may nest. Real fonts use two or three levels.
+/// How deep components may nest. Real fonts use 2 or 3.
 const MAX_DEPTH: u8 = 16;
 
 /// A 2x3 affine transform in design units: x' = a·x + c·y + e, y' = b·x + d·y + f.
 #[derive(Clone, Copy, Debug)]
 struct Affine {
     m: [f32; 6],
-    /// Whether it only moves, decided once rather than per point.
+    /// Only moves, no matrix.
     moves_only: bool,
 }
 
@@ -50,14 +50,14 @@ impl Affine {
         }
     }
 
-    /// Places a point: through the matrix, rounded to whole design units when the matrix is not
-    /// the identity (as FreeType does, so components meet exactly), then moved.
+    /// Places a point. With a matrix the result rounds to whole design units like FreeType, so
+    /// components meet exactly.
     fn place(&self, x: f32, y: f32) -> (f32, f32) {
         let [a, b, c, d, e, f] = self.m;
         if self.moves_only {
             return (x + e, y + f);
         }
-        // Each product rounds on its own, as FreeType's fixed-point multiply does.
+        // each product rounds on its own, like FreeType's fixed point multiply
         (
             round(a * x) + round(c * y) + e,
             round(b * x) + round(d * y) + f,
@@ -256,7 +256,7 @@ fn point(
     }
 }
 
-/// Coordinates come from 16-bit deltas, so they sit well inside f32's exact range.
+/// Coordinates come from 16-bit deltas, f32 holds them exactly.
 fn to_f32(v: i32) -> f32 {
     #[allow(clippy::cast_precision_loss)]
     let v = v as f32;
@@ -286,9 +286,8 @@ fn draw_simple(
             (x * scale, y * scale)
         };
         let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        // Where the contour starts, the points walked after it, and whether the last is left
-        // over: the rest after an on-curve first point; all but the last when the last is the
-        // start; all of them otherwise. Only an off-curve start reads ahead for the last point.
+        // start point, how many points to walk after it, and if the last one is left over.
+        // only an off-curve start needs to look at the last point
         let mut walker = points;
         let first = walker.next().ok_or(OutlineError::Malformed)?;
         let (origin, walk, last_left) = if first.on_curve {
@@ -322,7 +321,7 @@ fn draw_simple(
                 (false, None) => control = Some(q),
             }
         }
-        // A straight way back is left to `close`.
+        // close draws the straight line back
         if let Some(c) = control {
             pen.quad_to(c.0, c.1, origin.0, origin.1);
         }

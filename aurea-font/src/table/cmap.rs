@@ -8,8 +8,8 @@ use crate::data::Data;
 
 /// The chosen subtable of a face's character map.
 ///
-/// An owner of the font bytes can keep [`Cmap::offset`] and [`Cmap::is_symbol`] and rebuild the
-/// map with [`Cmap::at`], skipping the table directory and the choice on every lookup.
+/// Keep [`Cmap::offset`] and [`Cmap::is_symbol`] next to the font bytes and rebuild with
+/// [`Cmap::at`] to skip the table lookup each time.
 #[derive(Clone, Copy, Debug)]
 pub struct Cmap<'a> {
     table: Data<'a>,

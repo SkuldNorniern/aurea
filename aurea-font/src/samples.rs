@@ -76,8 +76,7 @@ pub(crate) fn all() -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// Runs `check` on every face skrifa can open, with the file's name. A face skrifa opens must
-/// open here too.
+/// Runs `check` on every face skrifa opens. Those must open here too.
 pub(crate) fn each_face(mut check: impl FnMut(&str, &[u8], u32)) {
     for (name, bytes) in all() {
         for index in 0..Font::face_count(&bytes) {

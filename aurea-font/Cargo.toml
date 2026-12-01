@@ -14,7 +14,7 @@ workspace = true
 
 [features]
 default = ["std"]
-# Links std. Everything reads from `core` alone, so off loses nothing yet.
+# links std. nothing needs it yet, off works the same
 std = []
 
 [dependencies]
