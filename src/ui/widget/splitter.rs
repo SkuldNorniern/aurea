@@ -179,7 +179,8 @@ impl<'v> Splitter<'v> {
         } else {
             rect.width
         };
-        let room = (length - style.thickness).max(0.0);
+        let gap = split_gap(&style);
+        let room = (length - gap).max(0.0);
         let before = *self.at;
         let mut at = settle(before, room, self.min);
         let grab = if ui.pointer_kind() == PointerKind::Touch {
@@ -187,12 +188,7 @@ impl<'v> Splitter<'v> {
         } else {
             style.grab
         };
-        let reach = line_rect(
-            rect,
-            self.stacked,
-            at + style.thickness / 2.0 - grab / 2.0,
-            grab,
-        );
+        let reach = line_rect(rect, self.stacked, at + gap / 2.0 - grab / 2.0, grab);
         let input = if self.focusable {
             ui.interact(id, 0, reach, Sense::Adjust, true)
         } else {
@@ -224,7 +220,7 @@ impl<'v> Splitter<'v> {
             });
         }
         ui.accessible_description(id, 0, Role::Splitter, self.label, None);
-        let line = line_rect(rect, self.stacked, at, style.thickness);
+        let line = line_rect(rect, self.stacked, at, gap);
 
         let changed = at != before;
         if changed {
@@ -232,7 +228,7 @@ impl<'v> Splitter<'v> {
         }
         let mut response = Response::new(reach, input);
         response.changed = changed;
-        let (first, second) = panes(rect, self.stacked, at, style.thickness);
+        let (first, second) = panes(rect, self.stacked, at, gap);
         Look {
             rect,
             state: eased,
@@ -252,7 +248,7 @@ impl<'v> Splitter<'v> {
 /// What a [`Splitter`] draws, from [`Splitter::look`].
 #[derive(Clone, Copy, Debug)]
 pub struct SplitterParts {
-    /// The line between the panes, after this frame's drag or keys.
+    /// The gap between the panes, where the handle is drawn, after this frame's drag or keys.
     pub line: Rect,
     /// The first pane, left of or above the line.
     pub first: Rect,
@@ -291,6 +287,15 @@ impl Look<SplitterParts> {
             }
         }
         FocusRing::new(ui.theme, 0.0, self.state.focus).paint(ui, line)
+    }
+}
+
+/// The gap the panes are split around: the line's thickness, or the grip's width when that is more,
+/// so that panes drawn after the grip leave it whole.
+fn split_gap(style: &SplitterStyle) -> f32 {
+    match style.handle {
+        SplitterHandle::Grip => style.thickness.max(GRIP_WIDTH),
+        SplitterHandle::None | SplitterHandle::Line => style.thickness,
     }
 }
 
@@ -690,6 +695,30 @@ mod tests {
         assert_eq!(rig.pixel(120, 5), empty, "and short of the top");
         draw(&mut rig, SplitterHandle::Line);
         assert_ne!(rig.pixel(120, 5), empty, "the line runs the whole height");
+    }
+
+    #[test]
+    fn a_grip_keeps_its_pixels_under_panes_drawn_after_it() {
+        let mut rig = Rig::new(400, 200).still();
+        let style = SplitterStyle {
+            handle: SplitterHandle::Grip,
+            ..SplitterStyle::new(&rig.theme)
+        };
+        let surface = Color::rgb(40, 40, 60);
+        let mut at = 200.0;
+        rig.frame(|ui| {
+            let (first, second, _) = Splitter::new(&mut at)
+                .style(style)
+                .show(ui, 1, AREA)
+                .expect("draw");
+            ui.fill(first, surface).expect("draw");
+            ui.fill(second, surface).expect("draw");
+        });
+        let grip = [style.line.b, style.line.g, style.line.r, 255];
+        for x in [200, 202, 203] {
+            assert_eq!(rig.pixel(x, 100), grip, "the grip's column {x}");
+        }
+        assert_eq!(rig.pixel(199, 100), [60, 40, 40, 255], "the first pane");
     }
 
     #[test]
