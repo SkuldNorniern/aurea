@@ -3,7 +3,7 @@
 use core::{error, fmt};
 
 use crate::data::Data;
-use crate::table::{cmap::Cmap, head::Head, maxp::Maxp};
+use crate::table::{cmap::Cmap, head::Head, maxp::Maxp, name::Name};
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
 pub type Tag = [u8; 4];
@@ -112,6 +112,11 @@ impl<'a> Font<'a> {
     /// The glyph count and limits.
     pub fn maxp(&self) -> Option<Maxp<'a>> {
         self.table(*b"maxp").and_then(Maxp::new)
+    }
+
+    /// The face's names.
+    pub fn name(&self) -> Option<Name<'a>> {
+        self.table(*b"name").and_then(Name::new)
     }
 
     /// The best character map for Unicode text.
