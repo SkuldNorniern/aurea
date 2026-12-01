@@ -39,7 +39,7 @@ wgpu = ["std", "dep:wgpu"]
 [dependencies]
 aurea-raster = { path = "../aurea-raster" }
 aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-features = false }
-aurea-font = { path = "../aurea-font", version = "0.1.0", default-features = false }
+aurea-font = { path = "../aurea-font", version = "0.1.0", default-features = false, features = ["alloc"] }
 aurea-math = { path = "../aurea-math", version = "0.1.0" }
 # Text shaping (OpenType, every script), glyph outlines, bidi order and
 # line breaking.

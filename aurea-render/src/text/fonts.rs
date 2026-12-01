@@ -29,7 +29,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::RwLock;
 
 use aurea_font::table::name::{FAMILY, FULL, POSTSCRIPT, TYPOGRAPHIC_FAMILY};
-use aurea_font::{Font as OurFont, Style};
+use aurea_font::{Font as OurFont, Style, woff};
 use aurea_foundation::{AureaError, AureaResult};
 
 use crate::text::glyph::{FaceData, FontBytes};
@@ -245,6 +245,14 @@ struct Registry {
 
 impl Registry {
     fn add(&mut self, bytes: &FontBytes) -> AureaResult<Vec<String>> {
+        let contents: &[u8] = (**bytes).as_ref();
+        let unpacked: FontBytes;
+        let bytes = if woff::is_woff(contents) {
+            unpacked = Arc::new(woff::decode(contents).map_err(|_| AureaError::InvalidFont)?);
+            &unpacked
+        } else {
+            bytes
+        };
         let mut families = Vec::new();
         let mut added = Vec::new();
         for index in 0.. {
@@ -313,9 +321,10 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 /// to whatever the device has, and may draw as a box or nothing on a phone, so draw menu, grip and
 /// close marks with [`crate::vector::Icon`], or register a font holding what the app needs.
 ///
-/// Adds a font from its bytes, `.ttf`, `.otf` or `.ttc`: `include_bytes!` is not copied. Gives the
-/// family names it holds, for [`Font::new`](crate::types::Font::new). From any thread; registered
-/// fonts stay until the app exits.
+/// Adds a font from its bytes, `.ttf`, `.otf`, `.ttc` or `.woff`. `include_bytes!` is not copied,
+/// WOFF is unpacked once. Gives the family names it holds, for
+/// [`Font::new`](crate::types::Font::new). From any thread; registered fonts stay until the app
+/// exits.
 ///
 /// # Errors
 ///
@@ -435,6 +444,17 @@ mod tests {
             .find((&Font::new("Tuffy", 14.0)).into())
             .expect("Tuffy");
         assert_eq!(found.id, 1);
+    }
+
+    #[test]
+    fn a_woff_font_registers_like_its_truetype() {
+        let mut registry = Registry::default();
+        let woff: FontBytes = Arc::new(include_bytes!("../../fonts/Tuffy.woff").as_slice());
+        assert_eq!(registry.add(&woff).expect("WOFF registers"), ["Tuffy"]);
+        let face = registry
+            .find((&Font::new("Tuffy", 14.0)).into())
+            .expect("Tuffy");
+        assert!(face.data.has_char('A'));
     }
 
     #[test]
