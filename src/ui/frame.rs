@@ -251,6 +251,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.track_pointer(Key::new(id, part));
     }
 
+    /// Whether the pointer rests on `rect` and nothing drawn over it takes the pointer, for an
+    /// app's own tooltip or highlight. Widgets under `rect` keep the pointer and their clicks.
+    /// Only hits registered after this call over `rect` hide it. The answer is last frame's, as
+    /// hover is, and the pointer entering or leaving `rect` asks for a frame.
+    pub fn hover_test(&mut self, id: Id, part: u16, rect: Rect) -> bool {
+        self.state.hover_test(Key::new(id, part), rect)
+    }
+
     /// Hover, press and focus for `input` on that part, eased.
     pub fn eased(&mut self, id: Id, part: u16, input: Interaction) -> Eased {
         let key = Key::new(id, part);

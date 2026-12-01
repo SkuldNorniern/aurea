@@ -152,6 +152,8 @@ struct Hit<Id> {
     keeps_tab: bool,
     /// Asks for a frame on every pointer move over it.
     tracks_pointer: bool,
+    /// From [`Ui::hover_test`]: never the press target, and hides nothing under it.
+    passive: bool,
 }
 
 /// The keyboard focus after a press on `hit`, the topmost enabled hit under the pointer.
@@ -675,8 +677,9 @@ impl<Id: WidgetId> UiState<Id> {
             }
             WindowEvent::MouseExited => {
                 self.pointer_down = false;
+                let crossed = self.crosses_passive(self.pointer, None);
                 self.pointer = None;
-                mem::take(&mut self.hot).is_some()
+                mem::take(&mut self.hot).is_some() || crossed
             }
             WindowEvent::MouseButton {
                 button: MouseButton::Left,
@@ -780,6 +783,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     fn pointer_moved(&mut self, at: Point) -> bool {
+        let crossed = self.crosses_passive(self.pointer, Some(at));
         self.pointer = Some(at);
         if self.pointer_down
             && self
@@ -793,7 +797,17 @@ impl<Id: WidgetId> UiState<Id> {
         let tracks = under.is_some_and(|(_, tracks)| tracks);
         let changed = hot != self.hot;
         self.hot = hot;
-        changed || tracks || self.active.is_some()
+        changed || tracks || crossed || self.active.is_some()
+    }
+
+    /// Whether the pointer going from `from` to `to` enters or leaves a passive hit of the last
+    /// frame.
+    fn crosses_passive(&self, from: Option<Point>, to: Option<Point>) -> bool {
+        self.last_hits.iter().any(|hit| {
+            hit.passive
+                && from.is_some_and(|at| hit.rect.contains(at))
+                    != to.is_some_and(|at| hit.rect.contains(at))
+        })
     }
 
     fn key(&mut self, key: KeyCode, modifiers: Modifiers) -> bool {
@@ -886,6 +900,53 @@ impl<Id: WidgetId> UiState<Id> {
     pub(crate) fn track_pointer(&mut self, key: Key<Id>) {
         if let Some(hit) = self.hits.iter_mut().rev().find(|hit| hit.key == key) {
             hit.tracks_pointer = true;
+        }
+    }
+
+    /// Adds a passive hit `key` at `rect`, and says whether the pointer rests on it last frame,
+    /// with no hit drawn over it since.
+    pub(crate) fn hover_test(&mut self, key: Key<Id>, rect: Rect) -> bool {
+        let rect = self.clipped(rect);
+        self.hits.push(Hit {
+            rect,
+            key,
+            sense: Sense::Hover,
+            enabled: true,
+            focusable: false,
+            keeps_focus: false,
+            keeps_tab: false,
+            tracks_pointer: false,
+            passive: true,
+        });
+        self.rests_on(key)
+    }
+
+    /// Whether the pointer is on the passive hit `key` of the last frame, with no hit drawn over it
+    /// there and no other widget holding a press.
+    fn rests_on(&self, key: Key<Id>) -> bool {
+        if self.active.is_some_and(|held| held.id != key.id) {
+            return false;
+        }
+        let Some(at) = self.pointer else {
+            return false;
+        };
+        let Some(i) = self
+            .last_hits
+            .iter()
+            .rposition(|hit| hit.passive && hit.key == key)
+        else {
+            return false;
+        };
+        self.last_hits[i].rect.contains(at) && self.hit_index_at(at).is_none_or(|top| top < i)
+    }
+
+    /// `rect` cut to the clip in force, empty where it lies outside.
+    fn clipped(&self, rect: Rect) -> Rect {
+        match self.clip {
+            Some(clip) => rect
+                .intersection(clip)
+                .unwrap_or_else(|| Rect::new(rect.x, rect.y, 0.0, 0.0)),
+            None => rect,
         }
     }
 
@@ -1026,17 +1087,17 @@ impl<Id: WidgetId> UiState<Id> {
         self.hit_index_at(at).map(|i| &self.last_hits[i])
     }
 
-    /// Where in the last frame's hits the topmost one under `at` is.
+    /// Where in the last frame's hits the topmost one under `at` is, passive ones aside.
     fn hit_index_at(&self, at: Point) -> Option<usize> {
         let hits = &self.last_hits;
         let found = |i: &u32| {
             let hit = &hits[*i as usize];
-            (!hit.rect.is_empty() && hit.rect.contains(at)).then_some(*i)
+            (!hit.passive && !hit.rect.is_empty() && hit.rect.contains(at)).then_some(*i)
         };
         match self.hit_grid.candidates(at) {
             None => hits
                 .iter()
-                .rposition(|hit| !hit.rect.is_empty() && hit.rect.contains(at)),
+                .rposition(|hit| !hit.passive && !hit.rect.is_empty() && hit.rect.contains(at)),
             Some((cell, big)) => {
                 let last = |list: &[u32]| list.iter().rev().find_map(found);
                 last(cell).max(last(big)).map(|i| i as usize)
@@ -1404,7 +1465,7 @@ impl<Id: WidgetId> UiState<Id> {
             .iter()
             .enumerate()
             .rev()
-            .find(|(_, hit)| hit.enabled && hit.rect.contains(press.at))?;
+            .find(|(_, hit)| !hit.passive && hit.enabled && hit.rect.contains(press.at))?;
         if matches!(hit.sense, Sense::Adjust | Sense::Text) {
             return None;
         }
@@ -1438,12 +1499,7 @@ impl<Id: WidgetId> UiState<Id> {
         focusable: bool,
         keeps_focus: bool,
     ) -> Interaction {
-        let rect = match self.clip {
-            Some(clip) => rect
-                .intersection(clip)
-                .unwrap_or_else(|| Rect::new(rect.x, rect.y, 0.0, 0.0)),
-            None => rect,
-        };
+        let rect = self.clipped(rect);
         let enabled = enabled && rect.width > 0.0 && rect.height > 0.0;
         self.accessibility_register(key, rect, sense, enabled, focusable);
         self.hits.push(Hit {
@@ -1455,6 +1511,7 @@ impl<Id: WidgetId> UiState<Id> {
             keeps_focus,
             keeps_tab: false,
             tracks_pointer: false,
+            passive: false,
         });
         if enabled && focusable {
             self.order.push(key);
@@ -1595,6 +1652,62 @@ mod tests {
             !rig.send(mouse_move(70.0, 70.0, 0)),
             "a move inside the plain hit"
         );
+    }
+
+    #[test]
+    fn a_hover_test_is_false_under_a_hit_drawn_over_it() {
+        let mut rig = Rig::<u8>::new(200, 120).still();
+        let row = Rect::new(10.0, 10.0, 80.0, 30.0);
+        let canvas = Rect::new(0.0, 0.0, 200.0, 120.0);
+        let draw = |rig: &mut Rig<u8>, card: bool| {
+            rig.frame(|ui| {
+                let rests = ui.hover_test(2, 0, row);
+                if card {
+                    ui.interact(3, 0, canvas, Sense::Hover, true);
+                }
+                rests
+            })
+        };
+        rig.at(20.0, 20.0);
+        draw(&mut rig, false);
+        assert!(draw(&mut rig, false), "the pointer rests on it");
+        draw(&mut rig, true);
+        assert!(!draw(&mut rig, true), "a hit drawn over it since");
+    }
+
+    #[test]
+    fn a_hover_test_leaves_the_press_to_the_widget_below() {
+        let mut rig = Rig::<u8>::new(200, 120).still();
+        let row = Rect::new(10.0, 10.0, 80.0, 30.0);
+        let draw = |rig: &mut Rig<u8>| {
+            rig.frame(|ui| {
+                let button = ui.interact(1, 0, row, Sense::Click, true);
+                let rests = ui.hover_test(2, 0, row);
+                (button.hovered, button.clicked, rests)
+            })
+        };
+        rig.at(20.0, 20.0);
+        draw(&mut rig);
+        draw(&mut rig);
+        rig.click(20.0, 20.0);
+        let (hovered, clicked, rests) = draw(&mut rig);
+        assert!(hovered, "the widget below stays hovered");
+        assert!(clicked, "and gets the click");
+        assert!(rests, "the test still holds");
+    }
+
+    #[test]
+    fn a_hover_test_asks_for_a_frame_on_enter_and_leave() {
+        let mut rig = Rig::<u8>::new(200, 120).still();
+        let probe = Rect::new(10.0, 10.0, 80.0, 30.0);
+        rig.frame(|ui| ui.hover_test(2, 0, probe));
+        assert!(rig.send(mouse_move(20.0, 20.0, 0)), "entering it");
+        rig.frame(|ui| ui.hover_test(2, 0, probe));
+        assert!(!rig.send(mouse_move(30.0, 25.0, 0)), "a move inside it");
+        assert!(rig.send(mouse_move(150.0, 100.0, 0)), "leaving it");
+        rig.frame(|ui| ui.hover_test(2, 0, probe));
+        assert!(rig.send(mouse_move(20.0, 20.0, 0)), "entering it again");
+        assert!(rig.send(WindowEvent::MouseExited), "the window left");
     }
 
     #[test]
