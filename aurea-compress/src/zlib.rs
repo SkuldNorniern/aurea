@@ -196,7 +196,8 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
     let reachable = stream.len().saturating_mul(MAX_RATIO);
     out.try_reserve_exact(size.min(reachable))
         .map_err(|_| Error::TooLarge)?;
-    let mut out = Output { buf: out, size };
+    out.resize(size.min(reachable), 0);
+    let mut out = Output { buf: out, at: 0 };
     let mut bits = Bits {
         bytes: &stream[2..],
         at: 0,
@@ -206,7 +207,7 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
     let mut adler = Adler::default();
     loop {
         let last = bits.take(1)?;
-        let block_start = out.buf.len();
+        let block_start = out.at;
         match bits.take(2)? {
             0 => stored(&mut bits, &mut out)?,
             1 => {
@@ -230,12 +231,12 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
             _ => return Err(Error::Damaged),
         }
         // while the block's output is still in cache
-        adler.update(&out.buf[block_start..]);
+        adler.update(&out.buf[block_start..out.at]);
         if last == 1 {
             break;
         }
     }
-    if out.buf.len() != size {
+    if out.at != size {
         return Err(Error::Damaged);
     }
     let at = bits.align();
@@ -293,46 +294,58 @@ impl Adler {
     }
 }
 
-/// The output and the size it may not pass.
+/// The output, sized up front, and how much of it is written.
 struct Output<'a> {
-    buf: &'a mut Vec<u8>,
-    size: usize,
+    buf: &'a mut [u8],
+    at: usize,
 }
 
 impl Output<'_> {
     fn push(&mut self, byte: u8) -> Result<(), Error> {
-        if self.buf.len() == self.size {
-            return Err(Error::Damaged);
-        }
-        self.buf.push(byte);
+        let slot = self.buf.get_mut(self.at).ok_or(Error::Damaged)?;
+        *slot = byte;
+        self.at += 1;
         Ok(())
     }
 
     fn extend(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        if self.buf.len() + bytes.len() > self.size {
-            return Err(Error::Damaged);
-        }
-        self.buf.extend_from_slice(bytes);
+        let end = self.at + bytes.len();
+        self.buf
+            .get_mut(self.at..end)
+            .ok_or(Error::Damaged)?
+            .copy_from_slice(bytes);
+        self.at = end;
         Ok(())
     }
 
     /// Writes `length` bytes from `distance` back. An overlapping match repeats what is already
     /// written.
     fn copy(&mut self, distance: usize, length: usize) -> Result<(), Error> {
-        let at = self.buf.len();
-        if distance == 0 || distance > at || at + length > self.size {
+        let at = self.at;
+        if distance == 0 || distance > at || length > self.buf.len() - at {
             return Err(Error::Damaged);
         }
-        // copied bytes repeat every `distance`, each copy can take twice as much
-        let mut left = length;
-        let mut span = distance;
-        while left > 0 {
-            let chunk = left.min(span);
-            let from = self.buf.len() - span;
-            self.buf.extend_from_within(from..from + chunk);
-            left -= chunk;
-            span += chunk;
+        if distance >= 16 && at + length + 16 <= self.buf.len() {
+            // whole 16 byte chunks, the last may run past: what follows overwrites it
+            let mut done = 0;
+            while done < length {
+                let from = at - distance + done;
+                self.buf.copy_within(from..from + 16, at + done);
+                done += 16;
+            }
+        } else {
+            // copied bytes repeat every `distance`, each copy can take twice as much
+            let mut done = 0;
+            let mut span = distance;
+            while done < length {
+                let chunk = (length - done).min(span);
+                let from = at + done - span;
+                self.buf.copy_within(from..from + chunk, at + done);
+                done += chunk;
+                span += chunk;
+            }
         }
+        self.at = at + length;
         Ok(())
     }
 }
