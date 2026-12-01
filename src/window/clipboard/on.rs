@@ -19,9 +19,11 @@ use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
-use std::str;
+#[cfg(not(target_os = "android"))]
+use std::ptr;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
-use std::{ptr, slice};
+use std::slice;
+use std::str;
 
 #[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
 use super::CLIPBOARD_BUSY;
@@ -256,27 +258,30 @@ pub fn set_clipboard_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) 
     set_clipboard_data(&items)
 }
 
-/// Read the OS clipboard as a UTF-8 string.
+/// Reads the clipboard text. `Ok(None)` when there is none; `Err` is `CLIPBOARD_BUSY` while another
+/// process holds the clipboard.
 #[cfg(target_os = "android")]
-pub fn clipboard_text() -> Option<String> {
+pub fn clipboard_text() -> AureaResult<Option<String>> {
     ui_thread::check("clipboard_text");
-    android::clipboard_text().filter(|text| !text.is_empty())
+    Ok(android::clipboard_text().filter(|text| !text.is_empty()))
 }
 
-/// Read the OS clipboard as a UTF-8 string.
+/// Reads the clipboard text. `Ok(None)` when there is none; `Err` is `CLIPBOARD_BUSY` while another
+/// process holds the clipboard.
 #[cfg(not(target_os = "android"))]
-pub fn clipboard_text() -> Option<String> {
+pub fn clipboard_text() -> AureaResult<Option<String>> {
     ui_thread::check("clipboard_text");
-    let ptr = unsafe { ng_platform_get_clipboard_text() };
-    if ptr.is_null() {
-        return None;
+    let mut out = ptr::null_mut();
+    status(unsafe { ng_platform_get_clipboard_text(&mut out) })?;
+    if out.is_null() {
+        return Ok(None);
     }
     let text = unsafe {
-        let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
-        ng_platform_free_clipboard_text(ptr);
+        let s = CStr::from_ptr(out).to_string_lossy().into_owned();
+        ng_platform_free_clipboard_text(out);
         s
     };
-    if text.is_empty() { None } else { Some(text) }
+    Ok(if text.is_empty() { None } else { Some(text) })
 }
 
 /// Write a UTF-8 string to the OS clipboard.
@@ -301,6 +306,8 @@ pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use std::thread;
     #[cfg(any(windows, target_os = "linux"))]
     use std::thread::sleep;
     #[cfg(any(windows, target_os = "linux"))]
@@ -382,8 +389,9 @@ mod tests {
 
     #[cfg(any(windows, target_os = "linux"))]
     fn read_text() -> String {
-        retry(|| clipboard_text().ok_or(AureaError::PlatformError(CLIPBOARD_BUSY)))
+        retry(clipboard_text)
             .expect("read text after clipboard listeners finish")
+            .expect("text on the clipboard")
     }
 
     #[cfg(any(windows, target_os = "linux"))]
@@ -448,7 +456,7 @@ mod tests {
             })
             .expect("unterminated fixture");
             assert_eq!(
-                clipboard_text(),
+                clipboard_text().expect("read text"),
                 None,
                 "bounded UTF-16 scan rejects missing terminators"
             );
@@ -525,12 +533,11 @@ mod tests {
         ));
     }
 
+    /// Holds the clipboard from another thread for `hold`; returns once it is held.
     #[cfg(windows)]
-    #[test]
-    fn a_read_waits_out_a_brief_hold_by_another_thread() {
-        use std::ffi::{CStr, CString, c_void};
+    fn hold_clipboard(hold: Duration) -> thread::JoinHandle<()> {
+        use std::ffi::c_void;
         use std::sync::mpsc;
-        use std::thread;
 
         #[link(name = "user32")]
         unsafe extern "system" {
@@ -538,15 +545,6 @@ mod tests {
             fn GetDesktopWindow() -> *mut c_void;
             fn CloseClipboard() -> i32;
         }
-
-        let text = CString::new("held").expect("no nul");
-        retry(
-            || match unsafe { ng_platform_set_clipboard_text(text.as_ptr()) } {
-                0 => Ok(()),
-                code => Err(AureaError::PlatformError(code)),
-            },
-        )
-        .expect("set the text");
 
         let (ready, held) = mpsc::channel();
         let holder = thread::spawn(move || {
@@ -560,24 +558,60 @@ mod tests {
                 sleep(Duration::from_millis(1));
             }
             ready.send(true).ok();
-            sleep(Duration::from_millis(30));
+            sleep(hold);
             unsafe { CloseClipboard() };
         });
         assert!(
             held.recv().unwrap_or(false),
             "the helper holds the clipboard"
         );
+        holder
+    }
 
-        let ptr = unsafe { ng_platform_get_clipboard_text() };
-        let read = (!ptr.is_null()).then(|| {
-            unsafe { CStr::from_ptr(ptr) }
+    /// The native text read, without the UI-thread check of `clipboard_text`.
+    #[cfg(windows)]
+    fn native_text() -> (i32, Option<String>) {
+        let mut out = ptr::null_mut();
+        let status = unsafe { ng_platform_get_clipboard_text(&mut out) };
+        let text = (!out.is_null()).then(|| {
+            unsafe { CStr::from_ptr(out) }
                 .to_string_lossy()
                 .into_owned()
         });
-        if !ptr.is_null() {
-            unsafe { ng_platform_free_clipboard_text(ptr) };
+        if !out.is_null() {
+            unsafe { ng_platform_free_clipboard_text(out) };
         }
+        (status, text)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_read_waits_out_a_brief_hold_and_reports_a_longer_one_busy() {
+        let text = CString::new("held").expect("no nul");
+        retry(
+            || match unsafe { ng_platform_set_clipboard_text(text.as_ptr()) } {
+                0 => Ok(()),
+                code => Err(AureaError::PlatformError(code)),
+            },
+        )
+        .expect("set the text");
+
+        let holder = hold_clipboard(Duration::from_millis(30));
+        let (status, read) = native_text();
         holder.join().expect("helper thread");
-        assert_eq!(read.as_deref(), Some("held"), "a brief hold is waited out");
+        assert_eq!(
+            (status, read.as_deref()),
+            (0, Some("held")),
+            "a brief hold is waited out"
+        );
+
+        let holder = hold_clipboard(Duration::from_millis(300));
+        let (status, read) = native_text();
+        holder.join().expect("helper thread");
+        assert_eq!(
+            (status, read),
+            (CLIPBOARD_BUSY, None),
+            "a longer hold reads as busy"
+        );
     }
 }

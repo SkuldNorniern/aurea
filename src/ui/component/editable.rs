@@ -508,7 +508,13 @@ impl Clipboard for SystemClipboard {
     }
 
     fn get(&mut self) -> Option<String> {
-        clipboard_text()
+        match clipboard_text() {
+            Ok(text) => text,
+            Err(e) => {
+                log::warn!("clipboard: {e}");
+                None
+            }
+        }
     }
 
     fn set(&mut self, text: &str) {

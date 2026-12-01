@@ -208,17 +208,18 @@ int ng_windows_clipboard_write(const NGClipboardEntry* entries, size_t count) {
     return result;
 }
 
-char* ng_windows_get_clipboard_text(void) {
-    if (!open_clipboard(NULL)) return NULL;
+int ng_windows_get_clipboard_text(char** text) {
+    *text = NULL;
+    if (!open_clipboard(NULL)) return clipboard_open_error();
     HANDLE h = GetClipboardData(CF_UNICODETEXT);
-    if (!h) { CloseClipboard(); return NULL; }
+    if (!h) { CloseClipboard(); return NG_SUCCESS; }
     WCHAR* wide = (WCHAR*)GlobalLock(h);
-    if (!wide) { CloseClipboard(); return NULL; }
+    if (!wide) { CloseClipboard(); return NG_SUCCESS; }
     SIZE_T capacity = GlobalSize(h) / sizeof(WCHAR);
     SIZE_T units = 0;
     while (units < capacity && wide[units]) ++units;
     if (units == capacity || units > INT_MAX) {
-        GlobalUnlock(h); CloseClipboard(); return NULL;
+        GlobalUnlock(h); CloseClipboard(); return NG_SUCCESS;
     }
     int len = units ? WideCharToMultiByte(CP_UTF8, 0, wide, (int)units, NULL, 0, NULL, NULL) : 0;
     char* result = NULL;
@@ -236,7 +237,8 @@ char* ng_windows_get_clipboard_text(void) {
     }
     GlobalUnlock(h);
     CloseClipboard();
-    return result;
+    *text = result;
+    return NG_SUCCESS;
 }
 
 void ng_windows_free_clipboard_text(char* text) {

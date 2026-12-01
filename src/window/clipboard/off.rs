@@ -40,9 +40,9 @@ pub fn set_clipboard_image(
     Err(unsupported())
 }
 
-/// Read the OS clipboard as a UTF-8 string; none without `clipboard`.
-pub fn clipboard_text() -> Option<String> {
-    None
+/// Reads the clipboard text; always `Ok(None)` without `clipboard`.
+pub fn clipboard_text() -> AureaResult<Option<String>> {
+    Ok(None)
 }
 
 /// Write a UTF-8 string to the OS clipboard.

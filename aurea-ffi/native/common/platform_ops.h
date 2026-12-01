@@ -217,7 +217,7 @@ typedef struct ng_platform_ops {
     int (*message_box)(NGHandle window, int kind, const char* title, const char* text, int buttons);
     int (*color_dialog)(NGHandle window, const char* title, unsigned int argb_in, int alpha, unsigned int* argb_out);
 
-    char* (*get_clipboard_text)(void);
+    int (*get_clipboard_text)(char** text);
     void (*free_clipboard_text)(char* text);
     int (*set_clipboard_text)(const char* text);
     int (*clipboard_formats)(size_t max_bytes, unsigned char** data, size_t* len);

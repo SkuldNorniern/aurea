@@ -564,9 +564,10 @@ int ng_platform_canvas_get_wayland_handle(NGHandle canvas, void** surface, void*
     return NG_ERROR_UNSUPPORTED;
 }
 
-char* ng_platform_get_clipboard_text(void) {
-    NSString* text = [UIPasteboard generalPasteboard].string;
-    return text ? strdup(text.UTF8String) : NULL;
+int ng_platform_get_clipboard_text(char** text) {
+    NSString* string = [UIPasteboard generalPasteboard].string;
+    *text = string ? strdup(string.UTF8String) : NULL;
+    return NG_SUCCESS;
 }
 
 void ng_platform_free_clipboard_text(char* text) {

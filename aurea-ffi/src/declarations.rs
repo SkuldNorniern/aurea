@@ -486,8 +486,8 @@ unsafe extern "C" {
         argb_out: *mut c_uint,
     ) -> c_int;
 
-    /// Gets the clipboard text.
-    pub fn ng_platform_get_clipboard_text() -> *mut c_char;
+    /// Gets the clipboard text; `text` stays null when there is none.
+    pub fn ng_platform_get_clipboard_text(text: *mut *mut c_char) -> c_int;
     /// Frees text returned by `ng_platform_get_clipboard_text`.
     pub fn ng_platform_free_clipboard_text(text: *mut c_char);
     /// Sets the clipboard text.

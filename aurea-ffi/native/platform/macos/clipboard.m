@@ -85,13 +85,12 @@ int ng_macos_clipboard_formats(size_t max_bytes, unsigned char** data, size_t* l
     }
 }
 
-char* ng_macos_get_clipboard_text(void) {
+int ng_macos_get_clipboard_text(char** text) {
     NSPasteboard* pb = [NSPasteboard generalPasteboard];
     NSString* str = [pb stringForType:NSPasteboardTypeString];
-    if (!str) return NULL;
     const char* utf8 = [str UTF8String];
-    if (!utf8) return NULL;
-    return strdup(utf8);
+    *text = utf8 ? strdup(utf8) : NULL;
+    return NG_SUCCESS;
 }
 
 void ng_macos_free_clipboard_text(char* text) {

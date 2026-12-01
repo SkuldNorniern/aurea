@@ -278,7 +278,7 @@ int ng_platform_clipboard_formats(size_t max_bytes, unsigned char** data, size_t
 int ng_platform_clipboard_read(const char* format, size_t max_bytes, unsigned char** data, size_t* len);
 int ng_platform_clipboard_write(const NGClipboardEntry* entries, size_t count);
 void ng_platform_clipboard_free(unsigned char* data);
-char* ng_platform_get_clipboard_text(void);
+int ng_platform_get_clipboard_text(char** text);
 void ng_platform_free_clipboard_text(char* text);
 int ng_platform_set_clipboard_text(const char* text);
 

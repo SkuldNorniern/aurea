@@ -840,12 +840,12 @@ mod checks {
             };
             use aurea::{clipboard_text, set_clipboard_text};
             // the person's own clipboard goes back afterwards
-            let theirs = clipboard_text();
+            let theirs = clipboard_text()?;
             let check = || -> AureaResult<()> {
                 set_clipboard_text("aurea 클립보드 ✓")?;
-                assert_eq!(clipboard_text().as_deref(), Some("aurea 클립보드 ✓"));
+                assert_eq!(clipboard_text()?.as_deref(), Some("aurea 클립보드 ✓"));
                 clear_clipboard()?;
-                assert_eq!(clipboard_text().filter(|t| !t.is_empty()), None);
+                assert_eq!(clipboard_text()?, None);
                 let image = ClipboardImage {
                     width: 2,
                     height: 1,

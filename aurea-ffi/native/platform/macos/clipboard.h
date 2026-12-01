@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-char* ng_macos_get_clipboard_text(void);
+int ng_macos_get_clipboard_text(char** text);
 void ng_macos_free_clipboard_text(char* text);
 int ng_macos_set_clipboard_text(const char* text);
 

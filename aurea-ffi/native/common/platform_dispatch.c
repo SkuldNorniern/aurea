@@ -869,9 +869,9 @@ int ng_platform_color_dialog(NGHandle window, const char* title, unsigned int ar
         : NG_ERROR_UNSUPPORTED;
 }
 
-char* ng_platform_get_clipboard_text(void) {
-    ENTER();
-    return (g_ops && g_ops->get_clipboard_text) ? g_ops->get_clipboard_text() : NULL;
+int ng_platform_get_clipboard_text(char** text) {
+    *text = NULL;
+    DISPATCH_INT(get_clipboard_text, text);
 }
 
 void ng_platform_free_clipboard_text(char* text) {

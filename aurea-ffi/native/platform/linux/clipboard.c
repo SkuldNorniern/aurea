@@ -98,10 +98,10 @@ int ng_linux_clipboard_formats(size_t max_bytes, unsigned char** data, size_t* l
     return result;
 }
 
-char* ng_linux_get_clipboard_text(void) {
+int ng_linux_get_clipboard_text(char** text) {
     GtkClipboard* cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-    if (!cb) return NULL;
-    return gtk_clipboard_wait_for_text(cb);
+    *text = cb ? gtk_clipboard_wait_for_text(cb) : NULL;
+    return NG_SUCCESS;
 }
 
 void ng_linux_free_clipboard_text(char* text) {
