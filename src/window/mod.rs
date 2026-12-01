@@ -1177,17 +1177,23 @@ fn native_sheet(_parent: *mut c_void, _title: &CString, _width: i32, _height: i3
     null_mut()
 }
 
-fn teardown_window(handle: *mut c_void, id: WindowId) {
+/// Forgets what Aurea keeps under a window's handle value. The platform calls this when it
+/// destroys the window, so a window that later gets the same value starts clean.
+pub(crate) fn forget_handle(handle: *mut c_void) {
     unregister_lifecycle_callback(handle);
     unregister_event_queue(handle);
     unregister_update_callbacks(handle);
     unregister_event_callbacks(handle);
     forget_window(handle);
-    proxy::clear_for(id);
     WindowId::forget(handle);
+}
+
+fn teardown_window(handle: *mut c_void, id: WindowId) {
+    proxy::clear_for(id);
 
     // a window the platform closed may have had its handle value given to another window
     if native::still_ours(handle, id) {
+        forget_handle(handle);
         unsafe {
             ng_platform_destroy_window(handle);
         }
@@ -1853,7 +1859,7 @@ mod win32_closed_window_tests {
 
     use super::WindowId;
     use crate::window::native;
-    use crate::{AureaResult, Window};
+    use crate::{AureaResult, Window, WindowEvent};
     use std::ffi::c_void;
     use std::ptr::null_mut;
     use std::time::{Duration, Instant};
@@ -1861,6 +1867,7 @@ mod win32_closed_window_tests {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn IsWindow(hwnd: *mut c_void) -> i32;
+        fn IsMenu(menu: *mut c_void) -> i32;
         fn CreateWindowExW(
             ex: u32,
             class: *const u16,
@@ -1928,6 +1935,80 @@ mod win32_closed_window_tests {
         let live = Window::new("live", 200, 150)?;
         let live_id = WindowId::of_handle(live.handle()).expect("registered");
         assert!(native::still_ours(live.handle(), live_id));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "creates native windows; run with --ignored"]
+    fn a_late_drop_leaves_the_events_of_a_window_given_its_handle() -> AureaResult<()> {
+        let closed = Window::new("closed", 200, 150)?;
+        let closed_handle = closed.handle();
+        closed.request_close();
+        let start = Instant::now();
+        while unsafe { IsWindow(closed_handle) } != 0 && start.elapsed() < Duration::from_secs(5) {
+            closed.poll_events();
+        }
+        assert_eq!(
+            unsafe { IsWindow(closed_handle) },
+            0,
+            "the close did not destroy it"
+        );
+
+        // Windows hands a freed handle value out again after many windows; wait for it.
+        let mut reused = None;
+        for _ in 0..100_000 {
+            let other = plain_window();
+            unsafe { DestroyWindow(other) };
+            if other as usize + 0x10000 == closed_handle as usize {
+                reused = Some(Window::new("live", 200, 150)?);
+                break;
+            }
+        }
+        let live = reused.expect("Windows reused the handle value");
+        assert_eq!(
+            live.handle(),
+            closed_handle,
+            "the new window got the handle"
+        );
+
+        let resized = |events: &[WindowEvent]| {
+            events
+                .iter()
+                .any(|event| matches!(event, WindowEvent::Resized { .. }))
+        };
+        live.set_size(250, 150);
+        assert!(
+            resized(&live.poll_events()),
+            "the new window gets its events"
+        );
+        drop(closed);
+        live.set_size(300, 150);
+        assert!(
+            resized(&live.poll_events()),
+            "the new window still gets its events once the closed one is dropped"
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "creates native windows; run with --ignored"]
+    fn a_closed_windows_menu_bar_is_destroyed_by_its_drop_alone() -> AureaResult<()> {
+        let mut window = Window::new("menu", 200, 150)?;
+        let menu = window.create_menu_bar()?.handle();
+        let hwnd = window.handle();
+        window.request_close();
+        let start = Instant::now();
+        while unsafe { IsWindow(hwnd) } != 0 && start.elapsed() < Duration::from_secs(5) {
+            window.poll_events();
+        }
+        assert_eq!(unsafe { IsWindow(hwnd) }, 0, "the close did not destroy it");
+        assert_ne!(
+            unsafe { IsMenu(menu) },
+            0,
+            "the platform leaves the menu to its MenuBar"
+        );
+        drop(window);
+        assert_eq!(unsafe { IsMenu(menu) }, 0, "the MenuBar destroyed its menu");
         Ok(())
     }
 }

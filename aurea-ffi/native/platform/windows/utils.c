@@ -841,6 +841,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             break;
         }
         case WM_DESTROY:
+            if (ng_windows_window_state(hwnd)) ng_invoke_window_destroyed((void*)hwnd);
+            SetMenu(hwnd, NULL); /* the MenuBar destroys its menu; DestroyWindow would too */
             ng_windows_wintab_destroyed(hwnd);
             ng_windows_sheet_release((void*)hwnd);
             ng_windows_release_window_input((void*)hwnd);

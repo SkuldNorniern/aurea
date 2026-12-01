@@ -260,6 +260,7 @@ void ng_windows_destroy_window(NGHandle handle) {
     if (icon) DestroyIcon(icon);
     if (small_icon) DestroyIcon(small_icon);
     ng_windows_release_window_input(hwnd);
+    SetMenu(hwnd, NULL); /* the MenuBar destroys its menu; DestroyWindow would too */
     DestroyWindow(hwnd);
 }
 

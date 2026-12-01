@@ -27,6 +27,7 @@ void ng_invoke_row_list_selected(unsigned int id, int index);
 void ng_invoke_row_list_activated(unsigned int id, int index);
 
 void ng_invoke_lifecycle_callback(void* window, unsigned int event_id);
+void ng_invoke_window_destroyed(void* window);
 void ng_invoke_key_event(void* window, unsigned int keycode, int pressed, unsigned int modifiers);
 void ng_invoke_mouse_button(
     void* window,

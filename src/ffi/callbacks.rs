@@ -20,7 +20,7 @@ use crate::render::notify_canvas_destroyed;
 use crate::wheel_line_pixels;
 use crate::window::{
     KeyCode, Modifiers, MouseButton, MouseButtons, PointerKind, ScrollEvent, ScrollPhase,
-    ScrollSource, WindowEvent, push_window_event,
+    ScrollSource, WindowEvent, forget_handle, push_window_event,
 };
 use aurea_runtime::FrameScheduler;
 
@@ -119,6 +119,12 @@ pub extern "C" fn ng_invoke_lifecycle_callback(window: *mut c_void, event_id: u3
             invoke_lifecycle_callback(window, event);
         }
     });
+}
+
+/// Tells Aurea the platform destroyed a window; its handle value may name another window next.
+#[unsafe(no_mangle)]
+pub extern "C" fn ng_invoke_window_destroyed(window: *mut c_void) {
+    guard("ng_invoke_window_destroyed", || forget_handle(window));
 }
 
 /// Queues a key press or release for `window`.
