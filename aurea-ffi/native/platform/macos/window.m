@@ -590,14 +590,21 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
 }
 
 /* back to the kept frame: one placed in full screen, or the one from before when AppKit restores
-   another, as a CI runner did */
+   another, as a CI runner did. AppKit can still set its own frame after this call, so the check
+   waits a turn of the main queue, and the window counts as moving until then */
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
-    self.fullScreenMoving = NO;
     NSWindow* window = [notification object];
-    if (self.hasRestoredFrame && ![window isZoomed] && !NSEqualRects([window frame], self.restoredFrame)) {
-        [window setFrame:self.restoredFrame display:YES];
-    }
-    ng_macos_keep_frame(self, window);
+    __weak WindowDelegate* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        WindowDelegate* delegate = weakSelf;
+        if (!delegate) return;
+        if (delegate.hasRestoredFrame && ![window isZoomed]
+            && !NSEqualRects([window frame], delegate.restoredFrame)) {
+            [window setFrame:delegate.restoredFrame display:YES];
+        }
+        delegate.fullScreenMoving = NO;
+        ng_macos_keep_frame(delegate, window);
+    });
 }
 @end
 
