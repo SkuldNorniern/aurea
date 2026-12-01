@@ -176,6 +176,9 @@ impl Bits<'_> {
     }
 }
 
+/// The most DEFLATE output one input byte can give: a 258 byte match in under 2 bits, rounded up.
+pub const MAX_RATIO: usize = 1032;
+
 /// Inflates a zlib stream whose output must be exactly `size` bytes into `out`.
 pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Error> {
     if stream.len() < 2 {
@@ -189,7 +192,10 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
         return Err(Error::Unsupported);
     }
     out.clear();
-    out.try_reserve_exact(size).map_err(|_| Error::TooLarge)?;
+    // never reserve past what the stream can make
+    let reachable = stream.len().saturating_mul(MAX_RATIO);
+    out.try_reserve_exact(size.min(reachable))
+        .map_err(|_| Error::TooLarge)?;
     let mut out = Output { buf: out, size };
     let mut bits = Bits {
         bytes: &stream[2..],
@@ -310,19 +316,22 @@ impl Output<'_> {
         Ok(())
     }
 
-    /// Writes `length` bytes from `distance` back. An overlapping match goes in chunks of at
-    /// most `distance`, so it repeats what is already written.
+    /// Writes `length` bytes from `distance` back. An overlapping match repeats what is already
+    /// written.
     fn copy(&mut self, distance: usize, length: usize) -> Result<(), Error> {
         let at = self.buf.len();
         if distance == 0 || distance > at || at + length > self.size {
             return Err(Error::Damaged);
         }
+        // copied bytes repeat every `distance`, each copy can take twice as much
         let mut left = length;
+        let mut span = distance;
         while left > 0 {
-            let chunk = left.min(distance);
-            let from = self.buf.len() - distance;
+            let chunk = left.min(span);
+            let from = self.buf.len() - span;
             self.buf.extend_from_within(from..from + chunk);
             left -= chunk;
+            span += chunk;
         }
         Ok(())
     }
@@ -466,5 +475,15 @@ mod tests {
         assert_eq!(inflate(&bad, 93, &mut out), Err(Error::Damaged));
         assert_eq!(inflate(&HELLO, 92, &mut out), Err(Error::Damaged));
         assert_eq!(inflate(&HELLO[..20], 93, &mut out), Err(Error::Damaged));
+    }
+
+    #[test]
+    fn a_size_the_stream_cant_reach_allocates_nothing_big() {
+        let mut out = Vec::new();
+        assert_eq!(
+            inflate(&HELLO, usize::MAX / 2, &mut out),
+            Err(Error::Damaged)
+        );
+        assert!(out.capacity() <= HELLO.len() * super::MAX_RATIO);
     }
 }
