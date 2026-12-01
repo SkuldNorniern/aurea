@@ -1,0 +1,16 @@
+[package]
+name = "aurea-font"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "OpenType font reading for Aurea from core alone: tables, character maps, metrics."
+license.workspace = true
+repository.workspace = true
+keywords = ["font", "opentype", "truetype", "no_std"]
+categories = ["text-processing", "no-std"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+skrifa = { version = "0.48", default-features = false, features = ["std"] }

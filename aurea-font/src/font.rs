@@ -1,0 +1,151 @@
+//! A face's table directory, read from a font file or one face of a collection.
+
+use core::{error, fmt};
+
+use crate::data::Data;
+use crate::table::{cmap::Cmap, head::Head, maxp::Maxp};
+
+/// A table tag, four ASCII bytes such as `*b"cmap"`.
+pub type Tag = [u8; 4];
+
+/// Why bytes give no face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The bytes don't start like a font or collection.
+    NotAFont,
+    /// A header or table record runs past the end.
+    Truncated,
+    /// A collection has no face at that index.
+    NoFace,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotAFont => "not a font",
+            Self::Truncated => "font data is cut short",
+            Self::NoFace => "no face at that index",
+        })
+    }
+}
+
+impl error::Error for Error {}
+
+const COLLECTION: Tag = *b"ttcf";
+/// Face versions: TrueType outlines, CFF outlines, and Apple's TrueType tag.
+const TRUETYPE: Tag = [0, 1, 0, 0];
+const CFF: Tag = *b"OTTO";
+const APPLE: Tag = *b"true";
+const RECORD: usize = 16;
+
+/// One face: the whole file's bytes and this face's table records.
+#[derive(Clone, Copy, Debug)]
+pub struct Font<'a> {
+    data: Data<'a>,
+    records: Data<'a>,
+}
+
+impl<'a> Font<'a> {
+    /// The face at `index` of `bytes`: 0 for a single font, any face of a collection.
+    pub fn from_index(bytes: &'a [u8], index: u32) -> Result<Self, Error> {
+        let data = Data::new(bytes);
+        let start = if data.tag(0).ok_or(Error::NotAFont)? == COLLECTION {
+            let count = data.u32(8).ok_or(Error::Truncated)?;
+            if index >= count {
+                return Err(Error::NoFace);
+            }
+            let at = usize::try_from(index).map_err(|_| Error::NoFace)? * 4 + 12;
+            data.offset32(at).ok_or(Error::Truncated)?
+        } else if index == 0 {
+            0
+        } else {
+            return Err(Error::NoFace);
+        };
+        let version = data.tag(start).ok_or(Error::Truncated)?;
+        if ![TRUETYPE, CFF, APPLE].contains(&version) {
+            return Err(Error::NotAFont);
+        }
+        let count = data.u16_usize(start + 4).ok_or(Error::Truncated)?;
+        let records = data
+            .slice(start + 12, count * RECORD)
+            .ok_or(Error::Truncated)?;
+        Ok(Self { data, records })
+    }
+
+    /// How many faces `bytes` holds: the collection's count, or 1 for a single font.
+    pub fn face_count(bytes: &[u8]) -> u32 {
+        let data = Data::new(bytes);
+        if data.tag(0) == Some(COLLECTION) {
+            data.u32(8).unwrap_or(0)
+        } else {
+            1
+        }
+    }
+
+    /// The whole file's bytes.
+    pub fn bytes(&self) -> &'a [u8] {
+        self.data.bytes()
+    }
+
+    /// The table `tag`, when the face has it and it lies inside the file.
+    pub fn table(&self, tag: Tag) -> Option<Data<'a>> {
+        (0..self.records.len() / RECORD)
+            .map(|i| i * RECORD)
+            .find(|&at| self.records.tag(at) == Some(tag))
+            .and_then(|at| {
+                let offset = self.records.offset32(at + 8)?;
+                let len = self.records.offset32(at + 12)?;
+                self.data.slice(offset, len)
+            })
+    }
+
+    /// Whether the face has the table `tag`.
+    pub fn has_table(&self, tag: Tag) -> bool {
+        self.table(tag).is_some()
+    }
+
+    /// The font header.
+    pub fn head(&self) -> Option<Head<'a>> {
+        self.table(*b"head").and_then(Head::new)
+    }
+
+    /// The glyph count and limits.
+    pub fn maxp(&self) -> Option<Maxp<'a>> {
+        self.table(*b"maxp").and_then(Maxp::new)
+    }
+
+    /// The best character map for Unicode text.
+    pub fn cmap(&self) -> Option<Cmap<'a>> {
+        self.table(*b"cmap").and_then(Cmap::new)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, Font};
+
+    const TUFFY: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.ttf");
+
+    #[test]
+    fn a_font_lists_its_tables() {
+        let font = Font::from_index(TUFFY, 0).expect("Tuffy");
+        assert!(font.has_table(*b"glyf"));
+        assert!(font.has_table(*b"cmap"));
+        assert!(!font.has_table(*b"CFF "));
+        assert_eq!(Font::face_count(TUFFY), 1);
+    }
+
+    #[test]
+    fn bad_bytes_and_indices_are_errors() {
+        assert_eq!(Font::from_index(b"nope", 0).err(), Some(Error::NotAFont));
+        assert_eq!(
+            Font::from_index(&TUFFY[..20], 0).err(),
+            Some(Error::Truncated)
+        );
+        assert_eq!(Font::from_index(TUFFY, 1).err(), Some(Error::NoFace));
+        assert_eq!(
+            Font::from_index(b"ttcf\0\x01\0\0\0\0\0\x01", 1).err(),
+            Some(Error::NoFace)
+        );
+    }
+}
