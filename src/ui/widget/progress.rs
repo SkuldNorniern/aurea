@@ -102,7 +102,9 @@ impl ProgressBar<'_> {
             let (amount, label) = (self.amount, self.label);
             ui.with_accessible(id, 0, |node| {
                 node.set_role(Role::ProgressIndicator);
-                if let Some(label) = label {
+                if let Some(label) = label
+                    && node.label() != Some(label)
+                {
                     node.set_label(label);
                 }
                 if let Some(amount) = amount {

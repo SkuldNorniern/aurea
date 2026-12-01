@@ -568,7 +568,9 @@ impl Slider<'_> {
         let step = self.step.unwrap_or((hi - lo) / 100.0);
         let (label, readout) = (self.label, self.readout);
         ui.with_accessible(id, 0, |node| {
-            if let Some(label) = label {
+            if let Some(label) = label
+                && node.label() != Some(label)
+            {
                 node.set_label(label);
             }
             set_numeric(
@@ -578,7 +580,9 @@ impl Slider<'_> {
             );
             node.set_numeric_value_step(f64::from(step));
             // a readout such as `-12.0 dB` says the value better than its share of the range
-            if let Some(readout) = readout {
+            if let Some(readout) = readout
+                && node.value() != Some(readout)
+            {
                 node.set_value(readout);
             }
             node.add_action(Action::Increment);

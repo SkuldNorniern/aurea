@@ -6,7 +6,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::AccessibleAction;
+use super::{AccessibilityTree, AccessibleAction};
 use crate::render::Rect;
 use crate::ui::frame::Ui;
 use crate::ui::state::{Key, Sense, UiState, WidgetId};
@@ -67,6 +67,26 @@ impl From<bool> for Toggled {
 pub struct Node;
 
 impl Node {
+    #[inline]
+    pub fn label(&self) -> Option<&str> {
+        None
+    }
+    #[inline]
+    pub fn value(&self) -> Option<&str> {
+        None
+    }
+    #[inline]
+    pub fn numeric_value(&self) -> Option<f64> {
+        None
+    }
+    #[inline]
+    pub fn min_numeric_value(&self) -> Option<f64> {
+        None
+    }
+    #[inline]
+    pub fn max_numeric_value(&self) -> Option<f64> {
+        None
+    }
     #[inline]
     pub fn set_role(&mut self, _: Role) {}
     #[inline]
@@ -171,6 +191,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
 }
 
 impl<Id: WidgetId> UiState<Id> {
+    /// Keeps the tree for [`Self::accessibility_snapshot`] when no screen reader is active. Does
+    /// nothing without the `accessibility` feature.
+    #[inline]
+    pub fn set_accessibility_snapshots(&mut self, _: bool) {}
+
+    /// The tree of the last frame. Always empty without the `accessibility` feature.
+    #[inline]
+    pub fn accessibility_snapshot(&self) -> AccessibilityTree {
+        AccessibilityTree::default()
+    }
+
     #[inline]
     pub(crate) fn accessibility_begin(&mut self) {}
 

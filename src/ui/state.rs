@@ -298,6 +298,8 @@ fn takes_text(sense: Option<Sense>) -> bool {
 pub struct UiState<Id: WidgetId> {
     #[allow(dead_code)] // never read without the accessibility feature
     pub(crate) accessibility: Option<Box<super::accessibility::Bridge<Id>>>,
+    #[allow(dead_code)] // never read without the accessibility feature
+    pub(crate) accessibility_snapshots: bool,
     pub(crate) tweens: Tweens<(Key<Id>, Channel)>,
     pointer: Option<Point>,
     /// Kind of the last pointer event: a mouse, a finger or a pen.
@@ -414,6 +416,7 @@ impl<Id: WidgetId> UiState<Id> {
         Self {
             tweens,
             accessibility: None,
+            accessibility_snapshots: false,
             pointer: None,
             pointer_kind: PointerKind::Mouse,
             window_focused: true,

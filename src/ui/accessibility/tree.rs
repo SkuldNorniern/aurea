@@ -22,7 +22,7 @@ use accesskit::{
 };
 
 use super::platform;
-use super::{AccessibleAction, Action, ActionData, Node, Role};
+use super::{AccessibilityTree, AccessibleAction, AccessibleNode, Action, ActionData, Node, Role};
 #[cfg(target_os = "android")]
 use crate::android::{safe_area, scale};
 use crate::ffi::ng_platform_window_is_focused;
@@ -140,35 +140,16 @@ impl Surface {
     }
 }
 
-pub(crate) struct Bridge<Id: WidgetId> {
+/// The platform side of a bridge: the adapter, its surface and the requests from it.
+struct Live {
     platform: platform::Adapter,
     surface: Surface,
     shared: Arc<Shared>,
-    name: String,
-    entries: HashMap<Key<Id>, Entry>,
-    next_id: u64,
-    pending: Vec<(Key<Id>, AccessibleAction)>,
-    draw_order: Vec<Key<Id>>,
-    menus: HashMap<MenuTarget<Id>, Entry>,
-    menu_order: Vec<MenuTarget<Id>>,
-    menu_requests: Vec<(MenuTarget<Id>, Action)>,
-    menu_focus: Option<NodeId>,
-    /// The keys a modal dialog took this frame, once it is up; the tree shows only these.
-    modal: Option<Vec<Key<Id>>>,
     _attachment: Attachment,
 }
 
-impl<Id: WidgetId> fmt::Debug for Bridge<Id> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AccessibilityBridge")
-            .field("canvas", &self.surface.id())
-            .field("nodes", &self.entries.len())
-            .finish_non_exhaustive()
-    }
-}
-
-impl<Id: WidgetId> Bridge<Id> {
-    fn new(canvas: &Canvas, name: &str) -> AureaResult<Self> {
+impl Live {
+    fn canvas(canvas: &Canvas) -> AureaResult<Self> {
         if !ui_thread::is_ui_thread() {
             return Err(AureaError::NotMainThread);
         }
@@ -185,18 +166,17 @@ impl<Id: WidgetId> Bridge<Id> {
         if !window.is_null() {
             platform.focused(unsafe { ng_platform_window_is_focused(window) } != 0);
         }
-        Ok(Self::with(
+        Ok(Self {
             platform,
-            Surface::Canvas(canvas.clone()),
+            surface: Surface::Canvas(canvas.clone()),
             shared,
-            name,
-            attachment,
-        ))
+            _attachment: attachment,
+        })
     }
 
-    /// The bridge for the screen an iOS or Android app draws, which is no [`Canvas`].
+    /// The screen an iOS or Android app draws, which is no [`Canvas`].
     #[cfg(any(target_os = "ios", target_os = "android"))]
-    fn host(canvas: CanvasId, name: &str) -> AureaResult<Self> {
+    fn host(canvas: CanvasId) -> AureaResult<Self> {
         if !ui_thread::is_ui_thread() {
             return Err(AureaError::NotMainThread);
         }
@@ -208,27 +188,50 @@ impl<Id: WidgetId> Bridge<Id> {
             canvas,
         });
         let platform = platform::Adapter::host(Handler(shared.clone()))?;
-        Ok(Self::with(
+        Ok(Self {
             platform,
-            Surface::Host(canvas),
+            surface: Surface::Host(canvas),
             shared,
-            name,
-            attachment,
-        ))
+            _attachment: attachment,
+        })
     }
+}
 
-    fn with(
-        platform: platform::Adapter,
-        surface: Surface,
-        shared: Arc<Shared>,
-        name: &str,
-        attachment: Attachment,
-    ) -> Self {
+pub(crate) struct Bridge<Id: WidgetId> {
+    /// `None` until a screen or canvas is attached. The tree is kept without it, so an app can
+    /// read it with `accessibility_snapshot`.
+    live: Option<Live>,
+    name: String,
+    entries: HashMap<Key<Id>, Entry>,
+    next_id: u64,
+    pending: Vec<(Key<Id>, AccessibleAction)>,
+    draw_order: Vec<Key<Id>>,
+    menus: HashMap<MenuTarget<Id>, Entry>,
+    menu_order: Vec<MenuTarget<Id>>,
+    menu_requests: Vec<(MenuTarget<Id>, Action)>,
+    menu_focus: Option<NodeId>,
+    /// The node that held focus in the last frame.
+    focus: NodeId,
+    /// Whether this frame builds the tree: a screen reader is active or snapshots are on.
+    build: bool,
+    /// The keys a modal dialog took this frame, once it is up; the tree shows only these.
+    modal: Option<Vec<Key<Id>>>,
+}
+
+impl<Id: WidgetId> fmt::Debug for Bridge<Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccessibilityBridge")
+            .field("canvas", &self.live.as_ref().map(|live| live.surface.id()))
+            .field("nodes", &self.entries.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<Id: WidgetId> Bridge<Id> {
+    fn new() -> Self {
         Self {
-            platform,
-            surface,
-            shared,
-            name: name.into(),
+            live: None,
+            name: String::new(),
             entries: HashMap::new(),
             next_id: ROOT.0 + 1,
             pending: Vec::new(),
@@ -237,24 +240,40 @@ impl<Id: WidgetId> Bridge<Id> {
             menu_order: Vec::new(),
             menu_requests: Vec::new(),
             menu_focus: None,
+            focus: ROOT,
+            build: false,
             modal: None,
-            _attachment: attachment,
         }
     }
 
-    pub(crate) fn begin(&mut self) -> Vec<(Key<Id>, AccessibleAction)> {
+    pub(crate) fn begin(&mut self, snapshots: bool) -> Vec<(Key<Id>, AccessibleAction)> {
         self.pending.clear();
         self.draw_order.clear();
         self.menu_order.clear();
         self.menu_focus = None;
         self.modal = None;
-        let requests = mem::take(
-            &mut *self
-                .shared
-                .requests
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let active = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.shared.active.load(Ordering::Acquire));
+        self.build = snapshots || active;
+        if !self.build {
+            self.entries.clear();
+            self.menus.clear();
+        }
+        let requests = self
+            .live
+            .as_ref()
+            .map(|live| {
+                mem::take(
+                    &mut *live
+                        .shared
+                        .requests
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner),
+                )
+            })
+            .unwrap_or_default();
         let mut actions = Vec::new();
         for request in requests {
             if request.target_tree != TreeId::ROOT {
@@ -301,7 +320,7 @@ impl<Id: WidgetId> Bridge<Id> {
         enabled: bool,
         focusable: bool,
     ) {
-        if !self.shared.active.load(Ordering::Acquire) || rect.is_empty() {
+        if !self.build || rect.is_empty() {
             return;
         }
         let id = self.next_id;
@@ -369,7 +388,7 @@ impl<Id: WidgetId> Bridge<Id> {
         rect: Rect,
         focused: bool,
     ) {
-        if !self.shared.active.load(Ordering::Acquire) || rect.is_empty() {
+        if !self.build || rect.is_empty() {
             return;
         }
         let target = MenuTarget {
@@ -420,40 +439,10 @@ impl<Id: WidgetId> Bridge<Id> {
         modal: Option<&[Key<Id>]>,
         menu_open: bool,
     ) {
-        if !self.surface.is_live() {
-            return;
-        }
         self.entries
             .retain(|key, entry| entry.seen && modal.is_none_or(|keys| keys.contains(key)));
         self.menus.retain(|_, entry| entry.seen && menu_open);
-        if !self.shared.active.load(Ordering::Acquire) {
-            self.entries.clear();
-            self.menus.clear();
-            return;
-        }
-        let mut root = Node::new(Role::Window);
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        {
-            let Surface::Canvas(canvas) = &self.surface;
-            root.set_transform(Affine::scale(f64::from(canvas.scale_factor())));
-        }
-        #[cfg(target_os = "android")]
-        root.set_transform(screen_transform(scale(), safe_area()));
-        root.set_label(self.name.as_str());
-        root.set_children(
-            self.draw_order
-                .iter()
-                .filter_map(|key| self.entries.get(key))
-                .map(|entry| entry.id)
-                .chain(
-                    self.menu_order
-                        .iter()
-                        .filter_map(|target| self.menus.get(target))
-                        .map(|entry| entry.id),
-                )
-                .collect::<Vec<_>>(),
-        );
-        let focus = self
+        self.focus = self
             .menu_focus
             .filter(|id| self.menus.values().any(|entry| entry.id == *id))
             .or_else(|| {
@@ -462,33 +451,106 @@ impl<Id: WidgetId> Bridge<Id> {
                     .map(|entry| entry.id)
             })
             .unwrap_or(ROOT);
-        let update = TreeUpdate {
-            nodes: iter::once((ROOT, root))
-                .chain(
-                    self.entries
-                        .values()
-                        .map(|entry| (entry.id, entry.node.clone())),
-                )
-                .chain(
-                    self.menus
-                        .values()
-                        .map(|entry| (entry.id, entry.node.clone())),
-                )
-                .collect(),
-            tree: Some(TreeInfo::new(ROOT)),
-            tree_id: TreeId::ROOT,
-            focus,
+        let active = self.live.as_ref().is_some_and(|live| {
+            live.surface.is_live() && live.shared.active.load(Ordering::Acquire)
+        });
+        if !active {
+            return;
+        }
+        let update = self.update();
+        let Some(live) = &mut self.live else {
+            return;
         };
         #[cfg(target_os = "linux")]
         {
-            let Surface::Canvas(canvas) = &self.surface;
-            self.platform.geometry(canvas);
+            let Surface::Canvas(canvas) = &live.surface;
+            live.platform.geometry(canvas);
         }
-        self.platform.update(update);
+        live.platform.update(update);
     }
 
     pub(crate) fn focused(&mut self, focused: bool) {
-        self.platform.focused(focused);
+        if let Some(live) = &mut self.live {
+            live.platform.focused(focused);
+        }
+    }
+
+    /// The widgets the last frame showed, in reading order: the entries, then the open menu's rows.
+    fn shown(&self) -> impl Iterator<Item = &Entry> {
+        self.draw_order
+            .iter()
+            .filter_map(|key| self.entries.get(key))
+            .chain(
+                self.menu_order
+                    .iter()
+                    .filter_map(|target| self.menus.get(target)),
+            )
+    }
+
+    /// The window, named, with every shown node as its child.
+    fn root(&self) -> Node {
+        let mut root = Node::new(Role::Window);
+        root.set_label(self.name.as_str());
+        root.set_children(self.shown().map(|entry| entry.id).collect::<Vec<_>>());
+        root
+    }
+
+    fn update(&self) -> TreeUpdate {
+        let mut root = self.root();
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if let Some(Live {
+            surface: Surface::Canvas(canvas),
+            ..
+        }) = &self.live
+        {
+            root.set_transform(Affine::scale(f64::from(canvas.scale_factor())));
+        }
+        #[cfg(target_os = "android")]
+        root.set_transform(screen_transform(scale(), safe_area()));
+        TreeUpdate {
+            nodes: iter::once((ROOT, root))
+                .chain(self.shown().map(|entry| (entry.id, entry.node.clone())))
+                .collect(),
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: self.focus,
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> AccessibilityTree {
+        let root = self.root();
+        let nodes = iter::once(plain(ROOT, &root, self.focus))
+            .chain(
+                self.shown()
+                    .map(|entry| plain(entry.id, &entry.node, self.focus)),
+            )
+            .collect();
+        AccessibilityTree { nodes }
+    }
+}
+
+/// A node as the snapshot holds it.
+#[allow(clippy::cast_possible_truncation)]
+fn plain(id: NodeId, node: &Node, focus: NodeId) -> AccessibleNode {
+    AccessibleNode {
+        id: id.0,
+        role: node.role(),
+        name: node.label().unwrap_or_default().to_owned(),
+        description: node.description().unwrap_or_default().to_owned(),
+        value: node.value().map(str::to_owned),
+        bounds: node.bounds().map(|b| {
+            Rect::new(
+                b.x0 as f32,
+                b.y0 as f32,
+                (b.x1 - b.x0) as f32,
+                (b.y1 - b.y0) as f32,
+            )
+        }),
+        toggled: node.toggled(),
+        selected: node.is_selected() == Some(true),
+        disabled: node.is_disabled(),
+        focused: id == focus,
+        children: node.children().iter().map(|child| child.0).collect(),
     }
 }
 
@@ -507,13 +569,17 @@ impl<Id: WidgetId> UiState<Id> {
     /// ```
     pub fn enable_accessibility(&mut self, canvas: &Canvas, name: &str) -> AureaResult<()> {
         canvas.ensure_live()?;
-        if let Some(bridge) = &mut self.accessibility
-            && bridge.surface.id() == canvas.id()
+        let bridge = self
+            .accessibility
+            .get_or_insert_with(|| Box::new(Bridge::new()));
+        bridge.name.clear();
+        bridge.name.push_str(name);
+        if bridge
+            .live
+            .as_ref()
+            .is_none_or(|live| live.surface.id() != canvas.id())
         {
-            bridge.name.clear();
-            bridge.name.push_str(name);
-        } else {
-            self.accessibility = Some(Box::new(Bridge::new(canvas, name)?));
+            bridge.live = Some(Live::canvas(canvas)?);
         }
         request_canvas_redraw(canvas.id());
         Ok(())
@@ -527,30 +593,60 @@ impl<Id: WidgetId> UiState<Id> {
         canvas: CanvasId,
         name: &str,
     ) -> AureaResult<()> {
-        if self.accessibility.is_none() {
-            self.accessibility = Some(Box::new(Bridge::host(canvas, name)?));
+        let bridge = self
+            .accessibility
+            .get_or_insert_with(|| Box::new(Bridge::new()));
+        if bridge.live.is_none() {
+            bridge.name = name.into();
+            bridge.live = Some(Live::host(canvas)?);
         }
         Ok(())
     }
 
-    /// Stops the accessibility bridge.
+    /// Stops the accessibility bridge. The tree is built again from the next frame.
     pub fn disable_accessibility(&mut self) {
         self.accessibility = None;
     }
 
+    /// Keeps the tree for [`Self::accessibility_snapshot`] when no screen reader is active. Off
+    /// by default, since the tree costs work on every frame.
+    pub fn set_accessibility_snapshots(&mut self, on: bool) {
+        self.accessibility_snapshots = on;
+    }
+
+    /// The accessibility tree the last frame built, as plain data. Empty without the
+    /// `accessibility` feature, and unless snapshots are on or a screen reader is active.
+    pub fn accessibility_snapshot(&self) -> AccessibilityTree {
+        self.accessibility
+            .as_ref()
+            .map(|bridge| bridge.snapshot())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn accessibility_begin(&mut self) {
-        if self
+        if let Some(bridge) = &mut self.accessibility
+            && bridge
+                .live
+                .as_ref()
+                .is_some_and(|live| !live.surface.is_live())
+        {
+            bridge.live = None;
+        }
+        let attached = self
             .accessibility
             .as_ref()
-            .is_some_and(|bridge| !bridge.surface.is_live())
-        {
+            .is_some_and(|bridge| bridge.live.is_some());
+        if !attached && !self.accessibility_snapshots {
             self.accessibility = None;
+            return;
         }
-        let (actions, menus) = self
+        let bridge = self
             .accessibility
-            .as_mut()
-            .map(|bridge| (bridge.begin(), mem::take(&mut bridge.menu_requests)))
-            .unwrap_or_default();
+            .get_or_insert_with(|| Box::new(Bridge::new()));
+        let (actions, menus) = (
+            bridge.begin(self.accessibility_snapshots),
+            mem::take(&mut bridge.menu_requests),
+        );
         for (target, action) in menus {
             if let Some(focus) = self.popup.accessible_action(
                 target.owner,
@@ -700,12 +796,14 @@ impl Generation {
 
 impl<Id: WidgetId> Drop for Bridge<Id> {
     fn drop(&mut self) {
-        self.shared.alive.store(false, Ordering::Release);
-        self.shared
-            .requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        if let Some(live) = &self.live {
+            live.shared.alive.store(false, Ordering::Release);
+            live.shared
+                .requests
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+        }
     }
 }
 
@@ -1026,6 +1124,105 @@ mod menu_text_tests {
         menu_text(&mut node, "Save", "");
         assert_eq!(node.description(), None);
         assert_eq!(node.label(), Some("Save"));
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use crate::render::{CpuRasterizer, Renderer};
+    use crate::ui::{Button, TabBar, TextField, Theme};
+
+    fn draw(state: &mut UiState<u8>, raster: &mut CpuRasterizer, save: bool) {
+        let theme = Theme::dark();
+        let mut text = "old".to_string();
+        let mut ctx = raster.begin_frame().expect("begin");
+        {
+            let mut ui = state.frame(&mut *ctx, &theme);
+            if save {
+                Button::new("Save")
+                    .show(&mut ui, 1, Rect::new(10.0, 10.0, 80.0, 30.0))
+                    .expect("button");
+            }
+            TextField::new(&mut text)
+                .placeholder("Name")
+                .show(&mut ui, 2, Rect::new(10.0, 50.0, 150.0, 30.0))
+                .expect("field");
+            Button::new("Disabled")
+                .enabled(false)
+                .show(&mut ui, 5, Rect::new(180.0, 10.0, 100.0, 30.0))
+                .expect("disabled");
+            ui.accessible_text(6, 0, Rect::new(10.0, 170.0, 150.0, 20.0), "Heading");
+        }
+        drop(ctx);
+        raster.end_frame().expect("end");
+    }
+
+    #[test]
+    fn the_tree_is_empty_until_snapshots_are_on() {
+        let mut state = UiState::new();
+        let mut raster = CpuRasterizer::new(320, 240);
+        draw(&mut state, &mut raster, true);
+        assert_eq!(state.accessibility_snapshot(), AccessibilityTree::default());
+        state.set_accessibility_snapshots(true);
+        draw(&mut state, &mut raster, true);
+        let tree = state.accessibility_snapshot();
+        assert!(tree.find(Role::Button, "Save").is_some());
+    }
+
+    #[test]
+    fn a_frame_names_its_controls_and_drops_those_it_no_longer_draws() {
+        let mut state = UiState::new();
+        state.set_accessibility_snapshots(true);
+        let mut raster = CpuRasterizer::new(320, 240);
+        draw(&mut state, &mut raster, true);
+        let tree = state.accessibility_snapshot();
+        assert!(tree.find(Role::Button, "Save").is_some());
+        assert!(
+            tree.find(Role::Label, "Heading").is_some(),
+            "drawn text reads by name"
+        );
+        let name = tree.find(Role::TextInput, "Name").and_then(|n| n.value());
+        assert_eq!(name, Some("old"));
+        let disabled = tree.find(Role::Button, "Disabled");
+        assert!(disabled.is_some_and(|n| n.disabled()));
+        assert!(
+            tree.nodes()
+                .all(|n| n.role() != Role::Button || !n.name().is_empty())
+        );
+        draw(&mut state, &mut raster, false);
+        let tree = state.accessibility_snapshot();
+        assert!(tree.find(Role::Button, "Save").is_none());
+    }
+
+    const TABS: [&str; 12] = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+
+    fn draw_tabs(state: &mut UiState<u8>, raster: &mut CpuRasterizer, picked: &mut usize) {
+        let theme = Theme::dark();
+        let mut ctx = raster.begin_frame().expect("begin");
+        {
+            let mut ui = state.frame(&mut *ctx, &theme);
+            TabBar::new(&TABS, picked)
+                .show(&mut ui, 1, Rect::new(10.0, 10.0, 160.0, 36.0))
+                .expect("tabs");
+        }
+        drop(ctx);
+        raster.end_frame().expect("end");
+    }
+
+    #[test]
+    fn a_tab_bar_names_every_tab_and_its_edge_zone() {
+        let mut state = UiState::new();
+        state.set_accessibility_snapshots(true);
+        let mut raster = CpuRasterizer::new(320, 120);
+        let mut picked = 0;
+        draw_tabs(&mut state, &mut raster, &mut picked);
+        draw_tabs(&mut state, &mut raster, &mut picked);
+        let tree = state.accessibility_snapshot();
+        for label in TABS {
+            assert!(tree.find(Role::Tab, label).is_some(), "{label}");
+        }
+        assert!(tree.find(Role::Button, "Scroll tabs right").is_some());
     }
 }
 

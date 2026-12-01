@@ -301,7 +301,10 @@ impl<'v> Dropdown<'v> {
             let value = self.options.get(*self.selected).map(|option| option.label);
             ui.with_accessible(id, 0, |node| {
                 node.set_role(Role::ComboBox);
-                node.set_value(value.unwrap_or(self.placeholder));
+                let text = value.unwrap_or(self.placeholder);
+                if node.value() != Some(text) {
+                    node.set_value(text);
+                }
             });
         }
         let open = ui.state.popup.is_open_for(key);

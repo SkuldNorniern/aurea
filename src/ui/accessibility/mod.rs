@@ -21,6 +21,7 @@ pub use off::{Action, ActionData, Live, Node, Role, Toggled};
 #[cfg(not(feature = "accessibility"))]
 pub(crate) use off::{Bridge, Generation};
 
+use crate::render::Rect;
 use crate::ui::component::editable::Typing;
 use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};
 
@@ -31,6 +32,99 @@ pub struct AccessibleAction {
     pub action: Action,
     /// Its data, if any.
     pub data: Option<ActionData>,
+}
+
+/// The tree the ui built in its last frame, as plain data. Empty without the `accessibility`
+/// feature, before the first frame, and unless snapshots are on or a screen reader is active.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AccessibilityTree {
+    nodes: Vec<AccessibleNode>,
+}
+
+impl AccessibilityTree {
+    /// The window first, then its controls in reading order.
+    pub fn nodes(&self) -> impl Iterator<Item = &AccessibleNode> {
+        self.nodes.iter()
+    }
+
+    /// The first node with `role` and exactly `name`.
+    pub fn find(&self, role: Role, name: &str) -> Option<&AccessibleNode> {
+        self.nodes()
+            .find(|node| node.role == role && node.name == name)
+    }
+}
+
+/// A node of an [`AccessibilityTree`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct AccessibleNode {
+    id: u64,
+    role: Role,
+    name: String,
+    description: String,
+    value: Option<String>,
+    bounds: Option<Rect>,
+    toggled: Option<Toggled>,
+    selected: bool,
+    disabled: bool,
+    focused: bool,
+    children: Vec<u64>,
+}
+
+impl AccessibleNode {
+    /// Unique within its tree.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// What kind of control it is.
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
+    /// What a screen reader says first; empty when the node has none.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The text a screen reader says after the name.
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    /// The text of a field, or a number as it is spoken.
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+
+    /// In the ui's coordinates.
+    pub fn bounds(&self) -> Option<Rect> {
+        self.bounds
+    }
+
+    /// On or off, for a check box, switch or toggle.
+    pub fn toggled(&self) -> Option<Toggled> {
+        self.toggled
+    }
+
+    /// Picked, as a tab or a row is.
+    pub fn selected(&self) -> bool {
+        self.selected
+    }
+
+    /// Not enabled, so it takes no input.
+    pub fn disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Holds keyboard focus.
+    pub fn focused(&self) -> bool {
+        self.focused
+    }
+
+    /// The ids of the nodes inside this one.
+    pub fn children(&self) -> &[u64] {
+        &self.children
+    }
 }
 
 pub(crate) fn edit_value(
@@ -64,6 +158,13 @@ pub(crate) fn edit_value(
 /// Writes a numeric control's value and range to `node`, with the value as it is spoken unless the
 /// control names its own value text. Set that text after this call.
 pub(crate) fn set_numeric(node: &mut Node, value: f64, (lo, hi): (f64, f64)) {
+    // unchanged: skip the text, which would be formatted and copied again
+    if node.numeric_value() == Some(value)
+        && node.min_numeric_value() == Some(lo)
+        && node.max_numeric_value() == Some(hi)
+    {
+        return;
+    }
     node.set_value(spoken_number(value, lo, hi));
     node.set_numeric_value(value);
     node.set_min_numeric_value(lo);
