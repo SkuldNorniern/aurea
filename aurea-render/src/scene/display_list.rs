@@ -14,11 +14,12 @@ use aurea_raster::paint::BlendMode;
 pub struct DisplayIndex(pub u64);
 
 impl DisplayIndex {
-    /// A process-unique value, for a caller that needs one outside a frame.
+    /// A process-unique value, for a caller that needs one outside a frame. Repeats after 2^32
+    /// calls on 32-bit targets.
     pub fn new() -> Self {
-        use core::sync::atomic::{AtomicU64, Ordering};
-        static COUNTER: AtomicU64 = AtomicU64::new(1);
-        Self(COUNTER.fetch_add(1, Ordering::Relaxed))
+        use core::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(1);
+        Self(COUNTER.fetch_add(1, Ordering::Relaxed) as u64)
     }
 }
 

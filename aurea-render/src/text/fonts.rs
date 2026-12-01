@@ -24,7 +24,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(test)]
 use std::sync::RwLock;
 
@@ -310,7 +310,7 @@ pub(crate) fn normalise(name: &str) -> String {
 }
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
-static GENERATION: AtomicU64 = AtomicU64::new(0);
+static GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 /// System fonts only promise letters and common punctuation. A symbol like `☷` or `≡` falls back
 /// to whatever the device has, and may draw as a box or nothing on a phone, so draw menu, grip and
@@ -368,7 +368,7 @@ pub fn system_families() -> Vec<String> {
 
 /// Changes when text may draw differently, for a cache of measured text to key on.
 pub fn generation() -> u64 {
-    GENERATION.load(Ordering::Relaxed)
+    GENERATION.load(Ordering::Relaxed) as u64
 }
 
 pub(crate) fn get(id: u32) -> Option<Arc<Face>> {

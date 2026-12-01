@@ -102,7 +102,7 @@ use alloc::vec::Vec;
 use aurea_foundation::FastBuild;
 use aurea_foundation::sync::{Mutex, MutexGuard, PoisonError};
 use core::hash::Hash;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// Hits, misses and what a text cache holds now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -145,8 +145,8 @@ const KINDS: usize = 5;
 
 #[derive(Default)]
 struct Tally {
-    hits: AtomicU64,
-    misses: AtomicU64,
+    hits: AtomicUsize,
+    misses: AtomicUsize,
 }
 
 pub(crate) struct LruCache<K, V> {
@@ -205,8 +205,8 @@ impl Registry {
                 return true;
             }
             let slot = &mut retired[c.kind as usize];
-            slot.0 += c.tally.hits.load(Ordering::Relaxed);
-            slot.1 += c.tally.misses.load(Ordering::Relaxed);
+            slot.0 += c.tally.hits.load(Ordering::Relaxed) as u64;
+            slot.1 += c.tally.misses.load(Ordering::Relaxed) as u64;
             false
         });
     }
@@ -253,8 +253,8 @@ pub fn cache_stats() -> TextCacheStatsSet {
     }
     for entry in &reg.caches {
         let slot = &mut out[entry.kind as usize];
-        slot.hits += entry.tally.hits.load(Ordering::Relaxed);
-        slot.misses += entry.tally.misses.load(Ordering::Relaxed);
+        slot.hits += entry.tally.hits.load(Ordering::Relaxed) as u64;
+        slot.misses += entry.tally.misses.load(Ordering::Relaxed) as u64;
         if let Some(cache) = entry.cache.upgrade() {
             let (entries, bytes) = cache
                 .lock()
