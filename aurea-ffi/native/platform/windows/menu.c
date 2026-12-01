@@ -36,6 +36,66 @@ int ng_windows_attach_menu(NGHandle window, NGMenuHandle menu) {
     return NG_SUCCESS;
 }
 
+/* The bitmap a row shows, or NULL. Found by command id, or by position when by_position. */
+static HBITMAP item_bitmap(HMENU menu, UINT item, BOOL by_position) {
+    MENUITEMINFOW info = {0};
+    info.cbSize = sizeof(info);
+    info.fMask = MIIM_BITMAP;
+    if (!GetMenuItemInfoW(menu, item, by_position, &info)) return NULL;
+    return info.hbmpItem;
+}
+
+/* Frees a bitmap made by ng_windows_menu_item_set_icon. The system values HBMMENU_* are 1 to 6. */
+static void free_bitmap(HBITMAP bitmap) {
+    if ((INT_PTR)bitmap > 6) DeleteObject(bitmap);
+}
+
+/* A premultiplied 32-bit bitmap of the menu check size, with `rgba` fitted in it, keeping its shape. */
+static HBITMAP menu_bitmap(unsigned int width, unsigned int height, const unsigned char* rgba) {
+    int cx = GetSystemMetrics(SM_CXMENUCHECK);
+    int cy = GetSystemMetrics(SM_CYMENUCHECK);
+    BITMAPINFO info = {0};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = cx;
+    info.bmiHeader.biHeight = -cy;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = NULL;
+    HBITMAP bitmap = CreateDIBSection(NULL, &info, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (!bitmap) return NULL;
+
+    unsigned long long w = width, h = height;
+    unsigned long long fit_w = cx, fit_h = cy;
+    if (w * cy >= h * cx) {
+        fit_h = h * cx / w;
+    } else {
+        fit_w = w * cy / h;
+    }
+    if (fit_w < 1) fit_w = 1;
+    if (fit_h < 1) fit_h = 1;
+    int left = (int)((cx - fit_w) / 2);
+    int top = (int)((cy - fit_h) / 2);
+
+    unsigned char* out = bits;
+    for (int y = 0; y < cy; y++) {
+        for (int x = 0; x < cx; x++) {
+            unsigned char* p = out + ((size_t)y * cx + x) * 4;
+            p[0] = p[1] = p[2] = p[3] = 0;
+            if (x < left || x >= left + (int)fit_w || y < top || y >= top + (int)fit_h) continue;
+            unsigned long long sx = (unsigned long long)(x - left) * w / fit_w;
+            unsigned long long sy = (unsigned long long)(y - top) * h / fit_h;
+            const unsigned char* s = rgba + ((size_t)sy * width + sx) * 4;
+            unsigned int a = s[3];
+            p[0] = (unsigned char)((s[2] * a + 127) / 255);
+            p[1] = (unsigned char)((s[1] * a + 127) / 255);
+            p[2] = (unsigned char)((s[0] * a + 127) / 255);
+            p[3] = (unsigned char)a;
+        }
+    }
+    return bitmap;
+}
+
 static const char* display_title(const char* title, char* buf, size_t buf_size) {
     const char* tab = strchr(title, '\t');
     if (!tab || (size_t)(tab - title) >= buf_size) return title;
@@ -94,7 +154,7 @@ int ng_windows_menu_move_last(NGMenuHandle menu, unsigned int index) {
     wchar_t text[512];
     MENUITEMINFOW info = {0};
     info.cbSize = sizeof(info);
-    info.fMask = MIIM_ID | MIIM_STATE | MIIM_FTYPE | MIIM_STRING | MIIM_SUBMENU | MIIM_DATA;
+    info.fMask = MIIM_ID | MIIM_STATE | MIIM_FTYPE | MIIM_STRING | MIIM_SUBMENU | MIIM_DATA | MIIM_BITMAP;
     info.dwTypeData = text;
     info.cch = sizeof(text) / sizeof(text[0]);
     if (!GetMenuItemInfoW(handle, (UINT)(count - 1), TRUE, &info)) return NG_ERROR_PLATFORM_SPECIFIC;
@@ -211,9 +271,39 @@ int ng_windows_menu_item_set_title(NGMenuHandle menu, unsigned int id, const cha
     return NG_SUCCESS;
 }
 
+/* The image is the row's bitmap; the badge is in the title, see the Rust side. */
+int ng_windows_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int width, unsigned int height, const unsigned char* rgba) {
+    if (!menu) return NG_ERROR_INVALID_HANDLE;
+    HBITMAP bitmap = NULL;
+    if (rgba && width && height) {
+        bitmap = menu_bitmap(width, height, rgba);
+        if (!bitmap) return NG_ERROR_PLATFORM_SPECIFIC;
+    }
+    HBITMAP old = item_bitmap((HMENU)menu, id + 1, FALSE);
+    MENUITEMINFOW info = {0};
+    info.cbSize = sizeof(info);
+    info.fMask = MIIM_BITMAP;
+    info.hbmpItem = bitmap;
+    if (!SetMenuItemInfoW((HMENU)menu, id + 1, FALSE, &info)) {
+        free_bitmap(bitmap);
+        return NG_ERROR_INVALID_PARAMETER;
+    }
+    free_bitmap(old);
+    return NG_SUCCESS;
+}
+
+int ng_windows_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const char* text) {
+    (void)menu;
+    (void)id;
+    (void)text;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 int ng_windows_menu_item_remove(NGMenuHandle menu, unsigned int id) {
     if (!menu) return NG_ERROR_INVALID_HANDLE;
+    HBITMAP bitmap = item_bitmap((HMENU)menu, id + 1, FALSE);
     if (!DeleteMenu((HMENU)menu, id + 1, MF_BYCOMMAND)) return NG_ERROR_INVALID_PARAMETER;
+    free_bitmap(bitmap);
     ng_menu_table_forget_item(id);
     return NG_SUCCESS;
 }
@@ -228,6 +318,7 @@ int ng_windows_menu_clear(NGMenuHandle menu) {
         }
         UINT command = GetMenuItemID((HMENU)menu, i);
         if (command != (UINT)-1 && command > 0) ng_menu_table_forget_item(command - 1);
+        free_bitmap(item_bitmap((HMENU)menu, (UINT)i, TRUE));
         DeleteMenu((HMENU)menu, (UINT)i, MF_BYPOSITION);
     }
     return NG_SUCCESS;

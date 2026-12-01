@@ -3,6 +3,7 @@
 #import "common/rust_callbacks.h"
 #import "utils.h"
 #import <Cocoa/Cocoa.h>
+#import <string.h>
 
 @interface MenuItemTarget : NSObject
 - (void)menuItemClicked:(id)sender;
@@ -346,6 +347,56 @@ int ng_macos_menu_item_set_title(NGMenuHandle menu, unsigned int id, const char*
     [item setTitle:displayTitle];
     [item setKeyEquivalent:keyEquiv ? keyEquiv : @""];
     [item setKeyEquivalentModifierMask:modMask];
+    return NG_SUCCESS;
+}
+
+/* The image is drawn at most 16 points square, keeping its shape. A zero size or NULL clears it. */
+int ng_macos_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int width, unsigned int height, const unsigned char* rgba) {
+    NSMenuItem* item = item_with_id(menu, id);
+    if (!item) return NG_ERROR_INVALID_PARAMETER;
+    if (!rgba || width == 0 || height == 0) {
+        item.image = nil;
+        return NG_SUCCESS;
+    }
+    NSBitmapImageRep* rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL
+        pixelsWide:(NSInteger)width
+        pixelsHigh:(NSInteger)height
+        bitsPerSample:8
+        samplesPerPixel:4
+        hasAlpha:YES
+        isPlanar:NO
+        colorSpaceName:NSCalibratedRGBColorSpace
+        bytesPerRow:(NSInteger)width * 4
+        bitsPerPixel:32];
+    if (!rep) return NG_ERROR_PLATFORM_SPECIFIC;
+    memcpy([rep bitmapData], rgba, (size_t)width * height * 4);
+    CGFloat scale = width >= height ? 16.0 / width : 16.0 / height;
+    NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(width * scale, height * scale)];
+    [image addRepresentation:rep];
+    item.image = image;
+    return NG_SUCCESS;
+}
+
+/* From macOS 14 a native badge. Before it, dim text after the title. A NULL or empty text clears it. */
+int ng_macos_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const char* text) {
+    NSMenuItem* item = item_with_id(menu, id);
+    if (!item) return NG_ERROR_INVALID_PARAMETER;
+    NSString* badge = text ? ng_macos_to_nsstring(text) : @"";
+    if (@available(macOS 14.0, *)) {
+        item.badge = badge.length > 0 ? [NSMenuItemBadge badgeWithString:badge] : nil;
+        return NG_SUCCESS;
+    }
+    if (badge.length == 0) {
+        item.attributedTitle = nil;
+        return NG_SUCCESS;
+    }
+    NSString* title = item.title;
+    NSMutableAttributedString* shown = [[NSMutableAttributedString alloc]
+        initWithString:[NSString stringWithFormat:@"%@  %@", title, badge]];
+    NSRange dim = NSMakeRange(title.length, shown.length - title.length);
+    [shown addAttribute:NSForegroundColorAttributeName value:[NSColor secondaryLabelColor] range:dim];
+    item.attributedTitle = shown;
     return NG_SUCCESS;
 }
 

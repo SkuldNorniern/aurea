@@ -29,6 +29,8 @@ int ng_windows_add_menu_check_item(NGMenuHandle menu, const char* title, unsigne
 int ng_windows_menu_item_set_enabled(NGMenuHandle menu, unsigned int id, int enabled);
 int ng_windows_menu_item_set_checked(NGMenuHandle menu, unsigned int id, int checked);
 int ng_windows_menu_item_set_title(NGMenuHandle menu, unsigned int id, const char* title);
+int ng_windows_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int width, unsigned int height, const unsigned char* rgba);
+int ng_windows_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const char* text);
 int ng_windows_menu_item_remove(NGMenuHandle menu, unsigned int id);
 int ng_windows_menu_clear(NGMenuHandle menu);
 int ng_windows_menu_move_last(NGMenuHandle menu, unsigned int index);

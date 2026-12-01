@@ -53,6 +53,24 @@ pub(super) unsafe fn ng_platform_menu_item_set_title(
     -1
 }
 
+pub(super) unsafe fn ng_platform_menu_item_set_icon(
+    _: *mut c_void,
+    _: u32,
+    _: u32,
+    _: u32,
+    _: *const u8,
+) -> c_int {
+    -1
+}
+
+pub(super) unsafe fn ng_platform_menu_item_set_badge(
+    _: *mut c_void,
+    _: u32,
+    _: *const c_char,
+) -> c_int {
+    -1
+}
+
 pub(super) unsafe fn ng_platform_menu_item_remove(_: *mut c_void, _: u32) -> c_int {
     -1
 }

@@ -449,6 +449,21 @@ unsafe extern "C" {
         id: u32,
         title: *const c_char,
     ) -> c_int;
+    /// Sets a menu item's icon from `width` by `height` RGBA pixels, scaled to the menu's icon
+    /// size. A zero size or a null `rgba` clears it.
+    pub fn ng_platform_menu_item_set_icon(
+        menu_handle: *mut c_void,
+        id: u32,
+        width: u32,
+        height: u32,
+        rgba: *const u8,
+    ) -> c_int;
+    /// Sets a menu item's badge text after its title. A null `text` clears it.
+    pub fn ng_platform_menu_item_set_badge(
+        menu_handle: *mut c_void,
+        id: u32,
+        text: *const c_char,
+    ) -> c_int;
     /// Removes a menu item.
     pub fn ng_platform_menu_item_remove(menu_handle: *mut c_void, id: u32) -> c_int;
     /// Removes all items from a menu.

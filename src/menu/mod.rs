@@ -15,6 +15,7 @@ mod on;
 
 use crate::ffi::c_title;
 use crate::registry::menu::{next_menu_item_id, register_menu_callback, unregister_menu_callback};
+use crate::render::{Color, Image};
 use crate::{AureaError, AureaResult};
 #[cfg(not(feature = "menu"))]
 use off::*;
@@ -23,6 +24,7 @@ use on::*;
 use std::cell::{Cell, RefCell};
 use std::os::raw::c_int;
 use std::os::raw::c_void;
+use std::ptr;
 use std::rc::{Rc, Weak};
 
 #[cfg(test)]
@@ -274,6 +276,67 @@ fn shortcut_key(key: KeyCode) -> Option<ShortcutKey> {
     })
 }
 
+/// What a native row shows beside its text: an image or a colour in front, and a badge after.
+/// An image is scaled to fit the menu's icon size. iOS and Android have no native menu bar, so
+/// they show neither.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MenuAdornment<'a> {
+    leading: Leading<'a>,
+    badge: Option<&'a str>,
+}
+
+/// The mark in front of a native row.
+#[derive(Clone, Copy, Debug, Default)]
+enum Leading<'a> {
+    #[default]
+    None,
+    Image(&'a Image),
+    Swatch(Color),
+}
+
+impl<'a> MenuAdornment<'a> {
+    /// Nothing extra: plain text.
+    pub const NONE: Self = Self {
+        leading: Leading::None,
+        badge: None,
+    };
+
+    /// An RGBA image in front. Replaces a swatch.
+    #[must_use]
+    pub const fn image(mut self, image: &'a Image) -> Self {
+        self.leading = Leading::Image(image);
+        self
+    }
+
+    /// A filled square of `color` in front. Replaces an image.
+    #[must_use]
+    pub const fn swatch(mut self, color: Color) -> Self {
+        self.leading = Leading::Swatch(color);
+        self
+    }
+
+    /// A badge after the text, such as a count.
+    #[must_use]
+    pub const fn badge(mut self, text: &'a str) -> Self {
+        self.badge = Some(text);
+        self
+    }
+
+    fn is_plain(&self) -> bool {
+        matches!(self.leading, Leading::None) && self.badge.is_none()
+    }
+}
+
+/// The size and RGBA bytes of `image`, which must hold every pixel it says it has.
+fn image_pixels(image: &Image) -> AureaResult<(u32, u32, &[u8])> {
+    let rgba: &[u8] = image.data.shared_bytes();
+    let count = u64::from(image.width) * u64::from(image.height) * 4;
+    if usize::try_from(count).ok() != Some(rgba.len()) {
+        return Err(AureaError::ElementOperationFailed);
+    }
+    Ok((image.width, image.height, rgba))
+}
+
 type ItemIds = Rc<RefCell<Vec<u32>>>;
 
 #[derive(Default)]
@@ -314,7 +377,14 @@ pub struct MenuItem {
     menu: *mut c_void,
     id: u32,
     shortcut: Option<MenuShortcut>,
+    text: Rc<RefCell<Text>>,
     item_ids: Weak<RefCell<Vec<u32>>>,
+}
+
+/// An item's title and badge. Kept together, so a change to one keeps the other.
+struct Text {
+    title: String,
+    badge: Option<String>,
 }
 
 impl MenuBar {
@@ -381,6 +451,20 @@ impl SubMenu {
         self.add(title, None, Kind::Plain, callback)
     }
 
+    /// Add a clickable menu item with an image or a colour in front and a badge after.
+    pub fn add_item_with_adornment<F>(
+        &mut self,
+        title: &str,
+        adornment: MenuAdornment<'_>,
+        callback: F,
+    ) -> AureaResult<MenuItem>
+    where
+        F: Fn() + 'static,
+    {
+        let item = self.add(title, None, Kind::Plain, callback)?;
+        item.adorn(adornment)
+    }
+
     /// Add a clickable menu item at row `index`, counting separators, or last when past the end:
     /// a dynamic list such as open recent can stay in place among other rows.
     pub fn insert_item<F>(
@@ -392,7 +476,23 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
+        self.insert_item_with_adornment(index, title, MenuAdornment::NONE, callback)
+    }
+
+    /// Like [`insert_item`](Self::insert_item), with an image or a colour in front and a badge
+    /// after.
+    pub fn insert_item_with_adornment<F>(
+        &mut self,
+        index: usize,
+        title: &str,
+        adornment: MenuAdornment<'_>,
+        callback: F,
+    ) -> AureaResult<MenuItem>
+    where
+        F: Fn() + 'static,
+    {
         let item = self.add(title, None, Kind::Plain, callback)?;
+        let item = item.adorn(adornment)?;
         let index = u32::try_from(index).unwrap_or(u32::MAX);
         #[cfg(test)]
         let refused = FAIL_MOVE.get();
@@ -550,7 +650,7 @@ impl SubMenu {
     {
         let ids = self.alive()?;
         let id = next_menu_item_id();
-        let label = c_title(label(title, shortcut))?;
+        let label = c_title(label(title, shortcut, None))?;
         let result = match kind {
             Kind::Plain => unsafe { ng_platform_add_menu_item(self.handle, label.as_ptr(), id) },
             Kind::Check { checked, radio } => unsafe {
@@ -578,6 +678,10 @@ impl SubMenu {
             menu: self.handle,
             id,
             shortcut,
+            text: Rc::new(RefCell::new(Text {
+                title: title.to_string(),
+                badge: None,
+            })),
             item_ids: Rc::downgrade(&ids),
         })
     }
@@ -602,10 +706,16 @@ fn windows_submenu_title(title: &str) -> String {
     }
 }
 
-fn label(title: &str, shortcut: Option<MenuShortcut>) -> String {
+/// The label a native row is given: the title, the shortcut after a tab, and on Windows the badge
+/// in the title, as the tab holds the shortcut.
+fn label(title: &str, shortcut: Option<MenuShortcut>, badge: Option<&str>) -> String {
+    let title = match badge {
+        Some(badge) if cfg!(windows) => format!("{title} ({})", badge.replace('&', "&&")),
+        _ => title.to_string(),
+    };
     match shortcut {
         Some(s) => format!("{}\t{}", title, s.encode_for_platform()),
-        None => title.to_string(),
+        None => title,
     }
 }
 
@@ -613,6 +723,63 @@ impl MenuItem {
     /// The id its callback is registered under.
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// Shows `adornment` beside the text, replacing any image or colour and badge it had. On
+    /// Windows the badge is part of the title.
+    pub fn set_adornment(&self, adornment: MenuAdornment<'_>) -> AureaResult<()> {
+        let swatch;
+        let icon = match adornment.leading {
+            Leading::None => None,
+            Leading::Image(image) => Some(image_pixels(image)?),
+            Leading::Swatch(color) => {
+                swatch = color.to_rgba8();
+                Some((1, 1, &swatch[..]))
+            }
+        };
+        let (width, height, rgba) =
+            icon.map_or((0, 0, ptr::null()), |(w, h, px)| (w, h, px.as_ptr()));
+        self.native(|menu, id| unsafe {
+            ng_platform_menu_item_set_icon(menu, id, width, height, rgba)
+        })?;
+        self.set_badge(adornment.badge)
+    }
+
+    /// A new badge after the text, or none. The image or colour stays.
+    pub fn set_badge(&self, badge: Option<&str>) -> AureaResult<()> {
+        self.text.borrow_mut().badge = badge.map(str::to_string);
+        self.show_text()
+    }
+
+    /// Gives an item made with an adornment the adornment, or takes it back out again when the
+    /// platform refuses it.
+    fn adorn(self, adornment: MenuAdornment<'_>) -> AureaResult<Self> {
+        if adornment.is_plain() {
+            return Ok(self);
+        }
+        match self.set_adornment(adornment) {
+            Ok(()) => Ok(self),
+            Err(error) => {
+                let _ = self.clone().remove();
+                Err(error)
+            }
+        }
+    }
+
+    /// Gives the native row its title and badge. Windows takes the badge in the title; other
+    /// platforms have a badge call of their own.
+    fn show_text(&self) -> AureaResult<()> {
+        let text = self.text.borrow();
+        let label = c_title(label(&text.title, self.shortcut, text.badge.as_deref()))?;
+        self.native(|menu, id| unsafe {
+            ng_platform_menu_item_set_title(menu, id, label.as_ptr())
+        })?;
+        if cfg!(windows) {
+            return Ok(());
+        }
+        let badge = text.badge.as_deref().map(c_title).transpose()?;
+        let badge = badge.as_ref().map_or(ptr::null(), |b| b.as_ptr());
+        self.native(|menu, id| unsafe { ng_platform_menu_item_set_badge(menu, id, badge) })
     }
 
     /// A disabled item is greyed out, and neither a click nor its shortcut calls it.
@@ -629,10 +796,10 @@ impl MenuItem {
         })
     }
 
-    /// A new label, the shortcut kept: "Undo Brush Stroke", or another language.
+    /// A new label, the shortcut and badge kept: "Undo Brush Stroke", or another language.
     pub fn set_label(&self, title: &str) -> AureaResult<()> {
-        let label = c_title(label(title, self.shortcut))?;
-        self.native(|menu, id| unsafe { ng_platform_menu_item_set_title(menu, id, label.as_ptr()) })
+        self.text.borrow_mut().title = title.to_string();
+        self.show_text()
     }
 
     /// Takes the item out of its menu, and its callback with it.
@@ -760,7 +927,7 @@ mod tests {
             ShortcutKey::Right,
             ShortcutKey::F(12),
         ] {
-            let title = label("Item", Some(MenuShortcut::new(key).primary().shift()));
+            let title = label("Item", Some(MenuShortcut::new(key).primary().shift()), None);
             assert!(parse(&title).is_some(), "{title:?}");
         }
     }
@@ -773,7 +940,7 @@ mod tests {
         } else {
             "Save\tCtrl+S"
         };
-        assert_eq!(label("Save", Some(s)), expected);
+        assert_eq!(label("Save", Some(s), None), expected);
     }
 
     #[test]
@@ -784,8 +951,41 @@ mod tests {
         } else {
             "Undo\tCtrl+Shift+Z"
         };
-        assert_eq!(label("Undo", Some(s)), expected);
-        assert_eq!(label("Undo", None), "Undo");
+        assert_eq!(label("Undo", Some(s), None), expected);
+        assert_eq!(label("Undo", None, None), "Undo");
+    }
+
+    #[test]
+    fn a_badge_goes_in_the_title_on_windows_only() {
+        if cfg!(windows) {
+            assert_eq!(label("Inbox", None, Some("3")), "Inbox (3)");
+            assert_eq!(label("Inbox", None, Some("a&b")), "Inbox (a&&b)");
+            let s = MenuShortcut::new(ShortcutKey::Char('I')).primary();
+            assert_eq!(label("Inbox", Some(s), Some("3")), "Inbox (3)\tCtrl+I");
+        } else {
+            assert_eq!(label("Inbox", None, Some("3")), "Inbox");
+        }
+    }
+
+    #[test]
+    fn an_adornment_is_plain_until_it_shows_something() {
+        assert!(MenuAdornment::NONE.is_plain());
+        assert!(!MenuAdornment::NONE.badge("3").is_plain());
+        let red = Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        };
+        assert!(!MenuAdornment::NONE.swatch(red).is_plain());
+    }
+
+    #[test]
+    fn an_image_must_hold_the_pixels_it_says_it_has() {
+        let image = Image::new(2, 1, vec![0; 8]);
+        let (width, height, rgba) = image_pixels(&image).expect("two pixels");
+        assert_eq!((width, height, rgba.len()), (2, 1, 8));
+        assert!(image_pixels(&Image::new(2, 2, vec![0; 8])).is_err());
     }
 
     #[test]
@@ -796,7 +996,7 @@ mod tests {
         } else {
             "Next\tCtrl+Tab"
         };
-        assert_eq!(label("Next", Some(s)), expected);
+        assert_eq!(label("Next", Some(s), None), expected);
     }
 
     #[test]
@@ -885,6 +1085,147 @@ mod menu_ownership_tests {
             view.add_check_item_with_chord("Snap", Chord::key(KeyCode::Semicolon), true, || {})?;
         snap.set_checked(false)?;
         snap.set_label("Snap to Grid")?;
+        Ok(())
+    }
+
+    /// A menu item as `GetMenuItemInfoW` fills it, for reading back a row.
+    #[cfg(windows)]
+    #[repr(C)]
+    struct WinMenuItem {
+        size: u32,
+        mask: u32,
+        kind: u32,
+        state: u32,
+        id: u32,
+        submenu: *mut c_void,
+        checked: *mut c_void,
+        unchecked: *mut c_void,
+        data: usize,
+        text: *mut u16,
+        text_len: u32,
+        bitmap: *mut c_void,
+    }
+
+    /// A bitmap as `GetObjectW` fills a `BITMAP`.
+    #[cfg(windows)]
+    #[repr(C)]
+    struct WinBitmap {
+        kind: i32,
+        width: i32,
+        height: i32,
+        stride: i32,
+        planes: u16,
+        bits_per_pixel: u16,
+        pixels: *mut c_void,
+    }
+
+    #[cfg(windows)]
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetMenuItemInfoW(
+            menu: *mut c_void,
+            item: u32,
+            by_position: i32,
+            info: *mut WinMenuItem,
+        ) -> i32;
+        fn GetSystemMetrics(index: i32) -> i32;
+    }
+
+    #[cfg(windows)]
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn GetObjectW(object: *mut c_void, size: i32, out: *mut c_void) -> i32;
+    }
+
+    /// A row's title and bitmap, read back with `GetMenuItemInfoW`.
+    #[cfg(windows)]
+    fn read_row(menu: *mut c_void, id: u32) -> (String, *mut c_void) {
+        use std::mem::{size_of, zeroed};
+        const MIIM_STRING: u32 = 0x40;
+        const MIIM_BITMAP: u32 = 0x80;
+        let mut text = [0_u16; 128];
+        let mut info: WinMenuItem = unsafe { zeroed() };
+        info.size = u32::try_from(size_of::<WinMenuItem>()).unwrap_or(0);
+        info.mask = MIIM_STRING | MIIM_BITMAP;
+        info.text = text.as_mut_ptr();
+        info.text_len = 128;
+        assert_ne!(
+            unsafe { GetMenuItemInfoW(menu, id + 1, 0, &raw mut info) },
+            0
+        );
+        let len = usize::try_from(info.text_len).unwrap_or(0);
+        (String::from_utf16_lossy(&text[..len]), info.bitmap)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn an_icon_and_a_badge_survive_a_new_title() -> AureaResult<()> {
+        use super::MenuAdornment;
+        use crate::render::{Color, Image};
+        let mut window = Window::new("adorned row", 200, 100)?;
+        let bar = window.create_menu_bar()?;
+        let mut file = bar.add_submenu("File")?;
+        let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+        let adornment = MenuAdornment::NONE.image(&image).badge("3");
+        let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
+        row.set_label("Inbox 2")?;
+        row.set_badge(Some("2"))?;
+        row.set_badge(None)?;
+        let blue = Color {
+            r: 0,
+            g: 0,
+            b: 255,
+            a: 255,
+        };
+        row.set_adornment(MenuAdornment::NONE.swatch(blue))?;
+        assert_eq!(row_ids(&file), [row.id()]);
+        Ok(())
+    }
+
+    /// The bitmap is a menu check square of 32-bit pixels.
+    #[cfg(windows)]
+    fn assert_check_sized(bitmap: *mut c_void) {
+        use std::mem::{size_of, zeroed};
+        const SM_CXMENUCHECK: i32 = 71;
+        const SM_CYMENUCHECK: i32 = 72;
+        let mut size: WinBitmap = unsafe { zeroed() };
+        let bytes = i32::try_from(size_of::<WinBitmap>()).unwrap_or(0);
+        assert!(unsafe { GetObjectW(bitmap, bytes, (&raw mut size).cast()) } > 0);
+        assert_eq!(size.width, unsafe { GetSystemMetrics(SM_CXMENUCHECK) });
+        assert_eq!(size.height, unsafe { GetSystemMetrics(SM_CYMENUCHECK) });
+        assert_eq!(size.bits_per_pixel, 32);
+        assert!(!size.pixels.is_null());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn an_icon_and_a_badge_read_back_from_the_row() -> AureaResult<()> {
+        use super::MenuAdornment;
+        use crate::render::Image;
+
+        let mut window = Window::new("adorned row", 200, 100)?;
+        let bar = window.create_menu_bar()?;
+        let mut file = bar.add_submenu("File")?;
+        let image = Image::new(1, 1, vec![255, 0, 0, 255]);
+        let adornment = MenuAdornment::NONE.image(&image).badge("3");
+        let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
+
+        let (text, bitmap) = read_row(file.handle(), row.id());
+        assert_eq!(text, "Inbox (3)");
+        assert!(!bitmap.is_null(), "the image is a bitmap on the row");
+        assert_check_sized(bitmap);
+
+        row.set_badge(None)?;
+        let (text, bitmap) = read_row(file.handle(), row.id());
+        assert_eq!(text, "Inbox");
+        assert!(!bitmap.is_null(), "a badge does not take the image");
+
+        row.set_adornment(MenuAdornment::NONE)?;
+        let (text, bitmap) = read_row(file.handle(), row.id());
+        assert_eq!(text, "Inbox");
+        assert!(bitmap.is_null(), "a plain adornment clears the image");
         Ok(())
     }
 

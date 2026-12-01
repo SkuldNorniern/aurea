@@ -912,6 +912,17 @@ int ng_platform_menu_item_set_title(NGMenuHandle m, unsigned int id, const char*
     return NG_ERROR_UNSUPPORTED;
 }
 
+/* Android has no native menu bar, so no icon or badge is shown. */
+int ng_platform_menu_item_set_icon(NGMenuHandle m, unsigned int id, unsigned int w, unsigned int h, const unsigned char* rgba) {
+    (void)m; (void)id; (void)w; (void)h; (void)rgba;
+    return NG_SUCCESS;
+}
+
+int ng_platform_menu_item_set_badge(NGMenuHandle m, unsigned int id, const char* t) {
+    (void)m; (void)id; (void)t;
+    return NG_SUCCESS;
+}
+
 int ng_platform_menu_item_remove(NGMenuHandle m, unsigned int id) {
     (void)m; (void)id;
     return NG_ERROR_UNSUPPORTED;

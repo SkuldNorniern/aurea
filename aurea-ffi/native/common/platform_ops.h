@@ -70,6 +70,8 @@ typedef struct ng_platform_ops {
     int (*menu_item_set_enabled)(NGMenuHandle menu, unsigned int id, int enabled);
     int (*menu_item_set_checked)(NGMenuHandle menu, unsigned int id, int checked);
     int (*menu_item_set_title)(NGMenuHandle menu, unsigned int id, const char* title);
+    int (*menu_item_set_icon)(NGMenuHandle menu, unsigned int id, unsigned int width, unsigned int height, const unsigned char* rgba);
+    int (*menu_item_set_badge)(NGMenuHandle menu, unsigned int id, const char* text);
     int (*menu_item_remove)(NGMenuHandle menu, unsigned int id);
     int (*menu_clear)(NGMenuHandle menu);
     int (*menu_move_last)(NGMenuHandle menu, unsigned int index);

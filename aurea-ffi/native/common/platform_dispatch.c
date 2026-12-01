@@ -318,6 +318,14 @@ int ng_platform_menu_item_set_title(NGMenuHandle m, unsigned int id, const char*
     DISPATCH_INT(menu_item_set_title, m, id, t);
 }
 
+int ng_platform_menu_item_set_icon(NGMenuHandle m, unsigned int id, unsigned int w, unsigned int h, const unsigned char* rgba) {
+    DISPATCH_INT(menu_item_set_icon, m, id, w, h, rgba);
+}
+
+int ng_platform_menu_item_set_badge(NGMenuHandle m, unsigned int id, const char* t) {
+    DISPATCH_INT(menu_item_set_badge, m, id, t);
+}
+
 int ng_platform_menu_item_remove(NGMenuHandle m, unsigned int id) {
     DISPATCH_INT(menu_item_remove, m, id);
 }

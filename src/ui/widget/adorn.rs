@@ -178,6 +178,15 @@ impl OwnedLeading {
     }
 }
 
+/// What an owned row adds to its text: the mark in front and the badge after.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnedAdornment {
+    /// The mark in front of the text.
+    pub leading: OwnedLeading,
+    /// A badge after the text.
+    pub badge: Option<OwnedBadge>,
+}
+
 /// A badge an owned row keeps its text in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnedBadge {

@@ -2,8 +2,9 @@
 //! when the tree's labels, greys or ticks change.
 
 use crate::input::keymap::Keymap;
-use crate::menu::{MenuBar, MenuItem, SubMenu};
-use crate::ui::{OwnedMenuItem, Ui, WidgetId};
+use crate::menu::{MenuAdornment, MenuBar, MenuItem, SubMenu};
+use crate::render::Color;
+use crate::ui::{OwnedAdornment, OwnedBadge, OwnedIcon, OwnedLeading, OwnedMenuItem, Ui, WidgetId};
 use crate::{AureaResult, Point};
 
 /// A row of a menu.
@@ -19,6 +20,9 @@ pub enum MenuRow<C> {
         enabled: bool,
         /// Its tick, if it has one. A row built with or without one stays that way.
         checked: Option<bool>,
+        /// Its mark in front and badge after. A native bar shows an image or a colour and the
+        /// badge; a vector or built-in icon shows only in the in-app popup.
+        adornment: OwnedAdornment,
     },
     /// A line between rows.
     Line,
@@ -44,6 +48,7 @@ impl<C> MenuRow<C> {
             command,
             enabled: true,
             checked: None,
+            adornment: OwnedAdornment::default(),
         }
     }
 
@@ -61,6 +66,33 @@ impl<C> MenuRow<C> {
     pub fn checked(mut self, on: bool) -> Self {
         if let Self::Item { checked, .. } = &mut self {
             *checked = Some(on);
+        }
+        self
+    }
+
+    /// Puts an icon in front of this row, when it is an item. A native bar shows only an image.
+    #[must_use]
+    pub fn icon(mut self, icon: impl Into<OwnedIcon>) -> Self {
+        if let Self::Item { adornment, .. } = &mut self {
+            adornment.leading = OwnedLeading::Icon(icon.into());
+        }
+        self
+    }
+
+    /// Puts a coloured dot in front of this row, when it is an item.
+    #[must_use]
+    pub fn swatch(mut self, color: Color) -> Self {
+        if let Self::Item { adornment, .. } = &mut self {
+            adornment.leading = OwnedLeading::Swatch(color);
+        }
+        self
+    }
+
+    /// Puts a badge after this row's text, when it is an item, such as a count.
+    #[must_use]
+    pub fn badge(mut self, text: impl Into<String>) -> Self {
+        if let Self::Item { adornment, .. } = &mut self {
+            adornment.badge = Some(OwnedBadge::new(text));
         }
         self
     }
@@ -99,6 +131,7 @@ struct Shown {
     label: String,
     enabled: bool,
     checked: Option<bool>,
+    badge: Option<String>,
 }
 
 /// What every runnable row of `rows` shows, in build order through submenus.
@@ -109,11 +142,13 @@ fn shown<C>(rows: &[MenuRow<C>], out: &mut Vec<Shown>) {
                 label,
                 enabled,
                 checked,
+                adornment,
                 ..
             } => out.push(Shown {
                 label: label.clone(),
                 enabled: *enabled,
                 checked: *checked,
+                badge: adornment.badge.as_ref().map(|b| b.text.clone()),
             }),
             MenuRow::Sub { rows, .. } => shown(rows, out),
             MenuRow::Line | MenuRow::Filled { .. } => {}
@@ -173,6 +208,7 @@ impl NativeMenus {
                     command,
                     enabled,
                     checked,
+                    adornment,
                 } => {
                     let callback = run(command.clone());
                     let chord = keys.chord_for(command);
@@ -184,6 +220,7 @@ impl NativeMenus {
                         }
                         (None, Some(on)) => menu.add_check_item(label, *on, callback)?,
                     };
+                    let item = item.adorn(native_adornment(adornment))?;
                     if !enabled {
                         item.set_enabled(false)?;
                     }
@@ -191,6 +228,7 @@ impl NativeMenus {
                         label: label.clone(),
                         enabled: *enabled,
                         checked: *checked,
+                        badge: adornment.badge.as_ref().map(|b| b.text.clone()),
                     };
                     self.live.push((item, now));
                 }
@@ -207,8 +245,8 @@ impl NativeMenus {
             .map(|(_, sub)| sub)
     }
 
-    /// Sets the labels, greys and ticks in `specs` that differ from what shows. The tree must have
-    /// the shape the bar was built from.
+    /// Sets the labels, badges, greys and ticks in `specs` that differ from what shows. Icons and
+    /// colours stay as the bar was built. The tree must have the shape the bar was built from.
     pub fn update<C>(&mut self, specs: &[MenuSpec<C>]) {
         let mut now = Vec::with_capacity(self.live.len());
         for spec in specs {
@@ -223,15 +261,30 @@ impl NativeMenus {
     }
 }
 
+/// The mark and badge of an owned row, as a native bar shows them. An icon that is not an image
+/// is left out.
+fn native_adornment(adornment: &OwnedAdornment) -> MenuAdornment<'_> {
+    let native = match &adornment.leading {
+        OwnedLeading::Icon(OwnedIcon::Image(image)) => MenuAdornment::NONE.image(image),
+        OwnedLeading::Swatch(color) => MenuAdornment::NONE.swatch(*color),
+        OwnedLeading::None | OwnedLeading::Icon(_) => MenuAdornment::NONE,
+    };
+    match &adornment.badge {
+        Some(OwnedBadge { text, .. }) => native.badge(text),
+        None => native,
+    }
+}
+
 /// Tells `item` what differs from `was` in `now`.
 fn show_row(item: &MenuItem, was: &Shown, now: &Shown) {
     let said = (was.label != now.label).then(|| item.set_label(&now.label));
+    let badged = (was.badge != now.badge).then(|| item.set_badge(now.badge.as_deref()));
     let grey = (was.enabled != now.enabled).then(|| item.set_enabled(now.enabled));
     let tick = now
         .checked
         .filter(|on| was.checked != Some(*on))
         .map(|on| item.set_checked(on));
-    for error in [said, grey, tick]
+    for error in [said, badged, grey, tick]
         .into_iter()
         .flatten()
         .filter_map(Result::err)
@@ -297,6 +350,7 @@ fn rows_as_items<C: Clone + PartialEq>(
                 command,
                 enabled,
                 checked,
+                adornment,
             } => {
                 let tag = u64::try_from(commands.len()).unwrap_or(u64::MAX);
                 commands.push(command.clone());
@@ -304,6 +358,8 @@ fn rows_as_items<C: Clone + PartialEq>(
                     .enabled(*enabled)
                     .checked(checked.unwrap_or(false))
                     .tag(tag);
+                item.leading = adornment.leading.clone();
+                item.badge = adornment.badge.clone();
                 if let Some(chord) = keys.chord_for(command) {
                     item = item.shortcut(chord.label());
                 }
@@ -382,6 +438,33 @@ mod tests {
         let snap = &popup.items[1].children[0].children[0];
         assert!(snap.checked);
         assert_eq!(snap.tag, Some(1));
+    }
+
+    #[test]
+    fn a_badge_and_a_mark_reach_the_popup_and_the_native_row() {
+        let red = Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        };
+        let rows = vec![
+            MenuRow::item("Work", 1_u8).swatch(red).badge("3"),
+            MenuRow::item("Plain", 2_u8),
+        ];
+        let mut out = Vec::new();
+        shown(&rows, &mut out);
+        assert_eq!(out[0].badge.as_deref(), Some("3"));
+        assert_eq!(out[1].badge, None);
+        let popup = MenuPopup::new(&[MenuSpec::new("Labels", rows.clone())], &Keymap::new());
+        assert_eq!(popup.items[0].leading, OwnedLeading::Swatch(red));
+        assert_eq!(popup.items[0].badge, Some(OwnedBadge::new("3")));
+        assert_eq!(popup.items[1].badge, None);
+        let mark = OwnedAdornment {
+            leading: OwnedLeading::Swatch(red),
+            badge: Some(OwnedBadge::new("3")),
+        };
+        assert!(!native_adornment(&mark).is_plain());
     }
 
     #[test]

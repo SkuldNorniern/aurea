@@ -12,6 +12,11 @@
 /* An item carries its id under "menu-id"; "aurea-item" marks it as one (id 0 is NULL data). */
 #define MENU_ID_KEY "menu-id"
 #define MENU_ITEM_KEY "aurea-item"
+/* Once an item has an icon or badge, its label, icon and badge sit in a row box under MENU_ROW_KEY. */
+#define MENU_ROW_KEY "aurea-row"
+#define MENU_TEXT_KEY "aurea-text"
+#define MENU_ICON_KEY "aurea-icon"
+#define MENU_BADGE_KEY "aurea-badge"
 
 static void menu_destroyed(GtkWidget* menu, gpointer data) {
     (void)data;
@@ -74,6 +79,22 @@ static char* menu_label(const char* title) {
         }
     }
     return g_string_free(out, FALSE);
+}
+
+/* The item's row: its label moved into a box, so an icon and a badge can sit beside it. */
+static GtkWidget* item_row(GtkWidget* item) {
+    GtkWidget* row = g_object_get_data(G_OBJECT(item), MENU_ROW_KEY);
+    if (row) return row;
+    GtkWidget* text = gtk_bin_get_child(GTK_BIN(item));
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    g_object_ref(text);
+    gtk_container_remove(GTK_CONTAINER(item), text);
+    gtk_box_pack_start(GTK_BOX(row), text, TRUE, TRUE, 0);
+    g_object_unref(text);
+    gtk_container_add(GTK_CONTAINER(item), row);
+    g_object_set_data(G_OBJECT(item), MENU_ROW_KEY, row);
+    g_object_set_data(G_OBJECT(item), MENU_TEXT_KEY, text);
+    return row;
 }
 
 NGMenuHandle ng_linux_create_menu(void) {
@@ -210,11 +231,72 @@ int ng_linux_menu_item_set_title(NGMenuHandle menu, unsigned int id, const char*
     GtkWidget* item = item_with_id((GtkWidget*)menu, id);
     if (!item || !title) return NG_ERROR_INVALID_PARAMETER;
     char* label = menu_label(title);
-    gtk_menu_item_set_use_underline(GTK_MENU_ITEM(item), TRUE);
-    gtk_menu_item_set_label(GTK_MENU_ITEM(item), label);
+    GtkWidget* text = g_object_get_data(G_OBJECT(item), MENU_TEXT_KEY);
+    if (text) {
+        gtk_label_set_text_with_mnemonic(GTK_LABEL(text), label);
+    } else {
+        gtk_menu_item_set_use_underline(GTK_MENU_ITEM(item), TRUE);
+        gtk_menu_item_set_label(GTK_MENU_ITEM(item), label);
+    }
     g_free(label);
     ng_menu_table_forget_item(id);
     ng_menu_table_add_shortcut(menu, title, id);
+    return NG_SUCCESS;
+}
+
+/* The image is scaled to the menu icon size, keeping its shape. A zero size or NULL clears it. */
+int ng_linux_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int width, unsigned int height, const unsigned char* rgba) {
+    GtkWidget* item = item_with_id((GtkWidget*)menu, id);
+    if (!item) return NG_ERROR_INVALID_PARAMETER;
+    GtkWidget* old = g_object_get_data(G_OBJECT(item), MENU_ICON_KEY);
+    if (old) gtk_widget_destroy(old);
+    g_object_set_data(G_OBJECT(item), MENU_ICON_KEY, NULL);
+    if (!rgba || !width || !height) return NG_SUCCESS;
+
+    GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, (int)width, (int)height);
+    if (!pixbuf) return NG_ERROR_PLATFORM_SPECIFIC;
+    int stride = gdk_pixbuf_get_rowstride(pixbuf);
+    guchar* pixels = gdk_pixbuf_get_pixels(pixbuf);
+    for (unsigned int y = 0; y < height; y++) {
+        memcpy(pixels + (size_t)y * stride, rgba + (size_t)y * width * 4, (size_t)width * 4);
+    }
+
+    gint side = 0, unused = 0;
+    gtk_icon_size_lookup(GTK_ICON_SIZE_MENU, &side, &unused);
+    double scale = width >= height ? (double)side / width : (double)side / height;
+    int scaled_w = (int)(width * scale + 0.5);
+    int scaled_h = (int)(height * scale + 0.5);
+    if (scaled_w < 1) scaled_w = 1;
+    if (scaled_h < 1) scaled_h = 1;
+    GdkPixbuf* scaled = gdk_pixbuf_scale_simple(pixbuf, scaled_w, scaled_h, GDK_INTERP_BILINEAR);
+    g_object_unref(pixbuf);
+    if (!scaled) return NG_ERROR_PLATFORM_SPECIFIC;
+
+    GtkWidget* row = item_row(item);
+    GtkWidget* image = gtk_image_new_from_pixbuf(scaled);
+    g_object_unref(scaled);
+    gtk_box_pack_start(GTK_BOX(row), image, FALSE, FALSE, 0);
+    gtk_box_reorder_child(GTK_BOX(row), image, 0);
+    gtk_widget_show_all(row);
+    g_object_set_data(G_OBJECT(item), MENU_ICON_KEY, image);
+    return NG_SUCCESS;
+}
+
+/* The badge is a dim label after the text. A NULL or empty text clears it. */
+int ng_linux_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const char* text) {
+    GtkWidget* item = item_with_id((GtkWidget*)menu, id);
+    if (!item) return NG_ERROR_INVALID_PARAMETER;
+    GtkWidget* old = g_object_get_data(G_OBJECT(item), MENU_BADGE_KEY);
+    if (old) gtk_widget_destroy(old);
+    g_object_set_data(G_OBJECT(item), MENU_BADGE_KEY, NULL);
+    if (!text || !*text) return NG_SUCCESS;
+
+    GtkWidget* row = item_row(item);
+    GtkWidget* badge = gtk_label_new(text);
+    gtk_style_context_add_class(gtk_widget_get_style_context(badge), "dim-label");
+    gtk_box_pack_end(GTK_BOX(row), badge, FALSE, FALSE, 0);
+    gtk_widget_show_all(row);
+    g_object_set_data(G_OBJECT(item), MENU_BADGE_KEY, badge);
     return NG_SUCCESS;
 }
 

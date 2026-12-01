@@ -385,6 +385,17 @@ int ng_platform_menu_item_set_title(NGMenuHandle m, unsigned int id, const char*
     return ng_ios_menu_item_set_title(m, id, t);
 }
 
+/* iOS menus show no icon or badge yet; the row is set without them. */
+int ng_platform_menu_item_set_icon(NGMenuHandle m, unsigned int id, unsigned int w, unsigned int h, const unsigned char* rgba) {
+    (void)m; (void)id; (void)w; (void)h; (void)rgba;
+    return NG_SUCCESS;
+}
+
+int ng_platform_menu_item_set_badge(NGMenuHandle m, unsigned int id, const char* t) {
+    (void)m; (void)id; (void)t;
+    return NG_SUCCESS;
+}
+
 int ng_platform_menu_item_remove(NGMenuHandle m, unsigned int id) {
     return ng_ios_menu_item_remove(m, id);
 }
