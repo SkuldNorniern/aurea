@@ -35,8 +35,6 @@ static void ng_macos_cursor_confine(NSWindow* window);
 /* The frame the window keeps for its placement: the one from before a zoom or full screen. */
 @property (nonatomic, assign) NSRect restoredFrame;
 @property (nonatomic, assign) BOOL hasRestoredFrame;
-/* A placement set in full screen is applied when the window leaves it. */
-@property (nonatomic, assign) BOOL restoreOnFullScreenExit;
 /* The window a sheet is attached to; shown again, the sheet goes back on it. */
 @property (nonatomic, weak) NSWindow* sheetOwner;
 /* Going in or out of full screen: the in-between frames are not the restored one either. */
@@ -591,11 +589,12 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
     self.fullScreenMoving = NO;
 }
 
+/* back to the kept frame: one placed in full screen, or the one from before when AppKit restores
+   another, as a CI runner did */
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
     self.fullScreenMoving = NO;
     NSWindow* window = [notification object];
-    if (self.restoreOnFullScreenExit) {
-        self.restoreOnFullScreenExit = NO;
+    if (self.hasRestoredFrame && ![window isZoomed] && !NSEqualRects([window frame], self.restoredFrame)) {
         [window setFrame:self.restoredFrame display:YES];
     }
     ng_macos_keep_frame(self, window);
@@ -994,7 +993,6 @@ int ng_macos_window_set_placement(NGHandle window, const int* rect, int maximize
         if (delegate) {
             delegate.restoredFrame = placed;
             delegate.hasRestoredFrame = YES;
-            delegate.restoreOnFullScreenExit = YES;
         }
         return NG_SUCCESS;
     }
