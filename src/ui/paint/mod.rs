@@ -180,8 +180,9 @@ pub enum Overflow {
     /// the last one shown ends with an ellipsis when lines are left out.
     #[default]
     Ellipsis,
-    /// Wrapped at words, lines this far apart, from the top of the rect. A word wider than the
-    /// rect is broken between characters, and only the whole lines that fit are drawn.
+    /// Wrapped at spaces and after a hyphen or slash, lines this far apart, from the top of the
+    /// rect. A word wider than the rect is broken between characters, and only the whole lines
+    /// that fit are drawn.
     Wrap(f32),
     /// Drawn past the rect.
     Visible,

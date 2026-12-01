@@ -876,8 +876,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
         end_of(lo)
     }
 
-    /// `text` wrapped at word boundaries to `rect`'s width, from its top, lines `line_height`
-    /// apart. Line breaks in `text` start new paragraphs, and an empty paragraph keeps its line.
+    /// `text` wrapped to `rect`'s width, from its top, lines `line_height` apart. Line breaks in
+    /// `text` start new paragraphs, and an empty paragraph keeps its line.
     pub fn text_wrapped(
         &mut self,
         text: &str,
@@ -920,8 +920,9 @@ impl<Id: WidgetId> Ui<'_, Id> {
         Ok(line_height * lines as f32)
     }
 
-    /// Breaks `text` into lines of at most `width` at word boundaries, `\n` between them. A word
-    /// wider than `width` is broken, after the last character that fits, onto lines of its own.
+    /// Breaks `text` into lines of at most `width`, `\n` between them. Lines break at spaces, and
+    /// also after a `-` or `/` inside a word, which stays at the line's end. A piece wider than
+    /// `width` is broken, after the last character that fits, onto lines of its own.
     fn wrap_into(&mut self, text: &str, font: &Font, width: f32, out: &mut String) {
         out.clear();
         let space = self.text_width(" ", font);
@@ -932,27 +933,34 @@ impl<Id: WidgetId> Ui<'_, Id> {
             let mut line_w = 0.0;
             let mut empty = true;
             for word in paragraph.split_whitespace() {
-                let word_w = self.text_width(word, font);
-                if !empty && line_w + space + word_w <= width {
-                    out.push(' ');
-                    out.push_str(word);
-                    line_w += space + word_w;
-                    continue;
+                for (i, piece) in word.split_inclusive(['-', '/']).enumerate() {
+                    let piece_w = self.text_width(piece, font);
+                    // a piece after a space gets one; one after a hyphen or slash joins it
+                    let spaced = i == 0 && !empty;
+                    let gap = if spaced { space } else { 0.0 };
+                    if !empty && line_w + gap + piece_w <= width {
+                        if spaced {
+                            out.push(' ');
+                        }
+                        out.push_str(piece);
+                        line_w += gap + piece_w;
+                        continue;
+                    }
+                    if !empty {
+                        out.push('\n');
+                    }
+                    let mut rest = piece;
+                    line_w = piece_w;
+                    while line_w > width && !rest.is_empty() {
+                        let cut = self.fitting_prefix(rest, font, width);
+                        out.push_str(&rest[..cut]);
+                        out.push('\n');
+                        rest = &rest[cut..];
+                        line_w = self.text_width(rest, font);
+                    }
+                    out.push_str(rest);
+                    empty = false;
                 }
-                if !empty {
-                    out.push('\n');
-                }
-                let mut rest = word;
-                line_w = word_w;
-                while line_w > width && !rest.is_empty() {
-                    let cut = self.fitting_prefix(rest, font, width);
-                    out.push_str(&rest[..cut]);
-                    out.push('\n');
-                    rest = &rest[cut..];
-                    line_w = self.text_width(rest, font);
-                }
-                out.push_str(rest);
-                empty = false;
             }
         }
     }
@@ -1274,6 +1282,24 @@ mod tests {
             for line in lines {
                 assert!(ui.text_width(line, &font) <= width, "{line:?}");
             }
+        });
+    }
+
+    #[test]
+    fn a_wrapped_word_breaks_after_a_hyphen_or_slash() {
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            let font = ui.fonts().small.clone();
+            let mut out = String::new();
+            let width = ui.text_width("Built-", &font) + 0.5;
+            ui.wrap_into("Built-in", &font, width, &mut out);
+            assert_eq!(out, "Built-\nin");
+            assert_eq!(ui.wrapped_lines("Built-in", &font, width), 2);
+            let width = ui.text_width("docs/reports/", &font) + 0.5;
+            ui.wrap_into("docs/reports/summary.txt", &font, width, &mut out);
+            assert_eq!(out, "docs/reports/\nsummary.txt");
+            ui.wrap_into("a b-c", &font, 1000.0, &mut out);
+            assert_eq!(out, "a b-c", "no break where it fits");
         });
     }
 
