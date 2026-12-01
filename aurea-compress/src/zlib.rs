@@ -31,27 +31,63 @@ const ORDER: [usize; 19] = [
 
 /// Bits the first level of a [`Table`] looks at. Longer codes go through a second level.
 const FIRST: u32 = 10;
-/// Entry bits: code length in 0..4, 16 marks a link to a second level, the rest is the value.
-const LINK: u32 = 16;
-const SHIFT: u32 = 5;
+const FIRST_SIZE: usize = 1 << FIRST;
 
-/// Two level lookup. The first level is indexed by the next [`FIRST`] input bits. An entry is
-/// `symbol << 5 | length`, or for a longer code a link: `start << 5 | 16 | bits`, the second
-/// level at `start` indexed by the `bits` after the first ones. Zero where no code matches.
+// An entry says what its code means, so decoding needs no other lookup: code length in bits 0..4,
+// extra bits to read in 4..8, the kind in 8..10, the value from 16. Zero where no code matches.
+const LITERAL: u32 = 0;
+const MATCH: u32 = 1 << 8;
+const END: u32 = 2 << 8;
+/// Second level: the value is where it starts, the length field how many bits index it.
+const LINK: u32 = 3 << 8;
+const KIND: u32 = 3 << 8;
+
+/// What a table's symbols mean.
+#[derive(Clone, Copy)]
+enum Alphabet {
+    /// Literals, end of block and match lengths.
+    Lengths,
+    /// Match distances.
+    Distances,
+    /// Code lengths, read as plain symbols.
+    Codes,
+}
+
+impl Alphabet {
+    /// The entry for `symbol` without its code length, `None` for a symbol that can't appear.
+    fn meaning(self, symbol: usize) -> Option<u32> {
+        let matched = |base: u16, extra: u8| MATCH | u32::from(extra) << 4 | u32::from(base) << 16;
+        match (self, symbol) {
+            (Self::Lengths, 0..=255) | (Self::Codes, _) => Some(LITERAL | (symbol as u32) << 16),
+            (Self::Lengths, 256) => Some(END),
+            (Self::Lengths, 257..=285) => Some(matched(
+                LENGTH_BASE[symbol - 257],
+                LENGTH_EXTRA[symbol - 257],
+            )),
+            (Self::Distances, 0..=29) => {
+                Some(matched(DISTANCE_BASE[symbol], DISTANCE_EXTRA[symbol]))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Two level lookup. The first level is indexed by the next [`FIRST`] input bits; it is a fixed
+/// array, so that index needs no bounds check. Codes longer than [`FIRST`] bits link to a run of
+/// the second level.
 struct Table {
-    first: u32,
-    entries: Vec<u32>,
+    first: [u32; FIRST_SIZE],
+    second: Vec<u32>,
 }
 
 impl Table {
-    fn new(lengths: &[u8]) -> Result<Self, Error> {
+    fn new(lengths: &[u8], alphabet: Alphabet) -> Result<Self, Error> {
         let mut count = [0u32; 16];
         for &length in lengths {
             count[usize::from(length)] += 1;
         }
         count[0] = 0;
         let longest = (1..16).rev().find(|&len| count[len] > 0).unwrap_or(1) as u32;
-        let first = longest.min(FIRST);
         let mut next = [0u32; 16];
         let mut code = 0u32;
         for len in 1..16 {
@@ -61,8 +97,11 @@ impl Table {
                 return Err(Error::Damaged);
             }
         }
-        let rest = longest - first;
-        let mut entries = vec![0u32; 1 << first];
+        let rest = longest.saturating_sub(FIRST);
+        let mut table = Self {
+            first: [0; FIRST_SIZE],
+            second: Vec::new(),
+        };
         for (symbol, &length) in lengths.iter().enumerate() {
             if length == 0 {
                 continue;
@@ -71,27 +110,29 @@ impl Table {
             let code = next[usize::from(length)];
             next[usize::from(length)] += 1;
             let reversed = code.reverse_bits() >> (32 - len);
-            let entry = (symbol as u32) << SHIFT | len;
-            if len <= first {
-                for index in (reversed..1 << first).step_by(1 << len) {
-                    entries[index as usize] = entry;
+            let Some(meaning) = alphabet.meaning(symbol) else {
+                continue;
+            };
+            let entry = meaning | len;
+            if len <= FIRST {
+                for index in (reversed as usize..FIRST_SIZE).step_by(1 << len) {
+                    table.first[index] = entry;
                 }
                 continue;
             }
-            // long code: its first bits pick a second level table of `rest` bits
-            let head = (reversed & ((1 << first) - 1)) as usize;
-            if entries[head] & LINK == 0 {
-                let start = entries.len() as u32;
-                entries[head] = start << SHIFT | LINK | rest;
-                entries.resize(entries.len() + (1 << rest), 0);
+            // long code: its first bits pick a second level run of `rest` bits
+            let head = reversed as usize & (FIRST_SIZE - 1);
+            if table.first[head] & KIND != LINK {
+                let start = table.second.len() as u32;
+                table.first[head] = LINK | start << 16 | rest;
+                table.second.resize(table.second.len() + (1 << rest), 0);
             }
-            let start = (entries[head] >> SHIFT) as usize;
-            let tail = reversed >> first;
-            for index in (tail..1 << rest).step_by(1 << (len - first)) {
-                entries[start + index as usize] = entry;
+            let start = (table.first[head] >> 16) as usize;
+            for index in ((reversed >> FIRST) as usize..1 << rest).step_by(1 << (len - FIRST)) {
+                table.second[start + index] = entry;
             }
         }
-        Ok(Self { first, entries })
+        Ok(table)
     }
 }
 
@@ -141,28 +182,32 @@ impl Bits<'_> {
         Ok(value)
     }
 
+    /// The next symbol of a code length table, as a plain number.
     fn symbol(&mut self, table: &Table) -> Result<u16, Error> {
         self.fill();
-        self.lookup(table)
+        Ok((self.entry(table)? >> 16) as u16)
     }
 
-    /// Like [`Bits::symbol`] without the refill, for a loop that refills once per match.
-    fn lookup(&mut self, table: &Table) -> Result<u16, Error> {
-        let mut entry = table.entries[(self.buf & ((1u64 << table.first) - 1)) as usize];
-        if entry & LINK != 0 {
+    /// The next entry of `table`, its code consumed. No refill.
+    fn entry(&mut self, table: &Table) -> Result<u32, Error> {
+        let mut entry = table.first[self.buf as usize & (FIRST_SIZE - 1)];
+        if entry & KIND == LINK {
             let bits = entry & 15;
-            let index = (self.buf >> table.first) & ((1u64 << bits) - 1);
-            entry = *table
-                .entries
-                .get((entry >> SHIFT) as usize + index as usize)
-                .ok_or(Error::Damaged)?;
+            let index = (entry >> 16) as usize + ((self.buf >> FIRST) as usize & ((1 << bits) - 1));
+            entry = *table.second.get(index).ok_or(Error::Damaged)?;
         }
         let length = entry & 15;
         if length == 0 || self.count < length {
             return Err(Error::Damaged);
         }
         self.consume(length);
-        Ok((entry >> SHIFT) as u16)
+        Ok(entry)
+    }
+
+    /// A match entry's value: its base plus its extra bits. No refill.
+    fn value(&mut self, entry: u32) -> Result<usize, Error> {
+        let extra = self.read((entry >> 4) & 15)?;
+        Ok((entry >> 16) as usize + extra as usize)
     }
 
     /// Discards the rest of the current byte and returns the whole bytes still buffered to the
@@ -220,8 +265,8 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
                         _ => 8,
                     };
                 }
-                let literals = Table::new(&lengths)?;
-                let distances = Table::new(&[5u8; 30])?;
+                let literals = Table::new(&lengths, Alphabet::Lengths)?;
+                let distances = Table::new(&[5u8; 30], Alphabet::Distances)?;
                 block(&mut bits, &literals, &distances, &mut out)?;
             }
             2 => {
@@ -375,7 +420,7 @@ fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Table, Table), Error> {
     for &index in &ORDER[..code_count] {
         code_lengths[index] = bits.take(3)? as u8;
     }
-    let codes = Table::new(&code_lengths)?;
+    let codes = Table::new(&code_lengths, Alphabet::Codes)?;
     let mut lengths = vec![0u8; literal_count + distance_count];
     let mut at = 0usize;
     while at < lengths.len() {
@@ -405,8 +450,8 @@ fn dynamic_tables(bits: &mut Bits<'_>) -> Result<(Table, Table), Error> {
         }
     }
     Ok((
-        Table::new(&lengths[..literal_count])?,
-        Table::new(&lengths[literal_count..])?,
+        Table::new(&lengths[..literal_count], Alphabet::Lengths)?,
+        Table::new(&lengths[literal_count..], Alphabet::Distances)?,
     ))
 }
 
@@ -430,23 +475,16 @@ fn block(
         if bits.count < 48 {
             bits.fill();
         }
-        let symbol = bits.lookup(literals)?;
-        match symbol {
-            0..=255 => out.push(symbol as u8)?,
-            256 => return Ok(()),
-            257..=285 => {
-                let index = usize::from(symbol - 257);
-                let length = usize::from(LENGTH_BASE[index])
-                    + bits.read(u32::from(LENGTH_EXTRA[index]))? as usize;
-                let far = usize::from(bits.lookup(distances)?);
-                if far >= DISTANCE_BASE.len() {
-                    return Err(Error::Damaged);
-                }
-                let distance = usize::from(DISTANCE_BASE[far])
-                    + bits.read(u32::from(DISTANCE_EXTRA[far]))? as usize;
+        let entry = bits.entry(literals)?;
+        match entry & KIND {
+            LITERAL => out.push((entry >> 16) as u8)?,
+            END => return Ok(()),
+            _ => {
+                let length = bits.value(entry)?;
+                let distance = bits.entry(distances)?;
+                let distance = bits.value(distance)?;
                 out.copy(distance, length)?;
             }
-            _ => return Err(Error::Damaged),
         }
     }
 }
