@@ -1,4 +1,4 @@
-//! Fonts the parity tests read: the embedded Tuffy, every font installed on the machine, and the
+//! Fonts the parity tests read: the embedded Tuffy and its CFF copy, every font installed on the machine, and the
 //! files or folders listed in `AUREA_FONT_SAMPLES` (separated like `PATH`).
 
 use crate::Font;
@@ -9,6 +9,8 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 pub(crate) const TUFFY: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.ttf");
+/// Tuffy's Latin-1 glyphs drawn into CFF by fontTools, so every machine has a CFF font.
+const TUFFY_CFF: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.otf");
 
 /// Where systems keep installed fonts, for all users and for this one.
 fn font_folders() -> Vec<PathBuf> {
@@ -59,7 +61,7 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Each sample's name and bytes, Tuffy first.
+/// Each sample's name and bytes, the Tuffys first.
 pub(crate) fn all() -> Vec<(String, Vec<u8>)> {
     let mut paths = Vec::new();
     for folder in font_folders() {
@@ -67,7 +69,10 @@ pub(crate) fn all() -> Vec<(String, Vec<u8>)> {
     }
     paths.sort();
     paths.dedup();
-    let mut out = Vec::from([("Tuffy".to_string(), TUFFY.to_vec())]);
+    let mut out = Vec::from([
+        ("Tuffy".to_string(), TUFFY.to_vec()),
+        ("Tuffy CFF".to_string(), TUFFY_CFF.to_vec()),
+    ]);
     out.extend(
         paths
             .into_iter()
