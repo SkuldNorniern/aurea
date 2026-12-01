@@ -25,6 +25,8 @@ const UNICODE: u16 = 0;
 const MAC: u16 = 1;
 const WINDOWS: u16 = 3;
 const RECORD: usize = 12;
+/// Windows language id of US English.
+const US_ENGLISH: u16 = 0x409;
 
 /// The name table.
 #[derive(Clone, Copy, Debug)]
@@ -59,19 +61,17 @@ impl<'a> Name<'a> {
             Some(NameString {
                 bytes: bytes.bytes(),
                 encoding,
-                english: match platform {
-                    WINDOWS => language & 0x3ff == 0x09,
-                    MAC => language == 0,
-                    _ => false,
-                },
+                platform,
+                language,
             })
         })
     }
 
-    /// The English string for `id`, else the first readable one.
+    /// The US English string for `id`, else another English one, else the first readable one.
     pub fn english_or_first(&self, id: NameId) -> Option<NameString<'a>> {
         self.strings(id)
-            .find(|s| s.english)
+            .find(|s| s.platform == WINDOWS && s.language == US_ENGLISH)
+            .or_else(|| self.strings(id).find(NameString::is_english))
             .or_else(|| self.strings(id).next())
     }
 }
@@ -87,13 +87,18 @@ enum Encoding {
 pub struct NameString<'a> {
     bytes: &'a [u8],
     encoding: Encoding,
-    english: bool,
+    platform: u16,
+    language: u16,
 }
 
 impl<'a> NameString<'a> {
     /// Whether the string is in an English language.
     pub fn is_english(&self) -> bool {
-        self.english
+        match self.platform {
+            WINDOWS => self.language & 0x3ff == 0x09,
+            MAC => self.language == 0,
+            _ => false,
+        }
     }
 
     /// The characters. Unpaired UTF-16 surrogates come out as U+FFFD.
@@ -143,14 +148,9 @@ fn mac_roman(b: u8) -> char {
 #[cfg(test)]
 mod tests {
     use super::{FAMILY, FULL, NameId, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY};
-    use crate::Font;
+    use crate::{Font, samples};
     use skrifa::MetadataProvider;
     use skrifa::raw::types::NameId as SkrifaId;
-    use std::fs::read;
-    use std::string::String;
-    use std::vec::Vec;
-
-    const TUFFY: &[u8] = include_bytes!("../../../aurea-render/fonts/Tuffy.ttf");
 
     fn same_as_skrifa(bytes: &[u8], index: u32) {
         let ours = Font::from_index(bytes, index)
@@ -178,19 +178,7 @@ mod tests {
 
     #[test]
     fn names_read_like_skrifa() {
-        same_as_skrifa(TUFFY, 0);
-        for (path, faces) in [
-            ("C:/Windows/Fonts/malgun.ttf", 1),
-            ("C:/Windows/Fonts/simsun.ttc", 2),
-            ("C:/Windows/Fonts/arial.ttf", 1),
-            ("C:/Windows/Fonts/symbol.ttf", 1),
-            ("/System/Library/Fonts/Helvetica.ttc", 2),
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 1),
-        ] {
-            if let Ok(bytes) = read(path) {
-                (0..faces).for_each(|i| same_as_skrifa(&bytes, i));
-            }
-        }
+        samples::each_face(|_, bytes, index| same_as_skrifa(bytes, index));
     }
 
     #[test]
