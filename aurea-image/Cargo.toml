@@ -13,6 +13,7 @@ categories = ["multimedia::images", "no-std"]
 workspace = true
 
 [dependencies]
+aurea-compress = { path = "../aurea-compress", version = "0.1.0" }
 
 [[bench]]
 name = "decode"

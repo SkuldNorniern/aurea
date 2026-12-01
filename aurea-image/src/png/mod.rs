@@ -9,12 +9,12 @@
 
 mod encode;
 mod filter;
-mod inflate;
 
 pub use encode::encode;
 
 use crate::{Error, Limits};
 use alloc::vec::Vec;
+use aurea_compress::zlib::inflate;
 use core::mem;
 
 #[derive(Clone, Copy)]
@@ -139,7 +139,7 @@ pub(crate) fn decode(
     }
     let rgba = limits.rgba_len(header.width, header.height)?;
     let mut raw = Vec::new();
-    inflate::inflate(&compressed, raw_len(header), &mut raw)?;
+    inflate(&compressed, raw_len(header), &mut raw)?;
     out.clear();
     out.try_reserve_exact(rgba).map_err(|_| Error::TooLarge)?;
     out.resize(rgba, 0);

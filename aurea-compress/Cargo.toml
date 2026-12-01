@@ -1,0 +1,15 @@
+[package]
+name = "aurea-compress"
+description = "zlib and DEFLATE decoding for Aurea, no_std with alloc, output size capped"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["zlib", "deflate", "inflate", "no_std"]
+categories = ["compression", "no-std"]
+
+[lints]
+workspace = true
+
+[dependencies]

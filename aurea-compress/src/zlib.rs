@@ -1,5 +1,10 @@
-//! zlib and DEFLATE (RFC 1950 and 1951). The output may not exceed `size` bytes, the size the
-//! header implies, so the stream can never make the decoder hold more than that.
+//! zlib and DEFLATE (RFC 1950, 1951). Output stops at `size`, the size the caller expects.
+// casts are bit counts and symbols, all under 2^16
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_lossless
+)]
 
 use crate::Error;
 use alloc::vec;
@@ -122,7 +127,7 @@ impl Bits<'_> {
 }
 
 /// Inflates a zlib stream whose output must be exactly `size` bytes into `out`.
-pub(super) fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Error> {
+pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Error> {
     if stream.len() < 2 {
         return Err(Error::Damaged);
     }

@@ -15,6 +15,7 @@ mod jpeg;
 mod png;
 
 use alloc::vec::Vec;
+use aurea_compress::Error as Compress;
 
 /// Caps applied before an image is decoded. The default is the wallpaper budget: 32 MiB of file,
 /// 16384 pixels a side, and 16384 x 16384 pixels of RGBA8 (1 GiB) in all. An animation may also
@@ -75,6 +76,16 @@ pub enum Error {
     Unsupported,
     /// Truncated or internally inconsistent.
     Damaged,
+}
+
+impl From<Compress> for Error {
+    fn from(error: Compress) -> Self {
+        match error {
+            Compress::Damaged => Self::Damaged,
+            Compress::Unsupported => Self::Unsupported,
+            Compress::TooLarge => Self::TooLarge,
+        }
+    }
 }
 
 /// A decoded image: `width * height` pixels, four bytes each, top row first, straight alpha.
