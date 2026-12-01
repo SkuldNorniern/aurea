@@ -7,10 +7,19 @@
 use crate::data::Data;
 
 /// The chosen subtable of a face's character map.
+///
+/// An owner of the font bytes can keep [`Cmap::offset`] and [`Cmap::is_symbol`] and rebuild the
+/// map with [`Cmap::at`], skipping the table directory and the choice on every lookup.
 #[derive(Clone, Copy, Debug)]
 pub struct Cmap<'a> {
     table: Data<'a>,
+    offset: usize,
     symbol: bool,
+}
+
+/// Subtable formats [`Cmap`] reads.
+fn readable(table: Data) -> bool {
+    matches!(table.u16(0), Some(0 | 4 | 6 | 12 | 13))
 }
 
 /// How well a (platform, encoding) pair covers Unicode, best first, or `None` when not Unicode.
@@ -24,9 +33,10 @@ fn rank(platform: u16, encoding: u16) -> Option<u8> {
 }
 
 impl<'a> Cmap<'a> {
-    pub(crate) fn new(data: Data<'a>) -> Option<Self> {
+    /// The best subtable of the `cmap` table `data`, which starts `base` bytes into the file.
+    pub(crate) fn new(data: Data<'a>, base: usize) -> Option<Self> {
         let count = data.u16_usize(2)?;
-        let mut best: Option<(u8, Data<'a>, bool)> = None;
+        let mut best: Option<(u8, Self)> = None;
         for i in 0..count {
             let at = 4 + i * 8;
             let (Some(platform), Some(encoding)) = (data.u16(at), data.u16(at + 2)) else {
@@ -35,15 +45,40 @@ impl<'a> Cmap<'a> {
             let Some(rank) = rank(platform, encoding) else {
                 continue;
             };
-            let Some(table) = data.offset32(at + 4).and_then(|o| data.from(o)) else {
+            let Some((offset, table)) = data
+                .offset32(at + 4)
+                .and_then(|o| Some((base.checked_add(o)?, data.from(o)?)))
+            else {
                 continue;
             };
-            let readable = matches!(table.u16(0), Some(0 | 4 | 6 | 12 | 13));
-            if readable && best.is_none_or(|(r, ..)| rank < r) {
-                best = Some((rank, table, platform == 3 && encoding == 0));
+            if readable(table) && best.is_none_or(|(r, _)| rank < r) {
+                let symbol = platform == 3 && encoding == 0;
+                best = Some((
+                    rank,
+                    Self {
+                        table,
+                        offset,
+                        symbol,
+                    },
+                ));
             }
         }
-        best.map(|(_, table, symbol)| Self { table, symbol })
+        best.map(|(_, cmap)| cmap)
+    }
+
+    /// The subtable at `offset` into the font file `bytes`, as [`Cmap::offset`] gave it.
+    pub fn at(bytes: &'a [u8], offset: usize, symbol: bool) -> Option<Self> {
+        let table = Data::new(bytes).from(offset)?;
+        readable(table).then_some(Self {
+            table,
+            offset,
+            symbol,
+        })
+    }
+
+    /// Where the subtable starts in the font file.
+    pub fn offset(&self) -> usize {
+        self.offset
     }
 
     /// Whether the map is a Windows symbol map, whose glyphs usually sit at U+F020 to U+F0FF.
@@ -155,6 +190,7 @@ impl<'a> Cmap<'a> {
 
 #[cfg(test)]
 mod tests {
+    use super::Cmap;
     use crate::{Font, samples};
     use skrifa::MetadataProvider;
 
@@ -167,10 +203,12 @@ mod tests {
         let theirs = skrifa::FontRef::from_index(bytes, index)
             .expect("face")
             .charmap();
+        let kept = Cmap::at(bytes, ours.offset(), ours.is_symbol()).expect("kept subtable");
         let mut mapped = 0;
         for ch in (0..=0x10_ffff).filter_map(char::from_u32) {
             let want = theirs.map(ch).map(|g| g.to_u32()).filter(|&g| g != 0);
             assert_eq!(ours.map(ch).map(u32::from), want, "U+{:04X}", u32::from(ch));
+            assert_eq!(kept.map(ch), ours.map(ch));
             mapped += usize::from(want.is_some());
         }
         mapped

@@ -92,14 +92,17 @@ impl<'a> Font<'a> {
 
     /// The table `tag`, when the face has it and it lies inside the file.
     pub fn table(&self, tag: Tag) -> Option<Data<'a>> {
-        (0..self.records.len() / RECORD)
+        self.located(tag).map(|(_, data)| data)
+    }
+
+    /// The table `tag` and where it starts in the file.
+    fn located(&self, tag: Tag) -> Option<(usize, Data<'a>)> {
+        let at = (0..self.records.len() / RECORD)
             .map(|i| i * RECORD)
-            .find(|&at| self.records.tag(at) == Some(tag))
-            .and_then(|at| {
-                let offset = self.records.offset32(at + 8)?;
-                let len = self.records.offset32(at + 12)?;
-                self.data.slice(offset, len)
-            })
+            .find(|&at| self.records.tag(at) == Some(tag))?;
+        let offset = self.records.offset32(at + 8)?;
+        let len = self.records.offset32(at + 12)?;
+        Some((offset, self.data.slice(offset, len)?))
     }
 
     /// Whether the face has the table `tag`.
@@ -150,7 +153,8 @@ impl<'a> Font<'a> {
 
     /// The best character map for Unicode text.
     pub fn cmap(&self) -> Option<Cmap<'a>> {
-        self.table(*b"cmap").and_then(Cmap::new)
+        let (offset, data) = self.located(*b"cmap")?;
+        Cmap::new(data, offset)
     }
 }
 
