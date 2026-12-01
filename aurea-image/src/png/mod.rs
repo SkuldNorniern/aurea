@@ -143,6 +143,10 @@ pub(crate) fn decode(
     out.clear();
     out.try_reserve_exact(rgba).map_err(|_| Error::TooLarge)?;
     out.resize(rgba, 0);
+    if !header.interlaced {
+        whole_rows(&mut raw, header, palette, transparency, out)?;
+        return Ok((header.width, header.height));
+    }
     let mut cursor = 0;
     for pass in Pass::of(header) {
         let stride = pass.stride(header);
@@ -168,6 +172,50 @@ pub(crate) fn decode(
         }
     }
     Ok((header.width, header.height))
+}
+
+/// A non-interlaced image: each row is unfiltered in place against the one above, then goes to
+/// `out`. 8-bit RGBA is a copy, 8-bit RGB without a key fills in alpha.
+fn whole_rows(
+    raw: &mut [u8],
+    header: Header,
+    palette: &[u8],
+    transparency: &[u8],
+    out: &mut [u8],
+) -> Result<(), Error> {
+    let width = header.width as usize;
+    let stride = (width * header.channels() * usize::from(header.depth)).div_ceil(8);
+    let bpp = header.bytes_per_pixel();
+    let blank = alloc::vec![0u8; stride];
+    let mut done = 0;
+    for (y, target) in out.chunks_exact_mut(width * 4).enumerate() {
+        let (before, line) = raw.split_at_mut(done);
+        let line = line.get_mut(..stride + 1).ok_or(Error::Damaged)?;
+        let above = if y == 0 {
+            &blank[..]
+        } else {
+            &before[done - stride..]
+        };
+        let (kind, row) = line.split_first_mut().ok_or(Error::Damaged)?;
+        filter::unfilter(*kind, row, above, bpp)?;
+        match (header.colour, header.depth) {
+            (6, 8) => target.copy_from_slice(row),
+            (2, 8) if transparency.is_empty() => {
+                let (pixels, _) = target.as_chunks_mut::<4>();
+                let (rgb, _) = row.as_chunks::<3>();
+                for (pixel, &[r, g, b]) in pixels.iter_mut().zip(rgb) {
+                    *pixel = [r, g, b, 255];
+                }
+            }
+            _ => {
+                for (column, pixel) in target.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    *pixel = expand(row, column, header, palette, transparency);
+                }
+            }
+        }
+        done += stride + 1;
+    }
+    Ok(())
 }
 
 fn parse_header(body: &[u8], limits: &Limits) -> Result<Header, Error> {
