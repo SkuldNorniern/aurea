@@ -464,6 +464,9 @@ fn repeat(lengths: &mut [u8], at: &mut usize, value: u8, times: usize) -> Result
     Ok(())
 }
 
+/// Output room past which a literal or match can't run: the longest match and a 16 byte copy.
+const SLACK: usize = 258 + 16;
+
 fn block(
     bits: &mut Bits<'_>,
     literals: &Table,
@@ -477,6 +480,11 @@ fn block(
         }
         let entry = bits.entry(literals)?;
         match entry & KIND {
+            // room for any match ahead: write without the checks
+            LITERAL if out.buf.len() - out.at > SLACK => {
+                out.buf[out.at] = (entry >> 16) as u8;
+                out.at += 1;
+            }
             LITERAL => out.push((entry >> 16) as u8)?,
             END => return Ok(()),
             _ => {
