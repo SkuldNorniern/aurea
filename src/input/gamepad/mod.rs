@@ -4,11 +4,13 @@
 //! XInput when that does not activate), Linux (evdev), macOS and iOS (GameController) have a
 //! backend; other systems build an empty [`Pads`].
 //!
-//! Pads report only while one of the app's windows has focus, on every system. Focus reaches this
-//! module through the windows' events, so the app's event loop must run for them (`Window::poll_events`,
-//! `Window::process_frames` or the app's run loop). On focus loss held buttons are released and
-//! moved axes zeroed; on regain the pads' state is sent from released, so a button still held shows
-//! as pressed. Connections and disconnections come in any state.
+//! Pads report only while one of the app's windows has focus, on every system, or on iOS while the
+//! app is active. Focus reaches this module through the windows' events, so the app's event loop
+//! must run for them (`Window::poll_events`, `Window::process_frames` or the app's run loop). On
+//! focus loss held buttons are released and moved axes zeroed; on regain the pads' state is sent
+//! from released, so a button still held shows as pressed. Connections and disconnections come in
+//! any state. A canvas embedded in a host's window (the `embed` feature) has no aurea window, so
+//! its pads never report.
 
 #[cfg(not(all(
     feature = "gamepad",
@@ -32,11 +34,15 @@ pub use off::Pads;
 ))]
 pub use on::Pads;
 
+#[cfg(all(target_os = "ios", not(feature = "gamepad")))]
+pub(crate) use off::set_app_focus;
 #[cfg(not(all(
     feature = "gamepad",
     any(windows, target_os = "linux", target_vendor = "apple")
 )))]
 pub(crate) use off::{forget_window, watch_window};
+#[cfg(all(target_os = "ios", feature = "gamepad"))]
+pub(crate) use on::set_app_focus;
 #[cfg(all(
     feature = "gamepad",
     any(windows, target_os = "linux", target_vendor = "apple")

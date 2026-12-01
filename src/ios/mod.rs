@@ -36,7 +36,7 @@ use crate::ffi::{ng_platform_attach_menu, ng_platform_create_menu, ng_platform_d
 use crate::gpu_ready;
 use crate::input::keyboard::{KeyboardFocus, set_keyboard_connected};
 use crate::input::touch::Touches;
-use crate::input::{drop, ime, pen, text};
+use crate::input::{drop, gamepad, ime, pen, text};
 use crate::locale;
 use crate::render::{CanvasId, CpuRasterizer, Renderer, SurfaceInfo, register_host_canvas};
 use crate::screen::{self, Screen};
@@ -405,8 +405,14 @@ unsafe extern "C" fn background() -> u32 {
 /// [`WindowEvent::Restored`] when it comes back.
 unsafe extern "C" fn lifecycle(state: i32) {
     let event = match state {
-        0 => WindowEvent::Focused,
-        1 => WindowEvent::Unfocused,
+        0 => {
+            gamepad::set_app_focus(true);
+            WindowEvent::Focused
+        }
+        1 => {
+            gamepad::set_app_focus(false);
+            WindowEvent::Unfocused
+        }
         2 => WindowEvent::Minimized,
         3 => WindowEvent::Restored,
         4 => {

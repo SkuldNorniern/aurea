@@ -39,8 +39,8 @@ pub enum Feature {
     Gestures,
     /// `WindowEvent::FilesHovered`, `FilesDropped` and `FilesHoverEnded`.
     DropFiles,
-    /// Game controllers through [`gamepad::Pads`], while a window of the app has focus.
-    /// Windows, Linux, macOS and iOS.
+    /// Game controllers through [`gamepad::Pads`], while a window of the app has focus, or on iOS
+    /// while the app is active. Never for an embedded canvas. Windows, Linux, macOS and iOS.
     Gamepad,
 }
 

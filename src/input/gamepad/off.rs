@@ -10,6 +10,10 @@ pub(crate) fn watch_window(_handle: *mut c_void) {}
 /// Nothing to forget: there are no pads.
 pub(crate) fn forget_window(_handle: *mut c_void) {}
 
+/// Nothing to set: there are no pads.
+#[cfg(target_os = "ios")]
+pub(crate) fn set_app_focus(_active: bool) {}
+
 /// Game controllers. This build or system has no backend, so no pad is ever listed.
 #[derive(Debug, Default)]
 pub struct Pads;
