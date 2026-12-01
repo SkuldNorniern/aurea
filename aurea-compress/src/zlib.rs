@@ -29,10 +29,17 @@ const ORDER: [usize; 19] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
 
-/// A complete lookup over the longest code: indexed by the next `bits` input bits, each entry is
-/// `symbol << 4 | length`, zero where no code matches.
+/// Bits the first level of a [`Table`] looks at. Longer codes go through a second level.
+const FIRST: u32 = 10;
+/// Entry bits: code length in 0..4, 16 marks a link to a second level, the rest is the value.
+const LINK: u32 = 16;
+const SHIFT: u32 = 5;
+
+/// Two level lookup. The first level is indexed by the next [`FIRST`] input bits. An entry is
+/// `symbol << 5 | length`, or for a longer code a link: `start << 5 | 16 | bits`, the second
+/// level at `start` indexed by the `bits` after the first ones. Zero where no code matches.
 struct Table {
-    bits: u32,
+    first: u32,
     entries: Vec<u32>,
 }
 
@@ -43,7 +50,8 @@ impl Table {
             count[usize::from(length)] += 1;
         }
         count[0] = 0;
-        let bits = (1..16).rev().find(|&len| count[len] > 0).unwrap_or(1) as u32;
+        let longest = (1..16).rev().find(|&len| count[len] > 0).unwrap_or(1) as u32;
+        let first = longest.min(FIRST);
         let mut next = [0u32; 16];
         let mut code = 0u32;
         for len in 1..16 {
@@ -53,7 +61,8 @@ impl Table {
                 return Err(Error::Damaged);
             }
         }
-        let mut entries = vec![0u32; 1 << bits];
+        let rest = longest - first;
+        let mut entries = vec![0u32; 1 << first];
         for (symbol, &length) in lengths.iter().enumerate() {
             if length == 0 {
                 continue;
@@ -62,12 +71,27 @@ impl Table {
             let code = next[usize::from(length)];
             next[usize::from(length)] += 1;
             let reversed = code.reverse_bits() >> (32 - len);
-            let entry = (symbol as u32) << 4 | len;
-            for index in (reversed..1 << bits).step_by(1 << len) {
-                entries[index as usize] = entry;
+            let entry = (symbol as u32) << SHIFT | len;
+            if len <= first {
+                for index in (reversed..1 << first).step_by(1 << len) {
+                    entries[index as usize] = entry;
+                }
+                continue;
+            }
+            // long code: its first bits pick a second level table of `rest` bits
+            let head = (reversed & ((1 << first) - 1)) as usize;
+            if entries[head] & LINK == 0 {
+                let start = entries.len() as u32;
+                entries[head] = start << SHIFT | LINK | rest;
+                entries.resize(entries.len() + (1 << rest), 0);
+            }
+            let start = (entries[head] >> SHIFT) as usize;
+            let tail = reversed >> first;
+            for index in (tail..1 << rest).step_by(1 << (len - first)) {
+                entries[start + index as usize] = entry;
             }
         }
-        Ok(Self { bits, entries })
+        Ok(Self { first, entries })
     }
 }
 
@@ -82,6 +106,14 @@ struct Bits<'a> {
 
 impl Bits<'_> {
     fn fill(&mut self) {
+        // whole word at once while 8 bytes are left
+        if let Some(word) = self.bytes.get(self.at..self.at + 8) {
+            let word = u64::from_le_bytes(word.try_into().unwrap_or([0; 8]));
+            self.buf |= word << self.count;
+            self.at += ((63 - self.count) / 8) as usize;
+            self.count |= 56;
+            return;
+        }
         while self.count <= 56 && self.at < self.bytes.len() {
             self.buf |= u64::from(self.bytes[self.at]) << self.count;
             self.count += 8;
@@ -96,6 +128,11 @@ impl Bits<'_> {
 
     fn take(&mut self, count: u32) -> Result<u32, Error> {
         self.fill();
+        self.read(count)
+    }
+
+    /// Like [`Bits::take`] without the refill.
+    fn read(&mut self, count: u32) -> Result<u32, Error> {
         if self.count < count {
             return Err(Error::Damaged);
         }
@@ -106,13 +143,26 @@ impl Bits<'_> {
 
     fn symbol(&mut self, table: &Table) -> Result<u16, Error> {
         self.fill();
-        let entry = table.entries[(self.buf & ((1u64 << table.bits) - 1)) as usize];
+        self.lookup(table)
+    }
+
+    /// Like [`Bits::symbol`] without the refill, for a loop that refills once per match.
+    fn lookup(&mut self, table: &Table) -> Result<u16, Error> {
+        let mut entry = table.entries[(self.buf & ((1u64 << table.first) - 1)) as usize];
+        if entry & LINK != 0 {
+            let bits = entry & 15;
+            let index = (self.buf >> table.first) & ((1u64 << bits) - 1);
+            entry = *table
+                .entries
+                .get((entry >> SHIFT) as usize + index as usize)
+                .ok_or(Error::Damaged)?;
+        }
         let length = entry & 15;
         if length == 0 || self.count < length {
             return Err(Error::Damaged);
         }
         self.consume(length);
-        Ok((entry >> 4) as u16)
+        Ok((entry >> SHIFT) as u16)
     }
 
     /// Discards the rest of the current byte and returns the whole bytes still buffered to the
@@ -140,16 +190,19 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
     }
     out.clear();
     out.try_reserve_exact(size).map_err(|_| Error::TooLarge)?;
+    let mut out = Output { buf: out, size };
     let mut bits = Bits {
         bytes: &stream[2..],
         at: 0,
         buf: 0,
         count: 0,
     };
+    let mut adler = Adler::default();
     loop {
         let last = bits.take(1)?;
+        let block_start = out.buf.len();
         match bits.take(2)? {
-            0 => stored(&mut bits, size, out)?,
+            0 => stored(&mut bits, &mut out)?,
             1 => {
                 let mut lengths = [0u8; 288];
                 for (symbol, length) in lengths.iter_mut().enumerate() {
@@ -162,25 +215,120 @@ pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Erro
                 }
                 let literals = Table::new(&lengths)?;
                 let distances = Table::new(&[5u8; 30])?;
-                block(&mut bits, &literals, &distances, size, out)?;
+                block(&mut bits, &literals, &distances, &mut out)?;
             }
             2 => {
                 let (literals, distances) = dynamic_tables(&mut bits)?;
-                block(&mut bits, &literals, &distances, size, out)?;
+                block(&mut bits, &literals, &distances, &mut out)?;
             }
             _ => return Err(Error::Damaged),
         }
+        // while the block's output is still in cache
+        adler.update(&out.buf[block_start..]);
         if last == 1 {
             break;
         }
     }
-    if out.len() != size {
+    if out.buf.len() != size {
+        return Err(Error::Damaged);
+    }
+    let at = bits.align();
+    let trailer = bits.bytes.get(at..at + 4).ok_or(Error::Damaged)?;
+    if u32::from_be_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]) != adler.value() {
         return Err(Error::Damaged);
     }
     Ok(())
 }
 
-fn stored(bits: &mut Bits<'_>, size: usize, out: &mut Vec<u8>) -> Result<(), Error> {
+/// Adler-32 kept as the output grows.
+struct Adler {
+    a: u32,
+    b: u32,
+}
+
+impl Default for Adler {
+    fn default() -> Self {
+        Self { a: 1, b: 0 }
+    }
+}
+
+impl Adler {
+    const MOD: u32 = 65521;
+    const WEIGHTS: [u16; 16] = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+
+    /// Sums run 5552 bytes between reductions, the most that can't overflow.
+    fn update(&mut self, bytes: &[u8]) {
+        let (mut a, mut b) = (self.a, self.b);
+        for chunk in bytes.chunks(5552) {
+            // 16 bytes at a time: b gains 16 a plus each byte weighted by how many sums it is in
+            let (groups, rest) = chunk.as_chunks::<16>();
+            for group in groups {
+                // a group's sums fit 16 bits, which SSE2 multiplies
+                let (mut sum, mut weighted) = (0u16, 0u16);
+                for (&byte, weight) in group.iter().zip(Self::WEIGHTS) {
+                    sum += u16::from(byte);
+                    weighted += weight * u16::from(byte);
+                }
+                b += 16 * a + u32::from(weighted);
+                a += u32::from(sum);
+            }
+            for &byte in rest {
+                a += u32::from(byte);
+                b += a;
+            }
+            a %= Self::MOD;
+            b %= Self::MOD;
+        }
+        (self.a, self.b) = (a, b);
+    }
+
+    fn value(&self) -> u32 {
+        self.b << 16 | self.a
+    }
+}
+
+/// The output and the size it may not pass.
+struct Output<'a> {
+    buf: &'a mut Vec<u8>,
+    size: usize,
+}
+
+impl Output<'_> {
+    fn push(&mut self, byte: u8) -> Result<(), Error> {
+        if self.buf.len() == self.size {
+            return Err(Error::Damaged);
+        }
+        self.buf.push(byte);
+        Ok(())
+    }
+
+    fn extend(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if self.buf.len() + bytes.len() > self.size {
+            return Err(Error::Damaged);
+        }
+        self.buf.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    /// Writes `length` bytes from `distance` back. An overlapping match goes in chunks of at
+    /// most `distance`, so it repeats what is already written.
+    fn copy(&mut self, distance: usize, length: usize) -> Result<(), Error> {
+        let at = self.buf.len();
+        if distance == 0 || distance > at || at + length > self.size {
+            return Err(Error::Damaged);
+        }
+        let mut left = length;
+        while left > 0 {
+            let chunk = left.min(distance);
+            let from = self.buf.len() - distance;
+            self.buf.extend_from_within(from..from + chunk);
+            left -= chunk;
+        }
+        Ok(())
+    }
+}
+
+fn stored(bits: &mut Bits<'_>, out: &mut Output) -> Result<(), Error> {
     let at = bits.align();
     let head = bits.bytes.get(at..at + 4).ok_or(Error::Damaged)?;
     let length = usize::from(u16::from_le_bytes([head[0], head[1]]));
@@ -192,10 +340,7 @@ fn stored(bits: &mut Bits<'_>, size: usize, out: &mut Vec<u8>) -> Result<(), Err
         .bytes
         .get(at + 4..at + 4 + length)
         .ok_or(Error::Damaged)?;
-    if out.len() + length > size {
-        return Err(Error::Damaged);
-    }
-    out.extend_from_slice(body);
+    out.extend(body)?;
     bits.at = at + 4 + length;
     Ok(())
 }
@@ -256,47 +401,70 @@ fn block(
     bits: &mut Bits<'_>,
     literals: &Table,
     distances: &Table,
-    size: usize,
-    out: &mut Vec<u8>,
+    out: &mut Output,
 ) -> Result<(), Error> {
     loop {
-        let symbol = bits.symbol(literals)?;
+        // 48 bits cover a whole match: codes of 15 bits, extras of 5 and 13
+        if bits.count < 48 {
+            bits.fill();
+        }
+        let symbol = bits.lookup(literals)?;
         match symbol {
-            0..=255 => {
-                if out.len() == size {
-                    return Err(Error::Damaged);
-                }
-                out.push(symbol as u8);
-            }
+            0..=255 => out.push(symbol as u8)?,
             256 => return Ok(()),
             257..=285 => {
                 let index = usize::from(symbol - 257);
                 let length = usize::from(LENGTH_BASE[index])
-                    + bits.take(u32::from(LENGTH_EXTRA[index]))? as usize;
-                let far = usize::from(bits.symbol(distances)?);
+                    + bits.read(u32::from(LENGTH_EXTRA[index]))? as usize;
+                let far = usize::from(bits.lookup(distances)?);
                 if far >= DISTANCE_BASE.len() {
                     return Err(Error::Damaged);
                 }
                 let distance = usize::from(DISTANCE_BASE[far])
-                    + bits.take(u32::from(DISTANCE_EXTRA[far]))? as usize;
-                if distance > out.len() || out.len() + length > size {
-                    return Err(Error::Damaged);
-                }
-                copy_match(out, distance, length);
+                    + bits.read(u32::from(DISTANCE_EXTRA[far]))? as usize;
+                out.copy(distance, length)?;
             }
             _ => return Err(Error::Damaged),
         }
     }
 }
 
-/// Appends `length` bytes starting `distance` back. When the match overlaps its own output, each
-/// chunk is at most `distance` long, so it repeats the bytes already written.
-fn copy_match(out: &mut Vec<u8>, distance: usize, length: usize) {
-    let mut remaining = length;
-    while remaining > 0 {
-        let chunk = remaining.min(distance);
-        let from = out.len() - distance;
-        out.extend_from_within(from..from + chunk);
-        remaining -= chunk;
+#[cfg(test)]
+mod tests {
+    use super::{Adler, inflate};
+    use crate::Error;
+    use alloc::vec::Vec;
+
+    /// `b"hello hello hello hello, aurea!"` three times, from zlib at level 9.
+    const HELLO: [u8; 28] = [
+        0x78, 0xda, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x27, 0x75, 0x14, 0x12, 0x4b,
+        0x8b, 0x52, 0x13, 0x15, 0x33, 0x28, 0x92, 0x06, 0x00, 0x37, 0x95, 0x21, 0x82,
+    ];
+
+    #[test]
+    fn adler_matches_the_reference() {
+        let mut adler = Adler::default();
+        adler.update(b"Wiki");
+        adler.update(b"pedia");
+        assert_eq!(adler.value(), 0x11e6_0398);
+        let mut long = Adler::default();
+        long.update(&[0xff; 100_000]);
+        let mut slow = Adler::default();
+        for _ in 0..100_000 {
+            slow.update(&[0xff]);
+        }
+        assert_eq!(long.value(), slow.value());
+    }
+
+    #[test]
+    fn inflates_and_checks_the_checksum() {
+        let mut out = Vec::new();
+        inflate(&HELLO, 93, &mut out).expect("inflates");
+        assert_eq!(out, b"hello hello hello hello, aurea!".repeat(3));
+        let mut bad = HELLO;
+        bad[27] ^= 1;
+        assert_eq!(inflate(&bad, 93, &mut out), Err(Error::Damaged));
+        assert_eq!(inflate(&HELLO, 92, &mut out), Err(Error::Damaged));
+        assert_eq!(inflate(&HELLO[..20], 93, &mut out), Err(Error::Damaged));
     }
 }
