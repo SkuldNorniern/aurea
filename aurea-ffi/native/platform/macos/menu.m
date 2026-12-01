@@ -358,19 +358,8 @@ int ng_macos_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int
         item.image = nil;
         return NG_SUCCESS;
     }
-    NSBitmapImageRep* rep = [[NSBitmapImageRep alloc]
-        initWithBitmapDataPlanes:NULL
-        pixelsWide:(NSInteger)width
-        pixelsHigh:(NSInteger)height
-        bitsPerSample:8
-        samplesPerPixel:4
-        hasAlpha:YES
-        isPlanar:NO
-        colorSpaceName:NSCalibratedRGBColorSpace
-        bytesPerRow:(NSInteger)width * 4
-        bitsPerPixel:32];
+    NSBitmapImageRep* rep = ng_macos_rgba_bitmap(rgba, width, height);
     if (!rep) return NG_ERROR_PLATFORM_SPECIFIC;
-    memcpy([rep bitmapData], rgba, (size_t)width * height * 4);
     CGFloat scale = width >= height ? 16.0 / width : 16.0 / height;
     NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(width * scale, height * scale)];
     [image addRepresentation:rep];
@@ -384,7 +373,7 @@ int ng_macos_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const char*
     if (!item) return NG_ERROR_INVALID_PARAMETER;
     NSString* badge = text ? ng_macos_to_nsstring(text) : @"";
     if (@available(macOS 14.0, *)) {
-        item.badge = badge.length > 0 ? [NSMenuItemBadge badgeWithString:badge] : nil;
+        item.badge = badge.length > 0 ? [[NSMenuItemBadge alloc] initWithString:badge] : nil;
         return NG_SUCCESS;
     }
     if (badge.length == 0) {
