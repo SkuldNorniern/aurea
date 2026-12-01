@@ -14,10 +14,13 @@ workspace = true
 
 [features]
 default = ["std"]
-# links std. nothing needs it yet, off works the same
-std = []
+# links std, and alloc with it
+std = ["alloc"]
+# WOFF decoding, which needs a buffer for the font it makes
+alloc = ["dep:aurea-compress"]
 
 [dependencies]
+aurea-compress = { path = "../aurea-compress", version = "0.1.0", optional = true }
 aurea-math = { path = "../aurea-math", version = "0.1.0" }
 
 [dev-dependencies]
