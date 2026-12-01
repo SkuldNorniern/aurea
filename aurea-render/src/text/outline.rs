@@ -49,7 +49,7 @@ impl Pen for PathPen {
     }
 }
 
-/// skrifa draws what aurea-font can't yet: CFF outlines and varied faces.
+/// skrifa draws what aurea-font can't yet: varied faces and CFF2.
 impl OutlinePen for PathPen {
     fn move_to(&mut self, x: f32, y: f32) {
         Pen::move_to(self, x, y);
@@ -78,9 +78,9 @@ pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
     let mut pen = PathPen(Path::new());
     if face.coords().is_empty()
         && let Ok(ours) = OurFont::from_index(face.bytes(), face.index())
-        && ours.glyf().is_some()
+        && let Some(outlines) = ours.outlines()
     {
-        ours.draw(glyph, size, &mut pen).ok()?;
+        outlines.draw(glyph, size, &mut pen).ok()?;
         return (!pen.0.commands.is_empty()).then_some(pen.0);
     }
     let font = FontRef::from_index(face.bytes(), face.index()).ok()?;
