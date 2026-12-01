@@ -159,11 +159,18 @@ mod tests {
             .expect("name");
         let theirs = skrifa::FontRef::from_index(bytes, index).expect("face");
         for id in [FAMILY, SUBFAMILY, FULL, POSTSCRIPT, TYPOGRAPHIC_FAMILY] {
+            // skrifa gives "" for encodings it can't decode, such as Mac Korean; those are skipped
+            // here, so empties are left out of both.
             let want: Vec<String> = theirs
                 .localized_strings(SkrifaId::new(id))
                 .map(|s| s.chars().collect())
+                .filter(|s: &String| !s.is_empty())
                 .collect();
-            let got: Vec<String> = ours.strings(id).map(|s| s.chars().collect()).collect();
+            let got: Vec<String> = ours
+                .strings(id)
+                .map(|s| s.chars().collect())
+                .filter(|s: &String| !s.is_empty())
+                .collect();
             assert_eq!(got, want, "name {id}");
             let want = theirs
                 .localized_strings(SkrifaId::new(id))

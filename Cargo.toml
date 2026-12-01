@@ -368,3 +368,13 @@ zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9
 zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
 zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
 zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+
+# aurea-font's tests check every installed font against skrifa; unoptimized they take minutes.
+[profile.dev.package.aurea-font]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.read-fonts]
+opt-level = 3

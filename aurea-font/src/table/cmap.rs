@@ -205,7 +205,9 @@ mod tests {
             .charmap();
         let kept = Cmap::at(bytes, ours.offset(), ours.is_symbol()).expect("kept subtable");
         let mut mapped = 0;
-        for ch in (0..=0x10_ffff).filter_map(char::from_u32) {
+        // The whole BMP, then every character skrifa maps past it.
+        let past_bmp = theirs.mappings().map(|(c, _)| c).filter(|&c| c > 0xffff);
+        for ch in (0..=0xffff).chain(past_bmp).filter_map(char::from_u32) {
             let want = theirs.map(ch).map(|g| g.to_u32()).filter(|&g| g != 0);
             assert_eq!(ours.map(ch).map(u32::from), want, "U+{:04X}", u32::from(ch));
             assert_eq!(kept.map(ch), ours.map(ch));

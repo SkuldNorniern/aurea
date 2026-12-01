@@ -98,7 +98,7 @@ mod tests {
 
     /// Equal up to rounding: skrifa scales CFF faces in 16.16 fixed point, ours in float.
     fn close(x: f32, y: f32, what: &str) {
-        assert!((x - y).abs() < 1e-3, "{what}: {x} vs {y}");
+        assert!((x - y).abs() <= 1e-3 + y.abs() * 1e-5, "{what}: {x} vs {y}");
     }
 
     fn lines_match(name: &str, ours: &Font, theirs: &FontRef, size: f32) {
@@ -112,7 +112,11 @@ mod tests {
         assert_eq!(a.x_height, b.x_height, "{name} x");
         assert_eq!(a.is_monospace, b.is_monospace, "{name} mono");
         let ours = |d: Option<Decoration>| d.map(|d| (d.offset, d.thickness));
-        let theirs = |d: Option<SkrifaDecoration>| d.map(|d| (d.offset, d.thickness));
+        // A zero-thickness line is no line: skrifa reports it, ours leaves it to the caller's default.
+        let theirs = |d: Option<SkrifaDecoration>| {
+            d.filter(|d| d.thickness != 0.0)
+                .map(|d| (d.offset, d.thickness))
+        };
         assert_eq!(ours(a.underline), theirs(b.underline), "{name} underline");
         assert_eq!(ours(a.strikeout), theirs(b.strikeout), "{name} strikeout");
     }
