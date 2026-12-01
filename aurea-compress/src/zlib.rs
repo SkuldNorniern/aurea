@@ -139,6 +139,7 @@ impl Table {
 
 /// LSB-first bits over the zlib body. `buf` holds `count` unread bits; `at` is the next byte not
 /// yet loaded into it.
+#[derive(Clone, Copy)]
 struct Bits<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -147,6 +148,7 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
+    #[inline]
     fn fill(&mut self) {
         // whole word at once while 8 bytes are left
         if let Some(word) = self.bytes.get(self.at..self.at + 8) {
@@ -163,6 +165,7 @@ impl Bits<'_> {
         }
     }
 
+    #[inline]
     fn consume(&mut self, count: u32) {
         self.buf >>= count;
         self.count -= count;
@@ -174,6 +177,7 @@ impl Bits<'_> {
     }
 
     /// Like [`Bits::take`] without the refill.
+    #[inline]
     fn read(&mut self, count: u32) -> Result<u32, Error> {
         if self.count < count {
             return Err(Error::Damaged);
@@ -190,6 +194,7 @@ impl Bits<'_> {
     }
 
     /// The next entry of `table`, its code consumed. No refill.
+    #[inline]
     fn entry(&mut self, table: &Table) -> Result<u32, Error> {
         let mut entry = table.first[self.buf as usize & (FIRST_SIZE - 1)];
         if entry & KIND == LINK {
@@ -206,6 +211,7 @@ impl Bits<'_> {
     }
 
     /// A match entry's value: its base plus its extra bits. No refill.
+    #[inline]
     fn value(&mut self, entry: u32) -> Result<usize, Error> {
         let extra = self.read((entry >> 4) & 15)?;
         Ok((entry >> 16) as usize + extra as usize)
@@ -300,6 +306,7 @@ struct Output<'a> {
 }
 
 impl Output<'_> {
+    #[inline]
     fn push(&mut self, byte: u8) -> Result<(), Error> {
         let slot = self.buf.get_mut(self.at).ok_or(Error::Damaged)?;
         *slot = byte;
@@ -319,6 +326,7 @@ impl Output<'_> {
 
     /// Writes `length` bytes from `distance` back. An overlapping match repeats what is already
     /// written.
+    #[inline]
     fn copy(&mut self, distance: usize, length: usize) -> Result<(), Error> {
         let at = self.at;
         if distance == 0 || distance > at || length > self.buf.len() - at {
@@ -425,7 +433,27 @@ fn repeat(lengths: &mut [u8], at: &mut usize, value: u8, times: usize) -> Result
 /// Output room past which a literal or match can't run: the longest match and a 16 byte copy.
 const SLACK: usize = 258 + 16;
 
+/// One Huffman block. The loop runs on copies of the bit reader and output position, so they stay
+/// in registers instead of going back to memory after every code; they are written back once.
 fn block(
+    bits: &mut Bits<'_>,
+    literals: &Table,
+    distances: &Table,
+    out: &mut Output,
+) -> Result<(), Error> {
+    let mut reader = *bits;
+    let mut local = Output {
+        buf: &mut *out.buf,
+        at: out.at,
+    };
+    let done = codes(&mut reader, literals, distances, &mut local);
+    out.at = local.at;
+    *bits = reader;
+    done
+}
+
+#[inline(always)]
+fn codes(
     bits: &mut Bits<'_>,
     literals: &Table,
     distances: &Table,
