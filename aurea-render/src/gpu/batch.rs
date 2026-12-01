@@ -357,9 +357,11 @@ pub struct BackdropDraw {
     pub bounds: Rect,
     /// How far past `bounds` the steps read.
     pub reach: u32,
+    /// The steps, in the order they run.
     pub steps: Vec<BackdropStep>,
 }
 
+/// One step of a [`BackdropDraw`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BackdropStep {
     /// Three box passes along x, then three along y, each `2 * half + 1` wide.
