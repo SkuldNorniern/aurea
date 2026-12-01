@@ -107,20 +107,9 @@ mod tests {
         let a = ours.metrics(size);
         let b = theirs.metrics(Size::new(size), LocationRef::default());
         assert_eq!(a.units_per_em, b.units_per_em, "{name} units");
-        // the tables behind the line metrics, for a font that can only be checked elsewhere
-        let os2 = ours.table(*b"OS/2");
-        let facts = format!(
-            "hhea {:?}, OS/2 {} bytes version {:?} typo {:?} win {:?} selection {:?}",
-            ours.hhea().map(|h| h.line()),
-            os2.map_or(0, |t| t.len()),
-            os2.and_then(|t| t.u16(0)),
-            os2.map(|t| [68, 70, 72].map(|at| t.i16(at))),
-            os2.map(|t| [74, 76].map(|at| t.u16(at))),
-            os2.and_then(|t| t.u16(62)),
-        );
-        close(a.ascent, b.ascent, &format!("{name} ascent, {facts}"));
-        close(a.descent, b.descent, &format!("{name} descent, {facts}"));
-        close(a.leading, b.leading, &format!("{name} leading, {facts}"));
+        close(a.ascent, b.ascent, &format!("{name} ascent"));
+        close(a.descent, b.descent, &format!("{name} descent"));
+        close(a.leading, b.leading, &format!("{name} leading"));
         assert_eq!(a.cap_height, b.cap_height, "{name} cap");
         assert_eq!(a.x_height, b.x_height, "{name} x");
         assert_eq!(a.is_monospace, b.is_monospace, "{name} mono");
@@ -149,6 +138,14 @@ mod tests {
     fn metrics_and_advances_match_skrifa() {
         samples::each_face(|name, bytes, index| {
             let ours = Font::from_index(bytes, index).expect("face");
+            // skrifa doesn't read `bhed`, so a face without `head` has no scale there
+            if !ours.has_table(*b"head") {
+                assert!(
+                    ours.head().is_some_and(|h| h.units_per_em() != 0),
+                    "{name} bhed"
+                );
+                return;
+            }
             let theirs = FontRef::from_index(bytes, index).expect("face");
             for size in SIZES {
                 lines_match(name, &ours, &theirs, size);

@@ -110,9 +110,11 @@ impl<'a> Font<'a> {
         self.table(tag).is_some()
     }
 
-    /// The font header.
+    /// The font header, or Apple's `bhed` in a bitmap-only face, as FreeType reads it.
     pub fn head(&self) -> Option<Head<'a>> {
-        self.table(*b"head").and_then(Head::new)
+        self.table(*b"head")
+            .or_else(|| self.table(*b"bhed"))
+            .and_then(Head::new)
     }
 
     /// The glyph count and limits.
