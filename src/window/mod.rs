@@ -2745,9 +2745,10 @@ mod win32_occlusion_tests {
             .expect("powershell")
     }
 
-    /// Polls until `window` says it changed to `want`, for up to five seconds.
+    /// Polls until `window` says it changed to `want`, for up to 30 seconds. A cold powershell on
+    /// CI takes seconds to show its window.
     fn wait_for(window: &Window, want: Occlusion) -> bool {
-        for _ in 0..100 {
+        for _ in 0..600 {
             let heard = window.poll_events();
             if heard
                 .iter()
