@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::{error, fmt};
 
-use aurea_compress::zlib::inflate;
+use aurea_compress::zlib::{MAX_RATIO, inflate};
 
 use crate::data::Data;
 
@@ -50,10 +50,14 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<u8>, WoffError> {
     let count = d.u16_usize(12).ok_or(damaged)?;
     let entries = d.slice(HEADER, count * ENTRY).ok_or(damaged)?;
 
-    // first the size, so the output is allocated once
+    // size first, one allocation. a table can't claim more than its packed bytes inflate to
     let mut size = 12 + count * RECORD;
     for i in 0..count {
+        let packed = entries.offset32(i * ENTRY + 8).ok_or(damaged)?;
         let length = entries.offset32(i * ENTRY + 12).ok_or(damaged)?;
+        if length > packed.saturating_mul(MAX_RATIO) {
+            return Err(damaged);
+        }
         size = size
             .checked_add(length.next_multiple_of(4))
             .ok_or(WoffError::TooLarge)?;
@@ -78,7 +82,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<u8>, WoffError> {
         let at = out.len();
         if packed == length {
             out.extend_from_slice(stream);
-        } else if packed < length {
+        } else if packed < length && length <= packed.saturating_mul(MAX_RATIO) {
             inflate(stream, length, &mut table).map_err(|_| damaged)?;
             out.extend_from_slice(&table);
         } else {
@@ -161,6 +165,10 @@ mod tests {
         let last = wrong.len() - 10;
         wrong[last] ^= 0xff;
         let _ = decode(&wrong);
+        // the first table claims 4 GB
+        let mut huge = TUFFY_WOFF.to_vec();
+        huge[44 + 12..44 + 16].copy_from_slice(&[0xff; 4]);
+        assert_eq!(decode(&huge), Err(WoffError::Damaged));
     }
 
     #[test]
