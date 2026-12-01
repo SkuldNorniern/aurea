@@ -797,7 +797,13 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     fn key(&mut self, key: KeyCode, modifiers: Modifiers) -> bool {
-        if self.pending_focus().is_none() && key != KeyCode::Tab && !self.popup.is_open() {
+        // Escape is queued even with nothing focused, for `escaped`; `handle_input` still reports
+        // it unconsumed then.
+        if self.pending_focus().is_none()
+            && key != KeyCode::Tab
+            && key != KeyCode::Escape
+            && !self.popup.is_open()
+        {
             return false;
         }
         self.typed.push(Typed::Key(key, modifiers));

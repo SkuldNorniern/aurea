@@ -102,7 +102,7 @@ pub enum DialogAnswer {
     Open,
     /// Button `index` of the list.
     Button(usize),
-    /// Escape.
+    /// Escape, or a click outside the card when [`Dialog::dismiss_on_click_outside`] is set.
     Dismissed,
 }
 
@@ -130,6 +130,7 @@ pub struct Dialog<'t> {
     buttons: &'t [&'t str],
     kind: DialogKind,
     icon: Option<&'t VectorImage>,
+    dismiss_outside: bool,
 }
 
 impl<'t> Dialog<'t> {
@@ -141,6 +142,7 @@ impl<'t> Dialog<'t> {
             buttons: &["OK"],
             kind: DialogKind::Plain,
             icon: None,
+            dismiss_outside: false,
         }
     }
 
@@ -170,6 +172,13 @@ impl<'t> Dialog<'t> {
     #[must_use]
     pub const fn icon(mut self, icon: &'t VectorImage) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Whether a click outside the card dismisses the dialog, as Escape does. Off by default.
+    #[must_use]
+    pub const fn dismiss_on_click_outside(mut self, on: bool) -> Self {
+        self.dismiss_outside = on;
         self
     }
 
@@ -243,7 +252,9 @@ impl<'t> Dialog<'t> {
         ui.state.text_cancelled = false;
         let mark = self.mark(&ui.theme.palette);
         let at = layout(ui, body_height, mark.is_some());
-        ui.interact(id, BACKDROP, at.canvas, Sense::Hover, true);
+        let outside = ui
+            .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
+            .clicked;
         take_wheel_off_card(ui, at.card);
         ui.fill(at.canvas, ui.theme.palette.shadow)?;
         ui.accessible_modal();
@@ -280,7 +291,7 @@ impl<'t> Dialog<'t> {
         if ui.state.text_submitted && !self.buttons.is_empty() {
             answer = DialogAnswer::Button(last);
         }
-        if ui.state.escaped || ui.state.text_cancelled {
+        if ui.state.escaped || ui.state.text_cancelled || (self.dismiss_outside && outside) {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
@@ -404,10 +415,13 @@ pub struct DialogParts<'t, Id: WidgetId> {
     pub body: Rect,
     /// The buttons, left to right, each as its own look. The last is the primary one.
     pub buttons: Vec<Look<ButtonParts<'t>>>,
-    /// The keyboard's fallback when nothing of the dialog has it: the last button.
+    /// The keyboard's fallback when nothing of the dialog has it: the last button, or what
+    /// [`Look::keyboard_to`] names.
     keyboard: Option<Key<Id>>,
     /// Where this dialog's keys begin in the keyboard order, so [`Look::answer`] takes them out.
     first: usize,
+    /// A click outside the card this frame, when the dialog dismisses on one.
+    outside: bool,
 }
 
 impl<'t> Dialog<'t> {
@@ -441,7 +455,9 @@ impl<'t> Dialog<'t> {
         ui.state.text_cancelled = false;
         let mark = self.mark(&ui.theme.palette);
         let at = layout(ui, body_height, mark.is_some());
-        ui.interact(id, BACKDROP, at.canvas, Sense::Hover, true);
+        let outside = ui
+            .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
+            .clicked;
         take_wheel_off_card(ui, at.card);
         ui.accessible_modal();
         let input = ui.interact(id, CARD, at.card, Sense::Hover, true);
@@ -483,6 +499,7 @@ impl<'t> Dialog<'t> {
                 buttons,
                 keyboard: (!self.buttons.is_empty()).then(|| Key::new(id_of(last), 0)),
                 first,
+                outside: self.dismiss_outside && outside,
             },
         }
     }
@@ -526,6 +543,14 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
         Ok(())
     }
 
+    /// The widget that gets the keyboard when nothing of the dialog has it, in place of the last
+    /// button. Pass one of the body's own widgets, drawn before [`Self::answer`].
+    #[must_use]
+    pub fn keyboard_to(mut self, id: Id, part: u16) -> Self {
+        self.parts.keyboard = Some(Key::new(id, part));
+        self
+    }
+
     /// The answer, once the body has taken its input: the button clicked, Enter in a field, or
     /// Escape. It takes the keyboard back into the dialog when nothing of it has it, and clears
     /// this dialog's keys from the order.
@@ -541,7 +566,7 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
         if ui.state.text_submitted && !parts.buttons.is_empty() {
             answer = DialogAnswer::Button(last);
         }
-        if ui.state.escaped || ui.state.text_cancelled {
+        if ui.state.escaped || ui.state.text_cancelled || parts.outside {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
@@ -895,5 +920,107 @@ mod tests {
         let (answer, offset) = show_long(&mut rig);
         assert_eq!(answer, DialogAnswer::Open);
         assert!(offset > 0.0, "the wheel over the message moves it");
+    }
+
+    fn show_outside(rig: &mut Rig, dismiss: bool) -> DialogAnswer {
+        rig.frame(|ui| {
+            Dialog::new("Sure?")
+                .message("Really.")
+                .buttons(&["No", "Yes"])
+                .dismiss_on_click_outside(dismiss)
+                .show(ui, |i| u8::try_from(i).unwrap_or(0))
+                .expect("draw")
+        })
+    }
+
+    #[test]
+    fn a_click_outside_dismisses_only_when_asked() {
+        let mut rig = Rig::new(400, 300);
+        show_outside(&mut rig, false);
+        rig.click(10, 10);
+        assert_eq!(show_outside(&mut rig, false), DialogAnswer::Open);
+
+        let mut rig = Rig::new(400, 300);
+        show_outside(&mut rig, true);
+        rig.click(200, 150);
+        assert_eq!(
+            show_outside(&mut rig, true),
+            DialogAnswer::Open,
+            "a click on the card stays"
+        );
+        rig.click(10, 10);
+        assert_eq!(show_outside(&mut rig, true), DialogAnswer::Dismissed);
+    }
+
+    #[test]
+    fn a_click_outside_dismisses_a_look_when_asked() {
+        let mut rig = Rig::new(400, 300);
+        let draw = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                Dialog::new("Sure?")
+                    .buttons(&["No", "Yes"])
+                    .dismiss_on_click_outside(true)
+                    .look(ui, |i| u8::try_from(i).unwrap_or(0), 0.0)
+                    .answer(ui)
+            })
+        };
+        draw(&mut rig);
+        rig.click(10, 10);
+        assert_eq!(draw(&mut rig), DialogAnswer::Dismissed);
+    }
+
+    /// A dialog whose body is one button, id 9, kept `keyboard_to` it or not.
+    fn list_dialog(rig: &mut Rig, keyboard: bool) -> DialogAnswer {
+        rig.frame(|ui| {
+            let dialog = Dialog::new("Open recent")
+                .buttons(&["Cancel", "Open"])
+                .look(ui, |i| u8::try_from(i).unwrap_or(0), 60.0);
+            Button::new("File 1")
+                .show(ui, 9, dialog.parts.body)
+                .expect("body");
+            let dialog = if keyboard {
+                dialog.keyboard_to(9, 0)
+            } else {
+                dialog
+            };
+            dialog.answer(ui)
+        })
+    }
+
+    #[test]
+    fn keyboard_to_gives_the_keyboard_to_a_body_widget() {
+        let mut rig = Rig::new(400, 300);
+        list_dialog(&mut rig, false);
+        assert_eq!(rig.state.focus, Some(Key::new(1, 0)), "the last button");
+
+        let mut rig = Rig::new(400, 300);
+        list_dialog(&mut rig, true);
+        assert_eq!(rig.state.focus, Some(Key::new(9, 0)), "the body's widget");
+    }
+
+    #[test]
+    fn escape_returns_the_keyboard_to_the_body_widget() {
+        let mut rig = Rig::new(400, 300);
+        list_dialog(&mut rig, true);
+        rig.key(KeyCode::Escape);
+        assert_eq!(list_dialog(&mut rig, true), DialogAnswer::Dismissed);
+        assert_eq!(rig.state.focus, Some(Key::new(9, 0)));
+    }
+
+    #[test]
+    fn escape_dismisses_a_dialog_with_no_buttons_and_nothing_focused() {
+        let mut rig = Rig::new(400, 300);
+        let note = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                Dialog::new("Note")
+                    .buttons(&[])
+                    .show(ui, |i| u8::try_from(i).unwrap_or(0))
+                    .expect("draw")
+            })
+        };
+        assert_eq!(note(&mut rig), DialogAnswer::Open);
+        assert_eq!(rig.state.focus, None);
+        rig.key(KeyCode::Escape);
+        assert_eq!(note(&mut rig), DialogAnswer::Dismissed);
     }
 }

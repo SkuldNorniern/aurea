@@ -454,6 +454,13 @@ impl<Id: WidgetId> Ui<'_, Id> {
         })
     }
 
+    /// Whether Escape was pressed since the last frame and no text field or open menu or card
+    /// took it. A focused button or nothing focused leaves it here, so an app's own modal can close
+    /// on it. A focused text field keeps Escape for itself.
+    pub fn escaped(&self) -> bool {
+        self.state.escaped
+    }
+
     /// Whether a scroll area is pulling its content this frame: a drag that began inside it has
     /// gone past its edge. Content that pulls too should skip its own pull while this is true, so
     /// the drag moves the area once.
@@ -1336,5 +1343,41 @@ mod tests {
         assert!(ui.caret_on());
         ui.state.blink_from = Instant::now() - BLINK_FOR;
         assert_eq!(ui.caret_flips_at(), None, "it stays on");
+    }
+
+    #[test]
+    fn escape_reaches_the_app_unless_a_text_field_takes_it() {
+        use crate::ui::TextField;
+        use crate::ui::widget::button::Button;
+        use crate::window::KeyCode;
+
+        let mut rig = Rig::<u8>::new(300, 100).still();
+        let mut text = String::new();
+        let screen = |rig: &mut Rig<u8>, text: &mut String| {
+            rig.frame(|ui| {
+                Button::new("Close")
+                    .show(ui, 1, Rect::new(10.0, 10.0, 100.0, 30.0))
+                    .expect("button");
+                TextField::new(text)
+                    .show(ui, 2, Rect::new(120.0, 10.0, 160.0, 30.0))
+                    .expect("field");
+                ui.escaped()
+            })
+        };
+        assert!(!screen(&mut rig, &mut text));
+        rig.key(KeyCode::Escape);
+        assert!(screen(&mut rig, &mut text), "nothing focused");
+        rig.key(KeyCode::Tab);
+        screen(&mut rig, &mut text);
+        assert_eq!(rig.state.focus, Some(Key::new(1, 0)));
+        rig.key(KeyCode::Escape);
+        assert!(screen(&mut rig, &mut text), "a button lets it through");
+        assert!(!screen(&mut rig, &mut text), "one frame only");
+
+        rig.click(180, 25);
+        screen(&mut rig, &mut text);
+        assert_eq!(rig.state.focus, Some(Key::new(2, 0)));
+        rig.key(KeyCode::Escape);
+        assert!(!screen(&mut rig, &mut text), "a text field takes it");
     }
 }
