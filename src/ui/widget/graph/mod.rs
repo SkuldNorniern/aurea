@@ -273,6 +273,9 @@ impl<Id: WidgetId> Widget<Id> for GraphView<'_> {
         if input.hovered && self.enabled {
             ui.set_cursor(CursorIcon::Crosshair);
         }
+        if input.hovered && (style.crosshair.is_some() || style.readout.is_some()) {
+            ui.track_pointer(id, 0);
+        }
         let state = ui.eased(id, 0, input);
 
         if let Some(color) = style.background {
@@ -545,7 +548,7 @@ fn readout(value: f64, range: Range) -> String {
 mod tests {
     use super::*;
     use super::{Axis, Series, quick};
-    use crate::ui::rig::Rig;
+    use crate::ui::rig::{Rig, mouse_move};
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
     const W: u32 = 240;
@@ -745,5 +748,48 @@ mod tests {
         assert_eq!(readout(5.123_456, Range::new(0.0, 10.0)), "5.12");
         assert_eq!(readout(1234.4, Range::new(0.0, 10_000.0)), "1234");
         assert_eq!(readout(0.000_123_4, Range::new(0.0, 0.001)), "0.000123");
+    }
+
+    #[test]
+    fn the_readout_follows_the_pointer_across_the_plot() {
+        let mut rig = Rig::new(W, H).still();
+        let mut graph = line(50);
+        let style = GraphStyle::new(&rig.theme);
+        paint(&mut rig, &mut graph, Some(style));
+        let plot = graph.plot_area();
+        let y = plot.y + plot.height / 2.0;
+        assert!(
+            rig.send(mouse_move(plot.x + 10.0, y, 0)),
+            "entering the plot"
+        );
+        paint(&mut rig, &mut graph, Some(style));
+        let entered = graph.view.hovered();
+        assert!(
+            rig.send(mouse_move(plot.x + 60.0, y, 0)),
+            "a move inside the plot asks for a frame"
+        );
+        paint(&mut rig, &mut graph, Some(style));
+        assert_ne!(
+            graph.view.hovered(),
+            entered,
+            "the readout follows the pointer"
+        );
+    }
+
+    #[test]
+    fn a_plot_with_no_crosshair_or_readout_asks_for_no_frame_inside() {
+        let mut rig = Rig::new(W, H).still();
+        let mut graph = line(50);
+        let style = GraphStyle {
+            crosshair: None,
+            readout: None,
+            ..GraphStyle::new(&rig.theme)
+        };
+        paint(&mut rig, &mut graph, Some(style));
+        let plot = graph.plot_area();
+        let y = plot.y + plot.height / 2.0;
+        rig.send(mouse_move(plot.x + 10.0, y, 0));
+        paint(&mut rig, &mut graph, Some(style));
+        assert!(!rig.send(mouse_move(plot.x + 60.0, y, 0)));
     }
 }

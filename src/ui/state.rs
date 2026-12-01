@@ -150,6 +150,8 @@ struct Hit<Id> {
     keeps_focus: bool,
     /// Gets Tab and Shift+Tab itself when focused, instead of moving focus.
     keeps_tab: bool,
+    /// Asks for a frame on every pointer move over it.
+    tracks_pointer: bool,
 }
 
 /// The keyboard focus after a press on `hit`, the topmost enabled hit under the pointer.
@@ -786,10 +788,12 @@ impl<Id: WidgetId> UiState<Id> {
         {
             self.press_moved = true;
         }
-        let hot = self.hit_at(at).map(|hit| hit.key);
+        let under = self.hit_at(at).map(|hit| (hit.key, hit.tracks_pointer));
+        let hot = under.map(|(key, _)| key);
+        let tracks = under.is_some_and(|(_, tracks)| tracks);
         let changed = hot != self.hot;
         self.hot = hot;
-        changed || self.active.is_some()
+        changed || tracks || self.active.is_some()
     }
 
     fn key(&mut self, key: KeyCode, modifiers: Modifiers) -> bool {
@@ -869,6 +873,13 @@ impl<Id: WidgetId> UiState<Id> {
     pub(crate) fn keep_tab(&mut self, key: Key<Id>, keeps: bool) {
         if let Some(hit) = self.hits.iter_mut().rev().find(|hit| hit.key == key) {
             hit.keeps_tab = keeps;
+        }
+    }
+
+    /// Marks the widget `key` drawn this frame as asking for a frame on every pointer move over it.
+    pub(crate) fn track_pointer(&mut self, key: Key<Id>) {
+        if let Some(hit) = self.hits.iter_mut().rev().find(|hit| hit.key == key) {
+            hit.tracks_pointer = true;
         }
     }
 
@@ -1437,6 +1448,7 @@ impl<Id: WidgetId> UiState<Id> {
             focusable,
             keeps_focus,
             keeps_tab: false,
+            tracks_pointer: false,
         });
         if enabled && focusable {
             self.order.push(key);
@@ -1549,6 +1561,34 @@ mod tests {
             time: Default::default(),
             pointer: PointerKind::Mouse,
         }
+    }
+
+    #[test]
+    fn a_tracked_hit_asks_for_a_frame_on_every_move_over_it() {
+        let mut rig = Rig::<u8>::new(100, 100).still();
+        let tracked = Rect::new(0.0, 0.0, 50.0, 50.0);
+        let plain = Rect::new(50.0, 0.0, 50.0, 50.0);
+        rig.frame(|ui| {
+            ui.interact(0, 0, tracked, Sense::Hover, true);
+            ui.track_pointer(0, 0);
+            ui.interact(1, 0, plain, Sense::Hover, true);
+        });
+        assert!(
+            rig.send(mouse_move(10.0, 10.0, 0)),
+            "entering the tracked hit"
+        );
+        assert!(
+            rig.send(mouse_move(20.0, 20.0, 0)),
+            "a move inside the tracked hit"
+        );
+        assert!(
+            rig.send(mouse_move(60.0, 60.0, 0)),
+            "entering the plain hit"
+        );
+        assert!(
+            !rig.send(mouse_move(70.0, 70.0, 0)),
+            "a move inside the plain hit"
+        );
     }
 
     #[test]

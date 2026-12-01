@@ -244,6 +244,13 @@ impl<Id: WidgetId> Ui<'_, Id> {
             .interact_with_focus(Key::new(id, part), rect, sense, enabled, false, true)
     }
 
+    /// Asks for a frame on every pointer move over part `part` of widget `id`, for a readout or a
+    /// crosshair that follows the pointer. Call it after [`Ui::interact`] for that part, in the
+    /// frame that draws it. Other hits ask for a frame only when the pointer enters or leaves them.
+    pub fn track_pointer(&mut self, id: Id, part: u16) {
+        self.state.track_pointer(Key::new(id, part));
+    }
+
     /// Hover, press and focus for `input` on that part, eased.
     pub fn eased(&mut self, id: Id, part: u16, input: Interaction) -> Eased {
         let key = Key::new(id, part);
