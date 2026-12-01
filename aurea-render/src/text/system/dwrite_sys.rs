@@ -4,7 +4,7 @@
 //! `dwrite::Com` holds the references that keep them live.
 
 use core::ffi::c_void;
-use core::ptr::null;
+use core::ptr::{null, null_mut};
 
 pub(super) type Hresult = i32;
 pub(super) type Bool = i32;
@@ -29,8 +29,11 @@ pub(super) const FONT_STRETCH_NORMAL: u32 = 5;
 pub(super) const FONT_STYLE_NORMAL: u32 = 0;
 /// `DWRITE_FONT_STYLE_ITALIC`.
 pub(super) const FONT_STYLE_ITALIC: u32 = 2;
-/// `DWRITE_RENDERING_MODE_NATURAL`.
+/// `DWRITE_RENDERING_MODE_NATURAL`: smooths across only. Crisp rows for hinted TrueType.
 pub(super) const RENDERING_MODE_NATURAL: u32 = 4;
+/// `DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC`: smooths vertically too, so a thin CFF stroke between
+/// two pixel rows still inks them.
+pub(super) const RENDERING_MODE_NATURAL_SYMMETRIC: u32 = 5;
 /// `DWRITE_MEASURING_MODE_NATURAL`.
 pub(super) const MEASURING_MODE_NATURAL: u32 = 0;
 /// `DWRITE_TEXTURE_CLEARTYPE_3x1`.
@@ -290,10 +293,11 @@ impl IDWriteFactory {
         unsafe { (self.vtbl().register_font_file_loader)(self.this(), loader) }
     }
 
-    /// The analysis of `run` at one pixel per DIP in the natural rendering mode, written to `out`.
+    /// The analysis of `run` at one pixel per DIP in rendering `mode`, written to `out`.
     pub(super) unsafe fn create_glyph_run_analysis(
         &self,
         run: &GlyphRun,
+        mode: u32,
         out: *mut *mut IDWriteGlyphRunAnalysis,
     ) -> Hresult {
         // SAFETY: the object is live; `run` and the glyphs it points at outlive the call.
@@ -303,7 +307,7 @@ impl IDWriteFactory {
                 run,
                 1.0,
                 null(),
-                RENDERING_MODE_NATURAL,
+                mode,
                 MEASURING_MODE_NATURAL,
                 0.0,
                 0.0,
@@ -414,6 +418,15 @@ pub(super) struct IDWriteFontFaceVtbl {
     pub(super) _counts: [Slot; 2],
     pub(super) get_glyph_indices:
         unsafe extern "system" fn(*mut c_void, *const u32, u32, *mut u16) -> Hresult,
+    pub(super) try_get_font_table: unsafe extern "system" fn(
+        *mut c_void,
+        u32,
+        *mut *const c_void,
+        *mut u32,
+        *mut *mut c_void,
+        *mut Bool,
+    ) -> Hresult,
+    pub(super) release_font_table: unsafe extern "system" fn(*mut c_void, *mut c_void),
 }
 
 interface!(IDWriteFontFace, IDWriteFontFaceVtbl);
@@ -460,6 +473,28 @@ impl IDWriteFontFace {
     ) -> Hresult {
         // SAFETY: the object is live; both arrays hold `count` entries.
         unsafe { (self.vtbl().get_glyph_indices)(self.this(), code_points, count, glyphs) }
+    }
+
+    /// Whether the face has the OpenType table `tag`.
+    pub(super) fn has_table(&self, tag: [u8; 4]) -> bool {
+        let (mut data, mut size, mut context, mut exists) = (null(), 0, null_mut(), 0);
+        // SAFETY: the object is live and the outputs are valid; the table is not read.
+        let found = unsafe {
+            (self.vtbl().try_get_font_table)(
+                self.this(),
+                u32::from_le_bytes(tag),
+                &raw mut data,
+                &raw mut size,
+                &raw mut context,
+                &raw mut exists,
+            )
+        };
+        if succeeded(found) && exists != 0 {
+            // SAFETY: `context` came from the lookup above and is released once.
+            unsafe { (self.vtbl().release_font_table)(self.this(), context) };
+            return true;
+        }
+        false
     }
 }
 
@@ -803,6 +838,8 @@ const _: () = {
     assert!(offset_of!(IDWriteFontFaceVtbl, get_index) == 5 * WORD);
     assert!(offset_of!(IDWriteFontFaceVtbl, get_metrics) == 8 * WORD);
     assert!(offset_of!(IDWriteFontFaceVtbl, get_glyph_indices) == 11 * WORD);
+    assert!(offset_of!(IDWriteFontFaceVtbl, try_get_font_table) == 12 * WORD);
+    assert!(offset_of!(IDWriteFontFaceVtbl, release_font_table) == 13 * WORD);
     assert!(offset_of!(IDWriteFontFace5Vtbl, get_font_axis_value_count) == 53 * WORD);
     assert!(offset_of!(IDWriteFontFace5Vtbl, get_font_axis_values) == 54 * WORD);
     assert!(offset_of!(IDWriteFontFace5Vtbl, get_font_resource) == 56 * WORD);

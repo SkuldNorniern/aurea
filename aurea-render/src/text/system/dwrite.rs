@@ -19,7 +19,8 @@ use super::dwrite_sys::{
     Hresult, IDWriteFactory, IDWriteFontCollection, IDWriteFontFace, IDWriteFontFace5,
     IDWriteFontFamily, IDWriteFontFile, IDWriteFontFileLoader, IDWriteFontFileLoaderVtbl,
     IDWriteFontFileStream, IDWriteFontFileStreamVtbl, IDWriteLocalFontFileLoader, IUnknown,
-    IUnknownVtbl, Interface, Rect, S_OK, TEXTURE_CLEARTYPE_3X1, succeeded,
+    IUnknownVtbl, Interface, RENDERING_MODE_NATURAL, RENDERING_MODE_NATURAL_SYMMETRIC, Rect, S_OK,
+    TEXTURE_CLEARTYPE_3X1, succeeded,
 };
 
 use crate::text::glyph::FontBytes;
@@ -314,9 +315,16 @@ impl FontFace {
             is_sideways: 0,
             bidi_level: 0,
         };
+        // CFF outlines carry no vertical hinting, so across-only smoothing drops thin strokes that
+        // sit between rows: 드 draws as ㄷ at 13 px.
+        let mode = if self.0.has_table(*b"glyf") {
+            RENDERING_MODE_NATURAL
+        } else {
+            RENDERING_MODE_NATURAL_SYMMETRIC
+        };
         let analysis = Com::created(|out| {
             // SAFETY: `run` and the glyphs it points at outlive the call.
-            unsafe { factory.create_glyph_run_analysis(&run, out) }
+            unsafe { factory.create_glyph_run_analysis(&run, mode, out) }
         })?;
         // SAFETY: the bounds are plain integers.
         let mut bounds: Rect = unsafe { zeroed() };
@@ -759,5 +767,13 @@ mod tests {
     #[test]
     fn what_is_not_a_font_makes_no_face() {
         assert!(FontFace::from_bytes(Arc::new(b"nope".as_slice()), 0).is_none());
+    }
+
+    #[test]
+    fn a_truetype_face_has_glyf_and_no_cff() {
+        let face = FontFace::from_bytes(Arc::new(TUFFY), 0).expect("a face");
+        assert!(face.0.has_table(*b"glyf"));
+        assert!(!face.0.has_table(*b"CFF "));
+        assert!(face.subpixel_glyph(36, 13.0).is_some());
     }
 }
