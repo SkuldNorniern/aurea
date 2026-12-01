@@ -3,7 +3,10 @@
 use core::{error, fmt};
 
 use crate::data::Data;
-use crate::table::{cmap::Cmap, head::Head, maxp::Maxp, name::Name};
+use crate::table::{
+    cmap::Cmap, fvar::Fvar, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name, os2::Os2,
+    post::Post,
+};
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
 pub type Tag = [u8; 4];
@@ -114,6 +117,32 @@ impl<'a> Font<'a> {
         self.table(*b"maxp").and_then(Maxp::new)
     }
 
+    /// Weight, width, style flags and typographic metrics.
+    pub fn os2(&self) -> Option<Os2<'a>> {
+        self.table(*b"OS/2").and_then(Os2::new)
+    }
+
+    /// Italic angle, underline and fixed pitch.
+    pub fn post(&self) -> Option<Post<'a>> {
+        self.table(*b"post").and_then(Post::new)
+    }
+
+    /// Horizontal line metrics.
+    pub fn hhea(&self) -> Option<Hhea<'a>> {
+        self.table(*b"hhea").and_then(Hhea::new)
+    }
+
+    /// Glyph advances and side bearings.
+    pub fn hmtx(&self) -> Option<Hmtx<'a>> {
+        let long = self.hhea()?.long_metrics();
+        self.table(*b"hmtx").and_then(|data| Hmtx::new(data, long))
+    }
+
+    /// Variation axes, for a variable font.
+    pub fn fvar(&self) -> Option<Fvar<'a>> {
+        self.table(*b"fvar").and_then(Fvar::new)
+    }
+
     /// The face's names.
     pub fn name(&self) -> Option<Name<'a>> {
         self.table(*b"name").and_then(Name::new)
@@ -129,7 +158,7 @@ impl<'a> Font<'a> {
 mod tests {
     use super::{Error, Font};
 
-    const TUFFY: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.ttf");
+    use crate::samples::TUFFY;
 
     #[test]
     fn a_font_lists_its_tables() {

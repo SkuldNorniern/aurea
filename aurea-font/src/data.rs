@@ -59,6 +59,15 @@ impl<'a> Data<'a> {
         self.array(offset).map(u32::from_be_bytes)
     }
 
+    /// The `Fixed` 16.16 number at `offset`.
+    pub fn fixed(self, offset: usize) -> Option<f32> {
+        let bits = i32::from_be_bytes(self.array(offset)?);
+        // 16.16 has 32 bits; f32 keeps 24, plenty for axis values and angles.
+        #[allow(clippy::cast_precision_loss)]
+        let value = bits as f32;
+        Some(value / 65536.0)
+    }
+
     /// The four bytes at `offset`, as a tag.
     pub fn tag(self, offset: usize) -> Option<[u8; 4]> {
         self.array(offset)

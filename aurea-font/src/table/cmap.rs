@@ -155,11 +155,8 @@ impl<'a> Cmap<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::Font;
+    use crate::{Font, samples};
     use skrifa::MetadataProvider;
-    use std::fs::read;
-
-    const TUFFY: &[u8] = include_bytes!("../../../aurea-render/fonts/Tuffy.ttf");
 
     /// Every scalar value maps as skrifa maps it.
     fn same_as_skrifa(bytes: &[u8], index: u32) -> usize {
@@ -180,27 +177,9 @@ mod tests {
     }
 
     #[test]
-    fn tuffy_maps_like_skrifa() {
-        assert!(same_as_skrifa(TUFFY, 0) > 200);
-    }
-
-    /// Installed fonts with format 4, 12 and collections, where present.
-    #[test]
-    fn installed_fonts_map_like_skrifa() {
-        for (path, faces) in [
-            ("C:/Windows/Fonts/malgun.ttf", 1),
-            ("C:/Windows/Fonts/seguiemj.ttf", 1),
-            ("C:/Windows/Fonts/simsun.ttc", 2),
-            ("C:/Windows/Fonts/symbol.ttf", 1),
-            ("/System/Library/Fonts/Helvetica.ttc", 2),
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 1),
-        ] {
-            let Ok(bytes) = read(path) else {
-                continue;
-            };
-            for index in 0..faces {
-                assert!(same_as_skrifa(&bytes, index) > 0, "{path} face {index}");
-            }
-        }
+    fn every_sample_maps_like_skrifa() {
+        samples::each_face(|name, bytes, index| {
+            assert!(same_as_skrifa(bytes, index) > 0, "{name} face {index}");
+        });
     }
 }

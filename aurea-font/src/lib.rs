@@ -7,9 +7,15 @@
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![deny(unsafe_code)]
 
+mod attributes;
 mod data;
 mod font;
+mod metrics;
+#[cfg(test)]
+mod samples;
 pub mod table;
 
+pub use attributes::{Attributes, Style};
 pub use data::Data;
 pub use font::{Error, Font, Tag};
+pub use metrics::{Decoration, Metrics};
