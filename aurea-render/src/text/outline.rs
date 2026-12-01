@@ -1,6 +1,7 @@
 //! Glyph outlines as [`Path`]s, for apps that draw text as vector shapes.
 
 use alloc::vec;
+use aurea_font::{Font as OurFont, Pen};
 use aurea_math::{ceil, floor};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -20,7 +21,7 @@ use aurea_raster::raster::fill::{PathScratch, fill_path};
 
 struct PathPen(Path);
 
-impl OutlinePen for PathPen {
+impl Pen for PathPen {
     fn move_to(&mut self, x: f32, y: f32) {
         self.0.commands.push(PathCommand::MoveTo(Point::new(x, -y)));
     }
@@ -29,17 +30,16 @@ impl OutlinePen for PathPen {
         self.0.commands.push(PathCommand::LineTo(Point::new(x, -y)));
     }
 
-    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.0.commands.push(PathCommand::QuadTo(
-            Point::new(cx0, -cy0),
-            Point::new(x, -y),
-        ));
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.0
+            .commands
+            .push(PathCommand::QuadTo(Point::new(cx, -cy), Point::new(x, -y)));
     }
 
-    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+    fn cubic_to(&mut self, c0x: f32, c0y: f32, c1x: f32, c1y: f32, x: f32, y: f32) {
         self.0.commands.push(PathCommand::CubicTo(
-            Point::new(cx0, -cy0),
-            Point::new(cx1, -cy1),
+            Point::new(c0x, -c0y),
+            Point::new(c1x, -c1y),
             Point::new(x, -y),
         ));
     }
@@ -49,12 +49,42 @@ impl OutlinePen for PathPen {
     }
 }
 
+/// skrifa draws what aurea-font can't yet: CFF outlines and varied faces.
+impl OutlinePen for PathPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        Pen::move_to(self, x, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        Pen::line_to(self, x, y);
+    }
+
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        Pen::quad_to(self, cx, cy, x, y);
+    }
+
+    fn curve_to(&mut self, c0x: f32, c0y: f32, c1x: f32, c1y: f32, x: f32, y: f32) {
+        Pen::cubic_to(self, c0x, c0y, c1x, c1y, x, y);
+    }
+
+    fn close(&mut self) {
+        Pen::close(self);
+    }
+}
+
 /// `glyph`'s outline at `size` pixels, with the pen at the origin on the baseline; `None` for a
 /// glyph with no outline (a space, or a bitmap-only emoji).
 pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
+    let mut pen = PathPen(Path::new());
+    if face.coords().is_empty()
+        && let Ok(ours) = OurFont::from_index(face.bytes(), face.index())
+        && ours.glyf().is_some()
+    {
+        ours.draw(glyph, size, &mut pen).ok()?;
+        return (!pen.0.commands.is_empty()).then_some(pen.0);
+    }
     let font = FontRef::from_index(face.bytes(), face.index()).ok()?;
     let outline = font.outline_glyphs().get(GlyphId::new(u32::from(glyph)))?;
-    let mut pen = PathPen(Path::new());
     outline
         .draw(
             DrawSettings::unhinted(Size::new(size), face.coords()),
