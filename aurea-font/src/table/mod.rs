@@ -1,5 +1,6 @@
 //! The tables a face is read from, one module each.
 
+pub mod cff;
 pub mod cmap;
 pub mod fvar;
 pub mod glyf;

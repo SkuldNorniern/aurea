@@ -4,8 +4,8 @@ use core::{error, fmt};
 
 use crate::data::Data;
 use crate::table::{
-    cmap::Cmap, fvar::Fvar, glyf::Glyf, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name,
-    os2::Os2, post::Post,
+    cff::Cff, cmap::Cmap, fvar::Fvar, glyf::Glyf, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp,
+    name::Name, os2::Os2, post::Post,
 };
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
@@ -149,6 +149,11 @@ impl<'a> Font<'a> {
     /// The face's names.
     pub fn name(&self) -> Option<Name<'a>> {
         self.table(*b"name").and_then(Name::new)
+    }
+
+    /// PostScript outlines, when the face has them.
+    pub fn cff(&self) -> Option<Cff<'a>> {
+        self.table(*b"CFF ").and_then(Cff::new)
     }
 
     /// TrueType outlines, when the face has them.
