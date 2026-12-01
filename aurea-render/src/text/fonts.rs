@@ -19,7 +19,7 @@ mod files;
 pub use files::register_file;
 
 use alloc::borrow::{Cow, ToOwned};
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::PoisonError;
@@ -28,12 +28,9 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(test)]
 use std::sync::RwLock;
 
+use aurea_font::table::name::{FAMILY, FULL, POSTSCRIPT, TYPOGRAPHIC_FAMILY};
+use aurea_font::{Font as OurFont, Style};
 use aurea_foundation::{AureaError, AureaResult};
-use skrifa::attribute::Style;
-#[cfg(feature = "system-fonts")]
-use skrifa::raw::TableProvider;
-use skrifa::raw::types::NameId;
-use skrifa::{FontRef as SkrifaFont, MetadataProvider, Tag};
 
 use crate::text::glyph::{FaceData, FontBytes};
 use crate::text::platform::{FontRef, get_platform_rasterizer};
@@ -107,40 +104,34 @@ pub(crate) struct FaceInfo {
 impl FaceInfo {
     /// The face at `index` of a font file, or `None` past its last face.
     pub(crate) fn read(contents: &[u8], index: u32) -> Option<Self> {
-        let font = SkrifaFont::from_index(contents, index).ok()?;
-        let family = [NameId::TYPOGRAPHIC_FAMILY_NAME, NameId::FAMILY_NAME]
+        let font = OurFont::from_index(contents, index).ok()?;
+        let table = font.name()?;
+        let family = [TYPOGRAPHIC_FAMILY, FAMILY]
             .into_iter()
-            .find_map(|name| font.localized_strings(name).english_or_first())?
-            .chars()
+            .find_map(|id| table.english_or_first(id))?
+            .to_string();
+        let mut names: Vec<String> = [TYPOGRAPHIC_FAMILY, FAMILY, FULL, POSTSCRIPT]
+            .into_iter()
+            .flat_map(|id| table.strings(id))
+            .map(|name| normalise(&name.to_string()))
             .collect();
-        let mut names: Vec<String> = [
-            NameId::TYPOGRAPHIC_FAMILY_NAME,
-            NameId::FAMILY_NAME,
-            NameId::FULL_NAME,
-            NameId::POSTSCRIPT_NAME,
-        ]
-        .into_iter()
-        .flat_map(|name| font.localized_strings(name))
-        .map(|name| normalise(&name.chars().collect::<String>()))
-        .collect();
         names.sort_unstable();
         names.dedup();
         #[cfg(feature = "system-fonts")]
-        let full: Vec<String> = [NameId::FULL_NAME, NameId::POSTSCRIPT_NAME]
+        let full: Vec<String> = [FULL, POSTSCRIPT]
             .into_iter()
-            .flat_map(|name| font.localized_strings(name))
-            .map(|name| normalise(&name.chars().collect::<String>()))
+            .flat_map(|id| table.strings(id))
+            .map(|name| normalise(&name.to_string()))
             .collect();
+        // PANOSE proportion 9 is monospaced.
         #[cfg(feature = "system-fonts")]
-        let fixed_pitch = font.post().is_ok_and(|post| post.is_fixed_pitch() != 0)
-            || font
-                .os2()
-                .is_ok_and(|os2| os2.panose_10().get(3) == Some(&9));
+        let fixed_pitch = font.post().is_some_and(|post| post.is_fixed_pitch())
+            || font.os2().is_some_and(|os2| os2.panose()[3] == 9);
         let attributes = font.attributes();
         let weights = font
-            .axes()
-            .get_by_tag(Tag::new(&WGHT))
-            .map(|axis| (axis.min_value(), axis.max_value()));
+            .fvar()
+            .and_then(|fvar| fvar.axis(WGHT))
+            .map(|axis| (axis.min, axis.max));
         Some(Self {
             family,
             names,
@@ -149,9 +140,9 @@ impl FaceInfo {
             #[cfg(feature = "system-fonts")]
             fixed_pitch,
             #[cfg(feature = "system-fonts")]
-            symbol: font.charmap().is_symbol(),
-            weight: attributes.weight.value(),
-            width: attributes.stretch.ratio(),
+            symbol: font.cmap().is_some_and(|cmap| cmap.is_symbol()),
+            weight: attributes.weight,
+            width: attributes.width,
             italic: !matches!(attributes.style, Style::Normal),
             weights,
         })
