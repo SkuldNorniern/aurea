@@ -2399,10 +2399,13 @@ mod win32_sheet_tests {
 mod gtk_sheet_tests {
     //! A sheet is a modal dialog over its parent, grouped with it, and closing it gives the parent back.
 
+    use crate::lifecycle::LifecycleEvent;
     use crate::{AureaResult, Window};
     use std::env;
     use std::os::raw::{c_char, c_int, c_void};
     use std::ptr::null_mut;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread::sleep;
     use std::time::{Duration, Instant};
 
@@ -2444,13 +2447,14 @@ mod gtk_sheet_tests {
         ((x + w / 2, y + h / 2), (w, h))
     }
 
-    /// Polls until the sheet's position holds still, or two seconds pass.
-    fn settle(parent: &Window, sheet: &Window, window: *mut c_void) {
+    /// Polls until the window's position holds still, or two seconds pass.
+    fn settle(polled: &[&Window], window: *mut c_void) {
         let until = Instant::now() + Duration::from_secs(2);
         let (mut last, mut still) = (None, 0);
         while Instant::now() < until && still < 3 {
-            let _ = parent.poll_events();
-            let _ = sheet.poll_events();
+            for w in polled {
+                let _ = w.poll_events();
+            }
             let now = position(window);
             still = if last == Some(now) { still + 1 } else { 0 };
             last = Some(now);
@@ -2458,8 +2462,29 @@ mod gtk_sheet_tests {
         }
     }
 
+    /// Waits for the parent's first move or resize, which is the window manager placing it, and then
+    /// for its position to hold still. Two seconds at most for the move.
+    fn place_parent(parent: &Window) {
+        let placed = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&placed);
+        parent.on_lifecycle_event(move |event| {
+            if matches!(
+                event,
+                LifecycleEvent::WindowMoved | LifecycleEvent::WindowResized
+            ) {
+                seen.store(true, Ordering::SeqCst);
+            }
+        });
+        let until = Instant::now() + Duration::from_secs(2);
+        while !placed.load(Ordering::SeqCst) && Instant::now() < until {
+            let _ = parent.poll_events();
+            sleep(Duration::from_millis(10));
+        }
+        settle(&[parent], parent.handle());
+    }
+
     fn assert_centred(parent: &Window, sheet: &Window, p: *mut c_void, s: *mut c_void) {
-        settle(parent, sheet, s);
+        settle(&[parent, sheet], s);
         let ((pcx, pcy), _) = origin_and_size(p);
         let ((scx, scy), _) = origin_and_size(s);
         assert!(
@@ -2476,6 +2501,7 @@ mod gtk_sheet_tests {
         let other = Window::new("other", 200, 150)?;
         other.show();
 
+        place_parent(&parent);
         let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
         let _ = parent.poll_events();
 
