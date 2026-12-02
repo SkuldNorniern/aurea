@@ -5,8 +5,10 @@ use crate::text::FontRef;
 use crate::types::Font;
 use std::thread::{self, JoinHandle};
 
-/// Rasterizes the glyphs of `text` in `font` at each of `scales` on a thread of its own, so the
-/// first frame using them needn't: for a language's label set at start, or a new display scale.
+/// Rasterizes each character of `text` in `font` on a new thread, so the first frame that draws
+/// them does not have to. `scales` are multiples of the font size, one pass each: `[1.0, 2.0]`
+/// warms the size and its 2x. For a label set known at start, or a new display scale. Join the
+/// handle to wait for it.
 pub fn warm_text(font: &Font, text: &str, scales: &[f32]) -> JoinHandle<()> {
     let (font, text, scales) = (font.clone(), text.to_string(), scales.to_vec());
     thread::spawn(move || {

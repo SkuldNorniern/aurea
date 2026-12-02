@@ -27,7 +27,8 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// Runs `draw` on a clear canvas of `width` by `height` logical pixels at `scale`.
+    /// Runs `draw` on a transparent canvas of `width` by `height` logical pixels at `scale`, and
+    /// keeps what it drew. Fails when either size is 0.
     pub fn record(
         width: u32,
         height: u32,

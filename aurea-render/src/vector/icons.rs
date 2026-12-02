@@ -11,7 +11,18 @@ use crate::drawing::DrawingContext;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
 
-/// A built-in icon.
+/// A built-in line icon, for toolbars and panels.
+///
+/// ```
+/// use aurea_render::vector::Icon;
+/// use aurea_render::{Color, CpuRasterizer, Rect};
+///
+/// let pixels = CpuRasterizer::draw_offscreen(24, 24, 1.0, |ctx| {
+///     Icon::Zoom.draw(ctx, Rect::new(0.0, 0.0, 24.0, 24.0), Color::rgb(90, 90, 90))
+/// })
+/// .expect("draw");
+/// assert_eq!((pixels.width, pixels.height), (24, 24));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     /// The selection pointer.
@@ -111,7 +122,7 @@ impl Icon {
         Icon::Layers,
     ];
 
-    /// The icon's SVG path data, on the 24-unit grid, meant to be stroked.
+    /// The icon's SVG path data, on the 24-unit grid. Stroked, not filled.
     pub fn path_data(self) -> &'static str {
         const LENS: &str = "M10.5 3a7.5 7.5 0 1 1 0 15a7.5 7.5 0 1 1 0-15Z M16 16 L21 21";
         const EYE: &str =
@@ -172,7 +183,7 @@ impl Icon {
         }
     }
 
-    /// The icon as a vector image, parsed once.
+    /// The icon as a vector image, with 2-unit strokes. Parsed on first use, then shared.
     pub fn image(self) -> &'static VectorImage {
         static IMAGES: LazyLock<Vec<VectorImage>> = LazyLock::new(|| {
             let grid = Rect::new(0.0, 0.0, 24.0, 24.0);

@@ -1,7 +1,15 @@
 //! What a GPU backend draws itself, what a frame asks of it, and what happens when the two do not
 //! meet.
 
-/// Kinds of drawing, as a set.
+/// The kinds of drawing a renderer handles itself. A `true` field is one it draws; the rest
+/// fall back, or are left out, as its [`Fallback`] says.
+///
+/// ```
+/// use aurea_render::GpuFeatures;
+///
+/// let mine = GpuFeatures { images: true, clips: true, ..GpuFeatures::NONE };
+/// assert!(mine.missing(GpuFeatures::ALL).paths);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GpuFeatures {
     /// Gradient fills.

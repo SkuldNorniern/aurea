@@ -54,6 +54,15 @@ const NO_TEXT: TextMetrics = TextMetrics {
 
 /// Measures `text` in `font` at logical size, with the same text engine and caches the CPU renderer
 /// draws with, so what is measured is what is drawn.
+///
+/// ```
+/// use aurea_render::Font;
+/// use aurea_render::recording::measure_text;
+///
+/// let font = Font::new("Sans", 16.0);
+/// let size = measure_text("Hello", &font).expect("measure");
+/// assert!(size.width > 0.0 && size.height > 0.0);
+/// ```
 pub fn measure_text(text: &str, font: &Font) -> AureaResult<TextMetrics> {
     if text.is_empty() {
         return Ok(NO_TEXT);
@@ -244,7 +253,8 @@ fn is_opaque(command: &DrawCommand) -> bool {
     }
 }
 
-/// Records drawing commands into a display list.
+/// The [`DrawingContext`] renderers hand out. Each call adds an item to a [`DisplayList`], with
+/// its bounds and cache key, in physical pixels. It can record into a list with no renderer.
 ///
 /// ```compile_fail
 /// use aurea_render::{CpuRasterizer, Renderer};
@@ -286,7 +296,9 @@ pub struct RecordingContext<'list> {
 }
 
 impl<'list> RecordingContext<'list> {
-    /// Creates a context that appends display items to the given display list.
+    /// A context that appends to `display_list`. `width` and `height` are the logical size that
+    /// [`DrawingContext::width`] and [`DrawingContext::height`] report. The scale factor is 1
+    /// until [`Self::set_scale_factor`].
     pub fn new(display_list: &'list mut DisplayList, width: u32, height: u32) -> Self {
         Self {
             display_list,
@@ -302,17 +314,19 @@ impl<'list> RecordingContext<'list> {
         }
     }
 
-    /// Lets `clip_path` take any shape, for renderers that apply [`DisplayItem::clip_paths`].
+    /// Whether `clip_path` accepts any shape. Only for a renderer that applies
+    /// [`DisplayItem::clip_paths`]; otherwise a non-rectangular clip is an error.
     pub fn set_path_clips(&mut self, enabled: bool) {
         self.path_clips = enabled;
     }
 
-    /// Sets the scale factor used when computing cache keys (e.g. for HiDPI).
+    /// Device pixels per logical pixel. Coordinates are scaled by it, and it goes into the cache
+    /// keys.
     pub fn set_scale_factor(&mut self, scale: f32) {
         self.scale_factor = scale;
     }
 
-    /// Sets the interactive ID for the next drawn shapes (used for hit testing).
+    /// The ID given to shapes drawn from now on, or `None` for none. Hit testing reads it.
     pub fn set_interactive_id(&mut self, id: Option<InteractiveId>) {
         self.interactive = id;
     }

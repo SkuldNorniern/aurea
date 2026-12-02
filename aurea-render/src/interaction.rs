@@ -1,4 +1,4 @@
-//! Interaction system for Canvas shapes.
+//! Click and hover callbacks for shapes drawn with an interactive ID.
 
 use crate::collections::HashMap;
 use crate::cpu::hit_test;
@@ -12,13 +12,48 @@ use aurea_foundation::sync::Mutex;
 use aurea_foundation::sync::PoisonError;
 use aurea_raster::geometry::point::Point;
 
-/// Callback for click events.
+/// Callback for click events. Gets the point clicked.
 pub type ClickCallback = Arc<dyn Fn(Point) -> AureaResult<()> + Send + Sync>;
 
-/// Callback for hover events (point, entered).
+/// Callback for hover events. Gets the point, and `true` on entering a shape or `false` on
+/// leaving it.
 pub type HoverCallback = Arc<dyn Fn(Point, bool) -> AureaResult<()> + Send + Sync>;
 
-/// Registry for interactive shape callbacks.
+/// Click and hover callbacks, keyed by [`InteractiveId`]. Shapes drawn with an ID (through
+/// `draw_interactive_*` on a recording context) are the ones hit. Hit tests read the display list
+/// of the last frame.
+///
+/// ```
+/// use std::sync::{Arc, Mutex};
+///
+/// use aurea_foundation::AureaResult;
+/// use aurea_render::recording::RecordingContext;
+/// use aurea_render::{
+///     Color, DisplayList, InteractionRegistry, InteractiveId, Paint, Point, Rect,
+/// };
+///
+/// fn main() -> AureaResult<()> {
+///     let mut list = DisplayList::new();
+///     let mut ctx = RecordingContext::new(&mut list, 100, 100);
+///     let ink = Paint::new().color(Color::rgb(0, 0, 0));
+///     ctx.draw_interactive_rect(InteractiveId(7), Rect::new(10.0, 10.0, 40.0, 40.0), &ink)?;
+///     drop(ctx);
+///
+///     let clicks = Arc::new(Mutex::new(0));
+///     let seen = Arc::clone(&clicks);
+///     let registry = InteractionRegistry::new();
+///     registry.register_click(
+///         InteractiveId(7),
+///         Arc::new(move |_| {
+///             *seen.lock().unwrap() += 1;
+///             Ok(())
+///         }),
+///     );
+///     registry.handle_click(&list, Point::new(20.0, 20.0))?;
+///     assert_eq!(*clicks.lock().unwrap(), 1);
+///     Ok(())
+/// }
+/// ```
 pub struct InteractionRegistry {
     click_callbacks: Mutex<HashMap<InteractiveId, ClickCallback>>,
     hover_callbacks: Mutex<HashMap<InteractiveId, HoverCallback>>,
@@ -35,7 +70,7 @@ impl InteractionRegistry {
         }
     }
 
-    /// Register a click callback.
+    /// Sets the click callback for `id`, replacing any before it.
     pub fn register_click(&self, id: InteractiveId, callback: ClickCallback) {
         let mut callbacks = self
             .click_callbacks
@@ -44,7 +79,7 @@ impl InteractionRegistry {
         callbacks.insert(id, callback);
     }
 
-    /// Register a hover callback.
+    /// Sets the hover callback for `id`, replacing any before it.
     pub fn register_hover(&self, id: InteractiveId, callback: HoverCallback) {
         let mut callbacks = self
             .hover_callbacks
@@ -53,7 +88,7 @@ impl InteractionRegistry {
         callbacks.insert(id, callback);
     }
 
-    /// Unregister callbacks for an ID.
+    /// Drops the click and hover callbacks for `id`, and its hover state.
     pub fn unregister(&self, id: InteractiveId) {
         let mut click_callbacks = self
             .click_callbacks
@@ -74,7 +109,8 @@ impl InteractionRegistry {
         hover_state.remove(&id);
     }
 
-    /// Handle a click event at a point.
+    /// Clicks at `point`. Only the topmost interactive shape under it gets the click: its callback
+    /// runs if it has one, and nothing below it does.
     pub fn handle_click(&self, display_list: &DisplayList, point: Point) -> AureaResult<()> {
         let items = display_list.items();
 
@@ -100,7 +136,9 @@ impl InteractionRegistry {
         Ok(())
     }
 
-    /// Handle a hover event at a point.
+    /// Pointer at `point`. Calls the hover callbacks of every interactive shape under it that was
+    /// not under the last call, with `true`, and of every one that was but no longer is, with
+    /// `false`. Call it on each move.
     pub fn handle_hover(&self, display_list: &DisplayList, point: Point) -> AureaResult<()> {
         let current_hovered = self.hovered_ids(display_list, point);
         self.dispatch_hover_changes(point, &current_hovered)

@@ -1,4 +1,4 @@
-//! Platform-agnostic surface abstraction.
+//! The native surface a renderer draws to, and the size it draws at.
 
 use core::ffi::c_void;
 use core::ptr::null_mut;
@@ -9,7 +9,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 /// Platform-specific surface types.
 #[derive(Debug)]
 pub enum Surface {
-    /// CPU rasterizer target — no native surface object.
+    /// CPU rasterizer target, with no native surface object.
     Cpu,
     /// macOS Metal layer.
     Metal {
@@ -29,7 +29,7 @@ pub enum Surface {
 }
 
 impl Surface {
-    /// Get the raw handle for the surface.
+    /// The raw handle the variant holds. Null for [`Surface::Cpu`].
     pub fn handle(&self) -> *mut c_void {
         match self {
             Surface::Cpu => null_mut(),
@@ -40,7 +40,14 @@ impl Surface {
     }
 }
 
-/// Surface information.
+/// A surface's logical size and scale, and its device size when the platform gives one.
+///
+/// ```
+/// use aurea_render::SurfaceInfo;
+///
+/// let info = SurfaceInfo::new(800, 600, 2.0).with_pixels(1600, 1200);
+/// assert_eq!(info.pixel_size(), (1600, 1200));
+/// ```
 #[derive(Debug, Clone)]
 pub struct SurfaceInfo {
     /// Logical size.

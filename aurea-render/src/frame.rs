@@ -3,7 +3,8 @@
 use core::mem::size_of_val;
 use core::slice;
 
-/// A renderer's finished pixels, borrowed for as long as the renderer is.
+/// A renderer's finished pixels, borrowed from it. Each pixel is a `u32` as `0xAARRGGBB`, row
+/// after row, `width` pixels per row.
 #[derive(Debug, Clone, Copy)]
 pub struct FrameOutput<'a> {
     pixels: *const u8,

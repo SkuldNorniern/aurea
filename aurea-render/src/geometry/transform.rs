@@ -1,7 +1,16 @@
 use aurea_math::{cos, sin};
 use aurea_raster::geometry::point::Point;
 
-/// 2D transformation matrix (3x3 homogeneous coordinates).
+/// A 2D transform: a 3x3 matrix on row vectors, `[x y 1] * M`. So `x' = m11 * x + m21 * y + m31`
+/// and `y' = m12 * x + m22 * y + m32`. The last column is always `0 0 1` for the transforms made
+/// here.
+///
+/// ```
+/// use aurea_render::{Point, Transform};
+///
+/// let t = Transform::scale(2.0, 2.0).multiply(Transform::translate(10.0, 0.0));
+/// assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
     /// Row 1, column 1.
@@ -40,7 +49,7 @@ impl Transform {
         }
     }
 
-    /// Translation by `(x, y)`.
+    /// Moves by `(x, y)`.
     pub fn translate(x: f32, y: f32) -> Self {
         Self {
             m11: 1.0,
@@ -55,7 +64,7 @@ impl Transform {
         }
     }
 
-    /// Scale by `(sx, sy)`.
+    /// Scales by `(sx, sy)` around the origin.
     pub fn scale(sx: f32, sy: f32) -> Self {
         Self {
             m11: sx,
@@ -70,7 +79,8 @@ impl Transform {
         }
     }
 
-    /// Rotation by `angle` radians.
+    /// Rotates by `angle` radians around the origin. Positive turns clockwise on screen, since y
+    /// points down.
     pub fn rotate(angle: f32) -> Self {
         let cos_a = cos(angle);
         let sin_a = sin(angle);
@@ -87,7 +97,7 @@ impl Transform {
         }
     }
 
-    /// Composes two transforms; `self` is applied first.
+    /// Composes two transforms: a point goes through `self`, then `other`.
     pub fn multiply(self, other: Self) -> Self {
         Self {
             m11: self.m11 * other.m11 + self.m12 * other.m21 + self.m13 * other.m31,
@@ -102,7 +112,7 @@ impl Transform {
         }
     }
 
-    /// Inverse, or identity if the matrix is singular.
+    /// The inverse, or the identity when the matrix is singular (determinant near zero).
     pub fn inverse(self) -> Self {
         let det = self.m11 * (self.m22 * self.m33 - self.m23 * self.m32)
             - self.m12 * (self.m21 * self.m33 - self.m23 * self.m31)
@@ -126,7 +136,7 @@ impl Transform {
         }
     }
 
-    /// Maps a point through the matrix using the row-vector convention documented on [`Transform`].
+    /// Maps a point through the transform.
     pub fn map_point(self, point: Point) -> Point {
         Point {
             x: self.m11 * point.x + self.m21 * point.y + self.m31,

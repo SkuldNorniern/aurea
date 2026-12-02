@@ -14,7 +14,7 @@ pub struct ImageSet {
 }
 
 impl ImageSet {
-    /// A set of `images`, in any order.
+    /// A set of `images`, in any order. They are sorted by their larger side.
     pub fn new(mut images: Vec<Image>) -> Self {
         images.sort_by_key(|image| image.width.max(image.height));
         Self { images }

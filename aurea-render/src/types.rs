@@ -17,14 +17,14 @@ pub use aurea_raster::paint::{BlendMode, Dash, LineCap, LineJoin, Paint, PaintSt
 /// Which renderer draws a canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum RendererBackend {
-    /// CPU rasterizer (tile-based, display list, partial redraw).
+    /// CPU rasterizer: tiles, a display list, partial redraw.
     #[default]
     Cpu,
-    /// ZenGPU Vulkan renderer hosted directly in the native canvas surface.
+    /// ZenGPU, on Metal on macOS and Vulkan elsewhere. Needs the `zengpu` feature.
     #[cfg(feature = "zengpu")]
     ZenGpu,
 }
 
-/// Interactive element ID for hit testing.
+/// An ID for an interactive shape, given to `draw_interactive_*` and looked up on click and hover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct InteractiveId(pub u64);

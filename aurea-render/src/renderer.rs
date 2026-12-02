@@ -11,7 +11,11 @@ use alloc::boxed::Box;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::rect::Rect;
 
-/// A renderer belongs to the thread that draws with it.
+/// Draws frames onto a surface. A renderer belongs to the thread that draws with it.
+///
+/// Call [`init`](Self::init) once. Then each frame: [`begin_frame`](Self::begin_frame), record
+/// into the context, drop it, [`end_frame`](Self::end_frame). Call [`configure`](Self::configure)
+/// when the size or scale factor changes. [`CpuRasterizer`](crate::CpuRasterizer) implements it.
 pub trait Renderer {
     /// Attaches a surface and its initial size.
     fn init(&mut self, surface: Surface, info: SurfaceInfo) -> AureaResult<()>;
@@ -19,23 +23,26 @@ pub trait Renderer {
     fn resize(&mut self, width: u32, height: u32) -> AureaResult<()>;
     /// A new logical size and scale factor together: the one call to make whenever either changes.
     fn configure(&mut self, info: SurfaceInfo) -> AureaResult<()>;
-    /// Starts a frame and hands back a context to record into.
+    /// Starts a frame and hands back a context to record into. Drop the context before
+    /// [`end_frame`](Self::end_frame).
     fn begin_frame(&mut self) -> AureaResult<Box<dyn DrawingContext + '_>>;
-    /// Finishes the frame and presents it.
+    /// Draws the recorded frame and presents it. The outcome says whether it reached the target;
+    /// see [`FrameOutcome::needs_redraw`].
     fn end_frame(&mut self) -> AureaResult<FrameOutcome>;
     /// Releases resources held by the renderer.
     fn cleanup(&mut self);
 
-    /// Set damage region for partial redraw (optional, defaults to full canvas) This is called
-    /// before end_frame() to specify which region needs redrawing.
+    /// The area the next `end_frame` redraws, in logical pixels. `None` for the whole canvas.
+    /// Optional: a renderer may redraw more.
     fn set_damage(&mut self, _damage: Option<Rect>) {}
 
-    /// Optional: access the display list for hit testing (CPU renderer only).
+    /// The display list of the last frame, for hit testing. `None` when the renderer keeps none.
     fn display_list(&self) -> Option<&DisplayList> {
         None
     }
 
-    /// Physical-pixel rect that was repainted by the last `end_frame` call.
+    /// The pixels of the last frame, in physical pixels. `None` when the renderer keeps no frame
+    /// to read, or none has been drawn yet.
     fn frame_output(&self) -> Option<FrameOutput<'_>> {
         None
     }
@@ -70,10 +77,12 @@ pub trait Renderer {
         None
     }
 
-    /// Opt-in host wall timers for GPU resolve, CPU fallback and presentation.
+    /// Turns on wall-clock timing of the GPU stages: resolve, CPU fallback and presentation. Off
+    /// by default.
     fn set_gpu_timing_enabled(&mut self, _enabled: bool) {}
 
-    /// Last `end_frame` stage times; `None` when disabled or not a GPU renderer.
+    /// Stage times of the last `end_frame`. `None` when timing is off or the renderer is not a
+    /// GPU renderer.
     fn gpu_frame_timings(&self) -> Option<GpuFrameTimings> {
         None
     }

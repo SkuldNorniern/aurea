@@ -29,17 +29,17 @@ impl Default for DisplayIndex {
     }
 }
 
-/// Cache key for display items Hash of content + style + scale + font to enable caching.
+/// Identifies an item's drawing for caches: a hash of its content, style, scale and font.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CacheKey(pub u64);
 
 impl CacheKey {
-    /// Compute a cache key from content hash.
+    /// A key that is `hash` as it is.
     pub fn from_hash(hash: u64) -> Self {
         Self(hash)
     }
 
-    /// Compute cache key from multiple components.
+    /// A key from the content, style, scale and font hashes. Equal inputs give equal keys.
     pub fn compute(content_hash: u64, style_hash: u64, scale: f32, font_hash: u64) -> Self {
         use aurea_foundation::FastHasher;
         use core::hash::{Hash, Hasher};
@@ -53,8 +53,8 @@ impl CacheKey {
     }
 }
 
-/// Display item with cacheability metadata Wraps a draw command with metadata needed for efficient
-/// rendering.
+/// One draw command with the state it was recorded under: bounds, clip, opacity, blend mode and
+/// cache key.
 #[derive(Debug, Clone)]
 pub struct DisplayItem {
     /// Stable identity for this item.
@@ -81,7 +81,8 @@ pub struct DisplayItem {
 }
 
 impl DisplayItem {
-    /// Create a new display item.
+    /// An item with full opacity, no clip and no interactive ID. Set the clip and opacity with
+    /// [`with_clip`](Self::with_clip) and [`with_opacity`](Self::with_opacity).
     pub fn new(
         index: DisplayIndex,
         cache_key: CacheKey,

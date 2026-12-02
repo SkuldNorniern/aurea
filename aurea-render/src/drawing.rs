@@ -16,11 +16,27 @@ use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
 
 /// The canvas a draw callback records into.
+///
+/// Coordinates are logical pixels, y down. Each call adds to the frame in the order given. The
+/// transform, alpha, clip, blend mode, sampling and pixel snap set by earlier calls apply to later
+/// ones until [`Self::restore`].
+///
+/// ```no_run
+/// use aurea_render::{Color, DrawingContext, Paint, Point, Rect};
+///
+/// fn card(ctx: &mut dyn DrawingContext) -> aurea_foundation::AureaResult<()> {
+///     ctx.clear(Color::rgb(20, 20, 24))?;
+///     let fill = Paint::new().color(Color::rgb(60, 120, 230));
+///     ctx.draw_round_rect(Rect::new(16.0, 16.0, 288.0, 80.0), 12.0, &fill)?;
+///     let ink = Paint::new().color(Color::rgb(255, 255, 255));
+///     ctx.draw_text("Hello", Point::new(32.0, 64.0), &ink)
+/// }
+/// ```
 pub trait DrawingContext {
-    /// Get the width of the drawing area.
+    /// Width of the drawing area, in logical pixels.
     fn width(&self) -> u32;
 
-    /// Get the height of the drawing area.
+    /// Height of the drawing area, in logical pixels.
     fn height(&self) -> u32;
 
     /// What [`Self::width`] and [`Self::height`] say from here on, for a host whose UI has less room
@@ -34,18 +50,19 @@ pub trait DrawingContext {
         1.0
     }
 
-    /// Clear the canvas with a color.
+    /// Fills the canvas with `color`.
     fn clear(&mut self, color: Color) -> AureaResult<()>;
 
-    /// Draw a rectangle.
+    /// Fills or strokes `rect`, as the paint's style says.
     fn draw_rect(&mut self, rect: Rect, paint: &Paint) -> AureaResult<()>;
 
-    /// Draw a rectangle with rounded corners, `radius` kept to half the shorter side.
+    /// Fills or strokes `rect` with corners of `radius`. A radius past half the shorter side is
+    /// cut to it.
     fn draw_round_rect(&mut self, rect: Rect, radius: f32, paint: &Paint) -> AureaResult<()> {
         self.draw_path(&Path::rounded_rect(rect, radius), paint)
     }
 
-    /// Draw a circle.
+    /// Fills or strokes a circle at `center`.
     fn draw_circle(&mut self, center: Point, radius: f32, paint: &Paint) -> AureaResult<()>;
 
     /// A soft shadow: `rect` with corner `radius`, blurred by a Gaussian of sigma `blur`.
@@ -54,7 +71,8 @@ pub trait DrawingContext {
         self.draw_round_rect(rect, radius, &Paint::new().color(color))
     }
 
-    /// Draw text at a position.
+    /// Draws `text` in the default font, 16 logical pixels, with its start on the baseline at
+    /// `position`. For another font use [`Self::draw_text_with_font`].
     fn draw_text(&mut self, text: &str, position: Point, paint: &Paint) -> AureaResult<()>;
 
     /// Draw a line between two points. A line has no area, so it is always stroked, whatever the
@@ -66,11 +84,11 @@ pub trait DrawingContext {
         self.draw_path(&path, &paint.clone().style(PaintStyle::Stroke))
     }
 
-    /// Draw a path.
+    /// Fills or strokes `path`, as the paint's style says.
     fn draw_path(&mut self, path: &Path, paint: &Paint) -> AureaResult<()>;
 
-    /// Fills one upright bar per entry of `spans`, each `width` wide, from `x` to the right: its
-    /// top and bottom. A waveform's min and max per column, without building a path each frame.
+    /// Fills one upright bar `width` wide per entry of `spans`, left to right from `x`. Each span
+    /// is `(top, bottom)`. For a waveform's min and max per column, without building a path.
     fn draw_columns(
         &mut self,
         x: f32,
@@ -87,31 +105,31 @@ pub trait DrawingContext {
         Ok(())
     }
 
-    /// Draw an image at a position.
+    /// Draws `image` at its own size, top left at `position`.
     fn draw_image(&mut self, image: &Image, position: Point) -> AureaResult<()>;
 
-    /// Draw an image with scaling.
+    /// Draws all of `image` scaled to fill `dest`.
     fn draw_image_rect(&mut self, image: &Image, dest: Rect) -> AureaResult<()>;
 
-    /// Draw part of an image (source rect) to a destination rect.
+    /// Draws `src`, a rect in image pixels, scaled to fill `dest`.
     fn draw_image_region(&mut self, image: &Image, src: Rect, dest: Rect) -> AureaResult<()>;
 
-    /// How the image and texture draws that follow are filtered.
+    /// Sets how the image and texture draws that follow are filtered. Restored by `restore`.
     fn set_sampling(&mut self, sampling: Sampling) -> AureaResult<()>;
 
-    /// Whether the rects and the horizontal and vertical `draw_line`s that follow land on whole
-    /// device pixels. Rect edges round on their own, so touching rects stay touching; a line keeps
-    /// one rounded thickness. Paths are not snapped.
+    /// Snaps the rects and horizontal or vertical `draw_line`s drawn next to whole device pixels.
+    /// Each rect edge rounds on its own, so touching rects stay touching. Paths are not snapped.
+    /// Restored by `restore`.
     fn set_pixel_snap(&mut self, snap: bool) -> AureaResult<()> {
         let _ = snap;
         Ok(())
     }
 
-    /// Draw part of an app-made GPU texture, `src` in UV (0 to 1), in painter order with everything
-    /// else.
+    /// Draws `src` of an app-made GPU texture, in UV (0 to 1), scaled to fill `dest`. Drawn in
+    /// order with everything else.
     fn draw_texture(&mut self, texture: GpuTexture, src: Rect, dest: Rect) -> AureaResult<()>;
 
-    /// Draw text with font configuration.
+    /// Draws `text` in `font`, start on the baseline at `position`.
     fn draw_text_with_font(
         &mut self,
         text: &str,
@@ -120,8 +138,9 @@ pub trait DrawingContext {
         paint: &Paint,
     ) -> AureaResult<()>;
 
-    /// Draw one line of a paragraph read right to left when `rtl`, so a wrapped line starting in
-    /// the other direction keeps its paragraph's order.
+    /// Draws one line of text. `rtl` sets its direction: `Some(true)` right to left, `Some(false)`
+    /// left to right, `None` finds it from the text. Pass the paragraph's direction so a wrapped
+    /// line keeps the paragraph's order.
     fn draw_text_directed(
         &mut self,
         text: &str,
@@ -134,7 +153,7 @@ pub trait DrawingContext {
         self.draw_text_with_font(text, position, font, paint)
     }
 
-    /// Draw `layout`, laid out in `font`, with its top-left at `origin`.
+    /// Draws every line of `layout`, which was laid out in `font`, with its top left at `origin`.
     fn draw_text_layout(
         &mut self,
         layout: &TextLayout,
@@ -155,50 +174,52 @@ pub trait DrawingContext {
         Ok(())
     }
 
-    /// Measure text dimensions.
+    /// Size of `text` in `font`, at logical size. Measured with the engine that draws it.
     fn measure_text(&mut self, text: &str, font: &Font) -> AureaResult<TextMetrics>;
 
-    /// Save the current transformation matrix.
+    /// Saves the drawing state: transform, alpha, clip, blend mode, sampling and pixel snap. Each
+    /// `save` takes one `restore`.
     fn save(&mut self) -> AureaResult<()>;
 
-    /// Restore the previously saved transformation matrix.
+    /// Restores the state from the last `save`. Does nothing without one.
     fn restore(&mut self) -> AureaResult<()>;
 
-    /// Apply a transformation matrix.
+    /// Adds `transform` to the current one. The latest call acts first on a point, as in canvas.
     fn transform(&mut self, transform: Transform) -> AureaResult<()>;
 
-    /// Translate the coordinate system.
+    /// Moves the origin by `(x, y)`, in the current coordinates.
     fn translate(&mut self, x: f32, y: f32) -> AureaResult<()> {
         self.transform(Transform::translate(x, y))
     }
 
-    /// Scale the coordinate system.
+    /// Scales by `(sx, sy)`.
     fn scale(&mut self, sx: f32, sy: f32) -> AureaResult<()> {
         self.transform(Transform::scale(sx, sy))
     }
 
-    /// Rotate the coordinate system (angle in radians).
+    /// Rotates by `angle` radians. Positive turns clockwise on screen.
     fn rotate(&mut self, angle: f32) -> AureaResult<()> {
         self.transform(Transform::rotate(angle))
     }
 
-    /// Set a clipping rectangle.
+    /// Narrows the clip to `rect`. Drawing outside it is dropped until `restore`.
     fn clip_rect(&mut self, rect: Rect) -> AureaResult<()>;
 
-    /// Clips to `path` with antialiased coverage. Supporting GPU backends rasterize
-    /// coverage on the device; other GPU backends use the renderer's CPU fallback.
+    /// Narrows the clip to `path`, with antialiased edges. Supporting GPU backends rasterize
+    /// coverage on the device; other GPU backends use the renderer's CPU fallback. A renderer
+    /// that cannot clip to a path returns an error for a non-rectangular one.
     fn clip_path(&mut self, path: &Path) -> AureaResult<()>;
 
-    /// Set the global alpha (opacity).
+    /// Sets the opacity of what is drawn next, from `0.0` (invisible) to `1.0` (opaque).
     fn set_alpha(&mut self, alpha: f32) -> AureaResult<()>;
 
-    /// Set the blend mode.
+    /// Sets the blend mode of what is drawn next.
     fn set_blend_mode(&mut self, mode: BlendMode) -> AureaResult<()>;
 
-    /// Fill with a linear gradient.
+    /// Fills `rect` with a linear gradient.
     fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()>;
 
-    /// Fill with a radial gradient.
+    /// Fills `rect` with a radial gradient.
     fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()>;
 
     /// Runs `effects` on what is already drawn under `shape`: blur and tint it for glass. A
@@ -208,7 +229,7 @@ pub trait DrawingContext {
         Ok(())
     }
 
-    /// Fills `path` with `gradient`, clipped to its outline.
+    /// Fills `path` with a linear gradient, clipped to its outline.
     fn fill_path_linear_gradient(
         &mut self,
         path: &Path,
@@ -225,7 +246,7 @@ pub trait DrawingContext {
         filled
     }
 
-    /// Fills `path` with `gradient`, clipped to its outline.
+    /// Fills `path` with a radial gradient, clipped to its outline.
     fn fill_path_radial_gradient(
         &mut self,
         path: &Path,
@@ -242,10 +263,10 @@ pub trait DrawingContext {
         filled
     }
 
-    /// Check if a point is inside a path (hit testing).
+    /// Whether `point` is inside `path`, by the odd-even rule whatever the path's fill rule.
     fn hit_test_path(&mut self, path: &Path, point: Point) -> AureaResult<bool>;
 
-    /// Check if a point is inside a rectangle (hit testing).
+    /// Whether `point` is inside `rect`, edges included.
     fn hit_test_rect(&mut self, rect: Rect, point: Point) -> bool {
         point.x >= rect.x
             && point.x <= rect.x + rect.width

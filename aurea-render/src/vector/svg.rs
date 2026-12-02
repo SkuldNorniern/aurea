@@ -60,7 +60,25 @@ impl Default for Line {
     }
 }
 
-/// A parsed SVG, drawn at any size.
+/// An SVG read into shapes, drawn scaled to fit any rect.
+///
+/// Reads `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon`, with
+/// `fill`, `stroke`, the stroke and dash properties, `opacity` and `transform`. Gradients, text,
+/// images and clip paths are not supported. `currentColor` takes the colour given to
+/// [`draw`](Self::draw).
+///
+/// ```
+/// use aurea_render::vector::VectorImage;
+/// use aurea_render::{Color, CpuRasterizer, Rect};
+///
+/// let svg = r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>"#;
+/// let image = VectorImage::parse(svg).expect("valid svg");
+/// let pixels = CpuRasterizer::draw_offscreen(48, 48, 1.0, |ctx| {
+///     image.draw(ctx, Rect::new(0.0, 0.0, 48.0, 48.0), Color::rgb(0, 0, 0))
+/// })
+/// .expect("draw");
+/// assert_eq!((pixels.width, pixels.height), (48, 48));
+/// ```
 #[derive(Debug, Clone)]
 pub struct VectorImage {
     /// The viewBox: what the image's coordinates span.
@@ -98,8 +116,8 @@ impl Default for Style {
 }
 
 impl VectorImage {
-    /// Reads SVG text. Translucent groups whose shapes overlap are an error:
-    /// drawing them exactly needs a separate layer.
+    /// Reads SVG text. Unknown elements are skipped. Malformed markup or values are an error, and so
+    /// is a translucent group whose shapes overlap: drawing that exactly needs a separate layer.
     pub fn parse(svg: &str) -> Result<Self, SvgError> {
         Self::read(svg, false)
     }

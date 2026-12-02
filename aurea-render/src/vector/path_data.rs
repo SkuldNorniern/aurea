@@ -26,7 +26,15 @@ impl Display for SvgError {
 
 impl Error for SvgError {}
 
-/// Reads SVG path data into a path in the same coordinates.
+/// Reads SVG path data into a path in the same coordinates. Fails with the byte where it stopped.
+///
+/// ```
+/// use aurea_render::vector::parse_path_data;
+///
+/// let path = parse_path_data("M 2 2 L 22 22 Z").expect("path data");
+/// assert!(!path.commands.is_empty());
+/// assert!(parse_path_data("M 2 2 L x").is_err());
+/// ```
 pub fn parse_path_data(d: &str) -> Result<Path, SvgError> {
     let mut path = Path::new();
     append_path_data(d, &mut path)?;
