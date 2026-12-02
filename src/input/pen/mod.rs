@@ -53,7 +53,7 @@ pub fn set_pen_mode(mode: PenMode) {
     set_mode(mode);
 }
 
-/// The source chosen with [`set_pen_mode`].
+/// The source chosen with [`set_pen_mode`], on every platform, even where it changes nothing.
 pub fn pen_mode() -> PenMode {
     match MODE.load(Ordering::Relaxed) {
         1 => PenMode::System,

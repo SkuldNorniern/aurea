@@ -85,7 +85,8 @@ macro_rules! identity {
 
 static IDENTITY: OnceLock<Identity> = OnceLock::new();
 
-/// Sets the app's identity, once, early in `main`; false when it was set already.
+/// Sets the app's identity, once, early in `main`. False when it was set already, or when
+/// [`identity`](fn@identity) was read first, which fixes the default.
 ///
 /// ```
 /// use aurea::app::{identity, set_identity};
