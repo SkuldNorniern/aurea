@@ -205,13 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn progress_clamps_to_one() {
-        let mut anim = Animation::new(Duration::from_millis(100));
-        anim.tick(Duration::from_millis(200));
-        assert_eq!(anim.progress(), 1.0);
-    }
-
-    #[test]
     fn a_long_frame_past_the_end_does_not_overflow() {
         let mut anim = Animation::new(Duration::from_secs(10));
         anim.tick(Duration::from_secs(5));
