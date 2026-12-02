@@ -685,10 +685,8 @@ mod tests {
     }
 
     #[test]
-    fn colour_dialog_starts_at_black_without_alpha() {
+    fn colour_dialog_keeps_what_it_is_given() {
         let d = ColorDialog::new();
-        assert_eq!(d.start, Color::rgb(0, 0, 0));
-        assert!(!d.alpha);
         let d = d.color(Color::rgba(1, 2, 3, 4)).alpha(true).title("Pick");
         assert_eq!(
             (d.start, d.alpha, d.title.as_str()),

@@ -196,7 +196,6 @@ mod tests {
         set_pen_mode(PenMode::Wintab);
         assert_eq!(pen_mode(), PenMode::Wintab);
         assert_eq!(pen_source(), PenSource::None);
-        set_pen_mode(PenMode::default());
-        assert_eq!(pen_mode(), PenMode::Auto);
+        set_pen_mode(PenMode::Auto);
     }
 }

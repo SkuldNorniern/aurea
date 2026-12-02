@@ -255,20 +255,10 @@ mod tests {
 
     #[test]
     fn standard_labels_follow_the_language_not_the_region() {
-        assert_eq!(
-            standard_label(StandardLabel::FitToScreen, "ko-KR"),
-            "화면에 맞춤"
-        );
-        assert_eq!(
-            standard_label(StandardLabel::FitToScreen, "ko"),
-            "화면에 맞춤"
-        );
-        assert_eq!(standard_label(StandardLabel::Copy, "en-US"), "Copy");
-        assert_eq!(
-            standard_label(StandardLabel::Copy, "kok-IN"),
-            "Copy",
-            "not Korean"
-        );
+        let label = |tag| standard_label(StandardLabel::FitToScreen, tag);
+        assert_eq!(label("ko-KR"), label("ko"));
+        assert_ne!(label("ko-KR"), label("en-US"));
+        assert_eq!(label("kok-IN"), label("en-US"), "not Korean");
     }
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {

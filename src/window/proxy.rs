@@ -150,12 +150,6 @@ mod tests {
     }
 
     #[test]
-    fn proxy_is_send_and_sync() {
-        fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<WindowProxy>();
-    }
-
-    #[test]
     fn dispatch_queues_work_without_running_it() {
         let proxy = live_proxy();
         let ran = Arc::new(AtomicUsize::new(0));

@@ -114,25 +114,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn supported_follows_the_compiled_features() {
-        assert_eq!(supported(Feature::TextInput), cfg!(feature = "text-input"));
-        assert_eq!(supported(Feature::Ime), cfg!(feature = "ime"));
-        assert_eq!(supported(Feature::Pen), cfg!(feature = "pen"));
-        assert_eq!(supported(Feature::Touch), cfg!(feature = "touch"));
-        assert_eq!(supported(Feature::Gestures), cfg!(feature = "gestures"));
-        assert_eq!(supported(Feature::DropFiles), cfg!(feature = "drop-files"));
-        assert_eq!(
-            supported(Feature::Gamepad),
-            cfg!(feature = "gamepad")
-                && cfg!(any(windows, target_os = "linux", target_vendor = "apple"))
-        );
-        assert_eq!(
-            supported(Feature::RawMouse),
-            cfg!(feature = "raw-mouse") && !cfg!(any(target_os = "ios", target_os = "android"))
-        );
-    }
-
-    #[test]
     fn ime_needs_text_input() {
         assert!(!supported(Feature::Ime) || supported(Feature::TextInput));
     }

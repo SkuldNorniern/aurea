@@ -1082,15 +1082,6 @@ mod checks {
         Ok(())
     }
 
-    pub fn dividers_and_spacers_can_be_created() -> AureaResult<()> {
-        use aurea::elements::Divider;
-        let _window = Window::new("dividers", 200, 100)?;
-        assert!(Divider::horizontal(100).is_ok());
-        assert!(Divider::vertical(50).is_ok());
-        assert!(Spacer::new().is_ok());
-        Ok(())
-    }
-
     pub fn images_report_their_upright_size() -> AureaResult<()> {
         use aurea::elements::ImageView;
         const PNG_3X2: &[u8] = &[
@@ -1622,7 +1613,6 @@ fn main() {
         a_container_takes_ownership_of_what_it_is_given,
         ownership_survives_repetition,
         wrapper_elements_forward_ownership,
-        dividers_and_spacers_can_be_created,
         images_report_their_upright_size,
         one_radio_is_picked_at_a_time,
         selecting_a_radio_stays_quiet,

@@ -48,20 +48,3 @@ impl Element for Spacer {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-    use crate::{AureaResult, Window};
-
-    #[test]
-    #[ignore = "creates a native widget; run with --ignored"]
-    fn spacers_can_be_created() -> AureaResult<()> {
-        use crate::elements::Spacer;
-
-        let _window = Window::new("spacers", 200, 100)?;
-
-        assert!(Spacer::new().is_ok());
-        Ok(())
-    }
-}

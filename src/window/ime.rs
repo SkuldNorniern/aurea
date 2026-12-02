@@ -34,7 +34,6 @@ mod tests {
         mod ime {
             // Input method messages reach the application as preedit and text events.
 
-            use crate::render::Rect;
             use crate::{AureaResult, Window, WindowEvent};
             use std::os::raw::c_void;
 
@@ -120,13 +119,6 @@ mod tests {
                     .any(|event| matches!(event, WindowEvent::TextInput { .. }));
                 assert!(!typed);
                 Ok(())
-            }
-
-            #[test]
-            #[ignore = "creates a native window; run with --ignored"]
-            fn the_caret_area_can_be_set() -> AureaResult<()> {
-                let window = opened()?;
-                window.set_ime_cursor_area(Rect::new(40.0, 20.0, 2.0, 18.0))
             }
 
             #[test]

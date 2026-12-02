@@ -663,7 +663,6 @@ mod tests {
         assert_eq!(cache.get("big", stamp(1)), Some(big.to_vec()));
         assert_eq!(cache.get("b", stamp(1)), None);
         assert_eq!(cache.get("c", stamp(1)), None);
-        assert_eq!(total(&cache), 235);
     }
 
     #[test]

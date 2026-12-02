@@ -130,6 +130,7 @@ mod tests {
     fn a_bare_level_sets_everything() {
         let filter = parse("debug");
         assert_eq!(filter.level("aurea"), LevelFilter::Debug);
+        // documented: unset means warn, and parts that don't parse are skipped
         assert_eq!(parse("").level("aurea"), LevelFilter::Warn);
         assert_eq!(parse("nonsense=loud").level("aurea"), LevelFilter::Warn);
     }
