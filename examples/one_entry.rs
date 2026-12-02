@@ -1,4 +1,5 @@
-//! One start-up path on every platform, with a frame that can say it wants another.
+//! A small UI run through `app::run`, the start-up path every platform shares. Shows the window
+//! size and a press counter. Run with `cargo run --example one_entry`.
 
 use aurea::render::Rect;
 use aurea::ui::{Align, Button, FrameAsk, Theme};

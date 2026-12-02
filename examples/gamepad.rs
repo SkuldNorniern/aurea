@@ -1,7 +1,7 @@
-//! Prints game controller events until the window is closed.
+//! Prints game controller events until the window closes.
 //!
-//! Opens a small window: pads report only while one of the app's windows has focus, and the
-//! window's focus arrives through its events, which `poll_events` delivers each pass.
+//! Pads report only while one of the app's windows has focus. Focus arrives through the window
+//! events that `poll_events` returns. Run with `cargo run --example gamepad`.
 
 use std::thread::sleep;
 use std::time::Duration;

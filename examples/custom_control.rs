@@ -1,4 +1,5 @@
-﻿//! A native control Aurea has no element for, embedded in a Stack: a month calendar.
+﻿//! A native month calendar in a Stack, wrapped as a custom `Element`. Windows, Linux and macOS
+//! only: elsewhere `main` returns an error. Run with `cargo run --example custom_control`.
 
 use std::os::raw::c_void;
 

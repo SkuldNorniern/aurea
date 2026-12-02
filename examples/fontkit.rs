@@ -1,4 +1,5 @@
-//! Font kit example: canvas text API (Skia/Vello-style).
+//! Fonts, weights, styles and `measure_text` on the CPU canvas.
+//! Run with `cargo run --example fontkit`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{

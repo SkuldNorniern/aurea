@@ -1,4 +1,5 @@
-//! Oscilloscope view with two channels and a trigger.
+//! Oscilloscope view: a sine and a square wave on two channels, with a rising-edge trigger.
+//! Run with `cargo run --example scope`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{Canvas, Color, Rect, RendererBackend};

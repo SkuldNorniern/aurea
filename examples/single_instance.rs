@@ -1,5 +1,5 @@
-//! One running copy: run it, then run it again with a file. The second hands the file to the first
-//! and leaves.
+//! One running copy: run it, then run it again with a file. The second hands the file to the
+//! first and leaves. Run with `cargo run --example single_instance`.
 
 use std::error::Error;
 use std::process::ExitCode;

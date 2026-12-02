@@ -1,7 +1,6 @@
-//! A small Aurea app for the iOS sample in `mobile/ios/`: counter, slider, toggles, and a pad that
-//! draws with Apple Pencil pressure, with Type for the on-screen keyboard and Open for the document
-//! picker. The top right line shows the last key, text, pinch, twist, pencil tap, lifecycle event or picked
-//! file it heard. The sample's `main` calls [`aurea_main`].
+//! The iOS and iPadOS sample: controls, a pad that draws with Apple Pencil pressure, and the
+//! native widgets. Built by the Xcode project in `mobile/ios/` (see `mobile/README.md`), not with
+//! `cargo run`. Its `main` calls [`aurea_main`].
 
 #[cfg(target_os = "ios")]
 mod app {
@@ -88,7 +87,7 @@ mod app {
         }
     }
 
-    /// The last event worth showing that is not a touch or the pen.
+    /// Text for an event the top line shows, or `None` for one it skips.
     fn heard(event: &WindowEvent) -> Option<String> {
         Some(match event {
             WindowEvent::KeyInput {
@@ -122,7 +121,7 @@ mod app {
         })
     }
 
-    /// The menu bar: its items count their presses, so a shortcut handled twice shows.
+    /// The menu bar. Each item writes what it ran to the top line; Copy counts its runs.
     fn menus(sketch: &Rc<RefCell<Sketch>>, last: &Rc<RefCell<String>>) -> AureaResult<MenuBar> {
         let key = |c| MenuShortcut::new(ShortcutKey::Char(c)).primary();
         let mut bar = create_menu_bar()?;

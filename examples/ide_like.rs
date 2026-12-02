@@ -1,4 +1,5 @@
-//! VS Code-like IDE layout example.
+//! Editor layout with a file list, tabs and a menu bar. "Move to New Window" detaches the
+//! current file into its own window. Run with `cargo run --example ide_like`.
 
 use aurea::elements::{
     Button, Container, Element, Label, Orientation, SidebarList, SplitOrientation, SplitView,

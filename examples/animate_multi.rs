@@ -1,4 +1,5 @@
-//! Multiple simultaneous animations example.
+//! A slide, a fade and scale that starts after 400 ms, and a looping bar, all running together.
+//! Run with `cargo run --example animate_multi`.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -23,7 +24,7 @@ fn unit_to_u8(t: f32) -> u8 {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Animate — Multiple Simultaneous", W as i32, H as i32)?;
+    let mut window = Window::new("Animate: Multiple Simultaneous", W as i32, H as i32)?;
 
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(245, 245, 248));

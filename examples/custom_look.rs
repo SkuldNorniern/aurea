@@ -1,8 +1,7 @@
-//! The same canvas widgets in two looks an app draws itself: glass on the left, Material 3 on the
-//! right. Each widget keeps its own behaviour; `look` takes its input and hands its state to the
-//! app, which draws it.
-//!
-//! `AUREA_SNAPSHOT=out.png cargo run --example custom_look` draws one frame to a PNG and exits.
+//! The same widgets in two looks the app draws itself: glass on the left, Material 3 on the
+//! right. The widgets keep their behaviour, and the app draws the state they report.
+//! Run with `cargo run --example custom_look`. `AUREA_SNAPSHOT=out.png` writes one frame to a PNG
+//! and exits.
 
 use std::cell::RefCell;
 use std::env::var;
@@ -77,8 +76,8 @@ fn stop(offset: f32, color: Color) -> GradientStop {
 }
 
 /// A capsule or card of glass: continuous corners, a frosted face, light on top, a rim brighter
-/// along the top, a soft shadow. There is no backdrop blur yet, so the frost is a translucent
-/// face over what is behind.
+/// along the top, a soft shadow. `frost` blurs what is behind it where backdrop effects exist;
+/// elsewhere the face is only translucent.
 fn glass(ui: &mut Ui<'_, Id>, rect: Rect, radius: f32, lift: f32) -> AureaResult<()> {
     Panel::new()
         .corners(Corners::all(radius).smooth(0.6))

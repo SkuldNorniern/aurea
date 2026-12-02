@@ -1,4 +1,5 @@
-//! A native table: rows keep their ids as others come and go; selecting and opening report them.
+//! A native table. Rows keep their ids as others come and go. Selecting and opening report them.
+//! Run with `cargo run --example table`.
 
 use aurea::elements::{Button, Container, Label, Orientation, Shared, Stack, Table, TextStyle};
 use aurea::{AureaResult, Window};

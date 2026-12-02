@@ -1,4 +1,5 @@
-//! Canvas demo showcasing CPU rasterizer with tile-based rendering.
+//! Filled and stroked rects and circles, and a translucent rect, on the CPU canvas.
+//! Run with `cargo run --example canvas_demo`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{

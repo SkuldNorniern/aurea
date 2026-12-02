@@ -1,4 +1,5 @@
-//! Canvas gradient demo: fill_linear_gradient, fill_radial_gradient.
+//! Linear and radial gradients on the CPU canvas, with `fill_linear_gradient` and
+//! `fill_radial_gradient`. Run with `cargo run --example canvas_gradient`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{

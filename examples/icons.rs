@@ -1,4 +1,5 @@
-//! The built-in icons at three sizes, and an SVG drawn from text.
+//! The built-in icons at 16, 24 and 48 px, and an SVG badge parsed from a string.
+//! Run with `cargo run --example icons`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{Canvas, Color, DrawingContext, Icon, Rect, RendererBackend, VectorImage};

@@ -1,4 +1,6 @@
-//! Hybrid UI Demo: Native Widgets + Custom Canvas.
+//! Native buttons and labels beside a custom canvas in one window. The buttons have no actions
+//! yet.
+//! Run with `cargo run --example hybrid_ui`.
 
 use aurea::elements::{Button, Label, Orientation, Stack};
 use aurea::render::{Canvas, Color, Paint, PaintStyle, Point, Rect, RendererBackend};

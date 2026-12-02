@@ -1,4 +1,5 @@
-//! Drawing on the ZenGPU backend.
+//! Canvas shapes, as in `canvas_demo`, drawn on a ZenGPU canvas.
+//! Run with `cargo run --example zengpu_demo --features zengpu`.
 
 use aurea::{
     AureaResult, Container, Window, WindowEvent,

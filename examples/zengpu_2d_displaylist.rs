@@ -1,4 +1,5 @@
-//! The full `DisplayList → ZenGPU` pipeline.
+//! Shapes, gradients and an app-made texture drawn through `Renderer` on a ZenGPU 2D surface.
+//! Run with `cargo run --example zengpu_2d_displaylist --features zengpu`.
 
 use aurea::{
     Window, WindowEvent,
@@ -37,7 +38,7 @@ fn test_image() -> Image {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let window = Window::new("ZenGPU — DisplayList 2D", W, H)?;
+    let window = Window::new("ZenGPU: DisplayList 2D", W, H)?;
 
     let mut renderer = window.create_zengpu_2d()?;
     eprintln!(

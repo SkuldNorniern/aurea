@@ -1,5 +1,5 @@
 //! Frame cost of a widget-heavy canvas on the CPU rasterizer, with no window: a grid of buttons,
-//! sliders, toggles and fields beside a long list.
+//! sliders, toggles and fields beside a long list. Run with `cargo bench --bench ui`.
 
 use std::time::Instant;
 

@@ -1,4 +1,4 @@
-//! WGPU surface from a window.
+//! A wgpu surface on a window. Run with `cargo run --example wgpu_window --features wgpu`.
 
 use aurea::Window;
 use std::error::Error;

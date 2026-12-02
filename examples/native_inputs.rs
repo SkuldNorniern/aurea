@@ -1,4 +1,5 @@
 //! Native input widgets: placeholders, a search field, a spin box, radio buttons and a tooltip.
+//! Run with `cargo run --example native_inputs`.
 
 use aurea::elements::{Container, Element, Orientation, Stack};
 use aurea::{AureaResult, RadioGroup, SpinBox, TextField, Window};

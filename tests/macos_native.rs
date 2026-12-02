@@ -1,6 +1,7 @@
-//! The native element checks the Windows and Linux unit tests make, on AppKit. AppKit only works
-//! on the main thread, which libtest never runs tests on, so this binary runs them itself. Like the
-//! other native tests they create windows and run only with `--ignored`.
+//! Native element checks on AppKit, the macOS side of the Windows and Linux unit tests. AppKit
+//! only works on the main thread, which libtest never runs tests on, so this binary runs them
+//! itself. The checks create windows, so they run only with `--ignored`:
+//! `cargo test --test macos_native -- --ignored`.
 
 #[cfg(target_os = "macos")]
 mod appkit {
@@ -118,8 +119,8 @@ mod appkit {
         id(scroll, c"documentView")
     }
 
-    /// A real key press, the way the window server delivers it.
-    /// A key press with `flags`, CGEventFlags such as [`COMMAND`].
+    /// A key press with `flags`, CGEventFlags such as [`COMMAND`], made as the window server
+    /// would deliver it.
     pub fn key(code: u16, flags: u64) -> Id {
         let event = unsafe { CGEventCreateKeyboardEvent(null_mut(), code, true) };
         unsafe { CGEventSetFlags(event, flags) };
@@ -1461,7 +1462,7 @@ mod checks {
         Ok(())
     }
 
-    /// Lets an animation run out: zoom and full screen animate the frame.
+    /// Pumps events for `ms` so a zoom or full-screen change can finish.
     fn animate(window: &Window, ms: u64) {
         use std::thread::sleep;
         use std::time::Duration;

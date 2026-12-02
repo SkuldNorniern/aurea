@@ -1,5 +1,6 @@
-//! Cost of one full repaint on the CPU rasterizer, per kind of draw, with no window. Each frame
-//! changes the clear colour, so the damage tracker cannot skip anything.
+//! Cost of one full repaint on the CPU rasterizer, per kind of draw, with no window, on 1, 4 and
+//! all threads. Each frame changes the clear colour, so the damage tracker cannot skip anything.
+//! Run with `cargo bench --bench draw`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::f32::consts::FRAC_PI_8;

@@ -1,4 +1,5 @@
-//! Bouncing ball animation example.
+//! A ball bouncing on a looping InOutQuad ease. Any key stops it.
+//! Run with `cargo run --example animate_bounce`.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -12,7 +13,7 @@ const H: u32 = 300;
 const BALL_R: f32 = 30.0;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Animate — Bouncing Ball (looping)", W as i32, H as i32)?;
+    let mut window = Window::new("Animate: Bouncing Ball (looping)", W as i32, H as i32)?;
 
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(20, 20, 35));
@@ -82,7 +83,7 @@ fn main() -> AureaResult<()> {
                 .color(Color::rgba(180, 180, 180, 180))
                 .style(PaintStyle::Fill);
             ctx.draw_text(
-                "InOutQuad looping — any key cancels",
+                "InOutQuad looping, any key cancels",
                 Point::new(10.0, 20.0),
                 &label,
             )?;

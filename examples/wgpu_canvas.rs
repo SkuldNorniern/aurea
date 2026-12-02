@@ -1,4 +1,4 @@
-//! WGPU surface from a canvas.
+//! A wgpu surface on a canvas. Run with `cargo run --example wgpu_canvas --features wgpu`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{Canvas, RendererBackend};

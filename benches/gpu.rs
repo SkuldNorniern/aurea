@@ -1,5 +1,6 @@
-//! Frame cost on the ZenGPU canvas, offscreen: zooming a tiled canvas under a label that changes,
-//! with the slowest frame apart from the median because that is where a spike shows.
+//! Frame cost on an offscreen ZenGPU canvas: a tiled canvas zoomed under a changing label.
+//! Reports the median and the slowest frame. Needs a GPU, and prints "no GPU here" without one.
+//! Run with `cargo bench --bench gpu --features zengpu`.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -75,7 +76,7 @@ fn main() -> AureaResult<()> {
 
     let (_, upload) = frame(&mut gpu, 1.0)?;
     println!("{:<24} {upload:>8.2} ms", "first frame, all uploads");
-    // A step per frame, each zoom seen before after the first pass.
+    // Zoom steps repeat every 60 frames. The second pass draws labels the first one already drew.
     for pass in ["zoom, new labels", "zoom, seen labels"] {
         let mut recording = Vec::new();
         let mut totals = Vec::new();
@@ -88,7 +89,8 @@ fn main() -> AureaResult<()> {
         report(pass, totals);
         report("  of it, recording", recording);
     }
-    // What a zoom onto another pyramid level does: tiles the device has not seen.
+    // A zoom onto a new pyramid level brings tiles the device has not seen.
+    // The frame after reuses them.
     let (mut same_frame, mut settled) = (Vec::new(), Vec::new());
     for seed in 0..6_u32 {
         let fresh: Vec<Image> = (0..72).map(|i| tile(1000 * (seed + 1) + i)).collect();

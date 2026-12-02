@@ -1,4 +1,6 @@
-//! Shared ZenGPU context bootstrap for an Aurea editor and game viewport.
+//! One ZenGPU context shared by the window and an offscreen target. The target is drawn into the
+//! window once, then the program prints the sizes and exits. Run with
+//! `cargo run --example zengpu_shared_context --features zengpu`.
 
 use aurea::{
     Window,

@@ -1,5 +1,5 @@
-//! ZenGPU 3D cube rendered into an aurea window — unified graphics API, on the platform's native
-//! backend (Metal on macOS, Vulkan elsewhere).
+//! A spinning, depth-tested cube drawn with ZenGPU into an aurea window. Metal on macOS, Vulkan
+//! elsewhere. Run with `cargo run --example zengpu_cube --features zengpu`.
 
 use core::array::from_fn;
 use std::mem::{size_of, size_of_val};
@@ -133,7 +133,7 @@ fn as_bytes<T: Copy>(slice: &[T]) -> &[u8] {
 }
 
 fn run() -> Result<()> {
-    let window = Window::new("ZenGPU — 3D Cube", 800, 600)
+    let window = Window::new("ZenGPU: 3D Cube", 800, 600)
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
 
     let inst = NativeInstance::new_with_surface()?;

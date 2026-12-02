@@ -1,4 +1,5 @@
-//! Browser Example.
+//! Browser-style layout: address bar, tabs and a canvas page. The buttons have no actions yet.
+//! Run with `cargo run --example browser`.
 
 use aurea::elements::{Button, Container, Orientation, Stack, TextView};
 use aurea::logger;

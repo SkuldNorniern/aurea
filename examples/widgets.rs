@@ -1,4 +1,4 @@
-//! Canvas widgets: a small settings panel.
+//! A settings panel built from canvas widgets. Run with `cargo run --example widgets`.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};

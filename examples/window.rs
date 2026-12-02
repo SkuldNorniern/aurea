@@ -1,4 +1,4 @@
-//! A window with a label.
+//! A window with a menu bar, labels and buttons. Run with `cargo run --example window`.
 
 use aurea::MenuBar;
 use aurea::elements::{Button, Container, Label, Orientation, Stack};

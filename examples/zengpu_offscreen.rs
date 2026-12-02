@@ -1,5 +1,6 @@
-//! ZenGPU render-to-texture rendered into an aurea window — unified graphics API, on the platform's
-//! native backend (Metal on macOS, Vulkan elsewhere).
+//! Renders a frame into a texture with ZenGPU, then draws that texture into an aurea window.
+//! Metal on macOS, Vulkan elsewhere.
+//! Run with `cargo run --example zengpu_offscreen --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult, time::Instant};
 use zengpu::zsl;
@@ -55,7 +56,7 @@ const SCR_FRAG_ZSL: ZslShader = zsl!(
 );
 
 fn run() -> Result<()> {
-    let window = Window::new("ZenGPU — Offscreen (render-to-texture)", 800, 600)
+    let window = Window::new("ZenGPU: Offscreen (render-to-texture)", 800, 600)
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
 
     let inst = NativeInstance::new_with_surface()?;

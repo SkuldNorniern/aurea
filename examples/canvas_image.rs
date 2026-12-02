@@ -1,4 +1,5 @@
-//! Canvas image demo: draw_image, draw_image_rect, draw_image_region.
+//! One generated image drawn whole, scaled, and cropped to a region, with `draw_image`,
+//! `draw_image_rect` and `draw_image_region`. Run with `cargo run --example canvas_image`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{

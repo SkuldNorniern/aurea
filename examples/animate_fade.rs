@@ -1,4 +1,5 @@
-//! Fade-in animation example.
+//! A panel fading in over 1.5 s with an OutCubic ease.
+//! Run with `cargo run --example animate_fade`.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -23,7 +24,7 @@ fn unit_to_pct(t: f32) -> u32 {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Animate — Fade In", W as i32, H as i32)?;
+    let mut window = Window::new("Animate: Fade In", W as i32, H as i32)?;
 
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(30, 30, 30));

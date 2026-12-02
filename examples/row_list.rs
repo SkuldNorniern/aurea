@@ -1,4 +1,5 @@
-//! A list of rows built from elements: labels and controls in each row, rows keeping their ids.
+//! A list of rows built from elements, with labels and controls in each row. Rows keep their ids.
+//! Run with `cargo run --example row_list`.
 
 use aurea::elements::{
     Button, Checkbox, Container, Label, Orientation, RowList, Shared, Stack, TextStyle,

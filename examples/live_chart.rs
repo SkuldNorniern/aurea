@@ -1,4 +1,5 @@
-//! A scrolling live chart.
+//! Two rolling series fed from a frame callback, drawn in a `GraphView`.
+//! Run with `cargo run --example live_chart`.
 
 use aurea::prelude::*;
 use aurea::render::request_canvas_redraw;

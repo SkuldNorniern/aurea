@@ -1,4 +1,5 @@
-//! Frame-timing benchmark for the P6-A damage/tile-cache pipeline.
+//! Frame time of the CPU rasterizer's damage tracking and tile cache: an unchanged scene, a
+//! moving rect, and a label that changes on a large canvas. Run with `cargo bench --bench damage`.
 
 use std::time::Instant;
 

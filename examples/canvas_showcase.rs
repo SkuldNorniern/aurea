@@ -1,4 +1,5 @@
-//! Representative canvas example: one scene that shows the full CPU canvas stack.
+//! One CPU canvas scene with primitives, gradients, a blend mode, an image and a border.
+//! Run with `cargo run --example canvas_showcase`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{

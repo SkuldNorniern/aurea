@@ -1,4 +1,5 @@
-//! Multi-window example demonstrating different window types.
+//! A main window, a popup and a tool palette: three window types in one app.
+//! Run with `cargo run --example multi_window`.
 
 use aurea::elements::{Button, Container, Label, Orientation, Stack};
 use aurea::logger;

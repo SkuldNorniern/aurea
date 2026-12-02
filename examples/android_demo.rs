@@ -1,7 +1,6 @@
-//! A small Aurea app for the Android sample in `mobile/android/`: counter, slider, toggles, and a
-//! field the on-screen keyboard types into. Below them: the screen's insets and corners, the system
-//! language, a line of hangul, a menu to scroll by finger, and the last gesture, finger tap or back
-//! press it heard. Long press Reset for its tooltip. Back resets the count, then leaves.
+//! The Android sample: controls, a text field, the screen's insets, a scrolling menu and the last
+//! input it heard. Built by the Gradle project in `mobile/android/` (see `mobile/README.md`), not
+//! with `cargo run`.
 
 #[cfg(target_os = "android")]
 mod app {
@@ -45,7 +44,7 @@ mod app {
         opened: Vec<String>,
     }
 
-    /// The last event worth showing.
+    /// Text for an event the top line shows, or `None` to skip it.
     fn heard(event: &WindowEvent) -> Option<String> {
         if matches!(event, WindowEvent::Suspending { .. }) {
             SUSPENDS.fetch_add(1, Ordering::Relaxed);
@@ -203,7 +202,8 @@ mod app {
         let count = Rc::new(RefCell::new(0u32));
         let back = Rc::clone(&count);
         on_back(move || {
-            // nothing to undo: leave it to the system.
+            // A non-zero count is cleared and the app stays. At zero the system leaves.
+            // u32::MAX tells the frame to clear `state.count`.
             let took = *back.borrow() > 0;
             *back.borrow_mut() = u32::MAX;
             took

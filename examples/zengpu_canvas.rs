@@ -1,4 +1,5 @@
-//! A ZenGPU canvas hosted in a window.
+//! A ZenGPU canvas under a native label in a window.
+//! Run with `cargo run --example zengpu_canvas --features zengpu`.
 
 use aurea::{
     AureaResult, Container, Window, WindowEvent,

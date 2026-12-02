@@ -1,4 +1,5 @@
-//! Canvas text API example.
+//! Text on the CPU canvas: fonts, weights, measuring, wrapping, vertical text and variable
+//! weights. Run with `cargo run --example canvas_text`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{

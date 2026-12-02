@@ -1,4 +1,5 @@
-//! A small text editor.
+//! A native text editor with File and Edit menus. The menu items only print.
+//! Run with `cargo run --example notepad`.
 
 use aurea::prelude::*;
 

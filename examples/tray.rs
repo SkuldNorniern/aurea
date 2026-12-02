@@ -1,4 +1,5 @@
-//! A window that closes to the notification area.
+//! A window that hides to the notification area on close. Quit from the tray menu.
+//! Run with `cargo run --example tray`.
 
 // Clippy flags const thread_locals on Android too.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]

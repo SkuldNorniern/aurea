@@ -1,5 +1,5 @@
-//! ZenGPU triangle rendered into an aurea window — unified graphics API, on the platform's native
-//! backend (Metal on macOS, Vulkan elsewhere).
+//! One triangle drawn with ZenGPU into an aurea window. Metal on macOS, Vulkan elsewhere.
+//! Run with `cargo run --example zengpu_triangle --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult};
 use zengpu::hal::RasterState;
@@ -29,7 +29,7 @@ const FRAG_ZSL: ZslShader = zsl!(
 );
 
 fn run() -> Result<()> {
-    let window = Window::new("ZenGPU — Triangle", 800, 600)
+    let window = Window::new("ZenGPU: Triangle", 800, 600)
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
 
     let inst = NativeInstance::new_with_surface()?;

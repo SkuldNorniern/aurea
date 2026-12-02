@@ -1,4 +1,5 @@
-//! Demonstrates blend modes on the CPU canvas.
+//! Blend modes on the CPU canvas: shapes drawn over a base panel in each mode.
+//! Run with `cargo run --example canvas_blend`.
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{
