@@ -1,4 +1,4 @@
-//! Event queue for window-level events.
+//! Holds a window's native events until the UI loop takes them.
 
 use aurea_foundation::{ScrollEvent, ScrollPhase, WindowEvent};
 use std::mem::{discriminant, take};
@@ -6,7 +6,20 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// A window's pending native events.
+/// A window's pending native events. The platform layer pushes, and the UI loop takes them with
+/// [`EventQueue::pop_all`]. Locks internally, so a shared reference is enough.
+///
+/// ```
+/// use aurea_foundation::WindowEvent;
+/// use aurea_runtime::EventQueue;
+///
+/// let queue = EventQueue::new();
+/// queue.push(WindowEvent::RawMouseMotion { delta_x: 1.0, delta_y: 0.0 });
+/// queue.push(WindowEvent::RawMouseMotion { delta_x: 2.0, delta_y: -1.0 });
+/// // Raw motion adds up, so the loop gets one event.
+/// let events = queue.pop_all();
+/// assert_eq!(events.len(), 1);
+/// ```
 pub struct EventQueue {
     events: Mutex<Vec<WindowEvent>>,
     pen_batch_size: AtomicUsize,
@@ -24,8 +37,8 @@ impl EventQueue {
         }
     }
 
-    /// Batches new consecutive pen samples into events of at most 64 readings.
-    /// Existing queued events are unchanged. Disabled by default for compatibility.
+    /// Turns pen batching on (up to 64 readings per batch) or off. Events already queued are
+    /// unchanged. Off by default.
     pub fn set_pen_batching(&self, enabled: bool) {
         self.set_pen_batch_size(if enabled { 64 } else { 0 });
     }
@@ -42,7 +55,9 @@ impl EventQueue {
         self.pen_batch_size.load(Ordering::Acquire)
     }
 
-    /// Queues `event`, merging it into a pending one of the same kind when possible.
+    /// Queues `event`. Some events merge into one already queued, so a busy stream stays short:
+    /// mouse moves keep the newest position, raw motion and scrolls add up, and resizes and moves
+    /// keep the latest. A scroll takes its position from the last mouse event.
     pub fn push(&self, mut event: WindowEvent) {
         let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut event {

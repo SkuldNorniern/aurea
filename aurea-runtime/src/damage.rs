@@ -1,8 +1,20 @@
-//! What needs repainting.
+//! Tracks what needs repainting: one rectangle, or the whole surface.
 
 use aurea_foundation::Rect;
 
-/// The area to repaint, accumulated as one rectangle.
+/// The area to repaint, as one rectangle. Adds grow it; [`DamageRegion::add_all`] marks
+/// everything instead.
+///
+/// ```
+/// use aurea_foundation::Rect;
+/// use aurea_runtime::DamageRegion;
+///
+/// let mut damage = DamageRegion::new(1);
+/// damage.add(Rect::new(0.0, 0.0, 10.0, 10.0));
+/// damage.add(Rect::new(20.0, 20.0, 5.0, 5.0));
+/// assert_eq!(damage.take(), Some(Rect::new(0.0, 0.0, 25.0, 25.0)));
+/// assert!(damage.is_empty());
+/// ```
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DamageRegion {
     state: Damage,
@@ -20,14 +32,15 @@ enum Damage {
 }
 
 impl DamageRegion {
-    /// A region with nothing damaged.
+    /// An empty region. `_capacity` is ignored: the region always holds one rectangle.
     pub fn new(_capacity: usize) -> Self {
         Self {
             state: Damage::Empty,
         }
     }
 
-    /// Grows the damaged area to include `rect`.
+    /// Grows the damaged area to include `rect`. Empty rects are ignored. A rect with a
+    /// non-finite number marks everything damaged. Adding to a full region keeps it full.
     pub fn add(&mut self, rect: Rect) {
         // no area to name when the numbers are not finite: repaint everything, not stale pixels
         if ![rect.x, rect.y, rect.width, rect.height]
@@ -46,24 +59,27 @@ impl DamageRegion {
         };
     }
 
-    /// Marks everything damaged without naming an area.
+    /// Marks everything damaged, with no area named. [`DamageRegion::take`] and
+    /// [`DamageRegion::union`] give `None` after this.
     pub fn add_all(&mut self) {
         self.state = Damage::Full;
     }
 
-    /// Marks a whole surface of this size damaged.
+    /// Sets the damage to the whole surface, from (0, 0) to (`width`, `height`). Replaces what was
+    /// damaged before.
     pub fn set_full(&mut self, width: f32, height: f32) {
         self.state = Damage::Region(Rect::new(0.0, 0.0, width, height));
     }
 
-    /// Takes the damaged area and clears it.
+    /// Returns the damaged rectangle and clears the region. `None` when nothing or everything is
+    /// damaged, so check [`DamageRegion::is_full`] to tell them apart.
     pub fn take(&mut self) -> Option<Rect> {
         let taken = self.state;
         self.state = Damage::Empty;
         Self::as_rect(taken)
     }
 
-    /// Clears without reading.
+    /// Clears the region without reading it.
     pub fn clear(&mut self) {
         self.state = Damage::Empty;
     }
@@ -78,7 +94,8 @@ impl DamageRegion {
         self.state == Damage::Full
     }
 
-    /// The damaged area, without clearing it.
+    /// The damaged rectangle, like [`DamageRegion::take`] but leaving the region as it is. `None`
+    /// when nothing or everything is damaged.
     pub fn union(&self) -> Option<Rect> {
         Self::as_rect(self.state)
     }

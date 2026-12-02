@@ -1,5 +1,5 @@
-//! Runtime state: event queue, frame queue, damage region. `FrameScheduler` runs per-frame work, and
-//! `aurea` re-exports it with `FrameInfo`.
+//! Frame scheduling, damage tracking and queued window events for the UI loop. `aurea` re-exports
+//! `FrameScheduler`, `FrameInfo` and `DamageRegion`.
 //!
 //! Without `std`: `DamageRegion` and `FrameClock`. The event queue and frame scheduler need a
 //! mutex and thread-local state, so they are `std` only.

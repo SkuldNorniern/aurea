@@ -1,4 +1,18 @@
-//! Frame times with timer jitter taken out. The caller passes the time since a fixed origin.
+//! Steady frame times from jittery frame timers.
+//!
+//! Pass each frame's time since a fixed origin to [`FrameClock::advance`], and use the steady time
+//! and step it returns.
+//!
+//! ```
+//! use aurea_runtime::FrameClock;
+//! use std::time::Duration;
+//!
+//! let mut clock = FrameClock::new();
+//! let (_, first) = clock.advance(Duration::ZERO);
+//! assert_eq!(first, Duration::ZERO);
+//! let (_, step) = clock.advance(Duration::from_millis(17));
+//! assert!((step.as_secs_f64() - 0.017).abs() < 1e-6);
+//! ```
 
 use core::time::Duration;
 
@@ -11,6 +25,9 @@ const NEW_RATE: u32 = 3;
 
 /// Turns frame timer readings into steady frame times, so motion doesn't wobble: frames reach the
 /// screen on a steady beat, whenever their timer happened to fire.
+///
+/// It learns the frame period from the gaps between frames. A gap over 0.1 s counts as idle time
+/// and is not smoothed.
 #[derive(Debug, Default)]
 pub struct FrameClock {
     /// The steady time of the last frame, and when it really ran.
@@ -26,7 +43,10 @@ impl FrameClock {
     }
 
     /// Takes a frame at `now`, the time since the origin. Returns the steady frame time and the
-    /// step since the previous one; the first frame's step is zero.
+    /// step since the previous one. The first frame's step is zero.
+    ///
+    /// A frame far off the beat, or after a gap over 0.1 s, is not smoothed: it returns its real
+    /// time and the beat starts again from there.
     pub fn advance(&mut self, now: Duration) -> (Duration, Duration) {
         let Some((time, real)) = self.last else {
             self.last = Some((now, now));

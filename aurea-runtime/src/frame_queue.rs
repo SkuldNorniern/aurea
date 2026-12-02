@@ -1,4 +1,7 @@
-//! Frame queue for scheduling and processing redraws.
+//! Requests frames and runs per-frame work: canvas redraws, frame callbacks and tickers.
+//!
+//! Request flags are global. Canvases, callbacks and tickers live on the thread that registers
+//! them, and run when [`FrameScheduler::process_frames`] is called on that thread.
 
 use crate::frame_clock::FrameClock;
 use aurea_foundation::AureaError;
@@ -16,11 +19,11 @@ type FrameCallback = Rc<dyn Fn() + 'static>;
 type TickerFn = Rc<RefCell<dyn FnMut(FrameInfo) -> bool>>;
 type RequestFrameHook = Option<Box<dyn Fn() + Send + Sync>>;
 
-/// Handle for a per-frame callback.
+/// Handle for a per-frame callback. Pass it to [`FrameScheduler::unregister_frame_callback`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FrameCallbackId(u64);
 
-/// Handle for a registered ticker.
+/// Handle for a registered ticker. Pass it to [`FrameScheduler::unregister_ticker`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TickerId(u64);
 
@@ -61,11 +64,33 @@ struct Ticker {
     since: Rc<Cell<Option<Instant>>>,
 }
 
-/// Requests frames and runs per-frame work.
+/// Requests frames and runs per-frame work. Has no state of its own: every method is an associated
+/// function.
+///
+/// The platform calls [`FrameScheduler::process_frames`] when a frame is due. Each request
+/// (`schedule`, `schedule_canvas`, `wake`, a new ticker) sets a flag and calls the hook from
+/// [`FrameScheduler::set_request_frame_hook`].
+///
+/// ```
+/// use aurea_runtime::FrameScheduler;
+/// use std::cell::Cell;
+/// use std::rc::Rc;
+///
+/// let frames = Rc::new(Cell::new(0));
+/// let counted = Rc::clone(&frames);
+/// let id = FrameScheduler::register_frame_callback(move || counted.set(counted.get() + 1));
+///
+/// FrameScheduler::schedule();
+/// FrameScheduler::process_frames().unwrap();
+/// assert_eq!(frames.get(), 1);
+///
+/// FrameScheduler::unregister_frame_callback(id);
+/// ```
 pub struct FrameScheduler;
 
 impl FrameScheduler {
-    /// Sets the hook that wakes the platform when a frame is requested.
+    /// Sets the hook that wakes the platform when a frame is requested. It can run on any thread,
+    /// and a new hook replaces the old one.
     pub fn set_request_frame_hook<F: Fn() + Send + Sync + 'static>(f: F) {
         *REQUEST_FRAME_HOOK
             .lock()
@@ -89,13 +114,14 @@ impl FrameScheduler {
         Self::notify_platform();
     }
 
-    /// Asks for a frame without dirtying anything.
+    /// Asks for a frame without dirtying any canvas. Frame callbacks and tickers still run.
     pub fn wake() {
         FRAME_SCHEDULED.store(true, Ordering::Relaxed);
         Self::notify_platform();
     }
 
-    /// Asks for a frame that repaints the canvas `handle`.
+    /// Asks for a frame that repaints the canvas `handle`, the key given to
+    /// [`FrameScheduler::register_canvas`].
     pub fn schedule_canvas(handle: *mut c_void) {
         let mut pending = PENDING_CANVASES
             .lock()
@@ -106,7 +132,7 @@ impl FrameScheduler {
         Self::notify_platform();
     }
 
-    /// Clears the scheduled flag, returning whether it was set.
+    /// Clears the scheduled flag. Returns whether it was set.
     pub fn take() -> bool {
         FRAME_SCHEDULED.swap(false, Ordering::Relaxed)
     }
@@ -116,7 +142,9 @@ impl FrameScheduler {
         FRAME_SCHEDULED.load(Ordering::Relaxed)
     }
 
-    /// Registers the redraw callback for canvas `handle`.
+    /// Registers the redraw callback for canvas `handle`. It runs when the canvas is scheduled, or
+    /// on [`FrameScheduler::schedule`]. A second call for the same `handle` replaces the callback.
+    /// An `Err` from it is logged with `log::warn`.
     pub fn register_canvas(handle: *mut c_void, callback: CanvasRedrawCallback) {
         CANVAS_REGISTRY.with(|r| r.borrow_mut().insert(handle as usize, callback));
     }
@@ -130,7 +158,8 @@ impl FrameScheduler {
             .remove(&(handle as usize));
     }
 
-    /// Registers a callback run once per frame, on the UI thread.
+    /// Registers a callback run on every processed frame, after the canvas redraws. It runs on the
+    /// thread that registered it. Returns an id for [`FrameScheduler::unregister_frame_callback`].
     pub fn register_frame_callback<F>(callback: F) -> FrameCallbackId
     where
         F: Fn() + 'static,
@@ -145,7 +174,26 @@ impl FrameScheduler {
         FRAME_CALLBACKS.with(|c| c.borrow_mut().remove(&id));
     }
 
-    /// Register a per-frame ticker.
+    /// Registers a ticker, run with each frame until it returns `false`. A ticker keeps frames
+    /// coming, which makes it the way to run an animation. Its first `delta` counts from this
+    /// call, not from idle time before it. Returns an id for [`FrameScheduler::unregister_ticker`].
+    ///
+    /// ```
+    /// use aurea_runtime::FrameScheduler;
+    /// use std::cell::Cell;
+    /// use std::rc::Rc;
+    ///
+    /// let ticks = Rc::new(Cell::new(0));
+    /// let count = Rc::clone(&ticks);
+    /// FrameScheduler::register_ticker(move |_info| {
+    ///     count.set(count.get() + 1);
+    ///     count.get() < 3 // stop after the third frame
+    /// });
+    /// for _ in 0..3 {
+    ///     FrameScheduler::process_frames().unwrap();
+    /// }
+    /// assert_eq!(ticks.get(), 3);
+    /// ```
     pub fn register_ticker<F>(ticker: F) -> TickerId
     where
         F: FnMut(FrameInfo) -> bool + 'static,
@@ -165,7 +213,7 @@ impl FrameScheduler {
         id
     }
 
-    /// Drops the ticker `id`.
+    /// Drops the ticker `id`. It does not run again.
     pub fn unregister_ticker(id: TickerId) {
         TICKERS.with(|t| t.borrow_mut().remove(&id));
     }
@@ -194,7 +242,11 @@ impl FrameScheduler {
         }
     }
 
-    /// Runs one frame if one is scheduled.
+    /// Runs one frame if one is scheduled, and does nothing otherwise.
+    ///
+    /// A frame advances the frame clock, runs the tickers, redraws the canvases that are due, runs
+    /// the frame callbacks, and asks for another frame if tickers remain. Canvas redraw errors are
+    /// logged, not returned.
     pub fn process_frames() -> Result<(), AureaError> {
         if !Self::take() {
             return Ok(());
