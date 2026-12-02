@@ -30,7 +30,7 @@ impl Checkbox {
             handle: NativeElement::new(handle),
             change: None,
         };
-        let _ = checkbox.set_checked(checked);
+        checkbox.set_checked(checked)?;
         Ok(checkbox)
     }
 

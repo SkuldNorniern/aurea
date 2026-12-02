@@ -39,7 +39,7 @@ impl Slider {
         } else {
             value.max(min.min(max)).min(min.max(max))
         };
-        let _ = slider.set_value(clamped);
+        slider.set_value(clamped)?;
         Ok(slider)
     }
 
