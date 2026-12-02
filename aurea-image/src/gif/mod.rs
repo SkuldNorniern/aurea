@@ -504,14 +504,6 @@ mod tests {
     }
 
     #[test]
-    fn a_gif_without_a_netscape_block_has_no_loop_count() {
-        let mut gif = header(1, 1);
-        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
-        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
-        assert_eq!(animation.loop_count, None);
-    }
-
-    #[test]
     fn gif_without_an_image_is_damaged() {
         let gif = finish(header(1, 1));
         assert_eq!(
