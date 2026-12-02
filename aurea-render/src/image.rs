@@ -18,7 +18,7 @@ use zengpu::TextureHandle;
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct ImageSet {
-    /// Square first by size, smallest first.
+    /// Sorted by their longer side, smallest first.
     images: Vec<Image>,
 }
 
