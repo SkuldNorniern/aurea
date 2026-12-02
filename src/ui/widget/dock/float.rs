@@ -184,7 +184,9 @@ fn follow_move<Id: WidgetId, P: Copy + PartialEq>(
     ui.set_cursor(CursorIcon::Move);
     if let Some(float) = dock.floating.iter_mut().find(|f| f.panel == panel) {
         let keep = dock.feel.keep_in;
-        let x = (at.x - grab.x).clamp(area.x + keep - float.rect.width, area.right() - keep);
+        // a dock narrower than twice `keep` crosses the bounds, which `clamp` panics on
+        let left = area.x + keep - float.rect.width;
+        let x = (at.x - grab.x).clamp(left, (area.right() - keep).max(left));
         let y = (at.y - grab.y).clamp(area.y, (area.bottom() - keep).max(area.y));
         if (x, y) != (float.rect.x, float.rect.y) {
             float.rect.x = x;

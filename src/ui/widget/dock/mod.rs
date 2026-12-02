@@ -1077,6 +1077,19 @@ mod tests {
         );
         screen.button(2000.0, 2000.0, false);
     }
+
+    #[test]
+    fn a_keep_wider_than_the_dock_does_not_panic() {
+        let mut screen = Screen::new();
+        screen.feel.keep_in = 400.0;
+        screen.dock.float(3, Rect::new(60.0, 60.0, 200.0, 150.0));
+        screen.frame();
+        screen.move_to(100.0, 70.0);
+        screen.button(100.0, 70.0, true);
+        screen.move_to(2000.0, 70.0);
+        assert_eq!(screen.dock.floating()[0].rect.x, 200.0);
+        screen.button(2000.0, 70.0, false);
+    }
     #[test]
     fn a_tab_dragged_to_a_side_docks_there() {
         let mut rig = Screen::new();
