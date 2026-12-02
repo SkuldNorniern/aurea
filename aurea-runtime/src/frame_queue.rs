@@ -11,13 +11,13 @@ use std::os::raw::c_void;
 use std::rc::Rc;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 type CanvasRedrawCallback = Rc<dyn Fn() -> Result<(), AureaError>>;
 type FrameCallback = Rc<dyn Fn() + 'static>;
 type TickerFn = Rc<RefCell<dyn FnMut(FrameInfo) -> bool>>;
-type RequestFrameHook = Option<Box<dyn Fn() + Send + Sync>>;
+type RequestFrameHook = Option<Arc<dyn Fn() + Send + Sync>>;
 
 /// Handle for a per-frame callback. Pass it to [`FrameScheduler::unregister_frame_callback`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,15 +125,16 @@ impl FrameScheduler {
     pub fn set_request_frame_hook<F: Fn() + Send + Sync + 'static>(f: F) {
         *REQUEST_FRAME_HOOK
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Box::new(f));
+            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(f));
     }
 
+    /// Runs the hook outside the lock, so a hook that schedules again doesn't deadlock.
     fn notify_platform() {
-        if let Some(hook) = REQUEST_FRAME_HOOK
+        let hook = REQUEST_FRAME_HOOK
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+            .clone();
+        if let Some(hook) = hook {
             hook();
         }
     }
@@ -437,6 +438,20 @@ mod tests {
 
     fn handle(id: usize) -> *mut c_void {
         id as *mut c_void
+    }
+
+    #[test]
+    fn a_hook_that_schedules_again_does_not_deadlock() {
+        let _guard = TestGuard::new();
+        let calls = Arc::new(AtomicU64::new(0));
+        let seen = Arc::clone(&calls);
+        FrameScheduler::set_request_frame_hook(move || {
+            if seen.fetch_add(1, Ordering::Relaxed) == 0 {
+                FrameScheduler::schedule();
+            }
+        });
+        FrameScheduler::schedule();
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
 
     #[test]
