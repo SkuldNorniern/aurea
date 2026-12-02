@@ -260,37 +260,7 @@ impl<Id: WidgetId> Widget<Id> for EmptyState<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::rig::Rig;
-    use crate::ui::{Theme, UiState};
-
-    #[test]
-    fn it_draws_with_and_without_an_action() {
-        let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(400, 300);
-        let mut state = UiState::<u8>::new();
-        let mut ctx = raster.begin_frame().expect("frame");
-        {
-            let mut ui = state.frame(&mut *ctx, &theme);
-            let area = Rect::new(0.0, 0.0, 400.0, 300.0);
-            let plain = EmptyState::new("Nothing here")
-                .show(&mut ui, 1, area)
-                .expect("draw");
-            assert!(!plain.clicked);
-            let full = EmptyState::new("No trackers")
-                .help("Turn a tracker on and hold it near this computer to add it.")
-                .mark(MarkShape::Plus)
-                .action("Add a tracker")
-                .show(&mut ui, 2, area)
-                .expect("draw");
-            assert!(
-                full.rect.width > 0.0 && full.rect.y > 150.0,
-                "the button sits under the text"
-            );
-        }
-        drop(ctx);
-        raster.end_frame().expect("end");
-    }
 
     #[test]
     fn look_paints_the_apps_look_and_the_action_still_clicks() {

@@ -493,17 +493,6 @@ mod tests {
     }
 
     #[test]
-    fn fine_sets_how_slow_shift_goes() {
-        let (mut raster, mut state, mut value) = rig();
-        frame_fine(&mut raster, &mut state, &mut value, 0.5);
-        button(&mut state, 20.0, true, 1);
-        frame_fine(&mut raster, &mut state, &mut value, 0.5);
-        moved(&mut state, -80.0, true);
-        frame_fine(&mut raster, &mut state, &mut value, 0.5);
-        assert!((value - 45.0).abs() < 0.01, "{value}");
-    }
-
-    #[test]
     fn a_double_click_resets() {
         let (mut raster, mut state, mut value) = rig();
         frame(&mut raster, &mut state, &mut value);

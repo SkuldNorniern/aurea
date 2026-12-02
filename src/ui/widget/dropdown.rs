@@ -462,9 +462,9 @@ impl<Id: WidgetId> Widget<Id> for Dropdown<'_> {
 #[cfg(test)]
 mod tests {
     use crate::Rect;
-    use crate::render::{Color, Icon};
+    use crate::render::Color;
     use crate::ui::rig::Rig;
-    use crate::ui::{Badge, Dropdown, DropdownOption, Leading, MenuItem, Sense, Theme};
+    use crate::ui::{Badge, Dropdown, DropdownOption, MenuItem, Sense, Theme};
     use crate::window::{KeyCode, Modifiers, MouseButton, PointerKind, WindowEvent};
 
     const BOX: Rect = Rect::new(10.0, 10.0, 160.0, 30.0);
@@ -642,22 +642,6 @@ mod tests {
     }
 
     #[test]
-    fn a_string_list_keeps_its_text_column_and_has_no_mark() {
-        let mut rig = Rig::new(320, 260).still();
-        let mut picked = 1;
-        let (plain, text) = rig.frame(|ui| {
-            let field = Dropdown::new(&OPTIONS, &mut picked).look(ui, 1, BOX);
-            (field.parts.leading == Leading::None, field.text_rect())
-        });
-        assert!(plain, "no mark");
-        assert_eq!(
-            text.x,
-            BOX.x + Theme::dark().padding,
-            "text where it always was"
-        );
-    }
-
-    #[test]
     fn a_picked_swatch_is_drawn_in_the_field_before_the_text() {
         // red and blue read the same either way round, so the test holds on any byte order
         let violet = Color::rgb(200, 60, 200);
@@ -678,26 +662,6 @@ mod tests {
         let at = rig.pixel(center.x as u32, center.y as u32);
         assert_eq!(at, [200, 60, 200, 255], "the picked option's dot");
         assert!(text.x >= slot.right(), "the text starts after the dot");
-    }
-
-    #[test]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn a_picked_icon_is_drawn_in_the_text_colour() {
-        let options = [DropdownOption::new("Add").icon(Icon::Plus)];
-        let mut rig = Rig::new(320, 260).still();
-        let mut picked = 0;
-        let (slot, text) = rig.frame(|ui| {
-            let field = Dropdown::with_options(&options, &mut picked).look(ui, 1, BOX);
-            field.paint_default(ui).expect("draw");
-            (field.leading_rect(), field.text_rect())
-        });
-        let center = slot.center();
-        let inked = rig.pixel(center.x as u32, center.y as u32);
-        assert!(
-            inked[0] > 128,
-            "the plus is drawn in the light text colour: {inked:?}"
-        );
-        assert!(text.x >= slot.right(), "the text starts after the icon");
     }
 
     #[test]

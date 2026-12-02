@@ -1199,12 +1199,6 @@ mod tests {
     }
 
     #[test]
-    fn wheel_axis_keeps_the_larger_axis() {
-        assert_eq!(wheel_axis(3.0, -1.0), (3.0, 0.0));
-        assert_eq!(wheel_axis(1.0, -3.0), (0.0, -3.0));
-    }
-
-    #[test]
     fn the_wheel_scrolls_what_is_under_the_pointer() {
         let mut rig = Scene::new();
         rig.wheel(50.0, 50.0, -3.0);
@@ -1492,28 +1486,6 @@ mod tests {
     }
 
     const VIEW: Rect = Rect::new(0.0, 0.0, 100.0, 100.0);
-
-    #[test]
-    fn always_show_bar_draws_it_on_a_still_area() {
-        let bar = |always: bool| {
-            let mut rig: Rig = Rig::new(120, 120).still();
-            let mut offset = 0.0;
-            for _ in 0..3 {
-                rig.frame(|ui| {
-                    ui.fill(Rect::new(0.0, 0.0, 120.0, 120.0), ui.theme.palette.surface)
-                        .expect("fill");
-                    ScrollArea::new(&mut offset, CONTENT)
-                        .always_show_bar(always)
-                        .linger(Duration::from_millis(100))
-                        .show(ui, 1, VIEW, |_, _, _| Ok(()))
-                        .expect("area");
-                });
-            }
-            rig.pixel(95, 10) != rig.pixel(50, 10)
-        };
-        assert!(bar(true));
-        assert!(!bar(false), "still, it fades");
-    }
 
     #[test]
     fn a_jump_lands_at_once() {

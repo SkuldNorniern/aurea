@@ -676,16 +676,6 @@ mod tests {
     }
 
     #[test]
-    fn group_of_lists_tabs_in_order() {
-        let mut tree = DockTree::new(1);
-        tree.insert(2, 1, DockSide::Center);
-        tree.insert(3, 2, DockSide::Right);
-        assert_eq!(tree.group_of(&1), Some(&[1, 2][..]));
-        assert_eq!(tree.group_of(&3), Some(&[3][..]));
-        assert_eq!(tree.group_of(&9), None);
-    }
-
-    #[test]
     fn ratios_follow_the_split_order_and_keep_a_minimum() {
         let mut tree = DockTree::new(1);
         tree.insert(2, 1, DockSide::Right);

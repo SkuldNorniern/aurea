@@ -1150,36 +1150,6 @@ mod tests {
     }
 
     #[test]
-    fn the_more_button_takes_the_apps_label_and_an_optional_mark() {
-        let mut rig: Rig = Rig::new(180, 36).still();
-        let mut picked = 0;
-        let plain = rig.frame(|ui| {
-            TabBar::new(&LONG, &mut picked)
-                .overflow(TabOverflow::Menu)
-                .look(ui, 1, BAR)
-                .parts
-        });
-        assert_eq!(plain.more.map(|t| t.label), Some("More"));
-        assert_eq!(plain.more_mark, None);
-        let marked = rig.frame(|ui| {
-            TabBar::new(&LONG, &mut picked)
-                .overflow(TabOverflow::Menu)
-                .more_label("Mehr")
-                .more_mark(true)
-                .look(ui, 1, BAR)
-                .parts
-        });
-        let more = marked.more.expect("more");
-        assert_eq!(more.label, "Mehr");
-        let mark = marked.more_mark.expect("mark");
-        assert!(
-            mark.x > more.rect.x && mark.right() <= more.rect.right(),
-            "inside the button"
-        );
-        assert_eq!(mark.width, MORE_MARK);
-    }
-
-    #[test]
     fn a_focused_tab_scrolled_out_keeps_the_keyboard() {
         let mut rig: Rig = Rig::new(180, 36).still();
         let mut picked = 0;

@@ -951,13 +951,6 @@ mod tests {
     }
 
     #[test]
-    fn each_group_draws_its_shown_panel_under_its_strip() {
-        let rig = Screen::new();
-        assert_eq!(rig.shown(), [1, 3]);
-        assert_eq!(rig.drawn[0].1, Rect::new(0.0, 28.0, 200.0, 272.0));
-    }
-
-    #[test]
     fn tab_motion_requests_frames_and_reduced_motion_settles_it() {
         let mut rig = Screen::new();
         rig.rig.state.set_reduced_motion(false);

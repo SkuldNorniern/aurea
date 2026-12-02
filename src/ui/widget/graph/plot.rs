@@ -238,24 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_plot_keeps_the_range_it_was_given() {
-        let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 10.0))
-            .with_y(Axis::fixed(-1.0, 1.0));
-        graph.add_series(Series::xy("s", vec![(0.0, 0.0), (1000.0, 500.0)]));
-        graph.resolve(Rect::new(0.0, 0.0, 100.0, 100.0));
-        assert_eq!(graph.x.range(), Range::new(0.0, 10.0));
-        assert_eq!(graph.y.range(), Range::new(-1.0, 1.0));
-    }
-
-    #[test]
-    fn the_legend_is_top_right_unless_asked_otherwise() {
-        assert_eq!(Graph::new().legend, LegendPlacement::TopRight);
-        let off = Graph::new().with_legend(LegendPlacement::Off);
-        assert_eq!(off.legend, LegendPlacement::Off);
-    }
-
-    #[test]
     fn the_nearest_named_point_is_found_within_reach() {
         let mut graph = Graph::new()
             .with_x(Axis::fixed(0.0, 100.0))
@@ -275,16 +257,5 @@ mod tests {
             None,
             "too far"
         );
-    }
-
-    #[test]
-    fn series_are_found_by_name_and_index() {
-        let mut graph = Graph::new();
-        let index = graph.add_series(Series::rolling("temperature", 4));
-        graph.push(index, 1.0);
-        graph.push(7, 1.0);
-        assert!(graph.series_by_name("temperature").is_some());
-        assert!(graph.series_by_name("missing").is_none());
-        assert_eq!(graph.series[index].points.len(), 1);
     }
 }

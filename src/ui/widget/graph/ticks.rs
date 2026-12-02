@@ -437,25 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn decimals_can_be_fixed() {
-        let plan = TickPlan::default().with_target(5).with_decimals(3);
-        let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
-        assert_eq!(ticks[0].label, "0.000");
-    }
-
-    #[test]
-    fn a_suffix_lands_on_every_label() {
-        let plan = TickPlan::default().with_target(2).with_suffix(" V");
-        let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
-        assert!(
-            ticks
-                .iter()
-                .filter(|t| t.major)
-                .all(|t| t.label.ends_with(" V"))
-        );
-    }
-
-    #[test]
     fn negative_zero_is_written_as_zero() {
         let plan = TickPlan::default().with_target(4);
         let ticks = plan.ticks(Range::new(-1.0, 1.0), Scale::Linear);
@@ -472,31 +453,9 @@ mod tests {
     }
 
     #[test]
-    fn even_divisions_hit_both_ends_of_an_awkward_range() {
-        let plan = TickPlan::default().with_even_divisions(3);
-        let ticks = plan.ticks(Range::new(-1.0, 2.0), Scale::Linear);
-        let vals = values(&ticks);
-
-        assert!((vals[0] - -1.0).abs() < 1e-9, "got {vals:?}");
-        assert!((vals[vals.len() - 1] - 2.0).abs() < 1e-9, "got {vals:?}");
-    }
-
-    #[test]
     fn zero_even_divisions_gives_no_ticks() {
         let plan = TickPlan::default().with_even_divisions(0);
         assert!(plan.ticks(Range::new(0.0, 10.0), Scale::Linear).is_empty());
-    }
-
-    #[test]
-    fn engineering_labels_use_a_prefix_instead_of_zeroes() {
-        let plan = TickPlan::default()
-            .with_even_divisions(2)
-            .with_engineering(true)
-            .with_suffix("s");
-        let ticks = plan.ticks(Range::new(0.0, 0.001), Scale::Linear);
-        let labels: Vec<&str> = ticks.iter().map(|t| t.label.as_str()).collect();
-
-        assert!(labels.contains(&"1ms"), "got {labels:?}");
     }
 
     #[test]

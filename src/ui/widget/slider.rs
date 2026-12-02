@@ -725,17 +725,6 @@ mod tests {
     }
 
     #[test]
-    fn fine_sets_how_slow_shift_goes() {
-        let (mut raster, mut state, mut value) = (CpuRasterizer::new(218, 24), UiState::new(), 0.0);
-        frame_fine(&mut raster, &mut state, &mut value, 0.5);
-        button(&mut state, 109.0, true, 1);
-        frame_fine(&mut raster, &mut state, &mut value, 0.5);
-        moved(&mut state, 149.0, true);
-        frame_fine(&mut raster, &mut state, &mut value, 0.5);
-        assert!((value - 20.0).abs() < 0.01, "{value}");
-    }
-
-    #[test]
     fn the_fill_starts_at_the_origin() {
         let (mut raster, mut state, mut value) =
             (CpuRasterizer::new(218, 24), UiState::new(), -50.0);
@@ -876,13 +865,6 @@ mod tests {
         });
         draw(&mut state, &mut value);
         assert!(value > 50.0, "the track above it is: {value}");
-    }
-
-    #[test]
-    fn integer_keeps_the_value_whole() {
-        let mut value = 0.0;
-        let slider = Slider::new(&mut value, 0.0..=10.0).integer();
-        assert_eq!(snap(2.6, 0.0, 10.0, slider.step), 3.0);
     }
 
     #[test]

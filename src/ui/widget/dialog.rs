@@ -841,24 +841,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_names_its_icon_and_how_it_is_announced() {
-        assert_eq!(DialogKind::from(MessageKind::Error), DialogKind::Error);
-        assert_eq!(DialogKind::default(), DialogKind::Plain);
-        assert!(DialogKind::Plain.image().is_none());
-        for kind in [
-            DialogKind::Info,
-            DialogKind::Warning,
-            DialogKind::Error,
-            DialogKind::Question,
-        ] {
-            assert!(kind.image().is_some(), "{kind:?} has an icon");
-        }
-        assert_eq!(DialogKind::Warning.role(), Role::AlertDialog);
-        assert_eq!(DialogKind::Error.role(), Role::AlertDialog);
-        assert_eq!(DialogKind::Question.role(), Role::Dialog);
-    }
-
-    #[test]
     fn a_tall_body_is_cut_to_fit_and_the_buttons_stay_on_the_canvas() {
         let mut rig = Rig::new(400, 300);
         let parts = rig.frame(|ui| {

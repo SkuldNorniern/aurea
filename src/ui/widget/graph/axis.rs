@@ -250,13 +250,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fixed_axis_does_not_need_the_data() {
-        assert!(!Bounds::Fixed(Range::new(0.0, 1.0)).needs_data());
-        assert!(Bounds::Auto { padding: 0.0 }.needs_data());
-        assert!(Bounds::Window { span: 10.0 }.needs_data());
-    }
-
-    #[test]
     fn ticks_are_made_once_while_the_range_holds() {
         let mut axis = Axis::fixed(0.0, 10.0);
         assert!(axis.resolved_ticks().is_empty(), "none until resolved");

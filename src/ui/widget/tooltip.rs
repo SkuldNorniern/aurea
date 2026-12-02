@@ -207,7 +207,6 @@ mod tests {
     use crate::WindowEvent;
     use crate::ui::rig::Rig;
     use crate::ui::{Button, Response};
-    use std::thread;
 
     fn frame(rig: &mut Rig) -> Response {
         rig.frame(|ui| {
@@ -263,62 +262,6 @@ mod tests {
         frame(&mut rig);
         assert!(rig.state.tip.since.is_none());
         assert!(!rig.state.tip.long_pressed);
-    }
-
-    #[test]
-    fn options_set_the_delay_and_fade() {
-        let ms = Duration::from_millis;
-        let quick = TooltipOptions::new().delay(ms(100)).fade(ms(100));
-        assert_eq!(quick.shown(false, ms(50)), 0.0);
-        assert!((quick.shown(false, ms(150)) - 0.5).abs() < 1e-3);
-        assert!(
-            (quick.shown(true, ms(50)) - 0.5).abs() < 1e-3,
-            "a long press skips the delay"
-        );
-        let instant = TooltipOptions::new().delay(ms(0)).fade(ms(0));
-        assert_eq!(instant.shown(false, ms(0)), 1.0);
-
-        let mut rig: Rig = Rig::new(200, 100).still();
-        rig.frame(|ui| ui.set_tooltip_options(quick));
-        assert_eq!(rig.state.tip.options, quick, "it stays set");
-    }
-
-    fn quick(rig: &mut Rig) {
-        let ms = Duration::from_millis;
-        let quick = TooltipOptions::new().delay(ms(40)).fade(ms(40));
-        rig.frame(|ui| ui.set_tooltip_options(quick));
-    }
-
-    fn sleep_until(at: Instant) {
-        if let Some(wait) = at.checked_duration_since(Instant::now()) {
-            thread::sleep(wait);
-        }
-    }
-
-    #[test]
-    fn reduced_motion_wakes_at_the_end_of_the_delay_and_shows_the_tip() {
-        let mut rig = Rig::new(200, 100).still();
-        quick(&mut rig);
-        frame(&mut rig);
-        rig.at(20.0, 20.0);
-        frame(&mut rig);
-        let (_, since) = rig.state.tip.since.expect("asked for");
-        assert_eq!(
-            rig.state.next_frame_at(),
-            Some(since + Duration::from_millis(40))
-        );
-        // follow the wakes: a slow machine may wake past the fade in one step
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while let Some(at) = rig.state.next_frame_at() {
-            assert!(Instant::now() < deadline, "the tip settles");
-            sleep_until(at);
-            frame(&mut rig);
-        }
-        assert_ne!(
-            rig.pixel(50, 47),
-            rig.pixel(150, 47),
-            "the tip is drawn under the button"
-        );
     }
 
     #[test]

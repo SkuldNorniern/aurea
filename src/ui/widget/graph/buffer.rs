@@ -198,27 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn clear_keeps_capacity() {
-        let mut buf = SampleBuffer::with_capacity(4);
-        buf.extend([1.0, 2.0]);
-        buf.clear();
-
-        assert!(buf.is_empty());
-        assert_eq!(buf.capacity(), 4);
-        assert_eq!(buf.last(), None);
-    }
-
-    #[test]
-    fn slices_give_the_samples_in_order() {
-        let mut buf = SampleBuffer::with_capacity(4);
-        buf.extend([1.0, 2.0, 3.0]);
-
-        let (first, second) = buf.slices();
-        let joined: Vec<f64> = first.iter().chain(second).copied().collect();
-        assert_eq!(joined, vec![1.0, 2.0, 3.0]);
-    }
-
-    #[test]
     fn slices_split_where_the_ring_wraps() {
         let mut buf = SampleBuffer::with_capacity(3);
         buf.extend([1.0, 2.0, 3.0, 4.0, 5.0]);

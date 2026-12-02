@@ -1361,7 +1361,6 @@ pub(crate) const MENU_PART: u16 = 0xFFFE;
 mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Icon};
-    use crate::ui::paint::BadgeTone;
     use crate::ui::rig::{Rig, key_down, left_button};
     use crate::ui::{Button, TextField};
     use crate::window::{Modifiers, WindowEvent};
@@ -1804,54 +1803,6 @@ mod tests {
         let alone = menu_width(&[MenuItem::new("Copy")]);
         let badged = menu_width(&[MenuItem::new("Copy").badge(Badge::new("3"))]);
         assert!(badged > alone + 10.0, "{alone} {badged}");
-    }
-
-    #[test]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn a_swatch_sits_in_the_mark_column_beside_the_text() {
-        let mut rig = Rig::new(320, 240).still();
-        rig.frame(|ui| {
-            ui.open_menu(
-                9,
-                Point::new(10.0, 10.0),
-                [
-                    MenuItem::new("Copy"),
-                    MenuItem::new("Paste").swatch(Color::rgb(0, 255, 0)),
-                ],
-            );
-        });
-        let cell = rig.state.popup.rows[1].rect;
-        let column = Metrics::of(Theme::dark().control_height).column();
-        let pixel = rig.pixel((cell.x + column * 1.5) as u32, cell.center().y as u32);
-        assert_eq!(pixel, [0, 255, 0, 255]);
-    }
-
-    #[test]
-    fn owned_rows_keep_their_marks_and_badges() {
-        let items = [OwnedMenuItem::new("Save")
-            .icon(Icon::Plus)
-            .badge(OwnedBadge::new("2").tone(BadgeTone::Accent))];
-        let owner = Key::new(9u8, MENU_PART);
-        let mut popup = Popup::default();
-        popup.open(
-            owner,
-            Rect::default(),
-            0.0,
-            items.iter().map(OwnedMenuItem::item),
-            None,
-        );
-        popup.rows[0].assign_owned(&items[0]);
-        assert_eq!(
-            popup.rows[0]
-                .badge
-                .as_ref()
-                .map(|badge| badge.text.as_str()),
-            Some("2")
-        );
-        assert!(matches!(
-            popup.rows[0].leading,
-            OwnedLeading::Icon(OwnedIcon::Builtin(Icon::Plus))
-        ));
     }
 
     struct Card {

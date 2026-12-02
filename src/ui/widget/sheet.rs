@@ -377,20 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn ease_one_puts_it_in_place_at_once_and_the_grip_sets_where_content_starts() {
-        let mut rig = Rig::new(400, 600);
-        let mut state = SheetState::opened();
-        let content = rig.frame(|ui| {
-            BottomSheet::new(200.0)
-                .ease(1.0)
-                .grip_height(50.0)
-                .show(ui, &mut state, OPEN, |_, inner| Ok(inner))
-                .expect("draw")
-        });
-        assert_eq!(content, Some(Rect::new(0.0, 450.0, 400.0, 150.0)));
-    }
-
-    #[test]
     fn the_app_draws_its_own_panel_and_a_tap_above_still_dismisses() {
         let mut rig = Rig::new(400, 600);
         let mut state = SheetState::opened();

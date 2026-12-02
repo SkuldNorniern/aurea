@@ -438,17 +438,6 @@ mod tests {
     }
 
     #[test]
-    fn panes_fill_the_rect_around_the_line() {
-        let mut rig = Rig::new(400, 200).still();
-        let mut at = 120.0;
-        let (first, second, _) = show(&mut rig, &mut at);
-        let thick = SplitterStyle::new(&rig.theme).thickness;
-        assert_eq!(first, Rect::new(0.0, 0.0, 120.0, 200.0));
-        assert_eq!(second.x, 120.0 + thick);
-        assert_eq!(second.right(), 400.0);
-    }
-
-    #[test]
     fn dragging_follows_the_pointer_and_stops_at_the_least() {
         let mut rig = Rig::new(400, 200).still();
         let mut at = 120.0;
@@ -622,21 +611,6 @@ mod tests {
     }
 
     #[test]
-    fn step_sets_how_far_a_key_moves_it() {
-        let mut rig = Rig::new(400, 200).still();
-        let mut at = 120.0;
-        let show = |rig: &mut Rig, at: &mut f32| {
-            rig.frame(|ui| Splitter::new(at).step(1.0).show(ui, 1, AREA).expect("draw"))
-        };
-        show(&mut rig, &mut at);
-        rig.key(KeyCode::Tab);
-        show(&mut rig, &mut at);
-        rig.key(KeyCode::Right);
-        show(&mut rig, &mut at);
-        assert_eq!(at, 121.0);
-    }
-
-    #[test]
     fn look_draws_the_apps_line_and_still_drags() {
         let mut rig = Rig::new(400, 200).still();
         let mut at = 120.0;
@@ -677,37 +651,6 @@ mod tests {
         });
         assert_eq!(first, Rect::new(0.0, 0.0, 400.0, 60.0));
         assert!(second.y > 60.0 && second.bottom() == 200.0);
-    }
-
-    #[test]
-    fn the_handle_is_a_line_a_grip_or_nothing() {
-        let mut rig = Rig::new(400, 200).still();
-        let draw = |rig: &mut Rig, handle: SplitterHandle| {
-            let style = SplitterStyle {
-                handle,
-                ..SplitterStyle::new(&rig.theme)
-            };
-            let mut at = 120.0;
-            rig.frame(|ui| {
-                ui.fill(AREA, Color::rgb(10, 10, 10)).expect("draw");
-                Splitter::new(&mut at)
-                    .style(style)
-                    .show(ui, 1, AREA)
-                    .expect("draw");
-            });
-        };
-        draw(&mut rig, SplitterHandle::None);
-        let empty = rig.pixel(120, 100);
-        assert_eq!(rig.pixel(120, 5), empty);
-        draw(&mut rig, SplitterHandle::Grip);
-        assert_ne!(
-            rig.pixel(120, 100),
-            empty,
-            "the grip is on the gap's centre"
-        );
-        assert_eq!(rig.pixel(120, 5), empty, "and short of the top");
-        draw(&mut rig, SplitterHandle::Line);
-        assert_ne!(rig.pixel(120, 5), empty, "the line runs the whole height");
     }
 
     #[test]

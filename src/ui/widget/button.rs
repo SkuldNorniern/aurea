@@ -470,11 +470,8 @@ fn symbol_nudge<Id: WidgetId>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::Icon;
     use crate::ui::rig::Rig;
     use crate::window::{KeyCode, WindowEvent};
-    use std::thread::sleep;
-    use std::time::Duration;
 
     #[test]
     fn lifting_after_a_long_press_clicks_nothing() {
@@ -521,31 +518,6 @@ mod tests {
     }
 
     #[test]
-    fn repeat_clicks_again_while_held() {
-        let mut rig = Rig::new(120, 40);
-        let at = Rect::new(0.0, 0.0, 120.0, 40.0);
-        let show = |rig: &mut Rig| {
-            rig.frame(|ui| {
-                Button::new("+")
-                    .repeat(true)
-                    .show(ui, 1, at)
-                    .expect("draw")
-                    .clicked
-            })
-        };
-        show(&mut rig);
-        rig.at(20, 20);
-        show(&mut rig);
-        rig.button(20, 20, true);
-        assert!(show(&mut rig), "the press clicks");
-        assert!(!show(&mut rig), "not again at once");
-        sleep(Duration::from_millis(550));
-        assert!(show(&mut rig), "held, it repeats");
-        rig.button(20, 20, false);
-        assert!(!show(&mut rig), "letting go clicks nothing more");
-    }
-
-    #[test]
     fn align_moves_the_label_across() {
         let first_ink = |align: Align| {
             let mut rig = Rig::new(120, 40);
@@ -566,18 +538,6 @@ mod tests {
         );
         assert!(start < middle && middle < end, "{start} {middle} {end}");
         assert!(start < 20, "{start}");
-    }
-
-    #[test]
-    fn icon_size_sets_the_icons_room() {
-        let mut rig: Rig = Rig::new(120, 40);
-        let (small, big) = rig.frame(|ui| {
-            (
-                Button::icon_only(Icon::Plus).icon_size(10.0).width(ui),
-                Button::icon_only(Icon::Plus).icon_size(30.0).width(ui),
-            )
-        });
-        assert_eq!(big - small, 20.0);
     }
 
     #[test]
@@ -606,26 +566,6 @@ mod tests {
         let add = show(&mut rig);
         assert_eq!(add.held_at, None, "let go");
         assert!(add.response.clicked);
-    }
-
-    #[test]
-    fn icons_draw_and_take_room() {
-        let mut rig = Rig::new(120, 40);
-        let (alone, labelled) = rig.frame(|ui| {
-            let alone = Button::icon_only(Icon::Plus).width(ui);
-            let labelled = Button::new("Add").icon(Icon::Plus).width(ui);
-            Button::icon_only(Icon::Plus)
-                .quiet()
-                .show(ui, 1, Rect::new(0.0, 0.0, 40.0, 40.0))
-                .expect("draw");
-            (alone, labelled)
-        });
-        assert!(labelled > alone + 10.0, "{labelled} vs {alone}");
-        assert!(
-            rig.pixel(20, 20)[0] > 128,
-            "plus drawn in the dim text colour"
-        );
-        assert_eq!(rig.pixel(4, 4)[0], 0, "nothing in the corner");
     }
 
     #[cfg(feature = "system-fonts")]

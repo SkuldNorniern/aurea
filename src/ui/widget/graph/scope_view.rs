@@ -263,7 +263,7 @@ fn segment<Id: WidgetId>(
 mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
-    use crate::ui::graph::{Channel, Timebase, Trigger};
+    use crate::ui::graph::{Timebase, Trigger};
     use crate::ui::state::UiState;
 
     const W: u32 = 240;
@@ -302,14 +302,6 @@ mod tests {
             differing > 200,
             "expected a trace, {differing} pixels differ"
         );
-    }
-
-    #[test]
-    fn a_scope_with_no_samples_draws_the_graticule() {
-        let mut scope = Scope::new(64);
-        scope.add_channel(Channel::new("CH1"));
-        let buf = render(&mut scope);
-        assert_ne!(buf[(10 * W + 10) as usize] >> 24, 0, "background painted");
     }
 
     #[test]

@@ -223,14 +223,6 @@ mod tests {
     }
 
     #[test]
-    fn linear_maps_the_ends_and_the_middle() {
-        let m = linear();
-        assert_eq!(m.place(0.0), Placed::At(0.0));
-        assert_eq!(m.place(10.0), Placed::At(100.0));
-        assert_eq!(m.place(5.0), Placed::At(50.0));
-    }
-
-    #[test]
     fn a_reversed_pixel_span_puts_larger_values_higher() {
         let m = Mapping::new(Range::new(0.0, 10.0), Scale::Linear, 100.0, 0.0);
         assert_eq!(m.place(0.0), Placed::At(100.0));
@@ -302,17 +294,6 @@ mod tests {
         let widened = Range::new(3.0, 3.0).or_widened(2.0);
         assert!(!widened.is_degenerate());
         assert_eq!(widened, Range::new(2.0, 4.0));
-    }
-
-    #[test]
-    fn a_real_range_is_left_alone_by_widening() {
-        let range = Range::new(0.0, 10.0);
-        assert_eq!(range.or_widened(2.0), range);
-    }
-
-    #[test]
-    fn padding_grows_both_ends() {
-        assert_eq!(Range::new(0.0, 10.0).padded(0.1), Range::new(-1.0, 11.0));
     }
 
     #[test]

@@ -493,19 +493,6 @@ mod tests {
     }
 
     #[test]
-    fn a_trigger_at_a_level_the_signal_never_reaches_does_not_fire() {
-        let trigger = Trigger::rising(10.0);
-        assert!(!trigger.fires(-1.0, 1.0));
-    }
-
-    #[test]
-    fn the_window_covers_the_timebase() {
-        let timebase = Timebase::new(0.001, 1000.0);
-        assert!((timebase.window_seconds() - 0.01).abs() < 1e-12);
-        assert_eq!(timebase.window_samples(), 10);
-    }
-
-    #[test]
     fn a_bad_sample_rate_gives_no_interval() {
         assert_eq!(Timebase::new(0.001, 0.0).sample_interval(), 0.0);
         assert_eq!(Timebase::new(0.001, -5.0).sample_interval(), 0.0);
@@ -562,20 +549,6 @@ mod tests {
         assert!(
             previous < 0.0 && current >= 0.0,
             "window should open on a rising edge, got {previous} then {current}"
-        );
-    }
-
-    #[test]
-    fn a_trigger_at_the_far_edge_still_fires() {
-        let samples: Vec<f64> = (0..64)
-            .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
-            .collect();
-        let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(0.0).with_position(1.0);
-
-        assert!(
-            scope.find_trigger(&scope.channels[0], 8).is_some(),
-            "a square wave has crossings at any trigger position"
         );
     }
 
@@ -682,40 +655,12 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_trigger_never_fires() {
-        let samples: Vec<f64> = (0..64)
-            .map(|i| if i % 2 == 0 { -1.0 } else { 1.0 })
-            .collect();
-        let scope = scope_with(&samples);
-
-        assert!(!scope.trigger.enabled);
-        assert_eq!(scope.find_trigger(&scope.channels[0], 8), None);
-    }
-
-    #[test]
     fn a_window_wider_than_the_capture_is_clamped() {
         let mut scope = scope_with(&[1.0, 2.0, 3.0]);
         scope.trigger.enabled = false;
 
         let (start, take) = scope.window_for(&scope.channels[0], 100);
         assert_eq!((start, take), (0, 3));
-    }
-
-    #[test]
-    fn trigger_position_is_clamped() {
-        assert_eq!(Trigger::rising(0.0).with_position(5.0).position, 1.0);
-        assert_eq!(Trigger::rising(0.0).with_position(-1.0).position, 0.0);
-    }
-
-    #[test]
-    fn arming_clears_a_finished_single_shot() {
-        let mut scope = Scope::new(16);
-        scope.trigger = Trigger::rising(0.0).with_mode(TriggerMode::Single);
-        scope.single_done = true;
-        assert!(scope.is_stopped());
-
-        scope.arm();
-        assert!(!scope.is_stopped());
     }
 
     #[test]

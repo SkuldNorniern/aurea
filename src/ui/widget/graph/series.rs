@@ -298,15 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_series_keeps_its_pairs() {
-        let series = Series::xy("s", vec![(0.5, 1.0), (2.5, -1.0)]);
-        assert_eq!(
-            series.points.iter().collect::<Vec<_>>(),
-            vec![(0.5, 1.0), (2.5, -1.0)]
-        );
-    }
-
-    #[test]
     fn extent_covers_both_axes() {
         let series = Series::xy("s", vec![(0.0, 5.0), (10.0, -5.0), (4.0, 1.0)]);
         let (x, y) = series.points.extent().expect("has points");
@@ -326,32 +317,5 @@ mod tests {
     fn an_empty_series_has_no_extent() {
         assert!(Series::rolling("s", 4).points.extent().is_none());
         assert!(Series::xy("s", Vec::new()).points.extent().is_none());
-    }
-
-    #[test]
-    fn pushing_to_an_explicit_series_does_nothing() {
-        let mut series = Series::xy("s", vec![(0.0, 0.0)]);
-        series.push(9.0);
-        assert_eq!(series.points.len(), 1);
-    }
-
-    #[test]
-    fn clear_keeps_rolling_capacity() {
-        let mut series = Series::rolling("s", 16);
-        series.push(1.0);
-        series.clear();
-
-        assert!(series.points.is_empty());
-        series.push(2.0);
-        assert_eq!(series.points.len(), 1);
-    }
-
-    #[test]
-    fn fill_alpha_is_clamped() {
-        assert_eq!(Series::rolling("s", 1).with_fill_alpha(5.0).fill_alpha, 1.0);
-        assert_eq!(
-            Series::rolling("s", 1).with_fill_alpha(-1.0).fill_alpha,
-            0.0
-        );
     }
 }

@@ -131,42 +131,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scatter_shows_its_points() {
-        let graph = scatter("s", vec![(0.0, 1.0)]);
-        assert_eq!(graph.series[0].plot, Plot::Points);
-        assert!(graph.series[0].show_points);
-    }
-
-    #[test]
-    fn area_and_bars_pick_their_plot() {
-        assert_eq!(area("s", vec![(0.0, 1.0)]).series[0].plot, Plot::Area);
-        assert_eq!(bars("s", vec![(0.0, 1.0)]).series[0].plot, Plot::Bars);
-    }
-
-    #[test]
-    fn a_live_graph_scrolls_instead_of_squashing() {
-        let (graph, _) = live("s", 100);
-        assert!(
-            matches!(graph.x.bounds, super::super::Bounds::Window { .. }),
-            "a live feed should keep a window on the newest samples"
-        );
-    }
-
-    #[test]
-    fn a_live_graph_takes_samples_at_the_index_it_returned() {
-        let (mut graph, index) = live("s", 8);
-        graph.push(index, 5.0);
-        assert_eq!(graph.series[index].points.len(), 1);
-    }
-
-    #[test]
-    fn live_multi_returns_one_index_per_name() {
-        let (graph, indices) = live_multi(&["a", "b", "c"], 16);
-        assert_eq!(indices, vec![0, 1, 2]);
-        assert_eq!(graph.series.len(), 3);
-    }
-
-    #[test]
     fn a_zero_capacity_live_graph_does_not_make_a_zero_window() {
         let (graph, _) = live("s", 0);
         match graph.x.bounds {

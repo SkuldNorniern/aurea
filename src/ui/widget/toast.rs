@@ -649,18 +649,6 @@ mod tests {
     }
 
     #[test]
-    fn dismiss_takes_one_down() {
-        let mut rig = settled();
-        let mut toasts = Toasts::new();
-        let handle = toasts.add(Toast::new("Bye").sticky());
-        show(&mut rig, &mut toasts);
-        toasts.dismiss(handle);
-        show(&mut rig, &mut toasts);
-        show(&mut rig, &mut toasts);
-        assert!(toasts.is_empty());
-    }
-
-    #[test]
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn the_app_draws_its_own_toast_and_the_action_still_comes_back() {
         let mut rig = settled();

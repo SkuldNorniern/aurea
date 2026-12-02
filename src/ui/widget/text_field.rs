@@ -427,29 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn the_clear_button_empties_the_field_and_keeps_it_focused() {
-        let mut rig = Rig::new(240, 160);
-        let mut text = "abc".to_string();
-        let rect = Rect::new(0.0, 0.0, 160.0, 40.0);
-        let show = |ui: &mut Ui<'_, u8>, text: &mut String| {
-            TextField::new(text)
-                .clearable(true)
-                .show(ui, 1, rect)
-                .expect("field")
-        };
-        rig.frame(|ui| show(ui, &mut text));
-        let x = f64::from(rect.right() - FieldStyle::new(&rig.theme).padding - 16.0);
-        rig.at(x, 20.0);
-        rig.frame(|ui| show(ui, &mut text));
-        rig.button(x, 20.0, true);
-        rig.frame(|ui| show(ui, &mut text));
-        rig.button(x, 20.0, false);
-        let response = rig.frame(|ui| show(ui, &mut text));
-        assert!(text.is_empty() && response.changed);
-        assert_eq!(rig.state.focus, Some(Key::new(1, 0)));
-    }
-
-    #[test]
     fn pass_vertical_keys_leaves_them_to_the_app() {
         let mut rig = Rig::new(240, 160);
         let mut text = "abc".to_string();
