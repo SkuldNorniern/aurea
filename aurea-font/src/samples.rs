@@ -11,6 +11,7 @@ use std::vec::Vec;
 pub(crate) const TUFFY: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.ttf");
 /// Tuffy's Latin-1 glyphs drawn into CFF by fontTools, so every machine has a CFF font.
 const TUFFY_CFF: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.otf");
+pub(crate) const SANS: &[u8] = include_bytes!("../../aurea-render/fonts/SerenSans.ttf");
 
 /// Where systems keep installed fonts, for all users and for this one.
 fn font_folders() -> Vec<PathBuf> {
@@ -72,6 +73,7 @@ pub(crate) fn all() -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::from([
         ("Tuffy".to_string(), TUFFY.to_vec()),
         ("Tuffy CFF".to_string(), TUFFY_CFF.to_vec()),
+        ("Seren Sans".to_string(), SANS.to_vec()),
     ]);
     out.extend(
         paths
