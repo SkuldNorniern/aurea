@@ -1,6 +1,6 @@
 //! iOS: the app's UI filling the screen, drawn on the GPU with the `zengpu` feature and on the CPU
-//! otherwise, or when the GPU cannot start. Touches come in as the
-//! mouse, two-finger scrolls, pinches and twists as the wheel, [`WindowEvent::Magnify`] and [`WindowEvent::Rotate`]; see
+//! otherwise, or when the GPU cannot start. Touches come in as the mouse, two-finger scrolls,
+//! pinches and twists as the wheel, [`WindowEvent::Magnify`] and [`WindowEvent::Rotate`]; see
 //! `crate::input::touch`.
 
 mod documents;
@@ -136,13 +136,13 @@ static WAKE: AtomicBool = AtomicBool::new(false);
 
 static CANVAS: LazyLock<CanvasId> = LazyLock::new(|| register_host_canvas(request_frame));
 
-/// Hears what the user does, before the UI does.
+/// Hears the events the host feeds the app.
 type Listener = Box<dyn FnMut(&WindowEvent)>;
 
 thread_local! {
+    static POINTER_PENCIL: Cell<bool> = const { Cell::new(false) };
     /// The screen's scale and safe area as of the last frame, apart from `HOST` so the app can read
     /// them while it draws.
-    static POINTER_PENCIL: Cell<bool> = const { Cell::new(false) };
     static SCREEN: Cell<(f32, [f32; 4])> = const { Cell::new((1.0, [0.0; 4])) };
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
     static NEXT_THEME: RefCell<Option<Theme>> = const { RefCell::new(None) };
@@ -201,10 +201,9 @@ pub fn run<R: Into<FrameAsk>>(
 
 /// Calls `listener` with each touch, as mouse events, and each Apple Pencil sample, as
 /// [`WindowEvent::Pen`] with pressure and tilt, the way a desktop window reports a pen, with the
-/// samples iOS predicts ahead of it as [`WindowEvent::PenPredicted`]. It also
-/// hears the app's lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save
-/// there; iOS may stop the app after), and [`WindowEvent::MemoryWarning`]. The next frame is drawn
-/// after each.
+/// samples iOS predicts ahead of it as [`WindowEvent::PenPredicted`]. It also hears the app's
+/// lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save there; iOS may
+/// stop the app after), and [`WindowEvent::MemoryWarning`].
 /// Every listener added hears every event, in the order they were added.
 pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
     LISTENERS.with_borrow_mut(|all| all.push(Box::new(listener)));

@@ -92,7 +92,8 @@ fn shown_or_drop(shown: c_int, ctx: *mut c_void) -> AureaResult<()> {
     Err(AureaError::ElementOperationFailed)
 }
 
-/// Entries, each ended by a NUL, then an empty one.
+/// Entries, each ended by a NUL, then an empty one. Empty entries and those holding a NUL are
+/// left out.
 pub(super) fn nul_list<'a>(entries: impl Iterator<Item = &'a [u8]>) -> Vec<c_char> {
     let mut list = Vec::new();
     for entry in entries.filter(|e| !e.is_empty() && !e.contains(&0)) {

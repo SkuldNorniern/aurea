@@ -41,7 +41,7 @@ impl Log for Logcat {
     fn flush(&self) {}
 }
 
-/// Sends `log` output to logcat, unless the app set a logger already.
+/// Sends `log` output at info and up to logcat, unless the app set a logger already.
 pub(super) fn install() {
     if set_logger(&LOGCAT).is_ok() {
         set_max_level(LevelFilter::Info);

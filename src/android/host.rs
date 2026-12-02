@@ -86,7 +86,7 @@ pub(super) static POINTER_PENCIL: AtomicBool = AtomicBool::new(false);
 struct Gpu {
     context: Option<Arc<ZenGpuContext>>,
     renderer: Option<ZenGpuRenderer>,
-    /// The device could not be opened; frames stay on the CPU.
+    /// A GPU step failed; frames stay on the CPU from then on.
     failed: bool,
 }
 
@@ -251,7 +251,8 @@ pub(super) fn pen_tap() {
     }
 }
 
-/// Android's `TRIM_MEMORY_RUNNING_LOW`. Every later level is the app in the background or worse.
+/// Android's `TRIM_MEMORY_RUNNING_LOW`, the first level that asks for trimming. Lower ones are
+/// ignored.
 const TRIM_MEMORY_RUNNING_LOW: i32 = 10;
 
 /// Frees caches and tells the app, as [`WindowEvent::MemoryWarning`], once Android reports memory
@@ -372,8 +373,7 @@ pub(super) fn surface_destroyed() {
     });
 }
 
-/// The back gesture or button. An open popup closes first, as Escape does, then the app's handler
-/// from `on_back` gets it; true when something took it.
+/// Feeds [`WindowEvent::OpenRequested`] to the UI and the app's listeners.
 pub(super) fn open_requested() {
     feed(&[WindowEvent::OpenRequested]);
     super::request_frame();
@@ -387,6 +387,8 @@ pub(super) fn hard_keyboard(connected: bool) {
     }
 }
 
+/// The back gesture or button. An open popup closes first, as Escape does, then the app's handler
+/// from `on_back` gets it; true when something took it.
 pub(super) fn back() -> bool {
     let popup = HOST.with_borrow(|host| host.state.popup_open());
     if popup {
