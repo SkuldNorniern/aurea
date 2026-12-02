@@ -25,7 +25,8 @@ pub fn draw(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Draws the coverage `mask` at `origin` in `color`, blended with `mode`, inside `clip`.
+/// Draws the coverage `mask` in `color`, blended with `mode`, inside `clip`. The mask's top left
+/// goes at `origin`, rounded to whole pixels. `bw` is the width of the buffer's rows.
 pub fn draw_blended(
     mask: &GlyphMask,
     origin: Point,

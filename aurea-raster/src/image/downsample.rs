@@ -86,7 +86,8 @@ impl Weights {
     }
 }
 
-/// Averages `src` (RGBA8, `sw` by `sh`) down to `dw` by `dh` with alpha weighting.
+/// Averages `src` (RGBA8, `sw` by `sh`) down to `dw` by `dh` with alpha weighting. Returns the
+/// `dw` by `dh` RGBA8 bytes. [`Image::downsampled`](super::Image::downsampled) wraps this.
 pub fn area_downsample(
     src: &[u8],
     (sw, sh): (u32, u32),

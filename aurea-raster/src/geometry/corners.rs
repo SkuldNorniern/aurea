@@ -6,8 +6,17 @@ use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
 /// A radius for each corner, and how smoothly each corner runs into its edges.
 ///
-/// `smoothing` 0 is a circular corner; above that the curve starts further along the edge and
-/// eases in, as Apple's continuous corners do (about 0.6). The construction is Figma's.
+/// `smoothing` 0 is a circular corner. Higher values start the curve further along the edge
+/// and ease it in.
+///
+/// ```
+/// use aurea_raster::geometry::corners::Corners;
+///
+/// let round = Corners::new(12.0, 12.0, 0.0, 0.0);
+/// let smooth = Corners::all(12.0).smooth(0.6);
+/// assert_eq!(round.smoothing, 0.0);
+/// assert_eq!(smooth.smoothing, 0.6);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Corners {
     /// Top left radius.
@@ -146,7 +155,7 @@ impl Path {
         path
     }
 
-    /// Adds [`Path::rounded`]'s outline to this path.
+    /// Appends [`Path::rounded`]'s outline to this path.
     pub fn push_rounded(&mut self, rect: Rect, corners: Corners) {
         let limit = rect.width.min(rect.height).max(0.0) / 2.0;
         let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
@@ -185,8 +194,9 @@ impl Path {
 }
 
 impl Path {
-    /// The band `width` wide just inside [`Path::rounded`]'s outline, filled even-odd: fill a
-    /// gradient through it for a rim that changes along the edge.
+    /// The band `width` wide just inside [`Path::rounded`]'s outline, filled even-odd. Fill it
+    /// with a gradient for a rim that changes along the edge. `width` is kept to half the
+    /// shorter side.
     pub fn rounded_ring(rect: Rect, corners: Corners, width: f32) -> Self {
         let mut path = Self::rounded(rect, corners);
         let width = width.clamp(0.0, rect.width.min(rect.height) / 2.0);

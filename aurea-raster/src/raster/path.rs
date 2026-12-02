@@ -119,12 +119,12 @@ fn second_difference(a: Point, b: Point, c: Point) -> f32 {
     hypot(a.x - 2.0 * b.x + c.x, a.y - 2.0 * b.y + c.y)
 }
 
-/// Chords for the quadratic `p0, p1, p2`.
+/// How many straight pieces the quadratic `p0, p1, p2` is cut into when flattened.
 pub fn quad_steps(p0: Point, p1: Point, p2: Point) -> u16 {
     curve_steps(2.0, second_difference(p0, p1, p2))
 }
 
-/// Chords for the cubic `p0, p1, p2, p3`.
+/// How many straight pieces the cubic `p0, p1, p2, p3` is cut into when flattened.
 pub fn cubic_steps(p0: Point, p1: Point, p2: Point, p3: Point) -> u16 {
     let dd = second_difference(p0, p1, p2).max(second_difference(p1, p2, p3));
     curve_steps(3.0, dd)

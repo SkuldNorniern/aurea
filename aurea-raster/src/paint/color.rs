@@ -3,7 +3,15 @@ use core::fmt;
 use crate::math::{rem_euclid, round};
 use crate::numeric::f32_to_u8_clamped;
 
-/// Color representation in RGBA format.
+/// An 8-bit RGBA colour. Alpha is not premultiplied.
+///
+/// ```
+/// use aurea_raster::paint::color::Color;
+///
+/// let orange = Color::from_hex("#ff8000").unwrap();
+/// assert_eq!(orange, Color::rgb(255, 128, 0));
+/// assert_eq!(orange.with_alpha(128).hex().to_string(), "#ff800080");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
     /// Red channel.
@@ -17,12 +25,12 @@ pub struct Color {
 }
 
 impl Color {
-    /// Create a color from RGB values (alpha defaults to 255).
+    /// An opaque colour from `r`, `g` and `b`.
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b, a: 255 }
     }
 
-    /// Create a color from RGBA values.
+    /// A colour from `r`, `g`, `b` and `a`.
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
     }
@@ -37,7 +45,7 @@ impl Color {
         [self.r, self.g, self.b, self.a]
     }
 
-    /// Convert to f32 values in range [0.0, 1.0].
+    /// As `(r, g, b, a)` floats in `0.0..=1.0`.
     pub fn to_f32(self) -> (f32, f32, f32, f32) {
         (
             f32::from(self.r) / 255.0,
@@ -70,7 +78,7 @@ impl Color {
         }
     }
 
-    /// Hue, saturation and value, for a picker to move through.
+    /// Hue, saturation, value and alpha. Hue is in degrees, `0..360`.
     pub fn to_hsv(self) -> Hsv {
         let (r, g, b, a) = self.to_f32();
         let max = r.max(g).max(b);
@@ -88,7 +96,8 @@ impl Color {
         Hsv { h, s, v: max, a }
     }
 
-    /// `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional.
+    /// Reads `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional. Spaces around it are ignored.
+    /// `None` for anything else.
     pub fn from_hex(text: &str) -> Option<Self> {
         let digits = text.trim().strip_prefix('#').unwrap_or(text.trim());
         if !digits.is_ascii() {
@@ -107,8 +116,8 @@ impl Color {
         }
     }
 
-    /// Writes as `#rrggbb`, or `#rrggbbaa` when not opaque, without allocating until the caller
-    /// asks for a `String`.
+    /// Shows as `#rrggbb`, or `#rrggbbaa` when not opaque. Format it with `Display` or
+    /// `to_string`.
     pub fn hex(self) -> Hex {
         Hex(self)
     }

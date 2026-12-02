@@ -23,7 +23,8 @@ struct RectFillCtx<'a> {
     const_src: Option<ConstSrc>,
 }
 
-/// Sets the pixels of `rect` to `color`, inside `clip`.
+/// Sets the pixels under `rect` to packed `0xAARRGGBB` `color`, inside `clip`. No blending.
+/// Edges are snapped out to whole pixels.
 pub fn clear(rect: &Rect, color: u32, buf: &mut Band<'_>, bw: u32, clip: ClipBox) {
     if clip.is_empty() {
         return;
@@ -40,7 +41,9 @@ pub fn clear(rect: &Rect, color: u32, buf: &mut Band<'_>, bw: u32, clip: ClipBox
     }
 }
 
-/// Fills or strokes `rect` with `paint`, blended with `mode`, inside `clip`.
+/// Fills or strokes `rect` with `paint`, blended with `mode`, inside `clip`. A stroke is centred
+/// on the edges. Dashes, caps and joins are not drawn here: check
+/// [`Paint::needs_path_stroke`](crate::paint::Paint::needs_path_stroke) first.
 pub fn draw(
     rect: &Rect,
     paint: &Paint,

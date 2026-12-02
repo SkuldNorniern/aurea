@@ -14,7 +14,8 @@ const UNKNOWN: u8 = 0;
 const OPAQUE: u8 = 1;
 const TRANSLUCENT: u8 = 2;
 
-/// A downsample request that the source or target size, or the buffer, cannot satisfy.
+/// A downsample that failed. A size is 0 or the target is bigger than the source, the source
+/// data is shorter than its size, or the memory for the result could not be reserved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DownsampleError;
 
@@ -88,7 +89,17 @@ impl From<Arc<[u8]>> for Pixels {
     }
 }
 
-/// Image for rendering.
+/// An RGBA8 picture for drawing. Clones share the pixel bytes.
+///
+/// ```
+/// use aurea_raster::image::Image;
+///
+/// // a red pixel and a half-transparent blue one
+/// let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
+/// assert!(!image.is_opaque());
+/// let small = image.downsampled(1, 1).unwrap();
+/// assert_eq!((small.width, small.height), (1, 1));
+/// ```
 #[derive(Debug, Clone)]
 pub struct Image {
     /// Width in pixels.
@@ -101,13 +112,13 @@ pub struct Image {
 }
 
 impl Image {
-    /// An image of `width` by `height` RGBA8 pixels.
+    /// An image of `width` by `height` pixels from `data`. Four bytes a pixel, red, green,
+    /// blue, alpha, rows from the top.
     pub fn new(width: u32, height: u32, data: Vec<u8>) -> Self {
         Self::from_shared(width, height, data.into())
     }
 
-    /// An image of `width` by `height` RGBA8 pixels in a buffer that is already shared, so no
-    /// copy is made.
+    /// As [`Image::new`], with bytes that are already shared. No copy is made.
     pub fn from_shared(width: u32, height: u32, data: Arc<[u8]>) -> Self {
         Self {
             width,
@@ -141,9 +152,8 @@ impl Image {
         ))
     }
 
-    /// Says whether every pixel is at full alpha, for a maker that already knows (a tile from a
-    /// worker, say), so the first draw doesn't read the whole image to find out. A wrong `true`
-    /// hides what is drawn under the image's see-through pixels.
+    /// Records whether every pixel is at full alpha, so the first [`Image::is_opaque`] call skips
+    /// the scan. A wrong `true` hides what is drawn under the image's see-through pixels.
     #[must_use]
     pub fn with_opaque(self, opaque: bool) -> Self {
         self.data.record(opaque);
@@ -171,6 +181,8 @@ impl Image {
 }
 
 /// Subpixel (LCD/ClearType-style) text coverage mask.
+///
+/// Draw it with the functions in [`crate::raster::glyph`].
 #[derive(Debug, Clone)]
 pub struct GlyphMask {
     /// Width in device pixels.
@@ -183,7 +195,7 @@ pub struct GlyphMask {
 }
 
 impl GlyphMask {
-    /// Builds a mask and assigns it a fresh identity.
+    /// A mask of `width` by `height` pixels, with a new identity for caches.
     pub fn new(width: u32, height: u32, coverage: Arc<[u8]>) -> Self {
         Self {
             width,

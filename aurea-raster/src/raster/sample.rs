@@ -53,16 +53,17 @@ impl PremulCache {
     }
 }
 
-/// The pixels a draw may read: its source rect, clamped to the image, as inclusive pixel indices.
+/// The source pixels a draw may read: its source rect, clamped to the image. All four are
+/// inclusive pixel indices.
 #[derive(Clone, Copy)]
 pub struct Bounds {
-    /// Left edge, inclusive, in source pixels.
+    /// First column.
     pub x0: i32,
-    /// Top edge, inclusive, in source pixels.
+    /// First row.
     pub y0: i32,
-    /// Right edge, exclusive, in source pixels.
+    /// Last column.
     pub x1: i32,
-    /// Bottom edge, exclusive, in source pixels.
+    /// Last row.
     pub y1: i32,
 }
 
@@ -101,7 +102,8 @@ fn pack_average(c: [f32; 4], alpha: f32) -> u32 {
     0xFF00_0000 | (byte(c[0]) << 16) | (byte(c[1]) << 8) | byte(c[2])
 }
 
-/// Nearest texel, clamped to the source region.
+/// The texel nearest to `(u, v)`, clamped to the bounds `b`, packed as `0xAARRGGBB`. `alpha` is
+/// a `0..=1` factor on the result.
 pub fn nearest(image: &Image, b: Bounds, u: f32, v: f32, alpha: f32) -> u32 {
     if b.x0 > b.x1 || b.y0 > b.y1 {
         return 0;
@@ -214,7 +216,8 @@ fn blend_translucent(texels: [u32; 4], x: Taps, y: Taps, af: u32) -> u32 {
         | u32::from(channel(2))
 }
 
-/// `bilinear_taps` in integers, for one read: within 1 of the float one.
+/// Bilinear sample at `(u, v)` in integers, for one read. Each channel is within 1 of the float
+/// read.
 pub fn bilinear_fast(image: &Image, b: Bounds, u: f32, v: f32, alpha: f32) -> u32 {
     if b.x0 > b.x1 || b.y0 > b.y1 {
         return 0;
@@ -296,7 +299,8 @@ pub fn area_weights(
     xs.map(move |x| (x, ((x + 1) as f32).min(u1) - (x as f32).max(u0)))
 }
 
-/// The area-weighted average of the image over `[u0, u1) x [v0, v1)`.
+/// The area-weighted average of the image over `[u0, u1) x [v0, v1)`, packed as `0xAARRGGBB`.
+/// `alpha` is a `0..=1` factor on the result.
 pub fn area(
     image: &Image,
     b: Bounds,
@@ -447,7 +451,7 @@ impl Shrink {
     }
 }
 
-/// Area-averages the premultiplied pixels of a prepared copy for one destination pixel.
+/// [`area`] over premultiplied pixels from [`PremulCache::prepare`], `width` pixels to a row.
 pub fn area_prepared(
     pixels: &[[f32; 4]],
     width: u32,

@@ -31,7 +31,7 @@ pub struct StrokeStyle {
 }
 
 impl StrokeStyle {
-    /// The style for `paint`.
+    /// The style for `paint`. The half width is at least 0.05 pixels.
     pub fn of(paint: &Paint) -> Self {
         Self {
             half: (paint.stroke_width / 2.0).max(0.05),
@@ -48,7 +48,7 @@ impl StrokeStyle {
     }
 }
 
-/// The buffers a stroke builds in, kept from one stroke to the next.
+/// Work buffers for [`outline_path`], reused from one stroke to the next.
 #[derive(Default)]
 pub struct StrokeScratch {
     /// The points of every run, back to back.
@@ -79,8 +79,8 @@ struct Out<'a> {
     extended: &'a mut Vec<Point>,
 }
 
-/// Strokes `path` in `style` as one shape to fill with the non-zero rule, building it in
-/// `commands` and in the buffers of `scratch`.
+/// The outline of `path` stroked in `style`, as one path to fill with the non-zero rule.
+/// `commands` is a buffer to reuse, cleared first. `scratch` holds the work buffers.
 pub fn outline_path(
     path: &Path,
     style: &StrokeStyle,

@@ -1,7 +1,7 @@
 //! Float-to-integer conversions that clamp instead of wrapping.
 
 #[inline]
-/// Converts to `u8`, clamping to `0..=255`; NaN becomes 0.
+/// Converts to `u8`, clamping to `0..=255` and truncating the fraction. NaN becomes 0.
 pub fn f32_to_u8_clamped(v: f32) -> u8 {
     let v = if v.is_nan() { 0.0 } else { v.clamp(0.0, 255.0) };
     // SAFETY: v is clamped to u8::MIN..=u8::MAX (as f32) on the line above.
@@ -9,7 +9,7 @@ pub fn f32_to_u8_clamped(v: f32) -> u8 {
 }
 
 #[inline]
-/// Converts to `u32`, clamping to `0..=2^24`; NaN becomes 0.
+/// Converts to `u32`, clamping to `0..=2^24` and truncating the fraction. NaN becomes 0.
 pub fn f32_to_u32_clamped(v: f32) -> u32 {
     let v = if v.is_nan() {
         0.0
@@ -21,7 +21,7 @@ pub fn f32_to_u32_clamped(v: f32) -> u32 {
 }
 
 #[inline]
-/// Converts to `usize`, clamping to `0..=2^24`; NaN becomes 0.
+/// Converts to `usize`, clamping to `0..=2^24` and truncating the fraction. NaN becomes 0.
 pub fn f32_to_usize_clamped(v: f32) -> usize {
     let v = if v.is_nan() {
         0.0
@@ -33,7 +33,7 @@ pub fn f32_to_usize_clamped(v: f32) -> usize {
 }
 
 #[inline]
-/// Converts to `i32`, clamping to `±2^24`; NaN becomes 0.
+/// Converts to `i32`, clamping to `±2^24` and truncating the fraction. NaN becomes 0.
 pub fn f32_to_i32_clamped(v: f32) -> i32 {
     let v = if v.is_nan() {
         0.0

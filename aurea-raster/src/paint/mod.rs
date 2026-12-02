@@ -1,4 +1,6 @@
-//! Paint styles, dash patterns, blend modes and paints.
+//! Paint: what a draw uses for colour, fill or stroke, dashes and blend mode.
+//!
+//! Build a [`Paint`](crate::paint::Paint) with its setters, then hand it to a draw call.
 
 /// Colours and their hex and HSV forms.
 pub mod color;
@@ -45,21 +47,31 @@ pub enum LineJoin {
 pub struct Dash {
     lengths: [f32; Dash::MAX],
     count: u8,
-    /// How far into the pattern the stroke starts.
+    /// How far into the pattern the stroke starts, in the same units as the lengths.
     pub offset: f32,
-    /// Whether each subpath starts its pattern at `offset + start.x + start.y` rather than at
-    /// `offset`. See [`Dash::anchored`].
+    /// Starts each subpath's pattern at `offset` plus its first point's `x + y`. See
+    /// [`Dash::anchored`].
     pub anchored: bool,
-    /// Whether each edge starts the pattern afresh on a fixed screen grid. See
-    /// [`Dash::along_edges`].
+    /// Starts the pattern afresh on each edge on a fixed screen grid. See [`Dash::along_edges`].
     pub along_edges: bool,
 }
 
 impl Dash {
-    /// The most lengths a pattern holds; more are dropped.
+    /// The most lengths a pattern holds. The rest are dropped.
     pub const MAX: usize = 8;
 
-    /// `lengths` from `offset` into them.
+    /// A pattern of `lengths`, on and off in turn, starting `offset` into it.
+    ///
+    /// An odd count repeats to make on and off pairs. Negative lengths count as 0. Keeps the
+    /// first [`Dash::MAX`] lengths. Returns `None` if no length is above 0.
+    ///
+    /// ```
+    /// use aurea_raster::paint::Dash;
+    ///
+    /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap();
+    /// assert_eq!(dash.lengths(), &[4.0, 2.0]);
+    /// assert!(Dash::new(&[0.0, 0.0], 0.0).is_none());
+    /// ```
     pub fn new(lengths: &[f32], offset: f32) -> Option<Self> {
         let mut dash = Self {
             lengths: [0.0; Self::MAX],
@@ -82,7 +94,7 @@ impl Dash {
         &self.lengths[..usize::from(self.count)]
     }
 
-    /// The same pattern `factor` times larger, for a scaled drawing.
+    /// The same pattern `factor` times larger, offset included.
     pub fn scaled(mut self, factor: f32) -> Self {
         for length in &mut self.lengths {
             *length *= factor;
@@ -112,27 +124,41 @@ impl Dash {
     }
 }
 
-/// Paint configuration for drawing.
+/// What a draw uses: colour, fill or stroke, and stroke shape.
+///
+/// Starts as a black fill. The setters take and return `self`, so they chain.
+///
+/// ```
+/// use aurea_raster::paint::{LineCap, Paint, PaintStyle, color::Color};
+///
+/// let paint = Paint::new()
+///     .color(Color::rgb(0x33, 0x66, 0xff))
+///     .style(PaintStyle::Stroke)
+///     .stroke_width(3.0)
+///     .line_cap(LineCap::Round)
+///     .dash(&[6.0, 2.0], 0.0);
+/// assert!(paint.needs_path_stroke());
+/// ```
 #[derive(Debug, Clone)]
 pub struct Paint {
-    /// Text color.
+    /// Fill or stroke colour.
     pub color: Color,
     /// Fill or stroke.
     pub style: PaintStyle,
-    /// Stroke width.
+    /// Stroke width in pixels. Only used when `style` is [`PaintStyle::Stroke`].
     pub stroke_width: f32,
     /// End style of open strokes.
     pub line_cap: LineCap,
     /// Corner style.
     pub line_join: LineJoin,
-    /// Miter limit.
+    /// Longest miter, as a multiple of the stroke width, before a corner is cut to a bevel.
     pub miter_limit: f32,
     /// Dash pattern, if any.
     pub dash: Option<Dash>,
 }
 
 impl Paint {
-    /// A checker for the current platform.
+    /// A black fill, 1 pixel wide, with butt caps and miter joins.
     pub fn new() -> Self {
         Self {
             color: Color::rgb(0, 0, 0),
@@ -163,7 +189,8 @@ impl Paint {
         self
     }
 
-    /// Dashes the stroke: `lengths` on and off in turn, from `offset` into them.
+    /// Dashes the stroke with `lengths` on and off in turn, from `offset` into them. Bad lengths
+    /// turn dashing off, see [`Dash::new`].
     pub fn dash(mut self, lengths: &[f32], offset: f32) -> Self {
         self.dash = Dash::new(lengths, offset);
         self
@@ -190,7 +217,7 @@ impl Paint {
         self
     }
 
-    /// Sets the stroke width.
+    /// Sets the stroke width in pixels.
     pub fn stroke_width(mut self, width: f32) -> Self {
         self.stroke_width = width;
         self

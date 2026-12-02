@@ -93,8 +93,42 @@ pub fn build_lut(stops: &[GradientStop]) -> [u32; 256] {
     lut
 }
 
-/// Fills `rect` with a linear gradient, blended with `mode`, inside `clip`. `indices` is the
-/// per-column lookup of a horizontal ramp, reused from one call to the next.
+/// Fills `rect` with a linear gradient, blended with `mode`, inside `clip`. `grad` is in buffer
+/// pixels. `indices` is the per-column lookup of a horizontal ramp, reused from one call to the
+/// next.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::gradient::fill_linear;
+///
+/// let (w, h) = (4, 1);
+/// let mut buf = vec![0u32; 4];
+/// let grad = LinearGradient {
+///     start: Point::new(0.0, 0.0),
+///     end: Point::new(4.0, 0.0),
+///     stops: vec![
+///         GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) },
+///         GradientStop { offset: 1.0, color: Color::rgb(255, 255, 255) },
+///     ],
+/// };
+/// let mut indices = Vec::new();
+/// fill_linear(
+///     &grad,
+///     Rect::new(0.0, 0.0, 4.0, 1.0),
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     w,
+///     ClipBox::surface(w, h),
+///     &mut indices,
+/// );
+/// assert!((buf[0] & 0xff) < (buf[3] & 0xff));
+/// ```
 pub fn fill_linear(
     grad: &LinearGradient,
     rect: Rect,
@@ -251,7 +285,9 @@ fn radial_thresholds(inv_radius: f32) -> [f32; 255] {
     thresholds
 }
 
-/// Fills `rect` with a radial gradient, blended with `mode`, inside `clip`.
+/// Fills `rect` with a radial gradient, blended with `mode`, inside `clip`. Offset 0 is at the
+/// centre and offset 1 at `radius`, past which the last colour holds. Draws nothing when
+/// `radius` is 0 or less.
 pub fn fill_radial(
     grad: &RadialGradient,
     rect: Rect,
@@ -313,7 +349,7 @@ fn fade_stops(stops: &[GradientStop], alpha: f32) -> Vec<GradientStop> {
         .collect()
 }
 
-/// `grad` with every stop faded by `alpha`.
+/// `grad` with every stop's alpha scaled by `alpha`.
 pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
     LinearGradient {
         start: grad.start,
@@ -322,7 +358,7 @@ pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
     }
 }
 
-/// `grad` with every stop faded by `alpha`.
+/// `grad` with every stop's alpha scaled by `alpha`.
 pub fn fade_radial(grad: &RadialGradient, alpha: f32) -> RadialGradient {
     RadialGradient {
         center: grad.center,

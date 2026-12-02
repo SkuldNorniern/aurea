@@ -10,7 +10,8 @@ use crate::paint::color::Color;
 use crate::raster::band::Band;
 use crate::raster::blend::blend_pixel;
 
-/// Blends `color` onto the pixel at `(x, y)` of a `w`-wide buffer, if the clip contains it.
+/// Blends packed `color` onto the pixel at `(x, y)` of a `w`-wide buffer, if the clip contains
+/// it. An opaque colour in Normal mode overwrites the pixel.
 #[inline]
 pub fn put(buf: &mut Band<'_>, w: u32, clip: ClipBox, x: i32, y: i32, color: u32, mode: BlendMode) {
     if !clip.contains(x, y) {

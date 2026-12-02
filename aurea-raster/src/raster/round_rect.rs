@@ -16,6 +16,33 @@ use crate::raster::band::Band;
 use crate::raster::blend::{BlendSpace, ConstSrc, blend_pixel};
 
 /// Fills or strokes a rounded rectangle with `paint`, blended with `mode`, inside `clip`.
+/// `radius` is kept to half the shorter side. A stroke is centred on the edge. Dashes, caps and
+/// joins are not drawn here: check
+/// [`Paint::needs_path_stroke`](crate::paint::Paint::needs_path_stroke) first.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::Paint;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::round_rect;
+///
+/// let (w, h) = (8, 8);
+/// let mut buf = vec![0u32; 64];
+/// let paint = Paint::new().color(Color::rgb(0, 0, 255));
+/// round_rect::draw(
+///     Rect::new(0.0, 0.0, 8.0, 8.0),
+///     3.0,
+///     &paint,
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     w,
+///     ClipBox::surface(w, h),
+/// );
+/// assert_eq!(buf[27], 0xff00_00ff);
+/// ```
 pub fn draw(
     rect: Rect,
     radius: f32,
@@ -40,7 +67,8 @@ pub fn draw(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Draws a blurred shadow of a rounded rectangle, blended with `mode`, inside `clip`.
+/// Draws a blurred shadow of a rounded rectangle, blended with `mode`, inside `clip`. `blur`
+/// softens the edge; 0 or less gives a hard one. `radius` is kept to half the shorter side.
 pub fn shadow(
     rect: Rect,
     radius: f32,

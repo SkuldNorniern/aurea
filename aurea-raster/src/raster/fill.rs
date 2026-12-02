@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 
 const NO_COVERAGE: f32 = 0.5 / 255.0;
 
-/// Buffers a fill reuses from one path to the next.
+/// Work buffers for [`fill_path`], reused from one path to the next.
 #[derive(Default)]
 pub struct PathScratch {
     edges: Vec<Edge>,
@@ -31,7 +31,36 @@ pub struct PathScratch {
     pub stroke: StrokeScratch,
 }
 
-/// Fills `path` in `color` into `buf` (`bw` pixels wide), inside `clip`.
+/// Fills `path` in `color` into `buf`, inside `clip`. The fill rule is `path.fill_rule`. Edges
+/// are antialiased by exact area coverage.
+///
+/// `bw` is the width of the whole buffer's rows, which `buf` indexes. `s` holds the work
+/// buffers. Keep one `PathScratch` and pass it on each call to avoid allocating.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::path::Path;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::fill::{PathScratch, fill_path};
+///
+/// let (w, h) = (4, 4);
+/// let mut buf = vec![0u32; 16];
+/// let square = Path::rounded_rect(Rect::new(0.0, 0.0, 4.0, 4.0), 0.0);
+/// let mut scratch = PathScratch::default();
+/// fill_path(
+///     &square,
+///     Color::rgb(255, 0, 0),
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     w,
+///     ClipBox::surface(w, h),
+///     &mut scratch,
+/// );
+/// assert_eq!(buf[5], 0xffff_0000);
+/// ```
 pub fn fill_path(
     path: &Path,
     color: Color,

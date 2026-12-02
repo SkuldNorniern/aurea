@@ -1,6 +1,19 @@
 use super::point::Point;
 
 /// A rectangle, given by its top-left corner and its size.
+///
+/// Edges are at `x`, `y`, [`Rect::right`] and [`Rect::bottom`]. Its area is `x..right` by
+/// `y..bottom`, so it is empty when the width or height is 0 or less.
+///
+/// ```
+/// use aurea_raster::geometry::rect::Rect;
+///
+/// let page = Rect::new(0.0, 0.0, 200.0, 100.0);
+/// let (sidebar, body) = page.split_left(50.0, 10.0);
+/// assert_eq!(sidebar.width, 50.0);
+/// assert_eq!(body.x, 60.0);
+/// assert_eq!(body.width, 140.0);
+/// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rect {
     /// Horizontal position.
@@ -24,13 +37,14 @@ impl Rect {
         }
     }
 
-    /// From `f64`, for timelines and the like.
+    /// From `f64` values, rounded to `f32`.
     #[allow(clippy::cast_possible_truncation)]
     pub const fn from_f64(x: f64, y: f64, width: f64, height: f64) -> Self {
         Self::new(x as f32, y as f32, width as f32, height as f32)
     }
 
-    /// A rectangle spanning two corners.
+    /// From `top_left` to `bottom_right`. A corner past the other gives a negative size, see
+    /// [`Rect::is_empty`].
     pub fn from_points(top_left: Point, bottom_right: Point) -> Self {
         Self {
             x: top_left.x,
@@ -50,7 +64,7 @@ impl Rect {
         self.y + self.height
     }
 
-    /// Whether no buttons are held.
+    /// Whether it has no area: a width or height of 0 or less.
     pub fn is_empty(self) -> bool {
         self.width <= 0.0 || self.height <= 0.0
     }
@@ -63,7 +77,7 @@ impl Rect {
             && point.y <= self.bottom()
     }
 
-    /// Whether the two rectangles share any area.
+    /// Whether the two rectangles share any area. Rectangles that only touch at an edge do not.
     pub fn intersects(self, other: Self) -> bool {
         self.x < other.right()
             && other.x < self.right()
@@ -71,7 +85,8 @@ impl Rect {
             && other.y < self.bottom()
     }
 
-    /// The area the two have in common, or `None` when they have none.
+    /// The area the two have in common, or `None` when they have none. Edges that only touch
+    /// give `None`.
     pub fn intersection(self, other: Self) -> Option<Self> {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -83,7 +98,8 @@ impl Rect {
         Some(Self::new(x, y, right - x, bottom - y))
     }
 
-    /// The smallest rectangle holding both.
+    /// The smallest rectangle holding both. An empty one is skipped, so the other comes back as
+    /// is.
     pub fn union(self, other: Self) -> Self {
         if self.is_empty() {
             return other;
@@ -118,7 +134,8 @@ impl Rect {
         )
     }
 
-    /// The strip `width` wide on the left, and what is left past it and a `gap`.
+    /// Cuts a `width` strip off the left. Returns it and the rest on the right, with `gap`
+    /// between. `width` is kept to the rectangle's own width.
     pub fn split_left(self, width: f32, gap: f32) -> (Self, Self) {
         let width = width.clamp(0.0, self.width.max(0.0));
         let rest = (self.width - width - gap).max(0.0);
@@ -128,7 +145,8 @@ impl Rect {
         )
     }
 
-    /// The strip `width` wide on the right, and what is left before it and a `gap`.
+    /// Cuts a `width` strip off the right. Returns it and the rest on the left, with `gap`
+    /// between. `width` is kept to the rectangle's own width.
     pub fn split_right(self, width: f32, gap: f32) -> (Self, Self) {
         let width = width.clamp(0.0, self.width.max(0.0));
         let rest = (self.width - width - gap).max(0.0);
@@ -138,7 +156,8 @@ impl Rect {
         )
     }
 
-    /// The strip `height` tall at the top, and what is left under it and a `gap`.
+    /// Cuts a `height` strip off the top. Returns it and the rest below, with `gap` between.
+    /// `height` is kept to the rectangle's own height.
     pub fn split_top(self, height: f32, gap: f32) -> (Self, Self) {
         let height = height.clamp(0.0, self.height.max(0.0));
         let rest = (self.height - height - gap).max(0.0);
@@ -148,7 +167,8 @@ impl Rect {
         )
     }
 
-    /// The strip `height` tall at the bottom, and what is left above it and a `gap`.
+    /// Cuts a `height` strip off the bottom. Returns it and the rest above, with `gap` between.
+    /// `height` is kept to the rectangle's own height.
     pub fn split_bottom(self, height: f32, gap: f32) -> (Self, Self) {
         let height = height.clamp(0.0, self.height.max(0.0));
         let rest = (self.height - height - gap).max(0.0);
@@ -158,7 +178,8 @@ impl Rect {
         )
     }
 
-    /// Column `index` of `count` equal columns with `gap` between them.
+    /// Column `index` of `count` equal columns with `gap` between them. An `index` past the
+    /// last column gives the last one. `count` of 0 counts as 1.
     pub fn column(self, index: usize, count: usize, gap: f32) -> Self {
         let count = count.max(1);
         #[allow(clippy::cast_precision_loss)]

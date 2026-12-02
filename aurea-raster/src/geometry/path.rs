@@ -5,18 +5,18 @@ use crate::math::{ceil, cos, rem_euclid, sin, tan};
 use alloc::vec::Vec;
 use core::f32::consts::{FRAC_PI_2, TAU};
 
-/// Path command for drawing paths.
+/// One step of a path. Curves take their control points first, then the end point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PathCommand {
-    /// Move to a point.
+    /// Starts a new contour at a point.
     MoveTo(Point),
-    /// Line to a point.
+    /// A straight line to a point.
     LineTo(Point),
-    /// Quadratic curve to a point.
+    /// A quadratic curve with control point `c`, to `end`: `QuadTo(c, end)`.
     QuadTo(Point, Point),
-    /// Cubic curve to a point.
+    /// A cubic curve with controls `c1` and `c2`, to `end`: `CubicTo(c1, c2, end)`.
     CubicTo(Point, Point, Point),
-    /// Close the path.
+    /// Closes the contour with a line back to its start.
     Close,
 }
 
@@ -31,7 +31,22 @@ pub enum FillRule {
     EvenOdd,
 }
 
-/// Path for drawing shapes.
+/// A shape as a list of [`PathCommand`]s.
+///
+/// Build it with the methods, or push commands yourself. Fill it with
+/// [`crate::raster::fill::fill_path`] or stroke it with a [`crate::paint::Paint`].
+///
+/// ```
+/// use aurea_raster::geometry::path::{Path, PathCommand};
+/// use aurea_raster::geometry::point::Point;
+///
+/// let mut path = Path::new();
+/// path.commands.push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
+/// path.commands.push(PathCommand::LineTo(Point::new(10.0, 0.0)));
+/// path.commands.push(PathCommand::LineTo(Point::new(10.0, 10.0)));
+/// path.commands.push(PathCommand::Close);
+/// assert_eq!(path.current_point(), Some(Point::new(0.0, 0.0)));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Path {
     /// Commands in order.
@@ -64,7 +79,8 @@ impl Path {
     }
 
     /// An elliptical arc to `to`, as SVG's `A` command: `radii`, the ellipse turned by `rotation`
-    /// radians, and which of the four arcs.
+    /// radians, and which of the four arcs. Drawn as cubics from the current point. With no
+    /// current point it starts at `(0, 0)`.
     pub fn arc_to(
         &mut self,
         radii: (f32, f32),
@@ -127,7 +143,8 @@ impl Path {
         }
     }
 
-    /// The smallest rect holding every point and control point: never smaller than the shape.
+    /// The smallest rect holding every point and control point. A curve can bulge past it, so
+    /// it can be larger than the drawn shape. `None` for a path with no points.
     pub fn bounds(&self) -> Option<Rect> {
         let mut points = self.commands.iter().flat_map(|command| match *command {
             PathCommand::MoveTo(p) | PathCommand::LineTo(p) => [Some(p), None, None],
@@ -144,7 +161,7 @@ impl Path {
         Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
     }
 
-    /// A checker for the current platform.
+    /// An empty path with the non-zero fill rule.
     pub fn new() -> Self {
         Self {
             commands: Vec::new(),
@@ -154,6 +171,14 @@ impl Path {
 
     /// The outline of `rect` with corners of `radius`, kept to half the shorter side, as four cubic
     /// arcs.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::path::Path;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let outline = Path::rounded_rect(Rect::new(0.0, 0.0, 40.0, 20.0), 4.0);
+    /// assert_eq!(outline.bounds(), Some(Rect::new(0.0, 0.0, 40.0, 20.0)));
+    /// ```
     pub fn rounded_rect(rect: Rect, radius: f32) -> Self {
         let mut path = Self {
             commands: Vec::with_capacity(10),
@@ -163,8 +188,8 @@ impl Path {
         path
     }
 
-    /// Adds [`Path::rounded_rect`]'s outline to this path, so one path can be refilled every frame
-    /// without allocating again.
+    /// Appends [`Path::rounded_rect`]'s outline to this path. Clear `commands` first to reuse
+    /// the buffer for a new shape.
     pub fn push_rounded_rect(&mut self, rect: Rect, radius: f32) {
         let r = radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0);
         let k = r * 0.552_284_8;

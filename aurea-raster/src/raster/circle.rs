@@ -39,6 +39,32 @@ struct CircleFillCtx<'a> {
 }
 
 /// Fills or strokes a circle of `radius` around `center`, blended with `mode`, inside `clip`.
+/// A stroke is centred on the circle's edge. Dashes, caps and joins are not drawn here: check
+/// [`Paint::needs_path_stroke`](crate::paint::Paint::needs_path_stroke) first.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::Paint;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::circle;
+///
+/// let (w, h) = (6, 6);
+/// let mut buf = vec![0u32; 36];
+/// let paint = Paint::new().color(Color::rgb(0, 255, 0));
+/// circle::draw(
+///     Point::new(3.0, 3.0),
+///     2.0,
+///     &paint,
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     w,
+///     ClipBox::surface(w, h),
+/// );
+/// assert_eq!(buf[3 * 6 + 3], 0xff00_ff00);
+/// ```
 pub fn draw(
     center: Point,
     radius: f32,

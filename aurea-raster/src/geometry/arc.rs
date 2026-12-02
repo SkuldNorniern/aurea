@@ -6,19 +6,30 @@ use alloc::vec::Vec;
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// An SVG elliptical arc: radii, rotation, and the two flags that pick one of four arcs.
+///
+/// ```
+/// use aurea_raster::geometry::arc::Arc;
+/// use aurea_raster::geometry::point::Point;
+///
+/// let arc = Arc { radii: (10.0, 10.0), rotation: 0.0, large: false, sweep: true };
+/// let quarter = arc.cubics(Point::new(10.0, 0.0), Point::new(0.0, 10.0));
+/// assert_eq!(quarter.len(), 1);
+/// ```
 pub struct Arc {
-    /// Horizontal and vertical radii.
+    /// Horizontal and vertical radii. Negative values count as positive. Radii too small to
+    /// reach `to` are scaled up.
     pub radii: (f32, f32),
     /// Radians.
     pub rotation: f32,
     /// Whether the arc spans more than half the ellipse.
     pub large: bool,
-    /// Whether the arc turns clockwise.
+    /// Whether the arc turns clockwise on screen, as SVG's sweep flag.
     pub sweep: bool,
 }
 
 impl Arc {
-    /// Cubic segments from `from` to `to`, as (control, control, end).
+    /// Cubic segments from `from` to `to`, as (control, control, end). Splits the arc into
+    /// pieces of a quarter turn or less. A zero radius or equal ends give one straight cubic.
     pub fn cubics(&self, from: Point, to: Point) -> Vec<(Point, Point, Point)> {
         let (mut rx, mut ry) = (self.radii.0.abs(), self.radii.1.abs());
         if rx == 0.0 || ry == 0.0 || (from.x == to.x && from.y == to.y) {

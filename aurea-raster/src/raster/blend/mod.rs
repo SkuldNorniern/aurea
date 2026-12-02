@@ -42,12 +42,12 @@ const IDENTITY_TO_SRGB: [u8; 4097] = {
     table
 };
 
-/// sRGB-encoded 8-bit channel value -> linear light (0.0..=1.0).
+/// Decodes an sRGB channel to linear light, `0.0..=1.0`.
 pub fn srgb_to_linear(c: u8) -> f32 {
     SRGB_TO_LINEAR[usize::from(c)]
 }
 
-/// Linear-light (0.0..=1.0) -> sRGB-encoded 8-bit channel value.
+/// Encodes linear light (`0.0..=1.0`, clamped) to an sRGB channel, `0..=255`.
 #[inline]
 pub fn linear_to_srgb_u8(c: f32) -> u32 {
     let idx = f32_to_usize_clamped(c.clamp(0.0, 1.0) * 4096.0);
@@ -144,7 +144,7 @@ impl ConstSrc {
         }
     }
 
-    /// Composite this source at a per-pixel alpha, in `0..=255`.
+    /// Composites this source onto `dst` at `alpha`, `0..=255`, in the space it was made for.
     #[inline]
     pub fn over_at_alpha(self, dst: u32, alpha: u32) -> u32 {
         if self.space == BlendSpace::Srgb {
@@ -177,7 +177,7 @@ impl ConstSrc {
         (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b
     }
 
-    /// Composite this constant source over a run of pixels.
+    /// Composites this constant source over a run of pixels, at its own alpha.
     #[inline]
     pub fn over_span(self, pixels: &mut [u32]) {
         self.over_span_at_alpha(pixels, self.sa);
@@ -204,14 +204,24 @@ impl ConstSrc {
         }
     }
 
-    /// Composite this constant source onto a single destination pixel.
+    /// Composites this constant source onto one destination pixel, at its own alpha.
     #[inline]
     pub fn over(self, dst: u32) -> u32 {
         self.over_at_alpha(dst, self.sa)
     }
 }
 
-/// Composites a source pixel onto a destination pixel using the given blend mode.
+/// Composites packed `0xAARRGGBB` `src` onto `dst` with `mode`, mixing in `space`. Normal mode is
+/// source over.
+///
+/// ```
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::raster::blend::{BlendSpace, blend_pixel};
+///
+/// // half-transparent white over opaque black gives mid grey
+/// let out = blend_pixel(0x80ff_ffff, 0xff00_0000, BlendMode::Normal, BlendSpace::Srgb);
+/// assert_eq!(out, 0xff80_8080);
+/// ```
 pub fn blend_pixel(src: u32, dst: u32, mode: BlendMode, space: BlendSpace) -> u32 {
     if mode == BlendMode::Normal {
         return blend_over(src, dst, space);

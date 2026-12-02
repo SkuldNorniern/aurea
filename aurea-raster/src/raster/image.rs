@@ -31,8 +31,10 @@ pub struct ImageScratch {
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Draws `image` through the quad `q`, whose axis-aligned extent is `bounds`, sampling `src`.
-/// The draw is blended with `mode` at `alpha`, inside `clip`.
+/// Draws the `src` part of `image` through the quad `q`, blended with `mode` at `alpha`, inside
+/// `clip`. `src` is in image pixels. `q[0]`, `q[1]` and `q[2]` are where `src`'s top left, top
+/// right and bottom left corners land. `bounds` is the quad's axis-aligned extent, the area to
+/// fill. Degenerate quads draw nothing.
 pub fn draw_quad(
     image: &Image,
     src: Rect,
@@ -208,7 +210,9 @@ fn sample_quad_pixels(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Draws the `src` part of `image` into `dest`, blended with `mode` at `alpha`, inside `clip`.
+/// Draws the `src` part of `image` stretched into `dest`, blended with `mode` at `alpha`, inside
+/// `clip`. `src` is in image pixels, `dest` in buffer pixels. `sampling` picks the filter. Empty
+/// `src` or `dest` draws nothing.
 pub fn draw(
     image: &Image,
     src: Rect,

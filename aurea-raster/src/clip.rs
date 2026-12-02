@@ -5,6 +5,19 @@ use crate::math::floor;
 use crate::numeric::f32_to_u32_clamped;
 
 /// A half-open pixel rectangle, `x0..x1` by `y0..y1`, in physical pixels.
+///
+/// Draws write only inside it. Start from [`ClipBox::surface`] and narrow with
+/// [`ClipBox::intersect`].
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::rect::Rect;
+///
+/// let clip = ClipBox::surface(100, 50).intersect(Rect::new(10.0, 10.0, 20.0, 20.0));
+/// assert_eq!((clip.x0, clip.y0, clip.x1, clip.y1), (10, 10, 30, 30));
+/// assert!(clip.contains(10, 10));
+/// assert!(!clip.contains(30, 10));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipBox {
     /// Left edge, inclusive.
@@ -18,7 +31,7 @@ pub struct ClipBox {
 }
 
 impl ClipBox {
-    /// The whole framebuffer — the widest a clip can be.
+    /// The whole `width` by `height` framebuffer, the widest a clip can be.
     pub fn surface(width: u32, height: u32) -> Self {
         Self {
             x0: 0,
@@ -28,12 +41,13 @@ impl ClipBox {
         }
     }
 
-    /// A box that clips nothing, for callers that do their own bounds checks.
+    /// A box that clips nothing. For callers that check bounds themselves.
     pub fn unbounded() -> Self {
         Self::surface(u32::MAX, u32::MAX)
     }
 
-    /// Narrows to `rect` (physical pixels), snapping to the pixel grid.
+    /// Narrows to `rect` (physical pixels), snapping its edges to the nearest pixel. Never
+    /// widens the box.
     pub fn intersect(self, rect: Rect) -> Self {
         let snap = |v: f32| f32_to_u32_clamped(floor(v + 0.5).max(0.0));
         Self {
@@ -57,7 +71,7 @@ impl ClipBox {
         self.x0 >= self.x1 || self.y0 >= self.y1
     }
 
-    /// Whether a pixel coordinate is inside the box.
+    /// Whether the pixel at `x`, `y` is inside the box. Negative coordinates are never inside.
     pub fn contains(self, x: i32, y: i32) -> bool {
         x >= 0
             && y >= 0

@@ -7,6 +7,20 @@ use crate::raster::blend::BlendSpace;
 
 /// Rows of the frame buffer from pixel `start` on, as `buf[start..start + data.len()]` of the
 /// whole one. Indexing outside them panics, as indexing past a slice does.
+///
+/// Index it by whole-buffer pixel numbers. Pixels are `0xAARRGGBB` words.
+///
+/// ```
+/// use aurea_raster::raster::band::Band;
+///
+/// let mut buf = [0u32; 8];
+/// {
+///     let (_, rows) = buf.split_at_mut(4);
+///     let mut band = Band::new(rows, 4);
+///     band[5] = 0xff11_2233;
+/// }
+/// assert_eq!(buf[5], 0xff11_2233);
+/// ```
 pub struct Band<'a> {
     data: &'a mut [u32],
     start: usize,
