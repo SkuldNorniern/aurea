@@ -165,11 +165,17 @@ pub struct Window {
 impl Window {
     /// Creates a normal window, `width` by `height` logical pixels, titled `title`. The first
     /// window made sets the UI thread.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::InvalidTitle`] for a title with a NUL byte,
+    /// [`AureaError::WindowCreationFailed`] when the platform refuses, and
+    /// [`AureaError::AbiVersionMismatch`] when the native library is not this crate's.
     pub fn new(title: &str, width: i32, height: i32) -> AureaResult<Self> {
         Self::with_type(title, width, height, WindowType::Normal)
     }
 
-    /// Creates a window of `window_type`, the same as [`Self::new`] otherwise.
+    /// Creates a window of `window_type`. Otherwise the same as [`Self::new`].
     pub fn with_type(
         title: &str,
         width: i32,
@@ -336,17 +342,17 @@ impl Window {
         self.platform
     }
 
-    /// Returns the capability checker for this window.
+    /// What this window's platform can do.
     pub fn capabilities(&self) -> &CapabilityChecker {
         &self.capabilities
     }
 
-    /// Get the window type.
+    /// The type the window was made with.
     pub fn window_type(&self) -> WindowType {
         self.window_type
     }
 
-    /// Get the stable window identifier for this window.
+    /// The window's id. It stays the same for the window's life.
     pub fn id(&self) -> WindowId {
         self.id
     }
@@ -392,7 +398,12 @@ impl Window {
         register_update_callback(self.handle, callback);
     }
 
-    /// Sets the window's content, replacing whatever was there.
+    /// Sets the window's content, replacing whatever was there, which is then released.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] when the element has no native handle or the
+    /// platform refuses it. The window keeps its old content then.
     pub fn set_content<E>(&mut self, element: E) -> AureaResult<()>
     where
         E: Element + 'static,
@@ -432,7 +443,8 @@ impl Window {
         damage.take()
     }
 
-    /// Returns the window's current scale factor.
+    /// The scale factor last reported for this window: physical pixels per logical pixel. Updated
+    /// by [`WindowEvent::ScaleFactorChanged`] and [`Self::update_scale_factor`].
     pub fn scale_factor(&self) -> f32 {
         *self
             .scale_factor
@@ -440,7 +452,7 @@ impl Window {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Reads the scale factor from the native window.
+    /// Reads the scale factor from the native window and stores it for [`Self::scale_factor`].
     pub fn update_scale_factor(&self) {
         let new_scale = unsafe { ng_platform_get_scale_factor(self.handle) };
         *self
@@ -462,7 +474,7 @@ impl Window {
         }
     }
 
-    /// Get the native window handle for external renderer integration.
+    /// The native window handle, for an external renderer.
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -584,6 +596,7 @@ impl Window {
 
     /// Waits until something happens, then hands back this window's events, for an app that runs
     /// its own loop instead of [`Self::run`]. A [`WindowProxy`] from another thread ends the wait.
+    /// `timeout` of `None` waits without a limit. A timeout too long for the platform is capped.
     ///
     /// ```rust,no_run
     /// # fn main() -> aurea::AureaResult<()> {
@@ -632,7 +645,10 @@ impl Window {
         events
     }
 
-    /// Process scheduled frames (event-driven canvas redraws).
+    /// Runs the work queued for this window: calls from its [`WindowProxy`], UI-thread tasks, the
+    /// update callbacks from [`Self::on_update`], then the scheduled frame, which advances the
+    /// frame clock, the tickers and the canvas redraws. Call it on the UI thread. Canvas redraw
+    /// errors are logged, not returned.
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -706,7 +722,11 @@ impl Window {
         }
     }
 
-    /// Set the window title.
+    /// Sets the window title.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::InvalidTitle`] when the title has a NUL byte.
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -726,14 +746,26 @@ impl Window {
         Ok(())
     }
 
-    /// Window icon from PNG bytes.
+    /// Sets the window icon from PNG bytes. The image is decoded to RGBA and passed to
+    /// [`Self::set_icon_rgba`]. The input and the decoded pixels are each limited to 64 MiB.
+    ///
+    /// # Errors
+    ///
+    /// The decode error when `png` is not a PNG, or [`AureaError::ElementOperationFailed`] from
+    /// [`Self::set_icon_rgba`].
     pub fn set_icon_png(&self, png: &[u8]) -> AureaResult<()> {
         const MAX_BYTES: usize = 64 * 1024 * 1024;
         let icon = ClipboardImage::from_png(png, MAX_BYTES)?;
         self.set_icon_rgba(&icon.rgba, icon.width, icon.height)
     }
 
-    /// Set the native application/window icon from tightly packed RGBA8 pixels.
+    /// Sets the window icon from tightly packed RGBA8 pixels, `width` by `height`, four bytes a
+    /// pixel. Each side must be non-zero and at most `i32::MAX`.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] when the sizes do not fit `rgba`, or the platform
+    /// refuses the icon.
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
         ui_thread::check("Window::set_icon_rgba");
         let expected = (width as usize)
@@ -803,7 +835,8 @@ impl Window {
         self.set_icon_rgba(&largest.data, largest.width, largest.height)
     }
 
-    /// Set the window size.
+    /// Sets the content size in logical pixels (points on macOS). Does nothing on iOS and Android,
+    /// which fill the screen.
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -826,7 +859,7 @@ impl Window {
     }
 
     /// Sets the smallest content size, in logical pixels, the user can resize the window to; 0
-    /// leaves that axis free. A window already smaller grows to it.
+    /// leaves that axis free. A window already smaller grows to it. Unsupported on iOS and Android.
     pub fn set_min_size(&self, width: u32, height: u32) -> AureaResult<()> {
         ui_thread::check("Window::set_min_size");
         let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
@@ -836,7 +869,8 @@ impl Window {
         status("Window::set_min_size", code)
     }
 
-    /// Get the window size.
+    /// The content size, in logical pixels (points on macOS and iOS). On Android it is the display
+    /// size in physical pixels.
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -864,7 +898,7 @@ impl Window {
         )
     }
 
-    /// Check if the window is currently focused.
+    /// Whether the window has the keyboard focus.
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -897,7 +931,8 @@ impl Window {
 
     /// Asks the user to look at the window while it is in the background: Windows flashes its
     /// taskbar entry, macOS bounces the dock icon, Linux marks it urgent until it comes to the
-    /// front. `critical` keeps flashing or bouncing until then too. Nothing happens while it is in front already.
+    /// front. `critical` keeps flashing or bouncing until then too. Nothing happens while the
+    /// window is in front.
     pub fn request_attention(&self, critical: bool) -> AureaResult<()> {
         ui_thread::check("Window::request_attention");
         let result =
@@ -935,7 +970,7 @@ impl Window {
         status("Window::set_placement", result)
     }
 
-    /// Set cursor visibility for this window.
+    /// Shows or hides the cursor over this window.
     pub fn set_cursor_visible(&self, visible: bool) -> AureaResult<()> {
         ui_thread::check("Window::set_cursor_visible");
         let result =
@@ -950,7 +985,12 @@ impl Window {
         native::plain_status(result)
     }
 
-    /// Sets an RGBA8 cursor with a hotspot in image pixels.
+    /// Sets an RGBA8 cursor with a hotspot in image pixels. The hotspot must lie inside the image.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] for an empty image, a hotspot outside it, or pixel
+    /// data that is not `width * height * 4` bytes.
     pub fn set_cursor_image(&self, image: &Image, hotspot: (u32, u32)) -> AureaResult<()> {
         ui_thread::check("Window::set_cursor_image");
         if image.width == 0
@@ -1026,7 +1066,9 @@ impl Window {
         native::plain_status(result)
     }
 
-    /// Get the native window handle.
+    /// The platform's window object: an `HWND` on Windows, an `NSWindow` on macOS, a `GtkWindow`
+    /// on Linux. The window owns it, so the caller must not destroy it, and it is only valid while
+    /// this window lives.
     pub fn handle(&self) -> *mut c_void {
         self.handle
     }
@@ -1082,7 +1124,8 @@ impl Window {
 
     /// Asks `answer` when the person closes the window: a [`CloseAnswer`], or true to close it and
     /// false to keep it. With [`CloseAnswer::Wait`], for a question or a save still running, it is
-    /// not asked again until [`Self::answer_close`], which a worker reaches through a [`WindowProxy`].
+    /// not asked again until [`Self::answer_close`], which a worker reaches through a
+    /// [`WindowProxy`].
     ///
     /// ```no_run
     /// # fn main() -> aurea::AureaResult<()> {
@@ -1127,7 +1170,7 @@ impl Window {
         native::force_close(self.handle, &self.close_flags);
     }
 
-    /// Check if the window is visible.
+    /// Whether the window is shown, as opposed to hidden with [`Self::hide`].
     pub fn is_visible(&self) -> bool {
         unsafe { ng_platform_window_is_visible(self.handle) != 0 }
     }
@@ -1156,7 +1199,7 @@ pub(super) fn pump_platform_events() {
     });
 }
 
-/// Undoes a half-built window when `with_type` returns early. Holds the platform reference
+/// Undoes a half-built window when `create` returns early. Holds the platform reference
 /// from `acquire_platform` until the native window is owned, then tears that down instead.
 struct WindowBuildGuard {
     native: Option<(*mut c_void, WindowId)>,
@@ -1234,8 +1277,9 @@ fn teardown_window(handle: *mut c_void, id: WindowId) {
     release_platform();
 }
 
-/// Frees `previous` after a new content replaced it. Detaching first lets the native side
-/// keep the element alive when it cannot be reclaimed.
+/// Frees the content that `set_content` replaced. The platform detaches it first. It is freed
+/// only if the detach works or the platform has no detach; otherwise it is left alive, since the
+/// native side still holds it.
 fn retire_content(previous: Box<dyn Element>, current: *mut c_void) {
     let stale = previous.handle();
     drop(previous);
@@ -2499,8 +2543,8 @@ mod gtk_sheet_tests {
         }
     }
 
-    /// Waits for the parent's first move or resize, which is the window manager placing it, and then
-    /// for its position to hold still. Two seconds at most for the move.
+    /// Waits for the parent's first move or resize, which is the window manager placing it, and
+    /// then for its position to hold still. Two seconds at most for the move.
     fn place_parent(parent: &Window) {
         let placed = Arc::new(AtomicBool::new(false));
         let seen = Arc::clone(&placed);

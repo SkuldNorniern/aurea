@@ -91,7 +91,7 @@ fn format_name(format: &str) -> AureaResult<CString> {
     CString::new(format).map_err(|_| AureaError::ElementOperationFailed)
 }
 
-/// Clears all clipboard representations on the UI thread.
+/// Clears every representation on the clipboard. UI thread only.
 pub fn clear_clipboard() -> AureaResult<()> {
     ui_thread::check("clear_clipboard");
     #[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
@@ -104,7 +104,8 @@ pub fn clear_clipboard() -> AureaResult<()> {
     }
 }
 
-/// Lists native clipboard formats, up to `max_bytes` of UTF-8 names.
+/// Lists the clipboard's format names. Fails when they need more than `max_bytes`, or a name is
+/// not UTF-8.
 pub fn clipboard_formats(max_bytes: usize) -> AureaResult<Vec<String>> {
     ui_thread::check("clipboard_formats");
     let bytes = native_bytes(None, max_bytes)?.unwrap_or_default();
@@ -119,13 +120,15 @@ pub fn clipboard_formats(max_bytes: usize) -> AureaResult<Vec<String>> {
         .collect()
 }
 
-/// Reads one representation.
+/// Reads the bytes of one format, or `None` when the clipboard does not have it. Fails when the
+/// bytes are over `max_bytes`.
 pub fn clipboard_data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
     ui_thread::check("clipboard_data");
     native_bytes(Some(&format_name(format)?), max_bytes)
 }
 
-/// Replaces the clipboard with all supplied representations in one operation.
+/// Replaces the clipboard with all `items` in one operation. Fails when `items` is empty, or a
+/// format is empty, repeats, or holds a NUL. Zero items would clear it; use `clear_clipboard`.
 pub fn set_clipboard_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
     ui_thread::check("set_clipboard_data");
     let names = validated_names(items)?;
@@ -167,7 +170,8 @@ fn validated_names(items: &[ClipboardData<'_>]) -> AureaResult<Vec<CString>> {
         .collect()
 }
 
-/// Reads PNG images, and on Windows common 24/32-bit DIB images.
+/// Reads PNG images, and on Windows common 24/32-bit DIB images. The input and the decoded pixels
+/// are each limited to `max_bytes`.
 #[cfg(target_os = "android")]
 pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     android::clipboard_png(max_bytes)
@@ -175,7 +179,8 @@ pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> 
         .transpose()
 }
 
-/// Reads PNG images, and on Windows common 24/32-bit DIB images.
+/// Reads PNG images, and on Windows common 24/32-bit DIB images. The input and the decoded pixels
+/// are each limited to `max_bytes`.
 #[cfg(not(target_os = "android"))]
 pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     #[cfg(windows)]
@@ -237,7 +242,8 @@ fn written(done: bool) -> AureaResult<()> {
     }
 }
 
-/// Publishes PNG plus application payloads such as layers or an ICC profile.
+/// Publishes the image as PNG, with a DIB too on Windows, and the `extra` formats. Errors as
+/// [`set_clipboard_data`] does.
 #[cfg(not(target_os = "android"))]
 pub fn set_clipboard_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) -> AureaResult<()> {
     ui_thread::check("set_clipboard_image");
@@ -258,16 +264,15 @@ pub fn set_clipboard_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) 
     set_clipboard_data(&items)
 }
 
-/// Reads the clipboard text. `Ok(None)` when there is none; `Err` is `CLIPBOARD_BUSY` while another
-/// process holds the clipboard.
+/// Reads the clipboard text. `Ok(None)` when there is none or it is empty.
 #[cfg(target_os = "android")]
 pub fn clipboard_text() -> AureaResult<Option<String>> {
     ui_thread::check("clipboard_text");
     Ok(android::clipboard_text().filter(|text| !text.is_empty()))
 }
 
-/// Reads the clipboard text. `Ok(None)` when there is none; `Err` is `CLIPBOARD_BUSY` while another
-/// process holds the clipboard.
+/// Reads the clipboard text. `Ok(None)` when there is none or it is empty. Fails with
+/// `PlatformError(CLIPBOARD_BUSY)` while another process holds the clipboard.
 #[cfg(not(target_os = "android"))]
 pub fn clipboard_text() -> AureaResult<Option<String>> {
     ui_thread::check("clipboard_text");
@@ -284,14 +289,15 @@ pub fn clipboard_text() -> AureaResult<Option<String>> {
     Ok(if text.is_empty() { None } else { Some(text) })
 }
 
-/// Write a UTF-8 string to the OS clipboard.
+/// Replaces the clipboard text with `text`.
 #[cfg(target_os = "android")]
 pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
     ui_thread::check("set_clipboard_text");
     written(android::set_clipboard_text(text))
 }
 
-/// Write a UTF-8 string to the OS clipboard.
+/// Replaces the clipboard text with `text`. Fails with `InvalidText` when `text` has a NUL, and
+/// with `PlatformError(CLIPBOARD_BUSY)` while another process holds the clipboard.
 #[cfg(not(target_os = "android"))]
 pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
     ui_thread::check("set_clipboard_text");

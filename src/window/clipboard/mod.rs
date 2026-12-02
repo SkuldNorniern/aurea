@@ -1,5 +1,5 @@
 //! Clipboard text, RGBA8 images and application byte formats. With `clipboard` they reach the
-//! native clipboard; without it, reads come back empty and writes and byte formats are
+//! native clipboard. Without it, `clipboard_text` returns `None` and the other calls return
 //! `Unsupported`.
 //!
 //! ```rust,no_run
@@ -47,7 +47,7 @@ pub const READ_LIMIT_EXCEEDED: i32 = image::READ_LIMIT_EXCEEDED;
 /// Windows reports this while another process has the clipboard open.
 pub const CLIPBOARD_BUSY: i32 = -7;
 
-/// Whether the clipboard is built in. Text fields ask it, and they are absent without `ui-core`.
+/// Whether the clipboard is built in. Text fields check it before offering copy and paste.
 #[allow(dead_code)]
 pub(crate) const fn built() -> bool {
     cfg!(feature = "clipboard")

@@ -9,20 +9,21 @@ use std::sync::{LazyLock, Mutex};
 pub enum WindowType {
     /// Standard application window with title bar, minimize/maximize buttons.
     Normal,
-    /// Popup window (borderless or minimal border, stays on top).
+    /// Popup window: borderless, stays on top (Windows).
     Popup,
-    /// Tool window (floating, smaller title bar, stays on top of parent).
+    /// Tool window: floating, with a small title bar and no taskbar entry (Windows).
     Tool,
-    /// Utility window (similar to tool, but different styling).
+    /// Utility window: the same as `Tool` on Windows.
     Utility,
-    /// Sheet window: a dialog-style window that [`Window::sheet`](crate::Window::sheet) attaches to
-    /// a parent (Windows and Linux). With `with_type` and no parent it is an unattached sheet.
+    /// Sheet window: a dialog-style window that [`Window::sheet`](crate::Window::sheet) attaches
+    /// to a parent (Windows, macOS and Linux). With `with_type` and no parent it is unattached.
     Sheet,
-    /// Dialog window (modal dialog).
+    /// Dialog window: a dialog frame with no minimize or maximize buttons (Windows). It is not
+    /// modal on its own; [`Window::sheet`](crate::Window::sheet) is.
     Dialog,
 }
 
-/// A window's identity, for as long as the process runs.
+/// A window's id. Each id is handed out once per process and never reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WindowId(u64);
 
@@ -91,7 +92,7 @@ pub enum CursorIcon {
     ResizeVertical = 6,
     /// A circle with a slash, for a blocked action.
     NotAllowed = 7,
-    /// Busy.
+    /// The busy cursor.
     Wait = 8,
     /// Diagonal arrows from top-left to bottom-right, like a corner handle.
     ResizeNwSe = 9,

@@ -44,7 +44,8 @@ impl WindowProxy {
         Self { id }
     }
 
-    /// Queues `call` to run on the UI thread with the window it came from.
+    /// Queues `call` to run on the UI thread with the window it came from, the next time that
+    /// window pumps. Gives [`WindowClosed`] once the window is gone.
     pub fn dispatch<F>(&self, call: F) -> Result<(), WindowClosed>
     where
         F: FnOnce(&Window) + Send + 'static,

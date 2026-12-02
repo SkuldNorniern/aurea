@@ -1,5 +1,6 @@
 //! The native dialog calls without `dialog`. They have the same names and signatures as the `ffi`
-//! calls. `run` refuses before any is made, so these only report that the platform has no dialog.
+//! calls. File dialogs refuse before any is made; the message box and colour calls report
+//! unsupported.
 
 use super::NG_ERROR_UNSUPPORTED;
 use std::ffi::{c_char, c_int, c_uint};

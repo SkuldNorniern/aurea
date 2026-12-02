@@ -9,7 +9,13 @@ use std::sync::Arc;
 use zengpu::WindowHandles;
 
 impl Window {
-    /// Create a ZenGPU 2D renderer that presents directly to this window.
+    /// Makes a ZenGPU 2D renderer that presents to this window, on a new GPU context. Use
+    /// [`Self::create_zengpu_2d_with_context`] to share one context between renderers.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] when the window gives no native handles, or the
+    /// GPU context or renderer cannot be made.
     ///
     /// ```rust,no_run
     /// # #[cfg(feature = "zengpu")]
@@ -25,7 +31,8 @@ impl Window {
         self.create_zengpu_2d_with_context(Arc::new(ZenGpuContext::new()?))
     }
 
-    /// Create a ZenGPU 2D renderer on a caller-owned shared GPU context.
+    /// Makes a ZenGPU 2D renderer that presents to this window, on `context`. It takes the window's
+    /// size and scale now. Sizes below 1 become 1, and a scale below 1 becomes 1.
     pub fn create_zengpu_2d_with_context(
         &self,
         context: Arc<ZenGpuContext>,
@@ -36,7 +43,8 @@ impl Window {
         ZenGpuRenderer::with_context(&handles, context, lw.max(1), lh.max(1), scale)
     }
 
-    /// Native window/display handles for building a `zengpu` surface directly.
+    /// The native window and display handles, for building a `zengpu` surface yourself. On macOS
+    /// this first gives the window a Metal layer.
     pub fn zengpu_handles(&self) -> AureaResult<WindowHandles> {
         #[cfg(target_os = "macos")]
         if unsafe { ng_macos_window_use_metal_layer(self.handle) } != 0 {

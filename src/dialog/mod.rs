@@ -1,6 +1,6 @@
 //! The platform's dialogs: open, save and pick a folder, message boxes, and the colour chooser.
-//! Each one is shown over a window, and blocks until the person answers. Needs the `dialog`
-//! feature. On iOS and Android they return an unsupported error; use `files` there.
+//! Each one blocks until the person answers. Needs the `dialog` feature. On iOS and Android they
+//! return an unsupported error; use `files` there.
 //!
 //! ```rust,no_run
 //! use aurea::dialog::{FileDialog, MessageButtons, MessageDialog};
@@ -74,8 +74,8 @@ impl FileDialog {
         self
     }
 
-    /// Adds a filter called `name` that shows files with one of `extensions`, such as `"md"`. A
-    /// leading dot is dropped. Filters stack in the order added; `|`, `;` and line breaks in
+    /// Adds a filter called `name` that shows files with one of `extensions`, such as `"md"`.
+    /// Leading dots are dropped. Filters stack in the order added; `|`, `;` and newlines in
     /// `name` or an extension become spaces.
     pub fn filter(mut self, name: &str, extensions: &[&str]) -> Self {
         let clean = |s: &str| s.replace(['|', '\n', ';'], " ");
@@ -188,7 +188,7 @@ impl FileDialog {
     }
 
     fn run(&self, parent: Option<&Window>, kind: c_int) -> AureaResult<Vec<PathBuf>> {
-        // Phones have document pickers instead, in `files`; cancelling must not look like this.
+        // Phones use document pickers in `files`. An empty list here would read as a cancel.
         if !built() || cfg!(any(target_os = "ios", target_os = "android")) {
             return Err(AureaError::unsupported("file_dialog"));
         }
@@ -409,7 +409,7 @@ impl Default for ColorDialog {
 }
 
 impl ColorDialog {
-    /// Starts at black, without alpha.
+    /// Starts at opaque black, with the alpha option off.
     pub fn new() -> Self {
         Self {
             title: String::new(),
@@ -430,7 +430,8 @@ impl ColorDialog {
         self
     }
 
-    /// Offers opacity where the platform can (not Windows, whose chooser has none).
+    /// Lets the person pick opacity where the platform can. Windows has no opacity in its
+    /// chooser, so it ignores this and returns the starting colour's alpha.
     pub fn alpha(mut self, alpha: bool) -> Self {
         self.alpha = alpha;
         self
