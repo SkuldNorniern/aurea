@@ -1,0 +1,398 @@
+//! Keyboard keys and the modifier keys held with them.
+
+/// Modifier keys held at one moment.
+///
+/// ```
+/// use aurea_foundation::Modifiers;
+///
+/// let keys = Modifiers::from_bits(0b0011);
+/// assert!(keys.shift && keys.ctrl);
+/// assert!(!keys.alt && !keys.meta);
+/// assert_eq!(keys.bits(), 0b0011);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Modifiers {
+    /// Shift is held.
+    pub shift: bool,
+    /// Ctrl is held.
+    pub ctrl: bool,
+    /// Alt is held.
+    pub alt: bool,
+    /// Meta (Windows key or Command) is held.
+    pub meta: bool,
+}
+
+impl Modifiers {
+    /// Modifiers with no keys held.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether any modifier is held.
+    pub fn is_any(&self) -> bool {
+        self.shift || self.ctrl || self.alt || self.meta
+    }
+
+    /// Whether the platform's shortcut key is held: Command on macOS and iOS, where it arrives as
+    /// [`Modifiers::meta`], and Ctrl elsewhere.
+    ///
+    /// ```
+    /// use aurea_foundation::Modifiers;
+    ///
+    /// let ctrl = Modifiers { ctrl: true, ..Modifiers::new() };
+    /// let meta = Modifiers { meta: true, ..Modifiers::new() };
+    /// if cfg!(any(target_os = "macos", target_os = "ios")) {
+    ///     assert!(meta.command() && !ctrl.command());
+    /// } else {
+    ///     assert!(ctrl.command() && !meta.command());
+    /// }
+    /// ```
+    pub fn command(&self) -> bool {
+        if cfg!(any(target_os = "macos", target_os = "ios")) {
+            self.meta
+        } else {
+            self.ctrl
+        }
+    }
+
+    /// The bits [`Modifiers::from_bits`] reads.
+    pub fn bits(self) -> u32 {
+        u32::from(self.shift)
+            | u32::from(self.ctrl) << 1
+            | u32::from(self.alt) << 2
+            | u32::from(self.meta) << 3
+    }
+
+    /// Reads modifiers from a bit set: 1 shift, 2 ctrl, 4 alt, 8 meta. Other bits are ignored.
+    pub fn from_bits(bits: u32) -> Self {
+        Self {
+            shift: bits & 0b0001 != 0,
+            ctrl: bits & 0b0010 != 0,
+            alt: bits & 0b0100 != 0,
+            meta: bits & 0b1000 != 0,
+        }
+    }
+}
+
+/// A keyboard key.
+///
+/// ```
+/// use aurea_foundation::KeyCode;
+///
+/// assert_eq!(KeyCode::from_raw(0), KeyCode::A);
+/// assert_eq!(KeyCode::A.to_raw(), Some(0));
+/// assert_eq!(KeyCode::from_raw(500), KeyCode::Unknown(500));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KeyCode {
+    /// The A key.
+    A,
+    /// The B key.
+    B,
+    /// The C key.
+    C,
+    /// The D key.
+    D,
+    /// The E key.
+    E,
+    /// The F key.
+    F,
+    /// The G key.
+    G,
+    /// The H key.
+    H,
+    /// The I key.
+    I,
+    /// The J key.
+    J,
+    /// The K key.
+    K,
+    /// The L key.
+    L,
+    /// The M key.
+    M,
+    /// The N key.
+    N,
+    /// The O key.
+    O,
+    /// The P key.
+    P,
+    /// The Q key.
+    Q,
+    /// The R key.
+    R,
+    /// The S key.
+    S,
+    /// The T key.
+    T,
+    /// The U key.
+    U,
+    /// The V key.
+    V,
+    /// The W key.
+    W,
+    /// The X key.
+    X,
+    /// The Y key.
+    Y,
+    /// The Z key.
+    Z,
+    /// The 0 key.
+    Key0,
+    /// The 1 key.
+    Key1,
+    /// The 2 key.
+    Key2,
+    /// The 3 key.
+    Key3,
+    /// The 4 key.
+    Key4,
+    /// The 5 key.
+    Key5,
+    /// The 6 key.
+    Key6,
+    /// The 7 key.
+    Key7,
+    /// The 8 key.
+    Key8,
+    /// The 9 key.
+    Key9,
+    /// The space bar.
+    Space,
+    /// The Enter or Return key.
+    Enter,
+    /// The Escape key.
+    Escape,
+    /// The Tab key.
+    Tab,
+    /// The Backspace key.
+    Backspace,
+    /// The Delete key.
+    Delete,
+    /// The Insert key.
+    Insert,
+    /// The Home key.
+    Home,
+    /// The End key.
+    End,
+    /// The Page Up key.
+    PageUp,
+    /// The Page Down key.
+    PageDown,
+    /// The up arrow key.
+    Up,
+    /// The down arrow key.
+    Down,
+    /// The left arrow key.
+    Left,
+    /// The right arrow key.
+    Right,
+    /// The F1 key.
+    F1,
+    /// The F2 key.
+    F2,
+    /// The F3 key.
+    F3,
+    /// The F4 key.
+    F4,
+    /// The F5 key.
+    F5,
+    /// The F6 key.
+    F6,
+    /// The F7 key.
+    F7,
+    /// The F8 key.
+    F8,
+    /// The F9 key.
+    F9,
+    /// The F10 key.
+    F10,
+    /// The F11 key.
+    F11,
+    /// The F12 key.
+    F12,
+    /// The Shift key.
+    Shift,
+    /// The Control key.
+    Control,
+    /// The Alt key.
+    Alt,
+    /// The Meta key.
+    Meta,
+    /// Punctuation / OEM keys, named by their unshifted US-layout character.
+    Minus,
+    /// The = key.
+    Equals,
+    /// The [ key.
+    LeftBracket,
+    /// The ] key.
+    RightBracket,
+    /// The \ key.
+    Backslash,
+    /// The ; key.
+    Semicolon,
+    /// The ' key.
+    Apostrophe,
+    /// The ` key.
+    Grave,
+    /// The , key.
+    Comma,
+    /// The . key.
+    Period,
+    /// The / key.
+    Slash,
+    /// A key this list does not name, by its raw code.
+    Unknown(u32),
+}
+
+impl KeyCode {
+    /// The code [`KeyCode::from_raw`] reads this key from; `None` for [`KeyCode::Unknown`].
+    pub fn to_raw(self) -> Option<u32> {
+        if matches!(self, Self::Unknown(_)) {
+            return None;
+        }
+        (0..=77).find(|&code| Self::from_raw(code) == self)
+    }
+
+    /// Reads a key from its raw code.
+    pub fn from_raw(code: u32) -> Self {
+        match code {
+            0..=25 => [
+                Self::A,
+                Self::B,
+                Self::C,
+                Self::D,
+                Self::E,
+                Self::F,
+                Self::G,
+                Self::H,
+                Self::I,
+                Self::J,
+                Self::K,
+                Self::L,
+                Self::M,
+                Self::N,
+                Self::O,
+                Self::P,
+                Self::Q,
+                Self::R,
+                Self::S,
+                Self::T,
+                Self::U,
+                Self::V,
+                Self::W,
+                Self::X,
+                Self::Y,
+                Self::Z,
+            ][code as usize],
+            26..=35 => [
+                Self::Key0,
+                Self::Key1,
+                Self::Key2,
+                Self::Key3,
+                Self::Key4,
+                Self::Key5,
+                Self::Key6,
+                Self::Key7,
+                Self::Key8,
+                Self::Key9,
+            ][(code - 26) as usize],
+            36 => Self::Space,
+            37 => Self::Enter,
+            38 => Self::Escape,
+            39 => Self::Tab,
+            40 => Self::Backspace,
+            41 => Self::Delete,
+            42 => Self::Insert,
+            43 => Self::Home,
+            44 => Self::End,
+            45 => Self::PageUp,
+            46 => Self::PageDown,
+            47 => Self::Up,
+            48 => Self::Down,
+            49 => Self::Left,
+            50 => Self::Right,
+            51..=62 => [
+                Self::F1,
+                Self::F2,
+                Self::F3,
+                Self::F4,
+                Self::F5,
+                Self::F6,
+                Self::F7,
+                Self::F8,
+                Self::F9,
+                Self::F10,
+                Self::F11,
+                Self::F12,
+            ][(code - 51) as usize],
+            63 => Self::Shift,
+            64 => Self::Control,
+            65 => Self::Alt,
+            66 => Self::Meta,
+            67 => Self::Minus,
+            68 => Self::Equals,
+            69 => Self::LeftBracket,
+            70 => Self::RightBracket,
+            71 => Self::Backslash,
+            72 => Self::Semicolon,
+            73 => Self::Apostrophe,
+            74 => Self::Grave,
+            75 => Self::Comma,
+            76 => Self::Period,
+            77 => Self::Slash,
+            _ => Self::Unknown(code),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KeyCode, Modifiers};
+
+    #[test]
+    fn command_is_the_platform_shortcut_key() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        let meta = Modifiers {
+            meta: true,
+            ..Modifiers::default()
+        };
+        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+        assert_eq!(ctrl.command(), !apple);
+        assert_eq!(meta.command(), apple);
+        assert!(!Modifiers::default().command());
+    }
+
+    #[test]
+    fn from_raw_maps_letters_digits_and_modifiers() {
+        assert_eq!(KeyCode::from_raw(0), KeyCode::A);
+        assert_eq!(KeyCode::from_raw(25), KeyCode::Z);
+        assert_eq!(KeyCode::from_raw(26), KeyCode::Key0);
+        assert_eq!(KeyCode::from_raw(66), KeyCode::Meta);
+    }
+
+    #[test]
+    fn raw_codes_round_trip() {
+        for code in 0..=77 {
+            assert_eq!(KeyCode::from_raw(code).to_raw(), Some(code));
+        }
+        assert_eq!(KeyCode::Unknown(500).to_raw(), None);
+        for bits in 0..16 {
+            assert_eq!(Modifiers::from_bits(bits).bits(), bits);
+        }
+    }
+
+    #[test]
+    fn from_raw_maps_punctuation() {
+        assert_eq!(KeyCode::from_raw(67), KeyCode::Minus);
+        assert_eq!(KeyCode::from_raw(68), KeyCode::Equals);
+        assert_eq!(KeyCode::from_raw(77), KeyCode::Slash);
+        assert!(matches!(
+            KeyCode::from_raw(0xFFFF_FFFF),
+            KeyCode::Unknown(_)
+        ));
+    }
+}
