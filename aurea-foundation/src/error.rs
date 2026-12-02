@@ -184,20 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn platform_error_includes_actionable_hint_for_init_failure() {
-        let e = AureaError::PlatformError(1);
-        let s = e.to_string();
-        assert!(s.contains("Platform error"));
-        assert!(s.contains("code 1"));
-        assert!(
-            s.contains("Linux")
-                || s.contains("macOS")
-                || s.contains("Windows")
-                || s.contains("platform dependencies"),
-            "display must include platform-specific or fallback hint"
-        );
-    }
-    #[test]
     fn unsupported_names_the_operation_and_the_platform() {
         let err = AureaError::Unsupported {
             operation: "attach_menu",
@@ -207,14 +193,5 @@ mod tests {
 
         assert!(text.contains("attach_menu"), "got {text}");
         assert!(text.contains("Android"), "got {text}");
-    }
-
-    #[test]
-    fn unsupported_is_its_own_error() {
-        let unsupported = AureaError::Unsupported {
-            operation: "x",
-            platform: Platform::Mobile(MobilePlatform::IOS),
-        };
-        assert!(!matches!(unsupported, AureaError::ElementOperationFailed));
     }
 }

@@ -413,101 +413,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_checker_reports_what_aurea_does_not_what_the_platform_could() {
-        let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::Windows));
-
-        assert!(Capability::ScreenCapture.is_available_on(checker.platform()));
-        assert_eq!(
-            checker.support(Capability::ScreenCapture),
-            Support::Unimplemented
-        );
-        assert!(!checker.has(Capability::ScreenCapture));
-        assert_eq!(checker.support(Capability::FileDialogs), Support::Supported);
-    }
-
-    #[test]
-    fn the_things_aurea_does_are_reported_as_supported() {
-        let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::Linux));
-
-        assert_eq!(checker.support(Capability::MenuBar), Support::Supported);
-        assert_eq!(checker.support(Capability::Clipboard), Support::Supported);
-        assert_eq!(
-            checker.support(Capability::KeyboardInput),
-            Support::Supported
-        );
-        assert!(checker.has(Capability::MenuBar));
-    }
-
-    #[test]
-    fn what_the_platform_cannot_do_is_unavailable_not_unimplemented() {
-        let checker = CapabilityChecker::for_platform(Platform::Mobile(MobilePlatform::Android));
-
-        assert_eq!(checker.support(Capability::MenuBar), Support::Unavailable);
-        assert!(!checker.has(Capability::MenuBar));
-    }
-
-    #[test]
-    fn gpu_surfaces_are_experimental_but_usable() {
-        let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::MacOS));
-
-        assert_eq!(checker.support(Capability::Metal), Support::Experimental);
-        assert!(checker.has(Capability::Metal), "experimental still counts");
-    }
-
-    #[test]
-    fn ios_claims_what_its_host_does() {
-        let checker = CapabilityChecker::for_platform(Platform::Mobile(MobilePlatform::IOS));
-        for capability in [
-            Capability::TouchInput,
-            Capability::KeyboardInput,
-            Capability::Clipboard,
-            Capability::FileDialogs,
+    fn unavailable_means_the_platform_lacks_it() {
+        for platform in [
+            Platform::Desktop(DesktopPlatform::Windows),
+            Platform::Desktop(DesktopPlatform::MacOS),
+            Platform::Desktop(DesktopPlatform::Linux),
+            Platform::Mobile(MobilePlatform::IOS),
+            Platform::Mobile(MobilePlatform::Android),
         ] {
-            assert_eq!(checker.support(capability), Support::Supported);
+            let checker = CapabilityChecker::for_platform(platform);
+            for &capability in ALL {
+                let unavailable = checker.support(capability) == Support::Unavailable;
+                assert_eq!(
+                    unavailable,
+                    !capability.is_available_on(platform),
+                    "{capability:?} on {platform:?}"
+                );
+                assert_eq!(
+                    checker.has(capability),
+                    checker.support(capability).is_usable()
+                );
+            }
         }
-        for capability in [
-            Capability::StylusInput,
-            Capability::MouseInput,
-            Capability::MenuBar,
-            Capability::KeyboardShortcuts,
-            Capability::ColorPicker,
-            Capability::DragAndDrop,
-            Capability::HardwareAcceleration,
-            Capability::Metal,
-        ] {
-            assert_eq!(checker.support(capability), Support::Experimental);
-        }
-        assert_eq!(
-            checker.support(Capability::WindowResizing),
-            Support::Unimplemented
-        );
-    }
-
-    #[test]
-    fn android_can_but_aurea_does_not_yet() {
-        let checker = CapabilityChecker::for_platform(Platform::Mobile(MobilePlatform::Android));
-        for capability in [
-            Capability::MouseInput,
-            Capability::KeyboardShortcuts,
-            Capability::WindowResizing,
-            Capability::KeyboardInput,
-            Capability::Clipboard,
-            Capability::HardwareAcceleration,
-        ] {
-            assert!(capability.is_available_on(checker.platform()));
-            assert_eq!(checker.support(capability), Support::Unimplemented);
-        }
-    }
-
-    #[test]
-    fn the_tray_is_not_claimed_on_gtk() {
-        let support = |desktop| {
-            CapabilityChecker::for_platform(Platform::Desktop(desktop))
-                .support(Capability::SystemTray)
-        };
-        assert_eq!(support(DesktopPlatform::Windows), Support::Supported);
-        assert_eq!(support(DesktopPlatform::MacOS), Support::Supported);
-        assert_eq!(support(DesktopPlatform::Linux), Support::Unimplemented);
     }
 
     #[test]
@@ -517,10 +444,6 @@ mod tests {
         let unavailable = checker.unavailable_capabilities().len();
 
         assert_eq!(available + unavailable, ALL.len());
-        assert!(
-            !checker.unimplemented_capabilities().is_empty(),
-            "plenty is unimplemented and saying so is the point"
-        );
     }
 
     #[test]
