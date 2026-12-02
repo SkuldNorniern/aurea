@@ -163,7 +163,7 @@ fn block(key: &str, text: bool, value_len: usize, value: &[u8], children: &[Vec<
     out
 }
 
-/// The `VS_FIXEDFILEINFO` of a file at `version` on Windows NT.
+/// The `VS_FIXEDFILEINFO` for a file at `version`: a Windows NT app (`VOS_NT_WINDOWS32`).
 fn fixed_info(version: [u16; 4]) -> Vec<u8> {
     let most = (u32::from(version[0]) << 16) | u32::from(version[1]);
     let least = (u32::from(version[2]) << 16) | u32::from(version[3]);

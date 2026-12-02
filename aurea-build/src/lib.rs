@@ -161,7 +161,8 @@ impl Identity {
 ///
 /// It also reruns the build when `Cargo.toml` or the icon changes, and embeds the identity in the
 /// binary: a version resource and manifest in Windows MSVC builds, an `Info.plist` in macOS
-/// builds. An icon that fails to load gives a cargo warning and is left out.
+/// builds. An app icon that fails to load gives a cargo warning and is left out. A document icon
+/// that fails is left out without one.
 ///
 /// ```no_run
 /// // in build.rs's `main`
@@ -242,7 +243,7 @@ fn one_line(value: &str) -> String {
 }
 
 /// The keys and values of the `section` table, such as `[package]`, in `manifest`. Strings lose
-/// their quotes; anything else is kept as written.
+/// their quotes. Other values are cut at a `#` comment and trimmed.
 fn aurea_table(manifest: &str, section: &str) -> Vec<(String, String)> {
     tables(manifest, section)
         .into_iter()
