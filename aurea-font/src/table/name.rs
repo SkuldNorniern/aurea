@@ -157,7 +157,7 @@ fn mac_roman(b: u8) -> char {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAMILY, FULL, NameId, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY};
+    use super::{FAMILY, FULL, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY};
     use crate::{Font, samples};
     use skrifa::MetadataProvider;
     use skrifa::raw::types::NameId as SkrifaId;
@@ -200,7 +200,6 @@ mod tests {
 
     #[test]
     fn mac_roman_names_decode() {
-        let _: NameId = FAMILY;
         assert_eq!(super::mac_roman(b'A'), 'A');
         assert_eq!(super::mac_roman(0x8a), 'ä');
         assert_eq!(super::mac_roman(0xdb), '€');
