@@ -243,7 +243,8 @@ impl ClipScratch {
         Ok(())
     }
 
-    /// Keeps the frame's pixels under the mask's runs in `boxed`, the only ones the mask can change.
+    /// Keeps the frame's pixels under the mask's runs in `boxed`, the only ones the mask can
+    /// change.
     fn save_backdrop(&mut self, buf: &Band<'_>, bw: u32, boxed: ClipBox) {
         let Some(mask) = self.masks.last() else {
             return;
@@ -682,5 +683,185 @@ mod tests {
         }
         let worst = worst_difference(&shared, &alone);
         assert!(worst <= 1, "off by {worst}");
+    }
+
+    use crate::DrawingContext;
+    use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render};
+    use core::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn clip_rect_suppresses_pixels_outside_the_clip() {
+        let buf = render(|ctx| {
+            ctx.clip_rect(Rect::new(8.0, 8.0, 8.0, 8.0))
+                .expect("clip_rect");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 8, 8, opaque(RED));
+        assert_px(&buf, 15, 15, opaque(RED));
+        assert_px(&buf, 7, 7, 0);
+        assert_px(&buf, 16, 16, 0);
+    }
+
+    #[test]
+    fn restore_undoes_clip_and_alpha() {
+        let buf = render(|ctx| {
+            ctx.save().expect("save");
+            ctx.clip_rect(Rect::new(0.0, 0.0, 1.0, 1.0))
+                .expect("clip_rect");
+            ctx.set_alpha(0.0).expect("set_alpha");
+            ctx.restore().expect("restore");
+            ctx.draw_rect(Rect::new(8.0, 8.0, 8.0, 8.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 12, 12, opaque(RED));
+    }
+
+    #[test]
+    fn nested_clips_intersect() {
+        let buf = render(|ctx| {
+            ctx.clip_rect(Rect::new(4.0, 4.0, 12.0, 12.0))
+                .expect("clip_rect");
+            ctx.clip_rect(Rect::new(8.0, 0.0, 12.0, 12.0))
+                .expect("clip_rect");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 8, 4, opaque(RED));
+        assert_px(&buf, 15, 11, opaque(RED));
+        assert_px(&buf, 7, 4, 0);
+        assert_px(&buf, 8, 12, 0);
+    }
+
+    #[test]
+    fn clip_applies_to_every_primitive() {
+        let clip = Rect::new(12.0, 12.0, 8.0, 8.0);
+
+        let circle = render(|ctx| {
+            ctx.clip_rect(clip).expect("clip_rect");
+            ctx.draw_circle(Point::new(16.0, 16.0), 14.0, &fill(RED))
+                .expect("draw_circle");
+        });
+        assert_px(&circle, 16, 16, opaque(RED));
+        assert_px(&circle, 16, 4, 0);
+
+        let cleared = render(|ctx| {
+            ctx.clip_rect(clip).expect("clip_rect");
+            ctx.clear(RED).expect("clear");
+        });
+        assert_px(&cleared, 16, 16, opaque(RED));
+        assert_px(&cleared, 0, 0, 0);
+    }
+
+    fn rect_path(r: Rect) -> Path {
+        let mut path = Path::new();
+        path.commands
+            .push(PathCommand::MoveTo(Point::new(r.x, r.y)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(r.x + r.width, r.y)));
+        path.commands.push(PathCommand::LineTo(Point::new(
+            r.x + r.width,
+            r.y + r.height,
+        )));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(r.x, r.y + r.height)));
+        path.commands.push(PathCommand::Close);
+        path
+    }
+
+    #[test]
+    fn clip_path_with_a_rectangle_clips() {
+        let buf = render(|ctx| {
+            ctx.clip_path(&rect_path(Rect::new(8.0, 8.0, 8.0, 8.0)))
+                .expect("clip_path");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 12, 12, opaque(RED));
+        assert_px(&buf, 4, 4, 0);
+        assert_px(&buf, 20, 20, 0);
+    }
+
+    fn triangle() -> Path {
+        let mut triangle = Path::new();
+        triangle
+            .commands
+            .push(PathCommand::MoveTo(Point::new(4.0, 4.0)));
+        triangle
+            .commands
+            .push(PathCommand::LineTo(Point::new(28.0, 4.0)));
+        triangle
+            .commands
+            .push(PathCommand::LineTo(Point::new(16.0, 28.0)));
+        triangle.commands.push(PathCommand::Close);
+        triangle
+    }
+
+    #[test]
+    fn clip_path_takes_any_shape() {
+        let buf = render(|ctx| {
+            ctx.clip_path(&triangle()).expect("clip_path");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 16, 8, opaque(RED));
+        assert_px(&buf, 4, 24, 0);
+        assert_px(&buf, 28, 24, 0);
+        assert_px(&buf, 16, 30, 0);
+        let edge = px(&buf, 10, 16) >> 24;
+        assert!(
+            edge > 0 && edge < 255,
+            "the edge is antialiased{}",
+            dump(&buf)
+        );
+    }
+
+    #[test]
+    fn a_rounded_clip_trims_the_corners_and_restore_lifts_it() {
+        let round = Path::rounded_rect(Rect::new(0.0, 0.0, 16.0, 16.0), 6.0);
+        let buf = render(|ctx| {
+            ctx.save().expect("save");
+            ctx.clip_path(&round).expect("clip_path");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
+                .expect("draw_rect");
+            ctx.restore().expect("restore");
+            ctx.draw_rect(Rect::new(24.0, 24.0, 4.0, 4.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 0, 0, 0);
+        assert_px(&buf, 8, 8, opaque(RED));
+        assert_px(&buf, 20, 8, 0);
+        assert_px(&buf, 25, 25, opaque(RED));
+    }
+
+    #[test]
+    fn a_plain_recording_still_refuses_shaped_clips() {
+        use crate::DisplayList;
+        use crate::cpu::RecordingContext;
+
+        let mut list = DisplayList::new();
+        let mut ctx = RecordingContext::new(&mut list, W, H);
+        assert!(ctx.clip_path(&triangle()).is_err());
+    }
+
+    #[test]
+    fn clip_path_survives_the_transform_that_makes_it_a_rectangle() {
+        let buf = render(|ctx| {
+            ctx.translate(16.0, 16.0).expect("translate");
+            ctx.rotate(FRAC_PI_2).expect("rotate");
+            ctx.clip_path(&rect_path(Rect::new(-8.0, -8.0, 16.0, 16.0)))
+                .expect("a rotated rectangle is still a rectangle");
+            ctx.draw_rect(Rect::new(-32.0, -32.0, 64.0, 64.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 16, 16, opaque(RED));
+        assert_px(&buf, 2, 2, 0);
     }
 }

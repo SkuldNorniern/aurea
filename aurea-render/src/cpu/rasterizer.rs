@@ -2440,3 +2440,345 @@ mod size_tests {
         assert!(r.frame_buffer.is_empty());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Pixel tests for the CPU renderer as a whole: transforms, scale, damage and hit tests.
+
+    use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render, render_scaled};
+    use crate::{
+        Color, CpuRasterizer, DrawingContext, Image, Paint, Path, PathCommand, Point, Rect,
+        Renderer, Sampling, Surface, SurfaceInfo, Transform,
+    };
+    use alloc::sync::Arc;
+    use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn changing_image_orientation_repaints_equal_bounds() {
+        let image = Image::new(
+            2,
+            2,
+            vec![
+                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+            ],
+        );
+        let mut renderer = CpuRasterizer::new(W, H);
+        for (angle, translation, expected) in [
+            (FRAC_PI_2, (4.0, 2.0), 0xffff0000),
+            (-FRAC_PI_2, (2.0, 4.0), 0xffffffff),
+        ] {
+            {
+                let mut ctx = renderer.begin_frame().unwrap();
+                ctx.set_sampling(Sampling::Nearest).unwrap();
+                ctx.transform(
+                    Transform::rotate(angle)
+                        .multiply(Transform::translate(translation.0, translation.1)),
+                )
+                .unwrap();
+                ctx.draw_image(&image, Point::new(0.0, 0.0)).unwrap();
+            }
+            renderer.end_frame().unwrap();
+            assert_eq!(
+                renderer.pixels()[2 * W as usize + 3],
+                expected,
+                "orientation must affect the cache key"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_drawn_with_a_fill_paint_redraws_the_same_in_part() {
+        // Style stays at fill on purpose. A line strokes either way.
+        let (w, h) = (480_u32, 300_u32);
+        let scene = |ctx: &mut dyn DrawingContext, moved: f32| {
+            ctx.clear(Color::rgb(10, 10, 14)).unwrap();
+            let paint = Paint::new()
+                .color(Color::rgb(90, 90, 110))
+                .stroke_width(1.0);
+            for i in 0..24 {
+                let i = i as f32;
+                ctx.draw_line(-300.0 + 40.0 * i, 600.0, 200.0 + 9.0 * i, -20.0, &paint)
+                    .unwrap();
+                ctx.draw_line(-500.0, 40.0 + 11.0 * i, 900.0, 25.0 + 13.0 * i, &paint)
+                    .unwrap();
+            }
+            ctx.draw_rect(
+                Rect::new(320.0 + moved, 120.0, 12.0, 12.0),
+                &Paint::new().color(Color::rgb(250, 160, 40)),
+            )
+            .unwrap();
+        };
+        let frame = |r: &mut CpuRasterizer, moved: f32| {
+            {
+                let mut ctx = r.begin_frame().expect("begin_frame");
+                scene(ctx.as_mut(), moved);
+            }
+            r.end_frame().expect("end_frame");
+        };
+        let mut partial = CpuRasterizer::new(w, h);
+        for step in 0..10 {
+            frame(&mut partial, step as f32);
+        }
+        let mut full = CpuRasterizer::new(w, h);
+        frame(&mut full, 9.0);
+        let wrong = partial
+            .pixels()
+            .iter()
+            .zip(full.pixels())
+            .filter(|(a, b)| {
+                let (one, two) = (a.to_be_bytes(), b.to_be_bytes());
+                one.iter().zip(two).any(|(x, y)| x.abs_diff(y) > 2)
+            })
+            .count();
+        assert_eq!(wrong, 0);
+        let background = full.pixels()[0];
+        let lit = full.pixels().iter().filter(|p| **p != background).count();
+        assert!(lit > 1000, "the lines are drawn, {lit} pixels");
+    }
+
+    #[test]
+    fn scale_factor_maps_logical_geometry_to_physical_pixels() {
+        let buf = render_scaled(2.0, |ctx| {
+            ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 4, 4, opaque(RED));
+        assert_px(&buf, 11, 11, opaque(RED));
+        assert_px(&buf, 3, 4, 0);
+        assert_px(&buf, 12, 4, 0);
+    }
+
+    #[test]
+    fn translate_moves_drawn_pixels() {
+        let buf = render(|ctx| {
+            ctx.translate(8.0, 4.0).expect("translate");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 8, 4, opaque(RED));
+        assert_px(&buf, 11, 7, opaque(RED));
+        assert_px(&buf, 0, 0, 0);
+    }
+
+    #[test]
+    fn translate_composes_with_the_scale_factor() {
+        let buf = render_scaled(2.0, |ctx| {
+            ctx.translate(4.0, 2.0).expect("translate");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 2.0, 2.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 8, 4, opaque(RED));
+        assert_px(&buf, 11, 7, opaque(RED));
+        assert_px(&buf, 7, 4, 0);
+    }
+
+    #[test]
+    fn scale_transform_grows_drawn_geometry() {
+        let buf = render(|ctx| {
+            ctx.scale(2.0, 2.0).expect("scale");
+            ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 4, 4, opaque(RED));
+        assert_px(&buf, 11, 11, opaque(RED));
+        assert_px(&buf, 3, 3, 0);
+        assert_px(&buf, 12, 12, 0);
+    }
+
+    #[test]
+    fn transform_moves_paths_and_circles_too() {
+        let circle = render(|ctx| {
+            ctx.translate(8.0, 8.0).expect("translate");
+            ctx.draw_circle(Point::new(0.0, 0.0), 4.0, &fill(RED))
+                .expect("draw_circle");
+        });
+        assert_px(&circle, 8, 8, opaque(RED));
+        assert_eq!(
+            px(&circle, 0, 0) >> 24,
+            0,
+            "origin should be clear{}",
+            dump(&circle)
+        );
+    }
+
+    #[test]
+    fn restore_undoes_a_transform() {
+        let buf = render(|ctx| {
+            ctx.save().expect("save");
+            ctx.translate(16.0, 16.0).expect("translate");
+            ctx.restore().expect("restore");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 0, 0, opaque(RED));
+        assert_px(&buf, 16, 16, 0);
+    }
+
+    #[test]
+    fn a_rotated_rect_is_no_longer_upright() {
+        let buf = render(|ctx| {
+            ctx.translate(16.0, 16.0).expect("translate");
+            ctx.rotate(FRAC_PI_4).expect("rotate");
+            ctx.draw_rect(Rect::new(-6.0, -6.0, 12.0, 12.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 16, 16, opaque(RED));
+        assert_eq!(
+            px(&buf, 10, 10) >> 24,
+            0,
+            "the upright square's corner should now be empty{}",
+            dump(&buf)
+        );
+    }
+
+    #[test]
+    fn transforms_compose_innermost_first() {
+        let buf = render(|ctx| {
+            ctx.translate(8.0, 8.0).expect("translate");
+            ctx.scale(2.0, 2.0).expect("scale");
+            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
+                .expect("draw_rect");
+        });
+
+        assert_px(&buf, 8, 8, opaque(RED));
+        assert_px(&buf, 15, 15, opaque(RED));
+        assert_px(&buf, 7, 7, 0);
+        assert_px(&buf, 16, 16, 0);
+    }
+
+    #[test]
+    fn paths_are_recorded_in_physical_pixels() {
+        let mut path = Path::new();
+        path.commands
+            .push(PathCommand::MoveTo(Point::new(2.0, 2.0)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(6.0, 2.0)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(6.0, 6.0)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(2.0, 6.0)));
+        path.commands.push(PathCommand::Close);
+
+        let buf = render_scaled(2.0, |ctx| {
+            ctx.draw_path(&path, &fill(RED)).expect("draw_path");
+        });
+
+        assert_px(&buf, 8, 8, opaque(RED));
+        assert_eq!(
+            px(&buf, 2, 2) >> 24,
+            0,
+            "logical coords should be empty{}",
+            dump(&buf)
+        );
+    }
+
+    #[test]
+    fn interactive_paths_hit_test_in_the_same_space_as_the_click() {
+        use crate::cpu::RecordingContext;
+        use crate::{DisplayList, InteractionRegistry, InteractiveId};
+        use aurea_foundation::AureaResult;
+
+        let mut path = Path::new();
+        path.commands
+            .push(PathCommand::MoveTo(Point::new(10.0, 10.0)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(20.0, 10.0)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(20.0, 20.0)));
+        path.commands
+            .push(PathCommand::LineTo(Point::new(10.0, 20.0)));
+        path.commands.push(PathCommand::Close);
+
+        let mut list = DisplayList::new();
+        {
+            let mut ctx = RecordingContext::new(&mut list, 64, 64);
+            ctx.set_scale_factor(2.0);
+            ctx.set_interactive_id(Some(InteractiveId(7)));
+            ctx.draw_path(&path, &fill(RED)).expect("draw_path");
+        }
+
+        let registry = InteractionRegistry::new();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_clone = Arc::clone(&hits);
+        registry.register_click(
+            InteractiveId(7),
+            Arc::new(move |_| -> AureaResult<()> {
+                hits_clone.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }),
+        );
+
+        registry
+            .handle_click(&list, Point::new(30.0, 30.0))
+            .expect("handle_click");
+        assert_eq!(
+            hits.load(Ordering::Relaxed),
+            1,
+            "click inside the path should hit"
+        );
+
+        registry
+            .handle_click(&list, Point::new(15.0, 15.0))
+            .expect("handle_click");
+        assert_eq!(
+            hits.load(Ordering::Relaxed),
+            1,
+            "logical coords are outside the physical path"
+        );
+    }
+
+    #[test]
+    fn a_small_change_leaves_the_rest_of_the_frame_intact() {
+        let mut r = CpuRasterizer::new(W, H);
+        r.init(
+            Surface::Cpu,
+            SurfaceInfo {
+                width: W,
+                height: H,
+                scale_factor: 1.0,
+                pixels: None,
+            },
+        )
+        .expect("init");
+
+        let paint_scene = |ctx: &mut dyn DrawingContext, marker_x: f32| {
+            ctx.clear(Color::rgb(20, 20, 20)).expect("clear");
+            ctx.draw_rect(Rect::new(2.0, 2.0, 6.0, 6.0), &fill(Color::rgb(0, 200, 0)))
+                .expect("static");
+            ctx.draw_rect(Rect::new(marker_x, 20.0, 2.0, 5.0), &fill(RED))
+                .expect("marker");
+        };
+
+        r.set_damage(Some(Rect::new(0.0, 0.0, W as f32, H as f32)));
+        {
+            let mut ctx = r.begin_frame().expect("begin");
+            paint_scene(ctx.as_mut(), 10.0);
+        }
+        r.end_frame().expect("end");
+
+        {
+            let mut ctx = r.begin_frame().expect("begin");
+            paint_scene(ctx.as_mut(), 24.0);
+        }
+        r.end_frame().expect("end");
+
+        let buf: Vec<u32> = r.pixels().to_vec();
+
+        assert_px(&buf, 4, 4, opaque(Color::rgb(0, 200, 0)));
+        assert_px(&buf, 24, 22, opaque(RED));
+        assert_ne!(
+            px(&buf, 10, 22),
+            opaque(RED),
+            "the old marker should have been painted over{}",
+            dump(&buf)
+        );
+        assert_px(&buf, 28, 28, opaque(Color::rgb(20, 20, 20)));
+    }
+}
