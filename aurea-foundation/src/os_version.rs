@@ -4,6 +4,14 @@ use std::sync::OnceLock;
 
 /// An OS release: Windows major.minor.build, macOS and iOS major.minor.patch, or the
 /// Linux and Android kernel's major.minor.patch.
+///
+/// ```
+/// use aurea_foundation::OsVersion;
+///
+/// let version = OsVersion::parse("14.5").unwrap();
+/// assert_eq!(version, OsVersion::new(14, 5, 0));
+/// assert!(version.at_least(OsVersion::new(14, 0, 0)));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OsVersion {
     /// Major release number.
@@ -39,13 +47,13 @@ impl OsVersion {
         }
     }
 
-    /// The running system's version; all zeros when it cannot be read.
+    /// The running system's version. Read once, then kept. All zeros when it cannot be read.
     pub fn current() -> Self {
         static CURRENT: OnceLock<OsVersion> = OnceLock::new();
         *CURRENT.get_or_init(|| read().unwrap_or_default())
     }
 
-    /// Whether this version is `other` or newer.
+    /// Whether this version is `other` or newer. Compares major, then minor, then build.
     pub fn at_least(self, other: Self) -> bool {
         self >= other
     }

@@ -17,7 +17,7 @@ pub struct PenSampling {
     /// Non-finite or negative values are treated as zero.
     pub min_distance: f64,
     /// Position filter time constant. Zero disables stabilization; larger values
-    /// suppress more jitter and add more lag. A starting point is 10–30 ms.
+    /// suppress more jitter and add more lag. A starting point is 10 to 30 ms.
     pub position_smoothing: Duration,
     /// Separate pressure filter time constant. Zero preserves reported pressure.
     pub pressure_smoothing: Duration,
@@ -27,8 +27,16 @@ pub struct PenSampling {
 }
 
 impl PenSampling {
-    /// Caps emitted moves at `hz` readings/second. Zero disables the rate gate.
-    /// The source must provide at least this many readings to reach the cap.
+    /// Caps emitted moves at `hz` readings a second. Zero disables the rate gate. The pen must
+    /// send at least this many readings to reach the cap.
+    ///
+    /// ```
+    /// use aurea_foundation::PenSampling;
+    /// use std::time::Duration;
+    ///
+    /// assert_eq!(PenSampling::at_hz(100).min_interval, Duration::from_millis(10));
+    /// assert_eq!(PenSampling::at_hz(0), PenSampling::default());
+    /// ```
     pub fn at_hz(hz: u32) -> Self {
         Self {
             min_interval: if hz == 0 {
@@ -56,21 +64,33 @@ impl PenSampling {
 /// Non-finite positions or pressures are rejected and reset history.
 ///
 /// ```
-/// use aurea_foundation::{PenSampler, PenSampling, WindowEvent};
+/// use aurea_foundation::{PenPhase, PenSample, PenSampler, PenSampling, WindowEvent};
 /// use std::time::Duration;
+///
 /// let mut sampler = PenSampler::new(PenSampling {
 ///     position_smoothing: Duration::from_millis(20),
-///     pressure_smoothing: Duration::from_millis(8),
 ///     reset_after: Duration::from_millis(250),
 ///     ..PenSampling::at_hz(240)
 /// });
-/// # let event = WindowEvent::CloseRequested;
+/// let reading = |ms: u64, x: f64, phase: PenPhase| PenSample {
+///     x,
+///     time: Duration::from_millis(ms),
+///     phase,
+///     ..PenSample::default()
+/// };
+/// let event = WindowEvent::PenBatch(vec![
+///     reading(0, 0.0, PenPhase::Down),
+///     reading(10, 10.0, PenPhase::Move),
+/// ]);
+///
+/// let mut stable = Vec::new();
 /// for raw in event.pen_samples() {
-///     if let Some(stabilized) = sampler.sample(*raw) {
-///         // Feed stabilized to the brush. `raw` is still available for recording.
-///         # let _ = stabilized;
+///     // `raw` is still the reading as the pen sent it, for recording.
+///     if let Some(smoothed) = sampler.sample(*raw) {
+///         stable.push(smoothed);
 ///     }
 /// }
+/// assert_eq!(stable.len(), 2);
 /// ```
 #[derive(Debug, Default)]
 pub struct PenSampler {

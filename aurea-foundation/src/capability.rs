@@ -1,4 +1,4 @@
-//! What can be done here.
+//! What the platform has, and how far Aurea supports each feature on it.
 
 use crate::platform::{DesktopPlatform, MobilePlatform, Platform};
 use alloc::vec::Vec;
@@ -23,7 +23,8 @@ impl Support {
     }
 }
 
-/// Represents a capability or feature that may or may not be available.
+/// A feature that a platform may or may not have. Ask [`CapabilityChecker`] whether Aurea can use
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Capability {
     /// Multiple windows.
@@ -89,7 +90,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    /// Whether `platform` offers this capability.
+    /// Whether `platform` has this feature at all, whatever Aurea does with it.
     pub fn is_available_on(&self, platform: Platform) -> bool {
         match platform {
             Platform::Desktop(desktop) => self.is_available_on_desktop(desktop),
@@ -172,7 +173,8 @@ impl Capability {
         }
     }
 
-    /// What Aurea can do with this capability on `platform`.
+    /// How well Aurea supports this on `platform`. [`Support::Unavailable`] when the platform lacks
+    /// it, [`Support::Unimplemented`] when the platform has it but Aurea does not.
     pub fn support_on(&self, platform: Platform) -> Support {
         if !self.is_available_on(platform) {
             return Support::Unavailable;
@@ -222,7 +224,7 @@ impl Capability {
         }
     }
 
-    /// A human-readable name.
+    /// A name for UI or logs, such as `Menu Bar`.
     pub fn description(&self) -> &'static str {
         match self {
             Capability::MultipleWindows => "Multiple Windows",
@@ -293,13 +295,21 @@ const ALL: &[Capability] = &[
 ];
 
 /// Answers what Aurea can do on a platform.
+///
+/// ```
+/// use aurea_foundation::{Capability, CapabilityChecker, DesktopPlatform, Platform, Support};
+///
+/// let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::Linux));
+/// assert!(checker.has(Capability::MenuBar));
+/// assert_eq!(checker.support(Capability::SystemTray), Support::Unimplemented);
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct CapabilityChecker {
     platform: Platform,
 }
 
 impl CapabilityChecker {
-    /// A checker for the current platform.
+    /// A checker for the platform this build targets.
     pub fn new() -> Self {
         Self {
             platform: Platform::current(),
@@ -311,7 +321,7 @@ impl CapabilityChecker {
         Self { platform }
     }
 
-    /// Whether Aurea can do this here.
+    /// Whether Aurea can use this here. [`Support::Experimental`] counts as yes.
     pub fn has(&self, capability: Capability) -> bool {
         self.support(capability).is_usable()
     }
@@ -321,7 +331,7 @@ impl CapabilityChecker {
         capability.support_on(self.platform)
     }
 
-    /// Whether `capability` names a GPU backend, whose availability also depends on what was
+    /// Whether `capability` is a GPU rendering backend. The support answers do not check what was
     /// compiled in.
     pub fn is_gpu(capability: Capability) -> bool {
         matches!(

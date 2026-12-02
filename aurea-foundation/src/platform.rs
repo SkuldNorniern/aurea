@@ -1,8 +1,17 @@
-//! Platform detection and platform-specific functionality.
+//! Which platform this build targets, with its name and kind.
 
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-/// Represents the target platform.
+/// The platform this build targets: a desktop OS, a mobile OS, or `Other`.
+///
+/// ```
+/// use aurea_foundation::{DesktopPlatform, Platform};
+///
+/// let linux = Platform::Desktop(DesktopPlatform::Linux);
+/// assert_eq!(linux.name(), "Linux");
+/// assert_eq!(linux.family(), "Desktop");
+/// assert_eq!(linux.to_string(), "Linux (Desktop)");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Platform {
     /// A desktop platform.
@@ -34,7 +43,7 @@ pub enum MobilePlatform {
 }
 
 impl Platform {
-    /// The platform this build targets.
+    /// The platform this build targets. Fixed at compile time.
     pub fn current() -> Self {
         #[cfg(target_os = "macos")]
         {
@@ -99,7 +108,7 @@ impl Platform {
         }
     }
 
-    /// Display name, such as `macOS`.
+    /// Display name, such as `macOS`. `other` for `Other`.
     pub fn name(&self) -> &'static str {
         match self {
             Platform::Desktop(DesktopPlatform::MacOS) => "macOS",
@@ -111,7 +120,7 @@ impl Platform {
         }
     }
 
-    /// `Desktop`, `Mobile` or `Other`.
+    /// `Desktop`, `Mobile` or `Other`: the kind of platform, not the OS.
     pub fn family(&self) -> &'static str {
         match self {
             Platform::Desktop(_) => "Desktop",

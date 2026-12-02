@@ -4,7 +4,15 @@ use core::error::Error;
 use core::fmt::{Display, Formatter, Result as FmtResult};
 use core::result::Result as StdResult;
 
-/// Errors that might occur during native GUI operations.
+/// Errors from native GUI and render operations. Print one with `Display` for a message.
+///
+/// ```
+/// use aurea_foundation::AureaError;
+///
+/// let err = AureaError::unsupported("attach_menu");
+/// assert!(err.is_unsupported());
+/// assert!(err.to_string().starts_with("attach_menu is not implemented on"));
+/// ```
 #[derive(Debug, Clone)]
 pub enum AureaError {
     /// Failed to create a new window.
@@ -17,7 +25,7 @@ pub enum AureaError {
     InvalidTitle,
     /// Text for a control or message holds a NUL byte.
     InvalidText,
-    /// A platform-specific error occurred.
+    /// A native call failed with the platform's own code.
     PlatformError(i32),
     /// The event loop encountered an error.
     EventLoopError,
@@ -54,7 +62,7 @@ pub enum AureaError {
     DeviceLost,
 }
 
-/// Result type for GUI operations.
+/// Result type for GUI operations, with [`AureaError`] as the error.
 pub type AureaResult<T> = StdResult<T, AureaError>;
 
 impl AureaError {
@@ -63,7 +71,7 @@ impl AureaError {
         matches!(self, Self::Unsupported { .. })
     }
 
-    /// [`AureaError::Unsupported`] for `operation` on the platform running now.
+    /// An [`AureaError::Unsupported`] for `operation`, on the platform this build runs on.
     pub fn unsupported(operation: &'static str) -> Self {
         Self::Unsupported {
             operation,

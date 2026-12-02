@@ -5,15 +5,24 @@ use core::hash::{BuildHasherDefault, Hasher};
 
 const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 
-/// Hashes a word at a time.
+/// A fast hasher for keys the app makes itself. Hashes 8 bytes at a time.
+///
+/// ```
+/// use aurea_foundation::FastBuild;
+/// use std::collections::HashMap;
+///
+/// let mut names: HashMap<u32, &str, FastBuild> = HashMap::default();
+/// names.insert(7, "seven");
+/// assert_eq!(names.get(&7), Some(&"seven"));
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FastHasher {
     hash: u64,
 }
 
 impl FastHasher {
-    /// `finish` with the high bits folded into the low ones, for use as a key that
-    /// is compared for equality.
+    /// [`Hasher::finish`] with the bits mixed, so every input bit can reach the low bits. Use it
+    /// when the value picks a slot by its low bits.
     #[inline]
     pub fn finish_mixed(&self) -> u64 {
         let x = (self.hash ^ (self.hash >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -70,7 +79,7 @@ impl Hasher for FastHasher {
     }
 }
 
-/// Builds [`FastHasher`]s, for `HashMap<K, V, FastBuild>`.
+/// Builds [`FastHasher`]s, for `HashMap<K, V, FastBuild>`. Its `default()` makes an empty map.
 pub type FastBuild = BuildHasherDefault<FastHasher>;
 
 #[cfg(test)]

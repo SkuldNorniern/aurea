@@ -1,4 +1,4 @@
-//! Window event types for external event loop integration.
+//! Window, pointer, pen, scroll and key events that the platform layer sends to the app.
 
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -10,6 +10,22 @@ use std::path::PathBuf;
 
 /// A window event delivered to the app. More kinds come in later versions, so a match keeps a
 /// `_` arm.
+///
+/// ```
+/// use aurea_foundation::{KeyCode, WindowEvent};
+///
+/// fn describe(event: &WindowEvent) -> &'static str {
+///     match event {
+///         WindowEvent::CloseRequested => "close",
+///         WindowEvent::KeyInput { key: KeyCode::Escape, pressed: true, .. } => "escape",
+///         WindowEvent::Resized { .. } => "resized",
+///         _ => "other",
+///     }
+/// }
+///
+/// assert_eq!(describe(&WindowEvent::Focused), "other");
+/// assert_eq!(describe(&WindowEvent::CloseRequested), "close");
+/// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum WindowEvent {
@@ -136,7 +152,7 @@ pub enum WindowEvent {
         /// Vertical pointer position.
         y: f64,
     },
-    /// The drag of [`WindowEvent::FilesHovered`] left or was called off.
+    /// The drag of `FilesHovered` files left or was called off.
     FilesHoverEnded,
     /// Files dropped on the window, at a position in its content.
     #[cfg(feature = "std")]
@@ -306,7 +322,17 @@ pub struct ScrollEvent {
 }
 
 impl ScrollEvent {
-    /// A wheel turned by `clicks` detents of `line` pixels each, no phase.
+    /// A wheel turned by `clicks` detents of `line` pixels each, with no phase. The pointer is at
+    /// (0, 0) until the queue fills it in.
+    ///
+    /// ```
+    /// use aurea_foundation::{Modifiers, ScrollEvent, ScrollPhase};
+    ///
+    /// let scroll = ScrollEvent::wheel(0.0, -2.0, 16.0, Modifiers::new());
+    /// assert_eq!(scroll.delta_y, -32.0);
+    /// assert_eq!(scroll.clicks, Some((0.0, -2.0)));
+    /// assert_eq!(scroll.phase, ScrollPhase::Discrete);
+    /// ```
     pub fn wheel(clicks_x: f64, clicks_y: f64, line: f64, modifiers: Modifiers) -> Self {
         Self {
             delta_x: clicks_x * line,
@@ -399,7 +425,7 @@ impl WindowEvent {
     }
 }
 
-/// One reading of a pen.
+/// One pen reading: position, pressure, tilt, phase and time.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PenSample {
     /// Position in logical pixels, like [`WindowEvent::MouseMove`], but not rounded to whole pixels
@@ -567,11 +593,21 @@ impl MouseButton {
 }
 
 /// The mouse buttons held at one moment.
+///
+/// ```
+/// use aurea_foundation::{MouseButton, MouseButtons};
+///
+/// let held = MouseButtons::from_bits(0b011);
+/// assert!(held.contains(MouseButton::Left));
+/// assert!(held.contains(MouseButton::Right));
+/// assert!(!held.contains(MouseButton::Middle));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct MouseButtons(u8);
 
 impl MouseButtons {
-    /// Reads the buttons from a bit set.
+    /// Reads the buttons from a bit set. Bit `n` is the button [`MouseButton::to_raw`] numbers `n`.
+    /// Bits above 7 are dropped.
     pub fn from_bits(bits: u32) -> Self {
         Self(u8::try_from(bits & 0xFF).unwrap_or(0))
     }
@@ -594,6 +630,15 @@ impl MouseButtons {
 }
 
 /// Modifier keys held at one moment.
+///
+/// ```
+/// use aurea_foundation::Modifiers;
+///
+/// let keys = Modifiers::from_bits(0b0011);
+/// assert!(keys.shift && keys.ctrl);
+/// assert!(!keys.alt && !keys.meta);
+/// assert_eq!(keys.bits(), 0b0011);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Modifiers {
     /// Shift is held.
@@ -635,7 +680,7 @@ impl Modifiers {
             | u32::from(self.meta) << 3
     }
 
-    /// Reads modifiers from a bit set.
+    /// Reads modifiers from a bit set: 1 shift, 2 ctrl, 4 alt, 8 meta. Other bits are ignored.
     pub fn from_bits(bits: u32) -> Self {
         Self {
             shift: bits & 0b0001 != 0,
@@ -647,6 +692,14 @@ impl Modifiers {
 }
 
 /// A keyboard key.
+///
+/// ```
+/// use aurea_foundation::KeyCode;
+///
+/// assert_eq!(KeyCode::from_raw(0), KeyCode::A);
+/// assert_eq!(KeyCode::A.to_raw(), Some(0));
+/// assert_eq!(KeyCode::from_raw(500), KeyCode::Unknown(500));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyCode {
     /// The A key.
