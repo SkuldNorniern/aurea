@@ -1,3 +1,6 @@
+//! GIF's variable-width LZW, decoded to palette indices. Stops at the pixel limit or at the end
+//! of the data.
+
 use crate::Error;
 use alloc::vec::Vec;
 

@@ -1,3 +1,5 @@
+//! PNG output: RGBA8 rows in zlib stored blocks, so nothing is compressed.
+
 use alloc::vec::Vec;
 
 use crate::{Error, Image};
@@ -28,6 +30,7 @@ const fn crc_table() -> [u32; 256] {
     table
 }
 
+/// Encodes `image` as a PNG file. See [`encode_png`](crate::encode_png).
 pub fn encode(image: &Image) -> Result<Vec<u8>, Error> {
     if image.width == 0 || image.height == 0 {
         return Err(Error::Damaged);

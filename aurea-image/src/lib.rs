@@ -1,7 +1,10 @@
 //! Decodes PNG, JPEG and GIF into straight RGBA8 under caps the caller states.
 //!
+//! [`decode`] reads a still image, [`decode_animation`] reads every GIF frame, and
+//! [`encode_png`] writes an [`Image`] back out as PNG. Set the caps in [`Limits`].
+//!
 //! Sizes are checked against [`Limits`] before memory is reserved for them, so a file cannot
-//! make the decoder allocate more than the caller allowed.
+//! make the decoder allocate more than the caller allowed. The crate is `no_std` and needs `alloc`.
 
 #![no_std]
 
@@ -17,16 +20,27 @@ mod png;
 use alloc::vec::Vec;
 use aurea_compress::Error as Compress;
 
-/// Caps applied before an image is decoded. The default is the wallpaper budget: 32 MiB of file,
-/// 16384 pixels a side, and 16384 x 16384 pixels of RGBA8 (1 GiB) in all. An animation may also
-/// hold 4096 frames and 1 GiB of RGBA8 across them.
+/// Caps applied before an image is decoded. The default allows a 32 MiB file, sides up to 16384
+/// pixels, and 16384 x 16384 pixels, which is 1 GiB of RGBA8. An animation may also hold 4096
+/// frames and 1 GiB of RGBA8 across them.
+///
+/// ```
+/// use aurea_image::Limits;
+///
+/// // Refuse anything over 4096 pixels a side, keep the other defaults.
+/// let limits = Limits {
+///     max_side: 4096,
+///     ..Limits::default()
+/// };
+/// assert_eq!(limits.max_side, 4096);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Longest encoded file accepted, in bytes.
     pub max_bytes: usize,
     /// Largest width or height accepted, in pixels.
     pub max_side: u32,
-    /// Largest width times height accepted. The RGBA8 output is four bytes per pixel.
+    /// Largest width times height accepted.
     pub max_pixels: u64,
     /// Most frames an animation may hold.
     pub max_frames: usize,
@@ -66,15 +80,18 @@ impl Limits {
 /// Why an image was not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// Larger than the [`Limits`] allow, or its pixels could not be allocated.
+    /// Larger than the [`Limits`] allow, or its pixels could not be allocated. An animation over
+    /// [`Limits::max_total_bytes`] also gives this.
     TooLarge,
-    /// An animation with more frames than [`Limits::max_frames`] allows.
+    /// An animation with more frames than [`Limits::max_frames`] allows. Only [`decode_animation`]
+    /// gives this.
     TooManyFrames,
     /// Not a PNG, JPEG or GIF file.
     NotAnImage,
-    /// A valid image in a feature this decoder does not read, such as arithmetic-coded JPEG.
+    /// A valid image in a feature this decoder does not read, such as arithmetic-coded or lossless
+    /// JPEG.
     Unsupported,
-    /// Truncated or internally inconsistent.
+    /// Truncated, internally inconsistent, or with a zero width or height.
     Damaged,
 }
 
@@ -95,7 +112,7 @@ pub struct Image {
     pub width: u32,
     /// Height in pixels.
     pub height: u32,
-    /// Pixel data as R, G, B, A bytes.
+    /// Pixel data as R, G, B, A bytes, `width * height * 4` long.
     pub pixels: Vec<u8>,
 }
 
@@ -104,7 +121,8 @@ pub struct Image {
 pub struct Frame {
     /// The canvas as shown for this frame, the size of the logical screen.
     pub image: Image,
-    /// How long the frame stays on screen, in milliseconds, as the file stores it.
+    /// How long the frame stays on screen, in milliseconds. GIF stores hundredths of a second,
+    /// so this is a multiple of 10. Zero when the file gives no delay.
     pub delay_ms: u32,
 }
 
@@ -113,23 +131,33 @@ pub struct Frame {
 pub struct Animation {
     /// Frames in display order. A still image is one frame with a delay of zero.
     pub frames: Vec<Frame>,
-    /// Times the animation repeats after its first play, from the NETSCAPE2.0 extension. `Some(0)`
-    /// loops forever; `None` means the file names no count and plays once.
+    /// Times the animation repeats after its first play, from the NETSCAPE2.0 (or ANIMEXTS1.0)
+    /// extension. `Some(0)` loops forever. `None` means the file has no such extension, so it
+    /// plays once.
     pub loop_count: Option<u16>,
 }
 
 /// The encoding of a file, told apart by its leading bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
-    /// Portable Network Graphics.
+    /// Portable Network Graphics, every colour type and bit depth.
     Png,
-    /// JPEG (JFIF or Adobe), baseline or progressive Huffman.
+    /// JPEG. Baseline or progressive Huffman coding only.
     Jpeg,
     /// Graphics Interchange Format. [`decode`] reads the first frame; [`decode_animation`] reads all.
     Gif,
 }
 
 /// The format `bytes` starts with, or `None` when it starts with none of them.
+///
+/// Only the first eight bytes are read, so a damaged file still sniffs by its signature.
+///
+/// ```
+/// use aurea_image::{sniff, Format};
+///
+/// assert_eq!(sniff(b"GIF89a\x01\x00"), Some(Format::Gif));
+/// assert_eq!(sniff(b"hello"), None);
+/// ```
 #[must_use]
 pub fn sniff(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
@@ -143,13 +171,41 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
     }
 }
 
-/// Encodes `image` as a PNG file: RGBA8 rows with no compression, so each row is stored
-/// verbatim in deflate stored blocks.
+/// Encodes `image` as an 8-bit RGBA PNG with no compression, so the file is larger than the
+/// pixels. Gives [`Error::Damaged`] when a side is zero or `pixels` is not `width * height * 4`
+/// bytes.
+///
+/// ```
+/// use aurea_image::{encode_png, Image};
+///
+/// let image = Image {
+///     width: 1,
+///     height: 1,
+///     pixels: vec![0, 0, 255, 255],
+/// };
+/// let png = encode_png(&image).unwrap();
+/// assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+/// ```
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
     png::encode(image)
 }
 
-/// Decodes `bytes` into a new [`Image`].
+/// Decodes `bytes` into a new [`Image`]. For a GIF this is the first frame.
+///
+/// Errors are the same as [`decode_into`].
+///
+/// ```
+/// use aurea_image::{decode, encode_png, Image, Limits};
+///
+/// let image = Image {
+///     width: 2,
+///     height: 1,
+///     pixels: vec![255, 0, 0, 255, 0, 0, 255, 128],
+/// };
+/// let png = encode_png(&image).unwrap();
+/// let back = decode(&png, &Limits::default()).unwrap();
+/// assert_eq!(back, image);
+/// ```
 pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
     let mut pixels = Vec::new();
     let (width, height) = decode_into(bytes, limits, &mut pixels)?;
@@ -160,8 +216,28 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
     })
 }
 
-/// Decodes `bytes` into `pixels`, reusing its allocation when it is large enough, and returns the
-/// size. On error `pixels` holds unspecified contents.
+/// Decodes `bytes` into `pixels`, reusing its allocation when it is large enough. Returns the
+/// width and height in pixels. On error `pixels` holds unspecified contents.
+///
+/// Use it to decode many images into one buffer.
+///
+/// ```
+/// use aurea_image::{decode_into, encode_png, Image, Limits};
+///
+/// let limits = Limits::default();
+/// let mut pixels = Vec::new();
+/// for colour in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+///     let image = Image {
+///         width: 1,
+///         height: 1,
+///         pixels: colour.to_vec(),
+///     };
+///     let png = encode_png(&image).unwrap();
+///     let size = decode_into(&png, &limits, &mut pixels).unwrap();
+///     assert_eq!(size, (1, 1));
+///     assert_eq!(pixels, colour);
+/// }
+/// ```
 pub fn decode_into(
     bytes: &[u8],
     limits: &Limits,
@@ -178,8 +254,21 @@ pub fn decode_into(
 }
 
 /// Decodes every frame of `bytes`. A GIF yields one [`Frame`] per image in the file; PNG and JPEG
-/// yield their single image as one frame with a delay of zero. Area a GIF frame clears is
-/// transparent black, whatever the file's background colour index says.
+/// yield their single image as one frame with a delay of zero. A GIF frame that clears its area
+/// leaves it transparent black, not the file's background colour.
+///
+/// ```
+/// use aurea_image::{decode_animation, Limits};
+///
+/// // A 1x1 GIF with one frame and no loop extension.
+/// const GIF: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00\
+///     !\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
+///
+/// let animation = decode_animation(GIF, &Limits::default()).unwrap();
+/// assert_eq!(animation.frames.len(), 1);
+/// assert_eq!(animation.frames[0].image.pixels, [0, 0, 0, 0]);
+/// assert_eq!(animation.loop_count, None);
+/// ```
 pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
     if bytes.len() > limits.max_bytes {
         return Err(Error::TooLarge);

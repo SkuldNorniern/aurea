@@ -1,3 +1,5 @@
+//! GIF: the first frame or every frame, with interlacing, transparency and disposal, drawn on a
+//! canvas the size of the logical screen.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
