@@ -1,9 +1,7 @@
 //! One running copy of a desktop app: a second launch hands its files to the first and leaves.
 
-use std::collections::hash_map::RandomState;
 use std::env;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{self, Path, PathBuf};
@@ -142,7 +140,7 @@ fn hand_over(file: &Path, paths: &Vec<PathBuf>) -> io::Result<()> {
 /// Listens for later launches, whose files go to `deliver`, and leaves word in `file`.
 fn serve(file: &Path, deliver: fn(Vec<PathBuf>)) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let token = token();
+    let token = token()?;
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -226,9 +224,43 @@ fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
 }
 
 /// A token only someone who can read the file knows, so others on this machine cannot open files.
-fn token() -> String {
-    let word = || RandomState::new().build_hasher().finish();
-    format!("{:016x}{:016x}", word(), word())
+/// 128 bits from the OS's secure random source.
+fn token() -> io::Result<String> {
+    let mut bytes = [0u8; 16];
+    random(&mut bytes)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[cfg(unix)]
+fn random(out: &mut [u8]) -> io::Result<()> {
+    File::open("/dev/urandom")?.read_exact(out)
+}
+
+#[cfg(windows)]
+fn random(out: &mut [u8]) -> io::Result<()> {
+    use std::os::raw::c_void;
+    use std::ptr::null_mut;
+
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(algorithm: *mut c_void, buffer: *mut u8, len: u32, flags: u32) -> i32;
+    }
+    let len = u32::try_from(out.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: `out` is writable for `len` bytes; no algorithm handle with the system RNG flag.
+    let status = unsafe {
+        BCryptGenRandom(
+            null_mut(),
+            out.as_mut_ptr(),
+            len,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("BCryptGenRandom: {status:#x}")))
+    }
 }
 
 #[cfg(unix)]
@@ -259,6 +291,14 @@ mod tests {
 
     fn got(paths: Vec<PathBuf>) {
         GOT.lock().expect("got").extend(paths);
+    }
+
+    #[test]
+    fn tokens_are_32_hex_digits_and_differ() {
+        let (a, b) = (token().expect("token"), token().expect("token"));
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
     }
 
     fn file(name: &str) -> PathBuf {
