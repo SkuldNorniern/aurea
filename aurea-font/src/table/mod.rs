@@ -4,6 +4,7 @@ pub mod cff;
 pub mod cmap;
 pub mod fvar;
 pub mod glyf;
+pub mod gsub;
 pub mod head;
 pub mod hhea;
 pub mod hmtx;

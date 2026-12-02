@@ -4,8 +4,8 @@ use core::{error, fmt};
 
 use crate::data::Data;
 use crate::table::{
-    cff::Cff, cmap::Cmap, fvar::Fvar, glyf::Glyf, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp,
-    name::Name, os2::Os2, post::Post,
+    cff::Cff, cmap::Cmap, fvar::Fvar, glyf::Glyf, gsub::Gsub, head::Head, hhea::Hhea, hmtx::Hmtx,
+    maxp::Maxp, name::Name, os2::Os2, post::Post,
 };
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
@@ -168,6 +168,11 @@ impl<'a> Font<'a> {
             long,
             count,
         ))
+    }
+
+    /// Glyph substitutions, such as the `tnum` figures.
+    pub fn gsub(&self) -> Option<Gsub<'a>> {
+        self.table(*b"GSUB").and_then(Gsub::new)
     }
 
     /// The best character map for Unicode text.
