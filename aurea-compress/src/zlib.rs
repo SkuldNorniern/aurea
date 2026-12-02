@@ -1,4 +1,5 @@
-//! zlib and DEFLATE (RFC 1950, 1951). Output stops at `size`, the size the caller expects.
+//! Inflates zlib streams (RFC 1950) of DEFLATE blocks (RFC 1951). The caller gives the output
+//! size. A stream that would write past it is `Damaged`.
 // casts are bit counts and symbols, all under 2^16
 #![allow(
     clippy::cast_possible_truncation,
@@ -235,10 +236,27 @@ impl Bits<'_> {
     }
 }
 
-/// The most DEFLATE output one input byte can give: a 258 byte match in under 2 bits, rounded up.
+/// Most output one input byte can give: 258 byte matches at 2 bits each, four to a byte.
 pub const MAX_RATIO: usize = 1032;
 
-/// Inflates a zlib stream whose output must be exactly `size` bytes into `out`.
+/// Inflates the zlib stream `stream` into `out`, which is cleared first. The output must be
+/// exactly `size` bytes and the Adler-32 trailer must match. On error `out` may hold partial
+/// output. Memory is capped by the input, so a `size` the stream can't reach fails as `Damaged`.
+///
+/// ```
+/// use aurea_compress::{Error, zlib};
+///
+/// // zlib stream with one stored block holding "hi"
+/// let stream = [
+///     0x78, 0x01, // zlib header
+///     0x01, 0x02, 0x00, 0xfd, 0xff, b'h', b'i', // final stored block: LEN, NLEN, data
+///     0x01, 0x3b, 0x00, 0xd2, // Adler-32 of "hi"
+/// ];
+/// let mut out = Vec::new();
+/// zlib::inflate(&stream, 2, &mut out).unwrap();
+/// assert_eq!(out, b"hi");
+/// assert_eq!(zlib::inflate(&stream, 3, &mut out), Err(Error::Damaged));
+/// ```
 pub fn inflate(stream: &[u8], size: usize, out: &mut Vec<u8>) -> Result<(), Error> {
     if stream.len() < 2 {
         return Err(Error::Damaged);
