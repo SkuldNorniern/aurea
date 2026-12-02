@@ -58,6 +58,15 @@ impl Animation {
 
     /// Sets whether the animation repeats. A looping animation never ends, so [`Animation::tick`]
     /// always returns `Some`.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use aurea_animation::Animation;
+    ///
+    /// let mut spin = Animation::new(Duration::from_secs(1)).looping(true);
+    /// assert_eq!(spin.tick(Duration::from_millis(1500)), Some(0.5));
+    /// assert!(!spin.is_done());
+    /// ```
     pub fn looping(mut self, looping: bool) -> Self {
         self.looping = looping;
         self
@@ -103,6 +112,15 @@ impl Animation {
     }
 
     /// Fraction of the time elapsed, clamped to [0, 1]. Ignores easing. A zero duration reads 1.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use aurea_animation::{Animation, EaseMode};
+    ///
+    /// let mut anim = Animation::new(Duration::from_secs(4)).ease(EaseMode::InQuad);
+    /// anim.tick(Duration::from_secs(1));
+    /// assert_eq!(anim.progress(), 0.25);
+    /// ```
     pub fn progress(&self) -> f32 {
         if self.duration.is_zero() {
             return 1.0;
@@ -116,6 +134,18 @@ impl Animation {
     }
 
     /// Restarts from the beginning. The duration, easing and looping are kept.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use aurea_animation::Animation;
+    ///
+    /// let mut anim = Animation::new(Duration::from_millis(100));
+    /// anim.tick(Duration::from_millis(200));
+    /// assert!(anim.is_done());
+    /// anim.reset();
+    /// assert!(!anim.is_done());
+    /// assert_eq!(anim.progress(), 0.0);
+    /// ```
     pub fn reset(&mut self) {
         self.elapsed = Duration::ZERO;
     }

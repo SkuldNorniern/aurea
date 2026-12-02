@@ -64,6 +64,16 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     }
 
     /// Makes values jump straight to their targets, for reduced motion. Off by default.
+    ///
+    /// ```
+    /// use aurea_animation::Tweens;
+    ///
+    /// let mut tweens = Tweens::<u32>::new();
+    /// tweens.set_instant(true);
+    /// tweens.frame();
+    /// assert_eq!(tweens.from_to(1, 0.0, 1.0, 8.0), 1.0);
+    /// assert!(!tweens.busy());
+    /// ```
     pub fn set_instant(&mut self, instant: bool) {
         self.instant = instant;
     }
@@ -95,6 +105,16 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
 
     /// Asks for another frame, for effects driven by [`Tweens::time`] rather than a value. Does
     /// nothing in instant mode.
+    ///
+    /// ```
+    /// use aurea_animation::Tweens;
+    ///
+    /// let mut tweens = Tweens::<u32>::new();
+    /// tweens.frame();
+    /// assert!(!tweens.busy());
+    /// tweens.keep_busy();
+    /// assert!(tweens.busy());
+    /// ```
     pub fn keep_busy(&mut self) {
         if !self.instant {
             self.busy = true;
@@ -105,6 +125,16 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     /// `e^-rate` of the gap. A key seen for the first time starts at `target`.
     ///
     /// A non-finite `target` leaves the value where it is and asks for no frame.
+    ///
+    /// ```
+    /// use aurea_animation::Tweens;
+    ///
+    /// let mut tweens = Tweens::new();
+    /// tweens.frame();
+    /// // A new key starts at its target, so the first call has nothing to ease from.
+    /// assert_eq!(tweens.to("alpha", 0.75, 10.0), 0.75);
+    /// assert_eq!(tweens.get("alpha"), Some(0.75));
+    /// ```
     pub fn to(&mut self, key: K, target: f32, rate: f32) -> f32 {
         self.towards(key, target, rate, rate)
     }
@@ -152,12 +182,30 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
 
     /// The current value of `key`, or `None` if there is none. Unlike [`Tweens::to`], this does not
     /// keep the value for the next frame.
+    ///
+    /// ```
+    /// use aurea_animation::Tweens;
+    ///
+    /// let mut tweens = Tweens::<&str>::new();
+    /// assert_eq!(tweens.get("panel"), None);
+    /// tweens.set("panel", 0.5);
+    /// assert_eq!(tweens.get("panel"), Some(0.5));
+    /// ```
     pub fn get(&self, key: K) -> Option<f32> {
         self.values.get(&key).map(|v| v.now)
     }
 
     /// Sets `key` to `value` at once, with no easing, and keeps it for the next frame. A value that
     /// is not finite is stored as 0. Asks for a frame if the value changed.
+    ///
+    /// ```
+    /// use aurea_animation::Tweens;
+    ///
+    /// let mut tweens = Tweens::<u32>::new();
+    /// tweens.set(1, 0.5);
+    /// assert!(tweens.busy());
+    /// assert_eq!(tweens.get(1), Some(0.5));
+    /// ```
     pub fn set(&mut self, key: K, value: f32) {
         let value = finite_or_zero(value);
         let moved = self.values.get(&key).is_none_or(|v| v.now != value);
