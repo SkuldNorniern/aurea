@@ -14,8 +14,10 @@ pub use aurea_raster::paint::color::{Color, Hex, Hsv};
 pub use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
 pub use aurea_raster::paint::{BlendMode, Dash, LineCap, LineJoin, Paint, PaintStyle};
 
-/// Which renderer draws a canvas.
+/// Which renderer draws a canvas. Non-exhaustive: `ZenGpu` exists only with the `zengpu` feature,
+/// and any crate in the build can turn that on.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub enum RendererBackend {
     /// CPU rasterizer: tiles, a display list, partial redraw.
     #[default]

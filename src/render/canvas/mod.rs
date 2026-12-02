@@ -229,11 +229,15 @@ impl Canvas {
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
-    /// A canvas on the GPU, or the CPU when the GPU cannot start. Without the `zengpu` feature
+    /// A canvas on the GPU, or the CPU when no GPU device opens. Without the `zengpu` feature
     /// it is always the CPU.
     pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
+        // the device is checked here: a plain ZenGpu canvas opens it only on first draw
         #[cfg(feature = "zengpu")]
-        if let Ok(canvas) = Self::new(width, height, RendererBackend::ZenGpu) {
+        if let Ok(context) = backend::default_gpu_context(None)
+            && let Ok(canvas) = Self::with_gpu_context(width, height, context)
+        {
+            canvas.state.borrow_mut().gpu_context_default = true;
             return Ok(canvas);
         }
         Self::new(width, height, RendererBackend::Cpu)
@@ -272,6 +276,7 @@ impl Canvas {
                 unsafe { ng_platform_canvas_set_gpu_owned(handle, 1) };
                 None
             }
+            _ => return Err(AureaError::RenderingFailed),
         };
 
         let scale_factor = unsafe {

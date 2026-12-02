@@ -10,7 +10,7 @@ use std::{
 };
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-use crate::render::{Canvas, RendererBackend, request_canvas_redraw, request_canvas_redraw_at};
+use crate::render::{Canvas, request_canvas_redraw, request_canvas_redraw_at};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use crate::ui::UiState;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -32,6 +32,8 @@ const FIRST_SIZE: (i32, i32) = (1280, 800);
 /// [`super::identity`], or the iOS or Android host. `app` draws a frame, given the area it has,
 /// the safe area on a phone, and may say it wants another frame with a [`FrameAsk`], or end with
 /// `Ok(())`.
+///
+/// With the `zengpu` feature it draws on the GPU, and on the CPU when no GPU device opens.
 ///
 /// Returns when the desktop window closes; Android's returns at once as its Activity drives the
 /// frames, and iOS's doesn't return. Call it from `main`, or from `aurea_main` on a phone.
@@ -65,11 +67,7 @@ pub fn run<R: Into<FrameAsk>>(
         let (width, height) = FIRST_SIZE;
         let mut app = app;
         let mut window = Window::new(super::identity().name, width, height)?;
-        let canvas = Canvas::new(
-            width.unsigned_abs(),
-            height.unsigned_abs(),
-            RendererBackend::Cpu,
-        )?;
+        let canvas = Canvas::new_preferring_gpu(width.unsigned_abs(), height.unsigned_abs())?;
         let id = canvas.id();
         let state = Rc::new(RefCell::new(UiState::<u64>::new()));
         let drawn = Rc::clone(&state);
