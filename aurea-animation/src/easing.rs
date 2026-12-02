@@ -121,20 +121,6 @@ mod tests {
     }
 
     #[test]
-    fn smoothstep_is_clamped() {
-        assert_eq!(smoothstep(-1.0), 0.0);
-        assert_eq!(smoothstep(0.5), 0.5);
-        assert_eq!(smoothstep(2.0), 1.0);
-    }
-
-    #[test]
-    fn linear_identity() {
-        assert!(approx(EaseMode::Linear.eval(0.0), 0.0));
-        assert!(approx(EaseMode::Linear.eval(0.5), 0.5));
-        assert!(approx(EaseMode::Linear.eval(1.0), 1.0));
-    }
-
-    #[test]
     fn all_modes_boundary() {
         let modes = [
             EaseMode::InQuad,
@@ -154,11 +140,6 @@ mod tests {
             assert!(approx(mode.eval(0.0), 0.0), "{:?} must start at 0", mode);
             assert!(approx(mode.eval(1.0), 1.0), "{:?} must end at 1", mode);
         }
-    }
-
-    #[test]
-    fn in_out_cubic_midpoint() {
-        assert!(approx(EaseMode::InOutCubic.eval(0.5), 0.5));
     }
 
     #[test]

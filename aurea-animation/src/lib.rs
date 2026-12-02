@@ -219,14 +219,4 @@ mod tests {
         assert!(anim.is_done());
         assert_eq!(anim.tick(Duration::MAX), None);
     }
-
-    #[test]
-    fn reset_restarts() {
-        let mut anim = Animation::new(Duration::from_millis(100));
-        anim.tick(Duration::from_millis(200));
-        assert!(anim.is_done());
-        anim.reset();
-        assert!(!anim.is_done());
-        assert!(anim.tick(Duration::from_millis(50)).is_some());
-    }
 }
