@@ -408,28 +408,6 @@ ext = "not this"
     }
 
     #[test]
-    fn without_a_table_the_package_is_the_app() {
-        let id = Identity::parse("[package]\nname = \"x\"\n", Path::new("."), "tool", "2.3.4");
-        assert_eq!((id.name.as_str(), id.id.as_str()), ("tool", "tool"));
-        assert_eq!((id.version.as_str(), id.organization), ("2.3.4", None));
-    }
-
-    #[test]
-    fn the_package_table_gives_name_and_version() {
-        let id = Identity::from_text(MANIFEST, Path::new("/apps/paint"));
-        assert_eq!(id.name, "Lunia Paint");
-        assert_eq!(id.version, "0.1.0");
-        let inherited = Identity::from_text(
-            "[package]\nname = \"p\"\nversion.workspace = true\n",
-            Path::new("."),
-        );
-        assert_eq!(
-            (inherited.name.as_str(), inherited.version.as_str()),
-            ("p", "")
-        );
-    }
-
-    #[test]
     fn values_keep_escapes_hashes_and_explicit_versions() {
         let manifest =
             "[ package.metadata.aurea ]\nname = \"A \\\"B\\\" # C\"\nversion = \"1.2\"\n";

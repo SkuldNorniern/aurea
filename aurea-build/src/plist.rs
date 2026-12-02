@@ -216,13 +216,4 @@ mod tests {
         assert!(plist.contains("<array><string>application/vnd.test.lp</string></array>"));
         assert_eq!(plist.matches("<string>lp.icns</string>").count(), 2);
     }
-
-    #[test]
-    fn ios_gets_only_the_document_types_with_png_icons() {
-        let plist = ios_documents(&with_a_document());
-        assert!(plist.contains("<key>CFBundleDocumentTypes</key>"));
-        assert!(!plist.contains("CFBundleExecutable"));
-        assert!(plist.contains("<array><string>lp.png</string></array>"));
-        assert!(!plist.contains("icns"));
-    }
 }

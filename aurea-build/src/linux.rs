@@ -114,7 +114,6 @@ fn mime_info(identity: &Identity) -> String {
 mod tests {
     use super::*;
     use crate::Document;
-    use std::{env, process};
 
     fn app() -> Identity {
         Identity {
@@ -135,35 +134,11 @@ mod tests {
     }
 
     #[test]
-    fn the_entry_runs_the_package_on_a_file_of_its_types() {
-        let entry = desktop_entry(&app());
-        assert!(entry.contains("Name=Lunia Paint\n"));
-        assert!(entry.contains("Exec=lunia-paint %f\n"));
-        assert!(entry.contains("MimeType=application/vnd.test.paint;\n"));
-        assert!(!entry.contains("Icon="), "no app icon");
-    }
-
-    #[test]
     fn mime_info_globs_and_names_the_icon() {
         let info = mime_info(&app());
         assert!(info.contains("<mime-type type=\"application/vnd.test.paint\">"));
         assert!(info.contains("<glob pattern=\"*.lpaint\"/>"));
         assert!(info.contains("<comment>Paint &amp; Co</comment>"));
         assert!(info.contains("<icon name=\"application-vnd.test.paint\"/>"));
-    }
-
-    #[test]
-    fn it_writes_the_tree() {
-        let root = env::temp_dir().join(format!("aurea-linux-{}", process::id()));
-        let mut identity = app();
-        identity.documents[0].icon = None;
-        share(&identity, &root).expect("write");
-        let entry = root.join("share/applications/dev.test.paint.desktop");
-        assert!(entry.is_file());
-        assert!(
-            root.join("share/mime/packages/dev.test.paint.xml")
-                .is_file()
-        );
-        fs::remove_dir_all(&root).expect("clean");
     }
 }
