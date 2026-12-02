@@ -28,6 +28,23 @@ pub struct FrameCallbackId(u64);
 pub struct TickerId(u64);
 
 /// Time information passed to every ticker each frame.
+///
+/// ```
+/// use aurea_runtime::FrameScheduler;
+/// use std::cell::RefCell;
+/// use std::rc::Rc;
+///
+/// let frames = Rc::new(RefCell::new(Vec::new()));
+/// let seen = Rc::clone(&frames);
+/// FrameScheduler::register_ticker(move |info| {
+///     seen.borrow_mut().push(info.frame);
+///     seen.borrow().len() < 3
+/// });
+/// for _ in 0..3 {
+///     FrameScheduler::process_frames().unwrap();
+/// }
+/// assert_eq!(*frames.borrow(), [0, 1, 2]);
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct FrameInfo {
     /// When the frame started, on a steady beat: it can differ from the clock by a little jitter.
@@ -91,6 +108,20 @@ pub struct FrameScheduler;
 impl FrameScheduler {
     /// Sets the hook that wakes the platform when a frame is requested. It can run on any thread,
     /// and a new hook replaces the old one.
+    ///
+    /// ```
+    /// use aurea_runtime::FrameScheduler;
+    /// use std::sync::Arc;
+    /// use std::sync::atomic::{AtomicUsize, Ordering};
+    ///
+    /// let requests = Arc::new(AtomicUsize::new(0));
+    /// let counted = Arc::clone(&requests);
+    /// FrameScheduler::set_request_frame_hook(move || {
+    ///     counted.fetch_add(1, Ordering::Relaxed);
+    /// });
+    /// FrameScheduler::wake();
+    /// assert_eq!(requests.load(Ordering::Relaxed), 1);
+    /// ```
     pub fn set_request_frame_hook<F: Fn() + Send + Sync + 'static>(f: F) {
         *REQUEST_FRAME_HOOK
             .lock()
@@ -133,6 +164,15 @@ impl FrameScheduler {
     }
 
     /// Clears the scheduled flag. Returns whether it was set.
+    ///
+    /// ```
+    /// use aurea_runtime::FrameScheduler;
+    ///
+    /// FrameScheduler::wake();
+    /// assert!(FrameScheduler::is_scheduled());
+    /// assert!(FrameScheduler::take());
+    /// assert!(!FrameScheduler::is_scheduled());
+    /// ```
     pub fn take() -> bool {
         FRAME_SCHEDULED.swap(false, Ordering::Relaxed)
     }
@@ -145,6 +185,26 @@ impl FrameScheduler {
     /// Registers the redraw callback for canvas `handle`. It runs when the canvas is scheduled, or
     /// on [`FrameScheduler::schedule`]. A second call for the same `handle` replaces the callback.
     /// An `Err` from it is logged with `log::warn`.
+    ///
+    /// ```
+    /// use aurea_runtime::FrameScheduler;
+    /// use std::cell::Cell;
+    /// use std::ffi::c_void;
+    /// use std::rc::Rc;
+    ///
+    /// // The key is only compared, never read through, so any non-null address will do.
+    /// let key = std::ptr::without_provenance_mut::<c_void>(0x1000);
+    /// let drawn = Rc::new(Cell::new(0));
+    /// let counted = Rc::clone(&drawn);
+    /// FrameScheduler::register_canvas(key, Rc::new(move || {
+    ///     counted.set(counted.get() + 1);
+    ///     Ok(())
+    /// }));
+    /// FrameScheduler::schedule_canvas(key);
+    /// FrameScheduler::process_frames().unwrap();
+    /// assert_eq!(drawn.get(), 1);
+    /// FrameScheduler::unregister_canvas(key);
+    /// ```
     pub fn register_canvas(handle: *mut c_void, callback: CanvasRedrawCallback) {
         CANVAS_REGISTRY.with(|r| r.borrow_mut().insert(handle as usize, callback));
     }
@@ -214,6 +274,22 @@ impl FrameScheduler {
     }
 
     /// Drops the ticker `id`. It does not run again.
+    ///
+    /// ```
+    /// use aurea_runtime::FrameScheduler;
+    /// use std::cell::Cell;
+    /// use std::rc::Rc;
+    ///
+    /// let ticks = Rc::new(Cell::new(0));
+    /// let count = Rc::clone(&ticks);
+    /// let id = FrameScheduler::register_ticker(move |_| {
+    ///     count.set(count.get() + 1);
+    ///     true
+    /// });
+    /// FrameScheduler::unregister_ticker(id);
+    /// FrameScheduler::process_frames().unwrap();
+    /// assert_eq!(ticks.get(), 0);
+    /// ```
     pub fn unregister_ticker(id: TickerId) {
         TICKERS.with(|t| t.borrow_mut().remove(&id));
     }

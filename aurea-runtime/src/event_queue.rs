@@ -39,12 +39,30 @@ impl EventQueue {
 
     /// Turns pen batching on (up to 64 readings per batch) or off. Events already queued are
     /// unchanged. Off by default.
+    ///
+    /// ```
+    /// use aurea_runtime::EventQueue;
+    ///
+    /// let queue = EventQueue::new();
+    /// queue.set_pen_batching(true);
+    /// assert_eq!(queue.pen_batch_size(), 64);
+    /// queue.set_pen_batching(false);
+    /// assert_eq!(queue.pen_batch_size(), 0);
+    /// ```
     pub fn set_pen_batching(&self, enabled: bool) {
         self.set_pen_batch_size(if enabled { 64 } else { 0 });
     }
 
     /// Max readings per new pen batch, capped at 256. Zero queues each reading as a `Pen`
     /// event. A partial batch waits in the queue until the next `pop_all`.
+    ///
+    /// ```
+    /// use aurea_runtime::EventQueue;
+    ///
+    /// let queue = EventQueue::new();
+    /// queue.set_pen_batch_size(1000);
+    /// assert_eq!(queue.pen_batch_size(), 256);
+    /// ```
     pub fn set_pen_batch_size(&self, size: usize) {
         self.pen_batch_size.store(size.min(256), Ordering::Release);
     }
