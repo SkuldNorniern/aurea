@@ -1,6 +1,14 @@
 //! The close flags a window shares between its methods and its lifecycle listener.
 
+use super::{CloseAnswer, Window, WindowEvent, native};
+use crate::ffi::*;
+use crate::platform::ui_thread;
+use crate::{AureaError, AureaResult};
+use aurea_foundation::Platform;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+use std::ptr::null_mut;
 use std::sync::Arc;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Default)]
@@ -35,5 +43,210 @@ impl CloseFlags {
     #[cfg(test)]
     pub(super) fn is_forced(&self) -> bool {
         self.forced.load(Ordering::Acquire)
+    }
+}
+
+impl Window {
+    /// Asks the window to close, as its close button does. An answer from
+    /// [`Self::on_close_request`] still applies. To close past a guard, use [`Self::close`].
+    ///
+    /// ```rust,no_run
+    /// use aurea::Window;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let window = Window::new("App", 800, 600)?;
+    /// window.request_close();
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn request_close(&self) {
+        unsafe {
+            ng_platform_window_request_close(self.handle);
+        }
+    }
+
+    /// Makes closing the window hide it instead of destroying it. Windows, macOS and Linux only;
+    /// elsewhere this returns [`AureaError::Unsupported`].
+    pub fn set_hide_on_close(&self, hide: bool) -> AureaResult<()> {
+        ui_thread::check("Window::set_hide_on_close");
+        if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
+            return Err(AureaError::Unsupported {
+                operation: "hide a window on close",
+                platform: Platform::current(),
+            });
+        }
+        let result = unsafe { ng_platform_window_set_hide_on_close(self.handle, i32::from(hide)) };
+        if result != 0 {
+            return Err(AureaError::PlatformError(result));
+        }
+        Ok(())
+    }
+
+    /// Keeps the window open when the person asks it to close, until [`Self::close`] or an answer
+    /// from [`Self::on_close_request`].
+    pub fn set_close_guard(&self, guarded: bool) {
+        ui_thread::check("Window::set_close_guard");
+        native::set_close_guard(self.handle, guarded);
+    }
+
+    /// Asks `answer` when the person closes the window: a [`CloseAnswer`], or true to close it and
+    /// false to keep it. With [`CloseAnswer::Wait`], for a question or a save still running, it is
+    /// not asked again until [`Self::answer_close`], which a worker reaches through a
+    /// [`WindowProxy`](crate::window::WindowProxy).
+    ///
+    /// ```no_run
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// use aurea::{CloseAnswer, Window};
+    /// let window = Window::new("Editor", 800, 600)?;
+    /// window.on_close_request(|| {
+    ///     // start the save here; when it is done, call answer_close(saved)
+    ///     CloseAnswer::Wait
+    /// });
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn on_close_request<A: Into<CloseAnswer>>(&self, answer: impl Fn() -> A + 'static) {
+        self.set_close_guard(true);
+        let handle = self.handle;
+        let flags = Arc::clone(&self.close_flags);
+        self.on_event(move |event| {
+            if !matches!(event, WindowEvent::CloseRequested) || flags.is_waiting() {
+                return;
+            }
+            match answer().into() {
+                CloseAnswer::Close => native::force_close(handle, &flags),
+                CloseAnswer::Keep => {}
+                CloseAnswer::Wait => flags.set_waiting(true),
+            }
+        });
+    }
+
+    /// Ends a [`CloseAnswer::Wait`]: true closes the window, and false keeps it open, as for a save
+    /// that failed, and the next close asks again.
+    pub fn answer_close(&self, close: bool) {
+        ui_thread::check("Window::answer_close");
+        self.close_flags.set_waiting(false);
+        if close {
+            self.close();
+        }
+    }
+
+    /// Closes the window, even while it is guarded.
+    pub fn close(&self) {
+        ui_thread::check("Window::close");
+        native::force_close(self.handle, &self.close_flags);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(all(test, target_os = "linux"))]
+    mod gtk {
+        // Closing a hide-on-close window hides it and keeps it; without the flag it closes.
+
+        use crate::lifecycle::LifecycleEvent;
+        use crate::{AureaResult, Window};
+        use aurea_foundation::WindowEvent;
+        use std::os::raw::{c_char, c_void};
+        use std::ptr::NonNull;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn closing_a_hide_on_close_window_hides_it_and_keeps_it() -> AureaResult<()> {
+            let window = Window::new("hide", 200, 150)?;
+            let will_close = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&will_close);
+            window.on_lifecycle_event(move |event| {
+                if matches!(event, LifecycleEvent::WindowWillClose) {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+            window.set_hide_on_close(true)?;
+            window.show();
+
+            window.request_close();
+            let events = window.poll_events();
+
+            assert!(!window.is_visible(), "the window is still shown");
+            assert_eq!(will_close.load(Ordering::SeqCst), 1);
+            assert!(
+                events
+                    .iter()
+                    .any(|event| matches!(event, WindowEvent::CloseRequested)),
+                "{events:?}"
+            );
+            window.show();
+            assert!(
+                window.is_visible(),
+                "the hidden window cannot be shown again"
+            );
+            window.hide();
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn closing_a_window_without_hide_on_close_destroys_it() -> AureaResult<()> {
+            let window = Window::new("close", 200, 150)?;
+            let will_close = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&will_close);
+            window.on_lifecycle_event(move |event| {
+                if matches!(event, LifecycleEvent::WindowWillClose) {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+            window.show();
+
+            window.request_close();
+            window.poll_events();
+
+            assert_eq!(will_close.load(Ordering::SeqCst), 1);
+            drop(window);
+            Ok(())
+        }
+
+        static FINALIZED: AtomicUsize = AtomicUsize::new(0);
+
+        unsafe extern "C" fn mark_finalized(_data: *mut c_void) {
+            FINALIZED.fetch_add(1, Ordering::SeqCst);
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_closed_window_stays_valid_until_dropped() -> AureaResult<()> {
+            unsafe extern "C" {
+                fn g_object_set_data_full(
+                    object: *mut c_void,
+                    key: *const c_char,
+                    data: *mut c_void,
+                    destroy: unsafe extern "C" fn(*mut c_void),
+                );
+            }
+            let window = Window::new("closed", 200, 150)?;
+            // runs when the GObject is finalized, not merely destroyed
+            unsafe {
+                g_object_set_data_full(
+                    window.handle(),
+                    c"aurea-test-probe".as_ptr(),
+                    // null would remove the key instead of setting it
+                    NonNull::<u8>::dangling().as_ptr().cast(),
+                    mark_finalized,
+                );
+            }
+            window.show();
+            window.request_close();
+            window.poll_events();
+            assert_eq!(
+                FINALIZED.load(Ordering::SeqCst),
+                0,
+                "GTK freed the window while the Rust handle still held it"
+            );
+            drop(window);
+            assert_eq!(FINALIZED.load(Ordering::SeqCst), 1, "dropping frees it");
+            Ok(())
+        }
     }
 }

@@ -1,0 +1,266 @@
+//! Showing, hiding, focus, attention and occlusion.
+
+use super::{Occlusion, Window};
+use crate::AureaResult;
+use crate::ffi::*;
+use crate::platform::ui_thread;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+use std::ptr::null_mut;
+
+impl Window {
+    /// Whether the window has the keyboard focus.
+    ///
+    /// ```rust,no_run
+    /// use aurea::Window;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let window = Window::new("App", 800, 600)?;
+    /// if window.is_focused() {
+    ///     println!("Window is focused");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn is_focused(&self) -> bool {
+        unsafe { ng_platform_window_is_focused(self.handle) != 0 }
+    }
+
+    /// How much of this window shows: other windows over it, minimized, off screen or on another
+    /// virtual desktop. Windows measures the covered part; macOS tells only visible or covered,
+    /// and Linux only shown or minimized.
+    /// [`WindowEvent::OcclusionChanged`](crate::window::WindowEvent::OcclusionChanged) says when it
+    /// changes.
+    pub fn occlusion(&self) -> Occlusion {
+        Occlusion::from_raw(unsafe { ng_platform_window_occlusion(self.handle) })
+    }
+
+    /// The refresh rate of the screen the window is on, in hertz, such as 60, 120 or 144; `None`
+    /// when the system does not say.
+    pub fn refresh_rate(&self) -> Option<f32> {
+        let millihertz = unsafe { ng_platform_window_refresh_rate(self.handle) };
+        (millihertz > 0).then(|| millihertz as f32 / 1000.0)
+    }
+
+    /// Asks the user to look at the window while it is in the background: Windows flashes its
+    /// taskbar entry, macOS bounces the dock icon, Linux marks it urgent until it comes to the
+    /// front. `critical` keeps flashing or bouncing until then too. Nothing happens while the
+    /// window is in front.
+    pub fn request_attention(&self, critical: bool) -> AureaResult<()> {
+        ui_thread::check("Window::request_attention");
+        let result =
+            unsafe { ng_platform_window_request_attention(self.handle, i32::from(critical)) };
+        status("Window::request_attention", result)
+    }
+
+    /// Shows the window, if it is hidden.
+    pub fn show(&self) {
+        ui_thread::check("Window::show");
+        unsafe {
+            ng_platform_window_show(self.handle);
+        }
+    }
+
+    /// Brings the window forward and gives it the keyboard, restoring it if minimized, such as for
+    /// [`WindowEvent::OpenRequested`](crate::window::WindowEvent::OpenRequested). Windows may only
+    /// flash it if the user is in another app.
+    pub fn focus(&self) {
+        ui_thread::check("Window::focus");
+        unsafe {
+            ng_platform_window_focus(self.handle);
+        }
+    }
+
+    /// Hides the window. It is not destroyed, and [`Self::show`] brings it back.
+    pub fn hide(&self) {
+        ui_thread::check("Window::hide");
+        unsafe {
+            ng_platform_window_hide(self.handle);
+        }
+    }
+
+    /// Whether the window is shown, as opposed to hidden with [`Self::hide`].
+    pub fn is_visible(&self) -> bool {
+        unsafe { ng_platform_window_is_visible(self.handle) != 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(all(test, windows))]
+    mod win32 {
+        use crate::{AureaResult, Occlusion, Window, WindowEvent};
+        use std::os::raw::{c_int, c_void};
+        use std::process::{Child, Command, Stdio};
+        use std::ptr::null_mut;
+        use std::thread::sleep;
+        use std::time::Duration;
+
+        const SW_MINIMIZE: c_int = 6;
+        const SW_RESTORE: c_int = 9;
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOZORDER: u32 = 0x0004;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn ShowWindow(hwnd: *mut c_void, cmd: c_int) -> i32;
+            fn SetWindowPos(
+                hwnd: *mut c_void,
+                after: *mut c_void,
+                x: i32,
+                y: i32,
+                w: i32,
+                h: i32,
+                flags: u32,
+            ) -> i32;
+        }
+
+        unsafe extern "C" {
+            fn ng_windows_occlusion_level(visible: i64, total: i64) -> c_int;
+        }
+
+        #[test]
+        fn levels_split_at_a_thousandth() {
+            let level = |visible, total| unsafe { ng_windows_occlusion_level(visible, total) };
+            assert_eq!(level(1000, 1000), 0);
+            assert_eq!(level(999, 1000), 0);
+            assert_eq!(level(998, 1000), 1);
+            assert_eq!(level(2, 1000), 1);
+            assert_eq!(level(1, 1000), 2);
+            assert_eq!(level(0, 0), 0, "an empty window is not hidden");
+        }
+
+        #[repr(C)]
+        struct Rect {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+        }
+
+        /// Puts `window` above everything else open on the desktop, so the user's windows do not
+        /// cover it.
+        fn on_top(window: &Window) {
+            const HWND_TOPMOST: isize = -1;
+            unsafe {
+                SetWindowPos(
+                    window.handle(),
+                    HWND_TOPMOST as *mut c_void,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOMOVE,
+                )
+            };
+            let _ = window.poll_events();
+        }
+
+        /// A topmost window of another process over `(x, y, w, h)` in screen pixels, until dropped.
+        fn cover(x: i32, y: i32, w: i32, h: i32) -> Child {
+            let script = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form;              $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.TopMost = $true;              $f.ShowInTaskbar = $false; $f.Location = New-Object Drawing.Point({x},{y});              $f.Size = New-Object Drawing.Size({w},{h}); $f.ShowDialog()"
+            );
+            Command::new("powershell")
+                .args(["-NoProfile", "-Command", &script])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("powershell")
+        }
+
+        /// Polls until `window` says it changed to `want`, for up to 30 seconds. A cold powershell
+        /// on CI takes seconds to show its window.
+        fn wait_for(window: &Window, want: Occlusion) -> bool {
+            for _ in 0..600 {
+                let heard = window.poll_events();
+                if heard
+                    .iter()
+                    .any(|e| matches!(e, WindowEvent::OcclusionChanged(level) if *level == want))
+                {
+                    return true;
+                }
+                sleep(Duration::from_millis(50));
+            }
+            false
+        }
+
+        #[test]
+        #[ignore = "creates native windows and a powershell window; run with --ignored"]
+        fn another_apps_window_covers_part_then_all() -> AureaResult<()> {
+            let window = Window::new("covered", 300, 200)?;
+            window.show();
+            let _ = window.poll_events();
+            on_top(&window);
+            let mut r = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            unsafe { GetWindowRect(window.handle(), &raw mut r) };
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+
+            let mut half = cover(r.left, r.top, w / 2, h);
+            let partly = wait_for(&window, Occlusion::PartlyCovered);
+            let _ = half.kill();
+            let _ = half.wait();
+            assert!(partly, "half covered");
+
+            let mut all = cover(r.left - 20, r.top - 20, w + 40, h + 40);
+            let covered = wait_for(&window, Occlusion::Covered);
+            let _ = all.kill();
+            let _ = all.wait();
+            assert!(covered, "all covered");
+            assert!(wait_for(&window, Occlusion::Visible), "uncovered again");
+            // this app's own windows cover too: out of the way of the next test.
+            window.hide();
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn minimized_and_off_screen_windows_are_covered() -> AureaResult<()> {
+            let window = Window::new("occlusion", 300, 200)?;
+            window.show();
+            let _ = window.poll_events();
+            on_top(&window);
+            assert_eq!(window.occlusion(), Occlusion::Visible);
+
+            unsafe { ShowWindow(window.handle(), SW_MINIMIZE) };
+            let heard = window.poll_events();
+            assert_eq!(window.occlusion(), Occlusion::Covered);
+            assert!(
+                heard
+                    .iter()
+                    .any(|e| matches!(e, WindowEvent::OcclusionChanged(Occlusion::Covered))),
+                "{heard:?}"
+            );
+
+            unsafe { ShowWindow(window.handle(), SW_RESTORE) };
+            let _ = window.poll_events();
+            assert_eq!(window.occlusion(), Occlusion::Visible);
+
+            unsafe {
+                SetWindowPos(
+                    window.handle(),
+                    null_mut(),
+                    -20000,
+                    -20000,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER,
+                )
+            };
+            assert_eq!(window.occlusion(), Occlusion::Covered);
+            window.hide();
+            Ok(())
+        }
+    }
+}

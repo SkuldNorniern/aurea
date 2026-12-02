@@ -1,0 +1,718 @@
+//! Size, minimum size, canvas size and scale factor of a window.
+
+use super::{Window, native};
+use crate::ffi::*;
+use crate::platform::ui_thread;
+use crate::{AureaError, AureaResult};
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+use std::ptr::null_mut;
+use std::sync::PoisonError;
+
+impl Window {
+    /// Moves the window to `x` and `y`, in the units
+    /// [`WindowPlacement`](crate::window::WindowPlacement) uses.
+    pub fn set_position(&self, x: i32, y: i32) {
+        ui_thread::check("Window::set_position");
+        unsafe {
+            ng_platform_window_set_position(self.handle, x, y);
+        }
+    }
+
+    /// Where the window is, in the units [`Self::set_position`] takes.
+    pub fn position(&self) -> (i32, i32) {
+        native::position(self.handle)
+    }
+
+    /// The scale factor last reported for this window: physical pixels per logical pixel. Updated
+    /// by [`WindowEvent::ScaleFactorChanged`](crate::window::WindowEvent::ScaleFactorChanged) and
+    /// [`Self::update_scale_factor`].
+    pub fn scale_factor(&self) -> f32 {
+        *self
+            .scale_factor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads the scale factor from the native window and stores it for [`Self::scale_factor`].
+    pub fn update_scale_factor(&self) {
+        let new_scale = unsafe { ng_platform_get_scale_factor(self.handle) };
+        *self
+            .scale_factor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = new_scale;
+    }
+
+    /// Sets the content size in logical pixels (points on macOS). Does nothing on iOS and Android,
+    /// which fill the screen.
+    ///
+    /// ```rust,no_run
+    /// use aurea::Window;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let window = Window::new("App", 800, 600)?;
+    /// window.set_size(1024, 768);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_size(&self, width: u32, height: u32) {
+        ui_thread::check("Window::set_size");
+        unsafe {
+            ng_platform_window_set_size(
+                self.handle,
+                native::to_native_dim(width),
+                native::to_native_dim(height),
+            );
+        }
+    }
+
+    /// Sets the smallest content size, in logical pixels, the user can resize the window to; 0
+    /// leaves that axis free. A window already smaller grows to it. Unsupported on iOS and Android.
+    pub fn set_min_size(&self, width: u32, height: u32) -> AureaResult<()> {
+        ui_thread::check("Window::set_min_size");
+        let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
+            return Err(AureaError::ElementOperationFailed);
+        };
+        let code = unsafe { ng_platform_window_set_min_size(self.handle, width, height) };
+        status("Window::set_min_size", code)
+    }
+
+    /// The content size, in logical pixels (points on macOS and iOS). On Android it is the display
+    /// size in physical pixels.
+    ///
+    /// ```rust,no_run
+    /// use aurea::Window;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let window = Window::new("App", 800, 600)?;
+    /// let (width, height) = window.size();
+    /// println!("Window size: {}x{}", width, height);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn size(&self) -> (u32, u32) {
+        let (width, height) = native::size(self.handle);
+        (width.cast_unsigned(), height.cast_unsigned())
+    }
+
+    /// The size the canvas draws at, in physical pixels: [`Self::size`] times the screen's
+    /// scale, rounded the way [`WindowEvent::Resized`](crate::window::WindowEvent::Resized) reports
+    /// it. What a GPU surface should be.
+    pub fn canvas_size(&self) -> (u32, u32) {
+        let (width, height) = self.size();
+        let scale = native::scale(self.handle);
+        (
+            native::canvas_pixels(width, scale),
+            native::canvas_pixels(height, scale),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(all(test, windows, feature = "widgets"))]
+    mod win32 {
+        // A window asked to be bigger than its work area.
+
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+
+        #[repr(C)]
+        #[derive(Default, Clone, Copy)]
+        struct Rect {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn an_oversized_window_fits_its_work_area() -> AureaResult<()> {
+            #[repr(C)]
+            struct MonitorInfo {
+                size: u32,
+                monitor: Rect,
+                work: Rect,
+                flags: u32,
+            }
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+                fn MonitorFromWindow(hwnd: *mut c_void, flags: u32) -> *mut c_void;
+                fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
+            }
+            const MONITOR_DEFAULTTONEAREST: u32 = 2;
+            let window = Window::new("oversized", 20_000, 20_000)?;
+            let mut info = MonitorInfo {
+                size: u32::try_from(size_of::<MonitorInfo>()).unwrap_or(0),
+                monitor: Rect::default(),
+                work: Rect::default(),
+                flags: 0,
+            };
+            let mut outer = Rect::default();
+            unsafe {
+                GetMonitorInfoW(
+                    MonitorFromWindow(window.handle, MONITOR_DEFAULTTONEAREST),
+                    &mut info,
+                );
+                GetWindowRect(window.handle, &mut outer);
+            }
+            let work = info.work;
+            assert!(
+                outer.left >= work.left
+                    && outer.top >= work.top
+                    && outer.right <= work.right
+                    && outer.bottom <= work.bottom,
+                "{:?} outside {:?}",
+                (outer.left, outer.top, outer.right, outer.bottom),
+                (work.left, work.top, work.right, work.bottom)
+            );
+            Ok(())
+        }
+
+        #[test]
+        #[cfg(all(feature = "menu", feature = "widgets"))]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn content_fills_the_area_below_the_menu_bar() -> AureaResult<()> {
+            use crate::Label;
+            #[repr(C)]
+            #[derive(Default)]
+            struct Point {
+                x: i32,
+                y: i32,
+            }
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+                fn GetClientRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+                fn ClientToScreen(hwnd: *mut c_void, point: *mut Point) -> i32;
+                fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
+            }
+            const GW_CHILD: u32 = 5;
+            let mut window = Window::new("menu content", 300, 200)?;
+            window
+                .create_menu_bar()?
+                .add_submenu("File")?
+                .add_item("Quit", || {})?;
+            window.set_content(Label::new("body")?)?;
+            window.show();
+            let _ = window.poll_events();
+            let content = unsafe { GetWindow(window.handle, GW_CHILD) };
+            assert!(!content.is_null());
+            let (mut client, mut placed) = (Rect::default(), Rect::default());
+            let mut origin = Point::default();
+            unsafe {
+                GetClientRect(window.handle, &mut client);
+                GetWindowRect(content, &mut placed);
+                ClientToScreen(window.handle, &mut origin);
+            }
+            assert_eq!(
+                (placed.left, placed.top),
+                (origin.x, origin.y),
+                "at the client's corner"
+            );
+            assert_eq!(
+                (placed.right - placed.left, placed.bottom - placed.top),
+                (client.right, client.bottom),
+                "and as big as it"
+            );
+            Ok(())
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    mod gtk {
+        // A canvas is its first size as a preference, not a floor.
+
+        use crate::render::{Canvas, RendererBackend};
+        use crate::{AureaResult, Window};
+        use std::process::Command;
+        use std::thread::sleep;
+        use std::time::Duration;
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_window_with_a_canvas_shrinks_below_the_canvas() -> AureaResult<()> {
+            let mut window = Window::new("canvas shrink", 800, 600)?;
+            window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
+            window.show();
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            window.set_size(300, 200);
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(window.size(), (300, 200));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn placement_follows_a_size_set_after_a_canvas_opened_larger() -> AureaResult<()> {
+            use crate::WindowPlacement;
+            let window = Window::new("placed small", 800, 560)?;
+            // as a canvas's first size holds the window: it opens at the minimum, not the size
+            // placed
+            window.set_min_size(920, 620)?;
+            window.set_placement(&WindowPlacement {
+                x: 40,
+                y: 40,
+                width: 800,
+                height: 560,
+                maximized: false,
+                minimized: false,
+            })?;
+            window.show();
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(window.size(), (920, 620), "opens at the minimum");
+            window.set_size(1000, 700);
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(window.size(), (1000, 700));
+            let placed = window.placement()?;
+            assert_eq!((placed.width, placed.height), (1000, 700), "{placed:?}");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn placement_after_show_follows_moves_when_the_size_was_clamped() -> AureaResult<()> {
+            use crate::WindowPlacement;
+            let window = Window::new("placed clamped", 800, 560)?;
+            window.set_min_size(400, 300)?;
+            window.show();
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            // under sway a tiled window takes its tile's size; outside sway this finds no swaymsg
+            let _ = Command::new("swaymsg")
+                .arg("[title=\"placed clamped\"] floating enable")
+                .output();
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            // asked below the minimum: the size given back is the minimum, not the one asked
+            window.set_placement(&WindowPlacement {
+                x: 40,
+                y: 40,
+                width: 200,
+                height: 150,
+                maximized: false,
+                minimized: false,
+            })?;
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(window.size(), (400, 300), "the minimum wins");
+            window.set_size(700, 500);
+            window.set_position(60, 80);
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            let placed = window.placement()?;
+            assert_eq!((placed.width, placed.height), (700, 500), "{placed:?}");
+            assert_eq!((placed.x, placed.y), window.position(), "{placed:?}");
+            Ok(())
+        }
+
+        #[cfg(feature = "widgets")]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_window_with_an_image_view_shrinks_below_its_start() -> AureaResult<()> {
+            use crate::elements::ImageView;
+            let mut window = Window::new("image shrink", 400, 300)?;
+            window.set_content(ImageView::new()?)?;
+            window.show();
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            window.set_size(120, 100);
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(window.size(), (120, 100), "the 200x150 start is no floor");
+            Ok(())
+        }
+        #[cfg(all(test, target_os = "linux", feature = "widgets"))]
+        mod widgets {
+            // A native text field does not make its unweighted stack grow: the weighted canvas
+            // keeps the room.
+
+            use crate::elements::{Container, Orientation, Stack, TextField};
+            use crate::render::{Canvas, RendererBackend};
+            use crate::{AureaResult, Window};
+            use std::thread::sleep;
+            use std::time::Duration;
+
+            #[test]
+            #[ignore = "creates a native window; run with --ignored"]
+            fn a_text_field_in_an_unweighted_stack_leaves_the_canvas_the_room() -> AureaResult<()> {
+                let mut window = Window::new("stack growth", 900, 400)?;
+                let canvas = Canvas::new(100, 100, RendererBackend::Cpu)?;
+                let mut row = Stack::new(Orientation::Horizontal)?;
+                row.add_weighted(canvas.clone(), 1.0)?;
+                let mut panel = Stack::new(Orientation::Vertical)?;
+                panel.add(TextField::new()?)?;
+                row.add(panel)?;
+                window.set_content(row)?;
+                window.show();
+                for _ in 0..60 {
+                    let _ = window.poll_events();
+                    sleep(Duration::from_millis(5));
+                }
+                window.set_size(1000, 400);
+                for _ in 0..60 {
+                    let _ = window.poll_events();
+                    sleep(Duration::from_millis(5));
+                }
+                let (width, _) = canvas.size();
+                assert!(width >= 600, "the canvas got {width} of 1000 pixels");
+                Ok(())
+            }
+        }
+        // Sizes as a tiling compositor sets them, on Wayland or XWayland. Run with linux-sway.sh.
+
+        use crate::{WindowEvent, WindowPlacement};
+        use std::env;
+
+        /// sway's tree, with the spaces of its pretty print removed; None outside sway.
+        fn sway_tree() -> Option<String> {
+            env::var_os("SWAYSOCK")?;
+            let out = Command::new("swaymsg")
+                .args(["-t", "get_tree"])
+                .output()
+                .ok()?;
+            Some(
+                String::from_utf8_lossy(&out.stdout)
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect(),
+            )
+        }
+
+        fn sway(command: &str) {
+            let _ = Command::new("swaymsg").arg(command).output();
+        }
+
+        /// The rect sway gives the window titled `title`.
+        fn sway_rect(title: &str) -> Option<(i32, i32, i32, i32)> {
+            let tree = sway_tree()?;
+            let at = tree.find(&format!("\"name\":\"{title}\""))?;
+            // a node's own rect comes before its name
+            let start = tree[..at].rfind("\"rect\":{")? + "\"rect\":".len();
+            let object = &tree[start..];
+            let end = object.find('}')?;
+            let values: Vec<i32> = object[1..end]
+                .split(',')
+                .filter_map(|field| field.split(':').nth(1)?.parse().ok())
+                .collect();
+            match values[..] {
+                [x, y, width, height] => Some((x, y, width, height)),
+                _ => None,
+            }
+        }
+
+        fn sway_size(title: &str) -> Option<(u32, u32)> {
+            let (_, _, width, height) = sway_rect(title)?;
+            Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
+        }
+
+        /// Lets the window's events arrive for a while, and returns them.
+        fn settle(window: &Window) -> Vec<WindowEvent> {
+            let mut events = Vec::new();
+            for _ in 0..60 {
+                events.extend(window.poll_events());
+                sleep(Duration::from_millis(5));
+            }
+            events
+        }
+
+        fn shown(title: &str, width: i32, height: i32) -> AureaResult<Window> {
+            let window = Window::new(title, width, height)?;
+            window.show();
+            settle(&window);
+            Ok(window)
+        }
+
+        /// The last `Resized` as (width, height, canvas width, canvas height).
+        fn last_resize(events: &[WindowEvent]) -> Option<(u32, u32, u32, u32)> {
+            events.iter().rev().find_map(|event| match event {
+                WindowEvent::Resized {
+                    width,
+                    height,
+                    canvas_width,
+                    canvas_height,
+                    ..
+                } => Some((*width, *height, *canvas_width, *canvas_height)),
+                _ => None,
+            })
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_split_gives_each_window_its_tile() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("split-a", 600, 400)?;
+            let b = shown("split-b", 600, 400)?;
+            let events = settle(&a);
+            let (width, height) = a.size();
+            assert_eq!(sway_size("split-a"), Some((width, height)));
+            assert_eq!(sway_size("split-b"), Some(b.size()));
+            assert_eq!(
+                last_resize(&events).map(|r| (r.0, r.1)),
+                Some((width, height)),
+                "{events:?}"
+            );
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_closed_sibling_hands_its_space_back() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("close-a", 600, 400)?;
+            let b = shown("close-b", 600, 400)?;
+            settle(&a);
+            sway("[title=\"close-b\"] kill");
+            let events = settle(&a);
+            drop(b);
+            let (width, height) = a.size();
+            assert_eq!(sway_size("close-a"), Some((width, height)));
+            assert_eq!(
+                last_resize(&events).map(|r| (r.0, r.1)),
+                Some((width, height)),
+                "{events:?}"
+            );
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_size_asked_for_while_tiled_reports_the_tile() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("refused-a", 600, 400)?;
+            let _b = shown("refused-b", 600, 400)?;
+            a.set_size(900, 700);
+            settle(&a);
+            assert_eq!(sway_size("refused-a"), Some(a.size()));
+            assert_ne!(a.size(), (900, 700));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_minimum_wider_than_the_tile_reports_the_tile() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("min-a", 600, 400)?;
+            let _b = shown("min-b", 600, 400)?;
+            a.set_min_size(800, 300)?;
+            settle(&a);
+            assert_eq!(sway_size("min-a"), Some(a.size()));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_placement_on_a_floating_window_is_the_size_asked() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("place-a", 600, 400)?;
+            sway("[title=\"place-a\"] floating enable");
+            settle(&a);
+            a.set_placement(&WindowPlacement {
+                x: 10,
+                y: 20,
+                width: 500,
+                height: 300,
+                maximized: false,
+                minimized: false,
+            })?;
+            settle(&a);
+            assert_eq!(a.size(), (500, 300));
+            assert_eq!(sway_size("place-a"), Some((500, 300)));
+            let placed = a.placement()?;
+            assert_eq!((placed.width, placed.height), (500, 300));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_placement_keeps_the_size_asked_when_maximized() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("max-a", 600, 400)?;
+            sway("[title=\"max-a\"] floating enable");
+            settle(&a);
+            let rect = |width, height, maximized| WindowPlacement {
+                x: 10,
+                y: 20,
+                width,
+                height,
+                maximized,
+                minimized: false,
+            };
+            a.set_placement(&rect(500, 300, false))?;
+            settle(&a);
+            a.set_placement(&rect(700, 500, true))?;
+            settle(&a);
+            // sway can ignore the maximize and keep the old size, which is then the normal size
+            let want = if a.size() == (500, 300) {
+                (500, 300)
+            } else {
+                (700, 500)
+            };
+            let placed = a.placement()?;
+            assert_eq!((placed.width, placed.height), want, "{placed:?}");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_size_asked_for_while_tiled_is_not_applied_when_floated() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("held-a", 600, 400)?;
+            let _b = shown("held-b", 600, 400)?;
+            a.set_size(900, 700);
+            settle(&a);
+            sway("[title=\"held-a\"] floating enable");
+            settle(&a);
+            let (width, height) = a.size();
+            assert_ne!((width, height), (900, 700), "the refused request came back");
+            assert_eq!(sway_size("held-a"), Some((width, height)));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        fn a_canvas_window_shrinks_into_its_tile() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let mut window = Window::new("canvas-tile", 800, 600)?;
+            window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
+            window.show();
+            settle(&window);
+            let _b = shown("canvas-tile-b", 600, 400)?;
+            let (a_width, _) = sway_size("canvas-tile").unwrap_or_default();
+            let (b_width, _) = sway_size("canvas-tile-b").unwrap_or_default();
+            sway("[title=\"canvas-tile-b\"] focus");
+            sway(&format!("resize set width {} px", a_width + b_width - 400));
+            settle(&window);
+            let (width, height) = window.size();
+            let scale = window.scale_factor().round() as u32;
+            assert_eq!(sway_size("canvas-tile"), Some((width, height)));
+            assert_eq!(width, 400);
+            assert_eq!(window.canvas_size(), (width * scale, height * scale));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_floating_canvas_window_can_be_smaller_than_its_canvas() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let mut window = Window::new("canvas-float", 800, 600)?;
+            window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
+            window.show();
+            settle(&window);
+            sway("[title=\"canvas-float\"] floating enable");
+            settle(&window);
+            sway("[title=\"canvas-float\"] resize set width 400 px height 300 px");
+            settle(&window);
+            assert_eq!(window.size(), (400, 300));
+            assert_eq!(sway_size("canvas-float"), Some((400, 300)));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn fullscreen_keeps_the_floating_size_for_the_restore() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let a = shown("full-a", 600, 400)?;
+            sway("[title=\"full-a\"] floating enable");
+            settle(&a);
+            a.set_placement(&WindowPlacement {
+                x: 10,
+                y: 20,
+                width: 500,
+                height: 300,
+                maximized: false,
+                minimized: false,
+            })?;
+            settle(&a);
+            sway("[title=\"full-a\"] fullscreen enable");
+            let events = settle(&a);
+            assert_eq!(a.size(), sway_size("full-a").unwrap_or_default());
+            assert_ne!(a.size(), (500, 300), "{events:?}");
+            let placed = a.placement()?;
+            assert_eq!((placed.width, placed.height), (500, 300), "{placed:?}");
+            sway("[title=\"full-a\"] fullscreen disable");
+            settle(&a);
+            assert_eq!(a.size(), (500, 300));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        fn the_canvas_follows_the_tile_at_the_output_scale() -> AureaResult<()> {
+            if sway_tree().is_none() {
+                return Ok(());
+            }
+            let mut window = Window::new("canvas-a", 600, 400)?;
+            window.set_content(Canvas::new(200, 100, RendererBackend::Cpu)?)?;
+            window.show();
+            settle(&window);
+            let _b = shown("canvas-b", 600, 400)?;
+            let events = settle(&window);
+            let (width, height) = window.size();
+            let scale = window.scale_factor();
+            let canvas = window.canvas_size();
+            assert_eq!(sway_size("canvas-a"), Some((width, height)));
+            assert_eq!(
+                canvas,
+                (
+                    (width as f32 * scale).round() as u32,
+                    (height as f32 * scale).round() as u32
+                )
+            );
+            assert_eq!(
+                last_resize(&events),
+                Some((width, height, canvas.0, canvas.1)),
+                "{events:?}"
+            );
+            Ok(())
+        }
+    }
+}

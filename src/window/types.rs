@@ -113,7 +113,7 @@ pub enum CursorGrabMode {
 }
 
 #[cfg(test)]
-mod cursor_tests {
+mod tests {
     use super::*;
 
     #[test]

@@ -72,7 +72,7 @@ fn convert(handle: *mut c_void, close: &CloseFlags, event: LifecycleEvent) -> Op
 }
 
 #[cfg(test)]
-mod canvas_tests {
+mod tests {
     use super::native::canvas_pixels;
 
     #[test]
