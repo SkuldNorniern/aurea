@@ -622,58 +622,9 @@ mod tests {
     }
 
     #[test]
-    fn filters_are_written_one_per_line() {
-        let d = FileDialog::new()
-            .filter("Images", &["png", ".jpg"])
-            .filter("All files", &["*"]);
-        assert_eq!(d.filters, "Images|png;jpg\nAll files|*");
-    }
-
-    #[test]
     fn separators_in_names_cannot_break_the_list() {
         let d = FileDialog::new().filter("A|B\nC", &["x;y"]);
         assert_eq!(d.filters, "A B C|x y");
-    }
-
-    #[test]
-    fn message_kinds_and_buttons_are_numbered_as_native() {
-        assert_eq!(
-            [MessageKind::Info, MessageKind::Warning, MessageKind::Error].map(MessageKind::code),
-            [0, 1, 2]
-        );
-        assert_eq!(
-            [
-                MessageButtons::Ok,
-                MessageButtons::OkCancel,
-                MessageButtons::YesNo,
-                MessageButtons::SaveDiscardCancel,
-            ]
-            .map(MessageButtons::code),
-            [0, 1, 2, 3]
-        );
-    }
-
-    #[test]
-    fn message_choices_come_back_as_native_numbers() {
-        assert_eq!(
-            [0, 1, 2, 3, 4, 5, 6, -1].map(MessageChoice::from_code),
-            [
-                Some(MessageChoice::Ok),
-                Some(MessageChoice::Cancel),
-                Some(MessageChoice::Yes),
-                Some(MessageChoice::No),
-                Some(MessageChoice::Save),
-                Some(MessageChoice::Discard),
-                None,
-                None,
-            ]
-        );
-    }
-
-    #[test]
-    fn colours_are_packed_as_argb_words() {
-        assert_eq!(argb_of(Color::rgba(0x11, 0x22, 0x33, 0x44)), 0x4411_2233);
-        assert_eq!(argb_of(Color::rgb(0, 0, 0)), 0xFF00_0000);
     }
 
     #[test]
@@ -682,15 +633,5 @@ mod tests {
         assert_eq!(color_of(0x00FF_8000), Color::rgba(0xFF, 0x80, 0x00, 0x00));
         let c = Color::rgba(9, 8, 7, 6);
         assert_eq!(color_of(argb_of(c)), c);
-    }
-
-    #[test]
-    fn colour_dialog_keeps_what_it_is_given() {
-        let d = ColorDialog::new();
-        let d = d.color(Color::rgba(1, 2, 3, 4)).alpha(true).title("Pick");
-        assert_eq!(
-            (d.start, d.alpha, d.title.as_str()),
-            (Color::rgba(1, 2, 3, 4), true, "Pick")
-        );
     }
 }

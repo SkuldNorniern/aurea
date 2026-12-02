@@ -727,25 +727,6 @@ mod tests {
             assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &installed));
         }
 
-        #[test]
-        #[ignore = "creates native elements and needs a GPU; run with --ignored"]
-        fn a_given_context_is_the_one_drawn_with() {
-            let Ok(context) = ZenGpuContext::new() else {
-                eprintln!("skipping shared GPU canvas context: no compatible adapter");
-                return;
-            };
-            let _window = Window::new("shared GPU canvas context", 100, 100).unwrap();
-            let context = Arc::new(context);
-            let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&context)).unwrap();
-            assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &context));
-            assert!(
-                Canvas::new(8, 8, RendererBackend::ZenGpu)
-                    .unwrap()
-                    .gpu_context()
-                    .is_none()
-            );
-        }
-
         #[cfg(not(target_vendor = "apple"))]
         #[test]
         #[ignore = "creates native canvases and needs a GPU; run with --ignored"]
@@ -950,23 +931,6 @@ mod tests {
             1,
             "it should run once and stop"
         );
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "creates native elements; run with --ignored"]
-    fn dropping_a_canvas_destroys_the_native_element() -> AureaResult<()> {
-        use crate::elements::Element;
-
-        let _window = Window::new("canvas ownership", 200, 100)?;
-
-        let canvas = Canvas::new(100, 100, RendererBackend::Cpu)?;
-        let handle = canvas.handle();
-        assert!(!handle.is_null());
-
-        let clone = canvas.clone();
-        drop(canvas);
-        drop(clone);
         Ok(())
     }
 

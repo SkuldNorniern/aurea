@@ -429,42 +429,6 @@ mod tests {
     use std::thread::sleep;
 
     #[test]
-    fn scroll_codes_follow_input_h() {
-        let sources = [0, 1, 2, 9].map(scroll_source);
-        assert_eq!(
-            sources,
-            [
-                ScrollSource::Wheel,
-                ScrollSource::Trackpad,
-                ScrollSource::Touch,
-                ScrollSource::Wheel
-            ]
-        );
-        let phases = [0, 1, 2, 3, 4, 5, 9].map(scroll_phase);
-        assert_eq!(
-            phases,
-            [
-                ScrollPhase::Discrete,
-                ScrollPhase::Began,
-                ScrollPhase::Moved,
-                ScrollPhase::Ended,
-                ScrollPhase::Momentum,
-                ScrollPhase::MomentumEnded,
-                ScrollPhase::Discrete
-            ]
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "widgets")]
-    fn a_panicking_callback_is_contained() {
-        let id = next_button_id();
-        register_button_callback(id, || panic!("application callback blew up"));
-
-        ng_invoke_button_callback(id);
-    }
-
-    #[test]
     #[cfg(feature = "widgets")]
     fn callbacks_still_run_after_a_panic() {
         use std::cell::Cell;

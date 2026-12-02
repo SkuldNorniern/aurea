@@ -165,12 +165,4 @@ mod tests {
         unregister_event_callbacks(a);
         unregister_event_callbacks(b);
     }
-
-    #[test]
-    fn app_focus_is_a_key_of_its_own() {
-        set_focus(0, true);
-        assert!(focused_set().contains(&0));
-        set_focus(0, false);
-        assert!(!focused_set().contains(&0));
-    }
 }

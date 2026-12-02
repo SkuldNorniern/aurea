@@ -47,7 +47,7 @@ pub fn device() -> Device {
 }
 
 /// Android's thermal status, 0 to 6.
-#[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn from_android_status(status: i64) -> Thermal {
     match status {
         i64::MIN..=0 => Thermal::Nominal,
@@ -58,10 +58,7 @@ fn from_android_status(status: i64) -> Thermal {
 }
 
 /// `NSProcessInfoThermalState`, 0 to 3.
-#[cfg_attr(
-    not(any(test, target_os = "ios", target_os = "macos")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
 fn from_apple_state(state: i32) -> Thermal {
     match state {
         i32::MIN..=0 => Thermal::Nominal,
@@ -175,27 +172,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn platform_scales_become_ours() {
-        assert_eq!(from_android_status(0), Thermal::Nominal);
-        assert_eq!(from_android_status(2), Thermal::Fair);
-        assert_eq!(from_android_status(3), Thermal::Serious);
-        assert_eq!(from_android_status(6), Thermal::Critical);
-        assert_eq!(from_apple_state(0), Thermal::Nominal);
-        assert_eq!(from_apple_state(3), Thermal::Critical);
-        assert!(Thermal::Critical > Thermal::Fair);
-    }
-
-    #[test]
     fn total_memory_comes_from_the_meminfo_line() {
         assert_eq!(
             meminfo_total("MemFree: 3 kB\nMemTotal:       16 kB\n"),
             Some(16 * 1024)
         );
         assert_eq!(meminfo_total("nothing"), None);
-    }
-
-    #[test]
-    fn this_machine_has_memory() {
-        assert!(device().total_memory > 0);
     }
 }

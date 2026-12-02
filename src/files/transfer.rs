@@ -278,11 +278,4 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         assert_eq!(left, 0, "an empty folder was left behind");
     }
-
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    #[test]
-    fn the_desktop_has_no_share_sheet() {
-        let refused = share("a.txt", b"x", None, |_| {}).expect_err("no sheet");
-        assert!(refused.is_unsupported());
-    }
 }

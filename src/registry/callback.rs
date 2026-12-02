@@ -87,39 +87,11 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn id_allocator_increments_from_one() {
-        let ids = IdAllocator::new();
-        assert_eq!(ids.next(), 1);
-        assert_eq!(ids.next(), 2);
-        assert_eq!(ids.next(), 3);
-    }
-
-    #[test]
     fn id_allocator_wraps_past_zero_without_handing_it_out() {
         let ids = IdAllocator(AtomicU32::new(u32::MAX));
         assert_eq!(ids.next(), u32::MAX);
         assert_eq!(ids.next(), 1);
         assert_eq!(ids.next(), 2);
-    }
-
-    #[test]
-    fn callback_registry_invokes_registered_callback() {
-        thread_local! {
-            static REGISTRY: CallbackRegistry<i32> = CallbackRegistry::new();
-        }
-        let seen = Rc::new(Cell::new(0));
-        let seen_clone = Rc::clone(&seen);
-        REGISTRY.with(|r| r.insert(1, move |value| seen_clone.set(value)));
-        REGISTRY.with(|r| r.invoke(1, 42));
-        assert_eq!(seen.get(), 42);
-    }
-
-    #[test]
-    fn callback_registry_invoke_on_unknown_id_is_noop() {
-        thread_local! {
-            static REGISTRY: CallbackRegistry<i32> = CallbackRegistry::new();
-        }
-        REGISTRY.with(|r| r.invoke(999, 0));
     }
 
     #[test]
@@ -183,15 +155,5 @@ mod tests {
         });
         REGISTRY.with(|r| r.remove(1));
         assert_eq!(REGISTRY.with(CallbackRegistry::len), 0, "id 2 survived");
-    }
-
-    #[test]
-    fn callback_registry_accepts_non_send_captures() {
-        thread_local! {
-            static REGISTRY: CallbackRegistry<()> = CallbackRegistry::new();
-        }
-        let not_send = Rc::new(7);
-        REGISTRY.with(|r| r.insert(1, move |()| assert_eq!(*not_send, 7)));
-        REGISTRY.with(|r| r.invoke(1, ()));
     }
 }

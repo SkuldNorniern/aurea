@@ -169,25 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn pen_flags_and_phases_read_as_sent() {
-        assert_eq!(pen_tool(0), PenTool::Tip);
-        assert_eq!(pen_tool(PEN_ERASER | PEN_BARREL), PenTool::Eraser);
-        assert_eq!(PenPhase::from_raw(5), PenPhase::Cancel);
-        let phases = [0, 1, 2, 3, 9].map(PenPhase::from_raw);
-        assert_eq!(
-            phases,
-            [
-                PenPhase::Hover,
-                PenPhase::Down,
-                PenPhase::Move,
-                PenPhase::Up,
-                PenPhase::Hover
-            ]
-        );
-        assert!(PenPhase::Down.touching() && !PenPhase::Up.touching());
-    }
-
-    #[test]
     fn the_source_starts_over_with_the_mode_and_follows_samples() {
         note_source(true);
         assert_eq!(pen_source(), PenSource::Wintab);

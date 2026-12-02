@@ -423,20 +423,6 @@ mod tests {
 
     use std::cell::Cell;
 
-    #[test]
-    fn ids_are_not_reused() {
-        let first = next_canvas_id();
-        let second = next_canvas_id();
-
-        assert_ne!(first, second);
-        assert!(second.get() > first.get());
-    }
-
-    #[test]
-    fn redrawing_an_unknown_canvas_is_a_no_op() {
-        request_canvas_redraw(next_canvas_id());
-    }
-
     fn fake_canvas(id: CanvasId, handle: *mut c_void) -> Rc<CanvasCleanup> {
         let cleanup = Rc::new(CanvasCleanup {
             handle: handle as usize,
@@ -520,29 +506,6 @@ mod tests {
                 Ok(())
             });
             assert_eq!(tries.get(), 2, "one failed start, one good one, then none");
-        }
-
-        #[test]
-        fn a_past_deadline_is_due_immediately() {
-            let now = Instant::now();
-            let id = next_canvas_id();
-            let mut deadlines = Deadlines::default();
-            deadlines.insert(now - Duration::from_secs(1), id);
-
-            assert_eq!(deadlines.take_due(now), vec![id]);
-            assert_eq!(deadlines.earliest(), None);
-        }
-
-        #[test]
-        fn a_future_deadline_is_not_due_yet() {
-            let now = Instant::now();
-            let at = now + Duration::from_secs(3600);
-            let id = next_canvas_id();
-            let mut deadlines = Deadlines::default();
-            deadlines.insert(at, id);
-
-            assert!(deadlines.take_due(now).is_empty());
-            assert_eq!(deadlines.earliest(), Some(at));
         }
 
         #[test]

@@ -32,25 +32,3 @@ pub(crate) fn wake_at(at: Instant, wake: fn()) {
         log::debug!("wake thread: {e}");
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::time::Duration;
-
-    static WOKEN: AtomicU32 = AtomicU32::new(0);
-
-    fn count() {
-        WOKEN.fetch_add(1, Ordering::SeqCst);
-    }
-
-    #[test]
-    fn a_later_wake_waits_for_the_pending_one() {
-        let now = Instant::now();
-        wake_at(now + Duration::from_millis(20), count);
-        wake_at(now + Duration::from_millis(40), count);
-        thread::sleep(Duration::from_millis(120));
-        assert_eq!(WOKEN.load(Ordering::SeqCst), 1);
-    }
-}

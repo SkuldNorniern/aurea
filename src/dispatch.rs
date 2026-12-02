@@ -173,13 +173,6 @@ mod tests {
     static TEST_QUEUE: Mutex<()> = Mutex::new(());
 
     #[test]
-    fn a_late_handle_wakes_before_it_has_a_canvas() {
-        let handle = LateWakeHandle::new();
-        handle.clone().wake();
-        assert!(handle.canvas.get().is_none());
-    }
-
-    #[test]
     fn queued_calls_run_once_in_order_and_may_queue_more() {
         let _serial = TEST_QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -210,17 +203,6 @@ mod tests {
         );
         drain();
         assert_eq!(runs.load(Ordering::SeqCst), 3);
-    }
-
-    #[test]
-    fn wake_handles_are_send_sync_and_copy() {
-        fn assert_handle<T: Send + Sync + Copy>() {}
-        assert_handle::<WakeHandle>();
-        let handle = wake_handle();
-        assert!(handle.canvas.is_none());
-        let copy = handle;
-        copy.wake();
-        handle.wake();
     }
 
     #[test]

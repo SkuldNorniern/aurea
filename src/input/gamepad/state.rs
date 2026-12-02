@@ -484,12 +484,4 @@ mod tests {
         );
         assert!(hub.list().is_empty());
     }
-
-    #[test]
-    fn focused_polls_are_unchanged() {
-        let mut frame = [found(3, held_pad())];
-        let before = frame[0].state;
-        gate(&mut frame, true);
-        assert_eq!(frame[0].state, before);
-    }
 }

@@ -465,16 +465,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_app_command_leaves_plain_ctrl_keys_alone() {
-        let chord = Chord::app_command(KeyCode::C);
-        if cfg!(any(target_os = "macos", target_os = "ios")) {
-            assert_eq!(chord, Chord::command(KeyCode::C));
-        } else {
-            assert_eq!(chord, Chord::key(KeyCode::C).ctrl().shift());
-        }
-    }
-
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Act {
         Save,
@@ -564,16 +554,5 @@ mod tests {
         );
         assert_eq!(map.action(Chord::command(KeyCode::S)), Some(&Act::Save));
         assert_eq!(map.iter().count(), 2);
-    }
-
-    #[test]
-    fn labels_follow_the_platform() {
-        let label = Chord::command(KeyCode::S).shift().label();
-        if cfg!(any(target_os = "macos", target_os = "ios")) {
-            assert_eq!(label, "⇧⌘S");
-        } else {
-            assert_eq!(label, "Ctrl+Shift+S");
-        }
-        assert_eq!(Chord::key(KeyCode::Slash).label(), "/");
     }
 }

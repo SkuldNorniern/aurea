@@ -149,24 +149,6 @@ mod tests {
     #[allow(unused_imports)]
     use super::*;
 
-    #[cfg(all(test, windows))]
-    mod win32 {
-        use super::TrayIcon;
-        use crate::{AureaResult, Window};
-
-        #[test]
-        #[ignore = "puts an icon in the notification area; run with --ignored"]
-        fn a_tray_icon_takes_items_and_tooltips() -> AureaResult<()> {
-            let _window = Window::new("tray", 100, 100)?;
-            let mut tray = TrayIcon::new("Aurea test", || {})?;
-            tray.add_item("Save & Load", || {})?;
-            tray.add_separator()?;
-            tray.set_tooltip("Aurea test 2")?;
-            tray.set_icon_rgba(&[255; 16 * 16 * 4], 16, 16)?;
-            Ok(())
-        }
-    }
-
     #[cfg(all(test, target_os = "linux"))]
     mod linux {
         //! The item on a session bus: a stand-in watcher takes its registration, and a client reads

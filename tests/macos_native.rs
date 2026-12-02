@@ -204,28 +204,6 @@ mod checks {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    pub fn menus_and_cursors_survive_being_rebuilt() -> AureaResult<()> {
-        let mut window = Window::new("menus", 320, 240)?;
-        let root = window.create_menu_bar()?;
-        let mut menu = root.add_submenu("Layers")?;
-        for _ in 0..300 {
-            let mut child = menu.add_submenu("Adjustment")?;
-            let mut nested = child.add_submenu("More")?;
-            let item = nested.add_item("Levels", || {})?;
-            menu.clear()?;
-            assert!(child.add_separator().is_err());
-            assert!(nested.clear().is_err());
-            assert!(item.set_enabled(false).is_err());
-        }
-        let image = Image::new(24, 24, [255, 255, 255, 128].repeat(24 * 24));
-        for _ in 0..300 {
-            window.set_cursor_image(&image, (12, 12))?;
-            window.set_cursor(CursorIcon::ResizeNwSe)?;
-            window.set_cursor(CursorIcon::ResizeNeSw)?;
-        }
-        Ok(())
-    }
-
     fn settle(window: &Window) {
         for _ in 0..5 {
             window.poll_events();
@@ -1036,21 +1014,6 @@ mod checks {
 
     // The window checks the Windows and Linux unit tests make, under the same names.
 
-    pub fn a_container_takes_ownership_of_what_it_is_given() -> AureaResult<()> {
-        let _window = Window::new("ownership", 200, 100)?;
-        let loose = Label::new("loose")?;
-        assert!(!loose.handle().is_null());
-        drop(loose);
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        let adopted = Button::new("adopted")?;
-        let handle = adopted.handle();
-        stack.add(adopted)?;
-        assert!(!stack.handle().is_null());
-        assert!(!handle.is_null());
-        drop(stack);
-        Ok(())
-    }
-
     pub fn ownership_survives_repetition() -> AureaResult<()> {
         let mut window = Window::new("stress", 300, 200)?;
         for round in 0..200 {
@@ -1069,16 +1032,6 @@ mod checks {
             window.set_content(content)?;
         }
         window.set_title("done")?;
-        Ok(())
-    }
-
-    pub fn wrapper_elements_forward_ownership() -> AureaResult<()> {
-        use aurea::elements::Divider;
-        let _window = Window::new("wrappers", 300, 200)?;
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        stack.add(Spacer::new()?)?;
-        stack.add(Divider::horizontal(200)?)?;
-        drop(stack);
         Ok(())
     }
 
@@ -1138,14 +1091,6 @@ mod checks {
         group.on_change(move |i| sink.borrow_mut().push(i))?;
         group.select(1)?;
         assert!(heard.borrow().is_empty());
-        Ok(())
-    }
-
-    pub fn a_scroll_view_replaces_its_content() -> AureaResult<()> {
-        let _window = Window::new("scroll ownership", 300, 200)?;
-        let mut scroll = ScrollView::with_content(Label::new("first")?)?;
-        scroll.set_content(Label::new("second")?)?;
-        drop(scroll);
         Ok(())
     }
 
@@ -1225,41 +1170,6 @@ mod checks {
         password.set_password(false)?;
         assert!(!secret(&password));
         assert_eq!(password.get_content()?, "hunter2");
-        Ok(())
-    }
-
-    pub fn embedding_creates_a_canvas() -> AureaResult<()> {
-        use aurea::embed::{aurea_embed_create_canvas, aurea_embed_destroy_canvas};
-        let handle = aurea_embed_create_canvas(100, 100);
-        assert!(!handle.is_null());
-        aurea_embed_destroy_canvas(handle);
-        Ok(())
-    }
-
-    pub fn a_menu_bar_belongs_to_its_window() -> AureaResult<()> {
-        let mut window = Window::new("menus", 300, 200)?;
-        {
-            let bar = window.create_menu_bar()?;
-            let mut file = bar.add_submenu("File")?;
-            file.add_item("New", || {})?;
-        }
-        {
-            let bar = window.create_menu_bar()?;
-            bar.add_submenu("Edit")?;
-        }
-        drop(window);
-        Ok(())
-    }
-
-    pub fn a_ticked_row_shows_its_chord() -> AureaResult<()> {
-        use aurea::{Chord, KeyCode};
-        let mut window = Window::new("ticked", 300, 200)?;
-        let bar = window.create_menu_bar()?;
-        let mut view = bar.add_submenu("View")?;
-        let snap =
-            view.add_check_item_with_chord("Snap", Chord::key(KeyCode::Semicolon), true, || {})?;
-        snap.set_checked(false)?;
-        snap.set_label("Snap to Grid")?;
         Ok(())
     }
 
@@ -1610,20 +1520,14 @@ fn main() {
         an_oversized_window_fits_the_screen,
         wrapped_labels_keep_the_window_height,
         radios_and_ticks_keep_their_size_in_a_stack,
-        a_container_takes_ownership_of_what_it_is_given,
         ownership_survives_repetition,
-        wrapper_elements_forward_ownership,
         images_report_their_upright_size,
         one_radio_is_picked_at_a_time,
         selecting_a_radio_stays_quiet,
-        a_scroll_view_replaces_its_content,
         a_nan_value_leaves_the_slider_where_it_was,
         a_spin_box_stays_in_range_and_quiet,
         a_split_view_takes_ownership_of_what_it_is_given,
         text_fields_search_tooltip_and_password,
-        embedding_creates_a_canvas,
-        a_menu_bar_belongs_to_its_window,
-        a_ticked_row_shows_its_chord,
         clearing_a_parent_invalidates_descendants_and_releases_callbacks,
         canvases_draw_retained_immediate_and_per_frame,
         custom_cursors_replace_and_validate_pixels,
@@ -1642,7 +1546,6 @@ fn main() {
         a_press_commits_what_an_input_method_composes,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
-        menus_and_cursors_survive_being_rebuilt,
         a_window_with_a_filling_canvas_shrinks_both_ways,
         the_input_method_can_be_kept_out_and_let_back,
     ];

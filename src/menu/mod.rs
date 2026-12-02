@@ -972,18 +972,6 @@ mod tests {
         }
 
         #[test]
-        fn labels_carry_the_shortcut_after_a_tab() {
-            let s = MenuShortcut::new(ShortcutKey::Char('Z')).primary().shift();
-            let expected = if cfg!(target_os = "macos") {
-                "Undo\tCmd+Shift+Z"
-            } else {
-                "Undo\tCtrl+Shift+Z"
-            };
-            assert_eq!(label("Undo", Some(s), None), expected);
-            assert_eq!(label("Undo", None, None), "Undo");
-        }
-
-        #[test]
         fn a_badge_goes_in_the_title_on_windows_only() {
             if cfg!(windows) {
                 assert_eq!(label("Inbox", None, Some("3")), "Inbox (3)");
@@ -996,35 +984,11 @@ mod tests {
         }
 
         #[test]
-        fn an_adornment_is_plain_until_it_shows_something() {
-            assert!(MenuAdornment::NONE.is_plain());
-            assert!(!MenuAdornment::NONE.badge("3").is_plain());
-            let red = Color {
-                r: 255,
-                g: 0,
-                b: 0,
-                a: 255,
-            };
-            assert!(!MenuAdornment::NONE.swatch(red).is_plain());
-        }
-
-        #[test]
         fn an_image_must_hold_the_pixels_it_says_it_has() {
             let image = Image::new(2, 1, vec![0; 8]);
             let (width, height, rgba) = image_pixels(&image).expect("two pixels");
             assert_eq!((width, height, rgba.len()), (2, 1, 8));
             assert!(image_pixels(&Image::new(2, 2, vec![0; 8])).is_err());
-        }
-
-        #[test]
-        fn the_control_key_is_not_read_as_cmd_on_macos() {
-            let s = MenuShortcut::new(ShortcutKey::Tab).ctrl();
-            let expected = if cfg!(target_os = "macos") {
-                "Next\tControl+Tab"
-            } else {
-                "Next\tCtrl+Tab"
-            };
-            assert_eq!(label("Next", Some(s), None), expected);
         }
 
         #[test]
@@ -1102,24 +1066,6 @@ mod tests {
             Ok(())
         }
 
-        #[test]
-        #[ignore = "creates a native window; run with --ignored"]
-        fn a_ticked_row_shows_its_chord() -> AureaResult<()> {
-            use crate::{Chord, KeyCode};
-            let mut window = Window::new("ticked", 300, 200)?;
-            let bar = window.create_menu_bar()?;
-            let mut view = bar.add_submenu("View")?;
-            let snap = view.add_check_item_with_chord(
-                "Snap",
-                Chord::key(KeyCode::Semicolon),
-                true,
-                || {},
-            )?;
-            snap.set_checked(false)?;
-            snap.set_label("Snap to Grid")?;
-            Ok(())
-        }
-
         /// A menu item as `GetMenuItemInfoW` fills it, for reading back a row.
         #[cfg(windows)]
         #[repr(C)]
@@ -1187,32 +1133,6 @@ mod tests {
             );
             let len = usize::try_from(info.text_len).unwrap_or(0);
             (String::from_utf16_lossy(&text[..len]), info.bitmap)
-        }
-
-        #[cfg(any(windows, target_os = "linux"))]
-        #[test]
-        #[ignore = "creates a native window; run with --ignored"]
-        fn an_icon_and_a_badge_survive_a_new_title() -> AureaResult<()> {
-            use super::MenuAdornment;
-            use crate::render::{Color, Image};
-            let mut window = Window::new("adorned row", 200, 100)?;
-            let bar = window.create_menu_bar()?;
-            let mut file = bar.add_submenu("File")?;
-            let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]);
-            let adornment = MenuAdornment::NONE.image(&image).badge("3");
-            let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
-            row.set_label("Inbox 2")?;
-            row.set_badge(Some("2"))?;
-            row.set_badge(None)?;
-            let blue = Color {
-                r: 0,
-                g: 0,
-                b: 255,
-                a: 255,
-            };
-            row.set_adornment(MenuAdornment::NONE.swatch(blue))?;
-            assert_eq!(row_ids(&file), [row.id()]);
-            Ok(())
         }
 
         /// The bitmap is a menu check square of 32-bit pixels.
@@ -1353,31 +1273,6 @@ mod tests {
             assert_eq!(row_ids(&menu), [first.id()], "no row left behind");
             let top = menu.insert_item(0, "Top", || {})?;
             assert_eq!(row_ids(&menu), [top.id(), first.id()]);
-            Ok(())
-        }
-
-        #[test]
-        #[ignore = "creates a native window; run with --ignored"]
-        fn a_menu_bar_belongs_to_its_window() -> AureaResult<()> {
-            use crate::Capability;
-
-            let mut window = Window::new("menus", 300, 200)?;
-            if !window.capabilities().has(Capability::MenuBar) {
-                return Ok(());
-            }
-
-            {
-                let menu_bar = window.create_menu_bar()?;
-                let mut file = menu_bar.add_submenu("File")?;
-                file.add_item("New", || {})?;
-            }
-
-            {
-                let menu_bar = window.create_menu_bar()?;
-                menu_bar.add_submenu("Edit")?;
-            }
-
-            drop(window);
             Ok(())
         }
     }

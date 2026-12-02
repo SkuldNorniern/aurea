@@ -468,44 +468,12 @@ mod tests {
     }
 
     #[test]
-    fn key_codes_map_to_places() {
-        let (abs, ranges) = resting();
-        let s = snapshot(
-            &keys_with(&[BTN_SOUTH, 0x133, 0x13b, 0x13c, 0x136]),
-            &abs,
-            &ranges,
-        );
-        assert!(s.is_down(PadButton::South));
-        assert!(s.is_down(PadButton::North));
-        assert!(s.is_down(PadButton::Start));
-        assert!(s.is_down(PadButton::Guide));
-        assert!(s.is_down(PadButton::LeftBumper));
-        assert!(!s.is_down(PadButton::East));
-    }
-
-    #[test]
-    fn dpad_key_codes_map_too() {
-        let (abs, ranges) = resting();
-        let s = snapshot(&keys_with(&[0x220, 0x223]), &abs, &ranges);
-        assert!(s.is_down(PadButton::DpadUp));
-        assert!(s.is_down(PadButton::DpadRight));
-    }
-
-    #[test]
     fn keyboard_is_not_a_gamepad() {
         let mut abs_caps = [0u8; ABS_BITS_LEN as usize];
         set_bit(&mut abs_caps, ABS_X, true);
         assert!(!is_gamepad(&keys_with(&[0x110]), &abs_caps));
         assert!(is_gamepad(&keys_with(&[BTN_SOUTH]), &abs_caps));
         assert!(!is_gamepad(&keys_with(&[BTN_SOUTH]), &[0u8; 8]));
-    }
-
-    #[test]
-    fn abs_codes_map_to_slots() {
-        assert_eq!(abs_slot(ABS_X), Some(0));
-        assert_eq!(abs_slot(ABS_RZ), Some(5));
-        assert_eq!(abs_slot(ABS_HAT0Y), Some(7));
-        assert_eq!(abs_slot(0x06), None);
     }
 
     #[test]

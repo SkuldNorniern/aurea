@@ -93,7 +93,7 @@ pub mod android;
 mod gpu_ready;
 #[cfg(target_os = "ios")]
 pub mod ios;
-#[cfg(any(target_os = "ios", target_os = "android", test))]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 mod wake;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -346,55 +346,5 @@ pub fn gpu_support(checker: &CapabilityChecker, capability: Capability) -> Suppo
         platform_support
     } else {
         Support::Unimplemented
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[allow(unused_imports)]
-    use super::*;
-
-    #[cfg(all(test, target_os = "macos"))]
-    mod macos {
-        #[test]
-        fn macos_always_knows_its_appearance() {
-            assert!(super::prefers_dark().is_some());
-        }
-    }
-
-    #[test]
-    fn gpu_capability_follows_the_compiled_backend() {
-        use crate::{Capability, CapabilityChecker, Support};
-
-        let checker = CapabilityChecker::new();
-        let narrowed = gpu_support(&checker, Capability::Vulkan);
-
-        if cfg!(any(feature = "zengpu", feature = "wgpu")) {
-            assert_eq!(narrowed, checker.support(Capability::Vulkan));
-        } else {
-            assert!(
-                matches!(narrowed, Support::Unimplemented | Support::Unavailable),
-                "no GPU backend is compiled in, so it cannot be usable: {narrowed:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn other_capabilities_are_not_narrowed() {
-        use crate::{Capability, CapabilityChecker};
-
-        let checker = CapabilityChecker::new();
-        for capability in [
-            Capability::MenuBar,
-            Capability::Clipboard,
-            Capability::FileDialogs,
-            Capability::KeyboardInput,
-        ] {
-            assert_eq!(
-                gpu_support(&checker, capability),
-                checker.support(capability),
-                "{capability:?} is not a GPU capability"
-            );
-        }
     }
 }

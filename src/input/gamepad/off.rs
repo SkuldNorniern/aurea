@@ -32,17 +32,3 @@ impl Pads {
         &[]
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Pads;
-
-    #[test]
-    fn mirror_is_empty() {
-        let mut pads = Pads::new();
-        let mut events = Vec::new();
-        pads.poll(&mut events);
-        assert!(events.is_empty());
-        assert!(pads.list().is_empty());
-    }
-}

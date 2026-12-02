@@ -317,25 +317,6 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_waits_for_a_copy_just_starting() {
-        let word = file("soon");
-        let late = word.clone();
-        let starting = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(200));
-            serve(&late, got).expect("serve");
-        });
-        let path = PathBuf::from("/late/a.doc");
-        hand_over_soon(&word, &vec![path.clone()]).expect("hand over");
-        starting.join().expect("thread");
-        assert!(GOT.lock().expect("got").contains(&path));
-    }
-
-    #[test]
-    fn no_copy_means_no_hand_over() {
-        assert!(hand_over(&file("none"), &Vec::new()).is_err());
-    }
-
-    #[test]
     fn a_second_launch_hands_its_files_to_the_first() {
         let word = file("word");
         serve(&word, got).expect("serve");

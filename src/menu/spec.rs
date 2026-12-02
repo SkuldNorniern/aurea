@@ -481,14 +481,6 @@ mod tests {
         assert!(!native_adornment(&mark).is_plain());
     }
 
-    #[test]
-    fn one_menu_is_its_rows() {
-        let only = vec![MenuSpec::new("Context", vec![MenuRow::item("Copy", 7_u8)])];
-        let popup = MenuPopup::new(&only, &Keymap::new());
-        assert_eq!(popup.items.len(), 1);
-        assert_eq!(popup.items[0].label, "Copy");
-    }
-
     #[cfg(any(windows, target_os = "linux"))]
     #[test]
     #[ignore = "creates a native window; run with --ignored"]

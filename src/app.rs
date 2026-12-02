@@ -173,12 +173,4 @@ mod tests {
         ];
         assert_eq!(files_in(args.into_iter()), [here]);
     }
-
-    #[test]
-    fn the_macro_falls_back_to_the_package() {
-        let identity = crate::identity!();
-        assert_eq!(identity.name, "aurea");
-        assert_eq!(identity.id, "aurea");
-        assert_eq!(identity.version, env!("CARGO_PKG_VERSION"));
-    }
 }

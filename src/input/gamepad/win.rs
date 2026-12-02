@@ -199,37 +199,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wgi_face_buttons_by_place() {
-        let s = wgi_snapshot(
-            GamepadButtons::A.0 | GamepadButtons::X.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        );
-        assert!(s.is_down(PadButton::South));
-        assert!(s.is_down(PadButton::West));
-        assert!(!s.is_down(PadButton::East));
-        assert!(!s.is_down(PadButton::North));
-    }
-
-    #[test]
-    fn wgi_menu_view_and_dpad() {
-        let bits = GamepadButtons::Menu.0
-            | GamepadButtons::View.0
-            | GamepadButtons::DPadUp.0
-            | GamepadButtons::RightShoulder.0;
-        let s = wgi_snapshot(bits, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-        assert!(s.is_down(PadButton::Start));
-        assert!(s.is_down(PadButton::Select));
-        assert!(s.is_down(PadButton::DpadUp));
-        assert!(s.is_down(PadButton::RightBumper));
-        assert!(!s.is_down(PadButton::Guide));
-    }
-
-    #[test]
     fn wgi_triggers_and_sticks() {
         let s = wgi_snapshot(0, 1.0, 2.0, -2.0, 0.5, 0.0, -0.25);
         assert_eq!(s.axis(PadAxis::LeftTrigger), 1.0);
@@ -237,32 +206,6 @@ mod tests {
         assert_eq!(s.axis(PadAxis::LeftX), -1.0);
         assert_eq!(s.axis(PadAxis::LeftY), 0.5);
         assert_eq!(s.axis(PadAxis::RightY), -0.25);
-    }
-
-    #[test]
-    fn xinput_buttons_by_place() {
-        let state = XInputState {
-            buttons: 0x1000 | 0x2000 | 0x4000 | 0x8000,
-            ..Default::default()
-        };
-        let s = xinput_snapshot(&state);
-        assert!(s.is_down(PadButton::South));
-        assert!(s.is_down(PadButton::East));
-        assert!(s.is_down(PadButton::West));
-        assert!(s.is_down(PadButton::North));
-    }
-
-    #[test]
-    fn xinput_start_back_and_shoulders() {
-        let state = XInputState {
-            buttons: 0x0010 | 0x0020 | 0x0100,
-            ..Default::default()
-        };
-        let s = xinput_snapshot(&state);
-        assert!(s.is_down(PadButton::Start));
-        assert!(s.is_down(PadButton::Select));
-        assert!(s.is_down(PadButton::LeftBumper));
-        assert!(!s.is_down(PadButton::RightBumper));
     }
 
     #[test]

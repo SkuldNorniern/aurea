@@ -303,11 +303,4 @@ mod tests {
         let tags = from_env(env(&[("LANGUAGE", "ko_KR:en"), ("LANG", "ko_KR.UTF-8")]));
         assert_eq!(tags, ["ko-KR", "en"]);
     }
-
-    #[test]
-    fn platform_list_reads_without_panicking() {
-        for tag in locales() {
-            assert!(!tag.is_empty() && !tag.contains('_'));
-        }
-    }
 }

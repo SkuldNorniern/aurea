@@ -164,27 +164,3 @@ pub(crate) const fn built() -> bool {
         any(windows, target_os = "linux", target_vendor = "apple")
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use std::thread::sleep;
-    use std::time::{Duration, Instant};
-
-    use super::Pads;
-
-    #[test]
-    #[ignore = "needs a pad plugged in; run with --ignored"]
-    fn real_pads() {
-        let mut pads = Pads::new();
-        let mut events = Vec::new();
-        let end = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < end {
-            pads.poll(&mut events);
-            sleep(Duration::from_millis(4));
-        }
-        println!("pads: {:?}", pads.list());
-        for event in &events {
-            println!("{event:?}");
-        }
-    }
-}

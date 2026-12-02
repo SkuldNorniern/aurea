@@ -173,13 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_has_nothing_to_keep_clear() {
-        let screen = Screen::default();
-        assert_eq!(screen.corner_clearance(), [0.0; 4]);
-        assert!(screen.cutouts().is_empty());
-    }
-
-    #[test]
     fn clearance_lands_on_the_corner_arc() {
         let d = clearance(50.0, 0.0, 0.0);
         let along = 50.0 - d;

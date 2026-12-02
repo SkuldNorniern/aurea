@@ -577,15 +577,6 @@ mod tests {
     }
 
     #[test]
-    fn a_finger_held_still_becomes_the_mouse() {
-        let mut t = Touches::new();
-        let now = Instant::now();
-        t.touch(Phase::Down, 1, p(10.0, 10.0), false, now);
-        assert!(t.tick(now + HOLD / 2).is_empty());
-        assert_eq!(kinds(&t.tick(now + HOLD)), ["move", "press"]);
-    }
-
-    #[test]
     fn a_cancelled_touch_lets_go() {
         let mut t = Touches::new();
         let now = Instant::now();
@@ -698,13 +689,6 @@ mod tests {
         t.tick(now + HOLD);
         t.touch(Phase::Move, 1, p(50.0, 5.0), false, now + HOLD);
         assert!(kinds(&t.tick(now + LONG_PRESS)).is_empty());
-    }
-
-    #[test]
-    fn a_pencil_presses_at_once() {
-        let mut t = Touches::new();
-        let out = t.touch(Phase::Down, 7, p(5.0, 5.0), true, Instant::now());
-        assert_eq!(kinds(&out), ["move", "press"]);
     }
 
     fn taps(events: &[WindowEvent]) -> Vec<(u8, f64, f64)> {

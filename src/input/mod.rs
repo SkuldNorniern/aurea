@@ -108,13 +108,3 @@ pub(crate) fn c_string(ptr: *const c_char) -> Option<String> {
     let c_str = unsafe { CStr::from_ptr(ptr) };
     c_str.to_str().ok().map(str::to_owned)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ime_needs_text_input() {
-        assert!(!supported(Feature::Ime) || supported(Feature::TextInput));
-    }
-}

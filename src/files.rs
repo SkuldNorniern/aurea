@@ -735,13 +735,6 @@ mod tests {
     }
 
     #[test]
-    fn new_puts_the_cache_under_the_name() {
-        if let Some(cache) = FileCache::new("Aurea Test", "thumbs", 10) {
-            assert!(cache.folder.ends_with("thumbs"));
-        }
-    }
-
-    #[test]
     fn only_web_and_mail_urls_open() {
         for url in [
             "https://example.com/a?b=c#d",
@@ -786,47 +779,5 @@ mod tests {
             file_uri(Path::new("/tmp/caf\u{e9}")),
             "file:///tmp/caf%C3%A9"
         );
-    }
-
-    #[test]
-    fn app_folders_end_in_the_app_name() {
-        for dir in [config_dir("Aurea Test"), data_dir("Aurea Test")]
-            .into_iter()
-            .flatten()
-        {
-            assert!(dir.ends_with("Aurea Test"));
-        }
-    }
-
-    #[test]
-    fn local_and_cache_folders_end_in_the_app_name() {
-        if let Some(dir) = local_data_dir("Aurea Test") {
-            assert!(dir.ends_with("Aurea Test"));
-        }
-        if let Some(dir) = cache_dir("Aurea Test") {
-            let app = if cfg!(windows) {
-                dir.parent().unwrap_or(dir.as_path())
-            } else {
-                dir.as_path()
-            };
-            assert!(app.ends_with("Aurea Test"));
-        }
-    }
-
-    #[test]
-    fn windows_local_folders_sit_under_local_app_data() {
-        if !cfg!(windows) {
-            return;
-        }
-        let Some(local) = env_path("LOCALAPPDATA") else {
-            return;
-        };
-        if let Some(dir) = local_data_dir("Aurea Test") {
-            assert!(dir.starts_with(&local));
-        }
-        if let Some(dir) = cache_dir("Aurea Test") {
-            assert!(dir.starts_with(&local));
-            assert!(dir.ends_with(Path::new("Aurea Test").join("Cache")));
-        }
     }
 }

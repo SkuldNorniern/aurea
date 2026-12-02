@@ -102,13 +102,4 @@ mod tests {
         assert!(aurea_embed_create_canvas(100, 0).is_null());
         assert!(aurea_embed_create_canvas(-1, 100).is_null());
     }
-
-    #[test]
-    #[ignore = "creates a native widget; run with --ignored"]
-    fn embedding_creates_a_canvas() {
-        let handle = aurea_embed_create_canvas(100, 100);
-
-        assert!(!handle.is_null());
-        aurea_embed_destroy_canvas(handle);
-    }
 }

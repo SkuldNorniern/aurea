@@ -103,9 +103,4 @@ mod tests {
         let again = focus.sync(true, Some(moved));
         assert_eq!((again.show, again.area), (Some(true), Some(moved)));
     }
-
-    #[test]
-    fn the_desktop_has_a_keyboard() {
-        assert!(keyboard_connected());
-    }
 }

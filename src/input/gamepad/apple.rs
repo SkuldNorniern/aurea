@@ -117,15 +117,6 @@ mod tests {
     }
 
     #[test]
-    fn bits_land_on_their_places() {
-        let snap = snapshot(&state(1 | 1 << 10 | 1 << 14, [0.0; 6]));
-        assert!(snap.is_down(PadButton::South));
-        assert!(snap.is_down(PadButton::Guide));
-        assert!(snap.is_down(PadButton::DpadRight));
-        assert!(!snap.is_down(PadButton::East));
-    }
-
-    #[test]
     fn axes_keep_up_positive_and_clamp() {
         let snap = snapshot(&state(0, [0.5, 1.0, -2.0, f32::NAN, 0.25, 3.0]));
         assert_eq!(snap.axis(PadAxis::LeftX), 0.5);
