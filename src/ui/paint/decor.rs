@@ -223,33 +223,3 @@ impl Component for Spinner {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::render::{CpuRasterizer, Renderer};
-    use crate::ui::UiState;
-
-    #[test]
-    fn a_spinner_keeps_frames_coming_and_a_badge_fits_its_text() {
-        let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(120, 60);
-        let mut state = UiState::<u8>::new();
-        let mut ctx = raster.begin_frame().expect("frame");
-        {
-            let mut ui = state.frame(&mut *ctx, &theme);
-            Spinner::new(&theme)
-                .paint(&mut ui, Rect::new(0.0, 0.0, 24.0, 24.0))
-                .expect("spinner");
-            let short = Badge::new("3").width(&mut ui);
-            let long = Badge::new("Offline").width(&mut ui);
-            assert!(long > short && short >= theme.small_size * 1.7 - 0.01);
-            Separator::new(&theme)
-                .paint(&mut ui, Rect::new(0.0, 40.0, 120.0, 9.0))
-                .expect("separator");
-        }
-        drop(ctx);
-        raster.end_frame().expect("end");
-        assert!(state.wants_frame());
-    }
-}

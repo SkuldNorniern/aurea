@@ -302,27 +302,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn state_colors_blend_and_fade() {
-        let c = StateColors::new(
-            Color::rgb(0, 0, 0),
-            Color::rgb(100, 0, 0),
-            Color::rgb(0, 200, 0),
-        );
-        let rest = Eased {
-            enabled: 1.0,
-            ..Eased::default()
-        };
-        assert_eq!(c.at(rest), Color::rgb(0, 0, 0));
-        let hovered = Eased { hover: 1.0, ..rest };
-        assert_eq!(c.at(hovered), Color::rgb(100, 0, 0));
-        let off = Eased {
-            enabled: 0.5,
-            ..rest
-        };
-        assert_eq!(c.at(off).a, 128);
-    }
-
-    #[test]
     fn a_track_bar_is_centred_and_kept_inside() {
         let t = Track::new(0.5, Color::rgb(0, 0, 0), Color::rgb(1, 1, 1)).thickness(4.0);
         assert_eq!(

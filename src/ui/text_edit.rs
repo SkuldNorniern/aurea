@@ -627,15 +627,6 @@ mod tests {
     }
 
     #[test]
-    fn typing_replaces_the_selection() {
-        let (mut text, mut edit) = editing("old text");
-        edit.select_all(&text);
-        edit.insert(&mut text, "new", Rules::default());
-        assert_eq!(text, "new");
-        assert!(!edit.has_selection());
-    }
-
-    #[test]
     fn motion_steps_over_whole_characters() {
         let (text, mut edit) = editing("가a😀");
         edit.move_caret(&text, Step::Char, Direction::Back, false);

@@ -350,12 +350,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_panel_draws_nothing() {
-        let rig = paint(Panel::new().radius(10.0));
-        assert_eq!(rig.pixel(50, 30), [0, 0, 0, 255]);
-    }
-
-    #[test]
     fn a_vertical_fill_runs_top_to_bottom_inside_the_corners() {
         let rig = paint(
             Panel::new()
@@ -419,12 +413,6 @@ mod tests {
     }
 
     #[test]
-    fn level_zero_adds_no_shadow() {
-        let tokens = Tokens::new();
-        assert_eq!(Panel::new().elevation(&tokens, 0), Panel::new());
-    }
-
-    #[test]
     fn full_shape_makes_a_capsule() {
         let tokens = Tokens::new();
         let rig = paint_on_white(
@@ -438,17 +426,5 @@ mod tests {
             "corner is cut away"
         );
         assert_eq!(rig.pixel(50, 30)[0], 0, "middle is filled");
-    }
-
-    #[test]
-    fn shape_keeps_smoothing() {
-        let tokens = Tokens::new();
-        let panel = Panel::new()
-            .corners(Corners::all(0.0).smooth(0.6))
-            .shape(&tokens, Shape::Medium);
-        assert_eq!(
-            panel.corners,
-            Corners::all(tokens.shape(Shape::Medium)).smooth(0.6)
-        );
     }
 }

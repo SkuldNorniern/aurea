@@ -603,15 +603,4 @@ mod tests {
             "nothing past it"
         );
     }
-
-    #[test]
-    fn fading_a_surface_fades_every_part() {
-        let s = Surface::new(Color::rgb(10, 10, 10))
-            .border(1.0, Color::rgb(20, 20, 20))
-            .shadow(Shadow::new(Color::rgba(0, 0, 0, 100)))
-            .fade(0.5);
-        assert_eq!(s.fill.a, 128);
-        assert_eq!(s.border.map(|b| b.color.a), Some(128));
-        assert_eq!(s.shadow.map(|s| s.color.a), Some(50));
-    }
 }

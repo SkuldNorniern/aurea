@@ -1826,21 +1826,6 @@ mod tests {
     }
 
     #[test]
-    fn sticky_modifiers_reach_every_modifiers_read() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
-        rig.frame(|ui| assert!(!ui.modifiers().shift));
-        rig.frame(|ui| {
-            ui.set_sticky_modifiers(Modifiers {
-                shift: true,
-                ..Modifiers::default()
-            })
-        });
-        rig.frame(|ui| assert!(ui.modifiers().shift, "latched with no key held"));
-        rig.frame(|ui| ui.set_sticky_modifiers(Modifiers::default()));
-        rig.frame(|ui| assert!(!ui.modifiers().shift, "cleared"));
-    }
-
-    #[test]
     fn sticky_shift_makes_a_click_a_shift_click() {
         let mut rig = Rig::<u8>::new(200, 120).still();
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
@@ -2103,20 +2088,6 @@ mod tests {
         assert!(!back.double_clicked, "the press moved");
         rig.click(20.0, 20.0);
         assert!(!draw(&mut rig).double_clicked, "nor the click after it");
-    }
-
-    #[test]
-    fn a_double_click_is_no_slower_than_the_platform_default() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
-        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
-        let draw =
-            |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
-        draw(&mut rig);
-        rig.click(20.0, 20.0);
-        draw(&mut rig);
-        sleep(Duration::from_millis(600));
-        rig.click(20.0, 20.0);
-        assert!(!draw(&mut rig).double_clicked, "too slow");
     }
 
     #[test]

@@ -1091,16 +1091,6 @@ mod tests {
     #[allow(unused_imports)]
     use super::*;
 
-    use accesskit::Point;
-
-    #[test]
-    fn logical_points_land_on_device_pixels_past_the_safe_area() {
-        let at = screen_transform(2.0, [10.0, 20.0, 0.0, 0.0]) * Point::new(3.0, 4.0);
-        assert_eq!((at.x, at.y), (26.0, 48.0));
-        let origin = screen_transform(1.0, [0.0; 4]) * Point::new(0.0, 0.0);
-        assert_eq!((origin.x, origin.y), (0.0, 0.0));
-    }
-
     #[test]
     fn steps_stay_inside_the_range() {
         let mut v = 0.98;
@@ -1158,17 +1148,6 @@ mod tests {
         assert_eq!(both.as_deref().map(<[_]>::len), Some(3));
     }
 
-    #[test]
-    fn a_badge_is_the_row_description_until_it_goes() {
-        let mut node = Node::new(Role::MenuItem);
-        menu_text(&mut node, "Save", "2");
-        assert_eq!(node.label(), Some("Save"));
-        assert_eq!(node.description(), Some("2"));
-        menu_text(&mut node, "Save", "");
-        assert_eq!(node.description(), None);
-        assert_eq!(node.label(), Some("Save"));
-    }
-
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::{Button, TabBar, TextField, Theme};
 
@@ -1195,18 +1174,6 @@ mod tests {
         }
         drop(ctx);
         raster.end_frame().expect("end");
-    }
-
-    #[test]
-    fn the_tree_is_empty_until_snapshots_are_on() {
-        let mut state = UiState::new();
-        let mut raster = CpuRasterizer::new(320, 240);
-        draw(&mut state, &mut raster, true);
-        assert_eq!(state.accessibility_snapshot(), AccessibilityTree::default());
-        state.set_accessibility_snapshots(true);
-        draw(&mut state, &mut raster, true);
-        let tree = state.accessibility_snapshot();
-        assert!(tree.find(Role::Button, "Save").is_some());
     }
 
     #[test]

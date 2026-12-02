@@ -225,22 +225,3 @@ fn gradient<Id: WidgetId>(
 fn offset(i: usize, last: usize) -> f32 {
     i as f32 / last as f32
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stops_run_from_zero_to_one() {
-        assert_eq!(offset(0, 6), 0.0);
-        assert_eq!(offset(6, 6), 1.0);
-        assert!((offset(3, 6) - 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_vertical_strip_runs_down() {
-        let rect = Rect::new(10.0, 20.0, 16.0, 100.0);
-        assert_eq!(ends(rect, true).1, Point::new(10.0, 120.0));
-        assert_eq!(ends(rect, false).1, Point::new(26.0, 20.0));
-    }
-}

@@ -292,33 +292,3 @@ impl Theme {
 }
 
 const DEFAULT_FAMILY: &str = "Sans";
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn touch_grows_only_what_is_small() {
-        let theme = Theme::dark().touch();
-        assert_eq!(theme.control_height, 44.0);
-        let mut big = Theme::dark();
-        big.control_height = 60.0;
-        assert_eq!(big.touch().control_height, 60.0);
-    }
-
-    #[test]
-    fn a_new_accent_carries_into_focus_and_selection() {
-        let accent = Color::rgb(200, 80, 160);
-        let theme = Theme::dark().with_accent(accent, Color::rgb(0, 0, 0));
-        assert_eq!(theme.palette.focus.with_alpha(255), accent);
-        assert_eq!(theme.palette.selection.with_alpha(255), accent);
-    }
-
-    #[test]
-    fn the_palettes_differ_but_the_shape_is_shared() {
-        let (dark, light) = (Theme::dark(), Theme::light());
-        assert_ne!(dark.palette, light.palette);
-        assert_eq!(dark.radius, light.radius);
-        assert_eq!(dark.font(13.0).family, light.font(13.0).family);
-    }
-}

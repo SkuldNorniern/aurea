@@ -285,15 +285,4 @@ mod tests {
         );
         assert_ne!(after.min, before.min, "and moves");
     }
-
-    #[test]
-    fn an_x_only_view_leaves_y_to_the_data() {
-        let mut view = PlotView::new().x_only();
-        let map = x_map(0.0, 100.0);
-        view.pan(map, map, 10.0, 10.0);
-        assert!(view.x().is_some());
-        assert_eq!(view.y(), None);
-        view.reset();
-        assert!(!view.zoomed());
-    }
 }

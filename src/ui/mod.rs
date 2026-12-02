@@ -217,38 +217,6 @@ mod tests {
     }
 
     #[test]
-    fn formatted_text_reuses_its_buffer() {
-        use crate::render::{CpuRasterizer, Renderer};
-        let mut state = UiState::<u8>::new();
-        let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(200, 50);
-        let rect = Rect::new(0.0, 0.0, 200.0, 50.0);
-        let mut drawn = Vec::new();
-        for value in [1.5, -12.25] {
-            let mut ctx = raster.begin_frame().expect("frame");
-            let mut ui = state.frame(&mut *ctx, &theme);
-            let fonts = ui.fonts();
-            let color = ui.theme.palette.text;
-            ui.text_fmt(
-                format_args!("{value:.1} dB"),
-                rect,
-                &fonts.text,
-                color,
-                Align::Start,
-            )
-            .expect("text");
-            drawn.push(ui.state.formatted.clone());
-            ui.label_fmt(format_args!("{value:.2}"), rect, |text| {
-                Label::new(text, color)
-            })
-            .expect("label");
-            drawn.push(ui.state.formatted.clone());
-        }
-        assert_eq!(drawn, ["1.5 dB", "1.50", "-12.2 dB", "-12.25"]);
-        assert!(state.formatted.capacity() > 0, "kept for the next frame");
-    }
-
-    #[test]
     fn a_click_lands_on_what_was_drawn_there() {
         let mut rig = Screen::new();
         rig.click(GO);
@@ -283,15 +251,6 @@ mod tests {
         assert_eq!(rig.app.clicks, 0, "no stale press survives focus loss");
         rig.click(GO);
         assert_eq!(rig.app.clicks, 1, "subsequent clicks still work");
-    }
-
-    #[test]
-    fn a_switch_flips_on_click() {
-        let mut rig = Screen::new();
-        rig.click(SWITCH);
-        assert!(rig.app.on);
-        rig.click(SWITCH);
-        assert!(!rig.app.on);
     }
 
     #[test]

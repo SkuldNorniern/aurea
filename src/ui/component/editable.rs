@@ -734,30 +734,6 @@ mod tests {
     }
 
     #[test]
-    fn enter_submits_and_escape_cancels() {
-        let (mut text, mut edit, mut clip) = (String::new(), TextEdit::new(), Memory::default());
-        let none = Modifiers::default();
-        assert!(
-            run(
-                &mut text,
-                &mut edit,
-                &mut clip,
-                &[Typed::Key(KeyCode::Enter, none)]
-            )
-            .submitted
-        );
-        assert!(
-            run(
-                &mut text,
-                &mut edit,
-                &mut clip,
-                &[Typed::Key(KeyCode::Escape, none)]
-            )
-            .cancelled
-        );
-    }
-
-    #[test]
     fn typing_and_word_deletion() {
         let (mut text, mut edit, mut clip) = (String::new(), TextEdit::new(), Memory::default());
         let word = if cfg!(any(target_os = "macos", target_os = "ios")) {

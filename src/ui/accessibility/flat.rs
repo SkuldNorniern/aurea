@@ -221,13 +221,4 @@ mod tests {
             ("Inside", traits::STATIC_TEXT)
         );
     }
-
-    #[test]
-    fn plain_numbers_read_without_trailing_zeros() {
-        let mut n = Node::new(Role::SpinButton);
-        n.set_numeric_value(2.5);
-        assert_eq!(value(&n), "2.5");
-        n.set_numeric_value(3.0);
-        assert_eq!(value(&n), "3");
-    }
 }

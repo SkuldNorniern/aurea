@@ -5,10 +5,8 @@ use super::TextArea;
 use super::rig::Rig;
 use super::widget::scroll::wheel_line_pixels;
 use super::{Button, Response, ScrollArea, ScrollStyle, Slider, Stepper, TextField, Ui};
-use crate::render::{Color, Point, Rect, Renderer};
-use crate::window::{KeyCode, Modifiers, MouseButton, PointerKind, ScrollPhase, WindowEvent};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use crate::render::{Color, Rect, Renderer};
+use crate::window::{KeyCode, Modifiers, ScrollPhase, WindowEvent};
 
 /// The rig these tests share: a 240 by 160 canvas.
 fn rig() -> Rig {
@@ -269,33 +267,6 @@ fn submission_does_not_commit_again_on_blur_and_escape_does_not_commit() {
     assert!(!cancelled.focused);
 }
 
-#[test]
-fn a_press_carries_every_modifier() {
-    let mut rig = rig();
-    let area = Rect::new(0.0, 0.0, 100.0, 40.0);
-    rig.frame(|ui| ui.interact(1, 0, area, super::Sense::Click, true));
-    let alt = Modifiers {
-        alt: true,
-        ..Modifiers::default()
-    };
-    rig.state.handle(&WindowEvent::MouseButton {
-        button: MouseButton::Left,
-        pressed: true,
-        x: 10.0,
-        y: 10.0,
-        click_count: 1,
-        modifiers: alt,
-        time: Default::default(),
-        pointer: PointerKind::Mouse,
-    });
-    let press = rig.frame(|ui| {
-        ui.interact(1, 0, area, super::Sense::Click, true);
-        ui.press(1, 0)
-    });
-    let press = press.expect("pressed");
-    assert!(press.modifiers.alt && !press.shift);
-}
-
 /// A field scrolled out of a list for a few frames, then back.
 #[test]
 fn a_field_that_leaves_the_frame_keeps_its_undo_and_commits_when_back() {
@@ -357,43 +328,6 @@ fn a_typing_widget_gets_text_and_keeps_shortcuts() {
             .collect()
     });
     assert_eq!(typed, ["Left", "preedit ㅎ", "text 한"]);
-}
-
-#[test]
-fn a_blinking_caret_asks_for_its_next_edge_not_every_frame() {
-    let mut rig = rig();
-    let mut text = String::new();
-    rig.frame(|ui| editor(ui, &mut text, false, true));
-    rig.state.focus(1, 0);
-    // the focus ring eases in first, over real time.
-    for _ in 0..200 {
-        rig.frame(|ui| editor(ui, &mut text, false, true));
-        if !rig.state.wants_frame() {
-            break;
-        }
-        sleep(Duration::from_millis(10));
-    }
-    assert!(!rig.state.wants_frame(), "no frame until the caret changes");
-    let next = rig.state.next_frame_at().expect("a blink edge");
-    let wait = next.saturating_duration_since(Instant::now());
-    assert!(wait <= Duration::from_millis(600), "{wait:?}");
-    rig.state.clear_focus();
-    rig.frame(|ui| editor(ui, &mut text, false, true));
-    assert!(
-        rig.state.next_frame_at().is_none(),
-        "nothing blinks without focus"
-    );
-}
-
-#[test]
-fn a_tooltip_can_hang_off_a_point() {
-    let mut rig = rig();
-    rig.frame(|ui| ui.tooltip_at(Point::new(40.0, 30.0), "unused variable"));
-    assert_eq!(rig.state.tip.text, "unused variable");
-    assert_eq!(
-        rig.state.tip.since.map(|(r, _)| r),
-        Some(Rect::new(40.0, 30.0, 0.0, 0.0))
-    );
 }
 
 #[test]

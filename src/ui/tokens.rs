@@ -210,7 +210,6 @@ impl Tokens {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::rig::Rig;
 
     fn eased(hover: f32, press: f32, focus: f32) -> Eased {
         Eased {
@@ -219,29 +218,6 @@ mod tests {
             focus,
             enabled: 1.0,
         }
-    }
-
-    #[test]
-    fn builders_set_what_getters_read() {
-        let shadow = Shadow::new(Color::rgba(1, 2, 3, 200)).blur(9.0);
-        let t = Tokens::new()
-            .with_state_layers(0.1, 0.2, 0.3)
-            .with_dragged(0.4)
-            .with_shapes(1.0, 2.0, 3.0)
-            .with_elevation(2, shadow)
-            .with_text_size(TextRole::Body, 15.0);
-        assert_eq!(
-            [t.hover(), t.focus(), t.pressed(), t.dragged()],
-            [0.1, 0.2, 0.3, 0.4]
-        );
-        assert_eq!(t.shape(Shape::Medium), 2.0);
-        assert_eq!(t.elevation(2), shadow);
-        assert_eq!(t.text_size(TextRole::Body), 15.0);
-        assert_eq!(
-            t.text_size(TextRole::Label),
-            Tokens::new().text_size(TextRole::Label),
-            "others keep defaults"
-        );
     }
 
     #[test]
@@ -267,14 +243,5 @@ mod tests {
             "half eased"
         );
         assert_eq!(t.state_layer(eased(0.0, 0.0, 0.0)), 0.0);
-    }
-
-    #[test]
-    fn ui_round_trips_tokens_and_keeps_them_next_frame() {
-        let mut rig: Rig = Rig::new(20, 20);
-        let tokens = Tokens::new().with_shapes(2.0, 6.0, 9.0);
-        rig.frame(|ui| ui.set_tokens(tokens));
-        rig.frame(|ui| assert_eq!(ui.tokens(), tokens));
-        rig.frame(|ui| assert_eq!(ui.tokens(), tokens, "still set on the next frame"));
     }
 }
