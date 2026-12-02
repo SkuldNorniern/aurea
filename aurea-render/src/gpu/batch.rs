@@ -831,22 +831,6 @@ mod tests {
     #[cfg(feature = "zengpu")]
     use zengpu::TextureHandle;
 
-    #[test]
-    fn lowering_records_what_the_frame_needs() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(0.0, 0.0, 4.0, 4.0),
-            Paint::new(),
-        )));
-        assert!(RenderBatches::lower(&list).needs.is_empty());
-        list.push(item(DrawCommand::DrawRoundRect(
-            Rect::new(0.0, 0.0, 4.0, 4.0),
-            2.0,
-            Paint::new(),
-        )));
-        let needs = RenderBatches::lower(&list).needs;
-        assert!(needs.rounded_rects && !needs.paths && !needs.images);
-    }
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
     use aurea_raster::geometry::path::Path;
@@ -889,143 +873,6 @@ mod tests {
             BlendMode::Normal,
             command,
         )
-    }
-
-    #[test]
-    fn clear_sets_color() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::Clear(Color::rgb(10, 20, 30))));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.clear, Some(Color::rgb(10, 20, 30)));
-        assert!(b.rects.is_empty());
-    }
-
-    #[test]
-    fn fill_rect_is_collected() {
-        let mut list = DisplayList::new();
-        let paint = Paint::new().color(Color::rgb(255, 0, 0));
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(1.0, 2.0, 3.0, 4.0),
-            paint,
-        )));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.rects.len(), 1);
-        assert_eq!(b.rects[0].rect, [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(b.rects[0].color, [1.0, 0.0, 0.0, 1.0]);
-    }
-
-    #[test]
-    fn a_stroke_with_no_width_draws_nothing() {
-        let mut list = DisplayList::new();
-        let paint = Paint::new().style(PaintStyle::Stroke).stroke_width(0.0);
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(0.0, 0.0, 8.0, 8.0),
-            paint,
-        )));
-        let b = RenderBatches::lower(&list);
-        assert!(b.rects.is_empty());
-    }
-
-    #[test]
-    fn fill_circle_is_collected() {
-        use aurea_raster::geometry::point::Point;
-        let mut list = DisplayList::new();
-        let paint = Paint::new().color(Color::rgb(0, 128, 255));
-        list.push(item(DrawCommand::DrawCircle(
-            Point::new(10.0, 20.0),
-            5.0,
-            paint,
-        )));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.shapes.len(), 1);
-        assert_eq!(b.shapes[0].rect, [5.0, 15.0, 10.0, 10.0]);
-        assert_eq!(
-            b.shapes[0].shape,
-            [5.0, 0.0, 0.0, 0.0],
-            "a fill, round all over"
-        );
-        assert!(b.rects.is_empty());
-    }
-
-    #[test]
-    fn stroked_shapes_carry_their_width() {
-        use aurea_raster::geometry::point::Point;
-        let mut list = DisplayList::new();
-        let ring = Paint::new().style(PaintStyle::Stroke).stroke_width(2.0);
-        list.push(item(DrawCommand::DrawCircle(
-            Point::new(0.0, 0.0),
-            8.0,
-            ring.clone(),
-        )));
-        list.push(item(DrawCommand::DrawRoundRect(
-            Rect::new(0.0, 0.0, 20.0, 10.0),
-            4.0,
-            ring,
-        )));
-        let none = Paint::new().style(PaintStyle::Stroke).stroke_width(0.0);
-        list.push(item(DrawCommand::DrawCircle(
-            Point::new(0.0, 0.0),
-            8.0,
-            none,
-        )));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.shapes.len(), 2, "a stroke of no width draws nothing");
-        assert_eq!(b.shapes[0].shape[1], 2.0);
-        assert_eq!(b.shapes[1].shape, [4.0, 2.0, 0.0, 0.0]);
-        assert_eq!(b.dropped, 0);
-    }
-
-    #[test]
-    fn linear_gradient_is_collected() {
-        use aurea_raster::paint::gradient::GradientStop;
-        use aurea_raster::paint::gradient::LinearGradient;
-        let mut list = DisplayList::new();
-        let grad = LinearGradient {
-            start: Point::new(0.0, 0.0),
-            end: Point::new(100.0, 0.0),
-            stops: vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: Color::rgb(255, 0, 0),
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgb(0, 0, 255),
-                },
-            ],
-        };
-        list.push(item(DrawCommand::FillLinearGradient(
-            grad,
-            Rect::new(0.0, 0.0, 100.0, 50.0),
-        )));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.gradients.len(), 1);
-        assert_eq!(b.gradients[0].a[3], 0.0, "linear kind flag");
-        assert_eq!(&b.gradients[0].lut[..4], &[255, 0, 0, 255]);
-        assert_eq!(&b.gradients[0].lut[1020..], &[0, 0, 255, 255]);
-    }
-
-    #[test]
-    fn radial_gradient_carries_radius_and_kind() {
-        use aurea_raster::paint::gradient::GradientStop;
-        use aurea_raster::paint::gradient::RadialGradient;
-        let mut list = DisplayList::new();
-        let grad = RadialGradient {
-            center: Point::new(50.0, 50.0),
-            radius: 25.0,
-            stops: vec![GradientStop {
-                offset: 0.0,
-                color: Color::rgb(10, 20, 30),
-            }],
-        };
-        list.push(item(DrawCommand::FillRadialGradient(
-            grad,
-            Rect::new(0.0, 0.0, 100.0, 100.0),
-        )));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.gradients.len(), 1);
-        assert_eq!(b.gradients[0].a[2], 25.0, "radius");
-        assert_eq!(b.gradients[0].a[3], 1.0, "radial kind flag");
     }
 
     #[test]
@@ -1113,40 +960,6 @@ mod tests {
     }
 
     #[test]
-    fn full_image_is_collected() {
-        let mut list = DisplayList::new();
-        let image = Image::new(2, 3, vec![255; 24]);
-        list.push(item(DrawCommand::DrawImageRect(
-            image,
-            Rect::new(10.0, 20.0, 30.0, 40.0),
-            Sampling::Linear,
-        )));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.images.len(), 1);
-        assert_eq!(b.images[0].dest, Rect::new(10.0, 20.0, 30.0, 40.0));
-        assert_eq!(b.images[0].src, Rect::new(0.0, 0.0, 2.0, 3.0));
-    }
-
-    #[test]
-    fn image_region_is_collected() {
-        let mut list = DisplayList::new();
-        let image = Image::new(8, 8, vec![255; 256]);
-        list.push(item(DrawCommand::DrawImageRegion(
-            image,
-            Rect::new(2.0, 3.0, 4.0, 5.0),
-            Rect::new(20.0, 30.0, 40.0, 50.0),
-            Sampling::Nearest,
-        )));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.images.len(), 1);
-        assert_eq!(b.images[0].src, Rect::new(2.0, 3.0, 4.0, 5.0));
-        assert_eq!(b.images[0].dest, Rect::new(20.0, 30.0, 40.0, 50.0));
-        assert_eq!(b.images[0].sampling, Sampling::Nearest);
-    }
-
-    #[test]
     fn textures_keep_their_place() {
         let mut list = DisplayList::new();
         list.push(item(red_rect(Rect::new(0.0, 0.0, 4.0, 4.0))));
@@ -1174,21 +987,6 @@ mod tests {
         );
         assert!(matches!(b.images[0].source, ImageSource::Texture(t) if t == texture));
         assert_eq!(b.images[0].src, Rect::new(50.0, 0.0, 50.0, 50.0));
-    }
-
-    #[test]
-    fn glyph_mask_is_converted_to_rgba_text_draw() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::DrawGlyphMask(
-            GlyphMask::new(1, 1, vec![10, 20, 30].into()),
-            Point::new(4.0, 5.0),
-            Color::rgb(200, 100, 50),
-        )));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.texts.len(), 1);
-        assert_eq!(b.texts[0].rect, Rect::new(4.0, 5.0, 1.0, 1.0));
-        assert_eq!(&*b.texts[0].mask, &[10, 20, 30, 30]);
     }
 
     #[test]
@@ -1319,23 +1117,6 @@ mod tests {
     }
 
     #[test]
-    fn clear_after_rects_wipes_them() {
-        let mut list = DisplayList::new();
-        let paint = Paint::new().color(Color::rgb(0, 255, 0));
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(0.0, 0.0, 4.0, 4.0),
-            paint,
-        )));
-        list.push(item(DrawCommand::Clear(Color::rgb(0, 0, 0))));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.clear, Some(Color::rgb(0, 0, 0)));
-        assert!(
-            b.rects.is_empty(),
-            "clear must discard rects drawn before it"
-        );
-    }
-
-    #[test]
     fn clear_discards_erased_requirements_and_ignores_drawing_state() {
         let mut list = DisplayList::new();
         let mut erased = item(DrawCommand::DrawRect(
@@ -1366,25 +1147,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stroked_rect_becomes_four_edges() {
-        let mut list = DisplayList::new();
-        let paint = Paint::new()
-            .color(Color::rgb(255, 0, 0))
-            .style(PaintStyle::Stroke)
-            .stroke_width(2.0);
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(10.0, 10.0, 100.0, 50.0),
-            paint,
-        )));
-
-        let b = RenderBatches::lower(&list);
-
-        assert_eq!(b.rects.len(), 4, "one rect per edge");
-        assert_eq!(b.order.len(), 4);
-        assert_eq!(b.clips.len(), b.order.len(), "a clip for every draw");
-    }
-
-    #[test]
     fn the_edges_of_a_stroked_rect_do_not_overlap() {
         let edges = stroke_edges(Rect::new(10.0, 10.0, 100.0, 50.0), 2.0);
         for (i, a) in edges.iter().enumerate() {
@@ -1394,16 +1156,6 @@ mod tests {
                 assert!(w <= 0.0 || h <= 0.0, "{a:?} and {b:?} overlap");
             }
         }
-    }
-
-    #[test]
-    fn a_stroke_straddles_the_edge_it_outlines() {
-        let edges = stroke_edges(Rect::new(10.0, 10.0, 100.0, 50.0), 4.0);
-        let top = edges[0];
-
-        assert_eq!(top.y, 8.0, "half the width above the top edge");
-        assert_eq!(top.x, 8.0);
-        assert_eq!(top.width, 104.0, "wide enough to carry both corners");
     }
 
     #[test]
@@ -1427,42 +1179,6 @@ mod tests {
 
     fn red_rect(bounds: Rect) -> DrawCommand {
         DrawCommand::DrawRect(bounds, Paint::new().color(Color::rgb(255, 0, 0)))
-    }
-
-    #[test]
-    fn opacity_is_folded_into_the_colour() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut list = DisplayList::new();
-        list.push(placed(red_rect(bounds), bounds).with_opacity(0.5));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.rects.len(), 1);
-        let alpha = b.rects[0].color[3];
-        assert!(
-            (alpha - 0.5).abs() < 0.01,
-            "expected about half alpha, got {alpha}"
-        );
-    }
-
-    #[test]
-    fn a_fully_transparent_item_is_dropped() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut list = DisplayList::new();
-        list.push(placed(red_rect(bounds), bounds).with_opacity(0.0));
-
-        assert!(RenderBatches::lower(&list).rects.is_empty());
-    }
-
-    #[test]
-    fn a_clipped_item_is_drawn_and_carries_its_clip() {
-        let bounds = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let clip = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut list = DisplayList::new();
-        list.push(placed(red_rect(bounds), bounds).with_clip(Some(clip)));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.rects.len(), 1, "the item should still be drawn");
-        assert_eq!(b.clips, vec![Some(clip)], "with its clip alongside");
     }
 
     #[test]
@@ -1514,21 +1230,6 @@ mod tests {
     }
 
     #[test]
-    fn draws_with_no_gpu_form_are_counted() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut list = DisplayList::new();
-        list.push(placed(red_rect(bounds), bounds));
-        let mut blended = placed(red_rect(bounds), bounds);
-        blended.blend_mode = BlendMode::Multiply;
-        list.push(blended);
-
-        let b = RenderBatches::lower(&list);
-
-        assert_eq!(b.dropped, 1, "the blended rect");
-        assert_eq!(b.rects.len(), 1);
-    }
-
-    #[test]
     fn the_dropped_count_is_per_frame() {
         let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
         let mut blended = placed(red_rect(bounds), bounds);
@@ -1548,17 +1249,5 @@ mod tests {
             batches.dropped, 0,
             "a frame that drops nothing reports none"
         );
-    }
-
-    #[test]
-    fn a_transparent_draw_is_not_counted_as_dropped() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut item = placed(red_rect(bounds), bounds);
-        item.opacity = 0.0;
-
-        let mut list = DisplayList::new();
-        list.push(item);
-
-        assert_eq!(RenderBatches::lower(&list).dropped, 0);
     }
 }

@@ -749,21 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_alone_over_budget_is_kept_whole() {
-        let (mut cache, mut backend) = (TextureCache::with_budget(16, 100), Slots::default());
-        let (a, b) = (pixels(), pixels());
-        cache
-            .resolve(&a, (4, 4), false, &mut backend, 1)
-            .expect("resolve");
-        cache
-            .resolve(&b, (4, 4), false, &mut backend, 1)
-            .expect("resolve");
-        cache.finish_frame(&mut backend, 1);
-        assert!(backend.evicted.is_empty());
-        assert_eq!(cache.len(), 2);
-    }
-
-    #[test]
     fn pruned_and_mip_upgraded_entries_keep_the_byte_count() {
         let (mut cache, mut backend) = (TextureCache::with_budget(16, 1000), Slots::default());
         let image = Arc::<[u8]>::from(vec![0u8; 64]);

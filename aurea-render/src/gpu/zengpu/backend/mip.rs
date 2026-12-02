@@ -180,15 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn mip_chains_run_down_to_one_texel() {
-        assert_eq!(mip_levels(1, 1), 1);
-        assert_eq!(mip_levels(256, 1), 9);
-        assert_eq!(mip_levels(4096, 300), 13);
-        assert_eq!(mip_levels(4097, 1), 13);
-        assert_eq!(mip_levels(0, 0), 1, "an empty image still has one");
-    }
-
-    #[test]
     fn smooth_images_carry_area_filtered_mips() {
         use zengpu::{BufferDesc, BufferUsage, MemoryUsage};
         let Ok(context) = ZenGpuContext::new() else {

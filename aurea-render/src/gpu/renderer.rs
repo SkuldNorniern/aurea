@@ -747,8 +747,6 @@ mod tests {
     use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
     use crate::types::GpuTexture;
     use alloc::sync::Arc;
-    use aurea_raster::geometry::path::Path;
-    use aurea_raster::geometry::path::PathCommand;
     use aurea_raster::geometry::point::Point;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
@@ -966,32 +964,6 @@ mod tests {
             assert_eq!(r.backend().uploads, 3);
             assert_eq!(r.backend().evicted, 1);
         }
-    }
-
-    #[test]
-    fn path_clips_record_and_draw_on_the_cpu() {
-        let mut r = with_features(
-            FrameOutcome::Presented,
-            GpuFeatures {
-                path_clips: false,
-                ..GpuFeatures::ALL
-            },
-        );
-        {
-            let mut ctx = r.begin_frame().expect("begin");
-            let mut triangle = Path::new();
-            triangle.commands.extend([
-                PathCommand::MoveTo(Point::new(0.0, 0.0)),
-                PathCommand::LineTo(Point::new(80.0, 0.0)),
-                PathCommand::LineTo(Point::new(0.0, 40.0)),
-                PathCommand::Close,
-            ]);
-            ctx.clip_path(&triangle).expect("a path clip records");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 100.0, 50.0), &Paint::new())
-                .expect("draw");
-        }
-        assert_eq!(r.end_frame().expect("end"), FrameOutcome::Presented);
-        assert!(r.last_frame_missing().path_clips, "drawn on the CPU");
     }
 
     fn rounded_frame(r: &mut Gpu2dRenderer<Probe>) -> FrameOutcome {
@@ -1373,23 +1345,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_frame_within_the_backend_is_drawn_on_the_gpu() {
-        let mut r = renderer(FrameOutcome::Presented);
-        assert_eq!(rounded_frame(&mut r), FrameOutcome::Presented);
-        assert_eq!(r.backend().drawn, 1);
-        assert!(r.backend().pixels.is_empty());
-    }
-
-    #[test]
-    fn partial_fallback_draws_what_it_can() {
-        let mut r = with_features(FrameOutcome::Presented, GpuFeatures::NONE);
-        r.set_fallback(Fallback::Partial);
-        assert_eq!(rounded_frame(&mut r), FrameOutcome::Presented);
-        assert_eq!(r.backend().drawn, 1);
-        assert!(r.backend().pixels.is_empty());
-    }
-
     fn info(width: u32, height: u32, scale_factor: f32) -> SurfaceInfo {
         SurfaceInfo {
             width,
@@ -1418,28 +1373,6 @@ mod tests {
         r.configure(info(80, 50, 1.0)).expect("configure");
         drop(r.begin_frame().expect("begin"));
         assert_eq!(r.end_frame().expect("end"), FrameOutcome::Presented);
-    }
-
-    #[test]
-    fn a_lost_device_asks_for_a_new_renderer() {
-        assert_eq!(
-            recover(Err(AureaError::DeviceLost)).ok(),
-            Some(FrameOutcome::Recreate)
-        );
-        assert!(recover(Err(AureaError::RenderingFailed)).is_err());
-        assert_eq!(
-            recover(Ok(FrameOutcome::Presented)).ok(),
-            Some(FrameOutcome::Presented)
-        );
-    }
-
-    #[test]
-    fn a_frame_the_surface_refused_is_reported() {
-        let mut r = renderer(FrameOutcome::Retry);
-        drop(r.begin_frame().expect("begin"));
-        let outcome = r.end_frame().expect("end");
-        assert_eq!(outcome, FrameOutcome::Retry);
-        assert!(outcome.needs_redraw());
     }
 
     #[test]

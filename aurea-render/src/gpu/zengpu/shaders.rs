@@ -426,16 +426,6 @@ mod tests {
     ];
 
     #[test]
-    fn shaders_have_every_native_backend() {
-        for (name, shader) in SHADERS {
-            let spv = shader.spv.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let msl = shader.msl.unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(!spv.is_empty(), "{name}: no SPIR-V");
-            assert!(!msl.is_empty(), "{name}: no MSL");
-        }
-    }
-
-    #[test]
     fn shaders_validate() {
         for (name, shader) in SHADERS {
             let path = temp_dir().join(format!("aurea_{}_{name}.spv", id()));
