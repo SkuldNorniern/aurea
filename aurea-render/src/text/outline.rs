@@ -89,6 +89,17 @@ thread_local! {
 /// down. `None` for a glyph with no outline (a space, or a bitmap-only emoji). For a face from
 /// [`TextRenderer::face_data`](crate::text::TextRenderer::face_data), or use
 /// [`TextRenderer::glyph_outline`](crate::text::TextRenderer::glyph_outline).
+///
+/// ```
+/// use aurea_render::text::{TextRenderer, font::Font, outline::glyph_outline};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 48.0);
+/// let glyph = renderer.shape("O", (&font).into())?.glyphs[0];
+/// let face = renderer.face_data(glyph.face)?;
+/// assert!(glyph_outline(&face, glyph.id, 48.0).is_some());
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
     let mut pen = PathPen(Path::new());
     if let Ok(ours) = OurFont::from_index(face.bytes(), face.index())

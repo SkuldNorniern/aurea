@@ -7,6 +7,15 @@ use alloc::vec::Vec;
 use zengpu::TextureHandle;
 
 /// One picture at several sizes, for art that should stay on the pixel grid.
+///
+/// ```
+/// use aurea_render::{Image, ImageSet};
+///
+/// let square = |side: u32| Image::new(side, side, vec![0; (side * side * 4) as usize]);
+/// let set = ImageSet::new(vec![square(64), square(16), square(32)]);
+/// assert_eq!(set.nearest(20).map(|image| image.width), Some(32));
+/// assert_eq!(set.nearest(100).map(|image| image.width), Some(64));
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct ImageSet {
     /// Square first by size, smallest first.

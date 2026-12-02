@@ -16,6 +16,22 @@ use aurea_raster::geometry::rect::Rect;
 /// Call [`init`](Self::init) once. Then each frame: [`begin_frame`](Self::begin_frame), record
 /// into the context, drop it, [`end_frame`](Self::end_frame). Call [`configure`](Self::configure)
 /// when the size or scale factor changes. [`CpuRasterizer`](crate::CpuRasterizer) implements it.
+///
+/// ```
+/// use aurea_render::{Color, CpuRasterizer, Renderer, Surface, SurfaceInfo};
+///
+/// fn draw_frame(renderer: &mut dyn Renderer) -> aurea_foundation::AureaResult<()> {
+///     renderer.begin_frame()?.clear(Color::rgb(20, 20, 24))?;
+///     renderer.end_frame()?;
+///     Ok(())
+/// }
+///
+/// let mut renderer = CpuRasterizer::new(0, 0);
+/// renderer.init(Surface::Cpu, SurfaceInfo::new(8, 8, 1.0))?;
+/// draw_frame(&mut renderer)?;
+/// assert_eq!(renderer.frame_output().map(|frame| frame.width), Some(8));
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub trait Renderer {
     /// Attaches a surface and its initial size.
     fn init(&mut self, surface: Surface, info: SurfaceInfo) -> AureaResult<()>;

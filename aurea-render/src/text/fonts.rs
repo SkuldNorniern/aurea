@@ -326,6 +326,15 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 /// to whatever the device has, and may draw as a box or nothing on a phone, so draw menu, grip and
 /// close marks with [`crate::vector::Icon`], or register a font holding what the app needs.
 ///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// let bytes = std::fs::read("fonts/Tuffy.ttf").expect("Tuffy");
+/// let families = fonts::register(bytes)?;
+/// assert_eq!(families, ["Tuffy"]);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`AureaError::InvalidFont`] when the bytes hold no font.
@@ -344,6 +353,19 @@ fn add(bytes: &FontBytes) -> AureaResult<Vec<String>> {
 
 /// Draws text that names no family, or a generic sans one, in the registered `family`. Changes
 /// [`generation`].
+///
+/// ```
+/// use aurea_render::text::{TextRenderer, font::Font, fonts};
+///
+/// let bytes = std::fs::read("fonts/Tuffy.ttf").expect("Tuffy");
+/// fonts::register(bytes.clone())?;
+/// fonts::set_default_family("Tuffy");
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 16.0);
+/// let face = renderer.shape("A", (&font).into())?.glyphs[0].face;
+/// assert_eq!(renderer.face_data(face)?.bytes(), bytes.as_slice());
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub fn set_default_family(family: &str) {
     REGISTRY
         .lock()
@@ -353,6 +375,14 @@ pub fn set_default_family(family: &str) {
 }
 
 /// The family names registered so far, sorted and without repeats.
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// fonts::register_file("fonts/Tuffy.ttf")?;
+/// assert_eq!(fonts::families(), ["Tuffy"]);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub fn families() -> Vec<String> {
     let mut families: Vec<String> = REGISTRY
         .lock()
@@ -369,12 +399,27 @@ pub fn families() -> Vec<String> {
 /// The family names installed on the system, sorted, for a font menu. Where the platform has no
 /// list of its own, each call rescans the font folders, so keep the result. Empty without the
 /// `system-fonts` feature.
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// let families = fonts::system_families();
+/// assert!(families.windows(2).all(|pair| pair[0] < pair[1]));
+/// ```
 pub fn system_families() -> Vec<String> {
     get_platform_rasterizer().system_families()
 }
 
 /// Counts changes to the registered fonts and default family. It moves when text may draw
 /// differently, so a cache of measured text can key on it.
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// let before = fonts::generation();
+/// fonts::set_default_family("Sans");
+/// assert_ne!(fonts::generation(), before);
+/// ```
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed) as u64
 }

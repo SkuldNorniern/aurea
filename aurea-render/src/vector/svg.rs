@@ -229,6 +229,19 @@ impl VectorImage {
 
     /// A single path from SVG path data, filled in the drawing colour, in a `view_box` that its
     /// coordinates span.
+    ///
+    /// ```
+    /// use aurea_render::vector::VectorImage;
+    /// use aurea_render::{Color, CpuRasterizer, Rect};
+    ///
+    /// let view = Rect::new(0.0, 0.0, 24.0, 24.0);
+    /// let square = VectorImage::from_path_data("M 0 0 H 24 V 24 H 0 Z", view).expect("path data");
+    /// let pixels = CpuRasterizer::draw_offscreen(24, 24, 1.0, |ctx| {
+    ///     square.draw(ctx, Rect::new(0.0, 0.0, 24.0, 24.0), Color::rgb(0, 0, 0))
+    /// })
+    /// .expect("draw");
+    /// assert_eq!(&pixels.rgba[..4], &[0, 0, 0, 255]);
+    /// ```
     pub fn from_path_data(d: &str, view_box: Rect) -> Result<Self, SvgError> {
         let mut path = Path::new();
         append_path_data(d, &mut path)?;
@@ -248,6 +261,20 @@ impl VectorImage {
 
     /// Like [`from_path_data`](Self::from_path_data), stroked rather than filled: how line icons
     /// are drawn.
+    ///
+    /// ```
+    /// use aurea_render::vector::VectorImage;
+    /// use aurea_render::{Color, CpuRasterizer, Rect};
+    ///
+    /// let line = VectorImage::stroked_path_data("M 0 12 H 24", Rect::new(0.0, 0.0, 24.0, 24.0), 2.0)
+    ///     .expect("path data");
+    /// let pixels = CpuRasterizer::draw_offscreen(24, 24, 1.0, |ctx| {
+    ///     line.draw(ctx, Rect::new(0.0, 0.0, 24.0, 24.0), Color::rgb(0, 0, 0))
+    /// })
+    /// .expect("draw");
+    /// assert_eq!(pixels.rgba[(12 * 24 + 12) * 4 + 3], 255);
+    /// assert_eq!(pixels.rgba[(2 * 24 + 12) * 4 + 3], 0);
+    /// ```
     pub fn stroked_path_data(d: &str, view_box: Rect, width: f32) -> Result<Self, SvgError> {
         let mut image = Self::from_path_data(d, view_box)?;
         if let Some(shape) = image.shapes.first_mut() {

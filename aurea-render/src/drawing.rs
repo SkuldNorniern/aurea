@@ -21,8 +21,8 @@ use aurea_raster::paint::gradient::RadialGradient;
 /// transform, alpha, clip, blend mode, sampling and pixel snap set by earlier calls apply to later
 /// ones until [`Self::restore`].
 ///
-/// ```no_run
-/// use aurea_render::{Color, DrawingContext, Paint, Point, Rect};
+/// ```
+/// use aurea_render::{Color, CpuRasterizer, DrawingContext, Paint, Point, Rect};
 ///
 /// fn card(ctx: &mut dyn DrawingContext) -> aurea_foundation::AureaResult<()> {
 ///     ctx.clear(Color::rgb(20, 20, 24))?;
@@ -31,6 +31,10 @@ use aurea_raster::paint::gradient::RadialGradient;
 ///     let ink = Paint::new().color(Color::rgb(255, 255, 255));
 ///     ctx.draw_text("Hello", Point::new(32.0, 64.0), &ink)
 /// }
+///
+/// let pixels = CpuRasterizer::draw_offscreen(320, 120, 1.0, card)?;
+/// assert_eq!(&pixels.rgba[..4], &[20, 20, 24, 255]);
+/// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 pub trait DrawingContext {
     /// Width of the drawing area, in logical pixels.

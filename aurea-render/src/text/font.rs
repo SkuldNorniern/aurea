@@ -76,6 +76,14 @@ impl Font {
 
     /// Monospace at `size` pixels, for logs and terminals: Consolas on Windows, Menlo on Apple
     /// systems, Droid Sans Mono on Android, DejaVu Sans Mono elsewhere.
+    ///
+    /// ```
+    /// use aurea_render::text::font::{Font, FontWeight};
+    ///
+    /// let font = Font::monospace(13.0);
+    /// assert_eq!(font.size, 13.0);
+    /// assert_eq!(font.weight, FontWeight::Normal);
+    /// ```
     pub fn monospace(size: f32) -> Self {
         let family = if cfg!(windows) {
             "Consolas"
@@ -100,6 +108,16 @@ impl Font {
 
     /// With variable axis `name` at `value`, e.g. `("wght", 650.0)`. Setting an axis again
     /// replaces its value. Fonts without the axis ignore it.
+    ///
+    /// ```
+    /// use aurea_render::text::font::Font;
+    ///
+    /// let font = Font::new("Tuffy", 14.0)
+    ///     .with_variation("wght", 650.0)
+    ///     .with_variation("wght", 300.0);
+    /// assert_eq!(font.variations.len(), 1);
+    /// assert_eq!(font.variations[0].value, 300.0);
+    /// ```
     pub fn with_variation(mut self, name: &str, value: f32) -> Self {
         let tag = tag(name);
         self.variations.retain(|v| v.tag != tag);
@@ -127,6 +145,14 @@ impl Font {
 }
 
 /// Font weight.
+///
+/// ```
+/// use aurea_render::text::font::FontWeight;
+///
+/// assert_eq!(FontWeight::from_number(400), FontWeight::Normal);
+/// assert_eq!(FontWeight::from_number(600).number(), 600);
+/// assert_eq!(FontWeight::from_number(0).number(), 1);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontWeight {
     /// Weight 400.

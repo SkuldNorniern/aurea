@@ -61,6 +61,33 @@ impl Effect {
 ///
 /// Implement it on a type of your own and pass it as [`Effect::Custom`]; it gets every pixel of
 /// the shape's box and changes them in place.
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use aurea_render::{
+///     BackdropFilter, BackdropPixels, Color, CpuRasterizer, DrawingContext, Effect, Path, Rect,
+/// };
+///
+/// #[derive(Debug)]
+/// struct Invert;
+///
+/// impl BackdropFilter for Invert {
+///     fn filter(&self, pixels: &mut BackdropPixels<'_>) {
+///         for pixel in pixels.pixels() {
+///             *pixel ^= 0x00FF_FFFF;
+///         }
+///     }
+/// }
+///
+/// let pixels = CpuRasterizer::draw_offscreen(4, 4, 1.0, |ctx| {
+///     ctx.clear(Color::rgb(255, 0, 0))?;
+///     let shape = Path::rounded_rect(Rect::new(0.0, 0.0, 4.0, 4.0), 0.0);
+///     ctx.backdrop(&shape, &[Effect::Custom(Arc::new(Invert))])
+/// })?;
+/// assert_eq!(&pixels.rgba[..4], &[0, 255, 255, 255]);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub trait BackdropFilter: Debug + Send + Sync + UnwindSafe + RefUnwindSafe {
     /// Changes `pixels`, each straight ARGB as `0xAARRGGBB`.
     fn filter(&self, pixels: &mut BackdropPixels<'_>);
@@ -81,6 +108,16 @@ pub struct BackdropPixels<'a> {
 
 impl<'a> BackdropPixels<'a> {
     /// `pixels` as `height` rows of `width`.
+    ///
+    /// ```
+    /// use aurea_render::BackdropPixels;
+    ///
+    /// let mut buffer = [0x00FF_0000u32; 4];
+    /// let mut view = BackdropPixels::new(&mut buffer, 2, 2);
+    /// view.row(1)[0] = 0xFF00_00FF;
+    /// assert_eq!((view.width(), view.height()), (2, 2));
+    /// assert_eq!(view.pixels()[2], 0xFF00_00FF);
+    /// ```
     pub fn new(pixels: &'a mut [u32], width: usize, height: usize) -> Self {
         debug_assert_eq!(pixels.len(), width * height);
         Self {

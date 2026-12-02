@@ -7,6 +7,12 @@ use aurea_math::round;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// Platform-specific surface types.
+///
+/// ```
+/// use aurea_render::Surface;
+///
+/// assert!(Surface::Cpu.handle().is_null());
+/// ```
 #[derive(Debug)]
 pub enum Surface {
     /// CPU rasterizer target, with no native surface object.

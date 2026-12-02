@@ -31,6 +31,19 @@ pub struct ShapedGlyph {
 
 /// A line of text as glyphs in visual order, left to right (top to bottom when vertical), with its
 /// metrics. Get one from [`TextRenderer::shape`](crate::text::TextRenderer::shape).
+///
+/// ```
+/// use aurea_render::text::{TextRenderer, font::Font};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 16.0);
+/// let shaped = renderer.shape("abc", (&font).into())?;
+/// assert_eq!(shaped.pen_positions().count(), 3);
+/// assert_eq!(shaped.caret_x(0), 0.0);
+/// assert_eq!(shaped.hit(0.0), 0);
+/// assert_eq!(shaped.selection_spans(0..3).len(), 1);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShapedText {
     /// Glyphs in visual order.

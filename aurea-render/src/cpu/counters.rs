@@ -68,6 +68,28 @@ pub struct KindTiming {
 /// [`CpuRasterizer::frame_counters`](crate::cpu::CpuRasterizer::frame_counters).
 ///
 /// Every item is in exactly one of `drawn`, `hidden` or `skipped_clean`.
+///
+/// ```
+/// use aurea_render::{
+///     Color, CommandKind, CpuRasterizer, Paint, Point, Renderer, Surface, SurfaceInfo,
+/// };
+///
+/// let mut renderer = CpuRasterizer::new(0, 0);
+/// renderer.init(Surface::Cpu, SurfaceInfo::new(64, 64, 1.0))?;
+/// renderer.set_counting(true);
+/// let mut ctx = renderer.begin_frame()?;
+/// ctx.clear(Color::rgb(0, 0, 0))?;
+/// let dot = Paint::new().color(Color::rgb(255, 255, 255));
+/// ctx.draw_circle(Point::new(32.0, 32.0), 10.0, &dot)?;
+/// drop(ctx);
+/// renderer.end_frame()?;
+///
+/// let counters = renderer.frame_counters().expect("counting is on");
+/// assert_eq!(counters.items, 2);
+/// assert_eq!(counters.kinds[CommandKind::Circle as usize].count, 1);
+/// assert_eq!(counters.drawn + counters.hidden + counters.skipped_clean, counters.items);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameCounters {
     /// Items in the display list.

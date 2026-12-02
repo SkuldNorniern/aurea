@@ -10,13 +10,17 @@ use aurea_raster::geometry::rect::Rect;
 /// What `draw` drew, at one scale. Good for art that is costly and rarely changes, such as a
 /// colour ring of dozens of paths. Record it again when its content or the scale changes.
 ///
-/// ```no_run
-/// # use aurea_render::{Picture, DrawingContext, Point};
-/// # fn f(ctx: &mut dyn DrawingContext) -> aurea_foundation::AureaResult<()> {
-/// let ring = Picture::record(200, 200, 2.0, |ctx| ctx.clear(aurea_render::Color::rgb(9, 9, 9)))?;
-/// ring.draw(ctx, Point::new(10.0, 10.0))?;
-/// # Ok(())
-/// # }
+/// ```
+/// use aurea_render::{Color, CpuRasterizer, Picture, Point};
+///
+/// let dot = Picture::record(40, 40, 2.0, |ctx| ctx.clear(Color::rgb(9, 9, 9)))?;
+/// let pixels = CpuRasterizer::draw_offscreen(60, 60, 2.0, |ctx| {
+///     dot.draw(ctx, Point::new(10.0, 10.0))
+/// })?;
+/// let at = |x: usize, y: usize| (y * 120 + x) * 4;
+/// assert_eq!(pixels.rgba[at(0, 0) + 3], 0);
+/// assert_eq!(&pixels.rgba[at(60, 60)..at(60, 60) + 4], &[9, 9, 9, 255]);
+/// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 #[derive(Clone, Debug)]
 pub struct Picture {

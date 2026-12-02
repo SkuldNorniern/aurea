@@ -44,6 +44,21 @@ pub enum TextAlign {
 }
 
 /// How [`TextLayout`] lays text out.
+///
+/// ```
+/// use aurea_render::text::{LayoutOptions, TextAlign, TextRenderer, font::Font};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 16.0);
+/// let options = LayoutOptions {
+///     max_width: Some(60.0),
+///     align: TextAlign::Center,
+///     ..LayoutOptions::default()
+/// };
+/// let layout = renderer.layout("one two three four", (&font).into(), options)?;
+/// assert!(layout.lines.len() > 1);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayoutOptions {
     /// Wrap lines longer than this (columns taller than this, for vertical text); `None` breaks
@@ -89,6 +104,21 @@ pub struct LayoutLine {
 
 /// Text laid out in lines, or in columns from the right for vertical text. Get one from
 /// [`TextRenderer::layout`](crate::text::TextRenderer::layout).
+///
+/// ```
+/// use aurea_render::Point;
+/// use aurea_render::text::{LayoutOptions, TextRenderer, font::Font};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 16.0);
+/// let layout = renderer.layout("ab\ncd", (&font).into(), LayoutOptions::default())?;
+/// assert_eq!(layout.lines.len(), 2);
+/// assert_eq!(layout.caret(3).x, 0.0);
+/// let second = layout.caret(3);
+/// assert_eq!(layout.hit(Point::new(0.0, second.y + 1.0)), 3);
+/// assert_eq!(layout.selection_rects(1..4).len(), 2);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLayout {
     /// The laid-out text.

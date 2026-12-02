@@ -10,6 +10,14 @@ use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
 
 /// Where an item sits in this frame's display list.
+///
+/// ```
+/// use aurea_render::DisplayIndex;
+///
+/// let first = DisplayIndex::new();
+/// let second = DisplayIndex::new();
+/// assert_ne!(first, second);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DisplayIndex(pub u64);
 
@@ -30,6 +38,15 @@ impl Default for DisplayIndex {
 }
 
 /// Identifies an item's drawing for caches: a hash of its content, style, scale and font.
+///
+/// ```
+/// use aurea_render::CacheKey;
+///
+/// let key = CacheKey::compute(7, 3, 2.0, 11);
+/// assert_eq!(key, CacheKey::compute(7, 3, 2.0, 11));
+/// assert_ne!(key, CacheKey::compute(7, 3, 1.0, 11));
+/// assert_eq!(CacheKey::from_hash(42).0, 42);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CacheKey(pub u64);
 
@@ -55,6 +72,19 @@ impl CacheKey {
 
 /// One draw command with the state it was recorded under: bounds, clip, opacity, blend mode and
 /// cache key.
+///
+/// ```
+/// use aurea_render::{BlendMode, CacheKey, Color, DisplayIndex, DisplayItem, DrawCommand, Rect};
+///
+/// let command = DrawCommand::Clear(Color::rgb(0, 0, 0));
+/// let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
+/// let index = DisplayIndex(1);
+/// let item = DisplayItem::new(index, CacheKey(2), bounds, true, BlendMode::Normal, command)
+///     .with_opacity(1.5);
+/// assert_eq!(item.opacity, 1.0);
+/// assert!(item.intersects(&Rect::new(9.0, 9.0, 5.0, 5.0)));
+/// assert!(!item.intersects(&Rect::new(10.0, 0.0, 5.0, 5.0)));
+/// ```
 #[derive(Debug, Clone)]
 pub struct DisplayItem {
     /// Stable identity for this item.
@@ -160,6 +190,23 @@ impl DisplayItem {
 }
 
 /// The draw commands for one frame, in submission order.
+///
+/// ```
+/// use aurea_render::{
+///     BlendMode, CacheKey, Color, DisplayIndex, DisplayItem, DisplayList, DrawCommand, Rect,
+/// };
+///
+/// let mut list = DisplayList::new();
+/// let clear = DrawCommand::Clear(Color::rgb(0, 0, 0));
+/// let bounds = Rect::new(0.0, 0.0, 4.0, 4.0);
+/// let index = DisplayIndex(0);
+/// list.push(DisplayItem::new(index, CacheKey(0), bounds, true, BlendMode::Normal, clear));
+/// assert_eq!(list.len(), 1);
+/// assert!(!list.is_empty());
+///
+/// list.clear();
+/// assert!(list.items().is_empty());
+/// ```
 #[derive(Debug, Default)]
 pub struct DisplayList {
     items: Vec<DisplayItem>,

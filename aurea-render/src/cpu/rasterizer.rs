@@ -130,6 +130,15 @@ struct Scratch {
 impl CpuRasterizer {
     /// A rasterizer for a `width` by `height` frame, at scale 1. Call
     /// [`Renderer::configure`] to set another size or scale.
+    ///
+    /// ```
+    /// use aurea_render::{CpuRasterizer, Renderer, SurfaceInfo};
+    ///
+    /// let mut renderer = CpuRasterizer::new(0, 0);
+    /// renderer.configure(SurfaceInfo::new(320, 200, 2.0))?;
+    /// assert_eq!(renderer.pixel_size(), (640, 400));
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             // past u32 pixels there is no buffer until begin_frame sizes one through resize_buffer
@@ -168,6 +177,20 @@ impl CpuRasterizer {
     /// Frees the drawn frame and every buffer the next frame regrows, for when nothing shows it,
     /// such as a minimized window. The next frame allocates again and draws whole. Drop any
     /// borrow from [`Renderer::frame_output`] before calling this.
+    ///
+    /// ```
+    /// use aurea_render::{Color, CpuRasterizer, Renderer, Surface, SurfaceInfo};
+    ///
+    /// let mut renderer = CpuRasterizer::new(0, 0);
+    /// renderer.init(Surface::Cpu, SurfaceInfo::new(4, 4, 1.0))?;
+    /// renderer.begin_frame()?.clear(Color::rgb(255, 0, 0))?;
+    /// renderer.end_frame()?;
+    /// assert!(renderer.frame_output().is_some());
+    ///
+    /// renderer.release_frame();
+    /// assert!(renderer.frame_output().is_none());
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
     pub fn release_frame(&mut self) {
         self.trim_memory();
         self.frame_buffer = Vec::new();
@@ -199,6 +222,24 @@ impl CpuRasterizer {
     /// The space the frame's colours are mixed in: linear light by default, which matches how
     /// frames looked before the space could be picked; sRGB mixes the stored values, as the GPU
     /// backends do. Takes effect on the next frame.
+    ///
+    /// ```
+    /// use aurea_render::{
+    ///     BlendSpace, Color, CpuRasterizer, Paint, Rect, Renderer, Surface, SurfaceInfo,
+    /// };
+    ///
+    /// let mut renderer = CpuRasterizer::new(0, 0);
+    /// renderer.init(Surface::Cpu, SurfaceInfo::new(1, 1, 1.0))?;
+    /// renderer.set_blend_space(BlendSpace::Srgb);
+    /// let mut ctx = renderer.begin_frame()?;
+    /// ctx.clear(Color::rgb(0, 0, 0))?;
+    /// let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+    /// ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &half)?;
+    /// drop(ctx);
+    /// renderer.end_frame()?;
+    /// assert_eq!(renderer.pixels()[0] & 0xFF, 128);
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
     pub fn set_blend_space(&mut self, space: BlendSpace) {
         self.blend_space = space;
     }

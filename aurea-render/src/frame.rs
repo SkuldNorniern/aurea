@@ -5,6 +5,16 @@ use core::slice;
 
 /// A renderer's finished pixels, borrowed from it. Each pixel is a `u32` as `0xAARRGGBB`, row
 /// after row, `width` pixels per row.
+///
+/// ```
+/// use aurea_render::FrameOutput;
+///
+/// let words = [0xFF11_2233u32, 0xFF44_5566, 0xFF77_8899, 0xFFAA_BBCC];
+/// let frame = FrameOutput::new(&words, 2, 2).expect("a 2 by 2 frame");
+/// assert_eq!((frame.width, frame.height), (2, 2));
+/// assert_eq!(frame.size(), 16);
+/// assert_eq!(frame.words()[3], 0xFFAA_BBCC);
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct FrameOutput<'a> {
     pixels: *const u8,
@@ -91,6 +101,13 @@ mod tests {
 
 /// What [`Renderer::end_frame`](crate::Renderer::end_frame) did with the frame, so whoever drives
 /// the renderer knows whether to try again.
+///
+/// ```
+/// use aurea_render::FrameOutcome;
+///
+/// assert!(!FrameOutcome::Presented.needs_redraw());
+/// assert!(FrameOutcome::Retry.needs_redraw());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameOutcome {
     /// New pixels are on their way to the target.

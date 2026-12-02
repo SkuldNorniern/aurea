@@ -32,6 +32,14 @@ pub struct GlyphKey {
 
 impl GlyphKey {
     /// Key for `glyph` of `face` at `size`. Sizes that differ in any bit are different keys.
+    ///
+    /// ```
+    /// use aurea_render::text::glyph::{FaceId, GlyphKey};
+    ///
+    /// let key = GlyphKey::new(FaceId(0), 36, 16.0);
+    /// assert_eq!(key, GlyphKey::new(FaceId(0), 36, 16.0));
+    /// assert_ne!(key, GlyphKey::new(FaceId(0), 36, 16.5));
+    /// ```
     pub fn new(face: FaceId, glyph: u16, size: f32) -> Self {
         Self {
             face,
@@ -54,6 +62,16 @@ pub struct FaceData {
 impl FaceData {
     /// The face at `index` of the font file `bytes` (0 unless it is a collection) at `variations`,
     /// or `None` when it holds no font.
+    ///
+    /// ```
+    /// use aurea_render::text::glyph::FaceData;
+    /// use std::sync::Arc;
+    ///
+    /// let bytes = Arc::new(std::fs::read("fonts/Tuffy.ttf").expect("Tuffy"));
+    /// let face = FaceData::new(bytes, 0, &[]).expect("a font");
+    /// assert!(face.has_char('A'));
+    /// assert!(face.units_per_em() > 0.0);
+    /// ```
     pub fn new(bytes: FontBytes, index: u32, variations: &[FontVariation]) -> Option<Self> {
         let mut font = Font::new(Blob::from(bytes.clone()), index)?;
         if !variations.is_empty() {

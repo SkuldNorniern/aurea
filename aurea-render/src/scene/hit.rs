@@ -7,6 +7,15 @@ use aurea_raster::geometry::rect::Rect;
 use aurea_raster::raster::path::{cubic_steps, quad_steps};
 
 /// Returns true if the point is inside the path (odd-even rule: ray to the right, count crossings).
+///
+/// ```
+/// use aurea_render::cpu::hit_test_path;
+/// use aurea_render::{Point, Path, Rect};
+///
+/// let card = Path::rounded_rect(Rect::new(0.0, 0.0, 10.0, 10.0), 4.0);
+/// assert!(hit_test_path(&card, Point::new(5.0, 5.0)));
+/// assert!(!hit_test_path(&card, Point::new(0.5, 0.5)));
+/// ```
 pub fn hit_test_path(path: &Path, point: Point) -> bool {
     let bounds = path_bounds(path);
     if !hit_test_rect(bounds, point) {
@@ -82,6 +91,16 @@ fn count_cubic_intersections(point: Point, p0: Point, p1: Point, p2: Point, p3: 
 }
 
 /// Returns true if the point is inside the rectangle (inclusive edges).
+///
+/// ```
+/// use aurea_render::Point;
+/// use aurea_render::Rect;
+/// use aurea_render::cpu::hit_test_rect;
+///
+/// let rect = Rect::new(10.0, 10.0, 20.0, 20.0);
+/// assert!(hit_test_rect(rect, Point::new(30.0, 30.0)));
+/// assert!(!hit_test_rect(rect, Point::new(31.0, 30.0)));
+/// ```
 pub fn hit_test_rect(rect: Rect, point: Point) -> bool {
     point.x >= rect.x
         && point.x <= rect.x + rect.width
@@ -90,6 +109,15 @@ pub fn hit_test_rect(rect: Rect, point: Point) -> bool {
 }
 
 /// Returns true if the point is inside `rect` with corners of `radius`.
+///
+/// ```
+/// use aurea_render::cpu::hit_test_round_rect;
+/// use aurea_render::{Point, Rect};
+///
+/// let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
+/// assert!(hit_test_round_rect(rect, 20.0, Point::new(50.0, 50.0)));
+/// assert!(!hit_test_round_rect(rect, 20.0, Point::new(1.0, 1.0)));
+/// ```
 pub fn hit_test_round_rect(rect: Rect, radius: f32, point: Point) -> bool {
     if !hit_test_rect(rect, point) {
         return false;
@@ -102,6 +130,15 @@ pub fn hit_test_round_rect(rect: Rect, radius: f32, point: Point) -> bool {
     dx * dx + dy * dy <= r * r
 }
 /// Returns true if the point is inside the circle (distance <= radius).
+///
+/// ```
+/// use aurea_render::Point;
+/// use aurea_render::cpu::hit_test_circle;
+///
+/// let center = Point::new(0.0, 0.0);
+/// assert!(hit_test_circle(center, 5.0, Point::new(3.0, 4.0)));
+/// assert!(!hit_test_circle(center, 5.0, Point::new(4.0, 4.0)));
+/// ```
 pub fn hit_test_circle(center: Point, radius: f32, point: Point) -> bool {
     let dx = point.x - center.x;
     let dy = point.y - center.y;

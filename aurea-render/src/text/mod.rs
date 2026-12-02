@@ -67,6 +67,12 @@ impl TextCacheLimits {
 static LIMITS: Mutex<Option<TextCacheLimits>> = Mutex::new(None);
 
 /// The budgets set by [`set_text_cache_limits`], or the defaults.
+///
+/// ```
+/// use aurea_render::text::text_cache_limits;
+///
+/// assert_eq!(text_cache_limits().mask, 8 << 20);
+/// ```
 pub fn text_cache_limits() -> TextCacheLimits {
     LIMITS
         .lock()
@@ -257,6 +263,17 @@ where
 
 /// Hits, misses, entries and bytes of each text cache, summed over every text renderer in the
 /// process (the shared one that drawing uses, and any others).
+///
+/// ```
+/// use aurea_render::text::{TextRenderer, cache_stats, font::Font};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 16.0);
+/// renderer.render_text_subpixel("Hi", (&font).into())?;
+/// renderer.render_text_subpixel("Hi", (&font).into())?;
+/// assert!(cache_stats().mask.hits >= 1);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub fn cache_stats() -> TextCacheStatsSet {
     let mut reg = registry();
     reg.prune();
@@ -288,6 +305,17 @@ pub fn cache_stats() -> TextCacheStatsSet {
 
 /// Empties every text cache, for when the system reports memory running low. Hit and miss counts
 /// are kept.
+///
+/// ```
+/// use aurea_render::text::{TextRenderer, cache_stats, font::Font, trim_caches};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("", 16.0);
+/// renderer.render_text_subpixel("Hi", (&font).into())?;
+/// trim_caches();
+/// assert_eq!(cache_stats().mask.entries, 0);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub fn trim_caches() {
     trim_registry(&registry());
 }

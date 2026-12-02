@@ -8,6 +8,14 @@ use std::path::Path;
 /// Adds a font from a file; see [`register`](super::register). A file in a folder the system keeps
 /// read-only is mapped, not read.
 ///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// let families = fonts::register_file("fonts/Tuffy.ttf")?;
+/// assert_eq!(families, ["Tuffy"]);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`AureaError::InvalidFont`] when the file cannot be read or holds no font.
