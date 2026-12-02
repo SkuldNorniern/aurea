@@ -125,6 +125,18 @@ pub const SHAPE_FRAG: ZslShader = zsl!(
             d = abs(d) - shape.y * 0.5
         }
         let alpha = clamp(0.5 - d, 0.0, 1.0)
+        // square corners: the exact area the box covers, as the CPU, not distance to the corner
+        if shape.x <= 0.0 {
+            let a = abs(local)
+            let ho = half_size + shape.y * 0.5
+            let o = clamp(min(ho, a + 0.5) - max(-ho, a - 0.5), 0.0, 1.0)
+            alpha = o.x * o.y
+            if shape.y > 0.0 {
+                let hi = max(half_size - shape.y * 0.5, 0.0)
+                let i = clamp(min(hi, a + 0.5) - max(-hi, a - 0.5), 0.0, 1.0)
+                alpha = alpha - i.x * i.y
+            }
+        }
         if shape.z > 0.0 {
             let x = abs(d) / (shape.z * 1.41421356)
             let t = 1.0 / (1.0 + 0.3275911 * x)

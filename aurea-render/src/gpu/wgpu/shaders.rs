@@ -93,6 +93,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         d = abs(d) - in.shape.y * 0.5;
     }
     var alpha = clamp(0.5 - d, 0.0, 1.0);
+    // Square corners: the exact area the box covers, as the CPU, not distance to the corner.
+    if (in.shape.x <= 0.0) {
+        let a = abs(in.local);
+        let ho = in.half_size + in.shape.y * 0.5;
+        let o = clamp(min(ho, a + 0.5) - max(-ho, a - 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+        alpha = o.x * o.y;
+        if (in.shape.y > 0.0) {
+            let hi = max(in.half_size - in.shape.y * 0.5, vec2<f32>(0.0));
+            let i = clamp(min(hi, a + 0.5) - max(-hi, a - 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+            alpha = alpha - i.x * i.y;
+        }
+    }
     if (in.shape.z > 0.0) {
         let x = abs(d) / (in.shape.z * 1.41421356);
         let t = 1.0 / (1.0 + 0.3275911 * x);

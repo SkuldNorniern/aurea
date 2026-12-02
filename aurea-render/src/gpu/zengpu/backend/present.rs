@@ -317,7 +317,9 @@ mod tests {
     use aurea_raster::geometry::rect::Rect;
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::Paint;
+    use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::raster::blend::BlendSpace;
     use std::sync::Arc;
 
     #[test]
@@ -374,6 +376,51 @@ mod tests {
         );
         let middle = got.words()[(19 * w + 24) as usize] & 0xFF;
         assert!(middle < 80, "no shadow under the middle: {middle}");
+    }
+
+    #[test]
+    fn square_corners_cover_what_the_cpu_covers() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let (w, h) = (40, 32);
+        // corners off the pixel grid, where distance to the corner is not the area covered
+        let draw = |ctx: &mut dyn DrawingContext| {
+            ctx.clear(Color::rgb(255, 255, 255)).unwrap();
+            ctx.draw_rect(
+                Rect::new(2.5, 2.25, 12.0, 10.0),
+                &Paint::new().color(Color::rgb(0, 0, 0)),
+            )
+            .unwrap();
+            let line = Paint::new()
+                .color(Color::rgb(0, 0, 0))
+                .style(PaintStyle::Stroke)
+                .stroke_width(1.0);
+            ctx.draw_rect(Rect::new(20.0, 4.0, 14.0, 20.0), &line)
+                .unwrap();
+        };
+        let mut cpu = CpuRasterizer::new(w, h);
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
+            .unwrap();
+        cpu.set_blend_space(BlendSpace::Srgb);
+        draw(&mut *cpu.begin_frame().unwrap());
+        cpu.end_frame().unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
+        draw(&mut *gpu.begin_frame().unwrap());
+        assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+
+        let (want, got) = (
+            cpu.frame_output().expect("cpu"),
+            gpu.frame_output().expect("gpu"),
+        );
+        let worst = got
+            .words()
+            .iter()
+            .zip(want.words())
+            .map(|(&g, &c)| (g & 0xFF).abs_diff(c & 0xFF))
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 2, "gpu and cpu corners differ by {worst}");
     }
 
     #[test]
