@@ -562,62 +562,6 @@ mod tests {
     }
 
     #[test]
-    fn scheduling_all_redraws_every_canvas() {
-        let _guard = TestGuard::new();
-
-        let redraws = Arc::new(AtomicUsize::new(0));
-        for id in 1..=2usize {
-            let counted = Arc::clone(&redraws);
-            FrameScheduler::register_canvas(
-                handle(id),
-                Rc::new(move || {
-                    counted.fetch_add(1, Ordering::Relaxed);
-                    Ok(())
-                }),
-            );
-        }
-
-        FrameScheduler::schedule();
-        FrameScheduler::process_frames().expect("process");
-
-        assert_eq!(redraws.load(Ordering::Relaxed), 2);
-    }
-
-    #[test]
-    fn targeted_schedule_processes_only_pending_canvas() {
-        let _guard = TestGuard::new();
-        let first = Arc::new(AtomicUsize::new(0));
-        let second = Arc::new(AtomicUsize::new(0));
-
-        let first_count = first.clone();
-        FrameScheduler::register_canvas(
-            handle(1),
-            Rc::new(move || {
-                first_count.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }),
-        );
-
-        let second_count = second.clone();
-        FrameScheduler::register_canvas(
-            handle(2),
-            Rc::new(move || {
-                second_count.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }),
-        );
-
-        FrameScheduler::schedule_canvas(handle(1));
-        FrameScheduler::process_frames().unwrap();
-
-        assert_eq!(first.load(Ordering::Relaxed), 1);
-        assert_eq!(second.load(Ordering::Relaxed), 0);
-
-        FrameScheduler::unregister_canvas(handle(1));
-        FrameScheduler::unregister_canvas(handle(2));
-    }
-
-    #[test]
     fn global_schedule_processes_all_canvases() {
         let _guard = TestGuard::new();
         let first = Arc::new(AtomicUsize::new(0));

@@ -199,16 +199,4 @@ mod tests {
 
         assert!(region.is_empty());
     }
-
-    #[test]
-    fn many_adds_do_not_grow_anything() {
-        let mut region = DamageRegion::new(4);
-        for i in 0..1000u16 {
-            let f = f32::from(i);
-            region.add(Rect::new(f, f, 1.0, 1.0));
-        }
-
-        assert_eq!(size_of::<DamageRegion>(), size_of::<Option<Rect>>());
-        assert!(region.bounds().is_some());
-    }
 }

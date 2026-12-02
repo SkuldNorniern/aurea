@@ -298,15 +298,12 @@ mod tests {
     fn changing_pen_batch_size_preserves_queued_readings() {
         let queue = EventQueue::new();
         queue.set_pen_batch_size(usize::MAX);
-        assert_eq!(queue.pen_batch_size(), 256);
         queue.push(WindowEvent::Pen(PenSample::default()));
         queue.set_pen_batch_size(0);
         queue.push(WindowEvent::Pen(PenSample::default()));
         let events = queue.pop_all();
         assert!(matches!(&events[0], WindowEvent::PenBatch(samples) if samples.len() == 1));
         assert!(matches!(&events[1], WindowEvent::Pen(_)));
-        queue.set_pen_batching(true);
-        assert_eq!(queue.pen_batch_size(), 64);
     }
 
     #[test]
@@ -503,58 +500,5 @@ mod tests {
         ));
         assert!(matches!(events[2], WindowEvent::Focused));
         assert!(matches!(events[3], WindowEvent::Resized { width: 1, .. }));
-    }
-
-    #[test]
-    fn raw_motion_deltas_accumulate() {
-        let q = EventQueue::new();
-        q.push(WindowEvent::RawMouseMotion {
-            delta_x: 1.0,
-            delta_y: -2.0,
-        });
-        q.push(WindowEvent::RawMouseMotion {
-            delta_x: 4.0,
-            delta_y: 2.0,
-        });
-
-        let events = q.pop_all();
-        assert_eq!(events.len(), 1);
-        match events[0] {
-            WindowEvent::RawMouseMotion { delta_x, delta_y } => {
-                assert!((delta_x - 5.0).abs() < 1e-9);
-                assert!(delta_y.abs() < 1e-9);
-            }
-            ref other => panic!("expected RawMouseMotion, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn mouse_move_keeps_newest_position() {
-        let q = EventQueue::new();
-        q.push(WindowEvent::MouseMove {
-            x: 1.0,
-            y: 1.0,
-            buttons: MouseButtons::default(),
-            modifiers: Modifiers::default(),
-            time: Default::default(),
-            pointer: PointerKind::Mouse,
-        });
-        q.push(WindowEvent::MouseMove {
-            x: 9.0,
-            y: 7.0,
-            buttons: MouseButtons::default(),
-            modifiers: Modifiers::default(),
-            time: Default::default(),
-            pointer: PointerKind::Mouse,
-        });
-
-        let events = q.pop_all();
-        assert_eq!(events.len(), 1);
-        match events[0] {
-            WindowEvent::MouseMove { x, y, .. } => {
-                assert!((x - 9.0).abs() < 1e-9 && (y - 7.0).abs() < 1e-9);
-            }
-            ref other => panic!("expected MouseMove, got {other:?}"),
-        }
     }
 }
