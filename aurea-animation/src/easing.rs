@@ -1,4 +1,11 @@
-/// Easing function selector.
+/// Easing curve. `In` starts slow, `Out` ends slow, `InOut` does both.
+///
+/// ```
+/// use aurea_animation::EaseMode;
+///
+/// assert_eq!(EaseMode::Linear.eval(0.5), 0.5);
+/// assert_eq!(EaseMode::OutCubic.eval(0.5), 0.875);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EaseMode {
     /// No easing.
@@ -30,7 +37,8 @@ pub enum EaseMode {
 }
 
 impl EaseMode {
-    /// Evaluate the easing function at `t ∈ [0, 1]`.
+    /// The eased value at progress `t`. `t` is clamped to [0, 1]; every curve gives 0 at 0 and 1
+    /// at 1.
     pub fn eval(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         match self {
@@ -91,7 +99,14 @@ impl EaseMode {
     }
 }
 
-/// Smoothstep: eases 0..1 in and out.
+/// Smoothstep curve, `3t² - 2t³` for `t` clamped to [0, 1]. Starts and ends flat.
+///
+/// ```
+/// use aurea_animation::smoothstep;
+///
+/// assert_eq!(smoothstep(0.5), 0.5);
+/// assert_eq!(smoothstep(2.0), 1.0);
+/// ```
 pub fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)

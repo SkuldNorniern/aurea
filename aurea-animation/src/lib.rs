@@ -15,16 +15,18 @@ pub use tweens::Tweens;
 
 use core::time::Duration;
 
-/// A time-based animation that produces eased progress values.
+/// A timed run from 0 to 1, shaped by an easing curve.
+///
+/// Pass the time since the last frame to [`Animation::tick`].
 ///
 /// ```rust
 /// use std::time::Duration;
 /// use aurea_animation::{Animation, EaseMode};
 ///
-/// let mut anim = Animation::new(Duration::from_secs(2)).ease(EaseMode::OutCubic);
-/// // Call `tick(delta)` each frame:
-/// // - Returns Some(t) where t ∈ [0, 1] while running.
-/// // - Returns Some(1.0) on the final frame, then None when done.
+/// let mut anim = Animation::new(Duration::from_secs(2)).ease(EaseMode::InQuad);
+/// assert_eq!(anim.tick(Duration::from_secs(1)), Some(0.25));
+/// assert_eq!(anim.tick(Duration::from_secs(1)), Some(1.0));
+/// assert_eq!(anim.tick(Duration::from_secs(1)), None);
 /// ```
 pub struct Animation {
     duration: Duration,
@@ -37,7 +39,7 @@ pub struct Animation {
 const LONGEST: Duration = Duration::new(u64::MAX, 999_999_998);
 
 impl Animation {
-    /// Creates an animation of `duration` with linear easing.
+    /// Creates an animation of `duration` with linear easing. A zero duration ends on its first tick.
     pub fn new(duration: Duration) -> Self {
         Self {
             duration: duration.min(LONGEST),
@@ -47,19 +49,23 @@ impl Animation {
         }
     }
 
-    /// Sets the easing mode.
+    /// Sets the easing curve applied to the progress.
     pub fn ease(mut self, mode: EaseMode) -> Self {
         self.easing = mode;
         self
     }
 
-    /// Sets whether the animation repeats.
+    /// Sets whether the animation repeats. A looping animation never ends, so [`Animation::tick`]
+    /// always returns `Some`.
     pub fn looping(mut self, looping: bool) -> Self {
         self.looping = looping;
         self
     }
 
-    /// Advance by `delta` time.
+    /// Advances by `delta`, the time since the last tick, and returns the eased value.
+    ///
+    /// Returns `Some` while running. The frame that ends the run returns `Some(1.0)`, and later
+    /// calls return `None`.
     pub fn tick(&mut self, delta: Duration) -> Option<f32> {
         if self.duration.is_zero() {
             if self.looping {
@@ -95,7 +101,7 @@ impl Animation {
         Some(self.easing.eval(t))
     }
 
-    /// Fraction of time elapsed, independent of easing, clamped to [0, 1].
+    /// Fraction of the time elapsed, clamped to [0, 1]. Ignores the easing. A zero duration reads 1.
     pub fn progress(&self) -> f32 {
         if self.duration.is_zero() {
             return 1.0;
@@ -103,12 +109,12 @@ impl Animation {
         (self.elapsed.as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
     }
 
-    /// Whether the animation has finished.
+    /// Whether the run has ended. Never true for a looping animation.
     pub fn is_done(&self) -> bool {
         self.elapsed > self.duration
     }
 
-    /// Restarts the animation from the beginning.
+    /// Restarts from the beginning. The duration, easing and looping are kept.
     pub fn reset(&mut self) {
         self.elapsed = Duration::ZERO;
     }

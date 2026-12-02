@@ -20,7 +20,20 @@ struct Value {
     used: bool,
 }
 
-/// Eased values keyed by `K`, one per key.
+/// Eased values, one per key, for UI state.
+///
+/// Call [`Tweens::frame`] once per frame, read the values with [`Tweens::to`] and the like, and
+/// draw again while [`Tweens::busy`] is true.
+///
+/// ```
+/// use aurea_animation::Tweens;
+///
+/// let mut tweens = Tweens::new();
+/// tweens.frame();
+/// // The first frame has no time to move in, so the value starts at `start`.
+/// assert_eq!(tweens.from_to("panel", 0.0, 1.0, 8.0), 0.0);
+/// assert!(tweens.busy());
+/// ```
 #[derive(Debug)]
 pub struct Tweens<K> {
     values: HashMap<K, Value, FastBuild>,
@@ -50,13 +63,15 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
         Self::default()
     }
 
-    /// Values jump straight to their targets, for people who asked the system for reduced motion.
+    /// Makes values jump straight to their targets, for reduced motion. Off by default.
     pub fn set_instant(&mut self, instant: bool) {
         self.instant = instant;
     }
 
-    /// Starts a frame: measures the time since the last one and forgets values the last frame did
-    /// not read.
+    /// Starts a frame. Measures the time since the last one, and forgets values that the last frame
+    /// did not read.
+    ///
+    /// The step is capped at 0.1 s while values were moving, and at 1/60 s after a quiet frame.
     pub fn frame(&mut self) {
         let now = Instant::now();
         let limit = if self.busy { MAX_STEP } else { FIRST_STEP };
@@ -68,30 +83,33 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
         self.busy = false;
     }
 
-    /// Seconds since these tweens were made, for looping effects.
+    /// Seconds since these tweens were made. For looping effects.
     pub fn time(&self) -> f32 {
         self.start.elapsed().as_secs_f32()
     }
 
-    /// Whether anything is still moving and wants another frame.
+    /// Whether something moved this frame and wants another frame.
     pub fn busy(&self) -> bool {
         self.busy
     }
 
-    /// Marks this frame as wanting a next one, for effects driven by [`Tweens::time`] rather than a
-    /// value.
+    /// Asks for another frame, for effects driven by [`Tweens::time`] rather than a value. Does
+    /// nothing in instant mode.
     pub fn keep_busy(&mut self) {
         if !self.instant {
             self.busy = true;
         }
     }
 
-    /// `key` moved towards `target` at `rate` (per second, exponential).
+    /// Moves `key` towards `target` and returns its new value. Each second closes all but
+    /// `e^-rate` of the gap. A key seen for the first time starts at `target`.
+    ///
+    /// A non-finite `target` leaves the value where it is and asks for no frame.
     pub fn to(&mut self, key: K, target: f32, rate: f32) -> f32 {
         self.towards(key, target, rate, rate)
     }
 
-    /// Like [`Tweens::to`], with one rate going up and another going down.
+    /// Like [`Tweens::to`], with `up` used while the value rises and `down` while it falls.
     pub fn towards(&mut self, key: K, target: f32, up: f32, down: f32) -> f32 {
         let dt = self.dt;
         let instant = self.instant;
@@ -122,8 +140,8 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
         v.now
     }
 
-    /// Like [`Tweens::to`], but a value seen for the first time starts at `start` and eases in from
-    /// there instead of starting at its target.
+    /// Like [`Tweens::to`], but a key seen for the first time starts at `start` and eases from
+    /// there.
     pub fn from_to(&mut self, key: K, start: f32, target: f32, rate: f32) -> f32 {
         self.values.entry(key).or_insert(Value {
             now: finite_or_zero(start),
@@ -132,13 +150,14 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
         self.to(key, target, rate)
     }
 
-    /// Where `key` is now, without reading it for this frame: a value only looked at here is still
-    /// forgotten at the next [`Tweens::frame`].
+    /// The current value of `key`, or `None` if there is none. Unlike [`Tweens::to`], this does not
+    /// keep the value for the next frame.
     pub fn get(&self, key: K) -> Option<f32> {
         self.values.get(&key).map(|v| v.now)
     }
 
-    /// Puts `key` at `value` now; it moves from there next time it is read.
+    /// Sets `key` to `value` at once, with no easing, and keeps it for the next frame. A value that
+    /// is not finite is stored as 0. Asks for a frame if the value changed.
     pub fn set(&mut self, key: K, value: f32) {
         let value = finite_or_zero(value);
         let moved = self.values.get(&key).is_none_or(|v| v.now != value);
