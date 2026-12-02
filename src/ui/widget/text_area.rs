@@ -385,15 +385,11 @@ impl Editing<'_> {
         })?;
         if self.text.is_empty() && edit.preedit().is_empty() {
             let faint = ui.theme.palette.faint;
+            // spaced like typed text: a multiple of ascent plus descent, not of the size
+            let line = ui.measure("M", font).height * self.line_height;
             ui.clipped(rect, |ui| {
-                ui.text_wrapped(
-                    self.placeholder,
-                    rect,
-                    font,
-                    faint,
-                    font.size * self.line_height,
-                )
-                .map(|_| ())
+                ui.text_wrapped(self.placeholder, rect, font, faint, line)
+                    .map(|_| ())
             })?;
         }
         Ok(outcome)
