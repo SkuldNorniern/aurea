@@ -115,7 +115,7 @@ impl Node {
     pub fn add_action(&mut self, _: Action) {}
 }
 
-/// Never built without the feature; `UiState` keeps the slot so its layout is one.
+/// Never built without the feature. `UiState` keeps the field so its layout is the same either way.
 #[allow(dead_code)]
 pub(crate) struct Bridge<Id>(PhantomData<fn(Id)>);
 

@@ -118,9 +118,9 @@ impl Panel {
         self
     }
 
-    /// What is drawn under it blurred by `blur` and its colour scaled by `saturate` (1 unchanged),
-    /// as frosted glass. Backends without backdrop effects show what is under it as it is; for
-    /// other effects call [`DrawingContext::backdrop`](crate::render::DrawingContext::backdrop).
+    /// Blurs what is under it by `blur` and saturates it by `saturate` (1 leaves it), as frosted
+    /// glass. Backends without backdrop effects draw what is under it unchanged. For other effects
+    /// call [`DrawingContext::backdrop`](crate::render::DrawingContext::backdrop).
     #[must_use]
     pub fn frost(mut self, blur: f32, saturate: f32) -> Self {
         self.frost = Some((blur.max(0.0), saturate.max(0.0)));

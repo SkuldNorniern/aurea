@@ -160,7 +160,7 @@ impl Component for Badge<'_> {
 pub struct Spinner {
     /// Dot colour.
     pub color: Color,
-    /// Turns a second.
+    /// Turns per second.
     pub speed: f32,
 }
 

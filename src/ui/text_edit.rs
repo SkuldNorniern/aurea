@@ -195,7 +195,7 @@ impl TextEdit {
         }
     }
 
-    /// Types `typed` over the selection, kept to `rules`.
+    /// Types `typed` over the selection, kept to `rules`. Returns whether anything went in.
     pub fn insert(&mut self, text: &mut String, typed: &str, rules: Rules<'_>) -> bool {
         let kept = allowed(text, self.selection(), typed, rules);
         if kept.is_empty() {
@@ -253,7 +253,7 @@ impl TextEdit {
         self.preedit_caret = caret.filter(|&c| preedit.is_char_boundary(c));
     }
 
-    /// Discard uncommitted IME text without modifying the document or selection.
+    /// Drops the composition without touching the text or the selection.
     pub fn cancel_composition(&mut self) {
         self.preedit.clear();
         self.preedit_caret = None;
@@ -267,7 +267,8 @@ impl TextEdit {
         !composing.is_empty() && self.insert(text, &composing, rules)
     }
 
-    /// Goes back one step.
+    /// Goes back one step. Returns false when there is nothing to undo, or the text changed
+    /// outside the editor.
     pub fn undo(&mut self, text: &mut String) -> bool {
         self.step_history(text, true)
     }

@@ -15,8 +15,8 @@ pub struct PanZoom {
     view: Rect,
     min_zoom: f32,
     max_zoom: f32,
-    /// How much a pixel of scroll zooms: the zoom is multiplied by `e` to the power of this
-    /// times the scroll's pixels.
+    /// How much zoom a unit of scroll gives: the zoom is multiplied by `e` to the power of this
+    /// times the scroll delta.
     pub wheel_zoom: f32,
     /// How far a pixel of scroll pans, in logical pixels.
     pub wheel_pan: f32,
@@ -196,8 +196,9 @@ impl PanZoom {
         self.hold(held, at);
     }
 
-    /// Screen pixels are logical, so on a display at `scale` a zoom of 1 draws each content unit
-    /// over `scale` device pixels and an image never shows sharp.
+    /// Device pixels per content unit, for a display at `scale`. At a zoom of 1 on a `scale` of
+    /// 2, each unit covers two device pixels, so an image is resampled. See
+    /// [`Self::set_device_zoom_at`].
     pub fn device_zoom(&self, scale: f32) -> f32 {
         self.zoom * scale.max(f32::EPSILON)
     }
@@ -210,7 +211,8 @@ impl PanZoom {
         self.snap_to_device_pixels(scale);
     }
 
-    /// Moves the content by under a device pixel so its origin lands on a whole device pixel.
+    /// Moves the content by less than a device pixel so its origin lands on a whole device pixel.
+    /// Does nothing while the content is turned.
     pub fn snap_to_device_pixels(&mut self, scale: f32) {
         if self.rotation != 0.0 || scale <= 0.0 {
             return;

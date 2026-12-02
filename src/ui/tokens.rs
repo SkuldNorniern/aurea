@@ -123,7 +123,7 @@ impl Tokens {
         self
     }
 
-    /// The shadow for `level`; levels above 5 are ignored.
+    /// Sets the shadow for `level`. Levels above 5 are ignored.
     #[must_use]
     pub const fn with_elevation(mut self, level: usize, shadow: Shadow) -> Self {
         if level < LEVELS {
@@ -132,7 +132,7 @@ impl Tokens {
         self
     }
 
-    /// The size of `role`'s text.
+    /// Sets the size of `role`'s text.
     #[must_use]
     pub const fn with_text_size(mut self, role: TextRole, size: f32) -> Self {
         self.text[role as usize] = size;

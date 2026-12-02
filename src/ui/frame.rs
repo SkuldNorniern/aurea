@@ -183,8 +183,8 @@ impl<Id: WidgetId> UiState<Id> {
     }
 }
 
-/// What a frame wants of its host when it's done, the same on every platform. A draw closure may
-/// end with this, or with `Ok(())` for neither.
+/// What a frame asks of its host when it is done. A draw closure may end with this, or with
+/// `Ok(())` for neither.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameAsk {
     /// Something moves: draw again right away.
@@ -650,7 +650,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.tweens.keep_busy();
     }
 
-    /// Does what `ask` says.
+    /// Acts on `ask`: keeps animating, or wakes after `BUSY_WAKE`.
     pub fn ask(&mut self, ask: FrameAsk) {
         if ask.animate {
             self.keep_animating();
@@ -885,7 +885,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// `text` wrapped to `rect`'s width, from its top, lines `line_height` apart. Line breaks in
-    /// `text` start new paragraphs, and an empty paragraph keeps its line.
+    /// `text` start new paragraphs, and an empty paragraph keeps its line. Returns the height drawn.
     pub fn text_wrapped(
         &mut self,
         text: &str,

@@ -87,7 +87,7 @@ impl Default for Sizes {
 pub struct Theme {
     /// Colours.
     pub palette: Palette,
-    /// The font family for every widget's text.
+    /// The font family for every widget's text. Empty means `Sans`.
     pub font_family: String,
     /// Body text, in logical pixels.
     pub text_size: f32,

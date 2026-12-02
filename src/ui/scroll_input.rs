@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(
             carry.take(0.0, 10.0, 16.0),
             1,
-            "20 of 32 pixels: one step, a bit kept"
+            "20 px at 16 a step: one step, a quarter kept"
         );
         assert_eq!(
             carry.take(0.0, -4.0, 16.0),

@@ -116,7 +116,7 @@ impl Surface {
         self
     }
 
-    /// A pill: the radius is clamped to half the height when drawn.
+    /// A pill: the radius is clamped to half the shorter side when drawn.
     pub const fn pill(self) -> Self {
         self.radius(f32::MAX)
     }

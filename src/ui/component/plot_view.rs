@@ -21,7 +21,7 @@ pub struct PlotView {
     /// How much a wheel unit zooms: the span is multiplied by `e` to the minus this times the
     /// wheel's travel.
     pub wheel_zoom: f32,
-    /// The plain wheel scrolls and Ctrl or Cmd with it zooms, as [`Self::wheel_scrolls`] sets.
+    /// Set by [`Self::wheel_scrolls`]: the plain wheel pans x instead of zooming.
     wheel_scrolls: bool,
 }
 
@@ -89,7 +89,8 @@ impl PlotView {
         self.y = None;
     }
 
-    /// Takes this frame's input on a plot drawn with `maps`.
+    /// Takes this frame's input on a plot drawn with `maps`. A double click on part 0 resets the
+    /// view. Returns whether the range changed.
     pub fn follow<Id: WidgetId>(
         &mut self,
         ui: &mut Ui<'_, Id>,

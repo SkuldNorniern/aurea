@@ -322,7 +322,7 @@ pub struct UiState<Id: WidgetId> {
     /// Reused by formatted text.
     pub(crate) formatted: String,
     touch_mode: bool,
-    /// The field and keyboard height last moved clear of each other.
+    /// The field and the keyboard height the last lift was asked for, so it is asked once.
     lifted: Option<(Key<Id>, u32)>,
     pub(crate) typed: Vec<Typed>,
     pub(crate) typed_targets: Vec<Option<Key<Id>>>,
@@ -1388,8 +1388,8 @@ impl<Id: WidgetId> UiState<Id> {
         self.editing.retain(|key, _| seen.contains_key(key));
     }
 
-    /// Whether `point` is on something the last frame marked with [`crate::ui::Ui::shield`], for an app
-    /// deciding what a press means before it draws.
+    /// Whether `point` is on something the last frame marked with [`crate::ui::Ui::shield`].
+    /// For an app deciding what a press means before it draws.
     pub fn shielded(&self, point: Point) -> bool {
         self.last_shields.iter().any(|rect| rect.contains(point))
     }

@@ -899,7 +899,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
     }
 
-    /// Describe a custom widget after registering it with `interact`.
+    /// Replaces the node of a custom widget registered with `interact`. Keeps its bounds, its
+    /// disabled state and its Focus and Click actions.
     pub fn accessible(&mut self, id: Id, part: u16, mut node: Node) {
         if let Some(bridge) = &mut self.state.accessibility
             && let Some(entry) = bridge.entries.get_mut(&Key::new(id, part))
@@ -919,7 +920,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
     }
 
-    /// Take custom or value actions for this widget part once.
+    /// Takes the actions queued for this part since the last call.
     pub fn accessibility_actions(&mut self, id: Id, part: u16) -> Vec<AccessibleAction> {
         let Some(bridge) = &mut self.state.accessibility else {
             return Vec::new();
