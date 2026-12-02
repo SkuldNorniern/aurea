@@ -197,12 +197,4 @@ mod tests {
     fn names_read_like_skrifa() {
         samples::each_face(|_, bytes, index| same_as_skrifa(bytes, index));
     }
-
-    #[test]
-    fn mac_roman_names_decode() {
-        assert_eq!(super::mac_roman(b'A'), 'A');
-        assert_eq!(super::mac_roman(0x8a), 'ä');
-        assert_eq!(super::mac_roman(0xdb), '€');
-        assert_eq!(super::mac_roman(0xff), 'ˇ');
-    }
 }

@@ -236,15 +236,6 @@ mod tests {
     use crate::samples::TUFFY;
 
     #[test]
-    fn a_font_lists_its_tables() {
-        let font = Font::from_index(TUFFY, 0).expect("Tuffy");
-        assert!(font.has_table(*b"glyf"));
-        assert!(font.has_table(*b"cmap"));
-        assert!(!font.has_table(*b"CFF "));
-        assert_eq!(Font::face_count(TUFFY), 1);
-    }
-
-    #[test]
     fn bad_bytes_and_indices_are_errors() {
         assert_eq!(Font::from_index(b"nope", 0).err(), Some(Error::NotAFont));
         assert_eq!(

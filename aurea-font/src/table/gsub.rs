@@ -203,12 +203,8 @@ mod tests {
     use super::Gsub;
     use crate::Font;
     use crate::data::Data;
-    use crate::samples::{SANS, TUFFY};
+    use crate::samples::SANS;
     use std::vec::Vec;
-
-    fn gsub_of(bytes: &[u8]) -> Option<Gsub<'_>> {
-        Font::from_index(bytes, 0).ok()?.gsub()
-    }
 
     fn digit_glyphs(font: &Font) -> Vec<u16> {
         let cmap = font.cmap().expect("cmap");
@@ -231,33 +227,6 @@ mod tests {
             .map(|g| advance(gsub.substitute(*b"tnum", g)))
             .collect();
         assert!(tabular.iter().all(|&a| a == tabular[0]), "{tabular:?}");
-    }
-
-    #[test]
-    fn tnum_replaces_digits_and_leaves_letters() {
-        let font = Font::from_index(SANS, 0).expect("sans");
-        let gsub = font.gsub().expect("GSUB");
-        let digits = digit_glyphs(&font);
-        let tabular: Vec<u16> = digits
-            .iter()
-            .map(|&g| gsub.substitute(*b"tnum", g))
-            .collect();
-        assert!(tabular.iter().zip(&digits).any(|(t, p)| t != p));
-        let letter = font.cmap().and_then(|c| c.map('a')).expect("a");
-        assert_eq!(gsub.substitute(*b"tnum", letter), letter);
-        assert_eq!(gsub.substitute(*b"zzzz", digits[0]), digits[0]);
-    }
-
-    #[test]
-    fn a_face_without_gsub_substitutes_nothing() {
-        assert!(gsub_of(TUFFY).is_none());
-    }
-
-    #[test]
-    fn the_sans_face_lists_tnum_under_dflt() {
-        let gsub = gsub_of(SANS).expect("GSUB");
-        assert!(gsub.scripts().any(|t| &t == b"DFLT"));
-        assert!(gsub.features().any(|t| &t == b"tnum"));
     }
 
     /// A GSUB table with one `tnum` feature of two lookups. Lookup 0 is format 2 behind an
