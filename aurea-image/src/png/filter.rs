@@ -1,6 +1,6 @@
 //! Scanline filters. Each row is a filter type byte and the row's bytes, predicted from the bytes
 //! `bpp` before it in the row and the row above. Rows go a pixel at a time for 3 and 4 byte
-//! pixels, which the compiler turns into vector code.
+//! pixels, so the compiler can vectorize them.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

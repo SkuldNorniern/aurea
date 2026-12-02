@@ -61,7 +61,7 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// Bytes of RGBA8 for a `width` by `height` image, once it has passed the caps.
+    /// Checks a `width` by `height` image against the caps and returns its RGBA8 size.
     fn rgba_len(&self, width: u32, height: u32) -> Result<usize, Error> {
         if width == 0 || height == 0 {
             return Err(Error::Damaged);

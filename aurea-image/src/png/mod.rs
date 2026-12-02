@@ -36,7 +36,7 @@ impl Header {
         }
     }
 
-    /// Bytes from one pixel to the next within a scanline, for the filter.
+    /// Bytes per pixel, rounded up to whole bytes. The filters look this far back.
     fn bytes_per_pixel(self) -> usize {
         (self.channels() * usize::from(self.depth)).div_ceil(8)
     }
