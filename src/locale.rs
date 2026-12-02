@@ -62,6 +62,14 @@ pub enum StandardLabel {
 
 /// The name of a standard menu row in `locale`, such as `ko-KR`: English and Korean so far, and
 /// English for any other language.
+///
+/// ```
+/// use aurea::locale::{StandardLabel, standard_label};
+///
+/// assert_eq!(standard_label(StandardLabel::Save, "en-US"), "Save");
+/// assert_eq!(standard_label(StandardLabel::Save, "ko_KR"), "저장");
+/// assert_eq!(standard_label(StandardLabel::Save, "fr-FR"), "Save");
+/// ```
 pub fn standard_label(label: StandardLabel, locale: &str) -> &'static str {
     use StandardLabel as L;
     let korean = locale.split(['-', '_']).next() == Some("ko");

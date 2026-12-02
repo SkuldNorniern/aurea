@@ -8,6 +8,20 @@ use crate::ui::{OwnedAdornment, OwnedBadge, OwnedIcon, OwnedLeading, OwnedMenuIt
 use crate::{AureaResult, Point};
 
 /// A row of a menu.
+///
+/// ```
+/// use aurea::menu::{MenuRow, MenuSpec};
+///
+/// let file = MenuSpec::new(
+///     "File",
+///     vec![
+///         MenuRow::item("Autosave", 1).checked(true),
+///         MenuRow::item("Close", 2).enabled(false),
+///     ],
+/// );
+/// assert!(matches!(file.rows[0], MenuRow::Item { checked: Some(true), .. }));
+/// assert!(matches!(file.rows[1], MenuRow::Item { enabled: false, .. }));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuRow<C> {
     /// Something to run.

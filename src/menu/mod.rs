@@ -189,6 +189,13 @@ impl MenuShortcut {
 
 impl MenuShortcut {
     /// The shortcut a keymap chord stands for, so a menu shows what the keymap does.
+    ///
+    /// ```
+    /// use aurea::{Chord, KeyCode, MenuShortcut, ShortcutKey};
+    ///
+    /// let save_as = MenuShortcut::from_chord(Chord::command(KeyCode::S).shift());
+    /// assert_eq!(save_as, Some(MenuShortcut::new(ShortcutKey::Char('S')).primary().shift()));
+    /// ```
     pub fn from_chord(chord: Chord) -> Option<Self> {
         let key = shortcut_key(chord.key)?;
         let m = chord.modifiers;

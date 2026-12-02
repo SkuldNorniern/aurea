@@ -14,6 +14,22 @@ pub(crate) use dib::{decode_dib, encode_dib};
 pub(crate) use png::{decode_png, encode_png};
 
 /// Tightly packed RGBA8 pixels in top-to-bottom rows, with straight alpha.
+///
+/// ```
+/// use aurea::clipboard::ClipboardImage;
+///
+/// # fn main() -> aurea::AureaResult<()> {
+/// let image = ClipboardImage {
+///     width: 2,
+///     height: 1,
+///     rgba: vec![255, 0, 0, 255, 0, 0, 255, 128],
+/// };
+/// let png = image.to_png()?;
+/// assert_eq!(ClipboardImage::from_png(&png, 1 << 20)?, image);
+/// assert_eq!(ClipboardImage::decode(&png, 1 << 20)?, image);
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClipboardImage {
     /// Width in pixels.

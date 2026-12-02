@@ -108,6 +108,16 @@ static SCREEN: Mutex<Screen> = Mutex::new(Screen {
 
 /// Pretends the screen is `screen`, for trying a phone's insets on the desktop. A real touch host
 /// sets its own.
+///
+/// ```
+/// use aurea::Screen;
+///
+/// let mut phone = Screen::default();
+/// phone.safe_area = [0.0, 44.0, 0.0, 34.0];
+/// aurea::simulate_screen(phone);
+/// assert_eq!(aurea::screen().safe_area, [0.0, 44.0, 0.0, 34.0]);
+/// aurea::simulate_screen(Screen::default());
+/// ```
 pub fn simulate_screen(screen: Screen) {
     *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = screen;
 }

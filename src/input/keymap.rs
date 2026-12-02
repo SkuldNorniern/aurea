@@ -27,6 +27,17 @@ use crate::AureaResult;
 use crate::window::{KeyCode, Modifiers, Window, WindowEvent};
 
 /// A key and the modifiers held with it.
+///
+/// ```
+/// use aurea::input::keymap::Chord;
+/// use aurea::KeyCode;
+///
+/// let redo = Chord::command(KeyCode::Z).shift();
+/// assert!(redo.modifiers.shift);
+/// assert!(Chord::key(KeyCode::Left).alt().edits_text());
+/// assert!(!Chord::key(KeyCode::F5).edits_text());
+/// assert_eq!(Chord::key(KeyCode::Slash).label(), "/");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Chord {
     /// The key pressed.
@@ -340,6 +351,15 @@ impl<A> Keymap<A> {
 
     /// Binds `chord` to `action` unless it is bound already. A clash hands `action` back and leaves
     /// the binding alone, in every build; [`Self::bind`] replaces it.
+    ///
+    /// ```
+    /// use aurea::input::keymap::{Chord, Keymap};
+    ///
+    /// let mut keys = Keymap::new();
+    /// keys.try_bind(Chord::DELETE, "delete").expect("free chord");
+    /// assert_eq!(keys.try_bind(Chord::DELETE, "remove").err(), Some("remove"));
+    /// assert_eq!(keys.action(Chord::DELETE), Some(&"delete"));
+    /// ```
     ///
     /// # Errors
     ///

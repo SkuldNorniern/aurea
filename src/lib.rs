@@ -196,6 +196,11 @@ pub use aurea_foundation::{
 /// Asks for frames at the screen's top rate while `high`, such as while a pen stroke runs, and the
 /// system's own pacing after, which saves power. Desktop windows already follow their screen, so
 /// there this does nothing.
+///
+/// ```
+/// aurea::set_high_frame_rate(true);
+/// aurea::set_high_frame_rate(false);
+/// ```
 pub fn set_high_frame_rate(high: bool) {
     #[cfg(target_os = "ios")]
     ios::set_high_frame_rate(high);
@@ -227,6 +232,13 @@ static PRESS_ON_HOLD: AtomicBool = AtomicBool::new(true);
 /// Whether a finger held still presses after a moment, on iOS and Android: on by default, so a
 /// button shows it is held. Off, a still finger waits for a lift, a move or the long press, so a
 /// long press leaves no press to cancel, as a paint app wants.
+///
+/// ```
+/// aurea::set_press_on_hold(false);
+/// assert!(!aurea::press_on_hold());
+/// aurea::set_press_on_hold(true);
+/// assert!(aurea::press_on_hold());
+/// ```
 pub fn set_press_on_hold(on: bool) {
     PRESS_ON_HOLD.store(on, Ordering::Relaxed);
 }
@@ -237,11 +249,20 @@ pub fn press_on_hold() -> bool {
 }
 
 /// Whether this is a touch host, iOS or Android, where fingers are the pointer.
+///
+/// ```
+/// let touch = aurea::is_touch();
+/// assert_eq!(touch, cfg!(any(target_os = "ios", target_os = "android")));
+/// ```
 pub const fn is_touch() -> bool {
     cfg!(any(target_os = "ios", target_os = "android"))
 }
 
 /// Plays the system's alert sound, as a terminal's bell does.
+///
+/// ```no_run
+/// aurea::beep();
+/// ```
 pub fn beep() {
     unsafe { ng_platform_beep() }
 }
@@ -249,6 +270,10 @@ pub fn beep() {
 /// Frees the caches that can be rebuilt, for when the system reports memory running low. Call it
 /// on the UI thread, where canvases draw; the renderers of canvases on other threads are not
 /// reached.
+///
+/// ```
+/// aurea::trim_memory();
+/// ```
 pub fn trim_memory() {
     trim_caches();
     trim_renderers();

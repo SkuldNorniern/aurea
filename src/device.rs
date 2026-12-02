@@ -36,6 +36,12 @@ pub struct Device {
 }
 
 /// The device now. Cheap enough to ask when sizing something, not every frame.
+///
+/// ```
+/// let device = aurea::device();
+/// let budget = device.app_memory.unwrap_or(device.total_memory / 4);
+/// assert!(budget <= device.total_memory || device.total_memory == 0);
+/// ```
 pub fn device() -> Device {
     query()
 }
