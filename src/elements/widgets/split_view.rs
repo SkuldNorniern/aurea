@@ -114,7 +114,8 @@ impl Container for SplitView {
 }
 
 #[cfg(test)]
-mod split_view_tests {
+mod tests {
+
     use crate::{AureaResult, Container, Window};
 
     #[test]
@@ -139,10 +140,6 @@ mod split_view_tests {
         drop(split);
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod tests {
 
     #[cfg(all(test, feature = "widgets", target_os = "windows"))]
     mod win32 {

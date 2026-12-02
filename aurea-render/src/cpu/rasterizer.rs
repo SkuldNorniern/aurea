@@ -703,8 +703,10 @@ impl CpuRasterizer {
 }
 
 #[cfg(test)]
-mod diff_damage_tests {
+mod tests {
+    #[allow(unused_imports)]
     use super::*;
+
     use crate::cpu::damage::FrameDamage;
     #[cfg(not(feature = "effects"))]
     use crate::effect::Effect;
@@ -1057,1728 +1059,1729 @@ mod diff_damage_tests {
         render(&mut fresh, 90);
         assert_eq!(r.pixels(), fresh.pixels(), "the next frame is unchanged");
     }
-}
 
-#[cfg(test)]
-mod occlusion_tests {
-    use super::*;
-    use crate::cpu::damage::mark_occluded;
-    use aurea_math::hypot;
+    #[cfg(test)]
+    mod occlusion {
+        use super::*;
+        use crate::cpu::damage::mark_occluded;
+        use aurea_math::hypot;
 
-    use crate::recording::RecordingContext;
-    use crate::renderer::{DrawingContext, Renderer};
-    use crate::scene::command::DrawCommand;
-    use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
-    use crate::types::Image;
-    use aurea_raster::geometry::point::Point;
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::BlendMode;
-    use aurea_raster::paint::Paint;
-    use aurea_raster::paint::color::Color;
+        use crate::recording::RecordingContext;
+        use crate::renderer::{DrawingContext, Renderer};
+        use crate::scene::command::DrawCommand;
+        use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
+        use crate::types::Image;
+        use aurea_raster::geometry::point::Point;
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::paint::BlendMode;
+        use aurea_raster::paint::Paint;
+        use aurea_raster::paint::color::Color;
 
-    const W: u32 = TILE_SIZE * 4;
-    const H: u32 = TILE_SIZE * 2;
-    const TILES_X: u32 = 4;
-    const TILES_Y: u32 = 2;
+        const W: u32 = TILE_SIZE * 4;
+        const H: u32 = TILE_SIZE * 2;
+        const TILES_X: u32 = 4;
+        const TILES_Y: u32 = 2;
 
-    fn occluder_item(bounds: Rect, blend: BlendMode) -> DisplayItem {
-        DisplayItem::new(
-            DisplayIndex(0),
-            CacheKey::from_hash(1),
-            bounds,
-            true,
-            blend,
-            DrawCommand::Clear(Color::rgb(0, 0, 0)),
-        )
-    }
+        fn occluder_item(bounds: Rect, blend: BlendMode) -> DisplayItem {
+            DisplayItem::new(
+                DisplayIndex(0),
+                CacheKey::from_hash(1),
+                bounds,
+                true,
+                blend,
+                DrawCommand::Clear(Color::rgb(0, 0, 0)),
+            )
+        }
 
-    fn plain_item(bounds: Rect) -> DisplayItem {
-        DisplayItem::new(
-            DisplayIndex(0),
-            CacheKey::from_hash(2),
-            bounds,
-            false,
-            BlendMode::Normal,
-            DrawCommand::Clear(Color::rgb(0, 0, 0)),
-        )
-    }
+        fn plain_item(bounds: Rect) -> DisplayItem {
+            DisplayItem::new(
+                DisplayIndex(0),
+                CacheKey::from_hash(2),
+                bounds,
+                false,
+                BlendMode::Normal,
+                DrawCommand::Clear(Color::rgb(0, 0, 0)),
+            )
+        }
 
-    fn occluded(items: &[DisplayItem]) -> Vec<bool> {
-        let (mut covered, mut occluded, mut under) = (Vec::new(), Vec::new(), Vec::new());
-        mark_occluded(
-            items,
-            (TILES_X, TILES_Y, W, H),
-            &mut covered,
-            &mut occluded,
-            &mut under,
-        );
-        occluded
-    }
+        fn occluded(items: &[DisplayItem]) -> Vec<bool> {
+            let (mut covered, mut occluded, mut under) = (Vec::new(), Vec::new(), Vec::new());
+            mark_occluded(
+                items,
+                (TILES_X, TILES_Y, W, H),
+                &mut covered,
+                &mut occluded,
+                &mut under,
+            );
+            occluded
+        }
 
-    fn image_item(image: &Image, src: Rect, bounds: Rect) -> DisplayItem {
-        let mut list = DisplayList::new();
-        let mut ctx = RecordingContext::new(&mut list, W, H);
-        ctx.draw_image_region(image, src, bounds).expect("draw");
-        drop(ctx);
-        list.items()[0].clone()
-    }
+        fn image_item(image: &Image, src: Rect, bounds: Rect) -> DisplayItem {
+            let mut list = DisplayList::new();
+            let mut ctx = RecordingContext::new(&mut list, W, H);
+            ctx.draw_image_region(image, src, bounds).expect("draw");
+            drop(ctx);
+            list.items()[0].clone()
+        }
 
-    #[test]
-    fn opaque_images_hide_what_is_under_them() {
-        let solid = Image::new(4, 4, vec![255; 64]);
-        let mut see_through = vec![255; 64];
-        see_through[63] = 254;
-        let see_through = Image::new(4, 4, see_through);
-        let all = Rect::new(0.0, 0.0, 4.0, 4.0);
-        let hides = |image: &Image, src: Rect| {
-            occluded(&[plain_item(first_tile()), image_item(image, src, whole())])[0]
-        };
-        assert!(hides(&solid, all));
-        assert!(hides(&solid, Rect::new(1.0, 1.0, 2.0, 2.0)));
-        assert!(!hides(&see_through, all));
-        assert!(
-            !hides(&solid, Rect::new(-1.0, 0.0, 4.0, 4.0)),
-            "reaches past the image"
-        );
-    }
+        #[test]
+        fn opaque_images_hide_what_is_under_them() {
+            let solid = Image::new(4, 4, vec![255; 64]);
+            let mut see_through = vec![255; 64];
+            see_through[63] = 254;
+            let see_through = Image::new(4, 4, see_through);
+            let all = Rect::new(0.0, 0.0, 4.0, 4.0);
+            let hides = |image: &Image, src: Rect| {
+                occluded(&[plain_item(first_tile()), image_item(image, src, whole())])[0]
+            };
+            assert!(hides(&solid, all));
+            assert!(hides(&solid, Rect::new(1.0, 1.0, 2.0, 2.0)));
+            assert!(!hides(&see_through, all));
+            assert!(
+                !hides(&solid, Rect::new(-1.0, 0.0, 4.0, 4.0)),
+                "reaches past the image"
+            );
+        }
 
-    #[test]
-    fn the_last_clear_learns_what_later_draws_cover() {
-        let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
-        let items = vec![
-            plain_item(first_tile()),
-            occluder_item(Rect::new(0.0, 0.0, f32::MAX, f32::MAX), BlendMode::Normal),
-            occluder_item(left, BlendMode::Normal),
-        ];
-        let (mut covered, mut occluded, mut under) = (Vec::new(), Vec::new(), Vec::new());
-        let dims = (TILES_X, TILES_Y, W, H);
-        let last = mark_occluded(&items, dims, &mut covered, &mut occluded, &mut under);
-        assert_eq!(last, Some(2), "the covering draw is itself a clear here");
-        let mut runs = Vec::new();
-        uncovered_runs(
-            &[true, false, false, true, false, true, true, false],
-            dims,
-            |r| {
-                runs.push((r.x, r.y, r.width));
-            },
-        );
-        let t = TILE_SIZE as f32;
-        assert_eq!(runs, [(t, 0.0, 2.0 * t), (0.0, t, t), (3.0 * t, t, t)]);
-    }
+        #[test]
+        fn the_last_clear_learns_what_later_draws_cover() {
+            let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
+            let items = vec![
+                plain_item(first_tile()),
+                occluder_item(Rect::new(0.0, 0.0, f32::MAX, f32::MAX), BlendMode::Normal),
+                occluder_item(left, BlendMode::Normal),
+            ];
+            let (mut covered, mut occluded, mut under) = (Vec::new(), Vec::new(), Vec::new());
+            let dims = (TILES_X, TILES_Y, W, H);
+            let last = mark_occluded(&items, dims, &mut covered, &mut occluded, &mut under);
+            assert_eq!(last, Some(2), "the covering draw is itself a clear here");
+            let mut runs = Vec::new();
+            uncovered_runs(
+                &[true, false, false, true, false, true, true, false],
+                dims,
+                |r| {
+                    runs.push((r.x, r.y, r.width));
+                },
+            );
+            let t = TILE_SIZE as f32;
+            assert_eq!(runs, [(t, 0.0, 2.0 * t), (0.0, t, t), (3.0 * t, t, t)]);
+        }
 
-    #[test]
-    fn a_clear_under_an_opaque_image_still_shows_around_it() {
-        let mut r = CpuRasterizer::new(W, H);
-        let image = Image::new(1, 1, vec![10, 20, 30, 255]);
-        let pixels = frame_of(&mut r, |ctx| {
-            ctx.clear(Color::rgb(200, 0, 0)).unwrap();
-            ctx.draw_image_rect(&image, Rect::new(0.0, 0.0, (W / 2) as f32, H as f32))
-                .unwrap();
-        });
-        assert_eq!(pixels[0], 0xff0a_141e);
-        assert_eq!(pixels[(W - 1) as usize], 0xffc8_0000);
-        assert_eq!(pixels[(W * H - 1) as usize], 0xffc8_0000);
-    }
+        #[test]
+        fn a_clear_under_an_opaque_image_still_shows_around_it() {
+            let mut r = CpuRasterizer::new(W, H);
+            let image = Image::new(1, 1, vec![10, 20, 30, 255]);
+            let pixels = frame_of(&mut r, |ctx| {
+                ctx.clear(Color::rgb(200, 0, 0)).unwrap();
+                ctx.draw_image_rect(&image, Rect::new(0.0, 0.0, (W / 2) as f32, H as f32))
+                    .unwrap();
+            });
+            assert_eq!(pixels[0], 0xff0a_141e);
+            assert_eq!(pixels[(W - 1) as usize], 0xffc8_0000);
+            assert_eq!(pixels[(W * H - 1) as usize], 0xffc8_0000);
+        }
 
-    #[cfg(feature = "effects")]
-    #[test]
-    fn a_backdrop_reads_what_a_later_opaque_draw_hides() {
-        use crate::effect::Effect;
-        use aurea_raster::geometry::path::Path;
-        let frame = |cover: Color| {
-            let mut r = CpuRasterizer::new(256, 256);
-            frame_of(&mut r, |ctx| {
-                ctx.clear(Color::rgb(0, 0, 0)).unwrap();
-                for x in (0..256).step_by(16) {
+        #[cfg(feature = "effects")]
+        #[test]
+        fn a_backdrop_reads_what_a_later_opaque_draw_hides() {
+            use crate::effect::Effect;
+            use aurea_raster::geometry::path::Path;
+            let frame = |cover: Color| {
+                let mut r = CpuRasterizer::new(256, 256);
+                frame_of(&mut r, |ctx| {
+                    ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+                    for x in (0..256).step_by(16) {
+                        ctx.draw_rect(
+                            Rect::new(x as f32, 0.0, 8.0, 256.0),
+                            &Paint::new().color(Color::rgb(255, 255, 255)),
+                        )
+                        .unwrap();
+                    }
+                    let left = Path::rounded_rect(Rect::new(0.0, 0.0, 128.0, 128.0), 0.0);
+                    ctx.backdrop(&left, &[Effect::Blur(6.0)]).unwrap();
+                    let right = Path::rounded_rect(Rect::new(100.0, 0.0, 156.0, 256.0), 0.0);
+                    ctx.backdrop(&right, &[Effect::Blur(6.0)]).unwrap();
                     ctx.draw_rect(
-                        Rect::new(x as f32, 0.0, 8.0, 256.0),
-                        &Paint::new().color(Color::rgb(255, 255, 255)),
+                        Rect::new(0.0, 0.0, 128.0, 128.0),
+                        &Paint::new().color(cover),
                     )
                     .unwrap();
+                })
+            };
+            let hidden = frame(Color::rgb(0, 0, 0));
+            let shown = frame(Color::rgba(0, 0, 0, 254));
+            for y in 0..256 {
+                for x in 128..256 {
+                    let i = y * 256 + x;
+                    assert_eq!(hidden[i], shown[i], "at {x},{y}");
                 }
-                let left = Path::rounded_rect(Rect::new(0.0, 0.0, 128.0, 128.0), 0.0);
-                ctx.backdrop(&left, &[Effect::Blur(6.0)]).unwrap();
-                let right = Path::rounded_rect(Rect::new(100.0, 0.0, 156.0, 256.0), 0.0);
-                ctx.backdrop(&right, &[Effect::Blur(6.0)]).unwrap();
-                ctx.draw_rect(
-                    Rect::new(0.0, 0.0, 128.0, 128.0),
-                    &Paint::new().color(cover),
-                )
-                .unwrap();
-            })
-        };
-        let hidden = frame(Color::rgb(0, 0, 0));
-        let shown = frame(Color::rgba(0, 0, 0, 254));
-        for y in 0..256 {
-            for x in 128..256 {
-                let i = y * 256 + x;
-                assert_eq!(hidden[i], shown[i], "at {x},{y}");
             }
         }
-    }
 
-    fn whole() -> Rect {
-        Rect::new(0.0, 0.0, W as f32, H as f32)
-    }
-    fn first_tile() -> Rect {
-        Rect::new(0.0, 0.0, TILE_SIZE as f32, TILE_SIZE as f32)
-    }
+        fn whole() -> Rect {
+            Rect::new(0.0, 0.0, W as f32, H as f32)
+        }
+        fn first_tile() -> Rect {
+            Rect::new(0.0, 0.0, TILE_SIZE as f32, TILE_SIZE as f32)
+        }
 
-    #[test]
-    fn rect_contains_basic() {
-        let outer = Rect::new(0.0, 0.0, 10.0, 10.0);
-        assert!(rect_contains(outer, Rect::new(1.0, 1.0, 5.0, 5.0)));
-        assert!(rect_contains(outer, outer));
-        assert!(!rect_contains(outer, Rect::new(5.0, 5.0, 10.0, 10.0)));
-        assert!(!rect_contains(outer, Rect::new(-1.0, 0.0, 5.0, 5.0)));
-    }
+        #[test]
+        fn rect_contains_basic() {
+            let outer = Rect::new(0.0, 0.0, 10.0, 10.0);
+            assert!(rect_contains(outer, Rect::new(1.0, 1.0, 5.0, 5.0)));
+            assert!(rect_contains(outer, outer));
+            assert!(!rect_contains(outer, Rect::new(5.0, 5.0, 10.0, 10.0)));
+            assert!(!rect_contains(outer, Rect::new(-1.0, 0.0, 5.0, 5.0)));
+        }
 
-    #[test]
-    fn a_later_opaque_draw_hides_what_is_under_it() {
-        let items = vec![
-            plain_item(first_tile()),
-            occluder_item(whole(), BlendMode::Normal),
-        ];
-        assert!(occluded(&items)[0]);
-    }
+        #[test]
+        fn a_later_opaque_draw_hides_what_is_under_it() {
+            let items = vec![
+                plain_item(first_tile()),
+                occluder_item(whole(), BlendMode::Normal),
+            ];
+            assert!(occluded(&items)[0]);
+        }
 
-    #[test]
-    fn an_earlier_draw_does_not_hide_a_later_one() {
-        let items = vec![
-            occluder_item(whole(), BlendMode::Normal),
-            plain_item(first_tile()),
-        ];
-        assert!(!occluded(&items)[1]);
-    }
+        #[test]
+        fn an_earlier_draw_does_not_hide_a_later_one() {
+            let items = vec![
+                occluder_item(whole(), BlendMode::Normal),
+                plain_item(first_tile()),
+            ];
+            assert!(!occluded(&items)[1]);
+        }
 
-    #[test]
-    fn a_draw_that_covers_only_part_hides_nothing_outside_it() {
-        let last_tile = Rect::new(
-            (TILE_SIZE * 3) as f32,
-            0.0,
-            TILE_SIZE as f32,
-            TILE_SIZE as f32,
-        );
-        let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
-        let items = vec![
-            plain_item(last_tile),
-            occluder_item(left, BlendMode::Normal),
-        ];
-        assert!(!occluded(&items)[0]);
-    }
+        #[test]
+        fn a_draw_that_covers_only_part_hides_nothing_outside_it() {
+            let last_tile = Rect::new(
+                (TILE_SIZE * 3) as f32,
+                0.0,
+                TILE_SIZE as f32,
+                TILE_SIZE as f32,
+            );
+            let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
+            let items = vec![
+                plain_item(last_tile),
+                occluder_item(left, BlendMode::Normal),
+            ];
+            assert!(!occluded(&items)[0]);
+        }
 
-    #[test]
-    fn a_blend_that_is_not_normal_hides_nothing() {
-        let items = vec![
-            plain_item(first_tile()),
-            occluder_item(whole(), BlendMode::Multiply),
-        ];
-        assert!(!occluded(&items)[0]);
-    }
+        #[test]
+        fn a_blend_that_is_not_normal_hides_nothing() {
+            let items = vec![
+                plain_item(first_tile()),
+                occluder_item(whole(), BlendMode::Multiply),
+            ];
+            assert!(!occluded(&items)[0]);
+        }
 
-    #[test]
-    fn a_draw_that_is_not_opaque_hides_nothing() {
-        let items = vec![plain_item(first_tile()), plain_item(whole())];
-        assert!(!occluded(&items)[0]);
-    }
+        #[test]
+        fn a_draw_that_is_not_opaque_hides_nothing() {
+            let items = vec![plain_item(first_tile()), plain_item(whole())];
+            assert!(!occluded(&items)[0]);
+        }
 
-    #[test]
-    fn a_clipped_draw_hides_only_what_its_clip_reaches() {
-        let last_tile = Rect::new(
-            (TILE_SIZE * 3) as f32,
-            0.0,
-            TILE_SIZE as f32,
-            TILE_SIZE as f32,
-        );
-        let mut occluder = occluder_item(whole(), BlendMode::Normal);
-        occluder.clip = Some(Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32));
-        let items = vec![plain_item(last_tile), occluder];
+        #[test]
+        fn a_clipped_draw_hides_only_what_its_clip_reaches() {
+            let last_tile = Rect::new(
+                (TILE_SIZE * 3) as f32,
+                0.0,
+                TILE_SIZE as f32,
+                TILE_SIZE as f32,
+            );
+            let mut occluder = occluder_item(whole(), BlendMode::Normal);
+            occluder.clip = Some(Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32));
+            let items = vec![plain_item(last_tile), occluder];
 
-        assert!(
-            !occluded(&items)[0],
-            "the draw is clipped to the first tile column and cannot hide the last"
-        );
-    }
+            assert!(
+                !occluded(&items)[0],
+                "the draw is clipped to the first tile column and cannot hide the last"
+            );
+        }
 
-    #[test]
-    fn a_clip_that_still_covers_the_item_hides_it() {
-        let mut occluder = occluder_item(whole(), BlendMode::Normal);
-        occluder.clip = Some(Rect::new(0.0, 0.0, (TILE_SIZE * 2) as f32, H as f32));
-        let items = vec![plain_item(first_tile()), occluder];
+        #[test]
+        fn a_clip_that_still_covers_the_item_hides_it() {
+            let mut occluder = occluder_item(whole(), BlendMode::Normal);
+            occluder.clip = Some(Rect::new(0.0, 0.0, (TILE_SIZE * 2) as f32, H as f32));
+            let items = vec![plain_item(first_tile()), occluder];
 
-        assert!(occluded(&items)[0]);
-    }
+            assert!(occluded(&items)[0]);
+        }
 
-    #[test]
-    fn a_circle_covers_less_than_the_square_around_it() {
-        let radius = TILE_SIZE as f32;
-        let center = Point::new(radius, radius);
-        let square = inscribed_square(center, radius);
+        #[test]
+        fn a_circle_covers_less_than_the_square_around_it() {
+            let radius = TILE_SIZE as f32;
+            let center = Point::new(radius, radius);
+            let square = inscribed_square(center, radius);
 
-        assert!(square.width < radius * 2.0, "smaller than the bounds");
-        assert!(
-            hypot(center.x - square.x, center.y - square.y) <= radius + 0.001,
-            "and its corner is still inside the circle"
-        );
-    }
+            assert!(square.width < radius * 2.0, "smaller than the bounds");
+            assert!(
+                hypot(center.x - square.x, center.y - square.y) <= radius + 0.001,
+                "and its corner is still inside the circle"
+            );
+        }
 
-    #[test]
-    fn draws_combine_to_hide_what_neither_covers_alone() {
-        let across = Rect::new(0.0, 0.0, (TILE_SIZE * 2) as f32, H as f32);
-        let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
-        let right = Rect::new(TILE_SIZE as f32, 0.0, TILE_SIZE as f32, H as f32);
-        let items = vec![
-            plain_item(across),
-            occluder_item(left, BlendMode::Normal),
-            occluder_item(right, BlendMode::Normal),
-        ];
+        #[test]
+        fn draws_combine_to_hide_what_neither_covers_alone() {
+            let across = Rect::new(0.0, 0.0, (TILE_SIZE * 2) as f32, H as f32);
+            let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
+            let right = Rect::new(TILE_SIZE as f32, 0.0, TILE_SIZE as f32, H as f32);
+            let items = vec![
+                plain_item(across),
+                occluder_item(left, BlendMode::Normal),
+                occluder_item(right, BlendMode::Normal),
+            ];
 
-        assert!(occluded(&items)[0]);
-    }
+            assert!(occluded(&items)[0]);
+        }
 
-    #[test]
-    fn a_draw_ending_inside_a_tile_does_not_claim_it() {
-        let half = Rect::new(0.0, 0.0, (TILE_SIZE / 2) as f32, H as f32);
-        let items = vec![
-            plain_item(first_tile()),
-            occluder_item(half, BlendMode::Normal),
-        ];
+        #[test]
+        fn a_draw_ending_inside_a_tile_does_not_claim_it() {
+            let half = Rect::new(0.0, 0.0, (TILE_SIZE / 2) as f32, H as f32);
+            let items = vec![
+                plain_item(first_tile()),
+                occluder_item(half, BlendMode::Normal),
+            ];
 
-        assert!(!occluded(&items)[0], "half a tile is not a covered tile");
-    }
+            assert!(!occluded(&items)[0], "half a tile is not a covered tile");
+        }
 
-    fn frame_of(r: &mut CpuRasterizer, scene: impl FnOnce(&mut dyn DrawingContext)) -> Vec<u32> {
-        let mut ctx = r.begin_frame().unwrap();
-        scene(&mut *ctx);
-        drop(ctx);
-        r.end_frame().unwrap();
-        r.frame_buffer.clone()
-    }
+        fn frame_of(
+            r: &mut CpuRasterizer,
+            scene: impl FnOnce(&mut dyn DrawingContext),
+        ) -> Vec<u32> {
+            let mut ctx = r.begin_frame().unwrap();
+            scene(&mut *ctx);
+            drop(ctx);
+            r.end_frame().unwrap();
+            r.frame_buffer.clone()
+        }
 
-    #[test]
-    fn repeated_frames_of_the_same_scene_are_stable() {
-        let mut r = CpuRasterizer::new(240, 160);
-        let scene = |caret_x: f32| {
-            move |ctx: &mut dyn DrawingContext| {
-                ctx.clear(Color::rgb(16, 18, 22)).unwrap();
-                let panel = Paint::new().color(Color::rgb(30, 34, 40));
-                ctx.draw_rect(Rect::new(0.0, 0.0, 240.0, 40.0), &panel)
-                    .unwrap();
-                let text = Paint::new().color(Color::rgb(200, 200, 210));
-                for row in 0..6u8 {
-                    let y = 50.0 + f32::from(row) * 14.0;
-                    ctx.draw_rect(Rect::new(8.0, y, 180.0, 8.0), &text).unwrap();
-                }
-                let caret = Paint::new().color(Color::rgb(255, 220, 120));
-                ctx.draw_rect(Rect::new(caret_x, 50.0, 2.0, 84.0), &caret)
-                    .unwrap();
-            }
-        };
-        frame_of(&mut r, scene(20.0));
-        let settled = frame_of(&mut r, scene(20.0));
-        assert_eq!(
-            settled,
-            frame_of(&mut r, scene(20.0)),
-            "an unchanged scene changed"
-        );
-        frame_of(&mut r, scene(60.0));
-        assert_eq!(
-            settled,
-            frame_of(&mut r, scene(20.0)),
-            "the caret left a mark"
-        );
-    }
-
-    #[test]
-    fn content_returns_when_an_overlay_is_dismissed() {
-        let mut r = CpuRasterizer::new(240, 160);
-        let scene = |overlay: bool| {
-            move |ctx: &mut dyn DrawingContext| {
-                ctx.clear(Color::rgb(16, 18, 22)).unwrap();
-                let text = Paint::new().color(Color::rgb(200, 200, 210));
-                for row in 0..8u8 {
-                    let y = 20.0 + f32::from(row) * 14.0;
-                    ctx.draw_rect(Rect::new(8.0, y, 200.0, 8.0), &text).unwrap();
-                }
-                if overlay {
-                    let panel = Paint::new().color(Color::rgb(40, 44, 52));
-                    ctx.draw_rect(Rect::new(0.0, 0.0, 240.0, 160.0), &panel)
+        #[test]
+        fn repeated_frames_of_the_same_scene_are_stable() {
+            let mut r = CpuRasterizer::new(240, 160);
+            let scene = |caret_x: f32| {
+                move |ctx: &mut dyn DrawingContext| {
+                    ctx.clear(Color::rgb(16, 18, 22)).unwrap();
+                    let panel = Paint::new().color(Color::rgb(30, 34, 40));
+                    ctx.draw_rect(Rect::new(0.0, 0.0, 240.0, 40.0), &panel)
+                        .unwrap();
+                    let text = Paint::new().color(Color::rgb(200, 200, 210));
+                    for row in 0..6u8 {
+                        let y = 50.0 + f32::from(row) * 14.0;
+                        ctx.draw_rect(Rect::new(8.0, y, 180.0, 8.0), &text).unwrap();
+                    }
+                    let caret = Paint::new().color(Color::rgb(255, 220, 120));
+                    ctx.draw_rect(Rect::new(caret_x, 50.0, 2.0, 84.0), &caret)
                         .unwrap();
                 }
-            }
-        };
-        frame_of(&mut r, scene(false));
-        let without = frame_of(&mut r, scene(false));
-        frame_of(&mut r, scene(true));
-        assert_eq!(
-            without,
-            frame_of(&mut r, scene(false)),
-            "covered content did not return"
-        );
-    }
-}
-
-#[cfg(test)]
-mod tile_cache_tests {
-    use super::*;
-    use crate::cpu::tiles::{tile_grid_dims, tile_range};
-    use crate::renderer::Renderer;
-    use crate::scene::command::DrawCommand;
-    use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::types::Image;
-    use aurea_raster::geometry::path::Path;
-    use aurea_raster::geometry::point::Point;
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::BlendMode;
-    use aurea_raster::paint::Paint;
-    use aurea_raster::paint::PaintStyle;
-    use aurea_raster::paint::color::Color;
-    use aurea_raster::raster::pixel;
-
-    fn tile() -> f32 {
-        TILE_SIZE as f32
-    }
-
-    fn two_by_two() -> CpuRasterizer {
-        CpuRasterizer::new(TILE_SIZE * 2, TILE_SIZE * 2)
-    }
-
-    fn whole() -> Rect {
-        Rect::new(0.0, 0.0, tile() * 2.0, tile() * 2.0)
-    }
-
-    fn inside(tx: f32, ty: f32) -> Rect {
-        Rect::new(tx * tile() + 4.0, ty * tile() + 4.0, 8.0, 8.0)
-    }
-
-    fn item(key: u64, bounds: Rect) -> DisplayItem {
-        DisplayItem::new(
-            DisplayIndex(0),
-            CacheKey::from_hash(key),
-            bounds,
-            false,
-            BlendMode::Normal,
-            DrawCommand::Clear(Color::rgb(0, 0, 0)),
-        )
-    }
-
-    #[test]
-    fn tile_grid_dims_rounds_up() {
-        assert_eq!(tile_grid_dims(TILE_SIZE, TILE_SIZE), (1, 1));
-        assert_eq!(tile_grid_dims(TILE_SIZE + 1, TILE_SIZE), (2, 1));
-        assert_eq!(tile_grid_dims(TILE_SIZE * 2, TILE_SIZE + 44), (2, 2));
-    }
-
-    #[test]
-    fn tile_range_clamps_huge_bounds_to_grid() {
-        let max = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
-        assert_eq!(tile_range(max, 3, 2), (0, 0, 3, 2));
-    }
-
-    #[test]
-    fn tile_range_picks_single_tile() {
-        let bounds = Rect::new(tile() + 10.0, 10.0, 4.0, 4.0);
-        assert_eq!(tile_range(bounds, 4, 4), (1, 0, 2, 1));
-    }
-
-    #[test]
-    fn changing_one_tiles_item_leaves_other_tile_clean() {
-        let mut r = two_by_two();
-        let a = inside(0.0, 0.0);
-        let b = inside(1.0, 1.0);
-        let full = whole();
-
-        r.display_list.push(item(1, a));
-        r.display_list.push(item(2, b));
-        let dirty = r.compute_dirty_tiles(Some(full), None, 2, 2);
-        assert!(dirty[0], "tile (0,0) dirty on first computation");
-        assert!(dirty[3], "tile (1,1) dirty on first computation");
-
-        r.display_list.clear();
-        r.display_list.push(item(10, a));
-        r.display_list.push(item(2, b));
-        let dirty = r.compute_dirty_tiles(Some(full), None, 2, 2);
-        assert!(dirty[0], "tile (0,0) dirty: its item's cache key changed");
-        assert!(!dirty[1], "tile (1,0) is empty and unchanged");
-        assert!(!dirty[2], "tile (0,1) is empty and unchanged");
-        assert!(!dirty[3], "tile (1,1) clean: its item is unchanged");
-    }
-
-    #[test]
-    fn forced_damage_marks_tile_dirty_regardless_of_hash() {
-        let mut r = two_by_two();
-        let a = inside(0.0, 0.0);
-        let forced = inside(1.0, 1.0);
-        let full = whole();
-
-        r.display_list.push(item(1, a));
-        let _ = r.compute_dirty_tiles(Some(full), None, 2, 2);
-
-        let dirty = r.compute_dirty_tiles(Some(full), Some(forced), 2, 2);
-        assert!(!dirty[0], "tile (0,0) unchanged and not forced");
-        assert!(dirty[3], "tile (1,1) forced dirty by set_damage");
-    }
-
-    #[test]
-    fn a_spanning_item_does_not_drag_in_its_clean_tiles() {
-        let mut r = two_by_two();
-        let full = whole();
-        let spanning = Rect::new(tile() - 16.0, 4.0, 40.0, 8.0);
-        let small = inside(0.0, 0.0);
-
-        r.display_list.push(item(100, spanning));
-        r.display_list.push(item(1, small));
-        let _ = r.compute_dirty_tiles(Some(full), None, 2, 2);
-
-        r.display_list.clear();
-        r.display_list.push(item(100, spanning));
-        r.display_list.push(item(2, small));
-        let dirty = r.compute_dirty_tiles(Some(full), None, 2, 2);
-
-        assert!(dirty[0], "tile (0,0) dirty: small's cache key changed");
-        assert!(
-            !dirty[1],
-            "tile (1,0) stays clean: the spanning item is clipped to the repaint"
-        );
-        assert!(!dirty[2], "tile (0,1) untouched");
-        assert!(!dirty[3], "tile (1,1) untouched");
-    }
-
-    #[test]
-    fn a_clean_tile_inside_the_repaint_keeps_its_items() {
-        let mut r = CpuRasterizer::new(512, 512);
-        let background = Paint::new().color(Color::rgb(1, 2, 3));
-        let kept = Paint::new().color(Color::rgb(200, 100, 50));
-        let frame = |r: &mut CpuRasterizer, corner: Color| {
-            let corner = Paint::new().color(corner);
-            let mut ctx = r.begin_frame().unwrap();
-            ctx.draw_rect(Rect::new(0.0, 0.0, 512.0, 512.0), &background)
-                .unwrap();
-            ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &corner)
-                .unwrap();
-            ctx.draw_rect(Rect::new(300.0, 4.0, 8.0, 8.0), &kept)
-                .unwrap();
-            ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &corner)
-                .unwrap();
-            drop(ctx);
-            r.end_frame().unwrap();
-        };
-        frame(&mut r, Color::rgb(10, 20, 30));
-        frame(&mut r, Color::rgb(0, 255, 0));
-
-        let bw = r.width;
-        assert_eq!(
-            pixel::pixel_at(&r.frame_buffer, bw, 8, 8),
-            pixel::color_to_u32(Color::rgb(0, 255, 0))
-        );
-        assert_eq!(
-            pixel::pixel_at(&r.frame_buffer, bw, 304, 8),
-            pixel::color_to_u32(kept.color)
-        );
-    }
-
-    #[test]
-    fn unrelated_tile_pixels_survive_a_localized_redraw() {
-        let mut r = CpuRasterizer::new(512, 512);
-        let paint_a = Paint::new().color(Color::rgb(10, 20, 30));
-        let paint_b = Paint::new().color(Color::rgb(200, 100, 50));
-        let paint_c = Paint::new().color(Color::rgb(0, 255, 0));
-
-        let mut ctx = r.begin_frame().unwrap();
-        ctx.clear(Color::rgb(1, 2, 3)).unwrap();
-        ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &paint_a)
-            .unwrap();
-        ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &paint_b)
-            .unwrap();
-        drop(ctx);
-        r.end_frame().unwrap();
-
-        let bw = r.width;
-        assert_eq!(
-            pixel::pixel_at(&r.frame_buffer, bw, 304, 304),
-            pixel::color_to_u32(paint_b.color)
-        );
-
-        let mut ctx = r.begin_frame().unwrap();
-        ctx.clear(Color::rgb(1, 2, 3)).unwrap();
-        ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &paint_c)
-            .unwrap();
-        ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &paint_b)
-            .unwrap();
-        drop(ctx);
-        r.end_frame().unwrap();
-
-        assert_eq!(
-            pixel::pixel_at(&r.frame_buffer, bw, 8, 8),
-            pixel::color_to_u32(paint_c.color)
-        );
-        assert_eq!(
-            pixel::pixel_at(&r.frame_buffer, bw, 304, 304),
-            pixel::color_to_u32(paint_b.color)
-        );
-    }
-
-    #[test]
-    fn an_image_blit_adds_nothing_of_its_own() {
-        let size = 170u32;
-        let last = size - 1;
-        let mut data = Vec::with_capacity((size * size * 4) as usize);
-        for y in 0..size {
-            for x in 0..size {
-                let v = u8::try_from(255 - y * 255 / last).expect("fits");
-                let s = u8::try_from(x * 255 / last).expect("fits");
-                let min = u8::try_from(u32::from(v) * (255 - u32::from(s)) / 255).expect("fits");
-                data.extend_from_slice(&[v, min, min, 255]);
-            }
-        }
-        let image = Image::new(size, size, data);
-        let dest = Rect::new(33.4, 57.6, 170.0, 170.0);
-        let card = Paint::new().color(Color::rgb(40, 44, 52));
-
-        let mut r = CpuRasterizer::new(512, 512);
-        for _ in 0..2 {
-            let mut ctx = r.begin_frame().unwrap();
-            ctx.draw_rect(Rect::new(0.0, 0.0, 512.0, 512.0), &card)
-                .unwrap();
-            ctx.draw_image_rect(&image, dest).unwrap();
-            drop(ctx);
-            r.end_frame().unwrap();
+            };
+            frame_of(&mut r, scene(20.0));
+            let settled = frame_of(&mut r, scene(20.0));
+            assert_eq!(
+                settled,
+                frame_of(&mut r, scene(20.0)),
+                "an unchanged scene changed"
+            );
+            frame_of(&mut r, scene(60.0));
+            assert_eq!(
+                settled,
+                frame_of(&mut r, scene(20.0)),
+                "the caret left a mark"
+            );
         }
 
-        let bw = r.width;
-        for y in 131..169u32 {
-            for x in 1..40u32 {
-                let px = pixel::pixel_at(&r.frame_buffer, bw, 34 + x, 58 + y);
-                let brightest = [(px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF]
-                    .into_iter()
-                    .max()
-                    .unwrap_or(0);
-                assert!(brightest < 60, "pixel ({x}, {y}) of the image is {px:08x}");
-            }
-        }
-    }
-
-    /// Draws `shape` at each place, repainting only what changed, and compares every frame with
-    /// the same frame drawn fresh: a shape reaching past its bounds leaves pixels behind.
-    fn moves_clean(
-        name: &str,
-        shape: impl Fn(&mut dyn DrawingContext, f32, f32) -> AureaResult<()>,
-    ) {
-        let frame = |r: &mut CpuRasterizer, x: f32, y: f32| {
-            let mut ctx = r.begin_frame().expect("frame");
-            ctx.clear(Color::rgb(10, 10, 14)).expect("clear");
-            shape(&mut *ctx, x, y).expect("shape");
-            drop(ctx);
-            r.end_frame().expect("end");
-        };
-        let mut moving = CpuRasterizer::new(320, 240);
-        // Sub-pixel steps, so edges land at many offsets from the pixel and tile grids.
-        for step in 0..600_u16 {
-            let x = 8.0 + f32::from(step) * 0.3125;
-            let y = 6.0 + f32::from(step) * 0.28125;
-            frame(&mut moving, x, y);
-            let mut fresh = CpuRasterizer::new(320, 240);
-            frame(&mut fresh, x, y);
-            assert!(
-                moving.pixels() == fresh.pixels(),
-                "{name} leaves pixels at step {step}"
+        #[test]
+        fn content_returns_when_an_overlay_is_dismissed() {
+            let mut r = CpuRasterizer::new(240, 160);
+            let scene = |overlay: bool| {
+                move |ctx: &mut dyn DrawingContext| {
+                    ctx.clear(Color::rgb(16, 18, 22)).unwrap();
+                    let text = Paint::new().color(Color::rgb(200, 200, 210));
+                    for row in 0..8u8 {
+                        let y = 20.0 + f32::from(row) * 14.0;
+                        ctx.draw_rect(Rect::new(8.0, y, 200.0, 8.0), &text).unwrap();
+                    }
+                    if overlay {
+                        let panel = Paint::new().color(Color::rgb(40, 44, 52));
+                        ctx.draw_rect(Rect::new(0.0, 0.0, 240.0, 160.0), &panel)
+                            .unwrap();
+                    }
+                }
+            };
+            frame_of(&mut r, scene(false));
+            let without = frame_of(&mut r, scene(false));
+            frame_of(&mut r, scene(true));
+            assert_eq!(
+                without,
+                frame_of(&mut r, scene(false)),
+                "covered content did not return"
             );
         }
     }
 
-    #[test]
-    fn a_moving_shape_leaves_nothing_behind() {
-        let fill = Paint::new().color(Color::rgb(240, 200, 80));
-        let line = Paint::new()
-            .color(Color::rgb(240, 200, 80))
-            .style(PaintStyle::Stroke)
-            .stroke_width(1.5);
-        moves_clean("a filled circle", |c, x, y| {
-            c.draw_circle(Point::new(x, y), 15.0, &fill)
-        });
-        moves_clean("a stroked circle", |c, x, y| {
-            c.draw_circle(Point::new(x, y), 15.0, &line)
-        });
-        moves_clean("a filled round rect", |c, x, y| {
-            c.draw_round_rect(Rect::new(x, y, 30.0, 20.0), 6.0, &fill)
-        });
-        moves_clean("a stroked round rect", |c, x, y| {
-            c.draw_round_rect(Rect::new(x, y, 30.0, 20.0), 6.0, &line)
-        });
-        moves_clean("a filled rect", |c, x, y| {
-            c.draw_rect(Rect::new(x, y, 30.0, 20.0), &fill)
-        });
-        moves_clean("a stroked rect", |c, x, y| {
-            c.draw_rect(Rect::new(x, y, 30.0, 20.0), &line)
-        });
-        moves_clean("a stroked path", |c, x, y| {
-            c.draw_path(&Path::rounded_rect(Rect::new(x, y, 30.0, 20.0), 6.0), &line)
-        });
-        moves_clean("a shadow", |c, x, y| {
-            c.draw_shadow(
-                Rect::new(x, y, 30.0, 20.0),
-                6.0,
-                4.0,
-                Color::rgba(0, 0, 0, 160),
+    #[cfg(test)]
+    mod tile {
+        use super::*;
+        use crate::cpu::tiles::{tile_grid_dims, tile_range};
+        use crate::renderer::Renderer;
+        use crate::scene::command::DrawCommand;
+        use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
+        use crate::types::Image;
+        use aurea_raster::geometry::path::Path;
+        use aurea_raster::geometry::point::Point;
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::paint::BlendMode;
+        use aurea_raster::paint::Paint;
+        use aurea_raster::paint::PaintStyle;
+        use aurea_raster::paint::color::Color;
+        use aurea_raster::raster::pixel;
+
+        fn tile() -> f32 {
+            TILE_SIZE as f32
+        }
+
+        fn two_by_two() -> CpuRasterizer {
+            CpuRasterizer::new(TILE_SIZE * 2, TILE_SIZE * 2)
+        }
+
+        fn whole() -> Rect {
+            Rect::new(0.0, 0.0, tile() * 2.0, tile() * 2.0)
+        }
+
+        fn inside(tx: f32, ty: f32) -> Rect {
+            Rect::new(tx * tile() + 4.0, ty * tile() + 4.0, 8.0, 8.0)
+        }
+
+        fn item(key: u64, bounds: Rect) -> DisplayItem {
+            DisplayItem::new(
+                DisplayIndex(0),
+                CacheKey::from_hash(key),
+                bounds,
+                false,
+                BlendMode::Normal,
+                DrawCommand::Clear(Color::rgb(0, 0, 0)),
             )
-        });
-    }
-}
-
-#[cfg(test)]
-mod scale_tests {
-    use super::*;
-    use crate::geometry::Transform;
-    use crate::renderer::{DrawingContext, Renderer};
-    use crate::surface::{Surface, SurfaceInfo};
-    use crate::types::{Image, Sampling};
-    use aurea_math::{floor, round};
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::numeric::f32_to_u32_clamped;
-    use aurea_raster::paint::Paint;
-    use aurea_raster::paint::PaintStyle;
-    use aurea_raster::paint::color::Color;
-    use aurea_raster::raster::pixel;
-
-    fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
-        let mut r = CpuRasterizer::new(40, 40);
-        r.init(
-            Surface::Cpu,
-            SurfaceInfo {
-                width: 40,
-                height: 40,
-                scale_factor: scale,
-                pixels: None,
-            },
-        )
-        .unwrap();
-        let mut ctx = r.begin_frame().unwrap();
-        draw(&mut *ctx);
-        drop(ctx);
-        r.end_frame().unwrap();
-        r
-    }
-
-    #[test]
-    fn logical_rects_land_on_their_physical_pixels() {
-        let red = Color::rgb(255, 0, 0);
-        for scale in [1.25f32, 1.5, 2.0] {
-            let r = frame_at(scale, |ctx| {
-                ctx.clear(Color::rgb(0, 0, 0)).unwrap();
-                ctx.draw_rect(Rect::new(10.0, 10.0, 20.0, 20.0), &Paint::new().color(red))
-                    .unwrap();
-            });
-            let (_, _, w, h) = r.get_buffer();
-            let side = f32_to_u32_clamped(round(40.0 * scale));
-            assert_eq!((w, h), (side, side), "buffer at {scale}");
-            let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
-            let buf = r.pixels();
-            assert_eq!(
-                pixel::pixel_at(buf, w, at(10.5), at(10.5)),
-                pixel::color_to_u32(red),
-                "inside at {scale}"
-            );
-            assert_eq!(
-                pixel::pixel_at(buf, w, at(29.5), at(29.5)),
-                pixel::color_to_u32(red),
-                "far corner at {scale}"
-            );
-            assert_ne!(
-                pixel::pixel_at(buf, w, at(9.0), at(9.0)),
-                pixel::color_to_u32(red),
-                "outside at {scale}"
-            );
-            assert_ne!(
-                pixel::pixel_at(buf, w, at(31.0), at(31.0)),
-                pixel::color_to_u32(red),
-                "past it at {scale}"
-            );
         }
-    }
 
-    #[test]
-    fn a_stroke_scales_its_width_with_the_display() {
-        for scale in [1.25f32, 1.5, 2.0] {
-            let r = frame_at(scale, |ctx| {
-                ctx.clear(Color::rgb(0, 0, 0)).unwrap();
-                let paint = Paint::new()
-                    .color(Color::rgb(255, 255, 255))
-                    .style(PaintStyle::Stroke)
-                    .stroke_width(4.0);
-                ctx.draw_line(0.0, 20.0, 40.0, 20.0, &paint).unwrap();
-            });
-            let (_, _, w, h) = r.get_buffer();
-            let column: Vec<u32> = (0..h)
-                .map(|y| pixel::pixel_at(r.pixels(), w, w / 2, y))
-                .collect();
-            let lit = column.iter().filter(|&&p| p & 0xFF > 0x80).count();
-            let want = 4.0 * scale;
-            #[allow(clippy::cast_precision_loss)]
-            let got = lit as f32;
+        #[test]
+        fn tile_grid_dims_rounds_up() {
+            assert_eq!(tile_grid_dims(TILE_SIZE, TILE_SIZE), (1, 1));
+            assert_eq!(tile_grid_dims(TILE_SIZE + 1, TILE_SIZE), (2, 1));
+            assert_eq!(tile_grid_dims(TILE_SIZE * 2, TILE_SIZE + 44), (2, 2));
+        }
+
+        #[test]
+        fn tile_range_clamps_huge_bounds_to_grid() {
+            let max = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
+            assert_eq!(tile_range(max, 3, 2), (0, 0, 3, 2));
+        }
+
+        #[test]
+        fn tile_range_picks_single_tile() {
+            let bounds = Rect::new(tile() + 10.0, 10.0, 4.0, 4.0);
+            assert_eq!(tile_range(bounds, 4, 4), (1, 0, 2, 1));
+        }
+
+        #[test]
+        fn changing_one_tiles_item_leaves_other_tile_clean() {
+            let mut r = two_by_two();
+            let a = inside(0.0, 0.0);
+            let b = inside(1.0, 1.0);
+            let full = whole();
+
+            r.display_list.push(item(1, a));
+            r.display_list.push(item(2, b));
+            let dirty = r.compute_dirty_tiles(Some(full), None, 2, 2);
+            assert!(dirty[0], "tile (0,0) dirty on first computation");
+            assert!(dirty[3], "tile (1,1) dirty on first computation");
+
+            r.display_list.clear();
+            r.display_list.push(item(10, a));
+            r.display_list.push(item(2, b));
+            let dirty = r.compute_dirty_tiles(Some(full), None, 2, 2);
+            assert!(dirty[0], "tile (0,0) dirty: its item's cache key changed");
+            assert!(!dirty[1], "tile (1,0) is empty and unchanged");
+            assert!(!dirty[2], "tile (0,1) is empty and unchanged");
+            assert!(!dirty[3], "tile (1,1) clean: its item is unchanged");
+        }
+
+        #[test]
+        fn forced_damage_marks_tile_dirty_regardless_of_hash() {
+            let mut r = two_by_two();
+            let a = inside(0.0, 0.0);
+            let forced = inside(1.0, 1.0);
+            let full = whole();
+
+            r.display_list.push(item(1, a));
+            let _ = r.compute_dirty_tiles(Some(full), None, 2, 2);
+
+            let dirty = r.compute_dirty_tiles(Some(full), Some(forced), 2, 2);
+            assert!(!dirty[0], "tile (0,0) unchanged and not forced");
+            assert!(dirty[3], "tile (1,1) forced dirty by set_damage");
+        }
+
+        #[test]
+        fn a_spanning_item_does_not_drag_in_its_clean_tiles() {
+            let mut r = two_by_two();
+            let full = whole();
+            let spanning = Rect::new(tile() - 16.0, 4.0, 40.0, 8.0);
+            let small = inside(0.0, 0.0);
+
+            r.display_list.push(item(100, spanning));
+            r.display_list.push(item(1, small));
+            let _ = r.compute_dirty_tiles(Some(full), None, 2, 2);
+
+            r.display_list.clear();
+            r.display_list.push(item(100, spanning));
+            r.display_list.push(item(2, small));
+            let dirty = r.compute_dirty_tiles(Some(full), None, 2, 2);
+
+            assert!(dirty[0], "tile (0,0) dirty: small's cache key changed");
             assert!(
-                (got - want).abs() <= 1.0,
-                "a 4px line is {want} device pixels at {scale}, got {got}"
+                !dirty[1],
+                "tile (1,0) stays clean: the spanning item is clipped to the repaint"
             );
+            assert!(!dirty[2], "tile (0,1) untouched");
+            assert!(!dirty[3], "tile (1,1) untouched");
+        }
+
+        #[test]
+        fn a_clean_tile_inside_the_repaint_keeps_its_items() {
+            let mut r = CpuRasterizer::new(512, 512);
+            let background = Paint::new().color(Color::rgb(1, 2, 3));
+            let kept = Paint::new().color(Color::rgb(200, 100, 50));
+            let frame = |r: &mut CpuRasterizer, corner: Color| {
+                let corner = Paint::new().color(corner);
+                let mut ctx = r.begin_frame().unwrap();
+                ctx.draw_rect(Rect::new(0.0, 0.0, 512.0, 512.0), &background)
+                    .unwrap();
+                ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &corner)
+                    .unwrap();
+                ctx.draw_rect(Rect::new(300.0, 4.0, 8.0, 8.0), &kept)
+                    .unwrap();
+                ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &corner)
+                    .unwrap();
+                drop(ctx);
+                r.end_frame().unwrap();
+            };
+            frame(&mut r, Color::rgb(10, 20, 30));
+            frame(&mut r, Color::rgb(0, 255, 0));
+
+            let bw = r.width;
+            assert_eq!(
+                pixel::pixel_at(&r.frame_buffer, bw, 8, 8),
+                pixel::color_to_u32(Color::rgb(0, 255, 0))
+            );
+            assert_eq!(
+                pixel::pixel_at(&r.frame_buffer, bw, 304, 8),
+                pixel::color_to_u32(kept.color)
+            );
+        }
+
+        #[test]
+        fn unrelated_tile_pixels_survive_a_localized_redraw() {
+            let mut r = CpuRasterizer::new(512, 512);
+            let paint_a = Paint::new().color(Color::rgb(10, 20, 30));
+            let paint_b = Paint::new().color(Color::rgb(200, 100, 50));
+            let paint_c = Paint::new().color(Color::rgb(0, 255, 0));
+
+            let mut ctx = r.begin_frame().unwrap();
+            ctx.clear(Color::rgb(1, 2, 3)).unwrap();
+            ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &paint_a)
+                .unwrap();
+            ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &paint_b)
+                .unwrap();
+            drop(ctx);
+            r.end_frame().unwrap();
+
+            let bw = r.width;
+            assert_eq!(
+                pixel::pixel_at(&r.frame_buffer, bw, 304, 304),
+                pixel::color_to_u32(paint_b.color)
+            );
+
+            let mut ctx = r.begin_frame().unwrap();
+            ctx.clear(Color::rgb(1, 2, 3)).unwrap();
+            ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &paint_c)
+                .unwrap();
+            ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &paint_b)
+                .unwrap();
+            drop(ctx);
+            r.end_frame().unwrap();
+
+            assert_eq!(
+                pixel::pixel_at(&r.frame_buffer, bw, 8, 8),
+                pixel::color_to_u32(paint_c.color)
+            );
+            assert_eq!(
+                pixel::pixel_at(&r.frame_buffer, bw, 304, 304),
+                pixel::color_to_u32(paint_b.color)
+            );
+        }
+
+        #[test]
+        fn an_image_blit_adds_nothing_of_its_own() {
+            let size = 170u32;
+            let last = size - 1;
+            let mut data = Vec::with_capacity((size * size * 4) as usize);
+            for y in 0..size {
+                for x in 0..size {
+                    let v = u8::try_from(255 - y * 255 / last).expect("fits");
+                    let s = u8::try_from(x * 255 / last).expect("fits");
+                    let min =
+                        u8::try_from(u32::from(v) * (255 - u32::from(s)) / 255).expect("fits");
+                    data.extend_from_slice(&[v, min, min, 255]);
+                }
+            }
+            let image = Image::new(size, size, data);
+            let dest = Rect::new(33.4, 57.6, 170.0, 170.0);
+            let card = Paint::new().color(Color::rgb(40, 44, 52));
+
+            let mut r = CpuRasterizer::new(512, 512);
+            for _ in 0..2 {
+                let mut ctx = r.begin_frame().unwrap();
+                ctx.draw_rect(Rect::new(0.0, 0.0, 512.0, 512.0), &card)
+                    .unwrap();
+                ctx.draw_image_rect(&image, dest).unwrap();
+                drop(ctx);
+                r.end_frame().unwrap();
+            }
+
+            let bw = r.width;
+            for y in 131..169u32 {
+                for x in 1..40u32 {
+                    let px = pixel::pixel_at(&r.frame_buffer, bw, 34 + x, 58 + y);
+                    let brightest = [(px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF]
+                        .into_iter()
+                        .max()
+                        .unwrap_or(0);
+                    assert!(brightest < 60, "pixel ({x}, {y}) of the image is {px:08x}");
+                }
+            }
+        }
+
+        /// Draws `shape` at each place, repainting only what changed, and compares every frame with
+        /// the same frame drawn fresh: a shape reaching past its bounds leaves pixels behind.
+        fn moves_clean(
+            name: &str,
+            shape: impl Fn(&mut dyn DrawingContext, f32, f32) -> AureaResult<()>,
+        ) {
+            let frame = |r: &mut CpuRasterizer, x: f32, y: f32| {
+                let mut ctx = r.begin_frame().expect("frame");
+                ctx.clear(Color::rgb(10, 10, 14)).expect("clear");
+                shape(&mut *ctx, x, y).expect("shape");
+                drop(ctx);
+                r.end_frame().expect("end");
+            };
+            let mut moving = CpuRasterizer::new(320, 240);
+            // Sub-pixel steps, so edges land at many offsets from the pixel and tile grids.
+            for step in 0..600_u16 {
+                let x = 8.0 + f32::from(step) * 0.3125;
+                let y = 6.0 + f32::from(step) * 0.28125;
+                frame(&mut moving, x, y);
+                let mut fresh = CpuRasterizer::new(320, 240);
+                frame(&mut fresh, x, y);
+                assert!(
+                    moving.pixels() == fresh.pixels(),
+                    "{name} leaves pixels at step {step}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_moving_shape_leaves_nothing_behind() {
+            let fill = Paint::new().color(Color::rgb(240, 200, 80));
+            let line = Paint::new()
+                .color(Color::rgb(240, 200, 80))
+                .style(PaintStyle::Stroke)
+                .stroke_width(1.5);
+            moves_clean("a filled circle", |c, x, y| {
+                c.draw_circle(Point::new(x, y), 15.0, &fill)
+            });
+            moves_clean("a stroked circle", |c, x, y| {
+                c.draw_circle(Point::new(x, y), 15.0, &line)
+            });
+            moves_clean("a filled round rect", |c, x, y| {
+                c.draw_round_rect(Rect::new(x, y, 30.0, 20.0), 6.0, &fill)
+            });
+            moves_clean("a stroked round rect", |c, x, y| {
+                c.draw_round_rect(Rect::new(x, y, 30.0, 20.0), 6.0, &line)
+            });
+            moves_clean("a filled rect", |c, x, y| {
+                c.draw_rect(Rect::new(x, y, 30.0, 20.0), &fill)
+            });
+            moves_clean("a stroked rect", |c, x, y| {
+                c.draw_rect(Rect::new(x, y, 30.0, 20.0), &line)
+            });
+            moves_clean("a stroked path", |c, x, y| {
+                c.draw_path(&Path::rounded_rect(Rect::new(x, y, 30.0, 20.0), 6.0), &line)
+            });
+            moves_clean("a shadow", |c, x, y| {
+                c.draw_shadow(
+                    Rect::new(x, y, 30.0, 20.0),
+                    6.0,
+                    4.0,
+                    Color::rgba(0, 0, 0, 160),
+                )
+            });
         }
     }
 
-    #[test]
-    fn snapped_borders_have_no_soft_edges() {
-        let white = Color::rgb(255, 255, 255);
-        for scale in [1.25f32, 1.5, 1.75] {
-            for snap in [false, true] {
+    #[cfg(test)]
+    mod scale {
+        use super::*;
+        use crate::geometry::Transform;
+        use crate::renderer::{DrawingContext, Renderer};
+        use crate::surface::{Surface, SurfaceInfo};
+        use crate::types::{Image, Sampling};
+        use aurea_math::{floor, round};
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::numeric::f32_to_u32_clamped;
+        use aurea_raster::paint::Paint;
+        use aurea_raster::paint::PaintStyle;
+        use aurea_raster::paint::color::Color;
+        use aurea_raster::raster::pixel;
+
+        fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
+            let mut r = CpuRasterizer::new(40, 40);
+            r.init(
+                Surface::Cpu,
+                SurfaceInfo {
+                    width: 40,
+                    height: 40,
+                    scale_factor: scale,
+                    pixels: None,
+                },
+            )
+            .unwrap();
+            let mut ctx = r.begin_frame().unwrap();
+            draw(&mut *ctx);
+            drop(ctx);
+            r.end_frame().unwrap();
+            r
+        }
+
+        #[test]
+        fn logical_rects_land_on_their_physical_pixels() {
+            let red = Color::rgb(255, 0, 0);
+            for scale in [1.25f32, 1.5, 2.0] {
                 let r = frame_at(scale, |ctx| {
                     ctx.clear(Color::rgb(0, 0, 0)).unwrap();
-                    ctx.set_pixel_snap(snap).unwrap();
-                    let line = Paint::new()
-                        .color(white)
-                        .style(PaintStyle::Stroke)
-                        .stroke_width(1.0);
-                    ctx.draw_line(0.0, 10.3, 40.0, 10.3, &line).unwrap();
-                    ctx.draw_rect(Rect::new(5.2, 15.1, 20.0, 12.0), &line)
-                        .unwrap();
-                    let hair = Paint::new().color(white);
-                    ctx.draw_rect(Rect::new(0.0, 33.3, 40.0, 0.4), &hair)
+                    ctx.draw_rect(Rect::new(10.0, 10.0, 20.0, 20.0), &Paint::new().color(red))
                         .unwrap();
                 });
                 let (_, _, w, h) = r.get_buffer();
-                let column: Vec<u32> = (0..h)
-                    .map(|y| {
-                        pixel::pixel_at(r.pixels(), w, f32_to_u32_clamped(2.5 * scale), y) & 0xFF
-                    })
-                    .collect();
-                let soft = column.iter().filter(|&&v| v > 8 && v < 247).count();
-                let lit = column.iter().filter(|&&v| v >= 247).count();
-                if snap {
-                    let rule = f32_to_u32_clamped(round(scale)) as usize;
-                    assert_eq!(soft, 0, "soft rows at {scale}: {column:?}");
-                    assert_eq!(
-                        lit,
-                        rule + 1,
-                        "the rule and the hairline at {scale}: {column:?}"
-                    );
-                }
-                if snap {
-                    let border = f32_to_u32_clamped(round(scale)) as usize;
-                    let row = f32_to_u32_clamped(20.0 * scale);
-                    let line: Vec<u32> = (0..w)
-                        .map(|x| pixel::pixel_at(r.pixels(), w, x, row) & 0xFF)
-                        .collect();
-                    let soft = line.iter().filter(|&&v| v > 8 && v < 247).count();
-                    assert_eq!(soft, 0, "{line:?}");
-                    let lit = line.iter().filter(|&&v| v >= 247).count();
-                    assert_eq!(lit, 2 * border, "{line:?}");
-                }
+                let side = f32_to_u32_clamped(round(40.0 * scale));
+                assert_eq!((w, h), (side, side), "buffer at {scale}");
+                let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
+                let buf = r.pixels();
+                assert_eq!(
+                    pixel::pixel_at(buf, w, at(10.5), at(10.5)),
+                    pixel::color_to_u32(red),
+                    "inside at {scale}"
+                );
+                assert_eq!(
+                    pixel::pixel_at(buf, w, at(29.5), at(29.5)),
+                    pixel::color_to_u32(red),
+                    "far corner at {scale}"
+                );
+                assert_ne!(
+                    pixel::pixel_at(buf, w, at(9.0), at(9.0)),
+                    pixel::color_to_u32(red),
+                    "outside at {scale}"
+                );
+                assert_ne!(
+                    pixel::pixel_at(buf, w, at(31.0), at(31.0)),
+                    pixel::color_to_u32(red),
+                    "past it at {scale}"
+                );
             }
         }
-    }
 
-    #[test]
-    fn image_dest_rects_land_on_their_physical_pixels() {
-        let green = Color::rgb(0, 255, 0);
-        let image = Image::new(4, 4, [0, 255, 0, 255].repeat(16));
-        for scale in [1.25f32, 1.5, 2.0] {
-            for zoomed in [false, true] {
+        #[test]
+        fn a_stroke_scales_its_width_with_the_display() {
+            for scale in [1.25f32, 1.5, 2.0] {
                 let r = frame_at(scale, |ctx| {
                     ctx.clear(Color::rgb(0, 0, 0)).unwrap();
-                    ctx.set_sampling(Sampling::Nearest).unwrap();
-                    if zoomed {
-                        ctx.save().unwrap();
-                        ctx.transform(
-                            Transform::scale(5.0, 5.0).multiply(Transform::translate(10.0, 10.0)),
-                        )
-                        .unwrap();
-                        ctx.draw_image_rect(&image, Rect::new(0.0, 0.0, 4.0, 4.0))
-                            .unwrap();
-                        ctx.restore().unwrap();
-                    } else {
-                        ctx.draw_image_rect(&image, Rect::new(10.0, 10.0, 20.0, 20.0))
-                            .unwrap();
-                    }
+                    let paint = Paint::new()
+                        .color(Color::rgb(255, 255, 255))
+                        .style(PaintStyle::Stroke)
+                        .stroke_width(4.0);
+                    ctx.draw_line(0.0, 20.0, 40.0, 20.0, &paint).unwrap();
                 });
-                let (_, _, w, _) = r.get_buffer();
-                let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
-                let px = |x: f32, y: f32| pixel::pixel_at(r.pixels(), w, at(x), at(y));
-                let case = format!("at {scale}, zoomed {zoomed}");
-                assert_eq!(px(10.5, 10.5), pixel::color_to_u32(green), "inside {case}");
-                assert_eq!(
-                    px(29.5, 29.5),
-                    pixel::color_to_u32(green),
-                    "far corner {case}"
-                );
-                assert_ne!(px(9.0, 9.0), pixel::color_to_u32(green), "outside {case}");
-                assert_ne!(px(31.0, 31.0), pixel::color_to_u32(green), "past it {case}");
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod frame_counter_tests {
-    use super::*;
-    use crate::renderer::Renderer;
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::Paint;
-
-    #[cfg(feature = "std")] // times read zero without a clock
-    #[test]
-    fn counted_frame_reports_hidden_rect_and_rect_time() {
-        use crate::cpu::CommandKind;
-        use crate::renderer::FrameOutcome;
-        use core::time::Duration;
-
-        let mut r = CpuRasterizer::new(256, 256);
-        r.set_counting(true);
-        let paint = Paint::new();
-        let mut ctx = r.begin_frame().unwrap();
-        ctx.draw_rect(Rect::new(0.0, 0.0, 100.0, 100.0), &paint)
-            .unwrap();
-        ctx.draw_rect(Rect::new(0.0, 0.0, 200.0, 200.0), &paint)
-            .unwrap();
-        ctx.draw_rect(Rect::new(128.0, 128.0, 100.0, 100.0), &paint)
-            .unwrap();
-        drop(ctx);
-
-        assert_eq!(r.end_frame().unwrap(), FrameOutcome::Presented);
-        let c = *r.frame_counters().expect("counters");
-        assert_eq!((c.items, c.drawn, c.hidden, c.skipped_clean), (3, 2, 1, 0));
-        let rects = c.kinds[CommandKind::Rect as usize];
-        assert_eq!(rects.count, 2);
-        assert!(rects.time > Duration::ZERO);
-        assert!(c.total > Duration::ZERO);
-    }
-
-    #[test]
-    fn counters_are_none_while_counting_is_off() {
-        let mut r = CpuRasterizer::new(32, 32);
-        let paint = Paint::new();
-        let mut ctx = r.begin_frame().unwrap();
-        ctx.draw_rect(Rect::new(0.0, 0.0, 8.0, 8.0), &paint)
-            .unwrap();
-        drop(ctx);
-        r.end_frame().unwrap();
-        assert!(r.frame_counters().is_none());
-
-        r.set_counting(true);
-        r.set_counting(false);
-        assert!(r.frame_counters().is_none());
-    }
-}
-
-#[cfg(test)]
-mod band_tests {
-    use super::*;
-    use aurea_raster::clip::ClipBox;
-
-    use crate::renderer::{DrawingContext, Renderer};
-    use crate::surface::{Surface, SurfaceInfo};
-    use crate::types::{Image, Sampling};
-    use aurea_foundation::AureaResult;
-    use aurea_raster::geometry::path::FillRule;
-    use aurea_raster::geometry::path::Path;
-    use aurea_raster::geometry::path::PathCommand;
-    use aurea_raster::geometry::point::Point;
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::BlendMode;
-    use aurea_raster::paint::Paint;
-    use aurea_raster::paint::PaintStyle;
-    use aurea_raster::paint::color::Color;
-    use aurea_raster::paint::gradient::GradientStop;
-    use aurea_raster::paint::gradient::LinearGradient;
-    use aurea_raster::paint::gradient::RadialGradient;
-
-    fn path(points: &[(f32, f32)], rule: FillRule) -> Path {
-        let mut path = Path::new();
-        path.fill_rule = rule;
-        for (i, &(x, y)) in points.iter().enumerate() {
-            let p = Point::new(x, y);
-            path.commands.push(if i == 0 {
-                PathCommand::MoveTo(p)
-            } else {
-                PathCommand::LineTo(p)
-            });
-        }
-        path.commands.push(PathCommand::Close);
-        path
-    }
-
-    /// One of every kind of draw, over row edges a band may split.
-    fn scene(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        let stops = vec![
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgba(255, 0, 0, 255),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgba(0, 0, 255, 120),
-            },
-        ];
-        let mut pixels = Vec::new();
-        for y in 0..16u8 {
-            for x in 0..16u8 {
-                let a = if (x + y) % 3 == 0 { 120 } else { 255 };
-                pixels.extend_from_slice(&[x * 16, y * 16, 90, a]);
-            }
-        }
-        let image = Image::new(16, 16, pixels);
-        ctx.clear(Color::rgb(20, 24, 30))?;
-        ctx.draw_rect(
-            Rect::new(3.3, 2.7, 150.4, 40.6),
-            &Paint::new().color(Color::rgba(200, 120, 40, 180)),
-        )?;
-        ctx.draw_round_rect(
-            Rect::new(20.5, 30.25, 90.0, 70.0),
-            14.0,
-            &Paint::new().color(Color::rgb(40, 160, 90)),
-        )?;
-        ctx.draw_shadow(
-            Rect::new(110.0, 20.0, 60.0, 50.0),
-            8.0,
-            12.0,
-            Color::rgba(0, 0, 0, 160),
-        )?;
-        ctx.draw_circle(
-            Point::new(60.0, 120.0),
-            33.3,
-            &Paint::new().color(Color::rgba(250, 250, 0, 200)),
-        )?;
-        let ring = Paint::new()
-            .color(Color::rgb(255, 255, 255))
-            .style(PaintStyle::Stroke)
-            .stroke_width(3.5);
-        ctx.draw_circle(Point::new(140.0, 130.0), 28.0, &ring)?;
-        let star = path(
-            &[
-                (100.0, 60.0),
-                (130.0, 150.0),
-                (60.0, 95.0),
-                (140.0, 95.0),
-                (70.0, 150.0),
-            ],
-            FillRule::EvenOdd,
-        );
-        ctx.draw_path(&star, &Paint::new().color(Color::rgba(90, 200, 255, 210)))?;
-        let dashed = Paint::new()
-            .color(Color::rgb(255, 80, 80))
-            .style(PaintStyle::Stroke)
-            .stroke_width(2.5)
-            .dash(&[6.0, 4.0], 1.5);
-        ctx.draw_path(&star, &dashed)?;
-        ctx.fill_linear_gradient(
-            &LinearGradient {
-                start: Point::new(0.0, 150.0),
-                end: Point::new(180.0, 190.0),
-                stops: stops.clone(),
-            },
-            Rect::new(0.0, 150.0, 180.0, 40.0),
-        )?;
-        ctx.fill_radial_gradient(
-            &RadialGradient {
-                center: Point::new(160.0, 60.0),
-                radius: 40.0,
-                stops,
-            },
-            Rect::new(120.0, 20.0, 80.0, 80.0),
-        )?;
-        ctx.draw_image_rect(&image, Rect::new(5.0, 60.0, 50.0, 70.0))?;
-        ctx.set_sampling(Sampling::Smooth)?;
-        ctx.draw_image_rect(&image, Rect::new(150.0, 150.0, 9.0, 11.0))?;
-        ctx.set_sampling(Sampling::Nearest)?;
-        ctx.draw_image_region(
-            &image,
-            Rect::new(2.0, 2.0, 8.0, 8.0),
-            Rect::new(170.0, 100.0, 27.0, 33.0),
-        )?;
-        ctx.draw_text(
-            "Bands 한글 ok",
-            Point::new(12.0, 60.0),
-            &Paint::new().color(Color::rgb(240, 240, 240)),
-        )?;
-        ctx.save()?;
-        ctx.clip_path(&path(
-            &[(10.3, 10.7), (190.6, 30.1), (150.2, 190.9), (20.4, 170.35)],
-            FillRule::NonZero,
-        ))?;
-        ctx.set_alpha(0.6)?;
-        ctx.set_blend_mode(BlendMode::Multiply)?;
-        ctx.draw_rect(
-            Rect::new(0.0, 80.0, 200.0, 37.0),
-            &Paint::new().color(Color::rgb(30, 220, 200)),
-        )?;
-        ctx.restore()?;
-        ctx.save()?;
-        ctx.clip_rect(Rect::new(40.5, 40.5, 50.0, 113.0))?;
-        ctx.rotate(0.3)?;
-        ctx.draw_rect(
-            Rect::new(40.0, 20.0, 90.0, 20.0),
-            &Paint::new().color(Color::rgb(255, 0, 255)),
-        )?;
-        ctx.draw_image_rect(&image, Rect::new(60.0, 40.0, 40.0, 40.0))?;
-        ctx.restore()
-    }
-
-    fn drawn(threads: usize, band_min: usize, (scale, side): (f32, u32)) -> Vec<u32> {
-        let (w, h) = (side, side);
-        let mut r = CpuRasterizer::new(w, h);
-        r.init(
-            Surface::Cpu,
-            SurfaceInfo {
-                width: w,
-                height: h,
-                scale_factor: scale,
-                pixels: None,
-            },
-        )
-        .expect("init");
-        r.set_threads(Some(threads));
-        r.band_min = band_min;
-        let mut ctx = r.begin_frame().expect("frame");
-        scene(&mut *ctx).expect("scene");
-        drop(ctx);
-        r.end_frame().expect("end");
-        r.frame_buffer.clone()
-    }
-
-    #[test]
-    fn bands_draw_the_same_pixels_as_one_thread() {
-        for scale in [(1.0, 200), (1.5, 300), (2.0, 400)] {
-            let one = drawn(1, 1, scale);
-            for threads in [2, 3, 7] {
-                let banded = drawn(threads, 1, scale);
-                let differ = one.iter().zip(&banded).filter(|(a, b)| a != b).count();
-                assert_eq!(differ, 0, "{threads} bands at {}x", scale.0);
-            }
-        }
-    }
-
-    #[test]
-    fn small_damage_stays_on_one_thread() {
-        let mut r = CpuRasterizer::new(100, 100);
-        r.set_threads(Some(8));
-        let small = ClipBox::surface(100, 100);
-        assert_eq!(r.band_count(small), 1, "10k pixels");
-        r.band_min = 1;
-        assert_eq!(r.band_count(small), 8);
-        r.set_counting(true);
-        assert_eq!(r.band_count(small), 1, "counters time items on one thread");
-    }
-}
-
-#[cfg(test)]
-mod offscreen_tests {
-    use super::*;
-
-    use crate::renderer::DrawingContext;
-    use aurea_foundation::AureaResult;
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::Paint;
-    use aurea_raster::paint::color::Color;
-
-    fn draw_rects(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.draw_rect(
-            Rect::new(0.0, 0.0, 2.0, 1.0),
-            &Paint::new().color(Color::rgb(255, 0, 0)),
-        )?;
-        ctx.draw_rect(
-            Rect::new(2.0, 1.0, 2.0, 2.0),
-            &Paint::new().color(Color::rgba(0, 0, 255, 128)),
-        )
-    }
-
-    fn pixel(p: &RgbaPixels, x: u32, y: u32) -> [u8; 4] {
-        let i = ((y * p.width + x) * 4) as usize;
-        [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3]]
-    }
-
-    #[test]
-    fn offscreen_at_scale_one_is_logical_size() {
-        let p = CpuRasterizer::draw_offscreen(4, 3, 1.0, draw_rects).expect("draw");
-        assert_eq!((p.width, p.height), (4, 3));
-        assert_eq!(p.rgba.len(), 4 * 3 * 4);
-        assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
-        assert_eq!(pixel(&p, 2, 1), [0, 0, 255, 128]);
-        assert_eq!(pixel(&p, 3, 0), [0, 0, 0, 0]);
-        assert_eq!(pixel(&p, 0, 2), [0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn offscreen_at_scale_two_doubles_physical_size() {
-        let p = CpuRasterizer::draw_offscreen(4, 3, 2.0, draw_rects).expect("draw");
-        assert_eq!((p.width, p.height), (8, 6));
-        assert_eq!(p.rgba.len(), 8 * 6 * 4);
-        assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
-        assert_eq!(pixel(&p, 3, 1), [255, 0, 0, 255]);
-        assert_eq!(pixel(&p, 4, 2), [0, 0, 255, 128]);
-        assert_eq!(pixel(&p, 7, 5), [0, 0, 255, 128]);
-        assert_eq!(pixel(&p, 7, 0), [0, 0, 0, 0]);
-    }
-}
-
-#[cfg(test)]
-mod clip_band_tests {
-    use super::*;
-
-    use crate::renderer::{DrawingContext, Renderer};
-    use crate::surface::{Surface, SurfaceInfo};
-    use aurea_foundation::AureaResult;
-    use aurea_raster::geometry::path::FillRule;
-    use aurea_raster::geometry::path::Path;
-    use aurea_raster::geometry::path::PathCommand;
-    use aurea_raster::geometry::point::Point;
-    use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::BlendMode;
-    use aurea_raster::paint::Paint;
-    use aurea_raster::paint::PaintStyle;
-    use aurea_raster::paint::color::Color;
-
-    type Scene = fn(&mut dyn DrawingContext) -> AureaResult<()>;
-
-    fn poly(points: &[(f32, f32)], closed: bool) -> Path {
-        let mut path = Path::new();
-        path.fill_rule = FillRule::NonZero;
-        for (i, &(x, y)) in points.iter().enumerate() {
-            let p = Point::new(x, y);
-            path.commands.push(if i == 0 {
-                PathCommand::MoveTo(p)
-            } else {
-                PathCommand::LineTo(p)
-            });
-        }
-        if closed {
-            path.commands.push(PathCommand::Close);
-        }
-        path
-    }
-
-    fn fill(color: Color) -> Paint {
-        Paint::new().color(color)
-    }
-
-    fn stroke(color: Color, width: f32) -> Paint {
-        Paint::new()
-            .color(color)
-            .style(PaintStyle::Stroke)
-            .stroke_width(width)
-    }
-
-    const ROUNDED: [(f32, f32); 8] = [
-        (16.0, 8.0),
-        (80.0, 8.0),
-        (88.0, 16.0),
-        (88.0, 80.0),
-        (80.0, 88.0),
-        (16.0, 88.0),
-        (8.0, 80.0),
-        (8.0, 16.0),
-    ];
-
-    fn rounded_rect_partly_outside(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.clear(Color::rgb(20, 30, 40))?;
-        ctx.save()?;
-        ctx.clip_path(&poly(&ROUNDED, true))?;
-        ctx.set_alpha(0.7)?;
-        ctx.draw_rect(
-            Rect::new(-10.0, 20.0, 80.0, 30.0),
-            &fill(Color::rgba(200, 40, 40, 200)),
-        )?;
-        ctx.restore()
-    }
-
-    fn stroke_items(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.clear(Color::rgb(20, 30, 40))?;
-        ctx.save()?;
-        ctx.clip_path(&poly(&[(10.0, 90.0), (48.0, 6.0), (86.0, 90.0)], true))?;
-        ctx.draw_round_rect(
-            Rect::new(20.0, 30.0, 50.0, 40.0),
-            8.0,
-            &stroke(Color::rgb(10, 200, 120), 6.0),
-        )?;
-        ctx.draw_path(
-            &poly(
-                &[(0.0, 50.0), (30.0, 20.0), (60.0, 70.0), (96.0, 30.0)],
-                false,
-            ),
-            &stroke(Color::rgba(255, 255, 255, 180), 4.5),
-        )?;
-        ctx.restore()
-    }
-
-    fn two_items_share_clip(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.clear(Color::rgb(20, 30, 40))?;
-        ctx.save()?;
-        ctx.clip_path(&poly(
-            &[(48.0, 4.0), (92.0, 48.0), (48.0, 92.0), (4.0, 48.0)],
-            true,
-        ))?;
-        ctx.draw_rect(
-            Rect::new(0.0, 0.0, 96.0, 50.0),
-            &fill(Color::rgba(255, 200, 0, 180)),
-        )?;
-        ctx.draw_circle(Point::new(60.0, 60.0), 30.0, &fill(Color::rgb(0, 120, 255)))?;
-        ctx.draw_shadow(
-            Rect::new(30.0, 30.0, 30.0, 30.0),
-            4.0,
-            6.0,
-            Color::rgba(0, 0, 0, 160),
-        )?;
-        ctx.restore()
-    }
-
-    fn nested_clips(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.clear(Color::rgb(20, 30, 40))?;
-        ctx.save()?;
-        ctx.clip_path(&poly(&[(0.0, 0.0), (96.0, 0.0), (48.0, 96.0)], true))?;
-        ctx.save()?;
-        ctx.clip_path(&poly(
-            &[(20.0, 20.0), (80.0, 20.0), (80.0, 70.0), (20.0, 70.0)],
-            true,
-        ))?;
-        ctx.set_blend_mode(BlendMode::Multiply)?;
-        ctx.draw_rect(
-            Rect::new(0.0, 0.0, 96.0, 96.0),
-            &fill(Color::rgb(180, 220, 255)),
-        )?;
-        ctx.restore()?;
-        ctx.draw_circle(
-            Point::new(48.0, 48.0),
-            40.0,
-            &fill(Color::rgba(255, 0, 0, 128)),
-        )?;
-        ctx.restore()
-    }
-
-    fn item_outside_clip(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.clear(Color::rgb(20, 30, 40))?;
-        ctx.save()?;
-        ctx.clip_path(&poly(&[(0.0, 0.0), (6.0, 0.0), (0.0, 6.0)], true))?;
-        ctx.draw_rect(
-            Rect::new(50.0, 50.0, 20.0, 20.0),
-            &fill(Color::rgb(255, 0, 0)),
-        )?;
-        ctx.draw_round_rect(
-            Rect::new(40.0, 60.0, 30.0, 30.0),
-            10.0,
-            &stroke(Color::rgb(0, 255, 0), 5.0),
-        )?;
-        ctx.restore()
-    }
-
-    fn clip_rect_and_path(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-        ctx.clear(Color::rgb(20, 30, 40))?;
-        ctx.save()?;
-        ctx.clip_rect(Rect::new(5.5, 10.25, 60.0, 70.0))?;
-        ctx.clip_path(&poly(&ROUNDED, true))?;
-        ctx.set_blend_mode(BlendMode::Multiply)?;
-        ctx.draw_path(
-            &poly(
-                &[(4.0, 80.0), (30.0, 4.0), (56.0, 80.0), (92.0, 4.0)],
-                false,
-            ),
-            &stroke(Color::rgb(230, 180, 60), 9.0),
-        )?;
-        ctx.draw_rect(
-            Rect::new(-5.0, -5.0, 40.0, 120.0),
-            &fill(Color::rgba(90, 200, 255, 150)),
-        )?;
-        ctx.restore()
-    }
-
-    const SCENES: [Scene; 6] = [
-        rounded_rect_partly_outside,
-        stroke_items,
-        two_items_share_clip,
-        nested_clips,
-        item_outside_clip,
-        clip_rect_and_path,
-    ];
-
-    /// FNV-1a over the little-endian bytes of every pixel.
-    fn frame(threads: usize, band_min: usize, scene: Scene) -> Vec<u32> {
-        let (w, h) = (96, 96);
-        let mut r = CpuRasterizer::new(w, h);
-        r.init(
-            Surface::Cpu,
-            SurfaceInfo {
-                width: w,
-                height: h,
-                scale_factor: 1.0,
-                pixels: None,
-            },
-        )
-        .expect("init");
-        r.set_threads(Some(threads));
-        r.band_min = band_min;
-        let mut ctx = r.begin_frame().expect("frame");
-        scene(&mut *ctx).expect("scene");
-        drop(ctx);
-        r.end_frame().expect("end");
-        r.frame_buffer.clone()
-    }
-
-    #[test]
-    fn clipped_scenes_match_on_any_number_of_bands() {
-        for (i, scene) in SCENES.into_iter().enumerate() {
-            let one = frame(1, 1, scene);
-            for threads in [2, 3] {
+                let (_, _, w, h) = r.get_buffer();
+                let column: Vec<u32> = (0..h)
+                    .map(|y| pixel::pixel_at(r.pixels(), w, w / 2, y))
+                    .collect();
+                let lit = column.iter().filter(|&&p| p & 0xFF > 0x80).count();
+                let want = 4.0 * scale;
+                #[allow(clippy::cast_precision_loss)]
+                let got = lit as f32;
                 assert!(
-                    frame(threads, 1, scene) == one,
-                    "scene {i}, {threads} bands"
+                    (got - want).abs() <= 1.0,
+                    "a 4px line is {want} device pixels at {scale}, got {got}"
                 );
             }
         }
-    }
-}
 
-#[cfg(test)]
-mod size_tests {
-    use super::*;
+        #[test]
+        fn snapped_borders_have_no_soft_edges() {
+            let white = Color::rgb(255, 255, 255);
+            for scale in [1.25f32, 1.5, 1.75] {
+                for snap in [false, true] {
+                    let r = frame_at(scale, |ctx| {
+                        ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+                        ctx.set_pixel_snap(snap).unwrap();
+                        let line = Paint::new()
+                            .color(white)
+                            .style(PaintStyle::Stroke)
+                            .stroke_width(1.0);
+                        ctx.draw_line(0.0, 10.3, 40.0, 10.3, &line).unwrap();
+                        ctx.draw_rect(Rect::new(5.2, 15.1, 20.0, 12.0), &line)
+                            .unwrap();
+                        let hair = Paint::new().color(white);
+                        ctx.draw_rect(Rect::new(0.0, 33.3, 40.0, 0.4), &hair)
+                            .unwrap();
+                    });
+                    let (_, _, w, h) = r.get_buffer();
+                    let column: Vec<u32> = (0..h)
+                        .map(|y| {
+                            pixel::pixel_at(r.pixels(), w, f32_to_u32_clamped(2.5 * scale), y)
+                                & 0xFF
+                        })
+                        .collect();
+                    let soft = column.iter().filter(|&&v| v > 8 && v < 247).count();
+                    let lit = column.iter().filter(|&&v| v >= 247).count();
+                    if snap {
+                        let rule = f32_to_u32_clamped(round(scale)) as usize;
+                        assert_eq!(soft, 0, "soft rows at {scale}: {column:?}");
+                        assert_eq!(
+                            lit,
+                            rule + 1,
+                            "the rule and the hairline at {scale}: {column:?}"
+                        );
+                    }
+                    if snap {
+                        let border = f32_to_u32_clamped(round(scale)) as usize;
+                        let row = f32_to_u32_clamped(20.0 * scale);
+                        let line: Vec<u32> = (0..w)
+                            .map(|x| pixel::pixel_at(r.pixels(), w, x, row) & 0xFF)
+                            .collect();
+                        let soft = line.iter().filter(|&&v| v > 8 && v < 247).count();
+                        assert_eq!(soft, 0, "{line:?}");
+                        let lit = line.iter().filter(|&&v| v >= 247).count();
+                        assert_eq!(lit, 2 * border, "{line:?}");
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn image_dest_rects_land_on_their_physical_pixels() {
+            let green = Color::rgb(0, 255, 0);
+            let image = Image::new(4, 4, [0, 255, 0, 255].repeat(16));
+            for scale in [1.25f32, 1.5, 2.0] {
+                for zoomed in [false, true] {
+                    let r = frame_at(scale, |ctx| {
+                        ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+                        ctx.set_sampling(Sampling::Nearest).unwrap();
+                        if zoomed {
+                            ctx.save().unwrap();
+                            ctx.transform(
+                                Transform::scale(5.0, 5.0)
+                                    .multiply(Transform::translate(10.0, 10.0)),
+                            )
+                            .unwrap();
+                            ctx.draw_image_rect(&image, Rect::new(0.0, 0.0, 4.0, 4.0))
+                                .unwrap();
+                            ctx.restore().unwrap();
+                        } else {
+                            ctx.draw_image_rect(&image, Rect::new(10.0, 10.0, 20.0, 20.0))
+                                .unwrap();
+                        }
+                    });
+                    let (_, _, w, _) = r.get_buffer();
+                    let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
+                    let px = |x: f32, y: f32| pixel::pixel_at(r.pixels(), w, at(x), at(y));
+                    let case = format!("at {scale}, zoomed {zoomed}");
+                    assert_eq!(px(10.5, 10.5), pixel::color_to_u32(green), "inside {case}");
+                    assert_eq!(
+                        px(29.5, 29.5),
+                        pixel::color_to_u32(green),
+                        "far corner {case}"
+                    );
+                    assert_ne!(px(9.0, 9.0), pixel::color_to_u32(green), "outside {case}");
+                    assert_ne!(px(31.0, 31.0), pixel::color_to_u32(green), "past it {case}");
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod frames {
+        use super::*;
+        use crate::renderer::Renderer;
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::paint::Paint;
+
+        #[cfg(feature = "std")] // times read zero without a clock
+        #[test]
+        fn counted_frame_reports_hidden_rect_and_rect_time() {
+            use crate::cpu::CommandKind;
+            use crate::renderer::FrameOutcome;
+            use core::time::Duration;
+
+            let mut r = CpuRasterizer::new(256, 256);
+            r.set_counting(true);
+            let paint = Paint::new();
+            let mut ctx = r.begin_frame().unwrap();
+            ctx.draw_rect(Rect::new(0.0, 0.0, 100.0, 100.0), &paint)
+                .unwrap();
+            ctx.draw_rect(Rect::new(0.0, 0.0, 200.0, 200.0), &paint)
+                .unwrap();
+            ctx.draw_rect(Rect::new(128.0, 128.0, 100.0, 100.0), &paint)
+                .unwrap();
+            drop(ctx);
+
+            assert_eq!(r.end_frame().unwrap(), FrameOutcome::Presented);
+            let c = *r.frame_counters().expect("counters");
+            assert_eq!((c.items, c.drawn, c.hidden, c.skipped_clean), (3, 2, 1, 0));
+            let rects = c.kinds[CommandKind::Rect as usize];
+            assert_eq!(rects.count, 2);
+            assert!(rects.time > Duration::ZERO);
+            assert!(c.total > Duration::ZERO);
+        }
+
+        #[test]
+        fn counters_are_none_while_counting_is_off() {
+            let mut r = CpuRasterizer::new(32, 32);
+            let paint = Paint::new();
+            let mut ctx = r.begin_frame().unwrap();
+            ctx.draw_rect(Rect::new(0.0, 0.0, 8.0, 8.0), &paint)
+                .unwrap();
+            drop(ctx);
+            r.end_frame().unwrap();
+            assert!(r.frame_counters().is_none());
+
+            r.set_counting(true);
+            r.set_counting(false);
+            assert!(r.frame_counters().is_none());
+        }
+    }
+
+    #[cfg(test)]
+    mod band {
+        use super::*;
+        use aurea_raster::clip::ClipBox;
+
+        use crate::renderer::{DrawingContext, Renderer};
+        use crate::surface::{Surface, SurfaceInfo};
+        use crate::types::{Image, Sampling};
+        use aurea_foundation::AureaResult;
+        use aurea_raster::geometry::path::FillRule;
+        use aurea_raster::geometry::path::Path;
+        use aurea_raster::geometry::path::PathCommand;
+        use aurea_raster::geometry::point::Point;
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::paint::BlendMode;
+        use aurea_raster::paint::Paint;
+        use aurea_raster::paint::PaintStyle;
+        use aurea_raster::paint::color::Color;
+        use aurea_raster::paint::gradient::GradientStop;
+        use aurea_raster::paint::gradient::LinearGradient;
+        use aurea_raster::paint::gradient::RadialGradient;
+
+        fn path(points: &[(f32, f32)], rule: FillRule) -> Path {
+            let mut path = Path::new();
+            path.fill_rule = rule;
+            for (i, &(x, y)) in points.iter().enumerate() {
+                let p = Point::new(x, y);
+                path.commands.push(if i == 0 {
+                    PathCommand::MoveTo(p)
+                } else {
+                    PathCommand::LineTo(p)
+                });
+            }
+            path.commands.push(PathCommand::Close);
+            path
+        }
+
+        /// One of every kind of draw, over row edges a band may split.
+        fn scene(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            let stops = vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: Color::rgba(255, 0, 0, 255),
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Color::rgba(0, 0, 255, 120),
+                },
+            ];
+            let mut pixels = Vec::new();
+            for y in 0..16u8 {
+                for x in 0..16u8 {
+                    let a = if (x + y) % 3 == 0 { 120 } else { 255 };
+                    pixels.extend_from_slice(&[x * 16, y * 16, 90, a]);
+                }
+            }
+            let image = Image::new(16, 16, pixels);
+            ctx.clear(Color::rgb(20, 24, 30))?;
+            ctx.draw_rect(
+                Rect::new(3.3, 2.7, 150.4, 40.6),
+                &Paint::new().color(Color::rgba(200, 120, 40, 180)),
+            )?;
+            ctx.draw_round_rect(
+                Rect::new(20.5, 30.25, 90.0, 70.0),
+                14.0,
+                &Paint::new().color(Color::rgb(40, 160, 90)),
+            )?;
+            ctx.draw_shadow(
+                Rect::new(110.0, 20.0, 60.0, 50.0),
+                8.0,
+                12.0,
+                Color::rgba(0, 0, 0, 160),
+            )?;
+            ctx.draw_circle(
+                Point::new(60.0, 120.0),
+                33.3,
+                &Paint::new().color(Color::rgba(250, 250, 0, 200)),
+            )?;
+            let ring = Paint::new()
+                .color(Color::rgb(255, 255, 255))
+                .style(PaintStyle::Stroke)
+                .stroke_width(3.5);
+            ctx.draw_circle(Point::new(140.0, 130.0), 28.0, &ring)?;
+            let star = path(
+                &[
+                    (100.0, 60.0),
+                    (130.0, 150.0),
+                    (60.0, 95.0),
+                    (140.0, 95.0),
+                    (70.0, 150.0),
+                ],
+                FillRule::EvenOdd,
+            );
+            ctx.draw_path(&star, &Paint::new().color(Color::rgba(90, 200, 255, 210)))?;
+            let dashed = Paint::new()
+                .color(Color::rgb(255, 80, 80))
+                .style(PaintStyle::Stroke)
+                .stroke_width(2.5)
+                .dash(&[6.0, 4.0], 1.5);
+            ctx.draw_path(&star, &dashed)?;
+            ctx.fill_linear_gradient(
+                &LinearGradient {
+                    start: Point::new(0.0, 150.0),
+                    end: Point::new(180.0, 190.0),
+                    stops: stops.clone(),
+                },
+                Rect::new(0.0, 150.0, 180.0, 40.0),
+            )?;
+            ctx.fill_radial_gradient(
+                &RadialGradient {
+                    center: Point::new(160.0, 60.0),
+                    radius: 40.0,
+                    stops,
+                },
+                Rect::new(120.0, 20.0, 80.0, 80.0),
+            )?;
+            ctx.draw_image_rect(&image, Rect::new(5.0, 60.0, 50.0, 70.0))?;
+            ctx.set_sampling(Sampling::Smooth)?;
+            ctx.draw_image_rect(&image, Rect::new(150.0, 150.0, 9.0, 11.0))?;
+            ctx.set_sampling(Sampling::Nearest)?;
+            ctx.draw_image_region(
+                &image,
+                Rect::new(2.0, 2.0, 8.0, 8.0),
+                Rect::new(170.0, 100.0, 27.0, 33.0),
+            )?;
+            ctx.draw_text(
+                "Bands 한글 ok",
+                Point::new(12.0, 60.0),
+                &Paint::new().color(Color::rgb(240, 240, 240)),
+            )?;
+            ctx.save()?;
+            ctx.clip_path(&path(
+                &[(10.3, 10.7), (190.6, 30.1), (150.2, 190.9), (20.4, 170.35)],
+                FillRule::NonZero,
+            ))?;
+            ctx.set_alpha(0.6)?;
+            ctx.set_blend_mode(BlendMode::Multiply)?;
+            ctx.draw_rect(
+                Rect::new(0.0, 80.0, 200.0, 37.0),
+                &Paint::new().color(Color::rgb(30, 220, 200)),
+            )?;
+            ctx.restore()?;
+            ctx.save()?;
+            ctx.clip_rect(Rect::new(40.5, 40.5, 50.0, 113.0))?;
+            ctx.rotate(0.3)?;
+            ctx.draw_rect(
+                Rect::new(40.0, 20.0, 90.0, 20.0),
+                &Paint::new().color(Color::rgb(255, 0, 255)),
+            )?;
+            ctx.draw_image_rect(&image, Rect::new(60.0, 40.0, 40.0, 40.0))?;
+            ctx.restore()
+        }
+
+        fn drawn(threads: usize, band_min: usize, (scale, side): (f32, u32)) -> Vec<u32> {
+            let (w, h) = (side, side);
+            let mut r = CpuRasterizer::new(w, h);
+            r.init(
+                Surface::Cpu,
+                SurfaceInfo {
+                    width: w,
+                    height: h,
+                    scale_factor: scale,
+                    pixels: None,
+                },
+            )
+            .expect("init");
+            r.set_threads(Some(threads));
+            r.band_min = band_min;
+            let mut ctx = r.begin_frame().expect("frame");
+            scene(&mut *ctx).expect("scene");
+            drop(ctx);
+            r.end_frame().expect("end");
+            r.frame_buffer.clone()
+        }
+
+        #[test]
+        fn bands_draw_the_same_pixels_as_one_thread() {
+            for scale in [(1.0, 200), (1.5, 300), (2.0, 400)] {
+                let one = drawn(1, 1, scale);
+                for threads in [2, 3, 7] {
+                    let banded = drawn(threads, 1, scale);
+                    let differ = one.iter().zip(&banded).filter(|(a, b)| a != b).count();
+                    assert_eq!(differ, 0, "{threads} bands at {}x", scale.0);
+                }
+            }
+        }
+
+        #[test]
+        fn small_damage_stays_on_one_thread() {
+            let mut r = CpuRasterizer::new(100, 100);
+            r.set_threads(Some(8));
+            let small = ClipBox::surface(100, 100);
+            assert_eq!(r.band_count(small), 1, "10k pixels");
+            r.band_min = 1;
+            assert_eq!(r.band_count(small), 8);
+            r.set_counting(true);
+            assert_eq!(r.band_count(small), 1, "counters time items on one thread");
+        }
+    }
+
+    #[cfg(test)]
+    mod offscreen {
+        use super::*;
+
+        use crate::renderer::DrawingContext;
+        use aurea_foundation::AureaResult;
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::paint::Paint;
+        use aurea_raster::paint::color::Color;
+
+        fn draw_rects(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 2.0, 1.0),
+                &Paint::new().color(Color::rgb(255, 0, 0)),
+            )?;
+            ctx.draw_rect(
+                Rect::new(2.0, 1.0, 2.0, 2.0),
+                &Paint::new().color(Color::rgba(0, 0, 255, 128)),
+            )
+        }
+
+        fn pixel(p: &RgbaPixels, x: u32, y: u32) -> [u8; 4] {
+            let i = ((y * p.width + x) * 4) as usize;
+            [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3]]
+        }
+
+        #[test]
+        fn offscreen_at_scale_one_is_logical_size() {
+            let p = CpuRasterizer::draw_offscreen(4, 3, 1.0, draw_rects).expect("draw");
+            assert_eq!((p.width, p.height), (4, 3));
+            assert_eq!(p.rgba.len(), 4 * 3 * 4);
+            assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
+            assert_eq!(pixel(&p, 2, 1), [0, 0, 255, 128]);
+            assert_eq!(pixel(&p, 3, 0), [0, 0, 0, 0]);
+            assert_eq!(pixel(&p, 0, 2), [0, 0, 0, 0]);
+        }
+
+        #[test]
+        fn offscreen_at_scale_two_doubles_physical_size() {
+            let p = CpuRasterizer::draw_offscreen(4, 3, 2.0, draw_rects).expect("draw");
+            assert_eq!((p.width, p.height), (8, 6));
+            assert_eq!(p.rgba.len(), 8 * 6 * 4);
+            assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
+            assert_eq!(pixel(&p, 3, 1), [255, 0, 0, 255]);
+            assert_eq!(pixel(&p, 4, 2), [0, 0, 255, 128]);
+            assert_eq!(pixel(&p, 7, 5), [0, 0, 255, 128]);
+            assert_eq!(pixel(&p, 7, 0), [0, 0, 0, 0]);
+        }
+    }
+
+    #[cfg(test)]
+    mod clip {
+        use super::*;
+
+        use crate::renderer::{DrawingContext, Renderer};
+        use crate::surface::{Surface, SurfaceInfo};
+        use aurea_foundation::AureaResult;
+        use aurea_raster::geometry::path::FillRule;
+        use aurea_raster::geometry::path::Path;
+        use aurea_raster::geometry::path::PathCommand;
+        use aurea_raster::geometry::point::Point;
+        use aurea_raster::geometry::rect::Rect;
+        use aurea_raster::paint::BlendMode;
+        use aurea_raster::paint::Paint;
+        use aurea_raster::paint::PaintStyle;
+        use aurea_raster::paint::color::Color;
+
+        type Scene = fn(&mut dyn DrawingContext) -> AureaResult<()>;
+
+        fn poly(points: &[(f32, f32)], closed: bool) -> Path {
+            let mut path = Path::new();
+            path.fill_rule = FillRule::NonZero;
+            for (i, &(x, y)) in points.iter().enumerate() {
+                let p = Point::new(x, y);
+                path.commands.push(if i == 0 {
+                    PathCommand::MoveTo(p)
+                } else {
+                    PathCommand::LineTo(p)
+                });
+            }
+            if closed {
+                path.commands.push(PathCommand::Close);
+            }
+            path
+        }
+
+        fn fill(color: Color) -> Paint {
+            Paint::new().color(color)
+        }
+
+        fn stroke(color: Color, width: f32) -> Paint {
+            Paint::new()
+                .color(color)
+                .style(PaintStyle::Stroke)
+                .stroke_width(width)
+        }
+
+        const ROUNDED: [(f32, f32); 8] = [
+            (16.0, 8.0),
+            (80.0, 8.0),
+            (88.0, 16.0),
+            (88.0, 80.0),
+            (80.0, 88.0),
+            (16.0, 88.0),
+            (8.0, 80.0),
+            (8.0, 16.0),
+        ];
+
+        fn rounded_rect_partly_outside(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(20, 30, 40))?;
+            ctx.save()?;
+            ctx.clip_path(&poly(&ROUNDED, true))?;
+            ctx.set_alpha(0.7)?;
+            ctx.draw_rect(
+                Rect::new(-10.0, 20.0, 80.0, 30.0),
+                &fill(Color::rgba(200, 40, 40, 200)),
+            )?;
+            ctx.restore()
+        }
+
+        fn stroke_items(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(20, 30, 40))?;
+            ctx.save()?;
+            ctx.clip_path(&poly(&[(10.0, 90.0), (48.0, 6.0), (86.0, 90.0)], true))?;
+            ctx.draw_round_rect(
+                Rect::new(20.0, 30.0, 50.0, 40.0),
+                8.0,
+                &stroke(Color::rgb(10, 200, 120), 6.0),
+            )?;
+            ctx.draw_path(
+                &poly(
+                    &[(0.0, 50.0), (30.0, 20.0), (60.0, 70.0), (96.0, 30.0)],
+                    false,
+                ),
+                &stroke(Color::rgba(255, 255, 255, 180), 4.5),
+            )?;
+            ctx.restore()
+        }
+
+        fn two_items_share_clip(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(20, 30, 40))?;
+            ctx.save()?;
+            ctx.clip_path(&poly(
+                &[(48.0, 4.0), (92.0, 48.0), (48.0, 92.0), (4.0, 48.0)],
+                true,
+            ))?;
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 96.0, 50.0),
+                &fill(Color::rgba(255, 200, 0, 180)),
+            )?;
+            ctx.draw_circle(Point::new(60.0, 60.0), 30.0, &fill(Color::rgb(0, 120, 255)))?;
+            ctx.draw_shadow(
+                Rect::new(30.0, 30.0, 30.0, 30.0),
+                4.0,
+                6.0,
+                Color::rgba(0, 0, 0, 160),
+            )?;
+            ctx.restore()
+        }
+
+        fn nested_clips(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(20, 30, 40))?;
+            ctx.save()?;
+            ctx.clip_path(&poly(&[(0.0, 0.0), (96.0, 0.0), (48.0, 96.0)], true))?;
+            ctx.save()?;
+            ctx.clip_path(&poly(
+                &[(20.0, 20.0), (80.0, 20.0), (80.0, 70.0), (20.0, 70.0)],
+                true,
+            ))?;
+            ctx.set_blend_mode(BlendMode::Multiply)?;
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 96.0, 96.0),
+                &fill(Color::rgb(180, 220, 255)),
+            )?;
+            ctx.restore()?;
+            ctx.draw_circle(
+                Point::new(48.0, 48.0),
+                40.0,
+                &fill(Color::rgba(255, 0, 0, 128)),
+            )?;
+            ctx.restore()
+        }
+
+        fn item_outside_clip(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(20, 30, 40))?;
+            ctx.save()?;
+            ctx.clip_path(&poly(&[(0.0, 0.0), (6.0, 0.0), (0.0, 6.0)], true))?;
+            ctx.draw_rect(
+                Rect::new(50.0, 50.0, 20.0, 20.0),
+                &fill(Color::rgb(255, 0, 0)),
+            )?;
+            ctx.draw_round_rect(
+                Rect::new(40.0, 60.0, 30.0, 30.0),
+                10.0,
+                &stroke(Color::rgb(0, 255, 0), 5.0),
+            )?;
+            ctx.restore()
+        }
+
+        fn clip_rect_and_path(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(20, 30, 40))?;
+            ctx.save()?;
+            ctx.clip_rect(Rect::new(5.5, 10.25, 60.0, 70.0))?;
+            ctx.clip_path(&poly(&ROUNDED, true))?;
+            ctx.set_blend_mode(BlendMode::Multiply)?;
+            ctx.draw_path(
+                &poly(
+                    &[(4.0, 80.0), (30.0, 4.0), (56.0, 80.0), (92.0, 4.0)],
+                    false,
+                ),
+                &stroke(Color::rgb(230, 180, 60), 9.0),
+            )?;
+            ctx.draw_rect(
+                Rect::new(-5.0, -5.0, 40.0, 120.0),
+                &fill(Color::rgba(90, 200, 255, 150)),
+            )?;
+            ctx.restore()
+        }
+
+        const SCENES: [Scene; 6] = [
+            rounded_rect_partly_outside,
+            stroke_items,
+            two_items_share_clip,
+            nested_clips,
+            item_outside_clip,
+            clip_rect_and_path,
+        ];
+
+        /// FNV-1a over the little-endian bytes of every pixel.
+        fn frame(threads: usize, band_min: usize, scene: Scene) -> Vec<u32> {
+            let (w, h) = (96, 96);
+            let mut r = CpuRasterizer::new(w, h);
+            r.init(
+                Surface::Cpu,
+                SurfaceInfo {
+                    width: w,
+                    height: h,
+                    scale_factor: 1.0,
+                    pixels: None,
+                },
+            )
+            .expect("init");
+            r.set_threads(Some(threads));
+            r.band_min = band_min;
+            let mut ctx = r.begin_frame().expect("frame");
+            scene(&mut *ctx).expect("scene");
+            drop(ctx);
+            r.end_frame().expect("end");
+            r.frame_buffer.clone()
+        }
+
+        #[test]
+        fn clipped_scenes_match_on_any_number_of_bands() {
+            for (i, scene) in SCENES.into_iter().enumerate() {
+                let one = frame(1, 1, scene);
+                for threads in [2, 3] {
+                    assert!(
+                        frame(threads, 1, scene) == one,
+                        "scene {i}, {threads} bands"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_frame_past_u32_pixels_is_not_allocated_up_front() {
         let r = CpuRasterizer::new(65_536, 65_536);
         assert!(r.frame_buffer.is_empty());
     }
-}
 
-#[cfg(test)]
-mod tests {
-    //! Pixel tests for the CPU renderer as a whole: transforms, scale, damage and hit tests.
+    #[cfg(test)]
+    mod whole {
+        //! Pixel tests for the CPU renderer as a whole: transforms, scale, damage and hit tests.
 
-    use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render, render_scaled};
-    use crate::{
-        Color, CpuRasterizer, DrawingContext, Image, Paint, Path, PathCommand, Point, Rect,
-        Renderer, Sampling, Surface, SurfaceInfo, Transform,
-    };
-    use alloc::sync::Arc;
-    use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
-    use core::sync::atomic::{AtomicUsize, Ordering};
+        use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render, render_scaled};
+        use crate::{
+            Color, CpuRasterizer, DrawingContext, Image, Paint, Path, PathCommand, Point, Rect,
+            Renderer, Sampling, Surface, SurfaceInfo, Transform,
+        };
+        use alloc::sync::Arc;
+        use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+        use core::sync::atomic::{AtomicUsize, Ordering};
 
-    #[test]
-    fn changing_image_orientation_repaints_equal_bounds() {
-        let image = Image::new(
-            2,
-            2,
-            vec![
-                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
-            ],
-        );
-        let mut renderer = CpuRasterizer::new(W, H);
-        for (angle, translation, expected) in [
-            (FRAC_PI_2, (4.0, 2.0), 0xffff0000),
-            (-FRAC_PI_2, (2.0, 4.0), 0xffffffff),
-        ] {
-            {
-                let mut ctx = renderer.begin_frame().unwrap();
-                ctx.set_sampling(Sampling::Nearest).unwrap();
-                ctx.transform(
-                    Transform::rotate(angle)
-                        .multiply(Transform::translate(translation.0, translation.1)),
+        #[test]
+        fn changing_image_orientation_repaints_equal_bounds() {
+            let image = Image::new(
+                2,
+                2,
+                vec![
+                    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                ],
+            );
+            let mut renderer = CpuRasterizer::new(W, H);
+            for (angle, translation, expected) in [
+                (FRAC_PI_2, (4.0, 2.0), 0xffff0000),
+                (-FRAC_PI_2, (2.0, 4.0), 0xffffffff),
+            ] {
+                {
+                    let mut ctx = renderer.begin_frame().unwrap();
+                    ctx.set_sampling(Sampling::Nearest).unwrap();
+                    ctx.transform(
+                        Transform::rotate(angle)
+                            .multiply(Transform::translate(translation.0, translation.1)),
+                    )
+                    .unwrap();
+                    ctx.draw_image(&image, Point::new(0.0, 0.0)).unwrap();
+                }
+                renderer.end_frame().unwrap();
+                assert_eq!(
+                    renderer.pixels()[2 * W as usize + 3],
+                    expected,
+                    "orientation must affect the cache key"
+                );
+            }
+        }
+
+        #[test]
+        fn a_line_drawn_with_a_fill_paint_redraws_the_same_in_part() {
+            // Style stays at fill on purpose. A line strokes either way.
+            let (w, h) = (480_u32, 300_u32);
+            let scene = |ctx: &mut dyn DrawingContext, moved: f32| {
+                ctx.clear(Color::rgb(10, 10, 14)).unwrap();
+                let paint = Paint::new()
+                    .color(Color::rgb(90, 90, 110))
+                    .stroke_width(1.0);
+                for i in 0..24 {
+                    let i = i as f32;
+                    ctx.draw_line(-300.0 + 40.0 * i, 600.0, 200.0 + 9.0 * i, -20.0, &paint)
+                        .unwrap();
+                    ctx.draw_line(-500.0, 40.0 + 11.0 * i, 900.0, 25.0 + 13.0 * i, &paint)
+                        .unwrap();
+                }
+                ctx.draw_rect(
+                    Rect::new(320.0 + moved, 120.0, 12.0, 12.0),
+                    &Paint::new().color(Color::rgb(250, 160, 40)),
                 )
                 .unwrap();
-                ctx.draw_image(&image, Point::new(0.0, 0.0)).unwrap();
+            };
+            let frame = |r: &mut CpuRasterizer, moved: f32| {
+                {
+                    let mut ctx = r.begin_frame().expect("begin_frame");
+                    scene(ctx.as_mut(), moved);
+                }
+                r.end_frame().expect("end_frame");
+            };
+            let mut partial = CpuRasterizer::new(w, h);
+            for step in 0..10 {
+                frame(&mut partial, step as f32);
             }
-            renderer.end_frame().unwrap();
+            let mut full = CpuRasterizer::new(w, h);
+            frame(&mut full, 9.0);
+            let wrong = partial
+                .pixels()
+                .iter()
+                .zip(full.pixels())
+                .filter(|(a, b)| {
+                    let (one, two) = (a.to_be_bytes(), b.to_be_bytes());
+                    one.iter().zip(two).any(|(x, y)| x.abs_diff(y) > 2)
+                })
+                .count();
+            assert_eq!(wrong, 0);
+            let background = full.pixels()[0];
+            let lit = full.pixels().iter().filter(|p| **p != background).count();
+            assert!(lit > 1000, "the lines are drawn, {lit} pixels");
+        }
+
+        #[test]
+        fn scale_factor_maps_logical_geometry_to_physical_pixels() {
+            let buf = render_scaled(2.0, |ctx| {
+                ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 4, 4, opaque(RED));
+            assert_px(&buf, 11, 11, opaque(RED));
+            assert_px(&buf, 3, 4, 0);
+            assert_px(&buf, 12, 4, 0);
+        }
+
+        #[test]
+        fn translate_moves_drawn_pixels() {
+            let buf = render(|ctx| {
+                ctx.translate(8.0, 4.0).expect("translate");
+                ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 8, 4, opaque(RED));
+            assert_px(&buf, 11, 7, opaque(RED));
+            assert_px(&buf, 0, 0, 0);
+        }
+
+        #[test]
+        fn translate_composes_with_the_scale_factor() {
+            let buf = render_scaled(2.0, |ctx| {
+                ctx.translate(4.0, 2.0).expect("translate");
+                ctx.draw_rect(Rect::new(0.0, 0.0, 2.0, 2.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 8, 4, opaque(RED));
+            assert_px(&buf, 11, 7, opaque(RED));
+            assert_px(&buf, 7, 4, 0);
+        }
+
+        #[test]
+        fn scale_transform_grows_drawn_geometry() {
+            let buf = render(|ctx| {
+                ctx.scale(2.0, 2.0).expect("scale");
+                ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 4, 4, opaque(RED));
+            assert_px(&buf, 11, 11, opaque(RED));
+            assert_px(&buf, 3, 3, 0);
+            assert_px(&buf, 12, 12, 0);
+        }
+
+        #[test]
+        fn transform_moves_paths_and_circles_too() {
+            let circle = render(|ctx| {
+                ctx.translate(8.0, 8.0).expect("translate");
+                ctx.draw_circle(Point::new(0.0, 0.0), 4.0, &fill(RED))
+                    .expect("draw_circle");
+            });
+            assert_px(&circle, 8, 8, opaque(RED));
             assert_eq!(
-                renderer.pixels()[2 * W as usize + 3],
-                expected,
-                "orientation must affect the cache key"
+                px(&circle, 0, 0) >> 24,
+                0,
+                "origin should be clear{}",
+                dump(&circle)
             );
         }
-    }
 
-    #[test]
-    fn a_line_drawn_with_a_fill_paint_redraws_the_same_in_part() {
-        // Style stays at fill on purpose. A line strokes either way.
-        let (w, h) = (480_u32, 300_u32);
-        let scene = |ctx: &mut dyn DrawingContext, moved: f32| {
-            ctx.clear(Color::rgb(10, 10, 14)).unwrap();
-            let paint = Paint::new()
-                .color(Color::rgb(90, 90, 110))
-                .stroke_width(1.0);
-            for i in 0..24 {
-                let i = i as f32;
-                ctx.draw_line(-300.0 + 40.0 * i, 600.0, 200.0 + 9.0 * i, -20.0, &paint)
-                    .unwrap();
-                ctx.draw_line(-500.0, 40.0 + 11.0 * i, 900.0, 25.0 + 13.0 * i, &paint)
-                    .unwrap();
-            }
-            ctx.draw_rect(
-                Rect::new(320.0 + moved, 120.0, 12.0, 12.0),
-                &Paint::new().color(Color::rgb(250, 160, 40)),
-            )
-            .unwrap();
-        };
-        let frame = |r: &mut CpuRasterizer, moved: f32| {
+        #[test]
+        fn restore_undoes_a_transform() {
+            let buf = render(|ctx| {
+                ctx.save().expect("save");
+                ctx.translate(16.0, 16.0).expect("translate");
+                ctx.restore().expect("restore");
+                ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 0, 0, opaque(RED));
+            assert_px(&buf, 16, 16, 0);
+        }
+
+        #[test]
+        fn a_rotated_rect_is_no_longer_upright() {
+            let buf = render(|ctx| {
+                ctx.translate(16.0, 16.0).expect("translate");
+                ctx.rotate(FRAC_PI_4).expect("rotate");
+                ctx.draw_rect(Rect::new(-6.0, -6.0, 12.0, 12.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 16, 16, opaque(RED));
+            assert_eq!(
+                px(&buf, 10, 10) >> 24,
+                0,
+                "the upright square's corner should now be empty{}",
+                dump(&buf)
+            );
+        }
+
+        #[test]
+        fn transforms_compose_innermost_first() {
+            let buf = render(|ctx| {
+                ctx.translate(8.0, 8.0).expect("translate");
+                ctx.scale(2.0, 2.0).expect("scale");
+                ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
+                    .expect("draw_rect");
+            });
+
+            assert_px(&buf, 8, 8, opaque(RED));
+            assert_px(&buf, 15, 15, opaque(RED));
+            assert_px(&buf, 7, 7, 0);
+            assert_px(&buf, 16, 16, 0);
+        }
+
+        #[test]
+        fn paths_are_recorded_in_physical_pixels() {
+            let mut path = Path::new();
+            path.commands
+                .push(PathCommand::MoveTo(Point::new(2.0, 2.0)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(6.0, 2.0)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(6.0, 6.0)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(2.0, 6.0)));
+            path.commands.push(PathCommand::Close);
+
+            let buf = render_scaled(2.0, |ctx| {
+                ctx.draw_path(&path, &fill(RED)).expect("draw_path");
+            });
+
+            assert_px(&buf, 8, 8, opaque(RED));
+            assert_eq!(
+                px(&buf, 2, 2) >> 24,
+                0,
+                "logical coords should be empty{}",
+                dump(&buf)
+            );
+        }
+
+        #[test]
+        fn interactive_paths_hit_test_in_the_same_space_as_the_click() {
+            use crate::cpu::RecordingContext;
+            use crate::{DisplayList, InteractionRegistry, InteractiveId};
+            use aurea_foundation::AureaResult;
+
+            let mut path = Path::new();
+            path.commands
+                .push(PathCommand::MoveTo(Point::new(10.0, 10.0)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(20.0, 10.0)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(20.0, 20.0)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(10.0, 20.0)));
+            path.commands.push(PathCommand::Close);
+
+            let mut list = DisplayList::new();
             {
-                let mut ctx = r.begin_frame().expect("begin_frame");
-                scene(ctx.as_mut(), moved);
+                let mut ctx = RecordingContext::new(&mut list, 64, 64);
+                ctx.set_scale_factor(2.0);
+                ctx.set_interactive_id(Some(InteractiveId(7)));
+                ctx.draw_path(&path, &fill(RED)).expect("draw_path");
             }
-            r.end_frame().expect("end_frame");
-        };
-        let mut partial = CpuRasterizer::new(w, h);
-        for step in 0..10 {
-            frame(&mut partial, step as f32);
-        }
-        let mut full = CpuRasterizer::new(w, h);
-        frame(&mut full, 9.0);
-        let wrong = partial
-            .pixels()
-            .iter()
-            .zip(full.pixels())
-            .filter(|(a, b)| {
-                let (one, two) = (a.to_be_bytes(), b.to_be_bytes());
-                one.iter().zip(two).any(|(x, y)| x.abs_diff(y) > 2)
-            })
-            .count();
-        assert_eq!(wrong, 0);
-        let background = full.pixels()[0];
-        let lit = full.pixels().iter().filter(|p| **p != background).count();
-        assert!(lit > 1000, "the lines are drawn, {lit} pixels");
-    }
 
-    #[test]
-    fn scale_factor_maps_logical_geometry_to_physical_pixels() {
-        let buf = render_scaled(2.0, |ctx| {
-            ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
-                .expect("draw_rect");
-        });
+            let registry = InteractionRegistry::new();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let hits_clone = Arc::clone(&hits);
+            registry.register_click(
+                InteractiveId(7),
+                Arc::new(move |_| -> AureaResult<()> {
+                    hits_clone.fetch_add(1, Ordering::Relaxed);
+                    Ok(())
+                }),
+            );
 
-        assert_px(&buf, 4, 4, opaque(RED));
-        assert_px(&buf, 11, 11, opaque(RED));
-        assert_px(&buf, 3, 4, 0);
-        assert_px(&buf, 12, 4, 0);
-    }
+            registry
+                .handle_click(&list, Point::new(30.0, 30.0))
+                .expect("handle_click");
+            assert_eq!(
+                hits.load(Ordering::Relaxed),
+                1,
+                "click inside the path should hit"
+            );
 
-    #[test]
-    fn translate_moves_drawn_pixels() {
-        let buf = render(|ctx| {
-            ctx.translate(8.0, 4.0).expect("translate");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 8, 4, opaque(RED));
-        assert_px(&buf, 11, 7, opaque(RED));
-        assert_px(&buf, 0, 0, 0);
-    }
-
-    #[test]
-    fn translate_composes_with_the_scale_factor() {
-        let buf = render_scaled(2.0, |ctx| {
-            ctx.translate(4.0, 2.0).expect("translate");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 2.0, 2.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 8, 4, opaque(RED));
-        assert_px(&buf, 11, 7, opaque(RED));
-        assert_px(&buf, 7, 4, 0);
-    }
-
-    #[test]
-    fn scale_transform_grows_drawn_geometry() {
-        let buf = render(|ctx| {
-            ctx.scale(2.0, 2.0).expect("scale");
-            ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 4, 4, opaque(RED));
-        assert_px(&buf, 11, 11, opaque(RED));
-        assert_px(&buf, 3, 3, 0);
-        assert_px(&buf, 12, 12, 0);
-    }
-
-    #[test]
-    fn transform_moves_paths_and_circles_too() {
-        let circle = render(|ctx| {
-            ctx.translate(8.0, 8.0).expect("translate");
-            ctx.draw_circle(Point::new(0.0, 0.0), 4.0, &fill(RED))
-                .expect("draw_circle");
-        });
-        assert_px(&circle, 8, 8, opaque(RED));
-        assert_eq!(
-            px(&circle, 0, 0) >> 24,
-            0,
-            "origin should be clear{}",
-            dump(&circle)
-        );
-    }
-
-    #[test]
-    fn restore_undoes_a_transform() {
-        let buf = render(|ctx| {
-            ctx.save().expect("save");
-            ctx.translate(16.0, 16.0).expect("translate");
-            ctx.restore().expect("restore");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 0, 0, opaque(RED));
-        assert_px(&buf, 16, 16, 0);
-    }
-
-    #[test]
-    fn a_rotated_rect_is_no_longer_upright() {
-        let buf = render(|ctx| {
-            ctx.translate(16.0, 16.0).expect("translate");
-            ctx.rotate(FRAC_PI_4).expect("rotate");
-            ctx.draw_rect(Rect::new(-6.0, -6.0, 12.0, 12.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 16, 16, opaque(RED));
-        assert_eq!(
-            px(&buf, 10, 10) >> 24,
-            0,
-            "the upright square's corner should now be empty{}",
-            dump(&buf)
-        );
-    }
-
-    #[test]
-    fn transforms_compose_innermost_first() {
-        let buf = render(|ctx| {
-            ctx.translate(8.0, 8.0).expect("translate");
-            ctx.scale(2.0, 2.0).expect("scale");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 8, 8, opaque(RED));
-        assert_px(&buf, 15, 15, opaque(RED));
-        assert_px(&buf, 7, 7, 0);
-        assert_px(&buf, 16, 16, 0);
-    }
-
-    #[test]
-    fn paths_are_recorded_in_physical_pixels() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(2.0, 2.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(6.0, 2.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(6.0, 6.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(2.0, 6.0)));
-        path.commands.push(PathCommand::Close);
-
-        let buf = render_scaled(2.0, |ctx| {
-            ctx.draw_path(&path, &fill(RED)).expect("draw_path");
-        });
-
-        assert_px(&buf, 8, 8, opaque(RED));
-        assert_eq!(
-            px(&buf, 2, 2) >> 24,
-            0,
-            "logical coords should be empty{}",
-            dump(&buf)
-        );
-    }
-
-    #[test]
-    fn interactive_paths_hit_test_in_the_same_space_as_the_click() {
-        use crate::cpu::RecordingContext;
-        use crate::{DisplayList, InteractionRegistry, InteractiveId};
-        use aurea_foundation::AureaResult;
-
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(10.0, 10.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(20.0, 10.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(20.0, 20.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(10.0, 20.0)));
-        path.commands.push(PathCommand::Close);
-
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = RecordingContext::new(&mut list, 64, 64);
-            ctx.set_scale_factor(2.0);
-            ctx.set_interactive_id(Some(InteractiveId(7)));
-            ctx.draw_path(&path, &fill(RED)).expect("draw_path");
+            registry
+                .handle_click(&list, Point::new(15.0, 15.0))
+                .expect("handle_click");
+            assert_eq!(
+                hits.load(Ordering::Relaxed),
+                1,
+                "logical coords are outside the physical path"
+            );
         }
 
-        let registry = InteractionRegistry::new();
-        let hits = Arc::new(AtomicUsize::new(0));
-        let hits_clone = Arc::clone(&hits);
-        registry.register_click(
-            InteractiveId(7),
-            Arc::new(move |_| -> AureaResult<()> {
-                hits_clone.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }),
-        );
+        #[test]
+        fn a_small_change_leaves_the_rest_of_the_frame_intact() {
+            let mut r = CpuRasterizer::new(W, H);
+            r.init(
+                Surface::Cpu,
+                SurfaceInfo {
+                    width: W,
+                    height: H,
+                    scale_factor: 1.0,
+                    pixels: None,
+                },
+            )
+            .expect("init");
 
-        registry
-            .handle_click(&list, Point::new(30.0, 30.0))
-            .expect("handle_click");
-        assert_eq!(
-            hits.load(Ordering::Relaxed),
-            1,
-            "click inside the path should hit"
-        );
+            let paint_scene = |ctx: &mut dyn DrawingContext, marker_x: f32| {
+                ctx.clear(Color::rgb(20, 20, 20)).expect("clear");
+                ctx.draw_rect(Rect::new(2.0, 2.0, 6.0, 6.0), &fill(Color::rgb(0, 200, 0)))
+                    .expect("static");
+                ctx.draw_rect(Rect::new(marker_x, 20.0, 2.0, 5.0), &fill(RED))
+                    .expect("marker");
+            };
 
-        registry
-            .handle_click(&list, Point::new(15.0, 15.0))
-            .expect("handle_click");
-        assert_eq!(
-            hits.load(Ordering::Relaxed),
-            1,
-            "logical coords are outside the physical path"
-        );
-    }
+            r.set_damage(Some(Rect::new(0.0, 0.0, W as f32, H as f32)));
+            {
+                let mut ctx = r.begin_frame().expect("begin");
+                paint_scene(ctx.as_mut(), 10.0);
+            }
+            r.end_frame().expect("end");
 
-    #[test]
-    fn a_small_change_leaves_the_rest_of_the_frame_intact() {
-        let mut r = CpuRasterizer::new(W, H);
-        r.init(
-            Surface::Cpu,
-            SurfaceInfo {
-                width: W,
-                height: H,
-                scale_factor: 1.0,
-                pixels: None,
-            },
-        )
-        .expect("init");
+            {
+                let mut ctx = r.begin_frame().expect("begin");
+                paint_scene(ctx.as_mut(), 24.0);
+            }
+            r.end_frame().expect("end");
 
-        let paint_scene = |ctx: &mut dyn DrawingContext, marker_x: f32| {
-            ctx.clear(Color::rgb(20, 20, 20)).expect("clear");
-            ctx.draw_rect(Rect::new(2.0, 2.0, 6.0, 6.0), &fill(Color::rgb(0, 200, 0)))
-                .expect("static");
-            ctx.draw_rect(Rect::new(marker_x, 20.0, 2.0, 5.0), &fill(RED))
-                .expect("marker");
-        };
+            let buf: Vec<u32> = r.pixels().to_vec();
 
-        r.set_damage(Some(Rect::new(0.0, 0.0, W as f32, H as f32)));
-        {
-            let mut ctx = r.begin_frame().expect("begin");
-            paint_scene(ctx.as_mut(), 10.0);
+            assert_px(&buf, 4, 4, opaque(Color::rgb(0, 200, 0)));
+            assert_px(&buf, 24, 22, opaque(RED));
+            assert_ne!(
+                px(&buf, 10, 22),
+                opaque(RED),
+                "the old marker should have been painted over{}",
+                dump(&buf)
+            );
+            assert_px(&buf, 28, 28, opaque(Color::rgb(20, 20, 20)));
         }
-        r.end_frame().expect("end");
-
-        {
-            let mut ctx = r.begin_frame().expect("begin");
-            paint_scene(ctx.as_mut(), 24.0);
-        }
-        r.end_frame().expect("end");
-
-        let buf: Vec<u32> = r.pixels().to_vec();
-
-        assert_px(&buf, 4, 4, opaque(Color::rgb(0, 200, 0)));
-        assert_px(&buf, 24, 22, opaque(RED));
-        assert_ne!(
-            px(&buf, 10, 22),
-            opaque(RED),
-            "the old marker should have been painted over{}",
-            dump(&buf)
-        );
-        assert_px(&buf, 28, 28, opaque(Color::rgb(20, 20, 20)));
     }
 }

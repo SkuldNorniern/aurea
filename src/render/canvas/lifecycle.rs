@@ -417,8 +417,10 @@ impl Drop for CanvasCleanup {
 }
 
 #[cfg(test)]
-mod id_tests {
+mod tests {
+    #[allow(unused_imports)]
     use super::*;
+
     use std::cell::Cell;
 
     #[test]
@@ -494,255 +496,255 @@ mod id_tests {
         assert!(canvas_id_is_live(new.id));
         assert!(!canvas_id_is_live(old_id));
     }
-}
 
-#[cfg(test)]
-mod deadline_tests {
-    use super::*;
-    use std::cell::Cell;
-    use std::time::Duration;
+    #[cfg(test)]
+    mod deadline {
+        use super::*;
+        use std::cell::Cell;
+        use std::time::Duration;
 
-    #[test]
-    fn a_failed_deadline_thread_start_is_tried_again() {
-        let started = Mutex::new(false);
-        let tries = Cell::new(0);
-        ensure_deadline_thread(&started, || {
-            tries.set(tries.get() + 1);
-            Err(io::Error::other("no thread"))
-        });
-        ensure_deadline_thread(&started, || {
-            tries.set(tries.get() + 1);
-            Ok(())
-        });
-        ensure_deadline_thread(&started, || {
-            tries.set(tries.get() + 1);
-            Ok(())
-        });
-        assert_eq!(tries.get(), 2, "one failed start, one good one, then none");
-    }
-
-    #[test]
-    fn a_past_deadline_is_due_immediately() {
-        let now = Instant::now();
-        let id = next_canvas_id();
-        let mut deadlines = Deadlines::default();
-        deadlines.insert(now - Duration::from_secs(1), id);
-
-        assert_eq!(deadlines.take_due(now), vec![id]);
-        assert_eq!(deadlines.earliest(), None);
-    }
-
-    #[test]
-    fn a_future_deadline_is_not_due_yet() {
-        let now = Instant::now();
-        let at = now + Duration::from_secs(3600);
-        let id = next_canvas_id();
-        let mut deadlines = Deadlines::default();
-        deadlines.insert(at, id);
-
-        assert!(deadlines.take_due(now).is_empty());
-        assert_eq!(deadlines.earliest(), Some(at));
-    }
-
-    #[test]
-    fn several_deadlines_fire_in_time_order() {
-        let base = Instant::now();
-        let late = next_canvas_id();
-        let early = next_canvas_id();
-        let middle = next_canvas_id();
-        let mut deadlines = Deadlines::default();
-        deadlines.insert(base + Duration::from_secs(3), late);
-        deadlines.insert(base + Duration::from_secs(1), early);
-        deadlines.insert(base + Duration::from_secs(2), middle);
-        deadlines.insert(base + Duration::from_secs(2), early);
-
-        assert_eq!(deadlines.earliest(), Some(base + Duration::from_secs(1)));
-        assert_eq!(
-            deadlines.take_due(base + Duration::from_secs(2)),
-            vec![early, early, middle]
-        );
-        assert_eq!(
-            deadlines.take_due(base + Duration::from_secs(10)),
-            vec![late]
-        );
-    }
-
-    #[test]
-    fn a_dropped_canvas_deadline_is_ignored() {
-        let now = Instant::now();
-        let gone = next_canvas_id();
-        let mut deadlines = Deadlines::default();
-        deadlines.insert(now, gone);
-
-        for id in deadlines.take_due(now) {
-            request_canvas_redraw(id);
+        #[test]
+        fn a_failed_deadline_thread_start_is_tried_again() {
+            let started = Mutex::new(false);
+            let tries = Cell::new(0);
+            ensure_deadline_thread(&started, || {
+                tries.set(tries.get() + 1);
+                Err(io::Error::other("no thread"))
+            });
+            ensure_deadline_thread(&started, || {
+                tries.set(tries.get() + 1);
+                Ok(())
+            });
+            ensure_deadline_thread(&started, || {
+                tries.set(tries.get() + 1);
+                Ok(())
+            });
+            assert_eq!(tries.get(), 2, "one failed start, one good one, then none");
         }
 
-        assert!(
-            !FULL_REDRAW_REQUESTS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .contains(&gone)
-        );
-        assert_eq!(deadlines.earliest(), None);
+        #[test]
+        fn a_past_deadline_is_due_immediately() {
+            let now = Instant::now();
+            let id = next_canvas_id();
+            let mut deadlines = Deadlines::default();
+            deadlines.insert(now - Duration::from_secs(1), id);
+
+            assert_eq!(deadlines.take_due(now), vec![id]);
+            assert_eq!(deadlines.earliest(), None);
+        }
+
+        #[test]
+        fn a_future_deadline_is_not_due_yet() {
+            let now = Instant::now();
+            let at = now + Duration::from_secs(3600);
+            let id = next_canvas_id();
+            let mut deadlines = Deadlines::default();
+            deadlines.insert(at, id);
+
+            assert!(deadlines.take_due(now).is_empty());
+            assert_eq!(deadlines.earliest(), Some(at));
+        }
+
+        #[test]
+        fn several_deadlines_fire_in_time_order() {
+            let base = Instant::now();
+            let late = next_canvas_id();
+            let early = next_canvas_id();
+            let middle = next_canvas_id();
+            let mut deadlines = Deadlines::default();
+            deadlines.insert(base + Duration::from_secs(3), late);
+            deadlines.insert(base + Duration::from_secs(1), early);
+            deadlines.insert(base + Duration::from_secs(2), middle);
+            deadlines.insert(base + Duration::from_secs(2), early);
+
+            assert_eq!(deadlines.earliest(), Some(base + Duration::from_secs(1)));
+            assert_eq!(
+                deadlines.take_due(base + Duration::from_secs(2)),
+                vec![early, early, middle]
+            );
+            assert_eq!(
+                deadlines.take_due(base + Duration::from_secs(10)),
+                vec![late]
+            );
+        }
+
+        #[test]
+        fn a_dropped_canvas_deadline_is_ignored() {
+            let now = Instant::now();
+            let gone = next_canvas_id();
+            let mut deadlines = Deadlines::default();
+            deadlines.insert(now, gone);
+
+            for id in deadlines.take_due(now) {
+                request_canvas_redraw(id);
+            }
+
+            assert!(
+                !FULL_REDRAW_REQUESTS
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&gone)
+            );
+            assert_eq!(deadlines.earliest(), None);
+        }
+
+        #[test]
+        fn scheduling_an_unknown_canvas_queues_nothing() {
+            let gone = next_canvas_id();
+            request_canvas_redraw_at(gone, Instant::now());
+
+            assert!(
+                !CANVAS_DEADLINES
+                    .0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .queued(gone)
+            );
+        }
+
+        #[test]
+        fn forgetting_a_canvas_keeps_the_others() {
+            let now = Instant::now();
+            let dropped = next_canvas_id();
+            let kept = next_canvas_id();
+            let mut deadlines = Deadlines::default();
+            deadlines.insert(now + Duration::from_secs(1), dropped);
+            deadlines.insert(now + Duration::from_secs(2), kept);
+
+            deadlines.forget(dropped);
+
+            assert!(!deadlines.queued(dropped));
+            assert_eq!(deadlines.take_due(now + Duration::from_secs(5)), vec![kept]);
+        }
     }
 
-    #[test]
-    fn scheduling_an_unknown_canvas_queues_nothing() {
-        let gone = next_canvas_id();
-        request_canvas_redraw_at(gone, Instant::now());
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod native {
+        //! Hidden native windows; kept in one process and on one UI thread.
 
-        assert!(
-            !CANVAS_DEADLINES
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .queued(gone)
-        );
+        use crate::AureaError;
+        use crate::elements::{Orientation, Stack};
+        use crate::render::{Canvas, Color, RendererBackend};
+        use crate::{Container, Label, Window};
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        #[test]
+        fn native_destruction_invalidates_all_canvas_handles() {
+            let mut window = Window::new("canvas lifetime test", 160, 100).expect("window");
+            let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+            let weak = canvas.downgrade();
+            window.set_content(canvas.clone()).expect("content");
+            pixel_reads_and_failed_frames_recover(&mut canvas);
+            window
+                .set_content(Label::new("replacement").expect("label"))
+                .expect("replace");
+            assert!(weak.upgrade().is_none());
+            assert!(canvas.native_handle().is_null());
+            assert!(canvas.draw(|_| Ok(())).is_err());
+            canvas.invalidate_all();
+
+            let mut nested = Canvas::new(32, 32, RendererBackend::Cpu).expect("nested");
+            let weak = nested.downgrade();
+            let mut stack = Stack::new(Orientation::Vertical).expect("stack");
+            stack.add(nested.clone()).expect("add");
+            window.set_content(stack).expect("stack content");
+            drop(window);
+            assert!(weak.upgrade().is_none());
+            assert!(nested.draw(|_| Ok(())).is_err());
+
+            let mut window = Window::new("canvas draw teardown test", 160, 100).expect("window");
+            let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+            window.set_content(canvas.clone()).expect("content");
+            let weak = canvas.downgrade();
+            let result = canvas.draw(|_| window.set_content(Label::new("replacement")?));
+            assert!(result.is_err());
+            assert!(weak.upgrade().is_none());
+            assert!(canvas.with_frame_pixels(|_, _, _| ()).is_none());
+
+            super::minimize::a_minimized_window_lets_go_of_its_frames_and_draws_them_again();
+        }
+
+        fn pixel_reads_and_failed_frames_recover(canvas: &mut Canvas) {
+            canvas
+                .draw(|ctx| ctx.clear(Color::rgb(255, 0, 0)))
+                .expect("draw");
+            canvas
+                .with_frame_pixels(|pixels, _, _| {
+                    let nested = canvas
+                        .with_frame_pixels(|inner, _, _| inner.as_ptr())
+                        .expect("nested read");
+                    assert_eq!(
+                        pixels.as_ptr(),
+                        nested,
+                        "both reads borrow the renderer's buffer"
+                    );
+                })
+                .expect("pixels");
+            let attempts = Rc::new(Cell::new(0));
+            let count = Rc::clone(&attempts);
+            canvas
+                .set_draw_callback(move |ctx| {
+                    count.set(count.get() + 1);
+                    if count.get() == 1 {
+                        return Err(AureaError::RenderingFailed);
+                    }
+                    ctx.clear(Color::rgb(0, 255, 0))
+                })
+                .expect("callback");
+            assert!(canvas.redraw_if_needed().is_err());
+            canvas.redraw_if_needed().expect("retry");
+            assert_eq!(attempts.get(), 2, "the failed redraw stays pending");
+            let inner = canvas.downgrade();
+            canvas
+                .set_draw_callback(move |_| {
+                    let mut inner = inner.upgrade().expect("live");
+                    assert!(
+                        inner.draw(|_| Ok(())).is_err(),
+                        "recursive draw returns an error"
+                    );
+                    Ok(())
+                })
+                .expect("recursive callback");
+            canvas.redraw_if_needed().expect("outer draw");
+        }
     }
 
-    #[test]
-    fn forgetting_a_canvas_keeps_the_others() {
-        let now = Instant::now();
-        let dropped = next_canvas_id();
-        let kept = next_canvas_id();
-        let mut deadlines = Deadlines::default();
-        deadlines.insert(now + Duration::from_secs(1), dropped);
-        deadlines.insert(now + Duration::from_secs(2), kept);
+    #[cfg(all(
+        test,
+        feature = "widgets",
+        any(target_os = "windows", target_os = "linux")
+    ))]
+    mod minimize {
+        use crate::Window;
+        use crate::lifecycle::{LifecycleEvent, invoke_lifecycle_callback};
+        use crate::render::{Canvas, Color, RendererBackend};
 
-        deadlines.forget(dropped);
+        #[cfg(target_os = "linux")]
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn minimizing_releases_frames() {
+            a_minimized_window_lets_go_of_its_frames_and_draws_them_again();
+        }
 
-        assert!(!deadlines.queued(dropped));
-        assert_eq!(deadlines.take_due(now + Duration::from_secs(5)), vec![kept]);
-    }
-}
+        pub(super) fn a_minimized_window_lets_go_of_its_frames_and_draws_them_again() {
+            let mut window = Window::new("canvas minimize test", 160, 100).expect("window");
+            let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+            window.set_content(canvas.clone()).expect("content");
+            canvas
+                .set_draw_callback(|ctx| ctx.clear(Color::rgb(255, 0, 0)))
+                .expect("callback");
+            canvas.redraw_if_needed().expect("draw");
+            let len = |c: &Canvas| c.with_frame_pixels(|p, _, _| p.len()).unwrap_or(0);
+            assert!(len(&canvas) > 0);
 
-#[cfg(all(test, feature = "widgets", target_os = "windows"))]
-mod native_lifetime_tests {
-    //! Hidden native windows; kept in one process and on one UI thread.
+            invoke_lifecycle_callback(window.handle(), LifecycleEvent::WindowMinimized);
+            assert_eq!(len(&canvas), 0, "the frame is gone while minimized");
 
-    use crate::AureaError;
-    use crate::elements::{Orientation, Stack};
-    use crate::render::{Canvas, Color, RendererBackend};
-    use crate::{Container, Label, Window};
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    #[test]
-    fn native_destruction_invalidates_all_canvas_handles() {
-        let mut window = Window::new("canvas lifetime test", 160, 100).expect("window");
-        let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
-        let weak = canvas.downgrade();
-        window.set_content(canvas.clone()).expect("content");
-        pixel_reads_and_failed_frames_recover(&mut canvas);
-        window
-            .set_content(Label::new("replacement").expect("label"))
-            .expect("replace");
-        assert!(weak.upgrade().is_none());
-        assert!(canvas.native_handle().is_null());
-        assert!(canvas.draw(|_| Ok(())).is_err());
-        canvas.invalidate_all();
-
-        let mut nested = Canvas::new(32, 32, RendererBackend::Cpu).expect("nested");
-        let weak = nested.downgrade();
-        let mut stack = Stack::new(Orientation::Vertical).expect("stack");
-        stack.add(nested.clone()).expect("add");
-        window.set_content(stack).expect("stack content");
-        drop(window);
-        assert!(weak.upgrade().is_none());
-        assert!(nested.draw(|_| Ok(())).is_err());
-
-        let mut window = Window::new("canvas draw teardown test", 160, 100).expect("window");
-        let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
-        window.set_content(canvas.clone()).expect("content");
-        let weak = canvas.downgrade();
-        let result = canvas.draw(|_| window.set_content(Label::new("replacement")?));
-        assert!(result.is_err());
-        assert!(weak.upgrade().is_none());
-        assert!(canvas.with_frame_pixels(|_, _, _| ()).is_none());
-
-        super::minimize_tests::a_minimized_window_lets_go_of_its_frames_and_draws_them_again();
-    }
-
-    fn pixel_reads_and_failed_frames_recover(canvas: &mut Canvas) {
-        canvas
-            .draw(|ctx| ctx.clear(Color::rgb(255, 0, 0)))
-            .expect("draw");
-        canvas
-            .with_frame_pixels(|pixels, _, _| {
-                let nested = canvas
-                    .with_frame_pixels(|inner, _, _| inner.as_ptr())
-                    .expect("nested read");
-                assert_eq!(
-                    pixels.as_ptr(),
-                    nested,
-                    "both reads borrow the renderer's buffer"
-                );
-            })
-            .expect("pixels");
-        let attempts = Rc::new(Cell::new(0));
-        let count = Rc::clone(&attempts);
-        canvas
-            .set_draw_callback(move |ctx| {
-                count.set(count.get() + 1);
-                if count.get() == 1 {
-                    return Err(AureaError::RenderingFailed);
-                }
-                ctx.clear(Color::rgb(0, 255, 0))
-            })
-            .expect("callback");
-        assert!(canvas.redraw_if_needed().is_err());
-        canvas.redraw_if_needed().expect("retry");
-        assert_eq!(attempts.get(), 2, "the failed redraw stays pending");
-        let inner = canvas.downgrade();
-        canvas
-            .set_draw_callback(move |_| {
-                let mut inner = inner.upgrade().expect("live");
-                assert!(
-                    inner.draw(|_| Ok(())).is_err(),
-                    "recursive draw returns an error"
-                );
-                Ok(())
-            })
-            .expect("recursive callback");
-        canvas.redraw_if_needed().expect("outer draw");
-    }
-}
-
-#[cfg(all(
-    test,
-    feature = "widgets",
-    any(target_os = "windows", target_os = "linux")
-))]
-mod minimize_tests {
-    use crate::Window;
-    use crate::lifecycle::{LifecycleEvent, invoke_lifecycle_callback};
-    use crate::render::{Canvas, Color, RendererBackend};
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    #[ignore = "creates native windows; run with --ignored"]
-    fn minimizing_releases_frames() {
-        a_minimized_window_lets_go_of_its_frames_and_draws_them_again();
-    }
-
-    pub(super) fn a_minimized_window_lets_go_of_its_frames_and_draws_them_again() {
-        let mut window = Window::new("canvas minimize test", 160, 100).expect("window");
-        let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
-        window.set_content(canvas.clone()).expect("content");
-        canvas
-            .set_draw_callback(|ctx| ctx.clear(Color::rgb(255, 0, 0)))
-            .expect("callback");
-        canvas.redraw_if_needed().expect("draw");
-        let len = |c: &Canvas| c.with_frame_pixels(|p, _, _| p.len()).unwrap_or(0);
-        assert!(len(&canvas) > 0);
-
-        invoke_lifecycle_callback(window.handle(), LifecycleEvent::WindowMinimized);
-        assert_eq!(len(&canvas), 0, "the frame is gone while minimized");
-
-        invoke_lifecycle_callback(window.handle(), LifecycleEvent::WindowRestored);
-        canvas.redraw_if_needed().expect("redraw");
-        let first = canvas.with_frame_pixels(|p, _, _| p[0]).expect("pixels");
-        assert_eq!(first & 0x00FF_FFFF, 0x00FF_0000, "drawn whole again");
+            invoke_lifecycle_callback(window.handle(), LifecycleEvent::WindowRestored);
+            canvas.redraw_if_needed().expect("redraw");
+            let first = canvas.with_frame_pixels(|p, _, _| p[0]).expect("pixels");
+            assert_eq!(first & 0x00FF_FFFF, 0x00FF_0000, "drawn whole again");
+        }
     }
 }

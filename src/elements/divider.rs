@@ -89,7 +89,8 @@ impl Element for Divider {
 }
 
 #[cfg(test)]
-mod divider_tests {
+mod tests {
+
     use crate::{AureaResult, Window};
 
     #[test]

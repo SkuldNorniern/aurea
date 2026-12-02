@@ -889,486 +889,496 @@ impl Drop for MenuBar {
 }
 
 #[cfg(test)]
-#[cfg(feature = "menu")]
 mod tests {
+    #[allow(unused_imports)]
     use super::*;
 
-    #[test]
-    fn chords_become_shortcuts() {
-        let save = MenuShortcut::from_chord(Chord::command(KeyCode::S)).expect("letter");
-        assert_eq!(save, MenuShortcut::new(ShortcutKey::Char('S')).primary());
-        let f5 = MenuShortcut::from_chord(Chord::key(KeyCode::F5)).expect("function key");
-        assert_eq!(f5, MenuShortcut::new(ShortcutKey::F(5)));
-        let zoom = MenuShortcut::from_chord(Chord::command(KeyCode::Key0)).expect("digit");
-        assert_eq!(zoom, MenuShortcut::new(ShortcutKey::Char('0')).primary());
-        let up = MenuShortcut::from_chord(Chord::key(KeyCode::Up)).expect("arrow");
-        assert_eq!(up, MenuShortcut::new(ShortcutKey::Up));
-        let bigger =
-            MenuShortcut::from_chord(Chord::command(KeyCode::Equals)).expect("punctuation");
-        assert_eq!(bigger, MenuShortcut::new(ShortcutKey::Char('=')).primary());
-        assert_eq!(MenuShortcut::from_chord(Chord::key(KeyCode::Shift)), None);
-    }
+    #[cfg(test)]
+    #[cfg(feature = "menu")]
+    mod menu {
+        use super::*;
 
-    #[cfg(any(windows, target_os = "linux"))]
-    #[test]
-    fn native_menus_read_every_shortcut_a_label_can_carry() {
-        use crate::window::Modifiers;
-        use std::ffi::{CString, c_char, c_int};
-        unsafe extern "C" {
-            fn ng_shortcut_parse(
-                title: *const c_char,
-                keycode: *mut u32,
-                modifiers: *mut u32,
-            ) -> c_int;
+        #[test]
+        fn chords_become_shortcuts() {
+            let save = MenuShortcut::from_chord(Chord::command(KeyCode::S)).expect("letter");
+            assert_eq!(save, MenuShortcut::new(ShortcutKey::Char('S')).primary());
+            let f5 = MenuShortcut::from_chord(Chord::key(KeyCode::F5)).expect("function key");
+            assert_eq!(f5, MenuShortcut::new(ShortcutKey::F(5)));
+            let zoom = MenuShortcut::from_chord(Chord::command(KeyCode::Key0)).expect("digit");
+            assert_eq!(zoom, MenuShortcut::new(ShortcutKey::Char('0')).primary());
+            let up = MenuShortcut::from_chord(Chord::key(KeyCode::Up)).expect("arrow");
+            assert_eq!(up, MenuShortcut::new(ShortcutKey::Up));
+            let bigger =
+                MenuShortcut::from_chord(Chord::command(KeyCode::Equals)).expect("punctuation");
+            assert_eq!(bigger, MenuShortcut::new(ShortcutKey::Char('=')).primary());
+            assert_eq!(MenuShortcut::from_chord(Chord::key(KeyCode::Shift)), None);
         }
-        let parse = |title: &str| {
-            let title = CString::new(title).expect("title");
-            let (mut key, mut mods) = (0, 0);
-            (unsafe { ng_shortcut_parse(title.as_ptr(), &raw mut key, &raw mut mods) } == 1)
-                .then(|| (KeyCode::from_raw(key), Modifiers::from_bits(mods)))
-        };
-        let ctrl = Modifiers::from_bits(0x2);
-        assert_eq!(parse("Zoom In\tCtrl++"), Some((KeyCode::Equals, ctrl)));
-        assert_eq!(parse("Zoom In\tCtrl+Plus"), Some((KeyCode::Equals, ctrl)));
-        assert_eq!(
-            parse("Save\tCmd+S"),
-            Some((KeyCode::S, ctrl)),
-            "a title written for macOS"
-        );
-        assert_eq!(parse("Top\tCtrl + Home"), Some((KeyCode::Home, ctrl)));
-        assert_eq!(
-            parse("Back\tAlt+Left"),
-            Some((KeyCode::Left, Modifiers::from_bits(0x4)))
-        );
-        assert_eq!(parse("Plain"), None);
-        assert_eq!(parse("Odd\tCtrl+Hyper"), None);
-        for key in [
-            ShortcutKey::Char(','),
-            ShortcutKey::Char('\\'),
-            ShortcutKey::Insert,
-            ShortcutKey::PageDown,
-            ShortcutKey::Right,
-            ShortcutKey::F(12),
-        ] {
-            let title = label("Item", Some(MenuShortcut::new(key).primary().shift()), None);
-            assert!(parse(&title).is_some(), "{title:?}");
+
+        #[cfg(any(windows, target_os = "linux"))]
+        #[test]
+        fn native_menus_read_every_shortcut_a_label_can_carry() {
+            use crate::window::Modifiers;
+            use std::ffi::{CString, c_char, c_int};
+            unsafe extern "C" {
+                fn ng_shortcut_parse(
+                    title: *const c_char,
+                    keycode: *mut u32,
+                    modifiers: *mut u32,
+                ) -> c_int;
+            }
+            let parse = |title: &str| {
+                let title = CString::new(title).expect("title");
+                let (mut key, mut mods) = (0, 0);
+                (unsafe { ng_shortcut_parse(title.as_ptr(), &raw mut key, &raw mut mods) } == 1)
+                    .then(|| (KeyCode::from_raw(key), Modifiers::from_bits(mods)))
+            };
+            let ctrl = Modifiers::from_bits(0x2);
+            assert_eq!(parse("Zoom In\tCtrl++"), Some((KeyCode::Equals, ctrl)));
+            assert_eq!(parse("Zoom In\tCtrl+Plus"), Some((KeyCode::Equals, ctrl)));
+            assert_eq!(
+                parse("Save\tCmd+S"),
+                Some((KeyCode::S, ctrl)),
+                "a title written for macOS"
+            );
+            assert_eq!(parse("Top\tCtrl + Home"), Some((KeyCode::Home, ctrl)));
+            assert_eq!(
+                parse("Back\tAlt+Left"),
+                Some((KeyCode::Left, Modifiers::from_bits(0x4)))
+            );
+            assert_eq!(parse("Plain"), None);
+            assert_eq!(parse("Odd\tCtrl+Hyper"), None);
+            for key in [
+                ShortcutKey::Char(','),
+                ShortcutKey::Char('\\'),
+                ShortcutKey::Insert,
+                ShortcutKey::PageDown,
+                ShortcutKey::Right,
+                ShortcutKey::F(12),
+            ] {
+                let title = label("Item", Some(MenuShortcut::new(key).primary().shift()), None);
+                assert!(parse(&title).is_some(), "{title:?}");
+            }
+        }
+
+        #[test]
+        fn primary_and_ctrl_make_one_ctrl_off_apple() {
+            let s = MenuShortcut::new(ShortcutKey::Char('S')).primary().ctrl();
+            let expected = if cfg!(any(target_os = "macos", target_os = "ios")) {
+                "Save\tCmd+Control+S"
+            } else {
+                "Save\tCtrl+S"
+            };
+            assert_eq!(label("Save", Some(s), None), expected);
+        }
+
+        #[test]
+        fn labels_carry_the_shortcut_after_a_tab() {
+            let s = MenuShortcut::new(ShortcutKey::Char('Z')).primary().shift();
+            let expected = if cfg!(target_os = "macos") {
+                "Undo\tCmd+Shift+Z"
+            } else {
+                "Undo\tCtrl+Shift+Z"
+            };
+            assert_eq!(label("Undo", Some(s), None), expected);
+            assert_eq!(label("Undo", None, None), "Undo");
+        }
+
+        #[test]
+        fn a_badge_goes_in_the_title_on_windows_only() {
+            if cfg!(windows) {
+                assert_eq!(label("Inbox", None, Some("3")), "Inbox (3)");
+                assert_eq!(label("Inbox", None, Some("a&b")), "Inbox (a&&b)");
+                let s = MenuShortcut::new(ShortcutKey::Char('I')).primary();
+                assert_eq!(label("Inbox", Some(s), Some("3")), "Inbox (3)\tCtrl+I");
+            } else {
+                assert_eq!(label("Inbox", None, Some("3")), "Inbox");
+            }
+        }
+
+        #[test]
+        fn an_adornment_is_plain_until_it_shows_something() {
+            assert!(MenuAdornment::NONE.is_plain());
+            assert!(!MenuAdornment::NONE.badge("3").is_plain());
+            let red = Color {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 255,
+            };
+            assert!(!MenuAdornment::NONE.swatch(red).is_plain());
+        }
+
+        #[test]
+        fn an_image_must_hold_the_pixels_it_says_it_has() {
+            let image = Image::new(2, 1, vec![0; 8]);
+            let (width, height, rgba) = image_pixels(&image).expect("two pixels");
+            assert_eq!((width, height, rgba.len()), (2, 1, 8));
+            assert!(image_pixels(&Image::new(2, 2, vec![0; 8])).is_err());
+        }
+
+        #[test]
+        fn the_control_key_is_not_read_as_cmd_on_macos() {
+            let s = MenuShortcut::new(ShortcutKey::Tab).ctrl();
+            let expected = if cfg!(target_os = "macos") {
+                "Next\tControl+Tab"
+            } else {
+                "Next\tCtrl+Tab"
+            };
+            assert_eq!(label("Next", Some(s), None), expected);
+        }
+
+        #[test]
+        fn windows_submenu_gets_a_mnemonic_on_its_first_letter() {
+            assert_eq!(windows_submenu_title("File"), "&File");
+            assert_eq!(windows_submenu_title("  Edit"), "  &Edit");
+            assert_eq!(windows_submenu_title("2nd"), "&2nd");
+            assert_eq!(windows_submenu_title("Файл"), "&Файл");
+            assert_eq!(windows_submenu_title("..."), "...");
+            assert_eq!(windows_submenu_title(""), "");
+        }
+
+        #[test]
+        fn windows_submenu_keeps_a_title_with_an_ampersand() {
+            assert_eq!(windows_submenu_title("&File"), "&File");
+            assert_eq!(windows_submenu_title("Save &As"), "Save &As");
+            assert_eq!(windows_submenu_title("R&&D"), "R&&D");
         }
     }
 
-    #[test]
-    fn primary_and_ctrl_make_one_ctrl_off_apple() {
-        let s = MenuShortcut::new(ShortcutKey::Char('S')).primary().ctrl();
-        let expected = if cfg!(any(target_os = "macos", target_os = "ios")) {
-            "Save\tCmd+Control+S"
-        } else {
-            "Save\tCtrl+S"
-        };
-        assert_eq!(label("Save", Some(s), None), expected);
-    }
+    #[cfg(test)]
+    #[cfg(feature = "menu")]
+    mod ownership {
+        #[cfg(any(windows, target_os = "linux"))]
+        use crate::menu::SubMenu;
+        use crate::{AureaResult, Window};
+        #[cfg(any(windows, target_os = "linux"))]
+        use std::os::raw::c_void;
 
-    #[test]
-    fn labels_carry_the_shortcut_after_a_tab() {
-        let s = MenuShortcut::new(ShortcutKey::Char('Z')).primary().shift();
-        let expected = if cfg!(target_os = "macos") {
-            "Undo\tCmd+Shift+Z"
-        } else {
-            "Undo\tCtrl+Shift+Z"
-        };
-        assert_eq!(label("Undo", Some(s), None), expected);
-        assert_eq!(label("Undo", None, None), "Undo");
-    }
-
-    #[test]
-    fn a_badge_goes_in_the_title_on_windows_only() {
-        if cfg!(windows) {
-            assert_eq!(label("Inbox", None, Some("3")), "Inbox (3)");
-            assert_eq!(label("Inbox", None, Some("a&b")), "Inbox (a&&b)");
-            let s = MenuShortcut::new(ShortcutKey::Char('I')).primary();
-            assert_eq!(label("Inbox", Some(s), Some("3")), "Inbox (3)\tCtrl+I");
-        } else {
-            assert_eq!(label("Inbox", None, Some("3")), "Inbox");
+        #[test]
+        #[ignore = "creates a native window; run on the platform UI thread"]
+        fn clearing_a_parent_invalidates_descendants_and_releases_callbacks() -> AureaResult<()> {
+            use std::rc::Rc;
+            let mut window = Window::new("nested menus", 300, 200)?;
+            let bar = window.create_menu_bar()?;
+            let mut root = bar.add_submenu("Layers")?;
+            for _ in 0..300 {
+                let mut child = root.add_submenu("Adjustment")?;
+                let mut grandchild = child.add_submenu("More")?;
+                let captured = Rc::new(());
+                let weak = Rc::downgrade(&captured);
+                let item = grandchild.add_item_with_shortcut(
+                    "Levels",
+                    super::MenuShortcut::new(super::ShortcutKey::Char('L')).primary(),
+                    move || {
+                        let _ = &captured;
+                    },
+                )?;
+                assert!(weak.upgrade().is_some());
+                root.clear()?;
+                assert!(weak.upgrade().is_none());
+                assert!(child.add_separator().is_err());
+                assert!(grandchild.clear().is_err());
+                assert!(item.set_enabled(false).is_err());
+                assert!(item.remove().is_err());
+            }
+            root.add_item("Still alive", || {})?;
+            Ok(())
         }
-    }
 
-    #[test]
-    fn an_adornment_is_plain_until_it_shows_something() {
-        assert!(MenuAdornment::NONE.is_plain());
-        assert!(!MenuAdornment::NONE.badge("3").is_plain());
-        let red = Color {
-            r: 255,
-            g: 0,
-            b: 0,
-            a: 255,
-        };
-        assert!(!MenuAdornment::NONE.swatch(red).is_plain());
-    }
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn setting_a_check_does_not_run_its_callback() -> AureaResult<()> {
+            use std::cell::Cell;
+            use std::rc::Rc;
+            let mut window = Window::new("checks", 300, 200)?;
+            let bar = window.create_menu_bar()?;
+            let mut view = bar.add_submenu("View")?;
+            let calls = Rc::new(Cell::new(0));
+            let seen = Rc::clone(&calls);
+            let grid = view.add_check_item("Grid", true, move || seen.set(seen.get() + 1))?;
+            grid.set_checked(false)?;
+            grid.set_checked(true)?;
+            assert_eq!(calls.get(), 0);
+            Ok(())
+        }
 
-    #[test]
-    fn an_image_must_hold_the_pixels_it_says_it_has() {
-        let image = Image::new(2, 1, vec![0; 8]);
-        let (width, height, rgba) = image_pixels(&image).expect("two pixels");
-        assert_eq!((width, height, rgba.len()), (2, 1, 8));
-        assert!(image_pixels(&Image::new(2, 2, vec![0; 8])).is_err());
-    }
-
-    #[test]
-    fn the_control_key_is_not_read_as_cmd_on_macos() {
-        let s = MenuShortcut::new(ShortcutKey::Tab).ctrl();
-        let expected = if cfg!(target_os = "macos") {
-            "Next\tControl+Tab"
-        } else {
-            "Next\tCtrl+Tab"
-        };
-        assert_eq!(label("Next", Some(s), None), expected);
-    }
-
-    #[test]
-    fn windows_submenu_gets_a_mnemonic_on_its_first_letter() {
-        assert_eq!(windows_submenu_title("File"), "&File");
-        assert_eq!(windows_submenu_title("  Edit"), "  &Edit");
-        assert_eq!(windows_submenu_title("2nd"), "&2nd");
-        assert_eq!(windows_submenu_title("Файл"), "&Файл");
-        assert_eq!(windows_submenu_title("..."), "...");
-        assert_eq!(windows_submenu_title(""), "");
-    }
-
-    #[test]
-    fn windows_submenu_keeps_a_title_with_an_ampersand() {
-        assert_eq!(windows_submenu_title("&File"), "&File");
-        assert_eq!(windows_submenu_title("Save &As"), "Save &As");
-        assert_eq!(windows_submenu_title("R&&D"), "R&&D");
-    }
-}
-
-#[cfg(test)]
-#[cfg(feature = "menu")]
-mod menu_ownership_tests {
-    #[cfg(any(windows, target_os = "linux"))]
-    use crate::menu::SubMenu;
-    use crate::{AureaResult, Window};
-    #[cfg(any(windows, target_os = "linux"))]
-    use std::os::raw::c_void;
-
-    #[test]
-    #[ignore = "creates a native window; run on the platform UI thread"]
-    fn clearing_a_parent_invalidates_descendants_and_releases_callbacks() -> AureaResult<()> {
-        use std::rc::Rc;
-        let mut window = Window::new("nested menus", 300, 200)?;
-        let bar = window.create_menu_bar()?;
-        let mut root = bar.add_submenu("Layers")?;
-        for _ in 0..300 {
-            let mut child = root.add_submenu("Adjustment")?;
-            let mut grandchild = child.add_submenu("More")?;
-            let captured = Rc::new(());
-            let weak = Rc::downgrade(&captured);
-            let item = grandchild.add_item_with_shortcut(
-                "Levels",
-                super::MenuShortcut::new(super::ShortcutKey::Char('L')).primary(),
-                move || {
-                    let _ = &captured;
-                },
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_ticked_row_shows_its_chord() -> AureaResult<()> {
+            use crate::{Chord, KeyCode};
+            let mut window = Window::new("ticked", 300, 200)?;
+            let bar = window.create_menu_bar()?;
+            let mut view = bar.add_submenu("View")?;
+            let snap = view.add_check_item_with_chord(
+                "Snap",
+                Chord::key(KeyCode::Semicolon),
+                true,
+                || {},
             )?;
-            assert!(weak.upgrade().is_some());
-            root.clear()?;
-            assert!(weak.upgrade().is_none());
-            assert!(child.add_separator().is_err());
-            assert!(grandchild.clear().is_err());
-            assert!(item.set_enabled(false).is_err());
-            assert!(item.remove().is_err());
+            snap.set_checked(false)?;
+            snap.set_label("Snap to Grid")?;
+            Ok(())
         }
-        root.add_item("Still alive", || {})?;
-        Ok(())
-    }
 
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn setting_a_check_does_not_run_its_callback() -> AureaResult<()> {
-        use std::cell::Cell;
-        use std::rc::Rc;
-        let mut window = Window::new("checks", 300, 200)?;
-        let bar = window.create_menu_bar()?;
-        let mut view = bar.add_submenu("View")?;
-        let calls = Rc::new(Cell::new(0));
-        let seen = Rc::clone(&calls);
-        let grid = view.add_check_item("Grid", true, move || seen.set(seen.get() + 1))?;
-        grid.set_checked(false)?;
-        grid.set_checked(true)?;
-        assert_eq!(calls.get(), 0);
-        Ok(())
-    }
+        /// A menu item as `GetMenuItemInfoW` fills it, for reading back a row.
+        #[cfg(windows)]
+        #[repr(C)]
+        struct WinMenuItem {
+            size: u32,
+            mask: u32,
+            kind: u32,
+            state: u32,
+            id: u32,
+            submenu: *mut c_void,
+            checked: *mut c_void,
+            unchecked: *mut c_void,
+            data: usize,
+            text: *mut u16,
+            text_len: u32,
+            bitmap: *mut c_void,
+        }
 
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn a_ticked_row_shows_its_chord() -> AureaResult<()> {
-        use crate::{Chord, KeyCode};
-        let mut window = Window::new("ticked", 300, 200)?;
-        let bar = window.create_menu_bar()?;
-        let mut view = bar.add_submenu("View")?;
-        let snap =
-            view.add_check_item_with_chord("Snap", Chord::key(KeyCode::Semicolon), true, || {})?;
-        snap.set_checked(false)?;
-        snap.set_label("Snap to Grid")?;
-        Ok(())
-    }
+        /// A bitmap as `GetObjectW` fills a `BITMAP`.
+        #[cfg(windows)]
+        #[repr(C)]
+        struct WinBitmap {
+            kind: i32,
+            width: i32,
+            height: i32,
+            stride: i32,
+            planes: u16,
+            bits_per_pixel: u16,
+            pixels: *mut c_void,
+        }
 
-    /// A menu item as `GetMenuItemInfoW` fills it, for reading back a row.
-    #[cfg(windows)]
-    #[repr(C)]
-    struct WinMenuItem {
-        size: u32,
-        mask: u32,
-        kind: u32,
-        state: u32,
-        id: u32,
-        submenu: *mut c_void,
-        checked: *mut c_void,
-        unchecked: *mut c_void,
-        data: usize,
-        text: *mut u16,
-        text_len: u32,
-        bitmap: *mut c_void,
-    }
-
-    /// A bitmap as `GetObjectW` fills a `BITMAP`.
-    #[cfg(windows)]
-    #[repr(C)]
-    struct WinBitmap {
-        kind: i32,
-        width: i32,
-        height: i32,
-        stride: i32,
-        planes: u16,
-        bits_per_pixel: u16,
-        pixels: *mut c_void,
-    }
-
-    #[cfg(windows)]
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn GetMenuItemInfoW(
-            menu: *mut c_void,
-            item: u32,
-            by_position: i32,
-            info: *mut WinMenuItem,
-        ) -> i32;
-        fn GetSystemMetrics(index: i32) -> i32;
-    }
-
-    #[cfg(windows)]
-    #[link(name = "gdi32")]
-    unsafe extern "system" {
-        fn GetObjectW(object: *mut c_void, size: i32, out: *mut c_void) -> i32;
-    }
-
-    /// A row's title and bitmap, read back with `GetMenuItemInfoW`.
-    #[cfg(windows)]
-    fn read_row(menu: *mut c_void, id: u32) -> (String, *mut c_void) {
-        use std::mem::{size_of, zeroed};
-        const MIIM_STRING: u32 = 0x40;
-        const MIIM_BITMAP: u32 = 0x80;
-        let mut text = [0_u16; 128];
-        let mut info: WinMenuItem = unsafe { zeroed() };
-        info.size = u32::try_from(size_of::<WinMenuItem>()).unwrap_or(0);
-        info.mask = MIIM_STRING | MIIM_BITMAP;
-        info.text = text.as_mut_ptr();
-        info.text_len = 128;
-        assert_ne!(
-            unsafe { GetMenuItemInfoW(menu, id + 1, 0, &raw mut info) },
-            0
-        );
-        let len = usize::try_from(info.text_len).unwrap_or(0);
-        (String::from_utf16_lossy(&text[..len]), info.bitmap)
-    }
-
-    #[cfg(any(windows, target_os = "linux"))]
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn an_icon_and_a_badge_survive_a_new_title() -> AureaResult<()> {
-        use super::MenuAdornment;
-        use crate::render::{Color, Image};
-        let mut window = Window::new("adorned row", 200, 100)?;
-        let bar = window.create_menu_bar()?;
-        let mut file = bar.add_submenu("File")?;
-        let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]);
-        let adornment = MenuAdornment::NONE.image(&image).badge("3");
-        let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
-        row.set_label("Inbox 2")?;
-        row.set_badge(Some("2"))?;
-        row.set_badge(None)?;
-        let blue = Color {
-            r: 0,
-            g: 0,
-            b: 255,
-            a: 255,
-        };
-        row.set_adornment(MenuAdornment::NONE.swatch(blue))?;
-        assert_eq!(row_ids(&file), [row.id()]);
-        Ok(())
-    }
-
-    /// The bitmap is a menu check square of 32-bit pixels.
-    #[cfg(windows)]
-    fn assert_check_sized(bitmap: *mut c_void) {
-        use std::mem::{size_of, zeroed};
-        const SM_CXMENUCHECK: i32 = 71;
-        const SM_CYMENUCHECK: i32 = 72;
-        let mut size: WinBitmap = unsafe { zeroed() };
-        let bytes = i32::try_from(size_of::<WinBitmap>()).unwrap_or(0);
-        assert!(unsafe { GetObjectW(bitmap, bytes, (&raw mut size).cast()) } > 0);
-        assert_eq!(size.width, unsafe { GetSystemMetrics(SM_CXMENUCHECK) });
-        assert_eq!(size.height, unsafe { GetSystemMetrics(SM_CYMENUCHECK) });
-        assert_eq!(size.bits_per_pixel, 32);
-        assert!(!size.pixels.is_null());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn an_icon_and_a_badge_read_back_from_the_row() -> AureaResult<()> {
-        use super::MenuAdornment;
-        use crate::render::Image;
-
-        let mut window = Window::new("adorned row", 200, 100)?;
-        let bar = window.create_menu_bar()?;
-        let mut file = bar.add_submenu("File")?;
-        let image = Image::new(1, 1, vec![255, 0, 0, 255]);
-        let adornment = MenuAdornment::NONE.image(&image).badge("3");
-        let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
-
-        let (text, bitmap) = read_row(file.handle(), row.id());
-        assert_eq!(text, "Inbox (3)");
-        assert!(!bitmap.is_null(), "the image is a bitmap on the row");
-        assert_check_sized(bitmap);
-
-        row.set_badge(None)?;
-        let (text, bitmap) = read_row(file.handle(), row.id());
-        assert_eq!(text, "Inbox");
-        assert!(!bitmap.is_null(), "a badge does not take the image");
-
-        row.set_adornment(MenuAdornment::NONE)?;
-        let (text, bitmap) = read_row(file.handle(), row.id());
-        assert_eq!(text, "Inbox");
-        assert!(bitmap.is_null(), "a plain adornment clears the image");
-        Ok(())
-    }
-
-    /// The ids of a native menu's rows, top to bottom.
-    #[cfg(windows)]
-    fn row_ids(menu: &SubMenu) -> Vec<u32> {
+        #[cfg(windows)]
         #[link(name = "user32")]
         unsafe extern "system" {
-            fn GetMenuItemCount(menu: *mut c_void) -> i32;
-            fn GetMenuItemID(menu: *mut c_void, at: i32) -> u32;
+            fn GetMenuItemInfoW(
+                menu: *mut c_void,
+                item: u32,
+                by_position: i32,
+                info: *mut WinMenuItem,
+            ) -> i32;
+            fn GetSystemMetrics(index: i32) -> i32;
         }
-        let count = unsafe { GetMenuItemCount(menu.handle()) };
-        (0..count)
-            .map(|at| unsafe { GetMenuItemID(menu.handle(), at) } - 1)
-            .collect()
-    }
 
-    #[cfg(all(
-        unix,
-        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-    ))]
-    fn row_ids(menu: &SubMenu) -> Vec<u32> {
-        use std::ffi::c_char;
-        #[repr(C)]
-        struct GList {
-            data: *mut c_void,
-            next: *mut GList,
-            prev: *mut GList,
+        #[cfg(windows)]
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn GetObjectW(object: *mut c_void, size: i32, out: *mut c_void) -> i32;
         }
-        unsafe extern "C" {
-            fn gtk_container_get_children(container: *mut c_void) -> *mut c_void;
-            fn g_list_free(list: *mut c_void);
-            fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
+
+        /// A row's title and bitmap, read back with `GetMenuItemInfoW`.
+        #[cfg(windows)]
+        fn read_row(menu: *mut c_void, id: u32) -> (String, *mut c_void) {
+            use std::mem::{size_of, zeroed};
+            const MIIM_STRING: u32 = 0x40;
+            const MIIM_BITMAP: u32 = 0x80;
+            let mut text = [0_u16; 128];
+            let mut info: WinMenuItem = unsafe { zeroed() };
+            info.size = u32::try_from(size_of::<WinMenuItem>()).unwrap_or(0);
+            info.mask = MIIM_STRING | MIIM_BITMAP;
+            info.text = text.as_mut_ptr();
+            info.text_len = 128;
+            assert_ne!(
+                unsafe { GetMenuItemInfoW(menu, id + 1, 0, &raw mut info) },
+                0
+            );
+            let len = usize::try_from(info.text_len).unwrap_or(0);
+            (String::from_utf16_lossy(&text[..len]), info.bitmap)
         }
-        let mut ids = Vec::new();
-        unsafe {
-            let rows = gtk_container_get_children(menu.handle());
-            let mut at = rows.cast::<GList>();
-            while !at.is_null() {
-                let id = g_object_get_data((*at).data, c"menu-id".as_ptr());
-                ids.push(u32::try_from(id as usize).unwrap_or(u32::MAX));
-                at = (*at).next;
+
+        #[cfg(any(windows, target_os = "linux"))]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn an_icon_and_a_badge_survive_a_new_title() -> AureaResult<()> {
+            use super::MenuAdornment;
+            use crate::render::{Color, Image};
+            let mut window = Window::new("adorned row", 200, 100)?;
+            let bar = window.create_menu_bar()?;
+            let mut file = bar.add_submenu("File")?;
+            let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255]);
+            let adornment = MenuAdornment::NONE.image(&image).badge("3");
+            let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
+            row.set_label("Inbox 2")?;
+            row.set_badge(Some("2"))?;
+            row.set_badge(None)?;
+            let blue = Color {
+                r: 0,
+                g: 0,
+                b: 255,
+                a: 255,
+            };
+            row.set_adornment(MenuAdornment::NONE.swatch(blue))?;
+            assert_eq!(row_ids(&file), [row.id()]);
+            Ok(())
+        }
+
+        /// The bitmap is a menu check square of 32-bit pixels.
+        #[cfg(windows)]
+        fn assert_check_sized(bitmap: *mut c_void) {
+            use std::mem::{size_of, zeroed};
+            const SM_CXMENUCHECK: i32 = 71;
+            const SM_CYMENUCHECK: i32 = 72;
+            let mut size: WinBitmap = unsafe { zeroed() };
+            let bytes = i32::try_from(size_of::<WinBitmap>()).unwrap_or(0);
+            assert!(unsafe { GetObjectW(bitmap, bytes, (&raw mut size).cast()) } > 0);
+            assert_eq!(size.width, unsafe { GetSystemMetrics(SM_CXMENUCHECK) });
+            assert_eq!(size.height, unsafe { GetSystemMetrics(SM_CYMENUCHECK) });
+            assert_eq!(size.bits_per_pixel, 32);
+            assert!(!size.pixels.is_null());
+        }
+
+        #[cfg(windows)]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn an_icon_and_a_badge_read_back_from_the_row() -> AureaResult<()> {
+            use super::MenuAdornment;
+            use crate::render::Image;
+
+            let mut window = Window::new("adorned row", 200, 100)?;
+            let bar = window.create_menu_bar()?;
+            let mut file = bar.add_submenu("File")?;
+            let image = Image::new(1, 1, vec![255, 0, 0, 255]);
+            let adornment = MenuAdornment::NONE.image(&image).badge("3");
+            let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
+
+            let (text, bitmap) = read_row(file.handle(), row.id());
+            assert_eq!(text, "Inbox (3)");
+            assert!(!bitmap.is_null(), "the image is a bitmap on the row");
+            assert_check_sized(bitmap);
+
+            row.set_badge(None)?;
+            let (text, bitmap) = read_row(file.handle(), row.id());
+            assert_eq!(text, "Inbox");
+            assert!(!bitmap.is_null(), "a badge does not take the image");
+
+            row.set_adornment(MenuAdornment::NONE)?;
+            let (text, bitmap) = read_row(file.handle(), row.id());
+            assert_eq!(text, "Inbox");
+            assert!(bitmap.is_null(), "a plain adornment clears the image");
+            Ok(())
+        }
+
+        /// The ids of a native menu's rows, top to bottom.
+        #[cfg(windows)]
+        fn row_ids(menu: &SubMenu) -> Vec<u32> {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetMenuItemCount(menu: *mut c_void) -> i32;
+                fn GetMenuItemID(menu: *mut c_void, at: i32) -> u32;
             }
-            g_list_free(rows);
+            let count = unsafe { GetMenuItemCount(menu.handle()) };
+            (0..count)
+                .map(|at| unsafe { GetMenuItemID(menu.handle(), at) } - 1)
+                .collect()
         }
-        ids
-    }
 
-    #[cfg(any(
-        windows,
-        all(
+        #[cfg(all(
             unix,
             not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        )
-    ))]
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn a_row_goes_in_where_it_is_asked() -> AureaResult<()> {
-        let mut window = Window::new("rows", 200, 100)?;
-        let bar = window.create_menu_bar()?;
-        let mut menu = bar.add_submenu("File")?;
-        let first = menu.add_item("First", || {})?;
-        let last = menu.add_item("Last", || {})?;
-        let middle = menu.insert_item(1, "Middle", || {})?;
-        assert_eq!(row_ids(&menu), [first.id(), middle.id(), last.id()]);
-        let top = menu.insert_item(0, "Top", || {})?;
-        let past = menu.insert_item(99, "Past", || {})?;
-        assert_eq!(
-            row_ids(&menu),
-            [top.id(), first.id(), middle.id(), last.id(), past.id()]
-        );
-        Ok(())
-    }
-
-    #[cfg(any(
-        windows,
-        all(
-            unix,
-            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-        )
-    ))]
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn a_row_the_platform_refuses_to_move_is_taken_back_out() -> AureaResult<()> {
-        let mut window = Window::new("refused row", 200, 100)?;
-        let bar = window.create_menu_bar()?;
-        let mut menu = bar.add_submenu("File")?;
-        let first = menu.add_item("First", || {})?;
-        super::FAIL_MOVE.set(true);
-        let refused = menu.insert_item(0, "Top", || {});
-        super::FAIL_MOVE.set(false);
-        assert!(refused.is_err());
-        assert_eq!(row_ids(&menu), [first.id()], "no row left behind");
-        let top = menu.insert_item(0, "Top", || {})?;
-        assert_eq!(row_ids(&menu), [top.id(), first.id()]);
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn a_menu_bar_belongs_to_its_window() -> AureaResult<()> {
-        use crate::Capability;
-
-        let mut window = Window::new("menus", 300, 200)?;
-        if !window.capabilities().has(Capability::MenuBar) {
-            return Ok(());
+        ))]
+        fn row_ids(menu: &SubMenu) -> Vec<u32> {
+            use std::ffi::c_char;
+            #[repr(C)]
+            struct GList {
+                data: *mut c_void,
+                next: *mut GList,
+                prev: *mut GList,
+            }
+            unsafe extern "C" {
+                fn gtk_container_get_children(container: *mut c_void) -> *mut c_void;
+                fn g_list_free(list: *mut c_void);
+                fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
+            }
+            let mut ids = Vec::new();
+            unsafe {
+                let rows = gtk_container_get_children(menu.handle());
+                let mut at = rows.cast::<GList>();
+                while !at.is_null() {
+                    let id = g_object_get_data((*at).data, c"menu-id".as_ptr());
+                    ids.push(u32::try_from(id as usize).unwrap_or(u32::MAX));
+                    at = (*at).next;
+                }
+                g_list_free(rows);
+            }
+            ids
         }
 
-        {
-            let menu_bar = window.create_menu_bar()?;
-            let mut file = menu_bar.add_submenu("File")?;
-            file.add_item("New", || {})?;
+        #[cfg(any(
+            windows,
+            all(
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            )
+        ))]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_row_goes_in_where_it_is_asked() -> AureaResult<()> {
+            let mut window = Window::new("rows", 200, 100)?;
+            let bar = window.create_menu_bar()?;
+            let mut menu = bar.add_submenu("File")?;
+            let first = menu.add_item("First", || {})?;
+            let last = menu.add_item("Last", || {})?;
+            let middle = menu.insert_item(1, "Middle", || {})?;
+            assert_eq!(row_ids(&menu), [first.id(), middle.id(), last.id()]);
+            let top = menu.insert_item(0, "Top", || {})?;
+            let past = menu.insert_item(99, "Past", || {})?;
+            assert_eq!(
+                row_ids(&menu),
+                [top.id(), first.id(), middle.id(), last.id(), past.id()]
+            );
+            Ok(())
         }
 
-        {
-            let menu_bar = window.create_menu_bar()?;
-            menu_bar.add_submenu("Edit")?;
+        #[cfg(any(
+            windows,
+            all(
+                unix,
+                not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+            )
+        ))]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_row_the_platform_refuses_to_move_is_taken_back_out() -> AureaResult<()> {
+            let mut window = Window::new("refused row", 200, 100)?;
+            let bar = window.create_menu_bar()?;
+            let mut menu = bar.add_submenu("File")?;
+            let first = menu.add_item("First", || {})?;
+            super::FAIL_MOVE.set(true);
+            let refused = menu.insert_item(0, "Top", || {});
+            super::FAIL_MOVE.set(false);
+            assert!(refused.is_err());
+            assert_eq!(row_ids(&menu), [first.id()], "no row left behind");
+            let top = menu.insert_item(0, "Top", || {})?;
+            assert_eq!(row_ids(&menu), [top.id(), first.id()]);
+            Ok(())
         }
 
-        drop(window);
-        Ok(())
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_menu_bar_belongs_to_its_window() -> AureaResult<()> {
+            use crate::Capability;
+
+            let mut window = Window::new("menus", 300, 200)?;
+            if !window.capabilities().has(Capability::MenuBar) {
+                return Ok(());
+            }
+
+            {
+                let menu_bar = window.create_menu_bar()?;
+                let mut file = menu_bar.add_submenu("File")?;
+                file.add_item("New", || {})?;
+            }
+
+            {
+                let menu_bar = window.create_menu_bar()?;
+                menu_bar.add_submenu("Edit")?;
+            }
+
+            drop(window);
+            Ok(())
+        }
     }
 }

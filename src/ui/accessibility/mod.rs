@@ -202,27 +202,28 @@ pub(crate) fn plain_number(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-#[cfg(all(test, feature = "accessibility"))]
-mod spoken_tests {
-    use super::*;
-
-    #[test]
-    fn a_slider_without_value_text_speaks_its_share_of_the_range() {
-        let mut node = Node::new(Role::Slider);
-        set_numeric(&mut node, 0.6, (0.0, 1.0));
-        assert_eq!(node.value(), Some("60%"));
-        set_numeric(&mut node, 60.0, (0.0, 100.0));
-        assert_eq!(node.value(), Some("60%"));
-        set_numeric(&mut node, 210.0, (0.0, 360.0));
-        assert_eq!(node.value(), Some("210"));
-        set_numeric(&mut node, -2.5, (-10.0, 10.0));
-        assert_eq!(node.value(), Some("-2.5"));
-    }
-}
-
 #[cfg(test)]
-mod editing_tests {
+mod tests {
+    #[allow(unused_imports)]
     use super::*;
+
+    #[cfg(all(test, feature = "accessibility"))]
+    mod spoken {
+        use super::*;
+
+        #[test]
+        fn a_slider_without_value_text_speaks_its_share_of_the_range() {
+            let mut node = Node::new(Role::Slider);
+            set_numeric(&mut node, 0.6, (0.0, 1.0));
+            assert_eq!(node.value(), Some("60%"));
+            set_numeric(&mut node, 60.0, (0.0, 100.0));
+            assert_eq!(node.value(), Some("60%"));
+            set_numeric(&mut node, 210.0, (0.0, 360.0));
+            assert_eq!(node.value(), Some("210"));
+            set_numeric(&mut node, -2.5, (-10.0, 10.0));
+            assert_eq!(node.value(), Some("-2.5"));
+        }
+    }
 
     fn value(value: &str) -> Vec<AccessibleAction> {
         vec![AccessibleAction {

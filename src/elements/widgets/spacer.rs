@@ -50,7 +50,8 @@ impl Element for Spacer {
 }
 
 #[cfg(test)]
-mod spacer_tests {
+mod tests {
+
     use crate::{AureaResult, Window};
 
     #[test]

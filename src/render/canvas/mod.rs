@@ -662,113 +662,114 @@ impl Element for Canvas {
     }
 }
 
-#[cfg(all(test, feature = "zengpu"))]
-mod tests {
-    use super::*;
-    use crate::Window;
-    #[cfg(not(target_vendor = "apple"))]
-    use std::cell::Cell;
-
-    #[test]
-    #[ignore = "creates native elements; run with --ignored"]
-    fn zengpu_renderer_waits_for_canvas_attachment() {
-        let _window = Window::new("deferred GPU canvas", 100, 100).unwrap();
-        let canvas = Canvas::new(64, 64, RendererBackend::ZenGpu).unwrap();
-
-        assert!(canvas.renderer.borrow().is_none());
-        assert!(!canvas.driver().ensure_renderer().unwrap());
-        assert!(canvas.renderer.borrow().is_none());
-    }
-
-    #[cfg(not(target_vendor = "apple"))]
-    #[test]
-    #[ignore = "creates native elements and needs a GPU; run with --ignored"]
-    fn a_lost_context_is_replaced() {
-        let Ok(lost) = ZenGpuContext::new() else {
-            eprintln!("skipping GPU context replacement: no compatible adapter");
-            return;
-        };
-        let _window = Window::new("GPU context replacement", 100, 100).unwrap();
-        let lost = Arc::new(lost);
-        let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&lost)).unwrap();
-        lost.device().simulate_loss();
-        driver::replace_lost_context(&canvas.state);
-        let reopened = canvas.gpu_context().unwrap();
-        assert!(!Arc::ptr_eq(&reopened, &lost) && !reopened.is_lost());
-        assert_eq!(reopened.adapter_uuid(), lost.adapter_uuid(), "same GPU");
-
-        let given = Arc::new(ZenGpuContext::new().unwrap());
-        let handed = Arc::clone(&given);
-        let asked = Rc::new(Cell::new(0));
-        let count = Rc::clone(&asked);
-        canvas.on_gpu_lost(move |_| {
-            count.set(count.get() + 1);
-            Some(Arc::clone(&handed))
-        });
-        reopened.device().simulate_loss();
-        driver::replace_lost_context(&canvas.state);
-        assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &given));
-        assert_eq!(asked.get(), 1);
-        driver::replace_lost_context(&canvas.state);
-        assert_eq!(asked.get(), 1, "a live context is left alone");
-
-        let installed = Arc::new(ZenGpuContext::new().unwrap());
-        let handed = Arc::clone(&installed);
-        let state = Rc::downgrade(&canvas.state);
-        canvas.on_gpu_lost(move |_| {
-            state.upgrade().unwrap().borrow_mut().gpu_context = Some(Arc::clone(&handed));
-            None
-        });
-        given.device().simulate_loss();
-        driver::replace_lost_context(&canvas.state);
-        assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &installed));
-    }
-
-    #[test]
-    #[ignore = "creates native elements and needs a GPU; run with --ignored"]
-    fn a_given_context_is_the_one_drawn_with() {
-        let Ok(context) = ZenGpuContext::new() else {
-            eprintln!("skipping shared GPU canvas context: no compatible adapter");
-            return;
-        };
-        let _window = Window::new("shared GPU canvas context", 100, 100).unwrap();
-        let context = Arc::new(context);
-        let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&context)).unwrap();
-        assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &context));
-        assert!(
-            Canvas::new(8, 8, RendererBackend::ZenGpu)
-                .unwrap()
-                .gpu_context()
-                .is_none()
-        );
-    }
-
-    #[cfg(not(target_vendor = "apple"))]
-    #[test]
-    #[ignore = "creates native canvases and needs a GPU; run with --ignored"]
-    fn default_canvases_share_their_replacement_after_device_loss() {
-        let Ok(context) = backend::default_gpu_context(None) else {
-            return;
-        };
-        let _window = Window::new("shared default GPU recovery", 100, 100).unwrap();
-        let first = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
-        let second = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
-        first.state.borrow_mut().gpu_context_default = true;
-        second.state.borrow_mut().gpu_context_default = true;
-        context.device().simulate_loss();
-        driver::replace_lost_context(&first.state);
-        driver::replace_lost_context(&second.state);
-        let replacement = first.gpu_context().unwrap();
-        assert!(Arc::ptr_eq(&replacement, &second.gpu_context().unwrap()));
-        assert!(!replacement.is_lost());
-        assert!(first.state.borrow().gpu_context_default);
-        assert!(second.state.borrow().gpu_context_default);
-    }
-}
-
 #[cfg(test)]
-mod repaint_tests {
-    //! Repaint behaviour of a live canvas inside a real window.
+mod tests {
+
+    #[cfg(all(test, feature = "zengpu"))]
+    mod gpu {
+        use super::super::*;
+        use crate::Window;
+        #[cfg(not(target_vendor = "apple"))]
+        use std::cell::Cell;
+
+        #[test]
+        #[ignore = "creates native elements; run with --ignored"]
+        fn zengpu_renderer_waits_for_canvas_attachment() {
+            let _window = Window::new("deferred GPU canvas", 100, 100).unwrap();
+            let canvas = Canvas::new(64, 64, RendererBackend::ZenGpu).unwrap();
+
+            assert!(canvas.renderer.borrow().is_none());
+            assert!(!canvas.driver().ensure_renderer().unwrap());
+            assert!(canvas.renderer.borrow().is_none());
+        }
+
+        #[cfg(not(target_vendor = "apple"))]
+        #[test]
+        #[ignore = "creates native elements and needs a GPU; run with --ignored"]
+        fn a_lost_context_is_replaced() {
+            let Ok(lost) = ZenGpuContext::new() else {
+                eprintln!("skipping GPU context replacement: no compatible adapter");
+                return;
+            };
+            let _window = Window::new("GPU context replacement", 100, 100).unwrap();
+            let lost = Arc::new(lost);
+            let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&lost)).unwrap();
+            lost.device().simulate_loss();
+            driver::replace_lost_context(&canvas.state);
+            let reopened = canvas.gpu_context().unwrap();
+            assert!(!Arc::ptr_eq(&reopened, &lost) && !reopened.is_lost());
+            assert_eq!(reopened.adapter_uuid(), lost.adapter_uuid(), "same GPU");
+
+            let given = Arc::new(ZenGpuContext::new().unwrap());
+            let handed = Arc::clone(&given);
+            let asked = Rc::new(Cell::new(0));
+            let count = Rc::clone(&asked);
+            canvas.on_gpu_lost(move |_| {
+                count.set(count.get() + 1);
+                Some(Arc::clone(&handed))
+            });
+            reopened.device().simulate_loss();
+            driver::replace_lost_context(&canvas.state);
+            assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &given));
+            assert_eq!(asked.get(), 1);
+            driver::replace_lost_context(&canvas.state);
+            assert_eq!(asked.get(), 1, "a live context is left alone");
+
+            let installed = Arc::new(ZenGpuContext::new().unwrap());
+            let handed = Arc::clone(&installed);
+            let state = Rc::downgrade(&canvas.state);
+            canvas.on_gpu_lost(move |_| {
+                state.upgrade().unwrap().borrow_mut().gpu_context = Some(Arc::clone(&handed));
+                None
+            });
+            given.device().simulate_loss();
+            driver::replace_lost_context(&canvas.state);
+            assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &installed));
+        }
+
+        #[test]
+        #[ignore = "creates native elements and needs a GPU; run with --ignored"]
+        fn a_given_context_is_the_one_drawn_with() {
+            let Ok(context) = ZenGpuContext::new() else {
+                eprintln!("skipping shared GPU canvas context: no compatible adapter");
+                return;
+            };
+            let _window = Window::new("shared GPU canvas context", 100, 100).unwrap();
+            let context = Arc::new(context);
+            let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&context)).unwrap();
+            assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &context));
+            assert!(
+                Canvas::new(8, 8, RendererBackend::ZenGpu)
+                    .unwrap()
+                    .gpu_context()
+                    .is_none()
+            );
+        }
+
+        #[cfg(not(target_vendor = "apple"))]
+        #[test]
+        #[ignore = "creates native canvases and needs a GPU; run with --ignored"]
+        fn default_canvases_share_their_replacement_after_device_loss() {
+            let Ok(context) = backend::default_gpu_context(None) else {
+                return;
+            };
+            let _window = Window::new("shared default GPU recovery", 100, 100).unwrap();
+            let first = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
+            let second = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
+            first.state.borrow_mut().gpu_context_default = true;
+            second.state.borrow_mut().gpu_context_default = true;
+            context.device().simulate_loss();
+            driver::replace_lost_context(&first.state);
+            driver::replace_lost_context(&second.state);
+            let replacement = first.gpu_context().unwrap();
+            assert!(Arc::ptr_eq(&replacement, &second.gpu_context().unwrap()));
+            assert!(!replacement.is_lost());
+            assert!(first.state.borrow().gpu_context_default);
+            assert!(second.state.borrow().gpu_context_default);
+        }
+    }
+
+    // Repaint behaviour of a live canvas inside a real window.
 
     use crate::elements::{Orientation, Stack};
     use crate::render::{Canvas, Color, DrawingContext, Paint, PaintStyle, Rect, RendererBackend};

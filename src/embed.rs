@@ -93,6 +93,7 @@ pub extern "C" fn aurea_embed_destroy_canvas(handle: *mut c_void) {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]
@@ -101,11 +102,6 @@ mod tests {
         assert!(aurea_embed_create_canvas(100, 0).is_null());
         assert!(aurea_embed_create_canvas(-1, 100).is_null());
     }
-}
-
-#[cfg(test)]
-mod canvas_embedding_tests {
-    use super::*;
 
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]

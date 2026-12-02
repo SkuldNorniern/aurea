@@ -413,7 +413,8 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
 }
 
 #[cfg(test)]
-mod lru_tests {
+mod tests {
+
     use super::LruCache;
 
     #[test]

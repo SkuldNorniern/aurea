@@ -139,8 +139,116 @@ pub fn dispatch_window_events(handle: *mut c_void, events: &[WindowEvent]) {
     }
 }
 
+/// Queues `event` for the window and wakes the frame loop.
+pub fn push_window_event(handle: *mut c_void, event: WindowEvent) {
+    let queue = {
+        let mut by_handle = WINDOW_QUEUE_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match by_handle
+            .get(&handle_key(handle))
+            .and_then(|weak| weak.upgrade())
+        {
+            Some(q) => Some(q),
+            None => {
+                by_handle.remove(&handle_key(handle));
+                None
+            }
+        }
+    };
+
+    if let Some(queue) = queue {
+        queue.push(event);
+        FrameScheduler::wake();
+    }
+}
+
+/// Queues `event` for every live window, for a change that belongs to none in particular.
+pub fn push_event_to_all_windows(event: WindowEvent) {
+    let queues: Vec<Arc<EventQueue>> = {
+        let by_handle = WINDOW_QUEUE_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        by_handle.values().filter_map(Weak::upgrade).collect()
+    };
+    for queue in &queues {
+        queue.push(event.clone());
+    }
+    if !queues.is_empty() {
+        FrameScheduler::wake();
+    }
+}
+
+/// Dispatches queued events for every live window.
+pub fn process_all_window_events() {
+    let live: Vec<(usize, Arc<EventQueue>)> = {
+        let mut by_handle = WINDOW_QUEUE_BY_HANDLE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        by_handle.retain(|_, weak| weak.strong_count() > 0);
+        by_handle
+            .iter()
+            .filter_map(|(handle, weak)| weak.upgrade().map(|queue| (*handle, queue)))
+            .collect()
+    };
+
+    for (handle, queue) in live {
+        dispatch_queue(handle as *mut c_void, &queue);
+    }
+}
+
+fn dispatch_queue(handle: *mut c_void, queue: &EventQueue) {
+    let events = queue.pop_all();
+    dispatch_window_events(handle, &events);
+    if events.is_empty() || READER_PUMPS.with(Cell::get) == 0 {
+        return;
+    }
+    UNREAD.with(|unread| {
+        let mut unread = unread.borrow_mut();
+        let kept = unread.entry(handle_key(handle)).or_default();
+        kept.extend(events);
+        kept.drain(..kept.len().saturating_sub(MAX_UNREAD));
+    });
+}
+
+/// Runs update callbacks for every window.
+pub fn process_all_window_updates() {
+    let callbacks = WINDOW_UPDATE_CALLBACKS.with(|registry| {
+        registry
+            .borrow()
+            .iter()
+            .filter_map(|(handle, list)| Some((WindowId::of_key(*handle)?, list.clone())))
+            .collect::<Vec<_>>()
+    });
+
+    for (window_id, list) in callbacks {
+        for callback in list {
+            callback(window_id);
+        }
+    }
+}
+
+/// Runs the update callbacks of one window.
+pub fn process_window_updates(handle: *mut c_void) {
+    let callbacks = WINDOW_UPDATE_CALLBACKS.with(|registry| {
+        registry
+            .borrow()
+            .get(&handle_key(handle))
+            .cloned()
+            .unwrap_or_default()
+    });
+
+    let Some(window_id) = WindowId::of_handle(handle) else {
+        return;
+    };
+    for callback in callbacks {
+        callback(window_id);
+    }
+}
+
 #[cfg(test)]
-mod dispatch_tests {
+mod tests {
+
     use super::*;
 
     #[test]
@@ -259,118 +367,6 @@ mod dispatch_tests {
         );
         unregister_event_callbacks(window);
     }
-}
-
-/// Queues `event` for the window and wakes the frame loop.
-pub fn push_window_event(handle: *mut c_void, event: WindowEvent) {
-    let queue = {
-        let mut by_handle = WINDOW_QUEUE_BY_HANDLE
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        match by_handle
-            .get(&handle_key(handle))
-            .and_then(|weak| weak.upgrade())
-        {
-            Some(q) => Some(q),
-            None => {
-                by_handle.remove(&handle_key(handle));
-                None
-            }
-        }
-    };
-
-    if let Some(queue) = queue {
-        queue.push(event);
-        FrameScheduler::wake();
-    }
-}
-
-/// Queues `event` for every live window, for a change that belongs to none in particular.
-pub fn push_event_to_all_windows(event: WindowEvent) {
-    let queues: Vec<Arc<EventQueue>> = {
-        let by_handle = WINDOW_QUEUE_BY_HANDLE
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        by_handle.values().filter_map(Weak::upgrade).collect()
-    };
-    for queue in &queues {
-        queue.push(event.clone());
-    }
-    if !queues.is_empty() {
-        FrameScheduler::wake();
-    }
-}
-
-/// Dispatches queued events for every live window.
-pub fn process_all_window_events() {
-    let live: Vec<(usize, Arc<EventQueue>)> = {
-        let mut by_handle = WINDOW_QUEUE_BY_HANDLE
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        by_handle.retain(|_, weak| weak.strong_count() > 0);
-        by_handle
-            .iter()
-            .filter_map(|(handle, weak)| weak.upgrade().map(|queue| (*handle, queue)))
-            .collect()
-    };
-
-    for (handle, queue) in live {
-        dispatch_queue(handle as *mut c_void, &queue);
-    }
-}
-
-fn dispatch_queue(handle: *mut c_void, queue: &EventQueue) {
-    let events = queue.pop_all();
-    dispatch_window_events(handle, &events);
-    if events.is_empty() || READER_PUMPS.with(Cell::get) == 0 {
-        return;
-    }
-    UNREAD.with(|unread| {
-        let mut unread = unread.borrow_mut();
-        let kept = unread.entry(handle_key(handle)).or_default();
-        kept.extend(events);
-        kept.drain(..kept.len().saturating_sub(MAX_UNREAD));
-    });
-}
-
-/// Runs update callbacks for every window.
-pub fn process_all_window_updates() {
-    let callbacks = WINDOW_UPDATE_CALLBACKS.with(|registry| {
-        registry
-            .borrow()
-            .iter()
-            .filter_map(|(handle, list)| Some((WindowId::of_key(*handle)?, list.clone())))
-            .collect::<Vec<_>>()
-    });
-
-    for (window_id, list) in callbacks {
-        for callback in list {
-            callback(window_id);
-        }
-    }
-}
-
-/// Runs the update callbacks of one window.
-pub fn process_window_updates(handle: *mut c_void) {
-    let callbacks = WINDOW_UPDATE_CALLBACKS.with(|registry| {
-        registry
-            .borrow()
-            .get(&handle_key(handle))
-            .cloned()
-            .unwrap_or_default()
-    });
-
-    let Some(window_id) = WindowId::of_handle(handle) else {
-        return;
-    };
-    for callback in callbacks {
-        callback(window_id);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn only_a_new_scale_counts_as_a_change() {

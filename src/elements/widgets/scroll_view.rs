@@ -88,7 +88,10 @@ impl Element for ScrollView {
 }
 
 #[cfg(test)]
-mod scroll_view_tests {
+mod tests {
+    #[allow(unused_imports)]
+    use super::*;
+
     use crate::{AureaResult, Window};
 
     #[test]
@@ -103,11 +106,6 @@ mod scroll_view_tests {
         drop(scroll);
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[cfg(all(test, feature = "widgets", target_os = "linux"))]
     mod gtk {

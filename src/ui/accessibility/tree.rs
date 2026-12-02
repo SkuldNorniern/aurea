@@ -1065,20 +1065,6 @@ fn screen_transform(scale: f32, [left, top, ..]: [f32; 4]) -> Affine {
     Affine::translate((f64::from(left) * scale, f64::from(top) * scale)) * Affine::scale(scale)
 }
 
-#[cfg(test)]
-mod screen_transform_tests {
-    use super::*;
-    use accesskit::Point;
-
-    #[test]
-    fn logical_points_land_on_device_pixels_past_the_safe_area() {
-        let at = screen_transform(2.0, [10.0, 20.0, 0.0, 0.0]) * Point::new(3.0, 4.0);
-        assert_eq!((at.x, at.y), (26.0, 48.0));
-        let origin = screen_transform(1.0, [0.0; 4]) * Point::new(0.0, 0.0);
-        assert_eq!((origin.x, origin.y), (0.0, 0.0));
-    }
-}
-
 /// Applies one assistive action to a numeric control's `value`, kept within `lo..=hi`.
 fn apply_numeric(
     value: &mut f32,
@@ -1101,8 +1087,19 @@ fn apply_numeric(
 }
 
 #[cfg(test)]
-mod numeric_tests {
+mod tests {
+    #[allow(unused_imports)]
     use super::*;
+
+    use accesskit::Point;
+
+    #[test]
+    fn logical_points_land_on_device_pixels_past_the_safe_area() {
+        let at = screen_transform(2.0, [10.0, 20.0, 0.0, 0.0]) * Point::new(3.0, 4.0);
+        assert_eq!((at.x, at.y), (26.0, 48.0));
+        let origin = screen_transform(1.0, [0.0; 4]) * Point::new(0.0, 0.0);
+        assert_eq!((origin.x, origin.y), (0.0, 0.0));
+    }
 
     #[test]
     fn steps_stay_inside_the_range() {
@@ -1115,11 +1112,7 @@ mod numeric_tests {
         apply_numeric(&mut v, Action::Decrement, None, (0.0, 1.0), 0.05);
         assert_eq!(v, 0.0);
     }
-}
 
-#[cfg(test)]
-mod menu_tests {
-    use super::*;
     use crate::ui::MenuItem;
     use crate::ui::widget::popup::MENU_PART;
 
@@ -1164,11 +1157,6 @@ mod menu_tests {
         let both = modal_keys(Some(&dialog[..]), Some(&popup[..]));
         assert_eq!(both.as_deref().map(<[_]>::len), Some(3));
     }
-}
-
-#[cfg(test)]
-mod menu_text_tests {
-    use super::*;
 
     #[test]
     fn a_badge_is_the_row_description_until_it_goes() {
@@ -1180,11 +1168,7 @@ mod menu_text_tests {
         assert_eq!(node.description(), None);
         assert_eq!(node.label(), Some("Save"));
     }
-}
 
-#[cfg(test)]
-mod snapshot_tests {
-    use super::*;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::{Button, TabBar, TextField, Theme};
 
@@ -1279,255 +1263,259 @@ mod snapshot_tests {
         }
         assert!(tree.find(Role::Button, "Scroll tabs right").is_some());
     }
-}
 
-#[cfg(all(test, target_os = "windows"))]
-mod tests {
-    use super::*;
-    use crate::Window;
-    use crate::render::{CpuRasterizer, Point, Renderer, RendererBackend};
-    use crate::ui::{Button, MenuItem, Slider, TabBar, TextField, Theme, Toggle};
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoUninitialize,
-    };
-    use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-        IUIAutomationSelectionItemPattern, IUIAutomationValuePattern, UIA_InvokePatternId,
-        UIA_SelectionItemPatternId, UIA_ValuePatternId,
-    };
-    use windows::core::BSTR;
-
-    struct ComGuard;
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-
-    fn draw(
-        state: &mut UiState<u8>,
-        raster: &mut CpuRasterizer,
-        text: &mut String,
-        save: bool,
-    ) -> usize {
-        let theme = Theme::dark();
-        let mut ctx = raster.begin_frame().expect("begin");
-        let clicks = {
-            let mut ui = state.frame(&mut *ctx, &theme);
-            let clicked = save
-                && Button::new("Save")
-                    .show(&mut ui, 1, Rect::new(10.0, 10.0, 80.0, 30.0))
-                    .expect("button")
-                    .clicked;
-            TextField::new(text)
-                .placeholder("Name")
-                .show(&mut ui, 2, Rect::new(10.0, 50.0, 150.0, 30.0))
-                .expect("field");
-            Button::new("Disabled")
-                .enabled(false)
-                .show(&mut ui, 5, Rect::new(180.0, 10.0, 100.0, 30.0))
-                .expect("disabled");
-            let mut on = false;
-            Toggle::new(&mut on)
-                .label("Flag")
-                .show(&mut ui, 3, Rect::new(10.0, 90.0, 150.0, 30.0))
-                .expect("toggle");
-            let mut value = 0.5;
-            Slider::new(&mut value, 0.0..=1.0)
-                .show(&mut ui, 4, Rect::new(10.0, 130.0, 150.0, 30.0))
-                .expect("slider");
-            ui.accessible_text(6, 0, Rect::new(10.0, 170.0, 150.0, 20.0), "Heading");
-            usize::from(clicked)
+    #[cfg(all(test, target_os = "windows"))]
+    mod win32 {
+        use super::*;
+        use crate::Window;
+        use crate::render::{CpuRasterizer, Point, Renderer, RendererBackend};
+        use crate::ui::{Button, MenuItem, Slider, TabBar, TextField, Theme, Toggle};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize,
         };
-        drop(ctx);
-        raster.end_frame().expect("end");
-        clicks
-    }
+        use windows::Win32::UI::Accessibility::{
+            CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
+            IUIAutomationSelectionItemPattern, IUIAutomationValuePattern, UIA_InvokePatternId,
+            UIA_SelectionItemPatternId, UIA_ValuePatternId,
+        };
+        use windows::core::BSTR;
 
-    fn named(
-        automation: &IUIAutomation,
-        root: &IUIAutomationElement,
-        label: &str,
-    ) -> Option<IUIAutomationElement> {
-        let walker = unsafe { automation.RawViewWalker() }.expect("walker");
-        let mut next = unsafe { walker.GetFirstChildElement(root) }.ok();
-        while let Some(node) = next {
-            if unsafe { node.CurrentName() }.is_ok_and(|name| name == label) {
-                return Some(node);
+        struct ComGuard;
+        impl Drop for ComGuard {
+            fn drop(&mut self) {
+                unsafe {
+                    CoUninitialize();
+                }
             }
-            next = unsafe { walker.GetNextSiblingElement(&node) }.ok();
         }
-        None
-    }
 
-    fn draw_menu(
-        state: &mut UiState<u8>,
-        raster: &mut CpuRasterizer,
-        open: bool,
-    ) -> Option<Vec<usize>> {
-        let theme = Theme::dark();
-        let mut ctx = raster.begin_frame().expect("begin");
-        let picked = {
-            let mut ui = state.frame(&mut *ctx, &theme);
-            assert!(
-                !Button::new("Behind")
-                    .show(&mut ui, 1, Rect::new(0.0, 0.0, 320.0, 240.0))
-                    .expect("behind")
-                    .clicked
-            );
-            if open {
-                let children = [MenuItem::new("Leaf")];
-                ui.open_menu(
-                    9,
-                    Point::new(20.0, 20.0),
-                    [MenuItem::new("Branch").submenu(&children)],
+        fn draw(
+            state: &mut UiState<u8>,
+            raster: &mut CpuRasterizer,
+            text: &mut String,
+            save: bool,
+        ) -> usize {
+            let theme = Theme::dark();
+            let mut ctx = raster.begin_frame().expect("begin");
+            let clicks = {
+                let mut ui = state.frame(&mut *ctx, &theme);
+                let clicked = save
+                    && Button::new("Save")
+                        .show(&mut ui, 1, Rect::new(10.0, 10.0, 80.0, 30.0))
+                        .expect("button")
+                        .clicked;
+                TextField::new(text)
+                    .placeholder("Name")
+                    .show(&mut ui, 2, Rect::new(10.0, 50.0, 150.0, 30.0))
+                    .expect("field");
+                Button::new("Disabled")
+                    .enabled(false)
+                    .show(&mut ui, 5, Rect::new(180.0, 10.0, 100.0, 30.0))
+                    .expect("disabled");
+                let mut on = false;
+                Toggle::new(&mut on)
+                    .label("Flag")
+                    .show(&mut ui, 3, Rect::new(10.0, 90.0, 150.0, 30.0))
+                    .expect("toggle");
+                let mut value = 0.5;
+                Slider::new(&mut value, 0.0..=1.0)
+                    .show(&mut ui, 4, Rect::new(10.0, 130.0, 150.0, 30.0))
+                    .expect("slider");
+                ui.accessible_text(6, 0, Rect::new(10.0, 170.0, 150.0, 20.0), "Heading");
+                usize::from(clicked)
+            };
+            drop(ctx);
+            raster.end_frame().expect("end");
+            clicks
+        }
+
+        fn named(
+            automation: &IUIAutomation,
+            root: &IUIAutomationElement,
+            label: &str,
+        ) -> Option<IUIAutomationElement> {
+            let walker = unsafe { automation.RawViewWalker() }.expect("walker");
+            let mut next = unsafe { walker.GetFirstChildElement(root) }.ok();
+            while let Some(node) = next {
+                if unsafe { node.CurrentName() }.is_ok_and(|name| name == label) {
+                    return Some(node);
+                }
+                next = unsafe { walker.GetNextSiblingElement(&node) }.ok();
+            }
+            None
+        }
+
+        fn draw_menu(
+            state: &mut UiState<u8>,
+            raster: &mut CpuRasterizer,
+            open: bool,
+        ) -> Option<Vec<usize>> {
+            let theme = Theme::dark();
+            let mut ctx = raster.begin_frame().expect("begin");
+            let picked = {
+                let mut ui = state.frame(&mut *ctx, &theme);
+                assert!(
+                    !Button::new("Behind")
+                        .show(&mut ui, 1, Rect::new(0.0, 0.0, 320.0, 240.0))
+                        .expect("behind")
+                        .clicked
                 );
+                if open {
+                    let children = [MenuItem::new("Leaf")];
+                    ui.open_menu(
+                        9,
+                        Point::new(20.0, 20.0),
+                        [MenuItem::new("Branch").submenu(&children)],
+                    );
+                }
+                ui.menu_picked_path(9)
+            };
+            drop(ctx);
+            raster.end_frame().expect("end");
+            picked
+        }
+
+        #[test]
+        #[ignore = "native UI Automation; run serially on the UI thread"]
+        fn native_menu_invocation_opens_submenus_and_selects_leaf_paths() {
+            let mut window =
+                Window::new("Aurea menu accessibility test", 320, 240).expect("window");
+            let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
+            window.set_content(canvas.clone()).expect("content");
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
+            let _com = ComGuard;
+            let automation: IUIAutomation =
+                unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                    .expect("UIA");
+            let mut state = UiState::new();
+            state.set_reduced_motion(true);
+            state.enable_accessibility(&canvas, "Menu").expect("bridge");
+            let mut raster = CpuRasterizer::new(320, 240);
+            draw_menu(&mut state, &mut raster, true);
+            let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
+                .expect("root");
+            draw_menu(&mut state, &mut raster, false);
+            assert!(named(&automation, &root, "Behind").is_none());
+            let branch = named(&automation, &root, "Branch").expect("branch");
+            let invoke: IUIAutomationInvokePattern =
+                unsafe { branch.GetCurrentPatternAs(UIA_InvokePatternId) }.expect("invoke");
+            unsafe { invoke.Invoke() }.expect("open child");
+            draw_menu(&mut state, &mut raster, false);
+            let leaf = named(&automation, &root, "Leaf").expect("leaf");
+            let invoke: IUIAutomationInvokePattern =
+                unsafe { leaf.GetCurrentPatternAs(UIA_InvokePatternId) }.expect("invoke");
+            unsafe { invoke.Invoke() }.expect("select leaf");
+            assert_eq!(draw_menu(&mut state, &mut raster, false), Some(vec![0, 0]));
+            assert!(named(&automation, &root, "Leaf").is_none());
+            assert!(named(&automation, &root, "Behind").is_some());
+        }
+
+        #[test]
+        #[ignore = "native UI Automation; run serially on the UI thread"]
+        fn native_canvas_exposes_names_values_and_routes_invoke_without_stale_targets() {
+            let mut window = Window::new("Aurea accessibility test", 320, 240).expect("window");
+            let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
+            window.set_content(canvas.clone()).expect("content");
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
+            let _com = ComGuard;
+            let automation: IUIAutomation =
+                unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                    .expect("UIA");
+            let mut state = UiState::new();
+            state.set_reduced_motion(true);
+            state
+                .enable_accessibility(&canvas, "Settings")
+                .expect("bridge");
+            let mut raster = CpuRasterizer::new(320, 240);
+            let mut text = "old".to_string();
+            draw(&mut state, &mut raster, &mut text, true);
+            let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
+                .expect("native root");
+            draw(&mut state, &mut raster, &mut text, true);
+            assert!(named(&automation, &root, "Save").is_some());
+            assert!(
+                named(&automation, &root, "Heading").is_some(),
+                "drawn text reads by name"
+            );
+            let save = named(&automation, &root, "Save").expect("Save");
+            let invoke: IUIAutomationInvokePattern =
+                unsafe { save.GetCurrentPatternAs(UIA_InvokePatternId) }.expect("invoke pattern");
+            unsafe { invoke.Invoke() }.expect("invoke");
+            assert_eq!(draw(&mut state, &mut raster, &mut text, true), 1);
+            let field = named(&automation, &root, "Name").expect("Name");
+            let value: IUIAutomationValuePattern =
+                unsafe { field.GetCurrentPatternAs(UIA_ValuePatternId) }.expect("value pattern");
+            unsafe { value.SetValue(&BSTR::from("한글 updated")) }.expect("set value");
+            draw(&mut state, &mut raster, &mut text, true);
+            assert_eq!(text, "한글 updated");
+            let disabled = named(&automation, &root, "Disabled").expect("disabled");
+            assert!(
+                !unsafe { disabled.CurrentIsEnabled() }
+                    .expect("enabled")
+                    .as_bool()
+            );
+            draw(&mut state, &mut raster, &mut text, false);
+            assert!(named(&automation, &root, "Save").is_none());
+            assert!(unsafe { invoke.Invoke() }.is_err());
+            state.disable_accessibility();
+            assert!(state.accessibility.is_none());
+        }
+
+        const TABS: [&str; 12] = [
+            "Tab 1", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Tab 8", "Tab 9",
+            "Tab 10", "Tab 11", "Tab 12",
+        ];
+
+        fn draw_tabs(state: &mut UiState<u8>, raster: &mut CpuRasterizer, picked: &mut usize) {
+            let theme = Theme::dark();
+            let mut ctx = raster.begin_frame().expect("begin");
+            {
+                let mut ui = state.frame(&mut *ctx, &theme);
+                TabBar::new(&TABS, picked)
+                    .show(&mut ui, 1, Rect::new(10.0, 10.0, 160.0, 36.0))
+                    .expect("tabs");
             }
-            ui.menu_picked_path(9)
-        };
-        drop(ctx);
-        raster.end_frame().expect("end");
-        picked
-    }
-
-    #[test]
-    #[ignore = "native UI Automation; run serially on the UI thread"]
-    fn native_menu_invocation_opens_submenus_and_selects_leaf_paths() {
-        let mut window = Window::new("Aurea menu accessibility test", 320, 240).expect("window");
-        let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
-        window.set_content(canvas.clone()).expect("content");
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
-        let _com = ComGuard;
-        let automation: IUIAutomation =
-            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.expect("UIA");
-        let mut state = UiState::new();
-        state.set_reduced_motion(true);
-        state.enable_accessibility(&canvas, "Menu").expect("bridge");
-        let mut raster = CpuRasterizer::new(320, 240);
-        draw_menu(&mut state, &mut raster, true);
-        let root =
-            unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }.expect("root");
-        draw_menu(&mut state, &mut raster, false);
-        assert!(named(&automation, &root, "Behind").is_none());
-        let branch = named(&automation, &root, "Branch").expect("branch");
-        let invoke: IUIAutomationInvokePattern =
-            unsafe { branch.GetCurrentPatternAs(UIA_InvokePatternId) }.expect("invoke");
-        unsafe { invoke.Invoke() }.expect("open child");
-        draw_menu(&mut state, &mut raster, false);
-        let leaf = named(&automation, &root, "Leaf").expect("leaf");
-        let invoke: IUIAutomationInvokePattern =
-            unsafe { leaf.GetCurrentPatternAs(UIA_InvokePatternId) }.expect("invoke");
-        unsafe { invoke.Invoke() }.expect("select leaf");
-        assert_eq!(draw_menu(&mut state, &mut raster, false), Some(vec![0, 0]));
-        assert!(named(&automation, &root, "Leaf").is_none());
-        assert!(named(&automation, &root, "Behind").is_some());
-    }
-
-    #[test]
-    #[ignore = "native UI Automation; run serially on the UI thread"]
-    fn native_canvas_exposes_names_values_and_routes_invoke_without_stale_targets() {
-        let mut window = Window::new("Aurea accessibility test", 320, 240).expect("window");
-        let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
-        window.set_content(canvas.clone()).expect("content");
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
-        let _com = ComGuard;
-        let automation: IUIAutomation =
-            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.expect("UIA");
-        let mut state = UiState::new();
-        state.set_reduced_motion(true);
-        state
-            .enable_accessibility(&canvas, "Settings")
-            .expect("bridge");
-        let mut raster = CpuRasterizer::new(320, 240);
-        let mut text = "old".to_string();
-        draw(&mut state, &mut raster, &mut text, true);
-        let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
-            .expect("native root");
-        draw(&mut state, &mut raster, &mut text, true);
-        assert!(named(&automation, &root, "Save").is_some());
-        assert!(
-            named(&automation, &root, "Heading").is_some(),
-            "drawn text reads by name"
-        );
-        let save = named(&automation, &root, "Save").expect("Save");
-        let invoke: IUIAutomationInvokePattern =
-            unsafe { save.GetCurrentPatternAs(UIA_InvokePatternId) }.expect("invoke pattern");
-        unsafe { invoke.Invoke() }.expect("invoke");
-        assert_eq!(draw(&mut state, &mut raster, &mut text, true), 1);
-        let field = named(&automation, &root, "Name").expect("Name");
-        let value: IUIAutomationValuePattern =
-            unsafe { field.GetCurrentPatternAs(UIA_ValuePatternId) }.expect("value pattern");
-        unsafe { value.SetValue(&BSTR::from("한글 updated")) }.expect("set value");
-        draw(&mut state, &mut raster, &mut text, true);
-        assert_eq!(text, "한글 updated");
-        let disabled = named(&automation, &root, "Disabled").expect("disabled");
-        assert!(
-            !unsafe { disabled.CurrentIsEnabled() }
-                .expect("enabled")
-                .as_bool()
-        );
-        draw(&mut state, &mut raster, &mut text, false);
-        assert!(named(&automation, &root, "Save").is_none());
-        assert!(unsafe { invoke.Invoke() }.is_err());
-        state.disable_accessibility();
-        assert!(state.accessibility.is_none());
-    }
-
-    const TABS: [&str; 12] = [
-        "Tab 1", "Tab 2", "Tab 3", "Tab 4", "Tab 5", "Tab 6", "Tab 7", "Tab 8", "Tab 9", "Tab 10",
-        "Tab 11", "Tab 12",
-    ];
-
-    fn draw_tabs(state: &mut UiState<u8>, raster: &mut CpuRasterizer, picked: &mut usize) {
-        let theme = Theme::dark();
-        let mut ctx = raster.begin_frame().expect("begin");
-        {
-            let mut ui = state.frame(&mut *ctx, &theme);
-            TabBar::new(&TABS, picked)
-                .show(&mut ui, 1, Rect::new(10.0, 10.0, 160.0, 36.0))
-                .expect("tabs");
+            drop(ctx);
+            raster.end_frame().expect("end");
         }
-        drop(ctx);
-        raster.end_frame().expect("end");
-    }
 
-    #[test]
-    #[ignore = "native UI Automation; run serially on the UI thread"]
-    fn native_tab_bar_lists_tabs_out_of_view_and_names_its_edge_zones() {
-        let mut window = Window::new("Aurea tab accessibility test", 320, 120).expect("window");
-        let canvas = Canvas::new(320, 120, RendererBackend::Cpu).expect("canvas");
-        window.set_content(canvas.clone()).expect("content");
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
-        let _com = ComGuard;
-        let automation: IUIAutomation =
-            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.expect("UIA");
-        let mut state = UiState::new();
-        state.set_reduced_motion(true);
-        state.enable_accessibility(&canvas, "Tabs").expect("bridge");
-        let mut raster = CpuRasterizer::new(320, 120);
-        let mut picked = 0;
-        draw_tabs(&mut state, &mut raster, &mut picked);
-        let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
-            .expect("native root");
-        draw_tabs(&mut state, &mut raster, &mut picked);
-        for label in TABS {
-            assert!(named(&automation, &root, label).is_some(), "{label}");
+        #[test]
+        #[ignore = "native UI Automation; run serially on the UI thread"]
+        fn native_tab_bar_lists_tabs_out_of_view_and_names_its_edge_zones() {
+            let mut window = Window::new("Aurea tab accessibility test", 320, 120).expect("window");
+            let canvas = Canvas::new(320, 120, RendererBackend::Cpu).expect("canvas");
+            window.set_content(canvas.clone()).expect("content");
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
+            let _com = ComGuard;
+            let automation: IUIAutomation =
+                unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                    .expect("UIA");
+            let mut state = UiState::new();
+            state.set_reduced_motion(true);
+            state.enable_accessibility(&canvas, "Tabs").expect("bridge");
+            let mut raster = CpuRasterizer::new(320, 120);
+            let mut picked = 0;
+            draw_tabs(&mut state, &mut raster, &mut picked);
+            let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
+                .expect("native root");
+            draw_tabs(&mut state, &mut raster, &mut picked);
+            for label in TABS {
+                assert!(named(&automation, &root, label).is_some(), "{label}");
+            }
+            let zone = named(&automation, &root, "Scroll tabs right").expect("right zone");
+            assert!(
+                !unsafe { zone.CurrentIsKeyboardFocusable() }
+                    .expect("focusable")
+                    .as_bool()
+            );
+            let last = named(&automation, &root, "Tab 12").expect("Tab 12");
+            let select: IUIAutomationSelectionItemPattern =
+                unsafe { last.GetCurrentPatternAs(UIA_SelectionItemPatternId) }.expect("select");
+            unsafe { select.Select() }.expect("select");
+            draw_tabs(&mut state, &mut raster, &mut picked);
+            assert_eq!(picked, 11, "a tab out of view picks by the tree");
         }
-        let zone = named(&automation, &root, "Scroll tabs right").expect("right zone");
-        assert!(
-            !unsafe { zone.CurrentIsKeyboardFocusable() }
-                .expect("focusable")
-                .as_bool()
-        );
-        let last = named(&automation, &root, "Tab 12").expect("Tab 12");
-        let select: IUIAutomationSelectionItemPattern =
-            unsafe { last.GetCurrentPatternAs(UIA_SelectionItemPatternId) }.expect("select");
-        unsafe { select.Select() }.expect("select");
-        draw_tabs(&mut state, &mut raster, &mut picked);
-        assert_eq!(picked, 11, "a tab out of view picks by the tree");
     }
 }

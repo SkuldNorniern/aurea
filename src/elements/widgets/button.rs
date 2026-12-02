@@ -87,7 +87,8 @@ impl Drop for Button {
 }
 
 #[cfg(test)]
-mod callback_lifetime_tests {
+mod tests {
+
     use crate::registry::elements::invoke_button_callback;
     use crate::{AureaResult, Window};
 
@@ -119,195 +120,191 @@ mod callback_lifetime_tests {
         );
         Ok(())
     }
-}
 
-#[cfg(all(test, windows))]
-mod win32_click_tests {
-    //! A real click has to reach the callback.
+    #[cfg(all(test, windows))]
+    mod click {
+        //! A real click has to reach the callback.
 
-    use crate::elements::{Button, Container, Element, Orientation, Stack};
-    use crate::{AureaResult, Window};
-    use std::cell::Cell;
-    use std::os::raw::c_void;
-    use std::rc::Rc;
+        use crate::elements::{Button, Container, Element, Orientation, Stack};
+        use crate::{AureaResult, Window};
+        use std::cell::Cell;
+        use std::os::raw::c_void;
+        use std::rc::Rc;
 
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn SendMessageA(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
-    }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SendMessageA(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
 
-    const BM_CLICK: u32 = 0x00F5;
+        const BM_CLICK: u32 = 0x00F5;
 
-    fn click(hwnd: *mut c_void) {
-        unsafe { SendMessageA(hwnd, BM_CLICK, 0, 0) };
-    }
+        fn click(hwnd: *mut c_void) {
+            unsafe { SendMessageA(hwnd, BM_CLICK, 0, 0) };
+        }
 
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn clicking_a_button_runs_its_callback() -> AureaResult<()> {
-        let mut window = Window::new("click", 400, 200)?;
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn clicking_a_button_runs_its_callback() -> AureaResult<()> {
+            let mut window = Window::new("click", 400, 200)?;
 
-        let fired = Rc::new(Cell::new(0));
-        let counter = Rc::clone(&fired);
-        let button = Button::with_callback("Go", move || counter.set(counter.get() + 1))?;
-        let hwnd = button.handle();
+            let fired = Rc::new(Cell::new(0));
+            let counter = Rc::clone(&fired);
+            let button = Button::with_callback("Go", move || counter.set(counter.get() + 1))?;
+            let hwnd = button.handle();
 
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        stack.add(button)?;
-        window.set_content(stack)?;
-        window.show();
-
-        click(hwnd);
-
-        assert_eq!(fired.get(), 1, "the click never reached the callback");
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn a_click_survives_nested_containers() -> AureaResult<()> {
-        let mut window = Window::new("nested click", 400, 200)?;
-
-        let fired = Rc::new(Cell::new(false));
-        let flag = Rc::clone(&fired);
-        let button = Button::with_callback("Go", move || flag.set(true))?;
-        let hwnd = button.handle();
-
-        let mut inner = Stack::new(Orientation::Horizontal)?;
-        inner.add(button)?;
-        let mut outer = Stack::new(Orientation::Vertical)?;
-        outer.add(inner)?;
-        window.set_content(outer)?;
-        window.show();
-
-        click(hwnd);
-
-        assert!(fired.get(), "the click was lost between the containers");
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn each_button_runs_its_own_callback() -> AureaResult<()> {
-        let mut window = Window::new("many buttons", 400, 200)?;
-
-        let hits = Rc::new(Cell::new(0usize));
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        let mut handles = Vec::new();
-
-        for index in 0..5 {
-            let counter = Rc::clone(&hits);
-            let button = Button::with_callback(&format!("B{index}"), move || {
-                counter.set(counter.get() | (1 << index));
-            })?;
-            handles.push(button.handle());
+            let mut stack = Stack::new(Orientation::Vertical)?;
             stack.add(button)?;
+            window.set_content(stack)?;
+            window.show();
+
+            click(hwnd);
+
+            assert_eq!(fired.get(), 1, "the click never reached the callback");
+            Ok(())
         }
-        window.set_content(stack)?;
-        window.show();
 
-        for hwnd in &handles {
-            click(*hwnd);
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_click_survives_nested_containers() -> AureaResult<()> {
+            let mut window = Window::new("nested click", 400, 200)?;
+
+            let fired = Rc::new(Cell::new(false));
+            let flag = Rc::clone(&fired);
+            let button = Button::with_callback("Go", move || flag.set(true))?;
+            let hwnd = button.handle();
+
+            let mut inner = Stack::new(Orientation::Horizontal)?;
+            inner.add(button)?;
+            let mut outer = Stack::new(Orientation::Vertical)?;
+            outer.add(inner)?;
+            window.set_content(outer)?;
+            window.show();
+
+            click(hwnd);
+
+            assert!(fired.get(), "the click was lost between the containers");
+            Ok(())
         }
 
-        assert_eq!(hits.get(), 0b1_1111, "got {:#b}", hits.get());
-        Ok(())
-    }
-}
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn each_button_runs_its_own_callback() -> AureaResult<()> {
+            let mut window = Window::new("many buttons", 400, 200)?;
 
-#[cfg(all(test, target_os = "linux"))]
-mod gtk_click_tests {
-    //! A real click has to reach the callback, on GTK.
+            let hits = Rc::new(Cell::new(0usize));
+            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut handles = Vec::new();
 
-    use crate::elements::{Button, Container, Element, Orientation, Stack};
-    use crate::{AureaResult, Window};
-    use std::cell::Cell;
-    use std::os::raw::c_void;
-    use std::rc::Rc;
+            for index in 0..5 {
+                let counter = Rc::clone(&hits);
+                let button = Button::with_callback(&format!("B{index}"), move || {
+                    counter.set(counter.get() | (1 << index));
+                })?;
+                handles.push(button.handle());
+                stack.add(button)?;
+            }
+            window.set_content(stack)?;
+            window.show();
 
-    unsafe extern "C" {
-        fn gtk_button_clicked(button: *mut c_void);
-    }
+            for hwnd in &handles {
+                click(*hwnd);
+            }
 
-    fn click(handle: *mut c_void) {
-        unsafe { gtk_button_clicked(handle) };
-    }
-
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn clicking_a_button_runs_its_callback() -> AureaResult<()> {
-        let mut window = Window::new("click", 400, 200)?;
-
-        let fired = Rc::new(Cell::new(0));
-        let counter = Rc::clone(&fired);
-        let button = Button::with_callback("Go", move || counter.set(counter.get() + 1))?;
-        let handle = button.handle();
-
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        stack.add(button)?;
-        window.set_content(stack)?;
-        window.show();
-
-        click(handle);
-
-        assert_eq!(fired.get(), 1, "the click never reached the callback");
-        Ok(())
+            assert_eq!(hits.get(), 0b1_1111, "got {:#b}", hits.get());
+            Ok(())
+        }
     }
 
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn a_click_survives_nested_containers() -> AureaResult<()> {
-        let mut window = Window::new("nested click", 400, 200)?;
+    #[cfg(all(test, target_os = "linux"))]
+    mod gtk {
+        //! A real click has to reach the callback, on GTK.
 
-        let fired = Rc::new(Cell::new(false));
-        let flag = Rc::clone(&fired);
-        let button = Button::with_callback("Go", move || flag.set(true))?;
-        let handle = button.handle();
+        use crate::elements::{Button, Container, Element, Orientation, Stack};
+        use crate::{AureaResult, Window};
+        use std::cell::Cell;
+        use std::os::raw::c_void;
+        use std::rc::Rc;
 
-        let mut inner = Stack::new(Orientation::Horizontal)?;
-        inner.add(button)?;
-        let mut outer = Stack::new(Orientation::Vertical)?;
-        outer.add(inner)?;
-        window.set_content(outer)?;
-        window.show();
+        unsafe extern "C" {
+            fn gtk_button_clicked(button: *mut c_void);
+        }
 
-        click(handle);
+        fn click(handle: *mut c_void) {
+            unsafe { gtk_button_clicked(handle) };
+        }
 
-        assert!(fired.get(), "the click was lost between the containers");
-        Ok(())
-    }
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn clicking_a_button_runs_its_callback() -> AureaResult<()> {
+            let mut window = Window::new("click", 400, 200)?;
 
-    #[test]
-    #[ignore = "creates a native window; run with --ignored"]
-    fn each_button_runs_its_own_callback() -> AureaResult<()> {
-        let mut window = Window::new("many buttons", 400, 200)?;
+            let fired = Rc::new(Cell::new(0));
+            let counter = Rc::clone(&fired);
+            let button = Button::with_callback("Go", move || counter.set(counter.get() + 1))?;
+            let handle = button.handle();
 
-        let hits = Rc::new(Cell::new(0usize));
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        let mut handles = Vec::new();
-
-        for index in 0..5 {
-            let counter = Rc::clone(&hits);
-            let button = Button::with_callback(&format!("B{index}"), move || {
-                counter.set(counter.get() | (1 << index));
-            })?;
-            handles.push(button.handle());
+            let mut stack = Stack::new(Orientation::Vertical)?;
             stack.add(button)?;
-        }
-        window.set_content(stack)?;
-        window.show();
+            window.set_content(stack)?;
+            window.show();
 
-        for handle in &handles {
-            click(*handle);
+            click(handle);
+
+            assert_eq!(fired.get(), 1, "the click never reached the callback");
+            Ok(())
         }
 
-        assert_eq!(hits.get(), 0b1_1111, "got {:#b}", hits.get());
-        Ok(())
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_click_survives_nested_containers() -> AureaResult<()> {
+            let mut window = Window::new("nested click", 400, 200)?;
+
+            let fired = Rc::new(Cell::new(false));
+            let flag = Rc::clone(&fired);
+            let button = Button::with_callback("Go", move || flag.set(true))?;
+            let handle = button.handle();
+
+            let mut inner = Stack::new(Orientation::Horizontal)?;
+            inner.add(button)?;
+            let mut outer = Stack::new(Orientation::Vertical)?;
+            outer.add(inner)?;
+            window.set_content(outer)?;
+            window.show();
+
+            click(handle);
+
+            assert!(fired.get(), "the click was lost between the containers");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn each_button_runs_its_own_callback() -> AureaResult<()> {
+            let mut window = Window::new("many buttons", 400, 200)?;
+
+            let hits = Rc::new(Cell::new(0usize));
+            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut handles = Vec::new();
+
+            for index in 0..5 {
+                let counter = Rc::clone(&hits);
+                let button = Button::with_callback(&format!("B{index}"), move || {
+                    counter.set(counter.get() | (1 << index));
+                })?;
+                handles.push(button.handle());
+                stack.add(button)?;
+            }
+            window.set_content(stack)?;
+            window.show();
+
+            for handle in &handles {
+                click(*handle);
+            }
+
+            assert_eq!(hits.get(), 0b1_1111, "got {:#b}", hits.get());
+            Ok(())
+        }
     }
-}
-
-#[cfg(test)]
-mod tests {
 
     #[cfg(all(test, feature = "widgets", target_os = "windows"))]
     mod win32 {

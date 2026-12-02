@@ -79,27 +79,28 @@ impl GpuTexture {
     }
 }
 
-#[cfg(all(test, feature = "zengpu"))]
+#[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
     use super::*;
 
-    #[test]
-    fn gpu_texture_preserves_the_complete_backend_handle() {
-        use zengpu::{SlotMap, marker::Texture};
-        let mut first = SlotMap::<Texture, ()>::new();
-        let mut second = SlotMap::<Texture, ()>::new();
-        for handle in [first.insert(()), second.insert(())] {
-            let wrapped = GpuTexture::from_zengpu(handle, 4, 4);
-            assert_eq!(wrapped.zengpu(), handle);
-            assert_eq!(wrapped.index, handle.index());
-            assert_eq!(wrapped.generation, handle.generation());
+    #[cfg(all(test, feature = "zengpu"))]
+    mod gpu {
+        use super::*;
+
+        #[test]
+        fn gpu_texture_preserves_the_complete_backend_handle() {
+            use zengpu::{SlotMap, marker::Texture};
+            let mut first = SlotMap::<Texture, ()>::new();
+            let mut second = SlotMap::<Texture, ()>::new();
+            for handle in [first.insert(()), second.insert(())] {
+                let wrapped = GpuTexture::from_zengpu(handle, 4, 4);
+                assert_eq!(wrapped.zengpu(), handle);
+                assert_eq!(wrapped.index, handle.index());
+                assert_eq!(wrapped.generation, handle.generation());
+            }
         }
     }
-}
-
-#[cfg(test)]
-mod set_tests {
-    use super::*;
 
     #[test]
     fn a_set_picks_the_smallest_big_enough() {
