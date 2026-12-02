@@ -818,8 +818,8 @@ impl IDWriteGlyphRunAnalysis {
     }
 }
 
-// Each used method sits at its slot in DirectWrite's layout: the offset of its field, in words, is
-// the slot number that `dwrite.h` gives it, counted from the `IUnknown` slots at 0 to 2.
+// Each used method's field sits at the slot `dwrite.h` gives it: its offset in words, with the
+// IUnknown methods at slots 0 to 2.
 const WORD: usize = size_of::<usize>();
 const _: () = {
     use core::mem::offset_of;

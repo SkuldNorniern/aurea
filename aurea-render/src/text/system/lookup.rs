@@ -35,7 +35,7 @@ fn font_search_dirs() -> Vec<PathBuf> {
         dirs.push(PathBuf::from(
             "/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Fonts",
         ));
-        // Fonts the system downloads, in folders named with a version.
+        // Fonts Apple downloads on demand, in folders named com_apple_MobileAsset_Font*.
         if let Ok(assets) = read_dir("/System/Library/AssetsV2") {
             dirs.extend(
                 assets
@@ -152,7 +152,8 @@ fn fallback_stems() -> &'static [&'static str] {
     }
 }
 
-/// What a generic family means here, in order; empty for the system's own face, the first fallback.
+/// Families a generic name tries, in order. Empty for the sans names: they take the system face,
+/// the first fallback.
 fn generic_families(family: &str) -> Option<&'static [&'static str]> {
     match family.to_ascii_lowercase().as_str() {
         "" | "sans" | "sans-serif" | "system-ui" | "ui-sans-serif" => Some(&[]),
@@ -430,7 +431,7 @@ impl Installed {
         families
     }
 
-    /// The files of the fallback faces, in order, for the ones the system has.
+    /// Files of the fallback faces the system has, in `fallback_stems` order.
     pub(crate) fn fallbacks(&self) -> &[PathBuf] {
         self.fallbacks.get_or_init(|| {
             fallback_stems()

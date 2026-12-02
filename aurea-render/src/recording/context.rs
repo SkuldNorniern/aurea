@@ -540,7 +540,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, paint: &Paint) -> AureaResult<()> {
-        // filling a line's zero area drew a hairline whole and leaked bars along a clip edge
+        // Filling zero area drew a hairline whole and leaked bars along a clip edge. Stroke it.
         let stroke = paint.clone().style(PaintStyle::Stroke);
         let paint = &stroke;
         if paint.stroke_width > 0.0 && !paint.needs_path_stroke() {

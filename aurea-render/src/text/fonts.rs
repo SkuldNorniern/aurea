@@ -366,8 +366,8 @@ pub fn families() -> Vec<String> {
     families
 }
 
-/// The family names installed on the system, sorted, for a font menu. Reads the font folders each
-/// call where the system has no list of its own, so keep the answer. Empty without the
+/// The family names installed on the system, sorted, for a font menu. Where the platform has no
+/// list of its own, each call rescans the font folders, so keep the result. Empty without the
 /// `system-fonts` feature.
 pub fn system_families() -> Vec<String> {
     get_platform_rasterizer().system_families()

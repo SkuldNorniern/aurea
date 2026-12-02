@@ -49,7 +49,7 @@ impl Effect {
     /// How far past a pixel this step reads.
     pub fn reach(&self) -> f32 {
         match self {
-            // three box passes of `half` each way, not `radius`: they read past it when rounded
+            // 3 * round(radius / 3), which rounding can push past `radius`
             Self::Blur(radius) => 3.0 * round(radius.max(0.0) / 3.0),
             Self::Custom(filter) => filter.reach().max(0.0),
             _ => 0.0,

@@ -1,4 +1,4 @@
-//! DirectWrite glyph rasterizer (Windows) — hinted ClearType subpixel coverage.
+//! DirectWrite glyph rasterizer (Windows): hinted ClearType subpixel coverage.
 
 use super::dwrite::{FontCollection, FontFace, FontFile};
 use crate::text::fonts;
