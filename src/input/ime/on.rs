@@ -21,11 +21,12 @@ pub(crate) fn deliver(window: *mut c_void, text: *const c_char, cursor: c_int) {
     push_window_event(window, event);
 }
 
-/// The event for preedit `text` from a mobile keyboard, with the cursor at `cursor`.
+/// The event for preedit `text` from a mobile keyboard, with the cursor at byte `cursor` if that
+/// lands on a character.
 pub(crate) fn composing(text: String, cursor: c_int) -> Option<WindowEvent> {
     Some(WindowEvent::ImePreedit {
+        cursor: cursor_at(&text, cursor),
         text,
-        cursor: usize::try_from(cursor).ok(),
     })
 }
 
