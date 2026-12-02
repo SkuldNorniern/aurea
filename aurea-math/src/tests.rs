@@ -518,7 +518,7 @@ fn powf_covers_special_operands() {
     assert_eq!(powf(5.0, 0.0), 1.0);
     assert_eq!(powf(1.0, f32::NAN), 1.0);
     assert!(powf(f32::NAN, 2.0).is_nan());
-    // Exponents above 2^63 are still integers: the sign comes from the parity.
+    // Huge exponents are even integers, so a negative base gives a positive result.
     assert_eq!(powf(-1.0, 1e20), 1.0);
     assert_eq!(powf(-1.0, 3e38), 1.0);
     assert_eq!(powf(-0.5, 1e20), 0.0);
