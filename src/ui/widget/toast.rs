@@ -191,7 +191,8 @@ impl Toasts {
         self
     }
 
-    /// Puts `toast` up, the newest at the bottom, and gives its handle.
+    /// Puts `toast` up and gives its handle. The newest goes at the bottom, or at the top with
+    /// [`Toasts::top`].
     pub fn add(&mut self, toast: impl Into<Toast>) -> u64 {
         let handle = self.next;
         self.next += 1;
@@ -301,7 +302,8 @@ impl Toasts {
         });
     }
 
-    /// Draws them along the canvas's bottom and gives the handle of one whose action was pressed.
+    /// Draws them along the canvas's bottom, or top with [`Toasts::top`], and gives the handle of
+    /// one whose action was pressed.
     pub fn show<Id: WidgetId>(&mut self, ui: &mut Ui<'_, Id>, id: Id) -> AureaResult<Option<u64>> {
         let look = self.look(ui, id);
         look.paint_default(ui)?;
@@ -457,6 +459,8 @@ impl From<String> for Toast {
     }
 }
 
+/// The input part of toast `handle`'s card, and the part after it for its action. Handles wrap
+/// every `PARTS`, so only toasts a `PARTS` apart share one.
 fn part_of(handle: u64) -> u16 {
     FIRST_PART + u16::try_from(handle % PARTS).unwrap_or(0) * 2
 }

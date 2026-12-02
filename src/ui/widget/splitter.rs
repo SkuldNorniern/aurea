@@ -64,8 +64,8 @@ impl SplitterStyle {
 const GRIP_LEN: f32 = 28.0;
 const GRIP_WIDTH: f32 = 4.0;
 
-/// Two panes side by side, or stacked. `at` is the first pane's size in pixels; keep it to keep the
-/// layout.
+/// Two panes side by side, or stacked. `at` is the first pane's size in pixels, and drags and keys
+/// update it.
 #[derive(Debug)]
 pub struct Splitter<'v> {
     at: &'v mut f32,
@@ -102,7 +102,8 @@ impl<'v> Splitter<'v> {
         self
     }
 
-    /// The smallest each pane goes. When the rect cannot fit both, they share it by these.
+    /// The smallest each pane goes. When the rect cannot fit both, it is shared in the ratio of
+    /// these.
     #[must_use]
     pub fn min(mut self, first: f32, second: f32) -> Self {
         self.min = (first.max(0.0), second.max(0.0));
@@ -393,7 +394,8 @@ fn snap(at: f32, scale: f32, room: f32, (first, second): (f32, f32)) -> f32 {
     }
 }
 
-/// `at` kept inside `room`, each pane at its least; when both do not fit, shared by those.
+/// `at` kept inside `room`, each pane at its least. When both do not fit, `room` is shared in the
+/// ratio of the two least.
 fn settle(at: f32, room: f32, (first, second): (f32, f32)) -> f32 {
     let least = first + second;
     if least > room {

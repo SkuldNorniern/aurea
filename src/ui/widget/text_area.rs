@@ -206,7 +206,7 @@ impl<'a> TextArea<'a> {
         self.enabled = enabled;
         self
     }
-    /// Disable wrapping to scroll long lines horizontally instead.
+    /// Whether long lines wrap. When off, they scroll sideways.
     pub fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
         self

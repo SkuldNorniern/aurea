@@ -16,7 +16,7 @@ use crate::ui::state::{Channel, Sense, WidgetId};
 use crate::ui::theme::Theme;
 use crate::window::KeyCode;
 
-// ring starts lower left.
+/// Angle the ring starts at: lower left. The sweep runs clockwise over the top.
 const START: f32 = 0.75 * PI;
 const SWEEP: f32 = 1.5 * PI;
 const LAST_Y: Channel = Channel::Custom(1);

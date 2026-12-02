@@ -82,15 +82,16 @@ const READOUT_WIDTH: f32 = 44.0;
 /// Geometry and native colors supplied to a custom slider track painter.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SliderTrack {
-    /// Actual thin bar, already clipped by any enclosing scroll area.
+    /// The bar along the groove, where the track is drawn.
     pub rect: Rect,
-    /// Native fill span and colors, available for reuse or customization.
+    /// The fill span and colours of the bar.
     pub track: Track,
-    /// Knob position as a share of the track width.
+    /// Knob position, 0 at the start to 1 at the end.
     pub position: f32,
     /// Whether the track is drawn enabled.
     pub enabled: bool,
-    /// Disabled opacity, already applied to the painter's drawing context.
+    /// Opacity from the enabled fade. [`Slider::show_with_track`] sets the drawing context to it
+    /// before the painter runs.
     pub opacity: f32,
 }
 
@@ -181,7 +182,8 @@ impl<'v> Slider<'v> {
         self
     }
 
-    /// A double click sets the value back to `value`.
+    /// A double click sets the value back to `value`. Holding the press after it keeps the value
+    /// there until release.
     pub fn reset_to(mut self, value: f32) -> Self {
         self.reset = Some(value);
         self
@@ -592,6 +594,8 @@ impl Slider<'_> {
     }
 }
 
+/// `value` clamped to the range, then rounded to a multiple of `step` from its start when the
+/// step is usable. NaN becomes the start.
 pub(super) fn snap(value: f32, lo: f32, hi: f32, step: Option<f32>) -> f32 {
     let (lo, hi) = (lo.min(hi), lo.max(hi));
     let value = if value.is_nan() {

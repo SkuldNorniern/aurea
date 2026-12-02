@@ -22,7 +22,7 @@ pub enum Tone {
     Primary,
     /// No fill until hovered, for actions that should not compete.
     Quiet,
-    /// Filled red: it cannot be undone.
+    /// Filled with the danger colour: for actions that cannot be undone.
     Danger,
 }
 
@@ -436,7 +436,7 @@ impl<Id: WidgetId> Widget<Id> for Button<'_> {
 }
 
 /// How far to move a label of one symbol, such as `×` or `↑`, so its ink rather than its line
-/// sits in the middle: symbols sit around the middle of lowercase letters, below the line's.
+/// box is centred. Symbols sit around the middle of lowercase letters, below the line's middle.
 fn symbol_nudge<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     label: &str,

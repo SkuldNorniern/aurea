@@ -969,7 +969,7 @@ mod tests {
         assert_eq!(draw(&mut rig), DialogAnswer::Dismissed);
     }
 
-    /// A dialog whose body is one button, id 9, kept `keyboard_to` it or not.
+    /// A dialog whose body is one button, id 9. With `keyboard`, the body button takes `keyboard_to`.
     fn list_dialog(rig: &mut Rig, keyboard: bool) -> DialogAnswer {
         rig.frame(|ui| {
             let dialog = Dialog::new("Open recent")

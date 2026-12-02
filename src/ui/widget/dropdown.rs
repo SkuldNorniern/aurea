@@ -413,7 +413,7 @@ impl Look<DropdownParts<'_>> {
         self.rect.split_right(self.rect.height, 0.0).0
     }
 
-    /// The square at the field's start the picked option's mark sits in; zero wide when it has
+    /// The slot at the field's start the picked option's mark sits in. Zero wide when it has
     /// none, so the text keeps its place.
     pub fn leading_rect(&self) -> Rect {
         let width = match self.parts.leading {

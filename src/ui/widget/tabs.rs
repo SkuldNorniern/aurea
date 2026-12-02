@@ -22,7 +22,7 @@ const LEFT_PART: u16 = u16::MAX - 3;
 const RIGHT_PART: u16 = u16::MAX - 4;
 /// Tabs take parts up to here; the bar's own state sits past them.
 const TABS_END: u16 = u16::MAX - 5;
-/// The bar's own stored values: scroll, drag anchor and the pick last seen.
+/// Part id for the bar's stored values: scroll, drag anchor and the pick last seen.
 const STATE_PART: u16 = u16::MAX - 6;
 const SCROLL: Channel = Channel::Custom(0x7AB0);
 const ANCHOR: Channel = Channel::Custom(0x7AB1);
@@ -216,11 +216,11 @@ impl<'v> TabBar<'v> {
 }
 
 impl<'v> TabBar<'v> {
-    /// Takes the input as [`TabBar::show`] does and works out what it would draw, without drawing:
-    /// the app draws it, or [`Look::paint_default`] does, or its pieces [`Look::paint_rule`],
+    /// Takes the input as [`TabBar::show`] does and works out what it would draw, without drawing.
+    /// The app draws it, or [`Look::paint_default`] does, or its pieces [`Look::paint_rule`],
     /// [`Look::paint_tab`], [`Look::paint_line`], [`Look::paint_more`] and [`Look::paint_edges`].
-    /// The picked tab and the line are as the bar stood when the frame began; a click picks from
-    /// the next frame's line.
+    /// The tabs show the pick as it stood when the frame began, so a click shows on them from the
+    /// next frame. The line goes to the new pick in this frame.
     pub fn look<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -458,11 +458,11 @@ fn scroll<Id: WidgetId>(
     (offset.clamp(0.0, max), scrolling)
 }
 
-/// Each tab's input and eased look, its label, with the tab a press landed on, and whether any
-/// tab is hovered and focused.
 /// A tab's label, eased look and how far it is picked.
 type TabLook<'v> = (&'v str, Eased, f32);
 
+/// Each tab's input and eased look, the tab a press landed on, and whether any tab is hovered
+/// and focused.
 fn tab_states<'v, Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     id: Id,
@@ -627,8 +627,8 @@ impl Look<TabBarParts<'_>> {
         ui.fill(self.parts.rule, self.parts.style.rule)
     }
 
-    /// Tab `i`'s face, focus ring and label, its text picked as the line lands on it. Nothing for a
-    /// tab that is not shown.
+    /// Tab `i`'s face, focus ring and label. The label fades to the picked colour as the tab is
+    /// picked. Nothing for a tab that is not shown.
     pub fn paint_tab<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, i: usize) -> AureaResult<()> {
         match self.parts.tabs.get(i) {
             Some(tab) if tab.rect.width > 0.0 => self.paint_face(ui, tab, None),
@@ -724,7 +724,7 @@ impl<Id: WidgetId> Widget<Id> for TabBar<'_> {
     }
 }
 
-/// A tab's part in its bar.
+/// The input part id of tab `i`. Tabs past the id range share the last one.
 fn tab_part(i: usize) -> u16 {
     u16::try_from(i).unwrap_or(TABS_END).min(TABS_END)
 }
@@ -880,8 +880,8 @@ fn row(widths: &[f32], gap: f32) -> Vec<Span> {
         .collect()
 }
 
-/// The widest cap every tab wider than it is cut to, so that the cut tabs total `room`. Never
-/// under `min`, which the caller has checked fits.
+/// The width every tab wider than it is cut to, found so the cut tabs total `room`. Never under
+/// `min`, which the caller has checked fits.
 fn cap(nat: &[f32], room: f32, min: f32) -> f32 {
     let widest = nat.iter().copied().fold(0.0, f32::max);
     let (mut lo, mut hi) = (min, widest);
