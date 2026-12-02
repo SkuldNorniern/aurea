@@ -270,7 +270,7 @@ impl<'v> Slider<'v> {
             ui.mark_changed();
         }
 
-        let t = if span > 0.0 {
+        let t = if span != 0.0 {
             (*self.value - lo) / span
         } else {
             0.0
@@ -290,8 +290,8 @@ impl<'v> Slider<'v> {
             empty.mix(ui.theme.palette.dim, 0.5)
         };
         let origin = self.origin.map(|origin| {
-            if span > 0.0 {
-                ((origin.clamp(lo, hi) - lo) / span).clamp(0.0, 1.0)
+            if span != 0.0 {
+                ((origin.clamp(lo.min(hi), lo.max(hi)) - lo) / span).clamp(0.0, 1.0)
             } else {
                 0.0
             }
@@ -407,29 +407,36 @@ impl<'v> Slider<'v> {
         (lo, hi): (f32, f32),
     ) {
         if input.enabled && input.hovered {
-            let step = self.step.unwrap_or((hi - lo).abs() / 100.0);
+            let step = self.step.map_or((hi - lo).abs() / 100.0, f32::abs);
             if step.is_finite() && step > 0.0 {
+                // up moves toward `hi`, along the bar, whichever end is larger
+                let way = toward(lo, hi);
                 let previous = snap(*self.value, lo, hi, self.step);
                 let (low, high) = (lo.min(hi), lo.max(hi));
-                let steps = ui.take_wheel_steps((high - previous) / step, (previous - low) / step);
+                let steps =
+                    ui.take_wheel_steps((hi - previous) * way / step, (previous - lo) * way / step);
                 if steps != 0 {
-                    *self.value = (previous + steps as f32 * step).clamp(low, high);
+                    *self.value = (previous + steps as f32 * step * way).clamp(low, high);
                 }
             }
         }
     }
 
+    /// Arrows and pages move the knob along the bar, so on a range from high to low, Right lowers
+    /// the value. Home and End go to the range's start and end.
     fn keys<Id: WidgetId>(&mut self, ui: &Ui<'_, Id>, span: f32) {
-        let step = self.step.unwrap_or(span / 100.0);
-        let page = (step * 10.0).max(span / 10.0);
+        let way = toward(0.0, span);
+        let step = self.step.map_or(span.abs() / 100.0, f32::abs);
+        let page = (step * 10.0).max(span.abs() / 10.0) * way;
+        let step = step * way;
         for (key, _) in ui.keys() {
             *self.value += match key {
                 KeyCode::Left | KeyCode::Down => -step,
                 KeyCode::Right | KeyCode::Up => step,
                 KeyCode::PageDown => -page,
                 KeyCode::PageUp => page,
-                KeyCode::Home => f32::NEG_INFINITY,
-                KeyCode::End => f32::INFINITY,
+                KeyCode::Home => f32::NEG_INFINITY * way,
+                KeyCode::End => f32::INFINITY * way,
                 _ => 0.0,
             };
         }
@@ -592,6 +599,11 @@ impl Slider<'_> {
             node.add_action(Action::SetValue);
         });
     }
+}
+
+/// 1 when `hi` is above `lo`, else -1: which way values run along the bar.
+fn toward(lo: f32, hi: f32) -> f32 {
+    if hi < lo { -1.0 } else { 1.0 }
 }
 
 /// `value` clamped to the range, then rounded to a multiple of `step` from its start when the
@@ -883,6 +895,33 @@ mod tests {
         assert_eq!(snap(0.37, 0.0, 1.0, Some(0.0)), 0.37);
         assert_eq!(snap(0.37, 0.0, 1.0, Some(f32::NAN)), 0.37);
         assert_eq!(snap(0.37, 0.0, 1.0, Some(-0.5)), 0.37);
+    }
+
+    #[test]
+    fn keys_and_the_knob_follow_the_bar_on_a_high_to_low_range() {
+        let mut rig: Rig = Rig::new(218, 24);
+        let at = Rect::new(0.0, 0.0, 218.0, 24.0);
+        let mut value = 50.0;
+        let draw = |rig: &mut Rig, value: &mut f32| {
+            rig.frame(|ui| {
+                Slider::new(value, 100.0..=0.0)
+                    .step(10.0)
+                    .show(ui, 1, at)
+                    .expect("draw");
+            });
+        };
+        draw(&mut rig, &mut value);
+        rig.key(KeyCode::Tab);
+        draw(&mut rig, &mut value);
+        rig.key(KeyCode::Right);
+        draw(&mut rig, &mut value);
+        assert_eq!(value, 40.0, "right moves toward the 0 end");
+        rig.key(KeyCode::End);
+        draw(&mut rig, &mut value);
+        assert_eq!(value, 0.0);
+        rig.key(KeyCode::Home);
+        draw(&mut rig, &mut value);
+        assert_eq!(value, 100.0);
     }
 
     #[test]
