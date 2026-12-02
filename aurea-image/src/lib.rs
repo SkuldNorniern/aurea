@@ -78,6 +78,12 @@ impl Limits {
 }
 
 /// Why an image was not decoded.
+///
+/// ```
+/// use aurea_image::{decode, Error, Limits};
+///
+/// assert_eq!(decode(b"hello", &Limits::default()), Err(Error::NotAnImage));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// Larger than the [`Limits`] allow, or its pixels could not be allocated. An animation over
