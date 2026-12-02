@@ -18,7 +18,7 @@ use core::time::Duration;
 
 /// A gap longer than this is idle time or a hang, not a frame rate.
 const MAX_FRAME_GAP: f64 = 0.1;
-/// How far a gap can be from the frame period and still count as on time.
+/// How far a gap can be from the period, as a fraction of it, and still count as on time.
 const ON_TIME: f64 = 0.25;
 /// Late or early frames in a row that mean the rate changed.
 const NEW_RATE: u32 = 3;
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn slow_jitter_never_drifts_from_real_time() {
-        // A triangle wave in [-2, 2) ms, slow enough to look like drift.
+        // A sawtooth in [-2, 2) ms, slow enough to look like drift.
         let gaps: Vec<f64> = (0..2000)
             .map(|i| 16.667 + (f64::from(i % 400) - 200.0) / 100.0 + 0.02)
             .collect();

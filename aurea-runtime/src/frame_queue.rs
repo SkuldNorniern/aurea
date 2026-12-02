@@ -46,7 +46,7 @@ static FRAME_CALLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
 static TICKER_COUNTER: AtomicU64 = AtomicU64::new(0);
 static FRAME_COUNTER: AtomicU64 = AtomicU64::new(0);
 static CLOCK: LazyLock<Mutex<FrameClock>> = LazyLock::new(|| Mutex::new(FrameClock::new()));
-/// Zero for the frame clock.
+/// Epoch for the frame clock. Frame times are counted from here.
 static ORIGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
 static REQUEST_FRAME_HOOK: LazyLock<Mutex<RequestFrameHook>> = LazyLock::new(|| Mutex::new(None));
 

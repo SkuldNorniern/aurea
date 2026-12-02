@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub struct EventQueue {
     events: Mutex<Vec<WindowEvent>>,
     pen_batch_size: AtomicUsize,
-    /// Native wheel callbacks have no position.
+    /// Last mouse position. Wheel events carry none, so scrolls take it from here.
     pointer: Mutex<(f64, f64)>,
 }
 
@@ -43,9 +43,8 @@ impl EventQueue {
         self.set_pen_batch_size(if enabled { 64 } else { 0 });
     }
 
-    /// Maximum readings per newly queued pen batch, clamped to 256. Zero delivers
-    /// individual `Pen` events. This groups readings without dropping or delaying
-    /// them; a partial batch is delivered on the next queue drain.
+    /// Max readings per new pen batch, capped at 256. Zero queues each reading as a `Pen`
+    /// event. A partial batch waits in the queue until the next `pop_all`.
     pub fn set_pen_batch_size(&self, size: usize) {
         self.pen_batch_size.store(size.min(256), Ordering::Release);
     }
@@ -156,8 +155,9 @@ impl Default for EventQueue {
     }
 }
 
-/// Two scrolls add up when nothing tells them apart: the same device, keys and step of the same
-/// gesture. A gesture's start and end stay their own events.
+/// Two scrolls add up when source, phase, modifiers and inversion match, and the phase is one
+/// inside a gesture (`Discrete`, `Moved` or `Momentum`). Gesture start and end stay their own
+/// events.
 fn merges(last: &ScrollEvent, next: &ScrollEvent) -> bool {
     last.source == next.source
         && last.phase == next.phase

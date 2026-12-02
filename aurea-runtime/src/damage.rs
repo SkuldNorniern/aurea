@@ -42,7 +42,7 @@ impl DamageRegion {
     /// Grows the damaged area to include `rect`. Empty rects are ignored. A rect with a
     /// non-finite number marks everything damaged. Adding to a full region keeps it full.
     pub fn add(&mut self, rect: Rect) {
-        // no area to name when the numbers are not finite: repaint everything, not stale pixels
+        // Non-finite numbers name no area, so repaint everything.
         if ![rect.x, rect.y, rect.width, rect.height]
             .iter()
             .all(|v| v.is_finite())
