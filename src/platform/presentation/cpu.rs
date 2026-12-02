@@ -9,8 +9,12 @@ use aurea_render::Rect;
 use crate::ffi::*;
 
 fn f32_to_usize_clamped(v: f32) -> usize {
-    let v = v.clamp(0.0, 16_777_216.0);
-    // SAFETY: v is clamped to a non-negative, exactly-representable range above.
+    let v = if v.is_nan() {
+        0.0
+    } else {
+        v.clamp(0.0, 16_777_216.0)
+    };
+    // SAFETY: NaN is 0 and the rest is clamped to a non-negative, exact range above.
     unsafe { v.to_int_unchecked() }
 }
 

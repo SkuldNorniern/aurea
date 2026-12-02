@@ -12,14 +12,22 @@ const W: u32 = 700;
 const H: u32 = 500;
 
 fn pct_to_u32(t: f32) -> u32 {
-    let t = (t * 100.0).clamp(0.0, 100.0);
-    // SAFETY: t is clamped to u32's range above.
+    let t = if t.is_nan() {
+        0.0
+    } else {
+        (t * 100.0).clamp(0.0, 100.0)
+    };
+    // SAFETY: NaN is 0 and the rest is clamped to u32's range above.
     unsafe { t.to_int_unchecked() }
 }
 
 fn unit_to_u8(t: f32) -> u8 {
-    let t = (t * 255.0).clamp(0.0, 255.0);
-    // SAFETY: t is clamped to u8's range above.
+    let t = if t.is_nan() {
+        0.0
+    } else {
+        (t * 255.0).clamp(0.0, 255.0)
+    };
+    // SAFETY: NaN is 0 and the rest is clamped to u8's range above.
     unsafe { t.to_int_unchecked() }
 }
 
