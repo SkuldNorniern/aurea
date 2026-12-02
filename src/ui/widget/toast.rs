@@ -14,7 +14,9 @@ use crate::ui::widget::button::{Button, ButtonParts};
 use crate::ui::widget::look::Look;
 
 const FIRST_PART: u16 = 0xE800;
-const PARTS: u64 = 0x400;
+/// Toasts with their own parts. Two parts each stay below the dialog's at 0xEF00.
+const PARTS: u64 = 0x380;
+const _: () = assert!(FIRST_PART as u64 + PARTS * 2 <= 0xEF00);
 const SHOWN: Channel = Channel::Custom(0xE800);
 const STRIP: f32 = 3.0;
 const FADE: f32 = 6.0;
