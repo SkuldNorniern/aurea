@@ -225,8 +225,8 @@ impl Bits<'_> {
         Ok((entry >> 16) as usize + extra as usize)
     }
 
-    /// Discards the rest of the current byte and returns the whole bytes still buffered to the
-    /// input, so a stored block can be read byte-wise from the position that follows.
+    /// Drops the bits left in the current byte and gives back the whole bytes still buffered, so
+    /// a stored block reads from the returned input position.
     fn align(&mut self) -> usize {
         let at = self.at - (self.count / 8) as usize;
         self.buf = 0;
@@ -236,7 +236,8 @@ impl Bits<'_> {
     }
 }
 
-/// Most output one input byte can give: 258 byte matches at 2 bits each, four to a byte.
+/// Most output one input byte can give. A match costs at least 2 bits (a length code and a
+/// distance code), so four matches of 258 bytes per byte.
 pub const MAX_RATIO: usize = 1032;
 
 /// Inflates the zlib stream `stream` into `out`, which is cleared first. The output must be
@@ -463,7 +464,8 @@ fn repeat(lengths: &mut [u8], at: &mut usize, value: u8, times: usize) -> Result
     Ok(())
 }
 
-/// Output room past which a literal or match can't run: the longest match and a 16 byte copy.
+/// Output room for the longest match and its 16 byte copy overrun. Above this a literal skips
+/// the bounds check.
 const SLACK: usize = 258 + 16;
 
 /// One Huffman block. The loop runs on copies of the bit reader and output position, so they stay
