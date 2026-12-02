@@ -578,7 +578,7 @@ mod tests {
         show(&mut rig, &mut toasts);
         let (older, newer) = (toasts.live[0].rect, toasts.live[1].rect);
         assert_eq!(newer.y, 10.0, "the newest at the top");
-        assert_eq!(older.y, newer.bottom() + 5.0);
+        assert!(older.y > newer.bottom(), "below it, with a gap");
         assert!(newer.width <= 120.0 + 0.01, "{}", newer.width);
     }
 

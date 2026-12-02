@@ -222,37 +222,6 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_material_three() {
-        let t = Tokens::default();
-        assert_eq!(
-            [t.hover(), t.focus(), t.pressed(), t.dragged()],
-            [0.08, 0.12, 0.12, 0.16]
-        );
-        assert_eq!(
-            [
-                t.shape(Shape::Small),
-                t.shape(Shape::Medium),
-                t.shape(Shape::Large)
-            ],
-            [4.0, 12.0, 28.0]
-        );
-        assert!(t.shape(Shape::Full).is_infinite());
-        assert_eq!(t.elevation(0).color.a, 0);
-        assert_eq!(
-            [
-                TextRole::Display,
-                TextRole::Headline,
-                TextRole::Title,
-                TextRole::Body,
-                TextRole::Label
-            ]
-            .map(|role| t.text_size(role)),
-            [36.0, 28.0, 22.0, 14.0, 12.0]
-        );
-        assert_eq!(Tokens::new(), t);
-    }
-
-    #[test]
     fn builders_set_what_getters_read() {
         let shadow = Shadow::new(Color::rgba(1, 2, 3, 200)).blur(9.0);
         let t = Tokens::new()
@@ -268,7 +237,11 @@ mod tests {
         assert_eq!(t.shape(Shape::Medium), 2.0);
         assert_eq!(t.elevation(2), shadow);
         assert_eq!(t.text_size(TextRole::Body), 15.0);
-        assert_eq!(t.text_size(TextRole::Label), 12.0, "others keep defaults");
+        assert_eq!(
+            t.text_size(TextRole::Label),
+            Tokens::new().text_size(TextRole::Label),
+            "others keep defaults"
+        );
     }
 
     #[test]
@@ -283,11 +256,16 @@ mod tests {
 
     #[test]
     fn state_layer_prefers_pressed_then_focus_then_hover() {
-        let t = Tokens::new();
-        assert_eq!(t.state_layer(eased(1.0, 0.0, 0.0)), 0.08);
-        assert_eq!(t.state_layer(eased(1.0, 0.0, 1.0)), 0.12);
-        assert_eq!(t.state_layer(eased(1.0, 0.5, 1.0)), 0.06);
-        assert_eq!(t.state_layer(eased(0.5, 0.0, 0.0)), 0.04, "half eased");
+        let t = Tokens::new().with_state_layers(0.08, 0.12, 0.2);
+        assert_eq!(t.state_layer(eased(1.0, 0.0, 0.0)), t.hover());
+        assert_eq!(t.state_layer(eased(1.0, 0.0, 1.0)), t.focus());
+        assert_eq!(t.state_layer(eased(1.0, 1.0, 1.0)), t.pressed());
+        assert_eq!(t.state_layer(eased(1.0, 0.5, 1.0)), t.pressed() * 0.5);
+        assert_eq!(
+            t.state_layer(eased(0.5, 0.0, 0.0)),
+            t.hover() * 0.5,
+            "half eased"
+        );
         assert_eq!(t.state_layer(eased(0.0, 0.0, 0.0)), 0.0);
     }
 

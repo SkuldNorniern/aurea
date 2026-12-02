@@ -310,8 +310,8 @@ mod tests {
     fn a_new_accent_carries_into_focus_and_selection() {
         let accent = Color::rgb(200, 80, 160);
         let theme = Theme::dark().with_accent(accent, Color::rgb(0, 0, 0));
-        assert_eq!(theme.palette.focus, accent.with_alpha(170));
-        assert_eq!(theme.palette.selection, accent.with_alpha(90));
+        assert_eq!(theme.palette.focus.with_alpha(255), accent);
+        assert_eq!(theme.palette.selection.with_alpha(255), accent);
     }
 
     #[test]

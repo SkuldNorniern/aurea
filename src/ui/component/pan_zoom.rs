@@ -531,7 +531,9 @@ mod tests {
         pz.zoom_at(at, 2.5);
         assert!(close(pz.to_content(at), under));
         pz.zoom_at(at, 1e9);
-        assert_eq!(pz.zoom(), 64.0, "held to the limit");
+        let top = pz.zoom();
+        pz.zoom_at(at, 2.0);
+        assert_eq!(pz.zoom(), top, "held to the limit");
         assert!(close(pz.to_content(at), under));
     }
 

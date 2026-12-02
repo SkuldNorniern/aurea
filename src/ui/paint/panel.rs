@@ -446,6 +446,9 @@ mod tests {
         let panel = Panel::new()
             .corners(Corners::all(0.0).smooth(0.6))
             .shape(&tokens, Shape::Medium);
-        assert_eq!(panel.corners, Corners::all(12.0).smooth(0.6));
+        assert_eq!(
+            panel.corners,
+            Corners::all(tokens.shape(Shape::Medium)).smooth(0.6)
+        );
     }
 }

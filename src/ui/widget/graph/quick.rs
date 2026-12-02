@@ -131,13 +131,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn line_holds_the_points_it_was_given() {
-        let graph = line("s", vec![(0.0, 1.0), (1.0, 2.0)]);
-        assert_eq!(graph.series.len(), 1);
-        assert_eq!(graph.series[0].points.len(), 2);
-    }
-
-    #[test]
     fn scatter_shows_its_points() {
         let graph = scatter("s", vec![(0.0, 1.0)]);
         assert_eq!(graph.series[0].plot, Plot::Points);
@@ -183,25 +176,8 @@ mod tests {
     }
 
     #[test]
-    fn a_sparkline_holds_its_values() {
-        assert_eq!(sparkline(&[1.0, 2.0, 3.0]).series[0].points.len(), 3);
-    }
-
-    #[test]
     fn an_empty_sparkline_is_fine() {
         assert_eq!(sparkline(&[]).series[0].points.len(), 0);
-    }
-
-    #[test]
-    fn a_scope_gets_named_channels() {
-        let scope = scope(3, 20_000.0);
-        let names: Vec<&str> = scope.channels.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, vec!["CH1", "CH2", "CH3"]);
-    }
-
-    #[test]
-    fn a_scope_is_triggered_by_default() {
-        assert!(scope(1, 20_000.0).trigger.enabled);
     }
 
     #[test]

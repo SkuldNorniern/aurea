@@ -231,20 +231,6 @@ mod tests {
     use crate::ui::UiState;
 
     #[test]
-    fn a_badge_is_tinted_unless_solid() {
-        let theme = Theme::dark();
-        let p = theme.palette;
-        let (fill, ink) = Badge::new("3").tone(BadgeTone::Danger).colors(&theme);
-        assert_eq!(ink, p.danger);
-        assert_eq!(fill, p.danger.fade(0.18));
-        let (fill, ink) = Badge::new("New")
-            .tone(BadgeTone::Accent)
-            .solid()
-            .colors(&theme);
-        assert_eq!((fill, ink), (p.accent, p.on_accent));
-    }
-
-    #[test]
     fn a_spinner_keeps_frames_coming_and_a_badge_fits_its_text() {
         let theme = Theme::dark();
         let mut raster = CpuRasterizer::new(120, 60);

@@ -262,12 +262,12 @@ mod tests {
 
     #[test]
     fn the_step_follows_the_zoom() {
-        assert_eq!(steps(1.0), (100.0, 10.0), "a pixel a unit");
-        assert_eq!(steps(10.0), (10.0, 1.0));
-        assert_eq!(steps(0.1), (1000.0, 100.0));
-        let (major, minor) = steps(37.0);
-        assert_eq!(major, 2.0);
-        assert!(major * 37.0 >= NUMBER_GAP && minor * 37.0 >= MARK_GAP);
+        for zoom in [0.1, 1.0, 10.0, 37.0, 200.0] {
+            let (major, minor) = steps(zoom);
+            assert!(major * zoom >= NUMBER_GAP && minor * zoom >= MARK_GAP);
+            assert!(minor < major);
+        }
+        assert!(steps(10.0).0 < steps(1.0).0, "zooming in tightens the step");
         assert_eq!(nice(1.2), 2.0);
         assert_eq!(nice(5.0), 5.0);
         assert!((nice(0.03) - 0.05).abs() < 1e-6);

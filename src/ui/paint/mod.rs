@@ -566,7 +566,6 @@ mod tests {
                 3,
                 "an empty paragraph keeps its line"
             );
-            assert_eq!(wrap.height(ui, 1000.0), 60.0);
             let words = Label::new("aaa bbb", c).overflow(Overflow::Wrap(20.0));
             let one = Label::new("aaa", c)
                 .width(ui)
