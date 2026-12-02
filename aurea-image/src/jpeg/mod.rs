@@ -230,16 +230,11 @@ fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Fra
     let v_max = components.iter().map(|c| c.v).max().unwrap_or(1);
     let mcus_x = width.div_ceil(8 * h_max);
     let mcus_y = height.div_ceil(8 * v_max);
-    let mut samples = 0usize;
+    // `rgba_len` capped the pixels, and this is at most four components over the MCU-padded
+    // area, so it needs no cap of its own. `max_bytes` caps the file, not this.
     for component in &mut components {
         component.blocks_w = mcus_x * component.h;
         component.blocks_h = mcus_y * component.v;
-        samples += component.blocks_w * component.blocks_h * 64;
-    }
-    if samples as u64 > limits.max_bytes as u64 {
-        return Err(Error::TooLarge);
-    }
-    for component in &mut components {
         let size = component.blocks_w * component.blocks_h * 64;
         component
             .coefficients
@@ -359,4 +354,25 @@ fn ycc(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
         y - 0.344_136 * cb - 0.714_136 * cr,
         y + 1.772 * cb,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    #[test]
+    fn a_frame_bigger_than_the_file_cap_still_starts() {
+        // 64 x 64, three full-size components: 12288 coefficients against a 1000 byte file cap
+        let mut sof = vec![8, 0, 64, 0, 64, 3];
+        for id in 1..=3 {
+            sof.extend([id, 0x11, 0]);
+        }
+        let limits = Limits {
+            max_bytes: 1000,
+            ..Limits::default()
+        };
+        let frame = start_frame(&sof, false, &limits).expect("frame");
+        assert_eq!(frame.components.len(), 3);
+    }
 }
