@@ -78,6 +78,20 @@ fn failed(_: io::Error) -> AureaError {
 /// Files for the user to pick, of `extensions` (any file when empty), or several with `multiple`.
 /// `parent` is the window a desktop dialog sits over. `done` hears none when cancelled.
 ///
+/// ```rust,no_run
+/// use aurea::{AureaResult, Window};
+///
+/// fn main() -> AureaResult<()> {
+///     let window = Window::new("App", 400, 300)?;
+///     aurea::files::open(&["png", "jpg"], true, Some(&window), |paths| {
+///         for path in paths {
+///             println!("{}", path.display());
+///         }
+///     })?;
+///     Ok(())
+/// }
+/// ```
+///
 /// # Errors
 ///
 /// What the dialog or picker reports when it cannot show; `done` is then not called.
@@ -106,6 +120,20 @@ pub fn open(
 /// Lets the user save `bytes`, suggesting `name`. `done` hears where it went, or `None` when
 /// cancelled. On a phone that is a `content:` URI or a file outside the app; the copy made to hand
 /// over is cleaned up after `done`.
+///
+/// ```rust,no_run
+/// use aurea::{AureaResult, Window};
+///
+/// fn main() -> AureaResult<()> {
+///     let window = Window::new("App", 400, 300)?;
+///     aurea::files::save("notes.txt", b"hello", Some(&window), |path| {
+///         if let Some(path) = path {
+///             println!("saved to {}", path.display());
+///         }
+///     })?;
+///     Ok(())
+/// }
+/// ```
 ///
 /// # Errors
 ///
@@ -146,6 +174,13 @@ pub fn save(
 
 /// The system's share sheet for `bytes` as a file called `name`. `from` is what an iPad's sheet
 /// points at. `done` hears whether it went somewhere, as far as the platform says.
+///
+/// ```rust,no_run
+/// # fn main() -> aurea::AureaResult<()> {
+/// aurea::files::share("notes.txt", b"hello", None, |went| println!("shared: {went}"))?;
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///

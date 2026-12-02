@@ -46,7 +46,25 @@ pub use weak::WeakCanvas;
 /// What a canvas draws, held by the UI thread that runs it.
 pub type DrawCallback = Rc<RefCell<dyn FnMut(&mut dyn DrawingContext) -> AureaResult<()>>>;
 
-/// A drawable canvas element backed by a renderer.
+/// A native view that an app draws on, with a [`DrawingContext`]. Clones are the same canvas.
+///
+/// ```rust,no_run
+/// use aurea::render::{Canvas, Color, Paint, PaintStyle, Rect, RendererBackend};
+/// use aurea::{AureaResult, Window};
+///
+/// fn main() -> AureaResult<()> {
+///     let mut window = Window::new("Canvas", 400, 300)?;
+///     let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+///     canvas.set_background_color(Color::rgb(20, 20, 35));
+///     canvas.set_draw_callback(|ctx| {
+///         let paint = Paint::new().color(Color::rgb(100, 150, 200)).style(PaintStyle::Fill);
+///         ctx.draw_rect(Rect::new(50.0, 50.0, 200.0, 150.0), &paint)
+///     })?;
+///     window.set_content(canvas)?;
+///     window.run()?;
+///     Ok(())
+/// }
+/// ```
 #[derive(Clone)]
 pub struct Canvas {
     pub(crate) handle: *mut c_void,
@@ -211,7 +229,8 @@ impl Canvas {
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
-    /// A canvas on the GPU, or the CPU when the GPU cannot start.
+    /// A canvas on the GPU, or the CPU when the GPU cannot start. Without the `zengpu` feature it is
+    /// always the CPU.
     pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
         #[cfg(feature = "zengpu")]
         if let Ok(canvas) = Self::new(width, height, RendererBackend::ZenGpu) {
@@ -220,7 +239,8 @@ impl Canvas {
         Self::new(width, height, RendererBackend::Cpu)
     }
 
-    /// Create a new canvas with the given size and renderer backend.
+    /// Create a new canvas with the given size and renderer backend. It fails when the native view
+    /// or the renderer cannot be made. `RendererBackend::ZenGpu` needs the `zengpu` feature.
     pub fn new(width: u32, height: u32, backend: RendererBackend) -> AureaResult<Self> {
         let handle = unsafe { ng_platform_create_canvas(width as i32, height as i32) };
         if handle.is_null() {
@@ -424,7 +444,8 @@ impl Canvas {
         })
     }
 
-    /// Draws a frame now with `draw_fn`, over what was invalidated or else the whole canvas.
+    /// Draws a frame now with `draw_fn`, over what was invalidated or else the whole canvas. Use it
+    /// instead of [`Self::set_draw_callback`] when the app draws on its own schedule.
     pub fn draw<F>(&mut self, draw_fn: F) -> AureaResult<()>
     where
         F: FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
@@ -465,13 +486,19 @@ impl Canvas {
     ///
     /// ```rust,no_run
     /// # use aurea::render::{Canvas, RendererBackend};
+    /// # use std::time::Duration;
     /// # fn main() -> aurea::AureaResult<()> {
+    /// let mut window = aurea::Window::new("Fade", 400, 300)?;
     /// let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
-    /// canvas.set_draw_callback(|ctx| { let _ = ctx; Ok(()) })?;
-    /// canvas.on_frame(|info| {
-    ///     let _ = info.delta;
-    ///     true
+    /// // Draw the frame here; it runs again after each `on_frame` tick.
+    /// canvas.set_draw_callback(|_ctx| Ok(()))?;
+    /// let mut elapsed = Duration::ZERO;
+    /// canvas.on_frame(move |info| {
+    ///     elapsed += info.delta;
+    ///     elapsed < Duration::from_secs(2)
     /// });
+    /// window.set_content(canvas)?;
+    /// window.run()?;
     /// # Ok(())
     /// # }
     /// ```

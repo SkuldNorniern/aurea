@@ -29,7 +29,9 @@ fn ensure_init() -> bool {
     true
 }
 
-/// Create an embeddable canvas view.
+/// Creates a CPU canvas of `width` by `height` for a host to place in its own view, and returns its
+/// handle. It shows a placeholder drawing until the host draws over it. Returns null for a size
+/// that is not positive, or when called off the main thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn aurea_embed_create_canvas(width: c_int, height: c_int) -> *mut c_void {
     if width <= 0 || height <= 0 {
@@ -77,7 +79,7 @@ pub extern "C" fn aurea_embed_create_canvas(width: c_int, height: c_int) -> *mut
     ptr
 }
 
-/// Release an embed canvas.
+/// Releases a canvas from `aurea_embed_create_canvas`. A null handle does nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn aurea_embed_destroy_canvas(handle: *mut c_void) {
     if handle.is_null() {

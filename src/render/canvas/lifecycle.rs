@@ -254,7 +254,8 @@ pub(super) fn take_frame_request(id: CanvasId) -> bool {
         .remove(&id)
 }
 
-/// Request a full redraw of a canvas from anywhere.
+/// Request a full redraw of a canvas from anywhere, on any thread. The draw callback runs on the
+/// next frame.
 pub fn request_canvas_redraw(id: CanvasId) {
     schedule_canvas(id, &FULL_REDRAW_REQUESTS);
 }

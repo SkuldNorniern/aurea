@@ -1,3 +1,6 @@
+//! Handlers stored by id. A widget keeps its handler here under an id it allocates, and the native
+//! side calls the handler back by that id. Apps set handlers through the widget APIs, not here.
+
 mod callback;
 pub mod custom;
 pub mod elements;

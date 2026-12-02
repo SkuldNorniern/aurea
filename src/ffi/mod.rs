@@ -1,3 +1,7 @@
+//! The C ABI between Aurea and its native layers. The native side calls the `ng_invoke_*` and
+//! `ng_log_*` functions here, and Aurea calls the `ng_platform_*` functions re-exported from
+//! `aurea-ffi`. Apps do not need either.
+
 pub(crate) mod callbacks;
 mod exports;
 mod logging;

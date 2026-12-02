@@ -36,7 +36,7 @@ pub(crate) fn release() {
     *UI_THREAD.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
-/// Whether the calling thread owns the native UI.
+/// Whether the calling thread owns the native UI. Before the UI is claimed, every thread counts.
 pub fn is_ui_thread() -> bool {
     match *UI_THREAD.lock().unwrap_or_else(PoisonError::into_inner) {
         Some(id) => id == current().id(),

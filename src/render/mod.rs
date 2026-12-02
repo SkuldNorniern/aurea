@@ -1,4 +1,5 @@
-//! Aurea's native rendering framework for custom drawing.
+//! Custom drawing. A [`Canvas`] is a native view an app draws on with a [`DrawingContext`], and
+//! each shape is drawn with a [`Paint`].
 
 mod canvas;
 

@@ -29,6 +29,13 @@ pub use crate::ios::{export_files, pick_files, share_files};
 
 /// Opens `path` the way double-clicking it in the file manager would. On iOS, Quick Look shows it
 /// over the app.
+///
+/// ```rust,no_run
+/// # fn main() -> aurea::AureaResult<()> {
+/// aurea::files::open_path(std::path::Path::new("report.pdf"))?;
+/// # Ok(())
+/// # }
+/// ```
 pub fn open_path(path: &Path) -> AureaResult<()> {
     let path = &launch_path(path);
     #[cfg(target_os = "ios")]
@@ -53,6 +60,13 @@ pub fn open_path(path: &Path) -> AureaResult<()> {
 
 /// Shows the folder holding `path` in the file manager, with `path` selected where the file manager
 /// can do that. On iOS the Files app opens at the folder, if it is in the app's Documents.
+///
+/// ```rust,no_run
+/// # fn main() -> aurea::AureaResult<()> {
+/// aurea::files::reveal_path(std::path::Path::new("export/out.png"))?;
+/// # Ok(())
+/// # }
+/// ```
 pub fn reveal_path(path: &Path) -> AureaResult<()> {
     let path = &launch_path(path);
     #[cfg(target_os = "ios")]
@@ -193,6 +207,10 @@ pub fn config_dir(app: &str) -> Option<PathBuf> {
 
 /// The folder `app` keeps its data in, for the current user: the same as [`config_dir`] on
 /// Windows, macOS and iOS, and `$XDG_DATA_HOME/app` (or `~/.local/share/app`) elsewhere.
+///
+/// ```rust,no_run
+/// let db = aurea::files::data_dir("my-app").map(|dir| dir.join("notes.db"));
+/// ```
 pub fn data_dir(app: &str) -> Option<PathBuf> {
     user_dir(app, "XDG_DATA_HOME", ".local/share")
 }
@@ -208,7 +226,9 @@ pub fn local_data_dir(app: &str) -> Option<PathBuf> {
     }
 }
 
-/// The folder `app` keeps caches in.
+/// The folder `app` keeps caches in: `%LOCALAPPDATA%\app\Cache` on Windows,
+/// `~/Library/Caches/app` on macOS and iOS, and `$XDG_CACHE_HOME/app` (or `~/.cache/app`)
+/// elsewhere.
 pub fn cache_dir(app: &str) -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     {
@@ -335,6 +355,27 @@ impl Stamp {
 
 /// A folder of cached files keyed by string, kept under a byte budget. Entries are replaced
 /// atomically and keep the [`Stamp`] they were stored with, so a changed source is a miss.
+///
+/// ```rust,no_run
+/// use aurea::files::{FileCache, Stamp};
+/// use std::path::Path;
+///
+/// # fn main() -> std::io::Result<()> {
+/// let cache = FileCache::new("my-app", "thumbnails", 64 << 20).expect("no cache folder");
+/// let source = Path::new("photo.jpg");
+/// let stamp = Stamp::of(source)?;
+/// let thumb = match cache.get("photo.jpg", stamp) {
+///     Some(bytes) => bytes,
+///     None => {
+///         let bytes = std::fs::read(source)?; // make the thumbnail here
+///         cache.put("photo.jpg", stamp, &bytes)?;
+///         bytes
+///     }
+/// };
+/// # let _ = thumb;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Debug)]
 pub struct FileCache {
     folder: PathBuf,

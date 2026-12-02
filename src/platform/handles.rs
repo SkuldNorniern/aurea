@@ -224,7 +224,8 @@ pub(crate) fn native_handle_from_canvas_ptr(canvas: *mut c_void) -> Option<Nativ
 }
 
 impl NativeWindowHandle {
-    /// Get the raw window handle as a pointer.
+    /// The main pointer in the handle: the view on macOS and iOS, the `HWND` on Windows, the
+    /// native window on Android, and on Linux the XCB connection or the Wayland surface.
     pub fn as_ptr(&self) -> *mut c_void {
         match self {
             #[cfg(target_os = "macos")]

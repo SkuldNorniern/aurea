@@ -41,7 +41,14 @@ pub fn on_ui_thread(call: impl FnOnce() + Send + 'static) {
     wake_host();
 }
 
-/// Runs `call` on the UI thread after `delay`, from any thread, and wakes it.
+/// Runs `call` on the UI thread after `delay`, from any thread, and wakes it. It cannot be
+/// cancelled.
+///
+/// ```rust,no_run
+/// use std::time::Duration;
+///
+/// aurea::run_after(Duration::from_secs(2), || println!("two seconds later"));
+/// ```
 pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
     thread::spawn(move || {
         thread::sleep(delay);
@@ -70,8 +77,22 @@ pub fn after_frame(call: impl FnOnce() + 'static) {
     wake_host();
 }
 
-/// Asks for a frame, where the queue drains: the desktop loop, or the mobile host's next frame.
-/// Wakes the UI from any thread, for a worker that has something new to draw.
+/// Wakes the UI thread from any thread, for a worker that has something new to draw. The frame
+/// comes from the desktop loop, or the mobile host's next frame. Copy it into each worker.
+///
+/// ```rust,no_run
+/// # fn main() -> aurea::AureaResult<()> {
+/// use aurea::render::{Canvas, RendererBackend};
+///
+/// let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+/// let wake = aurea::wake_canvas(canvas.id());
+/// std::thread::spawn(move || {
+///     // Change the shared data, then ask for a frame.
+///     wake.wake();
+/// });
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WakeHandle {
     canvas: Option<CanvasId>,

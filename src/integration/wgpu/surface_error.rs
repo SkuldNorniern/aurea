@@ -1,3 +1,6 @@
+//! Handling a wgpu surface that fails to give a texture, for a window or canvas made with the
+//! `wgpu` feature. Classify the failure, then tell Aurea when the surface was made again.
+
 use crate::render::Canvas;
 use crate::window::{Window, WindowEvent, push_window_event};
 use aurea_runtime::FrameScheduler;
@@ -15,7 +18,8 @@ pub enum SurfaceErrorAction {
     Fatal,
 }
 
-/// Classify a `CurrentSurfaceTexture` result for the given handle.
+/// Classify a `CurrentSurfaceTexture` result for the given handle. `Lost` and `Outdated` queue
+/// `WindowEvent::SurfaceLost` and schedule a frame, when the handle is not null.
 pub fn handle_surface_result_for_handle(
     handle: *mut c_void,
     result: &CurrentSurfaceTexture,
@@ -39,6 +43,21 @@ pub fn handle_surface_result_for_handle(
 }
 
 /// Call this when `Surface::get_current_texture()` returns a non-success result for a window.
+///
+/// ```rust,no_run
+/// use aurea::integration::wgpu::{SurfaceErrorAction, handle_surface_result_for_window};
+///
+/// # fn draw(window: &aurea::Window, surface: &wgpu::Surface<'_>) {
+/// match surface.get_current_texture() {
+///     wgpu::CurrentSurfaceTexture::Success(_) => { /* draw this frame */ }
+///     other => match handle_surface_result_for_window(window, &other) {
+///         // Configure the surface again, then call `notify_surface_recreated_for_window`.
+///         SurfaceErrorAction::Recreate => { /* surface.configure(...) */ }
+///         SurfaceErrorAction::Skip | SurfaceErrorAction::Fatal => {}
+///     },
+/// }
+/// # }
+/// ```
 pub fn handle_surface_result_for_window(
     window: &Window,
     result: &CurrentSurfaceTexture,
