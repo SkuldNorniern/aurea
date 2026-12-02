@@ -1,0 +1,481 @@
+//! The ZenGPU instance and device, with the upload jobs and pipeline sets kept on it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
+
+use aurea_foundation::{AureaError, AureaResult};
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+use zengpu::DeviceContext;
+use zengpu::native::{NativeAdapter, NativeDevice, NativeInstance};
+use zengpu::{
+    DeviceRequest, DeviceType, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
+    TextureHandle,
+};
+use zengpu::{GpuSubmission, Submission, SubmissionStatus};
+
+use super::super::pipelines::{Pipelines, create_mip_down};
+use super::gpu_err;
+use super::image::{ZenGpuImage, make_image_texture};
+use super::mip::{Mips, mip_levels};
+use crate::types::{GpuTexture, Image, Sampling};
+
+/// A ZenGPU instance and device. Share one in an `Arc` between renderers and images on the same
+/// GPU.
+pub struct ZenGpuContext {
+    /// One set per target format: a pipeline only draws to the format it was made for.
+    pipelines: Mutex<Vec<(Format, Weak<SharedPipelines>)>>,
+    /// The mip kernel, made on first use. Owned here, not by `pipelines`, which may be gone.
+    mip_down: Mutex<Option<PipelineHandle>>,
+    pub(super) mip_jobs: Mutex<HashMap<TextureHandle, PendingMip>>,
+    instance: NativeInstance,
+    device: NativeDevice,
+    adapter: [u8; 16],
+}
+
+impl Drop for ZenGpuContext {
+    fn drop(&mut self) {
+        let jobs = self.mip_jobs.get_mut().unwrap_or_else(|p| p.into_inner());
+        if !jobs.is_empty() {
+            // Teardown may wait. Normal upload submission and polling never do.
+            let _ = self.device.wait_idle();
+            for (texture, job) in jobs.drain() {
+                drop(job.work);
+                let _ = self.device.release_storage_levels(texture);
+                if job.destroy {
+                    self.device.destroy_texture(texture);
+                }
+            }
+        }
+        let mip = self
+            .mip_down
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(pipeline) = mip {
+            self.device.destroy_pipeline(pipeline);
+        }
+    }
+}
+
+pub(super) struct PendingMip {
+    pub(super) work: Submission,
+    // Keep base uploads and superseded updates owned until the newest update is
+    // done. This also avoids backend orphan collection under compute-table locks.
+    pub(super) dependencies: Vec<Submission>,
+    pub(super) destroy: bool,
+}
+
+impl PendingMip {
+    pub(super) fn new(work: Submission) -> Self {
+        Self {
+            work,
+            dependencies: Vec::new(),
+            destroy: false,
+        }
+    }
+}
+
+/// Locks a mutex, taking the data even after a panic elsewhere poisoned it.
+pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn track_upload(
+    jobs: &mut HashMap<TextureHandle, PendingMip>,
+    texture: TextureHandle,
+    mut job: PendingMip,
+) {
+    if let Some(old) = jobs.remove(&texture) {
+        job.dependencies.push(old.work);
+        job.dependencies.extend(old.dependencies);
+    }
+    jobs.insert(texture, job);
+}
+
+/// One submission that several textures track, since a submission cannot be cloned.
+pub(super) struct SharedWork(pub(super) Arc<Submission>);
+
+impl GpuSubmission for SharedWork {
+    fn cycle_id(&self) -> u64 {
+        self.0.cycle_id()
+    }
+
+    fn poll(&self) -> Result<SubmissionStatus, GpuError> {
+        self.0.poll()
+    }
+
+    fn wait(&self, timeout: Duration) -> Result<(), GpuError> {
+        self.0.wait(timeout)
+    }
+}
+
+/// A GPU a context can open, for a GPU setting. See [`ZenGpuContext::adapters`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GpuChoice {
+    /// Display name.
+    pub name: String,
+    /// Stable across runs for this GPU and driver. Save it and pass it to
+    /// [`ZenGpuContext::on_adapter`].
+    pub uuid: [u8; 16],
+    /// A discrete card, not one built into the CPU.
+    pub discrete: bool,
+}
+
+impl ZenGpuContext {
+    /// Polls image uploads and releases completed mip views without waiting.
+    /// Returns the number of images still uploading on this context.
+    pub fn poll_uploads(&self) -> AureaResult<usize> {
+        self.collect_uploads().map_err(gpu_err)
+    }
+
+    pub(super) fn collect_uploads(&self) -> Result<usize, GpuError> {
+        let mut jobs = locked(&self.mip_jobs);
+        let mut error = None;
+        jobs.retain(|&texture, job| match job.work.poll() {
+            Ok(SubmissionStatus::Complete) => {
+                if let Err(e) = self.device.release_storage_levels(texture) {
+                    error = Some(e);
+                    return true;
+                }
+                if job.destroy {
+                    self.device.destroy_texture(texture);
+                }
+                false
+            }
+            Ok(SubmissionStatus::Pending) => true,
+            Err(e) => {
+                error = Some(e);
+                true
+            }
+        });
+        match error {
+            Some(e) => Err(e),
+            None => Ok(jobs.len()),
+        }
+    }
+
+    pub(super) fn destroy_image(&self, texture: TextureHandle) {
+        let _ = self.collect_uploads();
+        let mut jobs = locked(&self.mip_jobs);
+        if let Some(job) = jobs.get_mut(&texture) {
+            job.destroy = true;
+        } else {
+            self.device.destroy_texture(texture);
+        }
+    }
+
+    /// Uploads `image` to this device as an app-owned texture. Mip levels are made for
+    /// [`Sampling::Smooth`](crate::Sampling::Smooth). Other samplings get one level.
+    pub fn upload_image(
+        self: &Arc<Self>,
+        image: &Image,
+        sampling: Sampling,
+    ) -> AureaResult<ZenGpuImage> {
+        let levels = if sampling == Sampling::Smooth {
+            mip_levels(image.width, image.height)
+        } else {
+            1
+        };
+        let mips = self.mip_path(Format::Rgba8Unorm, levels);
+        let handle = make_image_texture(
+            self,
+            image.width,
+            image.height,
+            &image.data,
+            levels,
+            Format::Rgba8Unorm,
+            mips,
+        )?;
+        Ok(ZenGpuImage {
+            context: Arc::clone(self),
+            texture: GpuTexture::from_zengpu(handle, image.width, image.height),
+            levels,
+            mips,
+        })
+    }
+
+    /// Where mips for `format` are built: on the GPU when this device can write them to a
+    /// storage texture, else on the CPU.
+    pub(super) fn mip_path(&self, format: Format, levels: u32) -> Mips {
+        let device = self.device();
+        if levels < 2
+            || format != Format::Rgba8Unorm
+            || !device.format_caps(format).storage
+            || device.limits().max_storage_textures == 0
+        {
+            return Mips::Cpu;
+        }
+        let mut cached = locked(&self.mip_down);
+        if cached.is_none() {
+            *cached = create_mip_down(device).ok();
+        }
+        cached.map_or(Mips::Cpu, Mips::Gpu)
+    }
+
+    /// A context on the GPU the system picks for graphics. Errors when there is none.
+    pub fn new() -> AureaResult<Self> {
+        let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
+        let adapter = instance
+            .request_graphics_adapter()
+            .ok_or(AureaError::ElementOperationFailed)?;
+        Self::open(instance, &adapter)
+    }
+
+    /// The GPUs a context can open, for a GPU setting.
+    pub fn adapters() -> AureaResult<Vec<GpuChoice>> {
+        let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
+        Ok(instance
+            .graphics_adapters()
+            .iter()
+            .map(|a| GpuChoice {
+                name: a.info().name.clone(),
+                uuid: a.uuid(),
+                discrete: a.info().device_type == DeviceType::Discrete,
+            })
+            .collect())
+    }
+
+    /// A context on the GPU with this [`GpuChoice::uuid`]. Errors when that GPU is not there.
+    pub fn on_adapter(uuid: [u8; 16]) -> AureaResult<Self> {
+        let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
+        let adapter = instance
+            .graphics_adapter_by_uuid(uuid)
+            .ok_or(AureaError::ElementOperationFailed)?;
+        Self::open(instance, &adapter)
+    }
+
+    /// A new context on this one's GPU, for after a device loss. Use it once
+    /// [`is_lost`](Self::is_lost) is true.
+    pub fn reopen(&self) -> AureaResult<Self> {
+        Self::on_adapter(self.adapter)
+    }
+
+    /// Whether the device is gone, after a driver reset or a GPU removal.
+    pub fn is_lost(&self) -> bool {
+        self.device.is_lost()
+    }
+
+    /// Which GPU this context is on.
+    pub fn adapter_uuid(&self) -> [u8; 16] {
+        self.adapter
+    }
+
+    fn open(instance: NativeInstance, adapter: &NativeAdapter) -> AureaResult<Self> {
+        let device = adapter
+            .open_graphics(DeviceRequest::default())
+            .map_err(gpu_err)?;
+        Ok(Self {
+            pipelines: Mutex::new(Vec::new()),
+            mip_down: Mutex::new(None),
+            mip_jobs: Mutex::new(HashMap::new()),
+            adapter: adapter.uuid(),
+            instance,
+            device,
+        })
+    }
+
+    /// The ZenGPU instance this context owns.
+    pub fn instance(&self) -> &NativeInstance {
+        &self.instance
+    }
+
+    /// The ZenGPU device this context owns.
+    pub fn device(&self) -> &NativeDevice {
+        &self.device
+    }
+
+    pub(super) fn shared_pipelines(
+        self: &Arc<Self>,
+        format: Format,
+    ) -> AureaResult<Arc<SharedPipelines>> {
+        let mut cached = self
+            .pipelines
+            .lock()
+            .map_err(|_| AureaError::RenderingFailed)?;
+        cached.retain(|(_, set)| set.strong_count() > 0);
+        let live = cached.iter().find(|(made_for, _)| *made_for == format);
+        if let Some(pipelines) = live.and_then(|(_, set)| set.upgrade()) {
+            return Ok(pipelines);
+        }
+        let pipelines = Arc::new(SharedPipelines {
+            format,
+            pipelines: Mutex::new(Pipelines::default()),
+            context: Arc::clone(self),
+        });
+        cached.push((format, Arc::downgrade(&pipelines)));
+        Ok(pipelines)
+    }
+
+    /// The Vulkan device context, for frame graphs and engine-side Vulkan resources. Not built on
+    /// macOS or iOS.
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    pub fn device_context(&self) -> DeviceContext {
+        self.device.context()
+    }
+}
+
+pub(super) struct SharedPipelines {
+    pub(super) format: Format,
+    pub(super) pipelines: Mutex<Pipelines>,
+    pub(super) context: Arc<ZenGpuContext>,
+}
+
+impl Drop for SharedPipelines {
+    fn drop(&mut self) {
+        let pipelines = self
+            .pipelines
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        pipelines.destroy(self.context.device());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gpu::batch::DrawRef;
+    use std::sync::atomic::Ordering;
+    use zengpu::SamplerDesc;
+    #[test]
+    fn renderers_share_pipelines_without_retaining_the_device_forever() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let first = context
+            .shared_pipelines(Format::Bgra8Unorm)
+            .expect("pipelines");
+        let second = context
+            .shared_pipelines(Format::Bgra8Unorm)
+            .expect("shared pipelines");
+        assert!(Arc::ptr_eq(&first, &second));
+        let other = context
+            .shared_pipelines(Format::Rgba8Unorm)
+            .expect("other format");
+        assert!(!Arc::ptr_eq(&first, &other));
+        drop(other);
+        let weak = Arc::downgrade(&first);
+        drop(first);
+        assert!(weak.upgrade().is_some());
+        drop(second);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(Arc::strong_count(&context), 1);
+    }
+
+    #[test]
+    fn pipelines_are_created_only_when_drawn_and_reused_afterward() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let shared = context.shared_pipelines(Format::Bgra8Unorm).expect("cache");
+        let mut pipelines = shared.pipelines.lock().expect("lock");
+        pipelines
+            .ensure(context.device(), Format::Bgra8Unorm, &[])
+            .expect("clear-only frame");
+        assert!(pipelines.rect.is_none() && pipelines.text.is_none());
+        assert!(
+            pipelines.shape.is_none() && pipelines.image.is_none() && pipelines.gradient.is_none()
+        );
+        pipelines
+            .ensure(
+                context.device(),
+                Format::Bgra8Unorm,
+                &[DrawRef::Rect(0), DrawRef::Rect(1)],
+            )
+            .expect("rects");
+        let rect = pipelines.rect.expect("rect pipeline");
+        assert!(
+            pipelines.text.is_none()
+                && pipelines.shape.is_none()
+                && pipelines.image.is_none()
+                && pipelines.gradient.is_none()
+        );
+        pipelines
+            .ensure(
+                context.device(),
+                Format::Bgra8Unorm,
+                &[DrawRef::Rect(0), DrawRef::Text(0)],
+            )
+            .expect("text");
+        assert_eq!(pipelines.rect, Some(rect));
+        assert!(pipelines.text.is_some());
+        pipelines
+            .ensure(
+                context.device(),
+                Format::Bgra8Unorm,
+                &[DrawRef::Shape(0), DrawRef::Gradient(0), DrawRef::Image(0)],
+            )
+            .expect("remaining kinds");
+        assert!(
+            pipelines.shape.is_some() && pipelines.image.is_some() && pipelines.gradient.is_some()
+        );
+    }
+
+    #[test]
+    fn pending_image_drop_and_polling_never_wait_for_its_submission() {
+        use std::sync::atomic::AtomicBool;
+        use zengpu::GpuSubmission;
+        struct HeldUpload(Arc<AtomicBool>);
+        impl GpuSubmission for HeldUpload {
+            fn cycle_id(&self) -> u64 {
+                0
+            }
+            fn poll(&self) -> Result<SubmissionStatus, GpuError> {
+                Ok(if self.0.load(Ordering::Acquire) {
+                    SubmissionStatus::Complete
+                } else {
+                    SubmissionStatus::Pending
+                })
+            }
+            fn wait(&self, _: Duration) -> Result<(), GpuError> {
+                panic!("upload polling waited")
+            }
+        }
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let owned = context
+            .upload_image(&Image::new(2, 2, vec![255; 16]), Sampling::Nearest)
+            .expect("image");
+        context.device().wait_idle().expect("initial upload");
+        context.poll_uploads().expect("collect initial upload");
+        let texture = owned.texture().zengpu();
+        let done = Arc::new(AtomicBool::new(false));
+        context.mip_jobs.lock().expect("jobs").insert(
+            texture,
+            PendingMip {
+                work: Box::new(HeldUpload(Arc::clone(&done))),
+                dependencies: Vec::new(),
+                destroy: false,
+            },
+        );
+        assert!(!owned.upload_complete().expect("pending"));
+        drop(owned);
+        assert_eq!(context.poll_uploads().expect("no wait"), 1);
+        assert!(context.mip_jobs.lock().expect("jobs")[&texture].destroy);
+        done.store(true, Ordering::Release);
+        assert_eq!(context.poll_uploads().expect("retire completed image"), 0);
+        let sampler = context
+            .device()
+            .create_sampler(SamplerDesc::default())
+            .expect("sampler");
+        assert!(context.device().bind_texture(texture, sampler).is_none());
+        context.device().destroy_sampler(sampler);
+    }
+
+    #[test]
+    fn a_context_reopens_on_its_own_gpu() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let uuid = context.adapter_uuid();
+        let listed = ZenGpuContext::adapters().expect("adapters");
+        assert!(listed.iter().any(|a| a.uuid == uuid), "{listed:?}");
+        let again = context.reopen().expect("reopen");
+        assert_eq!(again.adapter_uuid(), uuid);
+        assert!(ZenGpuContext::on_adapter([0xEE; 16]).is_err());
+    }
+}

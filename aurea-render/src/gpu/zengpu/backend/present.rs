@@ -1,0 +1,435 @@
+//! Presenting a frame: uploading its instances, running its passes, and showing it.
+
+use super::super::pipelines::{GradientInstance, ImageInstance, TextInstance};
+use super::backdrop::BackdropTargets;
+use super::record::FrameBuffers;
+use super::{as_bytes, gpu_err, reset_vec};
+use std::iter::once;
+use std::mem::size_of_val;
+
+use aurea_foundation::{AureaError, AureaResult};
+use zengpu::{Acquire, ColorAttachment, LoadOp, RenderPassDesc, Scalar, Viewport, ViewportScissor};
+use zengpu::{Frame, GraphicsDevice, RenderCommands, Surface};
+
+use super::ZenGpuBackend;
+use super::target::Target;
+use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
+use crate::gpu::{FramePlan, PixelFormat};
+use crate::renderer::FrameOutcome;
+
+/// A CPU frame shown through a texture slot, reused while its size and format hold.
+pub(super) struct CpuFrame {
+    pub(super) slot: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) format: PixelFormat,
+}
+
+impl ZenGpuBackend {
+    pub(super) fn draw_frame(
+        &mut self,
+        plan: &FramePlan,
+        rects: &[RectInstance],
+        shapes: &[ShapeInstance],
+    ) -> AureaResult<FrameOutcome> {
+        let pipelines = {
+            let mut pipelines = self
+                .pipelines
+                .pipelines
+                .lock()
+                .map_err(|_| AureaError::RenderingFailed)?;
+            pipelines
+                .ensure(self.context.device(), self.pipelines.format, &plan.order)
+                .map_err(gpu_err)?;
+            if plan.path_clips.iter().any(Option::is_some) {
+                pipelines
+                    .ensure_clip_mask(self.context.device())
+                    .map_err(gpu_err)?;
+            }
+            *pipelines
+        };
+
+        let vw = plan.viewport_width as f32;
+        let vh = plan.viewport_height as f32;
+        let device = self.context.device();
+        self.clip_masks
+            .prepare(device, plan, pipelines.clip_mask)
+            .map_err(gpu_err)?;
+
+        reset_vec(&mut self.gradient_instances, plan.gradients.len());
+        self.gradient_instances
+            .extend(plan.gradients.iter().map(|g| GradientInstance {
+                rect: g.rect,
+                a: g.a,
+                b: g.b,
+                slot: g.slot,
+                _pad: [0; 3],
+            }));
+        reset_vec(&mut self.image_instances, plan.images.len());
+        self.image_instances
+            .extend(plan.images.iter().map(|i| ImageInstance {
+                rect: i.rect,
+                uv: i.uv,
+                tint: i.tint,
+                sampling: i.sampling,
+                affine: i.affine,
+                slot: i.slot,
+                _pad: [0; 3],
+            }));
+        // A backdrop's result is drawn as an image over its bounds, after the plan's images.
+        self.backdrop_base =
+            u32::try_from(plan.images.len()).map_err(|_| AureaError::RenderingFailed)?;
+        self.image_instances.extend(plan.backdrops.iter().map(|b| {
+            let r = b.bounds;
+            ImageInstance {
+                rect: [r.x, r.y, r.width, r.height],
+                uv: [
+                    r.x / vw,
+                    r.y / vh,
+                    (r.x + r.width) / vw,
+                    (r.y + r.height) / vh,
+                ],
+                tint: [1.0; 4],
+                sampling: [vw, vh, 1.0, 0.0],
+                affine: [0.0; 4],
+                slot: 0,
+                _pad: [0; 3],
+            }
+        }));
+        reset_vec(&mut self.text_instances, plan.texts.len());
+        self.text_instances
+            .extend(plan.texts.iter().map(|t| TextInstance {
+                rect: t.rect,
+                color: t.color,
+                slot: t.slot,
+                _pad: [0; 3],
+            }));
+
+        self.rect_buf
+            .prepare(device, size_of_val(rects))
+            .map_err(gpu_err)?;
+        self.shape_buf
+            .prepare(device, size_of_val(shapes))
+            .map_err(gpu_err)?;
+        self.gradient_buf
+            .prepare(device, size_of_val(self.gradient_instances.as_slice()))
+            .map_err(gpu_err)?;
+        self.image_buf
+            .prepare(device, size_of_val(self.image_instances.as_slice()))
+            .map_err(gpu_err)?;
+        self.text_buf
+            .prepare(device, size_of_val(self.text_instances.as_slice()))
+            .map_err(gpu_err)?;
+        let mut cmd = device.create_command_list().map_err(gpu_err)?;
+        let frame = match &self.target {
+            Target::Window(surface) => match surface.acquire().map_err(gpu_err)? {
+                Acquire::Frame(f) => Some(f),
+                Acquire::Skip => return Ok(FrameOutcome::Retry),
+            },
+            Target::Offscreen(_) => None,
+        };
+        let (target, sample_after) = match (&frame, &self.target) {
+            (Some(frame), _) => (frame.target(), false),
+            (None, Target::Offscreen(offscreen)) => (offscreen.target.target_handle(), true),
+            (None, Target::Window(_)) => return Ok(FrameOutcome::Retry),
+        };
+
+        let rect_handle = self
+            .rect_buf
+            .upload(device, as_bytes(rects))
+            .map_err(gpu_err)?;
+        let shape_handle = self
+            .shape_buf
+            .upload(device, as_bytes(shapes))
+            .map_err(gpu_err)?;
+        let gradient_handle = self
+            .gradient_buf
+            .upload(device, as_bytes(&self.gradient_instances))
+            .map_err(gpu_err)?;
+        let image_handle = self
+            .image_buf
+            .upload(device, as_bytes(&self.image_instances))
+            .map_err(gpu_err)?;
+        let text_handle = self
+            .text_buf
+            .upload(device, as_bytes(&self.text_instances))
+            .map_err(gpu_err)?;
+
+        let mut load = match plan.clear {
+            Some(c) => LoadOp::clear_rgb(
+                f32::from(c.r) / 255.0,
+                f32::from(c.g) / 255.0,
+                f32::from(c.b) / 255.0,
+            ),
+            None => LoadOp::Load,
+        };
+        let buffers = FrameBuffers {
+            rect: rect_handle,
+            shape: shape_handle,
+            gradient: gradient_handle,
+            image: image_handle,
+            text: text_handle,
+        };
+        let viewport = ViewportScissor {
+            viewport: Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: vw,
+                height: vh,
+                min_depth: 0.0,
+                max_depth: 1.0,
+            },
+            scissor: None,
+        };
+
+        // Backdrops read what is under them, so the scene goes to a texture: the pass ends at
+        // each one, its blur runs, and the pass goes on with its result drawn in.
+        let mut scene = (target, sample_after, None);
+        if !plan.backdrops.is_empty() {
+            let window = matches!(self.target, Target::Window(_));
+            let size = (plan.viewport_width, plan.viewport_height);
+            let format = self.pipelines.format;
+            if !self
+                .backdrop_targets
+                .as_ref()
+                .is_some_and(|t| t.fits(format, size, window))
+            {
+                self.backdrop_targets = None;
+                self.backdrop_targets = Some(BackdropTargets::new(
+                    device,
+                    self.sampler,
+                    format,
+                    size,
+                    window,
+                )?);
+            }
+            let targets = self
+                .backdrop_targets
+                .as_ref()
+                .ok_or(AureaError::RenderingFailed)?;
+            scene = match (&targets.scene, &self.target) {
+                (Some((t, slot)), _) => (t.target_handle(), true, Some(*slot)),
+                (None, Target::Offscreen(offscreen)) => {
+                    let slot = device
+                        .bind_texture(offscreen.target.texture_handle(), self.sampler)
+                        .ok_or(AureaError::RenderingFailed)?;
+                    (offscreen.target.target_handle(), true, Some(slot))
+                }
+                (None, Target::Window(_)) => return Err(AureaError::RenderingFailed),
+            };
+        }
+        let (scene_target, scene_after, scene_slot) = scene;
+        let box_blur = pipelines.box_blur;
+        let ping = self.backdrop_targets.as_ref().map(BackdropTargets::ping);
+        self.backdrop_slots.clear();
+
+        let mut start = 0;
+        let stops = plan
+            .order
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| matches!(d, DrawRef::Backdrop(_)))
+            .map(|(i, _)| i)
+            .chain(once(plan.order.len()));
+        for stop in stops {
+            cmd.begin_render_pass(&RenderPassDesc {
+                color: &[ColorAttachment {
+                    target: scene_target,
+                    load,
+                    store: true,
+                    sample_after: scene_after,
+                }],
+                depth: None,
+            });
+            cmd.set_viewport_scissor(viewport);
+            self.record_ordered_draws(
+                &mut cmd,
+                start..stop,
+                &plan.order,
+                &plan.clips,
+                (vw, vh),
+                &buffers,
+                pipelines,
+            )?;
+            cmd.end_render_pass();
+            load = LoadOp::Load;
+            start = stop;
+            if let Some(DrawRef::Backdrop(j)) = plan.order.get(stop) {
+                let (Some(pipeline), Some(ping), Some(src), Some(draw)) =
+                    (box_blur, ping, scene_slot, plan.backdrops.get(*j as usize))
+                else {
+                    return Err(AureaError::RenderingFailed);
+                };
+                let clip = plan.clips.get(stop).copied().flatten();
+                let slot =
+                    Self::record_backdrop(&mut cmd, pipeline, draw, clip, src, ping, (vw, vh));
+                self.backdrop_slots.push(slot);
+            }
+        }
+        // A window's scene went to a texture, so copy it onto the frame.
+        if let (Some(frame), Some(slot), Some(pipeline)) = (&frame, scene_slot, box_blur)
+            && scene_target != frame.target()
+        {
+            cmd.begin_render_pass(&RenderPassDesc {
+                color: &[ColorAttachment {
+                    target: frame.target(),
+                    load: LoadOp::Load,
+                    store: true,
+                    sample_after: false,
+                }],
+                depth: None,
+            });
+            cmd.set_viewport_scissor(viewport);
+            let scalars: Vec<Scalar> = [vw, vh, 0.0, 0.0, vw, vh, 1.0, 0.0]
+                .into_iter()
+                .map(Scalar::F32)
+                .chain([Scalar::U32(0), Scalar::U32(0)])
+                .chain([0.0; 12].into_iter().map(Scalar::F32))
+                .collect();
+            Self::draw_run(&mut cmd, pipeline, None, &scalars, &[slot], 0, 1);
+            cmd.end_render_pass();
+        }
+        match (&mut self.target, frame) {
+            (Target::Window(surface), Some(frame)) => {
+                surface.present(frame, cmd).map_err(gpu_err)?;
+            }
+            (Target::Offscreen(offscreen), _) => {
+                let device = self.context.device();
+                device.submit_and_wait(cmd).map_err(gpu_err)?;
+                offscreen.read_back(device)?;
+            }
+            (Target::Window(_), None) => return Ok(FrameOutcome::Retry),
+        }
+        Ok(FrameOutcome::Presented)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{ZenGpuContext, ZenGpuRenderer};
+    use crate::cpu::CpuRasterizer;
+    use crate::renderer::FrameOutcome;
+    use crate::renderer::{DrawingContext, Renderer};
+    use crate::surface::{Surface as RenderSurface, SurfaceInfo};
+    use aurea_raster::geometry::path::Path;
+    use aurea_raster::geometry::path::PathCommand;
+    use aurea_raster::geometry::point::Point;
+    use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::paint::BlendMode;
+    use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
+    use std::sync::Arc;
+
+    #[test]
+    fn shadows_match_the_cpu() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let (w, h) = (48, 40);
+        let draw = |ctx: &mut dyn DrawingContext| {
+            ctx.clear(Color::rgb(255, 255, 255)).unwrap();
+            ctx.draw_shadow(
+                Rect::new(12.0, 10.0, 24.0, 18.0),
+                5.0,
+                3.0,
+                Color::rgba(0, 0, 0, 200),
+            )
+            .unwrap();
+        };
+        let mut cpu = CpuRasterizer::new(w, h);
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
+            .unwrap();
+        draw(&mut *cpu.begin_frame().unwrap());
+        cpu.end_frame().unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
+        draw(&mut *gpu.begin_frame().unwrap());
+        assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+
+        let (want, got) = (
+            cpu.frame_output().expect("cpu"),
+            gpu.frame_output().expect("gpu"),
+        );
+        let linear = |v: u32| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let alpha = 200.0 / 255.0;
+        let worst = got
+            .words()
+            .iter()
+            .zip(want.words())
+            .map(|(&g, &c)| {
+                let gpu = (255.0 - (g & 0xFF) as f32) / 255.0 / alpha;
+                let cpu = (1.0 - linear(c & 0xFF)) / alpha;
+                (gpu - cpu).abs()
+            })
+            .fold(0.0, f32::max);
+        assert!(
+            worst < 0.04,
+            "gpu and cpu shadow coverage differ by {worst}"
+        );
+        let middle = got.words()[(19 * w + 24) as usize] & 0xFF;
+        assert!(middle < 80, "no shadow under the middle: {middle}");
+    }
+
+    #[test]
+    #[allow(clippy::cognitive_complexity)] // Verify pixels and storage across fallback and trimming.
+    fn a_cpu_frame_reuses_its_texture_and_keeps_its_colours() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), 64, 48, 1.0).unwrap();
+        let triangle = {
+            let mut path = Path::new();
+            path.commands.extend([
+                PathCommand::MoveTo(Point::new(0.0, 0.0)),
+                PathCommand::LineTo(Point::new(80.0, 0.0)),
+                PathCommand::LineTo(Point::new(0.0, 40.0)),
+                PathCommand::Close,
+            ]);
+            path
+        };
+        // Non-normal blending still selects CPU fallback; path clips now run on the GPU.
+        let frame = |gpu: &mut ZenGpuRenderer, x: f32| {
+            {
+                let mut ctx = gpu.begin_frame().unwrap();
+                ctx.clear(Color::rgb(255, 255, 255)).unwrap();
+                ctx.clip_path(&triangle).unwrap();
+                ctx.set_blend_mode(BlendMode::Multiply).unwrap();
+                ctx.draw_rect(
+                    Rect::new(x, 0.0, 40.0, 40.0),
+                    &Paint::new().color(Color::rgb(200, 60, 40)),
+                )
+                .unwrap();
+            }
+            gpu.end_frame().unwrap()
+        };
+        let centre =
+            |gpu: &ZenGpuRenderer| gpu.frame_output().expect("pixels").words()[20 * 64 + 23];
+        assert_eq!(frame(&mut gpu, 3.0), FrameOutcome::Presented);
+        let slot = gpu.backend().cpu_frame.as_ref().expect("cpu frame").slot;
+        assert_eq!(centre(&gpu), 0xFFC8_3C28);
+        assert_eq!(frame(&mut gpu, 3.0), FrameOutcome::Unchanged);
+        assert_eq!(frame(&mut gpu, 5.0), FrameOutcome::Presented);
+        assert_eq!(
+            gpu.backend().cpu_frame.as_ref().expect("cpu frame").slot,
+            slot
+        );
+        assert_eq!(gpu.backend().slot_textures.len(), 1);
+        assert_eq!(centre(&gpu), 0xFFC8_3C28);
+        let shown = gpu.frame_output().expect("shown").words().to_vec();
+        gpu.trim_memory();
+        assert!(gpu.backend().cpu_frame.is_none());
+        assert!(gpu.backend().slot_textures.is_empty());
+        assert_eq!(gpu.backend().image_buf.reserved_bytes(), 0);
+        assert_eq!(gpu.frame_output().expect("kept frame").words(), shown);
+        assert_eq!(frame(&mut gpu, 5.0), FrameOutcome::Unchanged);
+        assert_eq!(frame(&mut gpu, 7.0), FrameOutcome::Presented);
+        assert!(gpu.backend().cpu_frame.is_some());
+        assert_eq!(centre(&gpu), 0xFFC8_3C28);
+    }
+}
