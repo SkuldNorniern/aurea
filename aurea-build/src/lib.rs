@@ -94,6 +94,16 @@ impl Identity {
     /// The identity in `manifest`, the text of a `Cargo.toml` in `dir`, for a package named
     /// `package` at `version`. Relative `icon` paths are joined onto `dir`. `package` and
     /// `version` fill what the table leaves out.
+    ///
+    /// ```
+    /// use aurea_build::Identity;
+    /// use std::path::Path;
+    ///
+    /// let manifest = "[package.metadata.aurea]\nname = \"Lunia Paint\"\nid = \"dev.skuld.lunia.paint\"\n";
+    /// let id = Identity::parse(manifest, Path::new("."), "lunia-paint", "0.1.0");
+    /// assert_eq!(id.name, "Lunia Paint");
+    /// assert_eq!(id.version, "0.1.0");
+    /// ```
     pub fn parse(manifest: &str, dir: &Path, package: &str, version: &str) -> Self {
         let table = aurea_table(manifest, "[package.metadata.aurea]");
         let get = |key: &str| {
@@ -121,6 +131,17 @@ impl Identity {
 
     /// The identity of the package whose manifest is at `path`. Its icon paths are relative to the
     /// folder holding `path`. `version` is empty if the package inherits it from the workspace.
+    ///
+    /// ```
+    /// use aurea_build::Identity;
+    /// use std::path::Path;
+    ///
+    /// // Doctests run in the crate folder, whose manifest has no aurea table.
+    /// let id = Identity::from_manifest(Path::new("Cargo.toml")).unwrap();
+    /// assert_eq!(id.package, "aurea-build");
+    /// assert_eq!(id.name, "aurea-build");
+    /// assert!(id.version.is_empty());
+    /// ```
     pub fn from_manifest(path: &Path) -> io::Result<Self> {
         let manifest = fs::read_to_string(path)?;
         Ok(Self::from_text(
@@ -142,6 +163,11 @@ impl Identity {
     }
 
     /// The identity of the package whose build script is running.
+    ///
+    /// ```no_run
+    /// let id = aurea_build::Identity::of_package();
+    /// println!("cargo:rustc-env=AUREA_APP_NAME={}", id.name);
+    /// ```
     ///
     /// # Panics
     ///

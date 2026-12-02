@@ -53,6 +53,14 @@ const CONTENTS_JSON: &str = r#"{
 /// The master icon at `path`, or at `path` with a `.png` extension if there is no file at `path`.
 /// Errors unless the picture is square. Other color types are converted to RGBA, opaque when
 /// they have no alpha.
+///
+/// ```no_run
+/// use aurea_build::icons;
+/// use std::path::Path;
+///
+/// let master = icons::load_master(Path::new("icon.png")).unwrap();
+/// assert_eq!(master.width, master.height);
+/// ```
 pub fn load_master(path: &Path) -> io::Result<Image> {
     let file = match File::open(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -99,6 +107,15 @@ pub fn load_master(path: &Path) -> io::Result<Image> {
 
 /// `image` box-filtered to `size` by `size` pixels, averaged in premultiplied alpha. Enlarging
 /// repeats pixels at the edges of the source pixels they cover.
+///
+/// ```
+/// use aurea_build::icons::{Image, resize};
+///
+/// let red = Image { width: 2, height: 2, rgba: [255, 0, 0, 255].repeat(4) };
+/// let small = resize(&red, 1);
+/// assert_eq!((small.width, small.height), (1, 1));
+/// assert_eq!(small.rgba, [255, 0, 0, 255]);
+/// ```
 pub fn resize(image: &Image, size: u32) -> Image {
     let dst = u64::from(size);
     if image.width == 0 || image.height == 0 {
@@ -141,6 +158,15 @@ pub fn resize(image: &Image, size: u32) -> Image {
 }
 
 /// `image` as a PNG file. Empty if `rgba` does not hold `width * height` pixels.
+///
+/// ```
+/// use aurea_build::icons::{Image, png};
+///
+/// let red = Image { width: 2, height: 2, rgba: [255, 0, 0, 255].repeat(4) };
+/// assert_eq!(&png(&red)[1..4], b"PNG");
+/// let short = Image { width: 2, height: 2, rgba: vec![0; 3] };
+/// assert!(png(&short).is_empty());
+/// ```
 pub fn png(image: &Image) -> Vec<u8> {
     let mut out = Vec::new();
     match encode(image, &mut out) {
@@ -151,6 +177,15 @@ pub fn png(image: &Image) -> Vec<u8> {
 
 /// `image` as a Windows `.ico`, with a PNG entry for each of 16, 20, 24, 32, 40, 48, 64 and 256
 /// pixels.
+///
+/// ```
+/// use aurea_build::icons::{Image, ico};
+///
+/// let red = Image { width: 2, height: 2, rgba: [255, 0, 0, 255].repeat(4) };
+/// let file = ico(&red);
+/// assert_eq!(&file[..4], &[0, 0, 1, 0]);
+/// assert_eq!(u16::from_le_bytes([file[4], file[5]]), 8);
+/// ```
 pub fn ico(image: &Image) -> Vec<u8> {
     let entries: Vec<(u32, Vec<u8>)> = ICO_SIZES
         .iter()
@@ -180,6 +215,14 @@ pub fn ico(image: &Image) -> Vec<u8> {
 
 /// `image` as a macOS `.icns`, with a PNG entry for each of 16, 32, 64, 128, 256, 512 and 1024
 /// pixels.
+///
+/// ```
+/// use aurea_build::icons::{Image, icns};
+///
+/// let red = Image { width: 2, height: 2, rgba: [255, 0, 0, 255].repeat(4) };
+/// let file = icns(&red);
+/// assert_eq!(&file[..4], b"icns");
+/// ```
 pub fn icns(image: &Image) -> Vec<u8> {
     let mut body = Vec::new();
     for (kind, size) in ICNS_TYPES {
@@ -196,6 +239,14 @@ pub fn icns(image: &Image) -> Vec<u8> {
 
 /// Writes `image` as `mipmap-*/ic_launcher.png` in the Android resource folder `res_dir`, at 48
 /// pixels for `mdpi` up to 192 for `xxxhdpi`.
+///
+/// ```no_run
+/// use aurea_build::icons;
+/// use std::path::Path;
+///
+/// let master = icons::load_master(Path::new("icon.png")).unwrap();
+/// icons::android(&master, Path::new("app/src/main/res")).unwrap();
+/// ```
 pub fn android(image: &Image, res_dir: &Path) -> io::Result<()> {
     for (density, size) in ANDROID {
         let dir = res_dir.join(format!("mipmap-{density}"));
@@ -206,6 +257,14 @@ pub fn android(image: &Image, res_dir: &Path) -> io::Result<()> {
 }
 
 /// Writes `image` at 1024 pixels as `AppIcon.png`, with its `Contents.json`, in `appiconset_dir`.
+///
+/// ```no_run
+/// use aurea_build::icons;
+/// use std::path::Path;
+///
+/// let master = icons::load_master(Path::new("icon.png")).unwrap();
+/// icons::ios(&master, Path::new("App/Assets.xcassets/AppIcon.appiconset")).unwrap();
+/// ```
 pub fn ios(image: &Image, appiconset_dir: &Path) -> io::Result<()> {
     fs::create_dir_all(appiconset_dir)?;
     write_if_changed(

@@ -7,6 +7,17 @@ use std::fs;
 use std::path::Path;
 
 /// The `Info.plist` for `identity`, whose executable is `executable`.
+///
+/// ```
+/// use aurea_build::{Identity, plist};
+/// use std::path::Path;
+///
+/// let manifest = "[package.metadata.aurea]\nname = \"Lunia Paint\"\n";
+/// let id = Identity::parse(manifest, Path::new("."), "lunia-paint", "0.1.0");
+/// let text = plist::info(&id, "lunia-paint");
+/// assert!(text.contains("<string>Lunia Paint</string>"));
+/// assert!(text.contains("<key>CFBundleExecutable</key>\n\t<string>lunia-paint</string>"));
+/// ```
 pub fn info(identity: &Identity, executable: &str) -> String {
     let rows = [
         ("CFBundleDisplayName", xml_escape(&identity.name)),
@@ -32,6 +43,21 @@ pub fn info(identity: &Identity, executable: &str) -> String {
 
 /// A plist with only the document types, as a file Xcode merges through `INFOPLIST_FILE`, since
 /// `INFOPLIST_KEY_*` can't hold arrays. Each icon goes in the app's resources as `<ext>.png`.
+///
+/// ```
+/// use aurea_build::{Identity, plist};
+/// use std::path::Path;
+///
+/// let manifest = "[package.metadata.aurea]\n\
+/// [[package.metadata.aurea.document]]\n\
+/// ext = \"lp\"\n\
+/// icon = \"brand/lp\"\n";
+/// let id = Identity::parse(manifest, Path::new("."), "paint", "1.0.0");
+/// let text = plist::ios_documents(&id);
+/// assert!(text.contains("<string>paint.lp</string>"));
+/// assert!(text.contains("<array><string>lp.png</string></array>"));
+/// assert!(!text.contains("CFBundleExecutable"));
+/// ```
 pub fn ios_documents(identity: &Identity) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
