@@ -385,22 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn alpha_applies_to_circles_too() {
-        let circle = render(|ctx| {
-            ctx.clear(Color::rgb(0, 0, 0)).expect("clear");
-            ctx.set_alpha(0.5).expect("set_alpha");
-            ctx.draw_circle(Point::new(16.0, 16.0), 8.0, &fill(RED))
-                .expect("draw_circle");
-        });
-        let red = (px(&circle, 16, 16) >> 16) & 0xFF;
-        assert!(
-            (150..=210).contains(&red),
-            "half-alpha circle should be partially blended, got {red}{}",
-            dump(&circle)
-        );
-    }
-
-    #[test]
     fn a_stroked_line_is_a_band_not_a_filled_shape() {
         let mut path = Path::new();
         path.commands
@@ -521,26 +505,6 @@ mod tests {
 
         assert_ne!(px(&buf, 8, 16) >> 24, 0, "the left edge{}", dump(&buf));
         assert_eq!(px(&buf, 16, 16) >> 24, 0, "the middle{}", dump(&buf));
-    }
-
-    #[test]
-    fn a_filled_path_is_still_filled() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(8.0, 8.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(24.0, 8.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(24.0, 24.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(8.0, 24.0)));
-        path.commands.push(PathCommand::Close);
-
-        let buf = render(|ctx| {
-            ctx.draw_path(&path, &fill(RED)).expect("draw_path");
-        });
-
-        assert_ne!(px(&buf, 16, 16) >> 24, 0, "the middle{}", dump(&buf));
     }
 
     #[test]

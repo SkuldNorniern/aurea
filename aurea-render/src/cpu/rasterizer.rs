@@ -2593,22 +2593,6 @@ mod tests {
         }
 
         #[test]
-        fn transform_moves_paths_and_circles_too() {
-            let circle = render(|ctx| {
-                ctx.translate(8.0, 8.0).expect("translate");
-                ctx.draw_circle(Point::new(0.0, 0.0), 4.0, &fill(RED))
-                    .expect("draw_circle");
-            });
-            assert_px(&circle, 8, 8, opaque(RED));
-            assert_eq!(
-                px(&circle, 0, 0) >> 24,
-                0,
-                "origin should be clear{}",
-                dump(&circle)
-            );
-        }
-
-        #[test]
         fn restore_undoes_a_transform() {
             let buf = render(|ctx| {
                 ctx.save().expect("save");

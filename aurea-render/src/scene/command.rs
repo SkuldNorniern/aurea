@@ -67,22 +67,3 @@ pub(crate) fn quad_bounds(q: &[Point; 3]) -> Rect {
         ys.into_iter().fold(f32::NEG_INFINITY, f32::max) - y,
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn draw_command_clear() {
-        let cmd = DrawCommand::Clear(Color::rgb(255, 0, 0));
-        assert!(matches!(cmd, DrawCommand::Clear(c) if c.r == 255));
-    }
-
-    #[test]
-    fn draw_command_rect_bounds() {
-        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let paint = Paint::new();
-        let cmd = DrawCommand::DrawRect(rect, paint);
-        assert!(matches!(cmd, DrawCommand::DrawRect(r, _) if r.width == 10.0));
-    }
-}

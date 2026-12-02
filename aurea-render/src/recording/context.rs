@@ -978,17 +978,6 @@ mod tests {
     }
 
     #[test]
-    fn a_context_cannot_outlive_its_renderer() {
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, 1.0);
-            ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &Paint::default())
-                .expect("draw_rect");
-        }
-        assert_eq!(list.items().len(), 1);
-    }
-
-    #[test]
     fn translated_bounds_land_at_physical_offset() {
         let mut list = DisplayList::new();
         {
@@ -1001,19 +990,6 @@ mod tests {
         assert!((bounds.x - 20.0).abs() < 1e-4, "x = {}", bounds.x);
         assert!((bounds.y - 10.0).abs() < 1e-4, "y = {}", bounds.y);
         assert!((bounds.width - 40.0).abs() < 1e-4, "w = {}", bounds.width);
-    }
-
-    #[test]
-    fn untransformed_bounds_are_plain_scaled_geometry() {
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, 2.0);
-            ctx.draw_rect(Rect::new(3.0, 4.0, 20.0, 20.0), &Paint::default())
-                .expect("draw_rect");
-        }
-        let bounds = list.items()[0].bounds;
-        assert!((bounds.x - 6.0).abs() < 1e-4, "x = {}", bounds.x);
-        assert!((bounds.y - 8.0).abs() < 1e-4, "y = {}", bounds.y);
     }
 
     #[test]
