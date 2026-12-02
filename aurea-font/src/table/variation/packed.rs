@@ -190,6 +190,58 @@ pub(crate) fn split_deltas(bytes: &[u8], n: usize) -> Option<(&[u8], &[u8])> {
     Some((bytes.get(..consumed)?, rest))
 }
 
+/// Adds the first `out.len()` packed deltas of `bytes`, times `scalar`, to the x of each of
+/// `out` (the y with `Y`). Gives the bytes after them, or `None` when cut short.
+pub(crate) fn add_scaled<'b, const Y: bool>(
+    bytes: &'b [u8],
+    out: &mut [(f32, f32)],
+    scalar: f32,
+) -> Option<&'b [u8]> {
+    let mut rest = bytes;
+    let mut at = 0;
+    while at < out.len() {
+        let [control] = take_array::<1>(&mut rest)?;
+        let run = usize::from(control & 0x3F) + 1;
+        let width = delta_width(control);
+        let size = width.size();
+        let values = rest.get(..run * size)?;
+        rest = rest.get(run * size..)?;
+        // a run past the last point is cut off; its values belong to no point
+        let end = (at + run).min(out.len());
+        let slots = &mut out[at..end];
+        at = end;
+        let put = |slot: &mut (f32, f32), v: f32| {
+            if Y {
+                slot.1 += v * scalar;
+            } else {
+                slot.0 += v * scalar;
+            }
+        };
+        match width {
+            Width::Zero => {}
+            Width::I8 => {
+                for (slot, &b) in slots.iter_mut().zip(values) {
+                    put(slot, f32::from(i8::from_be_bytes([b])));
+                }
+            }
+            Width::I16 => {
+                for (slot, w) in slots.iter_mut().zip(values.as_chunks::<2>().0) {
+                    put(slot, f32::from(i16::from_be_bytes(*w)));
+                }
+            }
+            Width::I32 => {
+                for (slot, w) in slots.iter_mut().zip(values.as_chunks::<4>().0) {
+                    let v = i32::from_be_bytes(*w);
+                    // deltas this large don't occur; f32 keeps their top bits
+                    #[allow(clippy::cast_precision_loss)]
+                    put(slot, v as f32);
+                }
+            }
+        }
+    }
+    Some(rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,6 +347,18 @@ mod tests {
         // Run of 2 zeros overshoots n = 3, so the split falls after it.
         assert_eq!(split_deltas(&data, 3), Some((&data[..4], &data[4..])));
         assert_eq!(split_deltas(&data, 5), Some((&data[..7], &data[7..])));
+    }
+
+    #[test]
+    fn add_scaled_sums_x_then_y() {
+        // x: 2 bytes then a zero; y: one word
+        let data = [0x01, 2, 0xFE, 0x80, 0x42, 0, 10, 0xFF, 0xFF, 0, 4];
+        let mut out = [(1.0, 1.0); 3];
+        let rest = add_scaled::<false>(&data, &mut out, 0.5).expect("x");
+        let rest = add_scaled::<true>(rest, &mut out, 2.0).expect("y");
+        assert!(rest.is_empty());
+        assert_eq!(out, [(2.0, 21.0), (0.0, -1.0), (1.0, 9.0)]);
+        assert!(add_scaled::<false>(&[0x02, 1], &mut out, 1.0).is_none());
     }
 
     #[test]

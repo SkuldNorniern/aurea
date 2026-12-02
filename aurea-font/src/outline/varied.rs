@@ -5,67 +5,69 @@ use alloc::vec::Vec;
 
 use aurea_math::floor;
 
-use super::{Affine, Flat, MAX_DEPTH, OutlineError, Pen, draw_contours, flat};
-use crate::table::glyf::{Component, Glyf, Glyph, Placement, Simple};
+use super::{Affine, Flat, MAX_DEPTH, OutlineError, Pen, draw_contours, flat, point_count};
+use crate::table::glyf::{Component, Components, Glyf, Glyph, Placement, Simple};
 use crate::table::gvar::{Gvar, Scratch, Shape};
 use crate::table::hmtx::Hmtx;
 
 /// The four phantom points: origin, advance, and the two vertical ones, which nothing here reads.
 type Phantoms = [(f32, f32); 4];
 
+/// Buffers for drawing glyphs away from the default instance. Kept from one draw to the next,
+/// a draw allocates only when a glyph is bigger than any before.
+#[derive(Debug, Default)]
+pub struct Memory {
+    points: Vec<Flat>,
+    ends: Vec<usize>,
+    /// One glyph at a time: its original points, their deltas, and one tuple's deltas, in thirds.
+    work: Vec<(f32, f32)>,
+    touched: Vec<bool>,
+    /// Component offset moves of the composites being loaded, innermost last.
+    moves: Vec<(f32, f32)>,
+}
+
 /// A glyph being loaded, points in design units.
-struct Loader<'a, 'c> {
+struct Loader<'a, 'c, 'm> {
     glyf: Glyf<'a>,
     hmtx: Option<Hmtx<'a>>,
     gvar: Gvar<'a>,
     coords: &'c [i16],
-    points: Vec<Flat>,
-    ends: Vec<usize>,
-    /// One glyph's original points and deltas at a time.
-    original: Vec<(f32, f32)>,
-    deltas: Vec<(f32, f32)>,
-    tuple: Vec<(f32, f32)>,
-    touched: Vec<bool>,
-    contour_ends: Vec<usize>,
+    m: &'m mut Memory,
 }
 
 /// Draws `glyph` at `coords` like the default instance draws it, in pixels at `scale` per unit.
 pub(super) fn draw(
-    glyf: Glyf,
-    hmtx: Option<Hmtx>,
-    gvar: Gvar,
+    (glyf, hmtx, gvar): (Glyf, Option<Hmtx>, Gvar),
     coords: &[i16],
     glyph: u16,
     scale: f32,
+    memory: &mut Memory,
     pen: &mut impl Pen,
 ) -> Result<(), OutlineError> {
+    // sized once: every point of the glyph, and one glyph's points and phantoms at a time
+    let total = point_count(&glyf, glyph, 0)?;
+    memory.points.clear();
+    memory.ends.clear();
+    memory.moves.clear();
+    memory.points.reserve(total);
+    memory.work.reserve((total + 4) * 3);
+    memory.touched.reserve(total + 4);
     let mut loader = Loader {
         glyf,
         hmtx,
         gvar,
         coords,
-        points: Vec::new(),
-        ends: Vec::new(),
-        original: Vec::new(),
-        deltas: Vec::new(),
-        tuple: Vec::new(),
-        touched: Vec::new(),
-        contour_ends: Vec::new(),
+        m: memory,
     };
     let phantoms = loader.load(glyph, 0)?;
     let shift = if hmtx.is_some() { -phantoms[0].0 } else { 0.0 };
     let at = |x: f32, y: f32| ((x + shift) * scale, y * scale);
-    let ends = loader.ends.iter().map(|&e| Some(e));
-    draw_contours(
-        loader.points.iter().copied(),
-        loader.points.len(),
-        ends,
-        at,
-        pen,
-    )
+    let m = &*loader.m;
+    let ends = m.ends.iter().map(|&e| Some(e));
+    draw_contours(m.points.iter().copied(), m.points.len(), ends, at, pen)
 }
 
-impl Loader<'_, '_> {
+impl Loader<'_, '_, '_> {
     /// Appends `glyph`'s varied points and gives its varied phantom points.
     fn load(&mut self, glyph: u16, depth: u8) -> Result<Phantoms, OutlineError> {
         if depth > MAX_DEPTH {
@@ -78,15 +80,14 @@ impl Loader<'_, '_> {
             .map_err(|_| OutlineError::Malformed)?
         {
             None => {
-                self.original.clear();
-                self.original.extend_from_slice(&phantoms);
-                self.vary(glyph, false)?;
+                self.m.work.clear();
+                self.m.work.extend_from_slice(&phantoms);
+                self.vary(glyph, None)?;
                 Ok(self.varied_phantoms(0))
             }
             Some(Glyph::Simple(simple)) => self.load_simple(glyph, &simple, phantoms),
             Some(Glyph::Composite(components)) => {
-                let components: Vec<Component> = components.collect();
-                self.load_composite(glyph, &components, phantoms, depth)
+                self.load_composite(glyph, components, phantoms, depth)
             }
         }
     }
@@ -97,24 +98,29 @@ impl Loader<'_, '_> {
         simple: &Simple,
         phantoms: Phantoms,
     ) -> Result<Phantoms, OutlineError> {
-        let base = self.points.len();
-        self.points.extend(simple.points().map(flat));
-        let count = self.points.len() - base;
+        let base = self.m.points.len();
+        self.m.points.extend(simple.points().map(flat));
+        let count = self.m.points.len() - base;
         if count != simple.point_count() {
             return Err(OutlineError::Malformed);
         }
-        self.contour_ends.clear();
+        // contour ends go in relative to the glyph for the deltas, then move past `base`
+        let first = self.m.ends.len();
         for c in 0..simple.contour_count() {
             let end = simple.contour_end(c).ok_or(OutlineError::Malformed)?;
-            self.contour_ends.push(end);
-            self.ends.push(base + end);
+            self.m.ends.push(end);
         }
-        self.original.clear();
-        self.original
-            .extend(self.points[base..].iter().map(|p| (p.0, p.1)));
-        self.original.extend_from_slice(&phantoms);
-        self.vary(glyph, true)?;
-        for (p, d) in self.points[base..].iter_mut().zip(&self.deltas) {
+        self.m.work.clear();
+        self.m
+            .work
+            .extend(self.m.points[base..].iter().map(|p| (p.0, p.1)));
+        self.m.work.extend_from_slice(&phantoms);
+        self.vary(glyph, Some(first))?;
+        for end in &mut self.m.ends[first..] {
+            *end += base;
+        }
+        let deltas = &self.m.work[count + 4..];
+        for (p, d) in self.m.points[base..].iter_mut().zip(deltas) {
             p.0 += d.0;
             p.1 += d.1;
         }
@@ -125,35 +131,42 @@ impl Loader<'_, '_> {
     fn load_composite(
         &mut self,
         glyph: u16,
-        components: &[Component],
+        components: Components,
         mut phantoms: Phantoms,
         depth: u8,
     ) -> Result<Phantoms, OutlineError> {
-        self.original.clear();
+        self.m.work.clear();
         for c in components {
-            self.original.push(match c.placement {
+            self.m.work.push(match c.placement {
                 Placement::Offset(dx, dy) => (dx, dy),
                 Placement::Anchor(..) => (0.0, 0.0),
             });
         }
-        self.original.extend_from_slice(&phantoms);
-        self.vary(glyph, false)?;
+        let count = self.m.work.len();
+        self.m.work.extend_from_slice(&phantoms);
+        self.vary(glyph, None)?;
         // whole units like the offsets they move, halves up as in FreeType
         let up = |v: f32| floor(v + 0.5);
-        let moves: Vec<(f32, f32)> = self.deltas.iter().map(|d| (up(d.0), up(d.1))).collect();
-        for (p, m) in phantoms.iter_mut().zip(&moves[components.len()..]) {
+        let own = self.m.moves.len();
+        let n = count + 4;
+        self.m
+            .moves
+            .extend(self.m.work[n..n * 2].iter().map(|d| (up(d.0), up(d.1))));
+        for (p, m) in phantoms.iter_mut().zip(&self.m.moves[own + count..]) {
             p.0 += m.0;
             p.1 += m.1;
         }
-        let base = self.points.len();
-        for (c, &m) in components.iter().zip(&moves) {
-            let start = self.points.len();
+        let base = self.m.points.len();
+        for (i, c) in components.enumerate() {
+            let m = self.m.moves[own + i];
+            let start = self.m.points.len();
             let theirs = self.load(c.glyph, depth + 1)?;
             if c.use_my_metrics {
                 phantoms = theirs;
             }
-            self.place(c, m, base, start)?;
+            self.place(&c, m, base, start)?;
         }
+        self.m.moves.truncate(own);
         Ok(phantoms)
     }
 
@@ -169,7 +182,7 @@ impl Loader<'_, '_> {
         let [xx, yx, xy, yy] = c.matrix;
         let matrix = Affine::new([xx, yx, xy, yy, 0.0, 0.0]);
         if !matrix.moves_only {
-            for p in &mut self.points[start..] {
+            for p in &mut self.m.points[start..] {
                 (p.0, p.1) = matrix.place(p.0, p.1);
             }
         }
@@ -177,16 +190,16 @@ impl Loader<'_, '_> {
             Placement::Offset(dx, dy) if c.scaled_offset => matrix.place(dx + m.0, dy + m.1),
             Placement::Offset(dx, dy) => (dx + m.0, dy + m.1),
             Placement::Anchor(ours, theirs) => {
-                let ours = self.points[base..start]
+                let ours = self.m.points[base..start]
                     .get(usize::from(ours))
                     .ok_or(OutlineError::Malformed)?;
-                let theirs = self.points[start..]
+                let theirs = self.m.points[start..]
                     .get(usize::from(theirs))
                     .ok_or(OutlineError::Malformed)?;
                 (ours.0 - theirs.0, ours.1 - theirs.1)
             }
         };
-        for p in &mut self.points[start..] {
+        for p in &mut self.m.points[start..] {
             p.0 += dx;
             p.1 += dy;
         }
@@ -208,32 +221,36 @@ impl Loader<'_, '_> {
         Ok([(left, 0.0), (right, 0.0), (0.0, 0.0), (0.0, 0.0)])
     }
 
-    /// Fills `deltas` for `original`, contours inferred from `contour_ends` when `simple`.
-    fn vary(&mut self, glyph: u16, simple: bool) -> Result<(), OutlineError> {
-        let n = self.original.len();
-        self.deltas.clear();
-        self.deltas.resize(n, (0.0, 0.0));
-        self.tuple.resize(n, (0.0, 0.0));
-        self.touched.resize(n, false);
+    /// Fills the deltas third of `work` for the points in its first, inferring contours from the
+    /// ends past `contours` when the glyph is simple.
+    fn vary(&mut self, glyph: u16, contours: Option<usize>) -> Result<(), OutlineError> {
+        let m = &mut *self.m;
+        let n = m.work.len();
+        m.work.resize(n * 3, (0.0, 0.0));
+        m.work[n..n * 2].fill((0.0, 0.0));
+        m.touched.resize(n, false);
+        let (original, rest) = m.work.split_at_mut(n);
+        let (deltas, tuple) = rest.split_at_mut(n);
         let shape = Shape {
-            points: &self.original,
-            ends: if simple { &self.contour_ends } else { &[] },
+            points: original,
+            ends: contours.map_or(&[], |first| &m.ends[first..]),
         };
         let mut scratch = Scratch {
-            deltas: &mut self.tuple,
-            touched: &mut self.touched,
+            deltas: tuple,
+            touched: &mut m.touched,
         };
         self.gvar
-            .deltas(glyph, self.coords, shape, &mut self.deltas, &mut scratch)
+            .deltas(glyph, self.coords, shape, deltas, &mut scratch)
             .ok_or(OutlineError::Malformed)?;
         Ok(())
     }
 
-    /// The last four of `original` moved by their deltas, past `count` points.
+    /// The phantom points, the last four of the `count + 4` in `work`, moved by their deltas.
     fn varied_phantoms(&self, count: usize) -> Phantoms {
+        let n = count + 4;
         let mut out = [(0.0, 0.0); 4];
         for (i, o) in out.iter_mut().enumerate() {
-            let (p, d) = (self.original[count + i], self.deltas[count + i]);
+            let (p, d) = (self.m.work[count + i], self.m.work[n + count + i]);
             *o = (p.0 + d.0, p.1 + d.1);
         }
         out

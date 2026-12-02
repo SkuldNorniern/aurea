@@ -5,11 +5,15 @@ use aurea_math::round;
 use crate::font::Font;
 use crate::table::cff::{self, Cff};
 use crate::table::glyf::{Component, Glyf, Glyph, Placement, Point, Simple};
+#[cfg(feature = "alloc")]
 use crate::table::gvar::Gvar;
 use crate::table::hmtx::Hmtx;
 
 #[cfg(feature = "alloc")]
 mod varied;
+
+#[cfg(feature = "alloc")]
+pub use varied::Memory;
 
 /// Receives an outline, y up from the baseline.
 pub trait Pen {
@@ -92,12 +96,15 @@ impl Chain<'_> {
 pub struct Outlines<'a> {
     kind: Kind<'a>,
     units_per_em: u16,
+    /// The deltas that vary TrueType outlines.
+    #[cfg(feature = "alloc")]
+    gvar: Option<Gvar<'a>>,
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Kind<'a> {
-    /// TrueType, with the metrics that place a glyph's origin and the deltas that vary it.
-    Glyf(Glyf<'a>, Option<Hmtx<'a>>, Option<Gvar<'a>>),
+    /// TrueType, with the metrics that place a glyph's origin.
+    Glyf(Glyf<'a>, Option<Hmtx<'a>>),
     /// PostScript, whose charstrings start at the origin.
     Cff(Cff<'a>),
 }
@@ -106,12 +113,14 @@ impl<'a> Font<'a> {
     /// The face's outlines, when it has outlines this crate reads.
     pub fn outlines(&self) -> Option<Outlines<'a>> {
         let kind = match self.glyf() {
-            Some(glyf) => Kind::Glyf(glyf, self.hmtx(), self.gvar()),
+            Some(glyf) => Kind::Glyf(glyf, self.hmtx()),
             None => Kind::Cff(self.cff()?),
         };
         Some(Outlines {
             kind,
             units_per_em: self.head()?.units_per_em(),
+            #[cfg(feature = "alloc")]
+            gvar: self.gvar(),
         })
     }
 
@@ -140,24 +149,54 @@ impl Outlines<'_> {
         coords: &[i16],
         pen: &mut impl Pen,
     ) -> Result<(), OutlineError> {
-        let scale = if self.units_per_em == 0 {
+        #[cfg(feature = "alloc")]
+        return self.draw_with(glyph, size, coords, &mut Memory::default(), pen);
+        #[cfg(not(feature = "alloc"))]
+        {
+            let _ = coords;
+            self.draw_default(glyph, size, pen)
+        }
+    }
+
+    /// Draws like [`Outlines::draw_at`] with buffers kept between draws, for drawing many glyphs.
+    #[cfg(feature = "alloc")]
+    pub fn draw_with(
+        &self,
+        glyph: u16,
+        size: f32,
+        coords: &[i16],
+        memory: &mut Memory,
+        pen: &mut impl Pen,
+    ) -> Result<(), OutlineError> {
+        if let (Kind::Glyf(glyf, hmtx), Some(gvar)) = (self.kind, self.gvar)
+            && coords.iter().any(|&c| c != 0)
+        {
+            if glyph >= glyf.glyph_count() {
+                return Err(OutlineError::NoGlyph);
+            }
+            let scale = self.scale(size);
+            return varied::draw((glyf, hmtx, gvar), coords, glyph, scale, memory, pen);
+        }
+        self.draw_default(glyph, size, pen)
+    }
+
+    fn scale(&self, size: f32) -> f32 {
+        if self.units_per_em == 0 {
             0.0
         } else {
             size / f32::from(self.units_per_em)
-        };
-        let (glyf, hmtx, gvar) = match &self.kind {
-            Kind::Glyf(glyf, hmtx, gvar) => (glyf, hmtx, gvar),
+        }
+    }
+
+    fn draw_default(&self, glyph: u16, size: f32, pen: &mut impl Pen) -> Result<(), OutlineError> {
+        let scale = self.scale(size);
+        let (glyf, hmtx) = match &self.kind {
+            Kind::Glyf(glyf, hmtx) => (glyf, hmtx),
             Kind::Cff(cff) => return cff::draw(cff, glyph, scale, pen),
         };
         if glyph >= glyf.glyph_count() {
             return Err(OutlineError::NoGlyph);
         }
-        #[cfg(feature = "alloc")]
-        if let Some(gvar) = gvar.filter(|_| coords.iter().any(|&c| c != 0)) {
-            return varied::draw(*glyf, *hmtx, gvar, coords, glyph, scale, pen);
-        }
-        #[cfg(not(feature = "alloc"))]
-        let _ = (gvar, coords);
         let shift = match hmtx {
             Some(hmtx) => -phantom_x(glyf, hmtx, glyph, 0)?,
             None => 0.0,

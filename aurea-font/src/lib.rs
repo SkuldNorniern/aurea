@@ -25,4 +25,6 @@ pub use attributes::{Attributes, Style};
 pub use data::Data;
 pub use font::{Error, Font, Tag};
 pub use metrics::{Decoration, Metrics};
+#[cfg(feature = "alloc")]
+pub use outline::Memory;
 pub use outline::{OutlineError, Outlines, Pen};

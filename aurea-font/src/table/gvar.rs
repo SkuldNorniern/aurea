@@ -143,15 +143,8 @@ fn apply(
     let n = shape.points.len();
     match points {
         Points::All => {
-            let (xs, ys) = packed::split_deltas(bytes, n)?;
-            for ((o, dx), dy) in out[..n]
-                .iter_mut()
-                .zip(Deltas::new(xs))
-                .zip(Deltas::new(ys))
-            {
-                o.0 += to_f32(dx) * scalar;
-                o.1 += to_f32(dy) * scalar;
-            }
+            let ys = packed::add_scaled::<false>(bytes, &mut out[..n], scalar)?;
+            packed::add_scaled::<true>(ys, &mut out[..n], scalar)?;
         }
         Points::Listed(listed) => {
             let (xs, ys) = packed::split_deltas(bytes, listed.len())?;
