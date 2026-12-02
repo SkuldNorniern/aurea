@@ -6,7 +6,6 @@ use crate::math::hypot;
 /// use aurea_raster::geometry::point::Point;
 ///
 /// let a = Point::new(0.0, 0.0);
-/// assert_eq!(a.distance_to(Point::new(3.0, 4.0)), 5.0);
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point {

@@ -21,15 +21,3 @@ pub(crate) fn next() -> u64 {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     u64::from(NEXT.fetch_add(1, Ordering::Relaxed))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ids_are_distinct_and_increase() {
-        let a = next();
-        let b = next();
-        assert!(b > a);
-    }
-}

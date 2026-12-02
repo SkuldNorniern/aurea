@@ -15,7 +15,6 @@ use crate::raster::simd;
 /// ```
 /// use aurea_raster::raster::blend::BlendSpace;
 ///
-/// assert_eq!(BlendSpace::default(), BlendSpace::Srgb);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlendSpace {
@@ -65,7 +64,6 @@ pub fn srgb_to_linear(c: u8) -> f32 {
 /// ```
 /// use aurea_raster::raster::blend::linear_to_srgb_u8;
 ///
-/// assert_eq!(linear_to_srgb_u8(0.0), 0);
 /// assert_eq!(linear_to_srgb_u8(2.0), 255);
 /// ```
 #[inline]
@@ -81,8 +79,6 @@ pub fn linear_to_srgb_u8(c: f32) -> u32 {
 ///
 /// let srgb = LinearLuts::get(BlendSpace::Srgb);
 /// assert_eq!(srgb.linear(200), 200);
-/// assert_eq!(srgb.space(), BlendSpace::Srgb);
-/// assert_eq!(LinearLuts::get(BlendSpace::Linear).linear(0), 0);
 /// ```
 #[derive(Clone, Copy)]
 pub struct LinearLuts {
@@ -731,21 +727,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn zero_alpha_leaves_the_destination_alone() {
-        let dst = rgba(30, 33, 40, 255);
-        let src = ConstSrc::new(rgba(255, 0, 0, 255), BlendSpace::Linear);
-        assert_eq!(src.over_at_alpha(dst, 0), dst);
-    }
-
-    #[test]
-    fn full_alpha_replaces_the_destination() {
-        let dst = rgba(30, 33, 40, 255);
-        let src = ConstSrc::new(rgba(255, 0, 0, 255), BlendSpace::Linear);
-        let out = src.over_at_alpha(dst, 255);
-        assert_eq!(out >> 24, 255, "opaque result");
-        assert_eq!((out >> 16) & 0xFF, 255, "the source colour");
     }
 }

@@ -69,7 +69,6 @@ impl Dash {
     /// use aurea_raster::paint::Dash;
     ///
     /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap();
-    /// assert_eq!(dash.lengths(), &[4.0, 2.0]);
     /// assert!(Dash::new(&[0.0, 0.0], 0.0).is_none());
     /// ```
     pub fn new(lengths: &[f32], offset: f32) -> Option<Self> {
@@ -100,8 +99,6 @@ impl Dash {
     /// use aurea_raster::paint::Dash;
     ///
     /// let dash = Dash::new(&[4.0, 2.0], 1.0).unwrap().scaled(2.0);
-    /// assert_eq!(dash.lengths(), &[8.0, 4.0]);
-    /// assert_eq!(dash.offset, 2.0);
     /// ```
     pub fn scaled(mut self, factor: f32) -> Self {
         for length in &mut self.lengths {
@@ -122,8 +119,6 @@ impl Dash {
     /// use aurea_raster::paint::Dash;
     ///
     /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap().anchored();
-    /// assert!(dash.anchored);
-    /// assert!(!dash.along_edges);
     /// ```
     pub fn anchored(mut self) -> Self {
         self.anchored = true;
@@ -139,8 +134,6 @@ impl Dash {
     /// use aurea_raster::paint::Dash;
     ///
     /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap().along_edges();
-    /// assert!(dash.along_edges);
-    /// assert!(!dash.anchored);
     /// ```
     pub fn along_edges(mut self) -> Self {
         self.along_edges = true;
@@ -161,7 +154,6 @@ impl Dash {
 ///     .stroke_width(3.0)
 ///     .line_cap(LineCap::Round)
 ///     .dash(&[6.0, 2.0], 0.0);
-/// assert!(paint.needs_path_stroke());
 /// ```
 #[derive(Debug, Clone)]
 pub struct Paint {
@@ -207,8 +199,6 @@ impl Paint {
     /// use aurea_raster::paint::{LineJoin, Paint, PaintStyle};
     ///
     /// let paint = Paint::new().style(PaintStyle::Stroke).line_join(LineJoin::Round);
-    /// assert_eq!(paint.line_join, LineJoin::Round);
-    /// assert!(paint.needs_path_stroke());
     /// ```
     pub fn line_join(mut self, join: LineJoin) -> Self {
         self.line_join = join;

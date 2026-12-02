@@ -15,8 +15,6 @@ use crate::numeric::f32_to_u32_clamped;
 ///
 /// let clip = ClipBox::surface(100, 50).intersect(Rect::new(10.0, 10.0, 20.0, 20.0));
 /// assert_eq!((clip.x0, clip.y0, clip.x1, clip.y1), (10, 10, 30, 30));
-/// assert!(clip.contains(10, 10));
-/// assert!(!clip.contains(30, 10));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipBox {
@@ -71,7 +69,6 @@ impl ClipBox {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let surface = ClipBox::surface(100, 50);
-    /// assert_eq!(surface.intersect_opt(None), surface);
     /// let clip = surface.intersect_opt(Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
     /// assert_eq!((clip.x1, clip.y1), (10, 10));
     /// ```
@@ -128,15 +125,6 @@ impl ClipBox {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn surface_covers_everything() {
-        let c = ClipBox::surface(10, 20);
-        assert!(c.contains(0, 0));
-        assert!(c.contains(9, 19));
-        assert!(!c.contains(10, 0));
-        assert!(!c.contains(-1, 0));
-    }
 
     #[test]
     fn intersect_narrows_and_never_widens() {

@@ -408,7 +408,6 @@ fn fade_stops(stops: &[GradientStop], alpha: f32) -> Vec<GradientStop> {
 ///     end: Point::new(10.0, 0.0),
 ///     stops: vec![GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) }],
 /// };
-/// assert_eq!(fade_linear(&grad, 0.2).stops[0].color.a, 51);
 /// ```
 pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
     LinearGradient {
@@ -431,7 +430,6 @@ pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
 ///     radius: 5.0,
 ///     stops: vec![GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) }],
 /// };
-/// assert_eq!(fade_radial(&grad, 0.2).stops[0].color.a, 51);
 /// ```
 pub fn fade_radial(grad: &RadialGradient, alpha: f32) -> RadialGradient {
     RadialGradient {

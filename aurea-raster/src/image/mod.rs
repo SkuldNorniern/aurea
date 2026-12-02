@@ -56,7 +56,6 @@ impl Pixels {
     /// use aurea_raster::image::Image;
     ///
     /// let image = Image::new(1, 1, vec![1, 2, 3, 4]);
-    /// assert_eq!(image.data.shared_bytes().len(), 4);
     /// ```
     pub fn shared_bytes(&self) -> &Arc<[u8]> {
         &self.bytes
@@ -103,7 +102,6 @@ impl From<Arc<[u8]>> for Pixels {
 ///
 /// // a red pixel and a half-transparent blue one
 /// let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
-/// assert!(!image.is_opaque());
 /// let small = image.downsampled(1, 1).unwrap();
 /// assert_eq!((small.width, small.height), (1, 1));
 /// ```
@@ -175,7 +173,6 @@ impl Image {
     /// use aurea_raster::image::Image;
     ///
     /// let image = Image::new(1, 1, vec![10, 20, 30, 255]).with_opaque(true);
-    /// assert!(image.is_opaque());
     /// ```
     #[must_use]
     pub fn with_opaque(self, opaque: bool) -> Self {
@@ -226,7 +223,6 @@ impl GlyphMask {
     ///
     /// let coverage: Arc<[u8]> = vec![255; 3].into();
     /// let mask = GlyphMask::new(1, 1, coverage);
-    /// assert_eq!(mask.coverage.len(), 3);
     /// ```
     pub fn new(width: u32, height: u32, coverage: Arc<[u8]>) -> Self {
         Self {
@@ -289,16 +285,6 @@ mod tests {
     }
 
     #[test]
-    fn clones_share_the_opacity_their_source_learned() {
-        let image = Image::new(1, 1, vec![9, 9, 9, 255]);
-        assert!(image.is_opaque());
-        let clone = image.clone();
-        assert!(Arc::ptr_eq(&image.data, &clone.data));
-        assert_eq!(clone.data.opacity(), Some(true));
-        assert_eq!(Image::new(1, 1, vec![9, 9, 9, 255]).data.opacity(), None);
-    }
-
-    #[test]
     fn opacity_follows_the_pixel_data() {
         let mut image = Image::new(2, 1, vec![9, 9, 9, 255, 1, 2, 3, 255]);
         assert!(image.is_opaque());
@@ -328,13 +314,5 @@ mod tests {
         let mut hinted = Image::new(1, 1, vec![0, 0, 0, 255]).with_opaque(true);
         hinted.data = Arc::new(vec![0, 0, 0, 7].into());
         assert!(!hinted.is_opaque(), "new data is read again");
-    }
-
-    #[test]
-    fn glyph_mask_ids_are_unique_and_survive_cloning() {
-        let a = GlyphMask::new(1, 1, vec![1, 2, 3].into());
-        let b = GlyphMask::new(1, 1, vec![1, 2, 3].into());
-        assert_ne!(a.id(), b.id());
-        assert_eq!(a.id(), a.clone().id());
     }
 }

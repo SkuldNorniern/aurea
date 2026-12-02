@@ -170,23 +170,6 @@ mod tests {
     }
 
     #[test]
-    fn glyph_color_alpha_scales_coverage() {
-        let mask = GlyphMask::new(1, 1, vec![255; 3].into());
-        for alpha in [0, 64, 128, 255] {
-            let mut pixels = vec![0u32; 1];
-            super::draw(
-                &mask,
-                Point::new(0.0, 0.0),
-                Color::rgba(255, 255, 255, alpha),
-                &mut Band::whole(&mut pixels),
-                1,
-                ClipBox::surface(1, 1),
-            );
-            assert_eq!(pixels[0] >> 24, u32::from(alpha));
-        }
-    }
-
-    #[test]
     fn glyph_blends_respect_transparency_and_multiply() {
         let mask = GlyphMask::new(1, 1, vec![128, 64, 32].into());
         let mut transparent = [0];

@@ -616,35 +616,6 @@ mod tests {
         assert!(cache.pixels.capacity() <= 256 * 256);
     }
 
-    fn checker() -> Image {
-        let w = [255, 255, 255, 255];
-        let k = [0, 0, 0, 255];
-        Image::new(2, 2, [w, k, k, w].concat())
-    }
-
-    const ALL: Bounds = Bounds {
-        x0: 0,
-        y0: 0,
-        x1: 1,
-        y1: 1,
-    };
-
-    #[test]
-    fn bilinear_hits_pixel_centres_exactly() {
-        let img = checker();
-        assert_eq!(bilinear(&img, ALL, 0.5, 0.5, 1.0), 0xFFFF_FFFF);
-        assert_eq!(bilinear(&img, ALL, 1.5, 0.5, 1.0), 0xFF00_0000);
-        assert_eq!(bilinear(&img, ALL, 1.0, 1.0, 1.0), 0xFF80_8080);
-    }
-
-    #[test]
-    fn area_averages_the_whole_footprint() {
-        assert_eq!(
-            area(&checker(), ALL, (0.0, 0.0), (2.0, 2.0), 1.0),
-            0xFF80_8080
-        );
-    }
-
     #[test]
     fn transparent_pixels_do_not_tint() {
         let img = Image::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 0]);

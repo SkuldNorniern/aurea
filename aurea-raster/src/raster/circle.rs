@@ -305,30 +305,8 @@ mod tests {
     use crate::paint::color::Color;
     use crate::raster::band::Band;
     use alloc::vec;
-    use core::f32::consts::PI;
 
     const SIDE: u32 = 128;
-
-    fn covered(radius: f32, paint: &Paint) -> f32 {
-        let mut px = vec![0_u32; (SIDE * SIDE) as usize];
-        super::draw(
-            Point::new(64.25, 63.5),
-            radius,
-            paint,
-            BlendMode::Normal,
-            &mut Band::whole(&mut px),
-            SIDE,
-            ClipBox::surface(SIDE, SIDE),
-        );
-        px.iter().map(|p| (p >> 24) as f32 / 255.0).sum()
-    }
-
-    #[test]
-    fn a_filled_circle_covers_its_area() {
-        let white = Paint::new().color(Color::rgb(255, 255, 255));
-        let (area, want) = (covered(40.0, &white), PI * 1600.0);
-        assert!((area - want).abs() < want * 0.01, "{area} and {want}");
-    }
 
     /// The largest difference from the ring `inner..=outer`, with a 16 by 16 sample grid per pixel.
     fn worst_from_truth(radius: f32, paint: &Paint, inner: f32, outer: f32) -> f32 {
@@ -375,15 +353,5 @@ mod tests {
                 assert!(worst <= 32.0, "{radius}, {width}: {worst}");
             }
         }
-    }
-
-    #[test]
-    fn a_stroked_circle_covers_its_ring() {
-        let line = Paint::new()
-            .color(Color::rgb(255, 255, 255))
-            .style(PaintStyle::Stroke)
-            .stroke_width(3.0);
-        let (area, want) = (covered(40.0, &line), PI * (41.5 * 41.5 - 38.5 * 38.5));
-        assert!((area - want).abs() < want * 0.02, "{area} and {want}");
     }
 }

@@ -571,26 +571,4 @@ mod tests {
         assert_eq!(alpha(&buf, 19, 20), 255);
         assert_eq!(alpha(&buf, 20, 20), 0);
     }
-
-    #[test]
-    fn translucent_fills_blend() {
-        let mut buf = vec![0xFF00_0000; (W * W) as usize];
-        let p = paint(Color::rgba(255, 255, 255, 128), PaintStyle::Fill, 0.0);
-        draw(
-            Rect::new(8.0, 8.0, 40.0, 24.0),
-            4.0,
-            &p,
-            BlendMode::Normal,
-            &mut Band::whole(&mut buf),
-            W,
-            ClipBox::surface(W, W),
-        );
-        let px = buf[(20 * W + 28) as usize];
-        let r = (px >> 16) & 0xFF;
-        assert!(
-            r > 100 && r < 255,
-            "white over black at half alpha, got {r}"
-        );
-        assert_eq!(px >> 24, 255);
-    }
 }

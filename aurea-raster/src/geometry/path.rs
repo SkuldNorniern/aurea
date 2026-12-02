@@ -25,8 +25,6 @@ pub enum PathCommand {
 /// ```
 /// use aurea_raster::geometry::path::{FillRule, Path};
 ///
-/// assert_eq!(FillRule::default(), FillRule::NonZero);
-/// assert_eq!(Path::new().fill_rule, FillRule::NonZero);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FillRule {

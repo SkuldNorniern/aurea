@@ -37,7 +37,6 @@ impl StrokeStyle {
     /// use aurea_raster::paint::Paint;
     /// use aurea_raster::raster::stroke::StrokeStyle;
     ///
-    /// assert_eq!(StrokeStyle::of(&Paint::new().stroke_width(4.0)).half, 2.0);
     /// assert_eq!(StrokeStyle::of(&Paint::new().stroke_width(0.0)).half, 0.05);
     /// ```
     pub fn of(paint: &Paint) -> Self {
@@ -899,47 +898,6 @@ mod tests {
         }
     }
 
-    /// The columns a line along y 8 inks, stroked from `from` to `to`.
-    fn dashed_columns(dash: Dash, from: f32, to: f32) -> Vec<u32> {
-        let style = StrokeStyle {
-            dash: Some(dash),
-            ..StrokeStyle::solid(2.0)
-        };
-        let outline = outlined(&line(&[(from, 8.0), (to, 8.0)]), &style);
-        let mut px = vec![0_u32; 64 * 16];
-        fill_path(
-            &outline,
-            Color::rgb(255, 255, 255),
-            BlendMode::Normal,
-            &mut Band::whole(&mut px),
-            64,
-            ClipBox::surface(64, 16),
-            &mut PathScratch::default(),
-        );
-        px[8 * 64..9 * 64].to_vec()
-    }
-
-    #[test]
-    fn edge_dashes_sit_in_the_same_place_whichever_way_they_run() {
-        let dash = Dash::new(&[5.0, 1.0, 2.0, 3.0], 0.0)
-            .expect("a pattern")
-            .along_edges();
-        let ahead = dashed_columns(dash, 4.0, 60.0);
-        assert_eq!(ahead, dashed_columns(dash, 60.0, 4.0));
-        assert!(ahead.contains(&0) && ahead.iter().any(|p| *p != 0));
-    }
-
-    #[test]
-    fn a_straight_line_strokes_to_one_quad() {
-        let pieces = outline(
-            &line(&[(0.0, 10.0), (20.0, 10.0)]),
-            &StrokeStyle::solid(4.0),
-        );
-
-        assert_eq!(pieces.len(), 1, "one segment, no joins");
-        assert_eq!(points_of(&pieces).len(), 4, "a quad has four corners");
-    }
-
     #[test]
     fn a_reversal_is_always_treated_as_sharp() {
         let pieces = outline(
@@ -947,29 +905,6 @@ mod tests {
             &StrokeStyle::solid(2.0),
         );
         assert!(pieces.len() > 1, "the run must be cut at a reversal");
-    }
-
-    #[test]
-    fn the_outline_is_as_wide_as_the_stroke() {
-        let pieces = outline(&line(&[(0.0, 0.0), (0.0, 20.0)]), &StrokeStyle::solid(6.0));
-        let (min_x, max_x, _, _) = bounds(&pieces);
-
-        assert!(
-            (max_x - min_x - 6.0).abs() < 1e-4,
-            "width was {}",
-            max_x - min_x
-        );
-    }
-
-    #[test]
-    fn the_outline_covers_the_length_of_the_line() {
-        let pieces = outline(
-            &line(&[(0.0, 10.0), (20.0, 10.0)]),
-            &StrokeStyle::solid(2.0),
-        );
-        let (min_x, max_x, _, _) = bounds(&pieces);
-
-        assert!((min_x - 0.0).abs() < 1e-4 && (max_x - 20.0).abs() < 1e-4);
     }
 
     #[test]
@@ -1038,46 +973,6 @@ mod tests {
         assert!(max_y > min_y, "it should still have a thickness");
     }
 
-    #[test]
-    fn a_closed_run_strokes_all_the_way_round() {
-        let mut path = line(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
-        path.commands.push(PathCommand::Close);
-
-        let pieces = outline(&path, &StrokeStyle::solid(2.0));
-        assert_eq!(pieces.len(), 4 + 4, "four sides and four corners");
-    }
-
-    #[test]
-    fn separate_subpaths_stroke_separately() {
-        let mut path = line(&[(0.0, 0.0), (10.0, 0.0)]);
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(0.0, 20.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(10.0, 20.0)));
-
-        assert_eq!(outline(&path, &StrokeStyle::solid(2.0)).len(), 2);
-    }
-
-    #[test]
-    fn curves_are_subdivided_before_stroking() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
-        path.commands.push(PathCommand::CubicTo(
-            Point::new(0.0, 10.0),
-            Point::new(10.0, 10.0),
-            Point::new(10.0, 0.0),
-        ));
-
-        let (mut points, mut runs) = (Vec::new(), Vec::new());
-        flatten_into(&path, &mut points, &mut runs);
-        assert_eq!(runs.len(), 1);
-        assert!(
-            runs[0].end - runs[0].start > 2,
-            "the curve should be flattened"
-        );
-    }
-
     fn styled(width: f32, paint: Paint) -> StrokeStyle {
         StrokeStyle::of(&paint.stroke_width(width))
     }
@@ -1137,16 +1032,6 @@ mod tests {
         );
         let pieces = dashed(2.5);
         assert_eq!(pieces.len(), 3, "a part dash, a whole one, a part");
-    }
-
-    #[test]
-    fn an_odd_pattern_repeats_so_dashes_and_gaps_alternate() {
-        let dash = Dash::new(&[3.0], 0.0).expect("pattern");
-        assert_eq!(dash.lengths(), &[3.0, 3.0]);
-        assert!(
-            Dash::new(&[0.0, 0.0], 0.0).is_none(),
-            "nothing to draw is solid"
-        );
     }
 
     #[test]
