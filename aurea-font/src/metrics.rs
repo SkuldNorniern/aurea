@@ -3,6 +3,18 @@
 use crate::font::Font;
 
 /// A face's metrics at one size. Distances are in pixels, y up from the baseline.
+///
+/// Made by [`Font::metrics`](crate::Font::metrics).
+///
+/// ```
+/// use aurea_font::Font;
+///
+/// fn line_height(font: &Font) -> f32 {
+///     let m = font.metrics(16.0);
+///     // descent is negative, so subtracting it adds the space below the baseline
+///     m.ascent - m.descent + m.leading
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Metrics {
     /// Design units per em.
@@ -35,7 +47,8 @@ pub struct Decoration {
 }
 
 impl Font<'_> {
-    /// The metrics at `size` pixels per em.
+    /// The metrics at `size` pixels per em. Line metrics come from `OS/2` or `hhea`, see the
+    /// fields. A face without a usable `head` gives zero distances.
     pub fn metrics(&self, size: f32) -> Metrics {
         let units_per_em = self.head().map_or(0, |head| head.units_per_em());
         let scale = if units_per_em == 0 {
@@ -80,7 +93,16 @@ impl Font<'_> {
         }
     }
 
-    /// The advance of `glyph` in pixels at `size`, for the default instance.
+    /// The advance of `glyph` in pixels at `size`, for the default instance. `None` without `head`
+    /// and `hmtx`, or when the font gives no units per em.
+    ///
+    /// ```
+    /// use aurea_font::Font;
+    ///
+    /// fn width_of_a(font: &Font, glyph: u16) -> Option<f32> {
+    ///     font.advance(glyph, 16.0)
+    /// }
+    /// ```
     pub fn advance(&self, glyph: u16, size: f32) -> Option<f32> {
         let units = self.head()?.units_per_em();
         let advance = self.hmtx()?.advance(glyph)?;

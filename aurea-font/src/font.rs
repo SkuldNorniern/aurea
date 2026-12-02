@@ -42,6 +42,17 @@ const APPLE: Tag = *b"true";
 const RECORD: usize = 16;
 
 /// One face: the whole file's bytes and this face's table records.
+///
+/// Nothing is copied. Tables are read from `bytes` when asked for, so the font borrows them.
+///
+/// ```
+/// use aurea_font::Font;
+///
+/// fn glyph_count(bytes: &[u8]) -> Option<u16> {
+///     let font = Font::from_index(bytes, 0).ok()?;
+///     font.maxp().map(|maxp| maxp.glyph_count())
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Font<'a> {
     data: Data<'a>,
@@ -49,7 +60,9 @@ pub struct Font<'a> {
 }
 
 impl<'a> Font<'a> {
-    /// The face at `index` of `bytes`: 0 for a single font, any face of a collection.
+    /// The face at `index` of `bytes`: 0 for a single font, any face of a collection. Errors when
+    /// the bytes don't start like a font, a header or table record runs past the end, or there is
+    /// no face at `index`.
     pub fn from_index(bytes: &'a [u8], index: u32) -> Result<Self, Error> {
         let data = Data::new(bytes);
         let start = if data.tag(0).ok_or(Error::NotAFont)? == COLLECTION {
@@ -75,7 +88,18 @@ impl<'a> Font<'a> {
         Ok(Self { data, records })
     }
 
-    /// How many faces `bytes` holds: the collection's count, or 1 for a single font.
+    /// How many faces `bytes` holds: the collection's count, or 1 for anything that is not a
+    /// collection.
+    ///
+    /// ```
+    /// use aurea_font::Font;
+    ///
+    /// fn each_face(bytes: &[u8]) -> usize {
+    ///     (0..Font::face_count(bytes))
+    ///         .filter(|&i| Font::from_index(bytes, i).is_ok())
+    ///         .count()
+    /// }
+    /// ```
     pub fn face_count(bytes: &[u8]) -> u32 {
         let data = Data::new(bytes);
         if data.tag(0) == Some(COLLECTION) {
@@ -85,12 +109,13 @@ impl<'a> Font<'a> {
         }
     }
 
-    /// The whole file's bytes.
+    /// The bytes the face was read from. For a collection that is the whole collection.
     pub fn bytes(&self) -> &'a [u8] {
         self.data.bytes()
     }
 
-    /// The table `tag`, when the face has it and it lies inside the file.
+    /// The raw bytes of table `tag`, when the face has it and it lies inside the file. Use the
+    /// typed methods for the tables they read.
     pub fn table(&self, tag: Tag) -> Option<Data<'a>> {
         self.located(tag).map(|(_, data)| data)
     }
@@ -117,7 +142,7 @@ impl<'a> Font<'a> {
             .and_then(Head::new)
     }
 
-    /// The glyph count and limits.
+    /// The glyph count.
     pub fn maxp(&self) -> Option<Maxp<'a>> {
         self.table(*b"maxp").and_then(Maxp::new)
     }
@@ -148,7 +173,7 @@ impl<'a> Font<'a> {
         self.table(*b"fvar").and_then(Fvar::new)
     }
 
-    /// The face's names.
+    /// The face's names, such as its family and full name.
     pub fn name(&self) -> Option<Name<'a>> {
         self.table(*b"name").and_then(Name::new)
     }
@@ -176,12 +201,20 @@ impl<'a> Font<'a> {
         ))
     }
 
-    /// Glyph substitutions, such as the `tnum` figures.
+    /// Glyph substitutions. Only single substitutions are applied.
     pub fn gsub(&self) -> Option<Gsub<'a>> {
         self.table(*b"GSUB").and_then(Gsub::new)
     }
 
-    /// The best character map for Unicode text.
+    /// The best character map for Unicode text. See [`Cmap`] for how it is picked.
+    ///
+    /// ```
+    /// use aurea_font::Font;
+    ///
+    /// fn glyph_for(font: &Font, ch: char) -> Option<u16> {
+    ///     font.cmap()?.map(ch)
+    /// }
+    /// ```
     pub fn cmap(&self) -> Option<Cmap<'a>> {
         let (offset, data) = self.located(*b"cmap")?;
         Cmap::new(data, offset)

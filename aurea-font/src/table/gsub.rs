@@ -12,8 +12,16 @@ const NO_FEATURE: u16 = 0xffff;
 const SINGLE: u16 = 1;
 const EXTENSION: u16 = 7;
 
-/// The glyph substitution table of a face. Each list is a view that starts at the list itself,
-/// so the offsets inside it are read from there.
+/// The glyph substitution table of a face, from [`Font::gsub`](crate::Font::gsub).
+///
+/// ```
+/// use aurea_font::Font;
+///
+/// fn tabular(font: &Font, glyph: u16) -> u16 {
+///     font.gsub()
+///         .map_or(glyph, |gsub| gsub.substitute(*b"tnum", glyph))
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Gsub<'a> {
     scripts: Data<'a>,
@@ -114,9 +122,9 @@ impl<'a> Gsub<'a> {
         (0..count(list)).filter_map(move |i| list.tag(2 + 6 * i))
     }
 
-    /// `glyph` after the lookups of `feature` have substituted it. Those come from the default
-    /// language system of script `DFLT`, else `latn`, else the first script, and run in the order
-    /// that system lists its features and each feature its lookups. A glyph no lookup covers comes
+    /// `glyph` after the single substitutions of `feature`. The features come from the default
+    /// language system of script `DFLT`, else `latn`, else the first script: the required one
+    /// first, then the listed ones, each with its lookups in order. A glyph no lookup covers comes
     /// back unchanged.
     pub fn substitute(&self, feature: Tag, glyph: u16) -> u16 {
         let Some(langsys) = self.default_langsys() else {

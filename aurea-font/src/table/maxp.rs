@@ -2,7 +2,7 @@
 
 use crate::data::Data;
 
-/// The maximum profile. Only the glyph count is read.
+/// The maximum profile, from [`Font::maxp`](crate::Font::maxp). Only the glyph count is read.
 #[derive(Clone, Copy, Debug)]
 pub struct Maxp<'a>(Data<'a>);
 

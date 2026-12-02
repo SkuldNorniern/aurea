@@ -1,8 +1,9 @@
 //! `cmap`: characters to glyphs.
 //!
-//! A face has one or more subtables, each for a platform and encoding. [`Font::cmap`](crate::Font::cmap) picks like
-//! FreeType and HarfBuzz: a symbol map first, then a full Unicode map, then a BMP one, the last
-//! record winning a tie. Formats 4, 12 and 13 count; 0 and 6 only when nothing else is there.
+//! A face has one or more subtables, each for a platform and encoding.
+//! [`Font::cmap`](crate::Font::cmap) picks like FreeType and HarfBuzz: a symbol map first, then a
+//! full Unicode map, then a BMP one, the last record winning a tie. Formats 4, 12 and 13 count;
+//! 0 and 6 only when nothing else is there.
 
 use crate::data::Data;
 
@@ -10,6 +11,17 @@ use crate::data::Data;
 ///
 /// Keep [`Cmap::offset`] and [`Cmap::is_symbol`] next to the font bytes and rebuild with
 /// [`Cmap::at`] to skip the table lookup each time.
+///
+/// ```
+/// use aurea_font::Font;
+///
+/// fn glyphs(font: &Font, text: &str) -> Vec<Option<u16>> {
+///     let Some(cmap) = font.cmap() else {
+///         return Vec::new();
+///     };
+///     text.chars().map(|ch| cmap.map(ch)).collect()
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Cmap<'a> {
     table: Data<'a>,
@@ -76,7 +88,9 @@ impl<'a> Cmap<'a> {
         best.map(|(_, cmap)| cmap)
     }
 
-    /// The subtable at `offset` into the font file `bytes`, as [`Cmap::offset`] gave it.
+    /// The subtable at `offset` into the font file `bytes`, as [`Cmap::offset`] gave it. `symbol`
+    /// is [`Cmap::is_symbol`] for it. `None` when the bytes there are not a format 0, 4, 6, 12 or
+    /// 13 subtable.
     pub fn at(bytes: &'a [u8], offset: usize, symbol: bool) -> Option<Self> {
         let table = Data::new(bytes).from(offset)?;
         readable(table).then_some(Self {

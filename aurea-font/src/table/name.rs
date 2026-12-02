@@ -10,7 +10,8 @@ use crate::data::Data;
 /// A name id.
 pub type NameId = u16;
 
-/// The family a face belongs to, up to four styles each.
+/// The family a face belongs to, up to four styles each. See `TYPOGRAPHIC_FAMILY` for bigger
+/// families.
 pub const FAMILY: NameId = 1;
 /// The style within the family, such as "Bold".
 pub const SUBFAMILY: NameId = 2;
@@ -28,7 +29,8 @@ const RECORD: usize = 12;
 /// Windows language id of US English.
 const US_ENGLISH: u16 = 0x409;
 
-/// The name table.
+/// The name table, from [`Font::name`](crate::Font::name). Look names up by id, such as
+/// [`FAMILY`].
 #[derive(Clone, Copy, Debug)]
 pub struct Name<'a> {
     records: Data<'a>,
@@ -68,6 +70,14 @@ impl<'a> Name<'a> {
     }
 
     /// The US English string for `id`, else another English one, else the first readable one.
+    ///
+    /// ```
+    /// use aurea_font::{Font, table::name::FAMILY};
+    ///
+    /// fn family(font: &Font) -> Option<String> {
+    ///     font.name()?.english_or_first(FAMILY).map(|s| s.to_string())
+    /// }
+    /// ```
     pub fn english_or_first(&self, id: NameId) -> Option<NameString<'a>> {
         self.strings(id)
             .find(|s| s.platform == WINDOWS && s.language == US_ENGLISH)
@@ -82,7 +92,7 @@ enum Encoding {
     MacRoman,
 }
 
-/// One name, decoded as it is read.
+/// One name. Its characters are decoded as they are read, and `Display` writes them out.
 #[derive(Clone, Copy, Debug)]
 pub struct NameString<'a> {
     bytes: &'a [u8],

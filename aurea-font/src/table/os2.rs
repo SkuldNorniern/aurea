@@ -4,7 +4,8 @@ use core::array::from_fn;
 
 use crate::data::Data;
 
-/// The OS/2 and Windows metrics table. Fields a version lacks read as `None`.
+/// The OS/2 and Windows metrics table, from [`Font::os2`](crate::Font::os2). Fields a version
+/// lacks read as their default, and the version 2 ones as `None`.
 #[derive(Clone, Copy, Debug)]
 pub struct Os2<'a>(Data<'a>);
 
@@ -78,7 +79,7 @@ impl<'a> Os2<'a> {
         (self.version() >= 2).then(|| self.0.i16(88)).flatten()
     }
 
-    /// Strikeout size and position.
+    /// Strikeout thickness and offset above the baseline, in that order.
     pub fn strikeout(&self) -> [i16; 2] {
         [26, 28].map(|at| self.0.i16(at).unwrap_or(0))
     }

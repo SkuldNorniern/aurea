@@ -4,7 +4,20 @@
 
 use crate::data::Data;
 
-/// A glyph's outline data and where each glyph's record starts.
+/// A glyph's outline data and where each glyph's record starts. Made by [`Font::glyf`].
+///
+/// ```
+/// use aurea_font::{Font, table::glyf::Glyph};
+///
+/// fn points_in(font: &Font, glyph: u16) -> usize {
+///     match font.glyf().and_then(|glyf| glyf.glyph(glyph).ok().flatten()) {
+///         Some(Glyph::Simple(simple)) => simple.point_count(),
+///         _ => 0,
+///     }
+/// }
+/// ```
+///
+/// [`Font::glyf`]: crate::Font::glyf
 #[derive(Clone, Copy, Debug)]
 pub struct Glyf<'a> {
     loca: Data<'a>,
@@ -13,7 +26,7 @@ pub struct Glyf<'a> {
     count: u16,
 }
 
-/// One record of the `glyf` table.
+/// One record of the `glyf` table, from [`Glyf::glyph`].
 #[derive(Clone, Copy, Debug)]
 pub enum Glyph<'a> {
     /// Contours of points.

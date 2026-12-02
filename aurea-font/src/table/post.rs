@@ -2,7 +2,7 @@
 
 use crate::data::Data;
 
-/// The PostScript table's header.
+/// The PostScript table's header, from [`Font::post`](crate::Font::post).
 #[derive(Clone, Copy, Debug)]
 pub struct Post<'a>(Data<'a>);
 

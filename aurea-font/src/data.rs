@@ -1,6 +1,17 @@
 //! Big-endian reads from a byte slice. Every read is bounds checked and gives `None` past the end.
 
-/// A view of font bytes. Offsets are from the start of the view.
+/// A view of font bytes. Offsets count from the start of the view.
+///
+/// Reads are big-endian and checked: past the end they give `None`.
+///
+/// ```
+/// use aurea_font::Data;
+///
+/// let data = Data::new(&[0x00, 0x01, 0x00, 0x02]);
+/// assert_eq!(data.u16(0), Some(1));
+/// assert_eq!(data.u16(2), Some(2));
+/// assert_eq!(data.u16(4), None);
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Data<'a>(&'a [u8]);
 
@@ -25,12 +36,12 @@ impl<'a> Data<'a> {
         self.0.is_empty()
     }
 
-    /// `len` bytes from `offset`.
+    /// `len` bytes from `offset`, or `None` when they run past the end.
     pub fn slice(self, offset: usize, len: usize) -> Option<Self> {
         self.0.get(offset..offset.checked_add(len)?).map(Self)
     }
 
-    /// Everything from `offset` on.
+    /// Everything from `offset` on, or `None` when `offset` is past the end.
     pub fn from(self, offset: usize) -> Option<Self> {
         self.0.get(offset..).map(Self)
     }
@@ -59,7 +70,7 @@ impl<'a> Data<'a> {
         self.array(offset).map(u32::from_be_bytes)
     }
 
-    /// The `Fixed` 16.16 number at `offset`.
+    /// The `Fixed` 16.16 number at `offset`, as `f32`.
     pub fn fixed(self, offset: usize) -> Option<f32> {
         let bits = i32::from_be_bytes(self.array(offset)?);
         // f32 keeps 24 of the 32 bits, enough for axis values and angles

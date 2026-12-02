@@ -13,7 +13,15 @@ pub enum Style {
     Oblique,
 }
 
-/// Weight, width and style.
+/// Weight, width and style, from [`Font::attributes`](crate::Font::attributes).
+///
+/// ```
+/// use aurea_font::Font;
+///
+/// fn is_bold(font: &Font) -> bool {
+///     font.attributes().weight >= 600.0
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attributes {
     /// 1 to 1000: 400 regular, 700 bold.
@@ -32,7 +40,8 @@ const BOLD: u16 = 1;
 const ITALIC: u16 = 2;
 
 impl Font<'_> {
-    /// The face's weight, width and style.
+    /// The face's weight, width and style. Reads `OS/2`, and the `head` style bits when there is
+    /// no `OS/2`.
     pub fn attributes(&self) -> Attributes {
         if let Some(os2) = self.os2() {
             let class = usize::from(os2.width_class());

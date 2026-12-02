@@ -2,7 +2,7 @@
 
 use crate::data::Data;
 
-/// The font header.
+/// The font header, from [`Font::head`](crate::Font::head).
 #[derive(Clone, Copy, Debug)]
 pub struct Head<'a>(Data<'a>);
 

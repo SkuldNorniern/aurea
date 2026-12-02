@@ -1,4 +1,5 @@
-//! The tables a face is read from, one module each.
+//! The tables a face is read from, one module each. [`Font`](crate::Font) gives each one by its
+//! tag.
 
 pub mod cff;
 pub mod cmap;

@@ -16,7 +16,16 @@ pub struct Axis {
     pub max: f32,
 }
 
-/// The font variations table.
+/// The font variations table, from [`Font::fvar`](crate::Font::fvar).
+///
+/// ```
+/// use aurea_font::Font;
+///
+/// fn weight_range(font: &Font) -> Option<(f32, f32)> {
+///     let axis = font.fvar()?.axis(*b"wght")?;
+///     Some((axis.min, axis.max))
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Fvar<'a> {
     axes: Data<'a>,
@@ -32,7 +41,7 @@ impl<'a> Fvar<'a> {
         (size >= 20).then_some(Self { axes, count, size })
     }
 
-    /// The axes, in table order.
+    /// The axes, in table order. Values are the table's own, not normalized.
     pub fn axes(&self) -> impl Iterator<Item = Axis> + 'a {
         let Self { axes, count, size } = *self;
         (0..count).map_while(move |i| {
@@ -46,7 +55,7 @@ impl<'a> Fvar<'a> {
         })
     }
 
-    /// The axis `tag`.
+    /// The axis with `tag`, the first one when the table has it twice.
     pub fn axis(&self, tag: Tag) -> Option<Axis> {
         self.axes().find(|a| a.tag == tag)
     }

@@ -20,7 +20,8 @@ const SUBRS: u16 = 19;
 const FD_ARRAY: u16 = 1236;
 const FD_SELECT: u16 = 1237;
 
-/// The compact font format table.
+/// The compact font format table, from [`Font::cff`](crate::Font::cff). Glyphs are drawn with
+/// [`Font::draw`](crate::Font::draw).
 #[derive(Clone, Copy, Debug)]
 pub struct Cff<'a> {
     data: Data<'a>,

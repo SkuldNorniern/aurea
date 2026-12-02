@@ -2,7 +2,7 @@
 
 use crate::data::Data;
 
-/// An array of byte strings.
+/// An array of byte strings, such as a CFF's charstrings. Items are read when asked for.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Index<'a> {
     offsets: Data<'a>,
@@ -52,7 +52,7 @@ impl<'a> Index<'a> {
         (value >= 1).then_some(value)
     }
 
-    /// Item `i`.
+    /// Item `i`, or `None` past the end.
     pub fn get(&self, i: usize) -> Option<Data<'a>> {
         if i >= self.count {
             return None;

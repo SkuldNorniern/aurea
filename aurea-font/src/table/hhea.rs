@@ -2,7 +2,7 @@
 
 use crate::data::Data;
 
-/// The horizontal header.
+/// The horizontal header, from [`Font::hhea`](crate::Font::hhea).
 #[derive(Clone, Copy, Debug)]
 pub struct Hhea<'a>(Data<'a>);
 

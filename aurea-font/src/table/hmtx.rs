@@ -2,7 +2,8 @@
 
 use crate::data::Data;
 
-/// The horizontal metrics, with the count of full records from `hhea`.
+/// The horizontal metrics, with the count of full records from `hhea`. From
+/// [`Font::hmtx`](crate::Font::hmtx).
 #[derive(Clone, Copy, Debug)]
 pub struct Hmtx<'a> {
     data: Data<'a>,

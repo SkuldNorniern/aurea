@@ -34,12 +34,27 @@ impl fmt::Display for WoffError {
 
 impl error::Error for WoffError {}
 
-/// Whether `bytes` start like WOFF 1.0.
+/// Whether `bytes` start with the WOFF 1.0 signature `wOFF`. WOFF 2 does not match.
 pub fn is_woff(bytes: &[u8]) -> bool {
     bytes.starts_with(b"wOFF")
 }
 
-/// The font inside a WOFF 1.0 file, as `.ttf` or `.otf` bytes.
+/// The font inside a WOFF 1.0 file, as `.ttf` or `.otf` bytes. Each table is inflated and laid
+/// out as a plain sfnt, ready for [`Font::from_index`](crate::Font::from_index).
+///
+/// ```
+/// use aurea_font::{Font, woff};
+///
+/// fn glyph_count(bytes: &[u8]) -> Option<u16> {
+///     let sfnt = if woff::is_woff(bytes) {
+///         woff::decode(bytes).ok()?
+///     } else {
+///         bytes.to_vec()
+///     };
+///     let font = Font::from_index(&sfnt, 0).ok()?;
+///     font.maxp().map(|maxp| maxp.glyph_count())
+/// }
+/// ```
 pub fn decode(bytes: &[u8]) -> Result<Vec<u8>, WoffError> {
     if !is_woff(bytes) {
         return Err(WoffError::NotWoff);
