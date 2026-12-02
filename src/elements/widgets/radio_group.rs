@@ -14,6 +14,17 @@ use std::rc::Rc;
 
 /// Native radio buttons in a column, one picked at a time. Desktop only: iOS and Android have no
 /// such control, and creating one is an error there.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::RadioGroup;
+///
+/// let mut quality = RadioGroup::new(&["Low", "Medium", "High"])?;
+/// quality.select(1)?;
+/// quality.on_change(|picked| println!("quality {picked}"))?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct RadioGroup {
     stack: Stack,
     radios: Vec<*mut c_void>,

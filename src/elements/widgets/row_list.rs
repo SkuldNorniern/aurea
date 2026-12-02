@@ -16,6 +16,19 @@ use std::rc::Rc;
 
 /// A scrolling list of rows, one selected at a time. Each row is an element, such as a stack of
 /// labels and buttons. Each row has an app-chosen id that stays with it as other rows change.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::{Label, RowList};
+///
+/// let mut list = RowList::new()?;
+/// list.add_row(10, Label::new("First")?)?;
+/// list.add_row(20, Label::new("Second")?)?;
+/// list.on_select(|row| println!("selected {row:?}"));
+/// list.set_selected(Some(20))?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct RowList {
     handle: NativeElement,
     id: u32,

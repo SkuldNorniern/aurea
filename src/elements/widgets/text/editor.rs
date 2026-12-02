@@ -6,6 +6,16 @@ use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_editor;
 
 /// Source text: a fixed-width face, lines running on, undo.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::TextEditor;
+///
+/// let source = TextEditor::with_content("fn main() {}")?;
+/// # let _ = source;
+/// # Ok(())
+/// # }
+/// ```
 pub struct TextEditor {
     base: TextBase,
 }

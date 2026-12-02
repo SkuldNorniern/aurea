@@ -15,6 +15,18 @@ pub enum DividerOrientation {
 }
 
 /// A horizontal or vertical divider line.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{Container, Divider, Orientation, Stack};
+///
+/// let mut column = Stack::new(Orientation::Vertical)?;
+/// column.add(Divider::horizontal(240)?)?;
+/// let rule = Divider::vertical(40)?;
+/// # let _ = rule;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Divider {
     canvas: Canvas,
 }

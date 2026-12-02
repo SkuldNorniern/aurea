@@ -7,6 +7,17 @@ use crate::ui::widget::scroll::wheel_steps;
 use crate::window::{CursorIcon, KeyCode, MouseButton, WindowEvent};
 
 /// Where content sits in a view and how large it is drawn.
+///
+/// ```
+/// use aurea::ui::PanZoom;
+/// use aurea::{Point, Rect};
+///
+/// let mut view = PanZoom::new();
+/// view.set_view(Rect::new(0.0, 0.0, 200.0, 100.0));
+/// view.fit(400.0, 200.0, 0.0);
+/// assert_eq!(view.zoom(), 0.5);
+/// assert_eq!(view.to_screen(Point::new(200.0, 100.0)), Point::new(100.0, 50.0));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PanZoom {
     zoom: f32,
@@ -58,6 +69,15 @@ impl PanZoom {
     }
 
     /// Keeps the zoom between `min` and `max`.
+    ///
+    /// ```
+    /// use aurea::ui::PanZoom;
+    /// use aurea::Point;
+    ///
+    /// let mut view = PanZoom::new().with_limits(0.5, 2.0);
+    /// view.zoom_at(Point::new(0.0, 0.0), 10.0);
+    /// assert_eq!(view.zoom(), 2.0);
+    /// ```
     #[must_use]
     pub fn with_limits(mut self, min: f32, max: f32) -> Self {
         self.set_limits(min, max);
@@ -160,6 +180,17 @@ impl PanZoom {
     }
 
     /// A content rect on the screen.
+    ///
+    /// ```
+    /// use aurea::ui::PanZoom;
+    /// use aurea::Rect;
+    ///
+    /// let mut view = PanZoom::new();
+    /// view.pan_by(10.0, 5.0);
+    /// let on_screen = view.rect_to_screen(Rect::new(0.0, 0.0, 20.0, 20.0));
+    /// assert_eq!((on_screen.x, on_screen.y), (10.0, 5.0));
+    /// assert_eq!((on_screen.width, on_screen.height), (20.0, 20.0));
+    /// ```
     pub fn rect_to_screen(&self, rect: Rect) -> Rect {
         bounds(self.rect_to_screen_quad(rect))
     }
@@ -185,6 +216,19 @@ impl PanZoom {
     }
 
     /// Zooms by `factor`, keeping the content under the screen point `at` where it is.
+    ///
+    /// ```
+    /// use aurea::ui::PanZoom;
+    /// use aurea::{Point, Rect};
+    ///
+    /// let mut view = PanZoom::new();
+    /// view.set_view(Rect::new(0.0, 0.0, 100.0, 100.0));
+    /// let at = Point::new(50.0, 50.0);
+    /// let under = view.to_content(at);
+    /// view.zoom_at(at, 2.0);
+    /// assert_eq!(view.zoom(), 2.0);
+    /// assert_eq!(view.to_content(at), under);
+    /// ```
     pub fn zoom_at(&mut self, at: Point, factor: f32) {
         self.set_zoom_at(at, self.zoom * factor);
     }
@@ -230,6 +274,16 @@ impl PanZoom {
     }
 
     /// Moves the content by screen pixels.
+    ///
+    /// ```
+    /// use aurea::ui::PanZoom;
+    /// use aurea::Point;
+    ///
+    /// let mut view = PanZoom::new();
+    /// view.pan_by(12.0, -4.0);
+    /// view.pan_by(3.0, 0.0);
+    /// assert_eq!(view.offset(), Point::new(15.0, -4.0));
+    /// ```
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
         self.offset = Point::new(self.offset.x + dx, self.offset.y + dy);
     }

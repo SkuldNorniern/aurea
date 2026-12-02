@@ -10,6 +10,14 @@ use crate::ui::state::WidgetId;
 use super::{Component, Label};
 
 /// How a line is drawn.
+///
+/// ```
+/// use aurea::render::Color;
+/// use aurea::ui::Stroke;
+///
+/// let line = Stroke::new(Color::rgb(56, 92, 230), 2.0);
+/// assert_eq!(line.width, 2.0);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     /// Colour of the line.
@@ -286,6 +294,20 @@ fn steps(points: &[Point]) -> impl Iterator<Item = Point> + '_ {
 }
 
 /// A line across a plotting area at one place, with a label by it.
+///
+/// ```rust,no_run
+/// # use aurea::render::Color;
+/// # use aurea::ui::{Component, Marker, Stroke, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let limit = Marker {
+///     at: 120.0,
+///     vertical: false,
+///     stroke: Stroke::new(Color::rgb(240, 190, 90), 1.0),
+///     label: "limit",
+/// };
+/// limit.paint(ui, aurea::Rect::new(0.0, 0.0, 300.0, 200.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Marker<'l> {
     /// The pixel it sits at: x for a vertical marker, y for a horizontal.

@@ -17,6 +17,16 @@ pub enum ScrollbarPolicy {
 }
 
 /// A native container that scrolls one content element vertically.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::{Label, ScrollView};
+///
+/// let mut scroll = ScrollView::with_content(Label::new("A long page")?)?;
+/// scroll.set_content(Label::new("Replaced")?)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct ScrollView {
     handle: NativeElement,
     content: Option<StdBox<dyn Any>>,

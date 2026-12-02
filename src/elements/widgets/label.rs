@@ -20,6 +20,17 @@ pub enum TextStyle {
 }
 
 /// A text label element.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::Label;
+/// use aurea::elements::TextStyle;
+///
+/// let mut title = Label::with_style("Settings", TextStyle::Heading)?;
+/// title.set_text("Preferences")?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Label {
     handle: NativeElement,
 }

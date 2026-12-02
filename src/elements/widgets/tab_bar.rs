@@ -9,6 +9,17 @@ use crate::{AureaError, AureaResult, ffi::*};
 use std::os::raw::c_void;
 
 /// A row of selectable tabs.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::TabBar;
+///
+/// let mut tabs = TabBar::with_tabs(["General", "Advanced"])?;
+/// tabs.add_tab("About")?;
+/// tabs.set_selected(2)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct TabBar {
     handle: NativeElement,
     _id: u32,

@@ -10,6 +10,18 @@ use crate::ffi::{
 };
 
 /// One line of editable text: a native EDIT, GtkEntry, NSTextField or UITextField.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::TextField;
+///
+/// let name = TextField::new()?;
+/// name.set_placeholder("Your name")?;
+/// let search = TextField::search()?;
+/// # let _ = search;
+/// # Ok(())
+/// # }
+/// ```
 pub struct TextField {
     base: TextBase,
 }

@@ -20,6 +20,19 @@ use crate::render::{Color, Rect};
 
 /// A colour for each of rest, hover and press, blended by how far along each is, and faded when
 /// disabled.
+///
+/// ```
+/// use aurea::render::Color;
+/// use aurea::ui::{Eased, StateColors};
+///
+/// let colors = StateColors::new(
+///     Color::rgb(0, 0, 0),
+///     Color::rgb(100, 100, 100),
+///     Color::rgb(200, 200, 200),
+/// );
+/// let hovered = Eased { hover: 1.0, press: 0.0, focus: 0.0, enabled: 1.0 };
+/// assert_eq!(colors.at(hovered), Color::rgb(100, 100, 100));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StateColors {
     /// Colour at rest.
@@ -55,6 +68,14 @@ impl StateColors {
 }
 
 /// The ring around what has keyboard focus, `amount` of the way in.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Component, FocusRing, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let ring = FocusRing::new(ui.theme, 6.0, 1.0);
+/// ring.paint(ui, aurea::Rect::new(20.0, 20.0, 80.0, 30.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FocusRing {
     /// Ring colour.
@@ -100,6 +121,16 @@ impl Component for FocusRing {
 
 /// A rounded bar across the middle of its rect, filled over part of its length: a slider's groove,
 /// a progress bar, a level meter.
+///
+/// ```
+/// use aurea::render::Color;
+/// use aurea::ui::Track;
+/// use aurea::Rect;
+///
+/// let track = Track::new(0.25, Color::rgb(40, 40, 40), Color::rgb(90, 140, 255)).thickness(4.0);
+/// let bar = track.bar(Rect::new(0.0, 0.0, 200.0, 20.0));
+/// assert_eq!((bar.y, bar.height), (8.0, 4.0));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Track {
     /// Where the filled part starts and ends, as shares of the length.
@@ -188,6 +219,15 @@ impl Component for Track {
 }
 
 /// A round handle centred in its rect.
+///
+/// ```rust,no_run
+/// # use aurea::render::Color;
+/// # use aurea::ui::{Component, Knob, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let knob = Knob::new(8.0, Color::rgb(240, 242, 246)).dot(0.4, Color::rgb(56, 92, 230));
+/// knob.paint(ui, aurea::Rect::new(20.0, 20.0, 24.0, 24.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Knob {
     /// Radius in logical pixels.
@@ -241,6 +281,14 @@ impl Component for Knob {
 }
 
 /// The surface tooltips, menus and popovers sit on: raised, outlined and lifted by a shadow.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Component, Theme, Ui, card};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let theme = Theme::dark();
+/// card(&theme).paint(ui, aurea::Rect::new(20.0, 20.0, 180.0, 120.0))
+/// # }
+/// ```
 pub fn card(theme: &Theme) -> Surface {
     let p = theme.palette;
     Surface::new(p.raised.mix(p.hover, 0.5))

@@ -83,6 +83,22 @@ impl TextOutcome {
 
 /// Editable text over a rect: typing, the caret and selection, clipboard, undo and input methods,
 /// scrolled to keep the caret in sight.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{EditableText, Sense, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let mut name = String::from("Eira");
+/// let rect = aurea::Rect::new(20.0, 20.0, 200.0, 30.0);
+/// let input = ui.interact(1, 0, rect, Sense::Text, true);
+/// let outcome = EditableText::new(&mut name)
+///     .placeholder("Name")
+///     .show(ui, (1, 0), rect, input)?;
+/// if outcome.submitted {
+///     println!("name: {name}");
+/// }
+/// # Ok(())
+/// # }
+/// ```
 pub struct EditableText<'v> {
     text: &'v mut String,
     placeholder: &'v str,

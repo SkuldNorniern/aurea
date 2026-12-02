@@ -7,6 +7,19 @@ use crate::render::Rect;
 use std::os::raw::c_void;
 
 /// An empty label that takes the free space in a stack, by its weight.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{Container, Orientation, Stack};
+/// use aurea::{Button, Spacer};
+///
+/// let mut row = Stack::new(Orientation::Horizontal)?;
+/// row.add(Button::new("Cancel")?)?;
+/// row.add_weighted(Spacer::new()?, 1.0)?;
+/// row.add(Button::new("Save")?)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Spacer {
     inner: Label,
 }

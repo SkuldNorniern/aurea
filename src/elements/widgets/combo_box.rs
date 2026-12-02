@@ -6,6 +6,17 @@ use crate::{AureaError, AureaResult, ffi::*};
 use std::os::raw::c_void;
 
 /// A drop-down list of text items with one selectable index.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::ComboBox;
+///
+/// let mut sizes = ComboBox::with_items_selected(["Small", "Medium", "Large"], 1)?;
+/// sizes.on_change(|index| println!("picked {index}"))?;
+/// sizes.add_item("Huge")?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct ComboBox {
     handle: NativeElement,
     change: Option<CallbackWatch>,

@@ -6,6 +6,17 @@ use crate::{AureaError, AureaResult, ffi::*};
 use std::os::raw::c_void;
 
 /// A checkbox with a text label and a checked state.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::Checkbox;
+///
+/// let mut notify = Checkbox::with_checked("Notify me", true)?;
+/// notify.on_change(|checked| println!("notify: {checked}"))?;
+/// notify.set_checked(false)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Checkbox {
     handle: NativeElement,
     change: Option<CallbackWatch>,

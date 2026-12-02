@@ -16,6 +16,20 @@ pub enum SplitOrientation {
 }
 
 /// A native split view container with a draggable divider.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::{Label, SplitOrientation, SplitView};
+///
+/// let split = SplitView::with_children(
+///     SplitOrientation::Horizontal,
+///     Label::new("Files")?,
+///     Label::new("Editor")?,
+/// )?;
+/// split.set_divider_position(0, 0.3)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct SplitView {
     handle: NativeElement,
     _orientation: SplitOrientation,

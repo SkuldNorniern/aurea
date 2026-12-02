@@ -6,6 +6,17 @@ use std::cmp::Ordering;
 use std::os::raw::c_void;
 
 /// A native slider over a numeric range.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::Slider;
+///
+/// let mut volume = Slider::with_value(0.0, 100.0, 40.0)?;
+/// volume.on_change(|value| println!("volume {value}"))?;
+/// volume.set_value(65.0)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Slider {
     handle: NativeElement,
     change: Option<CallbackWatch>,

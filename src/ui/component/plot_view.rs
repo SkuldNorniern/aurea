@@ -8,6 +8,15 @@ use crate::ui::widget::scroll::wheel_steps;
 use crate::window::KeyCode;
 
 /// The user's view onto a plot.
+///
+/// ```
+/// use aurea::ui::PlotView;
+///
+/// let time_series = PlotView::new().x_only();
+/// assert!(time_series.zoom_x);
+/// assert!(!time_series.zoom_y);
+/// assert!(!time_series.zoomed());
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlotView {
     x: Option<Range>,

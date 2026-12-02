@@ -17,6 +17,19 @@ pub(super) type Handler<T> = Rc<RefCell<Option<Rc<dyn Fn(T)>>>>;
 
 /// Rows of text under column headings, one selected at a time. Each row has an app-chosen id that
 /// stays with it as other rows change.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::Table;
+///
+/// let mut files = Table::new(["Name", "Size"])?;
+/// files.add_row(1, &["notes.txt", "12 KB"])?;
+/// files.add_row(2, &["photo.png", "2 MB"])?;
+/// files.on_select(|row| println!("picked {row:?}"));
+/// files.set_selected(Some(2))?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Table {
     handle: NativeElement,
     id: u32,

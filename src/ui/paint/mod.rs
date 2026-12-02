@@ -31,6 +31,14 @@ pub trait Component {
 }
 
 /// A soft shadow under a surface: the same shape, offset, grown and blurred.
+///
+/// ```
+/// use aurea::render::Color;
+/// use aurea::ui::Shadow;
+///
+/// let shadow = Shadow::new(Color::rgba(0, 0, 0, 70)).offset(0.0, 8.0).blur(18.0);
+/// assert_eq!((shadow.dx, shadow.dy, shadow.blur), (0.0, 8.0, 18.0));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     /// Shadow colour.
@@ -87,6 +95,18 @@ pub struct Border {
 }
 
 /// A rounded box: shadow, fill and border, drawn in that order.
+///
+/// ```rust,no_run
+/// # use aurea::render::Color;
+/// # use aurea::ui::{Component, Shadow, Surface, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let card = Surface::new(Color::rgb(24, 27, 33))
+///     .radius(8.0)
+///     .border(1.0, Color::rgb(52, 57, 68))
+///     .shadow(Shadow::new(Color::rgba(0, 0, 0, 110)).blur(12.0));
+/// card.paint(ui, aurea::Rect::new(20.0, 20.0, 200.0, 120.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface {
     /// Fill colour.
@@ -189,6 +209,15 @@ pub enum Overflow {
 }
 
 /// A line of text, or a wrapped paragraph.
+///
+/// ```rust,no_run
+/// # use aurea::render::Color;
+/// # use aurea::ui::{Component, Label, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let title = Label::new("Settings", Color::rgb(226, 230, 236)).strong().centered();
+/// title.paint(ui, aurea::Rect::new(20.0, 20.0, 200.0, 28.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Label<'t> {
     /// The text to draw.

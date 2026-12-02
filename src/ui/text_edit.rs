@@ -59,6 +59,18 @@ struct Edit {
 }
 
 /// The editing state of one text field.
+///
+/// ```
+/// use aurea::ui::text_edit::{Direction, Rules, Step, TextEdit};
+///
+/// let mut edit = TextEdit::new();
+/// let mut text = String::new();
+/// edit.insert(&mut text, "hello world", Rules::default());
+/// edit.move_caret(&text, Step::Word, Direction::Back, false);
+/// assert_eq!(edit.caret(), 6);
+/// assert!(edit.undo(&mut text));
+/// assert_eq!(text, "");
+/// ```
 #[derive(Clone, Debug)]
 pub struct TextEdit {
     caret: usize,
@@ -154,6 +166,14 @@ impl TextEdit {
     }
 
     /// Selects the word, or the run of spaces or punctuation, around `at`.
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::TextEdit;
+    ///
+    /// let mut edit = TextEdit::new();
+    /// edit.select_word_at("one two", 5);
+    /// assert_eq!(edit.selected("one two"), "two");
+    /// ```
     pub fn select_word_at(&mut self, text: &str, at: usize) {
         let at = floor_boundary(text, at);
         let class = text[at..]
@@ -177,6 +197,17 @@ impl TextEdit {
     }
 
     /// Moves the caret by `step` in `direction`.
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::{Direction, Step, TextEdit};
+    ///
+    /// let mut edit = TextEdit::new();
+    /// let text = "abc";
+    /// edit.move_caret(text, Step::Line, Direction::Forward, false);
+    /// assert_eq!(edit.caret(), 3);
+    /// edit.move_caret(text, Step::Char, Direction::Back, true);
+    /// assert_eq!(edit.selection(), 2..3);
+    /// ```
     pub fn move_caret(&mut self, text: &str, step: Step, direction: Direction, extend: bool) {
         self.last = Kind::None;
         if !extend && self.has_selection() && step == Step::Char {
@@ -196,6 +227,20 @@ impl TextEdit {
     }
 
     /// Types `typed` over the selection, kept to `rules`. Returns whether anything went in.
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::{Rules, TextEdit};
+    ///
+    /// let mut edit = TextEdit::new();
+    /// let mut text = String::new();
+    /// let rules = Rules {
+    ///     max_chars: Some(4),
+    ///     ..Rules::default()
+    /// };
+    /// assert!(edit.insert(&mut text, "abcdef", rules));
+    /// assert_eq!(text, "abcd");
+    /// assert!(!edit.insert(&mut text, "x", rules));
+    /// ```
     pub fn insert(&mut self, text: &mut String, typed: &str, rules: Rules<'_>) -> bool {
         let kept = allowed(text, self.selection(), typed, rules);
         if kept.is_empty() {
@@ -215,6 +260,16 @@ impl TextEdit {
     }
 
     /// Deletes the selection, or else `step` in `direction` from the caret.
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::{Direction, Step, TextEdit};
+    ///
+    /// let mut edit = TextEdit::new();
+    /// let mut text = String::from("abc");
+    /// edit.set_caret(&text, 3, false);
+    /// assert!(edit.delete(&mut text, Step::Char, Direction::Back));
+    /// assert_eq!(text, "ab");
+    /// ```
     pub fn delete(&mut self, text: &mut String, step: Step, direction: Direction) -> bool {
         let range = if self.has_selection() {
             self.selection()
@@ -234,6 +289,16 @@ impl TextEdit {
     }
 
     /// Takes the selection out of `text` and returns it, for cut.
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::TextEdit;
+    ///
+    /// let mut edit = TextEdit::new();
+    /// let mut text = String::from("copy me");
+    /// edit.select_all(&text);
+    /// assert_eq!(edit.cut(&mut text).as_deref(), Some("copy me"));
+    /// assert_eq!(text, "");
+    /// ```
     pub fn cut(&mut self, text: &mut String) -> Option<String> {
         if !self.has_selection() {
             return None;
@@ -269,6 +334,19 @@ impl TextEdit {
 
     /// Goes back one step. Returns false when there is nothing to undo, or the text changed
     /// outside the editor.
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::{Rules, TextEdit};
+    ///
+    /// let mut edit = TextEdit::new();
+    /// let mut text = String::new();
+    /// edit.insert(&mut text, "a", Rules::default());
+    /// edit.insert(&mut text, " b", Rules::default());
+    /// assert!(edit.undo(&mut text));
+    /// assert_eq!(text, "a");
+    /// assert!(edit.redo(&mut text));
+    /// assert_eq!(text, "a b");
+    /// ```
     pub fn undo(&mut self, text: &mut String) -> bool {
         self.step_history(text, true)
     }

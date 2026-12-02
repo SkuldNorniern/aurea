@@ -7,6 +7,17 @@ use crate::ffi::ng_platform_create_text_view;
 use std::os::raw::c_int;
 
 /// Several lines of text, wrapped at the edge: for prose, notes and logs.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::TextView;
+///
+/// let notes = TextView::with_content(true, "First line\nSecond line")?;
+/// let log = TextView::new(false)?;
+/// # let _ = (notes, log);
+/// # Ok(())
+/// # }
+/// ```
 pub struct TextView {
     base: TextBase,
 }

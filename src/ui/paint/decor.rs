@@ -11,6 +11,14 @@ use crate::ui::state::WidgetId;
 use crate::ui::theme::Theme;
 
 /// A thin line across the middle of its rect, along its longer side.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Component, Separator, Theme, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let theme = Theme::dark();
+/// Separator::new(&theme).paint(ui, aurea::Rect::new(20.0, 60.0, 200.0, 1.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Separator {
     /// Line colour.
@@ -78,6 +86,14 @@ pub enum BadgeTone {
 }
 
 /// A count or a short state in a pill: "3", "Beta", "Offline".
+///
+/// ```
+/// use aurea::ui::{Badge, BadgeTone};
+///
+/// let beta = Badge::new("Beta").tone(BadgeTone::Warning).solid();
+/// assert_eq!(beta.text, "Beta");
+/// assert!(beta.solid);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Badge<'t> {
     /// The text shown.
@@ -156,6 +172,14 @@ impl Component for Badge<'_> {
 }
 
 /// Work going on: dots round a circle, the brightest one going round.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Component, Spinner, Theme, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let theme = Theme::dark();
+/// Spinner::new(&theme).paint(ui, aurea::Rect::new(20.0, 20.0, 24.0, 24.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spinner {
     /// Dot colour.

@@ -610,12 +610,27 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Keeps the tree for [`Self::accessibility_snapshot`] when no screen reader is active. Off
     /// by default, since the tree costs work on every frame.
+    ///
+    /// ```
+    /// use aurea::ui::UiState;
+    ///
+    /// let mut state = UiState::<u8>::new();
+    /// state.set_accessibility_snapshots(true);
+    /// assert_eq!(state.accessibility_snapshot().nodes().count(), 0);
+    /// ```
     pub fn set_accessibility_snapshots(&mut self, on: bool) {
         self.accessibility_snapshots = on;
     }
 
     /// The accessibility tree the last frame built, as plain data. Empty without the
     /// `accessibility` feature, and unless snapshots are on or a screen reader is active.
+    ///
+    /// ```
+    /// use aurea::ui::UiState;
+    ///
+    /// let state = UiState::<u8>::new();
+    /// assert!(state.accessibility_snapshot().nodes().next().is_none());
+    /// ```
     pub fn accessibility_snapshot(&self) -> AccessibilityTree {
         self.accessibility
             .as_ref()
@@ -873,6 +888,15 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Supply a name for an icon-only control or a field with a separate label.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let close = aurea::Rect::new(300.0, 4.0, 24.0, 24.0);
+    /// let _ = ui.interact(1, 0, close, Sense::Click, true);
+    /// ui.accessible_label(1, 0, "Close");
+    /// # }
+    /// ```
     pub fn accessible_label(&mut self, id: Id, part: u16, label: &str) {
         if let Some(bridge) = &mut self.state.accessibility
             && let Some(node) = bridge.node(Key::new(id, part))
@@ -883,6 +907,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
     /// Lets screen readers read `text` drawn at `rect`, such as a heading or a status line. It
     /// takes no input, so it can sit over controls.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::Ui;
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let heading = aurea::Rect::new(20.0, 20.0, 200.0, 28.0);
+    /// ui.accessible_text(1, 0, heading, "Settings");
+    /// # }
+    /// ```
     pub fn accessible_text(&mut self, id: Id, part: u16, rect: Rect, text: &str) {
         let rect = match self.state.clip {
             Some(clip) => rect
@@ -901,6 +933,16 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// Replaces the node of a custom widget registered with `interact`. Keeps its bounds, its
     /// disabled state and its Focus and Click actions.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::accessibility::{Node, Role};
+    /// # use aurea::ui::{Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let dial = aurea::Rect::new(20.0, 20.0, 64.0, 64.0);
+    /// let _ = ui.interact(1, 0, dial, Sense::Adjust, true);
+    /// ui.accessible(1, 0, Node::new(Role::Slider));
+    /// # }
+    /// ```
     pub fn accessible(&mut self, id: Id, part: u16, mut node: Node) {
         if let Some(bridge) = &mut self.state.accessibility
             && let Some(entry) = bridge.entries.get_mut(&Key::new(id, part))
@@ -921,6 +963,18 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Takes the actions queued for this part since the last call.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::Ui;
+    /// # use aurea::ui::accessibility::Action;
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// for request in ui.accessibility_actions(1, 0) {
+    ///     if request.action == Action::Click {
+    ///         println!("a screen reader pressed it");
+    ///     }
+    /// }
+    /// # }
+    /// ```
     pub fn accessibility_actions(&mut self, id: Id, part: u16) -> Vec<AccessibleAction> {
         let Some(bridge) = &mut self.state.accessibility else {
             return Vec::new();

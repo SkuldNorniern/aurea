@@ -58,6 +58,18 @@ impl AnimationState {
 }
 
 /// A native progress bar, determinate or animated.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::ProgressBar;
+///
+/// let mut upload = ProgressBar::with_value(0.25)?;
+/// upload.set_value(0.8)?;
+/// let busy = ProgressBar::with_indeterminate(true)?;
+/// # let _ = busy;
+/// # Ok(())
+/// # }
+/// ```
 pub struct ProgressBar {
     handle: NativeElement,
     animation_state: Arc<Mutex<AnimationState>>,

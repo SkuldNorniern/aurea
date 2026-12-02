@@ -36,6 +36,19 @@ pub struct AccessibleAction {
 
 /// The tree the ui built in its last frame, as plain data. Empty without the `accessibility`
 /// feature, before the first frame, and unless snapshots are on or a screen reader is active.
+///
+/// ```rust,no_run
+/// # use aurea::ui::UiState;
+/// # use aurea::ui::accessibility::Role;
+/// # fn f(state: &mut UiState<u8>) {
+/// state.set_accessibility_snapshots(true);
+/// // After a frame has drawn the controls:
+/// let tree = state.accessibility_snapshot();
+/// if let Some(save) = tree.find(Role::Button, "Save") {
+///     println!("save is at {:?}", save.bounds());
+/// }
+/// # }
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AccessibilityTree {
     nodes: Vec<AccessibleNode>,

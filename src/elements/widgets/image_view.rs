@@ -19,6 +19,16 @@ pub enum ImageScaling {
 }
 
 /// An element that displays an image.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{ImageScaling, ImageView};
+///
+/// let mut logo = ImageView::with_path("assets/logo.png")?;
+/// logo.set_scaling(ImageScaling::AspectFit)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct ImageView {
     handle: NativeElement,
 }

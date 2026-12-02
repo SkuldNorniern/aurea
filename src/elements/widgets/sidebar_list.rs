@@ -11,6 +11,18 @@ use crate::{AureaError, AureaResult, ffi::*};
 use std::os::raw::c_void;
 
 /// A sidebar list of sections and indented items with a selection.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::SidebarList;
+///
+/// let mut sidebar = SidebarList::with_callback(|index| println!("row {index}"))?;
+/// sidebar.add_section("Library")?;
+/// sidebar.add_item("Recent", 1)?;
+/// sidebar.set_selected(1)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct SidebarList {
     handle: NativeElement,
     _id: u32,

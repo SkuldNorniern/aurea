@@ -160,6 +160,14 @@ impl Tokens {
     }
 
     /// The radius of `shape`. [`Shape::Full`] is infinity: drawing calls clamp it to a capsule.
+    ///
+    /// ```
+    /// use aurea::ui::{Shape, Tokens};
+    ///
+    /// let tokens = Tokens::new().with_shapes(2.0, 6.0, 12.0);
+    /// assert_eq!(tokens.shape(Shape::Medium), 6.0);
+    /// assert!(tokens.shape(Shape::Full).is_infinite());
+    /// ```
     pub const fn shape(&self, shape: Shape) -> f32 {
         match shape {
             Shape::Small => self.small,
@@ -175,6 +183,13 @@ impl Tokens {
     }
 
     /// The size of `role`'s text.
+    ///
+    /// ```
+    /// use aurea::ui::{TextRole, Tokens};
+    ///
+    /// let tokens = Tokens::new().with_text_size(TextRole::Body, 15.0);
+    /// assert_eq!(tokens.text_size(TextRole::Body), 15.0);
+    /// ```
     pub const fn text_size(&self, role: TextRole) -> f32 {
         self.text[role as usize]
     }

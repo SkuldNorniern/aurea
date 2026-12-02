@@ -39,6 +39,20 @@ use hit_grid::HitGrid;
 
 /// What identifies a widget from one frame to the next: usually an app enum, like `Hit::Save` or
 /// `Hit::Volume`.
+///
+/// ```
+/// use aurea::ui::WidgetId;
+///
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// enum Hit {
+///     Save,
+/// }
+///
+/// fn key<Id: WidgetId>(id: Id) -> Id {
+///     id
+/// }
+/// assert_eq!(key(Hit::Save), Hit::Save);
+/// ```
 pub trait WidgetId: Copy + Eq + Hash + Debug {}
 
 /// A widget id a shared part of a UI can build for itself, so a panel used by many apps needn't
@@ -206,6 +220,15 @@ enum Pointer {
 
 /// The fonts widgets draw with, made once per theme rather than per call: a [`Font`] owns its
 /// family name, so making one allocates.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{TextSize, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) {
+/// let fonts = ui.fonts();
+/// let heading = fonts.of(TextSize::Strong);
+/// # let _ = heading;
+/// # }
+/// ```
 #[derive(Clone, Debug)]
 pub struct Fonts {
     key: (String, u32, u32),
@@ -408,6 +431,13 @@ impl<Id: WidgetId> Default for UiState<Id> {
 impl<Id: WidgetId> UiState<Id> {
     /// Creates an empty state with nothing focused or hovered. Easing follows the system's
     /// reduced motion setting; see [`Self::set_reduced_motion`].
+    ///
+    /// ```
+    /// use aurea::ui::UiState;
+    ///
+    /// let state = UiState::<u8>::new();
+    /// assert!(!state.has_focus());
+    /// ```
     pub fn new() -> Self {
         // tests ease the same on every machine
         let follow = !cfg!(test);
@@ -1580,6 +1610,18 @@ impl<Id: WidgetId> UiState<Id> {
 /// How the input meets a widget this frame, from [`Ui::interact`].
 ///
 /// [`Ui::interact`]: super::Ui::interact
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Sense, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let rect = aurea::Rect::new(20.0, 20.0, 80.0, 40.0);
+/// let input = ui.interact(1, 0, rect, Sense::Click, true);
+/// if input.hovered && input.clicked {
+///     println!("clicked under the pointer");
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Interaction {
     /// The pointer is over it.

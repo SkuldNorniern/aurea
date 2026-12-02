@@ -9,6 +9,20 @@ use crate::ui::state::WidgetId;
 use super::Component;
 
 /// Light and dark squares under a see-through colour.
+///
+/// ```rust,no_run
+/// # use aurea::ui::paint::{Checker, Component};
+/// # use aurea::ui::Ui;
+/// # use aurea::render::Color;
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let checker = Checker {
+///     light: Color::rgb(40, 40, 40),
+///     dark: Color::rgb(30, 30, 30),
+///     cell: 8.0,
+/// };
+/// checker.paint(ui, aurea::Rect::new(0.0, 0.0, 128.0, 64.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Checker {
     /// Light square colour.
@@ -56,6 +70,15 @@ impl Component for Checker {
 }
 
 /// Every saturation (left to right) and value (top to bottom) of one hue.
+///
+/// ```rust,no_run
+/// # use aurea::ui::paint::{Component, SvField};
+/// # use aurea::ui::Ui;
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let field = SvField { hue: 210.0 };
+/// field.paint(ui, aurea::Rect::new(0.0, 0.0, 200.0, 200.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SvField {
     /// In degrees.
@@ -79,6 +102,15 @@ impl Component for SvField {
 }
 
 /// Hues all the way round, red at both ends.
+///
+/// ```rust,no_run
+/// # use aurea::ui::paint::{Component, HueStrip};
+/// # use aurea::ui::Ui;
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let strip = HueStrip { vertical: true };
+/// strip.paint(ui, aurea::Rect::new(0.0, 0.0, 16.0, 200.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HueStrip {
     /// Hue runs top to bottom, else left to right.
@@ -94,6 +126,20 @@ impl Component for HueStrip {
 }
 
 /// `color` from clear to opaque over a checkerboard.
+///
+/// ```rust,no_run
+/// # use aurea::render::Color;
+/// # use aurea::ui::paint::{AlphaStrip, Checker, Component};
+/// # use aurea::ui::Ui;
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let strip = AlphaStrip {
+///     color: Color::rgb(56, 92, 230),
+///     checker: Checker::new(),
+///     vertical: false,
+/// };
+/// strip.paint(ui, aurea::Rect::new(0.0, 0.0, 200.0, 16.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AlphaStrip {
     /// The colour to fade.
@@ -118,6 +164,18 @@ impl Component for AlphaStrip {
 }
 
 /// A ring round the picked spot, light inside a dark edge so it shows on any colour.
+///
+/// ```rust,no_run
+/// # use aurea::ui::paint::{Component, PickRing};
+/// # use aurea::ui::Ui;
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let ring = PickRing {
+///     at: aurea::Point::new(60.0, 40.0),
+///     radius: 6.0,
+/// };
+/// ring.paint(ui, aurea::Rect::new(0.0, 0.0, 120.0, 80.0))
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PickRing {
     /// Centre of the ring.

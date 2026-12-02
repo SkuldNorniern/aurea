@@ -79,6 +79,18 @@ impl NativeElement {
 
 impl Stack {
     /// Add a spacer that expands with the given weight.
+    ///
+    /// ```rust,no_run
+    /// # fn f() -> aurea::AureaResult<()> {
+    /// use aurea::Button;
+    /// use aurea::elements::{Container, Orientation, Stack};
+    ///
+    /// let mut row = Stack::new(Orientation::Horizontal)?;
+    /// row.add_spacer(1.0)?;
+    /// row.add_weighted(Button::new("OK")?, 0.0)?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn add_spacer(&mut self, weight: f32) -> AureaResult<()> {
         self.add_weighted(Spacer::new()?, weight)
     }

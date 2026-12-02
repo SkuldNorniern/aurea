@@ -9,6 +9,17 @@ use crate::{AureaError, AureaResult, ffi::*};
 use std::{ffi::CString, os::raw::c_void};
 
 /// A push button that runs a callback when clicked.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{Container, Orientation, Stack};
+/// use aurea::Button;
+///
+/// let mut row = Stack::new(Orientation::Horizontal)?;
+/// row.add(Button::with_callback("Save", || println!("saved"))?)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Button {
     handle: NativeElement,
     _title: CString,

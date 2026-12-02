@@ -10,6 +10,17 @@ use std::os::raw::c_void;
 
 /// A number the user types or steps with arrows. On iOS it is a stepper with no text, so show the
 /// value beside it; Android has none, and creating one is an error there.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::SpinBox;
+///
+/// let mut size = SpinBox::new(0.0, 100.0, 2.5)?;
+/// size.set_value(42.5)?;
+/// size.on_change(|value| println!("size {value}"))?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct SpinBox {
     handle: NativeElement,
     change: Option<CallbackWatch>,

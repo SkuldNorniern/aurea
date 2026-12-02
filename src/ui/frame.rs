@@ -39,6 +39,17 @@ pub enum Align {
 }
 
 /// What the input did to a widget this frame.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Button, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let save = Button::new("Save").show(ui, 1, aurea::Rect::new(20.0, 20.0, 96.0, 30.0))?;
+/// if save.clicked {
+///     println!("saving");
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Response {
     /// Where the widget was drawn.
@@ -217,6 +228,19 @@ impl<Id: WidgetId> Drop for Ui<'_, Id> {
 impl<Id: WidgetId> Ui<'_, Id> {
     /// Puts part `part` of widget `id` on this frame's hit list at `rect`, and says how the input
     /// meets it. Where rects overlap, the one registered last gets the pointer.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+    /// let rect = aurea::Rect::new(20.0, 20.0, 80.0, 40.0);
+    /// let input = ui.interact(1, 0, rect, Sense::Click, true);
+    /// if input.clicked {
+    ///     println!("clicked");
+    /// }
+    /// let color = ui.theme.palette.raised;
+    /// ui.fill(rect, color)
+    /// # }
+    /// ```
     pub fn interact(
         &mut self,
         id: Id,
@@ -260,6 +284,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Hover, press and focus for `input` on that part, eased.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+    /// let rect = aurea::Rect::new(20.0, 20.0, 80.0, 40.0);
+    /// let input = ui.interact(1, 0, rect, Sense::Click, true);
+    /// let state = ui.eased(1, 0, input);
+    /// let (raised, hover) = (ui.theme.palette.raised, ui.theme.palette.hover);
+    /// ui.fill(rect, raised.mix(hover, state.hover))
+    /// # }
+    /// ```
     pub fn eased(&mut self, id: Id, part: u16, input: Interaction) -> Eased {
         let key = Key::new(id, part);
         let m = self.theme.motion;
@@ -351,6 +386,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Press position of `id` and `part`, if inside `rect`.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let rect = aurea::Rect::new(20.0, 20.0, 80.0, 40.0);
+    /// let _ = ui.interact(1, 0, rect, Sense::Click, true);
+    /// if let Some(at) = ui.pressed_in(1, 0, rect) {
+    ///     println!("pressed at {}, {}", at.x, at.y);
+    /// }
+    /// # }
+    /// ```
     pub fn pressed_in(&self, id: Id, part: u16, rect: Rect) -> Option<Point> {
         self.press(id, part)
             .map(|press| press.at)
@@ -380,6 +426,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// Draws `args` as [`Self::text`] does, formatted into a buffer kept between frames, so a
     /// number's readout needs no `String` of its own.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Align, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+    /// let font = ui.theme.font(11.0);
+    /// let dim = ui.theme.palette.dim;
+    /// let level = 42.5_f32;
+    /// let at = aurea::Rect::new(0.0, 0.0, 80.0, 20.0);
+    /// ui.text_fmt(format_args!("{level:.1}%"), at, &font, dim, Align::End)
+    /// # }
+    /// ```
     pub fn text_fmt(
         &mut self,
         args: fmt::Arguments<'_>,
@@ -422,6 +479,15 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// `rect` grown by the reach the last pointer needs beyond a mouse, for the rect handed to
     /// [`Self::interact`] of a small handle: most for a finger, a little for a pen.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let handle = aurea::Rect::new(100.0, 20.0, 6.0, 40.0);
+    /// let hit = ui.reach(handle);
+    /// let _ = ui.interact(1, 0, hit, Sense::Adjust, true);
+    /// # }
+    /// ```
     pub fn reach(&self, rect: Rect) -> Rect {
         let by = match self.pointer_kind() {
             PointerKind::Touch => FINGER_REACH,
@@ -435,6 +501,20 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// What was typed since the last frame for the widget that has the keyboard, in order: keys,
     /// text, and what an input method is still composing. A widget gets text and composing text
     /// when it senses [`Sense::Text`] or [`Sense::Typing`].
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Sense, TypedInput, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let rect = aurea::Rect::new(20.0, 20.0, 200.0, 30.0);
+    /// let _ = ui.interact(1, 0, rect, Sense::Text, true);
+    /// let mut typed = String::new();
+    /// for input in ui.typed() {
+    ///     if let TypedInput::Text(text) = input {
+    ///         typed.push_str(text);
+    ///     }
+    /// }
+    /// # }
+    /// ```
     pub fn typed(&self) -> impl Iterator<Item = TypedInput<'_>> + '_ {
         self.state
             .typed
@@ -703,6 +783,15 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Sets the design tokens from now on; they stay until set again.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Shape, Tokens, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// ui.set_tokens(Tokens::new().with_shapes(2.0, 6.0, 12.0));
+    /// let medium = ui.tokens().shape(Shape::Medium);
+    /// assert_eq!(medium, 6.0);
+    /// # }
+    /// ```
     pub fn set_tokens(&mut self, tokens: Tokens) {
         self.state.set_tokens(tokens);
     }
@@ -751,6 +840,15 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// The width `text` takes in `font`: the widest line's, with line breaks honoured.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::Ui;
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let font = ui.theme.font(13.0);
+    /// let width = ui.text_width("Save", &font);
+    /// println!("{width}");
+    /// # }
+    /// ```
     pub fn text_width(&mut self, text: &str, font: &Font) -> f32 {
         self.measure(text, font).width
     }

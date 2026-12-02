@@ -15,6 +15,22 @@ pub enum Orientation {
 }
 
 /// A native container that arranges children in a row or column.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{Container, Orientation, Stack};
+/// use aurea::{Button, Label, Window};
+///
+/// let mut window = Window::new("Form", 320, 200)?;
+/// let mut column = Stack::new(Orientation::Vertical)?;
+/// column.set_padding(12)?;
+/// column.set_spacing(8)?;
+/// column.add(Label::new("Name")?)?;
+/// column.add(Button::new("Done")?)?;
+/// window.set_content(column)?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct Stack {
     handle: NativeElement,
     _orientation: Orientation,
@@ -81,6 +97,18 @@ impl Element for Stack {
 
 impl Stack {
     /// Add multiple elements with the same layout weight.
+    ///
+    /// ```rust,no_run
+    /// # fn f() -> aurea::AureaResult<()> {
+    /// use aurea::elements::{Orientation, Stack};
+    /// use aurea::Label;
+    ///
+    /// let mut column = Stack::new(Orientation::Vertical)?;
+    /// let labels = ["One", "Two", "Three"].map(|t| Label::new(t));
+    /// column.add_many(labels.into_iter().collect::<Result<Vec<_>, _>>()?, 1.0)?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn add_many<E, I>(&mut self, elements: I, weight: f32) -> AureaResult<()>
     where
         E: Element + 'static,

@@ -3,6 +3,13 @@
 use crate::render::{Color, Font, FontWeight};
 
 /// The colours widgets are drawn in.
+///
+/// ```
+/// use aurea::ui::Palette;
+///
+/// let palette = Palette::dark();
+/// assert_ne!(palette.background, Palette::light().background);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     /// Behind everything.
@@ -83,6 +90,13 @@ impl Default for Sizes {
 }
 
 /// Everything a widget needs to know to draw itself.
+///
+/// ```
+/// use aurea::ui::{Palette, Theme};
+///
+/// let theme = Theme::new(Palette::light());
+/// let body = theme.font(theme.text_size);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     /// Colours.
@@ -196,6 +210,13 @@ impl Theme {
     }
 
     /// Sizes for fingers: 44 point controls and more room.
+    ///
+    /// ```
+    /// use aurea::ui::Theme;
+    ///
+    /// let theme = Theme::light().touch();
+    /// assert!(theme.control_height >= 44.0);
+    /// ```
     pub fn touch(mut self) -> Self {
         self.control_height = self.control_height.max(44.0);
         self.sizes = Sizes {
@@ -221,6 +242,16 @@ impl Theme {
     }
 
     /// This theme with `accent` as its accent, the focus ring and the selection following it.
+    ///
+    /// ```
+    /// use aurea::render::Color;
+    /// use aurea::ui::Theme;
+    ///
+    /// let accent = Color::rgb(200, 80, 160);
+    /// let theme = Theme::dark().with_accent(accent, Color::rgb(0, 0, 0));
+    /// assert_eq!(theme.palette.accent, accent);
+    /// assert_eq!(theme.palette.focus.with_alpha(255), accent);
+    /// ```
     pub fn with_accent(mut self, accent: Color, on_accent: Color) -> Self {
         self.palette.accent = accent;
         self.palette.on_accent = on_accent;
@@ -235,6 +266,13 @@ impl Theme {
     }
 
     /// The theme's font at `size`.
+    ///
+    /// ```
+    /// use aurea::ui::Theme;
+    ///
+    /// let font = Theme::dark().font(16.0);
+    /// assert_eq!(font.size, 16.0);
+    /// ```
     pub fn font(&self, size: f32) -> Font {
         Font::new(self.family(), size)
     }
