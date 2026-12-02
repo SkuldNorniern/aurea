@@ -23,6 +23,15 @@ pub struct FastHasher {
 impl FastHasher {
     /// [`Hasher::finish`] with the bits mixed, so every input bit can reach the low bits. Use it
     /// when the value picks a slot by its low bits.
+    ///
+    /// ```
+    /// use aurea_foundation::FastHasher;
+    /// use std::hash::Hasher;
+    ///
+    /// let mut hasher = FastHasher::default();
+    /// hasher.write_u32(7);
+    /// assert_ne!(hasher.finish_mixed(), hasher.finish());
+    /// ```
     #[inline]
     pub fn finish_mixed(&self) -> u64 {
         let x = (self.hash ^ (self.hash >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

@@ -24,6 +24,15 @@ pub enum Platform {
 
 /// A desktop operating system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// ```
+/// use aurea_foundation::{DesktopPlatform, Platform};
+///
+/// let windows = Platform::Desktop(DesktopPlatform::Windows);
+/// assert_eq!(windows.as_desktop(), Some(DesktopPlatform::Windows));
+/// assert_eq!(windows.as_mobile(), None);
+/// assert_eq!(DesktopPlatform::MacOS.name(), "macOS");
+/// ```
 pub enum DesktopPlatform {
     /// macOS.
     MacOS,
@@ -35,6 +44,15 @@ pub enum DesktopPlatform {
 
 /// A mobile operating system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// ```
+/// use aurea_foundation::{MobilePlatform, Platform};
+///
+/// let phone = Platform::Mobile(MobilePlatform::Android);
+/// assert!(phone.is_mobile());
+/// assert_eq!(phone.as_mobile(), Some(MobilePlatform::Android));
+/// assert_eq!(MobilePlatform::IOS.name(), "iOS");
+/// ```
 pub enum MobilePlatform {
     /// iOS.
     IOS,

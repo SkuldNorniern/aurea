@@ -63,6 +63,17 @@ pub enum AureaError {
 }
 
 /// Result type for GUI operations, with [`AureaError`] as the error.
+///
+/// ```
+/// use aurea_foundation::{AureaError, AureaResult};
+///
+/// fn find_window(open: bool) -> AureaResult<u32> {
+///     if open { Ok(1) } else { Err(AureaError::ElementDestroyed) }
+/// }
+///
+/// assert_eq!(find_window(true).ok(), Some(1));
+/// assert!(find_window(false).is_err());
+/// ```
 pub type AureaResult<T> = StdResult<T, AureaError>;
 
 impl AureaError {

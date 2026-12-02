@@ -18,6 +18,14 @@ pub enum Support {
 
 impl Support {
     /// Whether an application can use it.
+    ///
+    /// ```
+    /// use aurea_foundation::Support;
+    ///
+    /// assert!(Support::Supported.is_usable());
+    /// assert!(Support::Experimental.is_usable());
+    /// assert!(!Support::Unimplemented.is_usable());
+    /// ```
     pub fn is_usable(self) -> bool {
         matches!(self, Self::Supported | Self::Experimental)
     }
@@ -25,6 +33,15 @@ impl Support {
 
 /// A feature that a platform may or may not have. Ask [`CapabilityChecker`] whether Aurea can use
 /// it.
+///
+/// ```
+/// use aurea_foundation::{Capability, DesktopPlatform, Platform, Support};
+///
+/// let linux = Platform::Desktop(DesktopPlatform::Linux);
+/// assert!(!Capability::Metal.is_available_on(linux));
+/// assert_eq!(Capability::SystemTray.support_on(linux), Support::Unimplemented);
+/// assert_eq!(Capability::MenuBar.description(), "Menu Bar");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Capability {
     /// Multiple windows.
@@ -333,6 +350,13 @@ impl CapabilityChecker {
 
     /// Whether `capability` is a GPU rendering backend. The support answers do not check what was
     /// compiled in.
+    ///
+    /// ```
+    /// use aurea_foundation::{Capability, CapabilityChecker};
+    ///
+    /// assert!(CapabilityChecker::is_gpu(Capability::Vulkan));
+    /// assert!(!CapabilityChecker::is_gpu(Capability::MenuBar));
+    /// ```
     pub fn is_gpu(capability: Capability) -> bool {
         matches!(
             capability,
@@ -356,6 +380,15 @@ impl CapabilityChecker {
     }
 
     /// The capabilities the platform offers that Aurea has not implemented.
+    ///
+    /// ```
+    /// use aurea_foundation::{Capability, CapabilityChecker, DesktopPlatform, Platform};
+    ///
+    /// let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::Linux));
+    /// let missing = checker.unimplemented_capabilities();
+    /// assert!(missing.contains(&Capability::SystemTray));
+    /// assert!(!missing.contains(&Capability::MenuBar));
+    /// ```
     pub fn unimplemented_capabilities(&self) -> Vec<Capability> {
         ALL.iter()
             .copied()

@@ -349,6 +349,15 @@ impl ScrollEvent {
     }
 
     /// The fingers lifted and the system keeps it going: controls that set a value skip this.
+    ///
+    /// ```
+    /// use aurea_foundation::{Modifiers, ScrollEvent, ScrollPhase};
+    ///
+    /// let mut scroll = ScrollEvent::wheel(0.0, -1.0, 16.0, Modifiers::new());
+    /// assert!(!scroll.is_momentum());
+    /// scroll.phase = ScrollPhase::Momentum;
+    /// assert!(scroll.is_momentum());
+    /// ```
     pub fn is_momentum(&self) -> bool {
         matches!(
             self.phase,
@@ -404,6 +413,14 @@ pub enum Occlusion {
 
 impl Occlusion {
     /// The level the platform layer hands over: 0 visible, 1 partly covered, 2 covered.
+    ///
+    /// ```
+    /// use aurea_foundation::Occlusion;
+    ///
+    /// assert_eq!(Occlusion::from_raw(0), Occlusion::Visible);
+    /// assert_eq!(Occlusion::from_raw(1), Occlusion::PartlyCovered);
+    /// assert_eq!(Occlusion::from_raw(2), Occlusion::Covered);
+    /// ```
     pub fn from_raw(level: i32) -> Self {
         match level {
             1 => Self::PartlyCovered,
@@ -417,6 +434,15 @@ impl WindowEvent {
     /// Actual pen readings carried by this event, for code accepting both single
     /// readings and batches. Returns an empty slice for other events, including
     /// predictions, which must be handled separately.
+    ///
+    /// ```
+    /// use aurea_foundation::{PenPhase, PenSample, WindowEvent};
+    ///
+    /// let reading = PenSample { phase: PenPhase::Down, ..PenSample::default() };
+    /// assert_eq!(WindowEvent::Pen(reading).pen_samples().len(), 1);
+    /// assert_eq!(WindowEvent::PenBatch(vec![reading; 3]).pen_samples().len(), 3);
+    /// assert!(WindowEvent::Focused.pen_samples().is_empty());
+    /// ```
     pub fn pen_samples(&self) -> &[PenSample] {
         match self {
             Self::Pen(sample) => slice::from_ref(sample),
@@ -491,6 +517,13 @@ pub enum PenTapAction {
 
 impl PenTapAction {
     /// The number the platform layer hands over for this action.
+    ///
+    /// ```
+    /// use aurea_foundation::PenTapAction;
+    ///
+    /// assert_eq!(PenTapAction::from_raw(0), PenTapAction::Ignore);
+    /// assert_eq!(PenTapAction::from_raw(3), PenTapAction::ShowPalette);
+    /// ```
     pub fn from_raw(action: u32) -> Self {
         match action {
             0 => Self::Ignore,
@@ -514,6 +547,13 @@ pub enum PenTool {
 
 impl PenPhase {
     /// The number the platform layer hands over for this phase.
+    ///
+    /// ```
+    /// use aurea_foundation::PenPhase;
+    ///
+    /// assert_eq!(PenPhase::from_raw(1), PenPhase::Down);
+    /// assert_eq!(PenPhase::from_raw(0), PenPhase::Hover);
+    /// ```
     pub fn from_raw(phase: u32) -> Self {
         match phase {
             1 => Self::Down,
@@ -525,6 +565,14 @@ impl PenPhase {
     }
 
     /// Whether the pen touches the surface.
+    ///
+    /// ```
+    /// use aurea_foundation::PenPhase;
+    ///
+    /// assert!(PenPhase::Move.touching());
+    /// assert!(!PenPhase::Hover.touching());
+    /// assert!(!PenPhase::Up.touching());
+    /// ```
     pub fn touching(self) -> bool {
         matches!(self, Self::Down | Self::Move)
     }
@@ -558,6 +606,14 @@ pub enum PointerKind {
 
 impl PointerKind {
     /// Reads the kind from a native mouse event's modifier bits, where it rides above the keys.
+    ///
+    /// ```
+    /// use aurea_foundation::PointerKind;
+    ///
+    /// assert_eq!(PointerKind::from_bits(0), PointerKind::Mouse);
+    /// assert_eq!(PointerKind::from_bits(0x2_0000), PointerKind::Touch);
+    /// assert_eq!(PointerKind::from_bits(0x1_0000), PointerKind::Pen);
+    /// ```
     pub fn from_bits(bits: u32) -> Self {
         if bits & 0x1_0000 != 0 {
             Self::Pen
@@ -571,6 +627,13 @@ impl PointerKind {
 
 impl MouseButton {
     /// Reads a button from its raw number.
+    ///
+    /// ```
+    /// use aurea_foundation::MouseButton;
+    ///
+    /// assert_eq!(MouseButton::from_raw(1), MouseButton::Right);
+    /// assert_eq!(MouseButton::from_raw(4), MouseButton::Other(4));
+    /// ```
     pub fn from_raw(button: u8) -> Self {
         match button {
             0 => Self::Left,
@@ -583,6 +646,13 @@ impl MouseButton {
 
 impl MouseButton {
     /// The number [`MouseButton::from_raw`] reads this button from.
+    ///
+    /// ```
+    /// use aurea_foundation::MouseButton;
+    ///
+    /// assert_eq!(MouseButton::Middle.to_raw(), 2);
+    /// assert_eq!(MouseButton::from_raw(MouseButton::Other(9).to_raw()), MouseButton::Other(9));
+    /// ```
     pub fn to_raw(self) -> u8 {
         match self {
             Self::Left => 0,
@@ -665,6 +735,18 @@ impl Modifiers {
 
     /// Whether the platform's shortcut key is held: Command on macOS and iOS, where it arrives as
     /// [`Modifiers::meta`], and Ctrl elsewhere.
+    ///
+    /// ```
+    /// use aurea_foundation::Modifiers;
+    ///
+    /// let ctrl = Modifiers { ctrl: true, ..Modifiers::new() };
+    /// let meta = Modifiers { meta: true, ..Modifiers::new() };
+    /// if cfg!(any(target_os = "macos", target_os = "ios")) {
+    ///     assert!(meta.command() && !ctrl.command());
+    /// } else {
+    ///     assert!(ctrl.command() && !meta.command());
+    /// }
+    /// ```
     pub fn command(&self) -> bool {
         if cfg!(any(target_os = "macos", target_os = "ios")) {
             self.meta
