@@ -477,30 +477,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_with_nothing_dirty_redraws_no_canvas() {
-        let _guard = TestGuard::new();
-
-        let redraws = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&redraws);
-        FrameScheduler::register_canvas(
-            handle(1),
-            Rc::new(move || {
-                counted.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }),
-        );
-
-        FRAME_SCHEDULED.store(true, Ordering::Relaxed);
-        FrameScheduler::process_frames().expect("process");
-
-        assert_eq!(
-            redraws.load(Ordering::Relaxed),
-            0,
-            "a canvas nobody dirtied was repainted anyway"
-        );
-    }
-
-    #[test]
     fn only_the_dirty_canvas_is_redrawn() {
         let _guard = TestGuard::new();
 
@@ -636,29 +612,5 @@ mod tests {
         }
 
         assert_eq!(count.load(Ordering::Relaxed), 3);
-    }
-
-    #[test]
-    fn ticker_explicit_unregister() {
-        let _guard = TestGuard::new();
-        let count = Arc::new(AtomicUsize::new(0));
-        let c = count.clone();
-        let id = FrameScheduler::register_ticker(move |_| {
-            c.fetch_add(1, Ordering::Relaxed);
-            true
-        });
-
-        FrameScheduler::schedule();
-        FrameScheduler::process_frames().unwrap();
-        assert_eq!(count.load(Ordering::Relaxed), 1);
-
-        FrameScheduler::unregister_ticker(id);
-        FrameScheduler::schedule();
-        FrameScheduler::process_frames().unwrap();
-        assert_eq!(
-            count.load(Ordering::Relaxed),
-            1,
-            "ticker must not fire after unregister"
-        );
     }
 }

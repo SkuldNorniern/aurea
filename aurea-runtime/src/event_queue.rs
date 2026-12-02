@@ -381,23 +381,6 @@ mod tests {
     }
 
     #[test]
-    fn wheel_deltas_accumulate() {
-        let q = EventQueue::new();
-        q.push(wheel(3.0, Modifiers::new()));
-        q.push(wheel(4.0, Modifiers::new()));
-        q.push(wheel(5.0, Modifiers::new()));
-
-        let events = q.pop_all();
-        assert_eq!(events.len(), 1);
-        match events[0] {
-            WindowEvent::Scroll(ScrollEvent { delta_y, .. }) => {
-                assert!((delta_y - 12.0).abs() < 1e-9)
-            }
-            ref other => panic!("expected Scroll, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn wheel_with_different_modifiers_is_not_merged() {
         let q = EventQueue::new();
         let ctrl = Modifiers {

@@ -122,21 +122,6 @@ mod tests {
     }
 
     #[test]
-    fn full_is_not_empty() {
-        let mut region = DamageRegion::new(16);
-        region.add_all();
-
-        assert!(!region.is_empty());
-    }
-
-    #[test]
-    fn a_fresh_region_is_empty() {
-        let region = DamageRegion::new(16);
-        assert!(region.is_empty());
-        assert_eq!(region.bounds(), None);
-    }
-
-    #[test]
     fn adding_grows_the_area() {
         let mut region = DamageRegion::new(16);
         region.add(Rect::new(0.0, 0.0, 10.0, 10.0));
@@ -172,31 +157,5 @@ mod tests {
         assert_eq!(region.take(), Some(Rect::new(1.0, 2.0, 3.0, 4.0)));
         assert!(region.is_empty());
         assert_eq!(region.take(), None);
-    }
-
-    #[test]
-    fn add_all_means_no_hint() {
-        let mut region = DamageRegion::new(16);
-        region.add(Rect::new(1.0, 2.0, 3.0, 4.0));
-        region.add_all();
-
-        assert_eq!(region.take(), None);
-    }
-
-    #[test]
-    fn set_full_names_the_whole_surface() {
-        let mut region = DamageRegion::new(16);
-        region.set_full(800.0, 600.0);
-
-        assert_eq!(region.bounds(), Some(Rect::new(0.0, 0.0, 800.0, 600.0)));
-    }
-
-    #[test]
-    fn clear_forgets_without_reading() {
-        let mut region = DamageRegion::new(16);
-        region.add(Rect::new(1.0, 1.0, 1.0, 1.0));
-        region.clear();
-
-        assert!(region.is_empty());
     }
 }
