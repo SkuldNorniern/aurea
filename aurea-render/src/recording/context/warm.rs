@@ -33,7 +33,7 @@ mod tests {
     #[test]
     fn warming_fills_the_glyph_cache_off_the_ui_thread() {
         let font = Font::new("", 19.0);
-        warm_text(&font, "warm ?쒓?", &[1.0, 2.0])
+        warm_text(&font, "warm 한글", &[1.0, 2.0])
             .join()
             .expect("warm");
         let again = TEXT_RENDERER.render_text_directed("w", FontRef::with_size(&font, 38.0), None);
