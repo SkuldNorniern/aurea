@@ -3,6 +3,17 @@
 use crate::font::Font;
 
 /// Upright, italic or oblique.
+///
+/// ```
+/// use aurea_font::{Font, Style};
+///
+/// fn is_slanted(font: &Font) -> bool {
+///     match font.attributes().style {
+///         Style::Normal => false,
+///         Style::Italic | Style::Oblique => true,
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     /// Upright.

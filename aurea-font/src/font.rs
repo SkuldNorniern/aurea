@@ -116,6 +116,14 @@ impl<'a> Font<'a> {
 
     /// The raw bytes of table `tag`, when the face has it and it lies inside the file. Use the
     /// typed methods for the tables they read.
+    ///
+    /// ```
+    /// use aurea_font::Font;
+    ///
+    /// fn head_len(font: &Font) -> Option<usize> {
+    ///     font.table(*b"head").map(|head| head.len())
+    /// }
+    /// ```
     pub fn table(&self, tag: Tag) -> Option<Data<'a>> {
         self.located(tag).map(|(_, data)| data)
     }

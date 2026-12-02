@@ -35,6 +35,14 @@ impl fmt::Display for WoffError {
 impl error::Error for WoffError {}
 
 /// Whether `bytes` start with the WOFF 1.0 signature `wOFF`. WOFF 2 does not match.
+///
+/// ```
+/// use aurea_font::woff::is_woff;
+///
+/// assert!(is_woff(b"wOFF\x00\x01\x00\x00"));
+/// assert!(!is_woff(b"wOF2\x00\x01\x00\x00"));
+/// assert!(!is_woff(&[0x00, 0x01, 0x00, 0x00]));
+/// ```
 pub fn is_woff(bytes: &[u8]) -> bool {
     bytes.starts_with(b"wOFF")
 }

@@ -140,6 +140,25 @@ impl<'a> Font<'a> {
     }
 
     /// Draws `glyph` at `size` pixels per em into `pen`, unhinted; see [`Outlines::draw`].
+    ///
+    /// ```
+    /// use aurea_font::{Font, Pen};
+    ///
+    /// #[derive(Default)]
+    /// struct Contours(usize);
+    /// impl Pen for Contours {
+    ///     fn move_to(&mut self, _: f32, _: f32) { self.0 += 1 }
+    ///     fn line_to(&mut self, _: f32, _: f32) {}
+    ///     fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+    ///     fn cubic_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+    ///     fn close(&mut self) {}
+    /// }
+    ///
+    /// fn contours(font: &Font, glyph: u16) -> usize {
+    ///     let mut pen = Contours::default();
+    ///     font.draw(glyph, 16.0, &mut pen).map_or(0, |()| pen.0)
+    /// }
+    /// ```
     pub fn draw(&self, glyph: u16, size: f32, pen: &mut impl Pen) -> Result<(), OutlineError> {
         self.outlines()
             .ok_or(OutlineError::NoOutlines)?
