@@ -53,8 +53,8 @@ pub struct Identity {
     pub version: &'static str,
 }
 
-/// Says the work asked for by [`crate::WindowEvent::Suspending`] is done, so an iOS app needn't use
-/// up its time. Nothing to do elsewhere.
+/// Tells the system the work for [`crate::WindowEvent::Suspending`] is done, so an iOS app does not
+/// use up its background time. Does nothing elsewhere.
 pub fn suspend_done() {
     #[cfg(target_os = "ios")]
     ios::end_background();

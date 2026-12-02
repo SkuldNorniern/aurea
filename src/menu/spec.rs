@@ -14,7 +14,7 @@ pub enum MenuRow<C> {
     Item {
         /// Its text.
         label: String,
-        /// What it runs, and what the [`Keymap`] gives its chord by.
+        /// What it runs. The [`Keymap`] gives it its chord.
         command: C,
         /// Whether it can run now.
         enabled: bool,
@@ -97,7 +97,7 @@ impl<C> MenuRow<C> {
         self
     }
 
-    /// Rows that open beside this one.
+    /// A row that opens `rows` as a submenu titled `title`.
     pub fn sub(title: impl Into<String>, rows: Vec<Self>) -> Self {
         Self::Sub {
             title: title.into(),

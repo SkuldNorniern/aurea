@@ -125,8 +125,9 @@ pub fn reveal_path(path: &Path) -> AureaResult<()> {
 ///
 /// # Errors
 ///
-/// [`AureaError::InvalidUrl`] for any other scheme, or a URL with spaces or control characters,
-/// and [`AureaError::ElementOperationFailed`] when nothing opens it.
+/// [`AureaError::InvalidUrl`] for any other scheme, or a URL with spaces or control characters.
+/// When nothing opens it: [`AureaError::PlatformError`] on the desktop and iOS, where the OS error
+/// is kept, and [`AureaError::ElementOperationFailed`] on Android.
 pub fn open_url(url: &str) -> AureaResult<()> {
     if !openable_url(url) {
         return Err(AureaError::InvalidUrl);
@@ -448,7 +449,8 @@ impl FileCache {
         ignore_missing(fs::remove_file(self.path(key)))
     }
 
-    /// Drops every file in the cache folder. The folder itself stays.
+    /// Drops every entry in the cache folder. Temp files being written stay, and so does the
+    /// folder.
     pub fn clear(&self) -> io::Result<()> {
         for (_, _, path) in self.files() {
             ignore_missing(fs::remove_file(path))?;

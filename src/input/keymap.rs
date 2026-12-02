@@ -285,7 +285,7 @@ pub struct Keymap<A> {
     bindings: Vec<(Chord, A)>,
 }
 
-/// The usual chords, so every app starts the same.
+// The usual chords, so every app starts the same.
 impl Chord {
     /// Select all.
     pub const SELECT_ALL: Self = Self::command(KeyCode::A);
@@ -368,7 +368,8 @@ impl<A> Keymap<A> {
         self.bindings.retain(|(c, _)| *c != chord);
     }
 
-    /// The action a key press asks for.
+    /// The action a key press asks for. With `typing` set, a focused text field has the keys it
+    /// edits with, so those give `None`.
     pub fn resolve(&self, event: &WindowEvent, typing: bool) -> Option<&A> {
         let chord = Chord::of(event)?;
         if typing && chord.edits_text() {

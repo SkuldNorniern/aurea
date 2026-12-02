@@ -82,7 +82,7 @@ impl Driver<'_> {
         damage: Option<Rect>,
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<()> {
-        // a draw from inside a draw finds the renderer taken; that is no reason to draw again
+        // a draw from inside a draw finds the renderer taken, and fails rather than drawing again
         let mut slot = self
             .renderer
             .try_borrow_mut()

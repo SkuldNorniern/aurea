@@ -12,7 +12,7 @@ impl HasWindowHandle for Window {
         let native =
             native_handle_from_window_ptr(self.handle()).ok_or(HandleError::Unavailable)?;
         let (window, _display) = raw_handles(&native)?;
-        // SAFETY: the raw handle was built from a native pointer that outlives
+        // SAFETY: the native pointer is valid for the life of `self`.
         unsafe { Ok(WindowHandle::borrow_raw(window)) }
     }
 }
@@ -22,7 +22,7 @@ impl HasDisplayHandle for Window {
         let native =
             native_handle_from_window_ptr(self.handle()).ok_or(HandleError::Unavailable)?;
         let (_window, display) = raw_handles(&native)?;
-        // SAFETY: the raw handle was built from a native pointer that outlives
+        // SAFETY: the native pointer is valid for the life of `self`.
         unsafe { Ok(DisplayHandle::borrow_raw(display)) }
     }
 }

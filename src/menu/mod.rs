@@ -421,7 +421,7 @@ impl MenuBar {
         })
     }
 
-    /// Return the underlying native handle.
+    /// The native handle.
     pub fn handle(&self) -> *mut c_void {
         self.handle
     }
@@ -640,7 +640,7 @@ impl SubMenu {
         Ok(())
     }
 
-    /// Return the underlying native handle.
+    /// The native handle.
     pub fn handle(&self) -> *mut c_void {
         self.handle
     }

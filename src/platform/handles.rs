@@ -253,7 +253,8 @@ impl NativeWindowHandle {
     }
 }
 
-// SAFETY: this is the one place in the crate that still asserts thread-safety
+// SAFETY: plain pointers, never dereferenced here. Whoever uses them off the UI thread, such as
+// a wgpu surface, follows the platform's own rules for that.
 unsafe impl Send for NativeWindowHandle {}
 unsafe impl Sync for NativeWindowHandle {}
 

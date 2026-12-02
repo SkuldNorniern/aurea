@@ -33,7 +33,8 @@ pub fn keyboard_height() -> f32 {
 static FOLLOWS: AtomicBool = AtomicBool::new(true);
 
 /// Whether the on-screen keyboard rises for a focused text field and falls when focus leaves, on
-/// iOS and Android: on by default. Off leaves it to the app's own `show_keyboard`.
+/// iOS and Android: on by default. Off leaves it to the app, which calls `ios::show_keyboard` or
+/// `android::show_keyboard` itself.
 pub fn set_keyboard_follows_focus(on: bool) {
     FOLLOWS.store(on, Ordering::Relaxed);
 }

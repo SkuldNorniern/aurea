@@ -29,7 +29,7 @@ use wgpu::{Instance, Surface, SurfaceTarget};
 impl HasWindowHandle for NativeWindowHandle {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let (window, _display) = raw_handles(self)?;
-        // SAFETY: the raw handle was built from a native pointer that outlives
+        // SAFETY: the native pointer is valid for the life of `self`.
         unsafe { Ok(WindowHandle::borrow_raw(window)) }
     }
 }
@@ -38,7 +38,7 @@ impl HasWindowHandle for NativeWindowHandle {
 impl HasDisplayHandle for NativeWindowHandle {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         let (_window, display) = raw_handles(self)?;
-        // SAFETY: the raw handle was built from a native pointer that outlives
+        // SAFETY: the native pointer is valid for the life of `self`.
         unsafe { Ok(DisplayHandle::borrow_raw(display)) }
     }
 }
@@ -46,7 +46,7 @@ impl HasDisplayHandle for NativeWindowHandle {
 /// Trait for Window to provide native handle implementation.
 #[cfg(feature = "wgpu")]
 pub trait WindowNativeHandle {
-    /// `None` when the platform will not give one up — a window that is not realised yet, or a
+    /// `None` when the platform will not give one up: a window that is not realised yet, or a
     /// display server this build cannot read a surface from.
     fn native_handle_impl(&self) -> Option<NativeWindowHandle>;
 }

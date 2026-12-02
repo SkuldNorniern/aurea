@@ -65,8 +65,8 @@ impl TrayIcon {
     }
 
     /// Sets the icon from tightly packed RGBA8 pixels, `width` by `height`. 16 to 32 pixels a side
-    /// suits most screens; both platforms scale others. Errors when the size is zero or `rgba` is
-    /// not `width * height * 4` bytes.
+    /// suits most screens. Errors when the size is zero or `rgba` is not `width * height * 4`
+    /// bytes.
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
         ui_thread::check("TrayIcon::set_icon_rgba");
         let expected = (width as usize)

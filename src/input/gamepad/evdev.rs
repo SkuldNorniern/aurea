@@ -31,7 +31,8 @@ const ABS_RZ: u16 = 0x05;
 const ABS_HAT0X: u16 = 0x10;
 const ABS_HAT0Y: u16 = 0x11;
 
-/// The axes read, in the order of `Device::abs`: sticks, triggers, then the d-pad hat.
+/// The axes read, in the order of `Device::abs`: left stick and trigger, right stick and trigger,
+/// then the d-pad hat.
 const ABS_SLOTS: [u16; 8] = [
     ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y,
 ];

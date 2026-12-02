@@ -24,10 +24,12 @@ pub(crate) fn status(operation: &'static str, code: c_int) -> AureaResult<()> {
     }
 }
 
+/// `title` as a C string. Errors when it holds a NUL byte.
 pub(crate) fn c_title(title: impl Into<Vec<u8>>) -> AureaResult<CString> {
     CString::new(title).map_err(|_| AureaError::InvalidTitle)
 }
 
+/// `text` as a C string. Errors when it holds a NUL byte.
 pub(crate) fn c_text(text: impl Into<Vec<u8>>) -> AureaResult<CString> {
     CString::new(text).map_err(|_| AureaError::InvalidText)
 }

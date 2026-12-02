@@ -346,6 +346,7 @@ pub extern "C" fn ng_invoke_raw_mouse_motion(window: *mut c_void, delta_x: f64, 
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
+/// The event time `age` seconds before now. Now, when `age` is outside `0..1`.
 pub(crate) fn event_time(age: f64) -> Duration {
     let now = Instant::now().saturating_duration_since(*EPOCH);
     if !(0.0..1.0).contains(&age) {

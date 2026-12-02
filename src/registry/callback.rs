@@ -14,7 +14,7 @@ impl IdAllocator {
     }
 
     pub fn next(&self) -> u32 {
-        // the counter wraps past 0 at the top; 0 is no id, so that value is taken again
+        // 0 is no id. When the counter wraps to it, it is taken again for the next one.
         loop {
             let id = self.0.fetch_add(1, Ordering::Relaxed);
             if id != 0 {

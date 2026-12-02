@@ -104,7 +104,7 @@ impl Canvas {
             Err(AureaError::ElementOperationFailed)
         }
     }
-    /// Get the native window handle for this canvas.
+    /// The canvas's native view, or null once the canvas is gone.
     pub fn native_handle(&self) -> *mut c_void {
         if self.ensure_live().is_err() {
             return null_mut();
@@ -112,7 +112,7 @@ impl Canvas {
         unsafe { ng_platform_canvas_get_native_handle(self.handle) }
     }
 
-    /// Get the parent window handle for this canvas.
+    /// The parent window's handle, or null once the canvas is gone.
     pub fn window_handle(&self) -> *mut c_void {
         if self.ensure_live().is_err() {
             return null_mut();
@@ -120,9 +120,9 @@ impl Canvas {
         unsafe { ng_platform_canvas_get_window(self.handle) }
     }
 
-    /// What the canvas's renderer draws itself, such as [`GpuFeatures::path_clips`], so an app can
-    /// pick a canvas up front; frames needing more go to the CPU unless the renderer was told to
-    /// leave it out. Everything before the canvas has a renderer.
+    /// The features the canvas's renderer draws itself, such as [`GpuFeatures::path_clips`]. A
+    /// frame needing more goes to the CPU unless the renderer's fallback leaves it out. All of
+    /// them before the renderer exists, or while it is borrowed.
     pub fn features(&self) -> GpuFeatures {
         self.renderer
             .try_borrow()
@@ -199,7 +199,7 @@ impl Canvas {
             .gpu_frame_timings()
     }
 
-    /// Get canvas dimensions.
+    /// Width and height of the canvas.
     pub fn size(&self) -> (u32, u32) {
         let st = self.state.borrow();
         (st.width, st.height)
@@ -410,7 +410,7 @@ impl Canvas {
         Some(f(frame.words(), frame.width, frame.height))
     }
 
-    /// Set the drawing callback (retained-mode style). It runs once on the next frame without a
+    /// Sets the drawing callback, retained-mode style. It runs once on the next frame without a
     /// request, so a canvas shown with a callback draws its first frame by itself; after that it
     /// runs when something asks for a redraw.
     pub fn set_draw_callback<F>(&self, callback: F) -> AureaResult<()>

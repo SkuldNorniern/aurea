@@ -430,7 +430,8 @@ impl Touches {
         }
     }
 
-    /// A finger that stayed still long enough becomes the mouse.
+    /// Moves on the fingers that have stayed still: after `HOLD` one becomes the mouse, and after
+    /// `LONG_PRESS` it is a long press.
     pub(crate) fn tick(&mut self, now: Instant) -> Vec<WindowEvent> {
         self.advance(now, press_on_hold())
     }

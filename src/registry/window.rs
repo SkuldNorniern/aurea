@@ -102,7 +102,8 @@ pub fn register_update_callback(handle: *mut c_void, callback: impl Fn(WindowId)
     });
 }
 
-/// Registers an event handler for a window.
+/// Registers an event handler for a window. Handlers run in the order added. One added during a
+/// dispatch first hears the next dispatch.
 pub fn register_event_callback(handle: *mut c_void, callback: EventCallback) {
     WINDOW_EVENT_CALLBACKS.with(|registry| {
         // Copy-on-write: a dispatch in flight keeps its snapshot and does not see this callback.

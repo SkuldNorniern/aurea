@@ -27,19 +27,20 @@ impl Log for SimpleLogger {
 
 static LOGGER: SimpleLogger = SimpleLogger;
 
-/// Initialize with explicit level.
+/// Logs to stderr at `level` and up. Errors when a logger is set already.
 pub fn init(level: LevelFilter) -> Result<(), SetLoggerError> {
     set_logger(&LOGGER)?;
     set_max_level(level);
     Ok(())
 }
 
-/// Initialize from `RUST_LOG` env var; falls back to `Warn`.
+/// Logs to stderr at the level `RUST_LOG` names, a bare level such as `debug`. Unset or unknown
+/// means `warn`; a target filter such as `aurea=debug` also reads as `warn`.
 pub fn init_from_env() -> Result<(), SetLoggerError> {
     init(parse_rust_log())
 }
 
-/// Initialize with default level (Info).
+/// Logs to stderr at info and up.
 pub fn init_default() -> Result<(), SetLoggerError> {
     init(LevelFilter::Info)
 }

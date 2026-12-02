@@ -54,7 +54,7 @@ pub(crate) fn check(operation: &str) {
     );
     debug_assert!(
         false,
-        "{operation} called off the UI thread — see aurea::platform::ui_thread"
+        "{operation} called off the UI thread, see aurea::platform::ui_thread"
     );
 }
 

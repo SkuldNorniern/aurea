@@ -28,7 +28,7 @@ pub struct WeakCanvas {
 }
 
 impl WeakCanvas {
-    /// The canvas, while any `Canvas` for it is still around.
+    /// The canvas, or `None` once every [`Canvas`] for it is dropped or the canvas is destroyed.
     pub fn upgrade(&self) -> Option<Canvas> {
         let cleanup = self.cleanup.upgrade()?;
         if !cleanup.live.load(Ordering::Acquire) {
