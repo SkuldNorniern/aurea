@@ -62,7 +62,7 @@ impl<'v> Swatches<'v> {
         }
     }
 
-    /// Sets the style.
+    /// Sets the style. Without one, [`SwatchStyle::new`] from the theme is used.
     #[must_use]
     pub fn style(mut self, style: SwatchStyle) -> Self {
         self.style = Some(style);

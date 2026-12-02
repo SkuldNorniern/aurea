@@ -21,10 +21,15 @@ use crate::ui::theme::Theme;
 use crate::window::CursorIcon;
 use std::mem;
 
+/// First widget id of the split bars. Each group's tab accent takes an id from here up too.
 const BAR_PART: u16 = 0x4000;
+/// First widget id of the tab close buttons.
 const CLOSE_PART: u16 = 0x8000;
+/// Press offset from a bar's middle, along its axis.
 const BAR_GRAB: Channel = Channel::Custom(0xD0C0);
+/// Diameter of the unsaved-changes dot.
 const DIRTY_DOT: f32 = 6.0;
+/// Space between a tab's icon and its title.
 const ICON_GAP: f32 = 4.0;
 
 /// Which tabs show their close button, when the dock has them.
@@ -40,7 +45,7 @@ pub enum CloseButtons {
 /// How a dock looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DockStyle {
-    /// How big a torn off tab starts.
+    /// Width and height of a panel torn off the dock.
     pub tear_size: (f32, f32),
     /// Behind the panels.
     pub background: Color,
@@ -278,13 +283,13 @@ impl<'d, P, T, C> DockView<'d, P, T, C> {
     }
 
     /// Lets a tab dragged off every group come away and float where it was dropped, at the
-    /// style's `tear_size`. See [`FloatingPanel`].
+    /// style's `tear_size`. Off by default. See [`FloatingPanel`].
     pub fn tear_off(mut self, on: bool) -> Self {
         self.tear_off = on;
         self
     }
 
-    /// Shows keyboard-accessible close controls.
+    /// Shows close buttons on tabs, as [`DockStyle::close_on`] says. Off by default.
     #[must_use]
     pub fn close_buttons(mut self, show: bool) -> Self {
         self.close_buttons = show;
@@ -647,7 +652,7 @@ fn bar_part<Id: WidgetId, P>(
         && let Some(at) = ui.pointer()
     {
         let off = ui.animated(id, part, BAR_GRAB).unwrap_or(0.0);
-        // Only setting it keeps it past this frame.
+        // Setting it again keeps it for the next frame.
         ui.set_animated(id, part, BAR_GRAB, off);
         let at = match bar.axis {
             DockAxis::Row => Point::new(at.x - off, at.y),
@@ -1072,7 +1077,6 @@ mod tests {
         );
         screen.button(2000.0, 2000.0, false);
     }
-
     #[test]
     fn a_tab_dragged_to_a_side_docks_there() {
         let mut rig = Screen::new();

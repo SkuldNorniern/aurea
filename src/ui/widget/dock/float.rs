@@ -13,9 +13,9 @@ use crate::window::CursorIcon;
 use super::Dock;
 use super::tree::DockSide;
 
+/// First widget id of a floating panel. Ids above it belong to floating panels.
 const FLOAT_PART: u16 = 0xC000;
-/// A title bar keeps this much of itself inside the dock, to be caught again.
-/// The parts of a floating panel: its body, title bar and close button.
+/// Widget ids per floating panel: body, title bar, close button.
 const PARTS: u16 = 3;
 
 /// A panel out of the tree, floating at `rect`.
@@ -42,6 +42,7 @@ impl<P: Copy + PartialEq> Dock<P> {
         true
     }
 
+    /// Adds a floating panel at `rect` with the next slot id.
     pub(super) fn add_floating(&mut self, panel: P, rect: Rect) {
         let slot = self.next_slot;
         self.next_slot = (slot + 1) % ((0xFFFF - FLOAT_PART) / PARTS);

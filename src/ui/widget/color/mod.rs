@@ -32,9 +32,9 @@ pub struct PickerStyle {
     pub border: Color,
     /// Checkerboard behind transparent colour.
     pub checker: Checker,
-    /// The picked spot's ring.
+    /// Radius of the ring round the picked spot.
     pub ring: f32,
-    /// The hex field's face and text.
+    /// The hex field's face.
     pub field: Color,
     /// Hex text colour.
     pub text: Color,
@@ -524,6 +524,7 @@ fn hex<Id: WidgetId>(
     Ok(())
 }
 
+/// Keeps `hue` when the typed colour has none (grey or black), so the strip does not jump.
 fn keep_hue(mut typed: Hsv, hue: f32) -> Hsv {
     if typed.s <= 0.0 || typed.v <= 0.0 {
         typed.h = hue;

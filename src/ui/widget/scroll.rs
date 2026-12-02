@@ -145,9 +145,8 @@ impl<'v> ScrollArea<'v> {
         self
     }
 
-    /// Scrolls sideways too, through content `content_width` wide from `offset` across: the
-    /// wheel's sideways part (shift and the wheel on most mice) moves it, with a bar along the
-    /// bottom.
+    /// Scrolls sideways too, through content `content_width` wide from `offset` across. The
+    /// horizontal part of the wheel moves it, with a bar along the bottom.
     #[must_use]
     pub fn sideways(mut self, offset: &'v mut f32, content_width: f32) -> Self {
         self.sideways = Some((offset, content_width.max(0.0)));
@@ -402,7 +401,7 @@ impl Axis {
         let dragged = self.thumb_drag(ui, id, rect, room, content, offset);
         *offset = offset.clamp(0.0, room);
         let shown = if ease && !dragged {
-            // Farther than two views behind, the eased value first closes to one view short.
+            // More than two views behind, the eased value first jumps to one view short of the target.
             if let Some(now) = ui.state.tweens.get((Key::new(id, 0), self.offset)) {
                 let gap = *offset - now;
                 if gap.abs() > 2.0 * view {

@@ -230,7 +230,8 @@ impl<P: Copy + PartialEq> DockTree<P> {
         self.insert_sized(panel, beside, side, share)
     }
 
-    /// `panel` showing: made active when docked, else [`Self::place`]d and made active.
+    /// Shows `panel`. Activates it when docked, else places it as [`Self::place`] does and
+    /// activates it.
     pub fn reopen(
         &mut self,
         panel: P,
@@ -265,7 +266,7 @@ impl<P: Copy + PartialEq> DockTree<P> {
         true
     }
 
-    /// Takes `panel` out.
+    /// Takes `panel` out. Its room goes to the neighbour. False if it isn't docked.
     pub fn remove(&mut self, panel: P) -> bool {
         let Some(root) = self.root.as_mut() else {
             return false;
@@ -280,7 +281,8 @@ impl<P: Copy + PartialEq> DockTree<P> {
         }
     }
 
-    /// Moves `panel` to `side` of the group holding `beside`.
+    /// Moves `panel` to `side` of the group holding `beside`. With `beside` equal to `panel`, it
+    /// moves beside another tab of its own group. False if there is no such tab.
     pub fn move_to(&mut self, panel: P, beside: P, side: DockSide) -> bool {
         let Some(root) = self.root.as_ref() else {
             return false;
@@ -327,7 +329,8 @@ impl<P: Copy + PartialEq> DockTree<P> {
         found.is_some_and(|(panels, active)| panels.get(active) == Some(&panel))
     }
 
-    /// Sets split `index`'s first part to `ratio` of its room.
+    /// Sets split `index`'s first part to `ratio` of its room, clamped to 0 to 1. The minimum
+    /// size is applied when laying out.
     pub fn set_ratio(&mut self, index: usize, ratio: f32) -> bool {
         let Some(root) = self.root.as_mut() else {
             return false;

@@ -15,9 +15,13 @@ use crate::ui::theme::Theme;
 use crate::window::{KeyCode, PointerKind};
 use crate::{AureaResult, reduced_motion};
 
+/// First widget id of a menu's rows. Level `n` of nested menus uses `ROW_PART + n`.
 const ROW_PART: u16 = 0xF000;
+/// Covers the canvas behind an open popup, to close it on a press.
 const BACKDROP_PART: u16 = 0xEFFF;
+/// Covers an open card, so a press in it does not close it.
 const CARD_PART: u16 = 0xEFFE;
+/// Fade of an open popup, by its owner.
 const FADE: Channel = Channel::Custom(0xF0F0);
 /// A finger still for this long before it lifts leaves the rows still.
 const FLING_REST: Duration = Duration::from_millis(100);
@@ -93,7 +97,7 @@ impl<'a> MenuItem<'a> {
         }
     }
 
-    /// A greyed row showing `label` that can't be picked, like a disabled row.
+    /// A row showing `label` that can't be picked.
     pub const fn header(label: &'a str) -> Self {
         Self {
             enabled: false,
@@ -192,7 +196,7 @@ pub struct OwnedMenuItem {
     pub checked: bool,
     /// A separator line.
     pub separator: bool,
-    /// What [`Ui::menu_picked_tag`] says.
+    /// Handed back by [`Ui::menu_picked_tag`].
     pub tag: Option<u64>,
     /// The submenu.
     pub children: Vec<OwnedMenuItem>,
@@ -938,7 +942,8 @@ fn scroll<Id: WidgetId>(ui: &mut Ui<'_, Id>, rect: Rect, m: &Metrics) -> f32 {
     room
 }
 
-/// A finger moving over the rows scrolls them and picks nothing; a pen or mouse picks as ever.
+/// A finger scrolls the rows and picks nothing. A mouse does too when `touch_scrolling` is set.
+/// A pen picks as ever.
 fn finger_drag<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     level: usize,
@@ -1000,7 +1005,8 @@ fn finger_drag<Id: WidgetId>(
     input
 }
 
-/// Moves the rows on after a finger let them go, slower each frame, until they stop or hit an end.
+/// Moves the rows on after a finger let them go. The speed decays with time until it stops or
+/// the rows hit an end.
 fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, level: usize, room: f32) {
     let p = &mut ui.state.popup;
     let Some(mut fling) = p.fling.filter(|fling| fling.level == level) else {
@@ -1209,7 +1215,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.mark_changed();
     }
 
-    /// Draws an open card last, with its contents clipped to its padded area.
+    /// Draws an open card last. Its content gets the card's rect inset by the theme's padding,
+    /// and the clip is the whole card.
     ///
     /// ```rust,no_run
     /// use aurea::{AureaResult, Rect};
@@ -1346,6 +1353,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 }
 
+/// Widget id of a context menu's owner, the key its picks are read by.
 pub(crate) const MENU_PART: u16 = 0xFFFE;
 
 #[cfg(test)]

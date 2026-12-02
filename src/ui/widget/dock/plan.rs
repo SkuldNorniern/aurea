@@ -199,7 +199,7 @@ impl<P: Copy + PartialEq> DockTree<P> {
         self.root_plan()
     }
 
-    /// A tree arranged as `plan`.
+    /// A tree laid out as `plan`. A panel named twice is kept once, and the ratio is clamped to 0 to 1.
     pub fn from_plan(plan: &DockPlan<P>) -> Self {
         let mut seen = Vec::new();
         Self::from_root_plan(plan, &mut seen)

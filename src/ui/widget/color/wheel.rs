@@ -21,7 +21,7 @@ const SLICES: u16 = 72;
 const THICKNESS: f32 = 0.12;
 /// Room between the ring and the square's corners.
 const GAP: f32 = 4.0;
-/// How far outside the ring a press still takes it.
+/// How far past either edge of the ring a press still takes it.
 const SLACK: f32 = 3.0;
 
 /// Where the parts of a wheel go in `rect`.
@@ -93,9 +93,9 @@ pub struct WheelParts<'v> {
     pub sv_radius: f32,
 }
 
-/// A colour wheel, with hit testing for its ring and square. The app keeps `art`, the ring drawn
-/// once as a [`Picture`], which saves a frame its dozens of paths; it is redrawn when the wheel's
-/// size or the scale changes.
+/// A colour wheel, with hit testing for its ring and square. The app keeps `art`, the ring
+/// recorded once as a [`Picture`] instead of 72 paths a frame. It is recorded again when the
+/// wheel's size or the scale changes.
 ///
 /// ```no_run
 /// # use aurea::render::{Hsv, Picture, Rect};
