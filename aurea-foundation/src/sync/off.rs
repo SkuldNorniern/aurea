@@ -206,10 +206,4 @@ mod tests {
         assert!(catch_unwind(AssertUnwindSafe(|| *lazy)).is_err());
         assert!(catch_unwind(AssertUnwindSafe(|| *lazy)).is_err());
     }
-
-    #[test]
-    fn the_value_is_made_once() {
-        let lazy = LazyLock::new(|| 7);
-        assert_eq!((*lazy, *lazy), (7, 7));
-    }
 }

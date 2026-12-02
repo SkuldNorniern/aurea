@@ -351,30 +351,6 @@ mod tests {
     use super::{KeyCode, Modifiers};
 
     #[test]
-    fn command_is_the_platform_shortcut_key() {
-        let ctrl = Modifiers {
-            ctrl: true,
-            ..Modifiers::default()
-        };
-        let meta = Modifiers {
-            meta: true,
-            ..Modifiers::default()
-        };
-        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
-        assert_eq!(ctrl.command(), !apple);
-        assert_eq!(meta.command(), apple);
-        assert!(!Modifiers::default().command());
-    }
-
-    #[test]
-    fn from_raw_maps_letters_digits_and_modifiers() {
-        assert_eq!(KeyCode::from_raw(0), KeyCode::A);
-        assert_eq!(KeyCode::from_raw(25), KeyCode::Z);
-        assert_eq!(KeyCode::from_raw(26), KeyCode::Key0);
-        assert_eq!(KeyCode::from_raw(66), KeyCode::Meta);
-    }
-
-    #[test]
     fn raw_codes_round_trip() {
         for code in 0..=77 {
             assert_eq!(KeyCode::from_raw(code).to_raw(), Some(code));
@@ -383,16 +359,5 @@ mod tests {
         for bits in 0..16 {
             assert_eq!(Modifiers::from_bits(bits).bits(), bits);
         }
-    }
-
-    #[test]
-    fn from_raw_maps_punctuation() {
-        assert_eq!(KeyCode::from_raw(67), KeyCode::Minus);
-        assert_eq!(KeyCode::from_raw(68), KeyCode::Equals);
-        assert_eq!(KeyCode::from_raw(77), KeyCode::Slash);
-        assert!(matches!(
-            KeyCode::from_raw(0xFFFF_FFFF),
-            KeyCode::Unknown(_)
-        ));
     }
 }

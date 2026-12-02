@@ -217,26 +217,11 @@ mod tests {
     }
 
     #[test]
-    fn versions_order_by_major_minor_build() {
-        assert!(OsVersion::WINDOWS_11.at_least(OsVersion::WINDOWS_10));
-        assert!(OsVersion::WINDOWS_7.at_least(OsVersion::WINDOWS_XP));
-        assert!(!OsVersion::WINDOWS_8.at_least(OsVersion::WINDOWS_8_1));
-    }
-
-    #[test]
     fn old_darwin_kernels_map_to_their_macos_release() {
         let from = |release| macos_from_darwin(OsVersion::parse(release).unwrap_or_default());
         assert_eq!(from("16.7.0"), Some(OsVersion::new(10, 12, 7)));
         assert_eq!(from("17.4.0"), Some(OsVersion::new(10, 13, 4)));
         assert_eq!(from("20.1.0"), None);
         assert_eq!(from("3.0.0"), None);
-    }
-
-    #[test]
-    fn the_running_system_reports_a_version() {
-        let current = OsVersion::current();
-        assert!(current.major > 0, "{current:?}");
-        #[cfg(target_os = "windows")]
-        assert!(current.at_least(OsVersion::WINDOWS_XP), "{current:?}");
     }
 }

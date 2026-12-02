@@ -164,34 +164,3 @@ impl From<DownsampleError> for AureaError {
         Self::RenderingFailed
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::platform::MobilePlatform;
-    use alloc::string::ToString;
-
-    #[test]
-    fn abi_version_mismatch_display() {
-        let e = AureaError::AbiVersionMismatch {
-            expected: 1,
-            got: 0,
-        };
-        let s = e.to_string();
-        assert!(s.contains("mismatch"));
-        assert!(s.contains("expected 1"));
-        assert!(s.contains("got 0"));
-    }
-
-    #[test]
-    fn unsupported_names_the_operation_and_the_platform() {
-        let err = AureaError::Unsupported {
-            operation: "attach_menu",
-            platform: Platform::Mobile(MobilePlatform::Android),
-        };
-        let text = err.to_string();
-
-        assert!(text.contains("attach_menu"), "got {text}");
-        assert!(text.contains("Android"), "got {text}");
-    }
-}

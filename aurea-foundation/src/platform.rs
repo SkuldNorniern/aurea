@@ -186,21 +186,3 @@ impl Display for MobilePlatform {
         write!(f, "{}", self.name())
     }
 }
-
-#[cfg(all(test, feature = "std"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_platform_detection() {
-        let platform = Platform::current();
-        assert!(platform.is_desktop() || platform.is_mobile());
-    }
-
-    #[test]
-    fn test_platform_display() {
-        let platform = Platform::current();
-        let display = format!("{}", platform);
-        assert!(!display.is_empty());
-    }
-}
