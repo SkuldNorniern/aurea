@@ -1,6 +1,18 @@
 //! Clipboard text, RGBA8 images and application byte formats. With `clipboard` they reach the
 //! native clipboard; without it, reads come back empty and writes and byte formats are
 //! `Unsupported`.
+//!
+//! ```rust,no_run
+//! use aurea::clipboard::{clipboard_text, set_clipboard_text};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! set_clipboard_text("copied")?;
+//! if let Some(text) = clipboard_text()? {
+//!     println!("{text}");
+//! }
+//! # Ok(())
+//! # }
+//! ```
 
 use crate::image;
 pub use crate::image::ClipboardImage;

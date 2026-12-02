@@ -21,7 +21,7 @@ pub enum Thermal {
     Critical,
 }
 
-/// What [`device`] finds.
+/// What the device has and what it can spare, from [`device`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Device {
     /// All the memory in the device, in bytes; 0 if unknown.

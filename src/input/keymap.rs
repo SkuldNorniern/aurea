@@ -1,4 +1,23 @@
-//! App-wide keyboard shortcuts.
+//! Keyboard shortcuts: a [`Chord`] is a key with modifiers, and a [`Keymap`] maps chords to the
+//! app's own actions. Menus read the same keymap, so a menu row shows the chord that runs it.
+//!
+//! ```rust,no_run
+//! use aurea::input::keymap::{Chord, Keymap};
+//! use aurea::{KeyCode, Window};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! let window = Window::new("Notes", 640, 480)?;
+//! let mut keys = Keymap::new();
+//! keys.bind(Chord::key(KeyCode::F5), "reload");
+//! keys.bind(Chord::DELETE, "delete");
+//! window.on_event(move |event| {
+//!     if let Some(action) = keys.resolve(event, false) {
+//!         println!("{action}");
+//!     }
+//! });
+//! window.run()
+//! # }
+//! ```
 
 use std::collections::HashMap;
 use std::hash::Hash;

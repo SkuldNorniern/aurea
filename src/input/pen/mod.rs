@@ -1,5 +1,5 @@
-//! Where pen samples come from. Windows has two sources and picks one; every other system has one.
-//! The pen events are built and delivered in `on` with the `pen` feature, and dropped without it.
+//! Which source pen input comes from, and the pen mode an app sets. Pen events arrive as
+//! `WindowEvent::Pen` and `WindowEvent::PenBatch`; without the `pen` feature none are sent.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 

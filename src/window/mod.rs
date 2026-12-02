@@ -1,4 +1,17 @@
-//! Window management, events, and lifecycle integration.
+//! A native window: its title, size, content and menu bar, and the events it gets. Make one with
+//! [`Window::new`], set its content, then either [`Window::run`] for the platform loop or poll it
+//! yourself with [`Window::poll_events`] or [`Window::wait_events`].
+//!
+//! ```rust,no_run
+//! use aurea::{Label, Window};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! let mut window = Window::new("Notes", 640, 480)?;
+//! window.set_content(Label::new("Hello")?)?;
+//! window.show();
+//! window.run()
+//! # }
+//! ```
 
 pub mod clipboard;
 mod close;
@@ -150,12 +163,13 @@ pub struct Window {
 }
 
 impl Window {
-    /// Create a new window with default type (Normal).
+    /// Creates a normal window, `width` by `height` logical pixels, titled `title`. The first
+    /// window made sets the UI thread.
     pub fn new(title: &str, width: i32, height: i32) -> AureaResult<Self> {
         Self::with_type(title, width, height, WindowType::Normal)
     }
 
-    /// Create a new window with the specified type.
+    /// Creates a window of `window_type`, the same as [`Self::new`] otherwise.
     pub fn with_type(
         title: &str,
         width: i32,
@@ -297,7 +311,7 @@ impl Window {
         })
     }
 
-    /// Set the window position.
+    /// Moves the window to `x` and `y`, in the units [`WindowPlacement`] uses.
     pub fn set_position(&self, x: i32, y: i32) {
         ui_thread::check("Window::set_position");
         unsafe {
@@ -305,12 +319,13 @@ impl Window {
         }
     }
 
-    /// Get the window position.
+    /// Where the window is, in the units [`Self::set_position`] takes.
     pub fn position(&self) -> (i32, i32) {
         native::position(self.handle)
     }
 
-    /// Builds this window's menu bar and hands back a borrow of it.
+    /// Builds this window's menu bar and hands back a borrow of it, to add menus to. Errors where
+    /// the platform has no window menu bar, or the `menu` feature is off. See [`crate::menu`].
     pub fn create_menu_bar(&mut self) -> AureaResult<&mut MenuBar> {
         let bar = menu::create_bar(self.handle, self.capabilities.has(Capability::MenuBar))?;
         Ok(self.menu_bar.insert(bar))
@@ -345,7 +360,20 @@ impl Window {
         self.id
     }
 
-    /// Runs the platform event loop.
+    /// Runs the platform event loop until it stops, with this window's events and frames handled
+    /// on the way. Call it on the UI thread, once the window is set up and shown.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::EventLoopError`] if the platform loop fails.
+    ///
+    /// ```rust,no_run
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("App", 800, 600)?;
+    /// window.show();
+    /// window.run()
+    /// # }
+    /// ```
     pub fn run(&self) -> AureaResult<()> {
         ui_thread::check("Window::run");
         let result = unsafe { ng_platform_run() };
@@ -355,7 +383,8 @@ impl Window {
         Ok(())
     }
 
-    /// Register a per-window update callback.
+    /// Runs `callback` with this window's id when its updates are processed. See
+    /// [`Self::process_frames`].
     pub fn on_update<F>(&self, callback: F)
     where
         F: Fn(WindowId) + Send + Sync + 'static,
@@ -659,7 +688,8 @@ impl Window {
         register_event_callback(self.handle, Rc::new(callback));
     }
 
-    /// Request the window to close.
+    /// Asks the window to close, as its close button does. An answer from
+    /// [`Self::on_close_request`] still applies. To close past a guard, use [`Self::close`].
     ///
     /// ```rust,no_run
     /// use aurea::Window;
@@ -1001,7 +1031,7 @@ impl Window {
         self.handle
     }
 
-    /// Show the window.
+    /// Shows the window, if it is hidden.
     pub fn show(&self) {
         ui_thread::check("Window::show");
         unsafe {
@@ -1018,7 +1048,7 @@ impl Window {
         }
     }
 
-    /// Hide the window (without destroying it).
+    /// Hides the window. It is not destroyed, and [`Self::show`] brings it back.
     pub fn hide(&self) {
         ui_thread::check("Window::hide");
         unsafe {
@@ -1026,7 +1056,8 @@ impl Window {
         }
     }
 
-    /// Makes closing the window hide it instead of destroying it.
+    /// Makes closing the window hide it instead of destroying it. Windows, macOS and Linux only;
+    /// elsewhere this returns [`AureaError::Unsupported`].
     pub fn set_hide_on_close(&self, hide: bool) -> AureaResult<()> {
         ui_thread::check("Window::set_hide_on_close");
         if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
@@ -1042,7 +1073,8 @@ impl Window {
         Ok(())
     }
 
-    /// Keeps the window open when the person asks it to close.
+    /// Keeps the window open when the person asks it to close, until [`Self::close`] or an answer
+    /// from [`Self::on_close_request`].
     pub fn set_close_guard(&self, guarded: bool) {
         ui_thread::check("Window::set_close_guard");
         native::set_close_guard(self.handle, guarded);

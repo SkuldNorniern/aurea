@@ -41,7 +41,7 @@ pub enum MenuRow<C> {
 }
 
 impl<C> MenuRow<C> {
-    /// A row running `command`.
+    /// A row that runs `command` when picked. Enabled, with no tick, until changed.
     pub fn item(label: impl Into<String>, command: C) -> Self {
         Self::Item {
             label: label.into(),
@@ -61,7 +61,7 @@ impl<C> MenuRow<C> {
         self
     }
 
-    /// Gives this row a tick, shown while `on`.
+    /// Makes this row a tick row, ticked while `on`.
     #[must_use]
     pub fn checked(mut self, on: bool) -> Self {
         if let Self::Item { checked, .. } = &mut self {
@@ -321,12 +321,12 @@ impl<C: Clone + PartialEq> MenuPopup<C> {
         Self { items, commands }
     }
 
-    /// Opens it at `at`.
+    /// Opens the popup at `at`. Picks come back through [`Self::picked`].
     pub fn open<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, id: Id, at: Point) {
         ui.open_owned_menu(id, at, &self.items);
     }
 
-    /// The command picked this frame.
+    /// The command picked this frame, or `None` when nothing was.
     pub fn picked<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, id: Id) -> Option<&C> {
         let tag = ui.menu_picked_tag(id)?;
         self.commands.get(usize::try_from(tag).ok()?)

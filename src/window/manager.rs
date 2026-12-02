@@ -1,4 +1,5 @@
-//! Window manager for multi-window support.
+//! Keeps a list of windows for an app with more than one: poll their events and run their frames
+//! together.
 
 use crate::AureaResult;
 use crate::window::{Window, WindowEvent, WindowId};
@@ -6,42 +7,42 @@ use std::cell::RefCell;
 use std::os::raw::c_void;
 use std::rc::Rc;
 
-/// Window manager for tracking multiple windows.
+/// The windows of a multi-window app. It holds `Rc`s, so a window stays alive while listed.
 pub struct WindowManager {
     windows: RefCell<Vec<Rc<Window>>>,
 }
 
 impl WindowManager {
-    /// Create a new window manager.
+    /// Creates a manager with no windows.
     pub fn new() -> Self {
         Self {
             windows: RefCell::new(Vec::new()),
         }
     }
 
-    /// Register a window with the manager.
+    /// Adds `window` to the list.
     pub fn register(&self, window: Rc<Window>) {
         self.windows.borrow_mut().push(window);
     }
 
-    /// Unregister a window from the manager.
+    /// Removes the window whose [`Window::handle`] is `window_handle`.
     pub fn unregister(&self, window_handle: *mut c_void) {
         self.windows
             .borrow_mut()
             .retain(|w| w.handle != window_handle);
     }
 
-    /// Get all registered windows.
+    /// The listed windows, in the order they were added.
     pub fn windows(&self) -> Vec<Rc<Window>> {
         self.windows.borrow().clone()
     }
 
-    /// Get the number of registered windows.
+    /// How many windows are listed.
     pub fn count(&self) -> usize {
         self.windows.borrow().len()
     }
 
-    /// Find a window by handle.
+    /// The listed window whose [`Window::handle`] is `handle`, if any.
     pub fn find(&self, handle: *mut c_void) -> Option<Rc<Window>> {
         self.windows
             .borrow()
@@ -50,7 +51,25 @@ impl WindowManager {
             .cloned()
     }
 
-    /// Process events for all registered windows.
+    /// Pumps the platform's events, then returns the events of every listed window, each with its
+    /// [`WindowId`].
+    ///
+    /// ```rust,no_run
+    /// use aurea::{Window, WindowManager, WindowEvent};
+    /// use std::rc::Rc;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let manager = WindowManager::new();
+    /// manager.register(Rc::new(Window::new("Main", 800, 600)?));
+    /// for (id, event) in manager.poll_all_events() {
+    ///     if matches!(event, WindowEvent::CloseRequested) {
+    ///         println!("window {} asked to close", id.get());
+    ///     }
+    /// }
+    /// manager.process_all_frames()?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn poll_all_events(&self) -> Vec<(WindowId, WindowEvent)> {
         super::pump_platform_events();
 
@@ -64,7 +83,7 @@ impl WindowManager {
         all_events
     }
 
-    /// Process frames for all registered windows.
+    /// Runs the frames of every listed window, as [`Window::process_frames`] does for one.
     pub fn process_all_frames(&self) -> AureaResult<()> {
         let windows = self.windows();
         for window in windows {

@@ -114,7 +114,9 @@ fn moved_on(now: Vec<String>, seen: &mut Option<Vec<String>>) -> bool {
     changed
 }
 
-/// The user's preferred UI languages, most preferred first.
+/// The user's preferred UI languages, most preferred first, as BCP 47 tags such as `ko-KR`. Empty
+/// when the system does not say. On Linux and the BSDs they come from `LC_ALL`, `LC_MESSAGES`,
+/// `LANG` and `LANGUAGE`; elsewhere from the system.
 pub fn locales() -> Vec<String> {
     #[cfg(all(
         unix,
@@ -137,7 +139,7 @@ pub fn locales() -> Vec<String> {
     }
 }
 
-/// The user's most preferred UI language, as [`locales`] lists it first.
+/// The first of [`locales`], or `None` when there are none.
 pub fn locale() -> Option<String> {
     locales().into_iter().next()
 }

@@ -1,4 +1,6 @@
-//! Menu bar and submenu support.
+//! Native menu bars and submenus for a window, with items that run callbacks, take shortcuts and
+//! show ticks or badges. [`crate::Window::create_menu_bar`] makes the bar. iOS and Android have
+//! no native bar; `MenuSpec` (with `ui-core`) draws the same tree as an in-app popup there.
 
 // The menu tree also draws an in-app popup, a `ui` widget, so it needs `ui-core` too.
 #[cfg(feature = "ui-core")]
@@ -396,7 +398,7 @@ impl MenuBar {
         }
     }
 
-    /// Add a submenu to this menu bar.
+    /// Adds a top-level menu called `title`, to add items to.
     pub fn add_submenu(&mut self, title: &str) -> AureaResult<SubMenu> {
         let native = if cfg!(windows) {
             windows_submenu_title(title)
@@ -426,7 +428,7 @@ impl MenuBar {
 }
 
 impl SubMenu {
-    /// Adds a native child menu.
+    /// Adds a submenu inside this one, called `title`.
     pub fn add_submenu(&mut self, title: &str) -> AureaResult<SubMenu> {
         self.alive()?;
         let title = c_title(title)?;
@@ -443,7 +445,21 @@ impl SubMenu {
         })
     }
 
-    /// Add a clickable menu item with a callback.
+    /// Adds an item called `title` that runs `callback` when picked. The returned [`MenuItem`]
+    /// changes it later.
+    ///
+    /// ```rust,no_run
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let mut window = aurea::Window::new("Notes", 640, 480)?;
+    /// let bar = window.create_menu_bar()?;
+    /// let mut file = bar.add_submenu("File")?;
+    /// file.add_item("Save", || println!("save"))?;
+    /// file.add_separator()?;
+    /// file.add_item("Quit", || std::process::exit(0))?;
+    /// window.show();
+    /// window.run()
+    /// # }
+    /// ```
     pub fn add_item<F>(&mut self, title: &str, callback: F) -> AureaResult<MenuItem>
     where
         F: Fn() + 'static,
@@ -451,7 +467,7 @@ impl SubMenu {
         self.add(title, None, Kind::Plain, callback)
     }
 
-    /// Add a clickable menu item with an image or a colour in front and a badge after.
+    /// Adds an item like [`Self::add_item`], with an image or a colour in front and a badge after.
     pub fn add_item_with_adornment<F>(
         &mut self,
         title: &str,

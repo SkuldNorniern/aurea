@@ -1,5 +1,26 @@
-//! The platform's dialogs: file open, save as and pick a folder, message boxes, and the colour
-//! chooser.
+//! The platform's dialogs: open, save and pick a folder, message boxes, and the colour chooser.
+//! Each one is shown over a window, and blocks until the person answers. Needs the `dialog`
+//! feature. On iOS and Android they return an unsupported error; use `files` there.
+//!
+//! ```rust,no_run
+//! use aurea::dialog::{FileDialog, MessageButtons, MessageDialog};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! let window = aurea::Window::new("Notes", 640, 480)?;
+//! let picked = FileDialog::new()
+//!     .title("Open note")
+//!     .filter("Text", &["txt", "md"])
+//!     .open(&window)?;
+//! if let Some(path) = picked.first() {
+//!     let answer = MessageDialog::new("Notes")
+//!         .message(format!("Open {}?", path.display()))
+//!         .buttons(MessageButtons::YesNo)
+//!         .show(&window)?;
+//!     println!("{answer:?}");
+//! }
+//! # Ok(())
+//! # }
+//! ```
 
 use crate::ffi::{c_text, c_title};
 use crate::window::{acquire_platform, release_platform};
@@ -31,7 +52,7 @@ const SAVE: c_int = 1;
 const FOLDER: c_int = 2;
 
 /// A file dialog to set up, then show with [`open`](Self::open), [`save`](Self::save) or
-/// [`pick_folder`](Self::pick_folder).
+/// [`pick_folder`](Self::pick_folder). Each shows over the window it is given.
 #[derive(Clone, Debug, Default)]
 pub struct FileDialog {
     title: String,
@@ -53,7 +74,9 @@ impl FileDialog {
         self
     }
 
-    /// Files ending in one of `extensions`, without dots, shown as `name`.
+    /// Adds a filter called `name` that shows files with one of `extensions`, such as `"md"`. A
+    /// leading dot is dropped. Filters stack in the order added; `|`, `;` and line breaks in
+    /// `name` or an extension become spaces.
     pub fn filter(mut self, name: &str, extensions: &[&str]) -> Self {
         let clean = |s: &str| s.replace(['|', '\n', ';'], " ");
         if !self.filters.is_empty() {
@@ -69,7 +92,7 @@ impl FileDialog {
         self
     }
 
-    /// The name a save dialog starts with.
+    /// The name a save dialog starts with, such as `"untitled.txt"`.
     pub fn file_name(mut self, name: &str) -> Self {
         self.file_name = name.to_string();
         self
@@ -87,8 +110,25 @@ impl FileDialog {
         self
     }
 
-    /// The files chosen to open; empty when cancelled. An error for a platform with no such
-    /// dialog says so with [`AureaError::is_unsupported`].
+    /// The files chosen to open; empty when cancelled. Several only with [`Self::multiple`]. An
+    /// error for a platform with no such dialog says so with [`AureaError::is_unsupported`].
+    ///
+    /// ```rust,no_run
+    /// use aurea::dialog::FileDialog;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let files = FileDialog::new()
+    ///     .title("Open")
+    ///     .filter("Images", &["png", "jpg"])
+    ///     .multiple(true)
+    ///     .open(&window)?;
+    /// for file in files {
+    ///     println!("{}", file.display());
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn open(&self, parent: &Window) -> AureaResult<Vec<PathBuf>> {
         self.run(Some(parent), OPEN)
     }
@@ -112,11 +152,37 @@ impl FileDialog {
     }
 
     /// Where to save; `None` when cancelled.
+    ///
+    /// ```rust,no_run
+    /// use aurea::dialog::FileDialog;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let target = FileDialog::new()
+    ///     .file_name("untitled.txt")
+    ///     .save(&window)?;
+    /// if let Some(path) = target {
+    ///     println!("save to {}", path.display());
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn save(&self, parent: &Window) -> AureaResult<Option<PathBuf>> {
         Ok(self.run(Some(parent), SAVE)?.into_iter().next())
     }
 
     /// The folder chosen; `None` when cancelled.
+    ///
+    /// ```rust,no_run
+    /// use aurea::dialog::FileDialog;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let folder = FileDialog::new().title("Pick a folder").pick_folder(&window)?;
+    /// # let _ = folder;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn pick_folder(&self, parent: &Window) -> AureaResult<Option<PathBuf>> {
         Ok(self.run(Some(parent), FOLDER)?.into_iter().next())
     }
@@ -268,13 +334,30 @@ impl MessageDialog {
         self
     }
 
-    /// Asks yes or no.
+    /// Asks a yes or no question over `window`, with Yes and No buttons. True for Yes.
     pub fn confirm(self, window: &Window) -> AureaResult<bool> {
         let choice = self.buttons(MessageButtons::YesNo).show(window)?;
         Ok(choice == MessageChoice::Yes)
     }
 
-    /// Waits for the person to answer.
+    /// Shows the box over `window` and waits for the person to answer.
+    ///
+    /// ```rust,no_run
+    /// use aurea::dialog::{MessageButtons, MessageChoice, MessageDialog, MessageKind};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let answer = MessageDialog::new("Save")
+    ///     .message("Save changes before closing?")
+    ///     .kind(MessageKind::Warning)
+    ///     .buttons(MessageButtons::SaveDiscardCancel)
+    ///     .show(&window)?;
+    /// if answer == MessageChoice::Save {
+    ///     println!("saving");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn show(self, window: &Window) -> AureaResult<MessageChoice> {
         self.ask(window.handle())
     }
@@ -353,7 +436,24 @@ impl ColorDialog {
         self
     }
 
-    /// Waits for the person to pick; `None` when they cancel, including by closing the chooser.
+    /// Shows the chooser over `window`, and waits for the person to pick. `None` when they cancel,
+    /// including by closing the chooser.
+    ///
+    /// ```rust,no_run
+    /// use aurea::{Color, dialog::ColorDialog};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("Paint", 640, 480)?;
+    /// if let Some(color) = ColorDialog::new()
+    ///     .title("Brush colour")
+    ///     .color(Color::rgb(255, 0, 0))
+    ///     .show(&window)?
+    /// {
+    ///     println!("{color:?}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn show(self, window: &Window) -> AureaResult<Option<Color>> {
         let title = c_title(self.title)?;
         let mut picked: c_uint = 0;

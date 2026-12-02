@@ -1,7 +1,26 @@
 //! Keyboard, pointer, text, pen, touch and file-drop input, and the shortcuts they drive.
 //!
-//! Each input feature in `Cargo.toml` builds one part. [`supported`] says whether a part is built
-//! in on this platform.
+//! Input arrives as [`crate::WindowEvent`]s, from [`crate::Window::on_event`] or
+//! [`crate::Window::poll_events`]. Each input feature in `Cargo.toml` builds one part. [`supported`]
+//! says whether a part is built in on this platform.
+//!
+//! ```rust,no_run
+//! use aurea::input::{Feature, supported};
+//! use aurea::{Window, WindowEvent};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! let window = Window::new("Paint", 640, 480)?;
+//! window.on_event(|event| {
+//!     if let WindowEvent::TextInput { text } = event {
+//!         println!("typed {text}");
+//!     }
+//! });
+//! if supported(Feature::Pen) {
+//!     println!("pen input is on");
+//! }
+//! window.run()
+//! # }
+//! ```
 
 #[cfg(any(feature = "text-input", feature = "ime", feature = "drop-files"))]
 use std::os::raw::c_char;

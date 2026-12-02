@@ -1,4 +1,16 @@
-//! An icon in the notification area ("system tray"), or on macOS the menu bar's status area.
+//! An icon in the notification area ("system tray"), or on macOS the menu bar's status area, with
+//! a tooltip, a menu and notifications. Windows, macOS and Linux; the icon goes when it is dropped.
+//!
+//! ```rust,no_run
+//! use aurea::{AureaResult, TrayIcon, Window};
+//!
+//! fn main() -> AureaResult<()> {
+//!     let mut tray = TrayIcon::new("My app", || println!("clicked"))?;
+//!     tray.add_item("Quit", || std::process::exit(0))?;
+//!     let window = Window::new("My app", 400, 300)?;
+//!     window.run()
+//! }
+//! ```
 
 use crate::ffi::{c_text, c_title};
 use std::os::raw::c_void;
@@ -16,8 +28,13 @@ pub struct TrayIcon {
 }
 
 impl TrayIcon {
-    /// Adds an icon showing `tooltip` when hovered; `on_click` runs on a left click (or Enter on
-    /// the icon).
+    /// Adds an icon showing `tooltip` when hovered. `on_click` runs on a left click, or Enter on
+    /// the icon. Call it on the UI thread.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::Unsupported`] where there is no tray, and on Linux when no session bus host
+    /// shows icons.
     pub fn new(tooltip: &str, on_click: impl Fn() + 'static) -> AureaResult<Self> {
         ui_thread::check("TrayIcon::new");
         if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
@@ -47,8 +64,9 @@ impl TrayIcon {
         })
     }
 
-    /// The icon, from tightly packed RGBA8 pixels; 16 to 32 pixels a side suits most screens, and
-    /// both platforms scale others.
+    /// Sets the icon from tightly packed RGBA8 pixels, `width` by `height`. 16 to 32 pixels a side
+    /// suits most screens; both platforms scale others. Errors when the size is zero or `rgba` is
+    /// not `width * height * 4` bytes.
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
         ui_thread::check("TrayIcon::set_icon_rgba");
         let expected = (width as usize)
@@ -77,7 +95,7 @@ impl TrayIcon {
         Ok(())
     }
 
-    /// Adds an item to the menu a right click opens.
+    /// Adds an item to the menu a right click opens. `callback` runs when it is picked.
     pub fn add_item(&mut self, title: &str, callback: impl Fn() + 'static) -> AureaResult<()> {
         ui_thread::check("TrayIcon::add_item");
         let title = c_title(title)?;
@@ -101,8 +119,8 @@ impl TrayIcon {
         Ok(())
     }
 
-    /// Shows a notification from the icon, like "still running here". Fails where the user has
-    /// turned the app's notifications off.
+    /// Shows a notification from the icon, like "still running here". Errors with the platform's
+    /// code when it cannot be shown.
     pub fn notify(&self, title: &str, body: &str) -> AureaResult<()> {
         ui_thread::check("TrayIcon::notify");
         let title = c_title(title)?;

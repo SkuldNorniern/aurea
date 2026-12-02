@@ -1,10 +1,16 @@
+//! Lifecycle events from the platform: the app going to the background, a window being hidden or
+//! resized, memory running low. Apps listen with [`crate::Window::on_lifecycle_event`].
+
 use aurea_foundation::Occlusion;
 use std::collections::HashMap;
 use std::os::raw::c_void;
 use std::sync::PoisonError;
 use std::sync::{Arc, LazyLock, Mutex};
 
-/// Lifecycle event types that can be triggered by the platform.
+/// What the platform reports about the app or a window.
+///
+/// The `Application*` events come from the app as a whole and reach every window's listeners.
+/// The others are about one window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LifecycleEvent {
     /// Application entered background (iOS: `applicationDidEnterBackground`).
@@ -59,7 +65,8 @@ impl WindowLifecycle {
 static LIFECYCLE_CALLBACKS: LazyLock<Mutex<HashMap<usize, WindowLifecycle>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Registers Aurea's own bridge for a window, replacing any previous one.
+/// Sets the bridge that runs first for a window, replacing the one before. Aurea uses it for its
+/// own work; apps use [`crate::Window::on_lifecycle_event`].
 pub fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
     // dropped after the lock: a listener's drop may reach back into lifecycle
     let replaced = LIFECYCLE_CALLBACKS
@@ -72,7 +79,8 @@ pub fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallb
     drop(replaced);
 }
 
-/// Adds an application listener for a window's lifecycle events.
+/// Adds a listener for a window's lifecycle events. Listeners run in the order added, after the
+/// bridge.
 pub fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
     let mut callbacks = LIFECYCLE_CALLBACKS
         .lock()
@@ -84,7 +92,7 @@ pub fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCall
         .push(callback);
 }
 
-/// Unregister the lifecycle callback for a specific window.
+/// Removes a window's bridge and all its listeners.
 pub fn unregister_lifecycle_callback(window: *mut c_void) {
     // dropped after the lock: a listener's drop may reach back into lifecycle
     let removed = LIFECYCLE_CALLBACKS
@@ -94,7 +102,7 @@ pub fn unregister_lifecycle_callback(window: *mut c_void) {
     drop(removed);
 }
 
-/// Invoke the lifecycle callback for a specific window.
+/// Runs a window's bridge and listeners for `event`.
 pub fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEvent) {
     let listeners = LIFECYCLE_CALLBACKS
         .lock()
@@ -107,7 +115,7 @@ pub fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEvent) {
     }
 }
 
-/// Invoke a global lifecycle callback (not tied to a specific window).
+/// Runs `event` for every window's bridge and listeners.
 pub fn invoke_global_lifecycle_callback(event: LifecycleEvent) {
     let listeners: Vec<LifecycleCallback> = LIFECYCLE_CALLBACKS
         .lock()
@@ -120,7 +128,8 @@ pub fn invoke_global_lifecycle_callback(event: LifecycleEvent) {
     }
 }
 
-/// Maps platform event IDs (e.g. from Android JNI, iOS) to LifecycleEvent.
+/// Maps an id from the native host to a [`LifecycleEvent`]; `None` for an unknown id. Ids 13 to 15
+/// are [`LifecycleEvent::Occlusion`], counting from 13.
 pub fn event_from_id(event_id: u32) -> Option<LifecycleEvent> {
     let event = match event_id {
         0 => LifecycleEvent::ApplicationDidEnterBackground,

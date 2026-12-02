@@ -112,7 +112,8 @@ pub fn simulate_screen(screen: Screen) {
     *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = screen;
 }
 
-/// The screen as the host last reported it.
+/// The screen as the host last reported it. All zero on the desktop, unless [`simulate_screen`]
+/// set one.
 pub fn screen() -> Screen {
     *SCREEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
