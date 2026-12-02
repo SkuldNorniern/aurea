@@ -23,7 +23,7 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// An edge between two points, or None when horizontal or not finite.
+    /// An edge between two points, or None when nearly horizontal or not finite.
     pub fn new(p1: Point, p2: Point) -> Option<Self> {
         if ![p1.x, p1.y, p2.x, p2.y].iter().all(|v| v.is_finite()) {
             return None;
@@ -59,7 +59,7 @@ impl Edge {
 }
 
 /// Converts a path into a list of edges for the path filler (lines, quads and cubics
-/// subdivided), reusing `out`'s existing allocation instead of allocating a fresh `Vec`.
+/// subdivided), reusing `edges`' allocation instead of allocating a fresh `Vec`.
 pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
     edges.clear();
     let mut current_point = Point::new(0.0, 0.0);

@@ -28,8 +28,9 @@
 
 extern crate alloc;
 
-/// Geometry.
+/// Pixel-space clip box.
 pub mod clip;
+/// Points, rectangles and paths.
 pub mod geometry;
 mod id;
 pub mod image;

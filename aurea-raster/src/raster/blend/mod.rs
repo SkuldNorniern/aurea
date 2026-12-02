@@ -54,8 +54,7 @@ pub fn linear_to_srgb_u8(c: f32) -> u32 {
     u32::from(LINEAR_TO_SRGB[idx])
 }
 
-/// Both linear-light tables, looked up once for a run of pixels rather than through their lazy
-/// statics per channel.
+/// Both tables for one space, fetched once per run of pixels.
 #[derive(Clone, Copy)]
 pub struct LinearLuts {
     space: BlendSpace,
@@ -86,14 +85,14 @@ impl LinearLuts {
         self.space
     }
 
-    /// `c` in linear light, `0..=4096`.
+    /// `c` in linear light, `0..=4096`. In sRGB space, `0..=255`.
     #[inline]
     pub fn linear(self, c: u8) -> u32 {
         u32::from(self.to_linear[usize::from(c)])
     }
 
-    /// `src` (linear, `0..=4096`) over `dst` (sRGB) by `coverage` out of 255, mixed in linear light
-    /// and encoded back to sRGB.
+    /// `src` (linear, `0..=4096`) over `dst` (sRGB) by `coverage` out of 255. Mixed in linear
+    /// light, then encoded back to sRGB.
     #[inline]
     pub fn mix(self, src: u32, dst: u8, coverage: u8) -> u32 {
         let c = u32::from(coverage);

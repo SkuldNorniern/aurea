@@ -8,8 +8,8 @@ use crate::numeric::f32_to_usize_clamped;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-/// At most one tile's premultiplied texels per band. Large images and small dirty
-/// regions keep the direct sampler instead of paying to convert an entire image.
+/// Premultiplied copy of one image, kept while the image stays the same. Only for images up to
+/// 256 by 256 pixels, and only when a draw reads at least two texels per pixel on average.
 #[derive(Default)]
 pub struct PremulCache {
     source: Option<Image>,

@@ -1,5 +1,5 @@
-//! Blend lookup tables, generated once from the sRGB transfer function with `crate::math` and committed.
-//! The tests below recompute each entry with `crate::math` and require bit-equal results.
+//! Blend lookup tables, generated once from the sRGB transfer function with `crate::math` and
+//! committed. The tests recompute each entry with `crate::math` and require an exact match.
 
 pub const SRGB_TO_LINEAR: [f32; 256] = [
     0.0,

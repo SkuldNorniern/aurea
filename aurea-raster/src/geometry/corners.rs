@@ -57,7 +57,7 @@ impl Corners {
 }
 
 struct Corner {
-    /// Where the curve leaves the edge coming in, as `s`.
+    /// Where the curve leaves the edge: `s` along it from the corner.
     p: f32,
     radius: f32,
     a: f32,

@@ -578,9 +578,10 @@ fn following_of(points: &[Point], i: usize) -> Point {
     points[(i + 2) % points.len()]
 }
 
-/// Emits one ring around `run`, whose points before and after it are `around`: its left side
-/// forward, then its right side back. Each point moves out once, along the bisector of its two
-/// segments, so the sides of a curve don't cross themselves, which would count their edges twice.
+/// Emits one ring around `run`: its left side forward, then its right side back. `before` and
+/// `after` are the points either side of the run, if any. Each point moves out once, along the
+/// bisector of its two segments, so the sides of a curve don't cross themselves, which would
+/// count their edges twice.
 fn outline_run(
     out: &mut Out<'_>,
     run: &[Point],
@@ -827,7 +828,7 @@ mod tests {
     }
 
     /// The largest difference of `path` stroked `width` wide from the ring around a circle of
-    /// `radius`, sampled 16 times across each pixel.
+    /// `radius`, using a 16 by 16 sample grid per pixel.
     fn worst_from_ring(radius: f32, width: f32) -> f32 {
         const SIDE: u32 = 128;
         let center = Point::new(64.25, 63.5);
@@ -1258,7 +1259,7 @@ mod tests {
         dasher.finish()
     }
 
-    /// The x extent of each dashed run of `points`, subpaths in order.
+    /// The x extent of each dashed run across `subpaths`, in order.
     fn dash_spans(subpaths: &[&[Point]], dash: &Dash) -> Vec<(f32, f32)> {
         let mut runs = DashRuns::default();
         let mut spans = Vec::new();

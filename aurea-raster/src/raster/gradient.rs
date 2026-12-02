@@ -25,7 +25,7 @@ struct GradientStep {
     linear: [u32; 3],
 }
 
-/// A linear gradient's axis in pixel space, as `fill_linear_gradient` uses it.
+/// A linear gradient's axis in pixel space, as `fill_linear` uses it.
 struct LinearRamp {
     start: Point,
     dx: f32,
@@ -256,7 +256,7 @@ fn fill_linear_general(
     }
 }
 
-/// Smallest squared distance from the centre that reaches each step, for `fill_radial_gradient`.
+/// Smallest squared distance from the centre that reaches each step, for `fill_radial`.
 /// Entry `j` is the threshold for step `j + 1`. Found by bisection with the per-pixel
 /// `sqrt`-and-round arithmetic, so a lookup gives the same step as computing it per pixel.
 fn radial_thresholds(inv_radius: f32) -> [f32; 255] {
@@ -378,8 +378,9 @@ fn gradient_steps(lut: &[u32; 256], luts: LinearLuts) -> [GradientStep; 256] {
     })
 }
 
-/// Source-over of a gradient step onto `dst`. Opaque and transparent steps are exact; a translucent
-/// step over an opaque pixel is mixed in 12-bit linear light, within one level of `blend_pixel`.
+/// Source-over of a gradient step onto `dst`. Opaque and transparent steps are exact. A
+/// translucent step over an opaque pixel is mixed in 12-bit linear light, within one level of
+/// `blend_pixel`.
 #[inline]
 fn gradient_over(step: &GradientStep, dst: u32, luts: LinearLuts) -> u32 {
     match step.alpha {

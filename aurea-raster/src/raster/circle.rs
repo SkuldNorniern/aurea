@@ -330,7 +330,7 @@ mod tests {
         assert!((area - want).abs() < want * 0.01, "{area} and {want}");
     }
 
-    /// The largest difference from the ring `inner..=outer`, sampled 16 times across each pixel.
+    /// The largest difference from the ring `inner..=outer`, with a 16 by 16 sample grid per pixel.
     fn worst_from_truth(radius: f32, paint: &Paint, inner: f32, outer: f32) -> f32 {
         let center = Point::new(64.25, 63.5);
         let mut px = vec![0_u32; (SIDE * SIDE) as usize];

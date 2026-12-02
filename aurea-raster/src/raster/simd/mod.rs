@@ -9,7 +9,7 @@ mod x86;
 #[allow(unsafe_code)]
 mod aarch64;
 
-/// Shorter spans stay on the scalar loop, whose per-run reuse wins over a kernel setup.
+/// Spans shorter than this stay on the scalar path.
 pub(crate) const MIN_SPAN: usize = 32;
 
 /// `dst` with `rgb` (`0x00RRGGBB`) composited over it at `alpha` (`0..=255`), in sRGB. Colour

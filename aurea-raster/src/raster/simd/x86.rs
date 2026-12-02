@@ -36,7 +36,7 @@ fn level() -> u8 {
 }
 
 fn avx2_enabled() -> bool {
-    // SAFETY: CPUID is always there on x86_64. Newer Rust made it safe, the MSRV still needs the block.
+    // SAFETY: CPUID exists on every x86_64 CPU. Newer Rust makes it safe, but the MSRV needs this.
     #[allow(unused_unsafe)]
     let (leaf1, leaf7) = unsafe {
         if __cpuid(0).eax < 7 {
@@ -127,7 +127,7 @@ fn avx2(pixels: &mut [u32], rgb: u32, alpha: u8) {
     let zero = _mm256_setzero_si256();
     let (blocks, rest) = pixels.as_chunks_mut::<8>();
     for block in blocks {
-        // SAFETY: `block` is eight `u32`s, 32 bytes, so the unaligned load and store stay inside it.
+        // SAFETY: `block` is eight `u32`s, 32 bytes, so the unaligned load and store stay inside.
         unsafe {
             let px = _mm256_loadu_si256(block.as_ptr().cast());
             let transparent = _mm256_cmpeq_epi32(_mm256_srli_epi32(px, 24), zero);
