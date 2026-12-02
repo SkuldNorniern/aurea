@@ -135,7 +135,8 @@ impl<'v> TextField<'v> {
         self
     }
 
-    /// Shows a dot for each character, and keeps the text off the clipboard.
+    /// Shows a dot for each character. Text does not leave by copy or cut, and the input method is
+    /// kept out.
     pub fn password(mut self, password: bool) -> Self {
         self.password = password;
         self

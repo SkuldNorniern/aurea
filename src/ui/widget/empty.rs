@@ -10,6 +10,7 @@ use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::{Component, Label, Mark, MarkShape, Overflow, Surface};
 use crate::ui::state::WidgetId;
 
+/// Widest the title and help run before they are narrowed to the rect.
 const WIDEST: f32 = 360.0;
 
 /// A title and help centred in the rect, a mark above them and an action below.

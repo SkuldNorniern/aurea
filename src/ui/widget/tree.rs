@@ -55,7 +55,7 @@ pub struct TreeRow<'t> {
     pub depth: u16,
     /// What it says.
     pub label: &'t str,
-    /// It can open, even with no children loaded yet.
+    /// It can open. [`tree_rows`] sets it when the node has children.
     pub branch: bool,
 }
 
@@ -191,7 +191,7 @@ impl<'v, 't> TreeView<'v, 't> {
         let selected = selected.unwrap_or(&mut own);
         let mut picked = selected.and_then(|key| rows.iter().position(|r| r.key == key));
 
-        // A press's place tells the chevron from the row; read now, the list takes it next.
+        // The press's place decides chevron or row. Read it before the list takes it.
         let press = ui.press(id, 0).map(|p| p.at).or(ui.state.click_at);
         let mut chevron_hit = false;
         let list = ListView::new(offset, rows.len(), style.row).selected(&mut picked);

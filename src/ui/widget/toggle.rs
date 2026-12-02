@@ -1,5 +1,4 @@
-//! A switch and a checkbox: a [`Track`](crate::ui::Track) or box, a [`Knob`](crate::ui::Knob) or
-//! tick, and a [`Label`].
+//! A switch and a checkbox: a pill with a knob, or a box with a tick, and an optional label.
 
 use super::Widget;
 use super::look::Look;

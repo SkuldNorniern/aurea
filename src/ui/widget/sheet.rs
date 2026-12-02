@@ -41,8 +41,8 @@ impl SheetState {
     }
 }
 
-/// A panel rising from the bottom edge. It keeps inside the draw context, so inside the safe area
-/// on touch hosts, and takes the pointer from what is under it while it shows.
+/// A panel rising from the bottom edge of the draw context. While it shows it takes clicks and the
+/// wheel from what is under it; a click above it closes it.
 ///
 /// ```no_run
 /// # use aurea::ui::{BottomSheet, SheetState, Ui};
@@ -117,7 +117,7 @@ impl BottomSheet {
             return Ok(None);
         };
         look.paint_default(ui)?;
-        // the content runs inside its clip, so it is the one step the library runs for the app
+        // content runs clipped to the area under the grip
         let inner = look.parts.content;
         ui.clipped(inner, |ui| content(ui, inner)).map(Some)
     }

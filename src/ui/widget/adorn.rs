@@ -65,7 +65,7 @@ impl<'a> Adornment<'a> {
         badge: None,
     };
 
-    /// An icon in front, in the text colour. Replaces a swatch.
+    /// An icon in front, in the text colour; a bitmap is drawn as it is. Replaces a swatch.
     #[must_use]
     pub fn icon(mut self, icon: impl Into<IconSource<'a>>) -> Self {
         self.leading = Leading::Icon(icon.into());

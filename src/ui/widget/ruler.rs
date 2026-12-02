@@ -10,8 +10,9 @@ use crate::ui::state::WidgetId;
 const NUMBER_GAP: f32 = 56.0;
 /// Closest two small marks may come.
 const MARK_GAP: f32 = 6.0;
-/// A numbered mark's and a small mark's length, as shares of the ruler's depth.
+/// A numbered mark's length, as a share of the ruler's depth.
 const LONG: f32 = 0.5;
+/// A small mark's length, as a share of the ruler's depth.
 const SHORT: f32 = 0.2;
 
 /// The smallest of 1, 2 or 5 times a power of ten at least `at_least`.
