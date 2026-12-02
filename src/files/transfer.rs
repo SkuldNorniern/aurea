@@ -11,6 +11,7 @@ use std::process;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use std::slice;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 #[cfg(target_os = "android")]
 use crate::android as host;
@@ -68,6 +69,22 @@ fn unstage(path: &Path) {
         && let Err(error) = fs::remove_dir_all(folder)
     {
         log::warn!("{}: {error}", folder.display());
+    }
+}
+
+/// The copy the last Android share left for the receiving app. The next share removes it.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+static SHARED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Keeps `path` as the last shared copy and removes the one before it.
+#[cfg_attr(not(any(test, target_os = "android")), allow(dead_code))]
+fn keep_shared(slot: &Mutex<Option<PathBuf>>, path: PathBuf) {
+    let old = slot
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .replace(path);
+    if let Some(old) = old {
+        unstage(&old);
     }
 }
 
@@ -202,11 +219,15 @@ pub fn share(
             #[cfg(target_os = "ios")]
             unstage(&copy);
             #[cfg(target_os = "android")]
-            let _ = &copy;
+            let _ = &copy; // kept until the next share, by `keep_shared`
         };
         let shown = host::share_files(slice::from_ref(&staged), from, answered);
         if shown.is_err() {
             unstage(&staged);
+        }
+        #[cfg(target_os = "android")]
+        if shown.is_ok() {
+            keep_shared(&SHARED, staged);
         }
         shown
     }
@@ -233,6 +254,18 @@ mod tests {
         unstage(&path);
         assert!(!folder.exists());
         assert!(stage("..", b"x").is_err(), "no file name");
+    }
+
+    #[test]
+    fn a_new_share_removes_the_copy_before_it() {
+        let slot = Mutex::new(None);
+        let first = stage("first.txt", b"1").expect("stage");
+        let second = stage("second.txt", b"2").expect("stage");
+        keep_shared(&slot, first.clone());
+        keep_shared(&slot, second.clone());
+        assert!(!first.exists(), "the older copy goes");
+        assert!(second.exists(), "the latest stays for the receiving app");
+        unstage(&second);
     }
 
     #[test]
