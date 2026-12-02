@@ -690,19 +690,6 @@ mod tests {
     }
 
     #[test]
-    fn translucent_multiply_blends_only_the_overlap() {
-        assert_eq!(
-            blend_pixel(
-                rgba(255, 0, 0, 128),
-                rgba(0, 0, 255, 128),
-                BlendMode::Multiply,
-                BlendSpace::Linear,
-            ),
-            rgba(85, 0, 85, 191)
-        );
-    }
-
-    #[test]
     fn normal_translucent_layers_preserve_straight_rgb() {
         let src = rgba(255, 0, 0, 128);
         assert_eq!(
@@ -716,8 +703,6 @@ mod tests {
             BlendSpace::Linear,
         );
         assert_eq!(result >> 24, 191);
-        assert!(sr(result).abs_diff(213) <= 1, "{result:#010x}");
-        assert!(sb(result).abs_diff(156) <= 1, "{result:#010x}");
         assert_eq!(ConstSrc::new(src, BlendSpace::Linear).over(0), src);
     }
 

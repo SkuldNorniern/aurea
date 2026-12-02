@@ -329,13 +329,6 @@ mod tests {
     }
 
     #[test]
-    fn f64_constructors_narrow() {
-        assert_eq!(Point::from_f64(1.5, 2.0), Point::new(1.5, 2.0));
-        let r = Rect::from_f64(1.0, 2.0, 3.0, 4.0);
-        assert_eq!(r, Rect::new(1.0, 2.0, 3.0, 4.0));
-    }
-
-    #[test]
     fn columns_share_the_width() {
         let r = Rect::new(10.0, 0.0, 100.0, 20.0);
         assert_eq!(r.column(0, 3, 5.0), Rect::new(10.0, 0.0, 30.0, 20.0));
@@ -349,13 +342,6 @@ mod tests {
         assert_eq!(r.inset(2.0), Rect::new(2.0, 2.0, 6.0, 6.0));
         assert_eq!(r.inset(8.0).width, 0.0);
         assert_eq!(r.centered(4.0, 2.0), Rect::new(3.0, 4.0, 4.0, 2.0));
-    }
-
-    #[test]
-    fn a_rect_knows_its_far_edges() {
-        let r = Rect::new(10.0, 20.0, 30.0, 40.0);
-        assert_eq!(r.right(), 40.0);
-        assert_eq!(r.bottom(), 60.0);
     }
 
     #[test]

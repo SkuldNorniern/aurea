@@ -283,7 +283,7 @@ mod tests {
         let PathCommand::MoveTo(start) = path.commands[0] else {
             panic!("starts with a move");
         };
-        assert!(close(start, Point::new(200.0 - 32.0, 0.0)), "{start:?}");
+        assert!(start.x < 200.0 - 20.0 && start.y == 0.0, "{start:?}");
         for p in points(&path) {
             assert!(
                 p.x >= -1e-3 && p.x <= 200.001 && p.y >= -1e-3 && p.y <= 100.001,

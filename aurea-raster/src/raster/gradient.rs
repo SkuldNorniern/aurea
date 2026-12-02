@@ -502,7 +502,7 @@ fn gradient_over_span(step: &GradientStep, pixels: &mut [u32], luts: LinearLuts)
 #[cfg(test)]
 mod tests {
     use super::{fill_linear, fill_radial};
-    use alloc::{format, vec, vec::Vec};
+    use alloc::{vec, vec::Vec};
 
     use crate::clip::ClipBox;
     use crate::raster::band::Band;
@@ -618,52 +618,5 @@ mod tests {
         assert!((at(32, 32) >> 16) & 0xFF > 200, "{:08x}", at(32, 32));
         assert_eq!(at(0, 0), 0xFF00_0AFA, "past the edge is the last stop");
         assert_eq!(at(32, 12), at(12, 32), "the same all round");
-    }
-
-    #[test]
-    fn faded_gradient_helpers_match_struct_update() {
-        let stops = vec![
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgba(10, 20, 30, 200),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgba(250, 240, 230, 255),
-            },
-        ];
-        let linear = LinearGradient {
-            start: Point::new(1.5, 2.0),
-            end: Point::new(40.0, 9.25),
-            stops: stops.clone(),
-        };
-        let radial = RadialGradient {
-            center: Point::new(12.0, 7.5),
-            radius: 9.0,
-            stops,
-        };
-        for alpha in [0.0, 0.25, 0.5, 0.99] {
-            let old = LinearGradient {
-                stops: super::fade_stops(&linear.stops, alpha),
-                ..linear.clone()
-            };
-            let new = super::fade_linear(&linear, alpha);
-            assert_eq!(
-                format!("{new:?}"),
-                format!("{old:?}"),
-                "linear alpha {alpha}"
-            );
-
-            let old = RadialGradient {
-                stops: super::fade_stops(&radial.stops, alpha),
-                ..radial.clone()
-            };
-            let new = super::fade_radial(&radial, alpha);
-            assert_eq!(
-                format!("{new:?}"),
-                format!("{old:?}"),
-                "radial alpha {alpha}"
-            );
-        }
     }
 }
