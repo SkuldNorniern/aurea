@@ -2,11 +2,17 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
+#[cfg(feature = "std")]
+use aurea_font::Memory;
 use aurea_font::{Font as OurFont, Pen};
 use aurea_math::{ceil, floor};
+#[cfg(feature = "std")]
+use core::cell::RefCell;
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+#[cfg(feature = "std")]
+use std::thread_local;
 
 use crate::text::glyph::{FaceData, GlyphCoverage};
 use aurea_raster::clip::ClipBox;
@@ -73,6 +79,12 @@ impl OutlinePen for PathPen {
     }
 }
 
+#[cfg(feature = "std")]
+thread_local! {
+    /// Buffers for varied outlines, kept per thread so drawing allocates once.
+    static MEMORY: RefCell<Memory> = RefCell::default();
+}
+
 /// `glyph`'s outline at `size` pixels, with the pen at the origin on the baseline; `None` for a
 /// glyph with no outline (a space, or a bitmap-only emoji).
 pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
@@ -80,8 +92,23 @@ pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
     if let Ok(ours) = OurFont::from_index(face.bytes(), face.index())
         && let Some(outlines) = ours.outlines()
     {
-        let coords: Vec<i16> = face.coords().iter().map(|c| c.to_bits()).collect();
-        outlines.draw_at(glyph, size, &coords, &mut pen).ok()?;
+        let mut stack = [0i16; 16];
+        let heap: Vec<i16>;
+        let coords = if face.coords().len() <= stack.len() {
+            for (to, from) in stack.iter_mut().zip(face.coords()) {
+                *to = from.to_bits();
+            }
+            &stack[..face.coords().len()]
+        } else {
+            heap = face.coords().iter().map(|c| c.to_bits()).collect();
+            &heap
+        };
+        #[cfg(feature = "std")]
+        MEMORY
+            .with_borrow_mut(|memory| outlines.draw_with(glyph, size, coords, memory, &mut pen))
+            .ok()?;
+        #[cfg(not(feature = "std"))]
+        outlines.draw_at(glyph, size, coords, &mut pen).ok()?;
         return (!pen.0.commands.is_empty()).then_some(pen.0);
     }
     let font = FontRef::from_index(face.bytes(), face.index()).ok()?;
