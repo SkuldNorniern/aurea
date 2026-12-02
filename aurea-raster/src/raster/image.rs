@@ -213,6 +213,33 @@ fn sample_quad_pixels(
 /// Draws the `src` part of `image` stretched into `dest`, blended with `mode` at `alpha`, inside
 /// `clip`. `src` is in image pixels, `dest` in buffer pixels. `sampling` picks the filter. Empty
 /// `src` or `dest` draws nothing.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::image::{Image, Sampling};
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::image::{ImageScratch, draw};
+///
+/// let image = Image::new(1, 1, vec![255, 0, 0, 255]);
+/// let (w, h) = (4, 4);
+/// let mut buf = vec![0u32; 16];
+/// draw(
+///     &image,
+///     Rect::new(0.0, 0.0, 1.0, 1.0),
+///     Rect::new(1.0, 1.0, 2.0, 2.0),
+///     Sampling::Nearest,
+///     BlendMode::Normal,
+///     1.0,
+///     &mut Band::whole(&mut buf),
+///     &mut ImageScratch::default(),
+///     w,
+///     ClipBox::surface(w, h),
+/// );
+/// assert_eq!(buf[5], 0xffff_0000);
+/// assert_eq!(buf[0], 0);
+/// ```
 pub fn draw(
     image: &Image,
     src: Rect,

@@ -85,6 +85,20 @@ fn color_at(stops: &[GradientStop], t: f32) -> u32 {
 }
 
 /// A 256-step colour table over the gradient, one entry per 8-bit position.
+///
+/// ```
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::paint::gradient::GradientStop;
+/// use aurea_raster::raster::gradient::build_lut;
+///
+/// let stops = [
+///     GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) },
+///     GradientStop { offset: 1.0, color: Color::rgb(255, 255, 255) },
+/// ];
+/// let lut = build_lut(&stops);
+/// assert_eq!(lut[0], 0xff00_0000);
+/// assert_eq!(lut[255], 0xffff_ffff);
+/// ```
 pub fn build_lut(stops: &[GradientStop]) -> [u32; 256] {
     let mut lut = [0u32; 256];
     for (i, slot) in lut.iter_mut().enumerate() {
@@ -288,6 +302,38 @@ fn radial_thresholds(inv_radius: f32) -> [f32; 255] {
 /// Fills `rect` with a radial gradient, blended with `mode`, inside `clip`. Offset 0 is at the
 /// centre and offset 1 at `radius`, past which the last colour holds. Draws nothing when
 /// `radius` is 0 or less.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::gradient::fill_radial;
+///
+/// let (w, h) = (4, 4);
+/// let mut buf = vec![0u32; 16];
+/// let grad = RadialGradient {
+///     center: Point::new(2.0, 2.0),
+///     radius: 2.0,
+///     stops: vec![
+///         GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) },
+///         GradientStop { offset: 1.0, color: Color::rgb(255, 255, 255) },
+///     ],
+/// };
+/// fill_radial(
+///     &grad,
+///     Rect::new(0.0, 0.0, 4.0, 4.0),
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     w,
+///     ClipBox::surface(w, h),
+/// );
+/// assert_eq!(buf[0], 0xffff_ffff);
+/// assert!((buf[5] & 0xff) < (buf[0] & 0xff));
+/// ```
 pub fn fill_radial(
     grad: &RadialGradient,
     rect: Rect,
@@ -350,6 +396,20 @@ fn fade_stops(stops: &[GradientStop], alpha: f32) -> Vec<GradientStop> {
 }
 
 /// `grad` with every stop's alpha scaled by `alpha`.
+///
+/// ```
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+/// use aurea_raster::raster::gradient::fade_linear;
+///
+/// let grad = LinearGradient {
+///     start: Point::new(0.0, 0.0),
+///     end: Point::new(10.0, 0.0),
+///     stops: vec![GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) }],
+/// };
+/// assert_eq!(fade_linear(&grad, 0.2).stops[0].color.a, 51);
+/// ```
 pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
     LinearGradient {
         start: grad.start,
@@ -359,6 +419,20 @@ pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
 }
 
 /// `grad` with every stop's alpha scaled by `alpha`.
+///
+/// ```
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
+/// use aurea_raster::raster::gradient::fade_radial;
+///
+/// let grad = RadialGradient {
+///     center: Point::new(5.0, 5.0),
+///     radius: 5.0,
+///     stops: vec![GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) }],
+/// };
+/// assert_eq!(fade_radial(&grad, 0.2).stops[0].color.a, 51);
+/// ```
 pub fn fade_radial(grad: &RadialGradient, alpha: f32) -> RadialGradient {
     RadialGradient {
         center: grad.center,

@@ -46,6 +46,12 @@ impl Color {
     }
 
     /// As `(r, g, b, a)` floats in `0.0..=1.0`.
+    ///
+    /// ```
+    /// use aurea_raster::paint::color::Color;
+    ///
+    /// assert_eq!(Color::rgb(255, 0, 0).to_f32(), (1.0, 0.0, 0.0, 1.0));
+    /// ```
     pub fn to_f32(self) -> (f32, f32, f32, f32) {
         (
             f32::from(self.r) / 255.0,
@@ -61,6 +67,13 @@ impl Color {
     }
 
     /// This colour with its alpha scaled by `factor`, kept to `0..=1`.
+    ///
+    /// ```
+    /// use aurea_raster::paint::color::Color;
+    ///
+    /// let faded = Color::rgb(1, 2, 3).fade(0.2);
+    /// assert_eq!(faded, Color::rgba(1, 2, 3, 51));
+    /// ```
     pub fn fade(self, factor: f32) -> Self {
         Self {
             a: lerp_u8(0, self.a, factor),
@@ -69,6 +82,13 @@ impl Color {
     }
 
     /// The colour `t` of the way from this one to `other`, `t` kept to `0..=1`, alpha included.
+    ///
+    /// ```
+    /// use aurea_raster::paint::color::Color;
+    ///
+    /// let mid = Color::rgb(0, 0, 0).mix(Color::rgb(200, 100, 0), 0.5);
+    /// assert_eq!(mid, Color::rgb(100, 50, 0));
+    /// ```
     pub fn mix(self, other: Self, t: f32) -> Self {
         Self {
             r: lerp_u8(self.r, other.r, t),
@@ -79,6 +99,14 @@ impl Color {
     }
 
     /// Hue, saturation, value and alpha. Hue is in degrees, `0..360`.
+    ///
+    /// ```
+    /// use aurea_raster::paint::color::Color;
+    ///
+    /// let hsv = Color::rgb(0, 255, 255).to_hsv();
+    /// assert_eq!(hsv.h, 180.0);
+    /// assert_eq!((hsv.s, hsv.v), (1.0, 1.0));
+    /// ```
     pub fn to_hsv(self) -> Hsv {
         let (r, g, b, a) = self.to_f32();
         let max = r.max(g).max(b);
@@ -143,6 +171,13 @@ impl Hsv {
     }
 
     /// The colour, rounded to 8 bits a channel.
+    ///
+    /// ```
+    /// use aurea_raster::paint::color::{Color, Hsv};
+    ///
+    /// let green = Hsv::new(120.0, 1.0, 1.0, 1.0).to_color();
+    /// assert_eq!(green, Color::rgb(0, 255, 0));
+    /// ```
     pub fn to_color(self) -> Color {
         let h = rem_euclid(self.h, 360.0) / 60.0;
         let s = self.s.clamp(0.0, 1.0);

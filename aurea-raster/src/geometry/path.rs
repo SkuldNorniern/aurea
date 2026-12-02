@@ -21,6 +21,13 @@ pub enum PathCommand {
 }
 
 /// Which points a path's outline encloses when its contours overlap.
+///
+/// ```
+/// use aurea_raster::geometry::path::{FillRule, Path};
+///
+/// assert_eq!(FillRule::default(), FillRule::NonZero);
+/// assert_eq!(Path::new().fill_rule, FillRule::NonZero);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FillRule {
     /// Inside where the contours wind around a point a nonzero number of times: a contour wound the
@@ -81,6 +88,15 @@ impl Path {
     /// An elliptical arc to `to`, as SVG's `A` command: `radii`, the ellipse turned by `rotation`
     /// radians, and which of the four arcs. Drawn as cubics from the current point. With no
     /// current point it starts at `(0, 0)`.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::path::Path;
+    /// use aurea_raster::geometry::point::Point;
+    ///
+    /// let mut path = Path::new();
+    /// path.arc_to((10.0, 10.0), 0.0, (false, true), Point::new(20.0, 0.0));
+    /// assert!(path.current_point().unwrap().distance_to(Point::new(20.0, 0.0)) < 1e-3);
+    /// ```
     pub fn arc_to(
         &mut self,
         radii: (f32, f32),
@@ -106,6 +122,16 @@ impl Path {
 
     /// A circular arc around `center` from angle `start` to `end` (radians, clockwise on screen, as
     /// y grows down), going the other way when `counter_clockwise`.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::path::Path;
+    /// use aurea_raster::geometry::point::Point;
+    /// use std::f32::consts::FRAC_PI_2;
+    ///
+    /// let mut path = Path::new();
+    /// path.arc(Point::new(0.0, 0.0), 10.0, (0.0, FRAC_PI_2), false);
+    /// assert!(path.current_point().unwrap().distance_to(Point::new(0.0, 10.0)) < 1e-3);
+    /// ```
     pub fn arc(
         &mut self,
         center: Point,
@@ -190,6 +216,16 @@ impl Path {
 
     /// Appends [`Path::rounded_rect`]'s outline to this path. Clear `commands` first to reuse
     /// the buffer for a new shape.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::path::Path;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let mut path = Path::new();
+    /// path.push_rounded_rect(Rect::new(0.0, 0.0, 40.0, 20.0), 4.0);
+    /// path.push_rounded_rect(Rect::new(50.0, 0.0, 10.0, 10.0), 0.0);
+    /// assert_eq!(path.bounds(), Some(Rect::new(0.0, 0.0, 60.0, 20.0)));
+    /// ```
     pub fn push_rounded_rect(&mut self, rect: Rect, radius: f32) {
         let r = radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0);
         let k = r * 0.552_284_8;

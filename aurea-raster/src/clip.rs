@@ -42,6 +42,12 @@ impl ClipBox {
     }
 
     /// A box that clips nothing. For callers that check bounds themselves.
+    ///
+    /// ```
+    /// use aurea_raster::clip::ClipBox;
+    ///
+    /// assert!(ClipBox::unbounded().contains(4000, 3000));
+    /// ```
     pub fn unbounded() -> Self {
         Self::surface(u32::MAX, u32::MAX)
     }
@@ -59,6 +65,16 @@ impl ClipBox {
     }
 
     /// Narrows to `rect` if there is one.
+    ///
+    /// ```
+    /// use aurea_raster::clip::ClipBox;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let surface = ClipBox::surface(100, 50);
+    /// assert_eq!(surface.intersect_opt(None), surface);
+    /// let clip = surface.intersect_opt(Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
+    /// assert_eq!((clip.x1, clip.y1), (10, 10));
+    /// ```
     pub fn intersect_opt(self, rect: Option<Rect>) -> Self {
         match rect {
             Some(rect) => self.intersect(rect),
@@ -67,6 +83,13 @@ impl ClipBox {
     }
 
     /// Whether the box admits no pixels at all.
+    ///
+    /// ```
+    /// use aurea_raster::clip::ClipBox;
+    ///
+    /// assert!(ClipBox::surface(0, 10).is_empty());
+    /// assert!(!ClipBox::surface(1, 1).is_empty());
+    /// ```
     pub fn is_empty(self) -> bool {
         self.x0 >= self.x1 || self.y0 >= self.y1
     }

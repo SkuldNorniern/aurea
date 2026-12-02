@@ -47,6 +47,15 @@ impl<'a> Band<'a> {
     }
 
     /// The same rows, blended in `space`.
+    ///
+    /// ```
+    /// use aurea_raster::raster::band::Band;
+    /// use aurea_raster::raster::blend::BlendSpace;
+    ///
+    /// let mut buf = [0u32; 4];
+    /// let band = Band::whole(&mut buf).in_space(BlendSpace::Linear);
+    /// assert_eq!(band.space(), BlendSpace::Linear);
+    /// ```
     pub fn in_space(self, space: BlendSpace) -> Self {
         Self { space, ..self }
     }
@@ -63,6 +72,17 @@ impl<'a> Band<'a> {
     }
 
     /// The pixel or span at `at`, or `None` where it leaves the band.
+    ///
+    /// ```
+    /// use aurea_raster::raster::band::Band;
+    ///
+    /// let mut buf = [0u32; 4];
+    /// let mut band = Band::whole(&mut buf);
+    /// *band.get_mut(2).unwrap() = 7;
+    /// band.get_mut(1..3).unwrap()[0] = 9;
+    /// assert_eq!(band.get_mut(5), None);
+    /// assert_eq!(buf, [0, 9, 7, 0]);
+    /// ```
     pub fn get_mut<A: At>(&mut self, at: A) -> Option<&mut A::Out> {
         at.get_mut(self)
     }

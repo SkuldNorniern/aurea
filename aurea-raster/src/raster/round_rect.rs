@@ -41,7 +41,8 @@ use crate::raster::blend::{BlendSpace, ConstSrc, blend_pixel};
 ///     w,
 ///     ClipBox::surface(w, h),
 /// );
-/// assert_eq!(buf[27], 0xff00_00ff);
+/// assert_eq!(buf[3 * 8 + 3], 0xff00_00ff, "the middle is solid");
+/// assert!(buf[0] >> 24 < 0xff, "the rounded corner is not");
 /// ```
 pub fn draw(
     rect: Rect,
@@ -69,6 +70,30 @@ pub fn draw(
 #[allow(clippy::too_many_arguments)]
 /// Draws a blurred shadow of a rounded rectangle, blended with `mode`, inside `clip`. `blur`
 /// softens the edge; 0 or less gives a hard one. `radius` is kept to half the shorter side.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::round_rect;
+///
+/// let (w, h) = (8, 8);
+/// let mut buf = vec![0u32; 64];
+/// round_rect::shadow(
+///     Rect::new(2.0, 2.0, 4.0, 4.0),
+///     0.0,
+///     0.0,
+///     Color::rgb(0, 0, 0),
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     w,
+///     ClipBox::surface(w, h),
+/// );
+/// assert_eq!(buf[2 * 8 + 2], 0xff00_0000, "inside the rect, with no blur");
+/// assert_eq!(buf[0], 0);
+/// ```
 pub fn shadow(
     rect: Rect,
     radius: f32,
@@ -102,6 +127,20 @@ pub fn shadow(
 }
 
 /// Coverage of a Gaussian blur edge at signed distance `d`, for a blur of `blur`.
+///
+/// ```
+/// use aurea_raster::raster::round_rect::shadow_coverage;
+///
+/// assert!((shadow_coverage(0.0, 2.0) - 0.5).abs() < 1e-3);
+/// assert!(shadow_coverage(-10.0, 1.0) > 0.99);
+/// ```
+///
+/// ```
+/// use aurea_raster::raster::round_rect::shadow_coverage;
+///
+/// assert!((shadow_coverage(0.0, 2.0) - 0.5).abs() < 1e-3);
+/// assert!(shadow_coverage(-10.0, 1.0) > 0.99);
+/// ```
 pub fn shadow_coverage(d: f32, blur: f32) -> f32 {
     let x = d.abs() / (blur * SQRT_2);
     let t = 1.0 / (1.0 + 0.327_591_1 * x);

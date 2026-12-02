@@ -32,6 +32,14 @@ pub struct StrokeStyle {
 
 impl StrokeStyle {
     /// The style for `paint`. The half width is at least 0.05 pixels.
+    ///
+    /// ```
+    /// use aurea_raster::paint::Paint;
+    /// use aurea_raster::raster::stroke::StrokeStyle;
+    ///
+    /// assert_eq!(StrokeStyle::of(&Paint::new().stroke_width(4.0)).half, 2.0);
+    /// assert_eq!(StrokeStyle::of(&Paint::new().stroke_width(0.0)).half, 0.05);
+    /// ```
     pub fn of(paint: &Paint) -> Self {
         Self {
             half: (paint.stroke_width / 2.0).max(0.05),
@@ -81,6 +89,21 @@ struct Out<'a> {
 
 /// The outline of `path` stroked in `style`, as one path to fill with the non-zero rule.
 /// `commands` is a buffer to reuse, cleared first. `scratch` holds the work buffers.
+///
+/// ```
+/// use aurea_raster::geometry::path::{Path, PathCommand};
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::Paint;
+/// use aurea_raster::raster::stroke::{StrokeScratch, StrokeStyle, outline_path};
+///
+/// let mut line = Path::new();
+/// line.commands.push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
+/// line.commands.push(PathCommand::LineTo(Point::new(10.0, 0.0)));
+/// let style = StrokeStyle::of(&Paint::new().stroke_width(2.0));
+/// let outline = outline_path(&line, &style, Vec::new(), &mut StrokeScratch::default());
+/// assert_eq!(outline.bounds(), Some(Rect::new(0.0, -1.0, 10.0, 2.0)));
+/// ```
 pub fn outline_path(
     path: &Path,
     style: &StrokeStyle,

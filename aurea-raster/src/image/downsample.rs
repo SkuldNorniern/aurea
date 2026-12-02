@@ -88,6 +88,16 @@ impl Weights {
 
 /// Averages `src` (RGBA8, `sw` by `sh`) down to `dw` by `dh` with alpha weighting. Returns the
 /// `dw` by `dh` RGBA8 bytes. [`Image::downsampled`](super::Image::downsampled) wraps this.
+///
+/// ```
+/// use aurea_raster::image::downsample::area_downsample;
+///
+/// let src = [255, 0, 0, 255, 0, 0, 255, 0];
+/// let out = area_downsample(&src, (2, 1), (1, 1)).unwrap();
+/// assert_eq!(out[0], 255);
+/// assert_eq!(out[2], 0);
+/// assert!(area_downsample(&src, (2, 1), (4, 1)).is_err());
+/// ```
 pub fn area_downsample(
     src: &[u8],
     (sw, sh): (u32, u32),

@@ -51,6 +51,13 @@ impl Pixels {
     }
 
     /// The shared byte buffer, for caches keyed by the buffer's identity.
+    ///
+    /// ```
+    /// use aurea_raster::image::Image;
+    ///
+    /// let image = Image::new(1, 1, vec![1, 2, 3, 4]);
+    /// assert_eq!(image.data.shared_bytes().len(), 4);
+    /// ```
     pub fn shared_bytes(&self) -> &Arc<[u8]> {
         &self.bytes
     }
@@ -119,6 +126,15 @@ impl Image {
     }
 
     /// As [`Image::new`], with bytes that are already shared. No copy is made.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use aurea_raster::image::Image;
+    ///
+    /// let bytes: Arc<[u8]> = vec![0, 0, 0, 255].into();
+    /// let image = Image::from_shared(1, 1, bytes.clone());
+    /// assert!(Arc::ptr_eq(image.data.shared_bytes(), &bytes));
+    /// ```
     pub fn from_shared(width: u32, height: u32, data: Arc<[u8]>) -> Self {
         Self {
             width,
@@ -154,6 +170,13 @@ impl Image {
 
     /// Records whether every pixel is at full alpha, so the first [`Image::is_opaque`] call skips
     /// the scan. A wrong `true` hides what is drawn under the image's see-through pixels.
+    ///
+    /// ```
+    /// use aurea_raster::image::Image;
+    ///
+    /// let image = Image::new(1, 1, vec![10, 20, 30, 255]).with_opaque(true);
+    /// assert!(image.is_opaque());
+    /// ```
     #[must_use]
     pub fn with_opaque(self, opaque: bool) -> Self {
         self.data.record(opaque);
@@ -196,6 +219,15 @@ pub struct GlyphMask {
 
 impl GlyphMask {
     /// A mask of `width` by `height` pixels, with a new identity for caches.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use aurea_raster::image::GlyphMask;
+    ///
+    /// let coverage: Arc<[u8]> = vec![255; 3].into();
+    /// let mask = GlyphMask::new(1, 1, coverage);
+    /// assert_eq!(mask.coverage.len(), 3);
+    /// ```
     pub fn new(width: u32, height: u32, coverage: Arc<[u8]>) -> Self {
         Self {
             width,

@@ -25,6 +25,24 @@ struct RectFillCtx<'a> {
 
 /// Sets the pixels under `rect` to packed `0xAARRGGBB` `color`, inside `clip`. No blending.
 /// Edges are snapped out to whole pixels.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::rect;
+///
+/// let mut buf = [0u32; 16];
+/// rect::clear(
+///     &Rect::new(1.0, 1.0, 2.0, 2.0),
+///     0xff00_ff00,
+///     &mut Band::whole(&mut buf),
+///     4,
+///     ClipBox::surface(4, 4),
+/// );
+/// assert_eq!(buf[5], 0xff00_ff00);
+/// assert_eq!(buf[0], 0);
+/// ```
 pub fn clear(rect: &Rect, color: u32, buf: &mut Band<'_>, bw: u32, clip: ClipBox) {
     if clip.is_empty() {
         return;
@@ -44,6 +62,27 @@ pub fn clear(rect: &Rect, color: u32, buf: &mut Band<'_>, bw: u32, clip: ClipBox
 /// Fills or strokes `rect` with `paint`, blended with `mode`, inside `clip`. A stroke is centred
 /// on the edges. Dashes, caps and joins are not drawn here: check
 /// [`Paint::needs_path_stroke`](crate::paint::Paint::needs_path_stroke) first.
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::paint::{BlendMode, Paint};
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::rect;
+///
+/// let mut buf = [0u32; 16];
+/// let paint = Paint::new().color(Color::rgb(255, 0, 0));
+/// rect::draw(
+///     &Rect::new(1.0, 1.0, 2.0, 2.0),
+///     &paint,
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     4,
+///     ClipBox::surface(4, 4),
+/// );
+/// assert_eq!(buf[5], 0xffff_0000);
+/// ```
 pub fn draw(
     rect: &Rect,
     paint: &Paint,

@@ -45,6 +45,14 @@ impl Rect {
 
     /// From `top_left` to `bottom_right`. A corner past the other gives a negative size, see
     /// [`Rect::is_empty`].
+    ///
+    /// ```
+    /// use aurea_raster::geometry::point::Point;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let r = Rect::from_points(Point::new(1.0, 2.0), Point::new(5.0, 8.0));
+    /// assert_eq!(r, Rect::new(1.0, 2.0, 4.0, 6.0));
+    /// ```
     pub fn from_points(top_left: Point, bottom_right: Point) -> Self {
         Self {
             x: top_left.x,
@@ -65,11 +73,27 @@ impl Rect {
     }
 
     /// Whether it has no area: a width or height of 0 or less.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// assert!(Rect::new(0.0, 0.0, 0.0, 10.0).is_empty());
+    /// assert!(!Rect::new(0.0, 0.0, 1.0, 1.0).is_empty());
+    /// ```
     pub fn is_empty(self) -> bool {
         self.width <= 0.0 || self.height <= 0.0
     }
 
     /// Whether `point` falls inside, edges included.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::point::Point;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert!(r.contains(Point::new(10.0, 10.0)));
+    /// assert!(!r.contains(Point::new(10.5, 5.0)));
+    /// ```
     pub fn contains(self, point: Point) -> bool {
         point.x >= self.x
             && point.x <= self.right()
@@ -78,6 +102,14 @@ impl Rect {
     }
 
     /// Whether the two rectangles share any area. Rectangles that only touch at an edge do not.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let a = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert!(a.intersects(Rect::new(5.0, 5.0, 10.0, 10.0)));
+    /// assert!(!a.intersects(Rect::new(10.0, 0.0, 10.0, 10.0)));
+    /// ```
     pub fn intersects(self, other: Self) -> bool {
         self.x < other.right()
             && other.x < self.right()
@@ -87,6 +119,14 @@ impl Rect {
 
     /// The area the two have in common, or `None` when they have none. Edges that only touch
     /// give `None`.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let a = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// let b = Rect::new(5.0, 5.0, 10.0, 10.0);
+    /// assert_eq!(a.intersection(b), Some(Rect::new(5.0, 5.0, 5.0, 5.0)));
+    /// ```
     pub fn intersection(self, other: Self) -> Option<Self> {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
@@ -100,6 +140,14 @@ impl Rect {
 
     /// The smallest rectangle holding both. An empty one is skipped, so the other comes back as
     /// is.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let a = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// let b = Rect::new(20.0, 20.0, 5.0, 5.0);
+    /// assert_eq!(a.union(b), Rect::new(0.0, 0.0, 25.0, 25.0));
+    /// ```
     pub fn union(self, other: Self) -> Self {
         if self.is_empty() {
             return other;
@@ -115,16 +163,38 @@ impl Rect {
     }
 
     /// The middle point.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::point::Point;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let r = Rect::new(0.0, 0.0, 10.0, 20.0);
+    /// assert_eq!(r.center(), Point::new(5.0, 10.0));
+    /// ```
     pub fn center(self) -> Point {
         Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
     }
 
     /// Shrunk by `by` on every side, never below zero size; a negative `by` grows it.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert_eq!(r.inset(2.0), Rect::new(2.0, 2.0, 6.0, 6.0));
+    /// ```
     pub fn inset(self, by: f32) -> Self {
         self.inset_xy(by, by)
     }
 
     /// Shrunk by `x` on the left and right and `y` on the top and bottom.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let r = Rect::new(0.0, 0.0, 10.0, 20.0).inset_xy(1.0, 5.0);
+    /// assert_eq!(r, Rect::new(1.0, 5.0, 8.0, 10.0));
+    /// ```
     pub fn inset_xy(self, x: f32, y: f32) -> Self {
         Self::new(
             self.x + x,
@@ -147,6 +217,14 @@ impl Rect {
 
     /// Cuts a `width` strip off the right. Returns it and the rest on the left, with `gap`
     /// between. `width` is kept to the rectangle's own width.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let (strip, rest) = Rect::new(0.0, 0.0, 100.0, 40.0).split_right(30.0, 10.0);
+    /// assert_eq!(strip, Rect::new(70.0, 0.0, 30.0, 40.0));
+    /// assert_eq!(rest, Rect::new(0.0, 0.0, 60.0, 40.0));
+    /// ```
     pub fn split_right(self, width: f32, gap: f32) -> (Self, Self) {
         let width = width.clamp(0.0, self.width.max(0.0));
         let rest = (self.width - width - gap).max(0.0);
@@ -158,6 +236,14 @@ impl Rect {
 
     /// Cuts a `height` strip off the top. Returns it and the rest below, with `gap` between.
     /// `height` is kept to the rectangle's own height.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let (bar, body) = Rect::new(0.0, 0.0, 100.0, 40.0).split_top(10.0, 5.0);
+    /// assert_eq!(bar, Rect::new(0.0, 0.0, 100.0, 10.0));
+    /// assert_eq!(body, Rect::new(0.0, 15.0, 100.0, 25.0));
+    /// ```
     pub fn split_top(self, height: f32, gap: f32) -> (Self, Self) {
         let height = height.clamp(0.0, self.height.max(0.0));
         let rest = (self.height - height - gap).max(0.0);
@@ -169,6 +255,14 @@ impl Rect {
 
     /// Cuts a `height` strip off the bottom. Returns it and the rest above, with `gap` between.
     /// `height` is kept to the rectangle's own height.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let (foot, body) = Rect::new(0.0, 0.0, 100.0, 40.0).split_bottom(10.0, 5.0);
+    /// assert_eq!(foot, Rect::new(0.0, 30.0, 100.0, 10.0));
+    /// assert_eq!(body, Rect::new(0.0, 0.0, 100.0, 25.0));
+    /// ```
     pub fn split_bottom(self, height: f32, gap: f32) -> (Self, Self) {
         let height = height.clamp(0.0, self.height.max(0.0));
         let rest = (self.height - height - gap).max(0.0);
@@ -180,6 +274,13 @@ impl Rect {
 
     /// Column `index` of `count` equal columns with `gap` between them. An `index` past the
     /// last column gives the last one. `count` of 0 counts as 1.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let row = Rect::new(10.0, 0.0, 100.0, 20.0);
+    /// assert_eq!(row.column(1, 3, 5.0), Rect::new(45.0, 0.0, 30.0, 20.0));
+    /// ```
     pub fn column(self, index: usize, count: usize, gap: f32) -> Self {
         let count = count.max(1);
         #[allow(clippy::cast_precision_loss)]
@@ -189,6 +290,13 @@ impl Rect {
     }
 
     /// A `width` by `height` rectangle centred in this one.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let page = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert_eq!(page.centered(4.0, 2.0), Rect::new(3.0, 4.0, 4.0, 2.0));
+    /// ```
     pub fn centered(self, width: f32, height: f32) -> Self {
         let c = self.center();
         Self::new(c.x - width / 2.0, c.y - height / 2.0, width, height)

@@ -149,6 +149,15 @@ impl Corner {
 
 impl Path {
     /// The outline of `rect` with `corners`, each kept to half the shorter side.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::corners::Corners;
+    /// use aurea_raster::geometry::path::Path;
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let tab = Path::rounded(Rect::new(0.0, 0.0, 40.0, 20.0), Corners::new(8.0, 8.0, 0.0, 0.0));
+    /// assert_eq!(tab.bounds(), Some(Rect::new(0.0, 0.0, 40.0, 20.0)));
+    /// ```
     pub fn rounded(rect: Rect, corners: Corners) -> Self {
         let mut path = Self::new();
         path.push_rounded(rect, corners);
@@ -156,6 +165,18 @@ impl Path {
     }
 
     /// Appends [`Path::rounded`]'s outline to this path.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::corners::Corners;
+    /// use aurea_raster::geometry::path::{Path, PathCommand};
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let mut path = Path::new();
+    /// path.push_rounded(Rect::new(0.0, 0.0, 40.0, 20.0), Corners::all(4.0));
+    /// path.push_rounded(Rect::new(50.0, 0.0, 10.0, 10.0), Corners::all(0.0));
+    /// let closes = path.commands.iter().filter(|c| **c == PathCommand::Close).count();
+    /// assert_eq!(closes, 2);
+    /// ```
     pub fn push_rounded(&mut self, rect: Rect, corners: Corners) {
         let limit = rect.width.min(rect.height).max(0.0) / 2.0;
         let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
@@ -197,6 +218,15 @@ impl Path {
     /// The band `width` wide just inside [`Path::rounded`]'s outline, filled even-odd. Fill it
     /// with a gradient for a rim that changes along the edge. `width` is kept to half the
     /// shorter side.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::corners::Corners;
+    /// use aurea_raster::geometry::path::{FillRule, Path};
+    /// use aurea_raster::geometry::rect::Rect;
+    ///
+    /// let rim = Path::rounded_ring(Rect::new(0.0, 0.0, 40.0, 20.0), Corners::all(4.0), 2.0);
+    /// assert_eq!(rim.fill_rule, FillRule::EvenOdd);
+    /// ```
     pub fn rounded_ring(rect: Rect, corners: Corners, width: f32) -> Self {
         let mut path = Self::rounded(rect, corners);
         let width = width.clamp(0.0, rect.width.min(rect.height) / 2.0);

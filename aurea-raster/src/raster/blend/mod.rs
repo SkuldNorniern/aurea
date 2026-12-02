@@ -11,6 +11,12 @@ use crate::raster::simd;
 
 /// The space a blend mixes channel values in. `Srgb` mixes the stored sRGB values directly, the
 /// way the surface is encoded; `Linear` decodes them to linear light, mixes, and encodes again.
+///
+/// ```
+/// use aurea_raster::raster::blend::BlendSpace;
+///
+/// assert_eq!(BlendSpace::default(), BlendSpace::Srgb);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlendSpace {
     /// Mixes the stored sRGB values.
@@ -43,11 +49,25 @@ const IDENTITY_TO_SRGB: [u8; 4097] = {
 };
 
 /// Decodes an sRGB channel to linear light, `0.0..=1.0`.
+///
+/// ```
+/// use aurea_raster::raster::blend::srgb_to_linear;
+///
+/// assert_eq!(srgb_to_linear(0), 0.0);
+/// assert!((srgb_to_linear(255) - 1.0).abs() < 1e-6);
+/// ```
 pub fn srgb_to_linear(c: u8) -> f32 {
     SRGB_TO_LINEAR[usize::from(c)]
 }
 
 /// Encodes linear light (`0.0..=1.0`, clamped) to an sRGB channel, `0..=255`.
+///
+/// ```
+/// use aurea_raster::raster::blend::linear_to_srgb_u8;
+///
+/// assert_eq!(linear_to_srgb_u8(0.0), 0);
+/// assert_eq!(linear_to_srgb_u8(2.0), 255);
+/// ```
 #[inline]
 pub fn linear_to_srgb_u8(c: f32) -> u32 {
     let idx = f32_to_usize_clamped(c.clamp(0.0, 1.0) * 4096.0);
@@ -55,6 +75,15 @@ pub fn linear_to_srgb_u8(c: f32) -> u32 {
 }
 
 /// Both tables for one space, fetched once per run of pixels.
+///
+/// ```
+/// use aurea_raster::raster::blend::{BlendSpace, LinearLuts};
+///
+/// let srgb = LinearLuts::get(BlendSpace::Srgb);
+/// assert_eq!(srgb.linear(200), 200);
+/// assert_eq!(srgb.space(), BlendSpace::Srgb);
+/// assert_eq!(LinearLuts::get(BlendSpace::Linear).linear(0), 0);
+/// ```
 #[derive(Clone, Copy)]
 pub struct LinearLuts {
     space: BlendSpace,
@@ -103,6 +132,16 @@ impl LinearLuts {
 }
 
 /// Precomputed linear-light source channels for a constant-color span.
+///
+/// ```
+/// use aurea_raster::raster::blend::{BlendSpace, ConstSrc};
+///
+/// let src = ConstSrc::new(0x80ff_ffff, BlendSpace::Srgb);
+/// assert_eq!(src.over(0xff00_0000), 0xff80_8080);
+/// let mut row = [0xff00_0000u32; 3];
+/// src.over_span(&mut row);
+/// assert_eq!(row, [0xff80_8080; 3]);
+/// ```
 #[derive(Clone, Copy)]
 pub struct ConstSrc {
     space: BlendSpace,

@@ -24,6 +24,15 @@ pub struct Edge {
 
 impl Edge {
     /// An edge between two points, or None when nearly horizontal or not finite.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::point::Point;
+    /// use aurea_raster::raster::path::Edge;
+    ///
+    /// let up = Edge::new(Point::new(0.0, 10.0), Point::new(0.0, 0.0)).unwrap();
+    /// assert_eq!((up.y_min, up.y_max, up.dir), (0.0, 10.0, -1));
+    /// assert!(Edge::new(Point::new(0.0, 5.0), Point::new(9.0, 5.0)).is_none());
+    /// ```
     pub fn new(p1: Point, p2: Point) -> Option<Self> {
         if ![p1.x, p1.y, p2.x, p2.y].iter().all(|v| v.is_finite()) {
             return None;
@@ -47,6 +56,14 @@ impl Edge {
     }
 
     /// X where the edge crosses row `y`.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::point::Point;
+    /// use aurea_raster::raster::path::Edge;
+    ///
+    /// let edge = Edge::new(Point::new(0.0, 0.0), Point::new(10.0, 10.0)).unwrap();
+    /// assert_eq!(edge.x_at_y(5.0), 5.0);
+    /// ```
     pub fn x_at_y(&self, y: f32) -> f32 {
         if y < self.y_min {
             self.x_at_y_min
@@ -60,6 +77,22 @@ impl Edge {
 
 /// Converts a path into a list of edges for the path filler (lines, quads and cubics
 /// subdivided), reusing `edges`' allocation instead of allocating a fresh `Vec`.
+///
+/// ```
+/// use aurea_raster::geometry::path::{Path, PathCommand};
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::raster::path::{Edge, tessellate_path_into};
+///
+/// let mut path = Path::new();
+/// path.commands.push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
+/// path.commands.push(PathCommand::LineTo(Point::new(10.0, 0.0)));
+/// path.commands.push(PathCommand::LineTo(Point::new(0.0, 10.0)));
+/// path.commands.push(PathCommand::Close);
+/// let mut edges: Vec<Edge> = Vec::new();
+/// tessellate_path_into(&path, &mut edges);
+/// // the flat top edge is dropped
+/// assert_eq!(edges.len(), 2);
+/// ```
 pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
     edges.clear();
     let mut current_point = Point::new(0.0, 0.0);
@@ -120,11 +153,33 @@ fn second_difference(a: Point, b: Point, c: Point) -> f32 {
 }
 
 /// How many straight pieces the quadratic `p0, p1, p2` is cut into when flattened.
+///
+/// ```
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::raster::path::quad_steps;
+///
+/// // a straight quad needs one piece
+/// let steps = quad_steps(Point::new(0.0, 0.0), Point::new(5.0, 0.0), Point::new(10.0, 0.0));
+/// assert_eq!(steps, 1);
+/// ```
 pub fn quad_steps(p0: Point, p1: Point, p2: Point) -> u16 {
     curve_steps(2.0, second_difference(p0, p1, p2))
 }
 
 /// How many straight pieces the cubic `p0, p1, p2, p3` is cut into when flattened.
+///
+/// ```
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::raster::path::cubic_steps;
+///
+/// let steps = cubic_steps(
+///     Point::new(0.0, 0.0),
+///     Point::new(3.0, 0.0),
+///     Point::new(6.0, 0.0),
+///     Point::new(9.0, 0.0),
+/// );
+/// assert_eq!(steps, 1);
+/// ```
 pub fn cubic_steps(p0: Point, p1: Point, p2: Point, p3: Point) -> u16 {
     let dd = second_difference(p0, p1, p2).max(second_difference(p1, p2, p3));
     curve_steps(3.0, dd)

@@ -95,6 +95,14 @@ impl Dash {
     }
 
     /// The same pattern `factor` times larger, offset included.
+    ///
+    /// ```
+    /// use aurea_raster::paint::Dash;
+    ///
+    /// let dash = Dash::new(&[4.0, 2.0], 1.0).unwrap().scaled(2.0);
+    /// assert_eq!(dash.lengths(), &[8.0, 4.0]);
+    /// assert_eq!(dash.offset, 2.0);
+    /// ```
     pub fn scaled(mut self, factor: f32) -> Self {
         for length in &mut self.lengths {
             *length *= factor;
@@ -109,6 +117,14 @@ impl Dash {
     /// Along an edge going right or down the dashes then fall on a fixed grid of `x + y`, so
     /// separate subpaths that share it stay in phase (marching ants on a selection outline).
     /// Edges going left or up won't line up.
+    ///
+    /// ```
+    /// use aurea_raster::paint::Dash;
+    ///
+    /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap().anchored();
+    /// assert!(dash.anchored);
+    /// assert!(!dash.along_edges);
+    /// ```
     pub fn anchored(mut self) -> Self {
         self.anchored = true;
         self
@@ -118,6 +134,14 @@ impl Dash {
     /// axis (x for a mostly level edge, y for a mostly upright one). Dashes then sit at fixed
     /// screen places whichever way an edge runs, for any pattern, so a selection outline's dashes
     /// line up on all four sides and march together when `offset` moves.
+    ///
+    /// ```
+    /// use aurea_raster::paint::Dash;
+    ///
+    /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap().along_edges();
+    /// assert!(dash.along_edges);
+    /// assert!(!dash.anchored);
+    /// ```
     pub fn along_edges(mut self) -> Self {
         self.along_edges = true;
         self
@@ -178,12 +202,27 @@ impl Paint {
     }
 
     /// Sets the corner style.
+    ///
+    /// ```
+    /// use aurea_raster::paint::{LineJoin, Paint, PaintStyle};
+    ///
+    /// let paint = Paint::new().style(PaintStyle::Stroke).line_join(LineJoin::Round);
+    /// assert_eq!(paint.line_join, LineJoin::Round);
+    /// assert!(paint.needs_path_stroke());
+    /// ```
     pub fn line_join(mut self, join: LineJoin) -> Self {
         self.line_join = join;
         self
     }
 
     /// Sets the miter limit, at least 1.
+    ///
+    /// ```
+    /// use aurea_raster::paint::Paint;
+    ///
+    /// assert_eq!(Paint::new().miter_limit(0.5).miter_limit, 1.0);
+    /// assert_eq!(Paint::new().miter_limit(6.0).miter_limit, 6.0);
+    /// ```
     pub fn miter_limit(mut self, limit: f32) -> Self {
         self.miter_limit = limit.max(1.0);
         self

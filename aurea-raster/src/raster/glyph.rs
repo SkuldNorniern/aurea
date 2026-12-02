@@ -27,6 +27,30 @@ pub fn draw(
 #[allow(clippy::too_many_arguments)]
 /// Draws the coverage `mask` in `color`, blended with `mode`, inside `clip`. The mask's top left
 /// goes at `origin`, rounded to whole pixels. `bw` is the width of the buffer's rows.
+///
+/// ```
+/// use std::sync::Arc;
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::point::Point;
+/// use aurea_raster::image::GlyphMask;
+/// use aurea_raster::paint::BlendMode;
+/// use aurea_raster::paint::color::Color;
+/// use aurea_raster::raster::band::Band;
+/// use aurea_raster::raster::glyph::draw_blended;
+///
+/// let mask = GlyphMask::new(1, 1, Arc::from(vec![255u8; 3]));
+/// let mut buf = [0u32; 16];
+/// draw_blended(
+///     &mask,
+///     Point::new(1.0, 1.0),
+///     Color::rgb(255, 0, 0),
+///     BlendMode::Normal,
+///     &mut Band::whole(&mut buf),
+///     4,
+///     ClipBox::surface(4, 4),
+/// );
+/// assert_eq!(buf[5], 0xffff_0000);
+/// ```
 pub fn draw_blended(
     mask: &GlyphMask,
     origin: Point,
