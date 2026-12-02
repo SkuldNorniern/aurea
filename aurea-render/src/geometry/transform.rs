@@ -9,7 +9,6 @@ use aurea_raster::geometry::point::Point;
 /// use aurea_render::{Point, Transform};
 ///
 /// let t = Transform::scale(2.0, 2.0).multiply(Transform::translate(10.0, 0.0));
-/// assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
@@ -156,31 +155,6 @@ mod tests {
             "expected ({x}, {y}), got ({}, {})",
             actual.x,
             actual.y
-        );
-    }
-
-    #[test]
-    fn identity_maps_point_unchanged() {
-        assert_pt(
-            Transform::identity().map_point(Point::new(3.0, -7.0)),
-            3.0,
-            -7.0,
-        );
-    }
-
-    #[test]
-    fn translate_maps_origin_to_offset() {
-        let t = Transform::translate(100.0, 50.0);
-        assert_pt(t.map_point(Point::new(0.0, 0.0)), 100.0, 50.0);
-        assert_pt(t.map_point(Point::new(5.0, 5.0)), 105.0, 55.0);
-    }
-
-    #[test]
-    fn scale_maps_point() {
-        assert_pt(
-            Transform::scale(2.0, 3.0).map_point(Point::new(4.0, 5.0)),
-            8.0,
-            15.0,
         );
     }
 

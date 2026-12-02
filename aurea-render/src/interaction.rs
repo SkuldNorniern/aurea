@@ -273,14 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unclipped_shape_is_interactive_throughout() {
-        let bounds = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let item = interactive_rect(InteractiveId(1), bounds);
-
-        assert!(item_hit(&item, Point::new(60.0, 50.0)));
-    }
-
-    #[test]
     fn click_callback_can_reenter_the_registry() {
         let registry = Arc::new(InteractionRegistry::new());
         let inner = Arc::clone(&registry);

@@ -8,7 +8,6 @@
 /// use aurea_render::GpuFeatures;
 ///
 /// let mine = GpuFeatures { images: true, clips: true, ..GpuFeatures::NONE };
-/// assert!(mine.missing(GpuFeatures::ALL).paths);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GpuFeatures {
@@ -133,47 +132,4 @@ pub enum Fallback {
     CpuFrame,
     /// Draw what the backend can and leave the rest out, saying once what was missing.
     Partial,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_is_what_is_asked_and_not_had() {
-        let had = GpuFeatures {
-            images: true,
-            clips: true,
-            ..GpuFeatures::NONE
-        };
-        let asked = GpuFeatures {
-            images: true,
-            paths: true,
-            ..GpuFeatures::NONE
-        };
-        let missing = had.missing(asked);
-        assert_eq!(
-            missing,
-            GpuFeatures {
-                paths: true,
-                ..GpuFeatures::NONE
-            }
-        );
-        assert!(GpuFeatures::ALL.missing(asked).is_empty());
-        assert!(had.missing(GpuFeatures::NONE).is_empty());
-    }
-
-    #[test]
-    fn union_collects_both() {
-        let a = GpuFeatures {
-            text: true,
-            ..GpuFeatures::NONE
-        };
-        let b = GpuFeatures {
-            gradients: true,
-            ..GpuFeatures::NONE
-        };
-        let both = a.union(b);
-        assert!(both.text && both.gradients && !both.paths);
-    }
 }

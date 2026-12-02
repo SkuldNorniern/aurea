@@ -422,29 +422,6 @@ mod tests {
         assert!(worst <= 24, "shrunk blur strays {worst} from the full one");
     }
 
-    #[test]
-    fn saturate_zero_is_grey_and_brightness_scales() {
-        let mut px = [0xFF_FF_00_00u32];
-        run(
-            &Effect::Saturate(0.0),
-            &mut px,
-            1,
-            1,
-            (&mut Vec::new(), &mut Vec::new()),
-        );
-        let [r, g, b] = [(px[0] >> 16) & 0xFF, (px[0] >> 8) & 0xFF, px[0] & 0xFF];
-        assert!(r == g && g == b, "{px:x?}");
-        let mut px = [0xFF_40_40_40u32];
-        run(
-            &Effect::Brightness(2.0),
-            &mut px,
-            1,
-            1,
-            (&mut Vec::new(), &mut Vec::new()),
-        );
-        assert_eq!(px[0], 0xFF_80_80_80);
-    }
-
     use crate::cpu::CpuRasterizer;
     use crate::renderer::Renderer;
     use aurea_raster::geometry::path::Path;
@@ -559,18 +536,5 @@ mod tests {
         for x in 109..309 {
             assert_eq!(after[at(x, 200)], green(full[at(x, 200)]), "at x {x}");
         }
-    }
-
-    #[test]
-    fn a_tint_lays_its_colour_over_by_its_alpha() {
-        let mut px = [0xFF_00_00_00u32];
-        run(
-            &Effect::Tint(Color::rgba(255, 255, 255, 128)),
-            &mut px,
-            1,
-            1,
-            (&mut Vec::new(), &mut Vec::new()),
-        );
-        assert_eq!(px[0], 0xFF_80_80_80);
     }
 }

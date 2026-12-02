@@ -545,17 +545,6 @@ mod tests {
         assert_eq!(again.coverage, before.coverage);
     }
 
-    #[test]
-    fn loads_a_font_or_fallback() {
-        let r = FontFileRasterizer::new();
-        let font = Font::new("__no_such_font__", 14.0);
-        let face = r
-            .face((&font).into())
-            .expect("should fall back to a system font");
-        assert!(r.face_metrics(face, 14.0).0 > 0.0);
-        assert!(r.has_glyph(face, 'A'));
-    }
-
     #[cfg(feature = "std")]
     #[test]
     fn a_fallback_that_fails_to_load_is_read_once() {

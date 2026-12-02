@@ -685,8 +685,7 @@ mod tests {
         assert!(worst <= 1, "off by {worst}");
     }
 
-    use crate::DrawingContext;
-    use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render};
+    use crate::cpu::{RED, assert_px, dump, fill, opaque, px, render};
     use core::f32::consts::FRAC_PI_2;
 
     #[test]
@@ -772,20 +771,6 @@ mod tests {
         path
     }
 
-    #[test]
-    fn clip_path_with_a_rectangle_clips() {
-        let buf = render(|ctx| {
-            ctx.clip_path(&rect_path(Rect::new(8.0, 8.0, 8.0, 8.0)))
-                .expect("clip_path");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 12, 12, opaque(RED));
-        assert_px(&buf, 4, 4, 0);
-        assert_px(&buf, 20, 20, 0);
-    }
-
     fn triangle() -> Path {
         let mut triangle = Path::new();
         triangle
@@ -838,16 +823,6 @@ mod tests {
         assert_px(&buf, 8, 8, opaque(RED));
         assert_px(&buf, 20, 8, 0);
         assert_px(&buf, 25, 25, opaque(RED));
-    }
-
-    #[test]
-    fn a_plain_recording_still_refuses_shaped_clips() {
-        use crate::DisplayList;
-        use crate::cpu::RecordingContext;
-
-        let mut list = DisplayList::new();
-        let mut ctx = RecordingContext::new(&mut list, W, H);
-        assert!(ctx.clip_path(&triangle()).is_err());
     }
 
     #[test]

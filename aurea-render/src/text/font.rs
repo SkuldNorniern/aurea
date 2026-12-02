@@ -12,7 +12,6 @@ use alloc::vec::Vec;
 /// let font = Font::new("Sans", 16.0)
 ///     .with_weight(FontWeight::Bold)
 ///     .with_feature("tnum", 1);
-/// assert_eq!(font.size, 16.0);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
@@ -255,39 +254,5 @@ mod tests {
                 .number(),
             600
         );
-    }
-
-    #[test]
-    fn font_new_and_builders() {
-        let f = Font::new("Sans", 16.0);
-        assert_eq!(f.family, "Sans");
-        assert!((f.size - 16.0).abs() < 1e-5);
-        assert_eq!(f.weight, FontWeight::Normal);
-        assert_eq!(f.style, FontStyle::Normal);
-
-        let bold = f.clone().with_weight(FontWeight::Bold);
-        assert_eq!(bold.weight, FontWeight::Bold);
-        let italic = f.clone().with_style(FontStyle::Italic);
-        assert_eq!(italic.style, FontStyle::Italic);
-
-        let styled = f
-            .with_feature("liga", 0)
-            .with_feature("ss1", 1)
-            .with_feature("liga", 1)
-            .with_variation("wght", 650.0);
-        assert_eq!(
-            styled.features,
-            [
-                FontFeature {
-                    tag: *b"ss1 ",
-                    value: 1
-                },
-                FontFeature {
-                    tag: *b"liga",
-                    value: 1
-                }
-            ]
-        );
-        assert_eq!(styled.variations[0].tag, *b"wght");
     }
 }

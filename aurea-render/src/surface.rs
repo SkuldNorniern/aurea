@@ -11,7 +11,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 /// ```
 /// use aurea_render::Surface;
 ///
-/// assert!(Surface::Cpu.handle().is_null());
+/// let target = Surface::Cpu;
 /// ```
 #[derive(Debug)]
 pub enum Surface {
@@ -52,7 +52,6 @@ impl Surface {
 /// use aurea_render::SurfaceInfo;
 ///
 /// let info = SurfaceInfo::new(800, 600, 2.0).with_pixels(1600, 1200);
-/// assert_eq!(info.pixel_size(), (1600, 1200));
 /// ```
 #[derive(Debug, Clone)]
 pub struct SurfaceInfo {

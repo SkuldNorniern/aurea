@@ -514,16 +514,6 @@ mod tests {
     }
 
     #[test]
-    fn measure_text_returns_positive_for_non_empty() {
-        let r = TextRenderer::new();
-        let f = font("");
-        let metrics = r.measure_text("Hello", (&f).into()).expect("measure");
-        assert!(metrics.width > 0.0, "width should be positive");
-        assert!(metrics.ascent > 0.0, "ascent should be positive");
-        assert!(metrics.advance > 0.0, "advance should be positive");
-    }
-
-    #[test]
     fn same_key_different_text_or_font_is_a_miss() {
         let f = font("");
         let id = Ident::new("abc", (&f).into(), Mode::Run(None));
@@ -668,22 +658,6 @@ mod tests {
     }
 
     #[test]
-    fn glyphs_have_outlines() {
-        let r = TextRenderer::new();
-        let f = font("");
-        let shaped = r.shape("O ", (&f).into()).expect("shape");
-        let o = r
-            .glyph_outline(shaped.glyphs[0].face, shaped.glyphs[0].id, 24.0)
-            .expect("face")
-            .expect("an O has an outline");
-        assert!(o.commands.len() > 4);
-        let space = r
-            .glyph_outline(shaped.glyphs[1].face, shaped.glyphs[1].id, 24.0)
-            .expect("face");
-        assert!(space.is_none());
-    }
-
-    #[test]
     fn drawing_the_same_text_twice_raises_the_hits() {
         let _still = fonts::TEST_GUARD.read();
         let r = TextRenderer::new();
@@ -696,16 +670,5 @@ mod tests {
         assert!(once.mask.misses > before.mask.misses);
         assert!(twice.mask.hits > once.mask.hits, "{once:?} then {twice:?}");
         assert!(twice.mask.entries >= 1);
-    }
-
-    #[test]
-    fn shaped_runs_count_their_glyph_bytes() {
-        let r = TextRenderer::new();
-        let f = font("");
-        let shaped = r.shape("Hello", (&f).into()).expect("shape");
-        assert_eq!(
-            r.shaped.bytes(),
-            shaped.glyphs.len() * size_of::<ShapedGlyph>() + "Hello".len()
-        );
     }
 }

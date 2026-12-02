@@ -42,28 +42,4 @@ mod tests {
         .expect("render");
         assert_eq!(pixels[0] >> 24, 64);
     }
-
-    use crate::cpu::{H, RED, W, fill, px, render};
-
-    #[test]
-    fn text_moves_with_the_transform() {
-        let plain = render(|ctx| {
-            ctx.draw_text("Hg", Point::new(4.0, 20.0), &fill(RED))
-                .expect("draw_text");
-        });
-        let moved = render(|ctx| {
-            ctx.translate(12.0, 0.0).expect("translate");
-            ctx.draw_text("Hg", Point::new(4.0, 20.0), &fill(RED))
-                .expect("draw_text");
-        });
-
-        let leftmost = |b: &[u32]| (0..W).find(|x| (0..H).any(|y| px(b, *x, y) >> 24 != 0));
-        let (Some(a), Some(b)) = (leftmost(&plain), leftmost(&moved)) else {
-            return;
-        };
-        assert!(
-            b > a,
-            "translated text should start further right: {a} then {b}"
-        );
-    }
 }

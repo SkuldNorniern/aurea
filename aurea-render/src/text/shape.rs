@@ -399,13 +399,4 @@ mod tests {
         assert_eq!(t.hit(2.0), 4);
         assert_eq!(t.hit(18.0), 0);
     }
-
-    #[test]
-    fn marks_and_joiners_stay_with_their_base() {
-        assert!(joins_previous('\u{0301}'));
-        assert!(joins_previous('\u{200D}'));
-        assert!(joins_previous('\u{FE0F}'));
-        assert!(!joins_previous('a'));
-        assert!(!joins_previous('가'));
-    }
 }

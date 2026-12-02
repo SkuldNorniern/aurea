@@ -108,12 +108,4 @@ impl<V: Clone + Send + 'static> Memo<V> {
             .unwrap_or_else(PoisonError::into_inner)
             .insert_sized(id.key, entry, bytes + text.len());
     }
-
-    #[cfg(test)]
-    pub(super) fn bytes(&self) -> usize {
-        self.lru
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .bytes()
-    }
 }

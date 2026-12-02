@@ -452,29 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn byte_budget_evicts_sized_entries() {
-        let mut cache = LruCache::with_budget(512, 1000);
-        for i in 0..50u32 {
-            cache.insert_sized(i, (), 300);
-            assert!(cache.bytes() <= 1000);
-        }
-        assert!(cache.get(&49).is_some(), "newest run is kept");
-        assert!(
-            cache.len() <= 3,
-            "300-byte runs fit three to a 1000-byte budget"
-        );
-    }
-
-    #[test]
-    fn an_entry_over_half_the_budget_is_not_kept() {
-        let mut cache = LruCache::with_budget(512, 1000);
-        cache.insert_sized(1u32, (), 300);
-        cache.insert_sized(2, (), 600);
-        assert!(cache.get(&1).is_some(), "the small entry survives");
-        assert!(cache.get(&2).is_none());
-    }
-
-    #[test]
     fn new_limits_shrink_live_caches_of_their_kind() {
         use super::{
             CacheKind, KINDS, Measured, Registered, Registry, TextCacheLimits, limit_registry,

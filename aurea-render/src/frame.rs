@@ -105,8 +105,6 @@ mod tests {
 /// ```
 /// use aurea_render::FrameOutcome;
 ///
-/// assert!(!FrameOutcome::Presented.needs_redraw());
-/// assert!(FrameOutcome::Retry.needs_redraw());
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameOutcome {

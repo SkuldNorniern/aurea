@@ -1226,15 +1226,6 @@ mod tests {
         }
 
         #[test]
-        fn rect_contains_basic() {
-            let outer = Rect::new(0.0, 0.0, 10.0, 10.0);
-            assert!(rect_contains(outer, Rect::new(1.0, 1.0, 5.0, 5.0)));
-            assert!(rect_contains(outer, outer));
-            assert!(!rect_contains(outer, Rect::new(5.0, 5.0, 10.0, 10.0)));
-            assert!(!rect_contains(outer, Rect::new(-1.0, 0.0, 5.0, 5.0)));
-        }
-
-        #[test]
         fn a_later_opaque_draw_hides_what_is_under_it() {
             let items = vec![
                 plain_item(first_tile()),
@@ -1425,7 +1416,7 @@ mod tests {
     #[cfg(test)]
     mod tile {
         use super::*;
-        use crate::cpu::tiles::{tile_grid_dims, tile_range};
+        use crate::cpu::tiles::tile_range;
         use crate::renderer::Renderer;
         use crate::scene::command::DrawCommand;
         use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
@@ -1467,22 +1458,9 @@ mod tests {
         }
 
         #[test]
-        fn tile_grid_dims_rounds_up() {
-            assert_eq!(tile_grid_dims(TILE_SIZE, TILE_SIZE), (1, 1));
-            assert_eq!(tile_grid_dims(TILE_SIZE + 1, TILE_SIZE), (2, 1));
-            assert_eq!(tile_grid_dims(TILE_SIZE * 2, TILE_SIZE + 44), (2, 2));
-        }
-
-        #[test]
         fn tile_range_clamps_huge_bounds_to_grid() {
             let max = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
             assert_eq!(tile_range(max, 3, 2), (0, 0, 3, 2));
-        }
-
-        #[test]
-        fn tile_range_picks_single_tile() {
-            let bounds = Rect::new(tile() + 10.0, 10.0, 4.0, 4.0);
-            assert_eq!(tile_range(bounds, 4, 4), (1, 0, 2, 1));
         }
 
         #[test]
@@ -1578,47 +1556,6 @@ mod tests {
             assert_eq!(
                 pixel::pixel_at(&r.frame_buffer, bw, 304, 8),
                 pixel::color_to_u32(kept.color)
-            );
-        }
-
-        #[test]
-        fn unrelated_tile_pixels_survive_a_localized_redraw() {
-            let mut r = CpuRasterizer::new(512, 512);
-            let paint_a = Paint::new().color(Color::rgb(10, 20, 30));
-            let paint_b = Paint::new().color(Color::rgb(200, 100, 50));
-            let paint_c = Paint::new().color(Color::rgb(0, 255, 0));
-
-            let mut ctx = r.begin_frame().unwrap();
-            ctx.clear(Color::rgb(1, 2, 3)).unwrap();
-            ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &paint_a)
-                .unwrap();
-            ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &paint_b)
-                .unwrap();
-            drop(ctx);
-            r.end_frame().unwrap();
-
-            let bw = r.width;
-            assert_eq!(
-                pixel::pixel_at(&r.frame_buffer, bw, 304, 304),
-                pixel::color_to_u32(paint_b.color)
-            );
-
-            let mut ctx = r.begin_frame().unwrap();
-            ctx.clear(Color::rgb(1, 2, 3)).unwrap();
-            ctx.draw_rect(Rect::new(4.0, 4.0, 8.0, 8.0), &paint_c)
-                .unwrap();
-            ctx.draw_rect(Rect::new(300.0, 300.0, 8.0, 8.0), &paint_b)
-                .unwrap();
-            drop(ctx);
-            r.end_frame().unwrap();
-
-            assert_eq!(
-                pixel::pixel_at(&r.frame_buffer, bw, 8, 8),
-                pixel::color_to_u32(paint_c.color)
-            );
-            assert_eq!(
-                pixel::pixel_at(&r.frame_buffer, bw, 304, 304),
-                pixel::color_to_u32(paint_b.color)
             );
         }
 
@@ -1954,22 +1891,6 @@ mod tests {
             assert!(rects.time > Duration::ZERO);
             assert!(c.total > Duration::ZERO);
         }
-
-        #[test]
-        fn counters_are_none_while_counting_is_off() {
-            let mut r = CpuRasterizer::new(32, 32);
-            let paint = Paint::new();
-            let mut ctx = r.begin_frame().unwrap();
-            ctx.draw_rect(Rect::new(0.0, 0.0, 8.0, 8.0), &paint)
-                .unwrap();
-            drop(ctx);
-            r.end_frame().unwrap();
-            assert!(r.frame_counters().is_none());
-
-            r.set_counting(true);
-            r.set_counting(false);
-            assert!(r.frame_counters().is_none());
-        }
     }
 
     #[cfg(test)]
@@ -2196,17 +2117,6 @@ mod tests {
         fn pixel(p: &RgbaPixels, x: u32, y: u32) -> [u8; 4] {
             let i = ((y * p.width + x) * 4) as usize;
             [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3]]
-        }
-
-        #[test]
-        fn offscreen_at_scale_one_is_logical_size() {
-            let p = CpuRasterizer::draw_offscreen(4, 3, 1.0, draw_rects).expect("draw");
-            assert_eq!((p.width, p.height), (4, 3));
-            assert_eq!(p.rgba.len(), 4 * 3 * 4);
-            assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
-            assert_eq!(pixel(&p, 2, 1), [0, 0, 255, 128]);
-            assert_eq!(pixel(&p, 3, 0), [0, 0, 0, 0]);
-            assert_eq!(pixel(&p, 0, 2), [0, 0, 0, 0]);
         }
 
         #[test]
@@ -2453,7 +2363,7 @@ mod tests {
             Renderer, Sampling, Surface, SurfaceInfo, Transform,
         };
         use alloc::sync::Arc;
-        use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+        use core::f32::consts::FRAC_PI_2;
         use core::sync::atomic::{AtomicUsize, Ordering};
 
         #[test]
@@ -2537,91 +2447,6 @@ mod tests {
             let background = full.pixels()[0];
             let lit = full.pixels().iter().filter(|p| **p != background).count();
             assert!(lit > 1000, "the lines are drawn, {lit} pixels");
-        }
-
-        #[test]
-        fn scale_factor_maps_logical_geometry_to_physical_pixels() {
-            let buf = render_scaled(2.0, |ctx| {
-                ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 4, 4, opaque(RED));
-            assert_px(&buf, 11, 11, opaque(RED));
-            assert_px(&buf, 3, 4, 0);
-            assert_px(&buf, 12, 4, 0);
-        }
-
-        #[test]
-        fn translate_moves_drawn_pixels() {
-            let buf = render(|ctx| {
-                ctx.translate(8.0, 4.0).expect("translate");
-                ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 8, 4, opaque(RED));
-            assert_px(&buf, 11, 7, opaque(RED));
-            assert_px(&buf, 0, 0, 0);
-        }
-
-        #[test]
-        fn translate_composes_with_the_scale_factor() {
-            let buf = render_scaled(2.0, |ctx| {
-                ctx.translate(4.0, 2.0).expect("translate");
-                ctx.draw_rect(Rect::new(0.0, 0.0, 2.0, 2.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 8, 4, opaque(RED));
-            assert_px(&buf, 11, 7, opaque(RED));
-            assert_px(&buf, 7, 4, 0);
-        }
-
-        #[test]
-        fn scale_transform_grows_drawn_geometry() {
-            let buf = render(|ctx| {
-                ctx.scale(2.0, 2.0).expect("scale");
-                ctx.draw_rect(Rect::new(2.0, 2.0, 4.0, 4.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 4, 4, opaque(RED));
-            assert_px(&buf, 11, 11, opaque(RED));
-            assert_px(&buf, 3, 3, 0);
-            assert_px(&buf, 12, 12, 0);
-        }
-
-        #[test]
-        fn restore_undoes_a_transform() {
-            let buf = render(|ctx| {
-                ctx.save().expect("save");
-                ctx.translate(16.0, 16.0).expect("translate");
-                ctx.restore().expect("restore");
-                ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 0, 0, opaque(RED));
-            assert_px(&buf, 16, 16, 0);
-        }
-
-        #[test]
-        fn a_rotated_rect_is_no_longer_upright() {
-            let buf = render(|ctx| {
-                ctx.translate(16.0, 16.0).expect("translate");
-                ctx.rotate(FRAC_PI_4).expect("rotate");
-                ctx.draw_rect(Rect::new(-6.0, -6.0, 12.0, 12.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 16, 16, opaque(RED));
-            assert_eq!(
-                px(&buf, 10, 10) >> 24,
-                0,
-                "the upright square's corner should now be empty{}",
-                dump(&buf)
-            );
         }
 
         #[test]

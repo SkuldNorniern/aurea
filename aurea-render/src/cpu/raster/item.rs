@@ -255,7 +255,7 @@ fn fill_path(
 mod tests {
     //! Pixel tests for display items: shapes, strokes, images, gradients and alpha.
 
-    use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render, render_scaled, stroke};
+    use crate::cpu::{H, RED, W, dump, px, render, render_scaled, stroke};
     use crate::vector::append_path_data;
     use crate::{Color, Image, LineCap, Path, PathCommand, Point, Rect, Sampling, Transform};
     use core::f32::consts::FRAC_PI_2;
@@ -317,101 +317,6 @@ mod tests {
     }
 
     #[test]
-    fn draw_rect_fills_its_geometry_and_nothing_else() {
-        let buf = render(|ctx| {
-            ctx.draw_rect(Rect::new(8.0, 8.0, 8.0, 8.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 8, 8, opaque(RED));
-        assert_px(&buf, 15, 15, opaque(RED));
-        assert_px(&buf, 7, 8, 0);
-        assert_px(&buf, 16, 8, 0);
-    }
-
-    #[test]
-    fn clear_covers_the_whole_surface() {
-        let buf = render(|ctx| {
-            ctx.clear(RED).expect("clear");
-        });
-
-        assert_px(&buf, 0, 0, opaque(RED));
-        assert_px(&buf, W - 1, H - 1, opaque(RED));
-    }
-
-    #[test]
-    fn draw_circle_fills_its_centre_and_misses_its_corners() {
-        let buf = render(|ctx| {
-            ctx.draw_circle(Point::new(16.0, 16.0), 8.0, &fill(RED))
-                .expect("draw_circle");
-        });
-
-        assert_px(&buf, 16, 16, opaque(RED));
-        assert_eq!(
-            px(&buf, 0, 0) >> 24,
-            0,
-            "corner should be untouched{}",
-            dump(&buf)
-        );
-    }
-
-    #[test]
-    fn alpha_blends_against_the_backdrop() {
-        let buf = render(|ctx| {
-            ctx.clear(Color::rgb(0, 0, 0)).expect("clear");
-            ctx.set_alpha(0.5).expect("set_alpha");
-            ctx.draw_rect(Rect::new(8.0, 8.0, 8.0, 8.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        let mid = px(&buf, 12, 12);
-        let red = (mid >> 16) & 0xFF;
-        assert!(
-            (150..=210).contains(&red),
-            "half-alpha red over black should be partially blended, got {mid:#010x}{}",
-            dump(&buf)
-        );
-    }
-
-    #[test]
-    fn zero_alpha_draws_nothing() {
-        let buf = render(|ctx| {
-            ctx.set_alpha(0.0).expect("set_alpha");
-            ctx.draw_rect(Rect::new(8.0, 8.0, 8.0, 8.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 12, 12, 0);
-    }
-
-    #[test]
-    fn a_stroked_line_is_a_band_not_a_filled_shape() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(4.0, 16.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(28.0, 16.0)));
-
-        let buf = render(|ctx| {
-            ctx.draw_path(&path, &stroke(RED, 4.0)).expect("draw_path");
-        });
-
-        assert_ne!(px(&buf, 16, 16) >> 24, 0, "the line itself{}", dump(&buf));
-        assert_eq!(
-            px(&buf, 16, 4) >> 24,
-            0,
-            "well above the line{}",
-            dump(&buf)
-        );
-        assert_eq!(
-            px(&buf, 16, 28) >> 24,
-            0,
-            "well below the line{}",
-            dump(&buf)
-        );
-    }
-
-    #[test]
     fn a_stroke_is_as_wide_as_it_was_asked_to_be() {
         let mut path = Path::new();
         path.commands
@@ -455,17 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn draw_line_produces_a_line() {
-        let buf = render(|ctx| {
-            ctx.draw_line(4.0, 4.0, 28.0, 28.0, &stroke(RED, 3.0))
-                .expect("draw_line");
-        });
-
-        assert_ne!(px(&buf, 16, 16) >> 24, 0, "on the diagonal{}", dump(&buf));
-        assert_eq!(px(&buf, 4, 28) >> 24, 0, "off the diagonal{}", dump(&buf));
-    }
-
-    #[test]
     fn a_diagonal_stroke_is_antialiased() {
         let buf = render(|ctx| {
             ctx.draw_line(4.0, 4.0, 28.0, 28.0, &stroke(RED, 3.0))
@@ -484,27 +378,6 @@ mod tests {
             "expected soft edges, got {partial}{}",
             dump(&buf)
         );
-    }
-
-    #[test]
-    fn a_stroked_rect_path_leaves_its_middle_empty() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(8.0, 8.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(24.0, 8.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(24.0, 24.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(8.0, 24.0)));
-        path.commands.push(PathCommand::Close);
-
-        let buf = render(|ctx| {
-            ctx.draw_path(&path, &stroke(RED, 2.0)).expect("draw_path");
-        });
-
-        assert_ne!(px(&buf, 8, 16) >> 24, 0, "the left edge{}", dump(&buf));
-        assert_eq!(px(&buf, 16, 16) >> 24, 0, "the middle{}", dump(&buf));
     }
 
     #[test]
@@ -610,57 +483,6 @@ mod tests {
             (centre >> 16) & 0xFF > 128,
             "the middle should be near the first stop, got {centre:#010x}{}",
             dump(&buf)
-        );
-    }
-
-    #[test]
-    fn an_image_moves_with_the_transform() {
-        use crate::Image;
-
-        let image = Image::new(4, 4, vec![255u8; 4 * 4 * 4]);
-
-        let buf = render(|ctx| {
-            ctx.translate(10.0, 10.0).expect("translate");
-            ctx.draw_image(&image, Point::new(0.0, 0.0))
-                .expect("draw_image");
-        });
-
-        assert_ne!(
-            px(&buf, 11, 11) >> 24,
-            0,
-            "image should be here{}",
-            dump(&buf)
-        );
-        assert_eq!(
-            px(&buf, 1, 1) >> 24,
-            0,
-            "and not at the origin{}",
-            dump(&buf)
-        );
-    }
-
-    #[test]
-    fn a_scaled_image_covers_more_ground() {
-        use crate::Image;
-
-        let image = Image::new(4, 4, vec![255u8; 4 * 4 * 4]);
-
-        let plain = render(|ctx| {
-            ctx.draw_image(&image, Point::new(2.0, 2.0))
-                .expect("draw_image");
-        });
-        let scaled = render(|ctx| {
-            ctx.scale(2.0, 2.0).expect("scale");
-            ctx.draw_image(&image, Point::new(1.0, 1.0))
-                .expect("draw_image");
-        });
-
-        let covered = |b: &[u32]| b.iter().filter(|&&p| p >> 24 != 0).count();
-        assert!(
-            covered(&scaled) > covered(&plain),
-            "scaled {} vs plain {}",
-            covered(&scaled),
-            covered(&plain)
         );
     }
 

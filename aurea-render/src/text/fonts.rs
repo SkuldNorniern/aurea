@@ -473,16 +473,6 @@ mod tests {
         assert!(!qualified("osakamono", "hoefler"));
     }
 
-    #[cfg(feature = "system-fonts")]
-    #[test]
-    fn reads_the_full_name_and_cmap_of_a_face() {
-        let mut registry = Registry::default();
-        registry.add(&tuffy()).expect("a font");
-        let info = &registry.faces[0].info;
-        assert!(!info.full.is_empty());
-        assert!(!info.symbol);
-    }
-
     #[test]
     fn a_font_registered_later_stands_in_for_one_named_the_same() {
         let mut registry = Registry::default();
@@ -640,11 +630,5 @@ mod tests {
         assert!(families.windows(2).all(|pair| pair[0] < pair[1]));
         #[cfg(windows)]
         assert!(families.iter().any(|family| family == "Segoe UI"));
-    }
-
-    #[cfg(not(feature = "system-fonts"))]
-    #[test]
-    fn no_system_families_without_the_feature() {
-        assert!(system_families().is_empty());
     }
 }

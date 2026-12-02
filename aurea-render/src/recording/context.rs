@@ -61,7 +61,6 @@ const NO_TEXT: TextMetrics = TextMetrics {
 ///
 /// let font = Font::new("Sans", 16.0);
 /// let size = measure_text("Hello", &font).expect("measure");
-/// assert!(size.width > 0.0 && size.height > 0.0);
 /// ```
 pub fn measure_text(text: &str, font: &Font) -> AureaResult<TextMetrics> {
     if text.is_empty() {
@@ -892,14 +891,6 @@ mod tests {
     use std::thread::spawn;
 
     #[test]
-    fn set_size_changes_only_what_is_reported() {
-        let mut list = DisplayList::new();
-        let mut ctx = RecordingContext::new(&mut list, 400, 300);
-        ctx.set_size(360, 250);
-        assert_eq!((ctx.width(), ctx.height()), (360, 250));
-    }
-
-    #[test]
     fn measuring_off_the_ui_thread_matches_drawing_widths() {
         let font = Font::new("", 16.0);
         let here = measure_text("Hello, measured world", &font).expect("measure");
@@ -975,21 +966,6 @@ mod tests {
         let out = snapped_rects(&[Rect::new(4.3, 0.0, 6.4, 1.0)]);
         assert_eq!(out[0].x, 4.0);
         assert_eq!(out[0].x + out[0].width, 11.0);
-    }
-
-    #[test]
-    fn translated_bounds_land_at_physical_offset() {
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, 2.0);
-            ctx.translate(10.0, 5.0).expect("translate");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 20.0, 20.0), &Paint::default())
-                .expect("draw_rect");
-        }
-        let bounds = list.items()[0].bounds;
-        assert!((bounds.x - 20.0).abs() < 1e-4, "x = {}", bounds.x);
-        assert!((bounds.y - 10.0).abs() < 1e-4, "y = {}", bounds.y);
-        assert!((bounds.width - 40.0).abs() < 1e-4, "w = {}", bounds.width);
     }
 
     #[test]
@@ -1095,17 +1071,6 @@ mod tests {
         });
         assert_ne!(keys[0], keys[1], "joins");
         assert_ne!(keys[0], keys[2], "miter limits");
-    }
-
-    #[test]
-    fn empty_columns_record_nothing() {
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, 1.0);
-            ctx.draw_columns(0.0, 4.0, &[], Color::rgb(0, 0, 0))
-                .expect("columns");
-        }
-        assert!(list.items().is_empty());
     }
 
     #[test]

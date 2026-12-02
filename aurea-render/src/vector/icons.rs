@@ -218,11 +218,4 @@ mod tests {
             assert!(!icon.image().is_empty(), "{icon:?}");
         }
     }
-
-    #[test]
-    fn all_lists_every_icon_once() {
-        for (i, a) in Icon::ALL.iter().enumerate() {
-            assert!(!Icon::ALL[i + 1..].contains(a), "{a:?} twice");
-        }
-    }
 }

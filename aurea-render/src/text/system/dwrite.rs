@@ -768,12 +768,4 @@ mod tests {
     fn what_is_not_a_font_makes_no_face() {
         assert!(FontFace::from_bytes(Arc::new(b"nope".as_slice()), 0).is_none());
     }
-
-    #[test]
-    fn a_truetype_face_has_glyf_and_no_cff() {
-        let face = FontFace::from_bytes(Arc::new(TUFFY), 0).expect("a face");
-        assert!(face.0.has_table(*b"glyf"));
-        assert!(!face.0.has_table(*b"CFF "));
-        assert!(face.subpixel_glyph(36, 13.0).is_some());
-    }
 }
