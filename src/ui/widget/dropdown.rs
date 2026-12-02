@@ -149,6 +149,16 @@ impl<'v> Options<'v> {
 }
 
 /// Picks one of `options`.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Dropdown, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, quality: &mut usize) -> aurea::AureaResult<()> {
+/// let options = ["Low", "Medium", "High"];
+/// let at = aurea::Rect::new(0.0, 0.0, 160.0, 30.0);
+/// Dropdown::new(&options, quality).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Dropdown<'v> {
     options: Options<'v>,

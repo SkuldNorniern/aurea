@@ -144,6 +144,16 @@ pub struct TabBarParts<'v> {
 /// that is not shown: it is scrolled in, or, under `Menu`, swapped in for the last tab shown. A
 /// tab hit or drawn is only its visible part, and the accessibility tree lists every tab, shown or
 /// not, with the pick set on the one picked.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{TabBar, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, tab: &mut usize) -> aurea::AureaResult<()> {
+/// let labels = ["General", "Display", "Input"];
+/// let at = aurea::Rect::new(0.0, 0.0, 400.0, 32.0);
+/// TabBar::new(&labels, tab).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct TabBar<'v> {
     labels: &'v [&'v str],

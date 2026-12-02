@@ -83,6 +83,15 @@ pub struct StepperParts<'v> {
 
 /// A number in `range`, `step` at a time: the buttons, the arrow keys (Page Up and Down ten steps,
 /// Home and End the ends) and the wheel over it.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Stepper, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, seconds: &mut f32) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 120.0, 30.0);
+/// Stepper::new(seconds, 0.0..=60.0).step(0.5).decimals(1).unit("s").show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Stepper<'v> {
     value: &'v mut f32,

@@ -45,6 +45,17 @@ impl SwatchStyle {
 }
 
 /// `colors` in rows from the rect's top left, `selected` picked.
+///
+/// ```rust,no_run
+/// # use aurea::render::Color;
+/// # use aurea::ui::{Swatches, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, selected: &mut Option<usize>) -> aurea::AureaResult<()> {
+/// let colors = [Color::rgb(255, 0, 0), Color::rgb(0, 128, 255)];
+/// let at = aurea::Rect::new(0.0, 0.0, 160.0, 80.0);
+/// Swatches::new(&colors, selected).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Swatches<'v> {
     colors: &'v [Color],

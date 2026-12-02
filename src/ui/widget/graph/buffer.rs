@@ -1,6 +1,16 @@
 //! Fixed-capacity sample storage.
 
 /// A ring of samples with a fixed capacity.
+///
+/// ```
+/// use aurea::ui::widget::graph::SampleBuffer;
+/// let mut buf = SampleBuffer::with_capacity(3);
+/// buf.extend([1.0, 2.0, 3.0, 4.0]);
+/// assert_eq!(buf.len(), 3);
+/// assert_eq!(buf.get(0), Some(2.0));
+/// assert_eq!(buf.last(), Some(4.0));
+/// assert_eq!(buf.extent(), Some((2.0, 4.0)));
+/// ```
 #[derive(Debug, Clone)]
 pub struct SampleBuffer {
     samples: Vec<f64>,

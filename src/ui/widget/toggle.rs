@@ -47,6 +47,17 @@ impl ToggleStyle {
 }
 
 /// An on-off switch with an optional label before it.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Toggle, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, sound: &mut bool) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 200.0, 28.0);
+/// if Toggle::new(sound).label("Sound").show(ui, 1, at)?.changed {
+///     // the switch flipped
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Toggle<'v> {
     on: &'v mut bool,

@@ -44,6 +44,15 @@ impl PagerStyle {
 }
 
 /// `count` pages, `page` the one showing.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Pager, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, page: &mut usize) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 120.0, 20.0);
+/// Pager::new(5, page).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Pager<'v> {
     count: usize,

@@ -12,6 +12,14 @@ use crate::ui::paint::{Component, Label, Overflow};
 use crate::ui::state::WidgetId;
 
 /// How tooltips behave, for the whole UI; set with [`Ui::set_tooltip_options`].
+///
+/// ```rust,no_run
+/// # use std::time::Duration;
+/// # use aurea::ui::{TooltipOptions, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) {
+/// ui.set_tooltip_options(TooltipOptions::new().delay(Duration::from_millis(800)));
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TooltipOptions {
     delay: Duration,

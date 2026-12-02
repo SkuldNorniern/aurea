@@ -66,6 +66,17 @@ const GRIP_WIDTH: f32 = 4.0;
 
 /// Two panes side by side, or stacked. `at` is the first pane's size in pixels, and drags and keys
 /// update it.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Splitter, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, left_width: &mut f32) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 800.0, 600.0);
+/// let (left, right, _) = Splitter::new(left_width).min(120.0, 200.0).show(ui, 1, at)?;
+/// ui.fill(left, ui.theme.palette.surface)?;
+/// ui.fill(right, ui.theme.palette.surface)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Splitter<'v> {
     at: &'v mut f32,

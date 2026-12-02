@@ -77,6 +77,26 @@ pub struct TreeRowParts<'t> {
 
 /// The rows of a tree with `expanded` open. `row` gives a node's key and label, `children` its
 /// children.
+///
+/// ```
+/// use std::collections::HashSet;
+/// use aurea::ui::tree_rows;
+/// struct Node {
+///     id: u64,
+///     name: &'static str,
+///     kids: Vec<Node>,
+/// }
+/// let roots = vec![
+///     Node { id: 1, name: "src", kids: vec![Node { id: 2, name: "main.rs", kids: vec![] }] },
+///     Node { id: 3, name: "docs", kids: vec![] },
+/// ];
+/// let open = HashSet::from([1]);
+/// let rows = tree_rows(&roots, &open, |n| (n.id, n.name), |n| n.kids.as_slice());
+/// assert_eq!(rows.len(), 3);
+/// assert_eq!(rows[1].label, "main.rs");
+/// assert_eq!(rows[1].depth, 1);
+/// assert!(rows[0].branch && !rows[1].branch);
+/// ```
 pub fn tree_rows<'t, N>(
     roots: &'t [N],
     expanded: &HashSet<u64>,
@@ -103,6 +123,18 @@ pub fn tree_rows<'t, N>(
 
 /// A list of [`TreeRow`]s: a click on a chevron, a double click, or the left and right arrows open
 /// and close them. [`Response::activated`] is a leaf being opened.
+///
+/// ```rust,no_run
+/// # use std::collections::HashSet;
+/// # use aurea::ui::{tree_rows, TreeView, Ui};
+/// # struct Node { id: u64, name: &'static str, kids: Vec<Node> }
+/// # fn f(ui: &mut Ui<'_, u8>, roots: &[Node], offset: &mut f32, open: &mut HashSet<u64>, pick: &mut Option<u64>) -> aurea::AureaResult<()> {
+/// let rows = tree_rows(roots, open, |n| (n.id, n.name), |n| n.kids.as_slice());
+/// let at = aurea::Rect::new(0.0, 0.0, 240.0, 400.0);
+/// TreeView::new(offset, &rows, open).selected(pick).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct TreeView<'v, 't> {
     offset: &'v mut f32,

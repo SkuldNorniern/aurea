@@ -50,6 +50,15 @@ impl ChipStyle {
 }
 
 /// A label in a pill that `on` turns on and off.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Chip, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, on: &mut bool) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 80.0, 28.0);
+/// Chip::new("Wi-Fi", on).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Chip<'v> {
     label: &'v str,

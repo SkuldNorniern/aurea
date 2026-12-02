@@ -13,6 +13,15 @@ pub enum Scale {
 }
 
 /// A closed interval of data values.
+///
+/// ```
+/// use aurea::ui::widget::graph::Range;
+/// let r = Range::new(0.0, 10.0);
+/// assert_eq!(r.span(), 10.0);
+/// assert!(r.contains(10.0));
+/// assert!(!r.padded(0.1).contains(-1.5));
+/// assert_eq!(Range::new(3.0, 3.0).or_widened(2.0), Range::new(2.0, 4.0));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Range {
     /// Lower end.
@@ -96,6 +105,14 @@ impl Placed {
 }
 
 /// Maps a data range onto a pixel span.
+///
+/// ```
+/// use aurea::ui::widget::graph::{Mapping, Placed, Range, Scale};
+/// let map = Mapping::new(Range::new(0.0, 10.0), Scale::Linear, 0.0, 100.0);
+/// assert_eq!(map.place(2.5), Placed::At(25.0));
+/// assert_eq!(map.place(20.0), Placed::Outside(200.0));
+/// assert_eq!(map.value_at(50.0), Some(5.0));
+/// ```
 #[derive(Debug, Clone, Copy)]
 pub struct Mapping {
     range: Range,

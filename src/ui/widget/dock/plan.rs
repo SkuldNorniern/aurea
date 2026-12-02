@@ -7,6 +7,13 @@ use super::tree::{DockAxis, DockTree};
 const MAX_DEPTH: usize = 64;
 
 /// A dock arrangement: groups of tabs, split side by side or one above the other.
+///
+/// ```
+/// use aurea::ui::DockPlan;
+/// let plan = DockPlan::Tabs { panels: vec![1u8, 2], active: 0 };
+/// let text = plan.to_text(|p| p.to_string());
+/// assert_eq!(DockPlan::from_text(&text, |s| s.parse().ok()), Some(plan));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum DockPlan<P> {
     /// One group: its panels in tab order, and which shows.

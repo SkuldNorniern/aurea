@@ -36,6 +36,17 @@ impl LinkStyle {
 }
 
 /// `text` that can be clicked, drawn from the rect's left.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Link, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 120.0, 24.0);
+/// if Link::new("Release notes").show(ui, 1, at)?.clicked {
+///     // open the page
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Link<'t> {
     text: &'t str,

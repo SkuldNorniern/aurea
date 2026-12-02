@@ -34,6 +34,16 @@ impl ProgressStyle {
 }
 
 /// A bar filling as work goes on.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{ProgressBar, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 240.0, 8.0);
+/// ProgressBar::new(Some(0.4)).label("Copying").show(ui, 1, at)?;
+/// ProgressBar::new(None).show(ui, 2, at)?; // no amount: an endless bar
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct ProgressBar<'v> {
     amount: Option<f32>,

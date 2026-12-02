@@ -48,6 +48,18 @@ impl RadioStyle {
 }
 
 /// `options` in a column from the rect's top, one row each; the one at `selected` is picked.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{RadioGroup, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, mode: &mut usize) -> aurea::AureaResult<()> {
+/// let modes = ["Fit", "Fill", "Stretch"];
+/// let at = aurea::Rect::new(0.0, 0.0, 160.0, 90.0);
+/// if RadioGroup::new(&modes, mode).show(ui, 1, at)?.changed {
+///     // the pick moved
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct RadioGroup<'v> {
     options: &'v [&'v str],

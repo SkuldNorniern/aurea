@@ -14,6 +14,14 @@ pub struct Tick {
 }
 
 /// How ticks are chosen for an axis.
+///
+/// ```
+/// use aurea::ui::widget::graph::{Range, Scale, TickPlan};
+/// let plan = TickPlan::default().with_target(5).with_suffix(" V");
+/// let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
+/// assert!(ticks.iter().any(|t| t.major && t.value == 0.0));
+/// assert!(ticks.iter().any(|t| t.major && t.value == 10.0));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct TickPlan {
     /// Roughly how many major ticks to aim for.

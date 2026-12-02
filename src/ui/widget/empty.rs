@@ -14,6 +14,18 @@ use crate::ui::state::WidgetId;
 const WIDEST: f32 = 360.0;
 
 /// A title and help centred in the rect, a mark above them and an action below.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{EmptyState, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 320.0, 240.0);
+/// let empty = EmptyState::new("No files yet").help("Drop a file here to add it.");
+/// if empty.action("Add file").show(ui, 1, at)?.clicked {
+///     // open the picker
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct EmptyState<'t> {
     title: &'t str,

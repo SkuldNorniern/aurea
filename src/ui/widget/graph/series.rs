@@ -146,6 +146,14 @@ impl Iterator for PointIter<'_> {
 }
 
 /// One plotted set of points.
+///
+/// ```
+/// use aurea::ui::widget::graph::{Range, Series};
+/// let series = Series::xy("temp", vec![(0.0, 20.0), (1.0, 22.5), (2.0, 21.0)]);
+/// let (x, y) = series.points.extent().unwrap();
+/// assert_eq!(x, Range::new(0.0, 2.0));
+/// assert_eq!(y, Range::new(20.0, 22.5));
+/// ```
 #[derive(Debug, Clone)]
 pub struct Series {
     /// Shown in a legend and in cursor readouts.

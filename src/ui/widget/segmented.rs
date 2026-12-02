@@ -48,6 +48,16 @@ impl SegmentedStyle {
 }
 
 /// A row of options, one picked, the highlight sliding between them.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Segmented, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, view: &mut usize) -> aurea::AureaResult<()> {
+/// let views = ["List", "Grid"];
+/// let at = aurea::Rect::new(0.0, 0.0, 200.0, 30.0);
+/// Segmented::new(&views, view).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Segmented<'v> {
     options: &'v [&'v str],

@@ -44,6 +44,15 @@ impl DisclosureStyle {
 }
 
 /// A header titled `title`; clicking it, or Enter or Space, flips `open`.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Disclosure, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, open: &mut bool) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 240.0, 32.0);
+/// Disclosure::new("Advanced", open).show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Disclosure<'v> {
     title: &'v str,
