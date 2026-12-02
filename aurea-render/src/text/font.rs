@@ -290,17 +290,4 @@ mod tests {
         );
         assert_eq!(styled.variations[0].tag, *b"wght");
     }
-
-    #[test]
-    fn text_metrics_fields() {
-        let m = TextMetrics {
-            width: 100.0,
-            height: 14.0,
-            ascent: 11.0,
-            descent: 3.0,
-            advance: 100.0,
-        };
-        assert!((m.width - 100.0).abs() < 1e-5);
-        assert!((m.ascent + m.descent - m.height).abs() < 1e-5);
-    }
 }

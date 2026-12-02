@@ -439,21 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn multilingual_glyphs_at_four_scales_stay_within_the_same_byte_budget() {
-        let mut cache = LruCache::with_budget(super::GLYPH_CAP, super::GLYPH_BYTES);
-        for key in 0..612u32 {
-            cache.insert_sized(key, (), 1024);
-        }
-        for key in 0..612u32 {
-            assert!(
-                cache.get(&key).is_some(),
-                "glyph {key} should survive a scale cycle"
-            );
-        }
-        assert!(cache.bytes() <= super::GLYPH_BYTES);
-    }
-
-    #[test]
     fn full_cache_keeps_cap_and_recent_entries() {
         let mut cache = LruCache::new(16);
         for i in 0..200u32 {

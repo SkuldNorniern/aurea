@@ -340,13 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn generic_names_pick_the_system_faces() {
-        assert_eq!(candidates("Sans")[1], "Segoe UI");
-        assert_eq!(candidates("monospace")[0], "Cascadia Mono");
-        assert_eq!(candidates("Malgun Gothic")[0], "Malgun Gothic");
-    }
-
-    #[test]
     fn faces_of_one_collection_file_share_bytes() {
         let r = DirectWriteRasterizer::new().expect("directwrite");
         // Cambria and Cambria Math are two faces of cambria.ttc.

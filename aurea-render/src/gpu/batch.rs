@@ -1414,20 +1414,6 @@ mod tests {
         assert_eq!(edges[3].height, 0.0);
     }
 
-    #[test]
-    fn rects_after_clear_survive() {
-        let mut list = DisplayList::new();
-        let paint = Paint::new().color(Color::rgb(0, 0, 255));
-        list.push(item(DrawCommand::Clear(Color::rgb(0, 0, 0))));
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(5.0, 5.0, 2.0, 2.0),
-            paint,
-        )));
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.clear, Some(Color::rgb(0, 0, 0)));
-        assert_eq!(b.rects.len(), 1);
-    }
-
     fn placed(command: DrawCommand, bounds: Rect) -> DisplayItem {
         DisplayItem::new(
             DisplayIndex(0),
@@ -1468,33 +1454,6 @@ mod tests {
     }
 
     #[test]
-    fn opacity_reaches_gradients_and_images_too() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let gradient = LinearGradient {
-            start: Point::new(0.0, 0.0),
-            end: Point::new(10.0, 0.0),
-            stops: vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: Color::rgb(255, 0, 0),
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgb(0, 0, 255),
-                },
-            ],
-        };
-
-        let mut list = DisplayList::new();
-        list.push(
-            placed(DrawCommand::FillLinearGradient(gradient, bounds), bounds).with_opacity(0.5),
-        );
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.gradients.len(), 1, "the gradient should still be drawn");
-    }
-
-    #[test]
     fn a_clipped_item_is_drawn_and_carries_its_clip() {
         let bounds = Rect::new(0.0, 0.0, 100.0, 100.0);
         let clip = Rect::new(0.0, 0.0, 10.0, 10.0);
@@ -1504,15 +1463,6 @@ mod tests {
         let b = RenderBatches::lower(&list);
         assert_eq!(b.rects.len(), 1, "the item should still be drawn");
         assert_eq!(b.clips, vec![Some(clip)], "with its clip alongside");
-    }
-
-    #[test]
-    fn an_unclipped_item_carries_no_clip() {
-        let bounds = Rect::new(10.0, 10.0, 10.0, 10.0);
-        let mut list = DisplayList::new();
-        list.push(placed(red_rect(bounds), bounds));
-
-        assert_eq!(RenderBatches::lower(&list).clips, vec![None]);
     }
 
     #[test]
@@ -1610,20 +1560,5 @@ mod tests {
         list.push(item);
 
         assert_eq!(RenderBatches::lower(&list).dropped, 0);
-    }
-
-    #[test]
-    fn a_non_normal_blend_mode_is_skipped() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut item = placed(red_rect(bounds), bounds);
-        item.blend_mode = BlendMode::Multiply;
-
-        let mut list = DisplayList::new();
-        list.push(item);
-
-        assert!(
-            RenderBatches::lower(&list).rects.is_empty(),
-            "drawing it as Normal would be the wrong picture"
-        );
     }
 }

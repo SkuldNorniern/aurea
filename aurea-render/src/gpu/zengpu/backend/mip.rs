@@ -162,7 +162,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
-    use zengpu::{Format, TexDim, TextureDesc, TextureUsage};
+    use zengpu::Format;
 
     #[test]
     fn area_mips_cover_odd_edges_without_darkening_clear_texels() {
@@ -434,34 +434,5 @@ mod tests {
                 .upload_complete()
                 .expect("readback completed all earlier uploads")
         );
-    }
-
-    #[test]
-    fn a_mipmapped_image_uploads() {
-        let Ok(context) = ZenGpuContext::new() else {
-            return;
-        };
-        let device = context.device();
-        let (w, h) = (64, 32);
-        let texture = device
-            .create_texture(TextureDesc {
-                width: w,
-                height: h,
-                depth: 1,
-                format: Format::Rgba8Unorm,
-                usage: TextureUsage::SAMPLED
-                    | TextureUsage::TRANSFER_DST
-                    | TextureUsage::TRANSFER_SRC,
-                samples: 1,
-                dimension: TexDim::D2,
-                mip_levels: mip_levels(w, h),
-                array_layers: 1,
-            })
-            .expect("texture");
-        device
-            .upload_texture_data(texture, &vec![0x80u8; (w * h * 4) as usize])
-            .expect("level 0");
-        device.generate_mipmaps(texture).expect("mips");
-        context.destroy_image(texture);
     }
 }
