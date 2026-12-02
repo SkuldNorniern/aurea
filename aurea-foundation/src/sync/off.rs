@@ -103,6 +103,20 @@ impl<T: ?Sized> DerefMut for MutexGuard<'_, T> {
 const EMPTY: u8 = 0;
 const INITIALIZING: u8 = 1;
 const READY: u8 = 2;
+/// `init` panicked; every later use panics too.
+const POISONED: u8 = 3;
+
+/// Marks the lock poisoned unless dropped after `READY` is stored, so a panicking `init` does not
+/// leave other callers spinning.
+struct Poison<'a>(&'a AtomicU8);
+
+impl Drop for Poison<'_> {
+    fn drop(&mut self) {
+        if self.0.load(Ordering::Relaxed) == INITIALIZING {
+            self.0.store(POISONED, Ordering::Release);
+        }
+    }
+}
 
 /// A value made on first use, once, by whichever caller gets there first.
 pub struct LazyLock<T, F = fn() -> T> {
@@ -143,15 +157,23 @@ impl<T, F: FnOnce() -> T> LazyLock<T, F> {
             .compare_exchange(EMPTY, INITIALIZING, Ordering::Acquire, Ordering::Acquire)
             .is_ok()
         {
+            let poison = Poison(&this.state);
             // SAFETY: only the caller that moved the state to `INITIALIZING` takes `init`.
             if let Some(init) = unsafe { (*this.init.get()).take() } {
                 // SAFETY: nothing reads `value` before `READY` is published below.
                 unsafe { (*this.value.get()).write(init()) };
             }
             this.state.store(READY, Ordering::Release);
+            drop(poison);
         } else {
-            while this.state.load(Ordering::Acquire) != READY {
-                spin_loop();
+            loop {
+                match this.state.load(Ordering::Acquire) {
+                    READY => break,
+                    // as std's LazyLock: `Deref` has no way to hand back an error
+                    #[expect(clippy::panic)]
+                    POISONED => panic!("LazyLock instance has previously been poisoned"),
+                    _ => spin_loop(),
+                }
             }
         }
     }
@@ -170,5 +192,24 @@ impl<T, F> Drop for LazyLock<T, F> {
             // SAFETY: `READY` means the value was written and is dropped only here.
             unsafe { self.value.get_mut().assume_init_drop() };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LazyLock;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn a_panicking_init_poisons_instead_of_spinning() {
+        let lazy: LazyLock<u8, fn() -> u8> = LazyLock::new(|| panic!("init"));
+        assert!(catch_unwind(AssertUnwindSafe(|| *lazy)).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| *lazy)).is_err());
+    }
+
+    #[test]
+    fn the_value_is_made_once() {
+        let lazy = LazyLock::new(|| 7);
+        assert_eq!((*lazy, *lazy), (7, 7));
     }
 }
