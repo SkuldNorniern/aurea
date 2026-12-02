@@ -224,8 +224,8 @@ impl Loader<'_, '_, '_> {
         Ok([(left, 0.0), (right, 0.0), (0.0, 0.0), (0.0, 0.0)])
     }
 
-    /// Fills the deltas third of `work` for the points in its first, inferring contours from the
-    /// ends past `contours` when the glyph is simple.
+    /// Fills the middle third of `work` with the gvar deltas for the points in the first third.
+    /// `contours` is where this glyph's ends start in `ends`, None when it has no contours.
     fn vary(&mut self, glyph: u16, contours: Option<usize>) -> Result<(), OutlineError> {
         let m = &mut *self.m;
         let n = m.work.len();

@@ -24,7 +24,7 @@ impl Entry {
     pub(crate) fn usize(&self, i: usize) -> Option<usize> {
         let v = *self.operands().get(i)?;
         (v >= 0.0 && v <= f64::from(u32::MAX)).then(|| {
-            // checked above to be a whole non-negative number in range
+            // checked above to be non-negative and within u32; a fraction truncates
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let v = v as usize;
             v

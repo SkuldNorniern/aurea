@@ -434,7 +434,7 @@ impl<P: Pen> Machine<'_, '_, P> {
 
 /// A subroutine operand as a whole number.
 fn number_of(v: f64) -> i64 {
-    // operands are 16-bit integers; anything else is malformed and falls outside the index
+    // index operands are whole in practice: a fraction truncates, a bad index fails the lookup
     #[allow(clippy::cast_possible_truncation)]
     let v = v as i64;
     v

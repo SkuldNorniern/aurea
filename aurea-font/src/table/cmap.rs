@@ -34,7 +34,8 @@ fn readable(table: Data) -> bool {
     matches!(table.u16(0), Some(0 | 4 | 6 | 12 | 13))
 }
 
-/// How good a (platform, encoding) pair is, higher better, or `None` when it is not Unicode.
+/// Rank of a (platform, encoding) pair, higher better. `None` for pairs not read, the Mac ones
+/// for one.
 fn kind(platform: u16, encoding: u16) -> Option<u8> {
     match (platform, encoding) {
         (3, 0) => Some(3),

@@ -1,7 +1,6 @@
 //! What variable fonts share: tuple variation data and the regions it applies in.
 //!
-//! Coordinates are normalized, -1 to 1 with 0 at the default, in F2Dot14 bits as `fvar` and `avar`
-//! give them.
+//! Coordinates are normalized to -1 to 1, with 0 at the default, as F2Dot14 bits.
 
 pub(crate) mod packed;
 

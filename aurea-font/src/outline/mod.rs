@@ -275,7 +275,7 @@ fn draw_glyph(
 }
 
 /// Where component `index` of `parent` goes: its matrix and offset. An anchor may name only a
-/// point of the components ahead of it.
+/// point of the components before it.
 fn placement(
     glyf: &Glyf,
     parent: u16,
@@ -459,7 +459,7 @@ fn draw_contours(
                 (false, None) => control = Some(q),
             }
         }
-        // close draws the straight line back
+        // a pending off-curve point curves back to the start, else close draws the line back
         if let Some(c) = control {
             pen.quad_to(c.0, c.1, origin.0, origin.1);
         }
@@ -730,7 +730,7 @@ mod tests {
         assert!(checked > 0);
     }
 
-    /// Places on `axes` axes to draw at: each axis alone at its ends and halfway, then all at once
+    /// Coordinate sets to draw at: each axis alone at its ends and halfway, then all at once
     /// somewhere uneven.
     fn places(axes: usize) -> Vec<Vec<i16>> {
         let mut out = Vec::new();

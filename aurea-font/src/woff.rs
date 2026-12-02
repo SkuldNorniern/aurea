@@ -16,7 +16,7 @@ const RECORD: usize = 16;
 pub enum WoffError {
     /// Not a WOFF 1.0 file.
     NotWoff,
-    /// Cut short, overlapping, or a table that inflates to the wrong size.
+    /// Cut short, or a table too big for its packed bytes or inflating to the wrong size.
     Damaged,
     /// Too big to allocate.
     TooLarge,

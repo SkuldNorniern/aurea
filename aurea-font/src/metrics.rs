@@ -136,7 +136,7 @@ mod tests {
         assert_eq!(a.x_height, b.x_height, "{name} x");
         assert_eq!(a.is_monospace, b.is_monospace, "{name} mono");
         let ours = |d: Option<Decoration>| d.map(|d| (d.offset, d.thickness));
-        // A zero-thickness line is no line: skrifa reports it, ours leaves it to the caller's default.
+        // A zero-thickness line is no line: skrifa reports it, ours gives None.
         let theirs = |d: Option<SkrifaDecoration>| {
             d.filter(|d| d.thickness != 0.0)
                 .map(|d| (d.offset, d.thickness))

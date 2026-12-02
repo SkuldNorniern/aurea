@@ -1,5 +1,5 @@
-//! Fonts the parity tests read: the embedded Tuffy and its CFF copy, every font installed on the machine, and the
-//! files or folders listed in `AUREA_FONT_SAMPLES` (separated like `PATH`).
+//! Fonts the parity tests read: the embedded Tuffy and its CFF copy, every font installed on the
+//! machine, and the files or folders listed in `AUREA_FONT_SAMPLES` (separated like `PATH`).
 
 use crate::Font;
 use std::env::{split_paths, var_os};
@@ -62,7 +62,7 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Each sample's name and bytes, the Tuffys first.
+/// Each sample's name and bytes, the embedded fonts first.
 pub(crate) fn all() -> Vec<(String, Vec<u8>)> {
     let mut paths = Vec::new();
     for folder in font_folders() {
