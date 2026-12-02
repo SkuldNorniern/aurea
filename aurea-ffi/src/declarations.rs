@@ -228,13 +228,16 @@ unsafe extern "C" {
     pub fn ng_platform_box_set_spacing(box_handle: *mut c_void, spacing: c_int) -> c_int;
     /// Sets a box's padding.
     pub fn ng_platform_box_set_padding(box_handle: *mut c_void, padding: c_int) -> c_int;
-    /// Returns the parent that new elements are created under.
+    /// A hidden parent to create a custom element under before a container adopts it. Only
+    /// Windows has one (a hidden `HWND`); null elsewhere. Owned by Aurea, so the caller must not
+    /// destroy it.
     pub fn ng_platform_creation_parent() -> *mut c_void;
     /// Enables or disables an element.
     pub fn ng_platform_element_set_enabled(element: *mut c_void, enabled: c_int) -> c_int;
     /// Watches an element and reports its destruction.
     pub fn ng_platform_element_watch_destroy(element: *mut c_void, id: u32) -> c_int;
-    /// Returns the text unit used for offsets.
+    /// The unit text offsets count in: 0 for UTF-16 code units (Windows, macOS, iOS, Android), 1
+    /// for characters (Linux).
     pub fn ng_platform_text_unit() -> c_int;
     /// Gets a text element's selection range.
     pub fn ng_platform_text_get_selection(
@@ -297,7 +300,7 @@ unsafe extern "C" {
     ) -> c_int;
     /// Lets an input method compose in a window, or keeps it out.
     pub fn ng_platform_window_set_ime_allowed(window: *mut c_void, allowed: c_int) -> c_int;
-    /// Drops the input method's composition in a window, without a result.
+    /// Drops the input method's composition in a window. The composed text is not committed.
     pub fn ng_platform_window_end_ime_composition(window: *mut c_void) -> c_int;
     /// Sets the IME candidate area for a window.
     pub fn ng_platform_window_set_ime_cursor_area(
@@ -363,7 +366,8 @@ unsafe extern "C" {
     ) -> c_int;
     /// Tells whether a window is visible.
     pub fn ng_platform_window_is_visible(window: *mut c_void) -> c_int;
-    /// Tells whether a window is covered.
+    /// How much of a window is covered: 0 visible, 1 partly covered, 2 covered. See
+    /// `Occlusion::from_raw`.
     pub fn ng_platform_window_occlusion(window: *mut c_void) -> c_int;
     /// Writes a window's frame into `rect`.
     pub fn ng_platform_window_get_placement(window: *mut c_void, rect: *mut c_int) -> c_int;
@@ -426,7 +430,8 @@ unsafe extern "C" {
     ) -> c_int;
     /// Adds a separator to a menu.
     pub fn ng_platform_add_menu_separator(menu_handle: *mut c_void) -> c_int;
-    /// Creates a submenu under a parent.
+    /// Creates a submenu under a parent. Borrowed: the parent menu owns it and destroys it with
+    /// itself, so the caller must not free it. Null on failure, and on Android.
     pub fn ng_platform_create_submenu(parent: *mut c_void, title: *const c_char) -> *mut c_void;
     /// Adds a check or radio item to a menu.
     pub fn ng_platform_add_menu_check_item(
@@ -628,7 +633,7 @@ unsafe extern "C" {
     pub fn ng_platform_canvas_set_gpu_owned(canvas: *mut c_void, gpu_owned: c_int);
     /// Gets a canvas's logical size.
     pub fn ng_platform_canvas_get_size(canvas: *mut c_void, width: *mut u32, height: *mut u32);
-    /// The canvas in device pixels; 0 x 0 when that is its logical size times the scale.
+    /// Gets a canvas's size in device pixels.
     pub fn ng_platform_canvas_get_pixel_size(
         canvas: *mut c_void,
         width: *mut u32,
@@ -636,7 +641,8 @@ unsafe extern "C" {
     );
     /// Gets the window that hosts a canvas.
     pub fn ng_platform_canvas_get_window(canvas: *mut c_void) -> *mut c_void;
-    /// Gets the canvas's native handle.
+    /// Gets the canvas's native handle. Borrowed: the canvas or the toolkit owns it, so the
+    /// caller must not free it. Null where the platform has none (Android).
     pub fn ng_platform_canvas_get_native_handle(canvas: *mut c_void) -> *mut c_void;
     /// Gets a window's scale factor.
     pub fn ng_platform_get_scale_factor(window: *mut c_void) -> f32;

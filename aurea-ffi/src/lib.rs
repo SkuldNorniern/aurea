@@ -1,8 +1,9 @@
 //! Rust <-> native ABI declarations for Aurea, and the build of its native layer: Win32 on Windows,
 //! AppKit on macOS, GTK3 on Linux. Apps use `aurea`, not this crate.
 //!
-//! Handles are opaque pointers from the platform layer. Each `ng_platform_create_*` call returns
-//! one the caller owns, and the doc of each call says how it is freed.
+//! Handles are opaque pointers from the platform layer. Most `ng_platform_create_*` calls return
+//! one the caller owns, and the doc of each call says how it is freed. `ng_platform_create_submenu`
+//! is the exception: the parent menu owns its result.
 //!
 //! # Safety
 //!
