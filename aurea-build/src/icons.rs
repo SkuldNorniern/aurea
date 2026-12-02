@@ -51,7 +51,8 @@ const CONTENTS_JSON: &str = r#"{
 "#;
 
 /// The master icon at `path`, or at `path` with a `.png` extension if there is no file at `path`.
-/// Errors unless the picture is square.
+/// Errors unless the picture is square. Other color types are converted to RGBA, opaque when
+/// they have no alpha.
 pub fn load_master(path: &Path) -> io::Result<Image> {
     let file = match File::open(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -148,7 +149,8 @@ pub fn png(image: &Image) -> Vec<u8> {
     }
 }
 
-/// `image` as a Windows `.ico`, with a PNG entry for each of 16 to 256 pixels.
+/// `image` as a Windows `.ico`, with a PNG entry for each of 16, 20, 24, 32, 40, 48, 64 and 256
+/// pixels.
 pub fn ico(image: &Image) -> Vec<u8> {
     let entries: Vec<(u32, Vec<u8>)> = ICO_SIZES
         .iter()
@@ -176,7 +178,8 @@ pub fn ico(image: &Image) -> Vec<u8> {
     out
 }
 
-/// `image` as a macOS `.icns`, with a PNG entry for each of 16 to 1024 pixels.
+/// `image` as a macOS `.icns`, with a PNG entry for each of 16, 32, 64, 128, 256, 512 and 1024
+/// pixels.
 pub fn icns(image: &Image) -> Vec<u8> {
     let mut body = Vec::new();
     for (kind, size) in ICNS_TYPES {
@@ -191,7 +194,8 @@ pub fn icns(image: &Image) -> Vec<u8> {
     out
 }
 
-/// Writes `image` as `mipmap-*/ic_launcher.png` in the Android resource folder `res_dir`.
+/// Writes `image` as `mipmap-*/ic_launcher.png` in the Android resource folder `res_dir`, at 48
+/// pixels for `mdpi` up to 192 for `xxxhdpi`.
 pub fn android(image: &Image, res_dir: &Path) -> io::Result<()> {
     for (density, size) in ANDROID {
         let dir = res_dir.join(format!("mipmap-{density}"));

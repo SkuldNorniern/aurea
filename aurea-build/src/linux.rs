@@ -9,9 +9,9 @@ use std::path::Path;
 
 const ICON_SIZES: [u32; 4] = [48, 64, 128, 256];
 
-/// Writes `share/applications/<id>.desktop`, `share/mime/packages/<id>.xml` and the icons under
-/// `share/icons/hicolor` into `root`. A package then runs `update-mime-database` and
-/// `update-desktop-database` on them.
+/// Writes `share/applications/<id>.desktop` into `root`, and `share/mime/packages/<id>.xml` when
+/// there are documents. Icons go under `share/icons/hicolor` for each icon the manifest gives. A
+/// package then runs `update-mime-database` and `update-desktop-database` on `share`.
 pub fn share(identity: &Identity, root: &Path) -> io::Result<()> {
     let share = root.join("share");
     let applications = share.join("applications");

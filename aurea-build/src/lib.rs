@@ -36,15 +36,16 @@ use icons::{icns, ico, load_master};
 /// version standing in for what it leaves out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
-    /// Display name.
+    /// Display name. The package name when left out.
     pub name: String,
-    /// Reverse-DNS id: bundle id, application id, and the app's data folder.
+    /// Reverse-DNS id: bundle id, application id, and the app's data folder. The package name
+    /// when left out.
     pub id: String,
     /// The organization's own reverse-DNS id, if given.
     pub organization: Option<String>,
-    /// Version shown to people, such as `0.1.0`.
+    /// Version shown to people, such as `0.1.0`. The package version when left out or `auto`.
     pub version: String,
-    /// The master icon, made absolute, if given.
+    /// The master icon: the `icon` key joined onto the manifest's folder, if given.
     pub icon: Option<PathBuf>,
     /// The Cargo package, which names the executable.
     pub package: String,
@@ -57,13 +58,14 @@ pub struct Identity {
 pub struct Document {
     /// File extension, without the dot.
     pub ext: String,
-    /// What the type is called, for people.
+    /// What the type is called, for people. The `ext` when left out.
     pub name: String,
     /// MIME type; `application/x-<ext>` when left out.
     pub mime: String,
-    /// The type's master icon, made absolute, if given.
+    /// The type's master icon: the `icon` key joined onto the manifest's folder, if given.
     pub icon: Option<PathBuf>,
-    /// Whether the app edits these files rather than only showing them.
+    /// Whether the app edits these files rather than only showing them. Only `role = "viewer"`
+    /// makes it `false`.
     pub editor: bool,
 }
 
@@ -89,8 +91,9 @@ impl Document {
 }
 
 impl Identity {
-    /// The identity in `manifest`, the text of the `Cargo.toml` in `dir`, for a package named
-    /// `package` at `version`.
+    /// The identity in `manifest`, the text of a `Cargo.toml` in `dir`, for a package named
+    /// `package` at `version`. Relative `icon` paths are joined onto `dir`. `package` and
+    /// `version` fill what the table leaves out.
     pub fn parse(manifest: &str, dir: &Path, package: &str, version: &str) -> Self {
         let table = aurea_table(manifest, "[package.metadata.aurea]");
         let get = |key: &str| {
@@ -116,8 +119,8 @@ impl Identity {
         }
     }
 
-    /// The identity of the package whose manifest is at `path`. Its icon is relative to `path`.
-    /// `version` is empty if the package inherits it from the workspace.
+    /// The identity of the package whose manifest is at `path`. Its icon paths are relative to the
+    /// folder holding `path`. `version` is empty if the package inherits it from the workspace.
     pub fn from_manifest(path: &Path) -> io::Result<Self> {
         let manifest = fs::read_to_string(path)?;
         Ok(Self::from_text(
@@ -153,8 +156,12 @@ impl Identity {
 }
 
 /// From `build.rs`: reads `[package.metadata.aurea]` and sets `AUREA_APP_NAME`, `AUREA_APP_ID`,
-/// `AUREA_APP_ORGANIZATION`, `AUREA_APP_VERSION` and `AUREA_APP_ICON` for the package's code,
-/// which `aurea::identity!()` reads.
+/// `AUREA_APP_VERSION` and, when the manifest gives them, `AUREA_APP_ORGANIZATION` and
+/// `AUREA_APP_ICON` for the package's code, which `aurea::identity!()` reads.
+///
+/// It also reruns the build when `Cargo.toml` or the icon changes, and embeds the identity in the
+/// binary: a version resource and manifest in Windows MSVC builds, an `Info.plist` in macOS
+/// builds. An icon that fails to load gives a cargo warning and is left out.
 ///
 /// ```no_run
 /// // in build.rs's `main`
