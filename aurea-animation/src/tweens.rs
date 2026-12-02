@@ -118,7 +118,7 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
             used: true,
         });
         v.used = true;
-        // a target that is not a number has nowhere to go: the value stays put, asks for no frame
+        // A non-finite target: keep the value and ask for no frame.
         if !target.is_finite() {
             return v.now;
         }

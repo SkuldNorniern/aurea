@@ -1,7 +1,8 @@
 //! Time-based animations and eased values, with no dependency on a window: `Animation` for a timed
 //! run, `Tweens` for values that ease towards targets. `aurea::animation` is this crate.
 //!
-//! Without `std`: `Animation`, `EaseMode` and `smoothstep`. `Tweens` needs `std` for its clock and map.
+//! Without `std`: `Animation`, `EaseMode` and `smoothstep`. `Tweens` needs `std` for its clock and
+//! map.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -39,7 +40,7 @@ pub struct Animation {
 const LONGEST: Duration = Duration::new(u64::MAX, 999_999_998);
 
 impl Animation {
-    /// Creates an animation of `duration` with linear easing. A zero duration ends on its first tick.
+    /// Creates an animation of `duration`, linear easing. A zero duration ends on the first tick.
     pub fn new(duration: Duration) -> Self {
         Self {
             duration: duration.min(LONGEST),
@@ -101,7 +102,7 @@ impl Animation {
         Some(self.easing.eval(t))
     }
 
-    /// Fraction of the time elapsed, clamped to [0, 1]. Ignores the easing. A zero duration reads 1.
+    /// Fraction of the time elapsed, clamped to [0, 1]. Ignores easing. A zero duration reads 1.
     pub fn progress(&self) -> f32 {
         if self.duration.is_zero() {
             return 1.0;
