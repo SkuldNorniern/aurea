@@ -1,11 +1,12 @@
 use std::os::raw::{c_char, c_int, c_uint, c_void};
 
-/// Clipboard entry: a format name and its bytes.
+/// Clipboard entry: a format name and its bytes. `ng_platform_clipboard_write` copies both, so
+/// they only need to live for the call.
 #[repr(C)]
 pub struct RawClipboardEntry {
     /// NUL-terminated format name.
     pub format: *const c_char,
-    /// Entry bytes.
+    /// Entry bytes, `len` long. May be null when `len` is 0.
     pub data: *const u8,
     /// Byte length of `data`.
     pub len: usize,
@@ -169,14 +170,14 @@ unsafe extern "C" {
     /// Marks the current frame as finished.
     pub fn ng_platform_frame_idle();
 
-    /// Creates a window with the default type.
+    /// Creates a window with the default type. Free it with `ng_platform_destroy_window`.
     pub fn ng_platform_create_window(
         title: *const c_char,
         width: c_int,
         height: c_int,
     ) -> *mut c_void;
 
-    /// Creates a window of the given type.
+    /// Creates a window of the given type. Free it with `ng_platform_destroy_window`.
     pub fn ng_platform_create_window_with_type(
         title: *const c_char,
         width: c_int,
@@ -197,14 +198,16 @@ unsafe extern "C" {
     /// Destroys an element and anything the platform frees with it.
     pub fn ng_platform_destroy_element(element: *mut c_void);
 
-    /// Removes an element from its parent, leaving it alive and unparented.
+    /// Removes an element from its parent, leaving it alive and unparented. The caller owns it
+    /// again.
     pub fn ng_platform_detach_element(element: *mut c_void) -> i32;
 
-    /// Tells the platform a container has taken ownership of this element.
+    /// Tells the platform a container has taken ownership of this element. The parent frees it
+    /// from now on, so the caller must not destroy it.
     pub fn ng_platform_element_released_to_parent(element: *mut c_void);
-    /// Retains an element.
+    /// Adds a reference to an element. Each retain needs one `ng_platform_element_release`.
     pub fn ng_platform_element_retain(element: *mut c_void);
-    /// Releases an element.
+    /// Drops a reference to an element taken by `ng_platform_element_retain`.
     pub fn ng_platform_element_release(element: *mut c_void);
     /// Sets an element's change id.
     pub fn ng_platform_element_set_change_id(element: *mut c_void, id: u32) -> c_int;
@@ -321,7 +324,8 @@ unsafe extern "C" {
         modifiers: *const c_uint,
         count: c_int,
     ) -> c_int;
-    /// Returns a window's content view.
+    /// Returns a window's content view. Borrowed: the window owns it, so the caller must not free
+    /// it.
     pub fn ng_platform_window_get_content_view(window: *mut c_void) -> *mut c_void;
     /// Gives a window a Metal layer.
     #[cfg(target_os = "macos")]
@@ -336,7 +340,7 @@ unsafe extern "C" {
     pub fn ng_platform_window_set_hide_on_close(window: *mut c_void, hide: c_int) -> c_int;
     /// Sets whether a window's close is guarded.
     pub fn ng_platform_window_set_close_guard(window: *mut c_void, guarded: c_int);
-    /// Creates a tray icon.
+    /// Creates a tray icon. Free it with `ng_platform_destroy_tray`.
     pub fn ng_platform_create_tray(tooltip: *const c_char, click_id: c_uint) -> *mut c_void;
     /// Destroys a tray icon.
     pub fn ng_platform_destroy_tray(tray: *mut c_void);
@@ -407,7 +411,8 @@ unsafe extern "C" {
         display: *mut *mut c_void,
     ) -> c_int;
 
-    /// Creates a menu.
+    /// Creates a menu. Free it with `ng_platform_destroy_menu`, also after attaching it: attaching
+    /// does not hand it over.
     pub fn ng_platform_create_menu() -> *mut c_void;
     /// Destroys a menu.
     pub fn ng_platform_destroy_menu(handle: *mut c_void);
@@ -472,7 +477,8 @@ unsafe extern "C" {
     pub fn ng_platform_menu_move_last(menu_handle: *mut c_void, index: u32) -> c_int;
 
     /// Opens a file dialog; returns the chosen paths, each ending in a NUL, with an empty one
-    /// after the last.
+    /// after the last. NULL when the dialog is cancelled. Free a non-NULL result with
+    /// `ng_platform_free_dialog_paths`.
     pub fn ng_platform_file_dialog(
         window: *mut c_void,
         kind: c_int,
@@ -501,28 +507,33 @@ unsafe extern "C" {
         argb_out: *mut c_uint,
     ) -> c_int;
 
-    /// Gets the clipboard text; `text` stays null when there is none.
+    /// Gets the clipboard text; `text` stays null when there is none. Free it with
+    /// `ng_platform_free_clipboard_text`.
     pub fn ng_platform_get_clipboard_text(text: *mut *mut c_char) -> c_int;
     /// Frees text returned by `ng_platform_get_clipboard_text`.
     pub fn ng_platform_free_clipboard_text(text: *mut c_char);
     /// Sets the clipboard text.
     pub fn ng_platform_set_clipboard_text(text: *const c_char) -> c_int;
-    /// Lists the clipboard format names.
+    /// Lists the clipboard format names: NUL-terminated names packed one after another, `len`
+    /// bytes in all. Fails with `NG_ERROR_LIMIT_EXCEEDED` past `max_bytes`. Free `data` with
+    /// `ng_platform_clipboard_free`.
     pub fn ng_platform_clipboard_formats(
         max_bytes: usize,
         data: *mut *mut u8,
         len: *mut usize,
     ) -> c_int;
-    /// Reads clipboard data for a format.
+    /// Reads clipboard data for a format. Fails with `NG_ERROR_LIMIT_EXCEEDED` when the data is
+    /// over `max_bytes`. Free `data` with `ng_platform_clipboard_free` when it is not NULL.
     pub fn ng_platform_clipboard_read(
         format: *const c_char,
         max_bytes: usize,
         data: *mut *mut u8,
         len: *mut usize,
     ) -> c_int;
-    /// Writes entries to the clipboard.
+    /// Writes entries to the clipboard, replacing its contents. Zero entries clear it. The
+    /// platform copies the bytes.
     pub fn ng_platform_clipboard_write(entries: *const RawClipboardEntry, count: usize) -> c_int;
-    /// Frees data returned by `ng_platform_clipboard_read`.
+    /// Frees data returned by `ng_platform_clipboard_read` or `ng_platform_clipboard_formats`.
     pub fn ng_platform_clipboard_free(data: *mut u8);
 
     /// Creates a native button.
@@ -541,7 +552,8 @@ unsafe extern "C" {
     pub fn ng_platform_create_box(is_vertical: c_int) -> *mut c_void;
     /// Marks a box for layout.
     pub fn ng_platform_box_invalidate(box_handle: *mut c_void);
-    /// Adds an element to a box with a weight.
+    /// Adds an element to a box with a weight. On success the box owns the element: call
+    /// `ng_platform_element_released_to_parent` on it, as the Rust side does.
     pub fn ng_platform_box_add(box_handle: *mut c_void, element: *mut c_void, weight: f32)
     -> c_int;
     /// Sets a window's content element.
@@ -576,7 +588,7 @@ unsafe extern "C" {
     pub fn ng_platform_create_text_field() -> *mut c_void;
     /// Sets a text element's content.
     pub fn ng_platform_set_text_content(text_handle: *mut c_void, content: *const c_char) -> c_int;
-    /// Gets a text element's content.
+    /// Gets a text element's content. Free it with `ng_platform_free_text_content`.
     pub fn ng_platform_get_text_content(text_handle: *mut c_void) -> *mut c_char;
     /// Frees content returned by `ng_platform_get_text_content`.
     pub fn ng_platform_free_text_content(content: *mut c_char);
