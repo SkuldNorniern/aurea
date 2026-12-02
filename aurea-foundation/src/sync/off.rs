@@ -1,6 +1,7 @@
 //! Without `std`: spin locks for a single thread, and a lazy static that spins while another
 //! caller initializes it. Same shapes as std's: `lock` returns a `LockResult`, but never `Err`,
-//! because nothing here poisons. A panic while a guard is held leaves the lock taken.
+//! because nothing here poisons. A panic that unwinds through a guard unlocks it, and the data may
+//! be half-updated.
 
 #![allow(unsafe_code)]
 

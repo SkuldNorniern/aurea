@@ -218,9 +218,10 @@ pub enum WindowEvent {
         /// Where the fingers meet, vertically.
         y: f64,
     },
-    /// Two fingers on a touch screen, as totals since they landed, so a view solved from its pose at
-    /// [`GesturePhase::Began`] does not drift or lose a clamped zoom. Sent along with the wheel,
-    /// [`Self::Magnify`] and [`Self::Rotate`]; follow one or the other. Touchpads send only those.
+    /// Two fingers on a touch screen, as totals since they landed, so a view solved from its
+    /// pose at [`GesturePhase::Began`] does not drift or lose a clamped zoom. Sent along with
+    /// the wheel, [`Self::Magnify`] and [`Self::Rotate`]; follow one or the other. Touchpads send
+    /// only those.
     Gesture {
         /// Where the gesture is now.
         phase: GesturePhase,
@@ -395,7 +396,7 @@ pub enum Occlusion {
     /// All of it shows.
     #[default]
     Visible,
-    /// Other windows cover part of it. Windows only; elsewhere a window reads as visible or covered.
+    /// Other windows cover part of it. Windows only. Elsewhere it reads as visible or covered.
     PartlyCovered,
     /// None of it shows: covered, minimized, off screen, or on another virtual desktop.
     Covered,
