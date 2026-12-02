@@ -60,7 +60,7 @@ impl DamageRegion {
     }
 
     /// Marks everything damaged, with no area named. [`DamageRegion::take`] and
-    /// [`DamageRegion::union`] give `None` after this.
+    /// [`DamageRegion::bounds`] give `None` after this.
     pub fn add_all(&mut self) {
         self.state = Damage::Full;
     }
@@ -96,7 +96,7 @@ impl DamageRegion {
 
     /// The damaged rectangle, like [`DamageRegion::take`] but leaving the region as it is. `None`
     /// when nothing or everything is damaged.
-    pub fn union(&self) -> Option<Rect> {
+    pub fn bounds(&self) -> Option<Rect> {
         Self::as_rect(self.state)
     }
 
@@ -133,7 +133,7 @@ mod tests {
     fn a_fresh_region_is_empty() {
         let region = DamageRegion::new(16);
         assert!(region.is_empty());
-        assert_eq!(region.union(), None);
+        assert_eq!(region.bounds(), None);
     }
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
         region.add(Rect::new(0.0, 0.0, 10.0, 10.0));
         region.add(Rect::new(20.0, 20.0, 5.0, 5.0));
 
-        assert_eq!(region.union(), Some(Rect::new(0.0, 0.0, 25.0, 25.0)));
+        assert_eq!(region.bounds(), Some(Rect::new(0.0, 0.0, 25.0, 25.0)));
     }
 
     #[test]
@@ -151,7 +151,7 @@ mod tests {
         region.add(Rect::new(50.0, 50.0, 10.0, 10.0));
         region.add(Rect::new(0.0, 0.0, 0.0, 0.0));
 
-        assert_eq!(region.union(), Some(Rect::new(50.0, 50.0, 10.0, 10.0)));
+        assert_eq!(region.bounds(), Some(Rect::new(50.0, 50.0, 10.0, 10.0)));
     }
 
     #[test]
@@ -161,7 +161,7 @@ mod tests {
         region.add(Rect::new(f32::NAN, 0.0, 10.0, 10.0));
 
         assert!(region.is_full());
-        assert_eq!(region.union(), None);
+        assert_eq!(region.bounds(), None);
     }
 
     #[test]
@@ -188,7 +188,7 @@ mod tests {
         let mut region = DamageRegion::new(16);
         region.set_full(800.0, 600.0);
 
-        assert_eq!(region.union(), Some(Rect::new(0.0, 0.0, 800.0, 600.0)));
+        assert_eq!(region.bounds(), Some(Rect::new(0.0, 0.0, 800.0, 600.0)));
     }
 
     #[test]
@@ -209,6 +209,6 @@ mod tests {
         }
 
         assert_eq!(size_of::<DamageRegion>(), size_of::<Option<Rect>>());
-        assert!(region.union().is_some());
+        assert!(region.bounds().is_some());
     }
 }
