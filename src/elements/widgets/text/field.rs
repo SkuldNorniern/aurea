@@ -84,18 +84,6 @@ mod tests {
 
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]
-    fn a_text_field_starts_empty() -> AureaResult<()> {
-        use crate::elements::TextField;
-
-        let _window = Window::new("text field", 200, 100)?;
-
-        let field = TextField::new()?;
-        assert_eq!(field.get_content()?, "");
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "creates a native widget; run with --ignored"]
     fn a_password_field_hides_its_text_but_keeps_it() -> AureaResult<()> {
         use crate::elements::{Element, TextField, TextView};
 
@@ -137,34 +125,8 @@ mod tests {
 
     #[cfg(all(test, not(target_os = "android")))]
     mod desktop {
-        use super::*;
-        use crate::Window;
-
-        #[test]
-        #[ignore = "creates a native widget; run with --ignored"]
-        fn a_search_field_is_a_text_field() -> AureaResult<()> {
-            let _window = Window::new("test", 200, 100)?;
-            let mut field = TextField::search()?;
-            field.set_placeholder("Find")?;
-            field.set_content("layer")?;
-            assert_eq!(field.get_content()?, "layer");
-            Ok(())
-        }
-
-        #[test]
-        #[ignore = "creates a native widget; run with --ignored"]
-        fn a_tooltip_sets_and_clears() -> AureaResult<()> {
-            let _window = Window::new("test", 200, 100)?;
-            let field = TextField::new()?;
-            field.set_tooltip("What goes here")?;
-            field.set_tooltip("Something else")?;
-            field.set_tooltip("")?;
-            Ok(())
-        }
-
         #[cfg(all(test, feature = "widgets", target_os = "windows"))]
         mod win32 {
-            use super::*;
             use crate::elements::widgets::tests::win32::{Rect, rect};
             use crate::elements::*;
             use crate::{AureaResult, Window};

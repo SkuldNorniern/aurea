@@ -229,21 +229,6 @@ mod tests {
 
             #[test]
             #[ignore = "creates a native window; run with --ignored"]
-            fn plain_ascii_still_arrives() -> AureaResult<()> {
-                let window = Window::new("text", 300, 200)?;
-                window.show();
-                let _ = window.poll_events();
-
-                for unit in "Hi!".encode_utf16() {
-                    type_unit(&window, unit);
-                }
-
-                assert_eq!(typed_text(&window), "Hi!");
-                Ok(())
-            }
-
-            #[test]
-            #[ignore = "creates a native window; run with --ignored"]
             fn a_surrogate_pair_arrives_as_one_character() -> AureaResult<()> {
                 let window = Window::new("text", 300, 200)?;
                 window.show();

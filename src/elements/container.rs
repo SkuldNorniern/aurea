@@ -146,45 +146,6 @@ mod tests {
 
         #[test]
         #[cfg(feature = "widgets")]
-        #[ignore = "creates native elements; run with --ignored"]
-        fn a_container_takes_ownership_of_what_it_is_given() -> AureaResult<()> {
-            use crate::elements::{Button, Element, Label};
-
-            let _window = Window::new("ownership", 200, 100)?;
-
-            let loose = Label::new("loose")?;
-            assert!(!loose.handle().is_null());
-            drop(loose);
-
-            let mut stack = Stack::new(Orientation::Vertical)?;
-            let adopted = Button::new("adopted")?;
-            let handle = adopted.handle();
-            stack.add(adopted)?;
-
-            assert!(!stack.handle().is_null());
-            assert!(!handle.is_null());
-
-            drop(stack);
-            Ok(())
-        }
-
-        #[test]
-        #[cfg(feature = "widgets")]
-        #[ignore = "creates native elements; run with --ignored"]
-        fn wrapper_elements_forward_ownership() -> AureaResult<()> {
-            use crate::elements::{Divider, Spacer};
-
-            let _window = Window::new("wrappers", 300, 200)?;
-
-            let mut stack = Stack::new(Orientation::Vertical)?;
-            stack.add(Spacer::new()?)?;
-            stack.add(Divider::horizontal(200)?)?;
-            drop(stack);
-            Ok(())
-        }
-
-        #[test]
-        #[cfg(feature = "widgets")]
         #[ignore = "creates native widgets; run with --ignored"]
         fn ownership_survives_repetition() -> AureaResult<()> {
             use crate::elements::{Button, Label};

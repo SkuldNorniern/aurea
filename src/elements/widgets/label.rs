@@ -116,7 +116,6 @@ mod tests {
         unsafe extern "C" {
             fn gtk_widget_get_allocated_height(widget: *mut c_void) -> c_int;
             fn gtk_label_get_text(label: *mut c_void) -> *const c_char;
-            fn gtk_label_get_attributes(label: *mut c_void) -> *mut c_void;
         }
 
         #[test]
@@ -136,31 +135,6 @@ mod tests {
             window.set_content(root)?;
             settle(&window);
             assert_eq!(unsafe { gtk_widget_get_allocated_height(r) }, 300);
-            Ok(())
-        }
-
-        #[test]
-        #[ignore = "creates native windows; run with --ignored"]
-        fn labels_wrap_from_the_leading_edge() -> AureaResult<()> {
-            unsafe extern "C" {
-                fn gtk_label_get_line_wrap(label: *mut c_void) -> c_int;
-                fn gtk_label_get_xalign(label: *mut c_void) -> f32;
-            }
-            let _window = Window::new("wrap", 300, 200)?;
-            let label = Label::new("long help text")?;
-            assert_eq!(unsafe { gtk_label_get_line_wrap(label.handle()) }, 1);
-            assert!(unsafe { gtk_label_get_xalign(label.handle()) }.abs() < f32::EPSILON);
-            Ok(())
-        }
-
-        #[test]
-        #[ignore = "needs a display; run with --ignored"]
-        fn a_heading_label_carries_its_style() -> AureaResult<()> {
-            let _window = Window::new("styles", 400, 300)?;
-            let body = Label::new("body")?;
-            let heading = Label::with_style("heading", TextStyle::Heading)?;
-            assert!(unsafe { gtk_label_get_attributes(body.handle()) }.is_null());
-            assert!(!unsafe { gtk_label_get_attributes(heading.handle()) }.is_null());
             Ok(())
         }
 

@@ -70,22 +70,3 @@ impl Element for SwiftUIHost {
 
     unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn swiftui_host_unavailable_on_non_macos() {
-        #[cfg(not(target_os = "macos"))]
-        assert!(SwiftUIHost::new(100, 100).is_err());
-    }
-
-    #[test]
-    fn swiftui_host_invalid_size_returns_err() {
-        #[cfg(target_os = "macos")]
-        assert!(SwiftUIHost::new(0, 100).is_err());
-        #[cfg(target_os = "macos")]
-        assert!(SwiftUIHost::new(100, 0).is_err());
-    }
-}

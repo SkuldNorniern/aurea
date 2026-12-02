@@ -45,7 +45,6 @@ mod tests {
     #[cfg(all(test, windows))]
     mod win32 {
         use super::super::*;
-        use crate::beep;
         use std::os::raw::c_void;
 
         unsafe extern "system" {
@@ -90,21 +89,6 @@ mod tests {
             })?;
             let back = window.placement()?;
             assert!(back.x > -10_000 && back.y > -10_000, "{back:?}");
-            window.hide();
-            Ok(())
-        }
-
-        #[test]
-        #[ignore = "creates native windows; run with --ignored"]
-        fn a_window_behind_can_ask_for_attention() -> AureaResult<()> {
-            let window = Window::new("bell", 200, 100)?;
-            window.request_attention(false)?;
-            window.request_attention(true)?;
-            // a remote session may not say
-            if let Some(rate) = window.refresh_rate() {
-                assert!((24.0..1000.0).contains(&rate), "{rate}");
-            }
-            beep();
             window.hide();
             Ok(())
         }

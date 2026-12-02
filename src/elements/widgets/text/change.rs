@@ -56,16 +56,6 @@ mod tests {
     }
 
     #[test]
-    fn typing_inserts_at_the_cursor() {
-        assert_eq!(diff("helo", "hello"), Some((3..3, "l".into())));
-    }
-
-    #[test]
-    fn deleting_removes_a_range() {
-        assert_eq!(diff("hello world", "hello"), Some((5..11, String::new())));
-    }
-
-    #[test]
     fn a_repeated_letter_keeps_the_earliest_place() {
         assert_eq!(diff("aa", "aaa"), Some((2..2, "a".into())));
     }

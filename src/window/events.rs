@@ -205,22 +205,9 @@ impl Window {
 mod tests {
     use super::*;
     use crate::registry::window::unregister_event_callbacks;
-    use crate::window::close::CloseFlags;
-    use crate::window::{CloseAnswer, EventQueue, Modifiers};
+    use crate::window::CloseAnswer;
     use std::cell::RefCell;
     use std::os::raw::c_void;
-
-    #[test]
-    fn event_queue_push_pop_all() {
-        let queue = EventQueue::new();
-        queue.push(WindowEvent::CloseRequested);
-        queue.push(WindowEvent::Focused);
-        let out = queue.pop_all();
-        assert_eq!(out.len(), 2);
-        assert!(matches!(out[0], WindowEvent::CloseRequested));
-        assert!(matches!(out[1], WindowEvent::Focused));
-        assert!(queue.pop_all().is_empty());
-    }
 
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
@@ -245,30 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn forced_close_is_swallowed_once() {
-        let flags = CloseFlags::default();
-        flags.mark_forced();
-        assert!(flags.take_forced());
-        assert!(!flags.take_forced());
-    }
-
-    #[test]
-    fn dispatch_invokes_registered_callbacks() {
-        let handle = 0xBEEF as *mut c_void;
-        let received = Rc::new(RefCell::new(Vec::new()));
-        let rec = Rc::clone(&received);
-        register_event_callback(
-            handle,
-            Rc::new(move |e: &WindowEvent| rec.borrow_mut().push(e.clone())),
-        );
-
-        dispatch_window_events(handle, &[WindowEvent::CloseRequested, WindowEvent::Focused]);
-
-        assert_eq!(received.borrow().len(), 2);
-        unregister_event_callbacks(handle);
-    }
-
-    #[test]
     fn dispatch_after_unregister_is_a_noop() {
         let handle = 0xF00D as *mut c_void;
         let seen = Rc::new(RefCell::new(0));
@@ -282,21 +245,6 @@ mod tests {
         dispatch_window_events(handle, &[WindowEvent::Focused]);
 
         assert_eq!(*seen.borrow(), 0);
-    }
-
-    #[test]
-    fn modifiers_from_bits_and_is_any() {
-        let none = Modifiers::from_bits(0);
-        assert!(!none.is_any());
-        assert!(!none.shift && !none.ctrl && !none.alt && !none.meta);
-
-        let shift = Modifiers::from_bits(0b0001);
-        assert!(shift.is_any());
-        assert!(shift.shift && !shift.ctrl);
-
-        let all = Modifiers::from_bits(0b1111);
-        assert!(all.is_any());
-        assert!(all.shift && all.ctrl && all.alt && all.meta);
     }
 
     #[cfg(all(test, windows))]

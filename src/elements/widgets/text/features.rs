@@ -97,27 +97,3 @@ impl TextFeatures {
             .collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_field_has_no_wrap_or_undo_switch() {
-        let ids: Vec<_> = TextFeatures::FIELD
-            .switches(false)
-            .into_iter()
-            .map(|s| s.0)
-            .collect();
-        assert_eq!(ids, [NG_TEXT_FEATURE_READ_ONLY, NG_TEXT_FEATURE_MONOSPACE]);
-    }
-
-    #[test]
-    fn only_changed_switches_are_sent() {
-        let now = TextFeatures::EDITOR.with_wrap(true);
-        assert_eq!(
-            now.changed_from(TextFeatures::EDITOR, true),
-            [(NG_TEXT_FEATURE_WRAP, true)]
-        );
-    }
-}

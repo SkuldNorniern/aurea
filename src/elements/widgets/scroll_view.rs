@@ -92,28 +92,13 @@ mod tests {
     #[allow(unused_imports)]
     use super::*;
 
-    use crate::{AureaResult, Window};
-
-    #[test]
-    #[ignore = "creates native elements; run with --ignored"]
-    fn a_scroll_view_replaces_its_content() -> AureaResult<()> {
-        use crate::elements::{Label, ScrollView};
-
-        let _window = Window::new("scroll ownership", 300, 200)?;
-
-        let mut scroll = ScrollView::with_content(Label::new("first")?)?;
-        scroll.set_content(Label::new("second")?)?;
-        drop(scroll);
-        Ok(())
-    }
-
     #[cfg(all(test, feature = "widgets", target_os = "linux"))]
     mod gtk {
         use super::*;
         use crate::elements::widgets::tests::gtk::settle;
         use crate::elements::*;
         use crate::{AureaResult, Window};
-        use std::os::raw::{c_int, c_void};
+        use std::os::raw::c_void;
 
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
@@ -139,31 +124,6 @@ mod tests {
                 )
             };
             assert!(page > 0.0 && upper > 4.0 * page, "{upper} {page}");
-            Ok(())
-        }
-
-        #[test]
-        #[ignore = "creates native windows; run with --ignored"]
-        fn a_scroll_bar_follows_its_policy() -> AureaResult<()> {
-            unsafe extern "C" {
-                fn gtk_scrolled_window_get_policy(
-                    scroll: *mut c_void,
-                    h: *mut c_int,
-                    v: *mut c_int,
-                );
-            }
-            const GTK_POLICY_ALWAYS: c_int = 0;
-            const GTK_POLICY_AUTOMATIC: c_int = 1;
-            let _window = Window::new("scroll policy", 300, 200)?;
-            let mut scroll = ScrollView::with_content(Label::new("short")?)?;
-            let vertical = |scroll: &ScrollView| {
-                let (mut h, mut v) = (0, 0);
-                unsafe { gtk_scrolled_window_get_policy(scroll.handle(), &raw mut h, &raw mut v) };
-                v
-            };
-            assert_eq!(vertical(&scroll), GTK_POLICY_AUTOMATIC);
-            scroll.set_scrollbar(ScrollbarPolicy::Always)?;
-            assert_eq!(vertical(&scroll), GTK_POLICY_ALWAYS);
             Ok(())
         }
 

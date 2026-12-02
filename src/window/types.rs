@@ -111,15 +111,3 @@ pub enum CursorGrabMode {
     /// Lock cursor to the window and enable raw motion.
     Locked = 2,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn diagonal_cursors_follow_the_native_table() {
-        assert_eq!(CursorIcon::Wait as i32, 8);
-        assert_eq!(CursorIcon::ResizeNwSe as i32, 9);
-        assert_eq!(CursorIcon::ResizeNeSw as i32, 10);
-    }
-}

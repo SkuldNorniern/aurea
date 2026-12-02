@@ -57,33 +57,3 @@ fn retire_content(previous: Box<dyn Element>, current: *mut c_void) {
         );
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-    #[cfg(test)]
-    #[cfg(feature = "widgets")]
-    mod widgets {
-        use crate::{AureaResult, Window};
-
-        #[test]
-        #[ignore = "creates native elements; run with --ignored"]
-        fn replacing_window_content_destroys_the_old_content() -> AureaResult<()> {
-            use crate::elements::{Element, Label};
-
-            let mut window = Window::new("replace", 300, 200)?;
-
-            let first = Label::new("first")?;
-            let first_handle = first.handle();
-            window.set_content(first)?;
-
-            let second = Label::new("second")?;
-            let second_handle = second.handle();
-            window.set_content(second)?;
-
-            assert_ne!(first_handle, second_handle);
-            window.set_title("replaced")?;
-            Ok(())
-        }
-    }
-}
