@@ -5,7 +5,11 @@ use aurea_math::round;
 use crate::font::Font;
 use crate::table::cff::{self, Cff};
 use crate::table::glyf::{Component, Glyf, Glyph, Placement, Point, Simple};
+use crate::table::gvar::Gvar;
 use crate::table::hmtx::Hmtx;
+
+#[cfg(feature = "alloc")]
+mod varied;
 
 /// Receives an outline, y up from the baseline.
 pub trait Pen {
@@ -92,8 +96,8 @@ pub struct Outlines<'a> {
 
 #[derive(Clone, Copy, Debug)]
 enum Kind<'a> {
-    /// TrueType, with the metrics that place a glyph's origin.
-    Glyf(Glyf<'a>, Option<Hmtx<'a>>),
+    /// TrueType, with the metrics that place a glyph's origin and the deltas that vary it.
+    Glyf(Glyf<'a>, Option<Hmtx<'a>>, Option<Gvar<'a>>),
     /// PostScript, whose charstrings start at the origin.
     Cff(Cff<'a>),
 }
@@ -102,7 +106,7 @@ impl<'a> Font<'a> {
     /// The face's outlines, when it has outlines this crate reads.
     pub fn outlines(&self) -> Option<Outlines<'a>> {
         let kind = match self.glyf() {
-            Some(glyf) => Kind::Glyf(glyf, self.hmtx()),
+            Some(glyf) => Kind::Glyf(glyf, self.hmtx(), self.gvar()),
             None => Kind::Cff(self.cff()?),
         };
         Some(Outlines {
@@ -123,18 +127,37 @@ impl Outlines<'_> {
     /// Draws `glyph` at `size` pixels per em into `pen`, unhinted. A glyph with no outline, such
     /// as a space, draws nothing and is `Ok`.
     pub fn draw(&self, glyph: u16, size: f32, pen: &mut impl Pen) -> Result<(), OutlineError> {
+        self.draw_at(glyph, size, &[], pen)
+    }
+
+    /// Draws `glyph` like [`Outlines::draw`], at `coords` on a variable font's axes: normalized,
+    /// in F2Dot14 bits, in `fvar` order, as `avar` leaves them. Empty is the default instance.
+    /// TrueType outlines vary with the `alloc` feature; without it they draw at the default.
+    pub fn draw_at(
+        &self,
+        glyph: u16,
+        size: f32,
+        coords: &[i16],
+        pen: &mut impl Pen,
+    ) -> Result<(), OutlineError> {
         let scale = if self.units_per_em == 0 {
             0.0
         } else {
             size / f32::from(self.units_per_em)
         };
-        let (glyf, hmtx) = match &self.kind {
-            Kind::Glyf(glyf, hmtx) => (glyf, hmtx),
+        let (glyf, hmtx, gvar) = match &self.kind {
+            Kind::Glyf(glyf, hmtx, gvar) => (glyf, hmtx, gvar),
             Kind::Cff(cff) => return cff::draw(cff, glyph, scale, pen),
         };
         if glyph >= glyf.glyph_count() {
             return Err(OutlineError::NoGlyph);
         }
+        #[cfg(feature = "alloc")]
+        if let Some(gvar) = gvar.filter(|_| coords.iter().any(|&c| c != 0)) {
+            return varied::draw(*glyf, *hmtx, gvar, coords, glyph, scale, pen);
+        }
+        #[cfg(not(feature = "alloc"))]
+        let _ = (gvar, coords);
         let shift = match hmtx {
             Some(hmtx) => -phantom_x(glyf, hmtx, glyph, 0)?,
             None => 0.0,
@@ -278,39 +301,63 @@ fn to_f32(v: i32) -> f32 {
     v
 }
 
-/// Draws each contour: on-curve points are passed through, and between two off-curve points the
-/// curve passes their midpoint. A contour starting off-curve starts at its last point if that is
-/// on-curve, else at the midpoint of its last and first.
+/// Draws a simple glyph's contours, each point placed by `chain`.
 fn draw_simple(
     simple: &Simple,
     chain: Option<&Chain>,
     scale: f32,
     pen: &mut impl Pen,
 ) -> Result<(), OutlineError> {
-    let mut points = simple.points();
+    let at = |x: f32, y: f32| {
+        let (x, y) = chain.map_or((x, y), |c| c.place(x, y));
+        (x * scale, y * scale)
+    };
+    let ends = (0..simple.contour_count()).map(|c| simple.contour_end(c));
+    draw_contours(
+        simple.points().map(flat),
+        simple.point_count(),
+        ends,
+        at,
+        pen,
+    )
+}
+
+/// A point as `(x, y, on curve)`.
+type Flat = (f32, f32, bool);
+
+fn flat(p: Point) -> Flat {
+    (to_f32(p.x), to_f32(p.y), p.on_curve)
+}
+
+/// Draws each contour: on-curve points are passed through, and between two off-curve points the
+/// curve passes their midpoint. A contour starting off-curve starts at its last point if that is
+/// on-curve, else at the midpoint of its last and first.
+fn draw_contours(
+    mut points: impl Iterator<Item = Flat> + Clone,
+    point_count: usize,
+    ends: impl Iterator<Item = Option<usize>>,
+    at: impl Fn(f32, f32) -> (f32, f32),
+    pen: &mut impl Pen,
+) -> Result<(), OutlineError> {
     let mut start = 0;
-    for contour in 0..simple.contour_count() {
-        let end = simple.contour_end(contour).ok_or(OutlineError::Malformed)?;
-        if end < start || end >= simple.point_count() {
+    for end in ends {
+        let end = end.ok_or(OutlineError::Malformed)?;
+        if end < start || end >= point_count {
             return Err(OutlineError::Malformed);
         }
         let len = end - start + 1;
-        let at = |p: Point| {
-            let (x, y) = (to_f32(p.x), to_f32(p.y));
-            let (x, y) = chain.map_or((x, y), |c| c.place(x, y));
-            (x * scale, y * scale)
-        };
+        let at = |p: Flat| at(p.0, p.1);
         let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
         // start point, how many points to walk after it, and if the last one is left over.
         // only an off-curve start needs to look at the last point
-        let mut walker = points;
+        let mut walker = points.clone();
         let first = walker.next().ok_or(OutlineError::Malformed)?;
-        let (origin, walk, last_left) = if first.on_curve {
+        let (origin, walk, last_left) = if first.2 {
             (at(first), len - 1, false)
         } else {
-            let last = points.nth_copy(len - 1).ok_or(OutlineError::Malformed)?;
-            walker = points;
-            if last.on_curve {
+            let last = points.clone().nth(len - 1).ok_or(OutlineError::Malformed)?;
+            walker = points.clone();
+            if last.2 {
                 (at(last), len - 1, true)
             } else {
                 (mid(at(last), at(first)), len, false)
@@ -322,7 +369,7 @@ fn draw_simple(
         for p in walker.by_ref().take(walk) {
             walked += 1;
             let q = at(p);
-            match (p.on_curve, control) {
+            match (p.2, control) {
                 (true, Some(c)) => {
                     pen.quad_to(c.0, c.1, q.0, q.1);
                     control = None;
@@ -356,6 +403,7 @@ mod tests {
     use crate::{Font, samples};
     use skrifa::instance::{LocationRef, Size};
     use skrifa::outline::{DrawSettings, OutlinePen};
+    use skrifa::raw::types::F2Dot14;
     use skrifa::{FontRef, GlyphId, MetadataProvider};
     use std::format;
     use std::string::String;
@@ -406,17 +454,23 @@ mod tests {
         ours: &Font,
         theirs: &FontRef,
         glyph: u16,
-        size: Option<f32>,
+        (size, coords): (Option<f32>, &[i16]),
         tolerance: f32,
         skip_short: bool,
     ) -> Option<String> {
         let mut a = Record::default();
         let units = f32::from(ours.head().expect("head").units_per_em());
-        let drawn = ours.draw(glyph, size.unwrap_or(units), &mut a);
+        let drawn = ours.outlines().expect("outlines").draw_at(
+            glyph,
+            size.unwrap_or(units),
+            coords,
+            &mut a,
+        );
         let mut b = Record::default();
+        let location: Vec<F2Dot14> = coords.iter().map(|&c| F2Dot14::from_bits(c)).collect();
         let settings = DrawSettings::unhinted(
             size.map_or(Size::unscaled(), Size::new),
-            LocationRef::default(),
+            LocationRef::new(&location),
         );
         let theirs = theirs
             .outline_glyphs()
@@ -587,17 +641,61 @@ mod tests {
             }
             let theirs = FontRef::from_index(bytes, index).expect("face");
             for glyph in 0..ours.maxp().expect("maxp").glyph_count() {
-                if let Some(d) = diff(&ours, &theirs, glyph, None, 1e-3, false) {
+                if let Some(d) = diff(&ours, &theirs, glyph, (None, &[]), 1e-3, false) {
                     panic!("{name} {index} glyph {glyph}: {d}");
                 }
                 // skrifa snaps scaled points to 1/64 px before midpoints; ours stay exact.
-                if let Some(d) = diff(&ours, &theirs, glyph, Some(13.0), 1.0 / 32.0, false) {
+                if let Some(d) = diff(&ours, &theirs, glyph, (Some(13.0), &[]), 1.0 / 32.0, false) {
                     panic!("{name} {index} glyph {glyph} at 13 px: {d}");
                 }
                 checked += 1;
             }
         });
         assert!(checked > 0);
+    }
+
+    /// Places on `axes` axes to draw at: each axis alone at its ends and halfway, then all at once
+    /// somewhere uneven.
+    fn places(axes: usize) -> Vec<Vec<i16>> {
+        let mut out = Vec::new();
+        for i in 0..axes {
+            for v in [-16384, -8192, 8192, 16384] {
+                let mut place = std::vec![0; axes];
+                place[i] = v;
+                out.push(place);
+            }
+        }
+        out.push(
+            (0..axes)
+                .map(|i| if i % 2 == 0 { 6062 } else { -11141 })
+                .collect(),
+        );
+        out
+    }
+
+    #[test]
+    fn varied_truetype_outlines_match_skrifa() {
+        samples::each_face(|name, bytes, index| {
+            let ours = Font::from_index(bytes, index).expect("face");
+            let (Some(_), Some(gvar)) = (ours.glyf(), ours.gvar()) else {
+                return;
+            };
+            let theirs = FontRef::from_index(bytes, index).expect("face");
+            for place in places(gvar.axis_count()) {
+                for glyph in 0..ours.maxp().expect("maxp").glyph_count() {
+                    // skrifa rounds deltas to whole units at design size, the origin's too; ours
+                    // keeps them
+                    if let Some(d) = diff(&ours, &theirs, glyph, (None, &place), 1.0 + 1e-3, false)
+                    {
+                        panic!("{name} {index} glyph {glyph} at {place:?}: {d}");
+                    }
+                    let at_13 = (Some(13.0), place.as_slice());
+                    if let Some(d) = diff(&ours, &theirs, glyph, at_13, 1.0 / 32.0, false) {
+                        panic!("{name} {index} glyph {glyph} at {place:?}, 13 px: {d}");
+                    }
+                }
+            }
+        });
     }
 
     #[test]
@@ -611,10 +709,10 @@ mod tests {
             let theirs = FontRef::from_index(bytes, index).expect("face");
             for glyph in 0..ours.maxp().expect("maxp").glyph_count() {
                 // skrifa sums in 16.16, so a value at a whole unit can floor either side of ours
-                if let Some(d) = diff(&ours, &theirs, glyph, None, 1.0 + 1e-3, true) {
+                if let Some(d) = diff(&ours, &theirs, glyph, (None, &[]), 1.0 + 1e-3, true) {
                     panic!("{name} {index} glyph {glyph}: {d}");
                 }
-                if let Some(d) = diff(&ours, &theirs, glyph, Some(13.0), 1.0 / 32.0, true) {
+                if let Some(d) = diff(&ours, &theirs, glyph, (Some(13.0), &[]), 1.0 / 32.0, true) {
                     panic!("{name} {index} glyph {glyph} at 13 px: {d}");
                 }
                 checked += 1;
