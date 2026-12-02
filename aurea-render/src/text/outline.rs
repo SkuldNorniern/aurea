@@ -1,6 +1,7 @@
 //! Glyph outlines as [`Path`]s, for apps that draw text as vector shapes.
 
 use alloc::vec;
+use alloc::vec::Vec;
 use aurea_font::{Font as OurFont, Pen};
 use aurea_math::{ceil, floor};
 use skrifa::instance::Size;
@@ -49,7 +50,7 @@ impl Pen for PathPen {
     }
 }
 
-/// skrifa draws what aurea-font can't yet: varied faces and CFF2.
+/// skrifa draws what aurea-font can't yet: CFF2.
 impl OutlinePen for PathPen {
     fn move_to(&mut self, x: f32, y: f32) {
         Pen::move_to(self, x, y);
@@ -76,11 +77,11 @@ impl OutlinePen for PathPen {
 /// glyph with no outline (a space, or a bitmap-only emoji).
 pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
     let mut pen = PathPen(Path::new());
-    if face.coords().is_empty()
-        && let Ok(ours) = OurFont::from_index(face.bytes(), face.index())
+    if let Ok(ours) = OurFont::from_index(face.bytes(), face.index())
         && let Some(outlines) = ours.outlines()
     {
-        outlines.draw(glyph, size, &mut pen).ok()?;
+        let coords: Vec<i16> = face.coords().iter().map(|c| c.to_bits()).collect();
+        outlines.draw_at(glyph, size, &coords, &mut pen).ok()?;
         return (!pen.0.commands.is_empty()).then_some(pen.0);
     }
     let font = FontRef::from_index(face.bytes(), face.index()).ok()?;
