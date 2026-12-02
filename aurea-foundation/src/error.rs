@@ -145,7 +145,7 @@ impl Display for AureaError {
             AureaError::Unsupported {
                 operation,
                 platform,
-            } => write!(f, "{operation} is not implemented on {platform:?}"),
+            } => write!(f, "{operation} is not implemented on {platform}"),
             AureaError::AbiVersionMismatch { expected, got } => {
                 write!(
                     f,
