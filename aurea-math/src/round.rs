@@ -36,6 +36,12 @@ pub fn ceil(x: f32) -> f32 {
 }
 
 /// Rounds to the nearest integer, halves away from zero. Exact.
+///
+/// ```
+/// assert_eq!(aurea_math::round(2.5), 3.0);
+/// assert_eq!(aurea_math::round(-2.5), -3.0);
+/// assert_eq!(aurea_math::floor(-1.5), -2.0);
+/// ```
 #[inline]
 pub fn round(x: f32) -> f32 {
     let t = trunc(x);
@@ -95,20 +101,35 @@ pub fn div_euclid(x: f32, rhs: f32) -> f32 {
 }
 
 /// Remainder of `x` divided by `rhs`, never negative.
+///
+/// ```
+/// assert_eq!(aurea_math::rem_euclid(-7.0, 3.0), 2.0);
+/// assert_eq!(aurea_math::div_euclid(-7.0, 3.0), -3.0);
+/// ```
 #[inline]
 pub fn rem_euclid(x: f32, rhs: f32) -> f32 {
     let r = x % rhs;
     if r < 0.0 { r + abs(rhs) } else { r }
 }
 
-/// `x` raised to the integer `n`, by repeated squaring in `f64`. Within 1 ulp of `f32::powi`
-/// (tested against `std`).
+/// `x` raised to the integer `n`, by repeated squaring in `f64`. Negative `n` gives the
+/// reciprocal. Within 1 ulp of `f32::powi` (tested against `std`).
+///
+/// ```
+/// assert_eq!(aurea_math::powi(2.0, 10), 1024.0);
+/// assert_eq!(aurea_math::powi(2.0, -1), 0.5);
+/// ```
 #[inline]
 pub fn powi(x: f32, n: i32) -> f32 {
     narrow(powi64(f64::from(x), n))
 }
 
-/// Square root, correctly rounded.
+/// Square root, correctly rounded. `NaN` for negative input.
+///
+/// ```
+/// assert_eq!(aurea_math::sqrt(2.0), 2f32.sqrt());
+/// assert!(aurea_math::sqrt(-1.0).is_nan());
+/// ```
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[allow(unsafe_code)]
@@ -135,6 +156,12 @@ pub fn sqrt(x: f32) -> f32 {
 }
 
 /// Length of the vector `(x, y)`, without overflow. Within 2 ulp of `f32::hypot` (tested).
+/// `inf` if either input is infinite, even when the other is `NaN`.
+///
+/// ```
+/// assert_eq!(aurea_math::hypot(3.0, 4.0), 5.0);
+/// assert_eq!(aurea_math::hypot(1e30, 0.0), 1e30);
+/// ```
 #[inline]
 pub fn hypot(x: f32, y: f32) -> f32 {
     let (a, b) = (abs(x), abs(y));

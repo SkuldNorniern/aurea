@@ -278,24 +278,38 @@ fn acos64(x: f64) -> f64 {
 }
 
 /// Sine of `x` radians. Within 1 ulp of `f32::sin` on every finite input (tested against `std`).
+/// `NaN` for infinite `x`.
+///
+/// ```
+/// assert_eq!(aurea_math::sin(0.0), 0.0);
+/// assert!((aurea_math::sin(core::f32::consts::FRAC_PI_2) - 1.0).abs() < 1e-6);
+/// ```
 #[inline]
 pub fn sin(x: f32) -> f32 {
     narrow(sin64(f64::from(x)))
 }
 
 /// Cosine of `x` radians. Within 1 ulp of `f32::cos` on every finite input (tested against `std`).
+/// `NaN` for infinite `x`.
 #[inline]
 pub fn cos(x: f32) -> f32 {
     narrow(cos64(f64::from(x)))
 }
 
 /// Tangent of `x` radians. Within 1 ulp of `f32::tan` on every finite input (tested against `std`).
+/// `NaN` for infinite `x`.
 #[inline]
 pub fn tan(x: f32) -> f32 {
     narrow(tan64(f64::from(x)))
 }
 
 /// Sine and cosine of `x` radians, from one reduction. Each within 1 ulp of `std`.
+/// `(NaN, NaN)` for infinite `x`.
+///
+/// ```
+/// let (s, c) = aurea_math::sin_cos(0.0);
+/// assert_eq!((s, c), (0.0, 1.0));
+/// ```
 #[inline]
 pub fn sin_cos(x: f32) -> (f32, f32) {
     if !x.is_finite() {
@@ -305,20 +319,27 @@ pub fn sin_cos(x: f32) -> (f32, f32) {
     (narrow(s), narrow(c))
 }
 
-/// Angle of the point `(x, y)` from the positive x axis, in radians. Within 1 ulp of
-/// `f32::atan2` (tested against `std`).
+/// Angle of the point `(x, y)` from the positive x axis, in radians. Takes `y` first. Within 1 ulp
+/// of `f32::atan2` (tested against `std`).
+///
+/// ```
+/// let a = aurea_math::atan2(1.0, -1.0);
+/// assert!((a - 3.0 * core::f32::consts::FRAC_PI_4).abs() < 1e-6);
+/// ```
 #[inline]
 pub fn atan2(y: f32, x: f32) -> f32 {
     narrow(atan2_64(f64::from(y), f64::from(x)))
 }
 
-/// Arc sine, in radians. Within 1 ulp of `f32::asin` on [-1, 1] (tested against `std`).
+/// Arc sine, in radians. Within 1 ulp of `f32::asin` on [-1, 1] (tested against `std`). `NaN`
+/// outside [-1, 1].
 #[inline]
 pub fn asin(x: f32) -> f32 {
     narrow(asin64(f64::from(x)))
 }
 
-/// Arc cosine, in radians. Within 1 ulp of `f32::acos` on [-1, 1] (tested against `std`).
+/// Arc cosine, in radians. Within 1 ulp of `f32::acos` on [-1, 1] (tested against `std`). `NaN`
+/// outside [-1, 1].
 #[inline]
 pub fn acos(x: f32) -> f32 {
     narrow(acos64(f64::from(x)))

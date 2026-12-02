@@ -1,12 +1,17 @@
-//! Float functions computed from `core` alone, so the results are the same with and without `std`
-//! and on every target. No platform math library is called.
+//! Float math from `core` alone. No platform math library is called, so results are the same
+//! with and without `std` and on every target.
 //!
-//! Two families share the same names. The `f32` functions are at the crate root. The `f64`
-//! functions are in [`double`]. Transcendental kernels evaluate in `f64`; the `f32` functions
-//! round once to `f32`.
+//! The `f32` functions are at the crate root. The `f64` functions are in [`double`]. Transcendental
+//! functions evaluate in `f64` and round once to `f32`.
 //!
-//! The hardware paths are [`sqrt`] and [`double::sqrt`], which use the instruction where it is
+//! [`sqrt`] and [`double::sqrt`] use the hardware instruction where the target has one. Both are
 //! correctly rounded.
+//!
+//! ```
+//! assert_eq!(aurea_math::sqrt(16.0), 4.0);
+//! assert_eq!(aurea_math::hypot(3.0, 4.0), 5.0);
+//! assert!((aurea_math::sin(0.5) - 0.5f32.sin()).abs() < 1e-6);
+//! ```
 
 #![no_std]
 #![deny(unsafe_code)]
@@ -31,6 +36,13 @@ pub use trig::{acos, asin, atan, atan2, cos, sin, sin_cos, tan};
 use round::{sqrt_soft, sqrt64_soft};
 
 /// `f64` versions of every function at the crate root, with the same names.
+///
+/// ```
+/// use aurea_math::double;
+///
+/// assert_eq!(double::floor(-1.5), -2.0);
+/// assert!((double::exp(1.0) - core::f64::consts::E).abs() < 1e-14);
+/// ```
 pub mod double {
     pub use crate::exp::double::{cbrt, exp, exp_m1, exp2, ln, ln_1p, log, log2, log10, powf};
     pub use crate::hyp::double::{acosh, asinh, atanh, cosh, sinh, tanh};

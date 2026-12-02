@@ -231,6 +231,12 @@ fn powf64(x: f64, y: f64) -> f64 {
 }
 
 /// `e` raised to `x`. Within 1 ulp of `f32::exp` on every finite input (tested against `std`).
+/// `inf` or `0` past the `f32` range.
+///
+/// ```
+/// assert_eq!(aurea_math::exp(0.0), 1.0);
+/// assert!((aurea_math::exp(1.0) - core::f32::consts::E).abs() < 1e-6);
+/// ```
 #[inline]
 pub fn exp(x: f32) -> f32 {
     narrow(exp64(f64::from(x)))
@@ -248,7 +254,12 @@ pub fn exp_m1(x: f32) -> f32 {
     narrow(expm1_64(f64::from(x)))
 }
 
-/// Natural logarithm. Within 1 ulp of `f32::ln` (tested against `std`).
+/// Natural logarithm. Within 1 ulp of `f32::ln` (tested against `std`). `NaN` below 0, `-inf` at 0.
+///
+/// ```
+/// assert_eq!(aurea_math::ln(1.0), 0.0);
+/// assert!((aurea_math::ln(10.0) - 2.3025851).abs() < 1e-6);
+/// ```
 #[inline]
 pub fn ln(x: f32) -> f32 {
     narrow(ln_full(f64::from(x)))
@@ -286,6 +297,12 @@ pub fn cbrt(x: f32) -> f32 {
 
 /// `x` raised to `y`. NaN for a negative `x` with a non-integer `y`. Within 2 ulp of `f32::powf`
 /// on finite operands (tested against `std`).
+///
+/// ```
+/// assert_eq!(aurea_math::powf(-2.0, 3.0), -8.0);
+/// assert!((aurea_math::powf(2.0, 0.5) - 2f32.sqrt()).abs() < 1e-6);
+/// assert!(aurea_math::powf(-8.0, 0.5).is_nan());
+/// ```
 #[inline]
 pub fn powf(x: f32, y: f32) -> f32 {
     narrow(powf64(f64::from(x), f64::from(y)))

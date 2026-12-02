@@ -119,7 +119,12 @@ fn atanh64(x: f64) -> f64 {
     with_sign(y, x)
 }
 
-/// Hyperbolic sine. Within 1 ulp of `f32::sinh` (tested against `std`).
+/// Hyperbolic sine. Within 1 ulp of `f32::sinh` (tested against `std`). `inf` for large `x`.
+///
+/// ```
+/// assert_eq!(aurea_math::sinh(0.0), 0.0);
+/// assert!((aurea_math::sinh(1.0) - 1.1752012).abs() < 1e-6);
+/// ```
 #[inline]
 pub fn sinh(x: f32) -> f32 {
     narrow(sinh64(f64::from(x)))
@@ -149,7 +154,9 @@ pub fn acosh(x: f32) -> f32 {
     narrow(acosh64(f64::from(x)))
 }
 
-/// Inverse hyperbolic tangent. NaN outside [-1, 1]. Within 1 ulp of std's f64 `atanh` rounded to `f32`, for |x| < 0.99 (tested). Near 1, std's f32 `atanh` is off by up to 24 ulp; this one is correctly rounded there.
+/// Inverse hyperbolic tangent. `NaN` outside [-1, 1], `inf` at +-1. Within 1 ulp of `f64::atanh`
+/// rounded to `f32` for |x| < 0.99 (tested). Near 1 it is correctly rounded, where `f32::atanh`
+/// can be off by 24 ulp.
 #[inline]
 pub fn atanh(x: f32) -> f32 {
     narrow(atanh64(f64::from(x)))
