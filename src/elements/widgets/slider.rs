@@ -17,7 +17,8 @@ impl Slider {
         Self::with_value(min, max, min)
     }
 
-    /// Create a slider with initial value.
+    /// Create a slider over `min..max` at `value`. Values outside the range are clamped, and NaN
+    /// starts at `min`.
     pub fn with_value(min: f64, max: f64, value: f64) -> AureaResult<Self> {
         if !min.is_finite() || !max.is_finite() || min.partial_cmp(&max) != Some(Ordering::Less) {
             return Err(AureaError::ElementOperationFailed);
@@ -42,7 +43,7 @@ impl Slider {
         Ok(slider)
     }
 
-    /// Sets the value, clamped to the range. Does not call `on_change`.
+    /// Sets the value, clamped to the range. NaN is an error. Does not call `on_change`.
     pub fn set_value(&mut self, value: f64) -> AureaResult<()> {
         if value.is_nan() {
             return Err(AureaError::ElementOperationFailed);

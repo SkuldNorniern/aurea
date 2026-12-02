@@ -5,7 +5,7 @@ use crate::render::Rect;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::os::raw::c_void;
 
-/// How a label's text is set: weight and size from the platform's UI font.
+/// Font style for a label. Sizes come from the platform's UI font.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextStyle {
     /// The platform's normal UI text.

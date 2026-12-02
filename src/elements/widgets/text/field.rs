@@ -9,7 +9,7 @@ use crate::ffi::{
     ng_platform_text_set_placeholder, status,
 };
 
-/// One line of editable text: a native EDIT, GtkEntry or NSTextField.
+/// One line of editable text: a native EDIT, GtkEntry, NSTextField or UITextField.
 pub struct TextField {
     base: TextBase,
 }
@@ -30,8 +30,8 @@ impl TextField {
         })
     }
 
-    /// A field for searching: the platform's search box on macOS, Linux and iOS, with its mark and
-    /// clear button; a plain field on Windows.
+    /// A field for searching: the platform's search box on macOS, Linux and iOS, with its own icon
+    /// and clear button; a plain field on Windows.
     pub fn search() -> AureaResult<Self> {
         let handle = unsafe { ng_platform_create_search_field() };
         Ok(Self {

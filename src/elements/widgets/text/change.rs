@@ -14,6 +14,8 @@ pub struct TextChange {
     pub revision: u64,
 }
 
+/// The edit that turns `old` into `new`: the range of `old` it replaces and the text put there.
+/// `None` when they are equal.
 pub(crate) fn diff(old: &str, new: &str) -> Option<(Range<usize>, String)> {
     if old == new {
         return None;

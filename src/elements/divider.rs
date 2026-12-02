@@ -32,7 +32,7 @@ impl Divider {
         Self::new(DividerOrientation::Vertical, Self::THICKNESS, height)
     }
 
-    /// Create a divider with explicit dimensions.
+    /// Create a divider with explicit dimensions. Sizes below 1 become 1.
     pub fn new(orientation: DividerOrientation, width: u32, height: u32) -> AureaResult<Self> {
         let w = width.max(1);
         let h = height.max(1);

@@ -141,7 +141,7 @@ impl ProgressBar {
         }
     }
 
-    /// Sets the value, leaving indeterminate mode and stopping any animation.
+    /// Sets the value, clamped to 0 to 1. Leaves indeterminate mode and stops any animation.
     pub fn set_value(&mut self, value: f64) -> AureaResult<()> {
         {
             let mut state = self
@@ -160,7 +160,7 @@ impl ProgressBar {
         Ok(())
     }
 
-    /// Set progress using 0..=100 percent input.
+    /// Sets progress from a percent, clamped to 100.
     pub fn set_percent(&mut self, percent: u8) -> AureaResult<()> {
         let normalized = f64::from(percent.min(100)) / 100.0;
         self.set_value(normalized)
@@ -198,7 +198,7 @@ impl ProgressBar {
         Ok(())
     }
 
-    /// Set animation speed, as progress per second.
+    /// Set animation speed, as progress per second. Clamped to 0.03 to 3.0.
     pub fn set_animation_speed(&self, speed: f64) -> AureaResult<()> {
         let mut state = self
             .animation_state

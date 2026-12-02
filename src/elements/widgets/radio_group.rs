@@ -36,7 +36,7 @@ impl Element for Radio {
 }
 
 impl RadioGroup {
-    /// One button per label, the first picked: GTK's radio buttons always have one picked.
+    /// One button per label. The first is picked, since GTK radio buttons always have one picked.
     pub fn new(labels: &[&str]) -> AureaResult<Self> {
         let mut stack = Stack::new(Orientation::Vertical)?;
         let mut radios = Vec::with_capacity(labels.len());
@@ -97,8 +97,8 @@ impl RadioGroup {
         for (i, radio) in self.radios.iter().enumerate() {
             let (radio, picked, on_change) =
                 (*radio, Rc::clone(&self.picked), Rc::clone(&on_change));
-            // the button losing its pick is told too on some platforms, and a pick's button again
-            // on others.
+            // Some platforms also send a change for the old button or the same one again. Only a
+            // new pick passes on.
             let watch = NativeElement::watch_change_of(radio, move || {
                 let on = unsafe { ng_platform_checkbox_get_checked(radio) } != 0;
                 if on && picked.get() != Some(i) {

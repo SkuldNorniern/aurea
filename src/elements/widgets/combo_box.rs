@@ -48,7 +48,7 @@ impl ComboBox {
         Ok(combo)
     }
 
-    /// Create a combo box, populate items, and select an index.
+    /// Create a combo box with items and a selected index.
     pub fn with_items_selected<I, S>(items: I, selected: i32) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,

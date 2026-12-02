@@ -4,7 +4,7 @@ use crate::ffi::{NG_TEXT_UNIT_CHAR, ng_platform_text_unit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unit {
-    /// UTF-16 code units: Windows and macOS.
+    /// UTF-16 code units: Windows, macOS, iOS and Android.
     Utf16,
     /// Characters: GTK.
     Char,
@@ -27,11 +27,14 @@ impl Unit {
     }
 }
 
+/// Position of `byte` in `unit`s, or `None` when `byte` is inside a character.
 pub(crate) fn to_units(text: &str, byte: usize, unit: Unit) -> Option<usize> {
     text.is_char_boundary(byte)
         .then(|| text[..byte].chars().map(|c| unit.width(c)).sum())
 }
 
+/// Byte offset of `units`. Rounds down when `units` falls inside a character, and clamps to the
+/// end of the text.
 pub(crate) fn to_bytes(text: &str, units: usize, unit: Unit) -> usize {
     let mut seen = 0;
     for (at, c) in text.char_indices() {

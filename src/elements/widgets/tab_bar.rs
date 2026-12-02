@@ -20,7 +20,8 @@ impl TabBar {
         Self::with_callbacks(|_| {}, |_| {})
     }
 
-    /// Create a tab bar with selection and detach callbacks.
+    /// Create a tab bar with selection and detach callbacks. `on_detach` gets the index of a tab
+    /// dragged off the bar. It never fires on iOS.
     pub fn with_callbacks<F, G>(on_selected: F, on_detach: G) -> AureaResult<Self>
     where
         F: Fn(i32) + 'static,

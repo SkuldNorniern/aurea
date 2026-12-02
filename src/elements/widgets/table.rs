@@ -15,8 +15,8 @@ use std::rc::Rc;
 
 pub(super) type Handler<T> = Rc<RefCell<Option<Rc<dyn Fn(T)>>>>;
 
-/// Rows of text under column headings, one selectable at a time. Each row carries an id chosen by
-/// the app, which stays with it as rows are added and removed around it.
+/// Rows of text under column headings, one selected at a time. Each row has an app-chosen id that
+/// stays with it as other rows change.
 pub struct Table {
     handle: NativeElement,
     id: u32,
@@ -34,7 +34,7 @@ pub(super) fn call<T>(handler: &Handler<T>, value: T) {
 }
 
 impl Table {
-    /// A table with these column headings and no rows.
+    /// A table with these column headings and no rows. Errors with no columns.
     pub fn new<I, S>(columns: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
@@ -138,7 +138,7 @@ impl Table {
         self.insert_row(end, row, cells)
     }
 
-    /// Adds a row at position `index`.
+    /// Adds a row at position `index`, at most the row count. `row` must not be in the table yet.
     pub fn insert_row<S: AsRef<str>>(
         &mut self,
         index: usize,
@@ -184,7 +184,7 @@ impl Table {
         self.rows.borrow().clone()
     }
 
-    /// The selected row.
+    /// The selected row, or `None` when nothing is selected.
     pub fn selected(&self) -> Option<u64> {
         let index = unsafe { ng_platform_table_get_selected(self.handle.handle()) };
         usize::try_from(index)

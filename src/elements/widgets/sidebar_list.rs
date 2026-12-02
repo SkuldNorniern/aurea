@@ -89,7 +89,7 @@ impl SidebarList {
         Ok(())
     }
 
-    /// Select the item at the given index.
+    /// Select the item at the given index. Section headers are not counted.
     pub fn set_selected(&mut self, index: i32) -> AureaResult<()> {
         let result = unsafe { ng_platform_sidebar_list_set_selected(self.handle.handle(), index) };
         if result != 0 {

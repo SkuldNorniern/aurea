@@ -129,7 +129,7 @@ macro_rules! text_widget {
         }
 
         impl $widget {
-            /// Replaces all the text; as
+            /// Replaces all the text. Same as
             /// [`TextControl::set_text`](crate::elements::TextControl::set_text).
             pub fn set_content(&mut self, content: &str) -> crate::AureaResult<()> {
                 self.base.set_text(content)

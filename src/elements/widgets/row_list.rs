@@ -14,9 +14,8 @@ use std::cell::RefCell;
 use std::os::raw::{c_int, c_void};
 use std::rc::Rc;
 
-/// A scrolling list of rows, one selectable at a time, where each row is an element: a stack of
-/// labels and controls, for example. Each row carries an id chosen by the app, which stays with it
-/// as rows are added and removed around it.
+/// A scrolling list of rows, one selected at a time. Each row is an element, such as a stack of
+/// labels and buttons. Each row has an app-chosen id that stays with it as other rows change.
 pub struct RowList {
     handle: NativeElement,
     id: u32,
@@ -142,7 +141,7 @@ impl RowList {
         self.rows.borrow().clone()
     }
 
-    /// The selected row.
+    /// The selected row, or `None` when nothing is selected.
     pub fn selected(&self) -> Option<u64> {
         let at = unsafe { ng_platform_row_list_get_selected(self.handle.handle()) };
         usize::try_from(at)

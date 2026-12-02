@@ -6,7 +6,7 @@ use crate::elements::traits::Element;
 use crate::render::Rect;
 use std::os::raw::c_void;
 
-/// Invisible spacer that expands to fill available space.
+/// An empty label that takes the free space in a stack, by its weight.
 pub struct Spacer {
     inner: Label,
 }

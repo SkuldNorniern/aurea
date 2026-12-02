@@ -1,4 +1,4 @@
-//! SwiftUI-in-Aurea: host element that mounts NSHostingView on macOS.
+//! Host element for a SwiftUI view hierarchy. Works only on macOS with the Swift host library.
 
 use super::native::NativeElement;
 use super::traits::Element;
@@ -32,7 +32,8 @@ pub struct SwiftUIHost {
 }
 
 impl SwiftUIHost {
-    /// Create a SwiftUI host with the given dimensions.
+    /// Create a SwiftUI host of the given size.
+    /// Errors on a zero size or when no host can be created.
     pub fn new(width: u32, height: u32) -> Result<Self, SwiftUIHostNotAvailable> {
         #[cfg(target_os = "macos")]
         {

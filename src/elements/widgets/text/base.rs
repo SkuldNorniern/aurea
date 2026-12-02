@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 type Listener = Rc<dyn Fn(&TextChange, &str)>;
 
+/// Last seen text, edit count and listeners. `last` stays `None` until a listener is added.
 #[derive(Default)]
 struct Changes {
     last: RefCell<Option<String>>,
@@ -51,6 +52,7 @@ impl Changes {
         }
     }
 
+    /// Counts an edit the app made. Refreshes `last` without telling listeners.
     fn own_edit(&self, handle: *mut c_void) {
         self.revision.set(self.revision.get() + 1);
         let mut last = self.last.borrow_mut();
@@ -202,6 +204,7 @@ impl TextBase {
         &self,
         listener: impl Fn(&TextChange, &str) + 'static,
     ) -> AureaResult<()> {
+        // No change watch means the platform cannot report the user's edits.
         if self._watch.is_none() {
             return Err(AureaError::Unsupported {
                 operation: "on_change",

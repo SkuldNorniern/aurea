@@ -6,17 +6,19 @@ use crate::ffi::{
 };
 use std::os::raw::c_int;
 
-/// What a text control does.
+/// The switches for a text control. Set them with
+/// [`TextControl::set_features`](super::TextControl::set_features).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextFeatures {
     /// The text cannot be changed by the user.
     pub read_only: bool,
-    /// Long lines wrap at the edge instead of scrolling sideways.
+    /// Long lines wrap at the edge instead of scrolling sideways. Multiline controls only.
     pub wrap: bool,
     /// A fixed-width face, for source and logs.
     pub monospace: bool,
     /// Edits can be undone and redone, by keyboard and by
-    /// [`TextControl::undo`](super::TextControl::undo).
+    /// [`TextControl::undo`](super::TextControl::undo). Multiline controls only; a field keeps the
+    /// platform's own.
     pub undo: bool,
 }
 
@@ -71,6 +73,7 @@ impl TextFeatures {
         self
     }
 
+    /// The native switches to send. Wrap and undo go only to multiline controls.
     pub(crate) fn switches(self, multiline: bool) -> Vec<(c_int, bool)> {
         let mut out = vec![
             (NG_TEXT_FEATURE_READ_ONLY, self.read_only),
@@ -83,6 +86,7 @@ impl TextFeatures {
         out
     }
 
+    /// The switches that differ from `old`.
     pub(crate) fn changed_from(self, old: Self, multiline: bool) -> Vec<(c_int, bool)> {
         let before = old.switches(multiline);
         self.switches(multiline)

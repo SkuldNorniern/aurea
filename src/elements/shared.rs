@@ -9,7 +9,7 @@ use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::os::raw::c_void;
 use std::rc::Rc;
 
-/// Clones share one element, so one can go into a container while another keeps changing it:.
+/// Clones share one element. One clone can go into a container while another changes it.
 ///
 /// ```no_run
 /// # use aurea::elements::{Container, Label, Orientation, Shared, Stack};
@@ -70,7 +70,7 @@ impl<T: Element> Shared<T> {
         }))
     }
 
-    /// Shared borrow of the element.
+    /// Shared borrow of the element. Panics if it is mutably borrowed.
     pub fn borrow(&self) -> Ref<'_, T> {
         self.0.element.borrow()
     }

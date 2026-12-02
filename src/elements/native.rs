@@ -80,8 +80,7 @@ impl NativeElement {
         unsafe { ng_platform_element_released_to_parent(self.handle) };
     }
 
-    /// Takes ownership back, for an element that has been detached from its parent and is once
-    /// again on its own.
+    /// Takes ownership back after the element was detached from its parent.
     pub fn reclaimed(&self) {
         self.owned.set(true);
     }
