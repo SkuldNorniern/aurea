@@ -1,4 +1,4 @@
-//! One-call constructors for the graphs people actually ask for.
+//! One-call constructors for common graphs.
 
 use crate::render::Color;
 

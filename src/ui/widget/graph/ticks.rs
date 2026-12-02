@@ -26,7 +26,7 @@ pub struct TickPlan {
     pub suffix: String,
     /// Divide the range into exactly this many even parts instead of picking round numbers.
     pub even_divisions: Option<usize>,
-    /// Write labels with an engineering prefix, so 0.0005 s reads as 500 us rather than a row of
+    /// Write labels with an engineering prefix, so 0.0005 s reads as 500 µs rather than a row of
     /// zeroes.
     pub engineering: bool,
 }
@@ -75,7 +75,7 @@ impl TickPlan {
         self
     }
 
-    /// Writes labels with an engineering prefix (n, u, m, k, M, G).
+    /// Writes labels with an engineering prefix (n, µ, m, k, M, G).
     pub fn with_engineering(mut self, engineering: bool) -> Self {
         self.engineering = engineering;
         self

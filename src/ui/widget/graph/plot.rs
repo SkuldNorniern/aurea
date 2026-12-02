@@ -82,7 +82,7 @@ impl Graph {
         self
     }
 
-    /// Adds a series and hands back its index, for later lookup by index.
+    /// Adds a series and returns its index.
     pub fn add_series(&mut self, series: Series) -> usize {
         self.series.push(series);
         self.series.len() - 1

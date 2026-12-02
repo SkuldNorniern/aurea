@@ -23,8 +23,8 @@ impl Projection {
         &self.points
     }
 
-    /// Whether [`Self::points`] are column spans: bottom then top, one pair per pixel column, or
-    /// one point where the column is flat.
+    /// Whether [`Self::points`] are column spans: one pair per pixel column, smaller y first,
+    /// or one point where the column is flat.
     pub fn envelope(&self) -> bool {
         self.envelope
     }

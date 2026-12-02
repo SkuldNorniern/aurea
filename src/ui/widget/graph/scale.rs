@@ -76,7 +76,7 @@ pub enum Placed {
     At(f32),
     /// Outside the axis, at this pixel.
     Outside(f32),
-    /// No position at all: NaN, or a non-positive value on a log axis.
+    /// No position at all: NaN or infinite, a non-positive value on a log axis, or a flat range.
     Nowhere,
 }
 

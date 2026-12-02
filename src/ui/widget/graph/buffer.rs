@@ -103,7 +103,7 @@ impl SampleBuffer {
         first.iter().chain(second.iter()).copied()
     }
 
-    /// The samples in `range`, as at most two contiguous runs.
+    /// The `len` samples from index `start`, as at most two contiguous runs.
     pub fn range(&self, start: usize, len: usize) -> (&[f64], &[f64]) {
         let (first, second) = self.slices();
         let total = first.len() + second.len();

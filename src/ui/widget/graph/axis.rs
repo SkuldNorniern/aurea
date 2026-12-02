@@ -146,7 +146,7 @@ impl Axis {
     }
 }
 
-/// A vertical or horizontal line at a value, with a readout.
+/// A vertical or horizontal line at a value, with a label.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cursor {
     /// Where it sits, in data values on its own axis.

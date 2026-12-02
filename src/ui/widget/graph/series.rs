@@ -107,7 +107,7 @@ impl Points {
     }
 }
 
-/// The points of a [`Points`], oldest first.
+/// The points of a [`Points`], in drawing order.
 pub enum PointIter<'p> {
     /// A rolling series, walked in order.
     Rolling {
@@ -172,7 +172,7 @@ pub struct Series {
 }
 
 impl Series {
-    /// A named series with no points yet.
+    /// A named series over `points`, drawn as a line by default.
     pub fn new(name: impl Into<String>, points: Points) -> Self {
         Self {
             name: name.into(),
