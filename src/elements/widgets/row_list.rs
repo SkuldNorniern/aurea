@@ -402,4 +402,54 @@ mod tests {
         assert_eq!(opened.borrow().as_slice(), [42]);
         Ok(())
     }
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use super::*;
+        use crate::elements::widgets::tests::win32::accessible;
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn row_lists_read_as_lists_of_their_labels() -> AureaResult<()> {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetParent(hwnd: *mut c_void) -> *mut c_void;
+            }
+            const ROLE_SYSTEM_LIST: i32 = 0x21;
+            const ROLE_SYSTEM_LISTITEM: i32 = 0x22;
+            const STATE_SYSTEM_SELECTED: i32 = 0x2;
+            let mut window = Window::new("row list names", 400, 300)?;
+            let list = Shared::new(RowList::new()?);
+            let mut inner = Vec::new();
+            for (id, name, detail) in [(1, "FT4232H", "UART"), (2, "CP2112", "I2C")] {
+                let mut row = Stack::new(Orientation::Horizontal)?;
+                row.add(Label::new(name)?)?;
+                row.add(Label::new(detail)?)?;
+                row.add(Button::new("Open")?)?;
+                inner.push(row.handle());
+                list.borrow_mut().add_row(id, row)?;
+            }
+            let mut root = Stack::new(Orientation::Vertical)?;
+            root.add_weighted(list.clone(), 1.0)?;
+            window.set_content(root)?;
+            list.borrow_mut().set_selected(Some(2))?;
+            assert_eq!(accessible(list.handle()).role, ROLE_SYSTEM_LIST);
+            let (first, second) = unsafe {
+                (
+                    accessible(GetParent(inner[0])),
+                    accessible(GetParent(inner[1])),
+                )
+            };
+            assert_eq!(
+                (first.role, first.name.as_str()),
+                (ROLE_SYSTEM_LISTITEM, "FT4232H, UART")
+            );
+            assert_eq!(first.state & STATE_SYSTEM_SELECTED, 0);
+            assert_eq!(second.state & STATE_SYSTEM_SELECTED, STATE_SYSTEM_SELECTED);
+            Ok(())
+        }
+    }
 }

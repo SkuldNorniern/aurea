@@ -146,3 +146,109 @@ impl Drop for SidebarList {
         unregister_sidebar_callback(self._id);
     }
 }
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+mod tests {
+    use super::*;
+
+    #[cfg(all(test, feature = "widgets", target_os = "linux"))]
+    mod gtk {
+        use super::*;
+        use crate::elements::widgets::tests::gtk::tabs;
+        use crate::elements::widgets::tests::recorder;
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::{c_int, c_void};
+
+        unsafe extern "C" {
+            fn gtk_widget_get_visible(widget: *mut c_void) -> c_int;
+            fn gtk_list_box_select_row(list: *mut c_void, row: *mut c_void);
+        }
+
+        #[test]
+        #[ignore = "needs a display; run with --ignored"]
+        fn a_sidebar_shows_rows_and_reports_the_user() -> AureaResult<()> {
+            let mut window = Window::new("sidebar", 400, 300)?;
+            let (picked, on_pick) = recorder();
+            let list = Shared::new(SidebarList::with_callback(on_pick)?);
+            list.borrow_mut().add_section("Machines")?;
+            list.borrow_mut().add_item("one", 0)?;
+            let mut root = Stack::new(Orientation::Vertical)?;
+            root.add_weighted(list.clone(), 1.0)?;
+            window.set_content(root)?;
+            list.borrow_mut().add_item("late", 0)?;
+            let rows = tabs(list.handle());
+            let shown = |w: *mut c_void| unsafe { gtk_widget_get_visible(w) } != 0;
+            assert!(
+                rows.iter().all(|&r| shown(r) && shown(tabs(r)[0])),
+                "rows hidden"
+            );
+
+            list.borrow_mut().set_selected(1)?;
+            assert!(picked.borrow().is_empty());
+            assert!(list.borrow_mut().set_selected(2).is_err());
+            unsafe { gtk_list_box_select_row(list.handle(), rows[1]) };
+            assert_eq!(*picked.borrow(), [0]);
+            Ok(())
+        }
+    }
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use super::*;
+        use crate::elements::widgets::tests::recorder;
+        use crate::elements::widgets::tests::win32::rect;
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
+
+        const GW_CHILD: u32 = 5;
+        const WM_COMMAND: u32 = 0x0111;
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn a_sidebar_shows_its_selection() -> AureaResult<()> {
+            let mut window = Window::new("sidebar", 400, 300)?;
+            let (picked, on_pick) = recorder();
+            let list = Shared::new(SidebarList::with_callback(on_pick)?);
+            list.borrow_mut().add_section("Machines")?;
+            list.borrow_mut().add_items(["one", "two", "three"], 0)?;
+            let mut root = Stack::new(Orientation::Vertical)?;
+            root.add_weighted(list.clone(), 1.0)?;
+            window.set_content(root)?;
+
+            const LB_SETCURSEL: u32 = 0x0186;
+            const LB_GETCURSEL: u32 = 0x0188;
+            const LBN_SELCHANGE: usize = 1;
+            let rows = unsafe { GetWindow(list.handle(), GW_CHILD) };
+            let row = || unsafe { SendMessageW(rows, LB_GETCURSEL, 0, 0) };
+            list.borrow_mut().set_selected(1)?;
+            assert_eq!(row(), 2, "item 1 sits under the section");
+            assert!(list.borrow_mut().set_selected(3).is_err());
+            let click = |r: usize| unsafe {
+                SendMessageW(rows, LB_SETCURSEL, r, 0);
+                SendMessageW(
+                    list.handle(),
+                    WM_COMMAND,
+                    LBN_SELCHANGE << 16,
+                    rows as isize,
+                );
+            };
+            click(3);
+            assert_eq!(*picked.borrow(), [2]);
+            assert_eq!(list.borrow().get_selected(), 2);
+            click(0);
+            assert_eq!(row(), 3, "a section took the selection");
+            assert_eq!(*picked.borrow(), [2]);
+            let (inner, all) = (rect(rows), rect(list.handle()));
+            assert_eq!(inner.right - inner.left, all.right - all.left);
+            Ok(())
+        }
+    }
+}

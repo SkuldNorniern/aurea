@@ -305,3 +305,69 @@ mod gtk_click_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::cell::RefCell;
+        use std::os::raw::c_void;
+        use std::rc::Rc;
+        use std::thread::sleep;
+        use std::time::Duration;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SetFocus(hwnd: *mut c_void) -> *mut c_void;
+            fn PostMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> i32;
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
+
+        const BM_GETCHECK: u32 = 0x00F0;
+        const WM_KEYDOWN: u32 = 0x0100;
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn enter_clicks_the_focused_button() -> AureaResult<()> {
+            const VK_RETURN: usize = 0x0D;
+            let mut window = Window::new("enter", 300, 200)?;
+            let clicks = Rc::new(RefCell::new(0));
+            let counted = clicks.clone();
+            let button = Button::with_callback("Go", move || *counted.borrow_mut() += 1)?;
+            let b = button.handle();
+            let checkbox = Checkbox::new("Check")?;
+            let c = checkbox.handle();
+            let mut root = Stack::new(Orientation::Vertical)?;
+            root.add(button)?;
+            root.add(checkbox)?;
+            window.set_content(root)?;
+            window.show();
+            unsafe { SetFocus(b) };
+            unsafe { PostMessageW(b, WM_KEYDOWN, VK_RETURN, 0) };
+            // A poll stops at its time budget, so one may not reach the key yet.
+            for _ in 0..200 {
+                window.poll_events();
+                if *clicks.borrow() > 0 {
+                    break;
+                }
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(*clicks.borrow(), 1);
+            unsafe { SetFocus(c) };
+            unsafe { PostMessageW(c, WM_KEYDOWN, VK_RETURN, 0) };
+            for _ in 0..20 {
+                window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert!(!checkbox_checked(c));
+            Ok(())
+        }
+
+        fn checkbox_checked(hwnd: *mut c_void) -> bool {
+            unsafe { SendMessageW(hwnd, BM_GETCHECK, 0, 0) == 1 }
+        }
+    }
+}

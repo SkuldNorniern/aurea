@@ -383,3 +383,75 @@ line"
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
+
+        const EM_SETSEL: u32 = 0x00B1;
+        const WM_CHAR: u32 = 0x0102;
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn line_breaks_round_trip() -> AureaResult<()> {
+            let _window = Window::new("lines", 400, 300)?;
+            let mut view = TextView::new(true)?;
+            view.set_content(
+                "one
+    two
+    ",
+            )?;
+            assert_eq!(
+                view.get_content()?,
+                "one
+    two
+    "
+            );
+            let mut editor = TextEditor::new()?;
+            editor.set_content(
+                "a
+    b",
+            )?;
+            assert_eq!(
+                editor.get_content()?,
+                "a
+    b"
+            );
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn long_text_is_kept_whole() -> AureaResult<()> {
+            let _window = Window::new("long", 400, 300)?;
+            let text = "0123456789".repeat(10_000);
+            let mut view = TextView::new(true)?;
+            view.set_content(&text)?;
+            assert_eq!(view.get_content()?.len(), text.len());
+            let mut editor = TextEditor::new()?;
+            let text = "a".repeat(32_767);
+            editor.set_content(&text)?;
+            assert_eq!(editor.get_content()?.len(), text.len());
+            unsafe {
+                SendMessageW(editor.handle(), EM_SETSEL, usize::MAX >> 1, -1);
+                SendMessageW(editor.handle(), WM_CHAR, usize::from(b'x'), 0);
+            }
+            assert_eq!(
+                editor.get_content()?.len(),
+                text.len() + 1,
+                "typing stopped at the limit"
+            );
+            Ok(())
+        }
+    }
+}

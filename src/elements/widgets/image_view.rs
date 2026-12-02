@@ -173,4 +173,130 @@ mod tests {
         assert_eq!(view.image_size(), Some((2, 4)));
         Ok(())
     }
+
+    #[cfg(all(test, feature = "widgets", target_os = "linux"))]
+    mod gtk {
+        use super::*;
+        use crate::elements::widgets::tests::bmp;
+        use crate::elements::widgets::tests::gtk::settle;
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::{c_int, c_void};
+
+        unsafe extern "C" {
+            fn gtk_widget_get_allocated_width(widget: *mut c_void) -> c_int;
+            fn gtk_widget_get_allocated_height(widget: *mut c_void) -> c_int;
+            fn gtk_widget_draw(widget: *mut c_void, cr: *mut c_void);
+            fn cairo_image_surface_create(format: c_int, w: c_int, h: c_int) -> *mut c_void;
+            fn cairo_create(surface: *mut c_void) -> *mut c_void;
+            fn cairo_destroy(cr: *mut c_void);
+            fn cairo_surface_flush(surface: *mut c_void);
+            fn cairo_surface_destroy(surface: *mut c_void);
+            fn cairo_image_surface_get_data(surface: *mut c_void) -> *mut u8;
+            fn cairo_image_surface_get_stride(surface: *mut c_void) -> c_int;
+        }
+
+        fn render(widget: *mut c_void) -> (Vec<u32>, usize, usize) {
+            unsafe {
+                let w = gtk_widget_get_allocated_width(widget);
+                let h = gtk_widget_get_allocated_height(widget);
+                let surface = cairo_image_surface_create(0, w, h);
+                let cr = cairo_create(surface);
+                gtk_widget_draw(widget, cr);
+                cairo_destroy(cr);
+                cairo_surface_flush(surface);
+                let stride =
+                    usize::try_from(cairo_image_surface_get_stride(surface)).unwrap_or(0) / 4;
+                let (w, h) = (
+                    usize::try_from(w).unwrap_or(0),
+                    usize::try_from(h).unwrap_or(0),
+                );
+                let data = cairo_image_surface_get_data(surface).cast::<u32>();
+                let pixels = (0..h)
+                    .flat_map(|y| (0..w).map(move |x| *data.add(y * stride + x)))
+                    .collect();
+                cairo_surface_destroy(surface);
+                (pixels, w, h)
+            }
+        }
+
+        #[test]
+        #[ignore = "needs a display; run with --ignored"]
+        fn an_image_keeps_its_aspect() -> AureaResult<()> {
+            let mut window = Window::new("image", 400, 300)?;
+            let view = ImageView::with_data(&bmp(40, 20, [0, 0, 255]))?;
+            let v = view.handle();
+            let mut root = Stack::new(Orientation::Vertical)?;
+            root.add_weighted(view, 1.0)?;
+            window.set_content(root)?;
+            settle(&window);
+            let (pixels, w, h) = render(v);
+            let at = |x: usize, y: usize| pixels[y * w + x];
+            assert_eq!(at(w / 2, h / 2), 0xFFFF_0000, "no image in the middle");
+            let reach = h.min(w / 2) / 4;
+            assert!(
+                reach > 10 && at(w / 2, h / 2 + reach) == 0xFFFF_0000,
+                "not scaled"
+            );
+            let bar = if w > 2 * h {
+                at(1, h / 2)
+            } else {
+                at(w / 2, 1)
+            };
+            assert_eq!(bar >> 24, 0, "the image covers the letterbox");
+            Ok(())
+        }
+    }
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use super::*;
+        use crate::elements::widgets::tests::bmp;
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+        use std::ptr::null_mut;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetDC(hwnd: *mut c_void) -> *mut c_void;
+            fn ReleaseDC(hwnd: *mut c_void, dc: *mut c_void) -> i32;
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
+
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn CreateCompatibleDC(dc: *mut c_void) -> *mut c_void;
+            fn CreateCompatibleBitmap(dc: *mut c_void, w: i32, h: i32) -> *mut c_void;
+            fn SelectObject(dc: *mut c_void, object: *mut c_void) -> *mut c_void;
+            fn GetPixel(dc: *mut c_void, x: i32, y: i32) -> u32;
+            fn DeleteObject(object: *mut c_void) -> i32;
+            fn DeleteDC(dc: *mut c_void) -> i32;
+        }
+
+        const WM_PRINTCLIENT: u32 = 0x0318;
+        const PRF_CLIENT: isize = 4;
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn an_image_keeps_its_aspect() -> AureaResult<()> {
+            let _window = Window::new("image", 400, 300)?;
+            let view = ImageView::with_data(&bmp(40, 20, [0, 0, 255]))?;
+            let pixel = |x, y| unsafe {
+                let dc = CreateCompatibleDC(null_mut());
+                let screen = GetDC(null_mut());
+                let bitmap = CreateCompatibleBitmap(screen, 200, 150);
+                ReleaseDC(null_mut(), screen);
+                let old = SelectObject(dc, bitmap);
+                SendMessageW(view.handle(), WM_PRINTCLIENT, dc as usize, PRF_CLIENT);
+                let color = GetPixel(dc, x, y);
+                SelectObject(dc, old);
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+                color
+            };
+            assert_eq!(pixel(100, 75), 0x0000_00FF, "no image in the middle");
+            assert_ne!(pixel(100, 5), 0x0000_00FF, "stretched over the letterbox");
+            Ok(())
+        }
+    }
 }

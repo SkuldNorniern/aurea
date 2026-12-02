@@ -140,3 +140,75 @@ mod split_view_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use crate::elements::widgets::tests::win32::rect;
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn a_split_divider_drags() -> AureaResult<()> {
+            const WM_MOUSEMOVE: u32 = 0x0200;
+            const WM_LBUTTONDOWN: u32 = 0x0201;
+            const WM_LBUTTONUP: u32 = 0x0202;
+            let mut window = Window::new("drag", 800, 400)?;
+            let left = Label::new("left")?;
+            let l = left.handle();
+            let split = Shared::new(SplitView::with_children(
+                SplitOrientation::Horizontal,
+                left,
+                Label::new("right")?,
+            )?);
+            window.set_content(split.clone())?;
+            split.borrow().set_divider_position(0, 300.0)?;
+            let width = |h| rect(h).right - rect(h).left;
+            let start = width(l);
+            let at = |x: i32| ((10 << 16) | (x & 0xFFFF)) as isize;
+            let s = split.handle();
+            unsafe {
+                SendMessageW(s, WM_LBUTTONDOWN, 1, at(start + 2));
+                SendMessageW(s, WM_MOUSEMOVE, 1, at(start + 202));
+                SendMessageW(s, WM_LBUTTONUP, 0, at(start + 202));
+            }
+            assert_eq!(width(l), start + 200);
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn split_panes_lay_out_their_stacks() -> AureaResult<()> {
+            let mut window = Window::new("split", 800, 400)?;
+            let view = TextView::new(true)?;
+            let inner = view.handle();
+            let mut pane = Stack::new(Orientation::Vertical)?;
+            pane.add(Label::new("left")?)?;
+            pane.add_weighted(view, 1.0)?;
+            let split = Shared::new(SplitView::with_children(
+                SplitOrientation::Horizontal,
+                pane,
+                Label::new("right")?,
+            )?);
+            window.set_content(split.clone())?;
+            split.borrow().set_divider_position(0, 300.0)?;
+            let narrow = rect(inner).right - rect(inner).left;
+            split.borrow().set_divider_position(0, 600.0)?;
+            let wide = rect(inner).right - rect(inner).left;
+            assert!(
+                wide - narrow >= 250,
+                "pane stack kept {narrow} px, then {wide} px"
+            );
+            Ok(())
+        }
+    }
+}

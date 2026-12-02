@@ -323,4 +323,29 @@ mod tests {
         assert_eq!(state.update(1.0), Some(0.0), "clamped at the bottom");
         assert!(state.increasing);
     }
+
+    #[cfg(all(test, feature = "widgets", target_os = "linux"))]
+    mod gtk {
+        use super::*;
+        use crate::elements::widgets::tests::gtk::settle;
+        use crate::{AureaResult, Window};
+        use std::os::raw::{c_char, c_void};
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn an_indeterminate_bar_keeps_pulsing() -> AureaResult<()> {
+            unsafe extern "C" {
+                fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
+            }
+            let window = Window::new("pulse", 300, 200)?;
+            let mut bar = ProgressBar::new()?;
+            let key = c"aurea-pulse".as_ptr();
+            bar.set_indeterminate(true)?;
+            settle(&window);
+            assert!(!unsafe { g_object_get_data(bar.handle(), key) }.is_null());
+            bar.set_indeterminate(false)?;
+            assert!(unsafe { g_object_get_data(bar.handle(), key) }.is_null());
+            Ok(())
+        }
+    }
 }

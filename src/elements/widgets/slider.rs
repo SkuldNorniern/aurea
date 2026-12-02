@@ -200,4 +200,79 @@ mod tests {
         }
         Ok(())
     }
+
+    #[cfg(all(test, feature = "widgets", target_os = "windows"))]
+    mod win32 {
+        use super::*;
+        use crate::elements::widgets::tests::win32::{Rect, rect};
+        use crate::elements::*;
+        use crate::{AureaResult, Window};
+        use std::os::raw::c_void;
+        use std::ptr::null_mut;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+        }
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn a_slider_thumb_fits() -> AureaResult<()> {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn SetWindowPos(
+                    hwnd: *mut c_void,
+                    after: *mut c_void,
+                    x: i32,
+                    y: i32,
+                    w: i32,
+                    h: i32,
+                    flags: u32,
+                ) -> i32;
+            }
+            const TBM_GETTHUMBRECT: u32 = 0x0419;
+            const SWP_NOMOVE_NOZORDER: u32 = 0x0006;
+            let mut window = Window::new("slider height", 400, 300)?;
+            let mut stack = Stack::new(Orientation::Vertical)?;
+            let slider = Slider::new(0.0, 1.0)?;
+            let s = slider.handle();
+            stack.add(slider)?;
+            window.set_content(stack)?;
+            let thumb = || {
+                let mut t = Rect::default();
+                unsafe { SendMessageW(s, TBM_GETTHUMBRECT, 0, (&raw mut t) as isize) };
+                t.bottom - t.top
+            };
+            let (laid_out, r) = (thumb(), rect(s));
+            unsafe {
+                SetWindowPos(
+                    s,
+                    null_mut(),
+                    0,
+                    0,
+                    r.right - r.left,
+                    400,
+                    SWP_NOMOVE_NOZORDER,
+                )
+            };
+            assert_eq!(laid_out, thumb(), "thumb squashed");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
+        fn a_slider_keeps_fractions() -> AureaResult<()> {
+            let _window = Window::new("slider", 400, 300)?;
+            let mut slider = Slider::with_value(0.0, 1.0, 0.37)?;
+            assert!(
+                (slider.get_value() - 0.37).abs() < 1e-3,
+                "{}",
+                slider.get_value()
+            );
+            slider.set_value(2.0)?;
+            assert!((slider.get_value() - 1.0).abs() < 1e-9);
+            assert!(Slider::new(f64::NAN, 1.0).is_err());
+            Ok(())
+        }
+    }
 }
