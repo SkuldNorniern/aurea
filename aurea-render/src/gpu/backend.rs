@@ -1,4 +1,4 @@
-//! The single backend seam for the shared GPU-2D core ([`super::Gpu2dRenderer`]).
+//! The seam between the shared GPU 2D renderer ([`super::Gpu2dRenderer`]) and a device.
 
 use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
@@ -15,7 +15,7 @@ use super::frame_plan::{FramePlan, ImagePlanEntry};
 pub enum PixelFormat {
     /// Red, green, blue, alpha.
     Rgba8,
-    /// Blue, green, red, alpha.
+    /// Blue, green, red, alpha. The CPU rasterizer's order.
     Bgra8,
 }
 
@@ -37,12 +37,13 @@ pub(super) fn full_frame_plan(plan: &mut FramePlan, width: u32, height: u32, slo
     plan.clips.push(None);
 }
 
-/// Device-touching primitives driven by [`super::Gpu2dRenderer`] each frame.
+/// The GPU calls a [`super::Gpu2dRenderer`] makes each frame. wgpu and ZenGPU implement it. Users
+/// build one of those renderers instead of calling these.
 pub trait Gpu2dBackend {
-    /// (Re)create the swapchain/surface for a new **physical** pixel size.
+    /// Recreates the surface or target for a new **physical** pixel size.
     fn resize(&mut self, physical_width: u32, physical_height: u32) -> AureaResult<()>;
 
-    /// Per-frame setup before resolve.
+    /// Runs at the start of each frame, before any upload.
     fn begin_frame(&mut self) -> AureaResult<()> {
         Ok(())
     }
@@ -86,7 +87,8 @@ pub trait Gpu2dBackend {
     /// [`upload_image`](Self::upload_image)).
     fn evict_image(&mut self, shader_slot: u32);
 
-    /// The shader slot an app-made texture draws from this frame.
+    /// The shader slot an app-made texture draws from. Errors when the backend cannot draw app
+    /// textures.
     fn bind_texture(&mut self, texture: GpuTexture) -> AureaResult<u32> {
         let _ = texture;
         Err(AureaError::RenderingFailed)

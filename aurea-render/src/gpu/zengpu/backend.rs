@@ -1,4 +1,4 @@
-//! ZenGPU 2D painter on the unified graphics API — `impl Gpu2dBackend for ZenGpuBackend`.
+//! The ZenGPU device side of the GPU renderer, and the contexts, images and renderers around it.
 
 use aurea_math::{ceil, floor, round};
 use std::collections::HashMap;
@@ -51,7 +51,8 @@ use super::surface::create_surface;
 const _: () = assert!(size_of::<RectInstance>() == size_of::<super::pipelines::RectInstance>());
 const _: () = assert!(size_of::<ShapeInstance>() == size_of::<super::pipelines::ShapeInstance>());
 
-/// Shareable ZenGPU instance/device ownership for Aurea UI and engine rendering.
+/// A ZenGPU instance and device. Share one in an `Arc` between renderers and images on the same
+/// GPU.
 pub struct ZenGpuContext {
     /// One set per target format: a pipeline only draws to the format it was made for.
     pipelines: Mutex<Vec<(Format, Weak<SharedPipelines>)>>,
@@ -140,7 +141,7 @@ impl GpuSubmission for SharedWork {
     }
 }
 
-/// A GPU a context can open, for a "which GPU" setting.
+/// A GPU a context can open, for a GPU setting. See [`ZenGpuContext::adapters`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GpuChoice {
     /// Display name.
@@ -194,7 +195,9 @@ impl ZenGpuContext {
             self.device.destroy_texture(texture);
         }
     }
-    /// Uploads an app-owned image on the shared device.
+
+    /// Uploads `image` to this device as an app-owned texture. Mip levels are made for
+    /// [`Sampling::Smooth`](crate::Sampling::Smooth). Other samplings get one level.
     pub fn upload_image(
         self: &Arc<Self>,
         image: &Image,
@@ -241,7 +244,7 @@ impl ZenGpuContext {
         cached.map_or(Mips::Cpu, Mips::Gpu)
     }
 
-    /// A context on the best GPU: a discrete one if there is one.
+    /// A context on the GPU the system picks for graphics. Errors when there is none.
     pub fn new() -> AureaResult<Self> {
         let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
         let adapter = instance
@@ -250,7 +253,7 @@ impl ZenGpuContext {
         Self::open(instance, &adapter)
     }
 
-    /// The GPUs there are to choose from.
+    /// The GPUs a context can open, for a GPU setting.
     pub fn adapters() -> AureaResult<Vec<GpuChoice>> {
         let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
         Ok(instance
@@ -264,7 +267,7 @@ impl ZenGpuContext {
             .collect())
     }
 
-    /// A context on the GPU with this [`GpuChoice::uuid`].
+    /// A context on the GPU with this [`GpuChoice::uuid`]. Errors when that GPU is not there.
     pub fn on_adapter(uuid: [u8; 16]) -> AureaResult<Self> {
         let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
         let adapter = instance
@@ -273,7 +276,8 @@ impl ZenGpuContext {
         Self::open(instance, &adapter)
     }
 
-    /// A new context on this one's GPU, for after a device loss.
+    /// A new context on this one's GPU, for after a device loss. Use it once
+    /// [`is_lost`](Self::is_lost) is true.
     pub fn reopen(&self) -> AureaResult<Self> {
         Self::on_adapter(self.adapter)
     }
@@ -331,14 +335,16 @@ impl ZenGpuContext {
         Ok(pipelines)
     }
 
-    /// The Vulkan device context, for frame graphs and engine-side Vulkan resources.
+    /// The Vulkan device context, for frame graphs and engine-side Vulkan resources. Not built on
+    /// macOS or iOS.
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub fn device_context(&self) -> DeviceContext {
         self.device.context()
     }
 }
 
-/// An image texture owned by its shared GPU context.
+/// An image on a [`ZenGpuContext`]. Draw it with [`texture`](Self::texture). Its pixels can be
+/// changed with [`update`](Self::update).
 pub struct ZenGpuImage {
     context: Arc<ZenGpuContext>,
     texture: GpuTexture,
@@ -353,12 +359,14 @@ impl ZenGpuImage {
         self.context.poll_uploads()?;
         Ok(!locked(&self.context.mip_jobs).contains_key(&self.texture.zengpu()))
     }
-    /// The texture handle.
+
+    /// The texture to draw, as an app texture.
     pub fn texture(&self) -> GpuTexture {
         self.texture
     }
 
-    /// Updates equal-sized RGBA8 pixels and regenerates this image's mips.
+    /// Replaces the pixels with `image`, and rebuilds its mips. `image` must be the same size as
+    /// this one, and its pixels RGBA8.
     pub fn update(&mut self, image: &Image) -> AureaResult<()> {
         if image.width != self.texture.width
             || image.height != self.texture.height
@@ -775,7 +783,7 @@ fn texture_format(format: PixelFormat) -> Format {
     }
 }
 
-/// The ZenGPU device backend of the GPU renderer.
+/// The device side of a [`ZenGpuRenderer`]. Build the renderer, not this.
 pub struct ZenGpuBackend {
     clip_masks: ClipMasks,
     target: Target,
@@ -885,11 +893,12 @@ fn backdrop_passes(draw: &BackdropDraw) -> Vec<(u32, [f32; 2], Option<[f32; 12]>
     passes
 }
 
-/// Public renderer type alias — `Gpu2dRenderer` parameterized on `ZenGpuBackend`.
+/// A [`Gpu2dRenderer`] on ZenGPU. Use it through the `Renderer` trait.
 pub type ZenGpuRenderer = Gpu2dRenderer<ZenGpuBackend>;
 
 impl ZenGpuRenderer {
-    /// Creates a renderer on a new context.
+    /// Creates a renderer for the window `handles` on a new context. `width` and `height` are
+    /// logical pixels. The surface is them times `scale_factor`, which counts as at least 1.0.
     pub fn new(
         handles: &WindowHandles,
         width: u32,
@@ -905,7 +914,8 @@ impl ZenGpuRenderer {
         )
     }
 
-    /// Creates a renderer sharing `context`.
+    /// Creates a renderer for the window `handles` on `context`, so it shares the GPU and its
+    /// pipelines with other renderers on it. Sizes as [`new`](Self::new).
     pub fn with_context(
         handles: &WindowHandles,
         context: Arc<ZenGpuContext>,
@@ -927,8 +937,28 @@ impl ZenGpuRenderer {
         )
     }
 
-    /// A renderer drawing into a texture of its own instead of a window, `width` by `height`
-    /// logical pixels at `scale_factor`.
+    /// A renderer drawing into a texture of its own instead of a window. `width` and `height` are
+    /// logical pixels at `scale_factor`, which counts as at least 1.0.
+    ///
+    /// Each present waits for the GPU and reads the frame back. The last frame is then there for
+    /// `Renderer::frame_output`.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    ///
+    /// use aurea_render::{Renderer, ZenGpuContext, ZenGpuRenderer};
+    ///
+    /// fn render_once() -> aurea_foundation::AureaResult<()> {
+    ///     let context = Arc::new(ZenGpuContext::new()?);
+    ///     let mut renderer = ZenGpuRenderer::offscreen(context, 640, 480, 2.0)?;
+    ///     // Draw into the frame here, then drop it before ending the frame.
+    ///     let frame = renderer.begin_frame()?;
+    ///     drop(frame);
+    ///     renderer.end_frame()?;
+    ///     let _pixels = renderer.frame_output();
+    ///     Ok(())
+    /// }
+    /// ```
     pub fn offscreen(
         context: Arc<ZenGpuContext>,
         width: u32,

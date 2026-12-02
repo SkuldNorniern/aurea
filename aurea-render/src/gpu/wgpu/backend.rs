@@ -1,4 +1,4 @@
-//! wgpu 2D backend — `impl Gpu2dBackend for WgpuBackend`.
+//! The wgpu device side of the GPU renderer.
 
 use aurea_math::round;
 use aurea_raster::numeric::f32_to_u32_clamped;
@@ -73,11 +73,13 @@ pub struct WgpuBackend<'w> {
     cpu_plan: FramePlan,
 }
 
-/// `Gpu2dRenderer` parameterised on `WgpuBackend`.
+/// A [`Gpu2dRenderer`] on a wgpu surface. Use it through the `Renderer` trait.
 pub type WgpuRenderer<'w> = Gpu2dRenderer<WgpuBackend<'w>>;
 
 impl<'w> WgpuRenderer<'w> {
-    /// Wrap an already-configured `wgpu::Surface`.
+    /// Wraps `surface` and configures it with `config`. `config.width` and `config.height` are
+    /// physical pixels. The logical size is them divided by `scale_factor`, which counts as at
+    /// least 1.0.
     pub fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,

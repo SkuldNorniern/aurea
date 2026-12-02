@@ -1,4 +1,5 @@
-//! Backend-neutral frame description produced by the resolve step.
+//! The resolved draw list a backend gets for one frame: texture slots filled in, painter order
+//! kept.
 
 use alloc::vec::Vec;
 use aurea_raster::paint::color::Color;
@@ -8,60 +9,64 @@ use alloc::sync::Arc;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
 
-/// A resolved gradient instance: LUT texture slot assigned.
+/// A gradient to draw, with its colour table's texture slot.
 #[derive(Clone, Copy, Default)]
 pub struct GradientPlanEntry {
-    /// Destination rectangle.
+    /// Destination rectangle, `[x, y, width, height]` in physical pixels.
     pub rect: [f32; 4],
-    /// Start point, or centre and radius.
+    /// Linear: start point `x, y`. Radial: centre `x, y`, radius, then 1.0.
     pub a: [f32; 4],
-    /// End point, for linear gradients.
+    /// Linear end point `x, y`. Unused for radial.
     pub b: [f32; 4],
-    /// LUT texture slot.
+    /// Slot of the 256-entry colour table.
     pub slot: u32,
 }
 
-/// A resolved image instance: RGBA texture slot assigned, UV mapped.
+/// An image to draw, with its texture slot. Its UV rect is in 0 to 1.
 #[derive(Clone, Copy, Default)]
 pub struct ImagePlanEntry {
-    /// Cross terms: x-axis y and y-axis x, then padding.
+    /// Skew of a quad draw: the y term of the x edge, then the x term of the y edge. Zero for a
+    /// plain rect.
     pub affine: [f32; 4],
-    /// Destination rectangle.
+    /// Destination rectangle. For a quad, its origin, then the x and y edge spans.
     pub rect: [f32; 4],
-    /// Source UV rectangle.
+    /// Source rectangle as min x, min y, max x, max y, in 0 to 1.
     pub uv: [f32; 4],
-    /// Tint colour, RGBA.
+    /// Tint colour, RGBA, each channel in `0.0..=1.0`.
     pub tint: [f32; 4],
-    /// The source's size in texels, then 1 for nearest filtering, else 0.
+    /// Source width and height in texels, then 1 for nearest filtering else 0, then 1 for smooth
+    /// else 0.
     pub sampling: [f32; 4],
     /// Texture slot.
     pub slot: u32,
 }
 
-/// A resolved text instance: coverage-mask texture slot assigned.
+/// A text run to draw, with its coverage mask's texture slot.
 #[derive(Clone, Copy, Default)]
 pub struct TextPlanEntry {
-    /// Destination rectangle.
+    /// Destination rectangle, `[x, y, width, height]` in physical pixels.
     pub rect: [f32; 4],
-    /// Text colour, RGBA.
+    /// Text colour, RGBA, each channel in `0.0..=1.0`.
     pub color: [f32; 4],
     /// Mask texture slot.
     pub slot: u32,
 }
 
-/// The complete, resolved description of one frame.
+/// One frame, resolved and ready for a backend to draw. Rects and shapes are not here: the
+/// backend gets them beside the plan.
 #[derive(Default)]
 pub struct FramePlan {
-    /// Resolved gradient instances (LUT slot filled in).
+    /// Gradient instances, with their colour table slots.
     pub gradients: Vec<GradientPlanEntry>,
-    /// Resolved image instances (texture slot filled in).
+    /// Image instances, with their texture slots.
     pub images: Vec<ImagePlanEntry>,
-    /// Resolved text instances (mask texture slot filled in).
+    /// Text instances, with their mask texture slots.
     pub texts: Vec<TextPlanEntry>,
     /// Backdrops, which `order` names by index.
     pub backdrops: Vec<BackdropDraw>,
-    /// Painter-order draw stream (indices into per-kind arrays above or into the rect/circle arrays
-    /// on the `RenderBatches` side, which the backend receives alongside this plan).
+    /// Draws in painter order. Each names an index into the array of its kind: `gradients`,
+    /// `images`, `texts`, `backdrops`, or the rect and shape arrays the backend gets beside this
+    /// plan.
     pub order: Vec<DrawRef>,
     /// The clip for each entry in [`Self::order`], in physical pixels.
     pub clips: Vec<Option<Rect>>,
@@ -69,9 +74,9 @@ pub struct FramePlan {
     pub path_clips: Vec<Option<Arc<[Path]>>>,
     /// Background clear colour, if any.
     pub clear: Option<Color>,
-    /// Physical width/height for viewport setup.
+    /// Physical width of the target, for viewport setup.
     pub viewport_width: u32,
-    /// Physical height in pixels.
+    /// Physical height of the target, for viewport setup.
     pub viewport_height: u32,
 }
 
@@ -81,7 +86,7 @@ impl FramePlan {
         Self::default()
     }
 
-    /// Clear all per-frame data while keeping heap allocations alive.
+    /// Clears all per-frame data. Keeps the heap allocations for the next frame.
     pub fn reset(&mut self) {
         self.gradients.clear();
         self.images.clear();

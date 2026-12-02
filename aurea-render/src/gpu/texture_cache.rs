@@ -1,4 +1,4 @@
-//! Backend-agnostic LRU texture cache for the GPU-2D core.
+//! LRU cache of the image textures a GPU renderer uploads, with its limits and stats.
 
 use crate::collections::{HashMap, HashSet};
 use alloc::sync::Arc;
@@ -20,13 +20,26 @@ pub const DEFAULT_CACHE_BYTES: usize = 256 << 20;
 /// Past this many remembered app-texture bindings the map starts over, costing one rebind each.
 const BOUND_CAP: usize = 1024;
 
-/// Limits for renderer-owned cached image textures. Textures needed by the current
-/// frame stay pinned and may exceed either limit; app-owned textures are separate.
+/// Limits on the image textures a renderer caches. The textures the current frame draws stay even
+/// above either limit. App textures are not counted.
+///
+/// Default: 64 textures, 256 MiB.
+///
+/// ```
+/// use aurea_render::GpuCacheLimits;
+///
+/// let small = GpuCacheLimits {
+///     max_textures: 16,
+///     max_bytes: 32 << 20,
+/// };
+/// assert!(small.max_textures < GpuCacheLimits::default().max_textures);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuCacheLimits {
-    /// Texture count.
+    /// Most cached textures.
     pub max_textures: usize,
-    /// RGBA8 mip payload bytes, excluding driver alignment and allocator overhead.
+    /// Most RGBA8 bytes, mip levels included. Driver alignment and allocator overhead are not
+    /// counted.
     pub max_bytes: usize,
 }
 
@@ -39,8 +52,8 @@ impl Default for GpuCacheLimits {
     }
 }
 
-/// Estimated image texture payload retained by a renderer. Driver allocation
-/// sizes and in-flight resources already handed back to the backend are excluded.
+/// The image textures a renderer holds, as estimated bytes. Driver allocation sizes and resources
+/// already handed back to the backend are not counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuCacheStats {
     /// Cached textures.
@@ -320,8 +333,8 @@ impl TextureCache {
         Ok(())
     }
 
-    /// Release entries whose source pixel buffer has been dropped by the caller (i.e. `strong_count
-    /// == 1` — only the cache's keepalive remains).
+    /// Releases entries whose source pixel buffer the caller has dropped. Their `strong_count` is 1,
+    /// so only the cache's keepalive is left.
     pub fn prune_dropped<B: Gpu2dBackend>(&mut self, backend: &mut B) {
         let bytes = &mut self.bytes;
         self.map.retain(|_, entry| {

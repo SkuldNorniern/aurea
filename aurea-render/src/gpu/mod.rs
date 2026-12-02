@@ -1,4 +1,5 @@
-//! Backend-agnostic GPU-2D rendering core.
+//! GPU 2D rendering. The shared renderer and frame plan, with a backend trait and two backends:
+//! wgpu (feature `wgpu`) and ZenGPU (feature `zengpu`).
 
 mod backend;
 pub(crate) mod batch;

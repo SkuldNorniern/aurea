@@ -1,4 +1,4 @@
-//! Surface bring-up for the unified-API painter — `device.create_surface()` only.
+//! Creates the window surface the ZenGPU renderer presents to.
 
 use zengpu::native::{NativeDevice, NativeSurface};
 use zengpu::{Format, GraphicsDevice, PresentMode, Result, SurfaceConfig, WindowHandles};

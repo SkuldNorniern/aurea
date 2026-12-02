@@ -1,4 +1,4 @@
-//! ZenGPU 2D renderer backend on the unified graphics API.
+//! Aurea's own GPU 2D backend, on ZenGPU. Metal on macOS, Vulkan elsewhere. Feature `zengpu`.
 
 mod backend;
 mod buffer;

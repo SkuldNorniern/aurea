@@ -1,4 +1,5 @@
-//! Backend-agnostic 2D batches lowered from a [`DisplayList`].
+//! One frame's draws, split by kind into the instance arrays a backend uploads. Made from a
+//! [`DisplayList`].
 
 use crate::capabilities::GpuFeatures;
 use crate::collections::HashMap;
@@ -59,7 +60,8 @@ pub struct ShapeInstance {
     pub rect: [f32; 4],
     /// Straight RGBA, each channel in `0.0..=1.0`.
     pub color: [f32; 4],
-    /// Corner radius, stroke width, shadow blur, unused.
+    /// Corner radius, stroke width, shadow blur, then 0. A shape sets the stroke width and a shadow
+    /// sets the blur. The other is 0.
     pub shape: [f32; 4],
 }
 
@@ -87,16 +89,16 @@ impl ShapeInstance {
     }
 }
 
-/// One gradient fill over a rect.
+/// One gradient fill over a rect, sampled from a 256-entry colour table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GradientInstance {
     /// Fill area `[x, y, w, h]` in physical pixels.
     pub rect: [f32; 4],
-    /// Linear start point, or radial center, radius and kind.
+    /// Linear: start point `x, y`. Radial: centre `x, y`, radius, then 1.0.
     pub a: [f32; 4],
-    /// Linear end point; unused for radial.
+    /// Linear end point `x, y`. Unused for radial.
     pub b: [f32; 4],
-    /// Color lookup table, 256 RGBA entries.
+    /// Colour table, 256 RGBA entries.
     pub lut: Arc<[u8]>,
 }
 
@@ -183,28 +185,28 @@ fn build_gradient_lut(stops: &[GradientStop]) -> Arc<[u8]> {
     lut.into()
 }
 
-/// An image to blit: `image` is the (Arc-backed) pixel source, `dest` the destination rect in
-/// physical pixels, `src` the source sub-rect in image pixels, `tint` a straight-RGBA multiply.
+/// An image to draw. `dest` is where it goes in physical pixels, `src` the part of the source
+/// it shows, in source pixels. `tint` multiplies into the pixels.
 #[derive(Debug, Clone)]
 pub struct ImageDraw {
-    /// Pixel or texture source.
+    /// Pixels or a texture.
     pub source: ImageSource,
-    /// Destination rect in physical pixels.
+    /// Destination rect in physical pixels. For a quad, the quad's bounds.
     pub dest: Rect,
-    /// In the source's pixels.
+    /// Source rect, in source pixels.
     pub src: Rect,
     /// Straight-RGBA tint, multiplied into the pixels.
     pub tint: Color,
     /// Resampling filter.
     pub sampling: Sampling,
-    /// Origin, right and bottom corners, for quad draws.
+    /// For a quad: origin, then the right and bottom corners, in physical pixels.
     pub quad: Option<[Point; 3]>,
 }
 
 /// Where an image draw's pixels come from.
 #[derive(Debug, Clone)]
 pub enum ImageSource {
-    /// CPU pixels, uploaded and cached by the renderer.
+    /// CPU pixels. The renderer uploads and caches them.
     Pixels(Image),
     /// A texture the app made on the device.
     Texture(GpuTexture),
@@ -220,14 +222,14 @@ impl ImageSource {
     }
 }
 
-/// A cached text-run coverage mask ready for GPU upload.
+/// A text run to draw: its coverage mask, where it goes and its colour.
 #[derive(Debug, Clone)]
 pub struct TextDraw {
-    /// Coverage mask as RGBA bytes.
+    /// Coverage as RGBA bytes. Alpha is the largest of the three subpixel channels.
     pub mask: Arc<[u8]>,
     /// Destination rect in physical pixels.
     pub rect: Rect,
-    /// Text color.
+    /// Text colour.
     pub color: Color,
 }
 
@@ -332,7 +334,7 @@ fn scale_u8(value: u8, factor: f32) -> u8 {
     round((f32::from(value) * factor).clamp(0.0, 255.0)) as u8
 }
 
-/// One primitive reference in original display-list submission order.
+/// One draw in painter order. Each names its index in the array of its kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawRef {
     /// Index into `rects`.
@@ -349,8 +351,8 @@ pub enum DrawRef {
     Backdrop(u32),
 }
 
-/// What a backdrop does to the pixels under `bounds`, step by step as the CPU runs them: each
-/// step ends on 8 bit channels, so a clamp in the middle lands where it does there.
+/// A backdrop filter over `bounds`, as steps run in order. Each step ends on 8 bit channels, as
+/// on the CPU, so a clamp in the middle lands where it does there.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BackdropDraw {
     /// The shape's bounds in physical pixels; its path comes as the draw's path clip.
@@ -364,9 +366,10 @@ pub struct BackdropDraw {
 /// One step of a [`BackdropDraw`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BackdropStep {
-    /// Three box passes along x, then three along y, each `2 * half + 1` wide.
+    /// A blur: three box passes along x, then three along y, each `2 * half + 1` pixels wide.
     Blur(u32),
-    /// Rows of `rgb' = m * rgb + offset`, channels 0 to 1: `[r, g, b, offset]` three times.
+    /// A colour matrix: rows of `rgb' = m * rgb + offset`, channels 0 to 1, as `[r, g, b, offset]`
+    /// three times.
     Colour([f32; 12]),
 }
 
@@ -398,8 +401,8 @@ fn colour_step(effect: &Effect) -> Option<[f32; 12]> {
 }
 
 impl BackdropDraw {
-    /// The draw for `effects` over `bounds`. Custom filters have no step: frames with one go to
-    /// the CPU.
+    /// The draw for `effects` over `bounds`. Custom filters make no step. A frame with one needs
+    /// `custom_backdrops`, which a backend may lack.
     pub fn new(bounds: Rect, effects: &[Effect]) -> Self {
         let reach = ceil(effects.iter().map(Effect::reach).sum::<f32>());
         let steps = effects
@@ -420,10 +423,10 @@ impl BackdropDraw {
     }
 }
 
-/// A single frame's 2D draw work, lowered from a display list and independent of any GPU backend.
+/// One frame's draws, lowered from a display list. Kept apart from any backend.
 #[derive(Debug, Clone, Default)]
 pub struct RenderBatches {
-    /// Colour the frame opened with, if it began (or was reset) by a `Clear`.
+    /// Colour of the frame's `Clear`, if it has one.
     pub clear: Option<Color>,
     /// Solid-colour rectangles in submission (painter's-algorithm) order.
     pub rects: Vec<RectInstance>,
@@ -431,9 +434,9 @@ pub struct RenderBatches {
     pub gradients: Vec<GradientInstance>,
     /// Images to blit in submission order.
     pub images: Vec<ImageDraw>,
-    /// HiDPI text-run masks in submission order.
+    /// Text runs, as coverage masks, in submission order.
     pub texts: Vec<TextDraw>,
-    /// Solid-colour filled shapes in submission order.
+    /// Rounded boxes, circles and shadows in submission order.
     pub shapes: Vec<ShapeInstance>,
     /// Backdrops in submission order.
     pub backdrops: Vec<BackdropDraw>,
@@ -444,10 +447,10 @@ pub struct RenderBatches {
     /// Path clips for each painter-order draw. A supporting backend rasterizes
     /// coverage on the device; other backends use the renderer's CPU fallback.
     pub path_clips: Vec<Option<Arc<[Path]>>>,
-    /// Draws this layer had no form for, and therefore left out of the frame.
+    /// Draws this frame has no form for. They are left out of it.
     pub dropped: usize,
-    /// The kinds of drawing this frame uses, for checking against what a backend supports before it
-    /// is asked to draw the frame.
+    /// The kinds of drawing this frame uses. Checked against what a backend supports before the
+    /// frame is drawn.
     pub needs: GpuFeatures,
     gradient_lut_cache: MaskCache,
     path_masks: MaskCache,
@@ -476,7 +479,7 @@ fn batch_index(len: usize) -> u32 {
 }
 
 impl RenderBatches {
-    /// Lower a display list into freshly-allocated batches.
+    /// Lowers a display list into new batches.
     pub fn lower(list: &DisplayList) -> Self {
         let mut batches = RenderBatches::default();
         batches.lower_into(list);
@@ -491,7 +494,8 @@ impl RenderBatches {
         self.text_mask_cache.clear();
     }
 
-    /// Frees everything a frame holds except what the frame needs, for the next lowering.
+    /// Frees the batch buffers and caches. Keeps only `needs`, and the next lowering rebuilds the
+    /// rest.
     pub fn trim_memory(&mut self) {
         *self = Self {
             needs: self.needs,

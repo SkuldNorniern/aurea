@@ -1,4 +1,4 @@
-//! wgpu compatibility 2D backend (feature `wgpu`).
+//! wgpu 2D backend, for an app already built on wgpu. Feature `wgpu`.
 #![allow(clippy::absolute_paths)]
 
 mod backend;

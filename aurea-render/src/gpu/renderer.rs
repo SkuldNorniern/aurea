@@ -1,4 +1,5 @@
-//! The GPU renderer shared by every backend.
+//! The GPU renderer shared by every backend. Frames go through the [`Renderer`](crate::Renderer)
+//! trait.
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -32,19 +33,36 @@ use super::resolve::resolve_frame;
 use super::texture_cache::TextureCache;
 use super::{GpuCacheLimits, GpuCacheStats};
 
-/// Host wall time spent in GPU renderer stages during the last `end_frame`.
-/// These are not GPU timestamp queries. Recording and batch lowering are excluded.
+/// Host wall time of each renderer stage in the last `end_frame`. A stage that did not run is zero.
+///
+/// These are host clock times, not GPU timestamps. Recording and batch lowering are not in them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GpuFrameTimings {
-    /// CPU fallback rasterization and layer composition, when used.
+    /// CPU fallback rasterization and layer composition.
     pub cpu: Duration,
-    /// Image/glyph resolution, uploads and frame-plan construction.
+    /// Image and glyph resolution, uploads and frame-plan construction.
     pub resolve: Duration,
     /// Backend presentation, including its uploads, conversion and host waits.
     pub present: Duration,
 }
 
-/// A 2D GPU renderer parameterized over its device backend.
+/// Draws frames on a [`Gpu2dBackend`]. Use it through the [`Renderer`](crate::Renderer) trait:
+/// each frame is recorded, lowered, resolved and presented. For a window, build a `WgpuRenderer`
+/// (feature `wgpu`) or a `ZenGpuRenderer` (feature `zengpu`) instead.
+///
+/// ```no_run
+/// use aurea_render::{Fallback, Gpu2dBackend, Gpu2dRenderer, GpuCacheLimits};
+///
+/// // Leave out what the backend lacks instead of drawing the frame on the CPU, and keep
+/// // fewer textures cached.
+/// fn tune<B: Gpu2dBackend>(renderer: &mut Gpu2dRenderer<B>) {
+///     renderer.set_fallback(Fallback::Partial);
+///     renderer.set_gpu_cache_limits(GpuCacheLimits {
+///         max_textures: 32,
+///         max_bytes: 64 << 20,
+///     });
+/// }
+/// ```
 pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     backend: B,
     display_list: DisplayList,
@@ -183,7 +201,8 @@ struct PresentedTarget {
 }
 
 impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
-    /// Wrap a constructed backend.
+    /// Wraps `backend` in a renderer for a `width` by `height` area of logical pixels at
+    /// `scale_factor`. A scale below 1.0 counts as 1.0.
     pub fn from_backend(backend: B, width: u32, height: u32, scale_factor: f32) -> Self {
         Self {
             backend,
@@ -232,36 +251,38 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.presented.matches(self.target_now(), items)
     }
 
-    /// What happens to a frame the backend cannot draw all of; by default it is drawn on the CPU
-    /// and shown through the backend.
+    /// Sets what happens to a frame the backend cannot draw all of. `Fallback::CpuFrame`, the
+    /// default, draws the whole frame on the CPU and shows it through the backend.
+    /// `Fallback::Partial` draws what the backend can and leaves the rest out.
     pub fn set_fallback(&mut self, fallback: Fallback) {
         self.fallback = fallback;
     }
 
-    /// Sets image-cache limits and immediately drops unpinned entries until they
-    /// fit. The last frame's pinned entries remain valid even above the limits.
+    /// Sets the image cache limits, and drops unpinned textures until they fit. Textures the last
+    /// frame drew stay even above the limits.
     pub fn set_gpu_cache_limits(&mut self, limits: GpuCacheLimits) {
         self.texture_cache
             .set_limits(limits, &mut self.backend, self.frame_counter);
     }
 
-    /// What the image cache holds now.
+    /// The image cache's texture count and bytes now, and the limits in force.
     pub fn gpu_cache_stats(&self) -> GpuCacheStats {
         self.texture_cache.stats()
     }
 
-    /// Enables host stage timers. Disabled by default to keep clock reads out of
-    /// normal frames. Call between frames; the next `end_frame` creates a sample.
+    /// Turns host stage timers on or off. Off by default, so frames make no clock reads. Call
+    /// between frames. The next `end_frame` makes a new sample.
     pub fn set_gpu_timing_enabled(&mut self, enabled: bool) {
         self.timer.set_enabled(enabled);
     }
 
-    /// Stage times of the last frame, if timing is on.
+    /// Stage times of the last `end_frame`, or `None` while timing is off.
     pub fn gpu_frame_timings(&self) -> Option<GpuFrameTimings> {
         self.timer.sample
     }
 
-    /// The kinds of drawing the last frame used that the backend lacks.
+    /// The kinds of drawing the last frame used that the backend lacks. Empty when the backend has
+    /// every kind the frame used.
     pub fn last_frame_missing(&self) -> GpuFeatures {
         self.backend.features().missing(self.batches.needs)
     }
@@ -424,13 +445,12 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         result
     }
 
-    /// Shared access to the device backend (for backend-specific extensions such as engine-side
-    /// image embedding via `draw_sampled_image`).
+    /// The device backend, for calls the renderer does not make.
     pub fn backend(&self) -> &B {
         &self.backend
     }
 
-    /// Mutable access to the device backend.
+    /// The device backend, mutably.
     pub fn backend_mut(&mut self) -> &mut B {
         &mut self.backend
     }
