@@ -1,8 +1,33 @@
 //! `gvar`: how TrueType points move across a variable font's design space.
 //!
+//! Most users want [`Outlines::draw_at`](crate::Outlines::draw_at), which does all of this. This
+//! is the low level part, it needs no allocation so it works without `alloc` too.
+//!
 //! A glyph's deltas are summed over its tuples into a buffer the caller gives, one slot per point
 //! and four more for the phantom points. A tuple that lists some points only has the others in each
 //! contour inferred from their neighbours (IUP), in simple glyphs.
+//!
+//! ```
+//! use aurea_font::table::gvar::{Gvar, Scratch, Shape};
+//!
+//! /// Moves a simple glyph's `points` (phantoms last) to `coords`, up to 64 points.
+//! fn vary(gvar: &Gvar, glyph: u16, coords: &[i16], points: &mut [(f32, f32)], ends: &[usize]) {
+//!     let n = points.len();
+//!     if n > 64 {
+//!         return;
+//!     }
+//!     let mut out = [(0.0, 0.0); 64];
+//!     let (mut deltas, mut touched) = ([(0.0, 0.0); 64], [false; 64]);
+//!     let mut scratch = Scratch { deltas: &mut deltas, touched: &mut touched };
+//!     let shape = Shape { points, ends };
+//!     if gvar.deltas(glyph, coords, shape, &mut out[..n], &mut scratch) == Some(true) {
+//!         for (p, d) in points.iter_mut().zip(&out) {
+//!             p.0 += d.0;
+//!             p.1 += d.1;
+//!         }
+//!     }
+//! }
+//! ```
 
 use crate::data::Data;
 use crate::table::variation::Tuples;
@@ -26,14 +51,17 @@ pub struct Gvar<'a> {
 /// A glyph's original points and contours, which inferred deltas follow.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape<'s> {
-    /// Point positions in design units, the four phantom points last. A composite's points are
-    /// its component offsets.
+    /// Point positions in design units, then the four phantom points: origin at
+    /// `(x_min - lsb, 0)`, advance at origin plus advance width, then two at `(0, 0)`. A
+    /// composite's points are its component offsets, `(0, 0)` for an anchored one.
     pub points: &'s [(f32, f32)],
-    /// The last point of each contour; empty for a composite.
+    /// The last point of each contour, counted from the glyph's first point. Empty for a
+    /// composite, which infers nothing.
     pub ends: &'s [usize],
 }
 
-/// Buffers for one tuple at a time, each at least as long as the points.
+/// Work buffers for one tuple at a time, each at least as long as the points. What they hold
+/// after a call means nothing, reuse them freely.
 #[derive(Debug)]
 pub struct Scratch<'s> {
     /// The tuple's deltas.
@@ -85,8 +113,15 @@ impl<'a> Gvar<'a> {
         (end > start).then(|| self.data.slice(start, end - start))?
     }
 
-    /// Adds `glyph`'s deltas at `coords` into `out`, one per point of `shape`. Gives whether the
-    /// glyph has variation data; `None` when it can't be read. Axes past `coords` are at the default.
+    /// Adds `glyph`'s deltas at `coords` into `out`, one per point of `shape`. `out` is added to,
+    /// not cleared, so zero it first. `coords` are normalized F2Dot14, as for
+    /// [`Outlines::draw_at`](crate::Outlines::draw_at). Axes past `coords` are at the default.
+    ///
+    /// Gives `Some(false)` when the glyph has no variation data and `out` is untouched, `None`
+    /// when the data can't be read or a buffer is shorter than `shape.points`.
+    ///
+    /// Deltas come out exact. FreeType rounds a composite's to whole units, half up, before
+    /// moving its components, do that too to match it.
     pub fn deltas(
         &self,
         glyph: u16,

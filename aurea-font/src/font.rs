@@ -158,7 +158,8 @@ impl<'a> Font<'a> {
         self.table(*b"CFF ").and_then(Cff::new)
     }
 
-    /// How TrueType points move, in a variable font.
+    /// How TrueType points move, in a variable font. To draw varied glyphs use
+    /// [`Outlines::draw_at`](crate::Outlines::draw_at), this is for doing it by hand.
     pub fn gvar(&self) -> Option<Gvar<'a>> {
         self.table(*b"gvar").and_then(Gvar::new)
     }

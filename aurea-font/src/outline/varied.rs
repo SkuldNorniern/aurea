@@ -13,8 +13,11 @@ use crate::table::hmtx::Hmtx;
 /// The four phantom points: origin, advance, and the two vertical ones, which nothing here reads.
 type Phantoms = [(f32, f32); 4];
 
-/// Buffers for drawing glyphs away from the default instance. Kept from one draw to the next,
-/// a draw allocates only when a glyph is bigger than any before.
+/// Buffers for [`Outlines::draw_with`](super::Outlines::draw_with). Kept from one draw to the
+/// next, a draw allocates only when a glyph is bigger than any before.
+///
+/// Make one with `Memory::default()` and reuse it, per thread if you draw on many. It holds no
+/// font data, so one works for every font. Default-instance draws don't touch it.
 #[derive(Debug, Default)]
 pub struct Memory {
     points: Vec<Flat>,

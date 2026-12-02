@@ -2,7 +2,26 @@
 //! tables needed to map characters, size text and draw outlines, straight from the bytes.
 //!
 //! Written from the OpenType and WOFF specs. `std` is on by default. Without it the crate is
-//! `no_std`; `alloc` adds WOFF decoding.
+//! `no_std`. `alloc` adds WOFF decoding and variable TrueType outlines.
+//!
+//! ```
+//! use aurea_font::{Font, Pen};
+//!
+//! struct Count(usize);
+//! impl Pen for Count {
+//!     fn move_to(&mut self, _: f32, _: f32) {}
+//!     fn line_to(&mut self, _: f32, _: f32) { self.0 += 1 }
+//!     fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) { self.0 += 1 }
+//!     fn cubic_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) { self.0 += 1 }
+//!     fn close(&mut self) {}
+//! }
+//!
+//! fn segments(font: &Font, glyph: u16) -> usize {
+//!     let mut pen = Count(0);
+//!     // 16 px per em, an empty glyph like space draws nothing
+//!     font.draw(glyph, 16.0, &mut pen).map_or(0, |()| pen.0)
+//! }
+//! ```
 
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 #![deny(unsafe_code)]

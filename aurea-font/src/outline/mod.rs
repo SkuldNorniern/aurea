@@ -92,6 +92,21 @@ impl Chain<'_> {
 }
 
 /// A face's outlines with the tables they need found once, for drawing many glyphs.
+///
+/// Get it once with [`Font::outlines`] and keep it, it only borrows the font bytes.
+///
+/// ```
+/// use aurea_font::{Font, Memory, Pen};
+///
+/// fn draw_line(font: &Font, glyphs: &[u16], coords: &[i16], pen: &mut impl Pen) {
+///     let Some(outlines) = font.outlines() else { return };
+///     // one Memory for the whole line, it grows to the biggest glyph and stays
+///     let mut memory = Memory::default();
+///     for &glyph in glyphs {
+///         let _ = outlines.draw_with(glyph, 13.0, coords, &mut memory, pen);
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Outlines<'a> {
     kind: Kind<'a>,
@@ -139,9 +154,29 @@ impl Outlines<'_> {
         self.draw_at(glyph, size, &[], pen)
     }
 
-    /// Draws `glyph` like [`Outlines::draw`], at `coords` on a variable font's axes: normalized,
-    /// in F2Dot14 bits, in `fvar` order, as `avar` leaves them. Empty is the default instance.
-    /// TrueType outlines vary with the `alloc` feature; without it they draw at the default.
+    /// Draws `glyph` like [`Outlines::draw`], at `coords` on a variable font's axes.
+    ///
+    /// `coords` has one value per axis, in [`Fvar::axes`](crate::table::fvar::Fvar::axes) order.
+    /// Each is normalized: -1 at the axis min, 0 at its default, 1 at its max, in F2Dot14 bits
+    /// (`16384` is 1). If the font has `avar`, map them through it first. A shaper such as
+    /// harfrust gives coords already like this. Missing axes and an empty slice mean the default.
+    ///
+    /// TrueType outlines vary with the `alloc` feature, without it they draw at the default. CFF2
+    /// isn't read yet. This allocates on each call, use `Outlines::draw_with` for many glyphs.
+    ///
+    /// ```
+    /// use aurea_font::{Font, Pen};
+    ///
+    /// fn draw_bold(font: &Font, glyph: u16, pen: &mut impl Pen) {
+    ///     let (Some(outlines), Some(fvar)) = (font.outlines(), font.fvar()) else { return };
+    ///     // wght at its max, the other axes at their defaults
+    ///     let coords: Vec<i16> = fvar
+    ///         .axes()
+    ///         .map(|a| if a.tag == *b"wght" { 16384 } else { 0 })
+    ///         .collect();
+    ///     let _ = outlines.draw_at(glyph, 13.0, &coords, pen);
+    /// }
+    /// ```
     pub fn draw_at(
         &self,
         glyph: u16,
@@ -158,7 +193,9 @@ impl Outlines<'_> {
         }
     }
 
-    /// Draws like [`Outlines::draw_at`] with buffers kept between draws, for drawing many glyphs.
+    /// Draws like [`Outlines::draw_at`], with `memory` as its buffers. Keep one [`Memory`] and
+    /// pass it to every draw, then varied glyphs stop allocating once it has grown. See
+    /// [`Outlines`] for an example.
     #[cfg(feature = "alloc")]
     pub fn draw_with(
         &self,
