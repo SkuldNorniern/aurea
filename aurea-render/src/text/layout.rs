@@ -68,19 +68,18 @@ impl Default for LayoutOptions {
     }
 }
 
-/// One laid-out line, or column of vertical text.
+/// One laid-out line, or column of vertical text. Get them from [`TextLayout::lines`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutLine {
     /// The bytes of the text it shows, without the newline ending it.
     pub range: Range<usize>,
     /// Its shaping, clusters counted from the line's start.
     pub shaped: Arc<ShapedText>,
-    /// Where it starts, from the layout's left edge: a column's left edge.
+    /// Left edge, from the layout's left edge. For a column, its left edge.
     pub x: f32,
-    /// Its top, and its baseline, from the layout's top: where a column's text starts, and the
-    /// same.
+    /// Top edge, from the layout's top. For a column, where its text starts going down.
     pub top: f32,
-    /// Baseline, from the layout's top.
+    /// Baseline, from the layout's top. For a column, the same as `top`.
     pub baseline: f32,
     /// How tall the line is: how wide, for a column.
     pub height: f32,
@@ -88,7 +87,8 @@ pub struct LayoutLine {
     pub rtl: bool,
 }
 
-/// Text laid out in lines, or in columns from the right for vertical text.
+/// Text laid out in lines, or in columns from the right for vertical text. Get one from
+/// [`TextRenderer::layout`](crate::text::TextRenderer::layout).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLayout {
     /// The laid-out text.
@@ -113,7 +113,7 @@ impl TextLayout {
     }
 
     /// The caret before byte `index`, as a zero-width rect a line tall (a zero-height one a column
-    /// wide, for vertical text).
+    /// wide, for vertical text). Zero at the origin when there are no lines.
     pub fn caret(&self, index: usize) -> Rect {
         let Some(line) = self.line_of(index) else {
             return Rect::new(0.0, 0.0, 0.0, 0.0);
@@ -127,7 +127,8 @@ impl TextLayout {
         }
     }
 
-    /// The byte index whose caret is nearest `point`.
+    /// The byte index whose caret is nearest `point`, in the layout's space. Points below the
+    /// last line use that line, and points past a line's end give its end.
     pub fn hit(&self, point: Point) -> usize {
         let line = if self.vertical {
             self.lines

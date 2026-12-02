@@ -1,4 +1,4 @@
-//! CPU raster backend with damage-aware display-list rendering.
+//! CPU raster backend: [`CpuRasterizer`] draws display lists, repainting only what changed.
 
 mod bands;
 mod counters;

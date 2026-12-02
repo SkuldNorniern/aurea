@@ -85,8 +85,10 @@ thread_local! {
     static MEMORY: RefCell<Memory> = RefCell::default();
 }
 
-/// `glyph`'s outline at `size` pixels, with the pen at the origin on the baseline; `None` for a
-/// glyph with no outline (a space, or a bitmap-only emoji).
+/// `glyph`'s outline at `size` pixels, with the pen at the origin on the baseline and y pointing
+/// down. `None` for a glyph with no outline (a space, or a bitmap-only emoji). For a face from
+/// [`TextRenderer::face_data`](crate::text::TextRenderer::face_data), or use
+/// [`TextRenderer::glyph_outline`](crate::text::TextRenderer::glyph_outline).
 pub fn glyph_outline(face: &FaceData, glyph: u16, size: f32) -> Option<Path> {
     let mut pen = PathPen(Path::new());
     if let Ok(ours) = OurFont::from_index(face.bytes(), face.index())

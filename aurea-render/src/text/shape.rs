@@ -30,7 +30,7 @@ pub struct ShapedGlyph {
 }
 
 /// A line of text as glyphs in visual order, left to right (top to bottom when vertical), with its
-/// metrics.
+/// metrics. Get one from [`TextRenderer::shape`](crate::text::TextRenderer::shape).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShapedText {
     /// Glyphs in visual order.
@@ -54,7 +54,7 @@ pub struct ShapedText {
 }
 
 impl ShapedText {
-    /// Each glyph's pen position, in visual order.
+    /// Each glyph with its pen position along the line, in visual order.
     pub fn pen_positions(&self) -> impl Iterator<Item = (f32, &ShapedGlyph)> {
         self.glyphs.iter().scan(0.0, |pen, g| {
             let at = *pen;
@@ -183,6 +183,19 @@ fn face_pieces(
 }
 
 /// Shape `text` in `font` as one line, in the direction its first strong character reads.
+/// [`TextRenderer::shape`](crate::text::TextRenderer::shape) does this and caches the result, so
+/// use this only with a backend of your own, such as the one from
+/// [`get_platform_rasterizer`](crate::text::get_platform_rasterizer).
+///
+/// ```no_run
+/// use aurea_render::text::{font::Font, get_platform_rasterizer, shape_text};
+///
+/// let font = Font::new("Sans", 16.0);
+/// let raster = get_platform_rasterizer();
+/// let shaped = shape_text("Hello", (&font).into(), raster.as_ref())?;
+/// assert!(!shaped.glyphs.is_empty());
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub fn shape_text(
     text: &str,
     font: FontRef,

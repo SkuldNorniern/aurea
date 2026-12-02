@@ -1,4 +1,5 @@
-//! CPU rasterizer — flat framebuffer, no tile overhead.
+//! [`CpuRasterizer`]: draws a display list into a pixel buffer on the CPU. Each frame repaints
+//! only the tiles that changed.
 
 use crate::clock::Instant;
 use crate::cpu::bands::{BAND_MIN_PIXELS, BandScratch, FramePlan, MAX_BANDS, draw_bands};
@@ -51,7 +52,8 @@ fn item_hash(item: &DisplayItem) -> u64 {
     h.finish_mixed()
 }
 
-/// An offscreen frame as RGBA8 bytes, rows top to bottom, in physical pixels.
+/// An offscreen frame from [`CpuRasterizer::draw_offscreen`]: RGBA8 bytes, rows top to bottom,
+/// in physical pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RgbaPixels {
     /// Width in physical pixels.
@@ -62,7 +64,10 @@ pub struct RgbaPixels {
     pub rgba: Vec<u8>,
 }
 
-/// CPU software rasterizer drawing into a frame buffer.
+/// CPU software rasterizer, drawing into a buffer of `0xAARRGGBB` pixels.
+///
+/// Drive it through [`Renderer`]: configure a size, then begin and end frames.
+/// For a one-off image, use [`draw_offscreen`](Self::draw_offscreen).
 pub struct CpuRasterizer {
     frame_buffer: Vec<u32>,
     width: u32,
@@ -123,7 +128,8 @@ struct Scratch {
 }
 
 impl CpuRasterizer {
-    /// Creates a rasterizer for a `width` by `height` frame.
+    /// A rasterizer for a `width` by `height` frame, at scale 1. Call
+    /// [`Renderer::configure`] to set another size or scale.
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             // past u32 pixels there is no buffer until begin_frame sizes one through resize_buffer
@@ -218,6 +224,17 @@ impl CpuRasterizer {
 
     /// Draws `draw` on a transparent `width` by `height` logical canvas at `scale`, and returns
     /// the physical pixels as straight RGBA8.
+    ///
+    /// ```
+    /// use aurea_render::{Color, CpuRasterizer};
+    ///
+    /// let image = CpuRasterizer::draw_offscreen(4, 2, 1.0, |ctx| {
+    ///     ctx.clear(Color::rgba(255, 0, 0, 255))
+    /// })?;
+    /// assert_eq!((image.width, image.height), (4, 2));
+    /// assert_eq!(&image.rgba[..4], &[255, 0, 0, 255]);
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
     pub fn draw_offscreen(
         width: u32,
         height: u32,
@@ -245,7 +262,8 @@ impl CpuRasterizer {
         })
     }
 
-    /// The frame buffer as a raw pointer, its length in bytes, and its size.
+    /// The frame buffer as a raw pointer, its length in bytes, and its size in pixels. The
+    /// pointer stays valid until the buffer is resized or released, or the rasterizer drops.
     pub fn get_buffer(&self) -> (*const u8, usize, u32, u32) {
         (
             self.frame_buffer.as_ptr() as *const u8,
@@ -255,7 +273,7 @@ impl CpuRasterizer {
         )
     }
 
-    /// The current display list.
+    /// The display list of the current or last frame.
     pub fn display_list(&self) -> &DisplayList {
         &self.display_list
     }

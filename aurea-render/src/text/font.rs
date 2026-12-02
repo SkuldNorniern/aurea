@@ -3,12 +3,22 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-/// Font for text rendering.
+/// A font to draw or measure text in: family, size, weight, style, and any feature or axis
+/// settings.
+///
+/// ```
+/// use aurea_render::text::font::{Font, FontWeight};
+///
+/// let font = Font::new("Sans", 16.0)
+///     .with_weight(FontWeight::Bold)
+///     .with_feature("tnum", 1);
+/// assert_eq!(font.size, 16.0);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
-    /// Font family name.
+    /// Family name. Empty for the default family.
     pub family: String,
-    /// Size.
+    /// Size in pixels.
     pub size: f32,
     /// Weight.
     pub weight: FontWeight,
@@ -50,7 +60,8 @@ fn tag(name: &str) -> [u8; 4] {
 }
 
 impl Font {
-    /// An upright, normal-weight font of `family` at `size`.
+    /// An upright, normal-weight font of `family` at `size` pixels. An empty `family` draws in
+    /// the default one, see [`fonts::set_default_family`](super::fonts::set_default_family).
     pub fn new(family: &str, size: f32) -> Self {
         Self {
             family: family.to_string(),
@@ -63,7 +74,8 @@ impl Font {
         }
     }
 
-    /// The system's monospace font at `size`, for logs and terminals.
+    /// Monospace at `size` pixels, for logs and terminals: Consolas on Windows, Menlo on Apple
+    /// systems, Droid Sans Mono on Android, DejaVu Sans Mono elsewhere.
     pub fn monospace(size: f32) -> Self {
         let family = if cfg!(windows) {
             "Consolas"
@@ -78,7 +90,7 @@ impl Font {
     }
 
     /// With OpenType feature `name` set to `value`, e.g. `("liga", 0)` for no ligatures or
-    /// `("tnum", 1)` for figures of equal width.
+    /// `("tnum", 1)` for figures of equal width. Setting a feature again replaces its value.
     pub fn with_feature(mut self, name: &str, value: u32) -> Self {
         let tag = tag(name);
         self.features.retain(|f| f.tag != tag);
@@ -86,7 +98,8 @@ impl Font {
         self
     }
 
-    /// At `value` on variable axis `name`, e.g. `("wght", 650.0)`.
+    /// With variable axis `name` at `value`, e.g. `("wght", 650.0)`. Setting an axis again
+    /// replaces its value. Fonts without the axis ignore it.
     pub fn with_variation(mut self, name: &str, value: f32) -> Self {
         let tag = tag(name);
         self.variations.retain(|v| v.tag != tag);
@@ -94,7 +107,7 @@ impl Font {
         self
     }
 
-    /// Set in a column, top to bottom.
+    /// Sets whether text runs down columns, top to bottom, instead of along lines.
     pub fn with_vertical(mut self, vertical: bool) -> Self {
         self.vertical = vertical;
         self
@@ -120,12 +133,14 @@ pub enum FontWeight {
     Normal,
     /// Weight 700.
     Bold,
-    /// Numeric face weight, as used by CSS.
+    /// Any other CSS weight. Build it with [`from_number`](Self::from_number), which keeps 400
+    /// and 700 as `Normal` and `Bold`.
     Number(u16),
 }
 
 impl FontWeight {
-    /// Numeric weight with the familiar 400/700 aliases kept canonical.
+    /// A CSS weight. 400 is `Normal` and 700 is `Bold`. Other values stay `Number`, with 0 read
+    /// as 1 and anything past 1000 as 1000.
     pub const fn from_number(value: u16) -> Self {
         match value {
             400 => Self::Normal,
@@ -136,7 +151,7 @@ impl FontWeight {
         }
     }
 
-    /// The numeric CSS weight.
+    /// The CSS weight, 1 to 1000: 400 for `Normal`, 700 for `Bold`.
     pub const fn number(self) -> u16 {
         match self {
             Self::Normal => 400,
@@ -157,18 +172,19 @@ pub enum FontStyle {
     Italic,
 }
 
-/// Text metrics from text measurement.
+/// Size of a run of text, from [`TextRenderer::measure_text`](crate::text::TextRenderer::measure_text).
+/// For vertical text, `width` is the column's width (the font size) and `height` its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextMetrics {
     /// Width of the text.
     pub width: f32,
-    /// Line height.
+    /// Line height: ascent plus descent.
     pub height: f32,
     /// Distance above the baseline.
     pub ascent: f32,
     /// Distance below the baseline.
     pub descent: f32,
-    /// Advance width.
+    /// Advance along the line, the same as `width` for horizontal text.
     pub advance: f32,
 }
 

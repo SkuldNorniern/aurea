@@ -1,16 +1,16 @@
-//! What `CpuRasterizer::end_frame` counts and times when asked to.
+//! Per-frame counts and timings of the CPU rasterizer, kept while counting is on.
 
 use core::time::Duration;
 
 use crate::clock::Instant;
 use crate::scene::command::DrawCommand;
 
-/// Command kinds that [`FrameCounters`] times apart.
+/// Command kinds that [`FrameCounters::kinds`] times apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandKind {
     /// Clears.
     Clear,
-    /// Rects.
+    /// Rects, and columns.
     Rect,
     /// Rounded rects.
     RoundRect,
@@ -18,15 +18,15 @@ pub enum CommandKind {
     Circle,
     /// Paths.
     Path,
-    /// Text and glyph masks.
+    /// Glyph masks, which is how text draws.
     Glyphs,
-    /// Image draws.
+    /// Image draws, and backdrop effects.
     Image,
     /// Gradients.
     Gradient,
     /// Shadows.
     Shadow,
-    /// Textures and anything else.
+    /// Textures, and anything else.
     Other,
 }
 
@@ -64,7 +64,8 @@ pub struct KindTiming {
     pub time: Duration,
 }
 
-/// What `CpuRasterizer::end_frame` did, when counting is on.
+/// What the last frame did, when counting is on. Get it from
+/// [`CpuRasterizer::frame_counters`](crate::cpu::CpuRasterizer::frame_counters).
 ///
 /// Every item is in exactly one of `drawn`, `hidden` or `skipped_clean`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -81,7 +82,7 @@ pub struct FrameCounters {
     pub dirty_tiles: usize,
     /// Per [`CommandKind`], indexed by `kind as usize`. Time covers the runs only.
     pub kinds: [KindTiming; CommandKind::COUNT],
-    /// Wall time of the whole `end_frame` call.
+    /// Wall time of finishing the frame.
     pub total: Duration,
 }
 

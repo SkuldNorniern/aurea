@@ -1,4 +1,6 @@
-//! Text rendering for Canvas.
+//! Text for canvas drawing: fonts, shaping, layout, and glyphs as masks or outlines.
+//!
+//! [`TextRenderer`] does the work. Its caches are bounded by [`TextCacheLimits`].
 
 pub mod font;
 pub mod fonts;
@@ -24,17 +26,18 @@ pub(crate) const MASK_BYTES: usize = 8 << 20;
 pub(crate) const SHAPED_BYTES: usize = 8 << 20;
 pub(crate) const LAYOUT_BYTES: usize = 8 << 20;
 
-/// Byte budgets of the text caches, for the whole process. An app drawing a grid of short lines
-/// can keep them small.
+/// Byte budgets of the text caches, for the whole process. Set them with
+/// [`set_text_cache_limits`]. The defaults are 8 MiB for shaped runs, 8 MiB for masks, 4 MiB for
+/// glyph bitmaps and 8 MiB for layouts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextCacheLimits {
-    /// Shaped runs.
+    /// Bytes of shaped runs.
     pub shape: usize,
-    /// Coverage masks of text runs.
+    /// Bytes of coverage masks of text runs.
     pub mask: usize,
-    /// Glyph bitmaps.
+    /// Bytes of glyph bitmaps.
     pub glyph: usize,
-    /// Laid-out paragraphs.
+    /// Bytes of laid-out paragraphs.
     pub layout: usize,
 }
 
@@ -63,7 +66,7 @@ impl TextCacheLimits {
 
 static LIMITS: Mutex<Option<TextCacheLimits>> = Mutex::new(None);
 
-/// The text caches' budgets now.
+/// The budgets set by [`set_text_cache_limits`], or the defaults.
 pub fn text_cache_limits() -> TextCacheLimits {
     LIMITS
         .lock()
@@ -71,8 +74,19 @@ pub fn text_cache_limits() -> TextCacheLimits {
         .unwrap_or_default()
 }
 
-/// Sets the text caches' budgets: caches made later take them, and the live ones drop their
-/// oldest entries until they fit.
+/// Sets the text caches' budgets. Caches made later take them, and live ones drop their oldest
+/// entries until they fit.
+///
+/// ```
+/// use aurea_render::text::{TextCacheLimits, set_text_cache_limits};
+///
+/// set_text_cache_limits(TextCacheLimits {
+///     shape: 1 << 20,
+///     mask: 2 << 20,
+///     glyph: 1 << 20,
+///     layout: 1 << 20,
+/// });
+/// ```
 pub fn set_text_cache_limits(limits: TextCacheLimits) {
     *LIMITS.lock().unwrap_or_else(PoisonError::into_inner) = Some(limits);
     let mut reg = registry();
@@ -117,8 +131,8 @@ pub struct TextCacheStats {
     pub bytes: usize,
 }
 
-/// The stats of each text cache. Counts cover every text renderer alive or dropped in this
-/// process, so the hit and miss counts only grow.
+/// The stats of each text cache, from [`cache_stats`]. Counts cover every text renderer alive or
+/// dropped in this process, so the hit and miss counts only grow.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TextCacheStatsSet {
     /// Shaped runs, keyed by text, font and direction.

@@ -15,14 +15,14 @@ use skrifa::{FontRef as SkrifaFont, GlyphId, MetadataProvider};
 
 use crate::types::{FontMetrics, FontVariation};
 
-/// A font file's bytes, wherever they live.
+/// Shared font file bytes: any `AsRef<[u8]>` that is `Send` and `Sync`.
 pub type FontBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
-/// One font face a rasterizer has loaded, by its own numbering.
+/// A face a rasterizer has loaded. Ids are the rasterizer's own and mean nothing to another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FaceId(pub u32);
 
-/// A glyph of a face at a size, for glyph caches.
+/// A glyph of a face at a size, as a glyph cache key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
     face: FaceId,
@@ -31,7 +31,7 @@ pub struct GlyphKey {
 }
 
 impl GlyphKey {
-    /// Key for `glyph` of `face` at `size`.
+    /// Key for `glyph` of `face` at `size`. Sizes that differ in any bit are different keys.
     pub fn new(face: FaceId, glyph: u16, size: f32) -> Self {
         Self {
             face,
@@ -42,6 +42,7 @@ impl GlyphKey {
 }
 
 /// A face's font file, at one position on its variable axes, for shaping and glyph outlines.
+/// Get one from [`TextRenderer::face_data`](crate::text::TextRenderer::face_data).
 pub struct FaceData {
     bytes: FontBytes,
     index: u32,
@@ -163,8 +164,8 @@ impl FaceData {
     }
 }
 
-/// One glyph's grayscale coverage, for apps that composite text themselves: no subpixel colour
-/// fringes, so it suits any background, scale or rotation.
+/// One glyph's grayscale coverage, from [`TextRenderer::glyph_coverage`](crate::text::TextRenderer::glyph_coverage).
+/// No subpixel colour fringes, so it suits any background, scale or rotation.
 #[derive(Debug, Clone, Default)]
 pub struct GlyphCoverage {
     /// Width in device pixels.

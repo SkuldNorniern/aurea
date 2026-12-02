@@ -317,14 +317,14 @@ pub(crate) fn normalise(name: &str) -> String {
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
 
+/// Adds a font from its bytes: `.ttf`, `.otf`, `.ttc` or `.woff`. `include_bytes!` is not copied,
+/// WOFF is unpacked once. Returns the family names it holds, for
+/// [`Font::new`](crate::types::Font::new). From any thread; registered fonts stay until the app
+/// exits.
+///
 /// System fonts only promise letters and common punctuation. A symbol like `☷` or `≡` falls back
 /// to whatever the device has, and may draw as a box or nothing on a phone, so draw menu, grip and
 /// close marks with [`crate::vector::Icon`], or register a font holding what the app needs.
-///
-/// Adds a font from its bytes, `.ttf`, `.otf`, `.ttc` or `.woff`. `include_bytes!` is not copied,
-/// WOFF is unpacked once. Gives the family names it holds, for
-/// [`Font::new`](crate::types::Font::new). From any thread; registered fonts stay until the app
-/// exits.
 ///
 /// # Errors
 ///
@@ -342,7 +342,8 @@ fn add(bytes: &FontBytes) -> AureaResult<Vec<String>> {
     Ok(families)
 }
 
-/// Draws text that names no family, or a generic sans one, in the registered `family`.
+/// Draws text that names no family, or a generic sans one, in the registered `family`. Changes
+/// [`generation`].
 pub fn set_default_family(family: &str) {
     REGISTRY
         .lock()
@@ -351,7 +352,7 @@ pub fn set_default_family(family: &str) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
-/// The family names registered so far.
+/// The family names registered so far, sorted and without repeats.
 pub fn families() -> Vec<String> {
     let mut families: Vec<String> = REGISTRY
         .lock()
@@ -372,7 +373,8 @@ pub fn system_families() -> Vec<String> {
     get_platform_rasterizer().system_families()
 }
 
-/// Changes when text may draw differently, for a cache of measured text to key on.
+/// Counts changes to the registered fonts and default family. It moves when text may draw
+/// differently, so a cache of measured text can key on it.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed) as u64
 }

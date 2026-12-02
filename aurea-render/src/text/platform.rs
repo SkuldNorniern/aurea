@@ -1,4 +1,5 @@
-//! Text rasterization orchestration.
+//! [`TextRenderer`]: shapes, measures and lays out text, and makes glyph masks and outlines from
+//! the platform's rasterizer.
 
 mod cache;
 mod mask;
@@ -24,7 +25,8 @@ use cache::{Ident, Memo, Mode};
 use core::hash::{Hash, Hasher};
 use core::mem::size_of;
 
-/// Borrowed font reference for the text-rendering hot path.
+/// A [`Font`] borrowed for one text call, so the call copies nothing. Make one with
+/// `(&font).into()`, or [`FontRef::with_size`] for another size.
 #[derive(Clone, Copy)]
 pub struct FontRef<'a> {
     /// Font family name.
@@ -44,7 +46,7 @@ pub struct FontRef<'a> {
 }
 
 impl<'a> FontRef<'a> {
-    /// Borrow `font`'s family/weight/style with an explicit (e.g. scale-adjusted) `size`.
+    /// Borrows `font` with `size` in place of its own, e.g. scaled to the display.
     pub fn with_size(font: &'a Font, size: f32) -> Self {
         Self {
             family: font.family.trim(),
@@ -95,7 +97,8 @@ pub struct SubpixelGlyph {
 /// A run's mask, the ascent above its top edge, and the pad around its ink.
 type RunMask = (GlyphMask, f32, f32);
 
-/// Platform text rasterizer trait — the backend seam.
+/// The text backend: faces, glyph bitmaps and metrics. [`get_platform_rasterizer`] gives the
+/// platform's one, and [`shape_text`](crate::text::shape_text) takes any.
 pub trait PlatformTextRasterizer: Send + Sync {
     /// The face for `font`: its family in its weight and style when registered or installed, else
     /// the first installed fallback.
@@ -144,7 +147,8 @@ pub trait PlatformTextRasterizer: Send + Sync {
     }
 }
 
-/// Get the best available platform text rasterizer.
+/// The platform's text rasterizer: the native one where there is one (Windows, with the
+/// `system-fonts` feature), else one that reads font files. [`TextRenderer::new`] uses it.
 pub fn get_platform_rasterizer() -> Box<dyn PlatformTextRasterizer> {
     if let Some(native) = native_rasterizer() {
         return native;
@@ -157,7 +161,19 @@ const LAYOUT_CAP: usize = 256;
 /// Runs kept in the shape and mask caches before the oldest go.
 const RUN_CAP: usize = 512;
 
-/// Text renderer: owns a backend, shapes text, and lays shaped glyphs into masks.
+/// Shapes, measures and lays out text, and makes glyph masks and outlines from a platform
+/// backend. Keeps caches of what it made, bounded by
+/// [`TextCacheLimits`](crate::text::TextCacheLimits).
+///
+/// ```no_run
+/// use aurea_render::text::{font::Font, TextRenderer};
+///
+/// let renderer = TextRenderer::new();
+/// let font = Font::new("Sans", 16.0);
+/// let metrics = renderer.measure_text("Hello", (&font).into())?;
+/// assert!(metrics.width >= 0.0);
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
 pub struct TextRenderer {
     rasterizer: Box<dyn PlatformTextRasterizer>,
     shaped: Memo<Arc<ShapedText>>,
@@ -166,7 +182,8 @@ pub struct TextRenderer {
 }
 
 impl TextRenderer {
-    /// Creates a renderer with the platform's rasterizer.
+    /// A renderer over the platform's rasterizer. Its caches only help while it lives, so keep
+    /// one and reuse it.
     pub fn new() -> Self {
         Self::with_rasterizer(get_platform_rasterizer())
     }
@@ -181,7 +198,7 @@ impl TextRenderer {
     }
 
     /// `text` in `font` as one shaped line: glyph ids, the faces that draw them (fallbacks
-    /// included), clusters and positions.
+    /// included), clusters and positions. Cached, so a repeat call is a lookup.
     pub fn shape(&self, text: &str, font: FontRef) -> AureaResult<Arc<ShapedText>> {
         self.shape_directed(text, font, None)
     }
@@ -204,7 +221,9 @@ impl TextRenderer {
         Ok(shaped)
     }
 
-    /// Shape a text run into a subpixel (LCD) coverage mask.
+    /// `text` drawn into an RGB subpixel coverage mask. Returns the mask, the font's ascent (0
+    /// for vertical text) and the pad (3 pixels) left around the ink. The baseline sits the
+    /// ascent plus the pad below the mask's top edge.
     pub fn render_text_subpixel(
         &self,
         text: &str,
@@ -249,7 +268,7 @@ impl TextRenderer {
         Ok(self.rasterizer.face_data(face)?.has_char(ch))
     }
 
-    /// Measure text dimensions, from the same shaping drawing uses.
+    /// Measure text dimensions, from the same shaping drawing uses. See [`TextMetrics`].
     pub fn measure_text(&self, text: &str, font: FontRef) -> AureaResult<TextMetrics> {
         let shaped = self.shape(text, font)?;
         if shaped.vertical {
@@ -270,7 +289,25 @@ impl TextRenderer {
         })
     }
 
-    /// `text` laid out in lines by `options`.
+    /// `text` laid out in lines by `options`: a newline always ends a line, and `max_width` wraps
+    /// the rest. Cached.
+    ///
+    /// ```no_run
+    /// use aurea_render::Point;
+    /// use aurea_render::text::{font::Font, LayoutOptions, TextRenderer};
+    ///
+    /// let renderer = TextRenderer::new();
+    /// let font = Font::new("Sans", 16.0);
+    /// let options = LayoutOptions {
+    ///     max_width: Some(200.0),
+    ///     ..LayoutOptions::default()
+    /// };
+    /// let layout = renderer.layout("Hello world", (&font).into(), options)?;
+    /// let caret = layout.caret(6);
+    /// let index = layout.hit(Point::new(caret.x, caret.y));
+    /// assert!(index <= 11);
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
     pub fn layout(
         &self,
         text: &str,
@@ -293,7 +330,8 @@ impl TextRenderer {
         Ok(layout)
     }
 
-    /// A shaped glyph's grayscale coverage at `size`, for apps that composite text themselves.
+    /// A glyph's grayscale coverage at `size`, for apps that composite text themselves. `face`
+    /// and `glyph` come from a [`ShapedGlyph`].
     pub fn glyph_coverage(
         &self,
         face: FaceId,
@@ -319,8 +357,20 @@ impl TextRenderer {
         Ok(Some((g.top + first, rows)))
     }
 
-    /// A shaped glyph's outline at `size`, pen at the origin on the baseline; `None` when it has
-    /// none.
+    /// A glyph's outline at `size` pixels, pen at the origin on the baseline with y down; `None`
+    /// when it has none, as a space does.
+    ///
+    /// ```no_run
+    /// use aurea_render::text::{font::Font, TextRenderer};
+    ///
+    /// let renderer = TextRenderer::new();
+    /// let font = Font::new("Sans", 48.0);
+    /// let shaped = renderer.shape("O", (&font).into())?;
+    /// let glyph = shaped.glyphs[0];
+    /// let outline = renderer.glyph_outline(glyph.face, glyph.id, font.size)?;
+    /// assert!(outline.is_some());
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
     pub fn glyph_outline(&self, face: FaceId, glyph: u16, size: f32) -> AureaResult<Option<Path>> {
         Ok(glyph_outline(
             &*self.rasterizer.face_data(face)?,
@@ -329,7 +379,7 @@ impl TextRenderer {
         ))
     }
 
-    /// The font file behind a face, for apps with their own text pipeline.
+    /// The font file behind a face, for apps with their own shaping or outlines.
     pub fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
         self.rasterizer.face_data(face)
     }
