@@ -732,7 +732,8 @@ impl IDWriteFontFileStream {
 
     /// Gives back a fragment `read_file_fragment` returned.
     pub(super) unsafe fn release_file_fragment(&self, context: *mut c_void) {
-        // SAFETY: the object is live; `context` came from `read_file_fragment` and is released once.
+        // SAFETY: the object is live; `context` came from `read_file_fragment` and is released
+        // once.
         unsafe { (self.vtbl().release_file_fragment)(self.this(), context) };
     }
 
@@ -803,7 +804,8 @@ impl IDWriteGlyphRunAnalysis {
         unsafe { (self.vtbl().get_alpha_texture_bounds)(self.this(), texture_type, bounds) }
     }
 
-    /// The alpha texture of `texture_type` within `bounds`, written to `buffer`, which holds `size` bytes.
+    /// The alpha texture of `texture_type` within `bounds`, written to `buffer`, which holds
+    /// `size` bytes.
     pub(super) unsafe fn alpha_texture(
         &self,
         texture_type: u32,

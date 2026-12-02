@@ -11,7 +11,8 @@ use crate::window::native::plain_status;
 use crate::window::push_window_event;
 use crate::{AureaResult, Rect, WindowEvent};
 
-/// Queues preedit `text` for `window`, with the cursor at byte `cursor` if that lands on a character.
+/// Queues preedit `text` for `window`, with the cursor at byte `cursor` if that lands on a
+/// character.
 pub(crate) fn deliver(window: *mut c_void, text: *const c_char, cursor: c_int) {
     let text = c_string(text).unwrap_or_default();
     let event = WindowEvent::ImePreedit {

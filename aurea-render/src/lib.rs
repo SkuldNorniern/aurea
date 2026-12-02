@@ -1,5 +1,5 @@
-//! Drawing for Aurea: draw calls are recorded into a display list, which the CPU rasterizer or a GPU
-//! backend draws. Apps normally reach it through `aurea::render`.
+//! Drawing for Aurea: draw calls are recorded into a display list, which the CPU rasterizer or
+//! a GPU backend draws. Apps normally reach it through `aurea::render`.
 //!
 //! Each frame: `begin_frame`, draw through the [`DrawingContext`], drop it, `end_frame`, then read
 //! the pixels with `frame_output`.

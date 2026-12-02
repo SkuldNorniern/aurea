@@ -1,4 +1,5 @@
-//! Without installed fonts: no lookup finds one. Used without `system-fonts`, with or without `std`.
+//! Without installed fonts: no lookup finds one. Used without `system-fonts`, with or without
+//! `std`.
 
 use super::{Located, PathBuf};
 use crate::text::platform::FontRef;

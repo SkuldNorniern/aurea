@@ -733,7 +733,8 @@ impl Metrics {
     }
 }
 
-/// Whether a row in `rows` has a mark in front; if so every row keeps the column, so labels line up.
+/// Whether a row in `rows` has a mark in front; if so every row keeps the column, so labels
+/// line up.
 fn has_leading(rows: &[Row]) -> bool {
     rows.iter()
         .any(|row| !matches!(row.leading, OwnedLeading::None))

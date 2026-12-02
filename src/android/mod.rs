@@ -1,7 +1,8 @@
 //! Android: the app's UI filling an `AureaActivity`, drawn on the GPU with the `zengpu` feature
-//! and on the CPU otherwise, or when the GPU cannot start. Fingers come in as the mouse, two-finger
-//! scrolls, pinches and twists as the wheel, [`WindowEvent::Magnify`] and [`WindowEvent::Rotate`], a pen also as
-//! [`WindowEvent::Pen`] with its pressure and lean; see `crate::input::touch`.
+//! and on the CPU otherwise, or when the GPU cannot start. Fingers come in as the mouse,
+//! two-finger scrolls, pinches and twists as the wheel, [`WindowEvent::Magnify`] and
+//! [`WindowEvent::Rotate`], a pen also as [`WindowEvent::Pen`] with its pressure and lean; see
+//! `crate::input::touch`.
 //!
 //! Not on Android, and they return [`crate::AureaError::Unsupported`]: menu bars and menu items,
 //! tray icons, native widgets and their handles, several windows and their position or size,
@@ -242,7 +243,8 @@ fn app_folder(slot: &OnceLock<PathBuf>, getter: &str) -> Option<PathBuf> {
     Some(slot.get_or_init(|| dir).clone())
 }
 
-/// Opens `url` in the app that handles it, such as the browser; [`crate::open_url`] checks it first.
+/// Opens `url` in the app that handles it, such as the browser; [`crate::open_url`] checks it
+/// first.
 pub(crate) fn open_url(url: &str) -> bool {
     with_activity(|env, activity| {
         let Ok(url) = env.new_string(url) else {

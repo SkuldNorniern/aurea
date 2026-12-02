@@ -184,8 +184,8 @@ fn ln1p_64(x: f64) -> f64 {
     ln64(u) + (x - (u - 1.0)) / u
 }
 
-/// Cube root in `f64`: an `exp`/`ln` seed refined by one Newton step written as `y + (a/y^2 - y)/3`,
-/// which cannot overflow where `y^3 - a` could.
+/// Cube root in `f64`: an `exp`/`ln` seed refined by one Newton step written as
+/// `y + (a/y^2 - y)/3`, which cannot overflow where `y^3 - a` could.
 #[inline]
 fn cbrt64(x: f64) -> f64 {
     if x == 0.0 || x.is_nan() || x.is_infinite() {
@@ -368,7 +368,8 @@ pub mod double {
         cbrt64(x)
     }
 
-    /// `x` raised to `y`. Within 128 ulp of `f64::powf` on the test sweep (|y ln x| up to about 90): the error grows with |y ln x|.
+    /// `x` raised to `y`. Within 128 ulp of `f64::powf` on the test sweep (|y ln x| up to about
+    /// 90): the error grows with |y ln x|.
     #[inline]
     pub fn powf(x: f64, y: f64) -> f64 {
         powf64(x, y)

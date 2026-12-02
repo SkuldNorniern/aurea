@@ -194,7 +194,8 @@ pub mod double {
         super::acosh64(x)
     }
 
-    /// Inverse hyperbolic tangent. NaN outside [-1, 1]. Within 32 ulp of `f64::atanh` for |x| < 0.99 (tested).
+    /// Inverse hyperbolic tangent. NaN outside [-1, 1]. Within 32 ulp of `f64::atanh`
+    /// for |x| < 0.99 (tested).
     #[inline]
     pub fn atanh(x: f64) -> f64 {
         super::atanh64(x)

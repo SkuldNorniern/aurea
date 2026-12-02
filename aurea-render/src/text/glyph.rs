@@ -182,7 +182,8 @@ impl FaceData {
     }
 }
 
-/// One glyph's grayscale coverage, from [`TextRenderer::glyph_coverage`](crate::text::TextRenderer::glyph_coverage).
+/// One glyph's grayscale coverage, from
+/// [`TextRenderer::glyph_coverage`](crate::text::TextRenderer::glyph_coverage).
 /// No subpixel colour fringes, so it suits any background, scale or rotation.
 #[derive(Debug, Clone, Default)]
 pub struct GlyphCoverage {

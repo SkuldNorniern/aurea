@@ -50,7 +50,8 @@ fn level() -> u8 {
 }
 
 fn detect() -> u8 {
-    // SAFETY: CPUID is always there on x86_64. Newer Rust made it safe, the MSRV still needs the block.
+    // SAFETY: CPUID is always there on x86_64. Newer Rust made it safe, the MSRV still needs
+    // the block.
     #[allow(unused_unsafe)]
     let (max, leaf1) = unsafe { (__cpuid(0).eax, __cpuid(1).ecx) };
     let ssse3 = leaf1 & (1 << 9) != 0;

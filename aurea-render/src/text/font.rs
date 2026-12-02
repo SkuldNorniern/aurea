@@ -198,7 +198,8 @@ pub enum FontStyle {
     Italic,
 }
 
-/// Size of a run of text, from [`TextRenderer::measure_text`](crate::text::TextRenderer::measure_text).
+/// Size of a run of text, from
+/// [`TextRenderer::measure_text`](crate::text::TextRenderer::measure_text).
 /// For vertical text, `width` is the column's width (the font size) and `height` its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextMetrics {

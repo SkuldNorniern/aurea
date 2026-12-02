@@ -1,4 +1,5 @@
-//! Pen events without the `pen` feature: none are built or delivered, and the source stays as it is.
+//! Pen events without the `pen` feature: none are built or delivered, and the source stays as
+//! it is.
 
 use std::os::raw::c_void;
 

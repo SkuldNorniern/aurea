@@ -223,8 +223,9 @@ fn hear(events: &[WindowEvent]) {
     });
 }
 
-/// Builds the app's menu bar, shown on iPads with a keyboard; its shortcuts show in the hold-Command
-/// overlay. The app's menus replace UIKit's standard ones. Keep the bar for as long as the menus
+/// Builds the app's menu bar, shown on iPads with a keyboard; its shortcuts show in the
+/// hold-Command overlay. The app's menus replace UIKit's standard ones. Keep the bar for as long
+/// as the menus
 /// should stay. Call [`request_frame`] from an item whose callback changes what is drawn.
 pub fn create_menu_bar() -> AureaResult<MenuBar> {
     let handle = unsafe { ng_platform_create_menu() };

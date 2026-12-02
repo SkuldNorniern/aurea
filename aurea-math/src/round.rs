@@ -358,8 +358,8 @@ pub mod double {
         if r < 0.0 { r + abs(rhs) } else { r }
     }
 
-    /// `x` raised to the integer `n`, by binary powering. Within 64 ulp of `f64::powi` for |n| <= 64
-    /// (tested against `std`).
+    /// `x` raised to the integer `n`, by binary powering. Within 64 ulp of `f64::powi` for
+    /// |n| <= 64 (tested against `std`).
     #[inline]
     pub fn powi(x: f64, n: i32) -> f64 {
         powi64(x, n)

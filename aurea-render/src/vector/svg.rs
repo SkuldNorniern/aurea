@@ -116,8 +116,8 @@ impl Default for Style {
 }
 
 impl VectorImage {
-    /// Reads SVG text. Unknown elements are skipped. Malformed markup or values are an error, and so
-    /// is a translucent group whose shapes overlap: drawing that exactly needs a separate layer.
+    /// Reads SVG text. Unknown elements are skipped. Malformed markup or values are an error, and
+    /// so is a translucent group whose shapes overlap: drawing that exactly needs a separate layer.
     pub fn parse(svg: &str) -> Result<Self, SvgError> {
         Self::read(svg, false)
     }

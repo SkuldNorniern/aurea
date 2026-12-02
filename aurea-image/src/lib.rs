@@ -150,7 +150,8 @@ pub enum Format {
     Png,
     /// JPEG. Baseline or progressive Huffman coding only.
     Jpeg,
-    /// Graphics Interchange Format. [`decode`] reads the first frame; [`decode_animation`] reads all.
+    /// Graphics Interchange Format. [`decode`] reads the first frame; [`decode_animation`]
+    /// reads all.
     Gif,
 }
 

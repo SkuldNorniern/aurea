@@ -43,8 +43,8 @@ pub trait DrawingContext {
     /// Height of the drawing area, in logical pixels.
     fn height(&self) -> u32;
 
-    /// What [`Self::width`] and [`Self::height`] say from here on, for a host whose UI has less room
-    /// than the surface. Nothing is clipped.
+    /// What [`Self::width`] and [`Self::height`] say from here on, for a host whose UI has less
+    /// room than the surface. Nothing is clipped.
     fn set_size(&mut self, width: u32, height: u32) {
         let _ = (width, height);
     }

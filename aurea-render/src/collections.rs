@@ -1,5 +1,5 @@
-//! The maps and sets the caches key with: hashbrown with the foundation's fast hasher, the same with
-//! and without `std`.
+//! The maps and sets the caches key with: hashbrown with the foundation's fast hasher, the
+//! same with and without `std`.
 
 use aurea_foundation::FastBuild;
 use hashbrown::{HashMap as Map, HashSet as Set};

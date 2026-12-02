@@ -229,8 +229,8 @@ impl Canvas {
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
-    /// A canvas on the GPU, or the CPU when the GPU cannot start. Without the `zengpu` feature it is
-    /// always the CPU.
+    /// A canvas on the GPU, or the CPU when the GPU cannot start. Without the `zengpu` feature
+    /// it is always the CPU.
     pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
         #[cfg(feature = "zengpu")]
         if let Ok(canvas) = Self::new(width, height, RendererBackend::ZenGpu) {

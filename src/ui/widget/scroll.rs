@@ -401,7 +401,8 @@ impl Axis {
         let dragged = self.thumb_drag(ui, id, rect, room, content, offset);
         *offset = offset.clamp(0.0, room);
         let shown = if ease && !dragged {
-            // More than two views behind, the eased value first jumps to one view short of the target.
+            // More than two views behind, the eased value first jumps to one view short of the
+            // target.
             if let Some(now) = ui.state.tweens.get((Key::new(id, 0), self.offset)) {
                 let gap = *offset - now;
                 if gap.abs() > 2.0 * view {
@@ -1470,7 +1471,8 @@ mod tests {
             eased
         }
 
-        /// Draws one frame after `edit`, with the area jumping if asked, and returns the offset shown.
+        /// Draws one frame after `edit`, with the area jumping if asked, and returns the offset
+        /// shown.
         fn draw(&mut self, jump: bool, edit: impl FnOnce(&mut Ui<'_, u8>, &mut f32)) -> f32 {
             let mut shown = 0.0;
             self.rig.frame(|ui| {

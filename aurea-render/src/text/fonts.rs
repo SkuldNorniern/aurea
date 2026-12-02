@@ -322,9 +322,10 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 /// [`Font::new`](crate::types::Font::new). From any thread; registered fonts stay until the app
 /// exits.
 ///
-/// System fonts only promise letters and common punctuation. A symbol like `☷` or `≡` falls back
-/// to whatever the device has, and may draw as a box or nothing on a phone, so draw menu, grip and
-/// close marks with [`crate::vector::Icon`], or register a font holding what the app needs.
+/// System fonts only promise letters and common punctuation. A symbol like `☷` or `≡`
+/// falls back to whatever the device has, and may draw as a box or nothing on a phone, so
+/// draw menu, grip and close marks with [`crate::vector::Icon`], or register a font holding
+/// what the app needs.
 ///
 /// ```
 /// use aurea_render::text::fonts;

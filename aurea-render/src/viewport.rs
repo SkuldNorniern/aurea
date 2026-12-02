@@ -1,4 +1,5 @@
-//! A view onto larger content: scroll offset, its limits, and points mapped between view and content.
+//! A view onto larger content: scroll offset, its limits, and points mapped between view and
+//! content.
 
 use super::types::{Point, Rect, Transform};
 

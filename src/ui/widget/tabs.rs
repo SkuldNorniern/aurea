@@ -424,8 +424,9 @@ fn pick_by_keys<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, n: usize, selected: &
     }
 }
 
-/// The row's offset into its strip, moved by the wheel, by a drag from a tab, and to bring `to` into
-/// view when the pick moved. Also whether a drag scrolled it, so the press is no click.
+/// The row's offset into its strip, moved by the wheel, by a drag from a tab, and to bring
+/// `to` into view when the pick moved. Also whether a drag scrolled it, so the press is no
+/// click.
 fn scroll<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     id: Id,
@@ -689,7 +690,8 @@ impl Look<TabBarParts<'_>> {
         Ok(())
     }
 
-    /// A tab's face and label. With a `mark`, the label is centred left of it and the mark is drawn.
+    /// A tab's face and label. With a `mark`, the label is centred left of it and the mark is
+    /// drawn.
     fn paint_face<Id: WidgetId>(
         &self,
         ui: &mut Ui<'_, Id>,

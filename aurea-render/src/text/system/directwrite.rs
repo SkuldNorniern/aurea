@@ -73,8 +73,9 @@ pub struct DirectWriteRasterizer {
     faces: Mutex<Vec<Arc<FaceEntry>>>,
     by_key: Mutex<HashMap<FaceKey, FaceId>>,
     glyphs: Arc<Mutex<LruCache<GlyphKey, Arc<SubpixelGlyph>>>>,
-    /// Chosen face per (primary face, char, generation). A primary face already fixes the weight, style and
-    /// variations the fallbacks are resolved with, so the pair fully determines the answer.
+    /// Chosen face per (primary face, char, generation). A primary face already fixes the weight,
+    /// style and variations the fallbacks are resolved with, so the pair fully determines the
+    /// answer.
     char_faces: Mutex<HashMap<(FaceId, char, u64), FaceId>>,
     /// Font file bytes by path, shared by every face read from that file.
     file_bytes: Mutex<HashMap<PathBuf, WeakBytes>>,

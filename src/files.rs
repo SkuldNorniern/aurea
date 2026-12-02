@@ -325,7 +325,8 @@ fn spawn(command: &mut Command) -> AureaResult<()> {
         .map_err(|e| AureaError::PlatformError(e.raw_os_error().unwrap_or(-1)))
 }
 
-/// A source file's identity for [`FileCache`]: an entry stored under one stamp misses under another.
+/// A source file's identity for [`FileCache`]: an entry stored under one stamp misses under
+/// another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
     /// The modification time, `None` when the platform does not report one.

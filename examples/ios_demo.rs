@@ -190,7 +190,8 @@ mod app {
         Ok(root)
     }
 
-    /// Runs the native widgets' calls and prints what came back, for reading off a device's console.
+    /// Runs the native widgets' calls and prints what came back, for reading off a device's
+    /// console.
     fn native_check() -> AureaResult<()> {
         let check =
             |name: &str, ok: bool| println!("native {name}: {}", if ok { "ok" } else { "FAILED" });

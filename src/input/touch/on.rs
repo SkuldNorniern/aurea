@@ -17,7 +17,8 @@ const SLOP: f32 = 8.0;
 const HOLD: Duration = Duration::from_millis(120);
 /// How long a finger stays still before it is a long press.
 const LONG_PRESS: Duration = Duration::from_millis(500);
-/// How long several fingers stay down at most, from the first landing to the last lift, to be a tap.
+/// How long several fingers stay down at most, from the first landing to the last lift, to
+/// be a tap.
 const TAP: Duration = Duration::from_millis(250);
 /// How far a finger of a tap moves at most, in logical pixels.
 const TAP_SLOP: f32 = 10.0;
@@ -197,7 +198,8 @@ impl Touches {
         out
     }
 
-    /// Whether a pencil landing now draws: nothing is waiting on a finger, or a pan was left behind.
+    /// Whether a pencil landing now draws: nothing is waiting on a finger, or a pan was left
+    /// behind.
     fn takes_pencil(&self) -> bool {
         match self.state {
             State::Idle | State::Pending { .. } => true,
@@ -373,7 +375,8 @@ impl Touches {
                 (Some(pa), Some(pb)) => {
                     let now = pose(pa, pb, was.angle);
                     let turned = turned + wrap(now.angle - was.angle);
-                    // the pointer goes where the fingers meet, so what scrolls or zooms is what is under them.
+                    // the pointer goes where the fingers meet, so what scrolls or zooms is what is
+                    // under them.
                     out.push(mouse_move(now.center, false));
                     let turn = gesture(out, was, now, turn);
                     let shown = if turn.is_some() { 0.0 } else { turned };
@@ -863,8 +866,8 @@ mod tests {
             assert!(!kinds(&out).contains(&"press"));
         }
 
-        /// Where the second of [`two_fingers`] is when turned `deg` degrees clockwise on screen, its
-        /// first finger still at the origin.
+        /// Where the second of [`two_fingers`] is when turned `deg` degrees clockwise on screen,
+        /// its first finger still at the origin.
         fn turned(deg: f32) -> Point {
             let r = deg.to_radians();
             p(100.0 * r.cos(), 100.0 * r.sin())

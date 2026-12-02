@@ -1,5 +1,5 @@
-//! Pads on Windows, Linux, macOS and iOS: the platform source reads each pad's state, and [`Hub`] turns the
-//! changes into events.
+//! Pads on Windows, Linux, macOS and iOS: the platform source reads each pad's state, and
+//! [`Hub`] turns the changes into events.
 
 use std::collections::BTreeSet;
 use std::os::raw::c_void;

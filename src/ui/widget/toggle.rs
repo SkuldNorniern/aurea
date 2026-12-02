@@ -323,8 +323,8 @@ pub struct CheckboxParts<'v> {
 
 impl<'v> Checkbox<'v> {
     /// Takes the input as [`Checkbox::show`] does and works out what it would draw, without
-    /// drawing: the app draws it, or [`Look::paint_default`] does, or its pieces [`Look::paint_box`]
-    /// and [`Look::paint_label`].
+    /// drawing: the app draws it, or [`Look::paint_default`] does, or its pieces
+    /// [`Look::paint_box`] and [`Look::paint_label`].
     pub fn look<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,

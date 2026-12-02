@@ -1,8 +1,8 @@
 //! Game controllers: buttons by place, sticks and triggers, and connect and disconnect.
 //!
-//! The app polls [`Pads::poll`] on the thread that owns its event loop. Windows (Windows.Gaming.Input,
-//! XInput when that does not activate), Linux (evdev), macOS and iOS (GameController) have a
-//! backend; other systems build an empty [`Pads`].
+//! The app polls [`Pads::poll`] on the thread that owns its event loop. Windows
+//! (Windows.Gaming.Input, XInput when that does not activate), Linux (evdev), macOS and iOS
+//! (GameController) have a backend; other systems build an empty [`Pads`].
 //!
 //! Pads report only while one of the app's windows has focus, on every system, or on iOS while the
 //! app is active. Focus reaches this module through the windows' events, so the app's event loop

@@ -183,7 +183,8 @@ impl<'v> Stepper<'v> {
 impl<'v> Stepper<'v> {
     /// Takes the input as [`Stepper::show`] does and works out what it would draw, without
     /// drawing: the app draws it, or [`Look::paint_default`] does, or its pieces
-    /// [`Look::paint_frame`], [`Look::paint_minus`], [`Look::paint_plus`] and [`Look::paint_value`].
+    /// [`Look::paint_frame`], [`Look::paint_minus`], [`Look::paint_plus`] and
+    /// [`Look::paint_value`].
     pub fn look<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,

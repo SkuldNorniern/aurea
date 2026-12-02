@@ -99,7 +99,8 @@ pub fn glyph_ink_rows(face: FaceId, glyph: u16, size: f32) -> AureaResult<Option
     TEXT_RENDERER.glyph_ink_rows(face, glyph, size)
 }
 
-/// `font`'s own metrics at its size: line gap, cap height, underline and the rest, no canvas needed.
+/// `font`'s own metrics at its size: line gap, cap height, underline and the rest, no canvas
+/// needed.
 pub fn font_metrics(font: &Font) -> AureaResult<FontMetrics> {
     TEXT_RENDERER.font_metrics(FontRef::with_size(font, font.size))
 }
