@@ -1,6 +1,8 @@
 //! Making the renderer a canvas draws with, when it has none yet.
 
 use std::cell::RefCell;
+#[cfg(feature = "zengpu")]
+use std::mem;
 use std::os::raw::c_void;
 
 use crate::AureaError;
@@ -15,7 +17,7 @@ use crate::platform::handles::native_handle_from_canvas_ptr;
 use crate::platform::zengpu::window_handles;
 use aurea_render::RendererBackend;
 #[cfg(feature = "zengpu")]
-use aurea_render::{ZenGpuContext, ZenGpuRenderer};
+use aurea_render::{CpuRasterizer, Renderer, Surface, SurfaceInfo, ZenGpuContext, ZenGpuRenderer};
 #[cfg(feature = "zengpu")]
 use std::sync::{Arc, Weak};
 #[cfg(feature = "zengpu")]
@@ -69,6 +71,51 @@ pub(super) fn ensure_canvas_renderer(
         return Ok(false);
     }
 
+    match make_gpu_renderer(handle, state) {
+        Ok(gpu) => {
+            if mem::take(&mut state.borrow_mut().on_cpu) {
+                unsafe { ng_platform_canvas_set_gpu_owned(handle, 1) };
+            }
+            *renderer.borrow_mut() = Some(Box::new(gpu));
+        }
+        Err(e) if state.borrow().gpu_falls_back => {
+            log::warn!("gpu canvas, drawing on the cpu: {e}");
+            *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(true)
+}
+
+/// The CPU rasterizer a GPU canvas falls back to, sized as the canvas last was.
+#[cfg(feature = "zengpu")]
+fn cpu_renderer(
+    handle: *mut c_void,
+    state: &RefCell<CanvasState>,
+) -> AureaResult<Box<dyn Renderer>> {
+    let mut st = state.borrow_mut();
+    let mut cpu = CpuRasterizer::new(st.width.max(1), st.height.max(1));
+    cpu.init(
+        Surface::Cpu,
+        SurfaceInfo {
+            width: st.width.max(1),
+            height: st.height.max(1),
+            scale_factor: st.scale_factor,
+            pixels: st.pixels,
+        },
+    )?;
+    // SAFETY: the canvas is live; its view shows the CPU buffer again from the next publish.
+    unsafe { ng_platform_canvas_set_gpu_owned(handle, 0) };
+    st.on_cpu = true;
+    st.redraw_all();
+    Ok(Box::new(cpu))
+}
+
+#[cfg(feature = "zengpu")]
+fn make_gpu_renderer(
+    handle: *mut c_void,
+    state: &RefCell<CanvasState>,
+) -> AureaResult<ZenGpuRenderer> {
     let handles = zengpu_canvas_handles(handle)?;
     let (width, height, scale_factor, context) = {
         let st = state.borrow();
@@ -97,8 +144,7 @@ pub(super) fn ensure_canvas_renderer(
             st.gpu_context_default = true;
         }
     }
-    *renderer.borrow_mut() = Some(Box::new(gpu));
-    Ok(true)
+    Ok(gpu)
 }
 
 #[cfg(not(feature = "zengpu"))]

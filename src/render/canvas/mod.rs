@@ -199,6 +199,25 @@ impl Canvas {
             .gpu_frame_timings()
     }
 
+    /// The renderer drawing this canvas: `Cpu` for a GPU canvas that fell back.
+    ///
+    /// ```rust,no_run
+    /// use aurea::render::Canvas;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let canvas = Canvas::new_preferring_gpu(800, 600)?;
+    /// println!("drawing with {:?}", canvas.backend());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn backend(&self) -> RendererBackend {
+        #[cfg(feature = "zengpu")]
+        if self.state.borrow().on_cpu {
+            return RendererBackend::Cpu;
+        }
+        self.backend
+    }
+
     /// Width and height of the canvas.
     pub fn size(&self) -> (u32, u32) {
         let st = self.state.borrow();
@@ -229,15 +248,18 @@ impl Canvas {
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
-    /// A canvas on the GPU, or the CPU when no GPU device opens. Without the `zengpu` feature
-    /// it is always the CPU.
+    /// A canvas on the GPU, or the CPU when no GPU device opens or its surface cannot be made.
+    /// Without the `zengpu` feature it is always the CPU.
     pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
         // the device is checked here: a plain ZenGpu canvas opens it only on first draw
         #[cfg(feature = "zengpu")]
         if let Ok(context) = backend::default_gpu_context(None)
             && let Ok(canvas) = Self::with_gpu_context(width, height, context)
         {
-            canvas.state.borrow_mut().gpu_context_default = true;
+            let mut st = canvas.state.borrow_mut();
+            st.gpu_context_default = true;
+            st.gpu_falls_back = true;
+            drop(st);
             return Ok(canvas);
         }
         Self::new(width, height, RendererBackend::Cpu)

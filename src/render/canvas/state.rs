@@ -47,6 +47,13 @@ pub(crate) struct CanvasState {
     /// Set by [`Canvas::on_gpu_lost`](super::Canvas::on_gpu_lost).
     #[cfg(feature = "zengpu")]
     pub gpu_lost: Option<GpuLostHandler>,
+    /// Set by [`Canvas::new_preferring_gpu`](super::Canvas::new_preferring_gpu): a GPU renderer
+    /// that cannot be made gives way to the CPU rasterizer.
+    #[cfg(feature = "zengpu")]
+    pub gpu_falls_back: bool,
+    /// A ZenGPU canvas that fell back and now draws on the CPU.
+    #[cfg(feature = "zengpu")]
+    pub on_cpu: bool,
 }
 
 impl CanvasState {
@@ -71,6 +78,10 @@ impl CanvasState {
             gpu_no_recovery: false,
             #[cfg(feature = "zengpu")]
             gpu_lost: None,
+            #[cfg(feature = "zengpu")]
+            gpu_falls_back: false,
+            #[cfg(feature = "zengpu")]
+            on_cpu: false,
         }
     }
 

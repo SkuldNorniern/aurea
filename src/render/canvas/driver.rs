@@ -150,7 +150,7 @@ impl Driver<'_> {
     /// `None` refreshes all of it.
     fn publish(&self, drawn: Option<Rect>) {
         #[cfg(feature = "zengpu")]
-        if self.backend == RendererBackend::ZenGpu {
+        if self.backend == RendererBackend::ZenGpu && !self.state.borrow().on_cpu {
             return;
         }
         let slot = self.renderer.borrow();
