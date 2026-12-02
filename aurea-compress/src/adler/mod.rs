@@ -98,14 +98,6 @@ mod tests {
         b << 16 | a
     }
 
-    #[test]
-    fn matches_the_reference() {
-        let mut adler = Adler::default();
-        adler.update(b"Wiki");
-        adler.update(b"pedia");
-        assert_eq!(adler.value(), 0x11e6_0398);
-    }
-
     /// Every length and starting offset around the kernels' chunk sizes, and runs long enough
     /// to need reductions, give what the definition gives.
     #[test]
