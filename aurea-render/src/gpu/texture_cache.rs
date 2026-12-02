@@ -198,8 +198,8 @@ impl TextureCache {
         Ok(slot)
     }
 
-    /// Reserve an existing texture before any uploads can evict it. Resolve the whole
-    /// frame's working set first, including textures drawn after a newly visible tile.
+    /// Pins a cached texture for `frame`, so uploads this frame cannot evict it. Pin the
+    /// whole working set before the first upload.
     pub(super) fn pin(&mut self, pixels: &Arc<[u8]>, width: u32, height: u32, frame: u64) {
         if let Some(entry) = self
             .map
@@ -209,8 +209,8 @@ impl TextureCache {
         }
     }
 
-    /// Return the shader slot for `pixels`/`width`/`height`, uploading via the backend if not
-    /// already cached, and evicting unpinned LRU entries until it fits the count and byte caps.
+    /// Returns the shader slot for `pixels`, `width` and `height`. Uploads it if it is not cached,
+    /// evicting unpinned LRU entries until it fits the caps.
     pub fn resolve<B: Gpu2dBackend>(
         &mut self,
         pixels: &Arc<[u8]>,
@@ -333,7 +333,7 @@ impl TextureCache {
         Ok(())
     }
 
-    /// Releases entries whose source pixel buffer the caller has dropped. Their `strong_count` is 1,
+    /// Releases entries whose source pixels the caller has dropped. Their `strong_count` is 1,
     /// so only the cache's keepalive is left.
     pub fn prune_dropped<B: Gpu2dBackend>(&mut self, backend: &mut B) {
         let bytes = &mut self.bytes;
@@ -348,13 +348,13 @@ impl TextureCache {
         });
     }
 
-    /// Finish cache housekeeping even when this frame uploaded no textures.
+    /// Frees retired textures and trims to the caps. Runs even when the frame uploaded nothing.
     pub fn finish_frame<B: Gpu2dBackend>(&mut self, backend: &mut B, frame: u64) {
         self.free_retired(backend, frame);
         self.trim(backend, frame, 0, 0);
     }
 
-    /// Release all cached entries.
+    /// Evicts every cached and retired texture.
     #[allow(dead_code)]
     pub fn drain<B: Gpu2dBackend>(&mut self, backend: &mut B) {
         for (_, entry) in self.map.drain() {

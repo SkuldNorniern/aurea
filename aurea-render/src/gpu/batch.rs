@@ -727,7 +727,7 @@ impl RenderBatches {
         if let Some(rgba) = touch(&mut self.text_mask_cache, key) {
             return Some(rgba);
         }
-        // Allocated once as the Arc that is cached and drawn, not built in a Vec and copied.
+        // Built once as the cached Arc. No Vec, no copy.
         let mut rgba: Arc<[u8]> = Arc::from_iter(iter::repeat_n(0u8, pixel_count * 4));
         let dst = Arc::get_mut(&mut rgba).expect("a new Arc is unique");
         let (pixels, _) = mask.coverage.as_chunks::<3>();

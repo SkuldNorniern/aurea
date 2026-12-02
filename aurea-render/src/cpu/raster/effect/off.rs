@@ -6,7 +6,7 @@ use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::raster::band::Band;
 
-/// Buffers a backdrop reuses from one frame to the next. None without effects.
+/// Stands in for the effect buffers when effects are off. Holds nothing.
 #[derive(Default)]
 pub(crate) struct EffectScratch;
 

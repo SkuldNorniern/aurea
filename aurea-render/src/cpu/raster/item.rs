@@ -43,7 +43,7 @@ pub(crate) fn render(
     }
     match &item.command {
         DrawCommand::Backdrop(bounds, effects) => {
-            // a whole frame's buffer: every row an effect reads is here
+            // buf holds the whole frame, so every row an effect reads is in it
             let rows = u32::try_from(buf.len()).unwrap_or(u32::MAX) / bw.max(1);
             effect::backdrop(
                 effects,
@@ -56,7 +56,7 @@ pub(crate) fn render(
         }
         DrawCommand::DrawColumns(x, wide, spans, color) => {
             let paint = Paint::new().color(pixel::fade_color(*color, alpha));
-            // A column past the clip costs nothing but this step.
+            // Start at the first column the clip reaches. Stop past its right edge.
             let first = floor((clip.left() - x) / wide).max(0.0);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             for (i, (top, bottom)) in spans.iter().enumerate().skip(first as usize) {

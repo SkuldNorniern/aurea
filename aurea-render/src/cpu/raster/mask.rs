@@ -118,7 +118,7 @@ impl Mask {
         &self.runs[self.rows[row]..self.rows[row + 1]]
     }
 
-    /// Whether nothing inside `boxed` shows, which the first row with coverage usually settles.
+    /// Whether every row of `boxed` has a zero-coverage run across all of its columns.
     fn hides(&self, boxed: ClipBox) -> bool {
         (boxed.y0..boxed.y1).all(|y| {
             self.row_runs(y)
@@ -151,7 +151,7 @@ impl Mask {
 /// Buffers a clipped item reuses.
 #[derive(Default)]
 pub(crate) struct ClipScratch {
-    /// Backdrop only where clip coverage is less than full.
+    /// Frame pixels under the mask's runs below full, kept to restore after the item draws.
     saved: Vec<u32>,
     /// One clip path's coverage, as words, while building.
     words: Vec<u32>,

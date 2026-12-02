@@ -1,5 +1,5 @@
-/// Host-visible instance buffer that grows (doubling) to fit the largest batch seen so far, reused
-/// across frames to avoid per-frame allocation.
+/// Vertex buffer for instance data. Grows (doubling) to fit the largest batch seen so far, and
+/// is reused across frames.
 pub struct InstanceBuffer {
     pub buffer: wgpu::Buffer,
     capacity: usize,

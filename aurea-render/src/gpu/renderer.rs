@@ -85,7 +85,7 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     timer: FrameTimer,
 }
 
-/// The CPU runs a frame is split into around its textures, with each run's cached image.
+/// The frame's CPU runs, cut at its textures, and each run's pixels.
 #[derive(Default)]
 struct CpuLayers {
     rasterizers: Vec<CpuRasterizer>,
@@ -191,7 +191,7 @@ impl FrameTimer {
     }
 }
 
-/// The target a presented frame was drawn to; any change to it means the frame must be presented again.
+/// The target a presented frame was drawn to. A change to it means presenting again.
 #[derive(Clone, Copy, PartialEq)]
 struct PresentedTarget {
     logical: (u32, u32),
@@ -388,8 +388,8 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.layers.starts.clear();
         let mut runs = 0;
         let mut needs_layer = true;
-        // What the open run would go under if more joined it. An item clear of all these can
-        // join, so tiles with labels between them cost one run and not one each.
+        // Texture bounds since the open run began. An item clear of all of them joins the run,
+        // so tiles with labels between them cost one run, not one each.
         let mut textures_since: Vec<Rect> = Vec::new();
         for (at, item) in self.display_list.items_since_clear().iter().enumerate() {
             if is_texture(&item.command) {
@@ -494,7 +494,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         }
         self.warned_about_dropped = true;
         log::warn!(
-            "GPU backend has no form for {} draw(s) in this frame; they are missing from it. Paths, non-normal blend modes and the legacy text commands are not implemented here yet — a canvas needing them wants the CPU renderer.",
+            "GPU backend has no form for {} draw(s) in this frame; they are missing from it. Paths, non-normal blend modes and the legacy text commands are not implemented here yet. A canvas needing them wants the CPU renderer.",
             self.batches.dropped,
         );
     }
@@ -536,7 +536,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
             self.logical_height,
         );
         ctx.set_scale_factor(self.scale_factor);
-        // the backend draws none; a frame with one goes to the CPU as the fallback says
+        // Keep path clips as clips. A backend without them gets the fallback in end_frame.
         ctx.set_path_clips(true);
         Ok(Box::new(ctx))
     }
@@ -667,7 +667,8 @@ fn swizzle_into(dst: &mut Vec<u8>, bgra: &[u8]) {
 /// Same pad as the rasterizer's item clip.
 const LAYER_PAD: f32 = 3.0;
 
-/// Pixels `list` draws in, `None` if an item has no bounds.
+/// The area `list` draws in, as `x, y, width, height`. `None` for an opaque clear or an item
+/// with no area.
 fn layer_extent(list: &DisplayList, width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
     let mut drawn: Option<Rect> = None;
     for item in list.items() {
@@ -715,7 +716,7 @@ fn layer_image(layer: &CpuRasterizer, list: &DisplayList) -> Option<(Image, Rect
     }
     let bgra = frame.bytes();
     let (stride, row) = (frame.width as usize * 4, width as usize * 4);
-    // A repeat has an exact length, so the pixels are written once, into the shared buffer.
+    // Exact length, so the Arc is built in one allocation.
     let mut rgba: Arc<[u8]> = repeat_n(0, row * height as usize).collect();
     let out = Arc::get_mut(&mut rgba)?;
     let from = y as usize * stride + x as usize * 4;

@@ -138,7 +138,8 @@ pub(crate) fn run<F: FnMut() + Send>(tasks: &mut [F]) -> bool {
     };
     let mut workers = match WORKERS.try_lock() {
         Ok(workers) => workers,
-        // A panic on a caller's thread: `Wait` saw its workers finish, so they are fine.
+        // A caller panicked while holding the lock. Its `Wait` had the workers finish, so they
+        // are fine.
         Err(TryLockError::Poisoned(poisoned)) => {
             WORKERS.clear_poison();
             poisoned.into_inner()
@@ -150,7 +151,7 @@ pub(crate) fn run<F: FnMut() + Send>(tasks: &mut [F]) -> bool {
         }
     };
     grow(&mut workers, rest.len());
-    // A frame that panicked here never read this.
+    // A frame that unwound before reading it left the flag set. Clear it.
     FINISH.panicked.store(false, Ordering::Relaxed);
     let (given, left_over) = rest.split_at_mut(workers.len().min(rest.len()));
     *FINISH.left.lock().unwrap_or_else(PoisonError::into_inner) = given.len();
@@ -225,7 +226,7 @@ mod tests {
                     assert!(!fails, "a worker's task");
                 }
             });
-            // With the workers busy elsewhere it runs here, and simply unwinds.
+            // With the workers busy, the tasks run here, and a failing one unwinds this thread.
             match panic::catch_unwind(AssertUnwindSafe(|| run(&mut tasks))) {
                 Ok(finished) => {
                     assert!(!finished, "the failed task is reported");

@@ -367,8 +367,7 @@ pub(crate) fn grow_over(items: &[DisplayItem], damage: Rect) -> Rect {
     grown
 }
 
-/// The first backdrop at or after `from`, where the frame is drawn up to it, then it on the whole
-/// frame.
+/// Index of the first backdrop at or after `from`, if any.
 pub(crate) fn next_backdrop(items: &[DisplayItem], from: usize) -> Option<usize> {
     items[from..]
         .iter()

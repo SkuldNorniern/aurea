@@ -124,7 +124,7 @@ type PipelineSpec<'s> = (
     BlendMode,
 );
 
-/// All five pipelines the painter draws with, in painter-order priority.
+/// The pipelines the painter draws with. Each is created the first frame that needs it.
 #[derive(Clone, Copy, Default)]
 pub struct Pipelines {
     pub clip_mask: Option<PipelineHandle>,

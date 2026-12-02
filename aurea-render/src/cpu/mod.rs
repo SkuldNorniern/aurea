@@ -240,7 +240,7 @@ mod conformance_tests {
 
     #[test]
     fn a_line_drawn_with_a_fill_paint_redraws_the_same_in_part() {
-        // the line paint's style is left at fill on purpose, a line strokes either way
+        // Style stays at fill on purpose. A line strokes either way.
         let (w, h) = (480_u32, 300_u32);
         let scene = |ctx: &mut dyn DrawingContext, moved: f32| {
             ctx.clear(Color::rgb(10, 10, 14)).unwrap();

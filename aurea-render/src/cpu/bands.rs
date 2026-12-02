@@ -53,8 +53,8 @@ pub(super) struct FramePlan<'f> {
 }
 
 impl FramePlan<'_> {
-    /// Whether `item` is wholly above or below this band: every band walks every item, so this
-    /// comes first.
+    /// Whether `item` is wholly above or below this band. Checked first, since every band walks
+    /// every item.
     fn misses_rows(&self, item: &DisplayItem) -> bool {
         let b = item.bounds;
         is_known_bounds(b)

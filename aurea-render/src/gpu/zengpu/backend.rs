@@ -146,10 +146,10 @@ impl GpuSubmission for SharedWork {
 pub struct GpuChoice {
     /// Display name.
     pub name: String,
-    /// The same for this GPU and driver from one run to the next: what to save, and give
+    /// Stable across runs for this GPU and driver. Save it and pass it to
     /// [`ZenGpuContext::on_adapter`].
     pub uuid: [u8; 16],
-    /// A separate card rather than one built into the CPU.
+    /// A discrete card, not one built into the CPU.
     pub discrete: bool,
 }
 
@@ -226,8 +226,8 @@ impl ZenGpuContext {
         })
     }
 
-    /// Where mips of an image in `format` get built: on the GPU when this device can write mips of
-    /// a storage texture in it, else on the CPU.
+    /// Where mips for `format` are built: on the GPU when this device can write them to a
+    /// storage texture, else on the CPU.
     fn mip_path(&self, format: Format, levels: u32) -> Mips {
         let device = self.device();
         if levels < 2
@@ -807,8 +807,8 @@ pub struct ZenGpuBackend {
     backdrop_base: u32,
 }
 
-/// What a frame with backdrops draws through: the scene, when the target is a window and cannot be
-/// sampled, and two textures the blur passes take turns on. Each pairs a target with its slot.
+/// What a frame with backdrops draws through. The scene is kept only for a window, which cannot
+/// be sampled. Two ping textures take turns for the blur passes. Each pairs a target with its slot.
 struct BackdropTargets {
     scene: Option<(NativeOffscreenTarget, u32)>,
     ping: [(NativeOffscreenTarget, u32); 2],
@@ -898,7 +898,7 @@ pub type ZenGpuRenderer = Gpu2dRenderer<ZenGpuBackend>;
 
 impl ZenGpuRenderer {
     /// Creates a renderer for the window `handles` on a new context. `width` and `height` are
-    /// logical pixels. The surface is them times `scale_factor`, which counts as at least 1.0.
+    /// logical pixels. The surface is those times `scale_factor`, which counts as at least 1.0.
     pub fn new(
         handles: &WindowHandles,
         width: u32,
@@ -1466,7 +1466,7 @@ impl Gpu2dBackend for ZenGpuBackend {
                 slot: i.slot,
                 _pad: [0; 3],
             }));
-        // a backdrop's result is drawn like an image of the whole target, through its bounds
+        // A backdrop's result is drawn as an image over its bounds, after the plan's images.
         self.backdrop_base =
             u32::try_from(plan.images.len()).map_err(|_| AureaError::RenderingFailed)?;
         self.image_instances.extend(plan.backdrops.iter().map(|b| {
@@ -1656,7 +1656,7 @@ impl Gpu2dBackend for ZenGpuBackend {
                 self.backdrop_slots.push(slot);
             }
         }
-        // a window scene drawn off to the side is copied on
+        // A window's scene went to a texture, so copy it onto the frame.
         if let (Some(frame), Some(slot), Some(pipeline)) = (&frame, scene_slot, box_blur)
             && scene_target != frame.target()
         {
@@ -1808,7 +1808,7 @@ mod context_tests {
                 ],
             )
             .unwrap();
-            // partly off the frame, colour before blur
+            // Partly off the frame. Brightness runs before the blur.
             let corner = Path::rounded_rect(Rect::new(-8.0, 44.0, 30.0, 30.0), 6.0);
             ctx.backdrop(&corner, &[Effect::Brightness(0.8), Effect::Blur(6.0)])
                 .unwrap();

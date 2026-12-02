@@ -1,7 +1,5 @@
-//! A vertex buffer that grows (doubling) to fit the largest instance stream seen so far, replacing
-//! the production painter's hand-rolled `InstanceBuffer`/`alloc_mapped_vertex_buffer` with
-//! `GpuDevice::{create_buffer, write_buffer}` (host-visible, persistently mapped via
-//! `MemoryUsage::CpuToGpu`).
+//! Vertex buffer ring for instance data. Each buffer doubles to fit the largest stream seen so
+//! far. Buffers are host visible (`MemoryUsage::CpuToGpu`).
 
 use std::array::from_fn;
 
@@ -76,7 +74,7 @@ impl GrowableBuffer {
         )
     }
 
-    /// Upload after the frame fence completes.
+    /// Writes `data` into the next ring slot and returns its buffer. Empty data gives `None`.
     pub fn upload(&mut self, device: &NativeDevice, data: &[u8]) -> Result<Option<BufferHandle>> {
         if data.is_empty() {
             return Ok(None);

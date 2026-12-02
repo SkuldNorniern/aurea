@@ -165,9 +165,9 @@ impl CpuRasterizer {
         pool::release();
     }
 
-    /// Frees the drawn frame and every buffer the next frame regrows, while nothing shows it, as
-    /// when its window is minimized; the next frame allocates again and draws whole. Whatever
-    /// shows [`Renderer::frame_output`] lets go of it first.
+    /// Frees the drawn frame and every buffer the next frame regrows, for when nothing shows it,
+    /// such as a minimized window. The next frame allocates again and draws whole. Drop any
+    /// borrow from [`Renderer::frame_output`] before calling this.
     pub fn release_frame(&mut self) {
         self.trim_memory();
         self.frame_buffer = Vec::new();
@@ -488,7 +488,7 @@ impl Renderer for CpuRasterizer {
 
     fn begin_frame(&mut self) -> AureaResult<Box<dyn DrawingContext + '_>> {
         if self.frame_buffer.is_empty() && self.width > 0 && self.height > 0 {
-            // released while hidden: the whole frame again
+            // The buffer was released, e.g. while hidden. Size it again. This frame draws whole.
             let info = SurfaceInfo::new(self.logical_width, self.logical_height, self.scale_factor);
             self.resize_buffer(&info)?;
         }
@@ -572,7 +572,7 @@ impl CpuRasterizer {
             self.scratch.dirty = dirty_tiles;
             return Ok(self.unchanged());
         };
-        // a backdrop reads around its box, so any change it reads repaints all of it
+        // A backdrop reads around its box. Damage it reads repaints the whole box.
         let region = effect::grow_over(self.display_list.items(), region);
         mark_tile_range_dirty(region, tiles_x, tiles_y, &mut dirty_tiles);
         self.history.damage = Some(region);
@@ -1631,7 +1631,7 @@ mod tile_cache_tests {
             r.end_frame().expect("end");
         };
         let mut moving = CpuRasterizer::new(320, 240);
-        // Fine enough to bring every edge just short of a tile's side.
+        // Sub-pixel steps, so edges land at many offsets from the pixel and tile grids.
         for step in 0..600_u16 {
             let x = 8.0 + f32::from(step) * 0.3125;
             let y = 6.0 + f32::from(step) * 0.28125;

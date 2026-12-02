@@ -78,7 +78,7 @@ pub type WgpuRenderer<'w> = Gpu2dRenderer<WgpuBackend<'w>>;
 
 impl<'w> WgpuRenderer<'w> {
     /// Wraps `surface` and configures it with `config`. `config.width` and `config.height` are
-    /// physical pixels. The logical size is them divided by `scale_factor`, which counts as at
+    /// physical pixels. The logical size is those divided by `scale_factor`, which counts as at
     /// least 1.0.
     pub fn new(
         device: wgpu::Device,
@@ -454,7 +454,7 @@ impl<'w> WgpuBackend<'w> {
 
     fn record(&self, pass: &mut wgpu::RenderPass<'_>, plan: &FramePlan, draw: DrawRef) {
         match draw {
-            // wgpu has no backdrops: frames with one fall back to the cpu
+            // wgpu has no backdrops. Frames with one fall back to the CPU.
             DrawRef::Backdrop(_) => {}
             DrawRef::Rect(idx) => {
                 pass.set_pipeline(&self.rect_pipeline);

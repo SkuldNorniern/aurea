@@ -1,4 +1,4 @@
-//! A path's coverage as bytes, drawn white off to the side.
+//! A path's coverage as bytes, from a white fill.
 
 use crate::cpu::raster::item;
 use alloc::sync::Arc;

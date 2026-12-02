@@ -277,9 +277,7 @@ pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
     }
 );
 
-/// One texel of the next mip level: `area_downsample`'s span weights and alpha-weighted sums, in
-/// the same order, so the rounding matches the CPU result. `src` is the level above `dst`.
-/// A quad over the whole target: the viewport and scissor pick the part drawn.
+/// A quad over the whole target. The viewport and scissor pick the part drawn.
 pub const BOX_VERT: ZslShader = zsl!(
     vertex box_vs(vi: vertex_index) -> f32x4 {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
@@ -321,6 +319,8 @@ pub const BOX_FRAG: ZslShader = zsl!(
     }
 );
 
+/// One texel of the next mip level. Span weights and alpha-weighted sums run in the same order
+/// as `area_downsample`, so the rounding matches the CPU result. `src` is the level above `dst`.
 pub const MIP_DOWN: ZslShader = zsl!(
     push P { rx: f32, ry: f32 }
     @workgroup_size(8, 8)
