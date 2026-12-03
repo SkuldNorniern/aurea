@@ -55,6 +55,7 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     )?;
     upload_plain_images(&batches.images, cache, backend, frame)?;
     resolve_images(&batches.images, cache, backend, frame, &mut plan.images)?;
+    upload_text_masks(&batches.texts, cache, backend, frame)?;
     resolve_texts(&batches.texts, cache, backend, frame, &mut plan.texts)?;
 
     Ok(())
@@ -93,7 +94,8 @@ fn upload_plain_images<B: Gpu2dBackend>(
             ImageSource::Pixels(image) => {
                 let (iw, ih) = draw.source.size();
                 let expected = (iw as usize).saturating_mul(ih as usize).saturating_mul(4);
-                (iw > 0 && ih > 0 && image.data.len() == expected).then_some((
+                let fresh = !cache.has(image.data.shared_bytes(), iw, ih);
+                (iw > 0 && ih > 0 && image.data.len() == expected && fresh).then_some((
                     image.data.shared_bytes(),
                     (iw, ih),
                     draw.sampling == Sampling::Smooth,
@@ -190,6 +192,26 @@ fn shrinks(draw: &ImageDraw) -> bool {
         ),
     };
     draw.src.width * draw.src.width > sx || draw.src.height * draw.src.height > sy
+}
+
+/// Uploads this frame's new text and path masks in one batch, so `resolve_texts` hits them.
+fn upload_text_masks<B: Gpu2dBackend>(
+    texts: &[TextDraw],
+    cache: &mut TextureCache,
+    backend: &mut B,
+    frame: u64,
+) -> AureaResult<()> {
+    let pending: Vec<_> = texts
+        .iter()
+        .filter_map(|text| {
+            let w = f32_to_u32_clamped(text.rect.width);
+            let h = f32_to_u32_clamped(text.rect.height);
+            let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+            (w > 0 && h > 0 && text.mask.len() == expected && !cache.has(&text.mask, w, h))
+                .then_some((&text.mask, (w, h), false))
+        })
+        .collect();
+    cache.upload_plain(&pending, backend, frame)
 }
 
 fn resolve_texts<B: Gpu2dBackend>(

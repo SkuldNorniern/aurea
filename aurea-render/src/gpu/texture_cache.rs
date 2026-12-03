@@ -199,6 +199,12 @@ impl TextureCache {
         Ok(slot)
     }
 
+    /// Whether `pixels` at `width` by `height` has a texture.
+    pub(super) fn has(&self, pixels: &Arc<[u8]>, width: u32, height: u32) -> bool {
+        self.map
+            .contains_key(&CacheKey::from_pixels(pixels, width, height))
+    }
+
     /// Pins a cached texture for `frame`, so uploads this frame cannot evict it. Pin the
     /// whole working set before the first upload.
     pub(super) fn pin(&mut self, pixels: &Arc<[u8]>, width: u32, height: u32, frame: u64) {
