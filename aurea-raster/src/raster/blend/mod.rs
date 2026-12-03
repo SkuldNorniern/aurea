@@ -154,6 +154,8 @@ pub struct ConstSrc {
     pub lb: f32,
     /// Source alpha as coverage, `0.0..=1.0`.
     pub cov: f32,
+    /// Red, green and blue in linear light, `0..=4096`, for the integer mix onto opaque pixels.
+    l12: [u32; 3],
     to_linear: &'static [f32; 256],
     to_srgb: &'static [u8; 4097],
 }
@@ -173,6 +175,8 @@ impl ConstSrc {
             lg: srgb_to_linear(sg8(src)),
             lb: srgb_to_linear(sb8(src)),
             cov,
+            l12: [sr8(src), sg8(src), sb8(src)]
+                .map(|c| u32::from(SRGB_TO_LINEAR_12[usize::from(c)])),
             to_linear: &SRGB_TO_LINEAR,
             to_srgb: &LINEAR_TO_SRGB,
         }
@@ -190,6 +194,18 @@ impl ConstSrc {
         let da = da(dst);
         if alpha == 255 || da == 0 {
             return (alpha << 24) | self.rgb;
+        }
+        if da == 255 {
+            // onto an opaque pixel: integer mix of 12-bit linear values, no float work
+            let inv = 255 - alpha;
+            let mix = |src: u32, dst: u8| {
+                let d = u32::from(SRGB_TO_LINEAR_12[usize::from(dst)]);
+                u32::from(self.to_srgb[((src * alpha + d * inv + 127) / 255) as usize])
+            };
+            let out_r = mix(self.l12[0], dr8(dst));
+            let out_g = mix(self.l12[1], dg8(dst));
+            let out_b = mix(self.l12[2], db8(dst));
+            return 0xff00_0000 | (out_r << 16) | (out_g << 8) | out_b;
         }
         let out_a = alpha + ((255 - alpha) * da) / 255;
         if out_a == 0 {
