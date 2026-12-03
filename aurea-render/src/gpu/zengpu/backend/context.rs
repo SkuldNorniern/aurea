@@ -321,6 +321,13 @@ pub(super) struct SharedPipelines {
     pub(super) context: Arc<ZenGpuContext>,
 }
 
+impl SharedPipelines {
+    /// Whether the target is sRGB: the hardware then blends in linear light, as the CPU does.
+    pub(super) fn linear(&self) -> bool {
+        matches!(self.format, Format::Bgra8UnormSrgb | Format::Rgba8UnormSrgb)
+    }
+}
+
 impl Drop for SharedPipelines {
     fn drop(&mut self) {
         let pipelines = self

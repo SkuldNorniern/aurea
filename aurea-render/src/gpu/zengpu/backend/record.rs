@@ -140,7 +140,7 @@ impl ZenGpuBackend {
         let mut active_clip: Option<Option<Rect>> = None;
         while i < order.len() {
             let binding = self.clip_masks.bindings[i];
-            let viewport_scalars = binding.scalars(viewport);
+            let viewport_scalars = binding.scalars(viewport, self.pipelines.linear());
             let clip = clips.get(i).copied().flatten();
             if active_clip != Some(clip) {
                 Self::set_scissor(cmd, viewport, clip);
@@ -196,6 +196,7 @@ impl ZenGpuBackend {
 
     /// Records the passes of one backdrop, reading `src` and taking turns on `ping`. Returns the
     /// slot its result is in.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn record_backdrop(
         cmd: &mut NativeCommandList,
         pipeline: PipelineHandle,
@@ -204,6 +205,7 @@ impl ZenGpuBackend {
         src: u32,
         ping: [(TargetHandle, u32); 2],
         (vw, vh): (f32, f32),
+        srgb: bool,
     ) -> u32 {
         let Some([x0, y0, x1, y1]) = backdrop_region(draw, clip, (vw, vh)) else {
             // nothing of it shows
@@ -228,6 +230,7 @@ impl ZenGpuBackend {
                 .map(Scalar::F32)
                 .chain([Scalar::U32(half), Scalar::U32(u32::from(colour.is_some()))])
                 .chain(m.into_iter().map(Scalar::F32))
+                .chain([Scalar::U32(u32::from(srgb))])
                 .collect();
             Self::draw_run(cmd, pipeline, None, &scalars, &[src], 0, 1);
             cmd.end_render_pass();
@@ -247,6 +250,7 @@ mod tests {
     use aurea_raster::geometry::path::{Path, PathCommand};
     use aurea_raster::geometry::point::Point;
     use aurea_raster::geometry::rect::Rect;
+    use aurea_raster::numeric::f32_to_u32_clamped;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
     use std::sync::Arc;
@@ -362,10 +366,31 @@ mod tests {
                     continue;
                 }
                 for shift in [0, 8, 16] {
-                    let expected = (((plain >> shift) & 255) * u32::from(mask) + 127) / 255;
+                    // over black, mixed in linear light
+                    let c = ((plain >> shift) & 255) as f32 / 255.0;
+                    let lin = if c <= 0.04045 {
+                        c / 12.92
+                    } else {
+                        ((c + 0.055) / 1.055).powf(2.4)
+                    } * f32::from(mask)
+                        / 255.0;
+                    let enc = if lin <= 0.003_130_8 {
+                        lin * 12.92
+                    } else {
+                        1.055 * lin.powf(1.0 / 2.4) - 0.055
+                    };
+                    let expected = f32_to_u32_clamped((enc * 255.0).round());
                     let actual = (got >> shift) & 255;
+                    // near black one coverage step is several stored levels, so also allow a
+                    // small step in linear light
+                    let a = actual as f32 / 255.0;
+                    let got_lin = if a <= 0.04045 {
+                        a / 12.92
+                    } else {
+                        ((a + 0.055) / 1.055).powf(2.4)
+                    };
                     assert!(
-                        actual.abs_diff(expected) <= 2,
+                        actual.abs_diff(expected) <= 2 || (got_lin - lin).abs() <= 0.004,
                         "kind {kind}, pixel {i}, channel {shift}: {actual} != {expected}"
                     );
                     lit += usize::from(actual != 0);

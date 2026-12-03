@@ -13,8 +13,9 @@ use zengpu::{
 
 use crate::memory::smaller_buffer;
 
-/// Readback hands out BGRA, whatever a window's swapchain uses.
-pub(super) const OFFSCREEN_FORMAT: Format = Format::Bgra8Unorm;
+/// Readback hands out BGRA, whatever a window's swapchain uses. sRGB, so blending runs in linear
+/// light as on the CPU; the bytes read back are still the encoded values.
+pub(super) const OFFSCREEN_FORMAT: Format = Format::Bgra8UnormSrgb;
 
 pub(super) enum Target {
     /// A window's swapchain: presented, never read back.

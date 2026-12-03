@@ -219,9 +219,9 @@ impl CpuRasterizer {
         threads.min(w * h / self.band_min.max(1)).min(h).max(1)
     }
 
-    /// The space the frame's colours are mixed in: linear light by default, which matches how
-    /// frames looked before the space could be picked; sRGB mixes the stored values, as the GPU
-    /// backends do. Takes effect on the next frame.
+    /// The space the frame's colours are mixed in: linear light by default, as ZenGPU blends on an
+    /// sRGB target; sRGB mixes the stored values, as the wgpu backend does. Takes effect on the
+    /// next frame.
     ///
     /// ```
     /// use aurea_render::{

@@ -75,14 +75,18 @@ pub const RECT_VERT: ZslShader = zsl!(
 );
 
 pub const RECT_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment rect_fs(@location(0) color: f32x4, @location(1) px: f32x2, tex: textures, pc: Pc) -> f32x4 {
         let clip_cov = 1.0
         if pc.mask_on != 0 {
             clip_cov = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
         }
         if clip_cov <= 0.0 { discard }
-        f32x4(color.rgb, color.a * clip_cov)
+        let rgb = color.rgb
+        if pc.linear != 0 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        f32x4(rgb, color.a * clip_cov)
     }
 );
 
@@ -104,7 +108,7 @@ pub const SHAPE_VERT: ZslShader = zsl!(
 );
 
 pub const SHAPE_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment shape_fs(
         @location(0) local: f32x2,
         @location(1) color: f32x4,
@@ -149,7 +153,11 @@ pub const SHAPE_FRAG: ZslShader = zsl!(
         if alpha <= 0.0 {
             discard
         }
-        f32x4(color.rgb, color.a * alpha * clip_cov)
+        let rgb = color.rgb
+        if pc.linear != 0 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        f32x4(rgb, color.a * alpha * clip_cov)
     }
 );
 
@@ -169,7 +177,7 @@ pub const GRADIENT_VERT: ZslShader = zsl!(
 );
 
 pub const GRADIENT_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment gradient_fs(
         @location(0) px: f32x2,
         @location(1) a: f32x4,
@@ -191,7 +199,11 @@ pub const GRADIENT_FRAG: ZslShader = zsl!(
         }
         let u = (clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 256.0
         let color = lut[pc.slot].sample(f32x2(u, 0.5))
-        f32x4(color.rgb, color.a * clip_cov)
+        let rgb = color.rgb
+        if pc.linear != 0 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        f32x4(rgb, color.a * clip_cov)
     }
 );
 
@@ -205,20 +217,21 @@ pub const IMAGE_VERT: ZslShader = zsl!(
         @location(4) affine: f32x4,
         vi: vertex_index,
         pc: Pc,
-    ) -> (f32x4, f32x2, f32x4, f32x4, f32x2) {
+    ) -> (f32x4, f32x2, f32x4, f32x4, f32x2, f32) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw + f32x2(corner.y * affine.y, corner.x * affine.x)
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px)
+        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z)
     }
 );
 
 pub const IMAGE_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment image_fs(
         @location(0) uv: f32x2,
         @location(1) tint: f32x4,
         @location(2) sampling: f32x4,
         @location(3) px: f32x2,
+        @location(4) decoded: f32,
         tex: textures,
         pc: Pc,
     ) -> f32x4 {
@@ -236,7 +249,11 @@ pub const IMAGE_FRAG: ZslShader = zsl!(
             color = tex[pc.slot].sample(at)
         }
         let painted = color * tint
-        f32x4(painted.rgb, painted.a * clip_cov)
+        let rgb = painted.rgb
+        if pc.linear != 0 && decoded < 0.5 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        f32x4(rgb, painted.a * clip_cov)
     }
 );
 
@@ -255,7 +272,7 @@ pub const TEXT_VERT: ZslShader = zsl!(
 );
 
 pub const TEXT_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment text_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, tex: textures, pc: Pc) -> f32x4 {
         let clip_cov = 1.0
         if pc.mask_on != 0 {
@@ -266,12 +283,16 @@ pub const TEXT_FRAG: ZslShader = zsl!(
         if alpha <= 0.0 {
             discard
         }
-        f32x4(color.rgb, alpha)
+        let rgb = color.rgb
+        if pc.linear != 0 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        f32x4(rgb, alpha)
     }
 );
 
 pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment text_lcd_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, tex: textures, pc: Pc)
         -> (@location(0) @blend_src(0) f32x4, @location(0) @blend_src(1) f32x4)
     {
@@ -285,7 +306,11 @@ pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
         if alpha <= 0.0 {
             discard
         }
-        (f32x4(color.rgb, 1.0), f32x4(coverage, alpha))
+        let rgb = color.rgb
+        if pc.linear != 0 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        (f32x4(rgb, 1.0), f32x4(coverage, alpha))
     }
 );
 
@@ -299,7 +324,9 @@ pub const BOX_VERT: ZslShader = zsl!(
 
 /// One box pass of a backdrop blur, as the CPU runs it: each texel the average of `2 * half + 1`
 /// along x or y, reads held to the region (edges repeat). Source and target share pixel
-/// coordinates. With `colour` set the result also goes through the backdrop's colour matrix.
+/// coordinates. With `colour` set the result also goes through the backdrop's colour matrix. With
+/// `srgb` set the textures are sRGB, so taps are encoded first and the result decoded: the blur
+/// mixes stored values, as the CPU does.
 pub const BOX_FRAG: ZslShader = zsl!(
     push P {
         size_x: f32, size_y: f32, x0: f32, y0: f32, x1: f32, y1: f32, dir_x: f32, dir_y: f32,
@@ -307,6 +334,7 @@ pub const BOX_FRAG: ZslShader = zsl!(
         r0: f32, r1: f32, r2: f32, r3: f32,
         g0: f32, g1: f32, g2: f32, g3: f32,
         b0: f32, b1: f32, b2: f32, b3: f32,
+        srgb: u32,
         slot: u32
     }
     fragment box_fs(pos: frag_coord, tex: textures, p: P) -> f32x4 {
@@ -318,7 +346,12 @@ pub const BOX_FRAG: ZslShader = zsl!(
             let k = f32(i) - f32(p.span)
             let sx = min(max(ax + p.dir_x * k, p.x0), p.x1 - 1.0)
             let sy = min(max(ay + p.dir_y * k, p.y0), p.y1 - 1.0)
-            sum = sum + tex[p.slot].sample_level(f32x2((sx + 0.5) / p.size_x, (sy + 0.5) / p.size_y), 0.0)
+            let tap = tex[p.slot].sample_level(f32x2((sx + 0.5) / p.size_x, (sy + 0.5) / p.size_y), 0.0)
+            if p.srgb != 0 {
+                let e = tap.rgb
+                tap = f32x4(mix(e * 12.92, pow(e, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), e)), tap.a)
+            }
+            sum = sum + tap
         }
         let c = sum / f32(taps)
         if p.colour != 0 {
@@ -326,6 +359,10 @@ pub const BOX_FRAG: ZslShader = zsl!(
             let g = p.g0 * c.r + p.g1 * c.g + p.g2 * c.b + p.g3
             let b = p.b0 * c.r + p.b1 * c.g + p.b2 * c.b + p.b3
             c = f32x4(r, g, b, c.a)
+        }
+        if p.srgb != 0 {
+            let e = c.rgb
+            c = f32x4(mix(e / 12.92, pow((e + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), e)), c.a)
         }
         c
     }
@@ -421,7 +458,7 @@ mod tests {
 
     use super::*;
 
-    const SHADERS: [(&str, &ZslShader); 13] = [
+    const SHADERS: [(&str, &ZslShader); 15] = [
         ("clip_mask", &CLIP_MASK),
         ("rect.vert", &RECT_VERT),
         ("rect.frag", &RECT_FRAG),
@@ -434,6 +471,8 @@ mod tests {
         ("text.vert", &TEXT_VERT),
         ("text.frag", &TEXT_FRAG),
         ("text_lcd.frag", &TEXT_DUAL_SOURCE_FRAG),
+        ("box.vert", &BOX_VERT),
+        ("box.frag", &BOX_FRAG),
         ("mip_down", &MIP_DOWN),
     ];
 

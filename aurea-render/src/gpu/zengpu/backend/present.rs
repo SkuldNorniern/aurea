@@ -91,7 +91,8 @@ impl ZenGpuBackend {
                 ],
                 tint: [1.0; 4],
                 sampling: [vw, vh, 1.0, 0.0],
-                affine: [0.0; 4],
+                // the blur's result is on the target's format, so sampling it already decodes
+                affine: [0.0, 0.0, 1.0, 0.0],
                 slot: 0,
                 _pad: [0; 3],
             }
@@ -155,12 +156,18 @@ impl ZenGpuBackend {
             .upload(device, as_bytes(&self.text_instances))
             .map_err(gpu_err)?;
 
+        let linear = self.pipelines.linear();
+        // an sRGB target takes its clear colour in linear light
+        let channel = |v: u8| {
+            let c = f32::from(v) / 255.0;
+            match linear {
+                false => c,
+                true if c <= 0.04045 => c / 12.92,
+                true => ((c + 0.055) / 1.055).powf(2.4),
+            }
+        };
         let mut load = match plan.clear {
-            Some(c) => LoadOp::clear_rgb(
-                f32::from(c.r) / 255.0,
-                f32::from(c.g) / 255.0,
-                f32::from(c.b) / 255.0,
-            ),
+            Some(c) => LoadOp::clear_rgb(channel(c.r), channel(c.g), channel(c.b)),
             None => LoadOp::Load,
         };
         let buffers = FrameBuffers {
@@ -261,8 +268,16 @@ impl ZenGpuBackend {
                     return Err(AureaError::RenderingFailed);
                 };
                 let clip = plan.clips.get(stop).copied().flatten();
-                let slot =
-                    Self::record_backdrop(&mut cmd, pipeline, draw, clip, src, ping, (vw, vh));
+                let slot = Self::record_backdrop(
+                    &mut cmd,
+                    pipeline,
+                    draw,
+                    clip,
+                    src,
+                    ping,
+                    (vw, vh),
+                    linear,
+                );
                 self.backdrop_slots.push(slot);
             }
         }
@@ -285,6 +300,7 @@ impl ZenGpuBackend {
                 .map(Scalar::F32)
                 .chain([Scalar::U32(0), Scalar::U32(0)])
                 .chain([0.0; 12].into_iter().map(Scalar::F32))
+                .chain([Scalar::U32(u32::from(linear))])
                 .collect();
             Self::draw_run(&mut cmd, pipeline, None, &scalars, &[slot], 0, 1);
             cmd.end_render_pass();
@@ -319,7 +335,6 @@ mod tests {
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
-    use aurea_raster::raster::blend::BlendSpace;
     use std::sync::Arc;
 
     #[test]
@@ -351,31 +366,18 @@ mod tests {
             cpu.frame_output().expect("cpu"),
             gpu.frame_output().expect("gpu"),
         );
-        let linear = |v: u32| {
-            let c = v as f32 / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let alpha = 200.0 / 255.0;
+        // both blend in linear light; the erf fit and 8-bit coverage leave a few levels
         let worst = got
             .words()
             .iter()
             .zip(want.words())
-            .map(|(&g, &c)| {
-                let gpu = (255.0 - (g & 0xFF) as f32) / 255.0 / alpha;
-                let cpu = (1.0 - linear(c & 0xFF)) / alpha;
-                (gpu - cpu).abs()
-            })
-            .fold(0.0, f32::max);
-        assert!(
-            worst < 0.04,
-            "gpu and cpu shadow coverage differ by {worst}"
-        );
+            .map(|(&g, &c)| (g & 0xFF).abs_diff(c & 0xFF))
+            .max()
+            .unwrap_or(0);
+        assert!(worst <= 8, "gpu and cpu shadows differ by {worst}");
         let middle = got.words()[(19 * w + 24) as usize] & 0xFF;
-        assert!(middle < 80, "no shadow under the middle: {middle}");
+        // black at alpha 200 over white is 128 in linear light
+        assert!(middle < 160, "no shadow under the middle: {middle}");
     }
 
     #[test]
@@ -402,7 +404,6 @@ mod tests {
         let mut cpu = CpuRasterizer::new(w, h);
         cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
             .unwrap();
-        cpu.set_blend_space(BlendSpace::Srgb);
         draw(&mut *cpu.begin_frame().unwrap());
         cpu.end_frame().unwrap();
         let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();

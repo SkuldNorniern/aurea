@@ -50,6 +50,7 @@ pub struct ImageInstance {
     pub tint: [f32; 4],
     /// Source size in texels, then 1 for nearest filtering.
     pub sampling: [f32; 4],
+    /// Skew in x and y, then 1 when the texels are already linear and need no decoding.
     pub affine: [f32; 4],
     pub slot: u32,
     pub _pad: [u32; 3],

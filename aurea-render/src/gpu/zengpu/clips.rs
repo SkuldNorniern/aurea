@@ -31,7 +31,9 @@ pub(super) struct ClipBinding {
 }
 
 impl ClipBinding {
-    pub fn scalars(self, viewport: (f32, f32)) -> [Scalar; 7] {
+    /// The fragment push scalars: viewport, mask, and `linear` when the target is sRGB, so colours
+    /// are decoded before the hardware blends them.
+    pub fn scalars(self, viewport: (f32, f32), linear: bool) -> [Scalar; 8] {
         [
             Scalar::F32(viewport.0),
             Scalar::F32(viewport.1),
@@ -40,6 +42,7 @@ impl ClipBinding {
             Scalar::F32(self.rect[2]),
             Scalar::F32(self.rect[3]),
             Scalar::U32(u32::from(self.enabled)),
+            Scalar::U32(u32::from(linear)),
         ]
     }
 }
