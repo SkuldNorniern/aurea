@@ -7,7 +7,7 @@ use zengpu::RenderCommands;
 use zengpu::{Bindings, TargetHandle};
 
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_math::floor;
+use aurea_math::{ceil, floor};
 use aurea_raster::geometry::rect::Rect;
 use zengpu::native::NativeCommandList;
 use zengpu::{
@@ -17,7 +17,9 @@ use zengpu::{
 
 use super::super::pipelines::Pipelines;
 use super::ZenGpuBackend;
-use crate::gpu::batch::{BackdropDraw, DrawRef};
+use crate::gpu::FramePlan;
+use crate::gpu::batch::{BackdropDraw, BlendRun, DrawRef};
+use aurea_raster::paint::BlendMode;
 
 pub(super) struct FrameBuffers {
     pub(super) rect: Option<BufferHandle>,
@@ -245,6 +247,117 @@ impl ZenGpuBackend {
             src = slot;
         }
         src
+    }
+}
+
+impl ZenGpuBackend {
+    /// Draws the item of `run` alone into `ping[0]`, copies what it covers of the scene into
+    /// `ping[1]`, and blends the one onto the other back into the scene with the run's mode.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn record_blend(
+        &self,
+        cmd: &mut NativeCommandList,
+        run: &BlendRun,
+        plan: &FramePlan,
+        (scene, scene_after, scene_slot): (TargetHandle, bool, u32),
+        ping: [(TargetHandle, u32); 2],
+        (copy, composite): (PipelineHandle, PipelineHandle),
+        buffers: &FrameBuffers,
+        pipelines: Pipelines,
+        srgb: bool,
+    ) -> AureaResult<()> {
+        let (vw, vh) = (plan.viewport_width as f32, plan.viewport_height as f32);
+        let (start, end) = (run.start as usize, run.end as usize);
+        // the item's bounds out to whole pixels, and one more for its antialiased edge
+        let b = run.bounds;
+        let (x0, y0) = (floor(b.x) - 1.0, floor(b.y) - 1.0);
+        let (x1, y1) = (ceil(b.x + b.width) + 1.0, ceil(b.y + b.height) + 1.0);
+        let mut region = Rect::new(0.0, 0.0, vw, vh);
+        for clip in [
+            Some(Rect::new(x0, y0, x1 - x0, y1 - y0)),
+            plan.clips.get(start).copied().flatten(),
+            plan.damage,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            region = intersect(region, clip);
+        }
+        if region.width <= 0.0 || region.height <= 0.0 {
+            return Ok(());
+        }
+        let pass = |cmd: &mut NativeCommandList, target, load, sample_after| {
+            cmd.begin_render_pass(&RenderPassDesc {
+                color: &[ColorAttachment {
+                    target,
+                    load,
+                    store: true,
+                    sample_after,
+                }],
+                depth: None,
+            });
+        };
+        let ((layer, layer_slot), (under, under_slot)) = (ping[0], ping[1]);
+        pass(cmd, layer, LoadOp::Clear([0.0; 4]), true);
+        self.record_ordered_draws(
+            cmd,
+            start..end,
+            &plan.order,
+            &plan.clips,
+            Some(region),
+            (vw, vh),
+            buffers,
+            pipelines,
+        )?;
+        cmd.end_render_pass();
+        // what the item covers, copied, since the scene cannot be read while drawn to
+        pass(cmd, under, LoadOp::Load, true);
+        Self::set_scissor(cmd, (vw, vh), Some(region));
+        let scalars: Vec<Scalar> = [vw, vh, 0.0, 0.0, vw, vh, 1.0, 0.0]
+            .into_iter()
+            .map(Scalar::F32)
+            .chain([Scalar::U32(0), Scalar::U32(0)])
+            .chain([0.0; 12].into_iter().map(Scalar::F32))
+            .chain([Scalar::U32(u32::from(srgb))])
+            .collect();
+        Self::draw_run(cmd, copy, None, &scalars, &[scene_slot], 0, 1);
+        cmd.end_render_pass();
+        pass(cmd, scene, LoadOp::Load, scene_after);
+        Self::set_scissor(cmd, (vw, vh), Some(region));
+        let scalars = [
+            Scalar::F32(vw),
+            Scalar::F32(vh),
+            Scalar::U32(mode_index(run.mode)),
+            Scalar::U32(u32::from(srgb)),
+        ];
+        Self::draw_run(
+            cmd,
+            composite,
+            None,
+            &scalars,
+            &[layer_slot, under_slot],
+            0,
+            1,
+        );
+        cmd.end_render_pass();
+        Ok(())
+    }
+}
+
+/// `mode` as the composite shader numbers it.
+fn mode_index(mode: BlendMode) -> u32 {
+    match mode {
+        BlendMode::Normal | BlendMode::Multiply => 1,
+        BlendMode::Screen => 2,
+        BlendMode::Overlay => 3,
+        BlendMode::Darken => 4,
+        BlendMode::Lighten => 5,
+        BlendMode::ColorDodge => 6,
+        BlendMode::ColorBurn => 7,
+        BlendMode::HardLight => 8,
+        BlendMode::SoftLight => 9,
+        BlendMode::Difference => 10,
+        BlendMode::Exclusion => 11,
     }
 }
 

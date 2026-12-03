@@ -471,7 +471,9 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             .first()
             .is_some_and(|item| matches!(item.command, DrawCommand::Clear(c) if c.a == 255));
         let reads_frame = items.iter().any(|item| {
-            is_texture(&item.command) || matches!(item.command, DrawCommand::Backdrop(..))
+            is_texture(&item.command)
+                || matches!(item.command, DrawCommand::Backdrop(..))
+                || item.blend_mode != BlendMode::Normal
         });
         small.filter(|_| opaque_clear && !reads_frame && self.backend.kept_frame(w, h))
     }
@@ -617,6 +619,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         }
         self.frame_counter += 1;
         self.region = self.redraw_region();
+        self.batches.blend_modes = self.backend.features().blend_modes;
         self.batches.lower_region(&self.display_list, self.region);
         let missing = self.backend.features().missing(self.batches.needs);
         let presented = if !missing.is_empty() && self.fallback == Fallback::CpuFrame {

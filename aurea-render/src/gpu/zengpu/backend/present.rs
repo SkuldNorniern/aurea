@@ -4,7 +4,6 @@ use super::super::pipelines::{GradientInstance, ImageInstance, Pipelines, TextIn
 use super::backdrop::BackdropTargets;
 use super::record::FrameBuffers;
 use super::{as_bytes, gpu_err, reset_vec};
-use std::iter::once;
 use std::mem::size_of_val;
 
 use aurea_foundation::{AureaError, AureaResult};
@@ -41,10 +40,16 @@ impl ZenGpuBackend {
         pipelines
             .ensure(device, format, &plan.order)
             .map_err(gpu_err)?;
-        if keep_scene {
-            // the copy onto the frame runs the box pipeline
+        let blends = !plan.blends.is_empty();
+        if keep_scene || blends {
+            // copies run the box pipeline
             pipelines
                 .ensure(device, format, &[DrawRef::Backdrop(0)])
+                .map_err(gpu_err)?;
+        }
+        if blends {
+            pipelines
+                .ensure_composite(device, format)
                 .map_err(gpu_err)?;
         }
         if plan.path_clips.iter().any(Option::is_some) {
@@ -98,7 +103,7 @@ impl ZenGpuBackend {
     ) -> AureaResult<FrameOutcome> {
         let window = matches!(self.target, Target::Window(_));
         // a window keeps its frame in a texture while partial redraws are coming
-        let keep_scene = window && plan.keep && plan.backdrops.is_empty();
+        let keep_scene = window && plan.keep && plan.backdrops.is_empty() && plan.blends.is_empty();
         if plan.damage.is_some() && !self.kept_frame(plan.viewport_width, plan.viewport_height) {
             return Err(AureaError::RenderingFailed);
         }
@@ -257,7 +262,7 @@ impl ZenGpuBackend {
         if let Some(kept) = kept_scene {
             scene = kept;
         }
-        if !plan.backdrops.is_empty() {
+        if !plan.backdrops.is_empty() || !plan.blends.is_empty() {
             let size = (plan.viewport_width, plan.viewport_height);
             let format = self.pipelines.format;
             if !self
@@ -294,15 +299,26 @@ impl ZenGpuBackend {
         let ping = self.backdrop_targets.as_ref().map(BackdropTargets::ping);
         self.backdrop_slots.clear();
 
-        let mut start = 0;
-        let stops = plan
+        // The scene pass ends at each backdrop, which blurs what is under it, and at each item
+        // with a blend mode, which is drawn apart and blended onto what is under it.
+        let mut stops: Vec<(usize, Option<usize>)> = plan
             .order
             .iter()
             .enumerate()
             .filter(|(_, d)| matches!(d, DrawRef::Backdrop(_)))
-            .map(|(i, _)| i)
-            .chain(once(plan.order.len()));
-        for stop in stops {
+            .map(|(i, _)| (i, None))
+            .chain(
+                plan.blends
+                    .iter()
+                    .enumerate()
+                    .map(|(k, run)| (run.start as usize, Some(k))),
+            )
+            .collect();
+        stops.sort_unstable_by_key(|&(i, _)| i);
+        stops.push((plan.order.len(), None));
+        let mut start = 0;
+        for (stop, blend) in stops {
+            let stop = stop.max(start);
             cmd.begin_render_pass(&RenderPassDesc {
                 color: &[ColorAttachment {
                     target: scene_target,
@@ -326,6 +342,30 @@ impl ZenGpuBackend {
             cmd.end_render_pass();
             load = LoadOp::Load;
             start = stop;
+            if let Some(k) = blend {
+                let (Some(copy), Some(composite), Some(ping), Some(under), Some(run)) = (
+                    box_blur,
+                    pipelines.composite,
+                    ping,
+                    scene_slot,
+                    plan.blends.get(k),
+                ) else {
+                    return Err(AureaError::RenderingFailed);
+                };
+                self.record_blend(
+                    &mut cmd,
+                    run,
+                    plan,
+                    (scene_target, scene_after, under),
+                    ping,
+                    (copy, composite),
+                    &buffers,
+                    pipelines,
+                    linear,
+                )?;
+                start = start.max(run.end as usize);
+                continue;
+            }
             if let Some(DrawRef::Backdrop(j)) = plan.order.get(stop) {
                 let (Some(pipeline), Some(ping), Some(src), Some(draw)) =
                     (box_blur, ping, scene_slot, plan.backdrops.get(*j as usize))
@@ -390,6 +430,7 @@ impl ZenGpuBackend {
 mod tests {
     use super::super::{ZenGpuContext, ZenGpuRenderer};
     use crate::cpu::CpuRasterizer;
+    use crate::effect::{BackdropFilter, BackdropPixels, Effect};
     use crate::renderer::FrameOutcome;
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface as RenderSurface, SurfaceInfo};
@@ -449,7 +490,7 @@ mod tests {
 
     /// The largest channel difference between `draw` on the GPU and on the CPU, or `None`
     /// without a GPU.
-    fn worst_against_cpu(w: u32, h: u32, draw: fn(&mut dyn DrawingContext)) -> Option<u32> {
+    fn worst_against_cpu(w: u32, h: u32, draw: impl Fn(&mut dyn DrawingContext)) -> Option<u32> {
         let context = ZenGpuContext::new().ok()?;
         let mut cpu = CpuRasterizer::new(w, h);
         cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
@@ -459,6 +500,10 @@ mod tests {
         let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
         draw(&mut *gpu.begin_frame().unwrap());
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+        assert!(
+            gpu.last_frame_missing().is_empty(),
+            "drawn on the gpu, not the cpu"
+        );
         let (want, got) = (
             cpu.frame_output().expect("cpu"),
             gpu.frame_output().expect("gpu"),
@@ -546,6 +591,64 @@ mod tests {
     }
 
     #[test]
+    fn every_blend_mode_matches_the_cpu() {
+        use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+        const MODES: [BlendMode; 11] = [
+            BlendMode::Multiply,
+            BlendMode::Screen,
+            BlendMode::Overlay,
+            BlendMode::Darken,
+            BlendMode::Lighten,
+            BlendMode::ColorDodge,
+            BlendMode::ColorBurn,
+            BlendMode::HardLight,
+            BlendMode::SoftLight,
+            BlendMode::Difference,
+            BlendMode::Exclusion,
+        ];
+        let mut worst = Vec::new();
+        for mode in MODES {
+            // a translucent, antialiased item over every shade of a gradient
+            let draw = |ctx: &mut dyn DrawingContext| {
+                ctx.clear(Color::rgb(255, 255, 255)).unwrap();
+                let stops = vec![
+                    GradientStop {
+                        offset: 0.0,
+                        color: Color::rgb(10, 200, 90),
+                    },
+                    GradientStop {
+                        offset: 1.0,
+                        color: Color::rgb(240, 30, 160),
+                    },
+                ];
+                let gradient = LinearGradient {
+                    start: Point::new(0.0, 0.0),
+                    end: Point::new(64.0, 0.0),
+                    stops,
+                };
+                ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 64.0, 40.0))
+                    .unwrap();
+                ctx.save().unwrap();
+                ctx.set_blend_mode(mode).unwrap();
+                ctx.draw_circle(
+                    Point::new(30.5, 20.0),
+                    16.3,
+                    &Paint::new().color(Color::rgba(120, 90, 230, 190)),
+                )
+                .unwrap();
+                ctx.restore().unwrap();
+            };
+            let Some(w) = worst_against_cpu(64, 40, draw) else {
+                return;
+            };
+            worst.push((mode, w));
+        }
+        // 3: the CPU mixes 8 bit integers; the GPU mixes floats, from a layer that holds the item
+        // premultiplied in 8 bits
+        assert!(worst.iter().all(|&(_, w)| w <= 3), "{worst:?}");
+    }
+
+    #[test]
     fn images_and_half_pixel_clips_match_the_cpu() {
         // translucent texels next to opaque ones filter premultiplied, a region's edge texels
         // don't bleed in its neighbours, and a clip on a half pixel snaps the same way
@@ -594,11 +697,19 @@ mod tests {
             ]);
             path
         };
-        // Non-normal blending still selects CPU fallback; path clips now run on the GPU.
+        // An app's own backdrop filter only runs on the CPU, so the frame goes there.
+        #[derive(Debug)]
+        struct Keep;
+        impl BackdropFilter for Keep {
+            fn filter(&self, _: &mut BackdropPixels<'_>) {}
+        }
+        let corner = Path::rounded_rect(Rect::new(60.0, 44.0, 2.0, 2.0), 0.0);
         let frame = |gpu: &mut ZenGpuRenderer, x: f32| {
             {
                 let mut ctx = gpu.begin_frame().unwrap();
                 ctx.clear(Color::rgb(255, 255, 255)).unwrap();
+                ctx.backdrop(&corner, &[Effect::Custom(Arc::new(Keep))])
+                    .unwrap();
                 ctx.clip_path(&triangle).unwrap();
                 ctx.set_blend_mode(BlendMode::Multiply).unwrap();
                 ctx.draw_rect(

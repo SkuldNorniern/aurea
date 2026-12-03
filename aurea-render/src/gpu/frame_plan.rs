@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 use aurea_raster::paint::color::Color;
 
-use crate::gpu::batch::{BackdropDraw, DrawRef};
+use crate::gpu::batch::{BackdropDraw, BlendRun, DrawRef};
 use alloc::sync::Arc;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
@@ -68,6 +68,8 @@ pub struct FramePlan {
     pub texts: Vec<TextPlanEntry>,
     /// Backdrops, which `order` names by index.
     pub backdrops: Vec<BackdropDraw>,
+    /// Items with a blend mode other than normal: their draws in `order`, the mode and bounds.
+    pub blends: Vec<BlendRun>,
     /// Draws in painter order. Each names an index into the array of its kind: `gradients`,
     /// `images`, `texts`, `backdrops`, or the rect and shape arrays the backend gets beside this
     /// plan.
@@ -101,6 +103,7 @@ impl FramePlan {
         self.images.clear();
         self.texts.clear();
         self.backdrops.clear();
+        self.blends.clear();
         self.order.clear();
         self.clips.clear();
         self.path_clips.clear();

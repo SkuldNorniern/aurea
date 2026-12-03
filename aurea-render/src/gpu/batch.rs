@@ -292,10 +292,6 @@ fn needs_of(item: &DisplayItem) -> GpuFeatures {
     needs
 }
 
-fn representable(item: &DisplayItem) -> bool {
-    item.blend_mode == BlendMode::Normal
-}
-
 fn shape_stroke(paint: &Paint) -> Option<f32> {
     match paint.style {
         PaintStyle::Fill => Some(0.0),
@@ -351,6 +347,17 @@ pub enum DrawRef {
     Shape(u32),
     /// Index into `backdrops`.
     Backdrop(u32),
+}
+
+/// The draws one item with a blend mode other than normal lowered to, `start..end` in painter
+/// order. The backend draws them apart and blends the result onto what is under it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlendRun {
+    pub start: u32,
+    pub end: u32,
+    pub mode: BlendMode,
+    /// The item's bounds in physical pixels, the most it can change.
+    pub bounds: Rect,
 }
 
 /// A backdrop filter over `bounds`, as steps run in order. Each step ends on 8 bit channels, as
@@ -449,6 +456,10 @@ pub struct RenderBatches {
     /// Path clips for each painter-order draw. A supporting backend rasterizes
     /// coverage on the device; other backends use the renderer's CPU fallback.
     pub path_clips: Vec<Option<Arc<[Path]>>>,
+    /// Items with a blend mode other than normal, in painter order.
+    pub blends: Vec<BlendRun>,
+    /// Whether the backend blends with the modes. Without, such items are left out.
+    pub blend_modes: bool,
     /// Draws this frame has no form for. They are left out of it.
     pub dropped: usize,
     /// The kinds of drawing this frame uses. Checked against what a backend supports before the
@@ -571,6 +582,7 @@ impl RenderBatches {
         self.order.clear();
         self.clips.clear();
         self.path_clips.clear();
+        self.blends.clear();
         self.dropped = 0;
         self.needs = GpuFeatures::NONE;
         for item in list.items_since_clear() {
@@ -654,10 +666,28 @@ impl RenderBatches {
         let Some(alpha) = drawable_alpha(item) else {
             return;
         };
-        if !representable(item) {
-            self.dropped += 1;
+        if item.blend_mode != BlendMode::Normal {
+            if !self.blend_modes {
+                self.dropped += 1;
+                return;
+            }
+            let start = batch_index(self.order.len());
+            self.lower_command(item, alpha);
+            let end = batch_index(self.order.len());
+            if end > start {
+                self.blends.push(BlendRun {
+                    start,
+                    end,
+                    mode: item.blend_mode,
+                    bounds: item.bounds,
+                });
+            }
             return;
         }
+        self.lower_command(item, alpha);
+    }
+
+    fn lower_command(&mut self, item: &DisplayItem, alpha: f32) {
         match &item.command {
             DrawCommand::Clear(_) => {}
             DrawCommand::Backdrop(bounds, effects) => {

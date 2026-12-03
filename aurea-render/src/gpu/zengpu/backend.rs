@@ -220,6 +220,7 @@ impl Gpu2dBackend for ZenGpuBackend {
             rounded_rects: true,
             stroked_circles: true,
             backdrops: true,
+            blend_modes: true,
             ..GpuFeatures::NONE
         }
     }

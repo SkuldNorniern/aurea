@@ -149,6 +149,8 @@ pub struct Pipelines {
     pub text: Option<PipelineHandle>,
     /// Backdrop blur passes, and the copy of a scene onto a window it was drawn off.
     pub box_blur: Option<PipelineHandle>,
+    /// Blends an item drawn alone onto what is under it, for blend modes other than normal.
+    pub composite: Option<PipelineHandle>,
 }
 
 /// The compute kernel that builds an image's mips on the GPU. The caller owns the handle.
@@ -179,6 +181,21 @@ impl Pipelines {
         self.clip_mask = Some(pipeline);
         Ok(pipeline)
     }
+    /// Creates the blend mode pipeline if it is not there yet.
+    pub fn ensure_composite(&mut self, device: &NativeDevice, color_format: Format) -> Result<()> {
+        if self.composite.is_none() {
+            self.composite = Some(create_pipeline(
+                device,
+                &BOX_VERT,
+                &COMPOSITE_FRAG,
+                &[],
+                BlendMode::Opaque,
+                color_format,
+            )?);
+        }
+        Ok(())
+    }
+
     /// Create only the pipeline kinds used by this order, keeping successful creations for future
     /// frames and retries.
     pub fn ensure(
@@ -288,6 +305,7 @@ impl Pipelines {
             self.text,
             self.clip_mask,
             self.box_blur,
+            self.composite,
         ]
         .into_iter()
         .flatten()

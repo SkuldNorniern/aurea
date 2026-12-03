@@ -395,6 +395,57 @@ pub const BOX_FRAG: ZslShader = zsl!(
     }
 );
 
+/// An item drawn alone into `layer` (premultiplied), blended onto `under`, a copy of what it
+/// covers, with `mode`, as the CPU does: on stored sRGB values, the mode's result weighted by how
+/// much source and destination overlap. `mode` counts the blend modes after normal, from 1.
+pub const COMPOSITE_FRAG: ZslShader = zsl!(
+    push P { size_x: f32, size_y: f32, mode: u32, srgb: u32, layer: u32, under: u32 }
+    fragment composite_fs(pos: frag_coord, tex: textures, p: P) -> f32x4 {
+        let uv = f32x2(pos.x / p.size_x, pos.y / p.size_y)
+        let top = tex[p.layer].sample_level(uv, 0.0)
+        if top.a <= 0.0 { discard }
+        let base = tex[p.under].sample_level(uv, 0.0)
+        let s = clamp(top.rgb / top.a, f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0))
+        let d = base.rgb
+        if p.srgb != 0 {
+            s = mix(s * 12.92, pow(s, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), s))
+            d = mix(d * 12.92, pow(d, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), d))
+        }
+        let one = f32x3(1.0, 1.0, 1.0)
+        let half = f32x3(0.5, 0.5, 0.5)
+        let tiny = f32x3(0.000001, 0.000001, 0.000001)
+        let b = s * d
+        if p.mode == 2 { b = one - (one - s) * (one - d) }
+        if p.mode == 3 { b = mix(one - 2.0 * (one - s) * (one - d), 2.0 * s * d, one - step(half, d)) }
+        if p.mode == 4 { b = min(s, d) }
+        if p.mode == 5 { b = max(s, d) }
+        if p.mode == 6 { b = min(one, d / max(one - s, tiny)) }
+        if p.mode == 7 { b = one - min(one, (one - d) / max(s, tiny)) }
+        if p.mode == 8 { b = mix(one - 2.0 * (one - s) * (one - d), 2.0 * s * d, one - step(half, s)) }
+        if p.mode == 9 {
+            let lo = d * (one - (one - 2.0 * s) * (one - d))
+            let near = ((16.0 * d - 12.0) * d + 4.0) * d
+            let far = sqrt(d) - d
+            let g = mix(far, near, step(d, f32x3(0.25, 0.25, 0.25)))
+            let hi = d * (one + (2.0 * s - one) * g)
+            b = mix(hi, lo, step(s, half))
+        }
+        if p.mode == 10 { b = abs(s - d) }
+        if p.mode == 11 { b = s + d - 2.0 * s * d }
+        let sa = top.a
+        let da = base.a
+        let both = sa * da
+        let only_s = sa * (1.0 - da)
+        let only_d = da * (1.0 - sa)
+        let total = both + only_s + only_d
+        let c = (s * only_s + d * only_d + b * both) / total
+        if p.srgb != 0 {
+            c = mix(c / 12.92, pow((c + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), c))
+        }
+        f32x4(c, total)
+    }
+);
+
 /// One texel of the next mip level. Span weights and alpha-weighted sums run in the same order
 /// as `area_downsample`, so the rounding matches the CPU result. `src` is the level above `dst`.
 pub const MIP_DOWN: ZslShader = zsl!(
@@ -485,7 +536,7 @@ mod tests {
 
     use super::*;
 
-    const SHADERS: [(&str, &ZslShader); 15] = [
+    const SHADERS: [(&str, &ZslShader); 16] = [
         ("clip_mask", &CLIP_MASK),
         ("rect.vert", &RECT_VERT),
         ("rect.frag", &RECT_FRAG),
@@ -500,6 +551,7 @@ mod tests {
         ("text_lcd.frag", &TEXT_DUAL_SOURCE_FRAG),
         ("box.vert", &BOX_VERT),
         ("box.frag", &BOX_FRAG),
+        ("composite.frag", &COMPOSITE_FRAG),
         ("mip_down", &MIP_DOWN),
     ];
 
