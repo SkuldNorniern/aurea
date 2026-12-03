@@ -500,6 +500,43 @@ impl<'list> RecordingContext<'list> {
         Ok(bounds)
     }
 
+    /// `text` as filled glyph outlines, for a turned or skewed transform a mask can't follow.
+    fn draw_text_outlines(
+        &mut self,
+        text: &str,
+        point: Point,
+        font: &Font,
+        paint: &Paint,
+        rtl: Option<bool>,
+    ) -> AureaResult<()> {
+        let shaped =
+            TEXT_RENDERER.shape_directed(text, FontRef::with_size(font, font.size), rtl)?;
+        let mut path = Path::new();
+        for (pen, glyph) in shaped.pen_positions() {
+            let Some(outline) = TEXT_RENDERER.glyph_outline(glyph.face, glyph.id, shaped.size)?
+            else {
+                continue;
+            };
+            // the glyph's origin, placed as the run's mask places it
+            let (dx, dy) = if shaped.vertical {
+                (shaped.size / 2.0 + glyph.offset_x, pen + glyph.offset_y)
+            } else {
+                (pen + glyph.offset_x, glyph.offset_y)
+            };
+            let at = |p: Point| Point::new(point.x + dx + p.x, point.y + dy + p.y);
+            for command in outline.commands {
+                path.commands.push(match command {
+                    PathCommand::MoveTo(p) => PathCommand::MoveTo(at(p)),
+                    PathCommand::LineTo(p) => PathCommand::LineTo(at(p)),
+                    PathCommand::QuadTo(c, p) => PathCommand::QuadTo(at(c), at(p)),
+                    PathCommand::CubicTo(c0, c1, p) => PathCommand::CubicTo(at(c0), at(c1), at(p)),
+                    PathCommand::Close => PathCommand::Close,
+                });
+            }
+        }
+        self.draw_path(&path, &Paint::new().color(paint.color))
+    }
+
     /// Narrows the clip rect to `rect`, which is in physical pixels.
     fn narrow_clip(&mut self, rect: Rect) {
         self.state.clip_rect = Some(match self.state.clip_rect {
@@ -742,6 +779,9 @@ impl DrawingContext for RecordingContext<'_> {
     ) -> AureaResult<()> {
         if text.is_empty() {
             return Ok(());
+        }
+        if !self.transform_is_axis_aligned() {
+            return self.draw_text_outlines(text, point, font, paint, rtl);
         }
 
         let physical_font = FontRef::with_size(font, self.s(font.size));

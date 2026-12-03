@@ -724,7 +724,7 @@ mod tests {
     use aurea_raster::paint::color::Color;
     use aurea_raster::paint::gradient::GradientStop;
     use aurea_raster::paint::gradient::LinearGradient;
-    use core::f32::consts::FRAC_PI_4;
+    use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
     fn item(key: u64, bounds: Rect) -> DisplayItem {
         DisplayItem::new(
@@ -1045,6 +1045,30 @@ mod tests {
             assert_eq!(px[32 * 64 + 32] & 0xFF, 0, "centre, gradient {gradient}");
             assert_eq!(px[18 * 64 + 18] & 0xFF, 255, "corner, gradient {gradient}");
         }
+    }
+
+    #[test]
+    fn text_turned_a_quarter_runs_down_the_page() {
+        let mut r = CpuRasterizer::new(64, 160);
+        {
+            let mut ctx = r.begin_frame().expect("begin");
+            ctx.clear(Color::rgb(255, 255, 255)).expect("clear");
+            ctx.translate(40.0, 10.0).expect("translate");
+            ctx.rotate(FRAC_PI_2).expect("rotate");
+            ctx.draw_text("Turned text", Point::new(0.0, 0.0), &Paint::new())
+                .expect("text");
+        }
+        r.end_frame().expect("end");
+        let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0, u32::MAX, 0);
+        for (i, px) in (0u32..).zip(r.pixels()) {
+            if px & 0xFF < 128 {
+                let (x, y) = (i % 64, i / 64);
+                (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+            }
+        }
+        assert!(y1 - y0 > 4 * (x1 - x0), "ink {x0}..{x1} x {y0}..{y1}");
+        // turned clockwise, the ink above the baseline sits right of it, below the anchor
+        assert!(x0 >= 40 && y0 >= 10, "ink {x0}..{x1} x {y0}..{y1}");
     }
 
     #[test]
