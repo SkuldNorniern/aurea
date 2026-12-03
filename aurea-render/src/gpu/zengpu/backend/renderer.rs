@@ -143,6 +143,8 @@ impl ZenGpuRenderer {
             slot_textures: HashMap::new(),
             cpu_frame: None,
             backdrop_targets: None,
+            kept: None,
+            kept_valid: false,
             backdrop_slots: Vec::new(),
             backdrop_base: 0,
         };

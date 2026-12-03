@@ -1,6 +1,6 @@
 //! Presenting a frame: uploading its instances, running its passes, and showing it.
 
-use super::super::pipelines::{GradientInstance, ImageInstance, TextInstance};
+use super::super::pipelines::{GradientInstance, ImageInstance, Pipelines, TextInstance};
 use super::backdrop::BackdropTargets;
 use super::record::FrameBuffers;
 use super::{as_bytes, gpu_err, reset_vec};
@@ -9,13 +9,15 @@ use std::mem::size_of_val;
 
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::{Acquire, ColorAttachment, LoadOp, RenderPassDesc, Scalar, Viewport, ViewportScissor};
-use zengpu::{Frame, GraphicsDevice, RenderCommands, Surface};
+use zengpu::{Frame, GraphicsDevice, RenderCommands, Surface, TargetHandle};
 
 use super::ZenGpuBackend;
 use super::target::Target;
+use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, PixelFormat};
 use crate::renderer::FrameOutcome;
+use zengpu::native::NativeOffscreenTarget;
 
 /// A CPU frame shown through a texture slot, reused while its size and format hold.
 pub(super) struct CpuFrame {
@@ -26,28 +28,86 @@ pub(super) struct CpuFrame {
 }
 
 impl ZenGpuBackend {
+    /// The pipelines `plan` draws with, made as needed: also the box pipeline when the frame is
+    /// kept and copied out, and the clip mask one for path clips.
+    fn frame_pipelines(&self, plan: &FramePlan, keep_scene: bool) -> AureaResult<Pipelines> {
+        let device = self.context.device();
+        let format = self.pipelines.format;
+        let mut pipelines = self
+            .pipelines
+            .pipelines
+            .lock()
+            .map_err(|_| AureaError::RenderingFailed)?;
+        pipelines
+            .ensure(device, format, &plan.order)
+            .map_err(gpu_err)?;
+        if keep_scene {
+            // the copy onto the frame runs the box pipeline
+            pipelines
+                .ensure(device, format, &[DrawRef::Backdrop(0)])
+                .map_err(gpu_err)?;
+        }
+        if plan.path_clips.iter().any(Option::is_some) {
+            pipelines.ensure_clip_mask(device).map_err(gpu_err)?;
+        }
+        Ok(*pipelines)
+    }
+
+    /// The texture a window keeps its frame in while `keep` holds, made or resized as needed,
+    /// as the scene target to draw to. Without `keep`, a window lets it go.
+    fn keep_scene(
+        &mut self,
+        keep: bool,
+        window: bool,
+        size: (u32, u32),
+    ) -> AureaResult<Option<(TargetHandle, bool, Option<u32>)>> {
+        if !keep {
+            if window {
+                self.kept = None;
+                self.kept_valid = false;
+            }
+            return Ok(None);
+        }
+        let device = self.context.device();
+        let format = self.pipelines.format;
+        let fits = self
+            .kept
+            .as_ref()
+            .is_some_and(|(t, _)| t.extent() == size && t.format() == format);
+        if !fits {
+            self.kept = None;
+            self.kept_valid = false;
+            let kept =
+                NativeOffscreenTarget::new(device, format, size.0, size.1).map_err(gpu_err)?;
+            let slot = device
+                .bind_texture(kept.texture_handle(), self.sampler)
+                .ok_or(AureaError::RenderingFailed)?;
+            self.kept = Some((kept, slot));
+        }
+        Ok(self
+            .kept
+            .as_ref()
+            .map(|(kept, slot)| (kept.target_handle(), true, Some(*slot))))
+    }
+
     pub(super) fn draw_frame(
         &mut self,
         plan: &FramePlan,
         rects: &[RectInstance],
         shapes: &[ShapeInstance],
     ) -> AureaResult<FrameOutcome> {
-        let pipelines = {
-            let mut pipelines = self
-                .pipelines
-                .pipelines
-                .lock()
-                .map_err(|_| AureaError::RenderingFailed)?;
-            pipelines
-                .ensure(self.context.device(), self.pipelines.format, &plan.order)
-                .map_err(gpu_err)?;
-            if plan.path_clips.iter().any(Option::is_some) {
-                pipelines
-                    .ensure_clip_mask(self.context.device())
-                    .map_err(gpu_err)?;
-            }
-            *pipelines
-        };
+        let window = matches!(self.target, Target::Window(_));
+        // a window keeps its frame in a texture while partial redraws are coming
+        let keep_scene = window && plan.keep && plan.backdrops.is_empty();
+        if plan.damage.is_some() && !self.kept_frame(plan.viewport_width, plan.viewport_height) {
+            return Err(AureaError::RenderingFailed);
+        }
+        let kept_scene = self.keep_scene(
+            keep_scene,
+            window,
+            (plan.viewport_width, plan.viewport_height),
+        )?;
+        let pipelines = self.frame_pipelines(plan, keep_scene)?;
 
         let vw = plan.viewport_width as f32;
         let vh = plan.viewport_height as f32;
@@ -194,8 +254,10 @@ impl ZenGpuBackend {
         // Backdrops read what is under them, so the scene goes to a texture: the pass ends at
         // each one, its blur runs, and the pass goes on with its result drawn in.
         let mut scene = (target, sample_after, None);
+        if let Some(kept) = kept_scene {
+            scene = kept;
+        }
         if !plan.backdrops.is_empty() {
-            let window = matches!(self.target, Target::Window(_));
             let size = (plan.viewport_width, plan.viewport_height);
             let format = self.pipelines.format;
             if !self
@@ -256,6 +318,7 @@ impl ZenGpuBackend {
                 start..stop,
                 &plan.order,
                 &plan.clips,
+                plan.damage,
                 (vw, vh),
                 &buffers,
                 pipelines,
@@ -318,6 +381,7 @@ impl ZenGpuBackend {
             }
             (Target::Window(_), None) => return Ok(FrameOutcome::Retry),
         }
+        self.kept_valid = !window || keep_scene;
         Ok(FrameOutcome::Presented)
     }
 }
@@ -431,6 +495,54 @@ mod tests {
             return;
         };
         assert!(worst <= 2, "gpu and cpu corners differ by {worst}");
+    }
+
+    #[test]
+    fn a_frame_redrawn_over_its_damage_matches_one_drawn_whole() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let (w, h) = (96, 64);
+        let scene = |ctx: &mut dyn DrawingContext, x: f32| {
+            ctx.clear(Color::rgb(240, 240, 244)).unwrap();
+            let paint = |r, g, b| Paint::new().color(Color::rgba(r, g, b, 200));
+            ctx.draw_round_rect(Rect::new(4.0, 4.0, 60.0, 30.0), 6.0, &paint(40, 90, 200))
+                .unwrap();
+            // the one item that moves, under and over others
+            ctx.draw_circle(Point::new(x, 30.0), 9.5, &paint(220, 60, 40))
+                .unwrap();
+            ctx.draw_rect(Rect::new(30.0, 24.0, 50.0, 20.0), &paint(30, 160, 90))
+                .unwrap();
+            ctx.draw_text("ab", Point::new(6.0, 58.0), &paint(0, 0, 0))
+                .unwrap();
+        };
+        let mut kept = ZenGpuRenderer::offscreen(Arc::clone(&context), w, h, 1.0).unwrap();
+        scene(&mut *kept.begin_frame().unwrap(), 20.0);
+        kept.end_frame().unwrap();
+        scene(&mut *kept.begin_frame().unwrap(), 27.5);
+        assert_eq!(kept.end_frame().unwrap(), FrameOutcome::Presented);
+        let mut whole = ZenGpuRenderer::offscreen(context, w, h, 1.0).unwrap();
+        scene(&mut *whole.begin_frame().unwrap(), 27.5);
+        whole.end_frame().unwrap();
+        let (a, b) = (
+            kept.frame_output().expect("kept"),
+            whole.frame_output().expect("whole"),
+        );
+        let channel = |p: u32, q: u32, k: u32| ((p >> k) & 0xFF).abs_diff((q >> k) & 0xFF);
+        let worst = a
+            .words()
+            .iter()
+            .zip(b.words())
+            .map(|(&p, &q)| {
+                channel(p, q, 0)
+                    .max(channel(p, q, 8))
+                    .max(channel(p, q, 16))
+            })
+            .max()
+            .unwrap_or(0);
+        // 1: the redrawn clear is a drawn rect, the whole one a load op, each rounding once
+        assert!(worst <= 1, "partial and whole frames differ by {worst}");
     }
 
     #[test]

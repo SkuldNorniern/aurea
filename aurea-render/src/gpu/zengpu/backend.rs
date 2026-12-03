@@ -19,7 +19,7 @@ use std::slice::from_raw_parts;
 use std::sync::Arc;
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::native::NativeDevice;
+use zengpu::native::{NativeDevice, NativeOffscreenTarget};
 use zengpu::{Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface, TextureHandle};
 
 use self::backdrop::BackdropTargets;
@@ -64,6 +64,10 @@ pub struct ZenGpuBackend {
     backdrop_slots: Vec<u32>,
     /// Where backdrops start in the image instances.
     backdrop_base: u32,
+    /// A window's last frame, kept for the next to redraw only its damage, then copied out.
+    kept: Option<(NativeOffscreenTarget, u32)>,
+    /// Whether the kept frame, or an offscreen target, holds the last frame drawn.
+    kept_valid: bool,
 }
 
 impl ZenGpuBackend {
@@ -94,9 +98,23 @@ impl Gpu2dBackend for ZenGpuBackend {
         }
         self.backdrop_targets = None;
         self.backdrop_slots = Vec::new();
+        self.kept = None;
+        self.kept_valid = false;
+    }
+
+    fn kept_frame(&self, width: u32, height: u32) -> bool {
+        self.kept_valid
+            && match &self.target {
+                Target::Window(_) => self
+                    .kept
+                    .as_ref()
+                    .is_some_and(|(t, _)| t.extent() == (width, height)),
+                Target::Offscreen(offscreen) => offscreen.target.extent() == (width, height),
+            }
     }
 
     fn resize(&mut self, physical_width: u32, physical_height: u32) -> AureaResult<()> {
+        self.kept_valid = false;
         match &mut self.target {
             Target::Window(surface) => surface
                 .resize(physical_width, physical_height)
@@ -221,6 +239,7 @@ impl Gpu2dBackend for ZenGpuBackend {
         width: u32,
         height: u32,
     ) -> AureaResult<FrameOutcome> {
+        self.kept_valid = false;
         let reuse = self
             .cpu_frame
             .as_ref()
@@ -277,6 +296,7 @@ impl Drop for ZenGpuBackend {
         }
         // before the context, which may hold the last reference to the device
         self.backdrop_targets = None;
+        self.kept = None;
         for (_, texture) in self.slot_textures.drain() {
             self.context.destroy_image(texture);
         }

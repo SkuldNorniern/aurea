@@ -520,6 +520,10 @@ fn sweep(cache: &mut MaskCache) {
     });
 }
 
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
 fn batch_index(len: usize) -> u32 {
     u32::try_from(len).expect("batch count fits in u32")
 }
@@ -551,6 +555,12 @@ impl RenderBatches {
 
     /// Lowers a display list into these batches, reusing their buffers.
     pub fn lower_into(&mut self, list: &DisplayList) {
+        self.lower_region(list, None);
+    }
+
+    /// As [`Self::lower_into`], for a frame that redraws only `region` of the last one: the clear
+    /// becomes an opaque rect over it, and items clear of it are left out.
+    pub fn lower_region(&mut self, list: &DisplayList, region: Option<Rect>) {
         self.clear = None;
         self.rects.clear();
         self.gradients.clear();
@@ -564,6 +574,17 @@ impl RenderBatches {
         self.dropped = 0;
         self.needs = GpuFeatures::NONE;
         for item in list.items_since_clear() {
+            if let Some(r) = region {
+                if let DrawCommand::Clear(color) = item.command {
+                    self.push_rect(r, color);
+                    self.clips.resize(self.order.len(), None);
+                    self.path_clips.resize(self.order.len(), None);
+                    continue;
+                }
+                if !overlaps(item.bounds, r) {
+                    continue;
+                }
+            }
             self.needs = self.needs.union(needs_of(item));
             self.lower_item(item);
             self.clips.resize(self.order.len(), item.clip);

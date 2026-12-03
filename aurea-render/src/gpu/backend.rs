@@ -83,6 +83,13 @@ pub trait Gpu2dBackend {
         Err(AureaError::RenderingFailed)
     }
 
+    /// Whether the target still holds the last frame drawn with [`FramePlan::keep`] at this
+    /// physical size, so a plan with a [`FramePlan::damage`] region can draw over it.
+    fn kept_frame(&self, width: u32, height: u32) -> bool {
+        let _ = (width, height);
+        false
+    }
+
     /// Upload one-channel coverage masks, `width * height` bytes each, as
     /// [`upload_images`](Self::upload_images) would. A backend without a one-channel texture gets
     /// them spread to RGBA.

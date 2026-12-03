@@ -4,9 +4,7 @@
 use crate::clock::Instant;
 use crate::cpu::bands::{BAND_MIN_PIXELS, BandScratch, FramePlan, MAX_BANDS, draw_bands};
 use crate::cpu::counters::{FrameCounters, Tally};
-use crate::cpu::damage::{
-    FrameDamage, is_known_bounds, mark_occluded, resolve_frame_damage, union_rect,
-};
+use crate::cpu::damage::{FrameDamage, diff, is_known_bounds, mark_occluded, resolve_frame_damage};
 use crate::cpu::pool;
 use crate::cpu::raster::effect;
 use crate::cpu::raster::image::ImageScratch;
@@ -341,57 +339,9 @@ impl CpuRasterizer {
         outcome
     }
 
-    /// What changed since the last frame. Items the two lists share at the start and the end are
-    /// matched by cache key, so drawing a different number of items in the middle (a tile pyramid
-    /// changing level) damages only the middle, not everything after it.
+    /// What changed since the last frame.
     fn diff_damage(&self) -> FrameDamage {
-        let new_items = self.display_list.items();
-        let old_items = &self.history.items;
-        let same = |n: &DisplayItem, o: &(CacheKey, Rect)| n.cache_key == o.0;
-        let prefix = new_items
-            .iter()
-            .zip(old_items)
-            .take_while(|(n, o)| same(n, o))
-            .count();
-        let suffix = new_items[prefix..]
-            .iter()
-            .rev()
-            .zip(old_items[prefix..].iter().rev())
-            .take_while(|(n, o)| same(n, o))
-            .count();
-        let new_mid = &new_items[prefix..new_items.len() - suffix];
-        let old_mid = &old_items[prefix..old_items.len() - suffix];
-
-        let mut acc: Option<Rect> = None;
-        let mut add = |r: Rect| -> bool {
-            if !is_known_bounds(r) {
-                return false;
-            }
-            acc = Some(acc.map_or(r, |a| union_rect(a, r)));
-            true
-        };
-        if new_mid.len() == old_mid.len() {
-            for (n, o) in new_mid.iter().zip(old_mid) {
-                if !(same(n, o) || (add(n.bounds) && add(o.1))) {
-                    return FrameDamage::Full;
-                }
-            }
-        } else {
-            let bounds = new_mid
-                .iter()
-                .map(|n| n.bounds)
-                .chain(old_mid.iter().map(|o| o.1));
-            for r in bounds {
-                if !add(r) {
-                    return FrameDamage::Full;
-                }
-            }
-        }
-
-        match acc {
-            Some(r) => FrameDamage::Region(r),
-            None => FrameDamage::Unchanged,
-        }
+        diff(self.display_list.items(), &self.history.items)
     }
 
     fn compute_dirty_tiles(

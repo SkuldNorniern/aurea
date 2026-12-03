@@ -2,7 +2,7 @@
 
 mod bands;
 mod counters;
-mod damage;
+pub(crate) mod damage;
 mod pool;
 pub mod raster;
 pub mod rasterizer;

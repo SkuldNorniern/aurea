@@ -133,6 +133,7 @@ impl ZenGpuBackend {
         range: Range<usize>,
         order: &[DrawRef],
         clips: &[Option<Rect>],
+        damage: Option<Rect>,
         viewport: (f32, f32),
         buffers: &FrameBuffers,
         pipelines: Pipelines,
@@ -143,7 +144,12 @@ impl ZenGpuBackend {
         while i < order.len() {
             let binding = self.clip_masks.bindings[i];
             let viewport_scalars = binding.scalars(viewport, self.pipelines.linear());
-            let clip = clips.get(i).copied().flatten();
+            // a partial frame draws only inside its damage
+            let clip = match (clips.get(i).copied().flatten(), damage) {
+                (clip, None) => clip,
+                (None, Some(d)) => Some(d),
+                (Some(c), Some(d)) => Some(intersect(c, d)),
+            };
             if active_clip != Some(clip) {
                 Self::set_scissor(cmd, viewport, clip);
                 active_clip = Some(clip);
@@ -240,6 +246,16 @@ impl ZenGpuBackend {
         }
         src
     }
+}
+
+/// The overlap of `a` and `b`, empty when they do not meet.
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let (x1, y1) = (
+        (a.x + a.width).min(b.x + b.width),
+        (a.y + a.height).min(b.y + b.height),
+    );
+    Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }
 
 #[cfg(test)]

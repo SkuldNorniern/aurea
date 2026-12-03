@@ -13,6 +13,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use crate::capabilities::{Fallback, GpuFeatures};
 use crate::clock::Instant;
 use crate::cpu::CpuRasterizer;
+use crate::cpu::damage::{FrameDamage, diff, union_rect};
 use crate::frame::FrameOutput;
 use crate::gpu::batch::RenderBatches;
 use crate::memory::smaller_buffer;
@@ -85,7 +86,17 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     layers: CpuLayers,
     presented: PresentedFrame,
     timer: FrameTimer,
+    /// Damage the platform asked for, in physical pixels, joined to the next frame's.
+    pending_damage: Option<Rect>,
+    /// The region the frame being presented redraws, or `None` for all of it.
+    region: Option<Rect>,
+    /// Frames left that keep their target for partial redraws; refilled by each frame with
+    /// little damage, so a run of whole redraws (a scroll) lets the kept frame go.
+    keep_for: u32,
 }
+
+/// Frames a target is kept after the last one with little damage.
+const KEEP_FRAMES: u32 = 120;
 
 /// The frame's CPU runs, cut at its textures, and each run's pixels.
 #[derive(Default)]
@@ -222,6 +233,9 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             layers: CpuLayers::default(),
             presented: PresentedFrame::default(),
             timer: FrameTimer::default(),
+            pending_damage: None,
+            region: None,
+            keep_for: 0,
             logical_width: width,
             logical_height: height,
             scale_factor: scale_factor.max(1.0),
@@ -418,6 +432,50 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.layers.lists.truncate(runs);
     }
 
+    /// The region of the last frame this one changes, when the backend kept that frame and the
+    /// rest can stay: little damage, an opaque clear, nothing read back from the frame. `None`
+    /// redraws all of it.
+    fn redraw_region(&mut self) -> Option<Rect> {
+        let target = self.target_now();
+        let items = self.display_list.items();
+        let changed = match (
+            self.presented.target == Some(target),
+            diff(items, &self.presented.items),
+        ) {
+            (true, FrameDamage::Region(r)) => Some(r),
+            (true, FrameDamage::Unchanged) => self.pending_damage,
+            _ => None,
+        };
+        let pending = self.pending_damage.take();
+        let (w, h) = target.physical;
+        let (wf, hf) = (w as f32, h as f32);
+        // a pixel more around, for antialiased edges, out to whole pixels
+        let small = changed
+            .map(|r| pending.map_or(r, |p| union_rect(p, r)))
+            .map(|r| {
+                let (x0, y0) = (floor(r.x - 1.0).max(0.0), floor(r.y - 1.0).max(0.0));
+                let (x1, y1) = (
+                    ceil(r.x + r.width + 1.0).min(wf),
+                    ceil(r.y + r.height + 1.0).min(hf),
+                );
+                Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+            })
+            .filter(|r| r.width * r.height * 2.0 <= wf * hf);
+        self.keep_for = match small {
+            Some(_) => KEEP_FRAMES,
+            None => self.keep_for.saturating_sub(1),
+        };
+        let opaque_clear = self
+            .display_list
+            .items_since_clear()
+            .first()
+            .is_some_and(|item| matches!(item.command, DrawCommand::Clear(c) if c.a == 255));
+        let reads_frame = items.iter().any(|item| {
+            is_texture(&item.command) || matches!(item.command, DrawCommand::Backdrop(..))
+        });
+        small.filter(|_| opaque_clear && !reads_frame && self.backend.kept_frame(w, h))
+    }
+
     fn present_batches(&mut self) -> AureaResult<FrameOutcome> {
         let (pw, ph) = self.physical_size();
         self.frame_plan.viewport_width = pw;
@@ -432,6 +490,8 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             fc,
             &mut self.frame_plan,
         );
+        self.frame_plan.damage = self.region;
+        self.frame_plan.keep = self.keep_for > 0;
         self.timer.stop(started, Stage::Resolve);
         let presented = match resolved {
             Ok(()) => self.present_resolved(),
@@ -556,7 +616,8 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
             return Ok(FrameOutcome::Unchanged);
         }
         self.frame_counter += 1;
-        self.batches.lower_into(&self.display_list);
+        self.region = self.redraw_region();
+        self.batches.lower_region(&self.display_list, self.region);
         let missing = self.backend.features().missing(self.batches.needs);
         let presented = if !missing.is_empty() && self.fallback == Fallback::CpuFrame {
             self.present_on_cpu()
@@ -587,7 +648,12 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         self.display_list.clear();
     }
 
-    fn set_damage(&mut self, _damage: Option<Rect>) {}
+    fn set_damage(&mut self, damage: Option<Rect>) {
+        let s = self.scale_factor;
+        self.pending_damage = damage
+            .map(|r| Rect::new(r.x * s, r.y * s, r.width * s, r.height * s))
+            .map(|r| self.pending_damage.map_or(r, |p| union_rect(p, r)));
+    }
 
     fn display_list(&self) -> Option<&DisplayList> {
         Some(&self.display_list)

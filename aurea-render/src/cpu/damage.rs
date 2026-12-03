@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::f32::consts::FRAC_1_SQRT_2;
 
 use crate::scene::command::DrawCommand;
-use crate::scene::display_list::DisplayItem;
+use crate::scene::display_list::{CacheKey, DisplayItem};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
@@ -13,7 +13,7 @@ use aurea_raster::paint::BlendMode;
 use super::tiles::{item_overlaps_dirty_tiles, round_out_clamp, tile_range, tile_rect};
 
 #[derive(Debug)]
-pub(super) enum FrameDamage {
+pub(crate) enum FrameDamage {
     /// The list is positionally identical (same cache keys) to last frame.
     Unchanged,
     /// An item with unknown bounds changed; repaint everything.
@@ -22,7 +22,58 @@ pub(super) enum FrameDamage {
     Region(Rect),
 }
 
-pub(super) fn is_known_bounds(r: Rect) -> bool {
+/// What changed since the last frame. Items the two lists share at the start and the end are
+/// matched by cache key, so drawing a different number of items in the middle (a tile pyramid
+/// changing level) damages only the middle, not everything after it.
+pub(crate) fn diff(new_items: &[DisplayItem], old_items: &[(CacheKey, Rect)]) -> FrameDamage {
+    let same = |n: &DisplayItem, o: &(CacheKey, Rect)| n.cache_key == o.0;
+    let prefix = new_items
+        .iter()
+        .zip(old_items)
+        .take_while(|(n, o)| same(n, o))
+        .count();
+    let suffix = new_items[prefix..]
+        .iter()
+        .rev()
+        .zip(old_items[prefix..].iter().rev())
+        .take_while(|(n, o)| same(n, o))
+        .count();
+    let new_mid = &new_items[prefix..new_items.len() - suffix];
+    let old_mid = &old_items[prefix..old_items.len() - suffix];
+
+    let mut acc: Option<Rect> = None;
+    let mut add = |r: Rect| -> bool {
+        if !is_known_bounds(r) {
+            return false;
+        }
+        acc = Some(acc.map_or(r, |a| union_rect(a, r)));
+        true
+    };
+    if new_mid.len() == old_mid.len() {
+        for (n, o) in new_mid.iter().zip(old_mid) {
+            if !(same(n, o) || (add(n.bounds) && add(o.1))) {
+                return FrameDamage::Full;
+            }
+        }
+    } else {
+        let bounds = new_mid
+            .iter()
+            .map(|n| n.bounds)
+            .chain(old_mid.iter().map(|o| o.1));
+        for r in bounds {
+            if !add(r) {
+                return FrameDamage::Full;
+            }
+        }
+    }
+
+    match acc {
+        Some(r) => FrameDamage::Region(r),
+        None => FrameDamage::Unchanged,
+    }
+}
+
+pub(crate) fn is_known_bounds(r: Rect) -> bool {
     r.width > 0.0 && r.height > 0.0
 }
 
@@ -151,7 +202,7 @@ pub(super) fn uncovered_runs(
     }
 }
 
-pub(super) fn union_rect(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union_rect(a: Rect, b: Rect) -> Rect {
     let x0 = a.x.min(b.x);
     let y0 = a.y.min(b.y);
     let x1 = (a.x + a.width).max(b.x + b.width);
