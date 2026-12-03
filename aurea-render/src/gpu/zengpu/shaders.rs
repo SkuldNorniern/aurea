@@ -217,10 +217,10 @@ pub const IMAGE_VERT: ZslShader = zsl!(
         @location(4) affine: f32x4,
         vi: vertex_index,
         pc: Pc,
-    ) -> (f32x4, f32x2, f32x4, f32x4, f32x2, f32) {
+    ) -> (f32x4, f32x2, f32x4, f32x4, f32x2, f32, f32x4) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw + f32x2(corner.y * affine.y, corner.x * affine.x)
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z)
+        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z, uv)
     }
 );
 
@@ -232,6 +232,7 @@ pub const IMAGE_FRAG: ZslShader = zsl!(
         @location(2) sampling: f32x4,
         @location(3) px: f32x2,
         @location(4) decoded: f32,
+        @location(5) region: f32x4,
         tex: textures,
         pc: Pc,
     ) -> f32x4 {
@@ -240,13 +241,31 @@ pub const IMAGE_FRAG: ZslShader = zsl!(
             clip_cov = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
         }
         if clip_cov <= 0.0 { discard }
-        let at = uv
-        if sampling.z > 0.5 {
-            at = (floor(uv * sampling.xy) + 0.5) / sampling.xy
-        }
-        let color = tex[pc.slot].sample_level(at, 0.0)
+        // Taps stay in the source rect's texels and mix premultiplied, as the CPU.
+        let size = sampling.xy
+        let lo = floor(min(region.xy, region.zw) * size + 0.001)
+        let hi = max(ceil(max(region.xy, region.zw) * size - 0.001) - 1.0, lo)
+        let color = f32x4(0.0, 0.0, 0.0, 0.0)
         if sampling.w > 0.5 {
-            color = tex[pc.slot].sample(at)
+            color = tex[pc.slot].sample(uv)
+        } else {
+            if sampling.z > 0.5 {
+                color = tex[pc.slot].sample_level((clamp(floor(uv * size), lo, hi) + 0.5) / size, 0.0)
+            } else {
+                let p = uv * size - 0.5
+                let f = floor(p)
+                let t = p - f
+                let a = (clamp(f, lo, hi) + 0.5) / size
+                let b = (clamp(f + 1.0, lo, hi) + 0.5) / size
+                let c00 = tex[pc.slot].sample_level(a, 0.0)
+                let c10 = tex[pc.slot].sample_level(f32x2(b.x, a.y), 0.0)
+                let c01 = tex[pc.slot].sample_level(f32x2(a.x, b.y), 0.0)
+                let c11 = tex[pc.slot].sample_level(b, 0.0)
+                let top = mix(f32x4(c00.rgb * c00.a, c00.a), f32x4(c10.rgb * c10.a, c10.a), t.x)
+                let bottom = mix(f32x4(c01.rgb * c01.a, c01.a), f32x4(c11.rgb * c11.a, c11.a), t.x)
+                let m = mix(top, bottom, t.y)
+                color = f32x4(m.rgb / max(m.a, 0.000001), m.a)
+            }
         }
         let painted = color * tint
         let rgb = painted.rgb

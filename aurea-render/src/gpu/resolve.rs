@@ -165,12 +165,31 @@ fn resolve_images<B: Gpu2dBackend>(
                 iwf,
                 ihf,
                 nearest,
-                f32::from(u8::from(draw.sampling == Sampling::Smooth)),
+                f32::from(u8::from(draw.sampling == Sampling::Smooth && shrinks(draw))),
             ],
             slot,
         });
     }
     Ok(())
+}
+
+/// Whether `draw` packs more than one source texel into a pixel along either edge: a smooth
+/// draw reads the mips then, and filters as linear when enlarging, as the CPU.
+fn shrinks(draw: &ImageDraw) -> bool {
+    let (sx, sy) = match draw.quad {
+        Some(q) => {
+            let (ex, ey) = (
+                (q[1].x - q[0].x, q[1].y - q[0].y),
+                (q[2].x - q[0].x, q[2].y - q[0].y),
+            );
+            (ex.0 * ex.0 + ex.1 * ex.1, ey.0 * ey.0 + ey.1 * ey.1)
+        }
+        None => (
+            draw.dest.width * draw.dest.width,
+            draw.dest.height * draw.dest.height,
+        ),
+    };
+    draw.src.width * draw.src.width > sx || draw.src.height * draw.src.height > sy
 }
 
 fn resolve_texts<B: Gpu2dBackend>(

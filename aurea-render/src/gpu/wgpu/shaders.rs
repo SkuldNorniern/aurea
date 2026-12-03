@@ -197,6 +197,7 @@ struct VsOut {
     @location(0) uv: vec2<f32>,
     @location(1) tint: vec4<f32>,
     @location(2) sampling: vec4<f32>,
+    @location(3) @interpolate(flat) region: vec4<f32>,
 };
 
 const CORNERS = array<vec2<f32>, 6>(
@@ -214,19 +215,39 @@ fn vs_main(@builtin(vertex_index) vidx: u32, instance: Instance) -> VsOut {
     out.uv = mix(instance.uv.xy, instance.uv.zw, corner);
     out.tint = instance.tint;
     out.sampling = instance.sampling;
+    out.region = instance.uv;
     return out;
+}
+
+fn texel(at: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    let c = textureSampleLevel(image_tex, image_sampler, (at + 0.5) / size, 0.0);
+    return vec4<f32>(c.rgb * c.a, c.a);
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    // Nearest: read a texel's centre, where linear filtering returns it whole.
-    var uv = in.uv;
-    if (in.sampling.z > 0.5) {
-        uv = (floor(uv * in.sampling.xy) + 0.5) / in.sampling.xy;
+    // Taps stay in the source rect's texels and mix premultiplied, as the CPU.
+    let size = in.sampling.xy;
+    let lo = floor(min(in.region.xy, in.region.zw) * size + 0.001);
+    let hi = max(ceil(max(in.region.xy, in.region.zw) * size - 0.001) - 1.0, lo);
+    let filtered = textureSample(image_tex, image_sampler, in.uv);
+    var color: vec4<f32>;
+    if (in.sampling.w > 0.5) {
+        color = filtered;
+    } else if (in.sampling.z > 0.5) {
+        color = textureSampleLevel(image_tex, image_sampler, (clamp(floor(in.uv * size), lo, hi) + 0.5) / size, 0.0);
+    } else {
+        let p = in.uv * size - 0.5;
+        let f = floor(p);
+        let t = p - f;
+        let a = clamp(f, lo, hi);
+        let b = clamp(f + 1.0, lo, hi);
+        let top = mix(texel(a, size), texel(vec2<f32>(b.x, a.y), size), t.x);
+        let bottom = mix(texel(vec2<f32>(a.x, b.y), size), texel(b, size), t.x);
+        let m = mix(top, bottom, t.y);
+        color = vec4<f32>(m.rgb / max(m.a, 0.000001), m.a);
     }
-    let filtered = textureSample(image_tex, image_sampler, uv);
-    let base = textureSampleLevel(image_tex, image_sampler, uv, 0.0);
-    return select(base, filtered, in.sampling.w > 0.5) * in.tint;
+    return color * in.tint;
 }
 "#;
 
