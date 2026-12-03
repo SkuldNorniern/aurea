@@ -147,7 +147,7 @@ impl MaskAtlas {
         backend: &mut B,
         frame: u64,
     ) -> AureaResult<Option<Placed>> {
-        if self.unsupported || width == 0 || height == 0 || width > PAGE / 2 || height > PAGE / 4 {
+        if self.unsupported || width == 0 || height == 0 || width >= PAGE || height > PAGE / 2 {
             return Ok(None);
         }
         let key = Key::of(mask, width, height);
