@@ -210,8 +210,8 @@ impl TextRenderer {
     pub(crate) fn with_rasterizer(rasterizer: Box<dyn PlatformTextRasterizer>) -> Self {
         Self {
             rasterizer,
-            shaped: Memo::new(CacheKind::Shape, RUN_CAP, SHAPED_BYTES),
-            masks: Memo::new(CacheKind::Mask, RUN_CAP, MASK_BYTES),
+            shaped: Memo::keeping_recent(CacheKind::Shape, RUN_CAP, SHAPED_BYTES),
+            masks: Memo::keeping_recent(CacheKind::Mask, RUN_CAP, MASK_BYTES),
             layouts: Memo::new(CacheKind::Layout, LAYOUT_CAP, LAYOUT_BYTES),
         }
     }

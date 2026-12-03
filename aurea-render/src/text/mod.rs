@@ -169,13 +169,28 @@ struct Tally {
     misses: AtomicUsize,
 }
 
+/// Frames any renderer began recording, for caches to tell what was drawn lately.
+static FRAMES: AtomicUsize = AtomicUsize::new(0);
+
+/// Frames back that still count as drawn lately: room for a few windows drawing in turn.
+const RECENT_FRAMES: usize = 8;
+
+/// Marks the start of a frame's recording.
+pub(crate) fn frame_begun() {
+    FRAMES.fetch_add(1, Ordering::Relaxed);
+}
+
 pub(crate) struct LruCache<K, V> {
-    map: HashMap<K, (V, u64, usize)>,
+    /// Each value with its access stamp, its bytes and the frame that last used it.
+    map: HashMap<K, (V, u64, usize, usize)>,
     clock: u64,
     cap: usize,
     budget: usize,
     bytes: usize,
     tally: Arc<Tally>,
+    /// Entries drawn lately are not evicted, past the caps if need be: a view with more text than
+    /// the budget then keeps what it draws instead of building all of it again each frame.
+    keep_recent: bool,
 }
 
 trait Measured {
@@ -199,7 +214,9 @@ impl<K: Eq + Hash + Clone, V> Measured for LruCache<K, V> {
     fn set_budget(&mut self, budget: usize) {
         self.budget = budget;
         while !self.map.is_empty() && self.bytes > self.budget {
-            self.evict_oldest_batch();
+            if self.evict_oldest_batch() == 0 {
+                break;
+            }
         }
     }
 }
@@ -341,13 +358,21 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
             budget,
             bytes: 0,
             tally: Arc::default(),
+            keep_recent: false,
         }
     }
 
+    /// Keeps the entries drawn in the last few frames, past the caps if need be.
+    pub(crate) fn keeping_recent(mut self) -> Self {
+        self.keep_recent = true;
+        self
+    }
+
     pub(crate) fn get(&mut self, k: &K) -> Option<&V> {
-        if let Some((v, ts, _)) = self.map.get_mut(k) {
+        if let Some((v, ts, _, frame)) = self.map.get_mut(k) {
             self.clock += 1;
             *ts = self.clock;
+            *frame = FRAMES.load(Ordering::Relaxed);
             self.tally.hits.fetch_add(1, Ordering::Relaxed);
             Some(v)
         } else {
@@ -361,7 +386,7 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
     }
 
     pub(crate) fn insert_sized(&mut self, k: K, v: V, bytes: usize) {
-        if let Some((_, _, old)) = self.map.remove(&k) {
+        if let Some((_, _, old, _)) = self.map.remove(&k) {
             self.bytes -= old;
         }
         // An entry over half the budget would flush everything else for one hit; not kept.
@@ -371,11 +396,14 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
         while !self.map.is_empty()
             && (self.map.len() >= self.cap || self.bytes.saturating_add(bytes) > self.budget)
         {
-            self.evict_oldest_batch();
+            if self.evict_oldest_batch() == 0 {
+                break;
+            }
         }
         self.clock += 1;
         self.bytes += bytes;
-        self.map.insert(k, (v, self.clock, bytes));
+        self.map
+            .insert(k, (v, self.clock, bytes, FRAMES.load(Ordering::Relaxed)));
     }
 
     /// Drops every entry. Hit and miss counts are kept.
@@ -394,21 +422,34 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
         self.map.len()
     }
 
-    /// Drops the oldest eighth of the entries in one pass, so a full cache pays one scan per
-    /// batch rather than one per insert. Stamps are unique, so the cut removes exactly `n`.
-    fn evict_oldest_batch(&mut self) {
-        let mut stamps: Vec<u64> = self.map.values().map(|(_, ts, _)| *ts).collect();
+    /// Drops the oldest eighth of the entries not drawn lately, in one pass, so a full cache pays
+    /// one scan per batch rather than one per insert. Stamps are unique, so the cut removes
+    /// exactly that many. Returns how many went: none when every entry was drawn lately.
+    fn evict_oldest_batch(&mut self) -> usize {
+        let now = FRAMES.load(Ordering::Relaxed);
+        let keep = self.keep_recent;
+        let held = |frame: usize| keep && frame.saturating_add(RECENT_FRAMES) >= now;
+        let mut stamps: Vec<u64> = self
+            .map
+            .values()
+            .filter(|(.., frame)| !held(*frame))
+            .map(|(_, ts, ..)| *ts)
+            .collect();
+        if stamps.is_empty() {
+            return 0;
+        }
         let n = (stamps.len() / 8).max(1);
         let (_, &mut cutoff, _) = stamps.select_nth_unstable(n - 1);
         let bytes = &mut self.bytes;
-        self.map.retain(|_, (_, ts, size)| {
-            if *ts <= cutoff {
+        self.map.retain(|_, (_, ts, size, frame)| {
+            if *ts <= cutoff && !held(*frame) {
                 *bytes -= *size;
                 false
             } else {
                 true
             }
         });
+        n
     }
 }
 
@@ -436,6 +477,24 @@ mod tests {
         cache.insert_sized(6, (), 40);
         cache.insert_sized(6, (), 5);
         assert_eq!(cache.bytes(), 5, "replacing frees the old size");
+    }
+
+    #[test]
+    fn what_was_drawn_lately_outlives_the_budget() {
+        use super::{RECENT_FRAMES, frame_begun};
+        // more text on screen than the budget holds: the frame keeps all of it
+        let mut cache = LruCache::with_budget(2, 100).keeping_recent();
+        for i in 0..4u32 {
+            cache.insert_sized(i, (), 40);
+        }
+        assert_eq!(cache.len(), 4, "drawn this frame, kept past the caps");
+        // once off screen for a while, it goes for what is drawn now
+        for _ in 0..=RECENT_FRAMES {
+            frame_begun();
+        }
+        cache.insert_sized(9, (), 40);
+        assert!(cache.bytes() <= 100, "back within the budget");
+        assert!(cache.get(&9).is_some());
     }
 
     #[test]

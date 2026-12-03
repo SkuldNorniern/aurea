@@ -15,6 +15,7 @@ use crate::scene::display_list::{DisplayIndex, DisplayItem, DisplayList};
 use crate::scene::hit_test::{hit_test_path, path_bounds};
 use crate::text::{
     FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, TextLayout, TextRenderer,
+    frame_begun,
 };
 use crate::types::*;
 use alloc::sync::Arc;
@@ -300,6 +301,7 @@ impl<'list> RecordingContext<'list> {
     /// [`DrawingContext::width`] and [`DrawingContext::height`] report. The scale factor is 1
     /// until [`Self::set_scale_factor`].
     pub fn new(display_list: &'list mut DisplayList, width: u32, height: u32) -> Self {
+        frame_begun();
         Self {
             display_list,
             next_index: 0,

@@ -85,6 +85,14 @@ impl<V: Clone + Send + 'static> Memo<V> {
         }
     }
 
+    /// As [`Memo::new`], keeping what was drawn in the last few frames past the budget.
+    pub(super) fn keeping_recent(kind: CacheKind, cap: usize, default_bytes: usize) -> Self {
+        let lru = LruCache::with_budget(cap, budget(kind, default_bytes)).keeping_recent();
+        Self {
+            lru: shared(kind, lru),
+        }
+    }
+
     /// The value stored under `id`, when its text and font also match.
     pub(super) fn get(&self, id: Ident, text: &str) -> Option<V> {
         let mut lru = self.lru.lock().unwrap_or_else(PoisonError::into_inner);
