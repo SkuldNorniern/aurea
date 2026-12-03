@@ -27,6 +27,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::color::Color;
 
+use super::atlas::MaskAtlas;
 use super::backend::{Gpu2dBackend, PixelFormat};
 use super::frame_plan::FramePlan;
 use super::resolve::resolve_frame;
@@ -68,6 +69,7 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     display_list: DisplayList,
     batches: RenderBatches,
     texture_cache: TextureCache,
+    atlas: MaskAtlas,
     frame_plan: FramePlan,
     frame_counter: u64,
     logical_width: u32,
@@ -209,6 +211,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             display_list: DisplayList::new(),
             batches: RenderBatches::default(),
             texture_cache: TextureCache::new(),
+            atlas: MaskAtlas::default(),
             frame_plan: FramePlan::new(),
             frame_counter: 0,
             warned_about_dropped: false,
@@ -424,6 +427,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         let resolved = resolve_frame(
             &self.batches,
             &mut self.texture_cache,
+            &mut self.atlas,
             &mut self.backend,
             fc,
             &mut self.frame_plan,
@@ -467,6 +471,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.texture_cache.prune_dropped(&mut self.backend);
         self.texture_cache
             .trim_unpinned(&mut self.backend, self.frame_counter);
+        self.atlas.release(&mut self.backend, self.frame_counter);
         if !self.last_on_cpu {
             self.cpu = None;
         } else if let Some(cpu) = self.cpu.as_mut() {

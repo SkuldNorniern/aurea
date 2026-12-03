@@ -190,6 +190,34 @@ fn fill_plain_textures(
     Ok(Arc::new(device.write_textures(&writes)?))
 }
 
+/// Writes masks into the page `texture`, each `(x, y, width, height, bytes)` in its format, in one
+/// submission.
+pub(super) fn write_page(
+    context: &ZenGpuContext,
+    texture: TextureHandle,
+    writes: &[(u32, u32, u32, u32, &[u8])],
+) -> AureaResult<()> {
+    if writes.is_empty() {
+        return Ok(());
+    }
+    context.collect_uploads().map_err(gpu_err)?;
+    let device = context.device();
+    let region_writes: Vec<TextureWrite<'_>> = writes
+        .iter()
+        .map(|&(x, y, width, height, data)| TextureWrite {
+            texture,
+            region: TextureRegion::rect(x, y, width, height),
+            data,
+            bytes_per_row: u32::try_from(data.len() / height.max(1) as usize).unwrap_or(0),
+        })
+        .collect();
+    let work = device.write_textures(&region_writes).map_err(gpu_err)?;
+    let mut jobs = locked(&context.mip_jobs);
+    let shared = PendingMip::new(Box::new(SharedWork(Arc::new(work))));
+    track_upload(&mut jobs, texture, shared);
+    Ok(())
+}
+
 pub(super) fn texture_format(format: PixelFormat) -> Format {
     match format {
         PixelFormat::Rgba8 => Format::Rgba8Unorm,

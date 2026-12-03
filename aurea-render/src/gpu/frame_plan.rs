@@ -50,6 +50,8 @@ pub struct TextPlanEntry {
     pub color: [f32; 4],
     /// Mask texture slot.
     pub slot: u32,
+    /// The mask's rect in its texture, min x, min y, max x, max y, in 0 to 1.
+    pub uv: [f32; 4],
     /// Whether the mask has one channel, a path's coverage, rather than text's RGBA.
     pub mono: bool,
 }

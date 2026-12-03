@@ -102,6 +102,7 @@ impl ZenGpuBackend {
             .extend(plan.texts.iter().map(|t| TextInstance {
                 rect: t.rect,
                 color: t.color,
+                uv: t.uv,
                 slot: t.slot,
                 mono: f32::from(u8::from(t.mono)),
                 _pad: [0; 2],

@@ -281,13 +281,14 @@ pub const TEXT_VERT: ZslShader = zsl!(
     vertex text_vs(
         @location(0) rect: f32x4,
         @location(1) color: f32x4,
-        @location(2) mono: f32,
+        @location(2) uv: f32x4,
+        @location(3) mono: f32,
         vi: vertex_index,
         pc: Pc,
     ) -> (f32x4, f32x2, f32x4, f32x2, f32) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), corner, color, px, mono)
+        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), color, px, mono)
     }
 );
 

@@ -64,6 +64,25 @@ pub trait Gpu2dBackend {
         self.upload_image(width, height, rgba)
     }
 
+    /// An empty `size` by `size` page that small masks are written into, R8 when `mono` and RGBA8
+    /// otherwise, and its shader slot. `None`, the default, keeps each mask in a texture of its
+    /// own. The page is freed with [`evict_image`](Self::evict_image).
+    fn create_mask_page(&mut self, size: u32, mono: bool) -> AureaResult<Option<u32>> {
+        let _ = (size, mono);
+        Ok(None)
+    }
+
+    /// Writes masks into a page from [`create_mask_page`](Self::create_mask_page), each `(x, y,
+    /// width, height, bytes)` in the page's format.
+    fn write_mask_page(
+        &mut self,
+        slot: u32,
+        writes: &[(u32, u32, u32, u32, &[u8])],
+    ) -> AureaResult<()> {
+        let _ = (slot, writes);
+        Err(AureaError::RenderingFailed)
+    }
+
     /// Upload one-channel coverage masks, `width * height` bytes each, as
     /// [`upload_images`](Self::upload_images) would. A backend without a one-channel texture gets
     /// them spread to RGBA.

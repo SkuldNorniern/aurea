@@ -1,6 +1,7 @@
 //! GPU 2D rendering. The shared renderer and frame plan, with a backend trait and two backends:
 //! wgpu (feature `wgpu`) and ZenGPU (feature `zengpu`).
 
+mod atlas;
 mod backend;
 pub(crate) mod batch;
 mod frame_plan;

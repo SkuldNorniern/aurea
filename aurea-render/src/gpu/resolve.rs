@@ -9,6 +9,7 @@ use crate::gpu::batch::{
 use crate::types::Sampling;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
+use crate::gpu::atlas::MaskAtlas;
 use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::frame_plan::{FramePlan, GradientPlanEntry, ImagePlanEntry, TextPlanEntry};
 use crate::gpu::texture_cache::TextureCache;
@@ -17,6 +18,7 @@ use crate::gpu::texture_cache::TextureCache;
 pub fn resolve_frame<B: Gpu2dBackend>(
     batches: &RenderBatches,
     cache: &mut TextureCache,
+    atlas: &mut MaskAtlas,
     backend: &mut B,
     frame: u64,
     plan: &mut FramePlan,
@@ -38,13 +40,6 @@ pub fn resolve_frame<B: Gpu2dBackend>(
             cache.pin(image.data.shared_bytes(), image.width, image.height, frame);
         }
     }
-    for text in &batches.texts {
-        let w = f32_to_u32_clamped(text.rect.width);
-        let h = f32_to_u32_clamped(text.rect.height);
-        if w > 0 && h > 0 {
-            cache.pin(&text.mask, w, h, frame);
-        }
-    }
 
     resolve_gradients(
         &batches.gradients,
@@ -55,8 +50,14 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     )?;
     upload_plain_images(&batches.images, cache, backend, frame)?;
     resolve_images(&batches.images, cache, backend, frame, &mut plan.images)?;
-    upload_text_masks(&batches.texts, cache, backend, frame)?;
-    resolve_texts(&batches.texts, cache, backend, frame, &mut plan.texts)?;
+    resolve_texts(
+        &batches.texts,
+        cache,
+        atlas,
+        backend,
+        frame,
+        &mut plan.texts,
+    )?;
 
     Ok(())
 }
@@ -195,17 +196,15 @@ fn shrinks(draw: &ImageDraw) -> bool {
 }
 
 /// Uploads this frame's new text and path masks in one batch, so `resolve_texts` hits them.
-fn upload_text_masks<B: Gpu2dBackend>(
-    texts: &[TextDraw],
+fn upload_text_masks<'a, B: Gpu2dBackend>(
+    texts: impl Iterator<Item = &'a TextDraw>,
     cache: &mut TextureCache,
     backend: &mut B,
     frame: u64,
 ) -> AureaResult<()> {
     let pending: Vec<_> = texts
-        .iter()
         .filter_map(|text| {
-            let w = f32_to_u32_clamped(text.rect.width);
-            let h = f32_to_u32_clamped(text.rect.height);
+            let (w, h) = mask_size(text);
             let pixels = (w as usize).saturating_mul(h as usize);
             let sized = text.mask.len() == pixels || text.mask.len() == pixels.saturating_mul(4);
             (w > 0 && h > 0 && sized && !cache.has(&text.mask, w, h)).then_some((
@@ -221,20 +220,28 @@ fn upload_text_masks<B: Gpu2dBackend>(
 fn resolve_texts<B: Gpu2dBackend>(
     texts: &[TextDraw],
     cache: &mut TextureCache,
+    atlas: &mut MaskAtlas,
     backend: &mut B,
     frame: u64,
     out: &mut Vec<TextPlanEntry>,
 ) -> AureaResult<()> {
-    for text in texts {
-        let w = f32_to_u32_clamped(text.rect.width);
-        let h = f32_to_u32_clamped(text.rect.height);
-        if w == 0 || h == 0 {
-            out.push(TextPlanEntry::default());
-            continue;
+    // small masks go on atlas pages; the rest, and all of them on a backend without pages, get
+    // textures of their own, uploaded together
+    atlas.prune();
+    let start = out.len();
+    let mut own = Vec::new();
+    for (i, text) in texts.iter().enumerate() {
+        let (w, h) = mask_size(text);
+        let mono = text.mask.len() == w as usize * h as usize;
+        let placed = if w == 0 || h == 0 {
+            None
+        } else {
+            atlas.place(&text.mask, (w, h), mono, backend, frame)?
+        };
+        if placed.is_none() && w > 0 && h > 0 {
+            own.push(i);
         }
-        let slot = cache.resolve(&text.mask, (w, h), false, backend, frame)?;
         out.push(TextPlanEntry {
-            mono: text.mask.len() == w as usize * h as usize,
             rect: [text.rect.x, text.rect.y, text.rect.width, text.rect.height],
             color: [
                 f32::from(text.color.r) / 255.0,
@@ -242,8 +249,27 @@ fn resolve_texts<B: Gpu2dBackend>(
                 f32::from(text.color.b) / 255.0,
                 f32::from(text.color.a) / 255.0,
             ],
-            slot,
+            slot: placed.map_or(0, |p| p.slot),
+            uv: placed.map_or([0.0, 0.0, 1.0, 1.0], |p| p.uv),
+            mono,
         });
     }
+    atlas.flush(backend)?;
+    if own.is_empty() {
+        return Ok(());
+    }
+    upload_text_masks(own.iter().map(|&i| &texts[i]), cache, backend, frame)?;
+    for i in own {
+        let text = &texts[i];
+        out[start + i].slot = cache.resolve(&text.mask, mask_size(text), false, backend, frame)?;
+    }
     Ok(())
+}
+
+/// A text draw's mask size, as its rect gives it.
+fn mask_size(text: &TextDraw) -> (u32, u32) {
+    (
+        f32_to_u32_clamped(text.rect.width),
+        f32_to_u32_clamped(text.rect.height),
+    )
 }

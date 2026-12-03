@@ -62,6 +62,8 @@ pub struct ImageInstance {
 pub struct TextInstance {
     pub rect: [f32; 4],
     pub color: [f32; 4],
+    /// The mask's rect in its texture, min x, min y, max x, max y, in 0 to 1.
+    pub uv: [f32; 4],
     pub slot: u32,
     /// 1 when the mask is one channel, a path's coverage, rather than text's RGBA.
     pub mono: f32,
@@ -72,7 +74,7 @@ const _: () = assert!(size_of::<RectInstance>() == 32);
 const _: () = assert!(size_of::<ShapeInstance>() == 48);
 const _: () = assert!(size_of::<GradientInstance>() == 64);
 const _: () = assert!(size_of::<ImageInstance>() == 96);
-const _: () = assert!(size_of::<TextInstance>() == 48);
+const _: () = assert!(size_of::<TextInstance>() == 64);
 
 const fn float4(location: u32, offset: u32) -> VertexAttribute {
     VertexAttribute {
@@ -92,12 +94,13 @@ const IMAGE_ATTRS: [VertexAttribute; 5] = [
     float4(3, 48),
     float4(4, 64),
 ];
-const TEXT_ATTRS: [VertexAttribute; 3] = [
+const TEXT_ATTRS: [VertexAttribute; 4] = [
     float4(0, 0),
     float4(1, 16),
+    float4(2, 32),
     VertexAttribute {
-        location: 2,
-        offset: 36,
+        location: 3,
+        offset: 52,
         format: VertexFormat::Float32,
     },
 ];
@@ -123,7 +126,7 @@ const IMAGE_LAYOUT: VertexLayout = VertexLayout {
     step_mode: StepMode::Instance,
 };
 const TEXT_LAYOUT: VertexLayout = VertexLayout {
-    stride: 48,
+    stride: 64,
     attributes: &TEXT_ATTRS,
     step_mode: StepMode::Instance,
 };

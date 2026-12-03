@@ -24,6 +24,7 @@ use zengpu::{Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface
 
 use self::backdrop::BackdropTargets;
 use self::context::SharedPipelines;
+use self::image::write_page;
 use self::mip::{Mips, mip_levels, upload_levels};
 use self::present::CpuFrame;
 use self::target::Target;
@@ -142,6 +143,34 @@ impl Gpu2dBackend for ZenGpuBackend {
 
     fn upload_masks(&mut self, masks: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
         self.upload_plain(masks, true)
+    }
+
+    fn create_mask_page(&mut self, size: u32, mono: bool) -> AureaResult<Option<u32>> {
+        if !self
+            .context
+            .device()
+            .capabilities()
+            .transfers
+            .texture_region_write
+        {
+            return Ok(None);
+        }
+        let texel = if mono { 1 } else { 4 };
+        let blank = vec![0u8; size as usize * size as usize * texel];
+        let slots = self.upload_plain(&[(size, size, &blank)], mono)?;
+        Ok(slots.first().copied())
+    }
+
+    fn write_mask_page(
+        &mut self,
+        slot: u32,
+        writes: &[(u32, u32, u32, u32, &[u8])],
+    ) -> AureaResult<()> {
+        let texture = *self
+            .slot_textures
+            .get(&slot)
+            .ok_or(AureaError::RenderingFailed)?;
+        write_page(&self.context, texture, writes)
     }
 
     fn evict_image(&mut self, shader_slot: u32) {
