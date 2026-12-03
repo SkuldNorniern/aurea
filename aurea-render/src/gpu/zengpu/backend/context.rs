@@ -15,9 +15,11 @@ use zengpu::{
 use zengpu::{GpuSubmission, Submission, SubmissionStatus};
 
 use super::super::pipelines::{Pipelines, create_mip_down};
+use super::super::surface::WINDOW_FORMAT;
 use super::gpu_err;
 use super::image::{ZenGpuImage, make_image_texture};
 use super::mip::{Mips, mip_levels};
+use crate::gpu::batch::DrawRef;
 use crate::types::{GpuTexture, Image, Sampling};
 
 /// A ZenGPU instance and device. Share one in an `Arc` between renderers and images on the same
@@ -307,12 +309,52 @@ impl ZenGpuContext {
         Ok(pipelines)
     }
 
+    /// Builds every pipeline a window renderer draws with, so its first frame skips that work.
+    /// Slow (shader compiles), and safe to run on a worker thread while the window opens.
+    ///
+    /// ```no_run
+    /// use std::sync::Arc;
+    /// use aurea_render::ZenGpuContext;
+    ///
+    /// let context = Arc::new(ZenGpuContext::new()?);
+    /// // keep it until the window's renderer is made
+    /// let _prepared = context.prepare_window_pipelines()?;
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
+    pub fn prepare_window_pipelines(self: &Arc<Self>) -> AureaResult<PreparedPipelines> {
+        let shared = self.shared_pipelines(WINDOW_FORMAT)?;
+        shared
+            .pipelines
+            .lock()
+            .map_err(|_| AureaError::RenderingFailed)?
+            .ensure(
+                self.device(),
+                WINDOW_FORMAT,
+                &[
+                    DrawRef::Rect(0),
+                    DrawRef::Shape(0),
+                    DrawRef::Gradient(0),
+                    DrawRef::Image(0),
+                    DrawRef::Text(0),
+                ],
+            )
+            .map_err(gpu_err)?;
+        Ok(PreparedPipelines { _held: shared })
+    }
+
     /// The Vulkan device context, for frame graphs and engine-side Vulkan resources. Not built on
     /// macOS or iOS.
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     pub fn device_context(&self) -> DeviceContext {
         self.device.context()
     }
+}
+
+/// The pipelines a window renderer draws with, built ahead by
+/// [`ZenGpuContext::prepare_window_pipelines`]. A renderer made while this is held starts with
+/// them; dropping it lets them go once no renderer uses them.
+pub struct PreparedPipelines {
+    _held: Arc<SharedPipelines>,
 }
 
 pub(super) struct SharedPipelines {
@@ -341,7 +383,6 @@ impl Drop for SharedPipelines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::batch::DrawRef;
     use std::sync::atomic::Ordering;
     use zengpu::SamplerDesc;
     #[test]

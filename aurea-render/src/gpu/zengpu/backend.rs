@@ -9,7 +9,7 @@ mod record;
 mod renderer;
 mod target;
 
-pub use context::{GpuChoice, ZenGpuContext};
+pub use context::{GpuChoice, PreparedPipelines, ZenGpuContext};
 pub use image::ZenGpuImage;
 pub use renderer::ZenGpuRenderer;
 

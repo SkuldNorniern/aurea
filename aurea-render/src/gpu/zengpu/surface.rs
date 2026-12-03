@@ -3,6 +3,9 @@
 use zengpu::native::{NativeDevice, NativeSurface};
 use zengpu::{Format, GraphicsDevice, PresentMode, Result, SurfaceConfig, WindowHandles};
 
+/// The format a window surface asks for first.
+pub(crate) const WINDOW_FORMAT: Format = Format::Bgra8UnormSrgb;
+
 /// Create the painter's presentable surface. sRGB when the platform offers it, so blending runs in
 /// linear light; the surface reports what it got.
 pub fn create_surface(
@@ -14,7 +17,7 @@ pub fn create_surface(
     device.create_surface(
         window,
         SurfaceConfig {
-            format: Format::Bgra8UnormSrgb,
+            format: WINDOW_FORMAT,
             width: width.max(1),
             height: height.max(1),
             present_mode: PresentMode::Mailbox,
