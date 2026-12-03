@@ -250,18 +250,27 @@ impl Canvas {
 
     /// A canvas on the GPU, or the CPU when no GPU device opens or its surface cannot be made.
     /// Without the `zengpu` feature it is always the CPU.
+    ///
+    /// The device opens on a worker thread. The first frames draw on the CPU meanwhile, and the
+    /// GPU takes over once it is open, so the window shows as fast as a CPU canvas does.
     pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
-        // the device is checked here: a plain ZenGpu canvas opens it only on first draw
         #[cfg(feature = "zengpu")]
-        if let Ok(context) = backend::default_gpu_context(None)
-            && let Ok(canvas) = Self::with_gpu_context(width, height, context)
         {
+            let canvas = Self::new(width, height, RendererBackend::ZenGpu)?;
             let mut st = canvas.state.borrow_mut();
-            st.gpu_context_default = true;
             st.gpu_falls_back = true;
+            match backend::gpu_warmup() {
+                Some(warmup) => st.gpu_warmup = Some(warmup),
+                // the default device is open and in use already
+                None => {
+                    st.gpu_context = Some(backend::default_gpu_context(None)?);
+                    st.gpu_context_default = true;
+                }
+            }
             drop(st);
-            return Ok(canvas);
+            Ok(canvas)
         }
+        #[cfg(not(feature = "zengpu"))]
         Self::new(width, height, RendererBackend::Cpu)
     }
 

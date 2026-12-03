@@ -42,7 +42,13 @@ impl Driver<'_> {
 
     /// Whether the canvas has a renderer, making a GPU one once its view is attached.
     pub fn ensure_renderer(&self) -> AureaResult<bool> {
-        ensure_canvas_renderer(self.handle, self.state, self.renderer, self.backend)
+        ensure_canvas_renderer(
+            self.id,
+            self.handle,
+            self.state,
+            self.renderer,
+            self.backend,
+        )
     }
 
     /// Follows the platform's size and scale; false while the view has no area.

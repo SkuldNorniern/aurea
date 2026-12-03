@@ -17,9 +17,18 @@ use crate::platform::handles::native_handle_from_canvas_ptr;
 use crate::platform::zengpu::window_handles;
 use aurea_render::RendererBackend;
 #[cfg(feature = "zengpu")]
-use aurea_render::{CpuRasterizer, Renderer, Surface, SurfaceInfo, ZenGpuContext, ZenGpuRenderer};
+use aurea_render::{
+    CpuRasterizer, PreparedPipelines, Renderer, Surface, SurfaceInfo, ZenGpuContext, ZenGpuRenderer,
+};
 #[cfg(feature = "zengpu")]
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+#[cfg(feature = "zengpu")]
+use std::thread;
+
+#[cfg(feature = "zengpu")]
+use super::lifecycle::request_canvas_redraw;
+#[cfg(feature = "zengpu")]
+use super::state::CanvasId;
 #[cfg(feature = "zengpu")]
 use zengpu::WindowHandles;
 
@@ -28,6 +37,78 @@ use super::state::{CanvasState, RendererSlot};
 #[cfg(feature = "zengpu")]
 thread_local! {
     static DEFAULT_GPU_CONTEXT: RefCell<Weak<ZenGpuContext>> = const { RefCell::new(Weak::new()) };
+    static WARMUP: RefCell<Option<Arc<GpuWarmup>>> = const { RefCell::new(None) };
+}
+
+/// The default device opening on a worker thread, with its window pipelines, so GPU canvases
+/// draw on the CPU meanwhile instead of holding up the first frame.
+#[cfg(feature = "zengpu")]
+#[derive(Default)]
+pub(crate) struct GpuWarmup {
+    /// The device and its pipelines once open, `None` when no device opened.
+    ready: OnceLock<Option<(Arc<ZenGpuContext>, Option<PreparedPipelines>)>>,
+    /// Canvases to redraw once it is.
+    waiting: Mutex<Vec<CanvasId>>,
+}
+
+#[cfg(feature = "zengpu")]
+impl GpuWarmup {
+    fn open(&self) {
+        let opened = ZenGpuContext::new().ok().map(|context| {
+            let context = Arc::new(context);
+            let pipelines = context.prepare_window_pipelines().ok();
+            (context, pipelines)
+        });
+        let _ = self.ready.set(opened);
+        let waiting = mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
+        for id in waiting {
+            request_canvas_redraw(id);
+        }
+    }
+
+    /// The device once open, without waiting. `Some(None)` when none opened.
+    fn device(&self) -> Option<Option<Arc<ZenGpuContext>>> {
+        self.ready
+            .get()
+            .map(|opened| opened.as_ref().map(|(context, _)| Arc::clone(context)))
+    }
+
+    /// Redraws canvas `id` once the device is open.
+    fn redraw_when_open(&self, id: CanvasId) {
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(id);
+        // it may have opened before `id` was listed
+        if self.ready.get().is_some() {
+            request_canvas_redraw(id);
+        }
+    }
+}
+
+/// This UI thread's device warm-up: started on the first ask, or `None` once its device is in
+/// use.
+#[cfg(feature = "zengpu")]
+pub(super) fn gpu_warmup() -> Option<Arc<GpuWarmup>> {
+    if DEFAULT_GPU_CONTEXT.with(|slot| slot.borrow().strong_count() > 0) {
+        return None;
+    }
+    Some(WARMUP.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some(warmup) = &*slot {
+            return Arc::clone(warmup);
+        }
+        let warmup = Arc::new(GpuWarmup::default());
+        let worker = Arc::clone(&warmup);
+        let spawned = thread::Builder::new()
+            .name("aurea-gpu-open".into())
+            .spawn(move || worker.open());
+        if spawned.is_err() {
+            warmup.open();
+        }
+        *slot = Some(Arc::clone(&warmup));
+        warmup
+    }))
 }
 
 #[cfg(feature = "zengpu")]
@@ -37,6 +118,17 @@ pub(super) fn default_gpu_context(adapter: Option<[u8; 16]>) -> AureaResult<Arc<
             && !context.is_lost()
             && adapter.is_none_or(|uuid| context.adapter_uuid() == uuid)
         {
+            return Ok(context);
+        }
+        // a device still opening is the default one: wait for it rather than open another
+        let warming = WARMUP.with(|warm| warm.borrow().clone());
+        if adapter.is_none()
+            && let Some(warmup) = warming
+            && let Some((context, _)) = warmup.ready.wait()
+            && !context.is_lost()
+        {
+            let context = Arc::clone(context);
+            *slot.borrow_mut() = Arc::downgrade(&context);
             return Ok(context);
         }
         let context = Arc::new(match adapter {
@@ -50,16 +142,43 @@ pub(super) fn default_gpu_context(adapter: Option<[u8; 16]>) -> AureaResult<Arc<
 
 #[cfg(feature = "zengpu")]
 pub(super) fn ensure_canvas_renderer(
+    id: CanvasId,
     handle: *mut c_void,
     state: &RefCell<CanvasState>,
     renderer: &RendererSlot,
     backend: RendererBackend,
 ) -> AureaResult<bool> {
-    if renderer
+    let warming = state.borrow().gpu_warmup.clone();
+    let has_renderer = renderer
         .try_borrow()
         .map_err(|_| AureaError::RenderingFailed)?
-        .is_some()
-    {
+        .is_some();
+    if let Some(warmup) = warming {
+        match warmup.device() {
+            // the CPU draws until the device is open
+            None => {
+                if !has_renderer {
+                    warmup.redraw_when_open(id);
+                    *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
+                }
+                return Ok(true);
+            }
+            Some(opened) => {
+                let mut st = state.borrow_mut();
+                st.gpu_warmup = None;
+                let Some(context) = opened else {
+                    drop(st);
+                    if !has_renderer {
+                        *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
+                    }
+                    return Ok(true);
+                };
+                DEFAULT_GPU_CONTEXT.with(|slot| *slot.borrow_mut() = Arc::downgrade(&context));
+                st.gpu_context = Some(context);
+                st.gpu_context_default = true;
+            }
+        }
+    } else if has_renderer {
         return Ok(true);
     }
     if backend != RendererBackend::ZenGpu {
@@ -73,14 +192,21 @@ pub(super) fn ensure_canvas_renderer(
 
     match make_gpu_renderer(handle, state) {
         Ok(gpu) => {
-            if mem::take(&mut state.borrow_mut().on_cpu) {
+            let mut st = state.borrow_mut();
+            if mem::take(&mut st.on_cpu) {
                 unsafe { ng_platform_canvas_set_gpu_owned(handle, 1) };
+                st.redraw_all();
             }
+            drop(st);
             *renderer.borrow_mut() = Some(Box::new(gpu));
+            // the device is in use: the warm-up's pipelines may go
+            WARMUP.with(|slot| slot.borrow_mut().take());
         }
         Err(e) if state.borrow().gpu_falls_back => {
             log::warn!("gpu canvas, drawing on the cpu: {e}");
-            *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
+            if !has_renderer {
+                *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
+            }
         }
         Err(e) => return Err(e),
     }
@@ -149,6 +275,7 @@ fn make_gpu_renderer(
 
 #[cfg(not(feature = "zengpu"))]
 pub(super) fn ensure_canvas_renderer(
+    _id: super::state::CanvasId,
     _handle: *mut c_void,
     _state: &RefCell<CanvasState>,
     renderer: &RendererSlot,
