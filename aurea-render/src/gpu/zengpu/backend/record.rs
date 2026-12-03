@@ -7,6 +7,7 @@ use zengpu::RenderCommands;
 use zengpu::{Bindings, TargetHandle};
 
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_math::floor;
 use aurea_raster::geometry::rect::Rect;
 use zengpu::native::NativeCommandList;
 use zengpu::{
@@ -99,14 +100,15 @@ impl ZenGpuBackend {
 
     fn set_scissor(cmd: &mut NativeCommandList, viewport: (f32, f32), clip: Option<Rect>) {
         let (vw, vh) = viewport;
+        // Edges snap to the nearest pixel edge, halves up, as the CPU's clip box.
         let scissor = clip.map(|c| {
-            let x = c.x.clamp(0.0, vw);
-            let y = c.y.clamp(0.0, vh);
+            let x = floor(c.x + 0.5).clamp(0.0, vw);
+            let y = floor(c.y + 0.5).clamp(0.0, vh);
             HalRect {
                 x,
                 y,
-                width: (c.x + c.width).clamp(0.0, vw) - x,
-                height: (c.y + c.height).clamp(0.0, vh) - y,
+                width: (floor(c.x + c.width + 0.5).clamp(0.0, vw) - x).max(0.0),
+                height: (floor(c.y + c.height + 0.5).clamp(0.0, vh) - y).max(0.0),
             }
         });
         cmd.set_viewport_scissor(ViewportScissor {

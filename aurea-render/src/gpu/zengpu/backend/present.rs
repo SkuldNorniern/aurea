@@ -327,6 +327,7 @@ mod tests {
     use crate::renderer::FrameOutcome;
     use crate::renderer::{DrawingContext, Renderer};
     use crate::surface::{Surface as RenderSurface, SurfaceInfo};
+    use crate::types::Image;
     use aurea_raster::geometry::path::Path;
     use aurea_raster::geometry::path::PathCommand;
     use aurea_raster::geometry::point::Point;
@@ -380,14 +381,38 @@ mod tests {
         assert!(middle < 160, "no shadow under the middle: {middle}");
     }
 
+    /// The largest channel difference between `draw` on the GPU and on the CPU, or `None`
+    /// without a GPU.
+    fn worst_against_cpu(w: u32, h: u32, draw: fn(&mut dyn DrawingContext)) -> Option<u32> {
+        let context = ZenGpuContext::new().ok()?;
+        let mut cpu = CpuRasterizer::new(w, h);
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
+            .unwrap();
+        draw(&mut *cpu.begin_frame().unwrap());
+        cpu.end_frame().unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
+        draw(&mut *gpu.begin_frame().unwrap());
+        assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+        let (want, got) = (
+            cpu.frame_output().expect("cpu"),
+            gpu.frame_output().expect("gpu"),
+        );
+        let channel = |a: u32, b: u32, k: u32| ((a >> k) & 0xFF).abs_diff((b >> k) & 0xFF);
+        got.words()
+            .iter()
+            .zip(want.words())
+            .map(|(&g, &c)| {
+                channel(g, c, 0)
+                    .max(channel(g, c, 8))
+                    .max(channel(g, c, 16))
+            })
+            .max()
+    }
+
     #[test]
     fn square_corners_cover_what_the_cpu_covers() {
-        let Ok(context) = ZenGpuContext::new() else {
-            return;
-        };
-        let (w, h) = (40, 32);
         // corners off the pixel grid, where distance to the corner is not the area covered
-        let draw = |ctx: &mut dyn DrawingContext| {
+        let Some(worst) = worst_against_cpu(40, 32, |ctx| {
             ctx.clear(Color::rgb(255, 255, 255)).unwrap();
             ctx.draw_rect(
                 Rect::new(2.5, 2.25, 12.0, 10.0),
@@ -400,28 +425,42 @@ mod tests {
                 .stroke_width(1.0);
             ctx.draw_rect(Rect::new(20.0, 4.0, 14.0, 20.0), &line)
                 .unwrap();
+        }) else {
+            return;
         };
-        let mut cpu = CpuRasterizer::new(w, h);
-        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
-            .unwrap();
-        draw(&mut *cpu.begin_frame().unwrap());
-        cpu.end_frame().unwrap();
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
-        draw(&mut *gpu.begin_frame().unwrap());
-        assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
-
-        let (want, got) = (
-            cpu.frame_output().expect("cpu"),
-            gpu.frame_output().expect("gpu"),
-        );
-        let worst = got
-            .words()
-            .iter()
-            .zip(want.words())
-            .map(|(&g, &c)| (g & 0xFF).abs_diff(c & 0xFF))
-            .max()
-            .unwrap_or(0);
         assert!(worst <= 2, "gpu and cpu corners differ by {worst}");
+    }
+
+    #[test]
+    fn images_and_half_pixel_clips_match_the_cpu() {
+        // translucent texels next to opaque ones filter premultiplied, a region's edge texels
+        // don't bleed in its neighbours, and a clip on a half pixel snaps the same way
+        let Some(worst) = worst_against_cpu(64, 48, |ctx| {
+            ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+            let mut texels = Vec::new();
+            for i in 0..16u8 {
+                let alpha = if i % 2 == 0 { 255 } else { 40 };
+                texels.extend_from_slice(&[230, 30 * (i % 4), 200, alpha]);
+            }
+            let image = Image::new(4, 4, texels);
+            ctx.draw_image_region(
+                &image,
+                Rect::new(1.0, 1.0, 2.0, 2.0),
+                Rect::new(2.0, 2.0, 28.0, 28.0),
+            )
+            .unwrap();
+            ctx.save().unwrap();
+            ctx.clip_rect(Rect::new(36.5, 4.5, 20.0, 30.0)).unwrap();
+            ctx.draw_rect(
+                Rect::new(32.0, 0.0, 32.0, 48.0),
+                &Paint::new().color(Color::rgb(255, 255, 255)),
+            )
+            .unwrap();
+            ctx.restore().unwrap();
+        }) else {
+            return;
+        };
+        assert!(worst <= 3, "gpu and cpu differ by {worst}");
     }
 
     #[test]
