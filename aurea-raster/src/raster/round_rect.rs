@@ -114,15 +114,47 @@ pub fn shadow(
         return;
     }
     let reach = blur * 3.0;
+    let edge = Gaussian::new(blur, reach);
     for y in rows(&shape, reach, px.clip) {
         let Some(outer) = shape.outer_half(shape.row_q(y as f32 + 0.5), reach) else {
             continue;
         };
         let span = columns(&shape, outer, px.clip, false);
         let solid = deep_run(&shape, y, reach, px.clip, true);
-        row(&shape, y, span, solid, &mut px, |d| {
-            shadow_coverage(d, blur)
-        });
+        row(&shape, y, span, solid, &mut px, |d| edge.at(d));
+    }
+}
+
+/// Samples in [`Gaussian`]: linear reads between them stay within 1e-4 of [`shadow_coverage`].
+const EDGE_SAMPLES: usize = 256;
+
+/// [`shadow_coverage`] for one blur, sampled across its reach, so a pixel costs a lerp instead
+/// of an `exp`.
+struct Gaussian {
+    from: f32,
+    per: f32,
+    samples: [f32; EDGE_SAMPLES + 1],
+}
+
+impl Gaussian {
+    fn new(blur: f32, reach: f32) -> Self {
+        let step = 2.0 * reach / EDGE_SAMPLES as f32;
+        let mut samples = [0.0; EDGE_SAMPLES + 1];
+        for (i, v) in samples.iter_mut().enumerate() {
+            *v = shadow_coverage(i as f32 * step - reach, blur);
+        }
+        Self {
+            from: -reach,
+            per: 1.0 / step,
+            samples,
+        }
+    }
+
+    fn at(&self, d: f32) -> f32 {
+        let t = ((d - self.from) * self.per).clamp(0.0, EDGE_SAMPLES as f32);
+        let i = usize::try_from(f32_to_u32_clamped(t)).map_or(0, |i| i.min(EDGE_SAMPLES - 1));
+        let f = t - i as f32;
+        self.samples[i] + (self.samples[i + 1] - self.samples[i]) * f
     }
 }
 
