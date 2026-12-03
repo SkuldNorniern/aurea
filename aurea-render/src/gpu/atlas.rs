@@ -4,6 +4,7 @@
 use crate::collections::HashMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 
 use aurea_foundation::AureaResult;
 
@@ -67,6 +68,8 @@ struct Page {
     used: u64,
     /// Masks placed on it that are still held.
     live: usize,
+    /// Texels those masks take, gutters included.
+    live_area: u64,
 }
 
 impl Page {
@@ -78,7 +81,13 @@ impl Page {
             top: 0,
             used: 0,
             live: 0,
+            live_area: 0,
         }
+    }
+
+    /// Whether masks that went left more than half of what its shelves hold unused.
+    fn fragmented(&self) -> bool {
+        self.top >= PAGE / 2 && self.live_area * 2 < u64::from(self.top) * u64::from(PAGE)
     }
 
     /// Room for `width` by `height`, on the snuggest shelf that fits or a new one.
@@ -113,6 +122,7 @@ impl Page {
         self.shelves.clear();
         self.top = 0;
         self.live = 0;
+        self.live_area = 0;
     }
 }
 
@@ -162,6 +172,7 @@ impl MaskAtlas {
         let page = &mut self.pages[index];
         page.used = frame;
         page.live += 1;
+        page.live_area += area(width, height);
         let slot = page.slot;
         self.entries.insert(
             key,
@@ -191,11 +202,59 @@ impl MaskAtlas {
             }
             let page = &mut pages[e.page];
             page.live -= 1;
+            page.live_area -= area(e.size.0, e.size.1);
             if page.live == 0 {
                 page.reset();
             }
             false
         });
+        // masks that change every frame leave holes in a page held by ones that stay; packing
+        // what is left keeps such a page from spilling into new ones
+        for index in 0..self.pages.len() {
+            if self.pages[index].fragmented() {
+                self.repack(index);
+            }
+        }
+    }
+
+    /// Lays the live masks of page `index` out again from its top, and writes them there.
+    fn repack(&mut self, index: usize) {
+        let mut moving: Vec<(Key, Pending)> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| e.page == index)
+            .map(|(key, e)| {
+                let mask = Pending {
+                    page: index,
+                    at: e.at,
+                    size: e.size,
+                    data: Arc::clone(&e.keepalive),
+                };
+                (*key, mask)
+            })
+            .collect();
+        moving.sort_unstable_by_key(|(_, m)| Reverse(m.size.1));
+        self.pending.retain(|p| p.page != index);
+        let page = &mut self.pages[index];
+        page.reset();
+        for (key, mut mask) in moving {
+            let (w, h) = mask.size;
+            match page.allocate(w, h) {
+                Some(at) => {
+                    page.live += 1;
+                    page.live_area += area(w, h);
+                    if let Some(entry) = self.entries.get_mut(&key) {
+                        entry.at = at;
+                    }
+                    mask.at = at;
+                    self.pending.push(mask);
+                }
+                // placed again on whatever page has room when next drawn
+                None => {
+                    self.entries.remove(&key);
+                }
+            }
+        }
     }
 
     /// Writes this frame's new masks into their pages, one backend call a page.
@@ -293,6 +352,11 @@ impl MaskAtlas {
         page.reset();
         Ok(page.allocate(width, height).map(|at| (index, at)))
     }
+}
+
+/// Texels a `width` by `height` mask takes on a page, gutters included.
+fn area(width: u32, height: u32) -> u64 {
+    u64::from(width + GUTTER) * u64::from(height + GUTTER)
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -439,6 +503,29 @@ mod tests {
             .unwrap();
         assert_eq!(placed.uv[..2], [0.0, 0.0], "from the top again");
         assert_eq!(backend.made, 1, "same page");
+    }
+
+    #[test]
+    fn a_label_changing_every_frame_beside_steady_ones_keeps_to_one_page() {
+        let (mut atlas, mut backend) = (MaskAtlas::default(), Pages::default());
+        let steady: Vec<_> = (0..20).map(|_| mask(60, 14)).collect();
+        for frame in 1..2000u64 {
+            atlas.prune();
+            for m in &steady {
+                atlas
+                    .place(m, (60, 14), false, &mut backend, frame)
+                    .unwrap()
+                    .unwrap();
+            }
+            // a new mask each frame, dropped by the next
+            let label = mask(70, 14);
+            atlas
+                .place(&label, (70, 14), false, &mut backend, frame)
+                .unwrap()
+                .unwrap();
+            atlas.flush(&mut backend).unwrap();
+        }
+        assert_eq!(backend.made, 1);
     }
 
     #[test]
