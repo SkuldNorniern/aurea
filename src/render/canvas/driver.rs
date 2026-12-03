@@ -100,6 +100,11 @@ impl Driver<'_> {
             FrameOutcome::Presented => self.publish(drawn),
             outcome => self.follow(outcome),
         }
+        // the first frame is up: the GPU device may start opening
+        #[cfg(feature = "zengpu")]
+        if let Some(warmup) = self.state.borrow().gpu_warmup.clone() {
+            warmup.start();
+        }
         Ok(())
     }
 

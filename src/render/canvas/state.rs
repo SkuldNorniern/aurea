@@ -10,7 +10,7 @@ use std::sync::Arc;
 use aurea_render::ZenGpuContext;
 
 #[cfg(feature = "zengpu")]
-use super::backend::GpuWarmup;
+use super::backend::{GpuBuild, GpuWarmup};
 use aurea_render::{Color, GpuCacheLimits, Rect, Renderer};
 use aurea_runtime::DamageRegion;
 
@@ -61,6 +61,9 @@ pub(crate) struct CanvasState {
     /// waits for, drawing on the CPU until it opens.
     #[cfg(feature = "zengpu")]
     pub gpu_warmup: Option<Arc<GpuWarmup>>,
+    /// The window renderer being made off the UI thread while the CPU draws.
+    #[cfg(feature = "zengpu")]
+    pub gpu_build: Option<GpuBuild>,
 }
 
 impl CanvasState {
@@ -91,6 +94,8 @@ impl CanvasState {
             on_cpu: false,
             #[cfg(feature = "zengpu")]
             gpu_warmup: None,
+            #[cfg(feature = "zengpu")]
+            gpu_build: None,
         }
     }
 

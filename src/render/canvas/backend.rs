@@ -49,10 +49,25 @@ pub(crate) struct GpuWarmup {
     ready: OnceLock<Option<(Arc<ZenGpuContext>, Option<PreparedPipelines>)>>,
     /// Canvases to redraw once it is.
     waiting: Mutex<Vec<CanvasId>>,
+    started: OnceLock<()>,
 }
 
 #[cfg(feature = "zengpu")]
 impl GpuWarmup {
+    /// Starts opening the device on a worker, once. Waits for the first frame: opening loads the
+    /// driver's libraries, which would hold up the UI thread loading its own.
+    pub(super) fn start(self: &Arc<Self>) {
+        self.started.get_or_init(|| {
+            let worker = Arc::clone(self);
+            let spawned = thread::Builder::new()
+                .name("aurea-gpu-open".into())
+                .spawn(move || worker.open());
+            if spawned.is_err() {
+                self.open();
+            }
+        });
+    }
+
     fn open(&self) {
         let opened = ZenGpuContext::new().ok().map(|context| {
             let context = Arc::new(context);
@@ -86,8 +101,8 @@ impl GpuWarmup {
     }
 }
 
-/// This UI thread's device warm-up: started on the first ask, or `None` once its device is in
-/// use.
+/// This UI thread's device warm-up, made on the first ask and started by the first frame, or
+/// `None` once its device is in use.
 #[cfg(feature = "zengpu")]
 pub(super) fn gpu_warmup() -> Option<Arc<GpuWarmup>> {
     if DEFAULT_GPU_CONTEXT.with(|slot| slot.borrow().strong_count() > 0) {
@@ -99,13 +114,6 @@ pub(super) fn gpu_warmup() -> Option<Arc<GpuWarmup>> {
             return Arc::clone(warmup);
         }
         let warmup = Arc::new(GpuWarmup::default());
-        let worker = Arc::clone(&warmup);
-        let spawned = thread::Builder::new()
-            .name("aurea-gpu-open".into())
-            .spawn(move || worker.open());
-        if spawned.is_err() {
-            warmup.open();
-        }
         *slot = Some(Arc::clone(&warmup));
         warmup
     }))
@@ -124,7 +132,10 @@ pub(super) fn default_gpu_context(adapter: Option<[u8; 16]>) -> AureaResult<Arc<
         let warming = WARMUP.with(|warm| warm.borrow().clone());
         if adapter.is_none()
             && let Some(warmup) = warming
-            && let Some((context, _)) = warmup.ready.wait()
+            && let Some((context, _)) = {
+                warmup.start();
+                warmup.ready.wait()
+            }
             && !context.is_lost()
         {
             let context = Arc::clone(context);
@@ -148,11 +159,20 @@ pub(super) fn ensure_canvas_renderer(
     renderer: &RendererSlot,
     backend: RendererBackend,
 ) -> AureaResult<bool> {
-    let warming = state.borrow().gpu_warmup.clone();
     let has_renderer = renderer
         .try_borrow()
         .map_err(|_| AureaError::RenderingFailed)?
         .is_some();
+    // a renderer made off this thread takes over once it is done
+    let building = state.borrow().gpu_build.clone();
+    if let Some(build) = building {
+        let Some(made) = build.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+            return Ok(true);
+        };
+        state.borrow_mut().gpu_build = None;
+        return take_over(handle, state, renderer, has_renderer, made);
+    }
+    let warming = state.borrow().gpu_warmup.clone();
     if let Some(warmup) = warming {
         match warmup.device() {
             // the CPU draws until the device is open
@@ -190,8 +210,46 @@ pub(super) fn ensure_canvas_renderer(
         return Ok(false);
     }
 
-    match make_gpu_renderer(handle, state) {
-        Ok(gpu) => {
+    // While the CPU draws, the slow surface and swap chain are made on a worker. Not on Apple
+    // systems, where the Metal layer belongs to the main thread.
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    if has_renderer {
+        let parts = gpu_parts(handle, state)?;
+        let build = GpuBuild::default();
+        let worker = Arc::clone(&build);
+        let spawned = thread::Builder::new()
+            .name("aurea-gpu-surface".into())
+            .spawn(move || {
+                let made = parts.make();
+                *worker.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
+                request_canvas_redraw(id);
+            });
+        if spawned.is_ok() {
+            state.borrow_mut().gpu_build = Some(build);
+            return Ok(true);
+        }
+    }
+    let made = make_gpu_renderer(handle, state);
+    take_over(handle, state, renderer, has_renderer, made)
+}
+
+/// A window renderer being made on a worker, there once it is done.
+#[cfg(feature = "zengpu")]
+pub(crate) type GpuBuild = Arc<Mutex<Option<AureaResult<ZenGpuRenderer>>>>;
+
+/// Puts a newly made GPU renderer in place of the CPU one, or keeps drawing on the CPU when it
+/// could not be made and the canvas falls back.
+#[cfg(feature = "zengpu")]
+fn take_over(
+    handle: *mut c_void,
+    state: &RefCell<CanvasState>,
+    renderer: &RendererSlot,
+    has_renderer: bool,
+    made: AureaResult<ZenGpuRenderer>,
+) -> AureaResult<bool> {
+    match made {
+        Ok(mut gpu) => {
+            tune(&mut gpu, state)?;
             let mut st = state.borrow_mut();
             if mem::take(&mut st.on_cpu) {
                 unsafe { ng_platform_canvas_set_gpu_owned(handle, 1) };
@@ -242,35 +300,65 @@ fn make_gpu_renderer(
     handle: *mut c_void,
     state: &RefCell<CanvasState>,
 ) -> AureaResult<ZenGpuRenderer> {
+    gpu_parts(handle, state)?.make()
+}
+
+/// What a window renderer for the canvas is made from.
+#[cfg(feature = "zengpu")]
+struct GpuParts {
+    handles: WindowHandles,
+    context: Arc<ZenGpuContext>,
+    /// Logical width, height and scale.
+    size: (u32, u32, f32),
+}
+
+#[cfg(feature = "zengpu")]
+impl GpuParts {
+    fn make(self) -> AureaResult<ZenGpuRenderer> {
+        let (width, height, scale) = self.size;
+        ZenGpuRenderer::with_context(&self.handles, self.context, width, height, scale)
+    }
+}
+
+/// The canvas's [`GpuParts`]. Settles its device.
+#[cfg(feature = "zengpu")]
+fn gpu_parts(handle: *mut c_void, state: &RefCell<CanvasState>) -> AureaResult<GpuParts> {
     let handles = zengpu_canvas_handles(handle)?;
-    let (width, height, scale_factor, context) = {
-        let st = state.borrow();
-        (
-            st.width.max(1),
-            st.height.max(1),
-            st.scale_factor.max(1.0),
-            st.gpu_context.clone(),
-        )
-    };
-    let default_context = context.is_none();
-    let context = match context {
+    let given = state.borrow().gpu_context.clone();
+    let context = match given {
         Some(context) => context,
-        None => default_gpu_context(None)?,
+        None => {
+            let context = default_gpu_context(None)?;
+            let mut st = state.borrow_mut();
+            st.gpu_context = Some(Arc::clone(&context));
+            st.gpu_context_default = true;
+            context
+        }
     };
-    let mut gpu =
-        ZenGpuRenderer::with_context(&handles, Arc::clone(&context), width, height, scale_factor)?;
-    if let Some(limits) = state.borrow().gpu_cache_limits {
+    let st = state.borrow();
+    let size = (st.width.max(1), st.height.max(1), st.scale_factor.max(1.0));
+    Ok(GpuParts {
+        handles,
+        context,
+        size,
+    })
+}
+
+/// Gives a new GPU renderer the canvas's settings and its size now, which may have changed while
+/// it was made.
+#[cfg(feature = "zengpu")]
+fn tune(gpu: &mut ZenGpuRenderer, state: &RefCell<CanvasState>) -> AureaResult<()> {
+    let st = state.borrow();
+    if let Some(limits) = st.gpu_cache_limits {
         gpu.set_gpu_cache_limits(limits);
     }
-    gpu.set_gpu_timing_enabled(state.borrow().gpu_timing_enabled);
-    {
-        let mut st = state.borrow_mut();
-        st.gpu_context = Some(context);
-        if default_context {
-            st.gpu_context_default = true;
-        }
-    }
-    Ok(gpu)
+    gpu.set_gpu_timing_enabled(st.gpu_timing_enabled);
+    gpu.configure(SurfaceInfo {
+        width: st.width.max(1),
+        height: st.height.max(1),
+        scale_factor: st.scale_factor.max(1.0),
+        pixels: st.pixels,
+    })
 }
 
 #[cfg(not(feature = "zengpu"))]
