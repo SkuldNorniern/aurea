@@ -115,13 +115,70 @@ pub fn shadow(
     }
     let reach = blur * 3.0;
     let edge = Gaussian::new(blur, reach);
+    // Rows clear of the corners reach the edge only along x, so their coverage is one row's,
+    // worked out once.
+    let mut sides: Option<Sides> = None;
     for y in rows(&shape, reach, px.clip) {
-        let Some(outer) = shape.outer_half(shape.row_q(y as f32 + 0.5), reach) else {
+        let cy = y as f32 + 0.5;
+        let qy = shape.row_q(cy);
+        let Some(outer) = shape.outer_half(qy, reach) else {
             continue;
         };
         let span = columns(&shape, outer, px.clip, false);
         let solid = deep_run(&shape, y, reach, px.clip, true);
+        if qy <= (shape.r - reach).min(0.0) {
+            let sides = sides.get_or_insert_with(|| Sides::new(&shape, span, solid, cy, &edge));
+            if sides.fits {
+                sides.put(y, &mut px);
+                continue;
+            }
+        }
         row(&shape, y, span, solid, &mut px, |d| edge.at(d));
+    }
+}
+
+/// Widest edge band [`Sides`] keeps; wider shadows work each pixel out.
+const SIDE: usize = 256;
+
+/// The coverage of a shadow's left and right edge bands on rows clear of its corners, where it
+/// depends on the column alone. The solid run lies between them.
+struct Sides {
+    left: (i32, i32),
+    right: (i32, i32),
+    cover: [[f32; SIDE]; 2],
+    fits: bool,
+}
+
+impl Sides {
+    fn new(shape: &Shape, (lo, hi): (i32, i32), solid: Run, cy: f32, edge: &Gaussian) -> Self {
+        let s0 = solid.from.clamp(lo, hi);
+        let s1 = solid.to.clamp(lo, hi).max(s0);
+        let (left, right) = ((lo, s0), (s1, hi));
+        let width = |(a, b): (i32, i32)| usize::try_from(b - a).unwrap_or(usize::MAX);
+        let fits = width(left) <= SIDE && width(right) <= SIDE;
+        let mut cover = [[0.0; SIDE]; 2];
+        if fits {
+            for (side, (a, b)) in cover.iter_mut().zip([left, right]) {
+                for (c, x) in side.iter_mut().zip(a..b) {
+                    *c = edge.at(shape.distance(x as f32 + 0.5, cy));
+                }
+            }
+        }
+        Self {
+            left,
+            right,
+            cover,
+            fits,
+        }
+    }
+
+    fn put(&self, y: u32, px: &mut Pixels<'_, '_>) {
+        for (side, (a, b)) in self.cover.iter().zip([self.left, self.right]) {
+            for (&c, x) in side.iter().zip(a..b) {
+                px.put(x, y, c);
+            }
+        }
+        px.span_at(y, self.left.1, self.right.0, 1.0);
     }
 }
 
