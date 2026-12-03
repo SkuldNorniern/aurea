@@ -276,7 +276,6 @@ impl ZenGpuBackend {
         for clip in [
             Some(Rect::new(x0, y0, x1 - x0, y1 - y0)),
             plan.clips.get(start).copied().flatten(),
-            plan.damage,
         ]
         .into_iter()
         .flatten()

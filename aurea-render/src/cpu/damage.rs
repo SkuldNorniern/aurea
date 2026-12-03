@@ -22,10 +22,15 @@ pub(crate) enum FrameDamage {
     Region(Rect),
 }
 
-/// What changed since the last frame. Items the two lists share at the start and the end are
-/// matched by cache key, so drawing a different number of items in the middle (a tile pyramid
-/// changing level) damages only the middle, not everything after it.
-pub(crate) fn diff(new_items: &[DisplayItem], old_items: &[(CacheKey, Rect)]) -> FrameDamage {
+/// Feeds `add` the bounds of every item that changed since `old_items`, new and old. Items the
+/// two lists share at the start and the end are matched by cache key, so drawing a different
+/// number of items in the middle (a tile pyramid changing level) damages only the middle, not
+/// everything after it. False when a changed item has no known bounds: all of it may differ.
+fn each_change(
+    new_items: &[DisplayItem],
+    old_items: &[(CacheKey, Rect)],
+    mut add: impl FnMut(Rect),
+) -> bool {
     let same = |n: &DisplayItem, o: &(CacheKey, Rect)| n.cache_key == o.0;
     let prefix = new_items
         .iter()
@@ -40,36 +45,80 @@ pub(crate) fn diff(new_items: &[DisplayItem], old_items: &[(CacheKey, Rect)]) ->
         .count();
     let new_mid = &new_items[prefix..new_items.len() - suffix];
     let old_mid = &old_items[prefix..old_items.len() - suffix];
-
-    let mut acc: Option<Rect> = None;
-    let mut add = |r: Rect| -> bool {
-        if !is_known_bounds(r) {
-            return false;
+    let mut known = |r: Rect| {
+        let ok = is_known_bounds(r);
+        if ok {
+            add(r);
         }
-        acc = Some(acc.map_or(r, |a| union_rect(a, r)));
-        true
+        ok
     };
     if new_mid.len() == old_mid.len() {
-        for (n, o) in new_mid.iter().zip(old_mid) {
-            if !(same(n, o) || (add(n.bounds) && add(o.1))) {
-                return FrameDamage::Full;
-            }
-        }
+        new_mid
+            .iter()
+            .zip(old_mid)
+            .all(|(n, o)| same(n, o) || (known(n.bounds) && known(o.1)))
     } else {
-        let bounds = new_mid
+        new_mid
             .iter()
             .map(|n| n.bounds)
-            .chain(old_mid.iter().map(|o| o.1));
-        for r in bounds {
-            if !add(r) {
-                return FrameDamage::Full;
-            }
-        }
+            .chain(old_mid.iter().map(|o| o.1))
+            .all(&mut known)
     }
+}
 
+/// What changed since the last frame, as one region.
+pub(crate) fn diff(new_items: &[DisplayItem], old_items: &[(CacheKey, Rect)]) -> FrameDamage {
+    let mut acc: Option<Rect> = None;
+    if !each_change(new_items, old_items, |r| {
+        acc = Some(acc.map_or(r, |a| union_rect(a, r)));
+    }) {
+        return FrameDamage::Full;
+    }
     match acc {
         Some(r) => FrameDamage::Region(r),
         None => FrameDamage::Unchanged,
+    }
+}
+
+/// What changed since the last frame, as at most `most` regions: empty when nothing did, `None`
+/// when all of it may have. Apart changes, a moved highlight and a counter, stay apart.
+pub(crate) fn changed_rects(
+    new_items: &[DisplayItem],
+    old_items: &[(CacheKey, Rect)],
+    most: usize,
+) -> Option<Vec<Rect>> {
+    let mut rects = Vec::new();
+    if !each_change(new_items, old_items, |r| rects.push(r)) {
+        return None;
+    }
+    merge_rects(&mut rects, most);
+    Some(rects)
+}
+
+/// Joins `rects` down to `most`, each time the pair whose union adds the least area. Past 64,
+/// all of them, which pairing would take too long over.
+pub(crate) fn merge_rects(rects: &mut Vec<Rect>, most: usize) {
+    let area = |r: Rect| r.width * r.height;
+    if rects.len() > 64 {
+        let all = rects.iter().copied().reduce(union_rect);
+        rects.clear();
+        rects.extend(all);
+        return;
+    }
+    while rects.len() > most.max(1) {
+        let mut best = (0, 1, f32::INFINITY);
+        for i in 0..rects.len() {
+            for j in i + 1..rects.len() {
+                let cost = area(union_rect(rects[i], rects[j])) - area(rects[i]) - area(rects[j]);
+                if cost < best.2 {
+                    best = (i, j, cost);
+                }
+            }
+        }
+        let (i, j, _) = best;
+        let joined = union_rect(rects[i], rects[j]);
+        rects.swap_remove(j);
+        rects[i] = joined;
     }
 }
 
@@ -242,4 +291,44 @@ pub(super) fn intersect_rect(a: Rect, b: Rect) -> Option<Rect> {
         return None;
     }
     Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_rects;
+    use aurea_raster::geometry::rect::Rect;
+
+    fn covers(outer: Rect, inner: Rect) -> bool {
+        outer.x <= inner.x
+            && outer.y <= inner.y
+            && outer.x + outer.width >= inner.x + inner.width
+            && outer.y + outer.height >= inner.y + inner.height
+    }
+
+    #[test]
+    fn merged_regions_are_few_and_cover_every_change() {
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            ((seed >> 8) % 1000) as f32
+        };
+        for count in [1usize, 2, 5, 9, 30, 80] {
+            let rects: Vec<Rect> = (0..count)
+                .map(|_| Rect::new(next(), next(), next() / 10.0 + 1.0, next() / 10.0 + 1.0))
+                .collect();
+            let mut merged = rects.clone();
+            merge_rects(&mut merged, 4);
+            assert!(merged.len() <= 4);
+            for r in &rects {
+                assert!(merged.iter().any(|m| covers(*m, *r)), "{r:?} left out");
+            }
+        }
+        // two far apart stay two
+        let mut apart = vec![
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Rect::new(500.0, 500.0, 10.0, 10.0),
+        ];
+        merge_rects(&mut apart, 4);
+        assert_eq!(apart.len(), 2);
+    }
 }

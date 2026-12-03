@@ -84,9 +84,9 @@ pub struct FramePlan {
     pub viewport_width: u32,
     /// Physical height of the target, for viewport setup.
     pub viewport_height: u32,
-    /// The region this frame redraws over the last one, which the target kept; the whole frame
-    /// when `None`.
-    pub damage: Option<Rect>,
+    /// The regions this frame redraws over the last one, which the target kept; the whole frame
+    /// when empty.
+    pub damage: Vec<Rect>,
     /// Whether the target should keep this frame for the next to redraw only a region of.
     pub keep: bool,
 }
@@ -108,6 +108,6 @@ impl FramePlan {
         self.clips.clear();
         self.path_clips.clear();
         self.clear = None;
-        self.damage = None;
+        self.damage.clear();
     }
 }

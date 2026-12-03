@@ -13,7 +13,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use crate::capabilities::{Fallback, GpuFeatures};
 use crate::clock::Instant;
 use crate::cpu::CpuRasterizer;
-use crate::cpu::damage::{FrameDamage, diff, union_rect};
+use crate::cpu::damage::{changed_rects, merge_rects, union_rect};
 use crate::frame::FrameOutput;
 use crate::gpu::batch::RenderBatches;
 use crate::memory::smaller_buffer;
@@ -88,12 +88,15 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     timer: FrameTimer,
     /// Damage the platform asked for, in physical pixels, joined to the next frame's.
     pending_damage: Option<Rect>,
-    /// The region the frame being presented redraws, or `None` for all of it.
-    region: Option<Rect>,
+    /// The regions the frame being presented redraws, or none for all of it.
+    region: Vec<Rect>,
     /// Frames left that keep their target for partial redraws; refilled by each frame with
     /// little damage, so a run of whole redraws (a scroll) lets the kept frame go.
     keep_for: u32,
 }
+
+/// Separate regions a partial frame redraws at most.
+const DAMAGE_RECTS: usize = 4;
 
 /// Frames a target is kept after the last one with little damage.
 const KEEP_FRAMES: u32 = 120;
@@ -234,7 +237,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             presented: PresentedFrame::default(),
             timer: FrameTimer::default(),
             pending_damage: None,
-            region: None,
+            region: Vec::new(),
             keep_for: 0,
             logical_width: width,
             logical_height: height,
@@ -432,35 +435,36 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.layers.lists.truncate(runs);
     }
 
-    /// The region of the last frame this one changes, when the backend kept that frame and the
-    /// rest can stay: little damage, an opaque clear, nothing read back from the frame. `None`
+    /// The regions of the last frame this one changes, when the backend kept that frame and the
+    /// rest can stay: little damage, an opaque clear, nothing read back from the frame. Empty
     /// redraws all of it.
-    fn redraw_region(&mut self) -> Option<Rect> {
+    fn redraw_region(&mut self) -> Vec<Rect> {
         let target = self.target_now();
         let items = self.display_list.items();
-        let changed = match (
-            self.presented.target == Some(target),
-            diff(items, &self.presented.items),
-        ) {
-            (true, FrameDamage::Region(r)) => Some(r),
-            (true, FrameDamage::Unchanged) => self.pending_damage,
-            _ => None,
-        };
         let pending = self.pending_damage.take();
+        let changed = (self.presented.target == Some(target))
+            .then(|| changed_rects(items, &self.presented.items, DAMAGE_RECTS))
+            .flatten()
+            .map(|mut rects| {
+                rects.extend(pending);
+                merge_rects(&mut rects, DAMAGE_RECTS);
+                rects
+            })
+            .filter(|rects| !rects.is_empty());
         let (w, h) = target.physical;
         let (wf, hf) = (w as f32, h as f32);
         // a pixel more around, for antialiased edges, out to whole pixels
+        let grow = |r: Rect| {
+            let (x0, y0) = (floor(r.x - 1.0).max(0.0), floor(r.y - 1.0).max(0.0));
+            let (x1, y1) = (
+                ceil(r.x + r.width + 1.0).min(wf),
+                ceil(r.y + r.height + 1.0).min(hf),
+            );
+            Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+        };
         let small = changed
-            .map(|r| pending.map_or(r, |p| union_rect(p, r)))
-            .map(|r| {
-                let (x0, y0) = (floor(r.x - 1.0).max(0.0), floor(r.y - 1.0).max(0.0));
-                let (x1, y1) = (
-                    ceil(r.x + r.width + 1.0).min(wf),
-                    ceil(r.y + r.height + 1.0).min(hf),
-                );
-                Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
-            })
-            .filter(|r| r.width * r.height * 2.0 <= wf * hf);
+            .map(|rects| rects.into_iter().map(grow).collect::<Vec<_>>())
+            .filter(|rects| rects.iter().map(|r| r.width * r.height).sum::<f32>() * 2.0 <= wf * hf);
         self.keep_for = match small {
             Some(_) => KEEP_FRAMES,
             None => self.keep_for.saturating_sub(1),
@@ -475,7 +479,9 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
                 || matches!(item.command, DrawCommand::Backdrop(..))
                 || item.blend_mode != BlendMode::Normal
         });
-        small.filter(|_| opaque_clear && !reads_frame && self.backend.kept_frame(w, h))
+        small
+            .filter(|_| opaque_clear && !reads_frame && self.backend.kept_frame(w, h))
+            .unwrap_or_default()
     }
 
     fn present_batches(&mut self) -> AureaResult<FrameOutcome> {
@@ -492,7 +498,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             fc,
             &mut self.frame_plan,
         );
-        self.frame_plan.damage = self.region;
+        self.frame_plan.damage.clone_from(&self.region);
         self.frame_plan.keep = self.keep_for > 0;
         self.timer.stop(started, Stage::Resolve);
         let presented = match resolved {
@@ -620,7 +626,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         self.frame_counter += 1;
         self.region = self.redraw_region();
         self.batches.blend_modes = self.backend.features().blend_modes;
-        self.batches.lower_region(&self.display_list, self.region);
+        self.batches.lower_region(&self.display_list, &self.region);
         let missing = self.backend.features().missing(self.batches.needs);
         let presented = if !missing.is_empty() && self.fallback == Fallback::CpuFrame {
             self.present_on_cpu()

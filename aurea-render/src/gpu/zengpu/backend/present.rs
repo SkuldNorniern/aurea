@@ -104,7 +104,7 @@ impl ZenGpuBackend {
         let window = matches!(self.target, Target::Window(_));
         // a window keeps its frame in a texture while partial redraws are coming
         let keep_scene = window && plan.keep && plan.backdrops.is_empty() && plan.blends.is_empty();
-        if plan.damage.is_some() && !self.kept_frame(plan.viewport_width, plan.viewport_height) {
+        if !plan.damage.is_empty() && !self.kept_frame(plan.viewport_width, plan.viewport_height) {
             return Err(AureaError::RenderingFailed);
         }
         let kept_scene = self.keep_scene(
@@ -329,16 +329,25 @@ impl ZenGpuBackend {
                 depth: None,
             });
             cmd.set_viewport_scissor(viewport);
-            self.record_ordered_draws(
-                &mut cmd,
-                start..stop,
-                &plan.order,
-                &plan.clips,
-                plan.damage,
-                (vw, vh),
-                &buffers,
-                pipelines,
-            )?;
+            // a partial frame draws once inside each region it redraws
+            let regions = plan.damage.as_slice();
+            for damage in regions
+                .iter()
+                .copied()
+                .map(Some)
+                .chain(regions.is_empty().then_some(None))
+            {
+                self.record_ordered_draws(
+                    &mut cmd,
+                    start..stop,
+                    &plan.order,
+                    &plan.clips,
+                    damage,
+                    (vw, vh),
+                    &buffers,
+                    pipelines,
+                )?;
+            }
             cmd.end_render_pass();
             load = LoadOp::Load;
             start = stop;
@@ -560,6 +569,10 @@ mod tests {
             ctx.draw_rect(Rect::new(30.0, 24.0, 50.0, 20.0), &paint(30, 160, 90))
                 .unwrap();
             ctx.draw_text("ab", Point::new(6.0, 58.0), &paint(0, 0, 0))
+                .unwrap();
+            // a second change, far from the first
+            let shade = if x > 25.0 { 30 } else { 230 };
+            ctx.draw_rect(Rect::new(84.0, 52.0, 8.0, 8.0), &paint(shade, shade, 0))
                 .unwrap();
         };
         let mut kept = ZenGpuRenderer::offscreen(Arc::clone(&context), w, h, 1.0).unwrap();
