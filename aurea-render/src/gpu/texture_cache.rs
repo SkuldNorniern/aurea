@@ -10,8 +10,9 @@ use crate::types::GpuTexture;
 
 use super::backend::Gpu2dBackend;
 
-/// Default maximum number of concurrently cached textures.
-pub const DEFAULT_CACHE_CAP: usize = 64;
+/// Default maximum number of concurrently cached textures. Each text run and path mask is one,
+/// so a busy UI holds hundreds; ZenGPU binds up to 1024.
+pub const DEFAULT_CACHE_CAP: usize = 512;
 
 /// Default maximum GPU bytes of cached textures. A texture pinned in the current frame may take
 /// the cache past this, since it cannot be dropped while the frame draws it.
@@ -23,7 +24,7 @@ const BOUND_CAP: usize = 1024;
 /// Limits on the image textures a renderer caches. The textures the current frame draws stay even
 /// above either limit. App textures are not counted.
 ///
-/// Default: 64 textures, 256 MiB.
+/// Default: 512 textures, 256 MiB.
 ///
 /// ```
 /// use aurea_render::GpuCacheLimits;
