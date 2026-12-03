@@ -12,9 +12,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::FastHasher;
 use aurea_math::{ceil, floor, round};
-use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::{Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u8_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
@@ -459,19 +460,63 @@ pub struct RenderBatches {
     faded_stops: Vec<GradientStop>,
 }
 
-/// Cached conversions by key, each with whether the latest lowering used it.
-type MaskCache = HashMap<u64, (Arc<[u8]>, bool)>;
+/// Cached conversions by key, each with the lowerings since one last used it.
+type MaskCache = HashMap<u64, (Arc<[u8]>, u8)>;
+
+/// Lowerings an unused entry stays for. Above one, a path scrolled across half pixels keeps both
+/// of its masks.
+const MASK_KEEP: u8 = 3;
 
 /// Returns the cached value for `key` and marks it used by this lowering.
 fn touch(cache: &mut MaskCache, key: u64) -> Option<Arc<[u8]>> {
-    let (value, used) = cache.get_mut(&key)?;
-    *used = true;
+    let (value, idle) = cache.get_mut(&key)?;
+    *idle = 0;
     Some(Arc::clone(value))
 }
 
-/// Drops the entries the latest lowering did not use, and clears the marks for the next one.
+/// A path mask's key: the outline from its pixel origin, to 1/256 of a pixel, and how it is
+/// stroked. A scrolled, moved or repeated path keeps its mask and its texture.
+fn path_mask_key(path: &Path, paint: &Paint, origin: Point, size: (u32, u32)) -> u64 {
+    let at = |p: Point| {
+        (
+            f32_to_i32_clamped(round((p.x - origin.x) * 256.0)),
+            f32_to_i32_clamped(round((p.y - origin.y) * 256.0)),
+        )
+    };
+    let mut h = FastHasher::default();
+    for command in &path.commands {
+        match *command {
+            PathCommand::MoveTo(p) => (0u8, at(p)).hash(&mut h),
+            PathCommand::LineTo(p) => (1u8, at(p)).hash(&mut h),
+            PathCommand::QuadTo(c, p) => (2u8, at(c), at(p)).hash(&mut h),
+            PathCommand::CubicTo(c0, c1, p) => (3u8, at(c0), at(c1), at(p)).hash(&mut h),
+            PathCommand::Close => 4u8.hash(&mut h),
+        }
+    }
+    (
+        path.fill_rule,
+        size,
+        paint.style,
+        paint.line_cap,
+        paint.line_join,
+    )
+        .hash(&mut h);
+    (paint.stroke_width.to_bits(), paint.miter_limit.to_bits()).hash(&mut h);
+    if let Some(dash) = &paint.dash {
+        (dash.offset.to_bits(), dash.anchored, dash.along_edges).hash(&mut h);
+        for length in dash.lengths() {
+            length.to_bits().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// Ages every entry by one lowering and drops those unused for [`MASK_KEEP`].
 fn sweep(cache: &mut MaskCache) {
-    cache.retain(|_, (_, used)| mem::take(used));
+    cache.retain(|_, (_, idle)| {
+        *idle += 1;
+        *idle <= MASK_KEEP
+    });
 }
 
 fn batch_index(len: usize) -> u32 {
@@ -663,16 +708,16 @@ impl RenderBatches {
             self.dropped += 1;
             return;
         }
-        let key = item.cache_key.0;
+        let origin = Point::new(x0, y0);
+        let key = path_mask_key(path, paint, origin, (w, h));
         let mask = match touch(&mut self.path_masks, key) {
             Some(mask) => mask,
             None => {
-                let origin = Point::new(x0, y0);
                 let Ok(mask) = coverage::of_path(path, paint, origin, (w, h)) else {
                     self.dropped += 1;
                     return;
                 };
-                self.path_masks.insert(key, (Arc::clone(&mask), true));
+                self.path_masks.insert(key, (Arc::clone(&mask), 0));
                 mask
             }
         };
@@ -713,8 +758,7 @@ impl RenderBatches {
             return lut;
         }
         let lut = build_gradient_lut(stops);
-        self.gradient_lut_cache
-            .insert(key, (Arc::clone(&lut), true));
+        self.gradient_lut_cache.insert(key, (Arc::clone(&lut), 0));
         lut
     }
 
@@ -734,7 +778,7 @@ impl RenderBatches {
         for (out, &[r, g, b]) in dst.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
             *out = [r, g, b, r.max(g).max(b)];
         }
-        self.text_mask_cache.insert(key, (Arc::clone(&rgba), true));
+        self.text_mask_cache.insert(key, (Arc::clone(&rgba), 0));
         Some(rgba)
     }
 }
@@ -923,7 +967,11 @@ mod tests {
             )));
             batches.lower_into(&list);
         }
-        assert_eq!(batches.gradient_lut_cache.len(), 1, "only the live one");
+        let kept = batches.gradient_lut_cache.len();
+        assert!(
+            kept <= usize::from(MASK_KEEP),
+            "the live one and the recent idle"
+        );
     }
 
     #[test]
@@ -954,7 +1002,9 @@ mod tests {
             &first.upgrade().expect("active gradient retained"),
             &batches.gradients[0].lut
         ));
-        batches.lower_into(&DisplayList::new());
+        for _ in 0..=MASK_KEEP {
+            batches.lower_into(&DisplayList::new());
+        }
         assert!(first.upgrade().is_none());
         assert!(batches.gradient_lut_cache.is_empty());
     }
@@ -1005,7 +1055,9 @@ mod tests {
             &first.upgrade().expect("active mask retained"),
             &batches.texts[0].mask
         ));
-        batches.lower_into(&DisplayList::new());
+        for _ in 0..=MASK_KEEP {
+            batches.lower_into(&DisplayList::new());
+        }
         assert!(first.upgrade().is_none());
         assert!(batches.text_mask_cache.is_empty());
     }
@@ -1058,7 +1110,7 @@ mod tests {
                 Color::rgb(0, 0, 0),
             )));
             batches.lower_into(&list);
-            assert_eq!(batches.text_mask_cache.len(), 1);
+            assert!(batches.text_mask_cache.len() <= usize::from(MASK_KEEP));
         }
     }
 
@@ -1210,8 +1262,39 @@ mod tests {
             Arc::ptr_eq(&first, &batches.texts[0].mask),
             "kept, not redrawn"
         );
-        batches.lower_into(&DisplayList::new());
-        assert!(batches.path_masks.is_empty(), "let go once not drawn");
+        for _ in 0..=MASK_KEEP {
+            batches.lower_into(&DisplayList::new());
+        }
+        assert!(batches.path_masks.is_empty(), "let go once idle too long");
+    }
+
+    #[test]
+    fn a_moved_path_keeps_its_mask() {
+        let square = |x: f32, y: f32| {
+            let mut path = Path::new();
+            path.commands.extend_from_slice(&[
+                PathCommand::MoveTo(Point::new(x + 0.5, y + 0.25)),
+                PathCommand::LineTo(Point::new(x + 6.5, y + 0.25)),
+                PathCommand::LineTo(Point::new(x + 3.0, y + 5.0)),
+                PathCommand::Close,
+            ]);
+            let item = placed(
+                DrawCommand::DrawPath(path, Paint::new()),
+                Rect::new(x + 0.5, y + 0.25, 6.0, 4.75),
+            );
+            let mut list = DisplayList::new();
+            list.push(item);
+            list
+        };
+        let mut batches = RenderBatches::default();
+        batches.lower_into(&square(2.0, 3.0));
+        let first = Arc::clone(&batches.texts[0].mask);
+        // whole pixels away, the same coverage
+        batches.lower_into(&square(40.0, 17.0));
+        assert!(Arc::ptr_eq(&first, &batches.texts[0].mask));
+        // a quarter pixel away, other coverage
+        batches.lower_into(&square(40.25, 17.0));
+        assert!(!Arc::ptr_eq(&first, &batches.texts[0].mask));
     }
 
     #[test]
