@@ -16,6 +16,7 @@ use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u8_clamped;
 use aurea_raster::paint::Paint;
 use aurea_raster::raster::band::Band;
+use aurea_raster::raster::blend::LinearLuts;
 use aurea_raster::raster::fill::PathScratch;
 use core::ops::Range;
 
@@ -259,6 +260,8 @@ impl ClipScratch {
         let Some(mask) = self.masks.last() else {
             return;
         };
+        // edges mix in the band's space, as every other antialiased edge does
+        let luts = LinearLuts::get(buf.space());
         let mut saved = self.saved.as_slice();
         for (span, coverage) in mask.spans(boxed, bw) {
             let (old, rest) = saved.split_at(span.len());
@@ -273,11 +276,14 @@ impl ClipScratch {
                     255 => *px,
                     0 => old,
                     _ => {
+                        let byte = |p: u32, shift: u32| ((p >> shift) & 0xFF) as u8;
                         let mix = |shift: u32| {
-                            let (o, n) = ((old >> shift) & 0xFF, (*px >> shift) & 0xFF);
-                            ((o * (255 - cov) + n * cov + 127) / 255) << shift
+                            luts.mix(luts.linear(byte(*px, shift)), byte(old, shift), coverage)
+                                << shift
                         };
-                        mix(24) | mix(16) | mix(8) | mix(0)
+                        let (o, n) = (old >> 24, *px >> 24);
+                        let alpha = (o * (255 - cov) + n * cov + 127) / 255;
+                        (alpha << 24) | mix(16) | mix(8) | mix(0)
                     }
                 };
             }
