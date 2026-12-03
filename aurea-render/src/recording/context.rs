@@ -469,6 +469,37 @@ impl<'list> RecordingContext<'list> {
         }
     }
 
+    /// Clips to `physical`, a path in device pixels.
+    fn clip_physical(&mut self, physical: Path) -> AureaResult<()> {
+        if let Some(rect) = axis_aligned_rect(&physical) {
+            self.narrow_clip(rect);
+            return Ok(());
+        }
+        if !self.path_clips {
+            return Err(AureaError::unsupported(
+                "clip_path with a non-rectangular path",
+            ));
+        }
+        let b = path_bounds(&physical);
+        let (x, y) = (floor(b.x), floor(b.y));
+        let rect = Rect::new(x, y, ceil(b.x + b.width) - x, ceil(b.y + b.height) - y);
+        self.clips.push(physical);
+        self.narrow_clip(rect);
+        Ok(())
+    }
+
+    /// `rect` in device pixels. Off the axes, the bounds of its turned outline, with a clip to
+    /// that outline the caller restores.
+    fn device_area(&mut self, rect: Rect) -> AureaResult<Rect> {
+        if self.transform_is_axis_aligned() {
+            return Ok(self.s_rect(rect));
+        }
+        let outline = quad_path(self.s_corners(rect));
+        let bounds = path_bounds(&outline);
+        self.clip_physical(outline)?;
+        Ok(bounds)
+    }
+
     /// Narrows the clip rect to `rect`, which is in physical pixels.
     fn narrow_clip(&mut self, rect: Rect) {
         self.state.clip_rect = Some(match self.state.clip_rect {
@@ -614,10 +645,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn backdrop(&mut self, shape: &Path, effects: &[Effect]) -> AureaResult<()> {
-        let Some(bounds) = shape.bounds() else {
-            return Ok(());
-        };
-        if effects.is_empty() {
+        if effects.is_empty() || shape.bounds().is_none() {
             return Ok(());
         }
         let mut scaled = Vec::with_capacity(effects.len());
@@ -628,10 +656,12 @@ impl DrawingContext for RecordingContext<'_> {
             });
         }
         let effects: Arc<[Effect]> = scaled.into();
+        let physical = self.physical_path(shape);
+        let area = path_bounds(&physical);
         self.save()?;
-        let recorded = self.clip_path(shape).map(|()| {
-            self.add_command(DrawCommand::Backdrop(self.s_rect(bounds), effects));
-        });
+        let recorded = self
+            .clip_physical(physical)
+            .map(|()| self.add_command(DrawCommand::Backdrop(area, effects)));
         self.restore()?;
         recorded
     }
@@ -829,6 +859,9 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn clip_rect(&mut self, rect: Rect) -> AureaResult<()> {
+        if !self.transform_is_axis_aligned() {
+            return self.clip_physical(quad_path(self.s_corners(rect)));
+        }
         let r = self.s_rect(rect);
         self.narrow_clip(r);
         Ok(())
@@ -836,21 +869,7 @@ impl DrawingContext for RecordingContext<'_> {
 
     fn clip_path(&mut self, path: &Path) -> AureaResult<()> {
         let physical = self.physical_path(path);
-        if let Some(rect) = axis_aligned_rect(&physical) {
-            self.narrow_clip(rect);
-            return Ok(());
-        }
-        if !self.path_clips {
-            return Err(AureaError::unsupported(
-                "clip_path with a non-rectangular path",
-            ));
-        }
-        let b = path_bounds(&physical);
-        let (x, y) = (floor(b.x), floor(b.y));
-        let rect = Rect::new(x, y, ceil(b.x + b.width) - x, ceil(b.y + b.height) - y);
-        self.clips.push(physical);
-        self.narrow_clip(rect);
-        Ok(())
+        self.clip_physical(physical)
     }
 
     fn set_alpha(&mut self, alpha: f32) -> AureaResult<()> {
@@ -867,16 +886,24 @@ impl DrawingContext for RecordingContext<'_> {
         let mut g = gradient.clone();
         g.start = self.s_pt(g.start);
         g.end = self.s_pt(g.end);
-        self.add_command(DrawCommand::FillLinearGradient(g, self.s_rect(rect)));
-        Ok(())
+        self.save()?;
+        let filled = self
+            .device_area(rect)
+            .map(|area| self.add_command(DrawCommand::FillLinearGradient(g, area)));
+        self.restore()?;
+        filled
     }
 
     fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()> {
         let mut g = gradient.clone();
         g.center = self.s_pt(g.center);
         g.radius = self.s(g.radius);
-        self.add_command(DrawCommand::FillRadialGradient(g, self.s_rect(rect)));
-        Ok(())
+        self.save()?;
+        let filled = self
+            .device_area(rect)
+            .map(|area| self.add_command(DrawCommand::FillRadialGradient(g, area)));
+        self.restore()?;
+        filled
     }
 
     fn hit_test_path(&mut self, path: &Path, point: Point) -> AureaResult<bool> {

@@ -724,6 +724,7 @@ mod tests {
     use aurea_raster::paint::color::Color;
     use aurea_raster::paint::gradient::GradientStop;
     use aurea_raster::paint::gradient::LinearGradient;
+    use core::f32::consts::FRAC_PI_4;
 
     fn item(key: u64, bounds: Rect) -> DisplayItem {
         DisplayItem::new(
@@ -994,6 +995,56 @@ mod tests {
         assert!(r.frame_output().is_none());
         let again = draw(&mut r).expect("drawn again");
         assert_eq!(first, again, "the same frame, drawn whole");
+    }
+
+    #[test]
+    fn a_turned_clip_and_gradient_keep_the_turned_outline() {
+        // a square turned 45° about its centre is a diamond: its centre is painted, the corners
+        // of the square it was are not
+        fn render(gradient: bool) -> Vec<u32> {
+            let mut r = CpuRasterizer::new(64, 64);
+            {
+                let mut ctx = r.begin_frame().expect("begin");
+                ctx.clear(Color::rgb(255, 255, 255)).expect("clear");
+                ctx.translate(32.0, 32.0).expect("translate");
+                ctx.rotate(FRAC_PI_4).expect("rotate");
+                let square = Rect::new(-16.0, -16.0, 32.0, 32.0);
+                if gradient {
+                    let black = Color::rgb(0, 0, 0);
+                    let stops = vec![
+                        GradientStop {
+                            offset: 0.0,
+                            color: black,
+                        },
+                        GradientStop {
+                            offset: 1.0,
+                            color: black,
+                        },
+                    ];
+                    let gradient = LinearGradient {
+                        start: Point::new(-16.0, 0.0),
+                        end: Point::new(16.0, 0.0),
+                        stops,
+                    };
+                    ctx.fill_linear_gradient(&gradient, square)
+                        .expect("gradient");
+                } else {
+                    ctx.clip_rect(square).expect("clip");
+                    ctx.draw_rect(
+                        Rect::new(-40.0, -40.0, 80.0, 80.0),
+                        &Paint::new().color(Color::rgb(0, 0, 0)),
+                    )
+                    .expect("rect");
+                }
+            }
+            r.end_frame().expect("end");
+            r.pixels().to_vec()
+        }
+        for gradient in [false, true] {
+            let px = render(gradient);
+            assert_eq!(px[32 * 64 + 32] & 0xFF, 0, "centre, gradient {gradient}");
+            assert_eq!(px[18 * 64 + 18] & 0xFF, 255, "corner, gradient {gradient}");
+        }
     }
 
     #[test]
