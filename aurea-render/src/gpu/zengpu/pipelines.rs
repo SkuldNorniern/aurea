@@ -63,7 +63,9 @@ pub struct TextInstance {
     pub rect: [f32; 4],
     pub color: [f32; 4],
     pub slot: u32,
-    pub _pad: [u32; 3],
+    /// 1 when the mask is one channel, a path's coverage, rather than text's RGBA.
+    pub mono: f32,
+    pub _pad: [u32; 2],
 }
 
 const _: () = assert!(size_of::<RectInstance>() == 32);
@@ -90,7 +92,15 @@ const IMAGE_ATTRS: [VertexAttribute; 5] = [
     float4(3, 48),
     float4(4, 64),
 ];
-const TEXT_ATTRS: [VertexAttribute; 2] = [float4(0, 0), float4(1, 16)];
+const TEXT_ATTRS: [VertexAttribute; 3] = [
+    float4(0, 0),
+    float4(1, 16),
+    VertexAttribute {
+        location: 2,
+        offset: 36,
+        format: VertexFormat::Float32,
+    },
+];
 
 const RECT_LAYOUT: VertexLayout = VertexLayout {
     stride: 32,

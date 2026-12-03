@@ -206,9 +206,13 @@ fn upload_text_masks<B: Gpu2dBackend>(
         .filter_map(|text| {
             let w = f32_to_u32_clamped(text.rect.width);
             let h = f32_to_u32_clamped(text.rect.height);
-            let expected = (w as usize).saturating_mul(h as usize).saturating_mul(4);
-            (w > 0 && h > 0 && text.mask.len() == expected && !cache.has(&text.mask, w, h))
-                .then_some((&text.mask, (w, h), false))
+            let pixels = (w as usize).saturating_mul(h as usize);
+            let sized = text.mask.len() == pixels || text.mask.len() == pixels.saturating_mul(4);
+            (w > 0 && h > 0 && sized && !cache.has(&text.mask, w, h)).then_some((
+                &text.mask,
+                (w, h),
+                false,
+            ))
         })
         .collect();
     cache.upload_plain(&pending, backend, frame)
@@ -230,6 +234,7 @@ fn resolve_texts<B: Gpu2dBackend>(
         }
         let slot = cache.resolve(&text.mask, (w, h), false, backend, frame)?;
         out.push(TextPlanEntry {
+            mono: text.mask.len() == w as usize * h as usize,
             rect: [text.rect.x, text.rect.y, text.rect.width, text.rect.height],
             color: [
                 f32::from(text.color.r) / 255.0,

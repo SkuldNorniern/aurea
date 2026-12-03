@@ -13,23 +13,7 @@ use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::fill::PathScratch;
-use core::{iter, mem};
-
-/// Draws `path` white into `buf` and keeps only each pixel's alpha, in all four bytes.
-fn draw_all(
-    path: &Path,
-    paint: &Paint,
-    origin: Point,
-    size: (u32, u32),
-    buf: &mut [u32],
-) -> AureaResult<()> {
-    draw_alpha(path, paint, origin, size, buf, &mut PathScratch::default())?;
-    for px in buf {
-        let a = (*px >> 24) as u8;
-        *px = u32::from_ne_bytes([a; 4]);
-    }
-    Ok(())
-}
+use core::mem;
 
 /// Draws `path` white into `buf`, leaving each pixel's alpha in its top byte.
 pub(crate) fn draw_alpha(
@@ -74,27 +58,24 @@ pub(crate) fn draw_alpha(
     drawn
 }
 
-/// The path's coverage over `width` by `height` pixels from `origin`, as four bytes per
-/// pixel, each the alpha of the pixel's white fill.
+/// The path's coverage over `width` by `height` pixels from `origin`, one byte a pixel: the
+/// alpha of its white fill.
 pub(crate) fn of_path(
     path: &Path,
     paint: &Paint,
     origin: Point,
-    (width, height): (u32, u32),
+    size: (u32, u32),
 ) -> AureaResult<Arc<[u8]>> {
-    let len = width as usize * height as usize;
-    // The bytes are allocated once and drawn into directly, as words when aligned.
-    let mut out: Arc<[u8]> = Arc::from_iter(iter::repeat_n(0u8, len * 4));
-    let bytes = Arc::get_mut(&mut out).expect("a new Arc is unique");
-    // SAFETY: every bit pattern is a valid `u32`, and only the aligned middle is used.
-    let (head, words, tail) = unsafe { bytes.align_to_mut::<u32>() };
-    if head.is_empty() && tail.is_empty() {
-        draw_all(path, paint, origin, (width, height), words)?;
-        return Ok(out);
-    }
-    let mut buf = vec![0u32; len];
-    draw_all(path, paint, origin, (width, height), &mut buf)?;
-    Ok(buf.iter().flat_map(|px| px.to_ne_bytes()).collect())
+    let mut buf = vec![0u32; size.0 as usize * size.1 as usize];
+    draw_alpha(
+        path,
+        paint,
+        origin,
+        size,
+        &mut buf,
+        &mut PathScratch::default(),
+    )?;
+    Ok(buf.iter().map(|px| px.to_be_bytes()[0]).collect())
 }
 
 #[cfg(test)]
@@ -106,7 +87,7 @@ mod tests {
     use aurea_raster::paint::Paint;
 
     #[test]
-    fn a_paths_coverage_is_its_alpha_in_every_byte() {
+    fn a_paths_coverage_is_one_byte_a_pixel() {
         let mut path = Path::new();
         for (i, (x, y)) in [(1.5, 1.0), (6.0, 1.0), (3.0, 5.25)]
             .into_iter()
@@ -122,8 +103,8 @@ mod tests {
         path.commands.push(PathCommand::Close);
         let (origin, size) = (Point::new(0.0, 0.0), (8, 6));
         let got = super::of_path(&path, &Paint::new(), origin, size).unwrap();
-        let (pixels, _) = got.as_chunks::<4>();
-        assert!(pixels.iter().any(|px| px[0] == 255));
-        assert!(pixels.iter().all(|px| px.iter().all(|&b| b == px[0])));
+        assert_eq!(got.len(), 8 * 6, "one byte a pixel");
+        assert_eq!(got[2 * 8 + 3], 255, "inside");
+        assert_eq!(got[5 * 8 + 7], 0, "outside");
     }
 }

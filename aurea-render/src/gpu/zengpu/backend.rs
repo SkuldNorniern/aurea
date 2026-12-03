@@ -24,7 +24,6 @@ use zengpu::{Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface
 
 use self::backdrop::BackdropTargets;
 use self::context::SharedPipelines;
-use self::image::make_plain_textures;
 use self::mip::{Mips, mip_levels, upload_levels};
 use self::present::CpuFrame;
 use self::target::Target;
@@ -138,27 +137,11 @@ impl Gpu2dBackend for ZenGpuBackend {
     }
 
     fn upload_images(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
-        if images.is_empty() {
-            return Ok(Vec::new());
-        }
-        let textures = make_plain_textures(&self.context, images)?;
-        let device = self.context.device();
-        let sampler = self.sampler;
-        let bound: Option<Vec<u32>> = textures
-            .iter()
-            .map(|&texture| device.bind_texture(texture, sampler))
-            .collect();
-        let Some(slots) = bound else {
-            // Destroying a texture also clears its bindless slot.
-            for texture in textures {
-                self.context.destroy_image(texture);
-            }
-            return Err(AureaError::RenderingFailed);
-        };
-        for (&slot, &texture) in slots.iter().zip(&textures) {
-            self.slot_textures.insert(slot, texture);
-        }
-        Ok(slots)
+        self.upload_plain(images, false)
+    }
+
+    fn upload_masks(&mut self, masks: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        self.upload_plain(masks, true)
     }
 
     fn evict_image(&mut self, shader_slot: u32) {

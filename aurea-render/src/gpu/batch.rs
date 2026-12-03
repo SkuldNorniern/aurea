@@ -226,7 +226,8 @@ impl ImageSource {
 /// A text run to draw: its coverage mask, where it goes and its colour.
 #[derive(Debug, Clone)]
 pub struct TextDraw {
-    /// Coverage as RGBA bytes. Alpha is the largest of the three subpixel channels.
+    /// Coverage: RGBA bytes for text, alpha the largest of the three subpixel channels; one byte
+    /// a pixel for a path.
     pub mask: Arc<[u8]>,
     /// Destination rect in physical pixels.
     pub rect: Rect,
@@ -1255,8 +1256,8 @@ mod tests {
         assert_eq!(batches.order, vec![DrawRef::Text(0)]);
         let first = Arc::clone(&batches.texts[0].mask);
         assert_eq!(batches.texts[0].rect, bounds);
-        let at = (3 * 6 + 3) * 4;
-        assert_eq!(&first[at..at + 4], &[255, 255, 255, 255]);
+        assert_eq!(first.len(), 6 * 6, "one byte a pixel");
+        assert_eq!(first[3 * 6 + 3], 255);
         batches.lower_into(&list);
         assert!(
             Arc::ptr_eq(&first, &batches.texts[0].mask),

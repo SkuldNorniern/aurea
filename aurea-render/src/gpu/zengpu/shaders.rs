@@ -281,24 +281,28 @@ pub const TEXT_VERT: ZslShader = zsl!(
     vertex text_vs(
         @location(0) rect: f32x4,
         @location(1) color: f32x4,
+        @location(2) mono: f32,
         vi: vertex_index,
         pc: Pc,
-    ) -> (f32x4, f32x2, f32x4, f32x2) {
+    ) -> (f32x4, f32x2, f32x4, f32x2, f32) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), corner, color, px)
+        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), corner, color, px, mono)
     }
 );
 
 pub const TEXT_FRAG: ZslShader = zsl!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
-    fragment text_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, tex: textures, pc: Pc) -> f32x4 {
+    fragment text_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, @location(3) mono: f32, tex: textures, pc: Pc) -> f32x4 {
         let clip_cov = 1.0
         if pc.mask_on != 0 {
             clip_cov = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
         }
         if clip_cov <= 0.0 { discard }
-        let alpha = tex[pc.slot].sample(uv).a * color.a * clip_cov
+        let mask = tex[pc.slot].sample(uv)
+        let cover = mask.a
+        if mono > 0.5 { cover = mask.r }
+        let alpha = cover * color.a * clip_cov
         if alpha <= 0.0 {
             discard
         }
@@ -312,7 +316,7 @@ pub const TEXT_FRAG: ZslShader = zsl!(
 
 pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
-    fragment text_lcd_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, tex: textures, pc: Pc)
+    fragment text_lcd_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, @location(3) mono: f32, tex: textures, pc: Pc)
         -> (@location(0) @blend_src(0) f32x4, @location(0) @blend_src(1) f32x4)
     {
         let clip_cov = 1.0
@@ -320,7 +324,10 @@ pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
             clip_cov = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
         }
         if clip_cov <= 0.0 { discard }
-        let coverage = tex[pc.slot].sample(uv).rgb * color.a * clip_cov
+        let mask = tex[pc.slot].sample(uv)
+        let lit = mask.rgb
+        if mono > 0.5 { lit = f32x3(mask.r, mask.r, mask.r) }
+        let coverage = lit * color.a * clip_cov
         let alpha = max(coverage.r, max(coverage.g, coverage.b))
         if alpha <= 0.0 {
             discard

@@ -281,8 +281,8 @@ mod tests {
         for path in [&triangle, &rounded] {
             let mask =
                 coverage::of_path(path, &Paint::new(), Point::new(0.0, 0.0), (64, 64)).unwrap();
-            for (a, b) in coverage.iter_mut().zip(mask.as_chunks::<4>().0) {
-                *a = u8::try_from((u32::from(*a) * u32::from(b[3]) + 127) / 255).unwrap();
+            for (a, &b) in coverage.iter_mut().zip(mask.iter()) {
+                *a = u8::try_from((u32::from(*a) * u32::from(b) + 127) / 255).unwrap();
             }
         }
         let draw = |ctx: &mut dyn DrawingContext, kind| {

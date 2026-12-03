@@ -4,7 +4,7 @@ use crate::collections::{HashMap, HashSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use aurea_foundation::AureaResult;
+use aurea_foundation::{AureaError, AureaResult};
 
 use crate::types::GpuTexture;
 
@@ -99,6 +99,19 @@ struct Entry {
     resolved_frame: u64,
     mipmapped: bool,
     bytes: usize,
+}
+
+/// The `(width, height, pixels)` a backend upload takes, for `fresh` cache entries.
+fn uploads<'a>(fresh: &[(CacheKey, &'a Arc<[u8]>, u32, u32)]) -> Vec<(u32, u32, &'a [u8])> {
+    fresh
+        .iter()
+        .map(|&(_, pixels, width, height)| (width, height, &pixels[..]))
+        .collect()
+}
+
+/// Whether `pixels` is a one-byte-a-pixel coverage mask rather than RGBA.
+fn is_mask(pixels: &[u8], width: u32, height: u32) -> bool {
+    pixels.len() == width as usize * height as usize
 }
 
 /// RGBA8 payload of every allocated mip. Skinny images approach twice the base
@@ -257,10 +270,18 @@ impl TextureCache {
             return Ok(slot);
         }
 
-        let bytes = texture_bytes(width, height, mipmapped);
+        let mask = is_mask(pixels, width, height);
+        let bytes = if mask {
+            pixels.len()
+        } else {
+            texture_bytes(width, height, mipmapped)
+        };
         self.trim(backend, frame, 1, bytes);
 
-        let slot = if mipmapped {
+        let slot = if mask {
+            let slots = backend.upload_masks(&[(width, height, pixels)])?;
+            slots.first().copied().ok_or(AureaError::RenderingFailed)?
+        } else if mipmapped {
             backend.upload_image_mipmapped(width, height, pixels)?
         } else {
             backend.upload_image(width, height, pixels)?
@@ -310,19 +331,23 @@ impl TextureCache {
         let clock = self.clock;
         self.free_retired(backend, frame);
 
-        let total: usize = fresh
-            .iter()
-            .map(|&(_, _, width, height)| texture_bytes(width, height, false))
-            .sum();
+        let total: usize = fresh.iter().map(|&(_, pixels, ..)| pixels.len()).sum();
         self.trim(backend, frame, fresh.len(), total);
-        let slots = backend.upload_images(
-            &fresh
-                .iter()
-                .map(|&(_, pixels, width, height)| (width, height, &pixels[..]))
-                .collect::<Vec<_>>(),
-        )?;
-        for ((key, pixels, width, height), slot) in fresh.into_iter().zip(slots) {
-            let bytes = texture_bytes(width, height, false);
+        // one-channel masks and RGBA images go up as two batches
+        fresh.sort_by_key(|&(_, pixels, width, height)| !is_mask(pixels, width, height));
+        let masks = fresh
+            .iter()
+            .take_while(|&&(_, pixels, width, height)| is_mask(pixels, width, height))
+            .count();
+        let mut slots = Vec::with_capacity(fresh.len());
+        if masks > 0 {
+            slots.extend(backend.upload_masks(&uploads(&fresh[..masks]))?);
+        }
+        if masks < fresh.len() {
+            slots.extend(backend.upload_images(&uploads(&fresh[masks..]))?);
+        }
+        for ((key, pixels, ..), slot) in fresh.into_iter().zip(slots) {
+            let bytes = pixels.len();
             self.bytes += bytes;
             self.map.insert(
                 key,

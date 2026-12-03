@@ -50,6 +50,8 @@ pub struct TextPlanEntry {
     pub color: [f32; 4],
     /// Mask texture slot.
     pub slot: u32,
+    /// Whether the mask has one channel, a path's coverage, rather than text's RGBA.
+    pub mono: bool,
 }
 
 /// One frame, resolved and ready for a backend to draw. Rects and shapes are not here: the

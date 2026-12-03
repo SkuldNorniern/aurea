@@ -111,19 +111,28 @@ pub(super) fn make_image_texture(
 
 /// One plain RGBA8 texture per image, all filled by one device write. On failure, the
 /// textures made so far are destroyed.
+/// One texture per image, RGBA8, or R8 for `mono` coverage masks of one byte a pixel.
 pub(super) fn make_plain_textures(
     context: &ZenGpuContext,
     images: &[(u32, u32, &[u8])],
+    mono: bool,
 ) -> AureaResult<Vec<TextureHandle>> {
+    let sized = |width: u32, height: u32, data: &[u8]| {
+        if mono {
+            width > 0 && height > 0 && data.len() == width as usize * height as usize
+        } else {
+            valid_rgba_image(width, height, data)
+        }
+    };
     if images
         .iter()
-        .any(|&(width, height, rgba)| !valid_rgba_image(width, height, rgba))
+        .any(|&(width, height, data)| !sized(width, height, data))
     {
         return Err(AureaError::RenderingFailed);
     }
     context.collect_uploads().map_err(gpu_err)?;
     let mut textures = Vec::with_capacity(images.len());
-    let work = fill_plain_textures(context, images, &mut textures);
+    let work = fill_plain_textures(context, images, mono, &mut textures);
     match work {
         Ok(work) => {
             // The lock covers only the bookkeeping, not the write.
@@ -146,15 +155,21 @@ pub(super) fn make_plain_textures(
 fn fill_plain_textures(
     context: &ZenGpuContext,
     images: &[(u32, u32, &[u8])],
+    mono: bool,
     textures: &mut Vec<TextureHandle>,
 ) -> Result<Arc<Submission>, GpuError> {
     let device = context.device();
+    let (format, texel) = if mono {
+        (Format::R8Unorm, 1)
+    } else {
+        (Format::Rgba8Unorm, 4)
+    };
     for &(width, height, _) in images {
         textures.push(device.create_texture(TextureDesc {
             width,
             height,
             depth: 1,
-            format: Format::Rgba8Unorm,
+            format,
             usage: TextureUsage::SAMPLED | TextureUsage::TRANSFER_DST,
             samples: 1,
             dimension: TexDim::D2,
@@ -169,7 +184,7 @@ fn fill_plain_textures(
             texture,
             region: TextureRegion::rect(0, 0, width, height),
             data,
-            bytes_per_row: width * 4,
+            bytes_per_row: width * texel,
         })
         .collect();
     Ok(Arc::new(device.write_textures(&writes)?))
@@ -183,6 +198,35 @@ pub(super) fn texture_format(format: PixelFormat) -> Format {
 }
 
 impl ZenGpuBackend {
+    /// Uploads `images` in one submission and binds each, RGBA8 or `mono` R8 masks.
+    pub(super) fn upload_plain(
+        &mut self,
+        images: &[(u32, u32, &[u8])],
+        mono: bool,
+    ) -> AureaResult<Vec<u32>> {
+        if images.is_empty() {
+            return Ok(Vec::new());
+        }
+        let textures = make_plain_textures(&self.context, images, mono)?;
+        let device = self.context.device();
+        let sampler = self.sampler;
+        let bound: Option<Vec<u32>> = textures
+            .iter()
+            .map(|&texture| device.bind_texture(texture, sampler))
+            .collect();
+        let Some(slots) = bound else {
+            // Destroying a texture also clears its bindless slot.
+            for texture in textures {
+                self.context.destroy_image(texture);
+            }
+            return Err(AureaError::RenderingFailed);
+        };
+        for (&slot, &texture) in slots.iter().zip(&textures) {
+            self.slot_textures.insert(slot, texture);
+        }
+        Ok(slots)
+    }
+
     pub(super) fn upload(
         &mut self,
         width: u32,

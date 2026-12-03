@@ -64,6 +64,22 @@ pub trait Gpu2dBackend {
         self.upload_image(width, height, rgba)
     }
 
+    /// Upload one-channel coverage masks, `width * height` bytes each, as
+    /// [`upload_images`](Self::upload_images) would. A backend without a one-channel texture gets
+    /// them spread to RGBA.
+    fn upload_masks(&mut self, masks: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        let spread: Vec<Vec<u8>> = masks
+            .iter()
+            .map(|&(_, _, mask)| mask.iter().flat_map(|&c| [c; 4]).collect())
+            .collect();
+        let images: Vec<(u32, u32, &[u8])> = masks
+            .iter()
+            .zip(&spread)
+            .map(|(&(width, height, _), rgba)| (width, height, rgba.as_slice()))
+            .collect();
+        self.upload_images(&images)
+    }
+
     /// Upload several RGBA8 images as [`upload_image`](Self::upload_image) would, one `(width,
     /// height, rgba)` each, and return their slots in order. A backend that can submit them
     /// together overrides this. On error, nothing uploaded is left behind.

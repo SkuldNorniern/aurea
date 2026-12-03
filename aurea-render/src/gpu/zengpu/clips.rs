@@ -483,9 +483,9 @@ mod tests {
             let mut expected = vec![255u8; (w * h) as usize];
             for path in paths.iter() {
                 let coverage = coverage::of_path(path, &Paint::new(), origin, (w, h)).unwrap();
-                for (want, pixel) in expected.iter_mut().zip(coverage.as_chunks::<4>().0) {
+                for (want, &cover) in expected.iter_mut().zip(coverage.iter()) {
                     *want =
-                        u8::try_from((u32::from(*want) * u32::from(pixel[3]) + 127) / 255).unwrap();
+                        u8::try_from((u32::from(*want) * u32::from(cover) + 127) / 255).unwrap();
                 }
             }
             let buffer = device

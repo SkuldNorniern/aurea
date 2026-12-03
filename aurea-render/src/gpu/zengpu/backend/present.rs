@@ -103,7 +103,8 @@ impl ZenGpuBackend {
                 rect: t.rect,
                 color: t.color,
                 slot: t.slot,
-                _pad: [0; 3],
+                mono: f32::from(u8::from(t.mono)),
+                _pad: [0; 2],
             }));
 
         self.rect_buf
