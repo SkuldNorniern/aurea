@@ -460,21 +460,9 @@ fn blend_color_dodge(src: u32, dst: u32) -> u32 {
     let dg = dg(dst);
     let db = db(dst);
     let da = da(dst);
-    let out_r = if sr >= 255 {
-        255
-    } else {
-        (255 * dr).min(255) / (255 - sr)
-    };
-    let out_g = if sg >= 255 {
-        255
-    } else {
-        (255 * dg).min(255) / (255 - sg)
-    };
-    let out_b = if sb >= 255 {
-        255
-    } else {
-        (255 * db).min(255) / (255 - sb)
-    };
+    let out_r = dodge_channel(sr, dr);
+    let out_g = dodge_channel(sg, dg);
+    let out_b = dodge_channel(sb, db);
     let out_a = sa + (da * (255 - sa)) / 255;
     (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b
 }
@@ -488,20 +476,27 @@ fn blend_color_burn(src: u32, dst: u32) -> u32 {
     let dg = dg(dst);
     let db = db(dst);
     let da = da(dst);
-    let out_r = ((255 - dr) * 255)
-        .min(255)
-        .checked_div(sr)
-        .map_or(0, |v| 255 - v);
-    let out_g = ((255 - dg) * 255)
-        .min(255)
-        .checked_div(sg)
-        .map_or(0, |v| 255 - v);
-    let out_b = ((255 - db) * 255)
-        .min(255)
-        .checked_div(sb)
-        .map_or(0, |v| 255 - v);
+    let out_r = burn_channel(sr, dr);
+    let out_g = burn_channel(sg, dg);
+    let out_b = burn_channel(sb, db);
     let out_a = sa + (da * (255 - sa)) / 255;
     (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b
+}
+
+/// `d / (1 - s)`, at most white.
+fn dodge_channel(s: u32, d: u32) -> u32 {
+    if s >= 255 {
+        return if d == 0 { 0 } else { 255 };
+    }
+    (d * 255 / (255 - s)).min(255)
+}
+
+/// `1 - (1 - d) / s`, at least black.
+fn burn_channel(s: u32, d: u32) -> u32 {
+    if s == 0 {
+        return if d == 255 { 255 } else { 0 };
+    }
+    255 - ((255 - d) * 255 / s).min(255)
 }
 
 fn blend_hard_light(src: u32, dst: u32) -> u32 {
@@ -608,6 +603,33 @@ mod tests {
                 assert_eq!(got, expected, "alpha {alpha}, held {held}");
             }
         }
+    }
+
+    #[test]
+    fn dodging_by_black_and_burning_by_white_change_nothing() {
+        for d in [0u8, 1, 37, 128, 200, 255] {
+            let dst = rgba(d, d / 2, 255 - d, 255);
+            let black = rgba(0, 0, 0, 255);
+            let white = rgba(255, 255, 255, 255);
+            assert_eq!(
+                blend_pixel(black, dst, BlendMode::ColorDodge, BlendSpace::Srgb),
+                dst
+            );
+            assert_eq!(
+                blend_pixel(white, dst, BlendMode::ColorBurn, BlendSpace::Srgb),
+                dst
+            );
+        }
+        // mid grey: 128 / (1 - 128/255) is past white, 1 - 127 / (128/255) leaves 2
+        let grey = rgba(128, 128, 128, 255);
+        assert_eq!(
+            blend_pixel(grey, grey, BlendMode::ColorDodge, BlendSpace::Srgb),
+            rgba(255, 255, 255, 255)
+        );
+        assert_eq!(
+            blend_pixel(grey, grey, BlendMode::ColorBurn, BlendSpace::Srgb),
+            rgba(2, 2, 2, 255)
+        );
     }
 
     fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
