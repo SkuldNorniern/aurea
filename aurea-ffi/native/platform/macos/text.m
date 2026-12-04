@@ -9,6 +9,9 @@
 - (void)commitMarkedText:(NSEvent*)event;
 - (void)dropMarkedText;
 - (BOOL)interpretKey:(NSEvent*)event;
+- (void)endRun:(BOOL)type;
+- (void)typeText:(NSString*)text;
+- (BOOL)holdsText;
 @end
 
 @implementation AureaContentView (Text)
@@ -17,6 +20,7 @@
    input method sees the press first like in a text view, it commits by itself.
    if it keeps the text, put ours in and make it drop its copy so it cant come twice. */
 - (void)commitMarkedText:(NSEvent*)event {
+    [self endRun:YES];
     if (![self hasMarkedText]) return;
     [[self inputContext] handleEvent:event];
     if (![self hasMarkedText]) return;
@@ -28,6 +32,7 @@
 /* on focus loss the Rust side types the composition in itself; drop ours and the input
    method's, so it cant come twice and keyDown doesnt hold keys back after focus comes back */
 - (void)dropMarkedText {
+    [self endRun:NO];
     if (![self hasMarkedText]) return;
     markedText = nil;
     [[self inputContext] discardMarkedText];
@@ -52,16 +57,69 @@
         return NO;
     }
     [self interpretKeyEvents:@[event]];
+    /* a key sent on can move the caret, so the run ends with the held text typed in first */
+    if (imeSentCommand) [self endRun:YES];
     return imeSentCommand;
 }
 
+/* Ends the typed run. The held text goes in as typed, or on a drop is left to the Rust side,
+   which types a composition in itself on focus loss. */
+- (void)endRun:(BOOL)type {
+    NSString* held = heldText;
+    heldText = nil;
+    typedRun = nil;
+    if (!held) return;
+    ng_macos_ime_preedit(self, nil, NSMakeRange(NSNotFound, 0));
+    if (type) [self typeText:held];
+}
+
+static BOOL ng_macos_is_hangul(NSString* text) {
+    if (text.length != 1) return NO;
+    unichar c = [text characterAtIndex:0];
+    return (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3131 && c <= 0x318E) ||
+           (c >= 0xAC00 && c <= 0xD7A3);
+}
+
+/* Text the input method typed without composing. A Hangul letter is held, since the next key
+   may retype it in place; anything else, or a retype of what is already typed, goes in. */
+- (void)takeTypedText:(NSString*)text replacementRange:(NSRange)range {
+    if (!typedRun) typedRun = [NSMutableString string];
+    NSUInteger heldAt = typedRun.length - heldText.length;
+    BOOL retype = heldText && range.location == heldAt && range.length == heldText.length;
+    if (retype) {
+        [typedRun deleteCharactersInRange:range];
+        heldText = nil;
+    } else if (heldText) {
+        NSString* held = heldText;
+        heldText = nil;
+        ng_macos_ime_preedit(self, nil, NSMakeRange(NSNotFound, 0));
+        [self typeText:held];
+    }
+    [typedRun appendString:text];
+    if (ng_macos_is_hangul(text)) {
+        heldText = [text copy];
+        ng_macos_ime_preedit(self, heldText, NSMakeRange(heldText.length, 0));
+        return;
+    }
+    if (retype) ng_macos_ime_preedit(self, nil, NSMakeRange(NSNotFound, 0));
+    [self typeText:text];
+    /* only the last syllable is ever retyped, so a long run need not be kept */
+    if (typedRun.length > 256) typedRun = nil;
+}
+
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
-    (void)replacementRange;
     NSString* text = [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
     if ([self hasMarkedText]) {
         markedText = nil;
         ng_macos_ime_preedit(self, nil, NSMakeRange(NSNotFound, 0));
+    } else if (!self.imeBlocked && text) {
+        [self takeTypedText:text replacementRange:replacementRange];
+        return;
     }
+    [self typeText:text];
+}
+
+- (void)typeText:(NSString*)text {
     if (!self.windowHandle || !text || [text length] == 0) return;
 
     unichar first = [text characterAtIndex:0];
@@ -78,6 +136,7 @@
 - (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
     (void)replacementRange;
     NSString* text = [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
+    [self endRun:YES];
     markedText = (text && [text length] > 0) ? [text copy] : nil;
     ng_macos_ime_preedit(self, markedText, selectedRange);
 }
@@ -92,25 +151,36 @@
     return markedText != nil && [markedText length] > 0;
 }
 
+- (BOOL)holdsText {
+    return heldText != nil;
+}
+
 - (NSRange)markedRange {
     return [self hasMarkedText] ? NSMakeRange(0, [markedText length]) : NSMakeRange(NSNotFound, 0);
 }
 
 /* an input method that finds no caret may type its first key bare instead of composing it, so
-   the caret is at the end of what is composing, or at the start */
+   the caret is at the end of what is composing, or of the typed run */
 - (NSRange)selectedRange {
     if (self.imeBlocked) return NSMakeRange(NSNotFound, 0);
-    return NSMakeRange([self hasMarkedText] ? [markedText length] : 0, 0);
+    if ([self hasMarkedText]) return NSMakeRange([markedText length], 0);
+    return NSMakeRange(typedRun.length, 0);
 }
 
 - (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText {
     return @[];
 }
 
+/* the typed run is the whole document the input method sees, it reads back what to retype */
 - (NSAttributedString*)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange {
-    (void)range;
-    (void)actualRange;
-    return nil;
+    if (!typedRun || range.location >= typedRun.length) return nil;
+    NSRange part = NSIntersectionRange(range, NSMakeRange(0, typedRun.length));
+    if (actualRange) *actualRange = part;
+    return [[NSAttributedString alloc] initWithString:[typedRun substringWithRange:part]];
+}
+
+- (NSAttributedString*)attributedString {
+    return [[NSAttributedString alloc] initWithString:typedRun ?: @""];
 }
 
 - (NSUInteger)characterIndexForPoint:(NSPoint)point {
@@ -132,14 +202,21 @@
 }
 
 - (void)doCommandBySelector:(SEL)selector {
-    (void)selector;
+    /* deleting the held letter takes it back, as in a composition, the app never had it */
+    if (heldText && selector == @selector(deleteBackward:)) {
+        NSUInteger held = heldText.length;
+        [typedRun deleteCharactersInRange:NSMakeRange(typedRun.length - held, held)];
+        heldText = nil;
+        ng_macos_ime_preedit(self, nil, NSMakeRange(NSNotFound, 0));
+        return;
+    }
     imeSentCommand = YES;
 }
 
 @end
 
 BOOL ng_macos_text_composing(AureaContentView* view) {
-    return [view hasMarkedText];
+    return [view hasMarkedText] || [view holdsText];
 }
 
 BOOL ng_macos_text_key(AureaContentView* view, NSEvent* event) {

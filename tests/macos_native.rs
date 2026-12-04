@@ -65,9 +65,12 @@ mod appkit {
     sender!(float, () -> f64);
     sender!(boolean_id, (a: Id) -> bool);
     sender!(void_id_range_range, (a: Id, b: Range, c: Range) -> ());
+    sender!(void_id_range, (a: Id, b: Range) -> ());
+    sender!(range, () -> Range);
+    sender!(id_range_ptr, (a: Range, b: *mut Range) -> Id);
 
     #[repr(C)]
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Range {
         pub location: usize,
         pub length: usize,
@@ -996,6 +999,81 @@ mod checks {
         Ok(())
     }
 
+    pub fn korean_retyped_in_place_still_composes() -> AureaResult<()> {
+        #[cfg(feature = "ime")]
+        {
+            use appkit::Range;
+            use aurea::WindowEvent;
+            const NOT_FOUND: usize = isize::MAX as usize;
+            let window = Window::new("retype", 300, 200)?;
+            window.show();
+            let heard = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&heard);
+            window.on_event(move |event| match event {
+                WindowEvent::TextInput { text } => sink.borrow_mut().push(format!("text {text}")),
+                WindowEvent::ImePreedit { text, .. } if !text.is_empty() => {
+                    sink.borrow_mut().push(format!("composing {text}"));
+                }
+                WindowEvent::MouseButton { pressed: true, .. } => {
+                    sink.borrow_mut().push("press".into());
+                }
+                _ => {}
+            });
+            settle(&window);
+            let content = appkit::id(window.handle(), c"contentView");
+            let insert = |text: &str, location: usize, length: usize| {
+                appkit::void_id_range(
+                    content,
+                    c"insertText:replacementRange:",
+                    appkit::ns_string(text),
+                    Range { location, length },
+                );
+                settle(&window);
+            };
+            // what 2-Set Korean does after an input source switch: type the letter, read it back,
+            // retype it in place
+            insert("ㄱ", NOT_FOUND, 0);
+            let caret = appkit::range(content, c"selectedRange");
+            assert_eq!(
+                caret,
+                Range {
+                    location: 1,
+                    length: 0
+                }
+            );
+            let mut actual = Range {
+                location: 0,
+                length: 0,
+            };
+            let read = appkit::id_range_ptr(
+                content,
+                c"attributedSubstringForProposedRange:actualRange:",
+                Range {
+                    location: 0,
+                    length: 1,
+                },
+                &mut actual,
+            );
+            assert_eq!(appkit::string(appkit::id(read, c"string")), "ㄱ");
+            insert("가", 0, 1);
+            insert("나", NOT_FOUND, 0);
+            appkit::void_id(content, c"mouseDown:", appkit::press(appkit::LEFT_DOWN));
+            settle(&window);
+            assert_eq!(
+                heard.borrow().as_slice(),
+                [
+                    "composing ㄱ",
+                    "composing 가",
+                    "text 가",
+                    "composing 나",
+                    "text 나",
+                    "press"
+                ]
+            );
+        }
+        Ok(())
+    }
+
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", 420, 340)?;
         let mut root = Stack::new(Orientation::Vertical)?;
@@ -1554,6 +1632,7 @@ fn main() {
         an_inserted_menu_row_lands_at_its_index,
         the_device_reports_this_mac,
         a_press_commits_what_an_input_method_composes,
+        korean_retyped_in_place_still_composes,
         a_window_keeps_its_minimum_size,
         a_styled_text_view_keeps_its_look_when_attached,
         a_window_with_a_filling_canvas_shrinks_both_ways,

@@ -11,6 +11,10 @@
     BOOL exitHeld;
     unsigned int modifiersDown;
     NSString* markedText;
+    /* Korean after an input source switch types each syllable and then retypes it in place;
+       the run it typed so far, and its last character, still held as a preedit */
+    NSMutableString* typedRun;
+    NSString* heldText;
     BOOL imeSentCommand;
     NSMutableIndexSet* keysDown;
 }
