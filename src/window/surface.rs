@@ -23,7 +23,7 @@ impl Window {
     }
 
     #[cfg(feature = "wgpu")]
-    pub(crate) fn surface_target(&self) -> &NativeWindowHandle {
-        &self.surface_handle
+    pub(crate) fn surface_target(&self) -> Option<&NativeWindowHandle> {
+        self.surface_handle.as_ref().as_ref()
     }
 }

@@ -101,6 +101,11 @@ impl WindowNativeHandle for Window {
 impl Window {
     /// Create a wgpu surface from this window.
     ///
+    /// # Errors
+    ///
+    /// `Unsupported` when the platform gives no handle wgpu takes: under X11, when aurea was built
+    /// without the X11-XCB development files. `ElementOperationFailed` when wgpu refuses it.
+    ///
     /// ```rust,no_run
     /// use aurea::Window;
     /// use wgpu::Instance;
@@ -116,8 +121,11 @@ impl Window {
         &'window self,
         instance: &Instance,
     ) -> AureaResult<Surface<'window>> {
+        let target = self.surface_target().ok_or(AureaError::unsupported(
+            "a wgpu surface on this window: no handle (under X11, build with the X11-XCB development files)",
+        ))?;
         instance
-            .create_surface(SurfaceTarget::from(self.surface_target()))
+            .create_surface(SurfaceTarget::from(target))
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 }

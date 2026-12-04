@@ -73,7 +73,7 @@ pub struct Canvas {
     pub(crate) backend: RendererBackend,
     interaction_registry: Rc<InteractionRegistry>,
     #[cfg(feature = "wgpu")]
-    surface_handle: Rc<NativeWindowHandle>,
+    surface_handle: Rc<Option<NativeWindowHandle>>,
     _cleanup: Rc<CanvasCleanup>,
 }
 
@@ -226,6 +226,11 @@ impl Canvas {
 
     /// Create a wgpu surface from this canvas.
     ///
+    /// # Errors
+    ///
+    /// `Unsupported` when the platform gives no handle wgpu takes: under X11, when aurea was built
+    /// without the X11-XCB development files. `ElementOperationFailed` when wgpu refuses it.
+    ///
     /// ```rust,no_run
     /// use aurea::render::{Canvas, RendererBackend};
     /// use wgpu::Instance;
@@ -243,8 +248,11 @@ impl Canvas {
         instance: &Instance,
     ) -> AureaResult<WgpuSurface<'canvas>> {
         self.ensure_live()?;
+        let target = self.surface_handle.as_ref().as_ref().ok_or(AureaError::unsupported(
+            "a wgpu surface on this canvas: no handle (under X11, build with the X11-XCB development files)",
+        ))?;
         instance
-            .create_surface(SurfaceTarget::from(&*self.surface_handle))
+            .create_surface(SurfaceTarget::from(target))
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
@@ -324,10 +332,10 @@ impl Canvas {
         let interaction_registry = Rc::new(InteractionRegistry::new());
 
         #[cfg(feature = "wgpu")]
-        let surface_handle = Rc::new(
-            native_handle_from_canvas_ptr(unsafe { ng_platform_canvas_get_native_handle(handle) })
-                .ok_or(AureaError::ElementOperationFailed)?,
-        );
+        // a canvas without one still draws; only a wgpu surface on it fails
+        let surface_handle = Rc::new(native_handle_from_canvas_ptr(unsafe {
+            ng_platform_canvas_get_native_handle(handle)
+        }));
 
         let canvas = Self {
             handle,

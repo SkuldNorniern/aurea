@@ -191,10 +191,9 @@ impl Window {
             ng_platform_window_set_scale_factor_callback(handle, ng_invoke_scale_factor_changed);
         }
 
+        // a window without one still opens; only a wgpu surface on it fails
         #[cfg(feature = "wgpu")]
-        let surface_handle = Arc::new(
-            native_handle_from_window_ptr(handle).ok_or(AureaError::WindowCreationFailed)?,
-        );
+        let surface_handle = Arc::new(native_handle_from_window_ptr(handle));
 
         guard.disarm();
         Ok(Self {

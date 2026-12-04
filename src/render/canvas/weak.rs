@@ -23,7 +23,7 @@ pub struct WeakCanvas {
     backend: RendererBackend,
     interaction_registry: Weak<InteractionRegistry>,
     #[cfg(feature = "wgpu")]
-    surface_handle: Weak<NativeWindowHandle>,
+    surface_handle: Weak<Option<NativeWindowHandle>>,
     cleanup: Weak<CanvasCleanup>,
 }
 

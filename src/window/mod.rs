@@ -94,8 +94,10 @@ pub struct Window {
     scale_factor: Mutex<f32>,
     event_queue: Arc<EventQueue>,
     id: WindowId,
+    /// The handle a wgpu surface takes, where the platform gives one: none under X11 when aurea was
+    /// built without the X11-XCB development files.
     #[cfg(feature = "wgpu")]
-    surface_handle: Arc<NativeWindowHandle>,
+    surface_handle: Arc<Option<NativeWindowHandle>>,
     window_type: WindowType,
     close_flags: Arc<CloseFlags>,
 }
