@@ -232,6 +232,20 @@ mod tests {
             };
             unsafe { GetWindowRect(window.handle(), &raw mut r) };
             let (w, h) = (r.right - r.left, r.bottom - r.top);
+            // another app's topmost window over this spot (an overlay, a capture tool) leaves
+            // nothing to measure
+            if window.occlusion() != Occlusion::Visible {
+                eprintln!(
+                    "skipped: the window starts {:?} at {},{},{},{}; another app is over it",
+                    window.occlusion(),
+                    r.left,
+                    r.top,
+                    r.right,
+                    r.bottom
+                );
+                window.hide();
+                return Ok(());
+            }
 
             let mut half = cover(r.left, r.top, w / 2, h);
             let partly = wait_for(&window, Occlusion::PartlyCovered);
