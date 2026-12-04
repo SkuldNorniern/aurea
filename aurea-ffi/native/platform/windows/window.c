@@ -415,7 +415,7 @@ int ng_windows_set_window_content(NGHandle window_handle, NGHandle content_handl
        which already sits below the menu bar */
     ng_windows_refresh_dpi(window);
     ng_windows_fit_content(window);
-    DrawMenuBar(window);
+    if (GetMenu(window)) DrawMenuBar(window);
     SetFocus(window);
     return NG_SUCCESS;
 }

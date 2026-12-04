@@ -31,8 +31,9 @@ NGHandle ng_windows_creation_parent(void) {
 HWND ng_windows_detached_parent(void) {
     static HWND parking = NULL;
     if (!parking || !IsWindow(parking)) {
-        parking = CreateWindowExA(WS_EX_TOOLWINDOW, "STATIC", NULL, WS_POPUP,
-                                  0, 0, 0, 0, NULL, NULL, GetModuleHandleA(NULL), NULL);
+        /* message-only: a top-level window costs milliseconds to make, this one almost none */
+        parking = CreateWindowExA(0, "STATIC", NULL, 0,
+                                  0, 0, 0, 0, HWND_MESSAGE, NULL, GetModuleHandleA(NULL), NULL);
         if (parking) {
             g_parking_proc = (WNDPROC)SetWindowLongPtrA(parking, GWLP_WNDPROC, (LONG_PTR)parking_proc);
         }
