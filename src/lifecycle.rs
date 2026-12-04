@@ -158,6 +158,8 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn subscribing_does_not_displace_the_internal_bridge() {
@@ -191,13 +193,23 @@ mod tests {
         unregister_lifecycle_callback(window);
     }
 
-    /// Notes whether the registry lock is free when the listener holding it is dropped.
+    /// Notes whether the registry lock is free when the listener holding it is dropped. Another
+    /// test may hold it a moment, so it tries for a while; one held by this thread never frees.
     struct DropProbe(Arc<AtomicBool>);
 
     impl Drop for DropProbe {
         fn drop(&mut self) {
-            self.0
-                .store(LIFECYCLE_CALLBACKS.try_lock().is_ok(), Ordering::SeqCst);
+            let until = Instant::now() + Duration::from_secs(1);
+            let free = loop {
+                if LIFECYCLE_CALLBACKS.try_lock().is_ok() {
+                    break true;
+                }
+                if Instant::now() >= until {
+                    break false;
+                }
+                thread::yield_now();
+            };
+            self.0.store(free, Ordering::SeqCst);
         }
     }
 
