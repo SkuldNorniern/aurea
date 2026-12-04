@@ -143,6 +143,29 @@ mod tests {
         #[link(name = "user32")]
         unsafe extern "system" {
             fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+            fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
+        }
+
+        /// Where `form` is and whether it sits above `window` in the z-order, for a failure to say.
+        fn cover_state(form: *mut c_void, window: &Window) -> String {
+            const GW_HWNDPREV: u32 = 3;
+            let mut r = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            unsafe { GetWindowRect(form, &raw mut r) };
+            let mut at = window.handle();
+            let mut above = false;
+            while !at.is_null() && !above {
+                at = unsafe { GetWindow(at, GW_HWNDPREV) };
+                above = at == form;
+            }
+            format!(
+                "cover {},{},{},{} above {above}",
+                r.left, r.top, r.right, r.bottom
+            )
         }
 
         /// Puts `window` above everything else open on the desktop, so the user's windows do not
@@ -166,7 +189,7 @@ mod tests {
         /// A topmost window of another process over `(x, y, w, h)` in screen pixels, until dropped,
         /// once it shows. A cold powershell can take many seconds to, more under load, so the wait
         /// for it is apart from the wait for the occlusion change.
-        fn cover(x: i32, y: i32, w: i32, h: i32) -> Child {
+        fn cover(x: i32, y: i32, w: i32, h: i32) -> (Child, *mut c_void) {
             static COVERS: AtomicU32 = AtomicU32::new(0);
             let title = format!(
                 "aurea-cover-{}-{}",
@@ -183,17 +206,17 @@ mod tests {
                 .spawn()
                 .expect("powershell");
             let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
-            let shown = (0..1200).any(|_| {
+            let form = (0..1200).find_map(|_| {
                 let form = unsafe { FindWindowW(null_mut(), wide.as_ptr()) };
                 // found before ShowDialog shows it too
-                let found = !form.is_null() && unsafe { IsWindowVisible(form) } != 0;
-                if !found {
-                    sleep(Duration::from_millis(50));
+                if !form.is_null() && unsafe { IsWindowVisible(form) } != 0 {
+                    return Some(form);
                 }
-                found
+                sleep(Duration::from_millis(50));
+                None
             });
-            assert!(shown, "powershell's window did not show in a minute");
-            child
+            let form = form.expect("powershell's window did not show in a minute");
+            (child, form)
         }
 
         /// Whether the lock screen has the input: its desktop is not the user's `Default` one.
@@ -292,14 +315,15 @@ mod tests {
                 return Ok(());
             }
 
-            let mut half = cover(r.left, r.top, w / 2, h);
+            let (mut half, form) = cover(r.left, r.top, w / 2, h);
             let partly = wait_for(&window, Occlusion::PartlyCovered);
+            let state = cover_state(form, &window);
             let _ = half.kill();
             let _ = half.wait();
             // fails only in long unattended runs so far: say what the desktop looked like
             assert!(
                 partly,
-                "half covered: now {:?}, window {},{},{},{}, screen {:?}",
+                "half covered: now {:?}, window {},{},{},{}, {state}, screen {:?}",
                 window.occlusion(),
                 r.left,
                 r.top,
@@ -308,7 +332,7 @@ mod tests {
                 screen()
             );
 
-            let mut all = cover(r.left - 20, r.top - 20, w + 40, h + 40);
+            let (mut all, _) = cover(r.left - 20, r.top - 20, w + 40, h + 40);
             let covered = wait_for(&window, Occlusion::Covered);
             let _ = all.kill();
             let _ = all.wait();
