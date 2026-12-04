@@ -38,6 +38,13 @@ int ng_macos_window_set_ime_allowed(NGHandle window, int allowed) {
     /* a composition in flight goes before the input method does */
     if (!allowed) ng_macos_text_drop(content);
     content.imeBlocked = !allowed;
+    /* AppKit activates a view's context only when the window becomes key or its first responder
+       changes; while kept out it had none, so the first key would reach an inactive one */
+    if (allowed && content.window.isKeyWindow) {
+        NSTextInputContext* context = [content inputContext];
+        [context activate];
+        [context invalidateCharacterCoordinates];
+    }
     return NG_SUCCESS;
 }
 

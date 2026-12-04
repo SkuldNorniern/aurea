@@ -25,8 +25,8 @@
     [[self inputContext] discardMarkedText];
 }
 
-/* focus loss cancels the composition on the Rust side, drop ours too
-   or keyDown keeps holding keys back after focus comes back */
+/* on focus loss the Rust side types the composition in itself; drop ours and the input
+   method's, so it cant come twice and keyDown doesnt hold keys back after focus comes back */
 - (void)dropMarkedText {
     if (![self hasMarkedText]) return;
     markedText = nil;
@@ -96,8 +96,11 @@
     return [self hasMarkedText] ? NSMakeRange(0, [markedText length]) : NSMakeRange(NSNotFound, 0);
 }
 
+/* an input method that finds no caret may type its first key bare instead of composing it, so
+   the caret is at the end of what is composing, or at the start */
 - (NSRange)selectedRange {
-    return NSMakeRange(NSNotFound, 0);
+    if (self.imeBlocked) return NSMakeRange(NSNotFound, 0);
+    return NSMakeRange([self hasMarkedText] ? [markedText length] : 0, 0);
 }
 
 - (NSArray<NSAttributedStringKey>*)validAttributesForMarkedText {
