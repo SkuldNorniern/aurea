@@ -841,6 +841,38 @@ mod tests {
     }
 
     #[test]
+    fn an_own_editor_answers_enter_and_escape_as_a_field_does() {
+        for (key, want) in [
+            (KeyCode::Enter, DialogAnswer::Button(1)),
+            (KeyCode::Escape, DialogAnswer::Dismissed),
+        ] {
+            let mut rig = Rig::new(400, 300);
+            let draw = |rig: &mut Rig| {
+                rig.frame(|ui| {
+                    let dialog = Dialog::new("Name")
+                        .buttons(&["Cancel", "Save"])
+                        .look(ui, |i| u8::try_from(i).unwrap_or(0), 30.0)
+                        .keyboard_to(9, 0);
+                    ui.interact(9, 0, dialog.parts.body, Sense::Typing, true);
+                    let keys: Vec<_> = ui.keys().collect();
+                    for (key, _) in keys {
+                        match key {
+                            KeyCode::Enter => ui.submit_text(),
+                            KeyCode::Escape => ui.cancel_text(),
+                            _ => {}
+                        }
+                    }
+                    dialog.answer(ui)
+                })
+            };
+            draw(&mut rig);
+            draw(&mut rig);
+            rig.key(key);
+            assert_eq!(draw(&mut rig), want, "{key:?}");
+        }
+    }
+
+    #[test]
     fn a_tall_body_is_cut_to_fit_and_the_buttons_stay_on_the_canvas() {
         let mut rig = Rig::new(400, 300);
         let parts = rig.frame(|ui| {

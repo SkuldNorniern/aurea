@@ -542,6 +542,18 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.finish_composition(composed);
     }
 
+    /// For an app's own editor that took Enter as "done": a dialog around it answers as for Enter in
+    /// a field, with its last button. aurea's own fields do this themselves.
+    pub fn submit_text(&mut self) {
+        self.state.text_submitted = true;
+    }
+
+    /// For an app's own editor that took Escape as "cancel": a dialog around it is dismissed, as for
+    /// Escape in a field. aurea's own fields do this themselves.
+    pub fn cancel_text(&mut self) {
+        self.state.text_cancelled = true;
+    }
+
     /// The keys pressed since the last frame, in order, for the widget that has the keyboard.
     pub fn keys(&self) -> impl Iterator<Item = (KeyCode, Modifiers)> + '_ {
         self.typed().filter_map(|typed| match typed {
