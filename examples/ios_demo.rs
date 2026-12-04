@@ -113,6 +113,7 @@ mod app {
             WindowEvent::Minimized => "background".to_owned(),
             WindowEvent::Restored => "foreground".to_owned(),
             WindowEvent::MemoryWarning => "memory warning".to_owned(),
+            WindowEvent::ThemeChanged { dark } => format!("theme dark {dark}"),
             WindowEvent::PenTap { squeeze, action } => {
                 let what = if *squeeze { "squeeze" } else { "double tap" };
                 format!("pencil {what}: {action:?}")

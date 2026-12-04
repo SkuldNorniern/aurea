@@ -133,16 +133,17 @@ file dialog.
 | IME | yes | yes | yes | yes | yes |
 | Pen pressure and tilt | yes | untested on a tablet | untested on a tablet | yes | yes |
 | Pinch, twist, two-finger scroll | yes | yes | yes | yes | yes |
-| Game controllers | yes | yes | yes | yes | no |
-| Raw mouse, cursor lock | yes | yes | yes | no | no |
-| Dropped files | yes | yes | yes | yes | no |
+| Game controllers | yes | yes | yes | yes | yes |
+| Raw mouse, cursor lock | yes | yes | X11; Wayland lets the pointer stop at the edge | no | no |
+| Mouse buttons and wheel | yes | yes | yes | yes | yes |
+| Dropped files | yes | yes | yes | yes | yes |
 | Fractional scaling | yes | yes | whole scales only | not needed | yes |
 | Clipboard text and images | yes | yes | yes | yes | yes |
 | File pickers | yes | yes | yes | yes | yes |
 | Share sheet | no | no | no | yes | yes |
-| Dark mode, reduced motion | yes | yes | yes | reduced motion only | yes |
+| Dark mode, reduced motion | yes | yes | yes | yes | yes |
 | App fonts, on canvas | yes | yes | yes | yes | yes |
-| Screen readers | yes | yes | yes | yes, canvas widgets | no |
+| Screen readers | yes | yes | yes | yes, canvas widgets | yes, canvas widgets |
 | Tray icon | yes | yes | yes | no | no |
 | Hide on close | yes | yes | yes | no | no |
 | Sheet windows | yes | yes | yes | no | no |
@@ -180,10 +181,10 @@ DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 | Native widgets | buttons, fields, lists, tables, more | no, all drawn |
 | Native menu bar | Windows, macOS, Linux, iPad | macOS only |
 | Tray icon | Windows, macOS, Linux | no |
-| Screen readers | UIA, NSAccessibility, AT-SPI, iOS | no |
+| Screen readers | UIA, NSAccessibility, AT-SPI, iOS, Android | no |
 | IME | all platforms | desktop |
 | Pen pressure and tilt | Windows Ink, Wintab, iOS, Android; macOS and Linux untested | no |
-| Game controllers | Windows, macOS, Linux, iOS | no |
+| Game controllers | Windows, macOS, Linux, iOS, Android | no |
 | File pickers, clipboard, drag and drop | yes | yes |
 | Layout | native stacks; canvas widgets placed by rect, with docks and splitters | flexbox (taffy) |
 | App model | immediate-mode canvas UI, retained native widgets | retained views with entities, actions and keymaps |

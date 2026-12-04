@@ -23,6 +23,12 @@ The `aurea` module holds `dev.aurea.AureaActivity`, the Activity an app runs in.
 Activity subclasses it and names its native library; the library defines `aurea_main`, which calls
 `aurea::android::run`.
 
+Input: fingers and pens as on iOS, a mouse with all its buttons and wheel, game controllers through
+`aurea::input::gamepad::Pads`, and files dragged in from another app, copied into the cache and
+sent as `FilesDropped`. A switch between light and dark comes as `ThemeChanged`. Android rebuilds
+the Activity for it unless the manifest lists `uiMode` in `android:configChanges`; either way the
+app hears it.
+
 TalkBack reads the drawn UI through `accesskit_android` (MIT or Apache-2.0). It injects an
 accessibility delegate into the surface view, so the Activity needs no subclass. The delegate class
 is `dev.accesskit.android.Delegate`, copied from accesskit_android 0.9.1 into `aurea/src/main/java`
