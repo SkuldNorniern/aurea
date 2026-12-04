@@ -143,6 +143,44 @@ file dialog.
 iOS and Android are experimental; their sample apps are in [`mobile/`](mobile/). Mobile apps draw
 with canvas widgets. On GPU backends, blend modes other than normal draw through the CPU.
 
+## Compared with GPUI
+
+The same scene in both: 1280x800, 40 cards with 280 text runs, and a heavy one with 400 cards and
+800 runs. Windows 11, Ryzen 9 9900X, RTX 4090, release builds. GPUI is `gpui 0.2.2` from
+crates.io, on DirectX 11. Aurea's GPU build is on Vulkan.
+
+| | Aurea CPU | Aurea GPU | GPUI |
+| --- | ---: | ---: | ---: |
+| CPU per animated frame, normal | 1.14 ms | 0.68 ms | 1.73 ms |
+| CPU per animated frame, heavy | 1.39 ms | 0.77 ms | 5.82 ms |
+| launch to first frame | 440-640 ms | 435-455 ms | 725-730 ms |
+| idle CPU | 0 | 0 | 0-5 ms/s |
+| private memory | 9 MB | 193 MB | 101-109 MB |
+| GPU memory | 0 | 64 MB | 28 MB |
+| threads | 13 | 35 | 89 |
+| exe size | 3.0 MB | 4.1 MB | 10.4 MB |
+
+Animated frames are from 2026-12-03, the rest from 2026-12-04. Aurea's GPU memory is the NVIDIA
+Vulkan driver's floor: `vkcube` alone takes 176 MB private and 62 MB of GPU memory there. GPUI's
+DirectX 11 device costs less on that driver. The CPU build has no driver at all.
+
+| | Aurea | GPUI |
+| --- | --- | --- |
+| Platforms | Windows, macOS, Linux, iOS, Android | Windows, macOS, Linux |
+| Linux windowing | GTK3, X11 and Wayland | own, X11 and Wayland |
+| GPU | Vulkan, Metal (ZenGPU); wgpu apps can host it | DirectX 11, Metal, Vulkan (blade) |
+| Without a GPU | CPU rasterizer | no |
+| Native widgets | buttons, fields, lists, tables, more | no, all drawn |
+| Native menu bar | Windows, macOS, Linux, iPad | macOS only |
+| Tray icon | Windows, macOS, Linux | no |
+| Screen readers | UIA, NSAccessibility, AT-SPI, iOS | no |
+| IME | all platforms | desktop |
+| Pen pressure and tilt | Windows Ink, Wintab, iOS; macOS and Linux untested | no |
+| File pickers, clipboard, drag and drop | yes | yes |
+| Layout | native stacks; canvas widgets placed by rect, with docks and splitters | flexbox (taffy) |
+| App model | immediate-mode canvas UI, retained native widgets | retained views with entities, actions and keymaps |
+| `no_std` crates | math, raster, font, image, render | no |
+
 ## Features
 
 None are on by default. The CPU renderer always works.
