@@ -322,6 +322,21 @@ mod tests {
 
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
+        fn a_sheet_opened_as_its_parent_shows_follows_where_the_parent_is_placed() -> AureaResult<()>
+        {
+            if !on_x11() || env::var_os("SWAYSOCK").is_some() {
+                return Ok(());
+            }
+            let parent = Window::new("parent", 400, 300)?;
+            parent.show();
+            let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
+            settle(&[&parent, &sheet], parent.handle());
+            assert_centred(&parent, &sheet, parent.handle(), sheet.handle());
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates native windows; run with --ignored"]
         fn a_sheet_outlives_its_parent_until_dropped() -> AureaResult<()> {
             let parent = Window::new("parent", 400, 300)?;
             parent.show();

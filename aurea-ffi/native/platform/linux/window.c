@@ -639,6 +639,37 @@ static void on_sheet_hide(GtkWidget* sheet, gpointer data) {
 }
 
 /* A modal dialog over `parent`, in a group with it, so only that parent is blocked. */
+/* Centres the sheet's frame on its owner's. GTK centres the client areas, and a window manager
+   that takes the asked position for the frame's corner (muffin) then puts the sheet a title bar
+   too low. */
+static void centre_sheet(GtkWidget* sheet) {
+    GtkWindow* owner = gtk_window_get_transient_for(GTK_WINDOW(sheet));
+    GdkWindow* outer = owner ? gtk_widget_get_window(GTK_WIDGET(owner)) : NULL;
+    GdkWindow* inner = gtk_widget_get_window(sheet);
+    if (!outer || !inner || !gtk_widget_get_mapped(sheet)) return;
+    GdkRectangle of, sf;
+    gdk_window_get_frame_extents(outer, &of);
+    gdk_window_get_frame_extents(inner, &sf);
+    int x = of.x + (of.width - sf.width) / 2;
+    int y = of.y + (of.height - sf.height) / 2;
+    if (x != sf.x || y != sf.y) gtk_window_move(GTK_WINDOW(sheet), x, y);
+}
+
+static gboolean on_sheet_map(GtkWidget* sheet, GdkEvent* event, gpointer data) {
+    (void)event;
+    (void)data;
+    centre_sheet(sheet);
+    return FALSE;
+}
+
+/* A sheet opened before its owner was placed follows the placement, once. */
+static gboolean on_owner_placed(GtkWidget* owner, GdkEvent* event, gpointer sheet) {
+    (void)event;
+    g_signal_handlers_disconnect_by_func(owner, G_CALLBACK(on_owner_placed), sheet);
+    centre_sheet(GTK_WIDGET(sheet));
+    return FALSE;
+}
+
 NGHandle ng_linux_create_sheet(NGHandle parent, const char* title, int width, int height) {
     if (!title || !GTK_IS_WINDOW(parent)) return NULL;
 
@@ -663,6 +694,10 @@ NGHandle ng_linux_create_sheet(NGHandle parent, const char* title, int width, in
     gtk_window_group_add_window(group, window);
 
     g_signal_connect(sheet, "hide", G_CALLBACK(on_sheet_hide), NULL);
+    g_signal_connect_after(sheet, "map-event", G_CALLBACK(on_sheet_map), NULL);
+    if (!ng_linux_window_state(GTK_WIDGET(owner))->configured) {
+        g_signal_connect_object(owner, "configure-event", G_CALLBACK(on_owner_placed), sheet, G_CONNECT_AFTER);
+    }
     gtk_widget_show_all(sheet);
     return (NGHandle)sheet;
 }
