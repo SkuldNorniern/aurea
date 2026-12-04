@@ -32,6 +32,9 @@ void ng_windows_fit_content(HWND window);
 unsigned int ng_windows_window_refresh_hz(void);
 void ng_windows_present(void);
 BOOL ng_windows_is_initialized(void);
+/* Whether the loop has run its first turn, which draws the first frame. What a window can do
+   without until then waits for it. */
+BOOL ng_windows_settled(void);
 const wchar_t* ng_windows_get_class_name(void);
 void ng_windows_send_memory_warning(void);
 wchar_t* ng_windows_utf8_to_wide(const char* utf8);

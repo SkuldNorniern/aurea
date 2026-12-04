@@ -239,7 +239,9 @@ static void ng_windows_wintab_open(HWND root) {
 }
 
 /* Only the active window has a context, so one pen goes to one window. */
+/* The context opens once the first frame is out: the driver takes a while to answer. */
 void ng_windows_wintab_sync(void) {
+    if (!ng_windows_settled()) return;
     HWND want = ng_windows_pen_mode() == AUREA_PEN_MODE_SYSTEM ? NULL : g_wt.active_root;
     if (g_wt.owner == want) return;
     ng_windows_wintab_close();

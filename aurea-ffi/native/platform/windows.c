@@ -3,6 +3,8 @@
 #include "windows/window.h"
 #include "windows/menu.h"
 #include "windows/elements.h"
+#include "windows/drop.h"
+#include "windows/pen.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
 #include <windows.h>
@@ -235,6 +237,20 @@ static void ng_windows_loop_cleanup(void) {
     }
 }
 
+static BOOL g_settled = FALSE;
+
+BOOL ng_windows_settled(void) {
+    return g_settled;
+}
+
+/* After the loop's first turn: what windows put off so the first frame comes sooner. */
+static void ng_windows_settle(void) {
+    if (g_settled) return;
+    g_settled = TRUE;
+    ng_windows_drops_settle();
+    ng_windows_wintab_sync();
+}
+
 static BOOL ng_windows_turn(DWORD timeout_ms) {
     HANDLE handles[2] = { g_frame_event, g_frame_timer };
     DWORD count = g_frame_timer ? 2 : 1;
@@ -254,6 +270,7 @@ static BOOL ng_windows_turn(DWORD timeout_ms) {
     ng_windows_check_memory();
     ng_windows_take_frame_signals();
     ng_windows_serve_frame();
+    ng_windows_settle();
     return TRUE;
 }
 
@@ -273,5 +290,6 @@ int ng_windows_wait_events(int timeout_ms) {
 
 int ng_windows_poll_events(void) {
     ng_windows_drain_messages();
+    ng_windows_settle();
     return NG_SUCCESS;
 }

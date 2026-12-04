@@ -2,6 +2,7 @@
 #define COBJMACROS
 #include "drop.h"
 #include "utils.h"
+#include "window_state.h"
 #include "elements/common.h"
 #include "common/rust_callbacks.h"
 #include "common/types.h"
@@ -129,7 +130,7 @@ static IDropTargetVtbl g_vtable = {
     query_interface, add_ref, release, drag_enter, drag_over, drag_leave, drop,
 };
 
-void ng_windows_accept_drops(HWND hwnd) {
+static void take_drops(HWND hwnd) {
     static int ole = 0;
     if (!ole) {
         HRESULT hr = OleInitialize(NULL);
@@ -148,6 +149,29 @@ void ng_windows_accept_drops(HWND hwnd) {
     IDropTarget_Release(&self->target);
 }
 
+/* OLE takes a while to start, so before the first frame a window only says it wants drops. */
+void ng_windows_accept_drops(HWND hwnd) {
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (w && !ng_windows_settled()) {
+        w->drops_waiting = TRUE;
+        return;
+    }
+    take_drops(hwnd);
+}
+
+void ng_windows_drops_settle(void) {
+    for (NGWindow* w = ng_windows_windows(); w; w = w->next) {
+        if (!w->drops_waiting) continue;
+        w->drops_waiting = FALSE;
+        take_drops(w->hwnd);
+    }
+}
+
 void ng_windows_refuse_drops(HWND hwnd) {
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (w && w->drops_waiting) {
+        w->drops_waiting = FALSE;
+        return;
+    }
     RevokeDragDrop(hwnd);
 }

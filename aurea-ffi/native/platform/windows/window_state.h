@@ -67,6 +67,9 @@ typedef struct NGWindow {
     /* The input method is detached, and the context it had to put back. */
     BOOL ime_blocked;
     HIMC ime_saved;
+
+    /* Takes file drops once the first frame is out. */
+    BOOL drops_waiting;
 } NGWindow;
 
 /* Makes and frees `hwnd`'s state; the window procedure calls these. */
