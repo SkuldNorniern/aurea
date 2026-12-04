@@ -12,7 +12,8 @@ pub enum Scale {
     Log10,
 }
 
-/// A closed interval of data values.
+/// A closed interval of data values. `min` is drawn at the axis's start, so a `min` above `max`
+/// is a reversed axis.
 ///
 /// ```
 /// use aurea::ui::widget::graph::Range;
@@ -24,9 +25,9 @@ pub enum Scale {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Range {
-    /// Lower end.
+    /// The value at the axis's start.
     pub min: f64,
-    /// Upper end.
+    /// The value at the axis's end.
     pub max: f64,
 }
 
@@ -46,9 +47,9 @@ impl Range {
         !self.span().is_finite() || self.span().abs() < f64::EPSILON
     }
 
-    /// Grows the interval by `fraction` of its span on both sides.
+    /// Grows the interval by `fraction` of its span on both sides, reversed or not.
     pub fn padded(self, fraction: f64) -> Self {
-        let pad = self.span().abs() * fraction;
+        let pad = self.span() * fraction;
         Self::new(self.min - pad, self.max + pad)
     }
 
@@ -227,6 +228,11 @@ mod tests {
         let m = Mapping::new(Range::new(0.0, 10.0), Scale::Linear, 100.0, 0.0);
         assert_eq!(m.place(0.0), Placed::At(100.0));
         assert_eq!(m.place(10.0), Placed::At(0.0));
+    }
+
+    #[test]
+    fn padding_grows_a_reversed_range_too() {
+        assert_eq!(Range::new(10.0, 0.0).padded(0.1), Range::new(11.0, -1.0));
     }
 
     #[test]

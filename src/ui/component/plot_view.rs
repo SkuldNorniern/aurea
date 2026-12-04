@@ -219,9 +219,9 @@ fn shifted(map: Mapping, by: f32) -> Option<Range> {
     span(map, lo + by, hi + by)
 }
 
+/// The values at two edge pixels, in the mapping's order, so a reversed axis stays reversed.
 fn span(map: Mapping, lo: f32, hi: f32) -> Option<Range> {
-    let (a, b) = (map.value_at(lo)?, map.value_at(hi)?);
-    let range = Range::new(a.min(b), a.max(b));
+    let range = Range::new(map.value_at(lo)?, map.value_at(hi)?);
     (range.min.is_finite() && range.max.is_finite() && !range.is_degenerate()).then_some(range)
 }
 
@@ -253,6 +253,15 @@ mod tests {
         let map = x_map(0.0, 100.0);
         let range = shifted(map, -10.0).expect("moved");
         assert!(close(range, Range::new(-10.0, 90.0)), "got {range:?}");
+    }
+
+    #[test]
+    fn a_reversed_axis_stays_reversed() {
+        let map = x_map(10.0, 0.0);
+        let zoom = zoomed(map, 50.0, 0.5).expect("zoomed");
+        assert!(close(zoom, Range::new(7.5, 2.5)), "got {zoom:?}");
+        let pan = shifted(map, -10.0).expect("moved");
+        assert!(close(pan, Range::new(11.0, 1.0)), "got {pan:?}");
     }
 
     #[test]
