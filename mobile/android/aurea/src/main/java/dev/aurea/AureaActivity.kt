@@ -100,9 +100,15 @@ abstract class AureaActivity :
         override fun onReceive(context: Context, intent: Intent) = nativeDeviceChanged()
     }
 
+    /** The thermal status last heard; the listener is called with the current one on joining. */
+    private var thermal = -1
+
     private val heat by lazy {
         if (Build.VERSION.SDK_INT >= 29) {
-            PowerManager.OnThermalStatusChangedListener { nativeDeviceChanged() }
+            PowerManager.OnThermalStatusChangedListener { status ->
+                if (thermal != -1 && status != thermal) nativeDeviceChanged()
+                thermal = status
+            }
         } else {
             null
         }
