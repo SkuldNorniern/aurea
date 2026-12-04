@@ -31,6 +31,12 @@ fn event(kind: u32, x: f64, y: f64, paths: *const c_char) -> WindowEvent {
     }
 }
 
+/// Files an Android host copied in after a drop, as `FilesDropped`.
+#[cfg(target_os = "android")]
+pub(crate) fn files_dropped(paths: Vec<PathBuf>, x: f64, y: f64) -> Option<WindowEvent> {
+    Some(WindowEvent::FilesDropped { paths, x, y })
+}
+
 /// The files iOS dropped on the screen, as `FilesDropped`: `paths` is NUL-terminated paths, ended
 /// by an empty one.
 ///

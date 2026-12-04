@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use jni::JNIEnv;
 use jni::errors::Result;
 use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
-use jni::sys::jlong;
+use jni::sys::{jfloat, jlong};
 
 use super::with_activity;
 use crate::sheets::in_turn;
@@ -178,19 +178,38 @@ extern "system" fn Java_dev_aurea_AureaFiles_nativeFilesDone(
     id: jlong,
     paths: JObjectArray,
 ) {
+    let out = paths_of(&mut env, &paths);
+    let done = WAITING.with_borrow_mut(|(_, waiting)| waiting.remove(&id));
+    if let Some(done) = done {
+        done(out);
+    }
+    super::request_frame();
+}
+
+/// Files another app dragged in and dropped at `x`, `y` buffer pixels, copied into the cache.
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_aurea_AureaActivity_nativeDropped(
+    mut env: JNIEnv,
+    _class: JClass,
+    paths: JObjectArray,
+    x: jfloat,
+    y: jfloat,
+) {
+    let paths = paths_of(&mut env, &paths);
+    super::host::dropped(paths, (x, y));
+}
+
+/// A Java `String[]` as paths, skipping what cannot be read.
+fn paths_of(env: &mut JNIEnv, paths: &JObjectArray) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let len = env.get_array_length(&paths).unwrap_or(0);
+    let len = env.get_array_length(paths).unwrap_or(0);
     for i in 0..len {
-        let Ok(path) = env.get_object_array_element(&paths, i) else {
+        let Ok(path) = env.get_object_array_element(paths, i) else {
             continue;
         };
         if let Ok(path) = env.get_string(&JString::from(path)) {
             out.push(PathBuf::from(String::from(path)));
         }
     }
-    let done = WAITING.with_borrow_mut(|(_, waiting)| waiting.remove(&id));
-    if let Some(done) = done {
-        done(out);
-    }
-    super::request_frame();
+    out
 }

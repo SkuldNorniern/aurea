@@ -1,4 +1,4 @@
-//! Pads on Windows, Linux, macOS and iOS: the platform source reads each pad's state, and
+//! Pads on Windows, Linux, macOS, iOS and Android: the platform source reads each pad's state, and
 //! [`Hub`] turns the changes into events.
 
 use std::collections::BTreeSet;
@@ -13,6 +13,8 @@ use crate::ffi::ng_platform_window_is_focused;
 use crate::registry::window::register_event_callback;
 use crate::window::WindowEvent;
 
+#[cfg(target_os = "android")]
+use super::android::Source;
 #[cfg(target_vendor = "apple")]
 use super::apple::Source;
 #[cfg(target_os = "linux")]
@@ -42,8 +44,9 @@ pub(crate) fn is_focused() -> bool {
     !focused_set().is_empty()
 }
 
-/// Sets the app's own focus for iOS, where the app is active or not. No window has handle 0.
-#[cfg(target_os = "ios")]
+/// Sets the app's own focus for iOS and Android, where the app is in front or not. No window has
+/// handle 0.
+#[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn set_app_focus(active: bool) {
     set_focus(0, active);
 }
@@ -75,7 +78,8 @@ fn listen(handle: *mut c_void) {
 
 /// Game controllers, polled by the app on its event loop thread.
 ///
-/// Pads deliver only while one of the app's windows has focus, or on iOS while the app is active.
+/// Pads deliver only while one of the app's windows has focus, or on iOS and Android while the app
+/// is in front.
 /// On focus loss each held button is released and each moved axis zeroed; on regain the pads'
 /// state is sent from released. Connections and disconnections come at any time. A canvas embedded
 /// in a host's window has no aurea window, so its pads never report.

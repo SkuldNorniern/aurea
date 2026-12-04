@@ -55,6 +55,7 @@ pub use sheets::alert;
 use crate::dispatch;
 #[cfg(feature = "zengpu")]
 use crate::gpu_ready;
+use crate::input::gamepad;
 use crate::render::{CanvasId, register_host_canvas};
 use crate::ui::{FrameAsk, Theme, Ui};
 use crate::{AureaResult, WindowEvent};
@@ -542,6 +543,54 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativePointer(
         barrel != JNI_FALSE,
         age,
     );
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_aurea_AureaActivity_nativeMouse(
+    _env: JNIEnv,
+    _class: JClass,
+    action: jint,
+    x: jfloat,
+    y: jfloat,
+    button: jint,
+    held: jint,
+    meta: jint,
+) {
+    host::mouse(action, (x, y), button, held, meta);
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_aurea_AureaActivity_nativeWheel(
+    _env: JNIEnv,
+    _class: JClass,
+    h: jfloat,
+    v: jfloat,
+    x: jfloat,
+    y: jfloat,
+    meta: jint,
+) {
+    host::wheel(h, v, (x, y), meta);
+}
+
+/// Pad `id` as it is now, or gone when `name` is null: buttons as bits in `PadButton`'s order,
+/// and the six axes in `PadAxis`'s.
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_aurea_AureaActivity_nativePad(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jint,
+    name: JString,
+    buttons: jint,
+    axes: JFloatArray,
+) {
+    let name = (!name.is_null())
+        .then(|| env.get_string(&name).ok().map(String::from))
+        .flatten();
+    let mut values = [0.0f32; 6];
+    if !axes.is_null() && env.get_float_array_region(&axes, 0, &mut values).is_err() {
+        values = [0.0; 6];
+    }
+    gamepad::send(id, name, buttons.cast_unsigned(), values);
 }
 
 #[unsafe(no_mangle)]

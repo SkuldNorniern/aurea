@@ -59,7 +59,8 @@ pub enum Feature {
     /// `WindowEvent::FilesHovered`, `FilesDropped` and `FilesHoverEnded`.
     DropFiles,
     /// Game controllers through [`gamepad::Pads`], while a window of the app has focus, or on iOS
-    /// while the app is active. Never for an embedded canvas. Windows, Linux, macOS and iOS.
+    /// and Android while the app is in front. Never for an embedded canvas. Windows, Linux, macOS,
+    /// iOS and Android.
     Gamepad,
 }
 
@@ -68,8 +69,8 @@ pub enum Feature {
 ///
 /// A feature built in but missing on one machine, such as a pen with no tablet driver, still
 /// says true: its events just do not come. Each feature is true wherever it is built, except
-/// [`Feature::RawMouse`] on iOS and Android, and [`Feature::Gamepad`] outside Windows, Linux, macOS
-/// and iOS.
+/// [`Feature::RawMouse`] on iOS and Android, and [`Feature::Gamepad`] outside Windows, Linux, macOS,
+/// iOS and Android.
 ///
 /// ```rust
 /// use aurea::input::{Feature, supported};

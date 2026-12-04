@@ -2,8 +2,7 @@
 
 use std::ffi::{CStr, c_char, c_int};
 
-use super::state::{Found, Snapshot, trigger, unit};
-use crate::input::gamepad::{PadAxis, PadButton};
+use super::state::{Found, Snapshot};
 
 /// `NGPadState` of `apple/gamepad.h`.
 #[repr(C)]
@@ -17,25 +16,6 @@ struct PadState {
 unsafe extern "C" {
     fn ng_apple_pads_read(out: *mut PadState, max: c_int) -> c_int;
 }
-
-/// The native bit order of `buttons`.
-const PLACES: [PadButton; 15] = [
-    PadButton::South,
-    PadButton::East,
-    PadButton::West,
-    PadButton::North,
-    PadButton::LeftBumper,
-    PadButton::RightBumper,
-    PadButton::LeftStick,
-    PadButton::RightStick,
-    PadButton::Select,
-    PadButton::Start,
-    PadButton::Guide,
-    PadButton::DpadUp,
-    PadButton::DpadDown,
-    PadButton::DpadLeft,
-    PadButton::DpadRight,
-];
 
 /// More than GameController takes at once.
 const MAX_PADS: usize = 8;
@@ -82,26 +62,15 @@ fn name(state: &PadState) -> String {
         .into_owned()
 }
 
+/// `buttons` comes in the order of [`crate::input::gamepad::PadButton`]'s variants.
 fn snapshot(state: &PadState) -> Snapshot {
-    let mut snapshot = Snapshot::default();
-    for (bit, button) in PLACES.into_iter().enumerate() {
-        if state.buttons & (1 << bit) != 0 {
-            snapshot.press(button);
-        }
-    }
-    let [lx, ly, rx, ry, lt, rt] = state.axes.map(f64::from);
-    snapshot.set_axis(PadAxis::LeftX, unit(lx));
-    snapshot.set_axis(PadAxis::LeftY, unit(ly));
-    snapshot.set_axis(PadAxis::RightX, unit(rx));
-    snapshot.set_axis(PadAxis::RightY, unit(ry));
-    snapshot.set_axis(PadAxis::LeftTrigger, trigger(lt));
-    snapshot.set_axis(PadAxis::RightTrigger, trigger(rt));
-    snapshot
+    Snapshot::from_bits(state.buttons, state.axes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::gamepad::PadAxis;
 
     fn state(buttons: u32, axes: [f32; 6]) -> PadState {
         let mut name = [0; 64];

@@ -1,14 +1,15 @@
 //! One Aurea UI on an Android `SurfaceView`: frames drawn on the GPU when built with `zengpu`,
 //! otherwise on the CPU and posted to its window; fingers and the pen fed in as the pointer.
 
-use crate::locale;
+use crate::{appearance, locale};
 use log::Level;
 use std::cell::RefCell;
+use std::path::PathBuf;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jni::JNIEnv;
 use jni::objects::JObject;
@@ -19,14 +20,17 @@ use crate::ffi::callbacks::event_time;
 use crate::gpu_ready;
 use crate::input::keyboard::{KeyboardFocus, set_keyboard_connected};
 use crate::input::touch::Touches;
-use crate::input::{ime, pen, text};
+use crate::input::{drop, gamepad, ime, pen, text};
 use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
 use crate::screen::{self, Screen};
-use crate::trim_memory;
 use crate::ui::{Theme, Ui, UiState};
 use crate::wake::wake_at;
-use crate::{AureaResult, KeyCode, Modifiers, Point, Rect, WindowEvent};
+use crate::{
+    AureaResult, KeyCode, Modifiers, MouseButton, MouseButtons, Point, PointerKind, Rect,
+    ScrollEvent, WindowEvent,
+};
 use crate::{PenPhase, PenSample, PenTapAction, PenTool};
+use crate::{trim_memory, wheel_line_pixels};
 use aurea_render::FrameOutcome;
 #[cfg(feature = "zengpu")]
 use aurea_render::{ZenGpuContext, ZenGpuRenderer};
@@ -222,9 +226,19 @@ fn feed(events: &[WindowEvent]) {
 
 /// The app's lifecycle: focus and the background.
 pub(super) fn lifecycle(state: i32) {
+    if state == 4 {
+        appearance_moved();
+        return;
+    }
     let event = match state {
-        0 => WindowEvent::Focused,
-        1 => WindowEvent::Unfocused,
+        0 => {
+            gamepad::set_app_focus(true);
+            WindowEvent::Focused
+        }
+        1 => {
+            gamepad::set_app_focus(false);
+            WindowEvent::Unfocused
+        }
         2 => WindowEvent::Minimized,
         3 => WindowEvent::Restored,
         _ => return,
@@ -235,6 +249,17 @@ pub(super) fn lifecycle(state: i32) {
     }
     if state == 0 && locale::changed() {
         feed(&[WindowEvent::LocaleChanged]);
+    }
+    if state == 0 {
+        appearance_moved();
+    }
+}
+
+/// Tells the app when the system went dark or light since it last looked.
+fn appearance_moved() {
+    if let Some(dark) = appearance::dark_changed() {
+        feed(&[WindowEvent::ThemeChanged { dark }]);
+        super::request_frame();
     }
 }
 
@@ -499,7 +524,6 @@ fn key_code(code: i32) -> KeyCode {
 
 /// Android's `MotionEvent` tool types.
 const TOOL_STYLUS: i32 = 2;
-const TOOL_MOUSE: i32 = 3;
 const TOOL_ERASER: i32 = 4;
 
 /// Where a reading falls, as `AureaActivity` sends it.
@@ -535,12 +559,88 @@ pub(super) fn pointer(
         EXIT => events.push(WindowEvent::MouseExited),
         _ => {}
     }
-    // a mouse presses at once, like a pen.
-    events.extend(touch_events(phase, id, at, pen || tool == TOOL_MOUSE));
+    events.extend(touch_events(phase, id, at, pen));
     feed(&events);
 }
 
-/// The events of a finger, or a pen or mouse at once, landing or moving at `at`.
+/// Files dropped at `x`, `y` buffer pixels.
+pub(super) fn dropped(paths: Vec<PathBuf>, (x, y): (f32, f32)) {
+    let at = HOST.with_borrow_mut(|host| host.logical(x, y));
+    if let Some(event) = drop::files_dropped(paths, f64::from(at.x), f64::from(at.y)) {
+        feed(&[event]);
+        super::request_frame();
+    }
+}
+
+/// What a mouse did, as `AureaActivity` sends it.
+const MOUSE_MOVE: i32 = 0;
+const MOUSE_PRESS: i32 = 1;
+const MOUSE_RELEASE: i32 = 2;
+
+/// A mouse, apart from fingers: `action` is one of the `MOUSE_*` codes, at `x`, `y` buffer
+/// pixels, with `button` the `MotionEvent.BUTTON_*` bit pressed or released, `held` the bits down
+/// and `meta` the `KeyEvent` meta state. Anything else is the pointer leaving.
+pub(super) fn mouse(action: i32, (x, y): (f32, f32), button: i32, held: i32, meta: i32) {
+    POINTER_PENCIL.store(false, Ordering::Relaxed);
+    let at = HOST.with_borrow_mut(|host| host.logical(x, y));
+    let (x, y) = (f64::from(at.x), f64::from(at.y));
+    let modifiers = modifiers(meta);
+    let event = match action {
+        MOUSE_MOVE => WindowEvent::MouseMove {
+            x,
+            y,
+            buttons: mouse_buttons(held),
+            modifiers,
+            time: Duration::default(),
+            pointer: PointerKind::Mouse,
+        },
+        MOUSE_PRESS | MOUSE_RELEASE => WindowEvent::MouseButton {
+            button: mouse_button(button),
+            pressed: action == MOUSE_PRESS,
+            modifiers,
+            x,
+            y,
+            click_count: 1,
+            pointer: PointerKind::Mouse,
+            time: Duration::default(),
+        },
+        _ => WindowEvent::MouseExited,
+    };
+    feed(&[event]);
+}
+
+/// A mouse wheel turned by `h` and `v` detents, right and up positive, as Android's scroll axes
+/// are, with the pointer at `x`, `y` buffer pixels.
+pub(super) fn wheel(h: f32, v: f32, (x, y): (f32, f32), meta: i32) {
+    let at = HOST.with_borrow_mut(|host| host.logical(x, y));
+    let line = f64::from(wheel_line_pixels());
+    let scroll = ScrollEvent {
+        x: f64::from(at.x),
+        y: f64::from(at.y),
+        ..ScrollEvent::wheel(f64::from(h), f64::from(v), line, modifiers(meta))
+    };
+    feed(&[WindowEvent::Scroll(scroll)]);
+}
+
+/// Android's `MotionEvent.BUTTON_*` bits in Aurea's button order: primary, secondary, tertiary,
+/// back, forward.
+const BUTTON_BITS: [i32; 5] = [0x1, 0x2, 0x4, 0x8, 0x10];
+
+fn mouse_button(bit: i32) -> MouseButton {
+    let index = BUTTON_BITS.iter().position(|&b| b == bit).unwrap_or(0);
+    MouseButton::from_raw(u8::try_from(index).unwrap_or(0))
+}
+
+fn mouse_buttons(held: i32) -> MouseButtons {
+    let bits = BUTTON_BITS
+        .iter()
+        .enumerate()
+        .filter(|&(_, &bit)| held & bit != 0)
+        .fold(0u32, |all, (i, _)| all | 1 << i);
+    MouseButtons::from_bits(bits)
+}
+
+/// The events of a finger, or a pen at once, landing or moving at `at`.
 fn touch_events(phase: i32, id: i32, at: Point, at_once: bool) -> Vec<WindowEvent> {
     let id = usize::try_from(id).unwrap_or(0);
     HOST.with_borrow_mut(|host| host.touches.native(phase, id, at, at_once, Instant::now()))

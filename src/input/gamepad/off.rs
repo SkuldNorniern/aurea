@@ -11,8 +11,12 @@ pub(crate) fn watch_window(_handle: *mut c_void) {}
 pub(crate) fn forget_window(_handle: *mut c_void) {}
 
 /// Nothing to set: there are no pads.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn set_app_focus(_active: bool) {}
+
+/// Nothing to keep: pads are not built in.
+#[cfg(target_os = "android")]
+pub(crate) fn send(_id: i32, _name: Option<String>, _buttons: u32, _axes: [f32; 6]) {}
 
 /// Game controllers. This build or system has no backend, so no pad is ever listed.
 #[derive(Debug, Default)]

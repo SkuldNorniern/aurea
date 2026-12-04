@@ -2,60 +2,105 @@
 //!
 //! The app polls [`Pads::poll`] on the thread that owns its event loop. Windows
 //! (Windows.Gaming.Input, XInput when that does not activate), Linux (evdev), macOS and iOS
-//! (GameController) have a backend; other systems build an empty [`Pads`].
+//! (GameController) and Android (`InputDevice`) have a backend; other systems build an empty
+//! [`Pads`].
 //!
-//! Pads report only while one of the app's windows has focus, on every system, or on iOS while the
-//! app is active. Focus reaches this module through the windows' events, so the app's event loop
-//! must run for them (`Window::poll_events`, `Window::process_frames` or the app's run loop). On
-//! focus loss held buttons are released and moved axes zeroed; on regain the pads' state is sent
-//! from released, so a button still held shows as pressed. Connections and disconnections come in
-//! any state. A canvas embedded in a host's window (the `embed` feature) has no aurea window, so
-//! its pads never report.
+//! Pads report only while one of the app's windows has focus, on every system, or on iOS and
+//! Android while the app is in front. Focus reaches this module through the windows' events, so
+//! the app's event loop must run for them (`Window::poll_events`, `Window::process_frames` or the
+//! app's run loop). On focus loss held buttons are released and moved axes zeroed; on regain the
+//! pads' state is sent from released, so a button still held shows as pressed. Connections and
+//! disconnections come in any state. A canvas embedded in a host's window (the `embed` feature)
+//! has no aurea window, so its pads never report.
 
 #[cfg(not(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 )))]
 mod off;
 #[cfg(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 ))]
 mod on;
 
 #[cfg(not(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 )))]
 pub use off::Pads;
 #[cfg(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 ))]
 pub use on::Pads;
 
-#[cfg(all(target_os = "ios", not(feature = "gamepad")))]
+#[cfg(all(
+    any(target_os = "ios", target_os = "android"),
+    not(feature = "gamepad")
+))]
 pub(crate) use off::set_app_focus;
 #[cfg(not(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 )))]
 pub(crate) use off::{forget_window, watch_window};
-#[cfg(all(target_os = "ios", feature = "gamepad"))]
+#[cfg(all(any(target_os = "ios", target_os = "android"), feature = "gamepad"))]
 pub(crate) use on::set_app_focus;
 #[cfg(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 ))]
 pub(crate) use on::{forget_window, watch_window};
 
+#[cfg(all(feature = "gamepad", target_os = "android"))]
+mod android;
+#[cfg(all(feature = "gamepad", target_os = "android"))]
+pub(crate) use android::send;
+#[cfg(all(target_os = "android", not(feature = "gamepad")))]
+pub(crate) use off::send;
 #[cfg(all(feature = "gamepad", target_vendor = "apple"))]
 mod apple;
 #[cfg(all(feature = "gamepad", target_os = "linux"))]
 mod evdev;
 #[cfg(all(
     feature = "gamepad",
-    any(windows, target_os = "linux", target_vendor = "apple")
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )
 ))]
 mod state;
 #[cfg(all(feature = "gamepad", windows))]
@@ -161,6 +206,11 @@ pub enum PadAxis {
 pub(crate) const fn built() -> bool {
     cfg!(all(
         feature = "gamepad",
-        any(windows, target_os = "linux", target_vendor = "apple")
+        any(
+            windows,
+            target_os = "linux",
+            target_os = "android",
+            target_vendor = "apple"
+        )
     ))
 }

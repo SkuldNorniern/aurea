@@ -22,6 +22,8 @@ internal class AureaSurface(context: Context, private val typed: Typed) : Surfac
     }
 
     interface Typed {
+        /** A game controller's button; true when it was one. */
+        fun pad(event: KeyEvent): Boolean
         fun key(code: Int, pressed: Boolean, meta: Int)
         fun text(text: String)
         fun preedit(text: String, cursor: Int)
@@ -46,6 +48,7 @@ internal class AureaSurface(context: Context, private val typed: Typed) : Surfac
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (typed.pad(event)) return true
         if (isSystemKey(keyCode)) return super.onKeyDown(keyCode, event)
         typed.key(keyCode, true, event.metaState)
         val ch = event.unicodeChar
@@ -54,6 +57,7 @@ internal class AureaSurface(context: Context, private val typed: Typed) : Surfac
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (typed.pad(event)) return true
         if (isSystemKey(keyCode)) return super.onKeyUp(keyCode, event)
         typed.key(keyCode, false, event.metaState)
         return true

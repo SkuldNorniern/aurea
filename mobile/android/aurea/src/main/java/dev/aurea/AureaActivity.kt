@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.os.PowerManager
 import android.provider.Settings
 import android.content.IntentFilter
+import android.content.ClipDescription
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.app.ActivityManager
@@ -20,8 +21,10 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import android.view.DragEvent
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.RoundedCorner
 import android.view.Surface
@@ -50,10 +53,16 @@ abstract class AureaActivity :
     private lateinit var surface: AureaSurface
     private var highFrameRate = false
     private lateinit var files: AureaFiles
-    private val keyboards = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(id: Int) = sendKeyboard()
-        override fun onInputDeviceRemoved(id: Int) = sendKeyboard()
-        override fun onInputDeviceChanged(id: Int) = sendKeyboard()
+    private val pads = AureaPads { id, name, buttons, axes -> nativePad(id, name, buttons, axes) }
+    private val devices = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = devicesMoved()
+        override fun onInputDeviceRemoved(id: Int) = devicesMoved()
+        override fun onInputDeviceChanged(id: Int) = devicesMoved()
+    }
+
+    private fun devicesMoved() {
+        sendKeyboard()
+        pads.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -175,8 +184,8 @@ abstract class AureaActivity :
         setContentView(view)
         nativeCreate(this)
         nativeAccessibilityView(view)
-        getSystemService(InputManager::class.java).registerInputDeviceListener(keyboards, null)
-        sendKeyboard()
+        getSystemService(InputManager::class.java).registerInputDeviceListener(devices, null)
+        devicesMoved()
         if (savedInstanceState == null) openFrom(intent)
         view.holder.addCallback(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -194,7 +203,13 @@ abstract class AureaActivity :
             }
             insets
         }
+        view.setOnDragListener { _, event -> dragged(event) }
         view.setOnTouchListener { _, event ->
+            if (isMouse(event)) {
+                mouseTouch(event)
+                requestFrame()
+                return@setOnTouchListener true
+            }
             // pen samples arrive as they happen.
             if (event.actionMasked == MotionEvent.ACTION_DOWN && isPen(event)) {
                 view.requestUnbufferedDispatch(event)
@@ -205,6 +220,12 @@ abstract class AureaActivity :
         }
         view.setOnGenericMotionListener { _, event ->
             val action = event.actionMasked
+            if (pads.motion(event)) return@setOnGenericMotionListener true
+            if (isMouse(event)) {
+                val used = mouseMotion(event)
+                if (used) requestFrame()
+                return@setOnGenericMotionListener used
+            }
             if (action == MotionEvent.ACTION_BUTTON_PRESS && isPen(event) && event.actionButton and PEN_BUTTONS != 0) {
                 nativePenTap()
                 requestFrame()
@@ -236,6 +257,90 @@ abstract class AureaActivity :
             }
             MotionEvent.ACTION_CANCEL -> for (i in 0 until event.pointerCount) pointer(CANCEL, event, i, -1)
         }
+    }
+
+    /** Files another app drags in: copied in off this thread, then handed over where they fell. */
+    private fun dragged(event: DragEvent): Boolean {
+        when (event.action) {
+            DragEvent.ACTION_DRAG_STARTED -> {
+                val about = event.clipDescription ?: return false
+                return (0 until about.mimeTypeCount).any { about.getMimeType(it) !in TEXT_DRAGS }
+            }
+            DragEvent.ACTION_DROP -> {
+                val clip = event.clipData ?: return false
+                val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                if (uris.isEmpty()) return false
+                val grant = requestDragAndDropPermissions(event)
+                val x = event.x
+                val y = event.y
+                Thread {
+                    try {
+                        val paths = files.copyIn(uris)
+                        runOnUiThread {
+                            nativeDropped(paths.toTypedArray(), x, y)
+                            requestFrame()
+                        }
+                    } catch (e: Exception) {
+                        Log.w("aurea", "could not take the dropped files: $e")
+                    } finally {
+                        runOnUiThread { grant?.release() }
+                    }
+                }.start()
+            }
+        }
+        return true
+    }
+
+    private fun isMouse(event: MotionEvent): Boolean =
+        event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+
+    /** A press with no button said, as `input mouse tap` sends, stands for the primary one. */
+    private var bareMousePress = false
+
+    /** Drags; presses come as button events, except a bare one. */
+    private fun mouseTouch(event: MotionEvent) {
+        val x = event.x
+        val y = event.y
+        val meta = event.metaState
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (event.buttonState == 0) {
+                bareMousePress = true
+                nativeMouse(MOUSE_PRESS, x, y, MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_PRIMARY, meta)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val held = if (bareMousePress) MotionEvent.BUTTON_PRIMARY else event.buttonState
+                nativeMouse(MOUSE_MOVE, x, y, 0, held, meta)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (bareMousePress) {
+                bareMousePress = false
+                nativeMouse(MOUSE_RELEASE, x, y, MotionEvent.BUTTON_PRIMARY, 0, meta)
+            }
+        }
+    }
+
+    /** Buttons, hover and the wheel. */
+    private fun mouseMotion(event: MotionEvent): Boolean {
+        val x = event.x
+        val y = event.y
+        val meta = event.metaState
+        when (event.actionMasked) {
+            MotionEvent.ACTION_BUTTON_PRESS ->
+                nativeMouse(MOUSE_PRESS, x, y, event.actionButton, event.buttonState, meta)
+            MotionEvent.ACTION_BUTTON_RELEASE ->
+                nativeMouse(MOUSE_RELEASE, x, y, event.actionButton, event.buttonState, meta)
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE ->
+                nativeMouse(MOUSE_MOVE, x, y, 0, event.buttonState, meta)
+            MotionEvent.ACTION_HOVER_EXIT -> nativeMouse(MOUSE_EXIT, x, y, 0, 0, meta)
+            MotionEvent.ACTION_SCROLL -> nativeWheel(
+                event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+                x,
+                y,
+                meta,
+            )
+            else -> return false
+        }
+        return true
     }
 
     private fun isPen(event: MotionEvent): Boolean {
@@ -288,6 +393,7 @@ abstract class AureaActivity :
     }
 
     override fun onPause() {
+        pads.release()
         if (current === this) nativeLifecycle(UNFOCUSED)
         super.onPause()
     }
@@ -297,6 +403,12 @@ abstract class AureaActivity :
         super.onStop()
     }
 
+    /** Night mode switched, when the app keeps its Activity through `uiMode` changes. */
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        if (current === this) nativeLifecycle(APPEARANCE)
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         nativeTrimMemory(level)
@@ -304,7 +416,7 @@ abstract class AureaActivity :
 
     override fun onDestroy() {
         watchDevice(false)
-        getSystemService(InputManager::class.java).unregisterInputDeviceListener(keyboards)
+        getSystemService(InputManager::class.java).unregisterInputDeviceListener(devices)
         if (current === this) {
             current = null
             nativeDestroy(isFinishing)
@@ -325,6 +437,8 @@ abstract class AureaActivity :
         hasSurface = false
         if (current === this) nativeSurfaceDestroyed()
     }
+
+    override fun pad(event: KeyEvent): Boolean = pads.key(event)
 
     override fun key(code: Int, pressed: Boolean, meta: Int) {
         nativeKey(code, pressed, meta)
@@ -529,11 +643,25 @@ abstract class AureaActivity :
         const val HOVER = 4
         const val EXIT = 5
 
+        /** Drags of text, which are not files. */
+        val TEXT_DRAGS = setOf(
+            ClipDescription.MIMETYPE_TEXT_PLAIN,
+            ClipDescription.MIMETYPE_TEXT_HTML,
+            ClipDescription.MIMETYPE_TEXT_INTENT,
+        )
+
+        // Rust reads these.
+        const val MOUSE_MOVE = 0
+        const val MOUSE_PRESS = 1
+        const val MOUSE_RELEASE = 2
+        const val MOUSE_EXIT = 3
+
         // Rust reads these.
         const val FOCUSED = 0
         const val UNFOCUSED = 1
         const val MINIMIZED = 2
         const val RESTORED = 3
+        const val APPEARANCE = 4
 
         @JvmStatic external fun nativeCreate(activity: Activity)
         @JvmStatic external fun nativeAccessibilityView(view: View)
@@ -555,6 +683,10 @@ abstract class AureaActivity :
             age: Double,
         )
         @JvmStatic external fun nativePenTap()
+        @JvmStatic external fun nativeDropped(paths: Array<String>, x: Float, y: Float)
+        @JvmStatic external fun nativePad(id: Int, name: String?, buttons: Int, axes: FloatArray?)
+        @JvmStatic external fun nativeMouse(action: Int, x: Float, y: Float, button: Int, held: Int, meta: Int)
+        @JvmStatic external fun nativeWheel(h: Float, v: Float, x: Float, y: Float, meta: Int)
         @JvmStatic external fun nativeInsets(left: Float, top: Float, right: Float, bottom: Float)
         @JvmStatic external fun nativeScreenShape(values: FloatArray)
         @JvmStatic external fun nativeBack(): Boolean

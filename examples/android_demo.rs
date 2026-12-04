@@ -12,6 +12,7 @@ mod app {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use aurea::app::take_opened;
+    use aurea::input::gamepad::Pads;
     use aurea::ui::{
         Align, Button, Checkbox, MenuItem, ProgressBar, Segmented, Slider, TextField, Theme,
         Toggle, Ui,
@@ -72,6 +73,14 @@ mod app {
             WindowEvent::Scroll(scroll) => {
                 format!("wheel {:.0},{:.0}", scroll.delta_x, scroll.delta_y)
             }
+            WindowEvent::MouseButton {
+                button,
+                pressed,
+                pointer,
+                ..
+            } => format!("{pointer:?} {button:?} pressed {pressed}"),
+            WindowEvent::FilesDropped { ref paths, .. } => format!("dropped {paths:?}"),
+            WindowEvent::ThemeChanged { dark } => format!("theme dark {dark}"),
             WindowEvent::FingerTap { fingers, .. } => format!("{fingers} finger tap"),
             WindowEvent::LongPress { .. } => "long press".to_owned(),
             WindowEvent::OpenRequested => "open requested".to_owned(),
@@ -199,6 +208,8 @@ mod app {
                 request_frame();
             }
         });
+        let mut pads = Pads::new();
+        let mut pad_events = Vec::new();
         let count = Rc::new(RefCell::new(0u32));
         let back = Rc::clone(&count);
         on_back(move || {
@@ -213,6 +224,11 @@ mod app {
                 state.count = 0;
             }
             *count.borrow_mut() = state.count;
+            pads.poll(&mut pad_events);
+            if let Some(event) = pad_events.pop() {
+                *last.borrow_mut() = format!("pad {event:?}");
+            }
+            pad_events.clear();
             state.opened.extend(
                 take_opened()
                     .iter()

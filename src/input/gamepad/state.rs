@@ -77,6 +77,29 @@ impl Snapshot {
         self.axes[axis_index(axis)] = value;
     }
 
+    /// A pad's state from the buttons down as bits in the order of [`PadButton`]'s variants, and
+    /// the axes in [`PadAxis`]'s order: sticks clamped to -1..1, triggers to 0..1.
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(dead_code)
+    )]
+    pub(crate) fn from_bits(down: u32, axes: [f32; 6]) -> Snapshot {
+        let mut snapshot = Snapshot::default();
+        for (bit, button) in BUTTONS.into_iter().enumerate() {
+            if down & (1 << bit) != 0 {
+                snapshot.press(button);
+            }
+        }
+        for (axis, value) in AXES.into_iter().zip(axes.map(f64::from)) {
+            let value = match axis {
+                PadAxis::LeftTrigger | PadAxis::RightTrigger => trigger(value),
+                _ => unit(value),
+            };
+            snapshot.set_axis(axis, value);
+        }
+        snapshot
+    }
+
     pub(crate) fn is_down(&self, button: PadButton) -> bool {
         self.down & (1u32 << button_index(button)) != 0
     }
