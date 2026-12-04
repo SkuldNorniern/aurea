@@ -626,8 +626,10 @@ fn losing_window_focus_ends_editing_and_rejects_background_typing() {
 }
 
 #[test]
-fn focus_loss_commits_the_composition_unless_the_window_lost_focus() {
-    for window_loss in [false, true] {
+fn focus_loss_commits_the_composition_also_when_the_window_lost_focus() {
+    // a click away, or the window losing focus with the input method's own commit before it (GTK)
+    // or after it (Windows); macOS's input method sends none
+    for case in ["click", "commit first", "commit after", "no commit"] {
         let mut rig = rig();
         let mut text = "saved".to_string();
         rig.frame(|ui| editor(ui, &mut text, false, true));
@@ -639,18 +641,30 @@ fn focus_loss_commits_the_composition_unless_the_window_lost_focus() {
         });
         rig.frame(|ui| editor(ui, &mut text, false, true));
         assert_eq!(rig.state.edit.preedit(), "draft");
-        if window_loss {
-            rig.state.handle(&WindowEvent::Unfocused);
-            rig.state.handle(&WindowEvent::Focused);
-        } else {
-            rig.click(230.0, 150.0);
+        let commit = WindowEvent::TextInput {
+            text: "draft".into(),
+        };
+        match case {
+            "click" => rig.click(230.0, 150.0),
+            "commit first" => {
+                rig.state.handle(&commit);
+                rig.state.handle(&WindowEvent::Unfocused);
+            }
+            "commit after" => {
+                rig.state.handle(&WindowEvent::Unfocused);
+                rig.state.handle(&commit);
+            }
+            _ => {
+                rig.state.handle(&WindowEvent::Unfocused);
+            }
         }
         rig.frame(|ui| editor(ui, &mut text, false, true));
+        rig.state.handle(&WindowEvent::Focused);
         rig.state.focus(1, 0);
         rig.frame(|ui| editor(ui, &mut text, false, true));
-        assert!(rig.state.edit.preedit().is_empty());
-        // a click leaves it typed, as the platform does; losing the window drops it
-        assert_eq!(text, if window_loss { "saved" } else { "draft" });
+        assert!(rig.state.edit.preedit().is_empty(), "{case}");
+        // typed once, as the platform's own fields do
+        assert_eq!(text, "draft", "{case}");
     }
 }
 

@@ -783,11 +783,9 @@ impl<Id: WidgetId> UiState<Id> {
                 if self.popup.is_open() {
                     self.focus = self.popup.close();
                 }
+                // compositions stay: the next frame types them in, as when focus moves between
+                // fields; the input method's own last commit is dropped with the input
                 self.clear_input();
-                self.edit.cancel_composition();
-                for edit in self.edits.values_mut() {
-                    edit.cancel_composition();
-                }
                 true
             }
             WindowEvent::Focused => {
