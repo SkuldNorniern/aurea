@@ -131,9 +131,16 @@ file dialog.
 | Native menu bar | yes | yes | yes | iPad | no |
 | Canvas widgets | yes | yes | yes | yes | yes |
 | IME | yes | yes | yes | yes | yes |
-| Pen pressure and tilt | yes | untested on a tablet | untested on a tablet | yes | untested on a stylus |
+| Pen pressure and tilt | yes | untested on a tablet | untested on a tablet | yes | yes |
+| Pinch, twist, two-finger scroll | yes | yes | yes | yes | yes |
+| Game controllers | yes | yes | yes | yes | no |
+| Raw mouse, cursor lock | yes | yes | yes | no | no |
+| Dropped files | yes | yes | yes | yes | no |
 | Fractional scaling | yes | yes | whole scales only | not needed | yes |
+| Clipboard text and images | yes | yes | yes | yes | yes |
 | File pickers | yes | yes | yes | yes | yes |
+| Share sheet | no | no | no | yes | yes |
+| Dark mode, reduced motion | yes | yes | yes | reduced motion only | yes |
 | App fonts, on canvas | yes | yes | yes | yes | yes |
 | Screen readers | yes | yes | yes | yes, canvas widgets | no |
 | Tray icon | yes | yes | yes | no | no |
@@ -175,7 +182,8 @@ DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 | Tray icon | Windows, macOS, Linux | no |
 | Screen readers | UIA, NSAccessibility, AT-SPI, iOS | no |
 | IME | all platforms | desktop |
-| Pen pressure and tilt | Windows Ink, Wintab, iOS; macOS and Linux untested | no |
+| Pen pressure and tilt | Windows Ink, Wintab, iOS, Android; macOS and Linux untested | no |
+| Game controllers | Windows, macOS, Linux, iOS | no |
 | File pickers, clipboard, drag and drop | yes | yes |
 | Layout | native stacks; canvas widgets placed by rect, with docks and splitters | flexbox (taffy) |
 | App model | immediate-mode canvas UI, retained native widgets | retained views with entities, actions and keymaps |
@@ -183,7 +191,8 @@ DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 
 ## Features
 
-None are on by default. The CPU renderer always works.
+Input, clipboard, files, menus, tray, dialogs and the canvas widgets are on by default, each with
+its own feature to turn off. These four are opt-in. The CPU renderer always works.
 
 | Feature | What it adds |
 | --- | --- |
