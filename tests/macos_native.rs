@@ -673,11 +673,19 @@ mod checks {
         root.add(label)?;
         let stack = root.handle();
         window.set_content(root)?;
-        settle(&window);
-        let (_, y, _, h) = appkit::rect(first, c"frame");
-        let flipped = appkit::boolean(stack, c"isFlipped");
-        let top = if flipped { y } else { size(stack).1 - (y + h) };
-        assert!(top < 12.0, "the label sits {top} below the top");
+        let top = || {
+            let (_, y, _, h) = appkit::rect(first, c"frame");
+            let flipped = appkit::boolean(stack, c"isFlipped");
+            if flipped { y } else { size(stack).1 - (y + h) }
+        };
+        // AppKit lays the stack's views out in a later pass of its run loop, a few polls in
+        for _ in 0..200 {
+            if top() < 12.0 {
+                break;
+            }
+            window.poll_events();
+        }
+        assert!(top() < 12.0, "the label sits {} below the top", top());
         Ok(())
     }
 
