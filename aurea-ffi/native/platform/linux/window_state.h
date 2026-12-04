@@ -38,6 +38,8 @@ typedef struct {
     /* Set by set_placement until a configure ends it; an older configure must not record its own
        size as the restored one. */
     gboolean placement_pending;
+    /* A configure has come since the window was made; on Wayland none may attach a buffer before. */
+    gboolean configured;
     /* the size asked for (-1 width: asked before show, any configure ends it), the size before
        the ask, and the monotonic time after which the compositor is taken to have answered */
     int pending_width, pending_height;

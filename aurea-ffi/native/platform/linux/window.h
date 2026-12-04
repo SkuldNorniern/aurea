@@ -47,6 +47,7 @@ void ng_linux_window_request_close(NGHandle window);
 int ng_linux_window_is_focused(NGHandle window);
 int ng_linux_window_get_xcb_handle(NGHandle window, uint32_t* xcb_window, void** xcb_connection);
 int ng_linux_window_get_wayland_handle(NGHandle window, void** surface, void** display);
+int ng_linux_window_await_configure(NGHandle window, unsigned int timeout_ms);
 int ng_linux_window_set_cursor_visible(NGHandle window, int visible);
 int ng_linux_window_set_cursor_grab(NGHandle window, int mode);
 int ng_linux_window_set_cursor_icon(NGHandle window, int icon);

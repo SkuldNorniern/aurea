@@ -91,6 +91,9 @@ void ng_platform_window_set_position(NGHandle window, int x, int y);
 void ng_platform_window_get_position(NGHandle window, int* x, int* y);
 int ng_platform_window_get_xcb_handle(NGHandle window, uint32_t* xcb_window, void** xcb_connection);
 int ng_platform_window_get_wayland_handle(NGHandle window, void** surface, void** display);
+/* Waits up to timeout_ms for the compositor's first configure of a shown Wayland window, which must
+   come before anything else attaches a buffer to its surface. 1 when it came, or nothing waits. */
+int ng_platform_window_await_configure(NGHandle window, unsigned int timeout_ms);
 
 NGMenuHandle ng_platform_create_menu(void);
 void ng_platform_destroy_menu(NGMenuHandle handle);

@@ -393,6 +393,10 @@ unsafe extern "C" {
         xcb_window: *mut u32,
         xcb_connection: *mut *mut c_void,
     ) -> c_int;
+    /// Waits up to `timeout_ms` for the compositor's first configure of a shown Wayland window. 1
+    /// when it came, or the window is not on Wayland.
+    #[cfg(target_os = "linux")]
+    pub fn ng_platform_window_await_configure(window: *mut c_void, timeout_ms: c_uint) -> c_int;
     /// Gets a window's Wayland surface and display.
     #[cfg(target_os = "linux")]
     pub fn ng_platform_window_get_wayland_handle(

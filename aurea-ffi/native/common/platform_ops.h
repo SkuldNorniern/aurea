@@ -59,6 +59,7 @@ typedef struct ng_platform_ops {
     void (*window_get_position)(NGHandle window, int* x, int* y);
     int (*window_get_xcb_handle)(NGHandle window, uint32_t* xcb_window, void** xcb_connection);
     int (*window_get_wayland_handle)(NGHandle window, void** surface, void** display);
+    int (*window_await_configure)(NGHandle window, unsigned int timeout_ms);
 
     NGMenuHandle (*create_menu)(void);
     void (*destroy_menu)(NGMenuHandle handle);

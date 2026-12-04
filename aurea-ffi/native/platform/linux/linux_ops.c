@@ -73,6 +73,7 @@ static const ng_platform_ops_t linux_ops = {
     .window_get_position = ng_linux_window_get_position,
     .window_get_xcb_handle = ng_linux_window_get_xcb_handle,
     .window_get_wayland_handle = ng_linux_window_get_wayland_handle,
+    .window_await_configure = ng_linux_window_await_configure,
 #ifdef NG_FEATURE_MENU
     .create_menu = ng_linux_create_menu,
     .destroy_menu = ng_linux_destroy_menu,

@@ -525,6 +525,7 @@ static void record_restored(GtkWidget* widget, NgLinuxWindow* w) {
 static gboolean on_configure_event(GtkWidget* widget, GdkEventConfigure* event, gpointer data) {
     (void)data;
     NgLinuxWindow* w = ng_linux_window_state(widget);
+    w->configured = TRUE;
     GdkWindow* gdk = gtk_widget_get_window(widget);
     if (gdk && w->on_scale) w->on_scale((void*)widget, (float)gdk_window_get_scale_factor(gdk));
     if (w->placement_pending && placement_answered(w, event->width, event->height)) {
@@ -983,6 +984,27 @@ int ng_linux_window_get_wayland_handle(NGHandle window, void** surface, void** d
     }
 #endif
     return 0;
+}
+
+int ng_linux_window_await_configure(NGHandle window, unsigned int timeout_ms) {
+    if (!GTK_IS_WIDGET(window)) return 0;
+    GtkWidget* widget = (GtkWidget*)window;
+#ifdef GDK_WINDOWING_WAYLAND
+    GdkWindow* gdk_window = gtk_widget_get_window(widget);
+    if (!gdk_window || !GDK_IS_WAYLAND_WINDOW(gdk_window)) return 1;
+    /* a hidden window gets no configure until it is shown */
+    if (!gtk_widget_get_visible(widget)) return 0;
+    NgLinuxWindow* w = ng_linux_window_state(widget);
+    gint64 deadline = g_get_monotonic_time() + (gint64)timeout_ms * 1000;
+    while (!w->configured && g_get_monotonic_time() < deadline) {
+        if (!g_main_context_iteration(NULL, FALSE)) g_usleep(1000);
+    }
+    return w->configured ? 1 : 0;
+#else
+    (void)widget;
+    (void)timeout_ms;
+    return 1;
+#endif
 }
 
 int ng_linux_window_set_cursor_rgba(NGHandle window, const unsigned char* rgba, unsigned int width, unsigned int height, unsigned int hot_x, unsigned int hot_y) {

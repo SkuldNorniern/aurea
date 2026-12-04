@@ -8,6 +8,8 @@ pub use surface_error::{
     notify_surface_recreated_for_handle, notify_surface_recreated_for_window,
 };
 
+#[cfg(all(feature = "wgpu", target_os = "linux"))]
+use crate::ffi::ng_platform_window_await_configure;
 #[cfg(all(feature = "wgpu", target_os = "macos"))]
 use crate::ffi::ng_platform_window_get_content_view;
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
@@ -99,7 +101,8 @@ impl WindowNativeHandle for Window {
 
 #[cfg(feature = "wgpu")]
 impl Window {
-    /// Create a wgpu surface from this window.
+    /// Create a wgpu surface from this window. Show the window first: on Wayland this waits, up to a
+    /// second, for the compositor's first configure of it, before which no frame may be presented.
     ///
     /// # Errors
     ///
@@ -124,6 +127,12 @@ impl Window {
         let target = self.surface_target().ok_or(AureaError::unsupported(
             "a wgpu surface on this window: no handle (under X11, build with the X11-XCB development files)",
         ))?;
+        // Wayland ends a client that puts a buffer on a window before the compositor's first
+        // configure of it, so a frame presented right after `show` must wait for that
+        #[cfg(target_os = "linux")]
+        unsafe {
+            ng_platform_window_await_configure(self.handle(), 1000);
+        }
         instance
             .create_surface(SurfaceTarget::from(target))
             .map_err(|_| AureaError::ElementOperationFailed)

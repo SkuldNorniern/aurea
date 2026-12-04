@@ -276,6 +276,11 @@ int ng_platform_window_get_xcb_handle(NGHandle w, uint32_t* xw, void** xc) {
 int ng_platform_window_get_wayland_handle(NGHandle w, void** s, void** d) {
     DISPATCH_INT(window_get_wayland_handle, w, s, d);
 }
+
+int ng_platform_window_await_configure(NGHandle w, unsigned int timeout_ms) {
+    ENTER();
+    return (g_ops && g_ops->window_await_configure) ? g_ops->window_await_configure(w, timeout_ms) : 1;
+}
 #endif
 
 NGMenuHandle ng_platform_create_menu(void) {
