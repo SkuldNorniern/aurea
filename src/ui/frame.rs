@@ -534,6 +534,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.ime_area = Some(area);
     }
 
+    /// For an app's own editor (`Sense::Typing`) that typed its composition `composed` in as keyboard
+    /// focus left it, with [`TextEdit::commit_composition`](crate::ui::text_edit::TextEdit::commit_composition):
+    /// the window's input method drops its own copy, so the next widget does not get it too.
+    /// aurea's own fields do this themselves.
+    pub fn finish_composition(&mut self, composed: &str) {
+        self.state.finish_composition(composed);
+    }
+
     /// The keys pressed since the last frame, in order, for the widget that has the keyboard.
     pub fn keys(&self) -> impl Iterator<Item = (KeyCode, Modifiers)> + '_ {
         self.typed().filter_map(|typed| match typed {

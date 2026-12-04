@@ -414,6 +414,9 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) ime_secure: bool,
     /// A field took its composition as focus left: the window's input method drops its copy.
     pub(crate) ime_finish: bool,
+    /// What a field took that way, where ending the input method's composition commits its copy
+    /// rather than dropping it (GTK): that copy, coming as the next text, is not typed again.
+    ime_echo: Option<String>,
     pub(crate) changed: bool,
     wants_frame: bool,
     pub(crate) wake_at: Option<Instant>,
@@ -513,6 +516,7 @@ impl<Id: WidgetId> UiState<Id> {
             ime_area: None,
             ime_secure: false,
             ime_finish: false,
+            ime_echo: None,
             changed: false,
             wants_frame: false,
             wake_at: None,
@@ -856,6 +860,14 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     fn text_input(&mut self, typed: Typed) -> bool {
+        if let Some(echo) = self.ime_echo.take() {
+            match &typed {
+                Typed::Text(text) if *text == echo => return true,
+                // an empty composition comes before the copy
+                Typed::Preedit(text, _) if text.is_empty() => self.ime_echo = Some(echo),
+                _ => {}
+            }
+        }
         if (self.popup.is_open() && (!self.popup.is_card() || !self.popup.owns_focus(self.focus)))
             || !takes_text(self.pending_sense())
         {
@@ -1104,6 +1116,16 @@ impl<Id: WidgetId> UiState<Id> {
             && let Err(e) = ime::end_composition(window.handle())
         {
             log::debug!("input method finish: {e}");
+        }
+    }
+
+    /// A widget typed its composition `composed` in as keyboard focus left it: the window's input
+    /// method is told to end its own copy at the next [`Self::sync_window`].
+    pub(crate) fn finish_composition(&mut self, composed: &str) {
+        self.ime_finish = true;
+        // GTK's reset commits the copy on some input methods (fcitx5); the others drop it
+        if cfg!(target_os = "linux") {
+            self.ime_echo = Some(composed.to_owned());
         }
     }
 

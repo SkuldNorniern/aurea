@@ -669,6 +669,54 @@ fn focus_loss_commits_the_composition_also_when_the_window_lost_focus() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn the_input_methods_copy_of_a_taken_composition_does_not_reach_the_next_field() {
+    // GTK's reset commits the composition on fcitx5-hangul; the field being left took it already
+    let fields = |ui: &mut Ui<'_, u8>, a: &mut String, b: &mut String| {
+        TextField::new(a)
+            .show(ui, 1, Rect::new(0.0, 0.0, 160.0, 30.0))
+            .expect("a");
+        TextField::new(b)
+            .show(ui, 2, Rect::new(0.0, 40.0, 160.0, 30.0))
+            .expect("b");
+    };
+    // aurea's own field, and an app's own editor that tells the ui itself
+    for own_editor in [false, true] {
+        let mut rig = rig();
+        let (mut a, mut b) = (String::new(), String::new());
+        rig.frame(|ui| fields(ui, &mut a, &mut b));
+        rig.state.focus(1, 0);
+        rig.frame(|ui| fields(ui, &mut a, &mut b));
+        if own_editor {
+            rig.frame(|ui| ui.finish_composition("나"));
+        } else {
+            rig.state.handle(&WindowEvent::ImePreedit {
+                text: "나".into(),
+                cursor: Some(1),
+            });
+            rig.frame(|ui| fields(ui, &mut a, &mut b));
+        }
+        rig.state.focus(2, 0);
+        rig.frame(|ui| fields(ui, &mut a, &mut b));
+        for event in [
+            WindowEvent::ImePreedit {
+                text: String::new(),
+                cursor: None,
+            },
+            WindowEvent::TextInput { text: "나".into() },
+            WindowEvent::TextInput { text: "다".into() },
+        ] {
+            rig.state.handle(&event);
+        }
+        rig.frame(|ui| fields(ui, &mut a, &mut b));
+        assert_eq!(b, "다", "own editor: {own_editor}");
+        if !own_editor {
+            assert_eq!(a, "나");
+        }
+    }
+}
+
+#[test]
 fn a_trackpad_scrolls_its_own_pixels_with_no_easing() {
     let mut rig = rig();
     let mut offset = 0.0;

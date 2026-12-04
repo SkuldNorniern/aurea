@@ -56,6 +56,7 @@ impl TextOutcome {
         let session = ui.state.editing.entry(key).or_default();
         self.editing_started = !session.focused && (focused || targeted);
         self.focus_lost = (session.focused || self.editing_started) && !focused;
+        let mut finished = None;
         if self.focus_lost {
             // as a click does: typed in, and the input method told to drop its copy
             let edit = if ui.state.edit_for == Some(key) {
@@ -66,8 +67,8 @@ impl TextOutcome {
             if let Some(edit) = edit
                 && !edit.preedit().is_empty()
             {
+                finished = Some(edit.preedit().to_owned());
                 self.changed |= edit.commit_composition(text, rules);
-                ui.state.ime_finish = true;
             }
         }
         session.dirty |= self.changed;
@@ -78,6 +79,9 @@ impl TextOutcome {
             session.dirty = false;
         }
         session.focused = focused;
+        if let Some(composed) = finished {
+            ui.state.finish_composition(&composed);
+        }
     }
 }
 
