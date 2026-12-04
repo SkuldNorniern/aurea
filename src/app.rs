@@ -28,6 +28,16 @@ mod run;
     feature = "single-instance"
 ))]
 pub use instance::single_instance;
+
+/// Whether this is the one running copy of the app: always, as Android and iOS run one copy of an
+/// app themselves.
+#[cfg(all(
+    any(target_os = "ios", target_os = "android"),
+    feature = "single-instance"
+))]
+pub fn single_instance() -> bool {
+    true
+}
 #[cfg(feature = "ui-core")]
 pub use run::run;
 
