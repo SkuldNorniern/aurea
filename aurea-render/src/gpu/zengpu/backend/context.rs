@@ -22,6 +22,14 @@ use super::mip::{Mips, mip_levels};
 use crate::gpu::batch::DrawRef;
 use crate::types::{GpuTexture, Image, Sampling};
 
+/// A device that did not open, with ZenGPU's reason; a lost one stays [`AureaError::DeviceLost`].
+fn unavailable(e: GpuError) -> AureaError {
+    match e {
+        GpuError::DeviceLost => AureaError::DeviceLost,
+        e => AureaError::GpuUnavailable(e.to_string()),
+    }
+}
+
 /// A ZenGPU instance and device. Share one in an `Arc` between renderers and images on the same
 /// GPU.
 pub struct ZenGpuContext {
@@ -215,18 +223,20 @@ impl ZenGpuContext {
         cached.map_or(Mips::Cpu, Mips::Gpu)
     }
 
-    /// A context on the GPU the system picks for graphics. Errors when there is none.
+    /// A context on the GPU the system picks for graphics. [`AureaError::GpuUnavailable`] says
+    /// why there is none: no GPU, or a driver without what ZenGPU needs. The next GPU is not
+    /// tried; [`Self::adapters`] and [`Self::on_adapter`] pick another.
     pub fn new() -> AureaResult<Self> {
-        let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
+        let instance = NativeInstance::new_with_surface().map_err(unavailable)?;
         let adapter = instance
             .request_graphics_adapter()
-            .ok_or(AureaError::ElementOperationFailed)?;
+            .ok_or_else(|| AureaError::GpuUnavailable("no GPU adapter".into()))?;
         Self::open(instance, &adapter)
     }
 
     /// The GPUs a context can open, for a GPU setting.
     pub fn adapters() -> AureaResult<Vec<GpuChoice>> {
-        let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
+        let instance = NativeInstance::new_with_surface().map_err(unavailable)?;
         Ok(instance
             .graphics_adapters()
             .iter()
@@ -240,10 +250,10 @@ impl ZenGpuContext {
 
     /// A context on the GPU with this [`GpuChoice::uuid`]. Errors when that GPU is not there.
     pub fn on_adapter(uuid: [u8; 16]) -> AureaResult<Self> {
-        let instance = NativeInstance::new_with_surface().map_err(gpu_err)?;
+        let instance = NativeInstance::new_with_surface().map_err(unavailable)?;
         let adapter = instance
             .graphics_adapter_by_uuid(uuid)
-            .ok_or(AureaError::ElementOperationFailed)?;
+            .ok_or_else(|| AureaError::GpuUnavailable("that GPU is not there".into()))?;
         Self::open(instance, &adapter)
     }
 
@@ -266,7 +276,7 @@ impl ZenGpuContext {
     fn open(instance: NativeInstance, adapter: &NativeAdapter) -> AureaResult<Self> {
         let device = adapter
             .open_graphics(DeviceRequest::default())
-            .map_err(gpu_err)?;
+            .map_err(unavailable)?;
         Ok(Self {
             pipelines: Mutex::new(Vec::new()),
             mip_down: Mutex::new(None),

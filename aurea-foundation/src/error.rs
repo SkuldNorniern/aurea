@@ -1,4 +1,5 @@
 use crate::platform::Platform;
+use alloc::string::String;
 use aurea_raster::image::DownsampleError;
 use core::error::Error;
 use core::fmt::{Display, Formatter, Result as FmtResult};
@@ -60,6 +61,9 @@ pub enum AureaError {
     NotMainThread,
     /// The GPU device is gone: reset by the driver, removed, or hung.
     DeviceLost,
+    /// No GPU device opened, with the driver's or the GPU backend's reason: none there, or a driver
+    /// without what the backend needs, such as Vulkan descriptor indexing.
+    GpuUnavailable(String),
 }
 
 /// Result type for GUI operations, with [`AureaError`] as the error.
@@ -142,6 +146,7 @@ impl Display for AureaError {
             AureaError::RenderingFailed => write!(f, "Rendering operation failed"),
             AureaError::InvalidFont => write!(f, "Not a usable font"),
             AureaError::DeviceLost => write!(f, "The GPU device was lost"),
+            AureaError::GpuUnavailable(reason) => write!(f, "No GPU device opened: {reason}"),
             AureaError::Unsupported {
                 operation,
                 platform,

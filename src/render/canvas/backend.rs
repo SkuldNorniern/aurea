@@ -69,11 +69,14 @@ impl GpuWarmup {
     }
 
     fn open(&self) {
-        let opened = ZenGpuContext::new().ok().map(|context| {
-            let context = Arc::new(context);
-            let pipelines = context.prepare_window_pipelines().ok();
-            (context, pipelines)
-        });
+        let opened = ZenGpuContext::new()
+            .inspect_err(|e| log::warn!("gpu canvas, drawing on the cpu: {e}"))
+            .ok()
+            .map(|context| {
+                let context = Arc::new(context);
+                let pipelines = context.prepare_window_pipelines().ok();
+                (context, pipelines)
+            });
         let _ = self.ready.set(opened);
         let waiting = mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
         for id in waiting {
