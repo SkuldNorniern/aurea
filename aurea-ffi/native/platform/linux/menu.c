@@ -12,11 +12,12 @@
 /* An item carries its id under "menu-id"; "aurea-item" marks it as one (id 0 is NULL data). */
 #define MENU_ID_KEY "menu-id"
 #define MENU_ITEM_KEY "aurea-item"
-/* Once an item has an icon or badge, its label, icon and badge sit in a row box under MENU_ROW_KEY. */
+/* Once an item has an icon, badge or shortcut, they and its label sit in a row box under MENU_ROW_KEY. */
 #define MENU_ROW_KEY "aurea-row"
 #define MENU_TEXT_KEY "aurea-text"
 #define MENU_ICON_KEY "aurea-icon"
 #define MENU_BADGE_KEY "aurea-badge"
+#define MENU_SHORTCUT_KEY "aurea-shortcut"
 
 static void menu_destroyed(GtkWidget* menu, gpointer data) {
     (void)data;
@@ -97,6 +98,26 @@ static GtkWidget* item_row(GtkWidget* item) {
     return row;
 }
 
+/* The text after a title's tab, as Windows and macOS show it: a dim label at the row's end, after
+   the badge. An empty one clears it. */
+static void set_shortcut(GtkWidget* item, const char* title) {
+    GtkWidget* old = g_object_get_data(G_OBJECT(item), MENU_SHORTCUT_KEY);
+    if (old) gtk_widget_destroy(old);
+    g_object_set_data(G_OBJECT(item), MENU_SHORTCUT_KEY, NULL);
+    const char* tab = strchr(title, '\t');
+    if (!tab || !tab[1]) return;
+
+    GtkWidget* row = item_row(item);
+    GtkWidget* shortcut = gtk_label_new(tab + 1);
+    gtk_style_context_add_class(gtk_widget_get_style_context(shortcut), "dim-label");
+    gtk_widget_set_margin_start(shortcut, 18);
+    gtk_box_pack_end(GTK_BOX(row), shortcut, FALSE, FALSE, 0);
+    /* first of the end-packed, so rightmost */
+    gtk_box_reorder_child(GTK_BOX(row), shortcut, 0);
+    gtk_widget_show_all(row);
+    g_object_set_data(G_OBJECT(item), MENU_SHORTCUT_KEY, shortcut);
+}
+
 NGMenuHandle ng_linux_create_menu(void) {
     GtkWidget* menubar = gtk_menu_bar_new();
     g_object_ref_sink(menubar);
@@ -160,6 +181,7 @@ int ng_linux_add_menu_item(NGMenuHandle menu, const char* title, unsigned int id
     attach_item(menu_item, id);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), menu_item);
     gtk_widget_show(menu_item);
+    set_shortcut(menu_item, title);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;
 }
@@ -206,6 +228,7 @@ int ng_linux_add_menu_check_item(NGMenuHandle menu, const char* title, unsigned 
     attach_item(item, id);
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
     gtk_widget_show(item);
+    set_shortcut(item, title);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;
 }
@@ -239,6 +262,7 @@ int ng_linux_menu_item_set_title(NGMenuHandle menu, unsigned int id, const char*
         gtk_menu_item_set_label(GTK_MENU_ITEM(item), label);
     }
     g_free(label);
+    set_shortcut(item, title);
     ng_menu_table_forget_item(id);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;

@@ -1226,6 +1226,45 @@ mod tests {
             ids
         }
 
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_row_shows_its_shortcut_and_keeps_it_under_a_new_label() -> AureaResult<()> {
+            use crate::menu::{MenuShortcut, ShortcutKey};
+            use std::ffi::{CStr, c_char};
+            unsafe extern "C" {
+                fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
+                fn gtk_container_get_children(container: *mut c_void) -> *mut c_void;
+                fn gtk_label_get_text(label: *mut c_void) -> *const c_char;
+            }
+            // the shortcut label of the menu's first row
+            let shown = |menu: &SubMenu| unsafe {
+                let row = (*gtk_container_get_children(menu.handle()).cast::<*mut c_void>()).cast();
+                let label = g_object_get_data(row, c"aurea-shortcut".as_ptr());
+                (!label.is_null()).then(|| {
+                    CStr::from_ptr(gtk_label_get_text(label))
+                        .to_string_lossy()
+                        .into_owned()
+                })
+            };
+            let mut window = Window::new("shortcuts", 200, 100)?;
+            let bar = window.create_menu_bar()?;
+            let mut menu = bar.add_submenu("File")?;
+            let print = MenuShortcut::new(ShortcutKey::Char('P')).primary();
+            let item = menu.add_item_with_shortcut("Print", print, || {})?;
+            assert_eq!(shown(&menu).as_deref(), Some("Ctrl+P"));
+            item.set_label("Print all")?;
+            assert_eq!(
+                shown(&menu).as_deref(),
+                Some("Ctrl+P"),
+                "a new label keeps it"
+            );
+            Ok(())
+        }
+
         #[cfg(any(
             windows,
             all(
