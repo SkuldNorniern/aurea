@@ -2,7 +2,7 @@
 
 #[cfg(all(windows, feature = "system-fonts"))]
 use super::directwrite::DirectWriteRasterizer;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "system-fonts"))]
 use super::mapped::Mapped;
 
 use crate::text::glyph::FontBytes;
@@ -28,7 +28,7 @@ pub(crate) fn native_rasterizer() -> Option<Box<dyn PlatformTextRasterizer>> {
 
 /// Folders only the system writes to, and it replaces files rather than rewriting them, so a mapped
 /// file there can't change. A CJK face is over 20 MB and most of it is never touched.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "system-fonts"))]
 fn fixed_folders() -> &'static [&'static str] {
     #[cfg(target_os = "android")]
     {
@@ -46,7 +46,7 @@ fn fixed_folders() -> &'static [&'static str] {
 
 /// The bytes of a font file: mapped where it is a fixed system file, else read.
 pub(crate) fn file_bytes(path: &Path) -> Option<FontBytes> {
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "system-fonts"))]
     if fixed_folders().iter().any(|root| path.starts_with(root))
         && let Some(mapped) = Mapped::open(path)
     {

@@ -11,7 +11,7 @@ mod dwrite;
 mod dwrite_sys;
 #[cfg(feature = "system-fonts")]
 mod lookup;
-#[cfg(all(unix, feature = "std"))]
+#[cfg(all(unix, feature = "system-fonts"))]
 mod mapped;
 #[cfg(not(feature = "system-fonts"))]
 mod none;
