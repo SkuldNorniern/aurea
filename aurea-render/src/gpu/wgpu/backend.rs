@@ -79,7 +79,8 @@ pub type WgpuRenderer<'w> = Gpu2dRenderer<WgpuBackend<'w>>;
 impl<'w> WgpuRenderer<'w> {
     /// Wraps `surface` and configures it with `config`. `config.width` and `config.height` are
     /// physical pixels. The logical size is those divided by `scale_factor`, which counts as at
-    /// least 1.0.
+    /// least 1.0. An sRGB `config.format`, as `Surface::get_default_config` gives, is drawn as
+    /// its plain twin: aurea's colours are stored sRGB values and mix as such.
     pub fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -106,8 +107,10 @@ impl<'w> WgpuBackend<'w> {
         device: wgpu::Device,
         queue: wgpu::Queue,
         surface: wgpu::Surface<'w>,
-        config: wgpu::SurfaceConfiguration,
+        mut config: wgpu::SurfaceConfiguration,
     ) -> Self {
+        // an sRGB target would encode the stored values a second time
+        config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
         let format = config.format;
         let init_w = config.width as f32;
