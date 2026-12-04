@@ -4,8 +4,6 @@ use super::{Occlusion, Window};
 use crate::AureaResult;
 use crate::ffi::*;
 use crate::platform::ui_thread;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Whether the window has the keyboard focus.

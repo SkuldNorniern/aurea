@@ -21,8 +21,6 @@ use aurea_foundation::{DesktopPlatform, Platform};
 use aurea_runtime::EventQueue;
 use aurea_runtime::{DamageRegion, FrameScheduler};
 use log::info;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 use std::sync::PoisonError;
 use std::{
     os::raw::c_void,

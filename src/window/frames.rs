@@ -6,8 +6,6 @@ use crate::platform::ui_thread;
 use crate::registry::window::process_window_updates;
 use crate::render::Rect;
 use aurea_runtime::FrameScheduler;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 use std::sync::PoisonError;
 
 impl Window {

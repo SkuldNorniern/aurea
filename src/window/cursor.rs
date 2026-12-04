@@ -6,8 +6,6 @@ use crate::input::raw;
 use crate::platform::ui_thread;
 use crate::render::Image;
 use crate::{AureaError, AureaResult};
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Shows or hides the cursor over this window.

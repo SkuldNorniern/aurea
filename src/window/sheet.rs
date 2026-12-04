@@ -2,7 +2,8 @@
 
 use super::{Window, WindowType};
 use crate::AureaResult;
-use crate::ffi::*;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+use crate::ffi::ng_platform_create_sheet;
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use std::ptr::null_mut;
 use std::{ffi::CString, os::raw::c_void};

@@ -11,8 +11,6 @@ use crate::{AureaError, AureaResult};
 use aurea_foundation::Capability;
 #[cfg(windows)]
 use std::os::raw::{c_int, c_void};
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Builds this window's menu bar and hands back a borrow of it, to add menus to. Errors where

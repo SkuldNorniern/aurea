@@ -5,8 +5,6 @@ use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 use aurea_foundation::Platform;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 use std::sync::Arc;
 
 use std::sync::atomic::{AtomicBool, Ordering};

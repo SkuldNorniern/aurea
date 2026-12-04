@@ -5,8 +5,6 @@ use crate::AureaResult;
 use crate::input::ime;
 use crate::platform::ui_thread;
 use crate::render::Rect;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Tells the input method where the text caret is, in logical pixels relative to the content,

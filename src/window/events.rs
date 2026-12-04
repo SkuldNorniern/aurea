@@ -10,8 +10,6 @@ use crate::registry::window::{
     take_unread,
 };
 use crate::{AureaError, AureaResult};
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 use std::sync::PoisonError;
 use std::{os::raw::c_int, rc::Rc, sync::Arc, time::Duration};
 

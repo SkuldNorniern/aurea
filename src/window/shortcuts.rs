@@ -4,8 +4,6 @@ use super::{KeyCode, Modifiers, Window, native};
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Keys this window keeps for itself even while a child view, such as an embedded web view, has

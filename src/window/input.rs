@@ -4,8 +4,6 @@ use super::Window;
 use crate::input::pen;
 use crate::input::pen::{PenSource, pen_source};
 use crate::platform::ui_thread;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Delivers new consecutive pen samples as `WindowEvent::PenBatch`, at most

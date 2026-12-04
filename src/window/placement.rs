@@ -5,8 +5,6 @@ use crate::AureaResult;
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use std::os::raw::c_int;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Where the window sits, for [`Window::set_placement`] on the next start. A maximized or

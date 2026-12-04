@@ -7,8 +7,6 @@ use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 use log::error;
 use std::os::raw::c_void;
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-use std::ptr::null_mut;
 
 impl Window {
     /// Sets the window's content, replacing whatever was there, which is then released.
