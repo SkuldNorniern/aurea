@@ -712,17 +712,19 @@ mod checks {
         window.set_ime_allowed(false)?;
         settle(&window);
         let content = appkit::id(window.handle(), c"contentView");
+        // the A key types what the selected layout gives it: "ㅁ" under 2-Set Korean
+        let own = appkit::string(appkit::id(appkit::key(appkit::KEY_A, 0), c"characters"));
         for flags in [0, appkit::COMMAND, appkit::CONTROL] {
             appkit::void_id(content, c"keyDown:", appkit::key(appkit::KEY_A, flags));
             settle(&window);
         }
         // without text-input typing simply does not arrive
-        let typed: &[&str] = if cfg!(feature = "text-input") {
-            &["text a"]
+        let typed = if cfg!(feature = "text-input") {
+            vec![format!("text {own}")]
         } else {
-            &[]
+            Vec::new()
         };
-        assert_eq!(heard.borrow().as_slice(), typed, "shortcuts type nothing");
+        assert_eq!(*heard.borrow(), typed, "shortcuts type nothing");
         Ok(())
     }
 
