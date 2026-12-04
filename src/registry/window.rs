@@ -88,9 +88,12 @@ pub fn register_update_callbacks(handle: *mut c_void) {
 
 /// Drops the update callbacks for the window.
 pub fn unregister_update_callbacks(handle: *mut c_void) {
-    WINDOW_UPDATE_CALLBACKS.with(|registry| {
-        registry.borrow_mut().remove(&handle_key(handle));
-    });
+    // dropped after the borrow, as for the event handlers
+    let removed = WINDOW_UPDATE_CALLBACKS
+        .try_with(|registry| registry.borrow_mut().remove(&handle_key(handle)))
+        .ok()
+        .flatten();
+    drop(removed);
 }
 
 /// Adds `callback` to the window's update callbacks.
@@ -114,9 +117,13 @@ pub fn register_event_callback(handle: *mut c_void, callback: EventCallback) {
 
 /// Drops every handler registered for a window.
 pub fn unregister_event_callbacks(handle: *mut c_void) {
-    WINDOW_EVENT_CALLBACKS.with(|registry| {
-        registry.borrow_mut().remove(&handle_key(handle));
-    });
+    // dropped after the borrow: a handler may own a window, whose drop comes back here. At thread
+    // exit the table may be gone already, and so are its handlers.
+    let removed = WINDOW_EVENT_CALLBACKS
+        .try_with(|registry| registry.borrow_mut().remove(&handle_key(handle)))
+        .ok()
+        .flatten();
+    drop(removed);
 }
 
 /// Hands `events` to the window's registered handlers.
@@ -250,6 +257,29 @@ pub fn process_window_updates(handle: *mut c_void) {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn a_handler_that_unregisters_another_window_as_it_drops_is_dropped_safely() {
+        struct Owner(*mut c_void);
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                unregister_event_callbacks(self.0);
+            }
+        }
+        let first = 0xd201 as *mut c_void;
+        let second = 0xd202 as *mut c_void;
+        register_event_callback(second, Rc::new(|_: &WindowEvent| {}));
+        let owner = Owner(second);
+        register_event_callback(
+            first,
+            Rc::new(move |_: &WindowEvent| {
+                let _ = &owner;
+            }),
+        );
+        unregister_event_callbacks(first);
+        let left = WINDOW_EVENT_CALLBACKS.with(|r| r.borrow().contains_key(&handle_key(second)));
+        assert!(!left, "the owned window's handlers went with it");
+    }
 
     #[test]
     fn a_frame_during_a_readers_pump_leaves_the_events_for_the_read() {
