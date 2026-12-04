@@ -18,6 +18,7 @@
 #define MENU_ICON_KEY "aurea-icon"
 #define MENU_BADGE_KEY "aurea-badge"
 #define MENU_SHORTCUT_KEY "aurea-shortcut"
+#define MENU_PAD_KEY "aurea-pad"
 
 static void menu_destroyed(GtkWidget* menu, gpointer data) {
     (void)data;
@@ -98,6 +99,38 @@ static GtkWidget* item_row(GtkWidget* item) {
     return row;
 }
 
+/* In a menu where some row has an icon, the others get an empty one, so every text starts in one
+   column. A row's own icon or the last icon gone takes it away again. */
+static void align_rows(GtkWidget* menu) {
+    if (!menu || !GTK_IS_MENU_SHELL(menu)) return;
+    GList* rows = gtk_container_get_children(GTK_CONTAINER(menu));
+    gboolean icons = FALSE;
+    for (GList* l = rows; l; l = l->next) {
+        if (g_object_get_data(G_OBJECT(l->data), MENU_ICON_KEY)) icons = TRUE;
+    }
+    gint side = 0, unused = 0;
+    gtk_icon_size_lookup(GTK_ICON_SIZE_MENU, &side, &unused);
+    for (GList* l = rows; l; l = l->next) {
+        GtkWidget* item = GTK_WIDGET(l->data);
+        if (!GTK_IS_MENU_ITEM(item) || GTK_IS_SEPARATOR_MENU_ITEM(item)) continue;
+        GtkWidget* pad = g_object_get_data(G_OBJECT(item), MENU_PAD_KEY);
+        gboolean wanted = icons && !g_object_get_data(G_OBJECT(item), MENU_ICON_KEY);
+        if (pad && !wanted) {
+            gtk_widget_destroy(pad);
+            g_object_set_data(G_OBJECT(item), MENU_PAD_KEY, NULL);
+        } else if (!pad && wanted) {
+            GtkWidget* row = item_row(item);
+            pad = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+            gtk_widget_set_size_request(pad, side, -1);
+            gtk_box_pack_start(GTK_BOX(row), pad, FALSE, FALSE, 0);
+            gtk_box_reorder_child(GTK_BOX(row), pad, 0);
+            gtk_widget_show_all(row);
+            g_object_set_data(G_OBJECT(item), MENU_PAD_KEY, pad);
+        }
+    }
+    g_list_free(rows);
+}
+
 /* The text after a title's tab, as Windows and macOS show it: a dim label at the row's end, after
    the badge. An empty one clears it. */
 static void set_shortcut(GtkWidget* item, const char* title) {
@@ -167,6 +200,7 @@ NGMenuHandle ng_linux_create_submenu(NGMenuHandle parent_menu, const char* title
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(menu_item), submenu);
     gtk_menu_shell_append(GTK_MENU_SHELL(parent_menu), menu_item);
     gtk_widget_show_all(menu_item);
+    align_rows((GtkWidget*)parent_menu);
 
     register_menu_root(submenu, ng_menu_table_root(parent_menu));
     return (NGMenuHandle)submenu;
@@ -182,6 +216,7 @@ int ng_linux_add_menu_item(NGMenuHandle menu, const char* title, unsigned int id
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), menu_item);
     gtk_widget_show(menu_item);
     set_shortcut(menu_item, title);
+    align_rows((GtkWidget*)menu);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;
 }
@@ -229,6 +264,7 @@ int ng_linux_add_menu_check_item(NGMenuHandle menu, const char* title, unsigned 
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
     gtk_widget_show(item);
     set_shortcut(item, title);
+    align_rows((GtkWidget*)menu);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;
 }
@@ -275,7 +311,10 @@ int ng_linux_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int
     GtkWidget* old = g_object_get_data(G_OBJECT(item), MENU_ICON_KEY);
     if (old) gtk_widget_destroy(old);
     g_object_set_data(G_OBJECT(item), MENU_ICON_KEY, NULL);
-    if (!rgba || !width || !height) return NG_SUCCESS;
+    if (!rgba || !width || !height) {
+        align_rows(gtk_widget_get_parent(item));
+        return NG_SUCCESS;
+    }
 
     GdkPixbuf* pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, (int)width, (int)height);
     if (!pixbuf) return NG_ERROR_PLATFORM_SPECIFIC;
@@ -303,6 +342,7 @@ int ng_linux_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned int
     gtk_box_reorder_child(GTK_BOX(row), image, 0);
     gtk_widget_show_all(row);
     g_object_set_data(G_OBJECT(item), MENU_ICON_KEY, image);
+    align_rows(gtk_widget_get_parent(item));
     return NG_SUCCESS;
 }
 
@@ -327,8 +367,10 @@ int ng_linux_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const char*
 int ng_linux_menu_item_remove(NGMenuHandle menu, unsigned int id) {
     GtkWidget* item = item_with_id((GtkWidget*)menu, id);
     if (!item) return NG_ERROR_INVALID_PARAMETER;
+    GtkWidget* shell = gtk_widget_get_parent(item);
     gtk_widget_destroy(item);
     ng_menu_table_forget_item(id);
+    align_rows(shell);
     return NG_SUCCESS;
 }
 

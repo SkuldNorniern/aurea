@@ -1232,6 +1232,50 @@ mod tests {
         ))]
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
+        fn rows_without_an_icon_line_up_with_one_that_has_it() -> AureaResult<()> {
+            use crate::menu::MenuAdornment;
+            use crate::render::Color;
+            use std::ffi::c_char;
+            unsafe extern "C" {
+                fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
+                fn gtk_container_get_children(container: *mut c_void) -> *mut c_void;
+            }
+            // whether each row of the menu has an empty icon in front
+            let padded = |menu: &SubMenu| unsafe {
+                #[repr(C)]
+                struct GList {
+                    data: *mut c_void,
+                    next: *mut GList,
+                    prev: *mut GList,
+                }
+                let mut pads = Vec::new();
+                let mut at = gtk_container_get_children(menu.handle()).cast::<GList>();
+                while !at.is_null() {
+                    pads.push(!g_object_get_data((*at).data, c"aurea-pad".as_ptr()).is_null());
+                    at = (*at).next;
+                }
+                pads
+            };
+            let mut window = Window::new("aligned", 200, 100)?;
+            let bar = window.create_menu_bar()?;
+            let mut menu = bar.add_submenu("File")?;
+            menu.add_item("Plain", || {})?;
+            assert_eq!(padded(&menu), [false], "no icon anywhere, no room for one");
+            let red = MenuAdornment::NONE.swatch(Color::rgb(255, 0, 0));
+            let marked = menu.add_item_with_adornment("Marked", red, || {})?;
+            menu.add_item("Later", || {})?;
+            assert_eq!(padded(&menu), [true, false, true]);
+            marked.set_adornment(MenuAdornment::NONE)?;
+            assert_eq!(padded(&menu), [false, false, false], "the last icon gone");
+            Ok(())
+        }
+
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
         fn a_row_shows_its_shortcut_and_keeps_it_under_a_new_label() -> AureaResult<()> {
             use crate::menu::{MenuShortcut, ShortcutKey};
             use std::ffi::{CStr, c_char};
