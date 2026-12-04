@@ -11,7 +11,7 @@ use aurea_render::ZenGpuContext;
 
 #[cfg(feature = "zengpu")]
 use super::backend::{GpuBuild, GpuWarmup};
-use aurea_render::{Color, GpuCacheLimits, Rect, Renderer};
+use aurea_render::{BlendSpace, Color, GpuCacheLimits, Rect, Renderer};
 use aurea_runtime::DamageRegion;
 
 use super::DrawCallback;
@@ -37,6 +37,9 @@ pub(crate) struct CanvasState {
     pub prev_frame_damage: Option<Rect>,
     pub gpu_cache_limits: Option<GpuCacheLimits>,
     pub gpu_timing_enabled: bool,
+    /// CPU settings, kept for a CPU renderer made later: a GPU canvas's warm-up or fallback.
+    pub cpu_threads: Option<usize>,
+    pub blend_space: BlendSpace,
     /// The device a ZenGPU canvas draws with, once known: given at creation, or made when its
     /// renderer first is.
     #[cfg(feature = "zengpu")]
@@ -80,6 +83,8 @@ impl CanvasState {
             prev_frame_damage: None,
             gpu_cache_limits: None,
             gpu_timing_enabled: false,
+            cpu_threads: None,
+            blend_space: BlendSpace::default(),
             #[cfg(feature = "zengpu")]
             gpu_context: None,
             #[cfg(feature = "zengpu")]

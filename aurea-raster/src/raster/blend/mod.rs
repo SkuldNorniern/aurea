@@ -11,17 +11,19 @@ use crate::raster::simd;
 
 /// The space a blend mixes channel values in. `Srgb` mixes the stored sRGB values directly, the
 /// way the surface is encoded; `Linear` decodes them to linear light, mixes, and encodes again.
+/// Frames blend in `Linear` by default, as ZenGPU does on an sRGB surface.
 ///
 /// ```
 /// use aurea_raster::raster::blend::BlendSpace;
 ///
+/// assert_eq!(BlendSpace::default(), BlendSpace::Linear);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlendSpace {
-    /// Mixes the stored sRGB values.
-    #[default]
+    /// Mixes the stored sRGB values, as the wgpu backend does.
     Srgb,
     /// Mixes in linear light.
+    #[default]
     Linear,
 }
 

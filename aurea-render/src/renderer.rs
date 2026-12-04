@@ -10,6 +10,7 @@ use crate::surface::{Surface, SurfaceInfo};
 use alloc::boxed::Box;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::raster::blend::BlendSpace;
 
 /// Draws frames onto a surface. A renderer belongs to the thread that draws with it.
 ///
@@ -87,6 +88,12 @@ pub trait Renderer {
     ///
     /// [`CpuRasterizer::set_threads`]: crate::cpu::CpuRasterizer::set_threads
     fn set_cpu_threads(&mut self, _threads: Option<usize>) {}
+
+    /// The space a CPU frame mixes colours in, as [`CpuRasterizer::set_blend_space`] does. GPU
+    /// renderers ignore this: ZenGPU's follows its surface.
+    ///
+    /// [`CpuRasterizer::set_blend_space`]: crate::cpu::CpuRasterizer::set_blend_space
+    fn set_blend_space(&mut self, _space: BlendSpace) {}
 
     /// Cached image payload estimates; `None` for a CPU renderer.
     fn gpu_cache_stats(&self) -> Option<GpuCacheStats> {

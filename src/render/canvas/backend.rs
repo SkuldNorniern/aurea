@@ -279,6 +279,8 @@ fn cpu_renderer(
 ) -> AureaResult<Box<dyn Renderer>> {
     let mut st = state.borrow_mut();
     let mut cpu = CpuRasterizer::new(st.width.max(1), st.height.max(1));
+    cpu.set_threads(st.cpu_threads);
+    cpu.set_blend_space(st.blend_space);
     cpu.init(
         Surface::Cpu,
         SurfaceInfo {

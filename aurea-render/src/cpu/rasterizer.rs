@@ -158,7 +158,7 @@ impl CpuRasterizer {
             counters: None,
             threads: None,
             band_min: BAND_MIN_PIXELS,
-            blend_space: BlendSpace::Linear,
+            blend_space: BlendSpace::default(),
         }
     }
 
@@ -217,9 +217,9 @@ impl CpuRasterizer {
         threads.min(w * h / self.band_min.max(1)).min(h).max(1)
     }
 
-    /// The space the frame's colours are mixed in: linear light by default, as ZenGPU blends on an
-    /// sRGB target; sRGB mixes the stored values, as the wgpu backend does. Takes effect on the
-    /// next frame.
+    /// The space the frame's colours are mixed in: [`BlendSpace::default`], linear light, as
+    /// ZenGPU blends on an sRGB target; sRGB mixes the stored values, as the wgpu backend does.
+    /// Takes effect on the next frame.
     ///
     /// ```
     /// use aurea_render::{
@@ -467,6 +467,10 @@ impl Renderer for CpuRasterizer {
 
     fn set_cpu_threads(&mut self, threads: Option<usize>) {
         self.set_threads(threads);
+    }
+
+    fn set_blend_space(&mut self, space: BlendSpace) {
+        Self::set_blend_space(self, space);
     }
 
     fn configure(&mut self, info: SurfaceInfo) -> AureaResult<()> {

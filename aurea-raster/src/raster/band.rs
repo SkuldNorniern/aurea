@@ -28,7 +28,7 @@ pub struct Band<'a> {
 }
 
 impl<'a> Band<'a> {
-    /// All of `buf`.
+    /// All of `buf`, blended in sRGB until [`Self::in_space`] says otherwise.
     pub fn whole(buf: &'a mut [u32]) -> Self {
         Self {
             data: buf,
@@ -37,7 +37,8 @@ impl<'a> Band<'a> {
         }
     }
 
-    /// `rows`, which begin at pixel `start` of the whole buffer.
+    /// `rows`, which begin at pixel `start` of the whole buffer, blended in sRGB until
+    /// [`Self::in_space`] says otherwise.
     pub fn new(rows: &'a mut [u32], start: usize) -> Self {
         Self {
             data: rows,

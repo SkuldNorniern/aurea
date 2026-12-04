@@ -6,7 +6,7 @@ use crate::platform::handles::{NativeWindowHandle, native_handle_from_canvas_ptr
 use crate::registry::handle_key;
 use crate::{AureaError, AureaResult};
 use aurea_render::{
-    ClickCallback, Color, CpuRasterizer, DrawingContext, GpuCacheLimits, GpuCacheStats,
+    BlendSpace, ClickCallback, Color, CpuRasterizer, DrawingContext, GpuCacheLimits, GpuCacheStats,
     GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId, Point,
     Renderer, RendererBackend, Surface, SurfaceInfo,
 };
@@ -132,15 +132,23 @@ impl Canvas {
     }
 
     /// Caps the threads a CPU canvas draws a frame on; `None` uses the machine's cores, up to 8,
-    /// and 1 draws on the UI thread only. GPU canvases ignore it.
+    /// and 1 draws on the UI thread only. A GPU canvas keeps it for when it draws on the CPU.
     pub fn set_cpu_threads(&self, threads: Option<usize>) -> AureaResult<()> {
-        self.ensure_live()?;
-        let mut slot = self
-            .renderer
-            .try_borrow_mut()
-            .map_err(|_| AureaError::RenderingFailed)?;
+        let (mut state, mut slot) = self.settings()?;
+        state.cpu_threads = threads;
         if let Some(renderer) = slot.as_mut() {
             renderer.set_cpu_threads(threads);
+        }
+        Ok(())
+    }
+
+    /// The space the CPU mixes this canvas's colours in, [`BlendSpace::Linear`] by default. A
+    /// GPU canvas keeps it for when it draws on the CPU; ZenGPU itself blends as its surface does.
+    pub fn set_blend_space(&self, space: BlendSpace) -> AureaResult<()> {
+        let (mut state, mut slot) = self.settings()?;
+        state.blend_space = space;
+        if let Some(renderer) = slot.as_mut() {
+            renderer.set_blend_space(space);
         }
         Ok(())
     }
@@ -743,6 +751,27 @@ mod tests {
                 "a new thread opens its device"
             );
             assert_eq!(canvas.backend(), RendererBackend::Cpu);
+        }
+
+        #[test]
+        #[ignore = "creates native elements; run with --ignored"]
+        fn cpu_settings_reach_the_cpu_renderer_a_gpu_canvas_makes_later() {
+            use aurea_render::{Paint, Rect};
+            let _window = Window::new("warming GPU canvas", 100, 100).unwrap();
+            let canvas = Canvas::new_preferring_gpu(4, 4).unwrap();
+            canvas.set_blend_space(BlendSpace::Srgb).unwrap();
+            canvas.set_cpu_threads(Some(1)).unwrap();
+            assert!(canvas.driver().ensure_renderer().unwrap());
+            let mut slot = canvas.renderer.borrow_mut();
+            let renderer = slot.as_mut().expect("the cpu draws while the device opens");
+            let mut ctx = renderer.begin_frame().unwrap();
+            ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+            let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &half).unwrap();
+            drop(ctx);
+            renderer.end_frame().unwrap();
+            let pixel = renderer.frame_output().unwrap().words()[0];
+            assert_eq!(pixel & 0xFF, 128, "mixed in sRGB: {pixel:#x}");
         }
 
         #[cfg(not(target_vendor = "apple"))]
