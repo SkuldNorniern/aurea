@@ -143,7 +143,8 @@ pub struct TabBarParts<'v> {
 /// scrolls the row. Whatever the bar, the arrow keys and Home and End never leave the pick on a tab
 /// that is not shown: it is scrolled in, or, under `Menu`, swapped in for the last tab shown. A
 /// tab hit or drawn is only its visible part, and the accessibility tree lists every tab, shown or
-/// not, with the pick set on the one picked.
+/// not, with the pick set on the one picked: one out of view at the bar's edge it is past, one
+/// behind the More button on that button.
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{TabBar, Ui};
@@ -291,12 +292,15 @@ impl<'v> TabBar<'v> {
         let to = strip.cells.get(selected).copied().flatten();
         let (offset, scrolling) = scroll(ui, id, n, rect, max, moved.then_some(to).flatten());
 
+        let more_at = strip
+            .more
+            .then(|| Rect::new(rect.right() - more_w, rect.y, more_w, rect.height));
         let (states, clicked, flags) = tab_states(
             ui,
             id,
             self.labels,
             &strip,
-            (rect, offset),
+            (rect, offset, more_at),
             selected,
             self.enabled,
         );
@@ -316,8 +320,7 @@ impl<'v> TabBar<'v> {
 
         let mut more = None;
         let mut more_mark = None;
-        if strip.more {
-            let at = Rect::new(rect.right() - more_w, rect.y, more_w, rect.height);
+        if let Some(at) = more_at {
             let shown = more_button(
                 ui,
                 id,
@@ -479,7 +482,7 @@ fn tab_states<'v, Id: WidgetId>(
     id: Id,
     labels: &[&'v str],
     strip: &Strip,
-    (rect, offset): (Rect, f32),
+    (rect, offset, more_at): (Rect, f32, Option<Rect>),
     selected: usize,
     enabled: bool,
 ) -> (Vec<TabLook<'v>>, Option<usize>, (bool, bool)) {
@@ -491,8 +494,11 @@ fn tab_states<'v, Id: WidgetId>(
         let key = Key::new(id, part);
         let cell = visible(rect, strip.cells[i], offset);
         let input = ui.interact(id, part, cell, Sense::Click, enabled);
-        let span = strip.cells[i].unwrap_or(strip.row[i]);
-        let place = Rect::new(rect.x + span.x - offset, rect.y, span.w, rect.height);
+        // in the tree: a tab behind the More button is there, one out of view at the bar's edge
+        let place = match (strip.cells[i], more_at) {
+            (None, Some(more)) => more,
+            (cell, _) => in_bar(rect, cell.unwrap_or(strip.row[i]), offset),
+        };
         ui.state
             .accessibility_register(key, place, Sense::Click, enabled, true);
         let on = selected == i;
@@ -767,8 +773,8 @@ impl Span {
 #[derive(Clone, Debug, PartialEq)]
 struct Strip {
     cells: Vec<Option<Span>>,
-    /// Each tab's span at its natural width, shown or not: where a tab that is not shown is placed
-    /// in the accessibility tree.
+    /// Each tab's span at its natural width, shown or not: where the accessibility tree places a
+    /// tab that is not shown, cut to the bar.
     row: Vec<Span>,
     /// The row can scroll: its content is `width` wide.
     scrolls: bool,
@@ -910,6 +916,15 @@ fn cap(nat: &[f32], room: f32, min: f32) -> f32 {
 }
 
 /// The part of tab `cell` the bar shows, at `offset` into the strip; empty when none is.
+/// `span` moved by `offset` and cut to `bar`; out of view, a pixel at the edge it went past, as
+/// the tree keeps no empty node.
+fn in_bar(bar: Rect, span: Span, offset: f32) -> Rect {
+    let edge = (bar.right() - 1.0).max(bar.x);
+    let left = (bar.x + span.x - offset).clamp(bar.x, edge);
+    let right = (bar.x + span.right() - offset).clamp(left + 1.0, bar.right().max(left + 1.0));
+    Rect::new(left, bar.y, right - left, bar.height)
+}
+
 fn visible(bar: Rect, cell: Option<Span>, offset: f32) -> Rect {
     let empty = Rect::new(bar.x, bar.y, 0.0, bar.height);
     let Some(span) = cell else { return empty };

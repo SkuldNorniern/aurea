@@ -1231,6 +1231,47 @@ mod tests {
         assert!(tree.find(Role::Button, "Scroll tabs right").is_some());
     }
 
+    #[test]
+    fn a_tab_not_shown_is_placed_in_the_bar_or_on_the_more_button() {
+        use crate::ui::TabOverflow;
+        let bar = Rect::new(10.0, 10.0, 160.0, 36.0);
+        for overflow in [TabOverflow::Scroll, TabOverflow::Menu] {
+            let mut state = UiState::new();
+            state.set_accessibility_snapshots(true);
+            let mut raster = CpuRasterizer::new(320, 120);
+            let mut picked = 0;
+            for _ in 0..2 {
+                let theme = Theme::dark();
+                let mut ctx = raster.begin_frame().expect("begin");
+                {
+                    let mut ui = state.frame(&mut *ctx, &theme);
+                    TabBar::new(&TABS, &mut picked)
+                        .overflow(overflow)
+                        .show(&mut ui, 1, bar)
+                        .expect("tabs");
+                }
+                drop(ctx);
+                raster.end_frame().expect("end");
+            }
+            let tree = state.accessibility_snapshot();
+            let more = tree
+                .nodes()
+                .find(|n| n.role() == Role::Button && n.name() == "More");
+            for label in TABS {
+                let at = tree.find(Role::Tab, label).and_then(|n| n.bounds());
+                let at = at.unwrap_or_else(|| panic!("{overflow:?} {label}"));
+                assert!(
+                    at.x >= bar.x && at.right() <= bar.right(),
+                    "{overflow:?} {label} at {at:?}"
+                );
+                if let Some(more) = more.and_then(|n| n.bounds()) {
+                    let shown = at == more || at.right() <= more.x;
+                    assert!(shown, "{overflow:?} {label} at {at:?}, More at {more:?}");
+                }
+            }
+        }
+    }
+
     #[cfg(all(test, target_os = "windows"))]
     mod win32 {
         use super::*;
