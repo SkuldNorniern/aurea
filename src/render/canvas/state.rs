@@ -54,7 +54,7 @@ pub(crate) struct CanvasState {
     /// that cannot be made gives way to the CPU rasterizer.
     #[cfg(feature = "zengpu")]
     pub gpu_falls_back: bool,
-    /// A ZenGPU canvas that fell back and now draws on the CPU.
+    /// A ZenGPU canvas drawing on the CPU: while its device opens, or for good after it fell back.
     #[cfg(feature = "zengpu")]
     pub on_cpu: bool,
     /// The device a [`Canvas::new_preferring_gpu`](super::Canvas::new_preferring_gpu) canvas

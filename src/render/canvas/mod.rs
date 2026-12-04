@@ -199,21 +199,27 @@ impl Canvas {
             .gpu_frame_timings()
     }
 
-    /// The renderer drawing this canvas: `Cpu` for a GPU canvas that fell back.
+    /// The renderer drawing this canvas now. A [`Self::new_preferring_gpu`] canvas says `Cpu`
+    /// while its device opens, from before the first frame on, and `ZenGpu` once the GPU draws; it
+    /// stays `Cpu` when no device opens or its surface cannot be made.
     ///
     /// ```rust,no_run
     /// use aurea::render::Canvas;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let canvas = Canvas::new_preferring_gpu(800, 600)?;
+    /// // `Cpu` until the device is open: the first frames draw there
     /// println!("drawing with {:?}", canvas.backend());
     /// # Ok(())
     /// # }
     /// ```
     pub fn backend(&self) -> RendererBackend {
         #[cfg(feature = "zengpu")]
-        if self.state.borrow().on_cpu {
-            return RendererBackend::Cpu;
+        {
+            let st = self.state.borrow();
+            if st.on_cpu || st.gpu_warmup.is_some() {
+                return RendererBackend::Cpu;
+            }
         }
         self.backend
     }
@@ -725,6 +731,18 @@ mod tests {
             assert!(canvas.renderer.borrow().is_none());
             assert!(!canvas.driver().ensure_renderer().unwrap());
             assert!(canvas.renderer.borrow().is_none());
+        }
+
+        #[test]
+        #[ignore = "creates native elements; run with --ignored"]
+        fn a_canvas_waiting_for_its_device_says_the_cpu_draws() {
+            let _window = Window::new("warming GPU canvas", 100, 100).unwrap();
+            let canvas = Canvas::new_preferring_gpu(64, 64).unwrap();
+            assert!(
+                canvas.state.borrow().gpu_warmup.is_some(),
+                "a new thread opens its device"
+            );
+            assert_eq!(canvas.backend(), RendererBackend::Cpu);
         }
 
         #[cfg(not(target_vendor = "apple"))]
