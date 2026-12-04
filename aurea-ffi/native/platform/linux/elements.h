@@ -59,6 +59,7 @@ int ng_linux_set_text_content(NGHandle text_handle, const char* content);
 char* ng_linux_get_text_content(NGHandle text_handle);
 void ng_linux_free_text_content(char* content);
 NGHandle ng_linux_create_canvas(int width, int height);
+void ng_linux_canvases_drop_first_size(NGHandle root);
 void ng_linux_canvas_invalidate(NGHandle canvas);
 void ng_linux_canvas_invalidate_rect(NGHandle canvas, float x, float y, float width, float height);
 void ng_linux_canvas_set_gpu_owned(NGHandle canvas, int gpu_owned);

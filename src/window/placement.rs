@@ -29,7 +29,8 @@ impl Window {
     }
 
     /// Puts the window where `placement` says, moved onto a screen if that one is gone, and
-    /// maximizes it when it was. A hidden window stays hidden until [`Window::show`].
+    /// maximizes it when it was. Its size wins over the size a canvas in it was made with. A
+    /// hidden window stays hidden until [`Window::show`].
     pub fn set_placement(&self, placement: &WindowPlacement) -> AureaResult<()> {
         ui_thread::check("Window::set_placement");
         let rect = [placement.x, placement.y, placement.width, placement.height];

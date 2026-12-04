@@ -89,6 +89,20 @@ static CanvasState* state_of(NGHandle canvas) {
     return GTK_IS_WIDGET(canvas) ? ng_control_typed((GtkWidget*)canvas, &canvas_kind) : NULL;
 }
 
+static void drop_first_size(GtkWidget* widget, gpointer data) {
+    CanvasState* state = state_of(widget);
+    if (state) {
+        if (!state->laid_out) gtk_widget_set_size_request(widget, -1, -1);
+    } else if (GTK_IS_CONTAINER(widget)) {
+        gtk_container_forall(GTK_CONTAINER(widget), drop_first_size, data);
+    }
+}
+
+/* A placement sizes the window: the canvases in it not laid out yet give up their first size. */
+void ng_linux_canvases_drop_first_size(NGHandle root) {
+    if (GTK_IS_WIDGET(root)) drop_first_size((GtkWidget*)root, NULL);
+}
+
 NGHandle ng_linux_create_canvas(int width, int height) {
     GtkWidget* drawing_area = gtk_drawing_area_new();
     gtk_widget_set_size_request(drawing_area, width, height);

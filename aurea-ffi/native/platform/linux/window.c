@@ -11,6 +11,7 @@
 #include "gesture.h"
 #include "text.h"
 #include "control.h"
+#include "elements.h"
 #include "common/shortcuts.h"
 #include "common/errors.h"
 #include "common/input.h"
@@ -921,6 +922,8 @@ int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximize
     /* an unmaximize sent to a window that is not maximized makes the compositor answer with its
        own size, which would undo the resize below */
     if (gtk_window_is_maximized(gtk)) gtk_window_unmaximize(gtk);
+    /* the size placed wins over a canvas's first size, which would hold the window larger */
+    ng_linux_canvases_drop_first_size(window);
     gtk_window_move(gtk, x, y);
     gtk_window_resize(gtk, rect[2], rect[3]);
     if (maximized) gtk_window_maximize(gtk);

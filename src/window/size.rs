@@ -252,11 +252,33 @@ mod tests {
 
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
+        fn a_placement_before_show_wins_over_the_canvas_first_size() -> AureaResult<()> {
+            use crate::WindowPlacement;
+            let mut window = Window::new("placed under a canvas", 1000, 700)?;
+            window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
+            window.set_placement(&WindowPlacement {
+                x: 40,
+                y: 40,
+                width: 800,
+                height: 560,
+                maximized: false,
+                minimized: false,
+            })?;
+            window.show();
+            for _ in 0..60 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(5));
+            }
+            assert_eq!(window.size(), (800, 560));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
         fn placement_follows_a_size_set_after_a_canvas_opened_larger() -> AureaResult<()> {
             use crate::WindowPlacement;
             let window = Window::new("placed small", 800, 560)?;
-            // as a canvas's first size holds the window: it opens at the minimum, not the size
-            // placed
+            // a minimum holds the window: it opens there, not at the size placed
             window.set_min_size(920, 620)?;
             window.set_placement(&WindowPlacement {
                 x: 40,
