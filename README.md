@@ -161,14 +161,15 @@ crates.io, on DirectX 11. Aurea's GPU build is on Vulkan.
 | --- | ---: | ---: | ---: |
 | CPU per animated frame, normal | 1.14 ms | 0.68 ms | 1.73 ms |
 | CPU per animated frame, heavy | 1.39 ms | 0.77 ms | 5.82 ms |
-| launch to first frame | 440-640 ms | 435-455 ms | 725-730 ms |
+| launch to first frame | 74 ms | 82 ms | 384 ms |
 | idle CPU | 0 | 0 | 0-5 ms/s |
 | private memory | 9 MB | 193 MB | 101-109 MB |
 | GPU memory | 0 | 64 MB | 28 MB |
 | threads | 13 | 35 | 89 |
 | exe size | 3.0 MB | 4.1 MB | 10.4 MB |
 
-Animated frames are from 2026-12-03, the rest from 2026-12-04. Aurea's GPU memory is the NVIDIA
+Animated frames are from 2026-12-03, the rest from 2026-12-04. Launch is the median of 12, from
+the process starting to the first frame's draw. Aurea's GPU memory is the NVIDIA
 Vulkan driver's floor: `vkcube` alone takes 176 MB private and 62 MB of GPU memory there. GPUI's
 DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 
