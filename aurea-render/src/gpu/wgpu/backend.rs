@@ -81,6 +81,20 @@ impl<'w> WgpuRenderer<'w> {
     /// physical pixels. The logical size is those divided by `scale_factor`, which counts as at
     /// least 1.0. An sRGB `config.format`, as `Surface::get_default_config` gives, is drawn as
     /// its plain twin: aurea's colours are stored sRGB values and mix as such.
+    ///
+    /// Ask for the device with the adapter's limits, not WebGPU's defaults, which some GPUs fall
+    /// short of; aurea's shaders need far less:
+    ///
+    /// ```no_run
+    /// # async fn device(adapter: &wgpu::Adapter) -> Result<(), wgpu::RequestDeviceError> {
+    /// let descriptor = wgpu::DeviceDescriptor {
+    ///     required_limits: adapter.limits(),
+    ///     ..Default::default()
+    /// };
+    /// let (device, queue) = adapter.request_device(&descriptor).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -898,7 +912,12 @@ mod tests {
             eprintln!("no native GPU adapter for mip readback");
             return;
         };
-        let (device, queue) = wait(adapter.request_device(&Default::default())).expect("device");
+        // WebGPU's default limits are more than some GPUs have (the Pi 5's inter-stage variables)
+        let descriptor = wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        };
+        let (device, queue) = wait(adapter.request_device(&descriptor)).expect("device");
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mip test"),
             size: wgpu::Extent3d {
