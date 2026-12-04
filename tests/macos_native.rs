@@ -664,9 +664,16 @@ mod checks {
         root.add_weighted(one, 1.0)?;
         root.add_weighted(two, 2.0)?;
         window.set_content(root)?;
-        settle(&window);
+        let split = || (size(b).1 / size(a).1 - 2.0).abs() < 0.02;
+        // AppKit lays the stack's views out in a later pass of its run loop, a few polls in
+        for _ in 0..200 {
+            if split() {
+                break;
+            }
+            window.poll_events();
+        }
         let (ha, hb) = (size(a).1, size(b).1);
-        assert!((hb / ha - 2.0).abs() < 0.02, "{ha} and {hb} are not 1:2");
+        assert!(split(), "{ha} and {hb} are not 1:2");
         assert_eq!((size(a).0, size(b).0), (size(a).0, size(a).0));
 
         // without weights it stacks from the top
