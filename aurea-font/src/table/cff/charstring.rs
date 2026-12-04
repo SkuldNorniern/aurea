@@ -11,14 +11,25 @@ const STACK: usize = 48;
 /// Subroutines may nest 10 deep.
 const MAX_CALLS: u8 = 10;
 
-/// Draws `glyph` of `cff` into `pen`, each coordinate times `scale`.
+/// Draws `glyph` of `cff` into `pen` at `size` pixels per em. Its FontMatrix takes units to the
+/// em; a font with none takes `units_per_em`, as FreeType does.
 pub(crate) fn draw(
     cff: &Cff,
     glyph: u16,
-    scale: f32,
+    size: f32,
+    units_per_em: u16,
     pen: &mut impl Pen,
 ) -> Result<(), OutlineError> {
-    let (program, local) = cff.glyph(glyph).ok_or(OutlineError::NoGlyph)?;
+    let (program, local, matrix) = cff.glyph(glyph).ok_or(OutlineError::NoGlyph)?;
+    let size = f64::from(size);
+    let place = match matrix {
+        Some(m) => m.map(|v| v * size),
+        None if units_per_em == 0 => [0.0; 6],
+        None => {
+            let scale = size / f64::from(units_per_em);
+            [scale, 0.0, 0.0, scale, 0.0, 0.0]
+        }
+    };
     let global = cff.global_subrs();
     let mut machine = Machine {
         stack: [0.0; STACK],
@@ -31,7 +42,7 @@ pub(crate) fn draw(
         drawn: false,
         contour_start: (0.0, 0.0),
         held: None,
-        scale: f64::from(scale),
+        place,
         global_bias: bias(global.len()),
         local_bias: bias(local.len()),
         global,
@@ -67,7 +78,8 @@ struct Machine<'a, 'p, P> {
     contour_start: (f64, f64),
     /// The end of the last line, drawn once the next command shows it isn't the closing one.
     held: Option<(f64, f64)>,
-    scale: f64,
+    /// Units to pixels: x' = a·x + c·y + e, y' = b·x + d·y + f.
+    place: [f64; 6],
     global: Index<'a>,
     local: Index<'a>,
     global_bias: i64,
@@ -250,16 +262,14 @@ impl<P: Pen> Machine<'_, '_, P> {
     }
 
     fn point(&self) -> (f32, f32) {
-        // pens take f32; outlines fit it many times over
-        #[allow(clippy::cast_possible_truncation)]
-        let point = ((self.x * self.scale) as f32, (self.y * self.scale) as f32);
-        point
+        self.scaled((self.x, self.y))
     }
 
     fn scaled(&self, (x, y): (f64, f64)) -> (f32, f32) {
+        let [a, b, c, d, e, f] = self.place;
         // pens take f32; outlines fit it many times over
         #[allow(clippy::cast_possible_truncation)]
-        let point = ((x * self.scale) as f32, (y * self.scale) as f32);
+        let point = ((a * x + c * y + e) as f32, (b * x + d * y + f) as f32);
         point
     }
 

@@ -248,7 +248,7 @@ impl Outlines<'_> {
         let scale = self.scale(size);
         let (glyf, hmtx) = match &self.kind {
             Kind::Glyf(glyf, hmtx) => (glyf, hmtx),
-            Kind::Cff(cff) => return cff::draw(cff, glyph, scale, pen),
+            Kind::Cff(cff) => return cff::draw(cff, glyph, size, self.units_per_em, pen),
         };
         if glyph >= glyf.glyph_count() {
             return Err(OutlineError::NoGlyph);
