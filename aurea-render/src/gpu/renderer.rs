@@ -22,7 +22,7 @@ use crate::renderer::{DrawingContext, FrameOutcome, Renderer};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo, pixel_size};
-use crate::types::{Image, Sampling};
+use crate::types::{Image, PresentMode, Sampling};
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
@@ -686,6 +686,10 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
 
     fn set_gpu_timing_enabled(&mut self, enabled: bool) {
         Self::set_gpu_timing_enabled(self, enabled);
+    }
+
+    fn set_present_mode(&mut self, mode: PresentMode) -> AureaResult<()> {
+        self.backend.set_present_mode(mode)
     }
 
     fn gpu_frame_timings(&self) -> Option<GpuFrameTimings> {

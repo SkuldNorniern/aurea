@@ -8,7 +8,7 @@ use crate::{AureaError, AureaResult};
 use aurea_render::{
     BlendSpace, ClickCallback, Color, CpuRasterizer, DrawingContext, GpuCacheLimits, GpuCacheStats,
     GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId, Point,
-    Renderer, RendererBackend, Surface, SurfaceInfo,
+    PresentMode, Renderer, RendererBackend, Surface, SurfaceInfo,
 };
 use aurea_runtime::FrameScheduler;
 use aurea_runtime::{FrameInfo, TickerId};
@@ -176,6 +176,17 @@ impl Canvas {
             renderer.set_gpu_cache_limits(limits);
         }
         Ok(())
+    }
+
+    /// How a GPU canvas's window waits for the display: [`PresentMode::Vsync`] by default, the least
+    /// video memory. Kept for a GPU renderer made later; a CPU canvas ignores it.
+    pub fn set_present_mode(&self, mode: PresentMode) -> AureaResult<()> {
+        let (mut state, mut slot) = self.settings()?;
+        state.present_mode = mode;
+        match slot.as_mut() {
+            Some(renderer) => renderer.set_present_mode(mode),
+            None => Ok(()),
+        }
     }
 
     /// Estimated cached GPU image payload. `None` before GPU creation, for a CPU

@@ -31,13 +31,14 @@ use self::target::Target;
 use super::buffer::GrowableBuffer;
 use super::clips::ClipMasks;
 use super::pipelines::{GradientInstance, ImageInstance, TextInstance};
+use super::surface::set_present_mode;
 use crate::capabilities::GpuFeatures;
 use crate::gpu::backend::full_frame_plan;
 use crate::gpu::batch::{RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, Gpu2dBackend, PixelFormat};
 use crate::memory::smaller_buffer;
 use crate::renderer::FrameOutcome;
-use crate::types::GpuTexture;
+use crate::types::{GpuTexture, PresentMode};
 
 const _: () = assert!(size_of::<RectInstance>() == size_of::<super::pipelines::RectInstance>());
 const _: () = assert!(size_of::<ShapeInstance>() == size_of::<super::pipelines::ShapeInstance>());
@@ -83,6 +84,13 @@ impl ZenGpuBackend {
 impl Gpu2dBackend for ZenGpuBackend {
     fn begin_frame(&mut self) -> AureaResult<()> {
         self.context.poll_uploads().map(|_| ())
+    }
+
+    fn set_present_mode(&mut self, mode: PresentMode) -> AureaResult<()> {
+        match &self.target {
+            Target::Window(surface) => set_present_mode(surface, mode).map_err(gpu_err),
+            Target::Offscreen(_) => Ok(()),
+        }
     }
 
     fn trim_memory(&mut self) {

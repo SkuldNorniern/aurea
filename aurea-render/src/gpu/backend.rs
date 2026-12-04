@@ -6,7 +6,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use crate::capabilities::GpuFeatures;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::renderer::FrameOutcome;
-use crate::types::GpuTexture;
+use crate::types::{GpuTexture, PresentMode};
 
 use super::frame_plan::{FramePlan, ImagePlanEntry};
 
@@ -167,6 +167,11 @@ pub trait Gpu2dBackend {
         let outcome = self.present_frame(&plan, &[], &[]);
         self.evict_image(slot);
         outcome
+    }
+
+    /// How a window target waits for the display.
+    fn set_present_mode(&mut self, _mode: PresentMode) -> AureaResult<()> {
+        Ok(())
     }
 
     /// The last frame's pixels, `0xAARRGGBB` rows top to bottom, with its width and height, for a

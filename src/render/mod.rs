@@ -30,8 +30,8 @@ pub use aurea_render::{
     FontWeight, FrameCounters, GpuCacheLimits, GpuCacheStats, GpuFeatures, GpuFrameTimings,
     GpuTexture, GradientStop, Hex, HoverCallback, Hsv, Image, ImageSet, InteractionRegistry,
     InteractiveId, KindTiming, LineCap, LineJoin, LinearGradient, Paint, PaintStyle, Path,
-    PathCommand, Point, RadialGradient, Rect, Renderer, RendererBackend, Sampling, Surface,
-    SurfaceInfo, TextMetrics, Transform, Viewport,
+    PathCommand, Point, PresentMode, RadialGradient, Rect, Renderer, RendererBackend, Sampling,
+    Surface, SurfaceInfo, TextMetrics, Transform, Viewport,
 };
 pub use canvas::*;
 

@@ -27,6 +27,20 @@ pub enum RendererBackend {
     ZenGpu,
 }
 
+/// How a GPU window waits for the display. Offscreen and CPU renderers ignore it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum PresentMode {
+    /// Each frame waits for the next refresh. Two swap images, the least video memory.
+    #[default]
+    Vsync,
+    /// The newest frame replaces a waiting one, no tearing. A third swap image, a frame of video
+    /// memory more; where the platform lacks it, vsync.
+    LowLatency,
+    /// No wait; may tear. Where the platform lacks it, vsync.
+    NoVsync,
+}
+
 /// An ID for an interactive shape, given to `draw_interactive_*` and looked up on click and hover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct InteractiveId(pub u64);

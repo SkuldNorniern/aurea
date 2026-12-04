@@ -7,6 +7,7 @@ use crate::capabilities::GpuFeatures;
 use crate::gpu::{GpuCacheLimits, GpuCacheStats, GpuFrameTimings};
 use crate::scene::display_list::DisplayList;
 use crate::surface::{Surface, SurfaceInfo};
+use crate::types::PresentMode;
 use alloc::boxed::Box;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::rect::Rect;
@@ -94,6 +95,11 @@ pub trait Renderer {
     ///
     /// [`CpuRasterizer::set_blend_space`]: crate::cpu::CpuRasterizer::set_blend_space
     fn set_blend_space(&mut self, _space: BlendSpace) {}
+
+    /// How a GPU window waits for the display, [`PresentMode::Vsync`] by default. Others ignore it.
+    fn set_present_mode(&mut self, _mode: PresentMode) -> AureaResult<()> {
+        Ok(())
+    }
 
     /// Cached image payload estimates; `None` for a CPU renderer.
     fn gpu_cache_stats(&self) -> Option<GpuCacheStats> {

@@ -18,7 +18,8 @@ use crate::platform::zengpu::window_handles;
 use aurea_render::RendererBackend;
 #[cfg(feature = "zengpu")]
 use aurea_render::{
-    CpuRasterizer, PreparedPipelines, Renderer, Surface, SurfaceInfo, ZenGpuContext, ZenGpuRenderer,
+    CpuRasterizer, PreparedPipelines, PresentMode, Renderer, Surface, SurfaceInfo, ZenGpuContext,
+    ZenGpuRenderer,
 };
 #[cfg(feature = "zengpu")]
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -358,6 +359,9 @@ fn tune(gpu: &mut ZenGpuRenderer, state: &RefCell<CanvasState>) -> AureaResult<(
         gpu.set_gpu_cache_limits(limits);
     }
     gpu.set_gpu_timing_enabled(st.gpu_timing_enabled);
+    if st.present_mode != PresentMode::default() {
+        gpu.set_present_mode(st.present_mode)?;
+    }
     gpu.configure(SurfaceInfo {
         width: st.width.max(1),
         height: st.height.max(1),
