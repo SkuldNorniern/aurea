@@ -190,8 +190,8 @@ wgpu = ["aurea-render/wgpu", "dep:wgpu", "dep:raw-window-handle"]
 # canvas UI and answer through the sheets, documents and menu and clipboard APIs, so those come
 # with it.
 mobile = ["aurea-ffi/mobile", "ui", "dialog", "files", "menu", "clipboard"]
-# GPU 2D backend via ZenGPU: Metal on macOS, Vulkan elsewhere. Opt-in,
-# experimental.
+# GPU 2D backend via ZenGPU: Metal on macOS, Vulkan elsewhere. Opt-in; app::run and
+# Canvas::new_preferring_gpu draw with it, and on the CPU where no GPU opens.
 # Forwards to aurea-render (which owns the ZenGpuRenderer) and pulls in
 # zengpu so the root crate can build WindowHandles for the window-level API.
 zengpu = ["aurea-render/zengpu", "dep:zengpu"]
