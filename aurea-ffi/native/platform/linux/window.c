@@ -179,6 +179,8 @@ static unsigned int ng_linux_keycode_from_keyval(guint keyval) {
         case GDK_KEY_Escape:
             return NG_KEY_ESCAPE;
         case GDK_KEY_Tab:
+        /* Shift+Tab on the usual layouts; Shift still comes in the modifiers */
+        case GDK_KEY_ISO_Left_Tab:
             return NG_KEY_TAB;
         case GDK_KEY_BackSpace:
             return NG_KEY_BACKSPACE;

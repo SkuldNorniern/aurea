@@ -49,6 +49,8 @@ mod tests {
         const GDK_KEY_PRESS: i32 = 8;
         const GDK_KEY_F6: u32 = 0xffc3;
         const GDK_KEY_B: u32 = 0x062;
+        const GDK_KEY_ISO_LEFT_TAB: u32 = 0xfe20;
+        const GDK_SHIFT_MASK: u32 = 1;
 
         #[repr(C)]
         struct GdkEventKey {
@@ -96,12 +98,17 @@ mod tests {
         }
 
         fn press(window: &Window, keyval: u32) {
+            press_with(window, keyval, 0);
+        }
+
+        fn press_with(window: &Window, keyval: u32, state: u32) {
             unsafe {
                 let event = gdk_event_new(GDK_KEY_PRESS);
                 let gdk_window = gtk_widget_get_window(window.handle());
                 (*event).window = g_object_ref(gdk_window);
                 (*event).send_event = 1;
                 (*event).keyval = keyval;
+                (*event).state = state;
                 let text =
                     char::from_u32(gdk_keyval_to_unicode(keyval)).filter(|c| !c.is_control());
                 (*event).length = i32::from(text.is_some());
@@ -111,6 +118,13 @@ mod tests {
         }
 
         fn pressed(window: &Window) -> Vec<KeyCode> {
+            pressed_with(window)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect()
+        }
+
+        fn pressed_with(window: &Window) -> Vec<(KeyCode, Modifiers)> {
             // A poll stops at its time budget, so one may not reach the input yet.
             (0..10)
                 .flat_map(|_| {
@@ -120,8 +134,10 @@ mod tests {
                 })
                 .filter_map(|event| match event {
                     WindowEvent::KeyInput {
-                        key, pressed: true, ..
-                    } => Some(key),
+                        key,
+                        pressed: true,
+                        modifiers,
+                    } => Some((key, modifiers)),
                     _ => None,
                 })
                 .collect()
@@ -154,6 +170,20 @@ mod tests {
             press(&window, GDK_KEY_B);
             let _ = pressed(&window);
             assert_eq!(entry_text(entry), "b");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn shift_tab_arrives_as_tab_with_shift() -> AureaResult<()> {
+            // GTK names Shift+Tab ISO_Left_Tab, not Tab
+            let (window, _entry) = window_with_field()?;
+            press_with(&window, GDK_KEY_ISO_LEFT_TAB, GDK_SHIFT_MASK);
+            assert!(
+                pressed_with(&window)
+                    .iter()
+                    .any(|&(key, modifiers)| key == KeyCode::Tab && modifiers.shift)
+            );
             Ok(())
         }
 
