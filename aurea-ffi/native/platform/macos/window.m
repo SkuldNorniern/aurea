@@ -39,6 +39,11 @@ static void ng_macos_cursor_confine(NSWindow* window);
 @property (nonatomic, weak) NSWindow* sheetOwner;
 /* Going in or out of full screen: the in-between frames are not the restored one either. */
 @property (nonatomic, assign) BOOL fullScreenMoving;
+/* Zoomed when full screen began; out of it, AppKit gives the zoomed frame back but says it is not
+   zoomed for a while, so that frame counts as zoomed until it changes. */
+@property (nonatomic, assign) BOOL zoomedBeforeFullScreen;
+@property (nonatomic, assign) NSRect zoomedExitFrame;
+@property (nonatomic, assign) BOOL leftFullScreenZoomed;
 /* A zoom animating towards zoomTarget: its in-between frames are not the restored one. */
 @property (nonatomic, assign) BOOL zooming;
 @property (nonatomic, assign) NSRect zoomTarget;
@@ -446,7 +451,12 @@ static void ng_macos_cursor_grab_focus(NSWindow* window, BOOL focused);
 
 /* Zoomed or full screen: the frame is the system's, not the one the user placed. */
 static BOOL ng_macos_window_unsized(NSWindow* window) {
-    return [window isZoomed] || ([window styleMask] & NSWindowStyleMaskFullScreen) != 0;
+    if ([window isZoomed] || ([window styleMask] & NSWindowStyleMaskFullScreen) != 0) return YES;
+    id delegate = [window delegate];
+    if (![delegate isKindOfClass:[WindowDelegate class]]) return NO;
+    WindowDelegate* own = delegate;
+    if (own.fullScreenMoving) return own.zoomedBeforeFullScreen;
+    return own.leftFullScreenZoomed && NSEqualRects([window frame], own.zoomedExitFrame);
 }
 
 /* Keeps the live frame as the restored one, unless the window is zoomed or full screen now. */
@@ -565,7 +575,10 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
-    ng_macos_keep_frame(self, [notification object]);
+    NSWindow* window = [notification object];
+    ng_macos_keep_frame(self, window);
+    self.zoomedBeforeFullScreen = [window isZoomed];
+    self.leftFullScreenZoomed = NO;
     self.fullScreenMoving = YES;
 }
 
@@ -590,15 +603,19 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
 }
 
 /* back to the kept frame: one placed in full screen, or the one from before when AppKit restores
-   another, as a CI runner did. AppKit can still set its own frame after this call, so the check
-   waits a turn of the main queue, and the window counts as moving until then */
+   another, as a CI runner did; a window zoomed before keeps the zoom AppKit gives back. AppKit can
+   still set its own frame after this call, so the check waits a turn of the main queue, and the
+   window counts as moving until then */
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
     NSWindow* window = [notification object];
     __weak WindowDelegate* weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         WindowDelegate* delegate = weakSelf;
         if (!delegate) return;
-        if (delegate.hasRestoredFrame && ![window isZoomed]
+        if (delegate.zoomedBeforeFullScreen) {
+            delegate.zoomedExitFrame = [window frame];
+            delegate.leftFullScreenZoomed = YES;
+        } else if (delegate.hasRestoredFrame && ![window isZoomed]
             && !NSEqualRects([window frame], delegate.restoredFrame)) {
             [window setFrame:delegate.restoredFrame display:YES];
         }
