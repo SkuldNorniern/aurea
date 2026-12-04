@@ -360,12 +360,13 @@ mod tests {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
             }
-            window.set_size(120, 100);
+            // below the 200x150 start, above GTK's own floor (122 wide on Ubuntu 26.04)
+            window.set_size(160, 120);
             for _ in 0..60 {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
             }
-            assert_eq!(window.size(), (120, 100), "the 200x150 start is no floor");
+            assert_eq!(window.size(), (160, 120), "the 200x150 start is no floor");
             Ok(())
         }
         #[cfg(all(test, target_os = "linux", feature = "widgets"))]
