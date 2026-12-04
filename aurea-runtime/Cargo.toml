@@ -14,8 +14,8 @@ workspace = true
 
 [features]
 default = ["std"]
-std = ["aurea-foundation/std", "log/std"]
+std = ["aurea-foundation/std", "dep:log", "log/std"]
 
 [dependencies]
 aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-features = false }
-log = { version = "0.4.29", default-features = false }
+log = { version = "0.4.29", default-features = false, optional = true }

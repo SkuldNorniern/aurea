@@ -1059,7 +1059,7 @@ fn bounds(rect: Rect) -> Bounds {
 
 /// The UI's logical space, from the safe area's top left, as the view's device pixels; Android
 /// places nodes by device pixels from the view.
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 fn screen_transform(scale: f32, [left, top, ..]: [f32; 4]) -> Affine {
     let scale = f64::from(scale);
     Affine::translate((f64::from(left) * scale, f64::from(top) * scale)) * Affine::scale(scale)
