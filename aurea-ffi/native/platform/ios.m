@@ -17,7 +17,14 @@ int ng_platform_wheel_lines(void) {
 }
 
 int ng_platform_prefers_dark(void) {
-    return -1;
+    if (@available(iOS 13.0, *)) {
+        switch (UIScreen.mainScreen.traitCollection.userInterfaceStyle) {
+            case UIUserInterfaceStyleDark: return 1;
+            case UIUserInterfaceStyleLight: return 0;
+            default: return -1;
+        }
+    }
+    return 0;
 }
 
 int ng_platform_reduced_motion(void) {

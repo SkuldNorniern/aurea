@@ -203,7 +203,8 @@ pub fn run<R: Into<FrameAsk>>(
 /// [`WindowEvent::Pen`] with pressure and tilt, the way a desktop window reports a pen, with the
 /// samples iOS predicts ahead of it as [`WindowEvent::PenPredicted`]. It also hears the app's
 /// lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save there; iOS may
-/// stop the app after), and [`WindowEvent::MemoryWarning`].
+/// stop the app after), [`WindowEvent::MemoryWarning`], and [`WindowEvent::ThemeChanged`] when
+/// the system switches between light and dark.
 /// Every listener added hears every event, in the order they were added.
 pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
     LISTENERS.with_borrow_mut(|all| all.push(Box::new(listener)));
@@ -425,6 +426,8 @@ unsafe extern "C" fn lifecycle(state: i32) {
             // SAFETY: the host calls this on the main thread, where it may be read.
             time_left: Duration::try_from_secs_f64(unsafe { ng_ios_background_time() }).ok(),
         },
+        7 => WindowEvent::ThemeChanged { dark: false },
+        8 => WindowEvent::ThemeChanged { dark: true },
         _ => return,
     };
     HOST.with_borrow_mut(|host| host.state.handle(&event));
