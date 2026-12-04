@@ -129,7 +129,7 @@ impl ProgressBar<'_> {
                 ((0.0, shown), None)
             }
             None => {
-                ui.keep_animating();
+                ui.keep_easing();
                 let phase = (ui.time() * style.sweep).fract();
                 let start = -1.0 / 3.0 + (4.0 / 3.0) * phase;
                 ((start.max(0.0), (start + 1.0 / 3.0).min(1.0)), Some(phase))

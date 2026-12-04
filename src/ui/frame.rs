@@ -745,9 +745,21 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.tweens.time()
     }
 
-    /// Asks for another frame after this one, for something the app animates itself.
+    /// Asks for another frame after this one, for something the app animates itself. Reduced
+    /// motion does not stop it: what moves is the app's to decide, see [`Self::reduced_motion`].
     pub fn keep_animating(&mut self) {
+        self.state.wants_frame = true;
+    }
+
+    /// Asks for another frame for a decorative loop, such as a spinner, unless motion is reduced.
+    pub(crate) fn keep_easing(&mut self) {
         self.state.tweens.keep_busy();
+    }
+
+    /// Whether the user asked for reduced motion, or [`UiState::set_reduced_motion`] did: eased
+    /// values jump to their targets, and decorative loops hold still.
+    pub fn reduced_motion(&self) -> bool {
+        self.state.tweens.is_instant()
     }
 
     /// Acts on `ask`: keeps animating, or wakes after `BUSY_WAKE`.

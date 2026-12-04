@@ -121,9 +121,9 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         return Ok(());
     }
     if shown < 1.0 {
-        // Reduced motion makes `keep_animating` a no-op, so wake for the fade's end too.
+        // reduced motion stops the easing frames, so wake for the fade's end too
         let (_, fade_end) = tip.options.ends(tip.long_pressed, since);
-        ui.keep_animating();
+        ui.keep_easing();
         ui.wake_at(fade_end);
     }
     let text = mem::take(&mut ui.state.tip.text);

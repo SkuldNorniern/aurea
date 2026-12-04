@@ -148,7 +148,7 @@ impl BottomSheet {
         }
         let target = if state.open { 1.0 } else { 0.0 };
         state.shown += (target - state.shown) * self.ease;
-        if (target - state.shown).abs() < 0.002 {
+        if ui.reduced_motion() || (target - state.shown).abs() < 0.002 {
             state.shown = target;
         } else {
             ui.keep_animating();
@@ -311,6 +311,21 @@ mod tests {
         assert!(draw(&mut rig, &mut state), "it slides away first");
         settle(&mut rig, &mut state);
         assert!(!draw(&mut rig, &mut state));
+    }
+
+    #[test]
+    fn under_reduced_motion_it_opens_and_goes_at_once() {
+        let mut rig = Rig::new(400, 600);
+        rig.state.set_reduced_motion(true);
+        let mut state = SheetState {
+            open: true,
+            ..SheetState::default()
+        };
+        draw(&mut rig, &mut state);
+        assert_eq!(state.shown, 1.0, "open in one frame");
+        state.open = false;
+        draw(&mut rig, &mut state);
+        assert!(!draw(&mut rig, &mut state), "gone in one frame");
     }
 
     #[test]

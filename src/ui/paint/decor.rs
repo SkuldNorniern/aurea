@@ -202,7 +202,7 @@ const DOTS: u8 = 10;
 
 impl Component for Spinner {
     fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
-        ui.keep_animating();
+        ui.keep_easing();
         let side = rect.width.min(rect.height);
         let c = rect.center();
         let ring = side * 0.38;

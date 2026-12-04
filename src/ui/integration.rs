@@ -799,3 +799,24 @@ fn the_input_method_composes_only_in_a_focused_field_that_is_no_password() {
     draw(&mut rig);
     assert!(!rig.state.ime_allowed(), "a password does not");
 }
+
+#[test]
+fn reduced_motion_holds_decor_still_but_not_what_the_app_animates() {
+    use super::{Component, FrameAsk, Spinner};
+    let mut rig = rig();
+    rig.state.set_reduced_motion(true);
+    rig.frame(|ui| {
+        ui.ask(FrameAsk {
+            animate: true,
+            busy: false,
+        })
+    });
+    assert!(rig.state.wants_frame(), "the app's own animation goes on");
+    rig.frame(|ui| {
+        let theme = ui.theme;
+        Spinner::new(theme)
+            .paint(ui, Rect::new(10.0, 10.0, 24.0, 24.0))
+            .expect("spinner");
+    });
+    assert!(!rig.state.wants_frame(), "a spinner holds still");
+}

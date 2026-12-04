@@ -93,6 +93,11 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
         self.busy = false;
     }
 
+    /// Whether values jump straight to their targets, as [`Tweens::set_instant`] set.
+    pub fn is_instant(&self) -> bool {
+        self.instant
+    }
+
     /// Seconds since these tweens were made. For looping effects.
     pub fn time(&self) -> f32 {
         self.start.elapsed().as_secs_f32()

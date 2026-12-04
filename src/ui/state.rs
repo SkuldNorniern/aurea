@@ -418,7 +418,7 @@ pub struct UiState<Id: WidgetId> {
     /// rather than dropping it (GTK): that copy, coming as the next text, is not typed again.
     ime_echo: Option<String>,
     pub(crate) changed: bool,
-    wants_frame: bool,
+    pub(crate) wants_frame: bool,
     pub(crate) wake_at: Option<Instant>,
     sent: (CursorIcon, Option<Rect>, Option<bool>),
     /// Whether easing follows the system's reduced motion setting, until the app sets its own.
