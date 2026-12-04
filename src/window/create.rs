@@ -442,6 +442,7 @@ mod tests {
         use super::WindowId;
         use crate::window::native;
         use crate::{AureaResult, Window, WindowEvent};
+        use std::env;
         use std::ffi::c_void;
         use std::ptr::null_mut;
         use std::time::{Duration, Instant};
@@ -523,6 +524,12 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_late_drop_leaves_the_events_of_a_window_given_its_handle() -> AureaResult<()> {
+            // the same handle comes back only after its slot's 16-bit counter wraps: ~65k windows,
+            // minutes on a desktop with hooks. `still_ours` is checked on its own above
+            if env::var_os("AUREA_SLOW_TESTS").is_none() {
+                eprintln!("skipped: set AUREA_SLOW_TESTS=1 to wait for a reused window handle");
+                return Ok(());
+            }
             let closed = Window::new("closed", 200, 150)?;
             let closed_handle = closed.handle();
             closed.request_close();
