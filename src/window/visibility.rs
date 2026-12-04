@@ -105,6 +105,7 @@ mod tests {
         unsafe extern "system" {
             fn ShowWindow(hwnd: *mut c_void, cmd: c_int) -> i32;
             fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
+            fn IsWindowVisible(hwnd: *mut c_void) -> i32;
             fn SetWindowPos(
                 hwnd: *mut c_void,
                 after: *mut c_void,
@@ -183,14 +184,53 @@ mod tests {
                 .expect("powershell");
             let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
             let shown = (0..1200).any(|_| {
-                let found = !unsafe { FindWindowW(null_mut(), wide.as_ptr()) }.is_null();
+                let form = unsafe { FindWindowW(null_mut(), wide.as_ptr()) };
+                // found before ShowDialog shows it too
+                let found = !form.is_null() && unsafe { IsWindowVisible(form) } != 0;
                 if !found {
                     sleep(Duration::from_millis(50));
                 }
                 found
             });
-            assert!(shown, "powershell showed no window in a minute");
+            assert!(shown, "powershell's window did not show in a minute");
             child
+        }
+
+        /// Whether the lock screen has the input: its desktop is not the user's `Default` one.
+        fn locked() -> bool {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn OpenInputDesktop(flags: u32, inherit: i32, access: u32) -> *mut c_void;
+                fn GetUserObjectInformationW(
+                    object: *mut c_void,
+                    index: i32,
+                    info: *mut u16,
+                    length: u32,
+                    needed: *mut u32,
+                ) -> i32;
+                fn CloseDesktop(desktop: *mut c_void) -> i32;
+            }
+            const UOI_NAME: i32 = 2;
+            const DESKTOP_READOBJECTS: u32 = 0x0001;
+            let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
+            // the lock screen's desktop refuses a user process outright
+            if desktop.is_null() {
+                return true;
+            }
+            let mut name = [0u16; 64];
+            let mut needed = 0;
+            let read = unsafe {
+                GetUserObjectInformationW(
+                    desktop,
+                    UOI_NAME,
+                    name.as_mut_ptr(),
+                    128,
+                    &raw mut needed,
+                )
+            };
+            unsafe { CloseDesktop(desktop) };
+            let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            read != 0 && String::from_utf16_lossy(&name[..len]) != "Default"
         }
 
         /// The virtual screen: x, y, width and height.
@@ -232,6 +272,11 @@ mod tests {
             };
             unsafe { GetWindowRect(window.handle(), &raw mut r) };
             let (w, h) = (r.right - r.left, r.bottom - r.top);
+            if locked() {
+                eprintln!("skipped: the session is locked, other windows don't show");
+                window.hide();
+                return Ok(());
+            }
             // another app's topmost window over this spot (an overlay, a capture tool) leaves
             // nothing to measure
             if window.occlusion() != Occlusion::Visible {
