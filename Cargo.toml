@@ -182,7 +182,9 @@ effects = ["aurea-render/effects"]
 # fonts the app registers, then the built-in face.
 system-fonts = ["aurea-render/system-fonts"]
 accessibility = ["aurea-ffi/accessibility", "dep:accesskit", "dep:accesskit_windows", "dep:accesskit_macos", "dep:accesskit_unix", "dep:accesskit_android", "dep:windows"]
-wgpu = ["dep:wgpu", "dep:raw-window-handle"]
+# wgpu, for apps that already run it: surface helpers on windows and canvases, and
+# aurea-render's WgpuRenderer. An integration, not a second backend; ZenGPU gets new drawing first.
+wgpu = ["aurea-render/wgpu", "dep:wgpu", "dep:raw-window-handle"]
 # iOS and Android native hosts. Experimental and opt-in; see mobile/README.md
 # for sample projects, entry points and platform build requirements. The hosts draw with the
 # canvas UI and answer through the sheets, documents and menu and clipboard APIs, so those come

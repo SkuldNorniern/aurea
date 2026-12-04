@@ -71,7 +71,8 @@
 //! - `zengpu`: GPU rendering through ZenGPU, on Metal on macOS and Vulkan elsewhere. Experimental.
 //!   [`app::run`] uses it once on; a [`Canvas`] asks with
 //!   [`render::Canvas::new_preferring_gpu`].
-//! - `wgpu`: wgpu renderer and surface helpers, for fitting Aurea into a wgpu app.
+//! - `wgpu`: `render::WgpuRenderer` and surface helpers, for fitting Aurea into a wgpu app. An
+//!   integration: new drawing comes to ZenGPU first.
 //! - `accessibility`: screen reader support for canvas widgets, through AccessKit.
 //! - `mobile`: iOS and Android hosts. They draw with `ui`, so it brings `ui`, `dialog`, `files`,
 //!   `menu` and `clipboard` with it.

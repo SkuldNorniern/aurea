@@ -150,7 +150,7 @@ None are on by default. The CPU renderer always works.
 | Feature | What it adds |
 | --- | --- |
 | `zengpu` | GPU rendering through ZenGPU, on Metal on macOS and Vulkan elsewhere. Experimental. |
-| `wgpu` | wgpu renderer and surface helpers, for fitting Aurea into a wgpu app. |
+| `wgpu` | `render::WgpuRenderer` and surface helpers, for fitting Aurea into a wgpu app. An integration: new drawing comes to ZenGPU first. |
 | `accessibility` | Screen reader support for canvas widgets, through AccessKit. |
 | `mobile` | iOS and Android hosts. See [`mobile/`](mobile/). |
 

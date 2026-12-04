@@ -37,3 +37,5 @@ pub use canvas::*;
 
 #[cfg(feature = "zengpu")]
 pub use aurea_render::{GpuChoice, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
+#[cfg(feature = "wgpu")]
+pub use aurea_render::{WgpuRenderer, wgpu_backend};
