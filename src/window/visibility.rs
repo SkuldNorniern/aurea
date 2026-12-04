@@ -89,8 +89,9 @@ mod tests {
     mod win32 {
         use crate::{AureaResult, Occlusion, Window, WindowEvent};
         use std::os::raw::{c_int, c_void};
-        use std::process::{Child, Command, Stdio};
+        use std::process::{self, Child, Command, Stdio};
         use std::ptr::null_mut;
+        use std::sync::atomic::{AtomicU32, Ordering};
         use std::thread::sleep;
         use std::time::Duration;
 
@@ -103,6 +104,7 @@ mod tests {
         #[link(name = "user32")]
         unsafe extern "system" {
             fn ShowWindow(hwnd: *mut c_void, cmd: c_int) -> i32;
+            fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
             fn SetWindowPos(
                 hwnd: *mut c_void,
                 after: *mut c_void,
@@ -160,21 +162,47 @@ mod tests {
             let _ = window.poll_events();
         }
 
-        /// A topmost window of another process over `(x, y, w, h)` in screen pixels, until dropped.
+        /// A topmost window of another process over `(x, y, w, h)` in screen pixels, until dropped,
+        /// once it shows. A cold powershell can take many seconds to, more under load, so the wait
+        /// for it is apart from the wait for the occlusion change.
         fn cover(x: i32, y: i32, w: i32, h: i32) -> Child {
-            let script = format!(
-                "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form;              $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.TopMost = $true;              $f.ShowInTaskbar = $false; $f.Location = New-Object Drawing.Point({x},{y});              $f.Size = New-Object Drawing.Size({w},{h}); $f.ShowDialog()"
+            static COVERS: AtomicU32 = AtomicU32::new(0);
+            let title = format!(
+                "aurea-cover-{}-{}",
+                process::id(),
+                COVERS.fetch_add(1, Ordering::Relaxed)
             );
-            Command::new("powershell")
+            let script = format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form;              $f.Text = '{title}'; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual';              $f.TopMost = $true; $f.ShowInTaskbar = $false;              $f.Location = New-Object Drawing.Point({x},{y});              $f.Size = New-Object Drawing.Size({w},{h}); $f.ShowDialog()"
+            );
+            let child = Command::new("powershell")
                 .args(["-NoProfile", "-Command", &script])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .expect("powershell")
+                .expect("powershell");
+            let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+            let shown = (0..1200).any(|_| {
+                let found = !unsafe { FindWindowW(null_mut(), wide.as_ptr()) }.is_null();
+                if !found {
+                    sleep(Duration::from_millis(50));
+                }
+                found
+            });
+            assert!(shown, "powershell showed no window in a minute");
+            child
         }
 
-        /// Polls until `window` says it changed to `want`, for up to 30 seconds. A cold powershell
-        /// on CI takes seconds to show its window.
+        /// The virtual screen: x, y, width and height.
+        fn screen() -> [i32; 4] {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetSystemMetrics(index: c_int) -> c_int;
+            }
+            [76, 77, 78, 79].map(|i| unsafe { GetSystemMetrics(i) })
+        }
+
+        /// Polls until `window` says it changed to `want`, for up to 30 seconds.
         fn wait_for(window: &Window, want: Occlusion) -> bool {
             for _ in 0..600 {
                 let heard = window.poll_events();
@@ -209,7 +237,17 @@ mod tests {
             let partly = wait_for(&window, Occlusion::PartlyCovered);
             let _ = half.kill();
             let _ = half.wait();
-            assert!(partly, "half covered");
+            // fails only in long unattended runs so far: say what the desktop looked like
+            assert!(
+                partly,
+                "half covered: now {:?}, window {},{},{},{}, screen {:?}",
+                window.occlusion(),
+                r.left,
+                r.top,
+                r.right,
+                r.bottom,
+                screen()
+            );
 
             let mut all = cover(r.left - 20, r.top - 20, w + 40, h + 40);
             let covered = wait_for(&window, Occlusion::Covered);
