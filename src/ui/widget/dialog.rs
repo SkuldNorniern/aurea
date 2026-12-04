@@ -458,7 +458,6 @@ impl<'t> Dialog<'t> {
         let outside = ui
             .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
             .clicked;
-        take_wheel_off_card(ui, at.card);
         ui.accessible_modal();
         let input = ui.interact(id, CARD, at.card, Sense::Hover, true);
         ui.accessible_dialog(id, CARD, self.kind.role(), self.title, self.message);
@@ -552,8 +551,10 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
     }
 
     /// The answer, once the body has taken its input: the button clicked, Enter in a field, or
-    /// Escape. It takes the keyboard back into the dialog when nothing of it has it, and clears
-    /// this dialog's keys from the order.
+    /// Escape. An app that draws a card of its own sets [`Look::rect`] to it first: the wheel
+    /// outside it goes to nothing under the dialog, and a click outside it is a click outside.
+    /// It takes the keyboard back into the dialog when nothing of it has it, and clears this
+    /// dialog's keys from the order.
     pub fn answer(&self, ui: &mut Ui<'_, Id>) -> DialogAnswer {
         let parts = &self.parts;
         let mut answer = DialogAnswer::Open;
@@ -566,7 +567,13 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
         if ui.state.text_submitted && !parts.buttons.is_empty() {
             answer = DialogAnswer::Button(last);
         }
-        if ui.state.escaped || ui.state.text_cancelled || parts.outside {
+        // over the card, set to the app's own if it draws one, the body had the wheel first, and
+        // a click there is no click outside
+        let over_card = ui.pointer().is_some_and(|at| self.rect.contains(at));
+        if !over_card {
+            ui.take_wheel();
+        }
+        if ui.state.escaped || ui.state.text_cancelled || (parts.outside && !over_card) {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
@@ -870,6 +877,34 @@ mod tests {
             rig.key(key);
             assert_eq!(draw(&mut rig), want, "{key:?}");
         }
+    }
+
+    #[test]
+    fn an_apps_wider_card_takes_the_wheel_and_clicks_near_its_edges() {
+        let mut rig = Rig::new(800, 400);
+        let draw = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                let mut dialog = Dialog::new("Wide")
+                    .buttons(&["Ok"])
+                    .dismiss_on_click_outside(true)
+                    .look(ui, |i| u8::try_from(i).unwrap_or(0), 100.0);
+                let at = dialog.rect;
+                dialog.rect = Rect::new(at.center().x - 240.0, at.y, 480.0, at.height);
+                let wheel = ui.wheel_in(dialog.rect);
+                (dialog.answer(ui), wheel, dialog.rect)
+            })
+        };
+        let (_, _, card) = draw(&mut rig);
+        // inside the app's card, outside aurea's own
+        let (x, y) = (card.x + 20.0, card.center().y);
+        rig.wheel(x, y, 0.0, -3.0);
+        let (answer, wheel, _) = draw(&mut rig);
+        assert_eq!(answer, DialogAnswer::Open);
+        assert_ne!(wheel.1, 0.0, "the body scrolls");
+        rig.click(x, y);
+        assert_eq!(draw(&mut rig).0, DialogAnswer::Open, "not a click outside");
+        rig.click(10.0, 10.0);
+        assert_eq!(draw(&mut rig).0, DialogAnswer::Dismissed);
     }
 
     #[test]
