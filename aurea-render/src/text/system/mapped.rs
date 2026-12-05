@@ -1,11 +1,35 @@
 //! A font file mapped from disk: touched pages only, and the system can drop them when short.
 
-use libc::{MAP_FAILED, MAP_PRIVATE, PROT_READ, mmap, munmap};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use core::ffi::c_long;
+use core::ffi::{c_int, c_void};
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::ptr::null_mut;
+use std::ptr::{null_mut, without_provenance_mut};
 use std::slice::from_raw_parts;
+
+// The two C library calls this needs.
+unsafe extern "C" {
+    fn mmap(
+        addr: *mut c_void,
+        len: usize,
+        prot: c_int,
+        flags: c_int,
+        fd: c_int,
+        offset: Offset,
+    ) -> *mut c_void;
+    fn munmap(addr: *mut c_void, len: usize) -> c_int;
+}
+
+/// `off_t`: a C `long` on Linux and Android, 64 bits on the other Unix systems.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+type Offset = c_long;
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+type Offset = i64;
+
+const PROT_READ: c_int = 1;
+const MAP_PRIVATE: c_int = 2;
 
 /// Read-only bytes of a file, which must not change while mapped: reading a shrunk file kills the
 /// process.
@@ -29,7 +53,8 @@ impl Mapped {
         }
         // SAFETY: a new private read-only mapping of an open file; it outlives the descriptor.
         let start = unsafe { mmap(null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
-        (start != MAP_FAILED).then_some(Self {
+        // MAP_FAILED is (void*)-1
+        (start != without_provenance_mut(usize::MAX)).then_some(Self {
             start: start.cast_const().cast(),
             len,
         })

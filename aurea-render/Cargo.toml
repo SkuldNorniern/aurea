@@ -28,7 +28,7 @@ no-std-math = ["harfrust/libm", "skrifa/libm"]
 effects = []
 # Installed OS fonts, looked up by family name and used as fallbacks. Off: only registered fonts
 # and the built-in one draw.
-system-fonts = ["std", "dep:libc"]
+system-fonts = ["std"]
 # Aurea's own GPU backend, and where accelerated work goes: ZenGPU on the
 # platform's own graphics API, Metal on macOS and Vulkan elsewhere. Opt-in.
 zengpu = ["std", "dep:zengpu"]
@@ -54,8 +54,4 @@ zengpu = { version = "0.2.0", default-features = false, features = ["vulkan", "m
 
 # wgpu compatibility backend: optional, enabled by the `wgpu` feature.
 wgpu = { version = "29.0.1", optional = true }
-
-# System fonts are mapped, not read.
-[target.'cfg(unix)'.dependencies]
-libc = { version = "0.2", optional = true }
 
