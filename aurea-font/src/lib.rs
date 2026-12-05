@@ -30,6 +30,7 @@
 extern crate alloc;
 
 mod attributes;
+mod bitmap;
 mod data;
 mod font;
 mod metrics;
@@ -41,6 +42,7 @@ pub mod table;
 pub mod woff;
 
 pub use attributes::{Attributes, Style};
+pub use bitmap::ColorBitmap;
 pub use data::Data;
 pub use font::{Error, Font, Tag};
 pub use metrics::{Decoration, Metrics};

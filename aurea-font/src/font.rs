@@ -2,10 +2,11 @@
 
 use core::{error, fmt};
 
+use crate::bitmap::ColorBitmap;
 use crate::data::Data;
 use crate::table::{
-    cff::Cff, cmap::Cmap, fvar::Fvar, glyf::Glyf, gsub::Gsub, gvar::Gvar, head::Head, hhea::Hhea,
-    hmtx::Hmtx, maxp::Maxp, name::Name, os2::Os2, post::Post,
+    cbdt::Cbdt, cff::Cff, cmap::Cmap, fvar::Fvar, glyf::Glyf, gsub::Gsub, gvar::Gvar, head::Head,
+    hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name, os2::Os2, post::Post, sbix::Sbix,
 };
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
@@ -163,6 +164,26 @@ impl<'a> Font<'a> {
     /// Italic angle, underline and fixed pitch.
     pub fn post(&self) -> Option<Post<'a>> {
         self.table(*b"post").and_then(Post::new)
+    }
+
+    /// Apple's color bitmaps.
+    pub fn sbix(&self) -> Option<Sbix<'a>> {
+        let glyphs = self.maxp()?.glyph_count();
+        self.table(*b"sbix")
+            .and_then(|data| Sbix::new(data, glyphs))
+    }
+
+    /// Google's color bitmaps, `CBLC` with `CBDT`.
+    pub fn cbdt(&self) -> Option<Cbdt<'a>> {
+        Cbdt::new(self.table(*b"CBLC")?, self.table(*b"CBDT")?)
+    }
+
+    /// `glyph`'s color picture at the size closest to `ppem`, from `sbix` or `CBDT`; `None` for a
+    /// glyph drawn from its outline.
+    pub fn color_bitmap(&self, glyph: u16, ppem: u16) -> Option<ColorBitmap<'a>> {
+        self.sbix()
+            .and_then(|sbix| sbix.bitmap(glyph, ppem))
+            .or_else(|| self.cbdt()?.bitmap(glyph, ppem))
     }
 
     /// Horizontal line metrics.
