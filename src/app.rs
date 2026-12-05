@@ -20,6 +20,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
     feature = "single-instance"
 ))]
 mod instance;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod quit;
 #[cfg(feature = "ui-core")]
 mod run;
 
@@ -38,6 +40,8 @@ pub use instance::single_instance;
 pub fn single_instance() -> bool {
     true
 }
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub use quit::{QuitReason, answer_quit, on_quit_request};
 #[cfg(feature = "ui-core")]
 pub use run::run;
 

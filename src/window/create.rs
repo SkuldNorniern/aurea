@@ -1,6 +1,6 @@
 //! Making a window, and taking it down with the platform handle it owns.
 
-use super::close::CloseFlags;
+use super::close::{self, CloseFlags};
 use super::sheet::native_sheet;
 use super::{Window, WindowId, WindowType, lifecycle, native, proxy, run_state};
 use crate::ffi::c_title;
@@ -179,6 +179,7 @@ impl Window {
         watch_window(handle);
 
         let close_flags = CloseFlags::shared();
+        close::opened(handle, &close_flags);
         register_lifecycle_callback(
             handle,
             lifecycle::listener(handle, Arc::clone(&event_queue), Arc::clone(&close_flags)),
@@ -287,6 +288,7 @@ impl Drop for WindowBuildGuard {
 /// destroys the window, so a window that later gets the same value starts clean.
 pub(crate) fn forget_handle(handle: *mut c_void) {
     unregister_lifecycle_callback(handle);
+    close::forgot(handle);
     unregister_event_queue(handle);
     unregister_update_callbacks(handle);
     unregister_event_callbacks(handle);

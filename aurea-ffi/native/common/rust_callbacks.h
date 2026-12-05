@@ -27,6 +27,10 @@ void ng_invoke_row_list_selected(unsigned int id, int index);
 void ng_invoke_row_list_activated(unsigned int id, int index);
 
 void ng_invoke_lifecycle_callback(void* window, unsigned int event_id);
+/* The app's quit hook for `reason` (0 the person, 1 log out, 2 restart, 3 shut down, 4 a session
+   end of unknown kind): -1 with none, 0 quit (its windows already closing), 1 keep, 2 wait for
+   the platform's ..._quit_answered. */
+int ng_invoke_quit_request(int reason);
 void ng_invoke_window_destroyed(void* window);
 void ng_invoke_key_event(void* window, unsigned int keycode, int pressed, unsigned int modifiers);
 void ng_invoke_mouse_button(

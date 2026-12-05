@@ -591,6 +591,28 @@ static void ng_windows_release_capture(HWND hwnd, WPARAM held) {
     }
 }
 
+/* A session end asks the app's quit hook once; every window then gives that answer. -2 before
+   it is asked. A wait holds the end with a reason Windows shows, until the app answers. */
+static int s_quit_answer = -2;
+static HWND s_quit_holder = NULL;
+
+static LRESULT ng_windows_query_end_session(HWND hwnd, LPARAM lParam) {
+    if (s_quit_answer == -2) {
+        s_quit_answer = ng_invoke_quit_request((lParam & ENDSESSION_LOGOFF) ? 1 : 4);
+        if (s_quit_answer == 2 && ShutdownBlockReasonCreate(hwnd, L"Saving your work")) {
+            s_quit_holder = hwnd;
+        }
+    }
+    return (s_quit_answer == -1 || s_quit_answer == 0) ? TRUE : FALSE;
+}
+
+void ng_windows_quit_answered(int quit) {
+    (void)quit;
+    if (s_quit_holder) ShutdownBlockReasonDestroy(s_quit_holder);
+    s_quit_holder = NULL;
+    s_quit_answer = -2;
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     if (uMsg == WM_NCCREATE && !ng_windows_window_state_create(hwnd)) return FALSE;
     NGWindow* w = ng_windows_window_state(hwnd);
@@ -786,6 +808,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             ng_windows_refresh_dpi(hwnd);
             return 0;
         }
+        case WM_QUERYENDSESSION:
+            return ng_windows_query_end_session(hwnd, lParam);
+        case WM_ENDSESSION:
+            /* gone ahead or called off: the next end asks again, unless the app still answers */
+            if (s_quit_answer != 2) s_quit_answer = -2;
+            return 0;
         case WM_CLOSE:
             ng_windows_lifecycle(hwnd, 5);
             if (w->close_guard) return 0;

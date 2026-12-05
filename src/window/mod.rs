@@ -49,6 +49,8 @@ pub use aurea_foundation::{
 };
 pub use aurea_runtime::EventQueue;
 pub use clipboard::{clipboard_text, set_clipboard_text};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) use close::close_all;
 pub(crate) use create::{acquire_platform, forget_handle, release_platform};
 pub use manager::WindowManager;
 pub use proxy::{WindowClosed, WindowProxy};

@@ -14,6 +14,66 @@
 static BOOL app_initialized = FALSE;
 static BOOL s_in_nsapp_run = NO;
 
+/* the quit held for the app's answer, and why it came */
+static BOOL s_quit_waiting = NO;
+static int s_quit_reason = 0;
+/* the app said quit: the terminate its last window closing sends asks nothing again */
+static BOOL s_quitting = NO;
+
+#define NG_FOURCC(a, b, c, d) (((OSType)(a) << 24) | ((OSType)(b) << 16) | ((OSType)(c) << 8) | (OSType)(d))
+
+/* why the quit Apple event came, as ng_invoke_quit_request takes it; 0 the person */
+static int ng_macos_quit_reason(void) {
+    NSAppleEventDescriptor* event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
+    if (!event || [event eventClass] != NG_FOURCC('a', 'e', 'v', 't') ||
+        [event eventID] != NG_FOURCC('q', 'u', 'i', 't')) {
+        return 0;
+    }
+    NSAppleEventDescriptor* why = [event attributeDescriptorForKeyword:NG_FOURCC('w', 'h', 'y', '?')];
+    OSType code = [why enumCodeValue] ? [why enumCodeValue] : [why typeCodeValue];
+    if (code == NG_FOURCC('r', 'l', 'g', 'o')) return 1;
+    if (code == NG_FOURCC('r', 'e', 's', 't')) return 2;
+    if (code == NG_FOURCC('s', 'h', 'u', 't')) return 3;
+    if (code == NG_FOURCC('q', 'u', 'i', 'a')) return 4;
+    return 0;
+}
+
+/* ends [NSApp run], so Window::run returns */
+static void ng_macos_stop_run(NSApplication* app) {
+    [app stop:nil];
+    NSEvent* nudge = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                        location:NSZeroPoint
+                                   modifierFlags:0
+                                       timestamp:0
+                                    windowNumber:0
+                                         context:nil
+                                         subtype:0
+                                           data1:0
+                                           data2:0];
+    [app postEvent:nudge atStart:NO];
+}
+
+/* the app said quit and its windows are closing: a session end goes on, a person's quit ends run */
+static NSApplicationTerminateReply ng_macos_quit_now(NSApplication* app, int reason) {
+    if (reason != 0) return NSTerminateNow;
+    s_quitting = YES;
+    if (s_in_nsapp_run) ng_macos_stop_run(app);
+    return NSTerminateCancel;
+}
+
+void ng_macos_quit_answered(int quit) {
+    if (!s_quit_waiting) return;
+    s_quit_waiting = NO;
+    if (quit && s_quit_reason != 0) {
+        [NSApp replyToApplicationShouldTerminate:YES];
+        return;
+    }
+    [NSApp replyToApplicationShouldTerminate:NO];
+    if (!quit) return;
+    s_quitting = YES;
+    if (s_in_nsapp_run) ng_macos_stop_run(NSApp);
+}
+
 @interface AppDelegate : NSObject <NSApplicationDelegate>
 @end
 
@@ -29,20 +89,23 @@ static BOOL s_in_nsapp_run = NO;
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    if (s_quit_waiting) return NSTerminateCancel;
+    if (s_quitting) return ng_macos_quit_now(sender, 0);
+    int reason = ng_macos_quit_reason();
+    switch (ng_invoke_quit_request(reason)) {
+        case 0: return ng_macos_quit_now(sender, reason);
+        case 1: return NSTerminateCancel;
+        case 2:
+            s_quit_waiting = YES;
+            s_quit_reason = reason;
+            return NSTerminateLater;
+        default: break;
+    }
+    /* no quit hook: each window is asked as its close button would be */
     if (!s_in_nsapp_run) return ng_macos_request_close_all() > 0 ? NSTerminateCancel : NSTerminateNow;
-    /* under run each window closes as its close button would; one that keeps itself keeps the app */
+    /* under run one that keeps itself keeps the app */
     if (ng_macos_close_all() > 0) return NSTerminateCancel;
-    [sender stop:nil];
-    NSEvent* nudge = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                        location:NSZeroPoint
-                                   modifierFlags:0
-                                       timestamp:0
-                                    windowNumber:0
-                                         context:nil
-                                         subtype:0
-                                           data1:0
-                                           data2:0];
-    [sender postEvent:nudge atStart:NO];
+    ng_macos_stop_run(sender);
     return NSTerminateCancel;
 }
 @end
@@ -251,6 +314,8 @@ void ng_macos_frame_idle(void) {
 }
 
 int ng_macos_run(void) {
+    /* a run started again after a quit asks again */
+    s_quitting = NO;
     s_in_nsapp_run = YES;
     [NSApp run];
     s_in_nsapp_run = NO;

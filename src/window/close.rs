@@ -5,9 +5,43 @@ use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 use aurea_foundation::Platform;
-use std::sync::Arc;
-
+use std::collections::HashMap;
+use std::os::raw::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+/// The close flags of each open window by handle, so a quit closes them all.
+static OPEN: Mutex<Option<HashMap<usize, Weak<CloseFlags>>>> = Mutex::new(None);
+
+/// Notes an open window, for [`close_all`].
+pub(super) fn opened(handle: *mut c_void, flags: &Arc<CloseFlags>) {
+    OPEN.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_default()
+        .insert(handle as usize, Arc::downgrade(flags));
+}
+
+/// Forgets a window the platform destroyed.
+pub(super) fn forgot(handle: *mut c_void) {
+    if let Some(open) = OPEN.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        open.remove(&(handle as usize));
+    }
+}
+
+/// Closes every open window past its guard, as [`Window::close`] does, for a quit.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) fn close_all() {
+    let open: Vec<(usize, Arc<CloseFlags>)> = OPEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .flatten()
+        .filter_map(|(&handle, flags)| Some((handle, flags.upgrade()?)))
+        .collect();
+    for (handle, flags) in open {
+        native::force_close(handle as *mut c_void, &flags);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct CloseFlags {

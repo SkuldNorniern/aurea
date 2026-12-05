@@ -1,0 +1,195 @@
+//! The whole app asked to quit: by the person, as with Cmd+Q or the Dock's Quit, or by the system
+//! ending the session. Heard on macOS and Windows.
+
+use crate::CloseAnswer;
+use crate::window::close_all;
+use log::error;
+use std::cell::{Cell, RefCell};
+use std::os::raw::c_int;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+/// Why the app is asked to quit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuitReason {
+    /// The person quit the app, as with Cmd+Q, the Quit item or the Dock.
+    Person,
+    /// The person is logging out.
+    LogOut,
+    /// The system is restarting.
+    Restart,
+    /// The system is shutting down.
+    ShutDown,
+    /// The session is ending, and the system does not say why: Windows does not tell a shutdown
+    /// from a restart.
+    SessionEnd,
+}
+
+impl QuitReason {
+    /// The system's own ending, where asking the person holds the system up.
+    pub fn is_session_end(self) -> bool {
+        self != Self::Person
+    }
+
+    fn from_raw(raw: c_int) -> Self {
+        match raw {
+            1 => Self::LogOut,
+            2 => Self::Restart,
+            3 => Self::ShutDown,
+            4 => Self::SessionEnd,
+            _ => Self::Person,
+        }
+    }
+}
+
+type Hook = Box<dyn FnMut(QuitReason) -> CloseAnswer>;
+
+thread_local! {
+    static HOOK: RefCell<Option<Hook>> = RefCell::new(None);
+    static WAITING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Asks `answer` once for the whole app when it is asked to quit, before any window closes.
+/// [`CloseAnswer::Close`] closes every window past its guard and quits, [`CloseAnswer::Keep`]
+/// goes on, and [`CloseAnswer::Wait`] holds the quit, and a session end, until [`answer_quit`].
+/// Save quickly when [`QuitReason::is_session_end`]: a question then holds the system up.
+/// Without it, a quit asks each window, as its close button does. Call on the UI thread.
+///
+/// ```no_run
+/// use aurea::CloseAnswer;
+/// use aurea::app::{QuitReason, on_quit_request};
+///
+/// on_quit_request(|reason| match reason {
+///     // show "save changes?", then answer_quit(true or false)
+///     QuitReason::Person => CloseAnswer::Wait,
+///     _ => CloseAnswer::Close,
+/// });
+/// ```
+pub fn on_quit_request<A: Into<CloseAnswer>>(mut answer: impl FnMut(QuitReason) -> A + 'static) {
+    HOOK.set(Some(Box::new(move |reason| answer(reason).into())));
+}
+
+/// Ends a [`CloseAnswer::Wait`]: true closes every window and quits, false goes on and the next
+/// quit asks again. Call on the UI thread.
+pub fn answer_quit(quit: bool) {
+    if !WAITING.replace(false) {
+        return;
+    }
+    if quit {
+        close_all();
+    }
+    native::answered(quit);
+}
+
+/// The answer to a quit request from the platform: -1 with no hook, then 0 quit, 1 keep, 2 wait.
+/// On quit the windows are closed before it returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn ng_invoke_quit_request(reason: c_int) -> c_int {
+    let reason = QuitReason::from_raw(reason);
+    // taken out while it runs, so a hook that quits again is not asked inside itself
+    let Some(mut hook) = HOOK.take() else {
+        return -1;
+    };
+    let answer = catch_unwind(AssertUnwindSafe(|| hook(reason)));
+    HOOK.with_borrow_mut(|slot| {
+        slot.get_or_insert(hook);
+    });
+    let Ok(answer) = answer else {
+        error!("aurea: the quit hook panicked; the panic was contained");
+        return -1;
+    };
+    match answer {
+        CloseAnswer::Close => {
+            close_all();
+            0
+        }
+        CloseAnswer::Keep => 1,
+        CloseAnswer::Wait => {
+            WAITING.set(true);
+            2
+        }
+    }
+}
+
+/// Tells the platform a held quit was answered.
+#[cfg(any(target_os = "macos", windows))]
+mod native {
+    use std::os::raw::c_int;
+
+    unsafe extern "C" {
+        #[cfg_attr(target_os = "macos", link_name = "ng_macos_quit_answered")]
+        #[cfg_attr(windows, link_name = "ng_windows_quit_answered")]
+        fn quit_answered(quit: c_int);
+    }
+
+    pub(super) fn answered(quit: bool) {
+        unsafe { quit_answered(c_int::from(quit)) }
+    }
+}
+
+/// Nothing holds a quit here.
+#[cfg(not(any(target_os = "macos", windows)))]
+mod native {
+    pub(super) fn answered(_quit: bool) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(windows)]
+    use crate::AureaResult;
+
+    #[test]
+    fn a_hook_is_asked_with_the_reason_and_its_answer_goes_back() {
+        assert_eq!(
+            ng_invoke_quit_request(0),
+            -1,
+            "no hook: the platform's own way"
+        );
+        on_quit_request(|reason| reason == QuitReason::Person);
+        assert_eq!(ng_invoke_quit_request(0), 0, "the person: close");
+        assert_eq!(ng_invoke_quit_request(1), 1, "a log out: keep");
+        on_quit_request(|_| CloseAnswer::Wait);
+        assert_eq!(ng_invoke_quit_request(3), 2);
+        assert!(WAITING.get());
+        answer_quit(false);
+        assert!(!WAITING.get());
+        HOOK.set(None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn a_session_end_asks_once_and_a_wait_holds_it_until_answered() -> AureaResult<()> {
+        use crate::Window;
+        use std::os::raw::c_void;
+        use std::rc::Rc;
+
+        unsafe extern "system" {
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+        }
+        const WM_QUERYENDSESSION: u32 = 0x11;
+        const ENDSESSION_LOGOFF: isize = 0x8000_0000;
+        let query = |window: &Window, lparam| unsafe {
+            SendMessageW(window.handle(), WM_QUERYENDSESSION, 0, lparam)
+        };
+
+        let first = Window::new("asked", 200, 100)?;
+        let second = Window::new("also asked", 200, 100)?;
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let heard = Rc::clone(&asked);
+        on_quit_request(move |reason| {
+            heard.borrow_mut().push(reason);
+            CloseAnswer::Wait
+        });
+        assert_eq!(query(&first, ENDSESSION_LOGOFF), 0, "held");
+        assert_eq!(query(&second, ENDSESSION_LOGOFF), 0, "the same answer");
+        assert_eq!(*asked.borrow(), [QuitReason::LogOut], "asked once");
+        answer_quit(false);
+        assert_eq!(query(&first, 0), 0);
+        assert_eq!(asked.borrow()[1], QuitReason::SessionEnd);
+        answer_quit(false);
+        HOOK.set(None);
+        assert_eq!(query(&first, 0), 1, "no hook: Windows' own yes");
+        Ok(())
+    }
+}
