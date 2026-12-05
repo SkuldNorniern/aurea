@@ -9,12 +9,7 @@ use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-#[cfg(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "android",
-    test
-))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
 use accesskit::Affine;
 use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, Rect as Bounds,
@@ -496,6 +491,11 @@ impl<Id: WidgetId> Bridge<Id> {
     }
 
     fn update(&self) -> TreeUpdate {
+        // only some platforms move the root
+        #[cfg_attr(
+            not(any(target_os = "windows", target_os = "macos", target_os = "android")),
+            allow(unused_mut)
+        )]
         let mut root = self.root();
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if let Some(Live {
