@@ -110,6 +110,7 @@ struct ReadmeDoctests;
 pub use aurea_animation as animation;
 
 pub mod app;
+mod appearance;
 mod device;
 pub mod dialog;
 mod dispatch;
@@ -148,6 +149,7 @@ pub mod window;
 
 pub use aurea_runtime::{DamageRegion, FrameInfo, FrameScheduler};
 
+pub use crate::appearance::{prefers_dark, reduced_motion};
 pub use crate::dispatch::{
     LateWakeHandle, WakeHandle, after_frame, on_ui_thread, run_after, wake_canvas, wake_handle,
 };
@@ -158,9 +160,7 @@ pub use crate::elements::{
     Table, TextEditor, TextField, TextView,
 };
 pub use crate::elements::{Container, Divider, DividerOrientation, Element, Orientation, Stack};
-use crate::ffi::{
-    ng_platform_beep, ng_platform_prefers_dark, ng_platform_reduced_motion, ng_platform_wheel_lines,
-};
+use crate::ffi::{ng_platform_beep, ng_platform_wheel_lines};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
 #[cfg(feature = "tray")]
 pub use crate::tray::TrayIcon;
@@ -281,22 +281,6 @@ pub fn beep() {
 pub fn trim_memory() {
     trim_caches();
     trim_renderers();
-}
-
-/// Whether the user asked the system for less motion: Windows' "animation effects", macOS' "reduce
-/// motion", GTK's animation switch, iOS' "reduce motion".
-pub fn reduced_motion() -> bool {
-    unsafe { ng_platform_reduced_motion() != 0 }
-}
-
-/// Whether the system appearance is dark, or `None` where Aurea cannot tell yet. A change arrives
-/// as [`crate::WindowEvent::ThemeChanged`] on every window.
-pub fn prefers_dark() -> Option<bool> {
-    match unsafe { ng_platform_prefers_dark() } {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
-    }
 }
 
 /// How far one wheel notch should scroll, from Windows' mouse settings; three lines elsewhere.

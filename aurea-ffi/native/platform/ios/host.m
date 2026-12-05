@@ -152,11 +152,9 @@ __weak AureaHostView* g_ios_view;
 - (void)traitCollectionDidChange:(UITraitCollection*)previous {
     [super traitCollectionDidChange:previous];
     if (@available(iOS 13.0, *)) {
-        UIUserInterfaceStyle style = self.traitCollection.userInterfaceStyle;
-        if (g_ios_host.lifecycle && style != UIUserInterfaceStyleUnspecified &&
-            [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]) {
-            g_ios_host.lifecycle(style == UIUserInterfaceStyleDark ? NG_IOS_THEME_DARK
-                                                                   : NG_IOS_THEME_LIGHT);
+        if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous] &&
+            g_ios_host.lifecycle) {
+            g_ios_host.lifecycle(NG_IOS_APPEARANCE);
         }
     }
     [self markDirty];

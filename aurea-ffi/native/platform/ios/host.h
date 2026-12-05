@@ -29,8 +29,8 @@ extern "C" {
 #define NG_IOS_MEMORY_WARNING 4
 #define NG_IOS_DEVICE_CHANGED 5
 #define NG_IOS_SUSPENDING 6
-#define NG_IOS_THEME_LIGHT 7
-#define NG_IOS_THEME_DARK 8
+/* The system went dark or light. */
+#define NG_IOS_APPEARANCE 7
 
 /* The app side of the host. Sizes are physical pixels, insets and touches points. `frame` is given
    the whole view and its safe area, and draws only the safe area: `words` is that many pixels,
@@ -54,7 +54,7 @@ typedef struct NGIosHost {
     int (*wake)(void);
     /* The colour around the safe area, 0xRRGGBB. */
     uint32_t (*background)(void);
-    /* One of the NG_IOS_ACTIVE ... NG_IOS_THEME_DARK states. */
+    /* One of the NG_IOS_ACTIVE ... NG_IOS_MEMORY_WARNING states. */
     void (*lifecycle)(int state);
     /* A key: an NG_KEY_* code, NG_MOD_* modifiers, and on a press the text it types (UTF-8, empty
        when none). Text from the on-screen keyboard comes with NG_KEY_UNKNOWN: text alone. */

@@ -28,6 +28,7 @@ use aurea_ffi::{
 };
 
 use crate::Point;
+use crate::appearance;
 use crate::dispatch;
 use crate::elements::Element;
 use crate::ffi::callbacks::event_time;
@@ -405,6 +406,10 @@ unsafe extern "C" fn background() -> u32 {
 /// goes to the background, where iOS may stop it without warning, so save then, and
 /// [`WindowEvent::Restored`] when it comes back.
 unsafe extern "C" fn lifecycle(state: i32) {
+    if state == 7 {
+        appearance_moved();
+        return;
+    }
     let event = match state {
         0 => {
             gamepad::set_app_focus(true);
@@ -426,14 +431,23 @@ unsafe extern "C" fn lifecycle(state: i32) {
             // SAFETY: the host calls this on the main thread, where it may be read.
             time_left: Duration::try_from_secs_f64(unsafe { ng_ios_background_time() }).ok(),
         },
-        7 => WindowEvent::ThemeChanged { dark: false },
-        8 => WindowEvent::ThemeChanged { dark: true },
         _ => return,
     };
     HOST.with_borrow_mut(|host| host.state.handle(&event));
     hear(&[event]);
     if state == 0 && locale::changed() {
         hear(&[WindowEvent::LocaleChanged]);
+        request_frame();
+    }
+    if state == 0 {
+        appearance_moved();
+    }
+}
+
+/// Tells the app when the system went dark or light since it last looked.
+fn appearance_moved() {
+    if let Some(dark) = appearance::dark_changed() {
+        hear(&[WindowEvent::ThemeChanged { dark }]);
         request_frame();
     }
 }
