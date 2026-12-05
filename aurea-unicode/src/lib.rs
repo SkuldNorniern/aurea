@@ -7,5 +7,6 @@
 extern crate alloc;
 
 pub mod bidi;
+pub mod emoji;
 pub mod line;
 mod tables;
