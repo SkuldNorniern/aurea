@@ -41,6 +41,26 @@ pub fn breaks(text: &str) -> Breaks<'_> {
     }
 }
 
+/// Whether `c` closes something before it: a closing bracket or quotation mark, or a quotation
+/// mark that may close, such as `"`. Korean attaches a particle after one to the word, as in
+/// `“안녕”이라고`.
+///
+/// ```
+/// use aurea_unicode::line::closing;
+///
+/// assert!(closing('”') && closing(')') && closing('」') && closing('"'));
+/// assert!(!closing('“') && !closing('(') && !closing('가'));
+/// ```
+pub fn closing(c: char) -> bool {
+    let code = u32::from(c);
+    let class = if code < 0x80 {
+        ASCII[code as usize]
+    } else {
+        props(code)
+    } & CLASS;
+    matches!(class, CL | CP | QU | QU_PF)
+}
+
 /// The iterator [`breaks`] returns. It reads each character once, and further ahead only where a
 /// rule looks there.
 pub struct Breaks<'a> {
