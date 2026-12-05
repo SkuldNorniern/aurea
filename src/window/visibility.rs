@@ -146,6 +146,7 @@ mod tests {
             fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
             fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
             fn IsIconic(hwnd: *mut c_void) -> i32;
+            fn GetWindowLongW(hwnd: *mut c_void, index: c_int) -> i32;
             fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, len: c_int) -> c_int;
             fn GetWindowTextW(hwnd: *mut c_void, text: *mut u16, len: c_int) -> c_int;
         }
@@ -165,6 +166,12 @@ mod tests {
             };
             unsafe { GetWindowRect(hwnd, &raw mut r) };
             r
+        }
+
+        fn topmost(hwnd: *mut c_void) -> bool {
+            const GWL_EXSTYLE: c_int = -20;
+            const WS_EX_TOPMOST: i32 = 0x8;
+            unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST != 0 }
         }
 
         /// Visible, minimized and cloaked: each makes the window count as covered.
@@ -285,8 +292,9 @@ mod tests {
             let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
             let form = (0..1200).find_map(|_| {
                 let form = unsafe { FindWindowW(null_mut(), wide.as_ptr()) };
-                // found before ShowDialog shows it too
-                if !form.is_null() && unsafe { IsWindowVisible(form) } != 0 {
+                // found before ShowDialog shows it too, and topmost only once shown: a window put
+                // under it before then drops out of the topmost band
+                if !form.is_null() && unsafe { IsWindowVisible(form) } != 0 && topmost(form) {
                     return Some(form);
                 }
                 sleep(Duration::from_millis(50));
