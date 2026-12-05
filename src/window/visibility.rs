@@ -100,6 +100,7 @@ mod tests {
         const SWP_NOSIZE: u32 = 0x0001;
         const SWP_NOMOVE: u32 = 0x0002;
         const SWP_NOZORDER: u32 = 0x0004;
+        const SWP_NOACTIVATE: u32 = 0x0010;
 
         #[link(name = "user32")]
         unsafe extern "system" {
@@ -184,6 +185,22 @@ mod tests {
                 )
             };
             let _ = window.poll_events();
+        }
+
+        /// Puts `window` right under `cover`: a topmost window of a process in the background can
+        /// open under ours, and only our own window's place is ours to set.
+        fn under(window: &Window, cover: *mut c_void) {
+            unsafe {
+                SetWindowPos(
+                    window.handle(),
+                    cover,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+                )
+            };
         }
 
         /// A topmost window of another process over `(x, y, w, h)` in screen pixels, until dropped,
@@ -316,6 +333,7 @@ mod tests {
             }
 
             let (mut half, form) = cover(r.left, r.top, w / 2, h);
+            under(&window, form);
             let partly = wait_for(&window, Occlusion::PartlyCovered);
             let state = cover_state(form, &window);
             let _ = half.kill();
@@ -332,7 +350,8 @@ mod tests {
                 screen()
             );
 
-            let (mut all, _) = cover(r.left - 20, r.top - 20, w + 40, h + 40);
+            let (mut all, form) = cover(r.left - 20, r.top - 20, w + 40, h + 40);
+            under(&window, form);
             let covered = wait_for(&window, Occlusion::Covered);
             let _ = all.kill();
             let _ = all.wait();
