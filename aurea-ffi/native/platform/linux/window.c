@@ -810,6 +810,11 @@ int ng_linux_set_window_content(NGHandle window_handle, NGHandle content_handle)
 
     ng_linux_unparent(content);
     gtk_box_pack_end(GTK_BOX(vbox), content, TRUE, TRUE, 0);
+    /* a placement not yet answered wins over the first size of canvases put in after it too */
+    NgLinuxWindow* state = ng_linux_window_state(window);
+    if (state && state->placement_pending) {
+        ng_linux_canvases_drop_first_size(content);
+    }
     g_object_unref(content);
     gtk_widget_show_all(window);
     return NG_SUCCESS;

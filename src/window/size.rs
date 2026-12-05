@@ -252,22 +252,31 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn a_placement_before_show_wins_over_the_canvas_first_size() -> AureaResult<()> {
             use crate::WindowPlacement;
-            let mut window = Window::new("placed under a canvas", 1000, 700)?;
-            window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
-            window.set_placement(&WindowPlacement {
+            let placement = WindowPlacement {
                 x: 40,
                 y: 40,
                 width: 800,
                 height: 560,
                 maximized: false,
                 minimized: false,
-            })?;
-            window.show();
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
+            };
+            // the canvas put in before the placement, then after it
+            for canvas_first in [true, false] {
+                let mut window = Window::new("placed under a canvas", 1000, 700)?;
+                if canvas_first {
+                    window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
+                }
+                window.set_placement(&placement)?;
+                if !canvas_first {
+                    window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
+                }
+                window.show();
+                for _ in 0..60 {
+                    let _ = window.poll_events();
+                    sleep(Duration::from_millis(5));
+                }
+                assert_eq!(window.size(), (800, 560), "canvas first: {canvas_first}");
             }
-            assert_eq!(window.size(), (800, 560));
             Ok(())
         }
 
