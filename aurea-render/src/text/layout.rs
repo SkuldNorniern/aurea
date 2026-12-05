@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 use core::ops::Range;
 
+use aurea_unicode::line::{Break, breaks};
 use unicode_bidi::{Direction, get_base_direction};
-use unicode_linebreak::{BreakOpportunity, linebreaks};
 
 use crate::text::platform::{FontRef, TextRenderer};
 use crate::text::shape::{ShapedGlyph, ShapedText};
@@ -259,8 +259,8 @@ fn wrap(
     let mut lines = Vec::new();
     let mut start = 0;
     let mut fits = None;
-    let mut breaks = linebreaks(paragraph)
-        .filter(|&(i, op)| op == BreakOpportunity::Allowed || i == paragraph.len())
+    let mut breaks = breaks(paragraph)
+        .filter(|&(i, op)| op == Break::Allowed || i == paragraph.len())
         .map(|(i, _)| i)
         .filter(|&i| may_break(paragraph, i, word_break))
         .peekable();
@@ -291,8 +291,8 @@ fn paragraphs(text: &str) -> Vec<Range<usize>> {
     const ENDS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
     let mut paragraphs = Vec::new();
     let mut start = 0;
-    for (at, op) in linebreaks(text) {
-        if op == BreakOpportunity::Mandatory {
+    for (at, op) in breaks(text) {
+        if op == Break::Mandatory {
             let body = text[start..at].trim_end_matches(ENDS);
             paragraphs.push(start..start + body.len());
             start = at;

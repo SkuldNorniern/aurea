@@ -41,12 +41,11 @@ aurea-raster = { path = "../aurea-raster" }
 aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-features = false }
 aurea-font = { path = "../aurea-font", version = "0.1.0", default-features = false, features = ["alloc"] }
 aurea-math = { path = "../aurea-math", version = "0.1.0" }
-# Text shaping (OpenType, every script), glyph outlines, bidi order and
-# line breaking.
+aurea-unicode = { path = "../aurea-unicode", version = "0.1.0" }
+# Text shaping (OpenType, every script), glyph outlines and bidi order.
 harfrust = { version = "0.14", default-features = false }
 skrifa = { version = "0.48", default-features = false, features = ["autohint_shaping"] }
 unicode-bidi = { version = "0.3", default-features = false, features = ["hardcoded-data"] }
-unicode-linebreak = "0.1"
 log = "0.4"
 # Maps for the keyed caches, with and without std.
 hashbrown = { version = "0.17", default-features = false }
