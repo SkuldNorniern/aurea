@@ -1422,6 +1422,20 @@ int ng_macos_request_close_all(void) {
     return asked;
 }
 
+int ng_macos_close_all(void) {
+    int kept = 0;
+    for (NSWindow* window in [[NSApp windows] copy]) {
+        WindowDelegate* delegate = ng_macos_delegate(window);
+        if (!delegate || !([window isVisible] || [window isMiniaturized])) continue;
+        if ([delegate windowShouldClose:window]) {
+            [window close];
+        } else if ([window isVisible] || [window isMiniaturized]) {
+            kept++;
+        }
+    }
+    return kept;
+}
+
 int ng_macos_window_set_hide_on_close(NGHandle window, int hide) {
     if (!window) return NG_ERROR_INVALID_HANDLE;
     NSWindow* nsWindow = (__bridge NSWindow*)window;

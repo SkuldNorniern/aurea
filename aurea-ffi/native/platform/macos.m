@@ -30,6 +30,8 @@ static BOOL s_in_nsapp_run = NO;
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (!s_in_nsapp_run) return ng_macos_request_close_all() > 0 ? NSTerminateCancel : NSTerminateNow;
+    /* under run each window closes as its close button would; one that keeps itself keeps the app */
+    if (ng_macos_close_all() > 0) return NSTerminateCancel;
     [sender stop:nil];
     NSEvent* nudge = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
                                         location:NSZeroPoint
