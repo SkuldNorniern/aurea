@@ -1,4 +1,24 @@
-# Mobile samples
+# Mobile
+
+## With the aurea command
+
+`aurea-cli` makes and runs apps without writing Gradle or Xcode setup by hand:
+
+```bash
+cargo install aurea-cli
+aurea new my-app          # an app with its Android and iOS projects
+cd my-app
+aurea run                 # on this computer, restarted on every change
+aurea run --android       # on a device, or the first emulator, booted if none runs
+aurea run --ios           # on an iPhone or iPad simulator, on a Mac
+```
+
+On Android and iOS, `run` builds a debug app for the one device it runs on, installs it, starts it
+and shows its log, then does it again when a file changes. A failed build leaves the running app
+alone. `--release` builds optimized, `--device` picks a device or simulator. `aurea run --android`
+in this repo runs the sample below.
+
+## Samples
 
 Each sample is a native app project that builds one of the repo's examples with cargo and runs it
 as the whole app. Both need the `mobile` feature, which the projects turn on.

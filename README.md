@@ -240,6 +240,12 @@ cargo run --example zengpu_canvas --features zengpu
 | --- | --- |
 | [Ozone](https://github.com/SkuldNorniern/ozone) | ![Ozone editor](https://raw.githubusercontent.com/SkuldNorniern/ozone/main/assets/screenshots/ozone-editor.png) |
 
+## The aurea command
+
+`cargo install aurea-cli` adds `aurea`. `aurea run` builds an app, runs it, and restarts it when
+its code changes, with its window where it was. `aurea new <name>` makes an app that also runs on
+Android and iOS, and `aurea run --android` or `--ios` runs it there. See [`mobile/`](mobile/).
+
 ## Building
 
 Rust 1.90+.
