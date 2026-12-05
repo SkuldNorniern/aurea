@@ -77,7 +77,14 @@ pub(crate) fn run(options: &Options) -> Result<(), String> {
             if let Some(mut old) = logs.take() {
                 let _ = old.kill();
             }
-            logs = Some(start(&device, &identity.id)?);
+            // a crash on start waits for the fix, as a failed build does
+            match start(&device, &identity.id) {
+                Ok(child) => logs = Some(child),
+                Err(message) => eprintln!(
+                    "aurea: {message}
+aurea: waiting for a change"
+                ),
+            }
         } else if logs.is_some() {
             eprintln!("aurea: the build failed; the app keeps running");
         } else {
@@ -271,9 +278,10 @@ fn install(project: &Path, device: &Device, abi: &str, release: bool) -> Result<
     Ok(status.success())
 }
 
-/// Restarts the app and follows its log.
+/// Restarts the app and follows its log. When it does not start, says why from the crash log.
 fn start(device: &Device, id: &str) -> Result<Child, String> {
     device.shell(&["am", "force-stop", id]);
+    let _ = device.adb().args(["logcat", "-b", "crash", "-c"]).status();
     device.shell(&[
         "monkey",
         "-p",
@@ -288,7 +296,16 @@ fn start(device: &Device, id: &str) -> Result<Child, String> {
             break pid;
         }
         if started.elapsed() > Duration::from_secs(10) {
-            return Err(format!("{id} did not start"));
+            let crash = device
+                .adb()
+                .args(["logcat", "-b", "crash", "-d"])
+                .output()
+                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+                .unwrap_or_default();
+            return Err(format!(
+                "{id} did not start
+{crash}"
+            ));
         }
         sleep(Duration::from_millis(200));
     };
