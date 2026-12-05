@@ -145,18 +145,73 @@ mod tests {
         unsafe extern "system" {
             fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
             fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
+            fn IsIconic(hwnd: *mut c_void) -> i32;
+            fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, len: c_int) -> c_int;
+            fn GetWindowTextW(hwnd: *mut c_void, text: *mut u16, len: c_int) -> c_int;
         }
 
-        /// Where `form` is and whether it sits above `window` in the z-order, for a failure to say.
-        fn cover_state(form: *mut c_void, window: &Window) -> String {
-            const GW_HWNDPREV: u32 = 3;
+        #[link(name = "dwmapi")]
+        unsafe extern "system" {
+            fn DwmGetWindowAttribute(hwnd: *mut c_void, attr: u32, out: *mut u32, size: u32)
+            -> i32;
+        }
+
+        fn rect_of(hwnd: *mut c_void) -> Rect {
             let mut r = Rect {
                 left: 0,
                 top: 0,
                 right: 0,
                 bottom: 0,
             };
-            unsafe { GetWindowRect(form, &raw mut r) };
+            unsafe { GetWindowRect(hwnd, &raw mut r) };
+            r
+        }
+
+        /// Visible, minimized and cloaked: each makes the window count as covered.
+        fn shown_state(hwnd: *mut c_void) -> String {
+            const DWMWA_CLOAKED: u32 = 14;
+            let mut cloaked = 0u32;
+            unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &raw mut cloaked, 4) };
+            let (visible, iconic) = unsafe { (IsWindowVisible(hwnd), IsIconic(hwnd)) };
+            format!("visible {visible} minimized {iconic} cloaked {cloaked}")
+        }
+
+        /// The visible windows above `window` that overlap it: class, title and rect.
+        fn windows_above(window: &Window) -> String {
+            const GW_HWNDPREV: u32 = 3;
+            let own = rect_of(window.handle());
+            let mut found = Vec::new();
+            let mut at = unsafe { GetWindow(window.handle(), GW_HWNDPREV) };
+            while !at.is_null() && found.len() < 8 {
+                let r = rect_of(at);
+                let overlaps = r.left < own.right
+                    && own.left < r.right
+                    && r.top < own.bottom
+                    && own.top < r.bottom;
+                if overlaps && unsafe { IsWindowVisible(at) } != 0 {
+                    let mut class = [0u16; 64];
+                    let mut title = [0u16; 64];
+                    let c = unsafe { GetClassNameW(at, class.as_mut_ptr(), 64) };
+                    let n = unsafe { GetWindowTextW(at, title.as_mut_ptr(), 64) };
+                    found.push(format!(
+                        "{}/{:?} {},{},{},{}",
+                        String::from_utf16_lossy(&class[..usize::try_from(c).unwrap_or(0)]),
+                        String::from_utf16_lossy(&title[..usize::try_from(n).unwrap_or(0)]),
+                        r.left,
+                        r.top,
+                        r.right,
+                        r.bottom
+                    ));
+                }
+                at = unsafe { GetWindow(at, GW_HWNDPREV) };
+            }
+            found.join("; ")
+        }
+
+        /// Where `form` is and whether it sits above `window` in the z-order, for a failure to say.
+        fn cover_state(form: *mut c_void, window: &Window) -> String {
+            const GW_HWNDPREV: u32 = 3;
+            let r = rect_of(form);
             let mut at = window.handle();
             let mut above = false;
             while !at.is_null() && !above {
@@ -164,8 +219,13 @@ mod tests {
                 above = at == form;
             }
             format!(
-                "cover {},{},{},{} above {above}",
-                r.left, r.top, r.right, r.bottom
+                "cover {},{},{},{} above {above}, window {}, over it: {}",
+                r.left,
+                r.top,
+                r.right,
+                r.bottom,
+                shown_state(window.handle()),
+                windows_above(window)
             )
         }
 
