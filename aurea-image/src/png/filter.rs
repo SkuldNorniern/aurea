@@ -9,6 +9,7 @@
 )]
 
 use crate::Error;
+use alloc::vec::Vec;
 
 pub(super) fn unfilter(kind: u8, row: &mut [u8], above: &[u8], bpp: usize) -> Result<(), Error> {
     if above.len() != row.len() {
@@ -85,6 +86,55 @@ fn any_bpp(kind: u8, row: &mut [u8], above: &[u8], bpp: usize) {
             _ => paeth(left, up, corner),
         };
         row[index] = row[index].wrapping_add(predictor);
+    }
+}
+
+/// Appends `row` behind the filter that leaves the smallest bytes, read as signed: the usual
+/// guess at what compresses best. Pixels are 4 bytes. `trial` is scratch space.
+pub(super) fn filter_rgba(row: &[u8], above: &[u8], trial: &mut [u8], out: &mut Vec<u8>) {
+    let len = row.len();
+    let mut best = (0u8, u32::MAX);
+    for kind in 0..5u8 {
+        let into = &mut trial[usize::from(kind) * len..][..len];
+        match kind {
+            0 => into.copy_from_slice(row),
+            1 => predict::<4>(row, above, into, |left, _, _| left),
+            2 => predict::<4>(row, above, into, |_, up, _| up),
+            3 => predict::<4>(row, above, into, |left, up, _| {
+                ((u16::from(left) + u16::from(up)) / 2) as u8
+            }),
+            _ => predict::<4>(row, above, into, paeth),
+        }
+        let score = into
+            .iter()
+            .map(|&b| u32::from((b as i8).unsigned_abs()))
+            .sum::<u32>();
+        if score < best.1 {
+            best = (kind, score);
+        }
+    }
+    out.push(best.0);
+    out.extend_from_slice(&trial[usize::from(best.0) * len..][..len]);
+}
+
+/// `row` less what `guess` makes of the bytes `N` to the left, above, and above that left. The
+/// first pixel has zeros to its left.
+fn predict<const N: usize>(
+    row: &[u8],
+    above: &[u8],
+    into: &mut [u8],
+    guess: impl Fn(u8, u8, u8) -> u8,
+) {
+    let first = N.min(row.len());
+    for k in 0..first {
+        into[k] = row[k].wrapping_sub(guess(0, above[k], 0));
+    }
+    let rest = row.len() - first;
+    let lefts = &row[..rest];
+    let corners = &above[..rest];
+    let (now, ups, outs) = (&row[first..], &above[first..], &mut into[first..]);
+    for i in 0..rest {
+        outs[i] = now[i].wrapping_sub(guess(lefts[i], ups[i], corners[i]));
     }
 }
 
