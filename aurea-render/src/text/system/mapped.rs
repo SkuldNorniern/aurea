@@ -1,6 +1,9 @@
 //! A font file mapped from disk: touched pages only, and the system can drop them when short.
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "musl")),
+    target_os = "android"
+))]
 use core::ffi::c_long;
 use core::ffi::{c_int, c_void};
 use std::fs::File;
@@ -22,10 +25,17 @@ unsafe extern "C" {
     fn munmap(addr: *mut c_void, len: usize) -> c_int;
 }
 
-/// `off_t`: a C `long` on Linux and Android, 64 bits on the other Unix systems.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+/// `off_t` as `mmap` takes it: a C `long` with glibc and Android's libc, 64 bits with musl and
+/// on the other Unix systems.
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "musl")),
+    target_os = "android"
+))]
 type Offset = c_long;
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(any(
+    all(target_os = "linux", not(target_env = "musl")),
+    target_os = "android"
+)))]
 type Offset = i64;
 
 const PROT_READ: c_int = 1;
