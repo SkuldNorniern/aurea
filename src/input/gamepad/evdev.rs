@@ -9,10 +9,44 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use libc::{
-    IN_ATTRIB, IN_CLOEXEC, IN_CREATE, IN_DELETE, IN_MOVED_FROM, IN_MOVED_TO, IN_NONBLOCK, Ioctl,
-    O_CLOEXEC, O_NONBLOCK, inotify_add_watch, inotify_init1, ioctl, timeval,
-};
+#[cfg(not(target_env = "musl"))]
+use core::ffi::c_ulong;
+use core::ffi::{c_char, c_int, c_long};
+
+// The C library calls this reads devices with.
+unsafe extern "C" {
+    fn inotify_init1(flags: c_int) -> c_int;
+    fn inotify_add_watch(fd: c_int, path: *const c_char, mask: u32) -> c_int;
+    fn ioctl(fd: c_int, request: Ioctl, ...) -> c_int;
+}
+
+/// glibc takes an ioctl request as `unsigned long`, musl as `int`.
+#[cfg(not(target_env = "musl"))]
+type Ioctl = c_ulong;
+#[cfg(target_env = "musl")]
+type Ioctl = c_int;
+
+// open(2) flags: the same on every architecture but MIPS and SPARC.
+#[cfg(not(any(target_arch = "mips", target_arch = "mips64", target_arch = "sparc64")))]
+const O_NONBLOCK: c_int = 0o4000;
+#[cfg(not(any(target_arch = "mips", target_arch = "mips64", target_arch = "sparc64")))]
+const O_CLOEXEC: c_int = 0o2000000;
+#[cfg(any(target_arch = "mips", target_arch = "mips64"))]
+const O_NONBLOCK: c_int = 0x80;
+#[cfg(any(target_arch = "mips", target_arch = "mips64"))]
+const O_CLOEXEC: c_int = 0x80000;
+#[cfg(target_arch = "sparc64")]
+const O_NONBLOCK: c_int = 0x4000;
+#[cfg(target_arch = "sparc64")]
+const O_CLOEXEC: c_int = 0x400000;
+
+const IN_NONBLOCK: c_int = O_NONBLOCK;
+const IN_CLOEXEC: c_int = O_CLOEXEC;
+const IN_ATTRIB: u32 = 0x4;
+const IN_MOVED_FROM: u32 = 0x40;
+const IN_MOVED_TO: u32 = 0x80;
+const IN_CREATE: u32 = 0x100;
+const IN_DELETE: u32 = 0x200;
 
 use super::state::{Found, Snapshot, trigger, unit};
 use crate::input::gamepad::{PadAxis, PadButton};
@@ -73,7 +107,8 @@ const fn eviocg(nr: u32, size: u32) -> u32 {
 
 type Range = Option<(i32, i32)>;
 
-const TIME_LEN: usize = size_of::<timeval>();
+/// An event's `timeval`: seconds and microseconds, a C `long` each.
+const TIME_LEN: usize = 2 * size_of::<c_long>();
 /// One `input_event`: time, type, code and value.
 const EVENT_LEN: usize = TIME_LEN + 8;
 
@@ -283,8 +318,8 @@ fn open(path: &Path, key: usize) -> Option<Device> {
 }
 
 /// Runs an evdev query into `buf`. False when the device does not answer it.
-// The request is a u32; glibc's `Ioctl` is wider, so this is a lossless widening there.
-#[allow(clippy::cast_lossless)]
+// The request is a u32: widened for glibc's `unsigned long`, the same bits as musl's `int`.
+#[allow(clippy::cast_lossless, clippy::cast_possible_wrap)]
 fn query(file: &File, request: u32, buf: &mut [u8]) -> bool {
     // SAFETY: the buffer is as long as the request asks for, and the fd belongs to `file`.
     unsafe { ioctl(file.as_raw_fd(), request as Ioctl, buf.as_mut_ptr()) >= 0 }

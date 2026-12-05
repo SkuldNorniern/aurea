@@ -101,7 +101,6 @@ accesskit_macos = { version = "0.27.1", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 accesskit_unix = { version = "0.23", optional = true }
-libc = { version = "0.2", optional = true }
 
 [features]
 # No GPU backend by default: the GPU 2D path does not yet reach parity with the
@@ -139,7 +138,7 @@ gestures = ["aurea-ffi/gestures"]
 drop-files = ["aurea-ffi/drop-files"]
 # Game controllers, `input::gamepad::Pads`: buttons, sticks, triggers and hotplug. Windows, Linux,
 # macOS, iOS and Android; other systems build an empty mirror.
-gamepad = ["dep:libc", "dep:windows", "aurea-ffi/gamepad"]
+gamepad = ["dep:windows", "aurea-ffi/gamepad"]
 # Clipboard text and images, `window::clipboard`. Native clipboard code only with this on.
 clipboard = ["aurea-ffi/clipboard"]
 # Opening, revealing and sharing files and folders, and the app's folders. Pick and save on the
