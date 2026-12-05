@@ -10,7 +10,7 @@ keywords = ["gui", "build", "bundle", "identity"]
 categories = ["development-tools::build-utils"]
 
 [dependencies]
-png = "0.18"
+aurea-image = { path = "../aurea-image", version = "0.1.0" }
 
 [lints]
 workspace = true

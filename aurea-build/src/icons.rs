@@ -1,9 +1,9 @@
-//! Icon files for each platform, made from one square master PNG.
+//! Icon files for each platform, made from one square master picture.
 
-use png::{BitDepth, ColorType, Decoder, Encoder, EncodingError, Transformations};
+use aurea_image::{Image as Pixels, Limits, decode, encode_png};
 use std::error::Error;
-use std::fs::{self, File};
-use std::io::{self, BufReader};
+use std::fs;
+use std::io;
 use std::path::Path;
 
 /// A picture as straight-alpha RGBA: `width * height * 4` bytes, rows top to bottom.
@@ -51,8 +51,8 @@ const CONTENTS_JSON: &str = r#"{
 "#;
 
 /// The master icon at `path`, or at `path` with a `.png` extension if there is no file at `path`.
-/// Errors unless the picture is square. Other color types are converted to RGBA, opaque when
-/// they have no alpha.
+/// Errors unless the picture is square. Any PNG, JPEG or GIF works, made RGBA, opaque when it
+/// has no alpha.
 ///
 /// ```no_run
 /// use aurea_build::icons;
@@ -62,46 +62,20 @@ const CONTENTS_JSON: &str = r#"{
 /// assert_eq!(master.width, master.height);
 /// ```
 pub fn load_master(path: &Path) -> io::Result<Image> {
-    let file = match File::open(path) {
+    let bytes = match fs::read(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            File::open(path.with_extension("png"))?
+            fs::read(path.with_extension("png"))?
         }
-        opened => opened?,
+        read => read?,
     };
-    let mut decoder = Decoder::new(BufReader::new(file));
-    decoder.set_transformations(Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().map_err(invalid)?;
-    let mut buf = vec![
-        0;
-        reader
-            .output_buffer_size()
-            .ok_or_else(|| invalid("image too large"))?
-    ];
-    let info = reader.next_frame(&mut buf).map_err(invalid)?;
-    if info.width != info.height {
+    let image = decode(&bytes, &Limits::default()).map_err(|e| invalid(format!("{e:?}")))?;
+    if image.width != image.height {
         return Err(invalid("master icon is not square"));
     }
-    let rgba = match info.color_type {
-        ColorType::Rgba => buf,
-        ColorType::Rgb => buf
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect(),
-        ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        ColorType::GrayscaleAlpha => buf
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[0], p[0], p[1]])
-            .collect(),
-        _ => return Err(invalid("unsupported master icon colors")),
-    };
     Ok(Image {
-        width: info.width,
-        height: info.height,
-        rgba,
+        width: image.width,
+        height: image.height,
+        rgba: image.pixels,
     })
 }
 
@@ -168,11 +142,12 @@ pub fn resize(image: &Image, size: u32) -> Image {
 /// assert!(png(&short).is_empty());
 /// ```
 pub fn png(image: &Image) -> Vec<u8> {
-    let mut out = Vec::new();
-    match encode(image, &mut out) {
-        Ok(()) => out,
-        Err(_) => Vec::new(),
-    }
+    encode_png(&Pixels {
+        width: image.width,
+        height: image.height,
+        pixels: image.rgba.clone(),
+    })
+    .unwrap_or_default()
 }
 
 /// `image` as a Windows `.ico`, with a PNG entry for each of 16, 20, 24, 32, 40, 48, 64 and 256
@@ -285,14 +260,6 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::write(path, bytes)
 }
 
-fn encode(image: &Image, out: &mut Vec<u8>) -> Result<(), EncodingError> {
-    let mut encoder = Encoder::new(out, image.width, image.height);
-    encoder.set_color(ColorType::Rgba);
-    encoder.set_depth(BitDepth::Eight);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&image.rgba)
-}
-
 fn invalid<E: Into<Box<dyn Error + Send + Sync>>>(error: E) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error)
 }
@@ -338,7 +305,6 @@ fn u32_of(value: usize) -> u32 {
 mod tests {
     use super::*;
     use std::env;
-    use std::io::Cursor;
     use std::process;
 
     fn solid(size: u32, pixel: [u8; 4]) -> Image {
@@ -350,14 +316,11 @@ mod tests {
     }
 
     fn decode(data: &[u8]) -> Option<Image> {
-        let mut reader = Decoder::new(Cursor::new(data)).read_info().ok()?;
-        let mut rgba = vec![0; reader.output_buffer_size()?];
-        reader.next_frame(&mut rgba).ok()?;
-        let info = reader.info();
+        let image = super::decode(data, &Limits::default()).ok()?;
         Some(Image {
-            width: info.width,
-            height: info.height,
-            rgba,
+            width: image.width,
+            height: image.height,
+            rgba: image.pixels,
         })
     }
 
