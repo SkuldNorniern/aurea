@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ops::Range;
 
 use aurea_unicode::bidi::{Direction, base_direction};
-use aurea_unicode::line::{Break, breaks};
+use aurea_unicode::line::{Break, breaks, closing};
 
 use crate::text::platform::{FontRef, TextRenderer};
 use crate::text::shape::{ShapedGlyph, ShapedText};
@@ -22,7 +22,7 @@ pub enum WordBreak {
     #[default]
     Normal,
     /// Only where there is a space or punctuation, so a Korean (or CJK) word stays whole, as Korean
-    /// is usually set.
+    /// is usually set. A closing quote or bracket keeps the letters after it, as in `“안녕”이라고`.
     KeepAll,
 }
 
@@ -246,7 +246,8 @@ fn may_break(text: &str, at: usize, word_break: WordBreak) -> bool {
     }
     let before = text[..at].chars().next_back();
     let after = text[at..].chars().next();
-    !matches!((before, after), (Some(b), Some(a)) if b.is_alphanumeric() && a.is_alphanumeric())
+    !matches!((before, after), (Some(b), Some(a))
+        if (b.is_alphanumeric() || closing(b)) && a.is_alphanumeric())
 }
 
 fn wrap(
@@ -565,6 +566,31 @@ mod tests {
         assert!(ends_in_word(&normal), "{:?}", lines(&normal));
         assert!(!ends_in_word(&whole), "{:?}", lines(&whole));
         assert_eq!(lines(&whole).concat(), text);
+    }
+
+    #[test]
+    fn keep_all_keeps_a_particle_after_a_closing_mark() {
+        for (head, text) in [
+            ("그는 “안녕하세요”", "그는 “안녕하세요”라고 말했다."),
+            ("그는 「안녕하세요」", "그는 「안녕하세요」라고 말했다."),
+            ("그는 (안녕하세요)", "그는 (안녕하세요)라고 말했다."),
+        ] {
+            // room for the head, so only the word's own closing mark could end the line
+            let width = lay(head, LayoutOptions::default()).width + 1.0;
+            let options = LayoutOptions {
+                max_width: Some(width),
+                word_break: WordBreak::KeepAll,
+                ..LayoutOptions::default()
+            };
+            let laid = lay(text, options);
+            let found = lines(&laid);
+            assert!(
+                found[..found.len() - 1]
+                    .iter()
+                    .all(|line| line.ends_with(' ')),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
