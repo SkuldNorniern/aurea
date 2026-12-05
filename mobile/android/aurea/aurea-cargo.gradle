@@ -5,6 +5,7 @@
 //   aurea.cargo.features  cargo features (default "mobile")
 //   aurea.cargo.abis      Android ABIs (default ["arm64-v8a"]); arm64-v8a and x86_64 are known
 //   aurea.cargo.profile   "release" or "debug" (default "release")
+// Gradle properties aurea.run.abi and aurea.run.profile override both, for `aurea run`.
 // The NDK is the one the app pins with ndkVersion; minSdk is the app's defaultConfig.minSdk.
 
 import java.nio.file.Files
@@ -77,6 +78,13 @@ if (!manifestFile.isFile()) {
 def abis = project.findProperty('aurea.cargo.abis') ?: ['arm64-v8a']
 def features = project.findProperty('aurea.cargo.features') ?: 'mobile'
 def profile = project.findProperty('aurea.cargo.profile') ?: 'release'
+// `aurea run` builds for the one device it runs on, and in its own profile
+if (project.hasProperty('aurea.run.abi')) {
+    abis = [project.property('aurea.run.abi')]
+}
+if (project.hasProperty('aurea.run.profile')) {
+    profile = project.property('aurea.run.profile')
+}
 
 project.android.defaultConfig.ndk.abiFilters.addAll(abis)
 project.android.sourceSets.getByName('main').jniLibs.directories.add(
