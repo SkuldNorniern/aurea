@@ -463,6 +463,16 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeAccessibilityView(
     host::accessibility_view_changed();
 }
 
+/// Without screen reader support the Activity still hands over its view, and nothing takes it.
+#[cfg(not(feature = "accessibility"))]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_aurea_AureaActivity_nativeAccessibilityView(
+    _env: JNIEnv,
+    _class: JClass,
+    _view: JObject,
+) {
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_aurea_AureaActivity_nativeDestroy(
     _env: JNIEnv,
