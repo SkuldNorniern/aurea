@@ -4,11 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use jni::JNIEnv;
-use jni::objects::{JClass, JValue};
-use jni::sys::{jint, jlong};
-
-use super::with_activity;
+use super::java::{Arg, JClass, JNIEnv, call_bool, jint, jlong};
 use crate::dialog::{MessageButtons, MessageChoice};
 use crate::sheets::in_turn;
 use crate::{AureaError, AureaResult};
@@ -48,24 +44,16 @@ fn show_alert(
         waiting.insert(*next, Box::new(done));
         *next
     });
-    let shown = with_activity(|env, activity| {
-        let title = env.new_string(title).ok()?;
-        let message = env.new_string(message).ok()?;
-        let called = env.call_method(
-            activity,
-            "alertFromNative",
-            "(Ljava/lang/String;Ljava/lang/String;IJ)Z",
-            &[
-                JValue::Object(&title),
-                JValue::Object(&message),
-                JValue::Int(buttons.code()),
-                JValue::Long(id),
-            ],
-        );
-        called.and_then(|v| v.z()).ok()
-    })
-    .flatten()
-    .unwrap_or(false);
+    let shown = call_bool(
+        "alertFromNative",
+        "(Ljava/lang/String;Ljava/lang/String;IJ)Z",
+        &[
+            Arg::Text(title),
+            Arg::Text(message),
+            Arg::Int(buttons.code()),
+            Arg::Long(id),
+        ],
+    );
     if shown {
         return Ok(());
     }

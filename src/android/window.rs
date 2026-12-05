@@ -4,9 +4,6 @@ use std::os::raw::c_void;
 use std::ptr::{NonNull, null_mut};
 use std::slice::from_raw_parts_mut;
 
-use jni::JNIEnv;
-use jni::objects::JObject;
-
 use crate::Rect;
 
 const RGBA_8888: i32 = 1;
@@ -48,13 +45,11 @@ pub(super) struct NativeWindow(NonNull<c_void>);
 
 impl NativeWindow {
     pub(super) fn from_surface(
-        env: &JNIEnv,
-        surface: &JObject,
+        (env, surface): (*mut c_void, *mut c_void),
         width: u32,
         height: u32,
     ) -> Option<Self> {
-        let raw =
-            unsafe { ANativeWindow_fromSurface(env.get_raw().cast(), surface.as_raw().cast()) };
+        let raw = unsafe { ANativeWindow_fromSurface(env, surface) };
         let window = Self(NonNull::new(raw)?);
         let (w, h) = (i32::try_from(width).ok()?, i32::try_from(height).ok()?);
         let set = unsafe { ANativeWindow_setBuffersGeometry(window.0.as_ptr(), w, h, RGBA_8888) };

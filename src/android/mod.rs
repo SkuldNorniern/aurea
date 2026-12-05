@@ -23,6 +23,7 @@
 
 mod documents;
 mod host;
+mod java;
 mod logcat;
 mod sheets;
 mod window;
@@ -31,7 +32,6 @@ use std::ffi::{c_int, c_void};
 use std::path::PathBuf;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Once, OnceLock};
 
@@ -43,13 +43,16 @@ use aurea_ffi::{
 };
 
 pub use documents::{export_files, pick_files, share_files};
+#[cfg(feature = "accessibility")]
+pub(crate) use java::with_host_view;
+use java::{
+    Arg, JClass, JFloatArray, JNI_FALSE, JNI_TRUE, JNI_VERSION_1_6, JString, call, jboolean,
+    jdouble, jfloat, jint,
+};
 /// The `jni` crate Aurea's host is built on, for apps' own JNI calls, at the same version.
 pub use jni;
 pub use jni::JNIEnv;
-use jni::JavaVM;
 pub use jni::objects::JObject;
-use jni::objects::{GlobalRef, JByteArray, JClass, JFloatArray, JLongArray, JString, JValue};
-use jni::sys::{JNI_FALSE, JNI_TRUE, JNI_VERSION_1_6, jboolean, jdouble, jfloat, jint};
 pub use sheets::alert;
 
 use crate::dispatch;
@@ -66,12 +69,6 @@ unsafe extern "C" {
     /// The app's entry: it calls [`run`]. `AureaActivity` calls it once, when it is first made.
     fn aurea_main() -> c_int;
 }
-
-/// The Activity, for asking it for frames from any thread.
-static ACTIVITY: Mutex<Option<(JavaVM, GlobalRef)>> = Mutex::new(None);
-/// The view the drawn UI fills, which TalkBack reads through its accessibility delegate.
-#[cfg(feature = "accessibility")]
-static HOST_VIEW: Mutex<Option<(JavaVM, GlobalRef)>> = Mutex::new(None);
 
 /// Runs `app` as the app's UI: it draws the UI each frame, given the safe area's logical width and
 /// height. Call it from `aurea_main`; it returns, and the Activity drives frames from then on.
@@ -99,23 +96,13 @@ pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
 /// Total memory, the app's limit, thermal status and battery saving, all from the Activity. All
 /// zero when it isn't there.
 pub(crate) fn device_values() -> [i64; 4] {
-    let mut values = [0; 4];
-    with_activity(|env, activity| {
-        let called = env.call_method(activity, "deviceFromNative", "()[J", &[]);
-        if let Ok(array) = called.and_then(|value| value.l()) {
-            let array = JLongArray::from(array);
-            if env.get_long_array_region(&array, 0, &mut values).is_err() {
-                values = [0; 4];
-            }
-        }
-    });
-    values
+    java::call_longs("deviceFromNative", "()[J").unwrap_or_default()
 }
 
 /// Asks for a frame from any thread, such as when background work finishes. The UI's own
 /// animations and input already draw frames; this is for what they cannot see.
 pub fn request_frame() {
-    call_activity("requestFrameFromNative", "()V", &[]);
+    call("requestFrameFromNative", "()V", &[]);
 }
 
 /// Shows the on-screen keyboard, or hides it, from any thread, such as when a text field takes or
@@ -123,11 +110,7 @@ pub fn request_frame() {
 /// Korean or Japanese is still composing as [`WindowEvent::ImePreedit`], and keys such as delete
 /// and enter as [`WindowEvent::KeyInput`].
 pub fn show_keyboard(show: bool) {
-    call_activity(
-        "showKeyboardFromNative",
-        "(Z)V",
-        &[JValue::Bool(u8::from(show))],
-    );
+    call("showKeyboardFromNative", "(Z)V", &[Arg::Bool(show)]);
 }
 
 /// Where text is being typed, in logical pixels from the safe area's top left, so input methods
@@ -135,38 +118,29 @@ pub fn show_keyboard(show: bool) {
 pub fn set_text_area(area: Rect) {
     let [left, top, ..] = safe_area();
     let scale = scale();
-    call_activity(
+    call(
         "setTextAreaFromNative",
         "(FFFF)V",
         &[
-            JValue::Float((area.x + left) * scale),
-            JValue::Float((area.y + top) * scale),
-            JValue::Float(area.width * scale),
-            JValue::Float(area.height * scale),
+            Arg::Float((area.x + left) * scale),
+            Arg::Float((area.y + top) * scale),
+            Arg::Float(area.width * scale),
+            Arg::Float(area.height * scale),
         ],
     );
 }
 
 /// The screen's refresh rate in hertz, as it runs now; 60 before the Activity is up.
 pub fn refresh_rate() -> f32 {
-    with_activity(|env, activity| {
-        env.call_method(activity, "refreshRateFromNative", "()F", &[])
-            .and_then(|v| v.f())
-            .ok()
-    })
-    .flatten()
-    .filter(|rate| *rate > 0.0)
-    .unwrap_or(60.0)
+    java::call_float("refreshRateFromNative", "()F", &[])
+        .filter(|rate| *rate > 0.0)
+        .unwrap_or(60.0)
 }
 
 /// Asks for frames at the screen's top rate while `high`, such as while a pen stroke is live, and
 /// the system's own pacing again after, which saves power. Android 11 and later; from any thread.
 pub fn set_high_frame_rate(high: bool) {
-    call_activity(
-        "setHighFrameRateFromNative",
-        "(Z)V",
-        &[JValue::Bool(u8::from(high))],
-    );
+    call("setHighFrameRateFromNative", "(Z)V", &[Arg::Bool(high)]);
 }
 
 /// The screen as a canvas id, so code that wakes a [`crate::Canvas`] with
@@ -204,17 +178,8 @@ pub fn on_back(handler: impl FnMut() -> bool + 'static) {
 
 /// The system's languages, most preferred first; none before the Activity is up.
 pub(crate) fn language_tags() -> Vec<String> {
-    let tags = with_activity(|env, activity| {
-        let tags = env
-            .call_method(activity, "localesFromNative", "()Ljava/lang/String;", &[])
-            .ok()?
-            .l()
-            .ok()?;
-        let tags: String = env.get_string(&JString::from(tags)).ok()?.into();
-        Some(tags)
-    })
-    .flatten()
-    .unwrap_or_default();
+    let tags =
+        java::call_text("localesFromNative", "()Ljava/lang/String;", &[]).unwrap_or_default();
     tags.split(',')
         .filter(|tag| !tag.is_empty())
         .map(str::to_owned)
@@ -226,146 +191,39 @@ fn app_folder(slot: &OnceLock<PathBuf>, getter: &str) -> Option<PathBuf> {
     if let Some(dir) = slot.get() {
         return Some(dir.clone());
     }
-    let dir = with_activity(|env, activity| {
-        let file = env
-            .call_method(activity, getter, "()Ljava/io/File;", &[])
-            .ok()?
-            .l()
-            .ok()?;
-        let path = env
-            .call_method(&file, "getAbsolutePath", "()Ljava/lang/String;", &[])
-            .ok()?
-            .l()
-            .ok()?;
-        let path: String = env.get_string(&JString::from(path)).ok()?.into();
-        Some(PathBuf::from(path))
-    })
-    .flatten()?;
+    let dir = PathBuf::from(java::call_file(getter)?);
     Some(slot.get_or_init(|| dir).clone())
 }
 
 /// Opens `url` in the app that handles it, such as the browser; [`crate::open_url`] checks it
 /// first.
 pub(crate) fn open_url(url: &str) -> bool {
-    with_activity(|env, activity| {
-        let Ok(url) = env.new_string(url) else {
-            return false;
-        };
-        let called = env.call_method(
-            activity,
-            "openUrlFromNative",
-            "(Ljava/lang/String;)Z",
-            &[JValue::Object(&url)],
-        );
-        called.and_then(|v| v.z()).unwrap_or(false)
-    })
-    .unwrap_or(false)
+    java::call_bool(
+        "openUrlFromNative",
+        "(Ljava/lang/String;)Z",
+        &[Arg::Text(url)],
+    )
 }
 
 pub(crate) fn clipboard_text() -> Option<String> {
-    with_activity(|env, activity| {
-        let text = env
-            .call_method(
-                activity,
-                "clipboardTextFromNative",
-                "()Ljava/lang/String;",
-                &[],
-            )
-            .and_then(|v| v.l())
-            .ok()?;
-        if text.is_null() {
-            return None;
-        }
-        env.get_string(&JString::from(text)).ok().map(String::from)
-    })
-    .flatten()
+    java::call_text("clipboardTextFromNative", "()Ljava/lang/String;", &[])
 }
 
 pub(crate) fn set_clipboard_text(text: &str) -> bool {
-    with_activity(|env, activity| {
-        let Ok(text) = env.new_string(text) else {
-            return false;
-        };
-        env.call_method(
-            activity,
-            "setClipboardTextFromNative",
-            "(Ljava/lang/String;)V",
-            &[JValue::Object(&text)],
-        )
-        .is_ok()
-    })
-    .unwrap_or(false)
+    call(
+        "setClipboardTextFromNative",
+        "(Ljava/lang/String;)V",
+        &[Arg::Text(text)],
+    )
 }
 
 pub(crate) fn clipboard_png(max_bytes: usize) -> Option<Vec<u8>> {
     let max = i64::try_from(max_bytes).unwrap_or(i64::MAX);
-    with_activity(|env, activity| {
-        let bytes = env
-            .call_method(
-                activity,
-                "clipboardPngFromNative",
-                "(J)[B",
-                &[JValue::Long(max)],
-            )
-            .and_then(|v| v.l())
-            .ok()?;
-        if bytes.is_null() {
-            return None;
-        }
-        env.convert_byte_array(JByteArray::from(bytes)).ok()
-    })
-    .flatten()
+    java::call_bytes("clipboardPngFromNative", "(J)[B", &[Arg::Long(max)])
 }
 
 pub(crate) fn set_clipboard_png(png: &[u8]) -> bool {
-    with_activity(|env, activity| {
-        let Ok(bytes) = env.byte_array_from_slice(png) else {
-            return false;
-        };
-        env.call_method(
-            activity,
-            "setClipboardPngFromNative",
-            "([B)Z",
-            &[JValue::Object(&bytes)],
-        )
-        .and_then(|v| v.z())
-        .unwrap_or(false)
-    })
-    .unwrap_or(false)
-}
-
-/// Calls a method of the Activity from any thread.
-fn call_activity(name: &str, signature: &str, args: &[JValue<'_, '_>]) {
-    with_activity(|env, activity| env.call_method(activity, name, signature, args).is_ok());
-}
-
-/// Runs `call` with this thread's JNI env and the Activity, if there is one; a Java exception it
-/// leaves is cleared.
-fn with_activity<R>(call: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> R) -> Option<R> {
-    with_global(&ACTIVITY, call)
-}
-
-/// Runs `call` with the surface view the accessibility bridge decorates, if it is up.
-#[cfg(feature = "accessibility")]
-pub(crate) fn with_host_view<R>(
-    call: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> R,
-) -> Option<R> {
-    with_global(&HOST_VIEW, call)
-}
-
-fn with_global<R>(
-    slot: &Mutex<Option<(JavaVM, GlobalRef)>>,
-    call: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> R,
-) -> Option<R> {
-    let held = slot.lock().ok()?;
-    let (vm, object) = held.as_ref()?;
-    // detached again when done, so short-lived threads (wakes) leave nothing behind.
-    let mut env = vm.attach_current_thread().ok()?;
-    let out = call(&mut env, object.as_obj());
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-    Some(out)
+    java::call_bool("setClipboardPngFromNative", "([B)Z", &[Arg::Bytes(png)])
 }
 
 /// The screen's pixels per logical pixel: about 2.6 on a typical phone, 1 before the first surface.
@@ -428,17 +286,10 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeCreate(
     _class: JClass,
     activity: JObject,
 ) {
-    if activity.is_null() {
-        return;
-    }
-    let Ok(vm) = env.get_java_vm() else {
+    let Some((vm, activity)) = java::set_activity(&env, &activity) else {
         return;
     };
-    let java_vm = vm.get_java_vm_pointer().cast::<c_void>();
-    unsafe { ng_android_set_activity(java_vm, activity.as_raw().cast::<c_void>()) };
-    if let (Ok(mut slot), Ok(global)) = (ACTIVITY.lock(), env.new_global_ref(&activity)) {
-        *slot = Some((vm, global));
-    }
+    unsafe { ng_android_set_activity(vm, activity) };
     // the Activity is made again on rotation and on reopening; the app keeps running.
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
@@ -454,13 +305,9 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeAccessibilityView(
     _class: JClass,
     view: JObject,
 ) {
-    let (Ok(vm), Ok(view)) = (env.get_java_vm(), env.new_global_ref(&view)) else {
-        return;
-    };
-    if let Ok(mut slot) = HOST_VIEW.lock() {
-        *slot = Some((vm, view));
+    if java::set_host_view(&env, &view) {
+        host::accessibility_view_changed();
     }
-    host::accessibility_view_changed();
 }
 
 /// Without screen reader support the Activity still hands over its view, and nothing takes it.
@@ -481,10 +328,8 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeDestroy(
 ) {
     unsafe { ng_android_on_destroy() };
     // a finished Activity is let go; one made for a rotation replaces it in nativeCreate.
-    if finishing != JNI_FALSE
-        && let Ok(mut activity) = ACTIVITY.lock()
-    {
-        *activity = None;
+    if finishing != JNI_FALSE {
+        java::forget_activity();
     }
 }
 
@@ -515,7 +360,7 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeSurfaceChanged(
         return;
     };
     unsafe { ng_android_on_surface_recreated() };
-    host::surface_changed(&env, &surface, width, height, density);
+    host::surface_changed(java::raw(&env, &surface), width, height, density);
 }
 
 #[unsafe(no_mangle)]
@@ -594,10 +439,10 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativePad(
     axes: JFloatArray,
 ) {
     let name = (!name.is_null())
-        .then(|| env.get_string(&name).ok().map(String::from))
+        .then(|| java::text_of(&mut env, &name))
         .flatten();
     let mut values = [0.0f32; 6];
-    if !axes.is_null() && env.get_float_array_region(&axes, 0, &mut values).is_err() {
+    if java::floats_of(&env, &axes, &mut values).is_none() {
         values = [0.0; 6];
     }
     gamepad::send(id, name, buttons.cast_unsigned(), values);
@@ -635,8 +480,8 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeOpened(
     _class: JClass,
     path: JString,
 ) {
-    if let Ok(path) = env.get_string(&path) {
-        opened(vec![PathBuf::from(String::from(path))]);
+    if let Some(path) = java::text_of(&mut env, &path) {
+        opened(vec![PathBuf::from(path)]);
     }
 }
 
@@ -663,14 +508,7 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeScreenShape(
     values: JFloatArray,
 ) {
     let mut shape = [0.0; SHAPE_VALUES];
-    let Ok(len) = env.get_array_length(&values) else {
-        return;
-    };
-    let len = usize::try_from(len).unwrap_or(0).min(SHAPE_VALUES);
-    if env
-        .get_float_array_region(&values, 0, &mut shape[..len])
-        .is_ok()
-    {
+    if let Some(len) = java::floats_of(&env, &values, &mut shape) {
         host::set_shape(&shape[..len]);
         request_frame();
     }
@@ -714,8 +552,8 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativeText(
     _class: JClass,
     text: JString,
 ) {
-    if let Ok(text) = env.get_string(&text) {
-        host::text(text.into());
+    if let Some(text) = java::text_of(&mut env, &text) {
+        host::text(text);
     }
 }
 
@@ -726,8 +564,8 @@ extern "system" fn Java_dev_aurea_AureaActivity_nativePreedit(
     text: JString,
     cursor: jint,
 ) {
-    if let Ok(text) = env.get_string(&text) {
-        host::preedit(text.into(), cursor);
+    if let Some(text) = java::text_of(&mut env, &text) {
+        host::preedit(text, cursor);
     }
 }
 

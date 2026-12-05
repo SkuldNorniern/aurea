@@ -4,15 +4,13 @@
 use crate::{appearance, locale};
 use log::Level;
 use std::cell::RefCell;
+use std::ffi::c_void;
 use std::path::PathBuf;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
-
-use jni::JNIEnv;
-use jni::objects::JObject;
 
 use super::window::NativeWindow;
 use crate::ffi::callbacks::event_time;
@@ -323,9 +321,9 @@ pub(super) fn set_theme(theme: Theme) {
     super::request_frame();
 }
 
+/// `surface` is the raw JNI env and `Surface`.
 pub(super) fn surface_changed(
-    env: &JNIEnv,
-    surface: &JObject,
+    surface: (*mut c_void, *mut c_void),
     width: u32,
     height: u32,
     scale: f32,
@@ -336,7 +334,7 @@ pub(super) fn surface_changed(
             host.gpu.renderer = None;
         }
         host.window = None;
-        host.window = NativeWindow::from_surface(env, surface, width, height);
+        host.window = NativeWindow::from_surface(surface, width, height);
         host.scale = scale.max(1.0);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let logical = |px: u32| (f64::from(px) / f64::from(host.scale)).ceil() as u32;
