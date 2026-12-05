@@ -189,7 +189,7 @@ DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 | File pickers, clipboard, drag and drop | yes | yes |
 | Layout | native stacks; canvas widgets placed by rect, with docks and splitters | flexbox (taffy) |
 | App model | immediate-mode canvas UI, retained native widgets | retained views with entities, actions and keymaps |
-| `no_std` crates | math, raster, font, image, render | no |
+| `no_std` crates | math, raster, font, image, compress, unicode, render | no |
 
 ## Features
 
