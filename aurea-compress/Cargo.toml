@@ -1,6 +1,6 @@
 [package]
 name = "aurea-compress"
-description = "zlib and DEFLATE decoding for Aurea, no_std with alloc, output size capped"
+description = "zlib and DEFLATE for Aurea, no_std with alloc: decoding with the output size capped, and encoding"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

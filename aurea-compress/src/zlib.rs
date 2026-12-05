@@ -1,11 +1,15 @@
-//! Inflates zlib streams (RFC 1950) of DEFLATE blocks (RFC 1951). The caller gives the output
-//! size. A stream that would write past it is `Damaged`.
+//! zlib streams (RFC 1950) of DEFLATE blocks (RFC 1951). [`inflate`] is given the output size,
+//! and a stream that would write past it is `Damaged`. [`deflate`] writes them.
 // casts are bit counts and symbols, all under 2^16
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_lossless
 )]
+
+mod deflate;
+
+pub use deflate::deflate;
 
 use crate::Error;
 use crate::adler::Adler;

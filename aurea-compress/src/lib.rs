@@ -1,5 +1,5 @@
-//! zlib (RFC 1950) and DEFLATE (RFC 1951) decoding, no std, needs `alloc`. The output size is
-//! given up front, and decoding fails rather than write past it.
+//! zlib (RFC 1950) and DEFLATE (RFC 1951) decoding and encoding, no std, needs `alloc`. The
+//! output size is given up front to decode, and decoding fails rather than write past it.
 
 #![no_std]
 #![deny(unsafe_code)]
