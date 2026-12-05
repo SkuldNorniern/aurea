@@ -2,9 +2,10 @@
 
 use __LIB__::{App, theme};
 use aurea::AureaResult;
-use aurea::app::run;
+use aurea::app::{run, set_identity};
 
 fn main() -> AureaResult<()> {
+    set_identity(aurea::identity!());
     let mut app = App::default();
     run(theme(), move |ui, width, height| app.frame(ui, width, height))
 }

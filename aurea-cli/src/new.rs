@@ -21,6 +21,7 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../templates/app/Cargo.toml.in"),
     ),
     (".gitignore", include_bytes!("../templates/app/gitignore")),
+    ("build.rs", include_bytes!("../templates/app/build.rs")),
     ("src/lib.rs", include_bytes!("../templates/app/src/lib.rs")),
     (
         "src/main.rs",
@@ -137,6 +138,8 @@ struct Names {
     id: String,
     /// The aurea dependency, as Cargo.toml writes it.
     aurea: String,
+    /// The aurea-build dependency, the same way.
+    aurea_build: String,
 }
 
 impl Names {
@@ -164,16 +167,23 @@ impl Names {
             // iOS ids take no underscores, Android's no dashes: letters and digits suit both
             None => format!("com.example.{}", words.concat()),
         };
-        let aurea = match &options.aurea_path {
+        let (aurea, aurea_build) = match &options.aurea_path {
             Some(path) => {
                 let path = path
                     .canonicalize()
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 let path = path.to_string_lossy().replace('\\', "/");
-                // a literal string, for Windows paths
-                format!("{{ path = '{}' }}", path.trim_start_matches("//?/"))
+                let path = path.trim_start_matches("//?/");
+                // literal strings, for Windows paths
+                (
+                    format!("{{ path = '{path}' }}"),
+                    format!("{{ path = '{path}/aurea-build' }}"),
+                )
             }
-            None => format!("\"{}\"", env!("CARGO_PKG_VERSION")),
+            None => {
+                let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
+                (version.clone(), version)
+            }
         };
         Ok(Self {
             package: name.clone(),
@@ -186,6 +196,7 @@ impl Names {
             project: words.iter().map(|w| capital(w)).collect(),
             id,
             aurea,
+            aurea_build,
         })
     }
 
@@ -196,6 +207,7 @@ impl Names {
             .replace("__PROJECT__", &self.project)
             .replace("__PACKAGE_DIR__", &self.id.replace('.', "/"))
             .replace("__ID__", &self.id)
+            .replace("__AUREA_BUILD__", &self.aurea_build)
             .replace("__AUREA__", &self.aurea)
     }
 }

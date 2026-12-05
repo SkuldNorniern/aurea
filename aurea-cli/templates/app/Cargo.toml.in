@@ -12,6 +12,10 @@ version = "auto"
 [dependencies]
 aurea = __AUREA__
 
+# build.rs hands the metadata above to the code, and the icon and version to the exe.
+[build-dependencies]
+aurea-build = __AUREA_BUILD__
+
 [features]
 # The Android and iOS builds turn it on.
 mobile = ["aurea/mobile"]
