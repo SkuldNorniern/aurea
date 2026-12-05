@@ -18,15 +18,22 @@ pub struct Image {
 }
 
 const ICO_SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
-const ICNS_TYPES: [(&[u8; 4], u32); 7] = [
-    (b"icp4", 16),
-    (b"icp5", 32),
-    (b"icp6", 64),
+/// The entries `iconutil -c icns` writes, in its order: 16 and 32 as ARGB, the rest PNG, the @2x
+/// sizes in `ic10` to `ic14`.
+const ICNS_TYPES: [(&[u8; 4], u32); 10] = [
+    (b"ic04", 16),
+    (b"ic05", 32),
     (b"ic07", 128),
     (b"ic08", 256),
     (b"ic09", 512),
     (b"ic10", 1024),
+    (b"ic11", 32),
+    (b"ic12", 64),
+    (b"ic13", 256),
+    (b"ic14", 512),
 ];
+/// The entries [`argb`] holds; PNG in the small ones is unpacked wrong by `iconutil`.
+const ICNS_ARGB: [&[u8; 4]; 2] = [b"ic04", b"ic05"];
 const ANDROID: [(&str, u32); 5] = [
     ("mdpi", 48),
     ("hdpi", 72),
@@ -188,8 +195,8 @@ pub fn ico(image: &Image) -> Vec<u8> {
     out
 }
 
-/// `image` as a macOS `.icns`, with a PNG entry for each of 16, 32, 64, 128, 256, 512 and 1024
-/// pixels.
+/// `image` as a macOS `.icns` with the entries Apple's `iconutil` writes: 16 to 1024 pixels at 1x
+/// and @2x.
 ///
 /// ```
 /// use aurea_build::icons::{Image, icns};
@@ -201,7 +208,12 @@ pub fn ico(image: &Image) -> Vec<u8> {
 pub fn icns(image: &Image) -> Vec<u8> {
     let mut body = Vec::new();
     for (kind, size) in ICNS_TYPES {
-        let data = png(&resize(image, size));
+        let small = resize(image, size);
+        let data = if ICNS_ARGB.contains(&kind) {
+            argb(&small)
+        } else {
+            png(&small)
+        };
         body.extend_from_slice(kind);
         body.extend(u32_of(data.len() + 8).to_be_bytes());
         body.extend(data);
@@ -297,6 +309,44 @@ fn u16_of(value: usize) -> u16 {
     u16::try_from(value).unwrap_or(u16::MAX)
 }
 
+/// An `ARGB` icns entry: the alpha plane, then red, green and blue, each run-length packed.
+fn argb(image: &Image) -> Vec<u8> {
+    let mut out = b"ARGB".to_vec();
+    let mut plane = Vec::with_capacity(image.rgba.len() / 4);
+    for channel in [3, 0, 1, 2] {
+        plane.clear();
+        plane.extend(image.rgba.iter().skip(channel).step_by(4));
+        pack(&plane, &mut out);
+    }
+    out
+}
+
+/// icns run-length packing: a byte under 0x80 is followed by that many plus one bytes as they are,
+/// one from 0x80 by one byte repeated that many minus 0x80 plus 3 times.
+// runs are at most 130 bytes and literals 128, so the counts fit a byte
+#[allow(clippy::cast_possible_truncation)]
+fn pack(bytes: &[u8], out: &mut Vec<u8>) {
+    let run_at = |i: usize| {
+        let b = bytes[i];
+        bytes[i..].iter().take(130).take_while(|&&c| c == b).count()
+    };
+    let mut i = 0;
+    while i < bytes.len() {
+        let run = run_at(i);
+        if run >= 3 {
+            out.extend([(run - 3 + 0x80) as u8, bytes[i]]);
+            i += run;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && i - start < 128 && (i == start || run_at(i) < 3) {
+            i += 1;
+        }
+        out.push((i - start - 1) as u8);
+        out.extend(&bytes[start..i]);
+    }
+}
+
 fn u32_of(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
@@ -305,6 +355,7 @@ fn u32_of(value: usize) -> u32 {
 mod tests {
     use super::*;
     use std::env;
+    use std::iter::repeat_n;
     use std::process;
 
     fn solid(size: u32, pixel: [u8; 4]) -> Image {
@@ -362,6 +413,34 @@ mod tests {
         }
     }
 
+    /// icns run-length unpacking, as Apple's readers do it.
+    fn unpack(mut packed: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        while let [head, rest @ ..] = packed {
+            if *head < 0x80 {
+                let n = usize::from(*head) + 1;
+                out.extend(&rest[..n]);
+                packed = &rest[n..];
+            } else {
+                out.extend(repeat_n(rest[0], usize::from(*head) - 0x80 + 3));
+                packed = &rest[1..];
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn packing_unpacks_to_the_same_bytes() {
+        let mut bytes: Vec<u8> = (0..400u32).map(|i| (i * 7 % 13) as u8).collect();
+        bytes.extend([9; 300]);
+        bytes.extend([1, 1, 2, 2, 3, 3, 3]);
+        for len in [0, 1, 2, 3, 129, 130, 131, bytes.len()] {
+            let mut packed = Vec::new();
+            pack(&bytes[..len], &mut packed);
+            assert_eq!(unpack(&packed), &bytes[..len]);
+        }
+    }
+
     #[test]
     fn icns_length_matches_the_bytes() {
         let data = icns(&solid(64, [1, 2, 3, 255]));
@@ -371,8 +450,16 @@ mod tests {
         for (kind, size) in ICNS_TYPES {
             assert_eq!(&data[at..at + 4], kind);
             let len = be32(&data[at + 4..]);
-            let decoded = decode(&data[at + 8..at + len]);
-            assert_eq!(decoded.map(|i| i.width), Some(size));
+            let entry = &data[at + 8..at + len];
+            if ICNS_ARGB.contains(&kind) {
+                // alpha, red, green, blue planes
+                let pixels = (size * size) as usize;
+                let planes = [255, 1, 2, 3].map(|c| vec![c; pixels]).concat();
+                assert_eq!(&entry[..4], b"ARGB");
+                assert_eq!(unpack(&entry[4..]), planes);
+            } else {
+                assert_eq!(decode(entry).map(|i| i.width), Some(size));
+            }
             at += len;
         }
         assert_eq!(at, data.len());
