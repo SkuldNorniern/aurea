@@ -21,7 +21,7 @@ const NICE: usize = 128;
 const LAZY: usize = 16;
 /// Past a match this long the lazy look walks a quarter of the chain.
 const GOOD: usize = 8;
-/// Past a copy this long only its last positions go in the chains.
+/// Past a copy this long that overlaps itself, only its last period goes in the chains.
 const LONG: usize = 64;
 /// Symbols per block. Each block gets its own codes.
 const BLOCK: usize = 1 << 15;
@@ -142,8 +142,14 @@ impl Matcher {
     /// Chains every position before `end`.
     fn insert_until(&mut self, data: &[u8], end: usize) {
         let end = end.min(data.len().saturating_sub(HASHED - 1));
-        for at in self.inserted..end {
-            let hash = Self::hash(data, at);
+        let start = self.inserted;
+        if start >= end {
+            return;
+        }
+        // each window of four bytes is one position's hash input
+        for (at, word) in (start..end).zip(data[start..end + HASHED - 1].windows(HASHED)) {
+            let word = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+            let hash = (word.wrapping_mul(0x9e37_79b1) >> (32 - HASH_BITS)) as usize;
             self.prev[at % WINDOW] = link(at, self.head[hash]);
             self.head[hash] = at as u32 + 1;
         }
@@ -248,9 +254,11 @@ impl Matcher {
                 }
                 tokens.copy(current);
                 at += current.len;
-                // inside a long copy the next match is the same copy again: chain only its end
-                if current.len >= LONG {
-                    self.inserted = self.inserted.max(at - HASHED);
+                // A long copy of itself repeats every `distance` bytes: its last `distance`
+                // positions hold every phase of it, so only those go in the chains. Any other
+                // copy goes in whole, as later text may match its middle.
+                if current.len >= LONG && current.distance < current.len {
+                    self.inserted = self.inserted.max(at - current.distance - HASHED);
                 }
                 self.insert_until(data, at);
                 current = self.search(data, at, 0);
@@ -778,6 +786,21 @@ mod tests {
         inflate(&packed, data.len(), &mut back).unwrap();
         assert_eq!(back, data);
         packed.len()
+    }
+
+    #[test]
+    fn copies_of_a_block_past_the_window_stay_cheap() {
+        // real text, so copies don't fall on the same offsets in each block
+        let block = include_bytes!("../zlib.rs");
+        // from the third copy on the first is out of the window: only the middle of the copy
+        // before can match
+        let two = round_trip(&block.repeat(2));
+        let six = round_trip(&block.repeat(6));
+        assert!(
+            (six - two) / 4 < block.len() / 50,
+            "each further copy costs {} bytes",
+            (six - two) / 4
+        );
     }
 
     #[test]
