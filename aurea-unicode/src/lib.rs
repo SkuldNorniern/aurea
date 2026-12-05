@@ -6,5 +6,6 @@
 
 extern crate alloc;
 
+pub mod bidi;
 pub mod line;
 mod tables;

@@ -1,12 +1,12 @@
 [package]
 name = "aurea-unicode"
-description = "Unicode text algorithms for Aurea, no_std with alloc: line breaking (UAX #14)"
+description = "Unicode text algorithms for Aurea, no_std with alloc: line breaking (UAX #14) and bidirectional text (UAX #9)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["unicode", "line-break", "uax14", "no_std"]
+keywords = ["unicode", "line-break", "bidi", "uax9", "no_std"]
 categories = ["text-processing", "no-std"]
 
 [lints]
