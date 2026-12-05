@@ -6,9 +6,13 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-fn ucd(name: &str) -> String {
-    let dir = env::var("AUREA_UCD").expect("AUREA_UCD names the folder with the test files");
-    fs::read_to_string(PathBuf::from(dir).join(name)).expect("test file")
+/// The test file `name`, `None` when `AUREA_UCD` is not set.
+fn ucd(name: &str) -> Option<String> {
+    let Ok(dir) = env::var("AUREA_UCD") else {
+        eprintln!("skipped: set AUREA_UCD to the folder with {name}");
+        return None;
+    };
+    Some(fs::read_to_string(PathBuf::from(dir).join(name)).expect("test file"))
 }
 
 #[test]
@@ -16,7 +20,9 @@ fn ucd(name: &str) -> String {
 fn line_breaks_match_the_unicode_tests() {
     let mut failed = Vec::new();
     let mut cases = 0;
-    let file = ucd("LineBreakTest.txt");
+    let Some(file) = ucd("LineBreakTest.txt") else {
+        return;
+    };
     for line in file.lines() {
         let case = line.split('#').next().unwrap_or_default().trim();
         if case.is_empty() {
