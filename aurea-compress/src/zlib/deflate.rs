@@ -14,13 +14,15 @@ const MAX_MATCH: usize = 258;
 /// Bytes a position's hash covers.
 const HASHED: usize = 4;
 /// Candidates looked at per position.
-const CHAIN: usize = 128;
+const CHAIN: usize = 48;
 /// A match this long is taken without looking further.
 const NICE: usize = 128;
 /// A match this long skips the lazy look one byte on.
 const LAZY: usize = 16;
 /// Past a match this long the lazy look walks a quarter of the chain.
 const GOOD: usize = 8;
+/// Past a copy this long only its last positions go in the chains.
+const LONG: usize = 64;
 /// Symbols per block. Each block gets its own codes.
 const BLOCK: usize = 1 << 15;
 /// Positions go in `u32`, so longer input starts a fresh window every this many bytes.
@@ -98,8 +100,9 @@ impl Bits<'_> {
 struct Matcher {
     /// Newest position plus one with each hash, zero for none.
     head: Vec<u32>,
-    /// The position plus one before each, by position in the window.
-    prev: Vec<u32>,
+    /// How far back the position before each with its hash is, by position in the window:
+    /// zero for none. Half the size of positions, so more of it stays in cache.
+    prev: Vec<u16>,
     /// Next position to put in the chains.
     inserted: usize,
 }
@@ -141,7 +144,7 @@ impl Matcher {
         let end = end.min(data.len().saturating_sub(HASHED - 1));
         for at in self.inserted..end {
             let hash = Self::hash(data, at);
-            self.prev[at % WINDOW] = self.head[hash];
+            self.prev[at % WINDOW] = link(at, self.head[hash]);
             self.head[hash] = at as u32 + 1;
         }
         self.inserted = self.inserted.max(end);
@@ -157,7 +160,7 @@ impl Matcher {
         }
         let hash = Self::hash(data, at);
         let best = self.walk(data, at, limit, self.head[hash] as usize, beat);
-        self.prev[at % WINDOW] = self.head[hash];
+        self.prev[at % WINDOW] = link(at, self.head[hash]);
         self.head[hash] = at as u32 + 1;
         self.inserted = at + 1;
         if best.distance == 0 || best.len < MIN_MATCH {
@@ -186,6 +189,10 @@ impl Matcher {
             distance: 0,
         };
         let chain = if beat >= GOOD { CHAIN / 4 } else { CHAIN };
+        // what a longer match must share: they only change with the best
+        let start = word(ahead, 0);
+        let mut end = best.len.max(3) - 3;
+        let mut tail = word(ahead, end);
         for _ in 0..chain {
             if candidate == 0 {
                 break;
@@ -196,23 +203,25 @@ impl Matcher {
                 break;
             }
             let earlier = &data[from..from + limit];
-            // best.len < limit holds: a match as long as limit ends the walk. The first two
-            // bytes turn away most other hashes.
-            if earlier[best.len] == ahead[best.len] && earlier[..2] == ahead[..2] {
+            // best.len < limit holds: a match as long as limit ends the walk. A longer match
+            // shares the four bytes ending one past the best, and the first four turn away other
+            // hashes.
+            if word(earlier, end) == tail && word(earlier, 0) == start {
                 let len = common(earlier, ahead);
                 if len > best.len {
                     best = Match { len, distance };
                     if len >= NICE.min(limit) {
                         break;
                     }
+                    end = len - 3;
+                    tail = word(ahead, end);
                 }
             }
-            let next = self.prev[from % WINDOW] as usize;
-            // An older link was written over by a newer position.
-            if next >= candidate {
-                break;
+            // a link inside the window is never written over before the walk gets to it
+            match self.prev[from % WINDOW] {
+                0 => break,
+                back => candidate -= usize::from(back),
             }
-            candidate = next;
         }
         best
     }
@@ -239,6 +248,10 @@ impl Matcher {
                 }
                 tokens.copy(current);
                 at += current.len;
+                // inside a long copy the next match is the same copy again: chain only its end
+                if current.len >= LONG {
+                    self.inserted = self.inserted.max(at - HASHED);
+                }
                 self.insert_until(data, at);
                 current = self.search(data, at, 0);
             }
@@ -246,6 +259,24 @@ impl Matcher {
         }
         tokens.flush(data, bits, last);
     }
+}
+
+/// How far back from `at` the position plus one `newest` is, zero for none or past the window.
+fn link(at: usize, newest: u32) -> u16 {
+    let back = (at + 1).wrapping_sub(newest as usize);
+    if newest != 0 && back <= WINDOW {
+        back as u16
+    } else {
+        0
+    }
+}
+
+/// The four bytes of `bytes` from `at`, which has them.
+#[inline]
+fn word(bytes: &[u8], at: usize) -> u32 {
+    bytes[at..]
+        .first_chunk()
+        .map_or(0, |&chunk| u32::from_le_bytes(chunk))
 }
 
 /// Bytes the two slices share from the start.
@@ -520,23 +551,20 @@ impl Codes {
                 continue;
             }
             let (len, distance) = ((symbol >> 16) as usize, (symbol & 0xffff) as usize);
+            // each code goes out with its extra bits: at most 15 and 13, so one put each
             let code = length_code(len);
+            let size = u32::from(self.literal_lens[257 + code]);
+            let extra = (len - usize::from(LENGTH_BASE[code])) as u32;
             bits.put(
-                u32::from(self.literal_codes[257 + code]),
-                u32::from(self.literal_lens[257 + code]),
-            );
-            bits.put(
-                (len - usize::from(LENGTH_BASE[code])) as u32,
-                u32::from(LENGTH_EXTRA[code]),
+                u32::from(self.literal_codes[257 + code]) | extra << size,
+                size + u32::from(LENGTH_EXTRA[code]),
             );
             let code = distance_code(distance);
+            let size = u32::from(self.distance_lens[code]);
+            let extra = (distance - usize::from(DISTANCE_BASE[code])) as u32;
             bits.put(
-                u32::from(self.distance_codes[code]),
-                u32::from(self.distance_lens[code]),
-            );
-            bits.put(
-                (distance - usize::from(DISTANCE_BASE[code])) as u32,
-                u32::from(DISTANCE_EXTRA[code]),
+                u32::from(self.distance_codes[code]) | extra << size,
+                size + u32::from(DISTANCE_EXTRA[code]),
             );
         }
         bits.put(
