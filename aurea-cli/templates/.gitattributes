@@ -1,0 +1,4 @@
+# The templates are written out as they are: shell scripts need LF, batch files CRLF.
+* text eol=lf
+*.bat text eol=crlf
+*.jar binary
