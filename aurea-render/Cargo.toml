@@ -42,6 +42,8 @@ aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-fe
 aurea-font = { path = "../aurea-font", version = "0.1.0", default-features = false, features = ["alloc"] }
 aurea-math = { path = "../aurea-math", version = "0.1.0" }
 aurea-unicode = { path = "../aurea-unicode", version = "0.1.0" }
+# The PNGs color glyphs are kept in.
+aurea-image = { path = "../aurea-image", version = "0.1.0" }
 # Text shaping (OpenType, every script) and glyph outlines.
 harfrust = { version = "0.14", default-features = false }
 skrifa = { version = "0.48", default-features = false, features = ["autohint_shaping"] }

@@ -12,11 +12,13 @@ use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
+use aurea_font::Font as OurFont;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_math::round;
 use aurea_raster::numeric::f32_to_u8_clamped;
+use aurea_unicode::emoji::presentation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FontKey {
@@ -219,6 +221,23 @@ impl FontFileRasterizer {
             .find(|&face| self.has_glyph(face, ch))
     }
 
+    /// The first fallback that draws `ch` from a color picture.
+    fn color_fallback(&self, ch: char) -> Option<FaceId> {
+        self.system
+            .fallbacks()
+            .iter()
+            .filter_map(|path| self.load_file(path))
+            .find(|&face| self.has_glyph(face, ch) && self.has_color(face))
+    }
+
+    /// Whether `face` keeps glyphs as color pictures.
+    fn has_color(&self, face: FaceId) -> bool {
+        self.get(face).is_ok_and(|data| {
+            OurFont::from_index(data.bytes(), data.index())
+                .is_ok_and(|f| f.sbix().is_some() || f.cbdt().is_some())
+        })
+    }
+
     /// The face of the file at `path`, with no variations. A file that fails is not read again.
     fn load_file(&self, path: &PathBuf) -> Option<FaceId> {
         if let Some(&hit) = self
@@ -288,7 +307,17 @@ impl PlatformTextRasterizer for FontFileRasterizer {
     }
 
     fn face_for_char(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
-        if ch.is_whitespace() || ch.is_control() || self.has_glyph(primary, ch) {
+        if ch.is_whitespace() || ch.is_control() {
+            return primary;
+        }
+        // an emoji comes in color where a font has it so, before the primary's outline of it
+        if presentation(ch)
+            && !self.has_color(primary)
+            && let Some(face) = self.color_fallback(ch)
+        {
+            return face;
+        }
+        if self.has_glyph(primary, ch) {
             return primary;
         }
         if let Some(face) = fonts::covering(font, ch)
@@ -302,6 +331,10 @@ impl PlatformTextRasterizer for FontFileRasterizer {
 
     fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
         self.get(face)
+    }
+
+    fn draws_in_color(&self, face: FaceId) -> bool {
+        self.has_color(face)
     }
 
     fn system_families(&self) -> Vec<String> {

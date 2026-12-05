@@ -2,6 +2,7 @@
 //!
 //! [`TextRenderer`] does the work. Its caches are bounded by [`TextCacheLimits`].
 
+pub mod color;
 pub mod font;
 pub mod fonts;
 pub mod glyph;

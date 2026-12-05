@@ -184,7 +184,9 @@ fn face_pieces(
         let at = range.start + i;
         let end = at + ch.len_utf8();
         let face = match pieces.last() {
-            Some((_, face)) if joins_previous(ch) || ch.is_whitespace() => *face,
+            Some((_, face)) if joins_previous(ch) => *face,
+            // a space after an emoji is the text's, not the emoji font's much wider one
+            Some((_, face)) if ch.is_whitespace() && !raster.draws_in_color(*face) => *face,
             _ => raster.face_for_char(font, primary, ch),
         };
         match pieces.last_mut() {

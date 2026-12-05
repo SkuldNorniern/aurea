@@ -4,13 +4,17 @@
 mod cache;
 mod mask;
 
+use crate::text::color::{ColorGlyph, color_glyph};
 use crate::text::file_backend::FontFileRasterizer;
-use crate::text::glyph::{FaceData, FaceId, GlyphCoverage};
+use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey};
 use crate::text::layout::{LayoutOptions, TextLayout, layout_text};
 use crate::text::outline::glyph_outline;
 use crate::text::shape::{ShapedGlyph, ShapedText, shape_line};
 use crate::text::system::native_rasterizer;
-use crate::text::{CacheKind, LAYOUT_BYTES, MASK_BYTES, SHAPED_BYTES, layout_bytes};
+use crate::text::{
+    CacheKind, GLYPH_BYTES, GLYPH_CAP, LAYOUT_BYTES, LruCache, MASK_BYTES, SHAPED_BYTES, budget,
+    layout_bytes, shared,
+};
 use crate::types::{
     Font, FontFeature, FontMetrics, FontStyle, FontVariation, FontWeight, GlyphMask, TextMetrics,
 };
@@ -20,7 +24,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
 use aurea_foundation::FastHasher;
+use aurea_foundation::sync::{Mutex, PoisonError};
 use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::rect::Rect;
+use aurea_raster::image::Image;
 use cache::{Ident, Memo, Mode};
 use core::hash::{Hash, Hasher};
 use core::mem::size_of;
@@ -102,6 +109,16 @@ pub struct SubpixelGlyph {
     pub coverage: Vec<u8>,
 }
 
+/// A glyph of a run drawn from a picture, such as an emoji.
+#[derive(Debug, Clone)]
+pub struct PlacedColorGlyph {
+    /// The picture.
+    pub image: Image,
+    /// Where it goes, in pixels from the run's pen start on the baseline (its top left, for
+    /// vertical text).
+    pub rect: Rect,
+}
+
 /// A run's mask, the ascent above its top edge, and the pad around its ink.
 type RunMask = (GlyphMask, f32, f32);
 
@@ -132,6 +149,12 @@ pub trait PlatformTextRasterizer: Send + Sync {
 
     /// The family names installed on the system, sorted.
     fn system_families(&self) -> Vec<String>;
+
+    /// Whether `face` keeps its glyphs as color pictures, as emoji fonts do.
+    fn draws_in_color(&self, face: FaceId) -> bool {
+        let _ = face;
+        false
+    }
 
     /// `glyph` of `face` at `size` as grayscale coverage.
     fn rasterize_gray(&self, face: FaceId, glyph: u16, size: f32) -> AureaResult<GlyphCoverage> {
@@ -197,6 +220,9 @@ pub struct TextRenderer {
     rasterizer: Box<dyn PlatformTextRasterizer>,
     shaped: Memo<Arc<ShapedText>>,
     masks: Memo<RunMask>,
+    colors: Memo<Arc<[PlacedColorGlyph]>>,
+    /// Each glyph's picture, or `None` for one drawn from its outline.
+    color_glyphs: Arc<Mutex<LruCache<GlyphKey, Option<Arc<ColorGlyph>>>>>,
     layouts: Memo<TextLayout>,
 }
 
@@ -212,6 +238,11 @@ impl TextRenderer {
             rasterizer,
             shaped: Memo::keeping_recent(CacheKind::Shape, RUN_CAP, SHAPED_BYTES),
             masks: Memo::keeping_recent(CacheKind::Mask, RUN_CAP, MASK_BYTES),
+            colors: Memo::keeping_recent(CacheKind::Mask, RUN_CAP, MASK_BYTES),
+            color_glyphs: shared(
+                CacheKind::Glyph,
+                LruCache::with_budget(GLYPH_CAP, budget(CacheKind::Glyph, GLYPH_BYTES)),
+            ),
             layouts: Memo::new(CacheKind::Layout, LAYOUT_CAP, LAYOUT_BYTES),
         }
     }
@@ -289,6 +320,66 @@ impl TextRenderer {
         let run = mask::draw_run(self.rasterizer.as_ref(), &shaped)?;
         self.masks.put(id, text, run.clone(), run.0.coverage.len());
         Ok(run)
+    }
+
+    /// The glyphs of `text` drawn from pictures, such as emoji, which its mask leaves out.
+    /// Cached like the mask.
+    pub fn color_glyphs_directed(
+        &self,
+        text: &str,
+        font: FontRef,
+        rtl: Option<bool>,
+    ) -> AureaResult<Arc<[PlacedColorGlyph]>> {
+        let id = Ident::new(text, font, Mode::Run(rtl));
+        if let Some(hit) = self.colors.get(id, text) {
+            return Ok(hit);
+        }
+        let shaped = self.shape_directed(text, font, rtl)?;
+        let mut placed = Vec::new();
+        for (pen, glyph) in shaped.pen_positions() {
+            let Some(c) = self.color_glyph(glyph.face, glyph.id, shaped.size)? else {
+                continue;
+            };
+            let (x, y) = if shaped.vertical {
+                (
+                    shaped.size / 2.0 + glyph.offset_x - c.width / 2.0,
+                    pen + glyph.offset_y,
+                )
+            } else {
+                (pen + glyph.offset_x + c.left, glyph.offset_y - c.top)
+            };
+            placed.push(PlacedColorGlyph {
+                image: c.image.clone(),
+                rect: Rect::new(x, y, c.width, c.height),
+            });
+        }
+        let placed: Arc<[PlacedColorGlyph]> = placed.into();
+        let bytes = placed.len() * size_of::<PlacedColorGlyph>();
+        self.colors.put(id, text, placed.clone(), bytes);
+        Ok(placed)
+    }
+
+    /// `glyph`'s picture at `size`, when its face keeps one.
+    fn color_glyph(
+        &self,
+        face: FaceId,
+        glyph: u16,
+        size: f32,
+    ) -> AureaResult<Option<Arc<ColorGlyph>>> {
+        let key = GlyphKey::new(face, glyph, size);
+        let lock = || {
+            self.color_glyphs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        if let Some(hit) = lock().get(&key) {
+            return Ok(hit.clone());
+        }
+        let found =
+            color_glyph(self.rasterizer.face_data(face)?.as_ref(), glyph, size).map(Arc::new);
+        let bytes = found.as_ref().map_or(0, |c| c.image.data.len());
+        lock().insert_sized(key, found.clone(), bytes);
+        Ok(found)
     }
 
     /// `font`'s own metrics at its size; ascent and descent are the ones text measures with.
@@ -500,6 +591,37 @@ impl Default for TextRenderer {
 mod tests {
     use super::*;
     use crate::text::{cache_stats, fonts};
+
+    #[test]
+    fn an_emoji_draws_from_a_color_font_in_its_place() {
+        let renderer = TextRenderer::new();
+        let font = Font::new("", 32.0);
+        let shaped = renderer.shape("a😀", (&font).into()).expect("shaped");
+        let emoji = &shaped.glyphs[1];
+        let data = renderer.rasterizer.face_data(emoji.face).expect("face");
+        let color = aurea_font::Font::from_index(data.bytes(), data.index())
+            .is_ok_and(|f| f.sbix().is_some() || f.cbdt().is_some());
+        if !color {
+            eprintln!("no color emoji font here; skipped");
+            return;
+        }
+        let placed = renderer
+            .color_glyphs_directed("a😀", (&font).into(), None)
+            .expect("color glyphs");
+        assert_eq!(placed.len(), 1);
+        let rect = placed[0].rect;
+        // after the a, about an em wide, above the baseline
+        assert!((rect.x - shaped.glyphs[0].advance).abs() < 4.0, "{rect:?}");
+        assert!((24.0..48.0).contains(&rect.width), "{rect:?}");
+        assert!(rect.y < 0.0 && rect.y + rect.height > 0.0, "{rect:?}");
+        let pixels = placed[0].image.data.as_ref();
+        let colored = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|[r, _, b, a]| *a > 200 && r.abs_diff(*b) > 60);
+        assert!(colored, "no colored pixel");
+    }
 
     #[test]
     fn a_mask_too_big_to_make_has_no_size() {

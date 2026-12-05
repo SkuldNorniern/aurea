@@ -106,6 +106,7 @@ fn fallback_stems() -> &'static [&'static str] {
             "thonburiui",
             "kohinoor",
             "menlo",
+            "applecoloremoji",
         ]
     }
     #[cfg(target_os = "windows")]
@@ -120,6 +121,7 @@ fn fallback_stems() -> &'static [&'static str] {
             "droidsans",
             "notosanscjkregular",
             "droidsansmono",
+            "notocoloremoji",
         ]
     }
     #[cfg(all(
@@ -138,6 +140,7 @@ fn fallback_stems() -> &'static [&'static str] {
             "droidsansfallbackfull",
             "dejavusansmono",
             "liberationmonoregular",
+            "notocoloremoji",
         ]
     }
     #[cfg(not(any(

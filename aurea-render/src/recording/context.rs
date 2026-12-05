@@ -795,6 +795,20 @@ impl DrawingContext for RecordingContext<'_> {
         let anchor = self.s_pt(point);
         let origin = Point::new(round(anchor.x - pad), round(anchor.y - ascent - pad));
         self.add_command(DrawCommand::DrawGlyphMask(mask, origin, paint.color));
+        // emoji and other picture glyphs keep their own colors, over the mask
+        let pen = Point::new(origin.x + pad, origin.y + round(ascent + pad));
+        for glyph in TEXT_RENDERER
+            .color_glyphs_directed(text, physical_font, rtl)?
+            .iter()
+        {
+            let r = glyph.rect;
+            let rect = Rect::new(pen.x + r.x, pen.y + r.y, r.width, r.height);
+            self.add_command(DrawCommand::DrawImageRect(
+                glyph.image.clone(),
+                rect,
+                Sampling::Linear,
+            ));
+        }
         Ok(())
     }
 
