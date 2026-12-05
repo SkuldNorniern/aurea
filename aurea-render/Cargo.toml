@@ -19,7 +19,7 @@ workspace = true
 default = ["std", "effects", "system-fonts"]
 # Threads for row bands, OS font lookup, files, env vars, timings and the GPU backends. Off:
 # `no_std` with `alloc`; registered fonts and the built-in face only, drawn on the caller's thread.
-std = ["aurea-foundation/std", "aurea-font/std", "harfrust/std", "skrifa/std", "unicode-bidi/std"]
+std = ["aurea-foundation/std", "aurea-font/std", "harfrust/std", "skrifa/std"]
 # Float math for the font crates when `std` is off: turn it on with `--no-default-features`. It
 # goes through `core_maths`, which the workspace patches to Aurea's own (aurea-math/core_maths); a
 # workspace without that patch gets the `libm` crate.
@@ -42,10 +42,9 @@ aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", default-fe
 aurea-font = { path = "../aurea-font", version = "0.1.0", default-features = false, features = ["alloc"] }
 aurea-math = { path = "../aurea-math", version = "0.1.0" }
 aurea-unicode = { path = "../aurea-unicode", version = "0.1.0" }
-# Text shaping (OpenType, every script), glyph outlines and bidi order.
+# Text shaping (OpenType, every script) and glyph outlines.
 harfrust = { version = "0.14", default-features = false }
 skrifa = { version = "0.48", default-features = false, features = ["autohint_shaping"] }
-unicode-bidi = { version = "0.3", default-features = false, features = ["hardcoded-data"] }
 log = "0.4"
 # Maps for the keyed caches, with and without std.
 hashbrown = { version = "0.17", default-features = false }

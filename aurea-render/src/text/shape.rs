@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use aurea_unicode::bidi::{self, Bidi, Class, class};
 use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShaperFont, Tag, shape};
-use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 
 use crate::text::glyph::FaceId;
 use crate::text::platform::{FontRef, PlatformTextRasterizer};
@@ -169,7 +169,7 @@ impl ShapedText {
 
 fn joins_previous(ch: char) -> bool {
     matches!(ch, '\u{200C}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
-        || bidi_class(ch) == BidiClass::NSM
+        || class(ch) == Class::NonspacingMark
 }
 
 fn face_pieces(
@@ -253,12 +253,18 @@ pub(crate) fn shape_line(
         shaped.width = shaped.glyphs.iter().map(|g| g.advance).sum();
         return Ok(shaped);
     }
-    let level = rtl.map(|rtl| if rtl { Level::rtl() } else { Level::ltr() });
-    let bidi = BidiInfo::new(text, level);
-    for paragraph in &bidi.paragraphs {
-        let (levels, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
-        for run in runs {
-            let rtl = levels[run.start].is_rtl();
+    let base = rtl.map(|rtl| {
+        if rtl {
+            bidi::Direction::Rtl
+        } else {
+            bidi::Direction::Ltr
+        }
+    });
+    let bidi = Bidi::new(text, base);
+    for paragraph in bidi.paragraphs() {
+        for run in bidi.visual_runs(text, paragraph.range.clone()) {
+            let rtl = run.rtl();
+            let run = run.range;
             let mut pieces = face_pieces(text, run, font, primary, raster);
             if rtl {
                 pieces.reverse();

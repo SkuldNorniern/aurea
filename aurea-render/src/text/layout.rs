@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 use core::ops::Range;
 
+use aurea_unicode::bidi::{Direction, base_direction};
 use aurea_unicode::line::{Break, breaks};
-use unicode_bidi::{Direction, get_base_direction};
 
 use crate::text::platform::{FontRef, TextRenderer};
 use crate::text::shape::{ShapedGlyph, ShapedText};
@@ -365,7 +365,7 @@ pub(crate) fn layout_text(
     let mut top = 0.0;
     for para in paragraphs(text) {
         let body = &text[para.clone()];
-        let rtl = get_base_direction(body) == Direction::Rtl;
+        let rtl = base_direction(body) == Some(Direction::Rtl);
         let ranges = match options.max_width {
             Some(max) if !body.is_empty() => {
                 let shaped = renderer.shape_directed(body, font, Some(rtl))?;
