@@ -1,0 +1,19 @@
+[package]
+name = "aurea-cli"
+description = "The aurea command: runs an Aurea app and restarts it when its code changes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["gui", "cli", "reload", "mobile"]
+categories = ["development-tools", "command-line-utilities"]
+
+[[bin]]
+name = "aurea"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
