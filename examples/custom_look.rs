@@ -6,12 +6,10 @@
 use std::cell::RefCell;
 use std::env::var;
 use std::error::Error;
-use std::fs::File;
-use std::io::BufWriter;
+use std::fs;
 use std::rc::{Rc, Weak};
 
-use png::{BitDepth, ColorType, Encoder};
-
+use aurea::clipboard::ClipboardImage;
 use aurea::elements::{Container, Orientation, Stack};
 use aurea::render::{
     Canvas, Color, Corners, CpuRasterizer, DrawingContext, GradientStop, Paint, PaintStyle, Path,
@@ -479,15 +477,17 @@ fn snapshot(path: &str) -> Result<(), Box<dyn Error>> {
     }
     raster.end_frame()?;
     let frame = raster.frame_output().ok_or("no frame drawn")?;
-    let mut png = Encoder::new(BufWriter::new(File::create(path)?), WIDTH, HEIGHT);
-    png.set_color(ColorType::Rgba);
-    png.set_depth(BitDepth::Eight);
     // the rasterizer keeps BGRA; PNG wants RGBA
     let mut rgba = frame.bytes().to_vec();
     for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    png.write_header()?.write_image_data(&rgba)?;
+    let image = ClipboardImage {
+        width: WIDTH,
+        height: HEIGHT,
+        rgba,
+    };
+    fs::write(path, image.to_png()?)?;
     Ok(())
 }
 

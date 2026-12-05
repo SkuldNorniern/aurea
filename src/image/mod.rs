@@ -150,28 +150,57 @@ pub(crate) fn limit_error() -> AureaError {
 #[cfg(feature = "clipboard")]
 mod tests {
     use super::*;
-    use ::png::{BitDepth, ColorType, Encoder};
     use std::thread;
 
-    fn png_pixels(
-        width: u32,
-        height: u32,
-        color: ColorType,
-        depth: BitDepth,
-        pixels: &[u8],
-    ) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        {
-            let mut encoder = Encoder::new(&mut bytes, width, height);
-            encoder.set_color(color);
-            encoder.set_depth(depth);
-            encoder
-                .write_header()
-                .unwrap()
-                .write_image_data(pixels)
-                .unwrap();
+    // PNG colour types
+    const GRAY: u8 = 0;
+    const RGB: u8 = 2;
+    const GRAY_ALPHA: u8 = 4;
+    const RGBA: u8 = 6;
+
+    /// A PNG of `pixels` in any colour type and depth, rows unfiltered in one stored block: the
+    /// encoder only writes RGBA8.
+    fn png_pixels(width: u32, height: u32, color: u8, depth: u8, pixels: &[u8]) -> Vec<u8> {
+        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            out.extend(u32::try_from(data.len()).unwrap().to_be_bytes());
+            let start = out.len();
+            out.extend(kind);
+            out.extend(data);
+            let mut crc = !0u32;
+            for &byte in &out[start..] {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+                }
+            }
+            out.extend((!crc).to_be_bytes());
         }
-        bytes
+        let row = pixels.len() / usize::try_from(height).unwrap();
+        let mut raw = Vec::new();
+        for line in pixels.chunks(row) {
+            raw.push(0);
+            raw.extend(line);
+        }
+        let (mut low, mut high) = (1u32, 0u32);
+        for &byte in &raw {
+            low = (low + u32::from(byte)) % 65_521;
+            high = (high + low) % 65_521;
+        }
+        let len = u16::try_from(raw.len()).unwrap();
+        let mut zlib = vec![0x78, 0x01, 1];
+        zlib.extend(len.to_le_bytes());
+        zlib.extend((!len).to_le_bytes());
+        zlib.extend(&raw);
+        zlib.extend((high << 16 | low).to_be_bytes());
+        let mut header = Vec::new();
+        header.extend(width.to_be_bytes());
+        header.extend(height.to_be_bytes());
+        header.extend([depth, color, 0, 0, 0]);
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        chunk(&mut out, b"IHDR", &header);
+        chunk(&mut out, b"IDAT", &zlib);
+        chunk(&mut out, b"IEND", &[]);
+        out
     }
 
     fn bmp_file(dib: &[u8], pixel_offset: usize, gap: usize) -> Vec<u8> {
@@ -234,26 +263,21 @@ mod tests {
         let mut image = sample();
         image.rgba.reserve(4096);
         let storage = image.rgba.as_ptr();
-        for color in [
-            ColorType::Rgba,
-            ColorType::Rgb,
-            ColorType::Grayscale,
-            ColorType::GrayscaleAlpha,
-        ] {
+        for color in [RGBA, RGB, GRAY, GRAY_ALPHA] {
             let mut source = Vec::new();
             let mut expected = Vec::new();
             for i in 0..17 * 9 {
                 let v = u8::try_from(i * 37 % 256).unwrap();
                 match color {
-                    ColorType::Rgba => {
+                    RGBA => {
                         source.extend([v, 30, 170, v]);
                         expected.extend([v, 30, 170, v]);
                     }
-                    ColorType::Rgb => {
+                    RGB => {
                         source.extend([v, 30, 170]);
                         expected.extend([v, 30, 170, 255]);
                     }
-                    ColorType::GrayscaleAlpha => {
+                    GRAY_ALPHA => {
                         source.extend([v, 255 - v]);
                         expected.extend([v, v, v, 255 - v]);
                     }
@@ -263,7 +287,7 @@ mod tests {
                     }
                 }
             }
-            let bytes = png_pixels(17, 9, color, BitDepth::Eight, &source);
+            let bytes = png_pixels(17, 9, color, 8, &source);
             image.decode_png_into(&bytes, 8192).unwrap();
             assert_eq!(image.rgba, expected);
             assert_eq!(
@@ -274,7 +298,7 @@ mod tests {
         }
         assert!(image.decode_png_into(b"broken", 8192).is_err());
         assert_eq!((image.width, image.height, image.rgba.len()), (0, 0, 0));
-        let bytes = png_pixels(1, 1, ColorType::Grayscale, BitDepth::Sixteen, &[0xAB, 0xCD]);
+        let bytes = png_pixels(1, 1, GRAY, 16, &[0xAB, 0xCD]);
         image.decode_png_into(&bytes, 8192).unwrap();
         assert_eq!(image.rgba, [0xAB, 0xAB, 0xAB, 255]);
         assert_eq!(image.rgba.as_ptr(), storage);
