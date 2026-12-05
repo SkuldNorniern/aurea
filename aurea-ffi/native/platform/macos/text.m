@@ -18,14 +18,15 @@
 
 /* A press commits what an input method is composing, before the press goes out.
    input method sees the press first like in a text view, it commits by itself.
-   if it keeps the text, put ours in and make it drop its copy so it cant come twice. */
+   if it keeps the text, put ours in. either way it drops its copy, so it cant come twice. */
 - (void)commitMarkedText:(NSEvent*)event {
     [self endRun:YES];
     if (![self hasMarkedText]) return;
     [[self inputContext] handleEvent:event];
-    if (![self hasMarkedText]) return;
-    NSString* text = markedText;
-    [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
+    if ([self hasMarkedText]) {
+        NSString* text = markedText;
+        [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
+    }
     [[self inputContext] discardMarkedText];
 }
 
