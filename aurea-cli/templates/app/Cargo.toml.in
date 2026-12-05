@@ -1,0 +1,31 @@
+[package]
+name = "__CRATE__"
+version = "0.1.0"
+edition = "2024"
+
+# The app's name, id and version on every platform.
+[package.metadata.aurea]
+name = "__TITLE__"
+id = "__ID__"
+version = "auto"
+
+[dependencies]
+aurea = __AUREA__
+
+[features]
+# The Android and iOS builds turn it on.
+mobile = ["aurea/mobile"]
+
+# The app on Android: android/ loads it as lib__LIB___android.so.
+[[example]]
+name = "__LIB___android"
+path = "examples/android.rs"
+crate-type = ["cdylib"]
+required-features = ["mobile"]
+
+# The app on iOS: ios/ links it as lib__LIB___ios.a.
+[[example]]
+name = "__LIB___ios"
+path = "examples/ios.rs"
+crate-type = ["staticlib"]
+required-features = ["mobile"]
