@@ -1251,7 +1251,7 @@ mod tests {
         for (a, _) in inner(&top) {
             let phase = rem_euclid(2.5 + a, 7.0);
             assert!(
-                phase < 0.01 || phase > 6.99,
+                !(0.01..=6.99).contains(&phase),
                 "a dash starts on the grid: {a} {phase}"
             );
         }
