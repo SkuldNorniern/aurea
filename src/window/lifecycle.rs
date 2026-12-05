@@ -1,7 +1,7 @@
 //! Turns the platform's lifecycle notices into window events.
 
 use super::close::CloseFlags;
-use super::native;
+use super::{native, run_state};
 use crate::lifecycle::{LifecycleCallback, LifecycleEvent};
 use crate::render::{redraw_canvases_in, release_frames_in};
 use crate::trim_memory;
@@ -37,10 +37,12 @@ fn convert(handle: *mut c_void, close: &CloseFlags, event: LifecycleEvent) -> Op
             }
         }
         LifecycleEvent::WindowMoved => {
+            run_state::moved(handle);
             let (x, y) = native::position(handle);
             WindowEvent::Moved { x, y }
         }
         LifecycleEvent::WindowResized => {
+            run_state::moved(handle);
             let (width, height) = native::size(handle);
             let (width, height) = (width.cast_unsigned(), height.cast_unsigned());
             let scale = native::scale(handle);

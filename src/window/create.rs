@@ -2,7 +2,7 @@
 
 use super::close::CloseFlags;
 use super::sheet::native_sheet;
-use super::{Window, WindowId, WindowType, lifecycle, native, proxy};
+use super::{Window, WindowId, WindowType, lifecycle, native, proxy, run_state};
 use crate::ffi::c_title;
 use crate::ffi::ng_platform_request_frame;
 use crate::ffi::*;
@@ -194,6 +194,9 @@ impl Window {
         let surface_handle = Arc::new(native_handle_from_window_ptr(handle));
 
         guard.disarm();
+        if window_type == WindowType::Normal && parent.is_none() {
+            run_state::opened(handle);
+        }
         Ok(Self {
             handle,
             id,
