@@ -6,18 +6,31 @@ use std::process::{Command, Stdio};
 
 /// The workspace's root directory.
 pub(crate) fn workspace_root() -> Result<PathBuf, String> {
-    let out = Command::new("cargo")
-        .args(["locate-project", "--workspace", "--message-format", "plain"])
+    locate(true)?
+        .parent()
+        .map(PathBuf::from)
+        .ok_or_else(|| "no workspace".to_owned())
+}
+
+/// The Cargo.toml of the package in the current directory.
+pub(crate) fn package_manifest() -> Result<PathBuf, String> {
+    locate(false)
+}
+
+fn locate(workspace: bool) -> Result<PathBuf, String> {
+    let mut command = Command::new("cargo");
+    command.arg("locate-project");
+    if workspace {
+        command.arg("--workspace");
+    }
+    let out = command
+        .args(["--message-format", "plain"])
         .output()
         .map_err(|e| format!("cargo: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
-    let manifest = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-    manifest
-        .parent()
-        .map(PathBuf::from)
-        .ok_or_else(|| "no workspace".to_owned())
+    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
 /// Builds with `args`, cargo's messages going to the terminal as usual, and gives the executable
