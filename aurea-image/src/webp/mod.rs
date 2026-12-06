@@ -6,6 +6,7 @@ use crate::{Error, Limits};
 mod bits;
 mod huffman;
 mod lossless;
+mod vp8_tables;
 
 /// How the first frame's pixels are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +166,18 @@ mod tests {
     fn truncated_files_are_damaged() {
         assert_eq!(parse(&LOSSY[..LOSSY.len() - 1]).err(), Some(Error::Damaged));
         assert_eq!(parse(&LOSSLESS[..20]).err(), Some(Error::Damaged));
+    }
+
+    #[test]
+    fn vp8_tables_hold_the_rfc_values() {
+        use super::vp8_tables::*;
+        assert_eq!((DC_QUANT[0], DC_QUANT[127]), (4, 157));
+        assert_eq!((AC_QUANT[0], AC_QUANT[127]), (4, 284));
+        assert_eq!(KF_BMODE_PROBS[0][0], [231, 120, 48, 89, 115, 113, 120, 152, 112]);
+        assert_eq!(KF_YMODE_PROBS, [145, 156, 163, 128]);
+        assert_eq!(COEFF_TREE[0], -11);
+        assert_eq!(ZIGZAG[15], 15);
+        assert_eq!(PCAT6.len(), 11);
     }
 
     #[test]
