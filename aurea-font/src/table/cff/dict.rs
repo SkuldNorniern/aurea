@@ -118,7 +118,10 @@ fn real(bytes: &[u8], mut at: usize) -> Option<(f64, usize)> {
         at += 1;
         for nibble in [byte >> 4, byte & 15] {
             match nibble {
-                0..=9 if in_exponent => exponent = exponent * 10 + i32::from(nibble),
+                // pow10 stops at 64 factors, so a longer exponent changes nothing
+                0..=9 if in_exponent => {
+                    exponent = (exponent * 10 + i32::from(nibble)).min(9999);
+                }
                 0..=9 => {
                     mantissa = mantissa * 10.0 + f64::from(nibble);
                     if fraction {
@@ -150,4 +153,21 @@ fn pow10(n: i32) -> f64 {
         value *= 10.0;
     }
     if n < 0 { 1.0 / value } else { value }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::real;
+
+    #[test]
+    fn a_real_with_a_huge_exponent_reads_as_the_largest_one() {
+        // 1E99999999999, then 1E-99999999999, each ended by F
+        let big = [0x1b, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9f];
+        let small = [0x1c, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9f];
+        assert_eq!(
+            real(&big, 0).map(|(v, at)| (v > 1e63, at)),
+            Some((true, big.len()))
+        );
+        assert_eq!(real(&small, 0).map(|(v, _)| v < 1e-63), Some(true));
+    }
 }
