@@ -28,6 +28,9 @@ pub(crate) struct MbInfo {
     pub b_modes: [u8; 16],
     pub segment: u8,
     pub skip: bool,
+    /// Whether any of the macroblock's blocks had a token: the loop filter treats the inner
+    /// edges of such macroblocks.
+    pub has_coeffs: bool,
 }
 
 /// The subblock mode a whole-macroblock luma mode stands for in neighbours' contexts.

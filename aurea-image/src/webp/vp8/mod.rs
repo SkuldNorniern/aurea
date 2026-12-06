@@ -2,6 +2,7 @@
 //! and a loop filter (RFC 6386).
 
 mod bool;
+mod filter;
 mod header;
 mod modes;
 mod predict;
@@ -28,10 +29,11 @@ pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Res
     let mut planes = recon::Planes::new(mb_cols, mb_rows);
     let mut mbs = vec![MbInfo::default(); mb_cols * mb_rows];
     let mut above_context = vec![[0u8; 9]; mb_cols];
-    let mut coeffs: Coeffs = [0; 25 * 16];
-    let partitions = header.partitions.len();
+    // One decoder per token partition, carried across the rows that share it.
+    let mut token_readers: Vec<BoolDecoder<'_>> = header.partitions.iter().map(|p| BoolDecoder::new(p)).collect();
+    let partitions = token_readers.len();
     for row in 0..mb_rows {
-        let mut token_reader = BoolDecoder::new(header.partitions[row % partitions]);
+        let token_reader = &mut token_readers[row % partitions];
         let mut left_context = [0u8; 9];
         for col in 0..mb_cols {
             let info = modes::read_mb(
@@ -45,7 +47,7 @@ pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Res
                 row,
             );
             mbs[row * mb_cols + col] = info;
-            coeffs = [0; 25 * 16];
+            let mut coeffs: Coeffs = [0; 25 * 16];
             let has_y2 = info.y_mode != B_PRED;
             let above = &mut above_context[col];
             if info.skip {
@@ -59,8 +61,8 @@ pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Res
                     above[8] = 0;
                 }
             } else {
-                tokens::read_mb(
-                    &mut token_reader,
+                mbs[row * mb_cols + col].has_coeffs = tokens::read_mb(
+                    token_reader,
                     &header.coeff_probs,
                     &factors[usize::from(info.segment)],
                     has_y2,
@@ -72,7 +74,9 @@ pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Res
             recon::macroblock(&mut planes, mb_cols, col, row, &info, &mut coeffs);
         }
     }
+    filter::apply(&mut planes, &mbs, mb_cols, mb_rows, &header.filter, &header.segmentation);
     yuv::to_rgba(&planes, header.width, header.height, pixels);
     Ok((header.width as u32, header.height as u32))
 }
+
 
