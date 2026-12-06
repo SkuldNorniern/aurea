@@ -93,80 +93,86 @@ impl<'a> BoolDecoder<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) mod encoder {
     use alloc::vec::Vec;
 
-    /// The encoder of RFC 6386 section 7.3, used to make test input.
-    struct Encoder {
-        out: Vec<u8>,
-        range: u32,
-        bottom: u32,
-        bit_count: i32,
+/// The encoder of RFC 6386 section 7.3, used to make test input.
+pub(crate) struct Encoder {
+    out: Vec<u8>,
+    range: u32,
+    bottom: u32,
+    bit_count: i32,
+}
+
+impl Encoder {
+    pub(crate) fn new() -> Self {
+        Self { out: Vec::new(), range: 255, bottom: 0, bit_count: 24 }
     }
 
-    impl Encoder {
-        fn new() -> Self {
-            Self { out: Vec::new(), range: 255, bottom: 0, bit_count: 24 }
-        }
-
-        fn add_one_to_output(&mut self) {
-            let mut i = self.out.len();
-            while i > 0 {
-                i -= 1;
-                if self.out[i] == 255 {
-                    self.out[i] = 0;
-                } else {
-                    self.out[i] += 1;
-                    return;
-                }
-            }
-        }
-
-        fn put(&mut self, prob: u8, bit: bool) {
-            let split = 1 + (((self.range - 1) * u32::from(prob)) >> 8);
-            if bit {
-                self.bottom = self.bottom.wrapping_add(split);
-                self.range -= split;
+    fn add_one_to_output(&mut self) {
+        let mut i = self.out.len();
+        while i > 0 {
+            i -= 1;
+            if self.out[i] == 255 {
+                self.out[i] = 0;
             } else {
-                self.range = split;
-            }
-            while self.range < 128 {
-                self.range <<= 1;
-                if self.bottom & (1 << 31) != 0 {
-                    self.add_one_to_output();
-                }
-                self.bottom <<= 1;
-                self.bit_count -= 1;
-                if self.bit_count == 0 {
-                    self.out.push((self.bottom >> 24) as u8);
-                    self.bottom &= (1 << 24) - 1;
-                    self.bit_count = 8;
-                }
+                self.out[i] += 1;
+                return;
             }
         }
+    }
 
-        fn finish(mut self) -> Vec<u8> {
-            let mut c = self.bit_count;
-            let mut v = self.bottom;
-            if c < 32 && v & (1 << (32 - c)) != 0 {
+    pub(crate) fn put(&mut self, prob: u8, bit: bool) {
+        let split = 1 + (((self.range - 1) * u32::from(prob)) >> 8);
+        if bit {
+            self.bottom = self.bottom.wrapping_add(split);
+            self.range -= split;
+        } else {
+            self.range = split;
+        }
+        while self.range < 128 {
+            self.range <<= 1;
+            if self.bottom & (1 << 31) != 0 {
                 self.add_one_to_output();
             }
-            v <<= (c & 7) as u32;
-            c >>= 3;
-            while {
-                c -= 1;
-                c >= 0
-            } {
-                v <<= 8;
+            self.bottom <<= 1;
+            self.bit_count -= 1;
+            if self.bit_count == 0 {
+                self.out.push((self.bottom >> 24) as u8);
+                self.bottom &= (1 << 24) - 1;
+                self.bit_count = 8;
             }
-            for _ in 0..4 {
-                self.out.push((v >> 24) as u8);
-                v <<= 8;
-            }
-            self.out
         }
     }
+
+    pub(crate) fn finish(mut self) -> Vec<u8> {
+        let mut c = self.bit_count;
+        let mut v = self.bottom;
+        if c < 32 && v & (1 << (32 - c)) != 0 {
+            self.add_one_to_output();
+        }
+        v <<= (c & 7) as u32;
+        c >>= 3;
+        while {
+            c -= 1;
+            c >= 0
+        } {
+            v <<= 8;
+        }
+        for _ in 0..4 {
+            self.out.push((v >> 24) as u8);
+            v <<= 8;
+        }
+        self.out
+    }
+}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::encoder::Encoder;
+    use alloc::vec::Vec;
 
     #[test]
     fn decodes_what_the_reference_encoder_wrote() {
