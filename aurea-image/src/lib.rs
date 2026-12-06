@@ -73,7 +73,10 @@ impl Limits {
         if pixels > self.max_pixels {
             return Err(Error::TooLarge);
         }
-        usize::try_from(pixels * 4).map_err(|_| Error::TooLarge)
+        pixels
+            .checked_mul(4)
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .ok_or(Error::TooLarge)
     }
 }
 

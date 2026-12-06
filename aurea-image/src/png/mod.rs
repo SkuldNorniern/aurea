@@ -98,12 +98,16 @@ impl Pass {
     }
 }
 
-/// Filtered scanline bytes the header implies, summed over the passes.
-fn raw_len(header: Header) -> usize {
-    Pass::of(header)
-        .iter()
-        .map(|pass| pass.height * (pass.stride(header) + 1))
-        .sum()
+/// Filtered scanline bytes the header implies, summed over the passes; `None` past `usize`.
+fn raw_len(header: Header) -> Option<usize> {
+    Pass::of(header).iter().try_fold(0usize, |sum, pass| {
+        let bits = pass
+            .width
+            .checked_mul(header.channels())?
+            .checked_mul(usize::from(header.depth))?;
+        let row = bits.div_ceil(8).checked_add(1)?;
+        sum.checked_add(pass.height.checked_mul(row)?)
+    })
 }
 
 pub(crate) fn decode(
@@ -139,7 +143,9 @@ pub(crate) fn decode(
     }
     let rgba = limits.rgba_len(header.width, header.height)?;
     let mut raw = Vec::new();
-    inflate(&compressed, raw_len(header), &mut raw)?;
+    // the strides below are this sum's parts, so they fit too
+    let raw_len = raw_len(header).ok_or(Error::TooLarge)?;
+    inflate(&compressed, raw_len, &mut raw)?;
     out.clear();
     out.try_reserve_exact(rgba).map_err(|_| Error::TooLarge)?;
     out.resize(rgba, 0);

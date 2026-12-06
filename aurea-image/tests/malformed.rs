@@ -1,6 +1,6 @@
 //! Malformed PNG, JPEG and GIF input, from truncations and random byte edits of the corpus.
 
-use aurea_image::{Limits, decode};
+use aurea_image::{Error, Limits, decode};
 
 const FILES: &[&[u8]] = &[
     include_bytes!("corpus/png_rgba8.png"),
@@ -74,5 +74,41 @@ fn malformed_input_never_panics() {
             }
             check(&bytes);
         }
+    }
+}
+
+/// A PNG of just a header for `width` by `height` at `depth` bits RGBA, and an empty end.
+fn header_only(width: u32, height: u32, depth: u8) -> Vec<u8> {
+    let mut png = PREFIXES[0].to_vec();
+    let mut chunk = |tag: &[u8], body: &[u8]| {
+        png.extend(u32::try_from(body.len()).unwrap_or(0).to_be_bytes());
+        png.extend(tag);
+        png.extend(body);
+        // the decoder skips the checksum
+        png.extend([0; 4]);
+    };
+    let mut header = Vec::new();
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    header.extend([depth, 6, 0, 0, 0]);
+    chunk(b"IHDR", &header);
+    chunk(b"IDAT", &[0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    chunk(b"IEND", &[]);
+    png
+}
+
+#[test]
+fn a_size_past_memory_is_too_large_under_any_caps() {
+    let limits = Limits {
+        max_side: u32::MAX,
+        max_pixels: u64::MAX,
+        ..Limits::default()
+    };
+    for (width, height, depth) in [(1 << 31, 1 << 31, 8), (1 << 31, 1 << 30, 16)] {
+        let found = decode(&header_only(width, height, depth), &limits);
+        assert!(
+            matches!(found, Err(Error::TooLarge)),
+            "{width}x{height} at {depth} bits: {found:?}"
+        );
     }
 }
