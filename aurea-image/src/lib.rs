@@ -16,6 +16,7 @@ extern crate std;
 mod gif;
 mod jpeg;
 mod png;
+mod webp;
 
 use alloc::vec::Vec;
 use aurea_compress::Error as Compress;
@@ -158,11 +159,14 @@ pub enum Format {
     /// Graphics Interchange Format. [`decode`] reads the first frame; [`decode_animation`]
     /// reads all.
     Gif,
+    /// WebP: lossless (VP8L) or lossy (VP8) with optional alpha. Animations decode their first
+    /// frame only.
+    WebP,
 }
 
 /// The format `bytes` starts with, or `None` when it starts with none of them.
 ///
-/// Only the first eight bytes are read, so a damaged file still sniffs by its signature.
+/// Only the first twelve bytes are read, so a damaged file still sniffs by its signature.
 ///
 /// ```
 /// use aurea_image::{sniff, Format};
@@ -178,6 +182,8 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
         Some(Format::Jpeg)
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some(Format::Gif)
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some(Format::WebP)
     } else {
         None
     }
@@ -262,6 +268,7 @@ pub fn decode_into(
         Format::Png => png::decode(bytes, limits, pixels),
         Format::Jpeg => jpeg::decode(bytes, limits, pixels),
         Format::Gif => gif::decode(bytes, limits, pixels),
+        Format::WebP => webp::decode(bytes, limits, pixels),
     }
 }
 
@@ -287,7 +294,7 @@ pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Erro
     }
     match sniff(bytes).ok_or(Error::NotAnImage)? {
         Format::Gif => gif::decode_animation(bytes, limits),
-        Format::Png | Format::Jpeg => Ok(Animation {
+        Format::Png | Format::Jpeg | Format::WebP => Ok(Animation {
             frames: alloc::vec![Frame {
                 image: decode(bytes, limits)?,
                 delay_ms: 0,
