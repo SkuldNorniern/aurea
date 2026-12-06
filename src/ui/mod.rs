@@ -2,6 +2,7 @@
 
 pub mod accessibility;
 pub mod component;
+mod fling;
 mod frame;
 pub mod paint;
 mod scroll_input;

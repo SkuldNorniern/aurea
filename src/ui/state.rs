@@ -1,5 +1,6 @@
 //! What canvas widgets keep between frames, and the input that reaches them.
 
+use crate::ui::fling::{Fling, Throw};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
@@ -186,6 +187,14 @@ pub(crate) struct ScrollDrag<Id> {
     pub last: Point,
     pub dragging: bool,
     pub seen: bool,
+    pub throw: Throw,
+}
+
+/// A scroll area still moving after the finger left it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScrollFling<Id> {
+    pub owner: Key<Id>,
+    pub fling: Fling,
 }
 
 /// How long after a click a second one still makes a double click. The platform's own time is
@@ -335,6 +344,7 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) pointer_down: bool,
     pub(crate) touch_scrolling: bool,
     pub(crate) scroll_drag: Option<ScrollDrag<Id>>,
+    pub(crate) scroll_fling: Option<ScrollFling<Id>>,
     /// What the last press landed on, where, and whether it has become a drag.
     pub(crate) drag_from: Option<(Key<Id>, Point, bool)>,
     scroll_hits: HashMap<Key<Id>, Range<usize>>,
@@ -459,6 +469,7 @@ impl<Id: WidgetId> UiState<Id> {
             pointer_down: false,
             touch_scrolling: cfg!(any(target_os = "ios", target_os = "android")),
             scroll_drag: None,
+            scroll_fling: None,
             drag_from: None,
             scroll_hits: HashMap::new(),
             last_scroll_hits: HashMap::new(),
@@ -1464,11 +1475,17 @@ impl<Id: WidgetId> UiState<Id> {
                 self.edit_for = Some(key);
             }
         }
-        if self
-            .scroll_drag
-            .as_ref()
-            .is_some_and(|d| !d.seen || !self.pointer_down)
+        if let Some(drag) = self.scroll_drag
+            && (!drag.seen || !self.pointer_down)
         {
+            // a flick goes on after the finger leaves
+            self.scroll_fling = (drag.dragging && drag.seen)
+                .then(|| drag.throw.release(Instant::now(), self.tweens.is_instant()))
+                .flatten()
+                .map(|fling| ScrollFling {
+                    owner: drag.owner,
+                    fling,
+                });
             self.scroll_drag = None;
         }
         mem::swap(&mut self.scroll_hits, &mut self.last_scroll_hits);

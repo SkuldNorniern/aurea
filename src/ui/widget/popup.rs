@@ -2,18 +2,21 @@
 
 use std::iter;
 use std::mem;
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 
 use super::adorn::{Adornment, OwnedBadge, OwnedIcon, OwnedLeading, paint_leading};
+use crate::AureaResult;
 use crate::render::{Color, Point, Rect};
 use crate::ui::accessibility::Generation;
 use crate::ui::component::card;
+use crate::ui::fling::{Fling, Throw};
 use crate::ui::frame::{Align, Ui};
 use crate::ui::paint::{Badge, Component, IconSource, Label, Mark, MarkShape};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
 use crate::window::{KeyCode, PointerKind};
-use crate::{AureaResult, reduced_motion};
 
 /// First widget id of a menu's rows. Level `n` of nested menus uses `ROW_PART + n`.
 const ROW_PART: u16 = 0xF000;
@@ -23,10 +26,6 @@ const BACKDROP_PART: u16 = 0xEFFF;
 const CARD_PART: u16 = 0xEFFE;
 /// Fade of an open popup, by its owner.
 const FADE: Channel = Channel::Custom(0xF0F0);
-/// A finger still for this long before it lifts leaves the rows still.
-const FLING_REST: Duration = Duration::from_millis(100);
-/// A fling slower than this, in logical pixels per second, stops.
-const FLING_STOP: f32 = 30.0;
 
 /// Selection colors shared by a popup and its nested menus.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -350,16 +349,14 @@ struct Drag {
     start: f32,
     last: f32,
     dragging: bool,
-    speed: f32,
-    at: Instant,
+    throw: Throw,
 }
 
 /// The rows of menu `level` still moving after the finger lifted.
 #[derive(Clone, Copy, Debug)]
-struct Fling {
+struct Thrown {
     level: usize,
-    speed: f32,
-    at: Instant,
+    fling: Fling,
 }
 
 #[derive(Debug)]
@@ -387,7 +384,7 @@ pub(crate) struct Popup<Id> {
     pub(crate) highlight: Option<usize>,
     scroll: f32,
     drag: Option<Drag>,
-    fling: Option<Fling>,
+    fling: Option<Thrown>,
     return_focus: Option<Key<Id>>,
     picked: Option<(Key<Id>, Vec<usize>, Option<u64>)>,
     pub(crate) parents: Vec<Parent>,
@@ -968,8 +965,7 @@ fn finger_drag<Id: WidgetId>(
             start: at.y,
             last: at.y,
             dragging: false,
-            speed: 0.0,
-            at: now,
+            throw: Throw::new(now),
         });
         ui.state.popup.fling = None;
         let slop = ui.state.popup.options.drag_slop;
@@ -977,11 +973,8 @@ fn finger_drag<Id: WidgetId>(
         if drag.dragging {
             input.hovered = false;
             let moved = at.y - drag.last;
-            let dt = now.duration_since(drag.at).as_secs_f32();
-            if moved != 0.0 && dt > 0.0 {
-                drag.speed = moved / dt * 0.7 + drag.speed * 0.3;
-                drag.at = now;
-            }
+            // the rows' offset goes against the finger
+            drag.throw.moved(-moved, now);
             drag.last = at.y;
             let p = &mut ui.state.popup;
             p.scroll = (p.scroll - moved).clamp(0.0, room);
@@ -993,13 +986,8 @@ fn finger_drag<Id: WidgetId>(
         if drag.dragging {
             input.hovered = false;
             input.clicked = false;
-            if now.duration_since(drag.at) < FLING_REST && !reduced_motion() {
-                ui.state.popup.fling = Some(Fling {
-                    level,
-                    speed: drag.speed,
-                    at: now,
-                });
-            }
+            let thrown = drag.throw.release(now, ui.reduced_motion());
+            ui.state.popup.fling = thrown.map(|fling| Thrown { level, fling });
             ui.mark_changed();
         }
     }
@@ -1010,16 +998,13 @@ fn finger_drag<Id: WidgetId>(
 /// the rows hit an end.
 fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, level: usize, room: f32) {
     let p = &mut ui.state.popup;
-    let Some(mut fling) = p.fling.filter(|fling| fling.level == level) else {
+    let Some(mut thrown) = p.fling.filter(|thrown| thrown.level == level) else {
         return;
     };
-    let now = Instant::now();
-    let dt = now.duration_since(fling.at).as_secs_f32();
-    p.scroll = (p.scroll - fling.speed * dt).clamp(0.0, room);
-    fling.speed *= (-p.options.fling_decay * dt).exp();
-    fling.at = now;
-    let going = fling.speed.abs() >= FLING_STOP && p.scroll > 0.0 && p.scroll < room;
-    p.fling = going.then_some(fling);
+    let (travel, moving) = thrown.fling.step(Instant::now(), p.options.fling_decay);
+    p.scroll = (p.scroll + travel).clamp(0.0, room);
+    let going = moving && p.scroll > 0.0 && p.scroll < room;
+    p.fling = going.then_some(thrown);
     ui.mark_changed();
     if going {
         ui.keep_animating();
@@ -1479,16 +1464,16 @@ mod tests {
     #[test]
     fn a_fling_carries_on_slows_and_stops_at_a_press() {
         let mut rig = long_menu();
-        rig.state.popup.fling = Some(Fling {
+        // the rows' offset going down the list
+        rig.state.popup.fling = Some(Thrown {
             level: 0,
-            speed: -2000.0,
-            at: Instant::now() - Duration::from_millis(20),
+            fling: Fling::new(2000.0, Instant::now() - Duration::from_millis(20)),
         });
         menu_frame(&mut rig);
         let first = rig.state.popup.scroll;
         assert!(first > 0.0);
-        let speed = rig.state.popup.fling.expect("still going").speed;
-        assert!(speed > -2000.0, "{speed}");
+        let speed = rig.state.popup.fling.expect("still going").fling.speed();
+        assert!(speed < 2000.0, "{speed}");
         rig.button(50.0, 150.0, true);
         menu_frame(&mut rig);
         assert!(rig.state.popup.fling.is_none());
@@ -1497,10 +1482,10 @@ mod tests {
     #[test]
     fn a_fling_stops_at_the_end() {
         let mut rig = long_menu();
-        rig.state.popup.fling = Some(Fling {
+        // back past the top
+        rig.state.popup.fling = Some(Thrown {
             level: 0,
-            speed: 1000.0,
-            at: Instant::now() - Duration::from_millis(20),
+            fling: Fling::new(-1000.0, Instant::now() - Duration::from_millis(20)),
         });
         menu_frame(&mut rig);
         assert_eq!(rig.state.popup.scroll, 0.0);

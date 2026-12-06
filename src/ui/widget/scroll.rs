@@ -3,7 +3,7 @@
 
 use crate::keyboard::keyboard_height;
 use std::ops::Range;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Widget;
 #[cfg(target_os = "android")]
@@ -12,6 +12,7 @@ use crate::android::pointer_is_pencil;
 use crate::ios::pointer_is_pencil;
 use crate::render::{Color, Rect};
 use crate::ui::component::FocusRing;
+use crate::ui::fling::Throw;
 use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::Component;
 use crate::ui::state::ScrollDrag;
@@ -318,16 +319,19 @@ fn touch_drag<Id: WidgetId>(
         return false;
     }
     if let Some(at) = ui.state.scroll_origin(key, rect) {
+        // a press catches a flick
+        ui.state.scroll_fling = None;
         ui.state.scroll_drag = Some(ScrollDrag {
             owner: key,
             start: at,
             last: at,
             dragging: false,
             seen: true,
+            throw: Throw::new(Instant::now()),
         });
     }
     let Some(mut drag) = ui.state.scroll_drag.filter(|d| d.owner == key) else {
-        return false;
+        return fling(ui, key, room, offset);
     };
     drag.seen = true;
     if let Some(at) = ui.pointer() {
@@ -335,8 +339,10 @@ fn touch_drag<Id: WidgetId>(
         if !drag.dragging && dy.abs() > 8.0 && dy.abs() > (at.x - drag.start.x).abs() {
             drag.dragging = true;
         }
-        if drag.dragging {
-            *offset = (*offset - (at.y - drag.last.y)).clamp(0.0, room);
+        if drag.dragging && at != drag.last {
+            let moved = drag.last.y - at.y;
+            *offset = (*offset + moved).clamp(0.0, room);
+            drag.throw.moved(moved, Instant::now());
             drag.last = at;
             ui.mark_changed();
         }
@@ -348,6 +354,26 @@ fn touch_drag<Id: WidgetId>(
     }
     ui.state.scroll_drag = Some(drag);
     drag.dragging
+}
+
+/// How much of a flung list's speed goes each second: a long glide, as on iOS.
+const FLING_DECAY: f32 = 2.0;
+
+/// Moves `offset` on with the flick `key` was left with, slowing it. True while it moves.
+fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, room: f32, offset: &mut f32) -> bool {
+    let Some(mut thrown) = ui.state.scroll_fling.filter(|f| f.owner == key) else {
+        return false;
+    };
+    let (travel, going) = thrown.fling.step(Instant::now(), FLING_DECAY);
+    let next = (*offset + travel).clamp(0.0, room);
+    let blocked = next != *offset + travel;
+    *offset = next;
+    ui.state.scroll_fling = (going && !blocked).then_some(thrown);
+    if going && !blocked {
+        ui.keep_animating();
+    }
+    ui.mark_changed();
+    true
 }
 
 /// One way an area scrolls: down its height or across its width.
@@ -967,6 +993,46 @@ mod tests {
         touch.button(30.0, -15.0, false);
         assert_eq!(touch.clicks, 0);
         assert!(touch.rig.state.scroll_drag.is_none());
+    }
+
+    #[test]
+    fn a_flick_carries_on_after_the_finger_lifts_and_a_press_catches_it() {
+        use std::thread::sleep;
+        let mut touch = Touch::new();
+        touch.rig.state.set_reduced_motion(false);
+        touch.button(150.0, 60.0, true);
+        // 20 px each 10 ms: a flick of about 2000 px a second
+        for y in [40.0, 20.0] {
+            sleep(Duration::from_millis(10));
+            touch.drag(150.0, y);
+        }
+        touch.button(150.0, 20.0, false);
+        let lifted = touch.offset;
+        sleep(Duration::from_millis(20));
+        touch.frame();
+        assert!(touch.offset > lifted, "{} after {lifted}", touch.offset);
+        assert!(touch.rig.state.scroll_fling.is_some(), "still moving");
+        touch.button(150.0, 50.0, true);
+        let caught = touch.offset;
+        sleep(Duration::from_millis(20));
+        touch.frame();
+        assert_eq!(touch.offset, caught);
+    }
+
+    #[test]
+    fn a_finger_that_rests_before_lifting_throws_nothing() {
+        use std::thread::sleep;
+        let mut touch = Touch::new();
+        touch.rig.state.set_reduced_motion(false);
+        touch.button(150.0, 60.0, true);
+        touch.drag(150.0, 40.0);
+        touch.drag(150.0, 20.0);
+        sleep(Duration::from_millis(100));
+        touch.button(150.0, 20.0, false);
+        let lifted = touch.offset;
+        sleep(Duration::from_millis(20));
+        touch.frame();
+        assert_eq!(touch.offset, lifted);
     }
 
     #[test]
