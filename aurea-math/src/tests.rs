@@ -435,9 +435,12 @@ fn logarithms_stay_within_bound() {
 fn hyperbolic_functions_stay_within_bound() {
     let mut rng = Lcg(31);
     let xs: Vec<f32> = (0..300_000).map(|_| rng.range(-20.0, 20.0)).collect();
-    assert_within("sinh", HYP_ULP, xs.iter().map(|&x| (x, sinh(x), x.sinh())));
-    assert_within("cosh", HYP_ULP, xs.iter().map(|&x| (x, cosh(x), x.cosh())));
-    assert_within("tanh", HYP_ULP, xs.iter().map(|&x| (x, tanh(x), x.tanh())));
+    // against f64 rounded to f32: the C library's f32 ones are off by 2 ulp on older glibc
+    let wide = |f: fn(f64) -> f64| move |x: f32| narrow(f(f64::from(x)));
+    let (sinh64, cosh64, tanh64) = (wide(f64::sinh), wide(f64::cosh), wide(f64::tanh));
+    assert_within("sinh", HYP_ULP, xs.iter().map(|&x| (x, sinh(x), sinh64(x))));
+    assert_within("cosh", HYP_ULP, xs.iter().map(|&x| (x, cosh(x), cosh64(x))));
+    assert_within("tanh", HYP_ULP, xs.iter().map(|&x| (x, tanh(x), tanh64(x))));
     assert_within("asinh", 2, xs.iter().map(|&x| (x, asinh(x), x.asinh())));
     let up: Vec<f32> = xs.iter().map(|x| x.abs() + 1.0).collect();
     assert_within("acosh", 2, up.iter().map(|&x| (x, acosh(x), x.acosh())));
