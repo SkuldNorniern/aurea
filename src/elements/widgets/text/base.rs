@@ -62,6 +62,7 @@ impl Changes {
     }
 }
 
+#[allow(unnameable_types, reason = "reached only through the sealed trait")]
 pub struct TextBase {
     native: NativeElement,
     multiline: bool,

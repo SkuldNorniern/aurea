@@ -20,6 +20,7 @@ use std::ops::Range;
 
 mod sealed {
     /// Only Aurea's text widgets have a text core.
+    #[allow(unnameable_types, reason = "sealed: no app implements it")]
     pub trait Sealed {
         fn text_base(&self) -> &super::base::TextBase;
     }
