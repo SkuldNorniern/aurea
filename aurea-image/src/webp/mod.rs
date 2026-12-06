@@ -6,6 +6,7 @@ use crate::{Error, Limits};
 mod bits;
 mod huffman;
 mod lossless;
+mod vp8;
 mod vp8_tables;
 
 /// How the first frame's pixels are coded.
@@ -125,7 +126,7 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits, pixels: &mut alloc::vec::Vec
     limits.rgba_len(still.width, still.height)?;
     match still.coding {
         Coding::Lossless(data) => lossless::decode(data, still.width, still.height, pixels)?,
-        Coding::Lossy(_) => return Err(Error::Unsupported),
+        Coding::Lossy(data) => return vp8::decode(data, limits, pixels),
     }
     Ok((still.width, still.height))
 }
