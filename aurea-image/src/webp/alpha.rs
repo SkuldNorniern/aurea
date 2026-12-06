@@ -1,8 +1,6 @@
 //! The ALPH chunk: the alpha plane of a lossy WebP image, raw or VP8L-compressed, with one of
 //! four spatial filters undone (WebP container specification, alpha section).
 
-use alloc::vec::Vec;
-
 use super::lossless;
 use crate::Error;
 
@@ -80,6 +78,7 @@ fn gradient(row: &mut [u8], prev: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec::Vec;
 
     #[test]
     fn horizontal_filter_predicts_from_the_left_and_the_row_above() {
