@@ -46,13 +46,9 @@ pub use documents::{export_files, pick_files, share_files};
 #[cfg(feature = "accessibility")]
 pub(crate) use java::with_host_view;
 use java::{
-    Arg, JClass, JFloatArray, JNI_FALSE, JNI_TRUE, JNI_VERSION_1_6, JString, call, jboolean,
-    jdouble, jfloat, jint,
+    Arg, JClass, JFloatArray, JNI_FALSE, JNI_TRUE, JNI_VERSION_1_6, JNIEnv, JObject, JString, call,
+    jboolean, jdouble, jfloat, jint,
 };
-/// The `jni` crate Aurea's host is built on, for apps' own JNI calls, at the same version.
-pub use jni;
-pub use jni::JNIEnv;
-pub use jni::objects::JObject;
 pub use sheets::alert;
 
 use crate::dispatch;
