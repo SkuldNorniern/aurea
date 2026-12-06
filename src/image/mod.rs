@@ -66,8 +66,9 @@ impl ClipboardImage {
 
     /// Replaces pixels from PNG, reusing this image's RGBA allocation when it
     /// fits. On failure the image becomes empty and keeps its allocation for a
-    /// retry. `max_bytes` limits input, decoded pixels and the PNG decoder's own
-    /// budget separately, not their combined peak or an existing buffer capacity.
+    /// retry. `max_bytes` limits the input and the decoded pixels, each on its own.
+    /// The decoder's working memory is not capped: about the pixels' size, twice
+    /// that for a 16-bit PNG.
     pub fn decode_png_into(&mut self, bytes: &[u8], max_bytes: usize) -> AureaResult<()> {
         self.width = 0;
         self.height = 0;
