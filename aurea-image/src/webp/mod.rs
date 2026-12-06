@@ -3,6 +3,7 @@
 
 use crate::{Error, Limits};
 
+mod alpha;
 mod bits;
 mod huffman;
 mod lossless;
@@ -126,7 +127,13 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits, pixels: &mut alloc::vec::Vec
     limits.rgba_len(still.width, still.height)?;
     match still.coding {
         Coding::Lossless(data) => lossless::decode(data, still.width, still.height, pixels)?,
-        Coding::Lossy(data) => return vp8::decode(data, limits, pixels),
+        Coding::Lossy(data) => {
+            let size = vp8::decode(data, limits, pixels)?;
+            if let Some(alpha) = still.alpha {
+                alpha::apply(alpha, still.width as usize, still.height as usize, pixels)?;
+            }
+            return Ok(size);
+        }
     }
     Ok((still.width, still.height))
 }

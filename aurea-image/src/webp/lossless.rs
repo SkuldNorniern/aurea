@@ -50,9 +50,25 @@ pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>)
     if header_width != width || header_height != height || reader.bits(3)? != 0 {
         return Err(Error::Damaged);
     }
-    let width = width as usize;
-    let height = height as usize;
+    let argb = decode_argb(&mut reader, width as usize, height as usize)?;
+    pixels.clear();
+    pixels.reserve(argb.len() * 4);
+    for px in &argb {
+        pixels.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8, (px >> 24) as u8]);
+    }
+    Ok(())
+}
 
+/// The green channel of a bare VP8L image of `width` by `height` (no signature or header), as
+/// WebP's alpha chunk stores it.
+pub(crate) fn decode_green(data: &[u8], width: usize, height: usize) -> Result<alloc::vec::Vec<u8>, Error> {
+    let mut reader = BitReader::new(data);
+    let argb = decode_argb(&mut reader, width, height)?;
+    Ok(argb.iter().map(|px| (px >> 8) as u8).collect())
+}
+
+/// The ARGB pixels of an image of `width` by `height` after the transforms its stream names.
+fn decode_argb(reader: &mut BitReader<'_>, width: usize, height: usize) -> Result<Vec<u32>, Error> {
     let mut transforms: Vec<Transform> = Vec::new();
     let mut seen = [false; 4];
     let mut xsize = width;
@@ -65,7 +81,7 @@ pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>)
         transforms.push(match kind {
             0 | 1 => {
                 let bits = reader.bits(3)? + 2;
-                let data = decode_entropy(&mut reader, subsample(xsize, bits), subsample(height, bits), true)?;
+                let data = decode_entropy(reader, subsample(xsize, bits), subsample(height, bits), true)?;
                 if kind == 0 {
                     Transform::Predictor { bits, data, width: xsize }
                 } else {
@@ -75,7 +91,7 @@ pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>)
             2 => Transform::SubtractGreen,
             _ => {
                 let colors = reader.bits(8)? as usize + 1;
-                let mut palette = decode_entropy(&mut reader, colors, 1, true)?;
+                let mut palette = decode_entropy(reader, colors, 1, true)?;
                 for i in 1..palette.len() {
                     palette[i] = add_argb(palette[i], palette[i - 1]);
                 }
@@ -98,7 +114,7 @@ pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>)
         });
     }
 
-    let mut argb = decode_entropy(&mut reader, xsize, height, false)?;
+    let mut argb = decode_entropy(reader, xsize, height, false)?;
     for transform in transforms.iter().rev() {
         argb = match transform {
             Transform::Predictor { bits, data, width } => {
@@ -127,12 +143,7 @@ pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>)
         };
     }
 
-    pixels.clear();
-    pixels.reserve(width * height * 4);
-    for px in argb.iter().take(width * height) {
-        pixels.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8, (px >> 24) as u8]);
-    }
-    Ok(())
+    Ok(argb)
 }
 
 /// `size` divided into blocks of `1 << bits`, rounded up.
