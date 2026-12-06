@@ -181,9 +181,9 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
     }
 }
 
-/// Encodes `image` as an 8-bit RGBA PNG with no compression, so the file is larger than the
-/// pixels. Gives [`Error::Damaged`] when a side is zero or `pixels` is not `width * height * 4`
-/// bytes.
+/// Encodes `image` as an 8-bit RGBA PNG: each row filtered, then deflated, so the file is usually
+/// much smaller than the pixels. Gives [`Error::Damaged`] when a side is zero or `pixels` is not
+/// `width * height * 4` bytes.
 ///
 /// ```
 /// use aurea_image::{encode_png, Image};

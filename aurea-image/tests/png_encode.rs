@@ -22,7 +22,7 @@ fn gradient(width: u32, height: u32) -> Image {
 }
 
 #[test]
-fn an_encoded_png_decodes_to_the_same_pixels_across_stored_blocks() {
+fn an_encoded_png_decodes_to_the_same_pixels() {
     for (width, height) in [(1, 1), (3, 2), (300, 300)] {
         let image = gradient(width, height);
         let file = encode_png(&image).unwrap_or_else(|error| panic!("encodes: {error:?}"));
