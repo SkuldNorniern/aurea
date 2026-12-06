@@ -391,9 +391,11 @@ fn outline_subpixel(data: &FaceData, glyph: u16, size: f32) -> SubpixelGlyph {
             coverage: Vec::new(),
         };
     }
-    let left = cov.left.div_euclid(3);
+    // room for the filter's reach on each side, so no edge loses its fringe
+    let reach = 2;
+    let left = (cov.left - reach).div_euclid(3);
     let shift = (cov.left - left * 3).unsigned_abs() as usize;
-    let dev_w = (shift + cov.width as usize).div_ceil(3);
+    let dev_w = (shift + cov.width as usize + reach.unsigned_abs() as usize).div_ceil(3);
     let (sub_w, dev_h) = (dev_w * 3, cov.height as usize);
     let mut acc = vec![0f32; sub_w * dev_h];
     for (y, row) in cov.coverage.chunks_exact(cov.width as usize).enumerate() {
@@ -456,6 +458,27 @@ mod tests {
         FontVariation {
             tag: *b"wght",
             value,
+        }
+    }
+
+    #[test]
+    fn the_lcd_filter_keeps_all_the_ink_at_any_offset() {
+        let data = FaceData::new(EMBEDDED.clone(), 0, &[]).expect("Tuffy");
+        let glyph = data.glyph_index('l');
+        // across sizes the stem's edges fall at every subpixel offset
+        for step in 0..300u16 {
+            let size = 12.0 + f32::from(step) / 100.0;
+            let ink = |c: &[u8]| c.iter().map(|&v| u32::from(v)).sum::<u32>();
+            let gray = outline_coverage(&data, glyph, size, 3.0);
+            let filtered = outline_subpixel(&data, glyph, size);
+            // the taps sum to one: only rounding, half a step per output, may differ
+            let slack = u32::try_from(filtered.coverage.len() / 2).unwrap_or(u32::MAX);
+            assert!(
+                ink(&filtered.coverage).abs_diff(ink(&gray.coverage)) <= slack,
+                "{size} px: {} of {}",
+                ink(&filtered.coverage),
+                ink(&gray.coverage)
+            );
         }
     }
 
