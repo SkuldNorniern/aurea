@@ -1,10 +1,5 @@
 //! A font file mapped from disk: touched pages only, and the system can drop them when short.
 
-#[cfg(any(
-    all(target_os = "linux", not(target_env = "musl")),
-    target_os = "android"
-))]
-use core::ffi::c_long;
 use core::ffi::{c_int, c_void};
 use std::fs::File;
 use std::os::fd::AsRawFd;
@@ -12,31 +7,27 @@ use std::path::Path;
 use std::ptr::{null_mut, without_provenance_mut};
 use std::slice::from_raw_parts;
 
-// The two C library calls this needs.
+// The two C library calls this needs. The offset is 64 bits: glibc and Android's libc give
+// `mmap64` for that on every target, where `mmap`'s `off_t` may be a 32 bit `long`; musl and the
+// other Unix systems have a 64 bit `off_t` in `mmap` itself.
 unsafe extern "C" {
+    #[cfg_attr(
+        any(
+            all(target_os = "linux", not(target_env = "musl")),
+            target_os = "android"
+        ),
+        link_name = "mmap64"
+    )]
     fn mmap(
         addr: *mut c_void,
         len: usize,
         prot: c_int,
         flags: c_int,
         fd: c_int,
-        offset: Offset,
+        offset: i64,
     ) -> *mut c_void;
     fn munmap(addr: *mut c_void, len: usize) -> c_int;
 }
-
-/// `off_t` as `mmap` takes it: a C `long` with glibc and Android's libc, 64 bits with musl and
-/// on the other Unix systems.
-#[cfg(any(
-    all(target_os = "linux", not(target_env = "musl")),
-    target_os = "android"
-))]
-type Offset = c_long;
-#[cfg(not(any(
-    all(target_os = "linux", not(target_env = "musl")),
-    target_os = "android"
-)))]
-type Offset = i64;
 
 const PROT_READ: c_int = 1;
 const MAP_PRIVATE: c_int = 2;
