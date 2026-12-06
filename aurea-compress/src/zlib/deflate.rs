@@ -105,6 +105,8 @@ struct Matcher {
     prev: Vec<u16>,
     /// Next position to put in the chains.
     inserted: usize,
+    /// The distance of the last copy made, zero before any.
+    last: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -124,6 +126,7 @@ impl Matcher {
             head: vec![0; 1 << HASH_BITS],
             prev: vec![0; WINDOW],
             inserted: 0,
+            last: 0,
         }
     }
 
@@ -131,6 +134,7 @@ impl Matcher {
         self.head.fill(0);
         self.prev.fill(0);
         self.inserted = 0;
+        self.last = 0;
     }
 
     /// Four bytes go in, so a chain holds few positions that can't make a match.
@@ -165,7 +169,36 @@ impl Matcher {
             return NONE;
         }
         let hash = Self::hash(data, at);
-        let best = self.walk(data, at, limit, self.head[hash] as usize, beat);
+        // a far last copy's distance first: text repeating a block keeps it, past near likenesses
+        // that fill the chain, and a whole copy there skips the chain
+        let mut seed = NONE;
+        if (MAX_MATCH + 1..=at.min(WINDOW)).contains(&self.last)
+            && word(data, at - self.last) == word(data, at)
+        {
+            let from = at - self.last;
+            let len = common(&data[from..from + limit], &data[at..at + limit]);
+            if len > beat {
+                seed = Match {
+                    len,
+                    distance: self.last,
+                };
+            }
+        }
+        // a run of a short pattern has the same copy much nearer, which the walk finds
+        let run = at >= HASHED && word(data, at) == word(data, at - HASHED);
+        let best = if seed.len >= limit && !run {
+            seed
+        } else {
+            // walked as if there were none, so a short seed doesn't shorten the walk
+            let walked = self.walk(data, at, limit, self.head[hash] as usize, beat);
+            // on a tie the nearer: cheaper to send, and a copy of itself chains less
+            let nearer = walked.len == seed.len && walked.distance < seed.distance;
+            if walked.len > seed.len || nearer {
+                walked
+            } else {
+                seed
+            }
+        };
         self.prev[at % WINDOW] = link(at, self.head[hash]);
         self.head[hash] = at as u32 + 1;
         self.inserted = at + 1;
@@ -253,6 +286,7 @@ impl Matcher {
                     }
                 }
                 tokens.copy(current);
+                self.last = current.distance;
                 at += current.len;
                 // A long copy of itself repeats every `distance` bytes: its last `distance`
                 // positions hold every phase of it, so only those go in the chains. Any other
@@ -740,6 +774,8 @@ fn canonical(lens: &[u8], codes: &mut [u16]) {
 mod tests {
     use super::{distance_code, length_code, lengths};
     use crate::zlib::{DISTANCE_BASE, LENGTH_BASE, deflate, inflate};
+    use alloc::format;
+    use alloc::string::String;
     use alloc::vec::Vec;
     use core::iter::repeat_n;
 
@@ -790,17 +826,31 @@ mod tests {
 
     #[test]
     fn copies_of_a_block_past_the_window_stay_cheap() {
-        // real text, so copies don't fall on the same offsets in each block
-        let block = include_bytes!("../zlib.rs");
-        // from the third copy on the first is out of the window: only the middle of the copy
-        // before can match
-        let two = round_trip(&block.repeat(2));
-        let six = round_trip(&block.repeat(6));
-        assert!(
-            (six - two) / 4 < block.len() / 50,
-            "each further copy costs {} bytes",
-            (six - two) / 4
-        );
+        // real text, so copies don't fall on the same offsets in each block, and alike lines,
+        // whose near likenesses fill the chains before the copy a block back
+        let alike: String = (0..600)
+            .map(|i| {
+                format!(
+                    "    let value_{} = compute(&items[{}], {});
+",
+                    i % 97,
+                    i % 13,
+                    i % 7
+                )
+            })
+            .collect();
+        for block in [&include_bytes!("../zlib.rs")[..], alike.as_bytes()] {
+            // from the third copy on the first is out of the window: only the copy before can
+            // match
+            let two = round_trip(&block.repeat(2));
+            let six = round_trip(&block.repeat(6));
+            assert!(
+                (six - two) / 4 < block.len() / 50,
+                "each further copy of {} bytes costs {} bytes",
+                block.len(),
+                (six - two) / 4
+            );
+        }
     }
 
     #[test]
