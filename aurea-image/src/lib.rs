@@ -88,6 +88,7 @@ impl Limits {
 /// assert_eq!(decode(b"hello", &Limits::default()), Err(Error::NotAnImage));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// Larger than the [`Limits`] allow, or its pixels could not be allocated. An animation over
     /// [`Limits::max_total_bytes`] also gives this.
@@ -107,9 +108,10 @@ pub enum Error {
 impl From<Compress> for Error {
     fn from(error: Compress) -> Self {
         match error {
-            Compress::Damaged => Self::Damaged,
             Compress::Unsupported => Self::Unsupported,
             Compress::TooLarge => Self::TooLarge,
+            // a kind added later reads as damaged input
+            _ => Self::Damaged,
         }
     }
 }

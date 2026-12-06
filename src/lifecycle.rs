@@ -12,6 +12,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 /// The `Application*` events come from the app as a whole and reach every window's listeners.
 /// The others are about one window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LifecycleEvent {
     /// Application entered background (iOS: `applicationDidEnterBackground`).
     ApplicationDidEnterBackground,

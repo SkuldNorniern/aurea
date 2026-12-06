@@ -15,6 +15,7 @@ use core::result::Result as StdResult;
 /// assert!(err.to_string().starts_with("attach_menu is not implemented on"));
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum AureaError {
     /// Failed to create a new window.
     WindowCreationFailed,

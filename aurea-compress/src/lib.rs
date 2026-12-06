@@ -11,6 +11,7 @@ pub mod zlib;
 
 /// Why a stream did not decompress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// Cut short or broken, bad checksum, or output not the given size.
     Damaged,

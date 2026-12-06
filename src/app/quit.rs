@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Why the app is asked to quit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum QuitReason {
     /// The person quit the app, as with Cmd+Q, the Quit item or the Dock.
     Person,

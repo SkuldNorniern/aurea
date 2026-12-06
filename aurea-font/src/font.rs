@@ -14,6 +14,7 @@ pub type Tag = [u8; 4];
 
 /// Why bytes give no face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     /// The bytes don't start like a font or collection.
     NotAFont,
