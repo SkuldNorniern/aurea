@@ -8,6 +8,7 @@ mod warm;
 #[cfg(feature = "std")]
 pub use warm::warm_text;
 
+use crate::drawing::sealed::Sealed;
 use crate::effect::Effect;
 use crate::renderer::DrawingContext;
 use crate::scene::command::DrawCommand;
@@ -585,6 +586,8 @@ impl<'list> RecordingContext<'list> {
         Ok(())
     }
 }
+
+impl Sealed for RecordingContext<'_> {}
 
 impl DrawingContext for RecordingContext<'_> {
     fn scale_factor(&self) -> f32 {

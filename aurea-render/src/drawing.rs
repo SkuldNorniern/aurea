@@ -36,7 +36,9 @@ use aurea_raster::paint::gradient::RadialGradient;
 /// assert_eq!(&pixels.rgba[..4], &[20, 20, 24, 255]);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
-pub trait DrawingContext {
+///
+/// Only Aurea's renderers make one, so a new draw call is never a break.
+pub trait DrawingContext: sealed::Sealed {
     /// Width of the drawing area, in logical pixels.
     fn width(&self) -> u32;
 
@@ -277,4 +279,10 @@ pub trait DrawingContext {
             && point.y >= rect.y
             && point.y <= rect.y + rect.height
     }
+}
+
+pub(crate) mod sealed {
+    /// Keeps [`DrawingContext`](super::DrawingContext) to Aurea's own contexts.
+    #[allow(unnameable_types, reason = "sealed: no app implements it")]
+    pub trait Sealed {}
 }
