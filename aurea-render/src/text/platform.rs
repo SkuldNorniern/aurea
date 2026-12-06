@@ -124,6 +124,8 @@ type RunMask = (GlyphMask, f32, f32);
 
 /// The text backend: faces, glyph bitmaps and metrics. [`get_platform_rasterizer`] gives the
 /// platform's one, and [`shape_text`](crate::text::shape_text) takes any.
+///
+/// An app may implement it for its own backend: a method added later comes with a default.
 pub trait PlatformTextRasterizer: Send + Sync {
     /// The face for `font`: its family in its weight and style when registered or installed, else
     /// the first installed fallback.

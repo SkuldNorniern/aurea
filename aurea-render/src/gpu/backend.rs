@@ -39,6 +39,8 @@ pub(super) fn full_frame_plan(plan: &mut FramePlan, width: u32, height: u32, slo
 
 /// The GPU calls a [`super::Gpu2dRenderer`] makes each frame. wgpu and ZenGPU implement it. Users
 /// build one of those renderers instead of calling these.
+///
+/// An app may implement it for its own backend: a method added later comes with a default.
 pub trait Gpu2dBackend {
     /// Recreates the surface or target for a new **physical** pixel size.
     fn resize(&mut self, physical_width: u32, physical_height: u32) -> AureaResult<()>;

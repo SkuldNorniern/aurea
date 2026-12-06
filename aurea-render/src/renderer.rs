@@ -34,6 +34,8 @@ use aurea_raster::raster::blend::BlendSpace;
 /// assert_eq!(renderer.frame_output().map(|frame| frame.width), Some(8));
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
+///
+/// An app may implement it for its own backend: a method added later comes with a default.
 pub trait Renderer {
     /// Attaches a surface and its initial size.
     fn init(&mut self, surface: Surface, info: SurfaceInfo) -> AureaResult<()>;
