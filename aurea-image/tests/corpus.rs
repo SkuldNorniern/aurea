@@ -44,6 +44,10 @@ const CASES: &[Case] = &[
     case!("png_palette_trns_adam7", "png", Png, 5, 4),
     case!("gif_transparent", "gif", Gif, 5, 4),
     case!("gif_interlaced", "gif", Gif, 5, 4),
+    case!("webp_lossless", "webp", WebP, 17, 13),
+    case!("webp_lossless_palette", "webp", WebP, 33, 21),
+    case!("webp_lossless_photo", "webp", WebP, 61, 37),
+    case!("webp_lossless_repeat", "webp", WebP, 48, 32),
     case!("jpeg_420", "jpg", Jpeg, 17, 13),
     case!("jpeg_444", "jpg", Jpeg, 17, 13),
     case!("jpeg_gray", "jpg", Jpeg, 17, 13),
@@ -63,7 +67,7 @@ fn decoded(case: &Case) -> Image {
 }
 
 #[test]
-fn every_png_and_gif_decodes_to_the_pixels_its_reference_holds() {
+fn every_lossless_file_decodes_to_the_pixels_its_reference_holds() {
     for case in CASES.iter().filter(|c| c.format != Format::Jpeg) {
         let image = decoded(case);
         assert_eq!((image.width, image.height), (case.width, case.height));

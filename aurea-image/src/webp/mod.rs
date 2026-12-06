@@ -3,6 +3,10 @@
 
 use crate::{Error, Limits};
 
+mod bits;
+mod huffman;
+mod lossless;
+
 /// How the first frame's pixels are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Coding<'a> {
@@ -113,12 +117,16 @@ fn lossy_header<'a>(data: &'a [u8], alpha: Option<&'a [u8]>) -> Result<Still<'a>
     })
 }
 
-/// Checks the still image against `limits` and returns its size. Pixel decoding is not in
-/// place yet, so a valid file gives `Unsupported` for now.
-pub(crate) fn decode(bytes: &[u8], limits: &Limits, _pixels: &mut alloc::vec::Vec<u8>) -> Result<(u32, u32), Error> {
+/// Decodes the still image into straight RGBA8 in `pixels`, returning its size. Lossy images
+/// give `Unsupported` until the VP8 decoder lands.
+pub(crate) fn decode(bytes: &[u8], limits: &Limits, pixels: &mut alloc::vec::Vec<u8>) -> Result<(u32, u32), Error> {
     let still = parse(bytes)?;
     limits.rgba_len(still.width, still.height)?;
-    Err(Error::Unsupported)
+    match still.coding {
+        Coding::Lossless(data) => lossless::decode(data, still.width, still.height, pixels)?,
+        Coding::Lossy(_) => return Err(Error::Unsupported),
+    }
+    Ok((still.width, still.height))
 }
 
 #[cfg(test)]
