@@ -242,6 +242,8 @@ SHGetPathFromIDListW
 ShowCursor
 ShowScrollBar
 ShowWindow
+ShutdownBlockReasonCreate
+ShutdownBlockReasonDestroy
 strcpy_s
 StretchBlt
 StretchDIBits
