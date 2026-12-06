@@ -1,5 +1,6 @@
-//! Fonts the parity tests read: the embedded Tuffy and its CFF copy, every font installed on the
-//! machine, and the files or folders listed in `AUREA_FONT_SAMPLES` (separated like `PATH`).
+//! Fonts the parity tests read: the embedded Tuffy, its CFF copy and Seren Sans, and the files or
+//! folders listed in `AUREA_FONT_SAMPLES` (separated like `PATH`). Installed fonts only when listed
+//! there, so the tests pass the same on every machine.
 
 use crate::Font;
 use std::env::{split_paths, var_os};
@@ -13,34 +14,11 @@ pub(crate) const TUFFY: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.t
 const TUFFY_CFF: &[u8] = include_bytes!("../../aurea-render/fonts/Tuffy.otf");
 pub(crate) const SANS: &[u8] = include_bytes!("../../aurea-render/fonts/SerenSans.ttf");
 
-/// Where systems keep installed fonts, for all users and for this one.
-fn font_folders() -> Vec<PathBuf> {
-    let home = |rest: &str| var_os("HOME").map(|h| Path::new(&h).join(rest));
-    let mut folders = Vec::new();
-    if let Some(windows) = var_os("WINDIR") {
-        folders.push(Path::new(&windows).join("Fonts"));
-    }
-    if let Some(local) = var_os("LOCALAPPDATA") {
-        folders.push(Path::new(&local).join("Microsoft/Windows/Fonts"));
-    }
-    folders.extend(
-        [
-            "/System/Library/Fonts",
-            "/Library/Fonts",
-            "/usr/share/fonts",
-            "/usr/local/share/fonts",
-        ]
-        .map(PathBuf::from),
-    );
-    folders.extend(
-        ["Library/Fonts", ".local/share/fonts", ".fonts"]
-            .into_iter()
-            .filter_map(home),
-    );
-    if let Some(extra) = var_os("AUREA_FONT_SAMPLES") {
-        folders.extend(split_paths(&extra));
-    }
-    folders
+/// The files or folders `AUREA_FONT_SAMPLES` lists, such as `/usr/share/fonts`.
+fn sample_folders() -> Vec<PathBuf> {
+    var_os("AUREA_FONT_SAMPLES")
+        .map(|extra| split_paths(&extra).collect())
+        .unwrap_or_default()
 }
 
 fn is_font(path: &Path) -> bool {
@@ -65,7 +43,7 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) {
 /// Each sample's name and bytes, the embedded fonts first.
 pub(crate) fn all() -> Vec<(String, Vec<u8>)> {
     let mut paths = Vec::new();
-    for folder in font_folders() {
+    for folder in sample_folders() {
         collect(&folder, &mut paths);
     }
     paths.sort();
