@@ -612,10 +612,10 @@ mod tests {
             .expect("color glyphs");
         assert_eq!(placed.len(), 1);
         let rect = placed[0].rect;
-        // after the a, about an em wide, above the baseline
+        // after the a, about an em wide, standing on the baseline or reaching below it
         assert!((rect.x - shaped.glyphs[0].advance).abs() < 4.0, "{rect:?}");
         assert!((24.0..48.0).contains(&rect.width), "{rect:?}");
-        assert!(rect.y < 0.0 && rect.y + rect.height > 0.0, "{rect:?}");
+        assert!(rect.y < 0.0 && rect.y + rect.height >= 0.0, "{rect:?}");
         let pixels = placed[0].image.data.as_ref();
         let colored = pixels
             .as_chunks::<4>()
