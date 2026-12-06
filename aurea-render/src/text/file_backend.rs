@@ -230,6 +230,21 @@ impl FontFileRasterizer {
             .find(|&face| self.has_glyph(face, ch) && self.has_color(face))
     }
 
+    /// `primary` when it has `ch`, else a registered font that does, else the first fallback that
+    /// does, else `primary`.
+    fn face_with_glyph(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        if self.has_glyph(primary, ch) {
+            return primary;
+        }
+        if let Some(face) = fonts::covering(font, ch)
+            && let Some(id) =
+                self.load(FaceSource::Registered(face.id), &face.info.variations(font))
+        {
+            return id;
+        }
+        self.fallback_covering(ch).unwrap_or(primary)
+    }
+
     /// Whether `face` keeps glyphs as color pictures.
     fn has_color(&self, face: FaceId) -> bool {
         self.get(face).is_ok_and(|data| {
@@ -311,22 +326,19 @@ impl PlatformTextRasterizer for FontFileRasterizer {
             return primary;
         }
         // an emoji comes in color where a font has it so, before the primary's outline of it
-        if presentation(ch)
-            && !self.has_color(primary)
+        if presentation(ch) {
+            return self.face_for_emoji(font, primary, ch);
+        }
+        self.face_with_glyph(font, primary, ch)
+    }
+
+    fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        if !self.has_color(primary)
             && let Some(face) = self.color_fallback(ch)
         {
             return face;
         }
-        if self.has_glyph(primary, ch) {
-            return primary;
-        }
-        if let Some(face) = fonts::covering(font, ch)
-            && let Some(id) =
-                self.load(FaceSource::Registered(face.id), &face.info.variations(font))
-        {
-            return id;
-        }
-        self.fallback_covering(ch).unwrap_or(primary)
+        self.face_with_glyph(font, primary, ch)
     }
 
     fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {

@@ -135,6 +135,12 @@ pub trait PlatformTextRasterizer: Send + Sync {
     /// that does, else the first fallback that does, else `primary`.
     fn face_for_char(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId;
 
+    /// The face that draws `ch` as an emoji picture, as a U+FE0F after it asks: a color font's
+    /// when there is one. By default [`Self::face_for_char`].
+    fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        self.face_for_char(font, primary, ch)
+    }
+
     /// The face's font file, for shaping and outlines.
     fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>>;
 
@@ -623,6 +629,22 @@ mod tests {
             .iter()
             .any(|[r, _, b, a]| *a > 200 && r.abs_diff(*b) > 60);
         assert!(colored, "no colored pixel");
+    }
+
+    #[test]
+    fn a_variation_selector_asks_for_the_color_emoji() {
+        let renderer = TextRenderer::new();
+        let font = Font::new("", 32.0);
+        let face = |text| renderer.shape(text, (&font).into()).expect("shaped").glyphs[0].face;
+        if !renderer.rasterizer.draws_in_color(face("😀")) {
+            eprintln!("no color emoji font here; skipped");
+            return;
+        }
+        assert!(renderer.rasterizer.draws_in_color(face("❤\u{FE0F}")));
+        let placed = renderer
+            .color_glyphs_directed("❤\u{FE0F}", (&font).into(), None)
+            .expect("color glyphs");
+        assert_eq!(placed.len(), 1, "one picture");
     }
 
     #[test]

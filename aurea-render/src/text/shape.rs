@@ -180,13 +180,18 @@ fn face_pieces(
     raster: &dyn PlatformTextRasterizer,
 ) -> Vec<(Range<usize>, FaceId)> {
     let mut pieces: Vec<(Range<usize>, FaceId)> = Vec::new();
-    for (i, ch) in text[range.clone()].char_indices() {
+    let mut chars = text[range.clone()].char_indices().peekable();
+    while let Some((i, ch)) = chars.next() {
         let at = range.start + i;
         let end = at + ch.len_utf8();
         let face = match pieces.last() {
             Some((_, face)) if joins_previous(ch) => *face,
             // a space after an emoji is the text's, not the emoji font's much wider one
             Some((_, face)) if ch.is_whitespace() && !raster.draws_in_color(*face) => *face,
+            // U+FE0F asks for the picture, as in ❤️
+            _ if chars.peek().is_some_and(|&(_, next)| next == '\u{FE0F}') => {
+                raster.face_for_emoji(font, primary, ch)
+            }
             _ => raster.face_for_char(font, primary, ch),
         };
         match pieces.last_mut() {
