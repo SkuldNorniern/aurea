@@ -353,8 +353,11 @@ pub enum DrawRef {
 /// order. The backend draws them apart and blends the result onto what is under it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlendRun {
+    /// The first draw of the run, in `RenderBatches::order`.
     pub start: u32,
+    /// One past its last draw.
     pub end: u32,
+    /// How the run's result blends onto what is under it.
     pub mode: BlendMode,
     /// The item's bounds in physical pixels, the most it can change.
     pub bounds: Rect,
