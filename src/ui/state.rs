@@ -195,6 +195,8 @@ pub(crate) struct ScrollDrag<Id> {
 pub(crate) struct ScrollFling<Id> {
     pub owner: Key<Id>,
     pub fling: Fling,
+    /// Its area moved it this frame. One not drawn stops, so it doesn't jump when drawn again.
+    pub seen: bool,
 }
 
 /// How long after a click a second one still makes a double click. The platform's own time is
@@ -1475,6 +1477,12 @@ impl<Id: WidgetId> UiState<Id> {
                 self.edit_for = Some(key);
             }
         }
+        if self.scroll_fling.is_some_and(|f| !f.seen) {
+            self.scroll_fling = None;
+        }
+        if let Some(f) = &mut self.scroll_fling {
+            f.seen = false;
+        }
         if let Some(drag) = self.scroll_drag
             && (!drag.seen || !self.pointer_down)
         {
@@ -1485,6 +1493,7 @@ impl<Id: WidgetId> UiState<Id> {
                 .map(|fling| ScrollFling {
                     owner: drag.owner,
                     fling,
+                    seen: false,
                 });
             self.scroll_drag = None;
         }

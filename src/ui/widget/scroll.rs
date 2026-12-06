@@ -364,6 +364,7 @@ fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, room: f32, offset: &mu
     let Some(mut thrown) = ui.state.scroll_fling.filter(|f| f.owner == key) else {
         return false;
     };
+    thrown.seen = true;
     let (travel, going) = thrown.fling.step(Instant::now(), FLING_DECAY);
     let next = (*offset + travel).clamp(0.0, room);
     let blocked = next != *offset + travel;
@@ -1017,6 +1018,25 @@ mod tests {
         sleep(Duration::from_millis(20));
         touch.frame();
         assert_eq!(touch.offset, caught);
+    }
+
+    #[test]
+    fn a_flick_stops_when_its_area_is_not_drawn() {
+        use std::thread::sleep;
+        let mut touch = Touch::new();
+        touch.rig.state.set_reduced_motion(false);
+        touch.button(150.0, 60.0, true);
+        for y in [40.0, 20.0] {
+            sleep(Duration::from_millis(10));
+            touch.drag(150.0, y);
+        }
+        touch.button(150.0, 20.0, false);
+        assert!(touch.rig.state.scroll_fling.is_some(), "thrown");
+        touch.rig.frame(|_| {});
+        let hidden = touch.offset;
+        sleep(Duration::from_millis(50));
+        touch.frame();
+        assert_eq!(touch.offset, hidden);
     }
 
     #[test]
