@@ -12,8 +12,11 @@ use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
 /// ```
 /// use aurea_raster::geometry::corners::Corners;
 ///
-/// let round = Corners::new(12.0, 12.0, 0.0, 0.0);
-/// let smooth = Corners::all(12.0).smooth(0.6);
+/// // round on top, square below
+/// let tab = Corners::new(12.0, 12.0, 0.0, 0.0);
+/// assert_eq!((tab.top_left, tab.bottom_left), (12.0, 0.0));
+/// // smoothing stays within 0 to 1
+/// assert_eq!(Corners::all(12.0).smooth(3.0).smoothing, 1.0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Corners {
@@ -173,6 +176,7 @@ impl Path {
     /// path.push_rounded(Rect::new(0.0, 0.0, 40.0, 20.0), Corners::all(4.0));
     /// path.push_rounded(Rect::new(50.0, 0.0, 10.0, 10.0), Corners::all(0.0));
     /// let closes = path.commands.iter().filter(|c| **c == PathCommand::Close).count();
+    /// assert_eq!(closes, 2, "one contour each");
     /// ```
     pub fn push_rounded(&mut self, rect: Rect, corners: Corners) {
         let limit = rect.width.min(rect.height).max(0.0) / 2.0;
@@ -222,6 +226,8 @@ impl Path {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let rim = Path::rounded_ring(Rect::new(0.0, 0.0, 40.0, 20.0), Corners::all(4.0), 2.0);
+    /// // the outline and the inner edge, so the middle stays empty
+    /// assert_eq!(rim.fill_rule, FillRule::EvenOdd);
     /// ```
     pub fn rounded_ring(rect: Rect, corners: Corners, width: f32) -> Self {
         let mut path = Self::rounded(rect, corners);

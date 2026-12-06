@@ -62,6 +62,7 @@ impl Edge {
     /// use aurea_raster::raster::path::Edge;
     ///
     /// let edge = Edge::new(Point::new(0.0, 0.0), Point::new(10.0, 10.0)).unwrap();
+    /// assert_eq!(edge.x_at_y(4.0), 4.0);
     /// ```
     pub fn x_at_y(&self, y: f32) -> f32 {
         if y < self.y_min {
@@ -90,6 +91,7 @@ impl Edge {
 /// let mut edges: Vec<Edge> = Vec::new();
 /// tessellate_path_into(&path, &mut edges);
 /// // the flat top edge is dropped
+/// assert_eq!(edges.len(), 2);
 /// ```
 pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
     edges.clear();

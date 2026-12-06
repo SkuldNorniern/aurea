@@ -53,9 +53,12 @@ impl Pixels {
     /// The shared byte buffer, for caches keyed by the buffer's identity.
     ///
     /// ```
+    /// use std::sync::Arc;
     /// use aurea_raster::image::Image;
     ///
     /// let image = Image::new(1, 1, vec![1, 2, 3, 4]);
+    /// let copy = image.clone();
+    /// assert!(Arc::ptr_eq(image.data.shared_bytes(), copy.data.shared_bytes()));
     /// ```
     pub fn shared_bytes(&self) -> &Arc<[u8]> {
         &self.bytes
@@ -173,6 +176,7 @@ impl Image {
     /// use aurea_raster::image::Image;
     ///
     /// let image = Image::new(1, 1, vec![10, 20, 30, 255]).with_opaque(true);
+    /// assert!(image.is_opaque());
     /// ```
     #[must_use]
     pub fn with_opaque(self, opaque: bool) -> Self {
@@ -222,7 +226,9 @@ impl GlyphMask {
     /// use aurea_raster::image::GlyphMask;
     ///
     /// let coverage: Arc<[u8]> = vec![255; 3].into();
-    /// let mask = GlyphMask::new(1, 1, coverage);
+    /// let mask = GlyphMask::new(1, 1, coverage.clone());
+    /// // each mask its own, for caches
+    /// assert_ne!(mask.id(), GlyphMask::new(1, 1, coverage).id());
     /// ```
     pub fn new(width: u32, height: u32, coverage: Arc<[u8]>) -> Self {
         Self {

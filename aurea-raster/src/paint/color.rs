@@ -49,6 +49,7 @@ impl Color {
     /// ```
     /// use aurea_raster::paint::color::Color;
     ///
+    /// assert_eq!(Color::rgba(255, 0, 0, 0).to_f32(), (1.0, 0.0, 0.0, 0.0));
     /// ```
     pub fn to_f32(self) -> (f32, f32, f32, f32) {
         (
@@ -69,7 +70,9 @@ impl Color {
     /// ```
     /// use aurea_raster::paint::color::Color;
     ///
-    /// let faded = Color::rgb(1, 2, 3).fade(0.2);
+    /// let color = Color::rgb(1, 2, 3);
+    /// assert_eq!(color.fade(0.0).a, 0);
+    /// assert_eq!(color.fade(2.0), color, "kept to 1");
     /// ```
     pub fn fade(self, factor: f32) -> Self {
         Self {

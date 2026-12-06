@@ -99,6 +99,7 @@ impl Dash {
     /// use aurea_raster::paint::Dash;
     ///
     /// let dash = Dash::new(&[4.0, 2.0], 1.0).unwrap().scaled(2.0);
+    /// assert_eq!(dash.lengths(), [8.0, 4.0]);
     /// ```
     pub fn scaled(mut self, factor: f32) -> Self {
         for length in &mut self.lengths {
@@ -114,12 +115,6 @@ impl Dash {
     /// Along an edge going right or down the dashes then fall on a fixed grid of `x + y`, so
     /// separate subpaths that share it stay in phase (marching ants on a selection outline).
     /// Edges going left or up won't line up.
-    ///
-    /// ```
-    /// use aurea_raster::paint::Dash;
-    ///
-    /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap().anchored();
-    /// ```
     pub fn anchored(mut self) -> Self {
         self.anchored = true;
         self
@@ -129,12 +124,6 @@ impl Dash {
     /// axis (x for a mostly level edge, y for a mostly upright one). Dashes then sit at fixed
     /// screen places whichever way an edge runs, for any pattern, so a selection outline's dashes
     /// line up on all four sides and march together when `offset` moves.
-    ///
-    /// ```
-    /// use aurea_raster::paint::Dash;
-    ///
-    /// let dash = Dash::new(&[4.0, 2.0], 0.0).unwrap().along_edges();
-    /// ```
     pub fn along_edges(mut self) -> Self {
         self.along_edges = true;
         self
@@ -154,6 +143,8 @@ impl Dash {
 ///     .stroke_width(3.0)
 ///     .line_cap(LineCap::Round)
 ///     .dash(&[6.0, 2.0], 0.0);
+/// assert_eq!((paint.style, paint.stroke_width), (PaintStyle::Stroke, 3.0));
+/// assert!(paint.dash.is_some());
 /// ```
 #[derive(Debug, Clone)]
 pub struct Paint {
@@ -194,12 +185,6 @@ impl Paint {
     }
 
     /// Sets the corner style.
-    ///
-    /// ```
-    /// use aurea_raster::paint::{LineJoin, Paint, PaintStyle};
-    ///
-    /// let paint = Paint::new().style(PaintStyle::Stroke).line_join(LineJoin::Round);
-    /// ```
     pub fn line_join(mut self, join: LineJoin) -> Self {
         self.line_join = join;
         self

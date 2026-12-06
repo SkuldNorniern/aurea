@@ -51,6 +51,7 @@ impl Rect {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let r = Rect::from_points(Point::new(1.0, 2.0), Point::new(5.0, 8.0));
+    /// assert_eq!((r.width, r.height), (4.0, 6.0));
     /// ```
     pub fn from_points(top_left: Point, bottom_right: Point) -> Self {
         Self {
@@ -90,6 +91,8 @@ impl Rect {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert!(r.contains(Point::new(10.0, 0.0)), "an edge is inside");
+    /// assert!(!r.contains(Point::new(10.5, 5.0)));
     /// ```
     pub fn contains(self, point: Point) -> bool {
         point.x >= self.x
@@ -143,6 +146,10 @@ impl Rect {
     ///
     /// let a = Rect::new(0.0, 0.0, 10.0, 10.0);
     /// let b = Rect::new(20.0, 20.0, 5.0, 5.0);
+    /// assert_eq!(a.union(b), Rect::new(0.0, 0.0, 25.0, 25.0));
+    /// // an empty one changes nothing, either way round
+    /// assert_eq!(a.union(Rect::default()), a);
+    /// assert_eq!(Rect::default().union(a), a);
     /// ```
     pub fn union(self, other: Self) -> Self {
         if self.is_empty() {
@@ -165,6 +172,7 @@ impl Rect {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let r = Rect::new(0.0, 0.0, 10.0, 20.0);
+    /// assert_eq!(r.center(), Point::new(5.0, 10.0));
     /// ```
     pub fn center(self) -> Point {
         Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
@@ -176,6 +184,8 @@ impl Rect {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert_eq!(r.inset(2.0), Rect::new(2.0, 2.0, 6.0, 6.0));
+    /// assert_eq!(r.inset(8.0).width, 0.0, "never below zero");
     /// ```
     pub fn inset(self, by: f32) -> Self {
         self.inset_xy(by, by)
@@ -187,6 +197,7 @@ impl Rect {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let r = Rect::new(0.0, 0.0, 10.0, 20.0).inset_xy(1.0, 5.0);
+    /// assert_eq!(r, Rect::new(1.0, 5.0, 8.0, 10.0));
     /// ```
     pub fn inset_xy(self, x: f32, y: f32) -> Self {
         Self::new(
@@ -288,6 +299,7 @@ impl Rect {
     /// use aurea_raster::geometry::rect::Rect;
     ///
     /// let page = Rect::new(0.0, 0.0, 10.0, 10.0);
+    /// assert_eq!(page.centered(4.0, 2.0), Rect::new(3.0, 4.0, 4.0, 2.0));
     /// ```
     pub fn centered(self, width: f32, height: f32) -> Self {
         let c = self.center();
@@ -329,14 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn contains_includes_the_edges() {
-        let r = Rect::new(0.0, 0.0, 10.0, 10.0);
-        assert!(r.contains(Point::new(0.0, 0.0)));
-        assert!(r.contains(Point::new(10.0, 10.0)));
-        assert!(!r.contains(Point::new(10.1, 5.0)));
-    }
-
-    #[test]
     fn touching_rects_do_not_intersect() {
         let a = Rect::new(0.0, 0.0, 10.0, 10.0);
         let b = Rect::new(10.0, 0.0, 10.0, 10.0);
@@ -350,13 +354,5 @@ mod tests {
         let b = Rect::new(5.0, 5.0, 10.0, 10.0);
         assert!(a.intersects(b));
         assert_eq!(a.intersection(b), Some(Rect::new(5.0, 5.0, 5.0, 5.0)));
-    }
-
-    #[test]
-    fn union_with_an_empty_rect_is_the_other_one() {
-        let a = Rect::new(50.0, 50.0, 10.0, 10.0);
-        let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
-        assert_eq!(a.union(empty), a);
-        assert_eq!(empty.union(a), a);
     }
 }

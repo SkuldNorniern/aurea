@@ -49,6 +49,7 @@ pub fn put(buf: &mut Band<'_>, w: u32, clip: ClipBox, x: i32, y: i32, color: u32
 /// use aurea_raster::paint::color::Color;
 /// use aurea_raster::raster::pixel::color_to_u32;
 ///
+/// assert_eq!(color_to_u32(Color::rgba(0x11, 0x22, 0x33, 0x44)), 0x4411_2233);
 /// ```
 pub fn color_to_u32(c: Color) -> u32 {
     (u32::from(c.a) << 24) | (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b)
@@ -104,6 +105,9 @@ pub fn scale_u8(v: u8, factor: f32) -> u8 {
 /// use aurea_raster::paint::color::Color;
 /// use aurea_raster::raster::pixel::fade_color;
 ///
+/// let c = Color::rgb(10, 20, 30);
+/// assert_eq!(fade_color(c, 0.0).a, 0);
+/// assert_eq!(fade_color(c, 1.0), c);
 /// ```
 pub fn fade_color(c: Color, alpha: f32) -> Color {
     if alpha >= 1.0 {
@@ -123,6 +127,7 @@ pub fn fade_color(c: Color, alpha: f32) -> Color {
 /// use aurea_raster::raster::pixel::fade_paint;
 ///
 /// let paint = Paint::new().color(Color::rgba(0, 0, 0, 200));
+/// assert_eq!(fade_paint(&paint, 0.0).color.a, 0);
 /// ```
 pub fn fade_paint(paint: &Paint, alpha: f32) -> Paint {
     if alpha >= 1.0 {

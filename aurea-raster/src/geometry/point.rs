@@ -1,12 +1,6 @@
 use crate::math::hypot;
 
 /// A position in the caller's space, usually pixels.
-///
-/// ```
-/// use aurea_raster::geometry::point::Point;
-///
-/// let a = Point::new(0.0, 0.0);
-/// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point {
     /// Horizontal position.

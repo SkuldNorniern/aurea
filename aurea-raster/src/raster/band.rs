@@ -55,6 +55,7 @@ impl<'a> Band<'a> {
     ///
     /// let mut buf = [0u32; 4];
     /// let band = Band::whole(&mut buf).in_space(BlendSpace::Linear);
+    /// assert_eq!(band.space(), BlendSpace::Linear);
     /// ```
     pub fn in_space(self, space: BlendSpace) -> Self {
         Self { space, ..self }
