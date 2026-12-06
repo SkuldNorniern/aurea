@@ -8,16 +8,16 @@ mod platform;
 #[cfg(feature = "accessibility")]
 mod tree;
 
+#[cfg(feature = "accessibility")]
+mod native;
 #[cfg(not(feature = "accessibility"))]
 mod off;
+mod types;
 
-#[cfg(feature = "accessibility")]
-pub use accesskit::{Action, ActionData, Live, Node, Role, Toggled};
 #[cfg(feature = "accessibility")]
 pub(crate) use tree::{Bridge, Generation};
+pub use types::{Action, ActionData, Live, Node, Role, Toggled};
 
-#[cfg(not(feature = "accessibility"))]
-pub use off::{Action, ActionData, Live, Node, Role, Toggled};
 #[cfg(not(feature = "accessibility"))]
 pub(crate) use off::{Bridge, Generation};
 

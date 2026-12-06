@@ -12,12 +12,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "android"))]
 use accesskit::Affine;
 use accesskit::{
-    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, Rect as Bounds,
-    TreeId, TreeInfo, TreeUpdate,
+    ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, NodeId, TreeId, TreeInfo,
+    TreeUpdate,
 };
 
-use super::platform;
 use super::{AccessibilityTree, AccessibleAction, AccessibleNode, Action, ActionData, Node, Role};
+use super::{native, platform};
 #[cfg(target_os = "android")]
 use crate::android::{safe_area, scale};
 use crate::ffi::ng_platform_window_is_focused;
@@ -271,6 +271,9 @@ impl<Id: WidgetId> Bridge<Id> {
             .unwrap_or_default();
         let mut actions = Vec::new();
         for request in requests {
+            let Some(action) = native::action(request.action) else {
+                continue;
+            };
             if request.target_tree != TreeId::ROOT {
                 continue;
             }
@@ -279,13 +282,13 @@ impl<Id: WidgetId> Bridge<Id> {
                 .iter()
                 .find(|(_, entry)| entry.id == request.target_node && !entry.node.is_disabled());
             if let Some((key, entry)) = found
-                && entry.node.supports_action(request.action)
+                && entry.node.supports_action(action)
             {
                 actions.push((
                     *key,
                     AccessibleAction {
-                        action: request.action,
-                        data: request.data,
+                        action,
+                        data: request.data.and_then(native::action_data),
                     },
                 ));
             } else if let Some((target, entry)) = self
@@ -293,9 +296,9 @@ impl<Id: WidgetId> Bridge<Id> {
                 .iter()
                 .find(|(_, entry)| entry.id == request.target_node)
                 && !entry.node.is_disabled()
-                && entry.node.supports_action(request.action)
+                && entry.node.supports_action(action)
             {
-                self.menu_requests.push((target.clone(), request.action));
+                self.menu_requests.push((target.clone(), action));
             }
         }
         for entry in self.entries.values_mut() {
@@ -342,7 +345,7 @@ impl<Id: WidgetId> Bridge<Id> {
             keys.push(key);
         }
         entry.seen = true;
-        entry.node.set_bounds(bounds(rect));
+        entry.node.set_bounds(rect);
         if enabled {
             entry.node.clear_disabled();
             if focusable {
@@ -407,7 +410,7 @@ impl<Id: WidgetId> Bridge<Id> {
             self.menu_order.push(target);
         }
         entry.seen = true;
-        entry.node.set_bounds(bounds(rect));
+        entry.node.set_bounds(rect);
         menu_text(&mut entry.node, label, detail);
         if checked {
             entry.node.set_role(Role::MenuItemCheckBox);
@@ -482,11 +485,10 @@ impl<Id: WidgetId> Bridge<Id> {
             )
     }
 
-    /// The window, named, with every shown node as its child.
+    /// The window, named. Every shown node is its child.
     fn root(&self) -> Node {
         let mut root = Node::new(Role::Window);
         root.set_label(self.name.as_str());
-        root.set_children(self.shown().map(|entry| entry.id).collect::<Vec<_>>());
         root
     }
 
@@ -496,7 +498,8 @@ impl<Id: WidgetId> Bridge<Id> {
             not(any(target_os = "windows", target_os = "macos", target_os = "android")),
             allow(unused_mut)
         )]
-        let mut root = self.root();
+        let mut root = native::node(&self.root());
+        root.set_children(self.shown().map(|entry| entry.id).collect::<Vec<_>>());
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if let Some(Live {
             surface: Surface::Canvas(canvas),
@@ -509,7 +512,10 @@ impl<Id: WidgetId> Bridge<Id> {
         root.set_transform(screen_transform(scale(), safe_area()));
         TreeUpdate {
             nodes: iter::once((ROOT, root))
-                .chain(self.shown().map(|entry| (entry.id, entry.node.clone())))
+                .chain(
+                    self.shown()
+                        .map(|entry| (entry.id, native::node(&entry.node))),
+                )
                 .collect(),
             tree: Some(TreeInfo::new(ROOT)),
             tree_id: TreeId::ROOT,
@@ -519,10 +525,11 @@ impl<Id: WidgetId> Bridge<Id> {
 
     pub(crate) fn snapshot(&self) -> AccessibilityTree {
         let root = self.root();
-        let nodes = iter::once(plain(ROOT, &root, self.focus))
+        let children = self.shown().map(|entry| entry.id.0).collect();
+        let nodes = iter::once(plain(ROOT, &root, self.focus, children))
             .chain(
                 self.shown()
-                    .map(|entry| plain(entry.id, &entry.node, self.focus)),
+                    .map(|entry| plain(entry.id, &entry.node, self.focus, Vec::new())),
             )
             .collect();
         AccessibilityTree { nodes }
@@ -530,27 +537,19 @@ impl<Id: WidgetId> Bridge<Id> {
 }
 
 /// A node as the snapshot holds it.
-#[allow(clippy::cast_possible_truncation)]
-fn plain(id: NodeId, node: &Node, focus: NodeId) -> AccessibleNode {
+fn plain(id: NodeId, node: &Node, focus: NodeId, children: Vec<u64>) -> AccessibleNode {
     AccessibleNode {
         id: id.0,
         role: node.role(),
         name: node.label().unwrap_or_default().to_owned(),
         description: node.description().unwrap_or_default().to_owned(),
         value: node.value().map(str::to_owned),
-        bounds: node.bounds().map(|b| {
-            Rect::new(
-                b.x0 as f32,
-                b.y0 as f32,
-                (b.x1 - b.x0) as f32,
-                (b.y1 - b.y0) as f32,
-            )
-        }),
+        bounds: node.bounds(),
         toggled: node.toggled(),
         selected: node.is_selected() == Some(true),
         disabled: node.is_disabled(),
         focused: id == focus,
-        children: node.children().iter().map(|child| child.0).collect(),
+        children,
     }
 }
 
@@ -1046,15 +1045,6 @@ impl<Id: WidgetId> Ui<'_, Id> {
             bridge.describe(Key::new(id, part), role, label, value);
         }
     }
-}
-
-fn bounds(rect: Rect) -> Bounds {
-    Bounds::new(
-        f64::from(rect.x),
-        f64::from(rect.y),
-        f64::from(rect.right()),
-        f64::from(rect.bottom()),
-    )
 }
 
 /// The UI's logical space, from the safe area's top left, as the view's device pixels; Android
