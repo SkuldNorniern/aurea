@@ -23,11 +23,11 @@ impl<'a> Sbix<'a> {
         let count = self.data.u32(4)?;
         let mut best: Option<(Data<'a>, u16)> = None;
         for i in 0..usize::try_from(count).ok()? {
-            let Some(strike) = self
-                .data
-                .offset32(8 + i * 4)
-                .and_then(|at| self.data.from(at))
-            else {
+            // a count past the table's end stops there
+            let Some(at) = self.data.offset32(8 + i * 4) else {
+                break;
+            };
+            let Some(strike) = self.data.from(at) else {
                 continue;
             };
             let Some(size) = strike.u16(0) else { continue };

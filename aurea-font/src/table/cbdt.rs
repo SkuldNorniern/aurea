@@ -64,7 +64,7 @@ fn subtable<'a>(locations: Data<'a>, record: Data<'a>, glyph: u16) -> Option<(Da
     let array = locations.from(record.offset32(0)?)?;
     let tables = usize::try_from(record.u32(8)?).ok()?;
     let entry = (0..tables)
-        .filter_map(|i| array.slice(i * SUBTABLE_RECORD, SUBTABLE_RECORD))
+        .map_while(|i| array.slice(i * SUBTABLE_RECORD, SUBTABLE_RECORD))
         .find(|e| {
             e.u16(0)
                 .zip(e.u16(2))
@@ -89,12 +89,11 @@ fn location<'a>(sub: Data<'a>, glyph: u16, first: u16) -> Option<(usize, usize, 
             None,
         ),
         2 => {
-            let len = sub.offset32(8)?;
-            (nth * len, (nth + 1) * len, sub.slice(12, BIG_METRICS))
+            let (start, end) = nth_of(nth, sub.offset32(8)?)?;
+            (start, end, sub.slice(12, BIG_METRICS))
         }
         4 => {
-            let pairs = usize::try_from(sub.u32(8)?).ok()?;
-            let at = (0..pairs).find(|&i| sub.u16(12 + i * 4) == Some(glyph))?;
+            let at = listed(sub, 12, 4, sub.u32(8)?, glyph)?;
             (
                 sub.u16_usize(14 + at * 4)?,
                 sub.u16_usize(18 + at * 4)?,
@@ -102,13 +101,24 @@ fn location<'a>(sub: Data<'a>, glyph: u16, first: u16) -> Option<(usize, usize, 
             )
         }
         5 => {
-            let len = sub.offset32(8)?;
-            let ids = usize::try_from(sub.u32(20)?).ok()?;
-            let at = (0..ids).find(|&i| sub.u16(24 + i * 2) == Some(glyph))?;
-            (at * len, (at + 1) * len, sub.slice(12, BIG_METRICS))
+            let at = listed(sub, 24, 2, sub.u32(20)?, glyph)?;
+            let (start, end) = nth_of(at, sub.offset32(8)?)?;
+            (start, end, sub.slice(12, BIG_METRICS))
         }
         _ => return None,
     })
+}
+
+/// Where the `nth` of pictures all `len` long starts and ends.
+fn nth_of(nth: usize, len: usize) -> Option<(usize, usize)> {
+    Some((nth.checked_mul(len)?, (nth + 1).checked_mul(len)?))
+}
+
+/// Which of `count` glyph ids, `step` apart from `at`, is `glyph`. A count past the end stops there.
+fn listed(sub: Data<'_>, at: usize, step: usize, count: u32, glyph: u16) -> Option<usize> {
+    (0..usize::try_from(count).ok()?)
+        .map_while(|i| sub.u16(at + i * step))
+        .position(|id| id == glyph)
 }
 
 /// The PNG in a glyph's `data` of image `format`, placed by its own metrics or `metrics`.
