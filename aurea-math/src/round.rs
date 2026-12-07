@@ -3,6 +3,7 @@
 //! target. The `f32` functions are at the crate root; the `f64` ones are in [`double`].
 
 use super::narrow;
+use crate::rem::rem32;
 
 const SIGN32: u32 = 0x8000_0000;
 const SIGN64: u64 = 0x8000_0000_0000_0000;
@@ -94,7 +95,7 @@ pub fn mul_add(a: f32, b: f32, c: f32) -> f32 {
 #[inline]
 pub fn div_euclid(x: f32, rhs: f32) -> f32 {
     let q = trunc(x / rhs);
-    if x % rhs < 0.0 {
+    if rem32(x, rhs) < 0.0 {
         return if rhs > 0.0 { q - 1.0 } else { q + 1.0 };
     }
     q
@@ -108,7 +109,7 @@ pub fn div_euclid(x: f32, rhs: f32) -> f32 {
 /// ```
 #[inline]
 pub fn rem_euclid(x: f32, rhs: f32) -> f32 {
-    let r = x % rhs;
+    let r = rem32(x, rhs);
     if r < 0.0 { r + abs(rhs) } else { r }
 }
 
@@ -264,6 +265,7 @@ fn powi64(x: f64, n: i32) -> f64 {
 /// `f64` versions of the functions in this file.
 pub mod double {
     use super::{SIGN64, powi64};
+    use crate::rem::rem64;
 
     /// Truncates toward zero. Exact.
     #[inline]
@@ -345,7 +347,7 @@ pub mod double {
     #[inline]
     pub fn div_euclid(x: f64, rhs: f64) -> f64 {
         let q = trunc(x / rhs);
-        if x % rhs < 0.0 {
+        if rem64(x, rhs) < 0.0 {
             return if rhs > 0.0 { q - 1.0 } else { q + 1.0 };
         }
         q
@@ -354,7 +356,7 @@ pub mod double {
     /// Remainder of `x` divided by `rhs`, never negative.
     #[inline]
     pub fn rem_euclid(x: f64, rhs: f64) -> f64 {
-        let r = x % rhs;
+        let r = rem64(x, rhs);
         if r < 0.0 { r + abs(rhs) } else { r }
     }
 

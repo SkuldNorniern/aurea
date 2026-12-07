@@ -157,6 +157,58 @@ const HYP_ULP: u64 = 1;
 const LOG_ULP: u64 = 1;
 
 #[test]
+fn remainders_match_std_bit_for_bit() {
+    use crate::rem::{rem32, rem64};
+    let ys = [
+        1.0f32,
+        -3.0,
+        0.1,
+        7.5e-39,
+        1e-45,
+        3.4e38,
+        f32::MIN_POSITIVE,
+        2.5,
+    ];
+    for x in dense_bits().flat_map(|v| [-v, v]) {
+        for y in ys {
+            let (got, want) = (rem32(x, y), x % y);
+            assert!(
+                got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan()),
+                "{x} % {y}: {got} want {want}"
+            );
+        }
+    }
+    let ys = [
+        1.0f64,
+        -3.0,
+        0.1,
+        1e-310,
+        5e-324,
+        1.7e308,
+        f64::MIN_POSITIVE,
+        2.5,
+    ];
+    for x in dense_bits64().flat_map(|v| [-v, v]) {
+        for y in ys {
+            let (got, want) = (rem64(x, y), x % y);
+            assert!(
+                got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan()),
+                "{x} % {y}: {got} want {want}"
+            );
+        }
+    }
+    for (x, y) in [
+        (1.0f32, 0.0),
+        (f32::INFINITY, 1.0),
+        (f32::NAN, 1.0),
+        (1.0, f32::NAN),
+    ] {
+        assert!(rem32(x, y).is_nan());
+    }
+    assert_eq!(rem32(5.0, f32::INFINITY), 5.0);
+}
+
+#[test]
 fn rounding_matches_std_over_a_dense_sweep() {
     for v in dense_bits().filter(|v| !v.is_nan()).flat_map(|v| [-v, v]) {
         assert_eq!(floor(v).to_bits(), v.floor().to_bits(), "floor({v})");

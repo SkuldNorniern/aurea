@@ -18,6 +18,7 @@
 
 mod exp;
 mod hyp;
+mod rem;
 mod round;
 mod trig;
 
