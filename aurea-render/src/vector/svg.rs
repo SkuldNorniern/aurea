@@ -169,6 +169,10 @@ impl VectorImage {
                 groups.push(translucent.then_some((image.shapes.len(), at)));
             }
         }
+        // a group left open ends with the text, under the same rule as a closed one
+        while groups.len() > 1 {
+            image.close_group(groups.pop().flatten(), approximate)?;
+        }
         Ok(image)
     }
 
@@ -857,6 +861,11 @@ mod tests {
         let overlapping = "<svg viewBox='0 0 4 4'><g opacity='0.5'><rect width='4' height='4' fill='red'/><rect width='4' height='4' fill='red'/></g></svg>";
         let err = VectorImage::parse(overlapping).unwrap_err();
         assert_eq!(err.reason, "isolated SVG group opacity is unsupported");
+        let unclosed = overlapping.trim_end_matches("</g></svg>");
+        assert!(
+            VectorImage::parse(unclosed).is_err(),
+            "the same group left open"
+        );
         let nested = "<svg viewBox='0 0 8 4' opacity='0.5'><g><rect width='4' height='4'/></g><rect x='2' width='4' height='4'/></svg>";
         assert!(VectorImage::parse(nested).is_err());
         let folded = VectorImage::parse_approximate(overlapping).unwrap();
