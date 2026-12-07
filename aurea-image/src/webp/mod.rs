@@ -2,12 +2,14 @@
 //! decoders for lossless (VP8L) and lossy (VP8) data read what this module hands them.
 
 use crate::{Error, Limits};
+use alloc::vec::Vec;
 
 mod alpha;
 mod bits;
 mod huffman;
 mod lossless;
 mod vp8;
+mod wrap;
 // rows as RFC 6386 lays them out
 #[rustfmt::skip]
 mod vp8_tables;
@@ -130,7 +132,7 @@ fn lossy_header<'a>(data: &'a [u8], alpha: Option<&'a [u8]>) -> Result<Still<'a>
 pub(crate) fn decode(
     bytes: &[u8],
     limits: &Limits,
-    pixels: &mut alloc::vec::Vec<u8>,
+    pixels: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
     let still = parse(bytes)?;
     limits.rgba_len(still.width, still.height)?;

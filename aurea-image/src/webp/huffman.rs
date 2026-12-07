@@ -1,6 +1,7 @@
 //! Canonical prefix codes as WebP's lossless bitstream stores them: simple codes, and codes whose
 //! lengths are themselves coded with a code-length code.
 
+use crate::webp::wrap::Low;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -28,7 +29,7 @@ impl Code {
             if length > 0 {
                 counts[usize::from(length)] += 1;
                 used += 1;
-                last = symbol as u16;
+                last = symbol.low_u16();
             }
         }
         match used {
@@ -58,7 +59,7 @@ impl Code {
         for (symbol, &length) in lengths.iter().enumerate() {
             if length > 0 {
                 let slot = &mut next[usize::from(length)];
-                symbols[usize::from(*slot)] = symbol as u16;
+                symbols[usize::from(*slot)] = symbol.low_u16();
                 *slot += 1;
             }
         }
@@ -81,7 +82,8 @@ impl Code {
             code |= reader.bit()? as i32;
             let count = i32::from(self.counts[length]);
             if code < first + count {
-                return Ok(self.symbols[(index + code - first) as usize]);
+                // `code` is at least `first` here, so the index is not negative
+                return Ok(self.symbols[(index + code - first).unsigned_abs() as usize]);
             }
             index += count;
             first = (first + count) << 1;
@@ -124,7 +126,7 @@ pub(crate) fn read_code(reader: &mut BitReader<'_>, alphabet: usize) -> Result<C
     let code_length_count = reader.bits(4)? as usize + 4;
     let mut code_length_lengths = [0u8; 19];
     for &slot in &CODE_LENGTH_ORDER[..code_length_count] {
-        code_length_lengths[slot] = reader.bits(3)? as u8;
+        code_length_lengths[slot] = reader.bits(3)?.low_u8();
     }
     let code_length_code = Code::build(&code_length_lengths)?;
 
@@ -149,10 +151,10 @@ pub(crate) fn read_code(reader: &mut BitReader<'_>, alphabet: usize) -> Result<C
         max_symbol -= 1;
         let code_length = code_length_code.read(reader)?;
         if code_length < 16 {
-            lengths[symbol] = code_length as u8;
+            lengths[symbol] = code_length.low_u8();
             symbol += 1;
             if code_length != 0 {
-                previous = code_length as u8;
+                previous = code_length.low_u8();
             }
             continue;
         }

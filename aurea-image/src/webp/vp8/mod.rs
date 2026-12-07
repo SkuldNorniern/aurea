@@ -11,6 +11,7 @@ mod tokens;
 mod transform;
 mod yuv;
 
+use crate::webp::wrap::Low;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -26,7 +27,8 @@ pub(crate) fn decode(
     pixels: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
     let (header, mut modes_reader) = header::parse(frame)?;
-    limits.rgba_len(header.width as u32, header.height as u32)?;
+    let (width, height) = (header.width.low_u32(), header.height.low_u32());
+    limits.rgba_len(width, height)?;
     let mb_cols = header.width.div_ceil(16);
     let mb_rows = header.height.div_ceil(16);
     let factors = tokens::factors(&header.quant, &header.segmentation);
@@ -91,5 +93,5 @@ pub(crate) fn decode(
         &header.segmentation,
     );
     yuv::to_rgba(&planes, header.width, header.height, pixels);
-    Ok((header.width as u32, header.height as u32))
+    Ok((header.width.low_u32(), header.height.low_u32()))
 }

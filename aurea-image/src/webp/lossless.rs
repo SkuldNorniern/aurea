@@ -1,6 +1,7 @@
 //! VP8L: WebP's lossless bitstream. An image is a few transforms, then an entropy-coded picture
 //! (prefix codes, a colour cache, backward references) that the transforms undo, in reverse order.
 
+use crate::webp::wrap::Low;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -60,9 +61,9 @@ pub(crate) fn decode(
     pixels.reserve(argb.len() * 4);
     for px in &argb {
         pixels.extend_from_slice(&[
-            (px >> 16) as u8,
-            (px >> 8) as u8,
-            *px as u8,
+            (px >> 16).low_u8(),
+            (px >> 8).low_u8(),
+            px.low_u8(),
             (px >> 24) as u8,
         ]);
     }
@@ -71,14 +72,10 @@ pub(crate) fn decode(
 
 /// The green channel of a bare VP8L image of `width` by `height` (no signature or header), as
 /// WebP's alpha chunk stores it.
-pub(crate) fn decode_green(
-    data: &[u8],
-    width: usize,
-    height: usize,
-) -> Result<alloc::vec::Vec<u8>, Error> {
+pub(crate) fn decode_green(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, Error> {
     let mut reader = BitReader::new(data);
     let argb = decode_argb(&mut reader, width, height)?;
-    Ok(argb.iter().map(|px| (px >> 8) as u8).collect())
+    Ok(argb.iter().map(|px| (px >> 8).low_u8()).collect())
 }
 
 /// The ARGB pixels of an image of `width` by `height` after the transforms its stream names.
@@ -180,6 +177,7 @@ fn subsample(size: usize, bits: u32) -> usize {
 
 /// An entropy-coded picture of `width` by `height` pixels, ARGB. Only the main picture has
 /// entropy groups from a meta image; sub-pictures share one group.
+#[allow(clippy::cognitive_complexity)]
 fn decode_entropy(
     reader: &mut BitReader<'_>,
     width: usize,
@@ -248,7 +246,7 @@ fn decode_entropy(
             let red = u32::from(group.red.read(reader)?);
             let blue = u32::from(group.blue.read(reader)?);
             let alpha = u32::from(group.alpha.read(reader)?);
-            let px = (alpha << 24) | (red << 16) | ((symbol as u32) << 8) | blue;
+            let px = (alpha << 24) | (red << 16) | (symbol.low_u32() << 8) | blue;
             out[i] = px;
             if cache_bits > 0 {
                 cache[cache_index(px, cache_bits)] = px;
@@ -292,7 +290,7 @@ fn prefix_value(reader: &mut BitReader<'_>, symbol: usize) -> Result<usize, Erro
     }
     let extra = (symbol - 2) >> 1;
     let offset = (2 + (symbol & 1)) << extra;
-    Ok(offset + reader.bits(extra as u32)? as usize + 1)
+    Ok(offset + reader.bits(extra.low_u32())? as usize + 1)
 }
 
 /// The distance a distance code names. The first 120 codes are a short list of nearby
@@ -305,7 +303,7 @@ fn plane_distance(code: usize, width: usize) -> Result<usize, Error> {
     let y = i64::from(packed >> 4);
     let x = 8 - i64::from(packed & 0xF);
     let distance = y * width as i64 + x;
-    Ok(distance.max(1) as usize)
+    usize::try_from(distance.max(1)).map_err(|_| Error::Damaged)
 }
 
 /// Each packed entry is a row offset in its high nibble and a column offset, 8 minus the low
@@ -340,7 +338,7 @@ fn channel(px: u32, shift: u32) -> i32 {
 fn pack(channels: [i32; 4]) -> u32 {
     let mut px = 0u32;
     for (i, value) in channels.iter().enumerate() {
-        px |= (*value as u32 & 0xFF) << (24 - 8 * i as u32);
+        px |= u32::from(value.low_u8()) << (24 - 8 * i.low_u32());
     }
     px
 }
@@ -428,19 +426,21 @@ fn uncross_colors(pixels: &mut [u32], width: usize, height: usize, bits: u32, da
     for y in 0..height {
         for x in 0..width {
             let element = data[(y >> bits) * blocks + (x >> bits)];
-            let green_to_red = (element & 0xFF) as u8 as i8 as i32;
-            let green_to_blue = ((element >> 8) & 0xFF) as u8 as i8 as i32;
-            let red_to_blue = ((element >> 16) & 0xFF) as u8 as i8 as i32;
+            let green_to_red = i32::from(element.low_i8());
+            let green_to_blue = i32::from((element >> 8).low_i8());
+            let red_to_blue = i32::from((element >> 16).low_i8());
             let i = y * width + x;
             let px = pixels[i];
-            let green = ((px >> 8) & 0xFF) as u8 as i8 as i32;
+            let green = i32::from((px >> 8).low_i8());
             let red = (px >> 16) & 0xFF;
             let blue = px & 0xFF;
-            let new_red = (red as i32 + ((green_to_red * green) >> 5)) as u32 & 0xFF;
-            let new_red_signed = new_red as u8 as i8 as i32;
-            let new_blue = (blue as i32
+            let new_red =
+                (red.cast_signed() + ((green_to_red * green) >> 5)).cast_unsigned() & 0xFF;
+            let new_red_signed = i32::from(new_red.low_i8());
+            let new_blue = (blue.cast_signed()
                 + ((green_to_blue * green) >> 5)
-                + ((red_to_blue * new_red_signed) >> 5)) as u32
+                + ((red_to_blue * new_red_signed) >> 5))
+                .cast_unsigned()
                 & 0xFF;
             pixels[i] = (px & 0xFF00_FF00) | (new_red << 16) | new_blue;
         }
@@ -464,7 +464,7 @@ fn expand_indices(
     for y in 0..height {
         for x in 0..width {
             let index_word = packed[y * coded_width + (x >> width_bits)];
-            let shift = per_pixel_bits * (x & within) as u32;
+            let shift = per_pixel_bits * (x & within).low_u32();
             let index = (((index_word >> 8) & 0xFF) >> shift) & mask;
             out[y * width + x] = palette.get(index as usize).copied().unwrap_or(0);
         }

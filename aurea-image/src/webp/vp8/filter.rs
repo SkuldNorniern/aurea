@@ -6,22 +6,23 @@
 use super::header::{Filter, Segmentation};
 use super::modes::{B_PRED, MbInfo};
 use super::recon::Planes;
+use crate::webp::wrap::Low;
 
 fn sat8(x: i32) -> i32 {
     x.clamp(-128, 127)
 }
 
 fn sat_u8(x: i32) -> u8 {
-    x.clamp(0, 255) as u8
+    x.clamp(0, 255).low_u8()
 }
 
 /// The sample `k` steps from the edge: `k < 0` on the p side, `k >= 0` on the q side.
 fn at(buf: &[u8], q0: usize, step: usize, k: isize) -> i32 {
-    i32::from(buf[(q0 as isize + k * step as isize) as usize])
+    i32::from(buf[q0.wrapping_add_signed(k * step.cast_signed())])
 }
 
 fn set(buf: &mut [u8], q0: usize, step: usize, k: isize, value: u8) {
-    buf[(q0 as isize + k * step as isize) as usize] = value;
+    buf[q0.wrapping_add_signed(k * step.cast_signed())] = value;
 }
 
 fn simple_threshold(buf: &[u8], q0: usize, step: usize, limit: i32) -> bool {
@@ -92,6 +93,7 @@ fn filter_mb_edge(buf: &mut [u8], q0: usize, step: usize) {
 }
 
 /// Filters `count` pixels along an edge, with the macroblock-edge rule or the subblock rule.
+#[allow(clippy::too_many_arguments)] // the edge and the filter's strengths, as RFC 6386 passes them
 fn normal_edge(
     buf: &mut [u8],
     q0: usize,
@@ -167,6 +169,7 @@ fn parameters(filter: &Filter, segmentation: &Segmentation, info: &MbInfo) -> (i
 }
 
 /// Filters the whole frame in place. Does nothing when the frame's filter level is zero.
+#[allow(clippy::cognitive_complexity)]
 pub(crate) fn apply(
     planes: &mut Planes,
     mbs: &[MbInfo],

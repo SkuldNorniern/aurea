@@ -3,6 +3,7 @@
 
 use super::lossless;
 use crate::Error;
+use crate::webp::wrap::Low;
 
 /// Reads the ALPH payload and writes its alpha values into the fourth byte of each RGBA pixel of
 /// `pixels`, a `width` by `height` picture.
@@ -29,7 +30,7 @@ pub(crate) fn apply(
         lossless::decode_green(data, width, height)?
     };
     unfilter(&mut alpha, width, height, filter);
-    for (pixel, &a) in pixels.chunks_exact_mut(4).zip(alpha.iter()) {
+    for (pixel, &a) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(alpha.iter()) {
         pixel[3] = a;
     }
     Ok(())
@@ -80,7 +81,7 @@ fn gradient(row: &mut [u8], prev: &[u8]) {
         let predicted = (left + top - top_left).clamp(0, 255);
         left = (i32::from(*value) + predicted) & 0xFF;
         top_left = top;
-        *value = left as u8;
+        *value = left.low_u8();
     }
 }
 
@@ -119,7 +120,7 @@ mod tests {
         let chunk = [0u8, 1, 2, 3, 4, 5, 6];
         let mut pixels = [0u8; 2 * 3 * 4];
         apply(&chunk, 3, 2, &mut pixels).expect("applies");
-        let alphas: Vec<u8> = pixels.chunks_exact(4).map(|p| p[3]).collect();
+        let alphas: Vec<u8> = pixels.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         assert_eq!(alphas, [1, 2, 3, 4, 5, 6]);
     }
 

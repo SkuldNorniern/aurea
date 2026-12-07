@@ -2,6 +2,7 @@
 //! its edge pixels already set by the caller, out-of-frame edges included.
 
 use super::modes::{DC_PRED, H_PRED, TM_PRED, V_PRED};
+use crate::webp::wrap::Low;
 
 /// The luma or chroma whole-block predictor `mode` over an `n` by `n` block at `out[0]`,
 /// stride `stride`. `above` holds the `n` pixels above, `left` the `n` to the left, `corner` the
@@ -23,7 +24,7 @@ pub(crate) fn block(
                 .map(|&v| u32::from(v))
                 .sum();
             let shift = if n == 16 { 5 } else { 4 };
-            let dc = ((sum + (1 << (shift - 1))) >> shift) as u8;
+            let dc = ((sum + (1 << (shift - 1))) >> shift).low_u8();
             for r in 0..n {
                 out[r * stride..r * stride + n].fill(dc);
             }
@@ -51,7 +52,7 @@ pub(crate) fn block(
 }
 
 fn clamp255(v: i32) -> u8 {
-    v.clamp(0, 255) as u8
+    v.clamp(0, 255).low_u8()
 }
 
 /// A 4x4 subblock predictor (section 12.3). `above` holds the eight pixels above the subblock,
@@ -77,14 +78,14 @@ pub(crate) fn subblock(mode: u8, corner: u8, above: &[u8; 8], left: &[u8; 4]) ->
         i32::from(left[2]),
         i32::from(left[3]),
     ];
-    let avg2 = |x: i32, y: i32| ((x + y + 1) >> 1) as u8;
-    let avg3 = |x: i32, y: i32, z: i32| ((x + 2 * y + z + 2) >> 2) as u8;
+    let avg2 = |x: i32, y: i32| ((x + y + 1) >> 1).low_u8();
+    let avg3 = |x: i32, y: i32, z: i32| ((x + 2 * y + z + 2) >> 2).low_u8();
     let mut out = [[0u8; 4]; 4];
     match mode {
         0 => {
             // B_DC_PRED
             let sum: i32 = (0..4).map(|k| a[k + 1] + l[k]).sum();
-            out = [[((sum + 4) >> 3) as u8; 4]; 4];
+            out = [[((sum + 4) >> 3).low_u8(); 4]; 4];
         }
         1 => {
             // B_TM_PRED
@@ -121,21 +122,19 @@ pub(crate) fn subblock(mode: u8, corner: u8, above: &[u8; 8], left: &[u8; 4]) ->
                 avg3(a[4], a[5], a[6]),
                 avg3(a[5], a[6], a[7]),
                 avg3(a[6], a[7], a[8]),
-                ((a[7] + 3 * a[8] + 2) >> 2) as u8,
+                ((a[7] + 3 * a[8] + 2) >> 2).low_u8(),
             ];
-            for r in 0..4 {
-                for col in 0..4 {
-                    out[r][col] = v[r + col];
-                }
+            for (r, row) in out.iter_mut().enumerate() {
+                row.copy_from_slice(&v[r..r + 4]);
             }
         }
         5 => {
             // B_RD_PRED: along down-right diagonals from the bottom-left to the top-right.
             let e = [l[3], l[2], l[1], l[0], c, a[1], a[2], a[3], a[4]];
-            for r in 0..4 {
-                for col in 0..4 {
+            for (r, row) in out.iter_mut().enumerate() {
+                for (col, px) in row.iter_mut().enumerate() {
                     let i = 4 - r + col;
-                    out[r][col] = avg3(e[i - 1], e[i], e[i + 1]);
+                    *px = avg3(e[i - 1], e[i], e[i + 1]);
                 }
             }
         }
@@ -198,7 +197,7 @@ pub(crate) fn subblock(mode: u8, corner: u8, above: &[u8; 8], left: &[u8; 4]) ->
             let p3 = avg3(l[1], l[2], l[3]);
             let p4 = avg2(l[2], l[3]);
             let p5 = avg3(l[2], l[3], l[3]);
-            let p6 = l[3] as u8;
+            let p6 = l[3].low_u8();
             out[0] = [p0, p1, p2, p3];
             out[1] = [p2, p3, p4, p5];
             out[2] = [p4, p5, p6, p6];
@@ -254,7 +253,7 @@ mod tests {
     fn vertical_subblock_smooths_its_columns() {
         // Above: corner 0, then 10, 20, 30, 40: column 0 averages 0, 10, 20.
         let out = subblock(2, 0, &[10, 20, 30, 40, 40, 40, 40, 40], &[0; 4]);
-        assert_eq!(out[0][0], (0 + 2 * 10 + 20 + 2) as u8 >> 2);
+        assert_eq!(out[0][0], (2 * 10 + 20 + 2) >> 2);
         assert_eq!(out[3][0], out[0][0]);
     }
 }

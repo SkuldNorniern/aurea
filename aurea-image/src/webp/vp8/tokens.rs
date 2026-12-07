@@ -6,6 +6,7 @@ use super::super::vp8_tables::{
 };
 use super::bool::BoolDecoder;
 use super::header::{CoeffProbs, Quant, Segmentation};
+use crate::webp::wrap::Low;
 
 /// Coefficients of one macroblock: 25 blocks of 16, the sixteen luma blocks, the four U, the
 /// four V, then the Y2 block that holds the luma DC values.
@@ -60,7 +61,7 @@ pub(crate) fn factors(quant: &Quant, segmentation: &Segmentation) -> [Factors; 4
 }
 
 fn clamp_q(q: i32) -> usize {
-    q.clamp(0, 127) as usize
+    q.clamp(0, 127).unsigned_abs() as usize
 }
 
 /// Reads the tokens of one macroblock into `coeffs` (which must start zeroed). `left` and
@@ -147,14 +148,14 @@ fn read_block(
         after_zero = false;
         let token = read_token(reader, node_probs);
         let mut value = match token {
-            1..=4 => token as i32,
+            1..=4 => i32::from(token.low_u8()),
             _ => extra_value(reader, token),
         };
         if reader.flag() {
             value = -value;
         }
         let factor = if c == 0 { factors[0] } else { factors[1] };
-        out[usize::from(ZIGZAG[c])] = (value * factor) as i16;
+        out[usize::from(ZIGZAG[c])] = (value * factor).low_i16();
         ctx = if value.abs() == 1 { 1 } else { 2 };
         c += 1;
     }
@@ -166,10 +167,12 @@ fn read_block(
 fn read_token(reader: &mut BoolDecoder<'_>, node_probs: &[u8; 11]) -> usize {
     let mut index: i32 = 4;
     loop {
-        let bit = usize::from(reader.get(node_probs[index as usize >> 1]));
-        index = i32::from(COEFF_TREE[index as usize + bit]);
+        // a branch index is never negative, and a leaf's value is `-index`
+        let at = index.unsigned_abs() as usize;
+        let bit = usize::from(reader.get(node_probs[at >> 1]));
+        index = i32::from(COEFF_TREE[at + bit]);
         if index <= 0 {
-            return (-index) as usize;
+            return index.unsigned_abs() as usize;
         }
     }
 }

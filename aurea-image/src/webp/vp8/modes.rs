@@ -7,6 +7,7 @@ use super::super::vp8_tables::{
 };
 use super::bool::BoolDecoder;
 use super::header::Segmentation;
+use crate::webp::wrap::Low;
 
 /// Whole-macroblock luma modes. `B_PRED` splits the macroblock into sixteen subblocks.
 pub(crate) const DC_PRED: u8 = 0;
@@ -48,6 +49,7 @@ fn implied_b_mode(y_mode: u8) -> u8 {
 
 /// Reads the header of the macroblock at `(col, row)`. `frame` is the macroblock row-major
 /// array read so far; neighbours outside the frame count as DC predicted.
+#[allow(clippy::too_many_arguments)] // the macroblock's neighbours, as RFC 6386 passes them
 pub(crate) fn read_mb(
     reader: &mut BoolDecoder<'_>,
     segmentation: &Segmentation,
@@ -60,12 +62,14 @@ pub(crate) fn read_mb(
 ) -> MbInfo {
     let mut info = MbInfo::default();
     if segmentation.update_map {
-        info.segment = reader.tree(&MB_SEGMENT_TREE, &segmentation.tree_probs) as u8;
+        info.segment = reader
+            .tree(&MB_SEGMENT_TREE, &segmentation.tree_probs)
+            .low_u8();
     }
     if skip_enabled {
         info.skip = reader.get(skip_prob);
     }
-    info.y_mode = reader.tree(&KF_YMODE_TREE, &KF_YMODE_PROBS) as u8;
+    info.y_mode = reader.tree(&KF_YMODE_TREE, &KF_YMODE_PROBS).low_u8();
     if info.y_mode == B_PRED {
         let above = (row > 0).then(|| frame[(row - 1) * mb_cols + col].b_modes);
         let left = (col > 0).then(|| frame[row * mb_cols + col - 1].b_modes);
@@ -80,12 +84,13 @@ pub(crate) fn read_mb(
             } else {
                 left.map_or(B_DC_PRED, |modes| modes[i + 3])
             };
-            info.b_modes[i] =
-                reader.tree(&BMODE_TREE, &KF_BMODE_PROBS[usize::from(a)][usize::from(l)]) as u8;
+            info.b_modes[i] = reader
+                .tree(&BMODE_TREE, &KF_BMODE_PROBS[usize::from(a)][usize::from(l)])
+                .low_u8();
         }
     } else {
         info.b_modes = [implied_b_mode(info.y_mode); 16];
     }
-    info.uv_mode = reader.tree(&UV_MODE_TREE, &KF_UV_MODE_PROBS) as u8;
+    info.uv_mode = reader.tree(&UV_MODE_TREE, &KF_UV_MODE_PROBS).low_u8();
     info
 }

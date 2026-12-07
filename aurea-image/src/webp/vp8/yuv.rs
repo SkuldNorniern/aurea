@@ -2,6 +2,7 @@
 //! the same integer steps as libwebp) and its fixed-point colour conversion.
 
 use super::recon::Planes;
+use crate::webp::wrap::Low;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -13,7 +14,7 @@ fn mult_hi(v: i32, c: i32) -> i32 {
 /// Clamps a value scaled by 64 to a byte.
 fn clip8(v: i32) -> u8 {
     if v & !((256 << 6) - 1) == 0 {
-        (v >> 6) as u8
+        (v >> 6).low_u8()
     } else if v < 0 {
         0
     } else {
@@ -36,11 +37,13 @@ pub(crate) fn rgb(y: u8, u: u8, v: u8) -> [u8; 3] {
 /// horizontally and vertically. `top` selects the output row nearer `a`.
 fn upsample_row(a: &[u8], b: &[u8], w: usize, top: bool, out: &mut [u8]) {
     let at = |v: u8| i32::from(v);
+    // averages of bytes, so bytes
     out[0] = if top {
         (3 * at(a[0]) + at(b[0]) + 2) >> 2
     } else {
         (3 * at(b[0]) + at(a[0]) + 2) >> 2
-    } as u8;
+    }
+    .low_u8();
     let last = (w - 1) >> 1;
     for j in 1..=last {
         let tl = at(a[j - 1]);
@@ -50,20 +53,21 @@ fn upsample_row(a: &[u8], b: &[u8], w: usize, top: bool, out: &mut [u8]) {
         let diag12 = (tl + 3 * t + 3 * l + uv + 8) >> 3;
         let diag03 = (3 * tl + t + l + 3 * uv + 8) >> 3;
         if top {
-            out[2 * j - 1] = ((diag12 + tl) >> 1) as u8;
-            out[2 * j] = ((diag03 + t) >> 1) as u8;
+            out[2 * j - 1] = ((diag12 + tl) >> 1).low_u8();
+            out[2 * j] = ((diag03 + t) >> 1).low_u8();
         } else {
-            out[2 * j - 1] = ((diag03 + l) >> 1) as u8;
-            out[2 * j] = ((diag12 + uv) >> 1) as u8;
+            out[2 * j - 1] = ((diag03 + l) >> 1).low_u8();
+            out[2 * j] = ((diag12 + uv) >> 1).low_u8();
         }
     }
-    if w % 2 == 0 {
+    if w.is_multiple_of(2) {
         let c = last;
         out[w - 1] = if top {
             (3 * at(a[c]) + at(b[c]) + 2) >> 2
         } else {
             (3 * at(b[c]) + at(a[c]) + 2) >> 2
-        } as u8;
+        }
+        .low_u8();
     }
 }
 
@@ -81,7 +85,7 @@ pub(crate) fn to_rgba(planes: &Planes, width: usize, height: usize, out: &mut Ve
         let (k, top) = if y == 0 {
             (0, true)
         } else if y % 2 == 1 {
-            ((y + 1) / 2, true)
+            (y.div_ceil(2), true)
         } else {
             (y / 2, false)
         };

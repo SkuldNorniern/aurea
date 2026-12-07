@@ -1,6 +1,7 @@
 //! The VP8 key-frame header: the frame tag, the first partition's header fields, and the token
 //! partition layout (RFC 6386 sections 9 and 19.2, read in the reference decoder's order).
 
+use crate::webp::wrap::Low;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -108,7 +109,7 @@ pub(crate) fn parse(frame: &[u8]) -> Result<(Header<'_>, BoolDecoder<'_>), Error
             for (k, context) in band.iter_mut().enumerate() {
                 for (l, prob) in context.iter_mut().enumerate() {
                     if reader.get(COEFF_UPDATE_PROBS[i][j][k][l]) {
-                        *prob = reader.uint(8) as u8;
+                        *prob = reader.uint(8).low_u8();
                     }
                 }
             }
@@ -116,7 +117,7 @@ pub(crate) fn parse(frame: &[u8]) -> Result<(Header<'_>, BoolDecoder<'_>), Error
     }
     let skip_enabled = reader.flag();
     let skip_prob = if skip_enabled {
-        reader.uint(8) as u8
+        reader.uint(8).low_u8()
     } else {
         0
     };
@@ -138,8 +139,10 @@ pub(crate) fn parse(frame: &[u8]) -> Result<(Header<'_>, BoolDecoder<'_>), Error
 }
 
 fn read_segmentation(reader: &mut BoolDecoder<'_>) -> Segmentation {
-    let mut seg = Segmentation::default();
-    seg.enabled = reader.flag();
+    let mut seg = Segmentation {
+        enabled: reader.flag(),
+        ..Segmentation::default()
+    };
     if !seg.enabled {
         return seg;
     }
@@ -157,7 +160,7 @@ fn read_segmentation(reader: &mut BoolDecoder<'_>) -> Segmentation {
     if seg.update_map {
         for prob in seg.tree_probs.iter_mut() {
             *prob = if reader.flag() {
-                reader.uint(8) as u8
+                reader.uint(8).low_u8()
             } else {
                 255
             };

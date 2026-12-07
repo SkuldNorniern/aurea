@@ -1,6 +1,7 @@
 //! Macroblock reconstruction: the intra prediction and residual of one macroblock into the frame
 //! planes, with the out-of-frame edge rules of the reference decoder.
 
+use crate::webp::wrap::Low;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -38,7 +39,7 @@ const LUMA_STRIDE: usize = 21;
 const CHROMA_STRIDE: usize = 9;
 
 fn add(prediction: u8, residual: i32) -> u8 {
-    (i32::from(prediction) + residual).clamp(0, 255) as u8
+    (i32::from(prediction) + residual).clamp(0, 255).low_u8()
 }
 
 /// Reconstructs macroblock `(col, row)` from its header and coefficients. `coeffs` is changed:

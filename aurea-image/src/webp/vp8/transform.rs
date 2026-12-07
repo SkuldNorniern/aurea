@@ -1,5 +1,6 @@
 //! The inverse Walsh-Hadamard transform of the Y2 block and the inverse DCT of each 4x4 block
 //! (RFC 6386 section 14). Intermediate values are 16-bit, as in the reference decoder.
+use crate::webp::wrap::Low;
 
 /// Inverts the Y2 block: 16 coefficients in, the 16 luma DC values out, in raster order.
 pub(crate) fn walsh(input: &[i16], output: &mut [i16; 16]) {
@@ -9,10 +10,10 @@ pub(crate) fn walsh(input: &[i16], output: &mut [i16; 16]) {
         let b1 = i32::from(input[4 + i]) + i32::from(input[8 + i]);
         let c1 = i32::from(input[4 + i]) - i32::from(input[8 + i]);
         let d1 = i32::from(input[i]) - i32::from(input[12 + i]);
-        tmp[i] = (a1 + b1) as i16;
-        tmp[4 + i] = (c1 + d1) as i16;
-        tmp[8 + i] = (a1 - b1) as i16;
-        tmp[12 + i] = (d1 - c1) as i16;
+        tmp[i] = (a1 + b1).low_i16();
+        tmp[4 + i] = (c1 + d1).low_i16();
+        tmp[8 + i] = (a1 - b1).low_i16();
+        tmp[12 + i] = (d1 - c1).low_i16();
     }
     for i in 0..4 {
         let row = &tmp[4 * i..4 * i + 4];
@@ -24,10 +25,10 @@ pub(crate) fn walsh(input: &[i16], output: &mut [i16; 16]) {
         let b2 = c1 + d1;
         let c2 = a1 - b1;
         let d2 = d1 - c1;
-        output[4 * i] = ((a2 + 3) >> 3) as i16;
-        output[4 * i + 1] = ((b2 + 3) >> 3) as i16;
-        output[4 * i + 2] = ((c2 + 3) >> 3) as i16;
-        output[4 * i + 3] = ((d2 + 3) >> 3) as i16;
+        output[4 * i] = ((a2 + 3) >> 3).low_i16();
+        output[4 * i + 1] = ((b2 + 3) >> 3).low_i16();
+        output[4 * i + 2] = ((c2 + 3) >> 3).low_i16();
+        output[4 * i + 3] = ((d2 + 3) >> 3).low_i16();
     }
 }
 
@@ -51,10 +52,10 @@ pub(crate) fn idct(input: &[i16; 16]) -> [i32; 16] {
         let temp1 = ip4 + ((ip4 * COS_PI8_SQRT2_MINUS1) >> 16);
         let temp2 = (ip12 * SIN_PI8_SQRT2) >> 16;
         let d1 = temp1 + temp2;
-        tmp[i] = (a1 + d1) as i16;
-        tmp[12 + i] = (a1 - d1) as i16;
-        tmp[4 + i] = (b1 + c1) as i16;
-        tmp[8 + i] = (b1 - c1) as i16;
+        tmp[i] = (a1 + d1).low_i16();
+        tmp[12 + i] = (a1 - d1).low_i16();
+        tmp[4 + i] = (b1 + c1).low_i16();
+        tmp[8 + i] = (b1 - c1).low_i16();
     }
     // Then rows, with the final rounding.
     let mut out = [0i32; 16];

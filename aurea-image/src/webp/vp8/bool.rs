@@ -83,10 +83,12 @@ impl<'a> BoolDecoder<'a> {
     pub(crate) fn tree(&mut self, tree: &[i8], probs: &[u8]) -> usize {
         let mut index: i32 = 0;
         loop {
-            let bit = usize::from(self.get(probs[index as usize >> 1]));
-            index = i32::from(tree[index as usize + bit]);
+            // a branch index is never negative, and a leaf's value is `-index`
+            let at = index.unsigned_abs() as usize;
+            let bit = usize::from(self.get(probs[at >> 1]));
+            index = i32::from(tree[at + bit]);
             if index <= 0 {
-                return (-index) as usize;
+                return index.unsigned_abs() as usize;
             }
         }
     }
@@ -156,7 +158,7 @@ pub(crate) mod encoder {
             if c < 32 && v & (1 << (32 - c)) != 0 {
                 self.add_one_to_output();
             }
-            v <<= (c & 7) as u32;
+            v <<= (c & 7).cast_unsigned();
             c >>= 3;
             while {
                 c -= 1;
@@ -188,7 +190,7 @@ mod tests {
         };
         let mut symbols = Vec::new();
         for _ in 0..2000 {
-            let prob = (next() % 255 + 1) as u8;
+            let prob = u8::try_from(next() % 255 + 1).expect("1 to 255");
             let bit = next() % 256 >= u32::from(prob);
             symbols.push((prob, bit));
         }
