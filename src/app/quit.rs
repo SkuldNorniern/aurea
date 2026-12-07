@@ -63,8 +63,10 @@ thread_local! {
 /// Asks `answer` once for the whole app when it is asked to quit, before any window closes.
 /// [`CloseAnswer::Close`] closes every window past its guard and quits, [`CloseAnswer::Keep`]
 /// goes on, and [`CloseAnswer::Wait`] holds the quit, and a session end, until [`answer_quit`].
-/// Save quickly when [`QuitReason::is_session_end`]: a question then holds the system up.
-/// Without it, a quit asks each window, as its close button does. Call on the UI thread.
+/// Save quickly when [`QuitReason::is_session_end`]: a question then holds the system up. On
+/// macOS a session end answered Close ends the process before `Window::run` returns, so save
+/// before answering. Without a hook, a quit or session end asks each window, as its close button
+/// does. Call on the UI thread.
 ///
 /// ```no_run
 /// use aurea::CloseAnswer;
@@ -82,8 +84,16 @@ pub fn on_quit_request<A: Into<CloseAnswer>>(mut answer: impl FnMut(QuitReason) 
     HOOK.with_borrow_mut(|kept| kept.0 = Some(hook));
 }
 
+/// The text Windows shows while the app holds a log-off or shutdown, as with
+/// [`CloseAnswer::Wait`] or a window's close guard. "Saving your work" until set. Elsewhere it does
+/// nothing.
+pub fn set_quit_hold_text(text: &str) {
+    native::hold_text(text);
+}
+
 /// Ends a [`CloseAnswer::Wait`]: true closes every window and quits, false goes on and the next
-/// quit asks again. Call on the UI thread.
+/// quit asks again. On Windows a held log-off or shutdown does not go on by itself after true:
+/// the person starts it again. Call on the UI thread.
 pub fn answer_quit(quit: bool) {
     if !WAITING.replace(false) {
         return;
@@ -138,12 +148,29 @@ mod native {
     pub(super) fn answered(quit: bool) {
         unsafe { quit_answered(c_int::from(quit)) }
     }
+
+    #[cfg(windows)]
+    pub(super) fn hold_text(text: &str) {
+        use std::ffi::{CString, c_char};
+        unsafe extern "C" {
+            fn ng_windows_set_quit_text(text: *const c_char);
+        }
+        // a NUL in the text ends it there
+        let end = text.find('\0').unwrap_or(text.len());
+        let text = CString::new(&text[..end]).unwrap_or_default();
+        unsafe { ng_windows_set_quit_text(text.as_ptr()) }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn hold_text(_text: &str) {}
 }
 
 /// Nothing holds a quit here.
 #[cfg(not(any(target_os = "macos", windows)))]
 mod native {
     pub(super) fn answered(_quit: bool) {}
+
+    pub(super) fn hold_text(_text: &str) {}
 }
 
 #[cfg(test)]
@@ -203,7 +230,14 @@ mod tests {
         assert_eq!(asked.borrow()[1], QuitReason::SessionEnd);
         answer_quit(false);
         HOOK.with_borrow_mut(|kept| kept.0 = None);
-        assert_eq!(query(&first, 0), 1, "no hook: Windows' own yes");
+        assert_eq!(query(&first, 0), 1, "no hook, no guard: yes");
+        first.set_close_guard(true);
+        set_quit_hold_text("Keeping a drawing");
+        assert_eq!(
+            query(&first, 0),
+            0,
+            "no hook: the window is asked, and its guard holds"
+        );
         Ok(())
     }
 }

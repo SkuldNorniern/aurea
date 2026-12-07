@@ -596,14 +596,33 @@ static void ng_windows_release_capture(HWND hwnd, WPARAM held) {
 static int s_quit_answer = -2;
 static HWND s_quit_holder = NULL;
 
+/* what Windows shows while the app holds a session end; the app may set its own */
+static wchar_t s_quit_text[256] = L"Saving your work";
+
+void ng_windows_set_quit_text(const char* text) {
+    if (!text || !MultiByteToWideChar(CP_UTF8, 0, text, -1, s_quit_text, 256)) {
+        wcscpy_s(s_quit_text, 256, L"Saving your work");
+    }
+}
+
 static LRESULT ng_windows_query_end_session(HWND hwnd, LPARAM lParam) {
     if (s_quit_answer == -2) {
         s_quit_answer = ng_invoke_quit_request((lParam & ENDSESSION_LOGOFF) ? 1 : 4);
-        if (s_quit_answer == 2 && ShutdownBlockReasonCreate(hwnd, L"Saving your work")) {
+        if (s_quit_answer == 2 && ShutdownBlockReasonCreate(hwnd, s_quit_text)) {
             s_quit_holder = hwnd;
         }
     }
-    return (s_quit_answer == -1 || s_quit_answer == 0) ? TRUE : FALSE;
+    if (s_quit_answer != -1) {
+        return s_quit_answer == 0 ? TRUE : FALSE;
+    }
+    /* no hook: each window is asked as its close button asks, and a guarded one holds the end */
+    NGWindow* w = ng_windows_window_state(hwnd);
+    ng_windows_lifecycle(hwnd, 5);
+    if (w && w->close_guard) {
+        ShutdownBlockReasonCreate(hwnd, s_quit_text);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 void ng_windows_quit_answered(int quit) {
@@ -813,6 +832,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_ENDSESSION:
             /* gone ahead or called off: the next end asks again, unless the app still answers */
             if (s_quit_answer != 2) s_quit_answer = -2;
+            /* a window's own hold, from a session end with no hook */
+            if (hwnd != s_quit_holder) ShutdownBlockReasonDestroy(hwnd);
             return 0;
         case WM_CLOSE:
             ng_windows_lifecycle(hwnd, 5);

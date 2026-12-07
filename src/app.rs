@@ -41,7 +41,7 @@ pub fn single_instance() -> bool {
     true
 }
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-pub use quit::{QuitReason, answer_quit, on_quit_request};
+pub use quit::{QuitReason, answer_quit, on_quit_request, set_quit_hold_text};
 #[cfg(feature = "ui-core")]
 pub use run::run;
 
