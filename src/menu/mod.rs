@@ -772,8 +772,10 @@ impl MenuItem {
 
     /// A new badge after the text, or none. The image or colour stays.
     pub fn set_badge(&self, badge: Option<&str>) -> AureaResult<()> {
+        let title = self.text.borrow().title.clone();
+        self.show_text(&title, badge)?;
         self.text.borrow_mut().badge = badge.map(str::to_string);
-        self.show_text()
+        Ok(())
     }
 
     /// Gives an item made with an adornment the adornment, or takes it back out again when the
@@ -791,18 +793,18 @@ impl MenuItem {
         }
     }
 
-    /// Gives the native row its title and badge. Windows takes the badge in the title; other
-    /// platforms have a badge call of their own.
-    fn show_text(&self) -> AureaResult<()> {
-        let text = self.text.borrow();
-        let label = c_title(label(&text.title, self.shortcut, text.badge.as_deref()))?;
+    /// Gives the native row `title` and `badge`. Windows takes the badge in the title; other
+    /// platforms have a badge call of their own. Both are checked before either is sent, so a
+    /// refused one leaves the row and the kept text as they were.
+    fn show_text(&self, title: &str, badge: Option<&str>) -> AureaResult<()> {
+        let label = c_title(label(title, self.shortcut, badge))?;
+        let badge = badge.map(c_title).transpose()?;
         self.native(|menu, id| unsafe {
             ng_platform_menu_item_set_title(menu, id, label.as_ptr())
         })?;
         if cfg!(windows) {
             return Ok(());
         }
-        let badge = text.badge.as_deref().map(c_title).transpose()?;
         let badge = badge.as_ref().map_or(ptr::null(), |b| b.as_ptr());
         self.native(|menu, id| unsafe { ng_platform_menu_item_set_badge(menu, id, badge) })
     }
@@ -823,8 +825,10 @@ impl MenuItem {
 
     /// A new label, the shortcut and badge kept: "Undo Brush Stroke", or another language.
     pub fn set_label(&self, title: &str) -> AureaResult<()> {
+        let badge = self.text.borrow().badge.clone();
+        self.show_text(title, badge.as_deref())?;
         self.text.borrow_mut().title = title.to_string();
-        self.show_text()
+        Ok(())
     }
 
     /// Takes the item out of its menu, and its callback with it.
@@ -1180,6 +1184,16 @@ mod tests {
             let (text, bitmap) = read_row(file.handle(), row.id());
             assert_eq!(text, "Inbox");
             assert!(bitmap.is_null(), "a plain adornment clears the image");
+
+            assert!(row.set_badge(Some("a b")).is_err());
+            row.set_label("Outbox")?;
+            assert_eq!(
+                read_row(file.handle(), row.id()).0,
+                "Outbox",
+                "a refused badge is not kept"
+            );
+            let huge = Image::new(1 << 31, 1 << 31, Vec::new());
+            assert!(row.set_adornment(MenuAdornment::NONE.image(&huge)).is_err());
             Ok(())
         }
 
