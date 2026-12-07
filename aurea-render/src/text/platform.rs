@@ -141,6 +141,12 @@ pub trait PlatformTextRasterizer: Send + Sync {
         self.face_for_char(font, primary, ch)
     }
 
+    /// The face that draws `ch` as text, as a U+FE0E after it asks: one without colour pictures
+    /// when there is one. By default [`Self::face_for_char`].
+    fn face_for_text(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        self.face_for_char(font, primary, ch)
+    }
+
     /// The face's font file, for shaping and outlines.
     fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>>;
 
@@ -645,6 +651,16 @@ mod tests {
             .color_glyphs_directed("❤\u{FE0F}", (&font).into(), None)
             .expect("color glyphs");
         assert_eq!(placed.len(), 1, "one picture");
+        let keycap = renderer
+            .color_glyphs_directed("1\u{FE0F}\u{20E3}", (&font).into(), None)
+            .expect("color glyphs");
+        assert_eq!(keycap.len(), 1, "a keycap is one picture");
+        // an emoji by default, drawn as text when U+FE0E asks and the text face has it
+        let text = renderer.rasterizer.face_data(face("a")).expect("face");
+        if text.has_char('☔') {
+            assert!(renderer.rasterizer.draws_in_color(face("☔")));
+            assert!(!renderer.rasterizer.draws_in_color(face("☔\u{FE0E}")));
+        }
     }
 
     #[test]

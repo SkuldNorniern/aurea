@@ -230,6 +230,15 @@ impl FontFileRasterizer {
             .find(|&face| self.has_glyph(face, ch) && self.has_color(face))
     }
 
+    /// The first fallback that draws `ch` as an outline.
+    fn text_fallback(&self, ch: char) -> Option<FaceId> {
+        self.system
+            .fallbacks()
+            .iter()
+            .filter_map(|path| self.load_file(path))
+            .find(|&face| self.has_glyph(face, ch) && !self.has_color(face))
+    }
+
     /// `primary` when it has `ch`, else a registered font that does, else the first fallback that
     /// does, else `primary`.
     fn face_with_glyph(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
@@ -330,6 +339,21 @@ impl PlatformTextRasterizer for FontFileRasterizer {
             return self.face_for_emoji(font, primary, ch);
         }
         self.face_with_glyph(font, primary, ch)
+    }
+
+    fn face_for_text(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        if self.has_glyph(primary, ch) && !self.has_color(primary) {
+            return primary;
+        }
+        if let Some(face) = fonts::covering(font, ch)
+            && let Some(id) =
+                self.load(FaceSource::Registered(face.id), &face.info.variations(font))
+            && !self.has_color(id)
+        {
+            return id;
+        }
+        self.text_fallback(ch)
+            .unwrap_or_else(|| self.face_with_glyph(font, primary, ch))
     }
 
     fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
