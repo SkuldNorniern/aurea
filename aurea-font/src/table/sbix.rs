@@ -59,7 +59,7 @@ impl<'a> Sbix<'a> {
                         png,
                         ppem: size,
                         left: i32::from(record.i16(0)?),
-                        top: i32::from(record.i16(2)?) + height,
+                        top: i32::from(record.i16(2)?).checked_add(height)?,
                     });
                 }
                 DUPE => glyph = data.u16(0)?,
