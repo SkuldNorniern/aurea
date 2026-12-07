@@ -676,7 +676,7 @@ fn transform(v: &str) -> Option<Transform> {
     let mut rest = v.trim();
     while !rest.is_empty() {
         let open = rest.find('(')?;
-        let close = rest.find(')')?;
+        let close = open + rest[open..].find(')')?;
         let name = rest[..open].trim().trim_start_matches(',').trim();
         let n: Vec<f32> = numbers(&rest[open + 1..close]).collect();
         let t = match (name, &n[..]) {
@@ -932,6 +932,8 @@ mod tests {
     fn transform_lists_apply_right_to_left() {
         let t = transform("translate(10,0) scale(2)").unwrap();
         assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
+        assert!(transform(")(").is_none());
+        assert!(transform("scale(2) )translate(1(").is_none());
     }
 
     #[test]
