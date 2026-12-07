@@ -130,7 +130,10 @@ mod tests {
             .map(|i| 16.667 + (f64::from(i % 400) - 200.0) / 100.0 + 0.02)
             .collect();
         let (_, off) = run_clock(&gaps);
-        assert!(off < 8.4, "ended {off} ms from real time");
+        assert!(
+            off < 16.667 / 2.0,
+            "ended {off} ms from real time, half a frame or more"
+        );
     }
 
     #[test]
