@@ -198,8 +198,9 @@ impl<'v> Stepper<'v> {
         let side = rect.height;
         let (minus, rest) = rect.split_left(side, 0.0);
         let (plus, middle) = rest.split_right(side, 0.0);
-        let can_down = self.enabled && *self.value > lo;
-        let can_up = self.enabled && *self.value < hi;
+        // minus lowers the value and plus raises it, whichever way the range runs
+        let can_down = self.enabled && *self.value > lo.min(hi);
+        let can_up = self.enabled && *self.value < lo.max(hi);
         let down = ui.interact(id, 1, minus, Sense::Hover, can_down);
         let up = ui.interact(id, 2, plus, Sense::Hover, can_up);
         if down.hovered || up.hovered {
@@ -438,5 +439,28 @@ mod tests {
             draw(&mut rig, &mut value);
         }
         assert_eq!(value, 1.5, "the plus part still steps");
+    }
+
+    #[test]
+    fn a_high_to_low_range_steps_too() {
+        let mut rig: Rig = Rig::new(150, 30);
+        let at = Rect::new(0.0, 0.0, 150.0, 30.0);
+        let mut value = 1.0;
+        let draw = |rig: &mut Rig, value: &mut f32| {
+            rig.frame(|ui| {
+                Stepper::new(value, 2.0..=0.0)
+                    .step(0.5)
+                    .show(ui, 1, at)
+                    .expect("draw");
+            });
+        };
+        draw(&mut rig, &mut value);
+        for (x, want) in [(140.0, 1.5), (10.0, 1.0)] {
+            for pressed in [true, false] {
+                rig.button(x, 15.0, pressed);
+                draw(&mut rig, &mut value);
+            }
+            assert_eq!(value, want, "plus raises, minus lowers");
+        }
     }
 }
