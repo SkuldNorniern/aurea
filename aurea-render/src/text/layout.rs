@@ -594,6 +594,20 @@ mod tests {
     }
 
     #[test]
+    fn keep_all_breaks_after_a_full_stop() {
+        let (head, text) = (
+            "日本語の文章です。",
+            "日本語の文章です。次の文章も続きます。",
+        );
+        let options = LayoutOptions {
+            max_width: Some(lay(head, LayoutOptions::default()).width + 1.0),
+            word_break: WordBreak::KeepAll,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(lines(&lay(text, options))[0], head);
+    }
+
+    #[test]
     fn vertical_text_lays_out_in_columns_from_the_right() {
         let r = TextRenderer::new();
         let font = Font::new("", 16.0).with_vertical(true);
