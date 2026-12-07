@@ -1,7 +1,9 @@
 //! DCT coefficient tokens: the probability-coded residuals of one macroblock, dequantized and
 //! placed in zigzag order (RFC 6386 sections 13 and 14.1).
 
-use super::super::vp8_tables::{COEFF_BANDS, COEFF_TREE, PCAT1, PCAT2, PCAT3, PCAT4, PCAT5, PCAT6, ZIGZAG};
+use super::super::vp8_tables::{
+    COEFF_BANDS, COEFF_TREE, PCAT1, PCAT2, PCAT3, PCAT4, PCAT5, PCAT6, ZIGZAG,
+};
 use super::bool::BoolDecoder;
 use super::header::{CoeffProbs, Quant, Segmentation};
 
@@ -73,7 +75,11 @@ pub(crate) fn read_mb(
     coeffs: &mut Coeffs,
 ) -> bool {
     let mut any = false;
-    let (y_type, y_first) = if has_y2 { (TYPE_Y_AFTER_Y2, 1) } else { (TYPE_Y_WITH_DC, 0) };
+    let (y_type, y_first) = if has_y2 {
+        (TYPE_Y_AFTER_Y2, 1)
+    } else {
+        (TYPE_Y_WITH_DC, 0)
+    };
     let mut blocks: [usize; 25] = [0; 25];
     let mut count = 0;
     if has_y2 {
@@ -97,7 +103,15 @@ pub(crate) fn read_mb(
             (TYPE_CHROMA, 0, factors.uv)
         };
         let ctx = usize::from(left[LEFT_CONTEXT[block]] + above[ABOVE_CONTEXT[block]]);
-        let nonzero = read_block(reader, probs, kind, first, ctx, block_factors, &mut coeffs[block * 16..block * 16 + 16]);
+        let nonzero = read_block(
+            reader,
+            probs,
+            kind,
+            first,
+            ctx,
+            block_factors,
+            &mut coeffs[block * 16..block * 16 + 16],
+        );
         left[LEFT_CONTEXT[block]] = u8::from(nonzero);
         above[ABOVE_CONTEXT[block]] = u8::from(nonzero);
         any |= nonzero;
@@ -200,7 +214,15 @@ mod tests {
         let data = encoder.finish();
         let mut reader = BoolDecoder::new(&data);
         let mut out = [0i16; 16];
-        assert!(!read_block(&mut reader, &even_probs(), 3, 0, 0, factors_of(1, 1), &mut out));
+        assert!(!read_block(
+            &mut reader,
+            &even_probs(),
+            3,
+            0,
+            0,
+            factors_of(1, 1),
+            &mut out
+        ));
         assert_eq!(out, [0i16; 16]);
     }
 
@@ -215,7 +237,15 @@ mod tests {
         let data = encoder.finish();
         let mut reader = BoolDecoder::new(&data);
         let mut out = [0i16; 16];
-        assert!(read_block(&mut reader, &even_probs(), 3, 0, 0, factors_of(7, 3), &mut out));
+        assert!(read_block(
+            &mut reader,
+            &even_probs(),
+            3,
+            0,
+            0,
+            factors_of(7, 3),
+            &mut out
+        ));
         assert_eq!(out[0], 7);
         assert!(out[1..].iter().all(|&v| v == 0));
     }
@@ -235,7 +265,15 @@ mod tests {
         let data = encoder.finish();
         let mut reader = BoolDecoder::new(&data);
         let mut out = [0i16; 16];
-        read_block(&mut reader, &even_probs(), 3, 0, 0, factors_of(2, 2), &mut out);
+        read_block(
+            &mut reader,
+            &even_probs(),
+            3,
+            0,
+            0,
+            factors_of(2, 2),
+            &mut out,
+        );
         assert_eq!(out[0], -12);
     }
 }

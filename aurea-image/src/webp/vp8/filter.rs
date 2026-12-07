@@ -92,7 +92,17 @@ fn filter_mb_edge(buf: &mut [u8], q0: usize, step: usize) {
 }
 
 /// Filters `count` pixels along an edge, with the macroblock-edge rule or the subblock rule.
-fn normal_edge(buf: &mut [u8], q0: usize, step: usize, along: usize, count: usize, edge: i32, interior: i32, hev: i32, macroblock: bool) {
+fn normal_edge(
+    buf: &mut [u8],
+    q0: usize,
+    step: usize,
+    along: usize,
+    count: usize,
+    edge: i32,
+    interior: i32,
+    hev: i32,
+    macroblock: bool,
+) {
     for i in 0..count {
         let pos = q0 + i * along;
         if !normal_threshold(buf, pos, step, edge, interior) {
@@ -101,7 +111,12 @@ fn normal_edge(buf: &mut [u8], q0: usize, step: usize, along: usize, count: usiz
         if macroblock && !high_edge_variance(buf, pos, step, hev) {
             filter_mb_edge(buf, pos, step);
         } else {
-            filter_common(buf, pos, step, macroblock || high_edge_variance(buf, pos, step, hev));
+            filter_common(
+                buf,
+                pos,
+                step,
+                macroblock || high_edge_variance(buf, pos, step, hev),
+            );
         }
     }
 }
@@ -121,7 +136,11 @@ fn parameters(filter: &Filter, segmentation: &Segmentation, info: &MbInfo) -> (i
     let mut level = filter.level;
     if segmentation.enabled {
         let adjust = segmentation.filter_level[usize::from(info.segment)];
-        level = if segmentation.absolute { adjust } else { level + adjust };
+        level = if segmentation.absolute {
+            adjust
+        } else {
+            level + adjust
+        };
     }
     level = level.clamp(0, 63);
     if filter.deltas_enabled {
@@ -148,7 +167,14 @@ fn parameters(filter: &Filter, segmentation: &Segmentation, info: &MbInfo) -> (i
 }
 
 /// Filters the whole frame in place. Does nothing when the frame's filter level is zero.
-pub(crate) fn apply(planes: &mut Planes, mbs: &[MbInfo], mb_cols: usize, mb_rows: usize, filter: &Filter, segmentation: &Segmentation) {
+pub(crate) fn apply(
+    planes: &mut Planes,
+    mbs: &[MbInfo],
+    mb_cols: usize,
+    mb_rows: usize,
+    filter: &Filter,
+    segmentation: &Segmentation,
+) {
     if filter.level == 0 {
         return;
     }
@@ -194,8 +220,28 @@ pub(crate) fn apply(planes: &mut Planes, mbs: &[MbInfo], mb_cols: usize, mb_rows
                 for x in [4, 8, 12] {
                     normal_edge(&mut planes.y, y0 + x, 1, ys, 16, edge, interior, hev, false);
                 }
-                normal_edge(&mut planes.u, uv0 + 4, 1, uvs, 8, edge, interior, hev, false);
-                normal_edge(&mut planes.v, uv0 + 4, 1, uvs, 8, edge, interior, hev, false);
+                normal_edge(
+                    &mut planes.u,
+                    uv0 + 4,
+                    1,
+                    uvs,
+                    8,
+                    edge,
+                    interior,
+                    hev,
+                    false,
+                );
+                normal_edge(
+                    &mut planes.v,
+                    uv0 + 4,
+                    1,
+                    uvs,
+                    8,
+                    edge,
+                    interior,
+                    hev,
+                    false,
+                );
             }
             if row > 0 {
                 normal_edge(&mut planes.y, y0, ys, 1, 16, edge + 2, interior, hev, true);
@@ -204,10 +250,40 @@ pub(crate) fn apply(planes: &mut Planes, mbs: &[MbInfo], mb_cols: usize, mb_rows
             }
             if inner {
                 for y in [4, 8, 12] {
-                    normal_edge(&mut planes.y, y0 + y * ys, ys, 1, 16, edge, interior, hev, false);
+                    normal_edge(
+                        &mut planes.y,
+                        y0 + y * ys,
+                        ys,
+                        1,
+                        16,
+                        edge,
+                        interior,
+                        hev,
+                        false,
+                    );
                 }
-                normal_edge(&mut planes.u, uv0 + 4 * uvs, uvs, 1, 8, edge, interior, hev, false);
-                normal_edge(&mut planes.v, uv0 + 4 * uvs, uvs, 1, 8, edge, interior, hev, false);
+                normal_edge(
+                    &mut planes.u,
+                    uv0 + 4 * uvs,
+                    uvs,
+                    1,
+                    8,
+                    edge,
+                    interior,
+                    hev,
+                    false,
+                );
+                normal_edge(
+                    &mut planes.v,
+                    uv0 + 4 * uvs,
+                    uvs,
+                    1,
+                    8,
+                    edge,
+                    interior,
+                    hev,
+                    false,
+                );
             }
         }
     }
@@ -224,26 +300,53 @@ fn simple_edge_h(buf: &mut [u8], q0: usize, step: usize, limit: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::header::{Filter, Segmentation};
+    use super::*;
 
     fn intra_mb(y_mode: u8) -> MbInfo {
-        MbInfo { y_mode, ..MbInfo::default() }
+        MbInfo {
+            y_mode,
+            ..MbInfo::default()
+        }
     }
 
     #[test]
     fn thresholds_follow_the_level_and_sharpness() {
-        let filter = Filter { level: 40, ..Filter::default() };
-        assert_eq!(parameters(&filter, &Segmentation::default(), &intra_mb(0)), (40, 40, 2));
-        let sharp = Filter { level: 10, sharpness: 5, ..Filter::default() };
-        assert_eq!(parameters(&sharp, &Segmentation::default(), &intra_mb(0)), (10, 2, 0));
+        let filter = Filter {
+            level: 40,
+            ..Filter::default()
+        };
+        assert_eq!(
+            parameters(&filter, &Segmentation::default(), &intra_mb(0)),
+            (40, 40, 2)
+        );
+        let sharp = Filter {
+            level: 10,
+            sharpness: 5,
+            ..Filter::default()
+        };
+        assert_eq!(
+            parameters(&sharp, &Segmentation::default(), &intra_mb(0)),
+            (10, 2, 0)
+        );
     }
 
     #[test]
     fn b_pred_adds_its_mode_delta_when_deltas_are_on() {
-        let filter = Filter { level: 10, deltas_enabled: true, mode_delta: [5, 0, 0, 0], ..Filter::default() };
-        assert_eq!(parameters(&filter, &Segmentation::default(), &intra_mb(B_PRED)).0, 15);
-        assert_eq!(parameters(&filter, &Segmentation::default(), &intra_mb(0)).0, 10);
+        let filter = Filter {
+            level: 10,
+            deltas_enabled: true,
+            mode_delta: [5, 0, 0, 0],
+            ..Filter::default()
+        };
+        assert_eq!(
+            parameters(&filter, &Segmentation::default(), &intra_mb(B_PRED)).0,
+            15
+        );
+        assert_eq!(
+            parameters(&filter, &Segmentation::default(), &intra_mb(0)).0,
+            10
+        );
     }
 
     #[test]

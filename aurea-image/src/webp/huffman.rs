@@ -92,7 +92,9 @@ impl Code {
 }
 
 /// The order in which a normal code stores the lengths of its code-length code.
-const CODE_LENGTH_ORDER: [usize; 19] = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+const CODE_LENGTH_ORDER: [usize; 19] = [
+    17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+];
 
 /// Reads one prefix code over an alphabet of `alphabet` symbols.
 pub(crate) fn read_code(reader: &mut BitReader<'_>, alphabet: usize) -> Result<Code, Error> {

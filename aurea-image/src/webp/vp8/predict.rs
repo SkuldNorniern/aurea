@@ -6,10 +6,22 @@ use super::modes::{DC_PRED, H_PRED, TM_PRED, V_PRED};
 /// The luma or chroma whole-block predictor `mode` over an `n` by `n` block at `out[0]`,
 /// stride `stride`. `above` holds the `n` pixels above, `left` the `n` to the left, `corner` the
 /// pixel above and to the left.
-pub(crate) fn block(out: &mut [u8], stride: usize, n: usize, mode: u8, above: &[u8], left: &[u8], corner: u8) {
+pub(crate) fn block(
+    out: &mut [u8],
+    stride: usize,
+    n: usize,
+    mode: u8,
+    above: &[u8],
+    left: &[u8],
+    corner: u8,
+) {
     match mode {
         DC_PRED => {
-            let sum: u32 = above[..n].iter().chain(&left[..n]).map(|&v| u32::from(v)).sum();
+            let sum: u32 = above[..n]
+                .iter()
+                .chain(&left[..n])
+                .map(|&v| u32::from(v))
+                .sum();
             let shift = if n == 16 { 5 } else { 4 };
             let dc = ((sum + (1 << (shift - 1))) >> shift) as u8;
             for r in 0..n {
@@ -29,7 +41,8 @@ pub(crate) fn block(out: &mut [u8], stride: usize, n: usize, mode: u8, above: &[
         TM_PRED => {
             for r in 0..n {
                 for c in 0..n {
-                    out[r * stride + c] = clamp255(i32::from(left[r]) + i32::from(above[c]) - i32::from(corner));
+                    out[r * stride + c] =
+                        clamp255(i32::from(left[r]) + i32::from(above[c]) - i32::from(corner));
                 }
             }
         }
@@ -58,7 +71,12 @@ pub(crate) fn subblock(mode: u8, corner: u8, above: &[u8; 8], left: &[u8; 4]) ->
         i32::from(above[7]),
     ];
     let c = i32::from(corner);
-    let l = [i32::from(left[0]), i32::from(left[1]), i32::from(left[2]), i32::from(left[3])];
+    let l = [
+        i32::from(left[0]),
+        i32::from(left[1]),
+        i32::from(left[2]),
+        i32::from(left[3]),
+    ];
     let avg2 = |x: i32, y: i32| ((x + y + 1) >> 1) as u8;
     let avg3 = |x: i32, y: i32, z: i32| ((x + 2 * y + z + 2) >> 2) as u8;
     let mut out = [[0u8; 4]; 4];
@@ -78,13 +96,18 @@ pub(crate) fn subblock(mode: u8, corner: u8, above: &[u8; 8], left: &[u8; 4]) ->
         }
         2 => {
             // B_VE_PRED: each column smoothed over its neighbours.
-            let row = [avg3(a[0], a[1], a[2]), avg3(a[1], a[2], a[3]), avg3(a[2], a[3], a[4]), avg3(a[3], a[4], a[5])];
+            let row = [
+                avg3(a[0], a[1], a[2]),
+                avg3(a[1], a[2], a[3]),
+                avg3(a[2], a[3], a[4]),
+                avg3(a[3], a[4], a[5]),
+            ];
             out = [row; 4];
         }
         3 => {
             // B_HE_PRED: each row smoothed over its neighbours, the last one twice.
             let lf = [c, l[0], l[1], l[2], l[3]];
-            out[0] = [avg3(c, l[0], l[1]) ; 4];
+            out[0] = [avg3(c, l[0], l[1]); 4];
             out[1] = [avg3(lf[1], lf[2], lf[3]); 4];
             out[2] = [avg3(lf[2], lf[3], lf[4]); 4];
             out[3] = [avg3(lf[3], lf[4], lf[4]); 4];
@@ -202,7 +225,15 @@ mod tests {
     #[test]
     fn true_motion_clamps() {
         let mut out = [0u8; 16];
-        block(&mut out, 4, 4, TM_PRED, &[250, 250, 250, 250], &[10, 10, 10, 10], 20);
+        block(
+            &mut out,
+            4,
+            4,
+            TM_PRED,
+            &[250, 250, 250, 250],
+            &[10, 10, 10, 10],
+            20,
+        );
         assert_eq!(out[0], 240);
         block(&mut out, 4, 4, TM_PRED, &[0, 0, 0, 0], &[0, 0, 0, 0], 200);
         assert_eq!(out[0], 0);
@@ -212,7 +243,10 @@ mod tests {
     fn a_flat_neighbourhood_predicts_flat_in_every_subblock_mode() {
         for mode in 0..10 {
             let out = subblock(mode, 90, &[90; 8], &[90; 4]);
-            assert!(out.iter().all(|row| row.iter().all(|&v| v == 90)), "mode {mode}: {out:?}");
+            assert!(
+                out.iter().all(|row| row.iter().all(|&v| v == 90)),
+                "mode {mode}: {out:?}"
+            );
         }
     }
 

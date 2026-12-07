@@ -115,7 +115,11 @@ pub(crate) fn parse(frame: &[u8]) -> Result<(Header<'_>, BoolDecoder<'_>), Error
         }
     }
     let skip_enabled = reader.flag();
-    let skip_prob = if skip_enabled { reader.uint(8) as u8 } else { 0 };
+    let skip_prob = if skip_enabled {
+        reader.uint(8) as u8
+    } else {
+        0
+    };
 
     Ok((
         Header {
@@ -152,7 +156,11 @@ fn read_segmentation(reader: &mut BoolDecoder<'_>) -> Segmentation {
     }
     if seg.update_map {
         for prob in seg.tree_probs.iter_mut() {
-            *prob = if reader.flag() { reader.uint(8) as u8 } else { 255 };
+            *prob = if reader.flag() {
+                reader.uint(8) as u8
+            } else {
+                255
+            };
         }
     }
     seg
@@ -179,7 +187,10 @@ fn read_filter(reader: &mut BoolDecoder<'_>) -> Filter {
 
 /// The partition count, then the partitions' sizes and data. The sizes of all but the last
 /// partition are three bytes each, little-endian, right after the first partition.
-fn read_partitions<'a>(reader: &mut BoolDecoder<'_>, data: &'a [u8]) -> Result<Vec<&'a [u8]>, Error> {
+fn read_partitions<'a>(
+    reader: &mut BoolDecoder<'_>,
+    data: &'a [u8],
+) -> Result<Vec<&'a [u8]>, Error> {
     let count = 1usize << reader.uint(2);
     let table = 3 * (count - 1);
     if data.len() < table {
@@ -231,7 +242,11 @@ mod tests {
         let (header, _) = parse(vp8_payload()).expect("parses");
         assert_eq!((header.width, header.height), (17, 13));
         assert_eq!(header.partitions.len(), 1);
-        assert!(header.quant.index > 0 && header.quant.index < 128, "{:?}", header.quant);
+        assert!(
+            header.quant.index > 0 && header.quant.index < 128,
+            "{:?}",
+            header.quant
+        );
     }
 
     #[test]

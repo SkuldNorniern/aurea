@@ -6,7 +6,12 @@ use crate::Error;
 
 /// Reads the ALPH payload and writes its alpha values into the fourth byte of each RGBA pixel of
 /// `pixels`, a `width` by `height` picture.
-pub(crate) fn apply(chunk: &[u8], width: usize, height: usize, pixels: &mut [u8]) -> Result<(), Error> {
+pub(crate) fn apply(
+    chunk: &[u8],
+    width: usize,
+    height: usize,
+    pixels: &mut [u8],
+) -> Result<(), Error> {
     let (&header, data) = chunk.split_first().ok_or(Error::Damaged)?;
     let compression = header & 3;
     let filter = (header >> 2) & 3;
@@ -39,7 +44,11 @@ fn unfilter(alpha: &mut [u8], width: usize, height: usize, filter: u8) {
     for y in 0..height {
         let (done, rest) = alpha.split_at_mut(y * width);
         let row = &mut rest[..width];
-        let prev = if y == 0 { None } else { Some(&done[(y - 1) * width..]) };
+        let prev = if y == 0 {
+            None
+        } else {
+            Some(&done[(y - 1) * width..])
+        };
         match (filter, prev) {
             (1, _) | (2, None) | (3, None) => horizontal(row, prev.map(|p| p[0])),
             (2, Some(prev)) => {

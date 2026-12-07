@@ -42,7 +42,12 @@ enum Transform {
 
 /// Decodes a VP8L payload (starting at its signature byte) whose size the container gave as
 /// `width` by `height`, into straight RGBA8 in `pixels`.
-pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>) -> Result<(), Error> {
+pub(crate) fn decode(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    pixels: &mut Vec<u8>,
+) -> Result<(), Error> {
     let mut reader = BitReader::new(data.get(1..).ok_or(Error::Damaged)?);
     let header_width = reader.bits(14)? + 1;
     let header_height = reader.bits(14)? + 1;
@@ -54,14 +59,23 @@ pub(crate) fn decode(data: &[u8], width: u32, height: u32, pixels: &mut Vec<u8>)
     pixels.clear();
     pixels.reserve(argb.len() * 4);
     for px in &argb {
-        pixels.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8, (px >> 24) as u8]);
+        pixels.extend_from_slice(&[
+            (px >> 16) as u8,
+            (px >> 8) as u8,
+            *px as u8,
+            (px >> 24) as u8,
+        ]);
     }
     Ok(())
 }
 
 /// The green channel of a bare VP8L image of `width` by `height` (no signature or header), as
 /// WebP's alpha chunk stores it.
-pub(crate) fn decode_green(data: &[u8], width: usize, height: usize) -> Result<alloc::vec::Vec<u8>, Error> {
+pub(crate) fn decode_green(
+    data: &[u8],
+    width: usize,
+    height: usize,
+) -> Result<alloc::vec::Vec<u8>, Error> {
     let mut reader = BitReader::new(data);
     let argb = decode_argb(&mut reader, width, height)?;
     Ok(argb.iter().map(|px| (px >> 8) as u8).collect())
@@ -81,11 +95,24 @@ fn decode_argb(reader: &mut BitReader<'_>, width: usize, height: usize) -> Resul
         transforms.push(match kind {
             0 | 1 => {
                 let bits = reader.bits(3)? + 2;
-                let data = decode_entropy(reader, subsample(xsize, bits), subsample(height, bits), true)?;
+                let data = decode_entropy(
+                    reader,
+                    subsample(xsize, bits),
+                    subsample(height, bits),
+                    true,
+                )?;
                 if kind == 0 {
-                    Transform::Predictor { bits, data, width: xsize }
+                    Transform::Predictor {
+                        bits,
+                        data,
+                        width: xsize,
+                    }
                 } else {
-                    Transform::CrossColor { bits, data, width: xsize }
+                    Transform::CrossColor {
+                        bits,
+                        data,
+                        width: xsize,
+                    }
                 }
             }
             2 => Transform::SubtractGreen,
@@ -153,7 +180,12 @@ fn subsample(size: usize, bits: u32) -> usize {
 
 /// An entropy-coded picture of `width` by `height` pixels, ARGB. Only the main picture has
 /// entropy groups from a meta image; sub-pictures share one group.
-fn decode_entropy(reader: &mut BitReader<'_>, width: usize, height: usize, is_sub: bool) -> Result<Vec<u32>, Error> {
+fn decode_entropy(
+    reader: &mut BitReader<'_>,
+    width: usize,
+    height: usize,
+    is_sub: bool,
+) -> Result<Vec<u32>, Error> {
     let cache_bits = if reader.bit()? == 1 {
         let bits = reader.bits(4)?;
         if !(1..=11).contains(&bits) {
@@ -163,7 +195,11 @@ fn decode_entropy(reader: &mut BitReader<'_>, width: usize, height: usize, is_su
     } else {
         0
     };
-    let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
+    let cache_size = if cache_bits > 0 {
+        1usize << cache_bits
+    } else {
+        0
+    };
 
     let (meta_bits, meta_width, meta) = if !is_sub && reader.bit()? == 1 {
         let bits = reader.bits(3)? + 2;
@@ -174,7 +210,11 @@ fn decode_entropy(reader: &mut BitReader<'_>, width: usize, height: usize, is_su
         (0, 0, None)
     };
     let groups = match &meta {
-        Some(image) => image.iter().map(|px| ((px >> 8) & 0xFFFF) as usize + 1).max().unwrap_or(1),
+        Some(image) => image
+            .iter()
+            .map(|px| ((px >> 8) & 0xFFFF) as usize + 1)
+            .max()
+            .unwrap_or(1),
         None => 1,
     };
 
@@ -322,7 +362,11 @@ fn predict(mode: u32, left: u32, top: u32, top_right: u32, top_left: u32) -> u32
             // Whichever of left and top is closer to the gradient left + top - top_left.
             let (mut to_top, mut to_left) = (0, 0);
             for shift in [0, 8, 16, 24] {
-                let (l, t, tl) = (channel(left, shift), channel(top, shift), channel(top_left, shift));
+                let (l, t, tl) = (
+                    channel(left, shift),
+                    channel(top, shift),
+                    channel(top_left, shift),
+                );
                 to_top += (t - tl).abs();
                 to_left += (l - tl).abs();
             }
@@ -331,7 +375,8 @@ fn predict(mode: u32, left: u32, top: u32, top_right: u32, top_left: u32) -> u32
         12 => {
             let mut out = [0i32; 4];
             for (i, shift) in [24, 16, 8, 0].into_iter().enumerate() {
-                out[i] = (channel(left, shift) + channel(top, shift) - channel(top_left, shift)).clamp(0, 255);
+                out[i] = (channel(left, shift) + channel(top, shift) - channel(top_left, shift))
+                    .clamp(0, 255);
             }
             pack(out)
         }
@@ -363,7 +408,13 @@ fn unpredict(pixels: &mut [u32], width: usize, height: usize, bits: u32, data: &
             } else {
                 let mode = (data[(y >> bits) * blocks + (x >> bits)] >> 8) & 0xF;
                 // On the right edge, the top-right pixel is the first pixel of the current row.
-                predict(mode, pixels[i - 1], pixels[i - width], pixels[i - width + 1], pixels[i - width - 1])
+                predict(
+                    mode,
+                    pixels[i - 1],
+                    pixels[i - width],
+                    pixels[i - width + 1],
+                    pixels[i - width - 1],
+                )
             };
             pixels[i] = add_argb(pixels[i], prediction);
         }
@@ -387,7 +438,10 @@ fn uncross_colors(pixels: &mut [u32], width: usize, height: usize, bits: u32, da
             let blue = px & 0xFF;
             let new_red = (red as i32 + ((green_to_red * green) >> 5)) as u32 & 0xFF;
             let new_red_signed = new_red as u8 as i8 as i32;
-            let new_blue = (blue as i32 + ((green_to_blue * green) >> 5) + ((red_to_blue * new_red_signed) >> 5)) as u32 & 0xFF;
+            let new_blue = (blue as i32
+                + ((green_to_blue * green) >> 5)
+                + ((red_to_blue * new_red_signed) >> 5)) as u32
+                & 0xFF;
             pixels[i] = (px & 0xFF00_FF00) | (new_red << 16) | new_blue;
         }
     }
@@ -395,7 +449,14 @@ fn uncross_colors(pixels: &mut [u32], width: usize, height: usize, bits: u32, da
 
 /// Expands packed palette indices back into colours. `coded_width` is the packed picture's width,
 /// `width` the restored one; indices past the palette are transparent black.
-fn expand_indices(packed: &[u32], coded_width: usize, width: usize, height: usize, width_bits: u32, palette: &[u32]) -> Vec<u32> {
+fn expand_indices(
+    packed: &[u32],
+    coded_width: usize,
+    width: usize,
+    height: usize,
+    width_bits: u32,
+    palette: &[u32],
+) -> Vec<u32> {
     let per_pixel_bits = 8 >> width_bits;
     let mask = (1u32 << per_pixel_bits) - 1;
     let within = (1usize << width_bits) - 1;

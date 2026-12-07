@@ -20,7 +20,11 @@ use self::tokens::Coeffs;
 use crate::{Error, Limits};
 
 /// Decodes a VP8 key frame into straight RGBA8 in `pixels`, returning its size.
-pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Result<(u32, u32), Error> {
+pub(crate) fn decode(
+    frame: &[u8],
+    limits: &Limits,
+    pixels: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
     let (header, mut modes_reader) = header::parse(frame)?;
     limits.rgba_len(header.width as u32, header.height as u32)?;
     let mb_cols = header.width.div_ceil(16);
@@ -30,7 +34,11 @@ pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Res
     let mut mbs = vec![MbInfo::default(); mb_cols * mb_rows];
     let mut above_context = vec![[0u8; 9]; mb_cols];
     // One decoder per token partition, carried across the rows that share it.
-    let mut token_readers: Vec<BoolDecoder<'_>> = header.partitions.iter().map(|p| BoolDecoder::new(p)).collect();
+    let mut token_readers: Vec<BoolDecoder<'_>> = header
+        .partitions
+        .iter()
+        .map(|p| BoolDecoder::new(p))
+        .collect();
     let partitions = token_readers.len();
     for row in 0..mb_rows {
         let token_reader = &mut token_readers[row % partitions];
@@ -74,9 +82,14 @@ pub(crate) fn decode(frame: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Res
             recon::macroblock(&mut planes, mb_cols, col, row, &info, &mut coeffs);
         }
     }
-    filter::apply(&mut planes, &mbs, mb_cols, mb_rows, &header.filter, &header.segmentation);
+    filter::apply(
+        &mut planes,
+        &mbs,
+        mb_cols,
+        mb_rows,
+        &header.filter,
+        &header.segmentation,
+    );
     yuv::to_rgba(&planes, header.width, header.height, pixels);
     Ok((header.width as u32, header.height as u32))
 }
-
-

@@ -1,7 +1,10 @@
 //! Key-frame macroblock headers: segment, skip flag, luma and chroma modes, and the 4x4 subblock
 //! modes with their neighbour contexts (RFC 6386 sections 10, 11 and 19.3).
 
-use super::super::vp8_tables::{BMODE_TREE, KF_BMODE_PROBS, KF_UV_MODE_PROBS, KF_YMODE_PROBS, KF_YMODE_TREE, MB_SEGMENT_TREE, UV_MODE_TREE};
+use super::super::vp8_tables::{
+    BMODE_TREE, KF_BMODE_PROBS, KF_UV_MODE_PROBS, KF_YMODE_PROBS, KF_YMODE_TREE, MB_SEGMENT_TREE,
+    UV_MODE_TREE,
+};
 use super::bool::BoolDecoder;
 use super::header::Segmentation;
 
@@ -77,7 +80,8 @@ pub(crate) fn read_mb(
             } else {
                 left.map_or(B_DC_PRED, |modes| modes[i + 3])
             };
-            info.b_modes[i] = reader.tree(&BMODE_TREE, &KF_BMODE_PROBS[usize::from(a)][usize::from(l)]) as u8;
+            info.b_modes[i] =
+                reader.tree(&BMODE_TREE, &KF_BMODE_PROBS[usize::from(a)][usize::from(l)]) as u8;
         }
     } else {
         info.b_modes = [implied_b_mode(info.y_mode); 16];

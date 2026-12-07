@@ -8,6 +8,8 @@ mod bits;
 mod huffman;
 mod lossless;
 mod vp8;
+// rows as RFC 6386 lays them out
+#[rustfmt::skip]
 mod vp8_tables;
 
 /// How the first frame's pixels are coded.
@@ -61,13 +63,16 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Still<'_>, Error> {
     let mut still = None;
     while at < body.len() {
         let header = body.get(at..at + 8).ok_or(Error::Damaged)?;
-        let size = usize::try_from(le32(header, 4).ok_or(Error::Damaged)?).map_err(|_| Error::Damaged)?;
+        let size =
+            usize::try_from(le32(header, 4).ok_or(Error::Damaged)?).map_err(|_| Error::Damaged)?;
         let data_start = at + 8;
         let data_end = data_start.checked_add(size).ok_or(Error::Damaged)?;
         let data = body.get(data_start..data_end).ok_or(Error::Damaged)?;
         match &header[..4] {
             b"VP8X" => {
-                animated |= data.first().is_some_and(|flags| flags & VP8X_ANIMATION != 0);
+                animated |= data
+                    .first()
+                    .is_some_and(|flags| flags & VP8X_ANIMATION != 0);
             }
             b"ALPH" => alpha = Some(data),
             b"VP8L" => {
@@ -122,7 +127,11 @@ fn lossy_header<'a>(data: &'a [u8], alpha: Option<&'a [u8]>) -> Result<Still<'a>
 
 /// Decodes the still image into straight RGBA8 in `pixels`, returning its size. Lossy images
 /// give `Unsupported` until the VP8 decoder lands.
-pub(crate) fn decode(bytes: &[u8], limits: &Limits, pixels: &mut alloc::vec::Vec<u8>) -> Result<(u32, u32), Error> {
+pub(crate) fn decode(
+    bytes: &[u8],
+    limits: &Limits,
+    pixels: &mut alloc::vec::Vec<u8>,
+) -> Result<(u32, u32), Error> {
     let still = parse(bytes)?;
     limits.rgba_len(still.width, still.height)?;
     match still.coding {
@@ -181,7 +190,10 @@ mod tests {
         use super::vp8_tables::*;
         assert_eq!((DC_QUANT[0], DC_QUANT[127]), (4, 157));
         assert_eq!((AC_QUANT[0], AC_QUANT[127]), (4, 284));
-        assert_eq!(KF_BMODE_PROBS[0][0], [231, 120, 48, 89, 115, 113, 120, 152, 112]);
+        assert_eq!(
+            KF_BMODE_PROBS[0][0],
+            [231, 120, 48, 89, 115, 113, 120, 152, 112]
+        );
         assert_eq!(KF_YMODE_PROBS, [145, 156, 163, 128]);
         assert_eq!(COEFF_TREE[0], -11);
         assert_eq!(ZIGZAG[15], 15);
@@ -190,6 +202,9 @@ mod tests {
 
     #[test]
     fn other_riff_files_are_not_images() {
-        assert_eq!(parse(b"RIFF\x04\x00\x00\x00AVI ").err(), Some(Error::NotAnImage));
+        assert_eq!(
+            parse(b"RIFF\x04\x00\x00\x00AVI ").err(),
+            Some(Error::NotAnImage)
+        );
     }
 }

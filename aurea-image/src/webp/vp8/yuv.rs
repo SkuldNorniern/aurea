@@ -93,8 +93,14 @@ pub(crate) fn to_rgba(planes: &Planes, width: usize, height: usize, out: &mut Ve
             (k - 1, k)
         };
         let span = width.div_ceil(2);
-        let (ua, ub) = (&planes.u[a_row * uvs..a_row * uvs + span], &planes.u[b_row * uvs..b_row * uvs + span]);
-        let (va, vb) = (&planes.v[a_row * uvs..a_row * uvs + span], &planes.v[b_row * uvs..b_row * uvs + span]);
+        let (ua, ub) = (
+            &planes.u[a_row * uvs..a_row * uvs + span],
+            &planes.u[b_row * uvs..b_row * uvs + span],
+        );
+        let (va, vb) = (
+            &planes.v[a_row * uvs..a_row * uvs + span],
+            &planes.v[b_row * uvs..b_row * uvs + span],
+        );
         upsample_row(ua, ub, width, top, &mut u_row);
         upsample_row(va, vb, width, top, &mut v_row);
         for x in 0..width {

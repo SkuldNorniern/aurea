@@ -43,7 +43,14 @@ fn add(prediction: u8, residual: i32) -> u8 {
 
 /// Reconstructs macroblock `(col, row)` from its header and coefficients. `coeffs` is changed:
 /// the Y2 values are written into the luma DC positions.
-pub(crate) fn macroblock(planes: &mut Planes, mb_cols: usize, col: usize, row: usize, info: &MbInfo, coeffs: &mut Coeffs) {
+pub(crate) fn macroblock(
+    planes: &mut Planes,
+    mb_cols: usize,
+    col: usize,
+    row: usize,
+    info: &MbInfo,
+    coeffs: &mut Coeffs,
+) {
     luma(planes, mb_cols, col, row, info, coeffs);
     chroma(planes, mb_cols, col, row, info, coeffs, false);
     chroma(planes, mb_cols, col, row, info, coeffs, true);
@@ -60,7 +67,15 @@ struct Edges {
     above_right: [u8; 4],
 }
 
-fn edges(plane: &[u8], stride: usize, n: usize, col: usize, row: usize, mb_cols: usize, mode: u8) -> Edges {
+fn edges(
+    plane: &[u8],
+    stride: usize,
+    n: usize,
+    col: usize,
+    row: usize,
+    mb_cols: usize,
+    mode: u8,
+) -> Edges {
     let x = n * col;
     let y = n * row;
     let mut above = [127u8; 16];
@@ -68,12 +83,21 @@ fn edges(plane: &[u8], stride: usize, n: usize, col: usize, row: usize, mb_cols:
     let mut corner = 127u8;
     if row > 0 {
         above[..n].copy_from_slice(&plane[(y - 1) * stride + x..(y - 1) * stride + x + n]);
-        corner = if col > 0 { plane[(y - 1) * stride + x - 1] } else { 129 };
+        corner = if col > 0 {
+            plane[(y - 1) * stride + x - 1]
+        } else {
+            129
+        };
         if n == 16 {
             // The rightmost macroblock repeats the last pixel of the row above.
             above_right = if col + 1 < mb_cols {
                 let start = (y - 1) * stride + x + 16;
-                [plane[start], plane[start + 1], plane[start + 2], plane[start + 3]]
+                [
+                    plane[start],
+                    plane[start + 1],
+                    plane[start + 2],
+                    plane[start + 3],
+                ]
             } else {
                 [above[15]; 4]
             };
@@ -104,7 +128,14 @@ fn edges(plane: &[u8], stride: usize, n: usize, col: usize, row: usize, mb_cols:
     }
 }
 
-fn luma(planes: &mut Planes, mb_cols: usize, col: usize, row: usize, info: &MbInfo, coeffs: &mut Coeffs) {
+fn luma(
+    planes: &mut Planes,
+    mb_cols: usize,
+    col: usize,
+    row: usize,
+    info: &MbInfo,
+    coeffs: &mut Coeffs,
+) {
     let stride = planes.y_stride;
     let edges = edges(&planes.y, stride, 16, col, row, mb_cols, info.y_mode);
     let mut work = [0u8; LUMA_STRIDE * 17];
@@ -126,7 +157,8 @@ fn luma(planes: &mut Planes, mb_cols: usize, col: usize, row: usize, info: &MbIn
                 // Right-column subblocks use the macroblock's above-right pixels.
                 above[4..].copy_from_slice(&edges.above_right);
             } else {
-                above[4..].copy_from_slice(&work[origin - LUMA_STRIDE + 4..origin - LUMA_STRIDE + 8]);
+                above[4..]
+                    .copy_from_slice(&work[origin - LUMA_STRIDE + 4..origin - LUMA_STRIDE + 8]);
             }
             let corner = work[origin - LUMA_STRIDE - 1];
             let left = [
@@ -141,23 +173,42 @@ fn luma(planes: &mut Planes, mb_cols: usize, col: usize, row: usize, info: &MbIn
                     work[origin + r * LUMA_STRIDE + c] = prediction[r][c];
                 }
             }
-            add_block(&mut work, LUMA_STRIDE, origin, &coeffs[block * 16..block * 16 + 16]);
+            add_block(
+                &mut work,
+                LUMA_STRIDE,
+                origin,
+                &coeffs[block * 16..block * 16 + 16],
+            );
         }
     } else {
-        predict::block(&mut work[LUMA_STRIDE + 1..], LUMA_STRIDE, 16, info.y_mode, &edges.above, &edges.left, edges.corner);
+        predict::block(
+            &mut work[LUMA_STRIDE + 1..],
+            LUMA_STRIDE,
+            16,
+            info.y_mode,
+            &edges.above,
+            &edges.left,
+            edges.corner,
+        );
         // The luma DCs come from the Y2 block.
         let mut dc = [0i16; 16];
         transform::walsh(&coeffs[Y2_BLOCK * 16..Y2_BLOCK * 16 + 16], &mut dc);
         for block in 0..16 {
             coeffs[block * 16] = dc[block];
             let origin = ((block >> 2) * 4 + 1) * LUMA_STRIDE + (block & 3) * 4 + 1;
-            add_block(&mut work, LUMA_STRIDE, origin, &coeffs[block * 16..block * 16 + 16]);
+            add_block(
+                &mut work,
+                LUMA_STRIDE,
+                origin,
+                &coeffs[block * 16..block * 16 + 16],
+            );
         }
     }
 
     for r in 0..16 {
         let dst = (row * 16 + r) * stride + col * 16;
-        planes.y[dst..dst + 16].copy_from_slice(&work[(r + 1) * LUMA_STRIDE + 1..(r + 1) * LUMA_STRIDE + 17]);
+        planes.y[dst..dst + 16]
+            .copy_from_slice(&work[(r + 1) * LUMA_STRIDE + 1..(r + 1) * LUMA_STRIDE + 17]);
     }
 }
 
@@ -174,7 +225,15 @@ fn add_block(work: &mut [u8], stride: usize, origin: usize, coeffs: &[i16]) {
     }
 }
 
-fn chroma(planes: &mut Planes, mb_cols: usize, col: usize, row: usize, info: &MbInfo, coeffs: &mut Coeffs, v: bool) {
+fn chroma(
+    planes: &mut Planes,
+    mb_cols: usize,
+    col: usize,
+    row: usize,
+    info: &MbInfo,
+    coeffs: &mut Coeffs,
+    v: bool,
+) {
     let stride = planes.uv_stride;
     let plane = if v { &mut planes.v } else { &mut planes.u };
     let edges = edges(plane, stride, 8, col, row, mb_cols, info.uv_mode);
@@ -184,15 +243,29 @@ fn chroma(planes: &mut Planes, mb_cols: usize, col: usize, row: usize, info: &Mb
     for r in 0..8 {
         work[(r + 1) * CHROMA_STRIDE] = edges.left[r];
     }
-    predict::block(&mut work[CHROMA_STRIDE + 1..], CHROMA_STRIDE, 8, info.uv_mode, &edges.above[..8], &edges.left[..8], edges.corner);
+    predict::block(
+        &mut work[CHROMA_STRIDE + 1..],
+        CHROMA_STRIDE,
+        8,
+        info.uv_mode,
+        &edges.above[..8],
+        &edges.left[..8],
+        edges.corner,
+    );
     let first_block = if v { 20 } else { 16 };
     for block in 0..4 {
         let origin = ((block >> 1) * 4 + 1) * CHROMA_STRIDE + (block & 1) * 4 + 1;
         let index = first_block + block;
-        add_block(&mut work, CHROMA_STRIDE, origin, &coeffs[index * 16..index * 16 + 16]);
+        add_block(
+            &mut work,
+            CHROMA_STRIDE,
+            origin,
+            &coeffs[index * 16..index * 16 + 16],
+        );
     }
     for r in 0..8 {
         let dst = (row * 8 + r) * stride + col * 8;
-        plane[dst..dst + 8].copy_from_slice(&work[(r + 1) * CHROMA_STRIDE + 1..(r + 1) * CHROMA_STRIDE + 9]);
+        plane[dst..dst + 8]
+            .copy_from_slice(&work[(r + 1) * CHROMA_STRIDE + 1..(r + 1) * CHROMA_STRIDE + 9]);
     }
 }
