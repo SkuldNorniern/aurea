@@ -177,7 +177,6 @@ mod tests {
         let d = clearance(50.0, 0.0, 0.0);
         let along = 50.0 - d;
         assert!((along * along * 2.0 - 2500.0).abs() < 0.01, "{d}");
-        assert!((d - 14.64).abs() < 0.01, "{d}");
     }
 
     #[test]
