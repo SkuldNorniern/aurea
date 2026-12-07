@@ -481,7 +481,7 @@ mod tests {
         assert!(!native_adornment(&mark).is_plain());
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(all(feature = "menu", any(windows, target_os = "linux")))]
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_native_bar_builds_updates_and_finds_what_the_app_fills() -> AureaResult<()> {
