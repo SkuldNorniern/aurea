@@ -215,11 +215,14 @@ fn fill_rect_row_translucent(
     fill_rect_edge_span(buf, bw, ctx, x0, xi0, y, row_cov);
 
     if row_cov >= 1.0 {
+        // a clip may reach past the buffer's rows: those spans are skipped
         if ctx.opaque_fast {
-            let row_start = (y * bw) as usize;
-            buf[row_start + xi0 as usize..row_start + xi1 as usize].fill(ctx.c_full);
+            let row_start = y as usize * bw as usize;
+            if let Some(pixels) = buf.get_mut(row_start + xi0 as usize..row_start + xi1 as usize) {
+                pixels.fill(ctx.c_full);
+            }
         } else if let Some(src) = ctx.const_src {
-            let row_start = (y * bw) as usize;
+            let row_start = y as usize * bw as usize;
             let span = row_start + xi0 as usize..row_start + xi1 as usize;
             if let Some(pixels) = buf.get_mut(span) {
                 src.over_span(pixels);
@@ -536,5 +539,41 @@ mod coverage {
         let area = covered(Rect::new(4.25, 5.5, 20.5, 10.25), &line);
         let ring = 22.0 * 11.75 - 19.0 * 8.75;
         assert!((area - ring).abs() < 1.0, "{area} and {ring}");
+    }
+
+    #[test]
+    fn a_clip_past_the_buffer_paints_opaque_as_translucent_does() {
+        use crate::geometry::point::Point;
+        use crate::raster::circle;
+        // 4 x 4 pixels under a 4 x 8 clip, each shape reaching a row past the buffer
+        let drawn = |alpha: u8, circle_too: bool| {
+            let mut px = vec![0_u32; 16];
+            let paint = Paint::new().color(Color::rgba(255, 0, 0, alpha));
+            let (band, clip) = (&mut Band::whole(&mut px), ClipBox::surface(4, 8));
+            if circle_too {
+                circle::draw(
+                    Point::new(2.0, 3.5),
+                    2.0,
+                    &paint,
+                    BlendMode::Normal,
+                    band,
+                    4,
+                    clip,
+                );
+            } else {
+                draw(
+                    &Rect::new(0.5, 2.0, 2.0, 3.0),
+                    &paint,
+                    BlendMode::Normal,
+                    band,
+                    4,
+                    clip,
+                );
+            }
+            px.iter().filter(|&&p| p != 0).count()
+        };
+        for circle_too in [false, true] {
+            assert_eq!(drawn(255, circle_too), drawn(128, circle_too));
+        }
     }
 }

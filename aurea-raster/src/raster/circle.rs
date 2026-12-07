@@ -151,10 +151,13 @@ fn fill_circle_row(buf: &mut Band<'_>, bw: u32, ctx: &CircleFillCtx, x0: u32, x1
     fill_circle_edge_span(buf, bw, ctx, xo0, xi0, y);
 
     if xi0 < xi1 {
-        let row_start = (y * bw) as usize;
+        let row_start = y as usize * bw as usize;
         let span = row_start + xi0.unsigned_abs() as usize..row_start + xi1.unsigned_abs() as usize;
+        // a clip may reach past the buffer's rows: those spans are skipped
         if ctx.opaque_fast {
-            buf[span].fill(ctx.c_full);
+            if let Some(pixels) = buf.get_mut(span) {
+                pixels.fill(ctx.c_full);
+            }
         } else if let (Some(src), Some(pixels)) = (ctx.const_src, buf.get_mut(span)) {
             src.over_span(pixels);
         } else {
