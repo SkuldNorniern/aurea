@@ -203,4 +203,26 @@ mod tests {
         );
         assert_eq!(seen, Some((0.0, 0.5)), "filled to the amount, at once");
     }
+
+    #[test]
+    fn a_click_on_the_bar_goes_to_what_is_under_it() {
+        use crate::ui::Button;
+        let mut rig = Rig::new(200, 40).still();
+        let mut clicks = 0;
+        let draw = |rig: &mut Rig, clicks: &mut u32| {
+            rig.frame(|ui| {
+                let row = Rect::new(0.0, 0.0, 200.0, 40.0);
+                if Button::new("Row").show(ui, 1, row).expect("row").clicked {
+                    *clicks += 1;
+                }
+                ProgressBar::new(Some(0.5))
+                    .show(ui, 2, Rect::new(100.0, 15.0, 90.0, 10.0))
+                    .expect("bar");
+            });
+        };
+        draw(&mut rig, &mut clicks);
+        rig.click(150.0, 20.0);
+        draw(&mut rig, &mut clicks);
+        assert_eq!(clicks, 1);
+    }
 }

@@ -823,8 +823,13 @@ impl<Id: WidgetId> Drop for Bridge<Id> {
 
 impl<Id: WidgetId> Ui<'_, Id> {
     /// Hit-tests a part without a control, so assistive technology sees its bounds.
+    /// The hit is passive, so a press goes to whatever is under it, as without the bridge.
     pub(crate) fn accessible_region(&mut self, id: Id, part: u16, rect: Rect) {
-        self.interact(id, part, rect, Sense::Hover, true);
+        let key = Key::new(id, part);
+        self.state.hover_test(key, rect);
+        let rect = self.state.clipped(rect);
+        self.state
+            .accessibility_register(key, rect, Sense::Hover, true, false);
     }
 
     /// Makes the tree this frame show only what is registered from here on, plus an open popup.

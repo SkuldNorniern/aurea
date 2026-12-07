@@ -997,7 +997,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// `rect` cut to the clip in force, empty where it lies outside.
-    fn clipped(&self, rect: Rect) -> Rect {
+    pub(crate) fn clipped(&self, rect: Rect) -> Rect {
         match self.clip {
             Some(clip) => rect
                 .intersection(clip)
