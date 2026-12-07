@@ -19,6 +19,10 @@ static BOOL s_quit_waiting = NO;
 static int s_quit_reason = 0;
 /* the app said quit: the terminate its last window closing sends asks nothing again */
 static BOOL s_quitting = NO;
+/* held in the app's own loop: AppKit was told cancel, so that loop keeps its turns, and a session
+   end answered yes is asked of AppKit again, this time let through */
+static BOOL s_quit_held_here = NO;
+static BOOL s_session_quit = NO;
 
 #define NG_FOURCC(a, b, c, d) (((OSType)(a) << 24) | ((OSType)(b) << 16) | ((OSType)(c) << 8) | (OSType)(d))
 
@@ -64,6 +68,15 @@ static NSApplicationTerminateReply ng_macos_quit_now(NSApplication* app, int rea
 void ng_macos_quit_answered(int quit) {
     if (!s_quit_waiting) return;
     s_quit_waiting = NO;
+    if (s_quit_held_here) {
+        s_quit_held_here = NO;
+        /* a person's quit is done: the windows closed with the answer */
+        if (quit && s_quit_reason != 0) {
+            s_session_quit = YES;
+            [NSApp terminate:nil];
+        }
+        return;
+    }
     if (quit && s_quit_reason != 0) {
         [NSApp replyToApplicationShouldTerminate:YES];
         return;
@@ -90,6 +103,7 @@ void ng_macos_quit_answered(int quit) {
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (s_quit_waiting) return NSTerminateCancel;
+    if (s_session_quit) return NSTerminateNow;
     if (s_quitting) return ng_macos_quit_now(sender, 0);
     int reason = ng_macos_quit_reason();
     switch (ng_invoke_quit_request(reason)) {
@@ -98,6 +112,11 @@ void ng_macos_quit_answered(int quit) {
         case 2:
             s_quit_waiting = YES;
             s_quit_reason = reason;
+            /* NSTerminateLater runs AppKit's own loop until the answer; the app's loop would stall */
+            if (!s_in_nsapp_run) {
+                s_quit_held_here = YES;
+                return NSTerminateCancel;
+            }
             return NSTerminateLater;
         default: break;
     }
