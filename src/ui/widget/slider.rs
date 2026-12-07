@@ -571,9 +571,9 @@ impl Slider<'_> {
         &self,
         ui: &mut Ui<'_, Id>,
         id: Id,
-        (lo, hi): (f32, f32),
+        (start, end): (f32, f32),
     ) {
-        let (lo, hi) = (lo.min(hi), lo.max(hi));
+        let (lo, hi) = (start.min(end), start.max(end));
         let step = self.step.unwrap_or((hi - lo) / 100.0);
         let (label, readout) = (self.label, self.readout);
         ui.with_accessible(id, 0, |node| {
@@ -584,7 +584,7 @@ impl Slider<'_> {
             }
             set_numeric(
                 node,
-                f64::from(snap(*self.value, lo, hi, self.step)),
+                f64::from(snap(*self.value, start, end, self.step)),
                 (f64::from(lo), f64::from(hi)),
             );
             node.set_numeric_value_step(f64::from(step));
@@ -606,18 +606,18 @@ fn toward(lo: f32, hi: f32) -> f32 {
     if hi < lo { -1.0 } else { 1.0 }
 }
 
-/// `value` clamped to the range, then rounded to a multiple of `step` from its start when the
-/// step is usable. NaN becomes the start.
-pub(super) fn snap(value: f32, lo: f32, hi: f32, step: Option<f32>) -> f32 {
-    let (lo, hi) = (lo.min(hi), lo.max(hi));
-    let value = if value.is_nan() {
-        lo
-    } else {
-        value.clamp(lo, hi)
-    };
+/// `value` clamped to the range `start..=end`, either way round, then rounded to a whole number of
+/// `step`s from `start` when the step is usable. NaN becomes the start.
+pub(super) fn snap(value: f32, start: f32, end: f32, step: Option<f32>) -> f32 {
+    let (lo, hi) = (start.min(end), start.max(end));
+    if value.is_nan() {
+        return start;
+    }
+    let value = value.clamp(lo, hi);
     match step {
         Some(step) if step.is_finite() && step > 0.0 => {
-            (lo + ((value - lo) / step).round() * step).min(hi)
+            let step = step * toward(start, end);
+            (start + ((value - start) / step).round() * step).clamp(lo, hi)
         }
         _ => value,
     }
@@ -883,6 +883,10 @@ mod tests {
         assert_eq!(snap(0.37, 0.0, 1.0, Some(0.0)), 0.37);
         assert_eq!(snap(0.37, 0.0, 1.0, Some(f32::NAN)), 0.37);
         assert_eq!(snap(0.37, 0.0, 1.0, Some(-0.5)), 0.37);
+        // a high-to-low range counts its steps from its start
+        assert_eq!(snap(100.0, 100.0, 0.0, Some(30.0)), 100.0);
+        assert_eq!(snap(75.0, 100.0, 0.0, Some(30.0)), 70.0);
+        assert_eq!(snap(f32::NAN, 100.0, 0.0, None), 100.0);
     }
 
     #[test]
