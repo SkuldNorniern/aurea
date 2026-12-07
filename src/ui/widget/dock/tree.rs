@@ -613,9 +613,11 @@ mod tests {
         min_part: 40.0,
     };
 
+    const AREA: (f32, f32) = (404.0, 300.0);
+
     fn layout(tree: &DockTree<u8>) -> DockLayout<u8> {
         let mut out = DockLayout::default();
-        tree.layout(Rect::new(0.0, 0.0, 404.0, 300.0), METRICS, &mut out);
+        tree.layout(Rect::new(0.0, 0.0, AREA.0, AREA.1), METRICS, &mut out);
         out
     }
 
@@ -626,12 +628,14 @@ mod tests {
         assert!(tree.insert(3, 2, DockSide::Center));
         let out = layout(&tree);
         assert_eq!(out.groups.len(), 2);
-        assert_eq!(out.groups[0].rect, Rect::new(0.0, 0.0, 200.0, 300.0));
-        assert_eq!(out.groups[1].rect.x, 204.0);
-        assert_eq!(out.bars[0].rect, Rect::new(200.0, 0.0, 4.0, 300.0));
+        // two halves with the bar between
+        let half = (AREA.0 - METRICS.gap) / 2.0;
+        assert_eq!(out.groups[0].rect, Rect::new(0.0, 0.0, half, AREA.1));
+        assert_eq!(out.groups[1].rect.x, half + METRICS.gap);
+        assert_eq!(out.bars[0].rect, Rect::new(half, 0.0, METRICS.gap, AREA.1));
         let visible: Vec<_> = out.visible().map(|(p, _)| p).collect();
         assert_eq!(visible, [1, 3], "the newest tab shows");
-        assert_eq!(out.groups[1].content.y, 20.0);
+        assert_eq!(out.groups[1].content.y, METRICS.strip);
     }
 
     #[test]
@@ -653,7 +657,7 @@ mod tests {
         tree.remove(1);
         let out = layout(&tree);
         assert_eq!(out.groups.len(), 1);
-        assert_eq!(out.groups[0].rect, Rect::new(0.0, 0.0, 404.0, 300.0));
+        assert_eq!(out.groups[0].rect, Rect::new(0.0, 0.0, AREA.0, AREA.1));
         tree.remove(3);
         assert!(tree.is_empty());
         assert!(tree.insert(5, 0, DockSide::Left), "an empty tree takes any");
@@ -684,9 +688,9 @@ mod tests {
         assert!(!tree.set_ratio(2, 0.5));
         let out = layout(&tree);
         assert_eq!(out.bars[1].index, 1);
-        assert_eq!(out.groups[1].rect.height, 74.0);
+        assert_eq!(out.groups[1].rect.height, (AREA.1 - METRICS.gap) * 0.25);
         tree.set_ratio(0, 0.0);
-        assert_eq!(layout(&tree).groups[0].rect.width, 40.0);
+        assert_eq!(layout(&tree).groups[0].rect.width, METRICS.min_part);
     }
 
     #[test]
