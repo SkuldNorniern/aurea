@@ -35,6 +35,7 @@ impl Window {
     /// ```
     pub fn run(&self) -> AureaResult<()> {
         ui_thread::check("Window::run");
+        let _running = proxy::Running::new(self);
         let result = unsafe { ng_platform_run() };
         if result != 0 {
             return Err(AureaError::EventLoopError);

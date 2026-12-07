@@ -1,5 +1,6 @@
 use crate::dispatch;
 use crate::registry::window::{process_all_window_events, process_all_window_updates};
+use crate::window::proxy;
 use aurea_ffi::ng_platform_frame_idle;
 use aurea_runtime::FrameScheduler;
 use std::io::{Write, stderr};
@@ -14,6 +15,7 @@ use std::panic::catch_unwind;
 pub unsafe extern "C" fn ng_process_frames() {
     let result = catch_unwind(|| {
         dispatch::drain();
+        proxy::drain_running();
         process_all_window_events();
         process_all_window_updates();
         if let Err(e) = FrameScheduler::process_frames() {

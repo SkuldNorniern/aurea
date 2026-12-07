@@ -2,10 +2,12 @@
 
 use super::{Window, WindowId};
 use aurea_runtime::FrameScheduler;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::mem::take;
+use std::ptr;
 use std::sync::PoisonError;
 use std::sync::{LazyLock, Mutex};
 
@@ -13,6 +15,35 @@ type QueuedCall = Box<dyn FnOnce(&Window) + Send>;
 
 static PENDING: LazyLock<Mutex<HashMap<WindowId, Vec<QueuedCall>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+thread_local! {
+    /// The window inside [`Window::run`], whose queue the native loop's frames drain.
+    static RUNNING: Cell<*const Window> = const { Cell::new(ptr::null()) };
+}
+
+/// Marks `window` as the one in [`Window::run`] until dropped, a panic included.
+pub(super) struct Running(*const Window);
+
+impl Running {
+    pub(super) fn new(window: &Window) -> Self {
+        Self(RUNNING.replace(window))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.set(self.0);
+    }
+}
+
+/// Runs the queued calls of the window in [`Window::run`], if one is.
+pub(crate) fn drain_running() {
+    let window = RUNNING.get();
+    // SAFETY: set only while `Window::run` borrows the window, and cleared when it returns
+    if let Some(window) = unsafe { window.as_ref() } {
+        drain_for(window);
+    }
+}
 
 /// A `Send + Sync` handle to a window, for use off the UI thread.
 ///
@@ -121,6 +152,7 @@ impl Error for WindowClosed {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AureaResult;
     use std::os::raw::c_void;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -224,5 +256,25 @@ mod tests {
         assert_eq!(stale.dispatch(|_| {}), Err(WindowClosed));
         assert_eq!(WindowProxy::new(second).pending(), 0);
         clear_for(second);
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn a_call_dispatched_under_run_runs() -> AureaResult<()> {
+        let window = Window::new("dispatch under run", 200, 100)?;
+        let ran = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&ran);
+        window
+            .proxy()
+            .dispatch(move |window| {
+                seen.fetch_add(1, Ordering::Relaxed);
+                window.close();
+            })
+            .expect("live");
+        window.show();
+        window.run()?;
+        assert_eq!(ran.load(Ordering::Relaxed), 1);
+        Ok(())
     }
 }

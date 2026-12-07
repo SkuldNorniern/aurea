@@ -29,7 +29,7 @@ mod lifecycle;
 mod manager;
 pub(crate) mod native;
 mod placement;
-mod proxy;
+pub(crate) mod proxy;
 mod run_state;
 mod sheet;
 mod shortcuts;
