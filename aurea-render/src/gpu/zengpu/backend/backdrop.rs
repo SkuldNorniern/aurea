@@ -6,6 +6,7 @@ use zengpu::TargetHandle;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_math::{ceil, floor};
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::f32_to_u32_clamped;
 use zengpu::native::{NativeDevice, NativeOffscreenTarget};
 use zengpu::{Format, SamplerHandle};
 
@@ -79,13 +80,19 @@ pub(super) fn backdrop_region(
     (region[2] > region[0] && region[3] > region[1]).then_some(region)
 }
 
-/// The passes a backdrop runs: a blur is three box passes along x then three along y, a colour
-/// step one pass through its matrix. With no steps, one plain copy.
-pub(super) fn backdrop_passes(draw: &BackdropDraw) -> Vec<(u32, [f32; 2], Option<[f32; 12]>)> {
+/// The passes a backdrop runs over a region `extent` pixels at its widest: a blur is three box
+/// passes along x then three along y, a colour step one pass through its matrix. With no steps,
+/// one plain copy.
+pub(super) fn backdrop_passes(
+    draw: &BackdropDraw,
+    extent: f32,
+) -> Vec<(u32, [f32; 2], Option<[f32; 12]>)> {
     let mut passes = Vec::new();
     for step in &draw.steps {
         match *step {
             BackdropStep::Blur(half) => {
+                // a box wider than the region sees no more of it, only takes longer
+                let half = half.min(f32_to_u32_clamped(extent));
                 passes.extend([(half, [1.0, 0.0], None); 3]);
                 passes.extend([(half, [0.0, 1.0], None); 3]);
             }

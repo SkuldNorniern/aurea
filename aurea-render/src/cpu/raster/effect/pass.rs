@@ -66,9 +66,10 @@ pub(crate) fn backdrop(
     if write.is_empty() || effects.is_empty() {
         return;
     }
+    // past every edge of the frame a blur reads only the edge pixels, so it reaches no further
     let reach = ceil(effects.iter().map(Effect::reach).sum::<f32>());
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let reach = reach.max(0.0) as u32;
+    let reach = (reach.max(0.0) as u32).min(bw.max(bh));
     let (x0, y0) = (
         write.x0.saturating_sub(reach),
         write.y0.saturating_sub(reach),
@@ -106,7 +107,12 @@ fn run(
     (line, small): (&mut Vec<u32>, &mut Vec<u32>),
 ) {
     match effect {
-        Effect::Blur(radius) => blur(pixels, w, h, *radius, (line, small)),
+        Effect::Blur(radius) => {
+            // a wider box than the pixels sees no more of them, only takes longer
+            #[allow(clippy::cast_precision_loss)]
+            let radius = radius.min(w.max(h) as f32);
+            blur(pixels, w, h, radius, (line, small));
+        }
         Effect::Saturate(amount) => by_rows(pixels, w, |rows, _| saturate(rows, *amount)),
         Effect::Brightness(amount) => by_rows(pixels, w, |rows, _| brightness(rows, *amount)),
         Effect::Tint(color) => by_rows(pixels, w, |rows, _| tint(rows, *color)),
@@ -457,6 +463,15 @@ mod tests {
             .chunks(4)
             .map(|p| u32::from(p[1]))
             .collect()
+    }
+
+    #[test]
+    fn a_blur_wider_than_the_frame_draws_as_one_as_wide() {
+        let wide = stripes(&mut CpuRasterizer::new(800, 600), 0.0, Some(800.0));
+        for radius in [f32::INFINITY, 1e30] {
+            let past = stripes(&mut CpuRasterizer::new(800, 600), 0.0, Some(radius));
+            assert!(past == wide, "radius {radius}");
+        }
     }
 
     #[test]

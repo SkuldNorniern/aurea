@@ -222,7 +222,10 @@ impl ZenGpuBackend {
             return ping[0].1;
         };
         let mut src = src;
-        for (k, (half, dir, colour)) in backdrop_passes(draw).into_iter().enumerate() {
+        for (k, (half, dir, colour)) in backdrop_passes(draw, (x1 - x0).max(y1 - y0))
+            .into_iter()
+            .enumerate()
+        {
             let (target, slot) = ping[k % 2];
             cmd.begin_render_pass(&RenderPassDesc {
                 color: &[ColorAttachment {
