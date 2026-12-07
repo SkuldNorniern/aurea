@@ -36,7 +36,7 @@ pub enum LineJoin {
     /// A sharp point, cut to a bevel past [`Paint::miter_limit`].
     #[default]
     Miter,
-    /// A half disc past the end point.
+    /// An arc around the corner, half the width out.
     Round,
     /// Cut straight across.
     Bevel,
