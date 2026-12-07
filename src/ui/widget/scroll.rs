@@ -748,7 +748,7 @@ impl<'v> ListView<'v> {
             style,
             reveal,
         } = self;
-        let columns = columns(cell_width, rect.width);
+        let columns = columns(cell_width, rect.width).min(count.max(1));
         let rows = count.div_ceil(columns);
         // a list that shrank: the pick goes to its last row, or none
         if let Some(picked) = selected.as_deref_mut()
@@ -1166,6 +1166,28 @@ mod tests {
             self.rig.key(key);
             self.frame();
         }
+    }
+
+    #[test]
+    fn down_in_a_row_without_end_goes_to_the_last_item() {
+        let mut rig = Rig::new(200, 100);
+        let (mut offset, mut picked) = (0.0, Some(1));
+        let mut frame = |rig: &mut Rig, picked: &mut Option<usize>| {
+            rig.frame(|ui| {
+                // no cell width: every item fits in one row
+                ListView::new(&mut offset, 3, ROW)
+                    .grid(0.0)
+                    .selected(picked)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 100.0), |_, _| Ok(()))
+                    .expect("grid");
+            });
+        };
+        frame(&mut rig, &mut picked);
+        rig.key(KeyCode::Tab);
+        frame(&mut rig, &mut picked);
+        rig.key(KeyCode::Down);
+        frame(&mut rig, &mut picked);
+        assert_eq!(picked, Some(2), "clamped to the last item, as in any grid");
     }
 
     #[test]

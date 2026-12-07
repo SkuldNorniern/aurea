@@ -126,7 +126,8 @@ impl<'v> Swatches<'v> {
             rect,
             ..Response::default()
         };
-        let row = per_row(rect.width, &style);
+        // a row longer than the colours would carry Down past the last
+        let row = per_row(rect.width, &style).min(self.colors.len().max(1));
         let mut moved = None;
         let mut swatches = Vec::with_capacity(self.colors.len());
         for (i, color) in self.colors.iter().enumerate() {
