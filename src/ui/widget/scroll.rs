@@ -11,6 +11,7 @@ use crate::android::pointer_is_pencil;
 #[cfg(target_os = "ios")]
 use crate::ios::pointer_is_pencil;
 use crate::render::{Color, Rect};
+use crate::ui::accessibility::{Role, set_numeric};
 use crate::ui::component::FocusRing;
 use crate::ui::fling::Throw;
 use crate::ui::frame::{Response, Ui};
@@ -617,6 +618,12 @@ impl Scrolled {
         }
         let axis = self.axis;
         ui.interact(id, axis.part, axis.track(rect), Sense::Hover, true);
+        // the track tells a screen reader how far along the area is
+        let (shown, room) = (f64::from(self.shown), f64::from(self.room));
+        ui.with_accessible(id, axis.part, |node| {
+            node.set_role(Role::ScrollBar);
+            set_numeric(node, shown, (0.0, room));
+        });
         let rate = 1.0 / reveal.linger.as_secs_f32().max(0.001);
         let since = ui.animate(id, 0, axis.linger, 0.0, rate);
         let moving = self.moved || self.dragged;
@@ -994,6 +1001,20 @@ mod tests {
         touch.button(30.0, -15.0, false);
         assert_eq!(touch.clicks, 0);
         assert!(touch.rig.state.scroll_drag.is_none());
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn an_overflowing_area_reads_as_a_scroll_bar_with_its_place() {
+        let mut touch = Touch::new();
+        touch.rig.state.set_accessibility_snapshots(true);
+        touch.frame();
+        let tree = touch.rig.state.accessibility_snapshot();
+        assert!(
+            tree.nodes()
+                .any(|n| n.role() == Role::ScrollBar && n.value().is_some()),
+            "{tree:?}"
+        );
     }
 
     #[test]
