@@ -83,12 +83,12 @@ impl Window {
     /// });
     ///
     /// // In your event loop:
-    /// loop {
+    /// 'run: loop {
     ///     let events = window.poll_events(); // Callbacks are called automatically
     ///     // You can also manually process events if needed
     ///     for event in events {
     ///         match event {
-    ///             aurea::WindowEvent::CloseRequested => break,
+    ///             aurea::WindowEvent::CloseRequested => break 'run,
     ///             _ => {}
     ///         }
     ///     }
