@@ -339,8 +339,10 @@ impl<'a> MenuAdornment<'a> {
 /// The size and RGBA bytes of `image`, which must hold every pixel it says it has.
 fn image_pixels(image: &Image) -> AureaResult<(u32, u32, &[u8])> {
     let rgba: &[u8] = image.data.shared_bytes();
-    let count = u64::from(image.width) * u64::from(image.height) * 4;
-    if usize::try_from(count).ok() != Some(rgba.len()) {
+    let count = u64::from(image.width)
+        .checked_mul(u64::from(image.height))
+        .and_then(|n| n.checked_mul(4));
+    if count.and_then(|n| usize::try_from(n).ok()) != Some(rgba.len()) {
         return Err(AureaError::ElementOperationFailed);
     }
     Ok((image.width, image.height, rgba))
