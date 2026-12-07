@@ -602,7 +602,7 @@ impl Slider<'_> {
 }
 
 /// 1 when `hi` is above `lo`, else -1: which way values run along the bar.
-fn toward(lo: f32, hi: f32) -> f32 {
+pub(super) fn toward(lo: f32, hi: f32) -> f32 {
     if hi < lo { -1.0 } else { 1.0 }
 }
 

@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use super::Widget;
 use super::look::Look;
-use super::slider::snap;
+use super::slider::{snap, toward};
 use crate::AureaResult;
 use crate::render::{Color, LineCap, Paint, PaintStyle, Path, Point, Rect};
 use crate::ui::accessibility::Role;
@@ -221,16 +221,17 @@ impl<'v> Dial<'v> {
         }
     }
 
-    fn keys<Id: WidgetId>(&mut self, ui: &Ui<'_, Id>, span: f32) {
-        let step = self.step.unwrap_or(span / 100.0);
+    /// Up and Right go toward the range's end, Home and End to its ends, as on a slider.
+    fn keys<Id: WidgetId>(&mut self, ui: &Ui<'_, Id>, (lo, hi): (f32, f32)) {
+        let step = self.step.unwrap_or((hi - lo).abs() / 100.0).abs() * toward(lo, hi);
         for (key, _) in ui.keys() {
-            *self.value += match key {
-                KeyCode::Left | KeyCode::Down => -step,
-                KeyCode::Right | KeyCode::Up => step,
-                KeyCode::Home => f32::NEG_INFINITY,
-                KeyCode::End => f32::INFINITY,
-                _ => 0.0,
-            };
+            match key {
+                KeyCode::Left | KeyCode::Down => *self.value -= step,
+                KeyCode::Right | KeyCode::Up => *self.value += step,
+                KeyCode::Home => *self.value = lo,
+                KeyCode::End => *self.value = hi,
+                _ => {}
+            }
         }
     }
 }
@@ -254,22 +255,24 @@ impl<'v> Dial<'v> {
         let span = hi - lo;
         let before = *self.value;
         {
-            let step = self.step.unwrap_or(span / 100.0);
+            let step = self.step.unwrap_or(span.abs() / 100.0);
             ui.accessible_adjust(id, 0, self.value, (lo.min(hi), lo.max(hi)), step);
         }
         if input.held {
             self.drag(ui, id, span, style.travel);
         }
         if input.focused {
-            self.keys(ui, span);
+            self.keys(ui, (lo, hi));
         }
         if input.enabled && input.hovered {
-            let step = self.step.unwrap_or(span / 100.0);
+            let step = self.step.unwrap_or(span.abs() / 100.0);
             if step.is_finite() && step > 0.0 {
-                let (low, high) = (lo.min(hi), lo.max(hi));
+                // up turns toward the range's end
+                let way = toward(lo, hi);
+                let value = *self.value;
                 let steps =
-                    ui.take_wheel_steps((high - *self.value) / step, (*self.value - low) / step);
-                *self.value += steps as f32 * step;
+                    ui.take_wheel_steps((hi - value) * way / step, (value - lo) * way / step);
+                *self.value += steps as f32 * step * way;
             }
         }
         *self.value = snap(*self.value, lo, hi, self.step);
@@ -278,13 +281,13 @@ impl<'v> Dial<'v> {
             ui.mark_changed();
         }
         {
-            let step = self.step.unwrap_or(span / 100.0);
+            let step = self.step.unwrap_or(span.abs() / 100.0);
             let range = (lo.min(hi), lo.max(hi));
             ui.accessible_range(id, 0, Role::Slider, *self.value, range, step);
         }
 
         let share = |value: f32| {
-            if span > 0.0 {
+            if span != 0.0 {
                 ((value - lo) / span).clamp(0.0, 1.0)
             } else {
                 0.0
@@ -538,6 +541,28 @@ mod tests {
         moved(&mut state, 0.0, false);
         draw(&mut state, &mut value);
         assert!(value > 20.0, "the ring is: {value}");
+    }
+
+    #[test]
+    fn a_high_to_low_range_turns_toward_its_end() {
+        let mut rig: Rig = Rig::new(40, 40);
+        let at = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let mut value = 50.0;
+        let draw = |rig: &mut Rig, value: &mut f32| {
+            rig.frame(|ui| {
+                Dial::new(value, 100.0..=0.0).show(ui, 1, at).expect("draw");
+            });
+        };
+        draw(&mut rig, &mut value);
+        rig.at(20.0, 20.0);
+        rig.wheel(20.0, 20.0, 0.0, 1.0);
+        draw(&mut rig, &mut value);
+        assert!(value < 50.0, "up turns toward the end, 0: {value}");
+        rig.key(KeyCode::Tab);
+        draw(&mut rig, &mut value);
+        rig.key(KeyCode::Home);
+        draw(&mut rig, &mut value);
+        assert_eq!(value, 100.0, "Home is the start");
     }
 
     #[test]
