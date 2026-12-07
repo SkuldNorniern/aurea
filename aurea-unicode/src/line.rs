@@ -50,6 +50,7 @@ pub fn breaks(text: &str) -> Breaks<'_> {
 ///
 /// assert!(closing('”') && closing(')') && closing('」') && closing('"'));
 /// assert!(!closing('“') && !closing('(') && !closing('가'));
+/// assert!(!closing('。') && !closing('，'), "full stops and commas close nothing");
 /// ```
 pub fn closing(c: char) -> bool {
     let code = u32::from(c);
@@ -58,7 +59,12 @@ pub fn closing(c: char) -> bool {
     } else {
         props(code)
     } & CLASS;
-    matches!(class, CL | CP | QU | QU_PF)
+    // CL also holds the ideographic commas and full stops, which end a clause, not a quote
+    const STOPS: [char; 11] = [
+        '\u{3001}', '\u{3002}', '\u{FE10}', '\u{FE11}', '\u{FE12}', '\u{FE50}', '\u{FE52}',
+        '\u{FF0C}', '\u{FF0E}', '\u{FF61}', '\u{FF64}',
+    ];
+    matches!(class, CL | CP | QU | QU_PF) && !STOPS.contains(&c)
 }
 
 /// The iterator [`breaks`] returns. It reads each character once, and further ahead only where a
