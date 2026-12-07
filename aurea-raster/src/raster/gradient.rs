@@ -616,7 +616,12 @@ mod tests {
         });
         let at = |x: u32, y: u32| px[(y * SIDE + x) as usize];
         assert!((at(32, 32) >> 16) & 0xFF > 200, "{:08x}", at(32, 32));
-        assert_eq!(at(0, 0), 0xFF00_0AFA, "past the edge is the last stop");
+        let last = grad.stops[1].color;
+        assert_eq!(
+            at(0, 0),
+            u32::from_be_bytes([255, last.r, last.g, last.b]),
+            "past the edge is the last stop"
+        );
         assert_eq!(at(32, 12), at(12, 32), "the same all round");
     }
 }

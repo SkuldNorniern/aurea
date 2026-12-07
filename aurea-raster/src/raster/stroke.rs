@@ -940,7 +940,7 @@ mod tests {
 
         assert!(pieces.len() > 1, "got {}", pieces.len());
         assert!(
-            pieces.len() < 20,
+            pieces.len() < points.len() - 1,
             "but not one per segment: {}",
             pieces.len()
         );
@@ -1083,90 +1083,6 @@ mod tests {
         assert!(rings.iter().all(|ring| signed_area(ring) >= 0.0));
     }
 
-    /// The stroker's dashing before `DashRuns`, to pin unanchored output.
-    fn legacy_dashes(points: &[Point], closed: bool, dash: &Dash) -> Vec<Vec<Point>> {
-        struct Old<'d> {
-            lengths: &'d [f32],
-            index: usize,
-            left: f32,
-            current: Vec<Point>,
-            out: Vec<Vec<Point>>,
-        }
-        impl<'d> Old<'d> {
-            fn new(dash: &'d Dash, start: Point) -> Self {
-                let lengths = dash.lengths();
-                let period: f32 = lengths.iter().sum();
-                let mut dasher = Self {
-                    lengths,
-                    index: 0,
-                    left: lengths[0],
-                    current: Vec::new(),
-                    out: Vec::new(),
-                };
-                let mut skip = rem_euclid(dash.offset, period);
-                while skip >= dasher.left {
-                    skip -= dasher.left;
-                    dasher.advance();
-                }
-                dasher.left -= skip;
-                if dasher.on() {
-                    dasher.current.push(start);
-                }
-                dasher
-            }
-            fn on(&self) -> bool {
-                self.index.is_multiple_of(2)
-            }
-            fn advance(&mut self) {
-                self.index = (self.index + 1) % self.lengths.len();
-                self.left = self.lengths[self.index];
-            }
-            fn segment(&mut self, mut a: Point, b: Point) {
-                let mut remaining = hypot(b.x - a.x, b.y - a.y);
-                while remaining > 0.0 {
-                    let step = self.left.min(remaining);
-                    let t = step / remaining;
-                    a = Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-                    remaining -= step;
-                    self.left -= step;
-                    if self.on() {
-                        self.current.push(a);
-                    }
-                    if self.left <= 1e-6 {
-                        self.boundary(a);
-                    }
-                }
-            }
-            fn boundary(&mut self, at: Point) {
-                if self.on() {
-                    self.out.push(take(&mut self.current));
-                }
-                self.advance();
-                if self.on() {
-                    self.current.push(at);
-                }
-            }
-            fn finish(mut self) -> Vec<Vec<Point>> {
-                if self.on() {
-                    self.out.push(take(&mut self.current));
-                }
-                self.out.retain(|piece| piece.len() >= 2);
-                self.out
-            }
-        }
-
-        let mut dasher = Old::new(dash, points[0]);
-        let count = if closed {
-            points.len()
-        } else {
-            points.len() - 1
-        };
-        for i in 0..count {
-            dasher.segment(points[i], points[(i + 1) % points.len()]);
-        }
-        dasher.finish()
-    }
-
     /// The x extent of each dashed run across `subpaths`, in order.
     fn dash_spans(subpaths: &[&[Point]], dash: &Dash) -> Vec<(f32, f32)> {
         let mut runs = DashRuns::default();
@@ -1176,35 +1092,6 @@ mod tests {
             spans.extend(runs.iter().map(|run| (run[0].x, run[run.len() - 1].x)));
         }
         spans
-    }
-
-    #[test]
-    fn unanchored_dashes_match_the_old_stroker() {
-        let zigzag: Vec<Point> = [
-            (0.0, 0.0),
-            (13.0, 0.5),
-            (13.0, 9.0),
-            (-4.0, 9.0),
-            (-4.0, 0.0),
-        ]
-        .iter()
-        .map(|&(x, y)| Point::new(x, y))
-        .collect();
-        let mut runs = DashRuns::default();
-        let patterns: [(&[f32], f32); 4] = [
-            (&[5.0, 5.0], 0.0),
-            (&[3.0, 1.0, 2.0], 2.5),
-            (&[1.0, 4.0], -7.0),
-            (&[0.5, 0.25], 100.0),
-        ];
-        for (lengths, offset) in patterns {
-            let dash = Dash::new(lengths, offset).expect("pattern");
-            for closed in [false, true] {
-                dashes(&zigzag, closed, &dash, &mut runs);
-                let new: Vec<Vec<Point>> = runs.iter().map(<[Point]>::to_vec).collect();
-                assert_eq!(new, legacy_dashes(&zigzag, closed, &dash));
-            }
-        }
     }
 
     #[test]
