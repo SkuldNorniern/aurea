@@ -26,7 +26,7 @@ pub enum SplitOrientation {
 ///     Label::new("Files")?,
 ///     Label::new("Editor")?,
 /// )?;
-/// split.set_divider_position(0, 0.3)?;
+/// split.set_divider_position(0, 240.0)?; // pixels from the left
 /// # Ok(())
 /// # }
 /// ```
