@@ -166,13 +166,11 @@ fn follow_move<Id: WidgetId, P: Copy + PartialEq>(
     let Some((panel, grab)) = dock.moving else {
         return Ok(());
     };
-    let Some(at) = ui.pointer() else {
-        return Ok(());
-    };
-    let under = strip_under(dock, at);
     if !held {
+        // where it was let go: a touch has left the surface by now
         dock.moving = None;
-        if let Some((beside, _)) = under
+        let dropped = ui.state.released_at.or_else(|| ui.pointer());
+        if let Some((beside, _)) = dropped.and_then(|at| strip_under(dock, at))
             && dock.dock_floating(panel, beside, DockSide::Center)
         {
             response.changed = true;
@@ -180,6 +178,10 @@ fn follow_move<Id: WidgetId, P: Copy + PartialEq>(
         }
         return Ok(());
     }
+    let Some(at) = ui.pointer() else {
+        return Ok(());
+    };
+    let under = strip_under(dock, at);
     response.held = true;
     ui.set_cursor(CursorIcon::Move);
     if let Some(float) = dock.floating.iter_mut().find(|f| f.panel == panel) {

@@ -395,6 +395,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) clicked: Vec<Key<Id>>,
     /// Accepted release position, even when a touch has since left the surface.
     pub(crate) click_at: Option<Point>,
+    /// Where a press ended this frame, on anything, even when a touch has since left.
+    pub(crate) released_at: Option<Point>,
     pub(crate) press: Option<Press<Id>>,
     pub(crate) secondary: Option<(Key<Id>, Point)>,
     pub(crate) popup: Popup<Id>,
@@ -505,6 +507,7 @@ impl<Id: WidgetId> UiState<Id> {
             double_clicked: Vec::new(),
             clicked: Vec::new(),
             click_at: None,
+            released_at: None,
             press: None,
             secondary: None,
             popup: Popup::default(),
@@ -1263,6 +1266,7 @@ impl<Id: WidgetId> UiState<Id> {
                 }
             }
             Pointer::Release(at, moved) => {
+                self.released_at = Some(at);
                 let under = self.hit_at(at).map(|hit| hit.key);
                 let pending = self.double_pending.take();
                 if let Some(active) = self.active.take()
@@ -1518,6 +1522,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.clicked.clear();
         self.double_clicked.clear();
         self.click_at = None;
+        self.released_at = None;
         self.escaped = false;
         self.text_submitted = false;
         self.text_cancelled = false;

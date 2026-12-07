@@ -902,6 +902,25 @@ mod tests {
     }
 
     #[test]
+    fn a_touch_lifted_over_a_tab_strip_docks_there() {
+        let mut screen = Screen::new();
+        assert!(screen.dock.float(3, Rect::new(60.0, 60.0, 200.0, 150.0)));
+        screen.frame();
+        screen.rig.at(100.0, 70.0);
+        screen.frame();
+        screen.rig.button(100.0, 70.0, true);
+        screen.frame();
+        screen.rig.drag_to(250.0, 10.0);
+        screen.frame();
+        // a finger leaves the surface as it lifts, before the next frame
+        screen.rig.button(250.0, 10.0, false);
+        screen.rig.send(WindowEvent::MouseExited);
+        screen.frame();
+        assert!(screen.dock.floating().is_empty());
+        assert_eq!(screen.dock.tree.group_of(&3), Some(&[2_u8, 3][..]));
+    }
+
+    #[test]
     fn a_tab_dropped_off_every_group_floats_only_when_asked() {
         for tear in [false, true] {
             let mut screen = Screen::new();
