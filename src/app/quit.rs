@@ -5,6 +5,7 @@ use crate::CloseAnswer;
 use crate::window::close_all;
 use log::error;
 use std::cell::{Cell, RefCell};
+use std::mem;
 use std::os::raw::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -44,8 +45,18 @@ impl QuitReason {
 
 type Hook = Box<dyn FnMut(QuitReason) -> CloseAnswer>;
 
+/// The hook, left undropped when the thread ends: what it holds, such as a `Window`, would reach
+/// for thread-locals already gone. The process is ending then anyway.
+struct Kept(Option<Hook>);
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        mem::forget(self.0.take());
+    }
+}
+
 thread_local! {
-    static HOOK: RefCell<Option<Hook>> = RefCell::new(None);
+    static HOOK: RefCell<Kept> = const { RefCell::new(Kept(None)) };
     static WAITING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -66,7 +77,9 @@ thread_local! {
 /// });
 /// ```
 pub fn on_quit_request<A: Into<CloseAnswer>>(mut answer: impl FnMut(QuitReason) -> A + 'static) {
-    HOOK.set(Some(Box::new(move |reason| answer(reason).into())));
+    let hook: Hook = Box::new(move |reason| answer(reason).into());
+    // the old hook drops here, while the thread still runs
+    HOOK.with_borrow_mut(|kept| kept.0 = Some(hook));
 }
 
 /// Ends a [`CloseAnswer::Wait`]: true closes every window and quits, false goes on and the next
@@ -87,12 +100,12 @@ pub fn answer_quit(quit: bool) {
 pub extern "C" fn ng_invoke_quit_request(reason: c_int) -> c_int {
     let reason = QuitReason::from_raw(reason);
     // taken out while it runs, so a hook that quits again is not asked inside itself
-    let Some(mut hook) = HOOK.take() else {
+    let Some(mut hook) = HOOK.with_borrow_mut(|kept| kept.0.take()) else {
         return -1;
     };
     let answer = catch_unwind(AssertUnwindSafe(|| hook(reason)));
     HOOK.with_borrow_mut(|slot| {
-        slot.get_or_insert(hook);
+        slot.0.get_or_insert(hook);
     });
     let Ok(answer) = answer else {
         error!("aurea: the quit hook panicked; the panic was contained");
@@ -154,7 +167,7 @@ mod tests {
         assert!(WAITING.get());
         answer_quit(false);
         assert!(!WAITING.get());
-        HOOK.set(None);
+        HOOK.with_borrow_mut(|kept| kept.0 = None);
     }
 
     #[cfg(windows)]
@@ -189,7 +202,7 @@ mod tests {
         assert_eq!(query(&first, 0), 0);
         assert_eq!(asked.borrow()[1], QuitReason::SessionEnd);
         answer_quit(false);
-        HOOK.set(None);
+        HOOK.with_borrow_mut(|kept| kept.0 = None);
         assert_eq!(query(&first, 0), 1, "no hook: Windows' own yes");
         Ok(())
     }
