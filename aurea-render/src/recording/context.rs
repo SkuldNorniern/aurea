@@ -537,7 +537,28 @@ impl<'list> RecordingContext<'list> {
                 });
             }
         }
-        self.draw_path(&path, &Paint::new().color(paint.color))
+        self.draw_path(&path, &Paint::new().color(paint.color))?;
+        // pictures have no outline: drawn as images, which take the transform
+        let size = FontRef::with_size(font, font.size);
+        for glyph in TEXT_RENDERER.color_glyphs_directed(text, size, rtl)?.iter() {
+            let r = glyph.rect;
+            let rect = Rect::new(point.x + r.x, point.y + r.y, r.width, r.height);
+            self.draw_picture(&glyph.image, rect, paint)?;
+        }
+        Ok(())
+    }
+
+    /// A colour glyph's picture, faded as the text's paint is.
+    fn draw_picture(&mut self, image: &Image, rect: Rect, paint: &Paint) -> AureaResult<()> {
+        let fade = f32::from(paint.color.a) / 255.0;
+        if fade == 0.0 {
+            return Ok(());
+        }
+        let opacity = self.state.opacity;
+        self.state.opacity = opacity * fade;
+        let drawn = self.draw_image_rect(image, rect);
+        self.state.opacity = opacity;
+        drawn
     }
 
     /// Narrows the clip rect to `rect`, which is in physical pixels.
@@ -804,13 +825,19 @@ impl DrawingContext for RecordingContext<'_> {
             .color_glyphs_directed(text, physical_font, rtl)?
             .iter()
         {
+            if paint.color.a == 0 {
+                break;
+            }
             let r = glyph.rect;
             let rect = Rect::new(pen.x + r.x, pen.y + r.y, r.width, r.height);
+            let opacity = self.state.opacity;
+            self.state.opacity = opacity * f32::from(paint.color.a) / 255.0;
             self.add_command(DrawCommand::DrawImageRect(
                 glyph.image.clone(),
                 rect,
                 Sampling::Linear,
             ));
+            self.state.opacity = opacity;
         }
         Ok(())
     }
@@ -996,6 +1023,44 @@ mod tests {
         let mut ctx = RecordingContext::new(list, 100, 100);
         ctx.set_scale_factor(scale);
         ctx
+    }
+
+    #[test]
+    fn emoji_pictures_turn_and_fade_with_their_text() {
+        let font = Font::new("", 24.0);
+        let pictures = |turned: bool, alpha: u8| {
+            let mut list = DisplayList::new();
+            {
+                let mut ctx = ctx_with(&mut list, 1.0);
+                if turned {
+                    ctx.rotate(0.5).expect("rotate");
+                }
+                let paint = Paint::default().color(Color::rgba(0, 0, 0, alpha));
+                ctx.draw_text_with_font("a😀", Point::new(10.0, 40.0), &font, &paint)
+                    .expect("text");
+            }
+            list.items()
+                .iter()
+                .filter(|i| {
+                    matches!(
+                        i.command,
+                        DrawCommand::DrawImageRect(..) | DrawCommand::DrawImageQuad(..)
+                    )
+                })
+                .map(|i| i.opacity)
+                .collect::<Vec<_>>()
+        };
+        if pictures(false, 255).is_empty() {
+            eprintln!("no color emoji font here; skipped");
+            return;
+        }
+        assert_eq!(pictures(true, 255).len(), 1, "turned text keeps its emoji");
+        assert_eq!(pictures(false, 0), [], "invisible text, no picture");
+        let half = pictures(false, 128)[0];
+        assert!(
+            (half - 128.0 / 255.0).abs() < 1e-6,
+            "faded with the text: {half}"
+        );
     }
 
     #[test]
