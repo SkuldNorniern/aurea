@@ -318,11 +318,20 @@ fn launch_path(path: &Path) -> PathBuf {
     }
 }
 
+/// Runs the opener in `command`. `open` and `xdg-open` exit once they have handed the file or
+/// address over, so their exit says whether that worked, and waiting reaps them. `explorer.exe`
+/// exits 1 either way, so it is only started.
 fn spawn(command: &mut Command) -> AureaResult<()> {
-    command
-        .spawn()
-        .map(drop)
-        .map_err(|e| AureaError::PlatformError(e.raw_os_error().unwrap_or(-1)))
+    let failed = |e: io::Error| AureaError::PlatformError(e.raw_os_error().unwrap_or(-1));
+    if cfg!(windows) {
+        return command.spawn().map(drop).map_err(failed);
+    }
+    let status = command.status().map_err(failed)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(AureaError::PlatformError(status.code().unwrap_or(-1)))
+    }
 }
 
 /// A source file's identity for [`FileCache`]: an entry stored under one stamp misses under
@@ -553,6 +562,13 @@ mod tests {
     use super::*;
     use std::thread;
     use std::time::Duration;
+
+    #[cfg(all(unix, not(target_os = "android"), not(target_os = "ios")))]
+    #[test]
+    fn opening_a_missing_file_is_an_error() {
+        let missing = env::temp_dir().join(format!("aurea-missing-{}.txt", process::id()));
+        assert!(open_path(&missing).is_err());
+    }
 
     /// A unique folder under the temp dir, removed when the test ends.
     struct Scratch(PathBuf);
