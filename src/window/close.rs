@@ -7,6 +7,8 @@ use crate::{AureaError, AureaResult};
 use aurea_foundation::Platform;
 use std::collections::HashMap;
 use std::os::raw::c_void;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -39,7 +41,16 @@ pub(crate) fn close_all() {
         .filter_map(|(&handle, flags)| Some((handle, flags.upgrade()?)))
         .collect();
     for (handle, flags) in open {
-        native::force_close(handle as *mut c_void, &flags);
+        // closing one may drop another: skip a window gone since, or a new one at its handle
+        let still = OPEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|open| open.get(&handle))
+            .is_some_and(|kept| ptr::eq(kept.as_ptr(), Arc::as_ptr(&flags)));
+        if still {
+            native::force_close(handle as *mut c_void, &flags);
+        }
     }
 }
 
