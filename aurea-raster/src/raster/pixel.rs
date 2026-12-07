@@ -31,15 +31,22 @@ pub fn put(buf: &mut Band<'_>, w: u32, clip: ClipBox, x: i32, y: i32, color: u32
     if !clip.contains(x, y) {
         return;
     }
-    let idx = y.unsigned_abs() * w + x.unsigned_abs();
-    if idx as usize >= buf.len() {
+    // an unbounded clip lets anything through: off the buffer's sides, rows or past usize
+    let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
         return;
-    }
+    };
+    let Some(idx) = (x < w as usize)
+        .then(|| y.checked_mul(w as usize)?.checked_add(x))
+        .flatten()
+        .filter(|&i| i < buf.len())
+    else {
+        return;
+    };
     if mode == BlendMode::Normal && (color >> 24) == 255 {
-        buf[idx as usize] = color;
+        buf[idx] = color;
     } else {
-        let dst = buf[idx as usize];
-        buf[idx as usize] = blend_pixel(color, dst, mode, buf.space());
+        let dst = buf[idx];
+        buf[idx] = blend_pixel(color, dst, mode, buf.space());
     }
 }
 
@@ -149,6 +156,43 @@ pub fn fade_paint(paint: &Paint, alpha: f32) -> Paint {
 /// assert_eq!(pixel_at(&buf, 2, 5, 5), 0);
 /// ```
 pub fn pixel_at(buf: &[u32], w: u32, x: u32, y: u32) -> u32 {
-    let idx = (y * w + x) as usize;
-    if idx < buf.len() { buf[idx] } else { 0 }
+    let at = (x < w)
+        .then(|| {
+            (y as usize)
+                .checked_mul(w as usize)?
+                .checked_add(x as usize)
+        })
+        .flatten();
+    at.and_then(|i| buf.get(i)).copied().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_off_the_buffer_write_and_read_nothing_under_an_unbounded_clip() {
+        let mut buf = [0u32; 16];
+        let clip = ClipBox::unbounded();
+        for (x, y) in [(0, 1 << 30), (-1, 1), (5, 0), (i32::MAX, i32::MAX), (1, -1)] {
+            put(
+                &mut Band::whole(&mut buf),
+                4,
+                clip,
+                x,
+                y,
+                0xffff_0000,
+                BlendMode::Normal,
+            );
+        }
+        assert_eq!(buf, [0; 16]);
+        buf[3] = 7;
+        assert_eq!(pixel_at(&buf, 4, 3, 0), 7);
+        assert_eq!(
+            pixel_at(&buf, 4, 4, 0),
+            0,
+            "past the side, not the next row"
+        );
+        assert_eq!(pixel_at(&buf, 4, 0, u32::MAX), 0);
+    }
 }
