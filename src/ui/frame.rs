@@ -850,7 +850,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// Measures `text`, from a cache while it keeps being drawn. Line breaks start new lines: the
     /// width is the widest line's, the height the lines' added up.
     pub fn measure(&mut self, text: &str, font: &Font) -> TextMetrics {
-        if text.contains('\n') {
+        // tabs, carriage returns and the like measured as `text` draws them
+        if text.chars().any(char::is_control) {
             let mut total: Option<TextMetrics> = None;
             for line in hard_lines(text) {
                 let m = self.measure(&line, font);
@@ -1375,6 +1376,17 @@ mod tests {
             assert_eq!(ui.text_width(text, &font), widest);
             assert_eq!(ui.measure(text, &font).width, widest);
             assert_eq!(ui.lines_width(text, &font), widest);
+        });
+    }
+
+    #[test]
+    fn a_tab_or_lone_return_measures_as_it_is_drawn() {
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            let font = ui.fonts().text.clone();
+            // drawn as a space and as nothing
+            assert_eq!(ui.text_width("a\tb", &font), ui.text_width("a b", &font));
+            assert_eq!(ui.text_width("a\rb", &font), ui.text_width("ab", &font));
         });
     }
 
