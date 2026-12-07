@@ -162,8 +162,9 @@ impl BottomSheet {
         let shade = ui.theme.palette.shadow;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let alpha = (f32::from(shade.a) * state.shown).round() as u8;
+        // backdrop and grip are for the pointer: Escape closes the sheet from the keyboard
         if ui
-            .interact(id, BACKDROP, canvas, Sense::Click, true)
+            .interact_without_focus(id, BACKDROP, canvas, Sense::Click, true)
             .clicked
         {
             state.open = false;
@@ -174,7 +175,7 @@ impl BottomSheet {
         let rect = Rect::new(canvas.x, top, canvas.width, tall);
         ui.interact(id, PANEL, rect, Sense::Hover, true);
         let grip = Rect::new(rect.x, rect.y, rect.width, self.grip);
-        let input = ui.interact(id, GRIP, grip, Sense::Adjust, true);
+        let input = ui.interact_without_focus(id, GRIP, grip, Sense::Adjust, true);
         self.pull(ui, state, input.held, tall);
         if ui.state.escaped {
             state.open = false;
@@ -339,6 +340,19 @@ mod tests {
         rig.click(200.0, 100.0);
         settle(&mut rig, &mut state);
         assert!(!state.open, "above it");
+    }
+
+    #[test]
+    fn tab_and_space_do_not_close_it() {
+        let mut rig = Rig::new(400, 600);
+        let mut state = SheetState::opened();
+        settle(&mut rig, &mut state);
+        use crate::window::KeyCode;
+        for key in [KeyCode::Tab, KeyCode::Space, KeyCode::Tab, KeyCode::Space] {
+            rig.key(key);
+            draw(&mut rig, &mut state);
+        }
+        assert!(state.open);
     }
 
     #[test]
