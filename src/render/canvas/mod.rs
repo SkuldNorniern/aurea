@@ -27,6 +27,8 @@ use wgpu::{Instance, Surface as WgpuSurface, SurfaceTarget};
 
 mod backend;
 mod driver;
+#[cfg(feature = "zengpu")]
+mod fallback;
 mod lifecycle;
 mod state;
 mod weak;
@@ -37,11 +39,26 @@ pub(crate) use lifecycle::{
     notify_canvas_destroyed, redraw_canvases_in, release_frames_in, trim_renderers,
 };
 
+#[cfg(feature = "zengpu")]
+pub use fallback::GpuFallback;
 use lifecycle::{CanvasCleanup, frame_ticker, next_canvas_id, register_canvas_state};
 pub use lifecycle::{request_canvas_redraw, request_canvas_redraw_at};
 pub use state::CanvasId;
 use state::{CanvasState, MaybeRenderer, RendererSlot};
 pub use weak::WeakCanvas;
+
+/// The largest side, in logical pixels, of a canvas that [`Canvas::new_preferring_gpu`] draws on
+/// the CPU, since the device costs more there than it saves: up to 512 the CPU frame was faster
+/// than the GPU one and the swap chain triples the memory (`cargo bench --bench gpu --features
+/// zengpu`, its small-canvas section). 256 leaves room for frames that redraw all of it.
+#[cfg(feature = "zengpu")]
+const SMALL_CANVAS: u32 = 256;
+
+/// Whether both sides are within [`SMALL_CANVAS`].
+#[cfg(feature = "zengpu")]
+fn is_small(width: u32, height: u32) -> bool {
+    width <= SMALL_CANVAS && height <= SMALL_CANVAS
+}
 
 /// What a canvas draws, held by the UI thread that runs it.
 pub type DrawCallback = Rc<RefCell<dyn FnMut(&mut dyn DrawingContext) -> AureaResult<()>>>;
@@ -243,6 +260,31 @@ impl Canvas {
         self.backend
     }
 
+    /// Why a canvas that wanted the GPU draws on the CPU now. `None` while the GPU draws, while
+    /// the device is still opening, and for a canvas made with [`RendererBackend::Cpu`] or sized
+    /// under the small-canvas rule, which chose the CPU.
+    ///
+    /// ```rust,no_run
+    /// use aurea::render::Canvas;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let canvas = Canvas::new_preferring_gpu(800, 600)?;
+    /// if let Some(why) = canvas.gpu_fallback() {
+    ///     println!("no GPU: {why:?}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "zengpu")]
+    pub fn gpu_fallback(&self) -> Option<GpuFallback> {
+        let st = self.state.borrow();
+        if self.backend == RendererBackend::Cpu || st.on_cpu {
+            st.gpu_fallback.clone()
+        } else {
+            None
+        }
+    }
+
     /// Width and height of the canvas.
     pub fn size(&self) -> (u32, u32) {
         let st = self.state.borrow();
@@ -286,18 +328,39 @@ impl Canvas {
     ///
     /// The device opens on a worker thread. The first frames draw on the CPU meanwhile, and the
     /// GPU takes over once it is open, so the window shows as fast as a CPU canvas does.
+    /// [`Self::gpu_fallback`] says why one stays on the CPU.
+    ///
+    /// The `AUREA_RENDERER` environment variable, read once per process, overrides the choice:
+    /// `cpu` makes every such canvas a CPU one and opens no device, and `gpu` lifts the
+    /// small-canvas rule. Anything else, or nothing, leaves the choice as above. It never
+    /// changes [`Self::new`].
+    ///
+    /// A canvas small enough on both sides, in logical pixels, is a CPU canvas, since a device
+    /// costs more there than it saves. That is a choice, not a fallback.
     pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
         #[cfg(feature = "zengpu")]
         {
+            let choice = fallback::renderer_choice();
+            if choice == fallback::RendererChoice::Cpu {
+                let canvas = Self::new(width, height, RendererBackend::Cpu)?;
+                canvas.state.borrow_mut().gpu_fallback = Some(GpuFallback::Disabled);
+                return Ok(canvas);
+            }
+            if choice != fallback::RendererChoice::Gpu && is_small(width, height) {
+                return Self::new(width, height, RendererBackend::Cpu);
+            }
             let canvas = Self::new(width, height, RendererBackend::ZenGpu)?;
             let mut st = canvas.state.borrow_mut();
             st.gpu_falls_back = true;
             match backend::gpu_warmup() {
                 Some(warmup) => st.gpu_warmup = Some(warmup),
-                // the default device is open and in use already
+                // the default device is open and in use already; if it is gone the first frame
+                // opens one, or falls back
                 None => {
-                    st.gpu_context = Some(backend::default_gpu_context(None)?);
-                    st.gpu_context_default = true;
+                    if let Ok(context) = backend::default_gpu_context(None) {
+                        st.gpu_context = Some(context);
+                        st.gpu_context_default = true;
+                    }
                 }
             }
             drop(st);
@@ -763,9 +826,17 @@ mod tests {
 
         #[test]
         #[ignore = "creates native elements; run with --ignored"]
+        fn an_explicit_cpu_canvas_has_no_fallback() {
+            let _window = Window::new("cpu canvas", 100, 100).unwrap();
+            let canvas = Canvas::new(64, 64, RendererBackend::Cpu).unwrap();
+            assert_eq!(canvas.gpu_fallback(), None);
+        }
+
+        #[test]
+        #[ignore = "creates native elements; run with --ignored"]
         fn a_canvas_waiting_for_its_device_says_the_cpu_draws() {
             let _window = Window::new("warming GPU canvas", 100, 100).unwrap();
-            let canvas = Canvas::new_preferring_gpu(64, 64).unwrap();
+            let canvas = Canvas::new_preferring_gpu(300, 300).unwrap();
             assert!(
                 canvas.state.borrow().gpu_warmup.is_some(),
                 "a new thread opens its device"
@@ -778,7 +849,7 @@ mod tests {
         fn cpu_settings_reach_the_cpu_renderer_a_gpu_canvas_makes_later() {
             use aurea_render::{Paint, Rect};
             let _window = Window::new("warming GPU canvas", 100, 100).unwrap();
-            let canvas = Canvas::new_preferring_gpu(4, 4).unwrap();
+            let canvas = Canvas::new_preferring_gpu(300, 300).unwrap();
             canvas.set_blend_space(BlendSpace::Srgb).unwrap();
             canvas.set_cpu_threads(Some(1)).unwrap();
             assert!(canvas.driver().ensure_renderer().unwrap());

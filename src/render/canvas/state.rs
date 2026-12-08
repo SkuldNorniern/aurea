@@ -15,6 +15,8 @@ use aurea_render::{BlendSpace, Color, GpuCacheLimits, PresentMode, Rect, Rendere
 use aurea_runtime::DamageRegion;
 
 use super::DrawCallback;
+#[cfg(feature = "zengpu")]
+use super::fallback::GpuFallback;
 
 /// A canvas's renderer, shared with its scheduler entry; empty until a GPU canvas is attached.
 pub(crate) type RendererSlot = Rc<RefCell<MaybeRenderer>>;
@@ -64,6 +66,9 @@ pub(crate) struct CanvasState {
     /// A ZenGPU canvas drawing on the CPU: while its device opens, or for good after it fell back.
     #[cfg(feature = "zengpu")]
     pub on_cpu: bool,
+    /// Why the canvas fell back to the CPU, cleared when the GPU takes over.
+    #[cfg(feature = "zengpu")]
+    pub gpu_fallback: Option<GpuFallback>,
     /// The device a [`Canvas::new_preferring_gpu`](super::Canvas::new_preferring_gpu) canvas
     /// waits for, drawing on the CPU until it opens.
     #[cfg(feature = "zengpu")]
@@ -104,10 +109,24 @@ impl CanvasState {
             #[cfg(feature = "zengpu")]
             on_cpu: false,
             #[cfg(feature = "zengpu")]
+            gpu_fallback: None,
+            #[cfg(feature = "zengpu")]
             gpu_warmup: None,
             #[cfg(feature = "zengpu")]
             gpu_build: None,
         }
+    }
+
+    /// Notes and logs why the canvas draws on the CPU. A device that did not open after it was
+    /// lost is `Lost`: the loss is the reason.
+    #[cfg(feature = "zengpu")]
+    pub fn fall_back(&mut self, reason: GpuFallback) {
+        let reason = match (&self.gpu_fallback, reason) {
+            (Some(GpuFallback::Lost), GpuFallback::NoDevice(_)) => GpuFallback::Lost,
+            (_, reason) => reason,
+        };
+        log::info!("gpu canvas, drawing on the cpu: {reason:?}");
+        self.gpu_fallback = Some(reason);
     }
 
     /// Repaints everything on the next frame.

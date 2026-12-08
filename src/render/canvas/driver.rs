@@ -298,6 +298,11 @@ pub(super) fn replace_lost_context(state: &RefCell<CanvasState>) {
         st.gpu_lost = handler;
     }
     if !replaced {
+        // a canvas that falls back opens a default device itself if this leaves it none; the
+        // reason stays only if that fails too
+        if fresh.is_none() && st.gpu_falls_back {
+            st.gpu_fallback = Some(super::fallback::GpuFallback::Lost);
+        }
         st.gpu_context = fresh;
         st.gpu_context_default = default_context && !handler_chose;
     }

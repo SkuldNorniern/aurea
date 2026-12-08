@@ -27,6 +27,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread;
 
 #[cfg(feature = "zengpu")]
+use super::fallback::GpuFallback;
+#[cfg(feature = "zengpu")]
 use super::lifecycle::request_canvas_redraw;
 #[cfg(feature = "zengpu")]
 use super::state::CanvasId;
@@ -48,6 +50,8 @@ thread_local! {
 pub(crate) struct GpuWarmup {
     /// The device and its pipelines once open, `None` when no device opened.
     ready: OnceLock<Option<(Arc<ZenGpuContext>, Option<PreparedPipelines>)>>,
+    /// Why no device opened, set before `ready`.
+    error: OnceLock<String>,
     /// Canvases to redraw once it is.
     waiting: Mutex<Vec<CanvasId>>,
     started: OnceLock<()>,
@@ -71,7 +75,10 @@ impl GpuWarmup {
 
     fn open(&self) {
         let opened = ZenGpuContext::new()
-            .inspect_err(|e| log::warn!("gpu canvas, drawing on the cpu: {e}"))
+            .inspect_err(|e| {
+                log::warn!("no gpu device: {e}");
+                let _ = self.error.set(e.to_string());
+            })
             .ok()
             .map(|context| {
                 let context = Arc::new(context);
@@ -191,6 +198,8 @@ pub(super) fn ensure_canvas_renderer(
                 let mut st = state.borrow_mut();
                 st.gpu_warmup = None;
                 let Some(context) = opened else {
+                    let message = warmup.error.get().cloned().unwrap_or_default();
+                    st.fall_back(GpuFallback::NoDevice(message));
                     drop(st);
                     if !has_renderer {
                         *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
@@ -218,7 +227,10 @@ pub(super) fn ensure_canvas_renderer(
     // systems, where the Metal layer belongs to the main thread.
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     if has_renderer {
-        let parts = gpu_parts(handle, state)?;
+        let parts = match gpu_parts(handle, state) {
+            Ok(parts) => parts,
+            Err(failed) => return take_over(handle, state, renderer, has_renderer, Err(failed)),
+        };
         let build = GpuBuild::default();
         let worker = Arc::clone(&build);
         let spawned = thread::Builder::new()
@@ -239,7 +251,11 @@ pub(super) fn ensure_canvas_renderer(
 
 /// A window renderer being made on a worker, there once it is done.
 #[cfg(feature = "zengpu")]
-pub(crate) type GpuBuild = Arc<Mutex<Option<AureaResult<ZenGpuRenderer>>>>;
+pub(crate) type GpuBuild = Arc<Mutex<Option<Made>>>;
+
+/// A window renderer, or the error and the reason it could not be made.
+#[cfg(feature = "zengpu")]
+type Made = Result<ZenGpuRenderer, (AureaError, GpuFallback)>;
 
 /// Puts a newly made GPU renderer in place of the CPU one, or keeps drawing on the CPU when it
 /// could not be made and the canvas falls back.
@@ -249,12 +265,13 @@ fn take_over(
     state: &RefCell<CanvasState>,
     renderer: &RendererSlot,
     has_renderer: bool,
-    made: AureaResult<ZenGpuRenderer>,
+    made: Made,
 ) -> AureaResult<bool> {
     match made {
         Ok(mut gpu) => {
             tune(&mut gpu, state)?;
             let mut st = state.borrow_mut();
+            st.gpu_fallback = None;
             if mem::take(&mut st.on_cpu) {
                 unsafe { ng_platform_canvas_set_gpu_owned(handle, 1) };
                 st.redraw_all();
@@ -264,13 +281,13 @@ fn take_over(
             // the device is in use: the warm-up's pipelines may go
             WARMUP.with(|slot| slot.borrow_mut().take());
         }
-        Err(e) if state.borrow().gpu_falls_back => {
-            log::warn!("gpu canvas, drawing on the cpu: {e}");
+        Err((_, reason)) if state.borrow().gpu_falls_back => {
+            state.borrow_mut().fall_back(reason);
             if !has_renderer {
                 *renderer.borrow_mut() = Some(cpu_renderer(handle, state)?);
             }
         }
-        Err(e) => return Err(e),
+        Err((e, _)) => return Err(e),
     }
     Ok(true)
 }
@@ -302,10 +319,7 @@ fn cpu_renderer(
 }
 
 #[cfg(feature = "zengpu")]
-fn make_gpu_renderer(
-    handle: *mut c_void,
-    state: &RefCell<CanvasState>,
-) -> AureaResult<ZenGpuRenderer> {
+fn make_gpu_renderer(handle: *mut c_void, state: &RefCell<CanvasState>) -> Made {
     gpu_parts(handle, state)?.make()
 }
 
@@ -320,21 +334,35 @@ struct GpuParts {
 
 #[cfg(feature = "zengpu")]
 impl GpuParts {
-    fn make(self) -> AureaResult<ZenGpuRenderer> {
+    fn make(self) -> Made {
         let (width, height, scale) = self.size;
-        ZenGpuRenderer::with_context(&self.handles, self.context, width, height, scale)
+        ZenGpuRenderer::with_context(&self.handles, self.context, width, height, scale).map_err(
+            |e| {
+                let reason = GpuFallback::Surface(e.to_string());
+                (e, reason)
+            },
+        )
     }
 }
 
 /// The canvas's [`GpuParts`]. Settles its device.
 #[cfg(feature = "zengpu")]
-fn gpu_parts(handle: *mut c_void, state: &RefCell<CanvasState>) -> AureaResult<GpuParts> {
-    let handles = zengpu_canvas_handles(handle)?;
+fn gpu_parts(
+    handle: *mut c_void,
+    state: &RefCell<CanvasState>,
+) -> Result<GpuParts, (AureaError, GpuFallback)> {
+    let handles = zengpu_canvas_handles(handle).map_err(|e| {
+        let reason = GpuFallback::Surface(e.to_string());
+        (e, reason)
+    })?;
     let given = state.borrow().gpu_context.clone();
     let context = match given {
         Some(context) => context,
         None => {
-            let context = default_gpu_context(None)?;
+            let context = default_gpu_context(None).map_err(|e| {
+                let reason = GpuFallback::NoDevice(e.to_string());
+                (e, reason)
+            })?;
             let mut st = state.borrow_mut();
             st.gpu_context = Some(Arc::clone(&context));
             st.gpu_context_default = true;
