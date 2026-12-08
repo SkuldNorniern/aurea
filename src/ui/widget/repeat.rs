@@ -23,8 +23,10 @@ pub(crate) fn fires<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, part: u16, held: 
         return 0.0;
     }
     ui.keep_animating();
-    let since = ui.animate(id, part, HELD_SINCE, now, 0.0);
-    let done = ui.animate(id, part, REPEATS, 0.0, 0.0);
+    // a NaN target keeps the value as it is; easing towards `now` would snap it to now once
+    // uptime is long enough
+    let since = ui.animate(id, part, HELD_SINCE, f32::NAN, 0.0);
+    let done = ui.animate(id, part, REPEATS, f32::NAN, 0.0);
     let due = ((now - since - AFTER) / EVERY).floor() + 1.0;
     if due > done {
         ui.set_animated(id, part, REPEATS, due);
