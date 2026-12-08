@@ -129,24 +129,16 @@ file dialog.
 | Windows | yes | yes | yes | one full-screen host | one full-screen host |
 | Native widgets | yes | yes | yes | yes, over the canvas | no |
 | Native menu bar | yes | yes | yes | iPad | no |
-| Canvas widgets | yes | yes | yes | yes | yes |
-| IME | yes | yes | yes | yes | yes |
-| Pen pressure and tilt | yes | untested on a tablet | untested on a tablet | yes | yes |
-| Pinch, twist, two-finger scroll | yes | yes | yes | yes | yes |
-| Game controllers | yes | yes | yes | yes | yes |
-| Raw mouse, cursor lock | yes | yes | X11; Wayland lets the pointer stop at the edge | no | no |
-| Mouse buttons and wheel | yes | yes | yes | yes | yes |
-| Dropped files | yes | yes | yes | yes | yes |
-| Fractional scaling | yes | yes | whole scales only | not needed | yes |
-| Clipboard text and images | yes | yes | yes | yes | yes |
-| File pickers | yes | yes | yes | yes | yes |
+| Tray icon, hide on close, sheet windows | yes | yes | yes | no | no |
 | Share sheet | no | no | no | yes | yes |
-| Dark mode, reduced motion | yes | yes | yes | yes | yes |
-| App fonts, on canvas | yes | yes | yes | yes | yes |
-| Screen readers | yes | yes | yes | yes, canvas widgets | yes, canvas widgets |
-| Tray icon | yes | yes | yes | no | no |
-| Hide on close | yes | yes | yes | no | no |
-| Sheet windows | yes | yes | yes | no | no |
+| Pen pressure and tilt | yes | untested on a tablet | untested on a tablet | yes | yes |
+| Raw mouse, cursor lock | yes | yes | X11; on Wayland the pointer stops at the edge | no | no |
+| Fractional scaling | yes | yes | whole scales only | not needed | yes |
+| Screen readers | yes | yes | yes | canvas widgets | canvas widgets |
+
+Everywhere: canvas widgets, IME, mouse, wheel, pinch, twist and two-finger scroll, game
+controllers, dropped files, clipboard text and images, file pickers, dark mode, reduced motion and
+app fonts.
 
 iOS and Android are experimental; their sample apps are in [`mobile/`](mobile/). Mobile apps draw
 with canvas widgets. On GPU backends, blend modes other than normal draw through the CPU.
@@ -183,6 +175,7 @@ DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 | Native menu bar | Windows, macOS, Linux, iPad | macOS only |
 | Tray icon | Windows, macOS, Linux | no |
 | Screen readers | UIA, NSAccessibility, AT-SPI, iOS, Android | no |
+| Right-to-left text | Arabic, Hebrew, mixed with Latin | no |
 | IME | all platforms | desktop |
 | Pen pressure and tilt | Windows Ink, Wintab, iOS, Android; macOS and Linux untested | no |
 | Game controllers | Windows, macOS, Linux, iOS, Android | no |
