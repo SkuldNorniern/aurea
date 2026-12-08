@@ -67,6 +67,7 @@ int ng_windows_take_shortcut(HWND root, WPARAM vk);
 unsigned int ng_windows_modifiers(void);
 
 int ng_windows_reduced_motion(void);
+void ng_windows_double_click(unsigned int* ms, float* distance);
 int ng_windows_prefers_dark(void);
 void ng_windows_beep(void);
 int ng_windows_wheel_lines(void);

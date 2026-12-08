@@ -26,6 +26,7 @@ static int box_add_wrapper(NGHandle b, NGHandle e, float w) {
 static const ng_platform_ops_t windows_ops = {
     .init = ng_windows_init,
     .reduced_motion = ng_windows_reduced_motion,
+    .double_click = ng_windows_double_click,
     .prefers_dark = ng_windows_prefers_dark,
     .beep = ng_windows_beep,
     .wheel_lines = ng_windows_wheel_lines,

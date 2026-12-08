@@ -17,6 +17,9 @@ int ng_platform_get_abi_version(void);
 
 int ng_platform_init(void);
 int ng_platform_reduced_motion(void);
+/* The longest gap in ms and the furthest wander in logical px between two clicks that still make a
+   double click; 500 and 4 where the system has no setting. */
+void ng_platform_double_click(unsigned int* ms, float* distance);
 /* 1 when the system appearance is dark, 0 light, -1 when unknown. */
 int ng_platform_prefers_dark(void);
 /* Lines a wheel notch scrolls, -1 for a page; 3 where the system has no setting. */

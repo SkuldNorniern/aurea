@@ -312,6 +312,8 @@ unsafe extern "C" {
     ) -> c_int;
     /// Tells whether reduced motion is requested.
     pub fn ng_platform_reduced_motion() -> c_int;
+    /// Writes the double click gap in ms and wander in logical px; 500 and 4 where unknown.
+    pub fn ng_platform_double_click(ms: *mut u32, distance: *mut f32);
     /// Tells whether the system prefers dark: 1 dark, 0 light, -1 unknown.
     pub fn ng_platform_prefers_dark() -> c_int;
     /// Lines a wheel notch scrolls, -1 for a page, 3 where the system has no setting.

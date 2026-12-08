@@ -10,6 +10,7 @@ extern "C" {
 typedef struct ng_platform_ops {
     int (*init)(void);
     int (*reduced_motion)(void);
+    void (*double_click)(unsigned int* ms, float* distance);
     int (*prefers_dark)(void);
     int (*wheel_lines)(void);
     void (*beep)(void);

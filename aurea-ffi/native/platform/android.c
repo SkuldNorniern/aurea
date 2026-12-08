@@ -37,6 +37,22 @@ int ng_platform_reduced_motion(void) {
     return activity_flag("reducedMotionFromNative") == 1;
 }
 
+/* The Activity's `doubleClickMsFromNative()I`, or 500 when there is none. */
+void ng_platform_double_click(unsigned int* ms, float* distance) {
+    *ms = 500;
+    *distance = 4.0f;
+    JNIEnv* env = ng_android_jni_env();
+    if (!env || !g_activity) return;
+    jclass activity_class = (*env)->GetObjectClass(env, g_activity);
+    jmethodID method = activity_class ? (*env)->GetMethodID(env, activity_class, "doubleClickMsFromNative", "()I") : NULL;
+    if (method) {
+        jint gap = (*env)->CallIntMethod(env, g_activity, method);
+        if (!(*env)->ExceptionCheck(env) && gap > 0) *ms = (unsigned int)gap;
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (activity_class) (*env)->DeleteLocalRef(env, activity_class);
+}
+
 int ng_platform_wheel_lines(void) {
     return 3;
 }

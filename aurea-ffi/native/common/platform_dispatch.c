@@ -61,6 +61,13 @@ int ng_platform_reduced_motion(void) {
     return (g_ops && g_ops->reduced_motion) ? g_ops->reduced_motion() : 0;
 }
 
+void ng_platform_double_click(unsigned int* ms, float* distance) {
+    ENTER();
+    *ms = 500;
+    *distance = 4.0f;
+    if (g_ops && g_ops->double_click) g_ops->double_click(ms, distance);
+}
+
 int ng_platform_wheel_lines(void) {
     ENTER();
     return (g_ops && g_ops->wheel_lines) ? g_ops->wheel_lines() : 3;

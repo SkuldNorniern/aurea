@@ -21,6 +21,7 @@
 static const ng_platform_ops_t linux_ops = {
     .init = ng_linux_init,
     .reduced_motion = ng_linux_reduced_motion,
+    .double_click = ng_linux_double_click,
     .prefers_dark = ng_linux_prefers_dark,
     .beep = ng_linux_beep,
     .cleanup = ng_linux_cleanup,

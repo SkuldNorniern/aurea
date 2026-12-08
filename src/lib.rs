@@ -149,7 +149,7 @@ pub mod window;
 
 pub use aurea_runtime::{DamageRegion, FrameInfo, FrameScheduler};
 
-pub use crate::appearance::{prefers_dark, reduced_motion};
+pub use crate::appearance::{double_click, prefers_dark, reduced_motion};
 pub use crate::dispatch::{
     LateWakeHandle, WakeHandle, after_frame, on_ui_thread, run_after, wake_canvas, wake_handle,
 };

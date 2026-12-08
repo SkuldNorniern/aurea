@@ -32,7 +32,7 @@ use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
-use crate::{is_touch, reduced_motion};
+use crate::{double_click, is_touch, reduced_motion};
 
 mod hit_grid;
 
@@ -199,11 +199,8 @@ pub(crate) struct ScrollFling<Id> {
     pub seen: bool,
 }
 
-/// How long after a click a second one still makes a double click. The platform's own time is
-/// not read here; this is the usual Windows default.
-const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(500);
-/// How far a second click may land from the first, and a press may wander before it is a drag.
-const DOUBLE_CLICK_SLOP: f32 = 4.0;
+/// How far a press may wander before it is a drag.
+const DRAG_SLOP: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Press<Id> {
@@ -389,6 +386,10 @@ pub struct UiState<Id: WidgetId> {
     press_moved: bool,
     /// The last click on a widget, where and when it was let go, for a double click.
     last_click: Option<(Key<Id>, Point, Instant)>,
+    /// How long after a click, and how far from it, a second one still makes a double click.
+    double_click_time: Duration,
+    double_click_slop: f32,
+    double_click_follows_system: bool,
     /// The press that is a double click, if its release makes one.
     double_pending: Option<Key<Id>>,
     pub(crate) double_clicked: Vec<Key<Id>>,
@@ -460,6 +461,11 @@ impl<Id: WidgetId> UiState<Id> {
         let follow = !cfg!(test);
         let mut tweens = Tweens::new();
         tweens.set_instant(follow && reduced_motion());
+        let (double_click_time, double_click_slop) = if follow {
+            double_click()
+        } else {
+            (Duration::from_millis(500), 4.0)
+        };
         Self {
             tweens,
             accessibility: None,
@@ -503,6 +509,9 @@ impl<Id: WidgetId> UiState<Id> {
             press_from: None,
             press_moved: false,
             last_click: None,
+            double_click_time,
+            double_click_slop,
+            double_click_follows_system: follow,
             double_pending: None,
             double_clicked: Vec::new(),
             clicked: Vec::new(),
@@ -549,6 +558,15 @@ impl<Id: WidgetId> UiState<Id> {
         self.tweens.set_instant(reduced);
     }
 
+    /// How long after a click, and how far from it in logical pixels, a second one still makes a
+    /// double click. By default this follows [`crate::double_click`], read again with the motion
+    /// setting; setting it here stops that.
+    pub fn set_double_click(&mut self, time: Duration, distance: f32) {
+        self.double_click_follows_system = false;
+        self.double_click_time = time;
+        self.double_click_slop = distance;
+    }
+
     /// The design tokens every widget and app drawing follows from now on.
     pub fn set_tokens(&mut self, tokens: Tokens) {
         self.tokens = tokens;
@@ -583,6 +601,9 @@ impl<Id: WidgetId> UiState<Id> {
     fn follow_system_motion(&mut self) {
         if self.motion_follows_system {
             self.tweens.set_instant(reduced_motion());
+        }
+        if self.double_click_follows_system {
+            (self.double_click_time, self.double_click_slop) = double_click();
         }
     }
 
@@ -839,7 +860,7 @@ impl<Id: WidgetId> UiState<Id> {
         if self.pointer_down
             && self
                 .press_from
-                .is_some_and(|from| at.distance_to(from) > DOUBLE_CLICK_SLOP)
+                .is_some_and(|from| at.distance_to(from) > DRAG_SLOP)
         {
             self.press_moved = true;
         }
@@ -1259,8 +1280,8 @@ impl<Id: WidgetId> UiState<Id> {
                     previous
                         .filter(|(key, from, when)| {
                             *key == hit.key
-                                && from.distance_to(at) <= DOUBLE_CLICK_SLOP
-                                && when.elapsed() <= DOUBLE_CLICK_TIME
+                                && from.distance_to(at) <= self.double_click_slop
+                                && when.elapsed() <= self.double_click_time
                         })
                         .map(|_| hit.key)
                 });
@@ -2134,6 +2155,23 @@ mod tests {
         draw(&mut rig);
         rig.click(80.0, 20.0);
         assert!(!draw(&mut rig).double_clicked);
+    }
+
+    #[test]
+    fn the_double_click_distance_is_the_one_set() {
+        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
+        for (distance, double) in [(4.0, false), (10.0, true)] {
+            let mut rig = Rig::<u8>::new(200, 120).still();
+            rig.state
+                .set_double_click(Duration::from_millis(500), distance);
+            let draw =
+                |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
+            draw(&mut rig);
+            rig.click(20.0, 20.0);
+            draw(&mut rig);
+            rig.click(28.0, 20.0);
+            assert_eq!(draw(&mut rig).double_clicked, double, "{distance} px");
+        }
     }
 
     #[test]

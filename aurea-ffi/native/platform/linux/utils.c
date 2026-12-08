@@ -137,3 +137,13 @@ int ng_linux_reduced_motion(void) {
     g_object_get(settings, "gtk-enable-animations", &enabled, NULL);
     return enabled ? 0 : 1;
 }
+
+void ng_linux_double_click(unsigned int* ms, float* distance) {
+    GtkSettings* settings = gtk_settings_get_default();
+    if (!settings) return;
+    gint time = 0;
+    gint wander = 0;
+    g_object_get(settings, "gtk-double-click-time", &time, "gtk-double-click-distance", &wander, NULL);
+    if (time > 0) *ms = (unsigned int)time;
+    if (wander > 0) *distance = (float)wander;
+}

@@ -945,6 +945,15 @@ int ng_windows_reduced_motion(void) {
     return animate ? 0 : 1;
 }
 
+void ng_windows_double_click(unsigned int* ms, float* distance) {
+    *ms = GetDoubleClickTime();
+    HDC screen = GetDC(NULL);
+    int dpi = screen ? GetDeviceCaps(screen, LOGPIXELSX) : 96;
+    if (screen) ReleaseDC(NULL, screen);
+    int box = GetSystemMetrics(SM_CXDOUBLECLK);
+    if (box > 0 && dpi > 0) *distance = (float)box / 2.0f * 96.0f / (float)dpi;
+}
+
 /* XP has no preferred-language list: the user's locale as `lang-REGION`. */
 static int ng_windows_user_locale(WCHAR* out, int cap) {
     WCHAR lang[16], region[16];

@@ -16,6 +16,11 @@ int ng_platform_wheel_lines(void) {
     return 3;
 }
 
+void ng_platform_double_click(unsigned int* ms, float* distance) {
+    *ms = 500;
+    *distance = 4.0f;
+}
+
 int ng_platform_prefers_dark(void) {
     if (@available(iOS 13.0, *)) {
         switch (UIScreen.mainScreen.traitCollection.userInterfaceStyle) {

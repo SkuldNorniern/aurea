@@ -1,13 +1,24 @@
-//! What the user asked the system to look like: dark or light, and less motion.
+//! What the user asked the system to look like: dark or light, less motion, double click speed.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
-use crate::ffi::{ng_platform_prefers_dark, ng_platform_reduced_motion};
+use crate::ffi::{ng_platform_double_click, ng_platform_prefers_dark, ng_platform_reduced_motion};
 
 /// Whether the user asked the system for less motion: Windows' "animation effects", macOS' "reduce
 /// motion", GTK's animation switch, iOS' "reduce motion", Android's animator scale at zero.
 pub fn reduced_motion() -> bool {
     unsafe { ng_platform_reduced_motion() != 0 }
+}
+
+/// The longest gap between two clicks that still make a double click, and the furthest the second
+/// may land from the first in logical pixels. The system's setting, or 500 ms and 4 px where it
+/// has none.
+pub fn double_click() -> (Duration, f32) {
+    let mut ms = 500;
+    let mut distance = 4.0;
+    unsafe { ng_platform_double_click(&mut ms, &mut distance) };
+    (Duration::from_millis(u64::from(ms)), distance)
 }
 
 /// Whether the system appearance is dark, or `None` where Aurea cannot tell yet. A change arrives

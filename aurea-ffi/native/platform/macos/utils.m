@@ -31,6 +31,12 @@ int ng_macos_reduced_motion(void) {
     return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion] ? 1 : 0;
 }
 
+void ng_macos_double_click(unsigned int* ms, float* distance) {
+    (void)distance;
+    NSTimeInterval gap = [NSEvent doubleClickInterval];
+    if (gap > 0) *ms = (unsigned int)(gap * 1000.0 + 0.5);
+}
+
 void ng_macos_beep(void) {
     NSBeep();
 }

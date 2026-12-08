@@ -30,6 +30,7 @@ import android.view.RoundedCorner
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.window.OnBackInvokedDispatcher
@@ -563,6 +564,10 @@ abstract class AureaActivity :
     @Suppress("unused")
     fun reducedMotionFromNative(): Boolean =
         Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+    /** The system's double tap timeout, in ms. */
+    @Suppress("unused")
+    fun doubleClickMsFromNative(): Int = ViewConfiguration.getDoubleTapTimeout()
 
     /** From any thread. */
     @Suppress("unused")

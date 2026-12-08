@@ -18,6 +18,7 @@ int ng_macos_is_wrapping_label(NSView* view);
 #endif
 
 int ng_macos_reduced_motion(void);
+void ng_macos_double_click(unsigned int* ms, float* distance);
 int ng_macos_prefers_dark(void);
 void ng_macos_beep(void);
 void ng_macos_activate(void);

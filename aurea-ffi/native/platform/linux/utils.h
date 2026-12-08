@@ -15,6 +15,7 @@ int ng_linux_wait_events(int timeout_ms);
 void ng_linux_request_frame(void);
 
 int ng_linux_reduced_motion(void);
+void ng_linux_double_click(unsigned int* ms, float* distance);
 int ng_linux_prefers_dark(void);
 void ng_linux_beep(void);
 

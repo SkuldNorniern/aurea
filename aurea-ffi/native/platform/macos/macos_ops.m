@@ -24,6 +24,7 @@
 static const ng_platform_ops_t macos_ops = {
     .init = ng_macos_init,
     .reduced_motion = ng_macos_reduced_motion,
+    .double_click = ng_macos_double_click,
     .prefers_dark = ng_macos_prefers_dark,
     .beep = ng_macos_beep,
     .locales = ng_macos_locales,
