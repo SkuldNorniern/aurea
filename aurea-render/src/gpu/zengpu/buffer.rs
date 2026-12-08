@@ -1,12 +1,11 @@
-//! Vertex buffer ring for instance data. Each buffer doubles to fit the largest stream seen so
-//! far. Buffers are host visible (`MemoryUsage::CpuToGpu`).
-
-use std::array::from_fn;
+//! Vertex buffers for instance data, one slot per frame the gpu may still be reading. A slot
+//! is reused once the device says its buffer is idle, the set grows when none is. Each buffer
+//! doubles to fit the largest stream seen so far. Buffers are host visible (`MemoryUsage::CpuToGpu`).
 
 use zengpu::native::NativeDevice;
 use zengpu::{BufferDesc, BufferHandle, BufferUsage, GpuDevice, GpuError, MemoryUsage, Result};
 
-const BUFFER_RING: usize = 3;
+const MAX_SLOTS: usize = 8;
 
 struct BufferSlot {
     handle: Option<BufferHandle>,
@@ -37,32 +36,35 @@ impl BufferSlot {
 }
 
 pub struct GrowableBuffer {
-    slots: [BufferSlot; BUFFER_RING],
-    next_slot: usize,
+    slots: Vec<BufferSlot>,
+    /// Slot written last, rotation starts after it.
+    last: usize,
+    /// Slot `prepare` chose, `upload` writes it.
+    reserved: Option<usize>,
     usage: BufferUsage,
 }
 
 impl GrowableBuffer {
     pub fn new(usage: BufferUsage) -> Self {
         Self {
-            slots: from_fn(|_| BufferSlot {
-                handle: None,
-                capacity: 0,
-            }),
-            next_slot: 0,
+            slots: Vec::new(),
+            last: 0,
+            reserved: None,
             usage: usage | BufferUsage::VERTEX,
         }
     }
 
-    /// Reserve the next slot without writing or advancing the ring.
+    /// Reserve a slot the gpu is done with, without writing it.
     pub fn prepare(&mut self, device: &NativeDevice, len: usize) -> Result<()> {
         if len == 0 {
+            self.reserved = None;
             return Ok(());
         }
-        let slot = &mut self.slots[self.next_slot];
-        let needed = len as u64;
-        slot.grow(
-            needed,
+        let index = pick_slot(&mut self.slots, self.last, MAX_SLOTS, |handle| {
+            device.buffer_busy(handle)
+        })?;
+        self.slots[index].grow(
+            len as u64,
             |capacity| {
                 device.create_buffer(BufferDesc {
                     size: capacity,
@@ -71,36 +73,73 @@ impl GrowableBuffer {
                 })
             },
             |old| device.destroy_buffer(old),
-        )
+        )?;
+        self.reserved = Some(index);
+        Ok(())
     }
 
-    /// Writes `data` into the next ring slot and returns its buffer. Empty data gives `None`.
+    /// Writes `data` into the reserved slot and returns its buffer. Empty data gives `None`.
     pub fn upload(&mut self, device: &NativeDevice, data: &[u8]) -> Result<Option<BufferHandle>> {
         if data.is_empty() {
             return Ok(None);
         }
-        self.prepare(device, data.len())?;
-        let slot = &mut self.slots[self.next_slot];
-        let handle = slot.handle.expect("capacity > 0 implies handle is set");
+        let fits = |slot: &BufferSlot| {
+            slot.handle
+                .is_some_and(|h| slot.capacity >= data.len() as u64 && !device.buffer_busy(h))
+        };
+        if !self.reserved.is_some_and(|i| fits(&self.slots[i])) {
+            self.prepare(device, data.len())?;
+        }
+        let index = self.reserved.take().expect("prepare reserves a slot");
+        let handle = self.slots[index]
+            .handle
+            .expect("capacity > 0 implies handle is set");
         device.write_buffer(handle, 0, data)?;
-        self.next_slot = (self.next_slot + 1) % BUFFER_RING;
+        self.last = index;
         Ok(Some(handle))
     }
 
     pub fn destroy(&mut self, device: &NativeDevice) {
-        for slot in &mut self.slots {
-            if let Some(handle) = slot.handle.take() {
+        for slot in self.slots.drain(..) {
+            if let Some(handle) = slot.handle {
                 device.destroy_buffer(handle);
             }
-            slot.capacity = 0;
         }
-        self.next_slot = 0;
+        self.last = 0;
+        self.reserved = None;
     }
 
     #[cfg(test)]
     pub fn reserved_bytes(&self) -> u64 {
         self.slots.iter().map(|slot| slot.capacity).sum()
     }
+}
+
+/// First free slot after `last`, so slots rotate. A slot without a buffer is free. When all
+/// are busy a new one is added, up to `max`.
+fn pick_slot(
+    slots: &mut Vec<BufferSlot>,
+    last: usize,
+    max: usize,
+    busy: impl Fn(BufferHandle) -> bool,
+) -> Result<usize> {
+    let count = slots.len();
+    for step in 1..=count {
+        let index = (last + step) % count;
+        if slots[index].handle.is_none_or(|handle| !busy(handle)) {
+            return Ok(index);
+        }
+    }
+    if count >= max {
+        return Err(GpuError::Backend(format!(
+            "instance buffer: all {max} slots are still in use by the gpu"
+        )));
+    }
+    slots.push(BufferSlot {
+        handle: None,
+        capacity: 0,
+    });
+    Ok(count)
 }
 
 #[cfg(test)]
@@ -139,5 +178,22 @@ mod tests {
         assert_eq!(destroyed, [old]);
         assert_eq!(slot.handle, Some(new));
         assert_eq!(slot.capacity, 64);
+    }
+
+    #[test]
+    fn slots_rotate_skip_busy_grow_and_stop_at_the_cap() {
+        let h = |i| BufferHandle::from_parts(i, 0);
+        let slot = |i| BufferSlot {
+            handle: Some(h(i)),
+            capacity: 16,
+        };
+        let mut slots = vec![slot(1), slot(2), slot(3)];
+        assert_eq!(pick_slot(&mut slots, 0, 4, |_| false).unwrap(), 1);
+        assert_eq!(pick_slot(&mut slots, 2, 4, |_| false).unwrap(), 0);
+        assert_eq!(pick_slot(&mut slots, 0, 4, |b| b == h(2)).unwrap(), 2);
+        assert_eq!(pick_slot(&mut slots, 0, 4, |_| true).unwrap(), 3);
+        assert_eq!(slots.len(), 4);
+        slots[3].handle = Some(h(4));
+        assert!(pick_slot(&mut slots, 0, 4, |_| true).is_err());
     }
 }
