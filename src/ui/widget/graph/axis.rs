@@ -45,6 +45,8 @@ pub struct Axis {
     pub ticks: TickPlan,
     /// Written alongside the axis.
     pub label: String,
+    /// Decimal places of the value under the pointer; by default enough for the range in view.
+    pub readout_decimals: Option<usize>,
     resolved: Range,
     resolved_ticks: Vec<Tick>,
     ticked: Option<(Range, Scale, TickPlan)>,
@@ -57,6 +59,7 @@ impl Default for Axis {
             scale: Scale::Linear,
             ticks: TickPlan::default(),
             label: String::new(),
+            readout_decimals: None,
             resolved: Range::new(0.0, 1.0),
             resolved_ticks: Vec::new(),
             ticked: None,
@@ -102,6 +105,13 @@ impl Axis {
     /// Sets the label.
     pub fn with_label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    /// Fixes the decimal places of the value under the pointer. The readout also takes the tick
+    /// labels' suffix and engineering prefix.
+    pub fn with_readout_decimals(mut self, decimals: usize) -> Self {
+        self.readout_decimals = Some(decimals);
         self
     }
 

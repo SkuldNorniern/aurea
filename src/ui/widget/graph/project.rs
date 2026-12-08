@@ -1,5 +1,7 @@
 //! Data turned into screen points, thinned to what the screen can show.
 
+use std::mem;
+
 use crate::render::{Point, Rect};
 
 use super::numeric::{f32_to_i32, f64_to_count};
@@ -11,9 +13,12 @@ use super::series::Plot;
 #[derive(Debug, Clone, Default)]
 pub struct Projection {
     points: Vec<Point>,
+    /// Where in `points` a line starts again after a point with no place.
+    breaks: Vec<usize>,
     envelope: bool,
     lo: Vec<f32>,
     hi: Vec<f32>,
+    cut: Vec<bool>,
     seen: Vec<u64>,
 }
 
@@ -21,6 +26,13 @@ impl Projection {
     /// The points to draw, in drawing order.
     pub fn points(&self) -> &[Point] {
         &self.points
+    }
+
+    /// [`Self::points`] cut where a line breaks: at a point with no place, such as NaN.
+    pub fn runs(&self) -> impl Iterator<Item = &[Point]> {
+        let ends = self.breaks.iter().copied().chain([self.points.len()]);
+        let starts = [0].into_iter().chain(self.breaks.iter().copied());
+        starts.zip(ends).map(|(start, end)| &self.points[start..end])
     }
 
     /// Whether [`Self::points`] are column spans: one pair per pixel column, smaller y first,
@@ -39,33 +51,51 @@ impl Projection {
         area: Rect,
     ) {
         self.points.clear();
+        self.breaks.clear();
         self.envelope = false;
-        let placed = data.filter_map(|(x, y)| {
-            Some(Point::new(x_map.place(x).pixel()?, y_map.place(y).pixel()?))
-        });
+        let placed = data.map(|(x, y)| Some(Point::new(x_map.place(x).pixel()?, y_map.place(y).pixel()?)));
         let columns = area.width.max(1.0);
-        if len <= decimation_threshold(columns) {
-            self.points.extend(placed);
-            return;
-        }
-        match plot {
-            Plot::Line | Plot::Area | Plot::Step => {
-                self.envelope = true;
-                self.decimate(placed, area.x, columns);
+        let joined = matches!(plot, Plot::Line | Plot::Area | Plot::Step);
+        if joined && len > decimation_threshold(columns) {
+            self.envelope = true;
+            self.decimate(placed, area.x, columns);
+        } else if joined {
+            let mut gap = false;
+            for point in placed {
+                match point {
+                    Some(point) => {
+                        if mem::take(&mut gap) && !self.points.is_empty() {
+                            self.breaks.push(self.points.len());
+                        }
+                        self.points.push(point);
+                    }
+                    None => gap = true,
+                }
             }
-            Plot::Points => self.thin_to_cells(placed, area, radius),
-            Plot::Bars => self.tallest_per_column(placed, area.x, columns),
+        } else if len <= decimation_threshold(columns) {
+            self.points.extend(placed.flatten());
+        } else if plot == Plot::Points {
+            self.thin_to_cells(placed.flatten(), area, radius);
+        } else {
+            self.tallest_per_column(placed.flatten(), area.x, columns);
         }
     }
 
-    fn decimate(&mut self, points: impl Iterator<Item = Point>, left: f32, columns: f32) {
+    fn decimate(&mut self, points: impl Iterator<Item = Option<Point>>, left: f32, columns: f32) {
         let count = f64_to_count(f64::from(columns)).max(1);
         reset(&mut self.lo, count, f32::INFINITY);
         reset(&mut self.hi, count, f32::NEG_INFINITY);
+        reset(&mut self.cut, count, false);
+        let mut gap = false;
         for point in points {
+            let Some(point) = point else {
+                gap = true;
+                continue;
+            };
             let Some(column) = column_of(point, left, count) else {
                 continue;
             };
+            self.cut[column] |= mem::take(&mut gap);
             self.lo[column] = self.lo[column].min(point.y);
             self.hi[column] = self.hi[column].max(point.y);
         }
@@ -73,6 +103,9 @@ impl Projection {
             let (lo, hi) = (self.lo[column], self.hi[column]);
             if lo > hi {
                 continue;
+            }
+            if self.cut[column] && !self.points.is_empty() {
+                self.breaks.push(self.points.len());
             }
             let x = left + column as f32;
             self.points.push(Point::new(x, lo));
@@ -186,8 +219,30 @@ mod tests {
 
     fn decimated(points: &[Point], columns: f32) -> Vec<Point> {
         let mut p = Projection::default();
-        p.decimate(points.iter().copied(), 0.0, columns);
+        p.decimate(points.iter().copied().map(Some), 0.0, columns);
         p.points
+    }
+
+    #[test]
+    fn nan_breaks_a_line_but_not_points() {
+        let points: Vec<_> = (0..10)
+            .map(|i| (f64::from(i), if (4..7).contains(&i) { f64::NAN } else { 1.0 }))
+            .collect();
+        let line = project(&points, Plot::Line, (0.0, 10.0), (0.0, 2.0));
+        let runs: Vec<usize> = line.runs().map(<[Point]>::len).collect();
+        assert_eq!(runs, [4, 3]);
+        let dots = project(&points, Plot::Points, (0.0, 10.0), (0.0, 2.0));
+        assert_eq!(dots.runs().count(), 1);
+    }
+
+    #[test]
+    fn nan_breaks_a_thinned_line_too() {
+        let points: Vec<_> = (0..4000)
+            .map(|i| (f64::from(i), if i == 2000 { f64::NAN } else { 1.0 }))
+            .collect();
+        let line = project(&points, Plot::Line, (0.0, 4000.0), (0.0, 2.0));
+        assert!(line.envelope());
+        assert_eq!(line.runs().count(), 2);
     }
 
     #[test]

@@ -230,11 +230,22 @@ impl TickPlan {
     }
 
     fn format(&self, value: f64, decimals: usize, step: f64) -> String {
+        self.write(value, decimals, step, self.decimals)
+    }
+
+    /// `value` as the readout writes it: `decimals` places, or `fixed`, with the labels' prefix
+    /// and suffix.
+    pub(crate) fn readout(&self, value: f64, decimals: usize, fixed: Option<usize>) -> String {
+        let step = 10f64.powi(-i32::try_from(decimals).unwrap_or(i32::MAX));
+        self.write(value, fixed.unwrap_or(decimals), step, fixed)
+    }
+
+    fn write(&self, value: f64, decimals: usize, step: f64, fixed: Option<usize>) -> String {
         let value = if value == 0.0 { 0.0 } else { value };
         if self.engineering {
             let (scaled, prefix) = engineering(value);
             let factor = if scaled == 0.0 { 1.0 } else { value / scaled };
-            let decimals = self.decimals.unwrap_or_else(|| decimals_for(step / factor));
+            let decimals = fixed.unwrap_or_else(|| decimals_for(step / factor));
             let mut text = format!("{scaled:.decimals$}");
             if text.contains('.') {
                 text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());

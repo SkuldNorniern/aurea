@@ -23,7 +23,8 @@ pub enum Plot {
     Bars,
 }
 
-/// Where the points come from.
+/// Where the points come from. A point with no place, such as NaN or zero on a log axis, breaks a
+/// line there.
 #[derive(Debug, Clone)]
 pub enum Points {
     /// Evenly spaced y values.

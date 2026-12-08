@@ -332,21 +332,25 @@ fn traces<Id: WidgetId>(
             maps,
             area,
         );
-        Trace {
-            points: projection.points(),
-            envelope: projection.envelope(),
-            plot: series.plot,
-            color: series.color.unwrap_or_else(|| style.palette_color(index)),
-            width: series.width,
-            marks: series.show_points.then_some(series.point_radius),
-            base: maps
-                .1
-                .place(series.baseline)
-                .pixel()
-                .unwrap_or(area.bottom()),
-            fill_alpha: series.fill_alpha,
+        let color = series.color.unwrap_or_else(|| style.palette_color(index));
+        let base = maps
+            .1
+            .place(series.baseline)
+            .pixel()
+            .unwrap_or(area.bottom());
+        for points in projection.runs() {
+            Trace {
+                points,
+                envelope: projection.envelope(),
+                plot: series.plot,
+                color,
+                width: series.width,
+                marks: series.show_points.then_some(series.point_radius),
+                base,
+                fill_alpha: series.fill_alpha,
+            }
+            .paint(ui, area)?;
         }
-        .paint(ui, area)?;
     }
     Ok(())
 }
@@ -525,15 +529,15 @@ const SNAP: f32 = 24.0;
 /// The readout under the pointer: the nearest named point's series and values, or else the
 /// pointer's values.
 fn readout_label(graph: &Graph, at: Point, hovered: (f64, f64)) -> String {
-    let (x, y) = (graph.x.range(), graph.y.range());
+    let (x, y) = (&graph.x, &graph.y);
     match graph.nearest_named(at, SNAP) {
         Some((name, px, py)) => format!("{name}: {}, {}", readout(px, x), readout(py, y)),
         None => format!("{}, {}", readout(hovered.0, x), readout(hovered.1, y)),
     }
 }
 
-fn readout(value: f64, range: Range) -> String {
-    let span = range.span().abs();
+fn readout(value: f64, axis: &Axis) -> String {
+    let span = axis.range().span().abs();
     let decimals = if span > 0.0 && span.is_finite() {
         (3.0 - span.log10().floor()).clamp(0.0, 9.0)
     } else {
@@ -541,7 +545,7 @@ fn readout(value: f64, range: Range) -> String {
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let decimals = decimals as usize;
-    format!("{value:.decimals$}")
+    axis.ticks.readout(value, decimals, axis.readout_decimals)
 }
 
 #[cfg(test)]
@@ -745,9 +749,18 @@ mod tests {
 
     #[test]
     fn readouts_keep_the_digits_the_view_needs() {
-        assert_eq!(readout(5.123_456, Range::new(0.0, 10.0)), "5.12");
-        assert_eq!(readout(1234.4, Range::new(0.0, 10_000.0)), "1234");
-        assert_eq!(readout(0.000_123_4, Range::new(0.0, 0.001)), "0.000123");
+        assert_eq!(readout(5.123_456, &Axis::fixed(0.0, 10.0)), "5.12");
+        assert_eq!(readout(1234.4, &Axis::fixed(0.0, 10_000.0)), "1234");
+        assert_eq!(readout(0.000_123_4, &Axis::fixed(0.0, 0.001)), "0.000123");
+    }
+
+    #[test]
+    fn readouts_take_the_axis_unit_and_fixed_digits() {
+        let ms = Axis::fixed(0.0, 100.0).with_ticks(TickPlan::default().with_suffix(" ms"));
+        assert_eq!(readout(19.873, &ms), "19.9 ms");
+        assert_eq!(readout(19.873, &ms.with_readout_decimals(2)), "19.87 ms");
+        let volts = Axis::fixed(0.0, 0.1).with_ticks(TickPlan::default().with_engineering(true).with_suffix("V"));
+        assert_eq!(readout(0.0198, &volts), "19.8mV");
     }
 
     #[test]
