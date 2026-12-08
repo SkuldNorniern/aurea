@@ -192,7 +192,8 @@ impl<'t> Dialog<'t> {
         let message = self.message;
         let text = Label::new(message, ui.theme.palette.dim)
             .overflow(Overflow::Wrap(ui.theme.text_size * 1.4));
-        let width = inner_width(ui);
+        let foot = Foot::new(ui, self.buttons);
+        let width = foot.inner_width(ui);
         let full = if message.is_empty() {
             0.0
         } else {
@@ -200,7 +201,7 @@ impl<'t> Dialog<'t> {
         };
         let id = id_of(0);
         let scroll = id_of(self.buttons.len());
-        self.draw(ui, &id_of, full, |ui, rect| {
+        self.draw(ui, &id_of, foot, full, |ui, rect| {
             if message.is_empty() {
                 return Ok(());
             }
@@ -227,7 +228,8 @@ impl<'t> Dialog<'t> {
         body_height: f32,
         body: impl FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<()>,
     ) -> AureaResult<DialogAnswer> {
-        self.draw(ui, &id_of, body_height, body)
+        let foot = Foot::new(ui, self.buttons);
+        self.draw(ui, &id_of, foot, body_height, body)
     }
 
     /// The icon this dialog draws: the one given, else the kind's built-in one.
@@ -240,6 +242,7 @@ impl<'t> Dialog<'t> {
         self,
         ui: &mut Ui<'_, Id>,
         id_of: &impl Fn(usize) -> Id,
+        foot: Foot,
         body_height: f32,
         body: B,
     ) -> AureaResult<DialogAnswer>
@@ -251,7 +254,7 @@ impl<'t> Dialog<'t> {
         ui.state.text_submitted = false;
         ui.state.text_cancelled = false;
         let mark = self.mark(&ui.theme.palette);
-        let at = layout(ui, body_height, mark.is_some());
+        let at = layout(ui, &foot, body_height, mark.is_some());
         let outside = ui
             .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
             .clicked;
@@ -273,18 +276,9 @@ impl<'t> Dialog<'t> {
 
         let mut answer = DialogAnswer::Open;
         let last = self.buttons.len().saturating_sub(1);
-        let row = ui.theme.control_height;
-        let mut right = at.foot.right();
-        for (i, label) in self.buttons.iter().enumerate().rev() {
-            let button = if i == last {
-                Button::new(label).primary()
-            } else {
-                Button::new(label)
-            };
-            let wide = button.width(ui);
-            let cell = Rect::new(right - wide, at.foot.bottom() - row, wide, row);
-            right = cell.x - ui.theme.padding / 2.0;
-            if button.show(ui, id_of(i), cell)?.clicked {
+        let cells = foot.cells(ui, at.foot);
+        for (i, (label, cell)) in self.buttons.iter().zip(cells).enumerate().rev() {
+            if button(label, i == last).show(ui, id_of(i), cell)?.clicked {
                 answer = DialogAnswer::Button(i);
             }
         }
@@ -329,22 +323,88 @@ fn gap<Id: WidgetId>(ui: &Ui<'_, Id>, body: f32) -> f32 {
     if body > 0.0 { ui.theme.padding } else { 0.0 }
 }
 
-fn card_width<Id: WidgetId>(ui: &Ui<'_, Id>) -> f32 {
-    WIDTH.min(ui.ctx.width() as f32 - 32.0).max(0.0)
+/// The last button is the primary one.
+fn button(label: &str, primary: bool) -> Button<'_> {
+    if primary {
+        Button::new(label).primary()
+    } else {
+        Button::new(label)
+    }
 }
 
-/// The width a message is set in: the card's, less its inset.
-fn inner_width<Id: WidgetId>(ui: &Ui<'_, Id>) -> f32 {
-    (card_width(ui) - inset(ui) * 2.0).max(0.0)
+/// How the buttons sit at the foot of the card: in one row from the right, the card widened up to
+/// the canvas to fit it, else one to a line.
+struct Foot {
+    /// Each button's width, left to right.
+    widths: Vec<f32>,
+    card: f32,
+    stacked: bool,
+}
+
+impl Foot {
+    fn new<Id: WidgetId>(ui: &mut Ui<'_, Id>, labels: &[&str]) -> Self {
+        let last = labels.len().saturating_sub(1);
+        let widths: Vec<f32> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| button(label, i == last).width(ui))
+            .collect();
+        let gaps = widths.len().saturating_sub(1) as f32 * Self::gap(ui);
+        let row = widths.iter().sum::<f32>() + gaps;
+        let most = (ui.ctx.width() as f32 - MARGIN * 2.0).max(0.0);
+        let card = (row + inset(ui) * 2.0).max(WIDTH).min(most);
+        let stacked = row > card - inset(ui) * 2.0;
+        Self {
+            widths,
+            card,
+            stacked,
+        }
+    }
+
+    fn gap<Id: WidgetId>(ui: &Ui<'_, Id>) -> f32 {
+        ui.theme.padding / 2.0
+    }
+
+    /// The width a message is set in: the card's, less its inset.
+    fn inner_width<Id: WidgetId>(&self, ui: &Ui<'_, Id>) -> f32 {
+        (self.card - inset(ui) * 2.0).max(0.0)
+    }
+
+    fn height<Id: WidgetId>(&self, ui: &Ui<'_, Id>) -> f32 {
+        let lines = if self.stacked { self.widths.len() } else { 1 };
+        let lines = lines.max(1) as f32;
+        lines * ui.theme.control_height + (lines - 1.0) * Self::gap(ui)
+    }
+
+    /// Where each button goes in `foot`, left to right, or top to bottom when stacked.
+    fn cells<Id: WidgetId>(&self, ui: &Ui<'_, Id>, foot: Rect) -> Vec<Rect> {
+        let (row, gap) = (ui.theme.control_height, Self::gap(ui));
+        if self.stacked {
+            let top = foot.bottom() - self.height(ui);
+            return (0..self.widths.len())
+                .map(|i| Rect::new(foot.x, top + i as f32 * (row + gap), foot.width, row))
+                .collect();
+        }
+        let mut right = foot.right();
+        let mut cells: Vec<Rect> = self
+            .widths
+            .iter()
+            .rev()
+            .map(|&wide| {
+                let cell = Rect::new(right - wide, foot.bottom() - row, wide, row);
+                right = cell.x - gap;
+                cell
+            })
+            .collect();
+        cells.reverse();
+        cells
+    }
 }
 
 /// The tallest a body strip can be with the card's other rows and the margins kept.
-fn room<Id: WidgetId>(ui: &Ui<'_, Id>, body: f32) -> f32 {
-    let chrome = inset(ui) * 2.0
-        + title_height(ui)
-        + ui.theme.padding
-        + gap(ui, body)
-        + ui.theme.control_height;
+fn room<Id: WidgetId>(ui: &Ui<'_, Id>, foot: &Foot, body: f32) -> f32 {
+    let chrome =
+        inset(ui) * 2.0 + title_height(ui) + ui.theme.padding + gap(ui, body) + foot.height(ui);
     (ui.ctx.height() as f32 - MARGIN * 2.0 - chrome).max(0.0)
 }
 
@@ -360,15 +420,14 @@ struct Layout {
 
 /// Where the dialog's card, icon, title, body strip and button row go, for a body `body_height`
 /// tall, cut short to fit.
-fn layout<Id: WidgetId>(ui: &Ui<'_, Id>, body_height: f32, icon: bool) -> Layout {
+fn layout<Id: WidgetId>(ui: &Ui<'_, Id>, foot: &Foot, body_height: f32, icon: bool) -> Layout {
     let (width, height) = (ui.ctx.width() as f32, ui.ctx.height() as f32);
     let canvas = Rect::new(0.0, 0.0, width, height);
-    let body_height = body_height.min(room(ui, body_height));
+    let body_height = body_height.min(room(ui, foot, body_height));
     let gap = gap(ui, body_height);
     let line = title_height(ui);
-    let tall =
-        inset(ui) * 2.0 + line + ui.theme.padding + body_height + gap + ui.theme.control_height;
-    let card = canvas.centered(card_width(ui), tall);
+    let tall = inset(ui) * 2.0 + line + ui.theme.padding + body_height + gap + foot.height(ui);
+    let card = canvas.centered(foot.card, tall);
     let (head, rest) = card.inset(inset(ui)).split_top(line, ui.theme.padding);
     let (body, foot) = rest.split_top(body_height, gap);
     let (icon_at, title) = if icon {
@@ -454,7 +513,8 @@ impl<'t> Dialog<'t> {
         ui.state.text_submitted = false;
         ui.state.text_cancelled = false;
         let mark = self.mark(&ui.theme.palette);
-        let at = layout(ui, body_height, mark.is_some());
+        let foot = Foot::new(ui, self.buttons);
+        let at = layout(ui, &foot, body_height, mark.is_some());
         let outside = ui
             .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
             .clicked;
@@ -464,19 +524,10 @@ impl<'t> Dialog<'t> {
         ui.accessible_text(id, TITLE, at.title, self.title);
 
         let last = self.buttons.len().saturating_sub(1);
-        let row = ui.theme.control_height;
-        let mut right = at.foot.right();
+        let cells = foot.cells(ui, at.foot);
         let mut buttons = Vec::with_capacity(self.buttons.len());
-        for (i, label) in self.buttons.iter().enumerate().rev() {
-            let button = if i == last {
-                Button::new(label).primary()
-            } else {
-                Button::new(label)
-            };
-            let wide = button.width(ui);
-            let cell = Rect::new(right - wide, at.foot.bottom() - row, wide, row);
-            right = cell.x - ui.theme.padding / 2.0;
-            buttons.push(button.look(ui, id_of(i), cell));
+        for (i, (label, cell)) in self.buttons.iter().zip(cells).enumerate().rev() {
+            buttons.push(button(label, i == last).look(ui, id_of(i), cell));
         }
         buttons.reverse();
 
@@ -921,6 +972,34 @@ mod tests {
         assert!(body.height < 1000.0, "the body is cut short");
         assert!(card.y >= MARGIN - 0.5 && card.bottom() <= 300.0 - MARGIN + 0.5);
         assert!(yes.bottom() <= card.bottom() && yes.y > body.bottom());
+    }
+
+    #[test]
+    fn long_labels_widen_the_card_or_stack_inside_it() {
+        let labels = [
+            "Cancel",
+            "Remove app and settings",
+            "Remove app, keep settings",
+        ];
+        for (width, stacked) in [(800, false), (300, true)] {
+            let mut rig = Rig::new(width, 400);
+            let (card, buttons) = rig.frame(|ui| {
+                let dialog = Dialog::new("Remove app?").buttons(&labels).look(
+                    ui,
+                    |i| u8::try_from(i).unwrap_or(0),
+                    20.0,
+                );
+                let rects: Vec<Rect> = dialog.parts.buttons.iter().map(|b| b.rect).collect();
+                (dialog.rect, rects)
+            });
+            for b in &buttons {
+                let inside =
+                    b.x >= card.x && b.right() <= card.right() && b.bottom() <= card.bottom();
+                assert!(inside, "{b:?} out of {card:?} at {width}");
+            }
+            let one_row = buttons.windows(2).all(|w| w[0].y == w[1].y);
+            assert_eq!(one_row, !stacked, "at {width}");
+        }
     }
 
     #[test]
