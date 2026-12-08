@@ -141,7 +141,7 @@ controllers, dropped files, clipboard text and images, file pickers, dark mode, 
 app fonts.
 
 iOS and Android are experimental; their sample apps are in [`mobile/`](mobile/). Mobile apps draw
-with canvas widgets. On GPU backends, blend modes other than normal draw through the CPU.
+with canvas widgets. On the wgpu backend, blend modes other than normal draw through the CPU; ZenGPU draws them itself.
 
 ## Compared with GPUI
 
