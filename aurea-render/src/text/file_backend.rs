@@ -1,18 +1,17 @@
 //! Font files found on disk, drawn from their outlines: the backend everywhere but Windows.
 
 use crate::collections::HashMap;
-use crate::text::fonts;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey};
 use crate::text::outline::outline_coverage;
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph, variation_hash};
 use crate::text::system::{Installed, PathBuf, WeakBytes, file_bytes};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
+use crate::text::{color, fonts};
 use crate::types::{FontStyle, FontVariation, FontWeight};
 use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
-use aurea_font::Font as OurFont;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
 use aurea_foundation::{AureaError, AureaResult};
@@ -256,10 +255,7 @@ impl FontFileRasterizer {
 
     /// Whether `face` keeps glyphs as color pictures.
     fn has_color(&self, face: FaceId) -> bool {
-        self.get(face).is_ok_and(|data| {
-            OurFont::from_index(data.bytes(), data.index())
-                .is_ok_and(|f| f.sbix().is_some() || f.cbdt().is_some())
-        })
+        self.get(face).is_ok_and(|data| color::colored(&data))
     }
 
     /// The face of the file at `path`, with no variations. A file that fails is not read again.

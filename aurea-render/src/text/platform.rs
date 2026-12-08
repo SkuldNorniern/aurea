@@ -612,10 +612,7 @@ mod tests {
         let font = Font::new("", 32.0);
         let shaped = renderer.shape("a😀", (&font).into()).expect("shaped");
         let emoji = &shaped.glyphs[1];
-        let data = renderer.rasterizer.face_data(emoji.face).expect("face");
-        let color = aurea_font::Font::from_index(data.bytes(), data.index())
-            .is_ok_and(|f| f.sbix().is_some() || f.cbdt().is_some());
-        if !color {
+        if !renderer.rasterizer.draws_in_color(emoji.face) {
             eprintln!("no color emoji font here; skipped");
             return;
         }
@@ -624,8 +621,12 @@ mod tests {
             .expect("color glyphs");
         assert_eq!(placed.len(), 1);
         let rect = placed[0].rect;
-        // after the a, about an em wide, standing on the baseline or reaching below it
-        assert!((rect.x - shaped.glyphs[0].advance).abs() < 4.0, "{rect:?}");
+        // within the emoji's own advance after the a, about an em wide, on or below the baseline
+        let (pen, advance) = (shaped.glyphs[0].advance, shaped.glyphs[1].advance);
+        assert!(
+            rect.x >= pen - 1.0 && rect.right() <= pen + advance + 1.0,
+            "{rect:?}"
+        );
         assert!((24.0..48.0).contains(&rect.width), "{rect:?}");
         assert!(rect.y < 0.0 && rect.y + rect.height >= 0.0, "{rect:?}");
         let pixels = placed[0].image.data.as_ref();
