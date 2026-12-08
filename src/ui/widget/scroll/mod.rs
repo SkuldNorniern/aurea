@@ -19,8 +19,12 @@ use crate::ui::paint::Component;
 use crate::ui::state::ScrollDrag;
 use crate::ui::state::{Channel, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
-use crate::window::KeyCode;
+use crate::window::{KeyCode, Modifiers};
 use crate::{AureaResult, WheelScroll, wheel_scroll};
+
+mod picks;
+
+pub use picks::Picks;
 
 const THUMB_PART: u16 = 0xE000;
 const THUMB_X_PART: u16 = 0xE001;
@@ -683,9 +687,73 @@ pub struct ListView<'v> {
     count: usize,
     row: f32,
     cell_width: Option<f32>,
-    selected: Option<&'v mut Option<usize>>,
+    selected: Pick<'v>,
     style: Option<ScrollStyle>,
     reveal: Reveal,
+}
+
+/// Where a [`ListView`] keeps what is picked.
+enum Pick<'v> {
+    None,
+    One(&'v mut Option<usize>),
+    Many(&'v mut Picks),
+}
+
+impl Pick<'_> {
+    fn contains(&self, index: usize) -> bool {
+        match self {
+            Self::None => false,
+            Self::One(picked) => **picked == Some(index),
+            Self::Many(picks) => picks.contains(index),
+        }
+    }
+
+    fn cursor(&self) -> Option<usize> {
+        match self {
+            Self::None => None,
+            Self::One(picked) => **picked,
+            Self::Many(picks) => picks.cursor(),
+        }
+    }
+
+    /// A list that shrank: the pick goes to its last row, or none.
+    fn keep_below(&mut self, count: usize) {
+        match self {
+            Self::One(picked) if picked.is_some_and(|at| at >= count) => {
+                **picked = count.checked_sub(1);
+            }
+            Self::Many(picks) => picks.keep_below(count),
+            _ => {}
+        }
+    }
+
+    /// Follows the keys; true if the pick changed.
+    fn keys<Id: WidgetId>(&mut self, ui: &Ui<'_, Id>, layout: Layout) -> bool {
+        match self {
+            Self::None => false,
+            Self::One(picked) => list_keys(ui, picked, layout),
+            Self::Many(picks) => many_keys(ui, picks, layout),
+        }
+    }
+
+    /// Follows a click on `index`; true if the pick changed.
+    fn click(&mut self, index: usize, modifiers: Modifiers) -> bool {
+        match self {
+            Self::None => false,
+            Self::One(picked) => picked.replace(index) != Some(index),
+            Self::Many(picks) => {
+                let before = picks.clone();
+                if modifiers.shift {
+                    picks.extend_to(index);
+                } else if modifiers.command() {
+                    picks.toggle(index);
+                } else {
+                    picks.pick(index);
+                }
+                **picks != before
+            }
+        }
+    }
 }
 
 impl<'v> ListView<'v> {
@@ -696,7 +764,7 @@ impl<'v> ListView<'v> {
             count,
             row: row_height.max(1.0),
             cell_width: None,
-            selected: None,
+            selected: Pick::None,
             style: None,
             reveal: Reveal::default(),
         }
@@ -727,7 +795,15 @@ impl<'v> ListView<'v> {
     /// Sets the variable that holds the pick.
     #[must_use]
     pub fn selected(mut self, selected: &'v mut Option<usize>) -> Self {
-        self.selected = Some(selected);
+        self.selected = Pick::One(selected);
+        self
+    }
+
+    /// Picks several rows into `picks`: a click picks one, shift a range, ctrl or command adds or
+    /// takes out one; the arrow keys move with shift, and ctrl or command with A picks all.
+    #[must_use]
+    pub fn multi_select(mut self, picks: &'v mut Picks) -> Self {
+        self.selected = Pick::Many(picks);
         self
     }
 
@@ -757,26 +833,20 @@ impl<'v> ListView<'v> {
         } = self;
         let columns = columns(cell_width, rect.width).min(count.max(1));
         let rows = count.div_ceil(columns);
-        // a list that shrank: the pick goes to its last row, or none
-        if let Some(picked) = selected.as_deref_mut()
-            && picked.is_some_and(|at| at >= count)
-        {
-            *picked = count.checked_sub(1);
-        }
-        let input = ui.interact(id, 1, rect, Sense::Adjust, selected.is_some());
+        selected.keep_below(count);
+        let input = ui.interact(id, 1, rect, Sense::Adjust, !matches!(selected, Pick::None));
         let mut changed = false;
         let mut activated = false;
-        if input.focused
-            && let Some(picked) = selected.as_deref_mut()
-        {
+        if input.focused && !matches!(selected, Pick::None) {
             let layout = Layout {
                 count,
                 columns,
                 page: rect.height / height,
             };
-            changed |= list_keys(ui, picked, layout);
-            activated |= picked.is_some() && ui.keys().any(|(k, _)| k == KeyCode::Enter);
-            if changed && let Some(at) = *picked {
+            changed |= selected.keys(ui, layout);
+            let cursor = selected.cursor();
+            activated |= cursor.is_some() && ui.keys().any(|(k, _)| k == KeyCode::Enter);
+            if changed && let Some(at) = cursor {
                 #[allow(clippy::cast_precision_loss)]
                 let top = (at / columns) as f32 * height;
                 scroll_into_view(offset, top, top + height, rect.height);
@@ -789,7 +859,6 @@ impl<'v> ListView<'v> {
         if let Some(style) = style {
             area = area.style(style);
         }
-        let picked_now = selected.as_deref().copied().flatten();
         let ring = ui.eased(id, 1, input).focus;
         // Rows get no hits of their own: a u16 part cannot tell every row apart. The scroll area's
         // part 0 covers the list and is hit over it, so presses and the pointer are read here and
@@ -806,9 +875,9 @@ impl<'v> ListView<'v> {
                     .contains(&Key::new(id, 0))
                     .then_some(ui.state.click_at)
                     .flatten()
-                    .map(|at| (at, 1))
+                    .map(|at| (at, 1, Modifiers::default()))
             } else {
-                press.map(|p| (p.at, p.clicks))
+                press.map(|p| (p.at, p.clicks, p.modifiers))
             };
             #[allow(clippy::cast_precision_loss)]
             let width = content.width / columns as f32;
@@ -825,15 +894,15 @@ impl<'v> ListView<'v> {
                         width,
                         height,
                     );
-                    if let Some((point, clicks)) = press
+                    if let Some((point, clicks, modifiers)) = press
                         && at.contains(point)
                     {
-                        clicked = Some((i, clicks));
+                        clicked = Some((i, clicks, modifiers));
                     }
                     let state = ListRow {
                         index: i,
                         rect: at,
-                        picked: picked_now == Some(i),
+                        picked: selected.contains(i),
                         hovered: pointer.is_some_and(|p| rect.contains(p) && at.contains(p)),
                     };
                     row(ui, state)?;
@@ -842,12 +911,11 @@ impl<'v> ListView<'v> {
             Ok(clicked)
         })?;
         FocusRing::new(ui.theme, ui.theme.radius, ring).paint(ui, rect)?;
-        let row_clicked = clicked.map(|(i, _)| i);
-        if let Some((i, clicks)) = clicked
-            && let Some(picked) = selected
+        let row_clicked = clicked.map(|(i, ..)| i);
+        if let Some((i, clicks, modifiers)) = clicked
+            && !matches!(selected, Pick::None)
         {
-            changed |= *picked != Some(i);
-            *picked = Some(i);
+            changed |= selected.click(i, modifiers);
             activated |= clicks >= 2;
             ui.state.give_focus(Some(Key::new(id, 1)));
         }
@@ -906,6 +974,29 @@ fn list_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picked: &mut Option<usize>, layout: 
         });
     }
     *picked != before
+}
+
+/// The keys of a list that picks several: the arrows move the cursor, picking it alone or, with
+/// shift, the rows from the last click to it.
+fn many_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picks: &mut Picks, layout: Layout) -> bool {
+    let before = picks.clone();
+    if ui
+        .keys()
+        .any(|(key, modifiers)| key == KeyCode::A && modifiers.command())
+    {
+        picks.pick_all(layout.count);
+    }
+    let mut cursor = picks.cursor();
+    if list_keys(ui, &mut cursor, layout)
+        && let Some(at) = cursor
+    {
+        if ui.modifiers().shift {
+            picks.extend_to(at);
+        } else {
+            picks.pick(at);
+        }
+    }
+    *picks != before
 }
 
 /// The rows of a list `height` apart, its top at `content`, that meet `view`.
@@ -1106,6 +1197,57 @@ mod tests {
         assert_eq!(grid.picked, None);
         grid.click(25.0, 15.0, 1);
         assert!(grid.picked.is_some());
+    }
+
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)]
+    fn several_rows_pick_with_shift_and_command() {
+        use crate::ui::Picks;
+        use crate::ui::rig::key_down;
+        let mut rig = Rig::new(200, 100);
+        let (mut offset, mut picks) = (0.0, Picks::new());
+        let mut frame = |rig: &mut Rig, picks: &mut Picks| {
+            rig.frame(|ui| {
+                ListView::new(&mut offset, 10, ROW)
+                    .multi_select(picks)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 100.0), |_, _| Ok(()))
+                    .expect("list");
+            });
+        };
+        let none = Modifiers::default();
+        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+        let command = Modifiers {
+            ctrl: !apple,
+            meta: apple,
+            ..none
+        };
+        let shift = Modifiers {
+            shift: true,
+            ..none
+        };
+        frame(&mut rig, &mut picks);
+        for (row, modifiers) in [(1.0, none), (3.0, shift), (2.0, command)] {
+            for pressed in [true, false] {
+                rig.send(WindowEvent::MouseButton {
+                    button: MouseButton::Left,
+                    pressed,
+                    modifiers,
+                    x: 10.0,
+                    y: row * f64::from(ROW) + 5.0,
+                    click_count: 1,
+                    time: Default::default(),
+                    pointer: PointerKind::Mouse,
+                });
+                frame(&mut rig, &mut picks);
+            }
+        }
+        assert_eq!(picks.ranges(), [1..2, 3..4]);
+        rig.send(key_down(KeyCode::A, command));
+        frame(&mut rig, &mut picks);
+        assert_eq!(picks.ranges(), [0..10]);
+        rig.send(key_down(KeyCode::Down, none));
+        frame(&mut rig, &mut picks);
+        assert_eq!(picks.ranges(), [3..4]);
     }
 
     #[test]

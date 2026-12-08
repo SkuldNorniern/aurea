@@ -46,7 +46,7 @@ pub use widget::progress::{ProgressBar, ProgressParts, ProgressStyle};
 pub use widget::radio::{RadioGroup, RadioParts, RadioStyle};
 pub use widget::ruler::{Ruler, RulerParts};
 pub use widget::scroll::{
-    ListRow, ListView, ScrollArea, ScrollStyle, scroll_into_view, visible_rows, wheel_axis,
+    ListRow, ListView, Picks, ScrollArea, ScrollStyle, scroll_into_view, visible_rows, wheel_axis,
     wheel_steps,
 };
 pub use widget::segmented::{Segment, Segmented, SegmentedParts, SegmentedStyle};
