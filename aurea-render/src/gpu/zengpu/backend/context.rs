@@ -223,15 +223,30 @@ impl ZenGpuContext {
         cached.map_or(Mips::Cpu, Mips::Gpu)
     }
 
-    /// A context on the GPU the system picks for graphics. [`AureaError::GpuUnavailable`] says
-    /// why there is none: no GPU, or a driver without what ZenGPU needs. The next GPU is not
-    /// tried; [`Self::adapters`] and [`Self::on_adapter`] pick another.
+    /// A context on the GPU the system picks for graphics. If that one fails to open, the other
+    /// GPUs are tried in order. [`AureaError::GpuUnavailable`] says why there is none: no GPU,
+    /// or drivers without what ZenGPU needs, with the first GPU's error.
     pub fn new() -> AureaResult<Self> {
         let instance = NativeInstance::new_with_surface().map_err(unavailable)?;
-        let adapter = instance
+        let first = instance
             .request_graphics_adapter()
             .ok_or_else(|| AureaError::GpuUnavailable("no GPU adapter".into()))?;
-        Self::open(instance, &adapter)
+        let error = match first.open_graphics(DeviceRequest::default()) {
+            Ok(device) => return Ok(Self::with(instance, first.uuid(), device)),
+            Err(error) => error,
+        };
+        let next = instance
+            .graphics_adapters()
+            .iter()
+            .filter(|adapter| adapter.uuid() != first.uuid())
+            .find_map(|adapter| {
+                let device = adapter.open_graphics(DeviceRequest::default()).ok()?;
+                Some((adapter.uuid(), device))
+            });
+        match next {
+            Some((uuid, device)) => Ok(Self::with(instance, uuid, device)),
+            None => Err(unavailable(error)),
+        }
     }
 
     /// The GPUs a context can open, for a GPU setting.
@@ -277,14 +292,18 @@ impl ZenGpuContext {
         let device = adapter
             .open_graphics(DeviceRequest::default())
             .map_err(unavailable)?;
-        Ok(Self {
+        Ok(Self::with(instance, adapter.uuid(), device))
+    }
+
+    fn with(instance: NativeInstance, adapter: [u8; 16], device: NativeDevice) -> Self {
+        Self {
             pipelines: Mutex::new(Vec::new()),
             mip_down: Mutex::new(None),
             mip_jobs: Mutex::new(HashMap::new()),
-            adapter: adapter.uuid(),
+            adapter,
             instance,
             device,
-        })
+        }
     }
 
     /// The ZenGPU instance this context owns.
