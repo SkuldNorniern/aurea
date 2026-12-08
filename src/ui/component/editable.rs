@@ -199,7 +199,13 @@ impl<'v> EditableText<'v> {
                 let clip = &mut SystemClipboard {
                     enabled: !self.password,
                 };
-                typed.merge(apply(&mut ui.state.edit, self.text, &picked, self.rules, clip));
+                typed.merge(apply(
+                    &mut ui.state.edit,
+                    self.text,
+                    &picked,
+                    self.rules,
+                    clip,
+                ));
             }
             outcome = TextOutcome {
                 changed: typed.changed,
@@ -575,7 +581,12 @@ const MENU: [(&str, KeyCode); 5] = [
 
 /// Opens field `key`'s edit menu at `at` on a secondary press, with the keyboard in the field.
 /// `secret` hides what a password field holds.
-pub(crate) fn open_edit_menu<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, rules: Rules<'_>, secret: bool) {
+pub(crate) fn open_edit_menu<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    key: Key<Id>,
+    rules: Rules<'_>,
+    secret: bool,
+) {
     let Some(at) = ui.secondary_at(key.id, key.part) else {
         return;
     };
@@ -583,7 +594,9 @@ pub(crate) fn open_edit_menu<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, ru
     let (selection, undo) = ui
         .state
         .text_edit(key.id, key.part)
-        .map_or((false, false), |edit| (edit.has_selection(), edit.can_undo()));
+        .map_or((false, false), |edit| {
+            (edit.has_selection(), edit.can_undo())
+        });
     let copies = clipboard::built() && !secret;
     let writes = !rules.read_only;
     let shown = [

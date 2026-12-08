@@ -239,7 +239,11 @@ mod tests {
         let mut axis = Axis::fixed(0.0, 10.0);
         let wide = Some(Range::new(-3.0, 13.0));
         assert_eq!(axis.resolve(None, wide, false), wide, "free by default");
-        assert_eq!(axis.resolve(None, wide, true), None, "zoomed out to the whole axis");
+        assert_eq!(
+            axis.resolve(None, wide, true),
+            None,
+            "zoomed out to the whole axis"
+        );
         assert_eq!(axis.range(), Range::new(0.0, 10.0));
         let left = axis.resolve(None, Some(Range::new(-2.0, 3.0)), true);
         assert_eq!(left, Some(Range::new(0.0, 5.0)));

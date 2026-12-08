@@ -32,7 +32,9 @@ impl Projection {
     pub fn runs(&self) -> impl Iterator<Item = &[Point]> {
         let ends = self.breaks.iter().copied().chain([self.points.len()]);
         let starts = [0].into_iter().chain(self.breaks.iter().copied());
-        starts.zip(ends).map(|(start, end)| &self.points[start..end])
+        starts
+            .zip(ends)
+            .map(|(start, end)| &self.points[start..end])
     }
 
     /// Whether [`Self::points`] are column spans: one pair per pixel column, smaller y first,
@@ -53,7 +55,8 @@ impl Projection {
         self.points.clear();
         self.breaks.clear();
         self.envelope = false;
-        let placed = data.map(|(x, y)| Some(Point::new(x_map.place(x).pixel()?, y_map.place(y).pixel()?)));
+        let placed =
+            data.map(|(x, y)| Some(Point::new(x_map.place(x).pixel()?, y_map.place(y).pixel()?)));
         let columns = area.width.max(1.0);
         let joined = matches!(plot, Plot::Line | Plot::Area | Plot::Step);
         if joined && len > decimation_threshold(columns) {
@@ -226,7 +229,12 @@ mod tests {
     #[test]
     fn nan_breaks_a_line_but_not_points() {
         let points: Vec<_> = (0..10)
-            .map(|i| (f64::from(i), if (4..7).contains(&i) { f64::NAN } else { 1.0 }))
+            .map(|i| {
+                (
+                    f64::from(i),
+                    if (4..7).contains(&i) { f64::NAN } else { 1.0 },
+                )
+            })
             .collect();
         let line = project(&points, Plot::Line, (0.0, 10.0), (0.0, 2.0));
         let runs: Vec<usize> = line.runs().map(<[Point]>::len).collect();

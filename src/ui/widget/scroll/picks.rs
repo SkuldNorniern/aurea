@@ -103,8 +103,14 @@ impl Picks {
     pub fn keep_below(&mut self, count: usize) {
         self.remove(count..usize::MAX);
         let last = count.checked_sub(1);
-        self.cursor = self.cursor.map(|at| at.min(last.unwrap_or(0))).filter(|_| count > 0);
-        self.anchor = self.anchor.map(|at| at.min(last.unwrap_or(0))).filter(|_| count > 0);
+        self.cursor = self
+            .cursor
+            .map(|at| at.min(last.unwrap_or(0)))
+            .filter(|_| count > 0);
+        self.anchor = self
+            .anchor
+            .map(|at| at.min(last.unwrap_or(0)))
+            .filter(|_| count > 0);
     }
 
     fn add(&mut self, range: Range<usize>) {

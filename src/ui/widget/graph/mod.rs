@@ -759,7 +759,8 @@ mod tests {
         let ms = Axis::fixed(0.0, 100.0).with_ticks(TickPlan::default().with_suffix(" ms"));
         assert_eq!(readout(19.873, &ms), "19.9 ms");
         assert_eq!(readout(19.873, &ms.with_readout_decimals(2)), "19.87 ms");
-        let volts = Axis::fixed(0.0, 0.1).with_ticks(TickPlan::default().with_engineering(true).with_suffix("V"));
+        let volts = Axis::fixed(0.0, 0.1)
+            .with_ticks(TickPlan::default().with_engineering(true).with_suffix("V"));
         assert_eq!(readout(0.0198, &volts), "19.8mV");
     }
 
