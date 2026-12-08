@@ -17,7 +17,9 @@
     if ([item.representedObject isKindOfClass:[NSString class]]) {
         SEL standard = NSSelectorFromString(item.representedObject);
         id target = [NSApp targetForAction:standard to:nil from:item];
-        if ([target isKindOfClass:[NSText class]]) {
+        /* a panel's own fields and lists take the edit actions too */
+        if ([target isKindOfClass:[NSText class]] || [[NSApp keyWindow] isKindOfClass:[NSSavePanel class]] ||
+            [[NSApp keyWindow] isKindOfClass:[NSColorPanel class]]) {
             [NSApp sendAction:standard to:target from:item];
             return;
         }
