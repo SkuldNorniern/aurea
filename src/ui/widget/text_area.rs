@@ -190,6 +190,11 @@ impl<'a> TextArea<'a> {
         self.rules.accept = Some(accept);
         self
     }
+    /// Lets the text be selected and copied, but not edited.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.rules.read_only = read_only;
+        self
+    }
     /// Sets the style.
     pub fn style(mut self, style: FieldStyle) -> Self {
         self.style = Some(style);
@@ -478,7 +483,9 @@ impl Look<TextAreaParts<'_>> {
                 edit.placeholder,
                 Some(edit.text.as_str()),
             );
-            ui.with_accessible(id, 0, |node| node.add_action(Action::SetValue));
+            if !edit.rules.read_only {
+                ui.with_accessible(id, 0, |node| node.add_action(Action::SetValue));
+            }
         }
         let response = &mut self.response;
         response.changed = outcome.changed;

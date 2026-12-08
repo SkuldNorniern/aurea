@@ -147,7 +147,7 @@ pub(crate) fn edit_value(
     actions: Vec<AccessibleAction>,
 ) -> Typing {
     let mut changed = false;
-    for action in actions {
+    for action in actions.into_iter().filter(|_| !rules.read_only) {
         if action.action == Action::SetValue
             && let Some(ActionData::Value(value)) = action.data
             && value.as_ref() != text

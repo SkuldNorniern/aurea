@@ -553,6 +553,7 @@ pub(crate) fn apply(
 ) -> Typing {
     match typed {
         Typed::Text(s) => Typing::changed(edit.insert(text, s, rules)),
+        Typed::Preedit(..) if rules.read_only => Typing::default(),
         Typed::Preedit(s, caret) => {
             edit.set_preedit(text, s, *caret);
             Typing::changed(false)
@@ -586,6 +587,7 @@ fn apply_key(
         KeyCode::Right => move_by(edit, text, step, Direction::Forward, extend),
         KeyCode::Home | KeyCode::Up => move_by(edit, text, Step::Line, Direction::Back, extend),
         KeyCode::End | KeyCode::Down => move_by(edit, text, Step::Line, Direction::Forward, extend),
+        KeyCode::Backspace | KeyCode::Delete if rules.read_only => Typing::default(),
         KeyCode::Backspace => Typing::changed(edit.delete(text, step, Direction::Back)),
         KeyCode::Delete => Typing::changed(edit.delete(text, step, Direction::Forward)),
         KeyCode::Enter => Typing {
@@ -633,6 +635,7 @@ fn shortcut(
             }
             Typing::default()
         }
+        _ if rules.read_only => Typing::default(),
         KeyCode::X if clip.can_copy() => match edit.cut(text) {
             Some(taken) => {
                 clip.set(&taken);
@@ -719,6 +722,33 @@ mod tests {
             &[Typed::Key(KeyCode::Z, c)],
         );
         assert_eq!(text, "abc");
+    }
+
+    #[test]
+    fn read_only_text_copies_but_never_changes() {
+        let (mut text, mut edit, mut clip) =
+            ("log".to_string(), TextEdit::new(), Memory(Some("x".into())));
+        let rules = Rules {
+            read_only: true,
+            ..Rules::default()
+        };
+        let c = command();
+        let none = Modifiers::default();
+        let input = [
+            Typed::Text("y".into()),
+            Typed::Key(KeyCode::Backspace, none),
+            Typed::Key(KeyCode::A, c),
+            Typed::Key(KeyCode::C, c),
+            Typed::Key(KeyCode::Delete, none),
+            Typed::Key(KeyCode::X, c),
+            Typed::Key(KeyCode::V, c),
+            Typed::Key(KeyCode::Z, c),
+        ];
+        let changed = input
+            .iter()
+            .any(|typed| apply(&mut edit, &mut text, typed, rules, &mut clip).changed);
+        assert!(!changed);
+        assert_eq!((text.as_str(), clip.0.as_deref()), ("log", Some("log")));
     }
 
     #[test]

@@ -154,6 +154,12 @@ impl<'v> TextField<'v> {
         self
     }
 
+    /// Lets the text be selected and copied, but not edited.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.rules.read_only = read_only;
+        self
+    }
+
     /// Sets the look.
     pub fn style(mut self, style: FieldStyle) -> Self {
         self.style = Some(style);
@@ -232,7 +238,7 @@ impl<'v> TextField<'v> {
         let mut clear = None;
         let mut clear_hover = None;
         let mut cleared = false;
-        if self.clearable && !self.text.is_empty() && self.enabled {
+        if self.clearable && !self.text.is_empty() && self.enabled && !self.rules.read_only {
             let side = (rect.height - 8.0).clamp(0.0, (rect.width / 2.0).max(0.0));
             let (button, rest) = inner.split_right(side, 4.0);
             let button = Rect::new(button.x, rect.y + (rect.height - side) / 2.0, side, side);
@@ -315,7 +321,9 @@ impl Look<TextFieldParts<'_>> {
                 (!parts.password).then_some(edit.text.as_str()),
             );
             ui.with_accessible(id, 0, |node| {
-                node.add_action(Action::SetValue);
+                if !edit.rules.read_only {
+                    node.add_action(Action::SetValue);
+                }
                 if parts.password {
                     node.clear_value();
                 }

@@ -35,6 +35,8 @@ pub struct Rules<'a> {
     pub accept: Option<&'a dyn Fn(char) -> bool>,
     /// Keep line breaks and tabs.
     pub multiline: bool,
+    /// Selectable and copyable, never edited.
+    pub read_only: bool,
 }
 
 /// Most steps kept for undo, and most bytes of their removed and inserted text.
@@ -243,6 +245,9 @@ impl TextEdit {
     /// assert!(!edit.insert(&mut text, "x", rules));
     /// ```
     pub fn insert(&mut self, text: &mut String, typed: &str, rules: Rules<'_>) -> bool {
+        if rules.read_only {
+            return false;
+        }
         let kept = allowed(text, self.selection(), typed, rules);
         if kept.is_empty() {
             return false;
