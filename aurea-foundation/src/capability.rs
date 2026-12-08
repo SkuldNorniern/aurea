@@ -39,7 +39,7 @@ impl Support {
 ///
 /// let linux = Platform::Desktop(DesktopPlatform::Linux);
 /// assert!(!Capability::Metal.is_available_on(linux));
-/// assert_eq!(Capability::SystemTray.support_on(linux), Support::Unimplemented);
+/// assert_eq!(Capability::SystemTray.support_on(linux), Support::Supported);
 /// assert_eq!(Capability::MenuBar.description(), "Menu Bar");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -196,11 +196,11 @@ impl Capability {
         if !self.is_available_on(platform) {
             return Support::Unavailable;
         }
-        let desktop = match platform {
-            Platform::Desktop(desktop) => desktop,
+        match platform {
+            Platform::Desktop(_) => {}
             Platform::Mobile(MobilePlatform::IOS) => return self.support_on_ios(),
             Platform::Mobile(_) | Platform::Other => return Support::Unimplemented,
-        };
+        }
         match self {
             Self::MultipleWindows | Self::WindowResizing => Support::Supported,
             Self::MenuBar | Self::KeyboardShortcuts => Support::Supported,
@@ -209,13 +209,7 @@ impl Capability {
             Self::FileDialogs | Self::ColorPicker => Support::Supported,
             Self::DragAndDrop => Support::Experimental,
             Self::StylusInput => Support::Experimental,
-            Self::SystemTray | Self::SystemNotifications => {
-                if desktop == DesktopPlatform::Linux {
-                    Support::Unimplemented
-                } else {
-                    Support::Supported
-                }
-            }
+            Self::SystemTray | Self::SystemNotifications => Support::Supported,
             Self::HardwareAcceleration
             | Self::Vulkan
             | Self::Metal
@@ -318,7 +312,7 @@ const ALL: &[Capability] = &[
 ///
 /// let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::Linux));
 /// assert!(checker.has(Capability::MenuBar));
-/// assert_eq!(checker.support(Capability::SystemTray), Support::Unimplemented);
+/// assert_eq!(checker.support(Capability::SystemTray), Support::Supported);
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct CapabilityChecker {
@@ -386,7 +380,7 @@ impl CapabilityChecker {
     ///
     /// let checker = CapabilityChecker::for_platform(Platform::Desktop(DesktopPlatform::Linux));
     /// let missing = checker.unimplemented_capabilities();
-    /// assert!(missing.contains(&Capability::SystemTray));
+    /// assert!(missing.contains(&Capability::ScreenCapture));
     /// assert!(!missing.contains(&Capability::MenuBar));
     /// ```
     pub fn unimplemented_capabilities(&self) -> Vec<Capability> {
