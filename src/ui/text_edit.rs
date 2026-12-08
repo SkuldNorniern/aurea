@@ -357,6 +357,16 @@ impl TextEdit {
         self.step_history(text, true)
     }
 
+    /// Whether [`Self::undo`] has a step to take back.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Whether [`Self::redo`] has a step to take again.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     /// Goes forward again after [`Self::undo`].
     pub fn redo(&mut self, text: &mut String) -> bool {
         self.step_history(text, false)

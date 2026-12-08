@@ -1051,6 +1051,18 @@ impl<Id: WidgetId> UiState<Id> {
         self.wants_frame = true;
     }
 
+    /// The editing state of text field `id` (part 0 of a `TextField` or `TextArea`), once it was
+    /// focused: its caret, selection and undo, for an Edit menu. Changes go to the text the app
+    /// passes in, and the field shows them next frame.
+    pub fn text_edit(&mut self, id: Id, part: u16) -> Option<&mut TextEdit> {
+        let key = Key::new(id, part);
+        if self.edit_for == Some(key) {
+            Some(&mut self.edit)
+        } else {
+            self.edits.get_mut(&key)
+        }
+    }
+
     /// Like [`Self::focus`], but a text field puts its caret at the end of its text instead of
     /// selecting all of it.
     pub fn focus_at_end(&mut self, id: Id, part: u16) {

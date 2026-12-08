@@ -1,6 +1,7 @@
 //! One frame of canvas widgets: [`Ui`] draws them and answers what the input did to each.
 
 use crate::ui::paint::Label;
+use crate::ui::text_edit::TextEdit;
 use aurea_unicode::grapheme;
 use std::borrow::Cow;
 use std::fmt::{self, Write};
@@ -568,6 +569,11 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// on it. A focused text field keeps Escape for itself.
     pub fn escaped(&self) -> bool {
         self.state.escaped
+    }
+
+    /// The editing state of text field `id`; see [`UiState::text_edit`].
+    pub fn text_edit(&mut self, id: Id, part: u16) -> Option<&mut TextEdit> {
+        self.state.text_edit(id, part)
     }
 
     /// Whether a scroll area is pulling its content this frame: a drag that began inside it has
