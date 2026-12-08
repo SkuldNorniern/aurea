@@ -1,13 +1,14 @@
 //! DirectWrite glyph rasterizer (Windows): hinted ClearType subpixel coverage.
 
 use super::dwrite::{FontCollection, FontFace, FontFile};
-use crate::text::fonts;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphKey};
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
+use crate::text::{color, fonts};
 use crate::types::{FontStyle, FontVariation, FontWeight};
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::{AureaError, AureaResult, FastHasher};
+use aurea_unicode::emoji::presentation;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -61,6 +62,15 @@ const FALLBACK_FAMILIES: &[&str] = &[
     "Segoe UI Emoji",
     "Segoe UI Historic",
 ];
+
+/// Where an emoji is drawn: in colour, with its sequences joined.
+const EMOJI_FAMILY: &str = "Segoe UI Emoji";
+
+/// Kana take Japanese UI forms; Malgun Gothic, earlier in the list, has kana too.
+fn first_choice(ch: char) -> Option<&'static str> {
+    matches!(ch, '\u{3040}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}' | '\u{FF65}'..='\u{FF9F}')
+        .then_some("Yu Gothic UI")
+}
 
 /// Entries kept in the char-to-face cache before it starts over.
 const CHAR_FACE_CAP: usize = 4096;
@@ -179,7 +189,49 @@ fn entry(
     }
 }
 
+impl DirectWriteRasterizer {
+    /// `primary` when it has `ch`, else the first registered or fallback face that does.
+    fn face_with_glyph(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        let key = (primary, ch, fonts::generation());
+        if let Some(&face) = self
+            .char_faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+        {
+            return face;
+        }
+        let face = if self.has_glyph(primary, ch) {
+            primary
+        } else {
+            let registered = fonts::covering(font, ch).map(|f| f.info.family.clone());
+            registered
+                .iter()
+                .map(String::as_str)
+                .chain(first_choice(ch))
+                .chain(FALLBACK_FAMILIES.iter().copied())
+                .filter_map(|family| self.face(FontRef { family, ..font }).ok())
+                .filter(|&face| face != primary)
+                .find(|&face| self.has_glyph(face, ch))
+                .unwrap_or(primary)
+        };
+        let mut cache = self
+            .char_faces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if cache.len() >= CHAR_FACE_CAP {
+            cache.clear();
+        }
+        cache.insert(key, face);
+        face
+    }
+}
+
 impl PlatformTextRasterizer for DirectWriteRasterizer {
+    fn draws_in_color(&self, face: FaceId) -> bool {
+        self.face_data(face).is_ok_and(|data| color::colored(&data))
+    }
+
     fn face(&self, font: FontRef) -> AureaResult<FaceId> {
         let key = FaceKey::from_font(font);
         if let Some(&id) = self
@@ -204,41 +256,24 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
         Ok(id)
     }
 
+    fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        self.face(FontRef {
+            family: EMOJI_FAMILY,
+            ..font
+        })
+        .ok()
+        .filter(|&face| self.has_glyph(face, ch))
+        .unwrap_or_else(|| self.face_with_glyph(font, primary, ch))
+    }
+
     fn face_for_char(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
         if ch.is_whitespace() || ch.is_control() {
             return primary;
         }
-        let key = (primary, ch, fonts::generation());
-        if let Some(&face) = self
-            .char_faces
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-        {
-            return face;
+        if presentation(ch) && !self.draws_in_color(primary) {
+            return self.face_for_emoji(font, primary, ch);
         }
-        let face = if self.has_glyph(primary, ch) {
-            primary
-        } else {
-            let registered = fonts::covering(font, ch).map(|f| f.info.family.clone());
-            registered
-                .iter()
-                .map(String::as_str)
-                .chain(FALLBACK_FAMILIES.iter().copied())
-                .filter_map(|family| self.face(FontRef { family, ..font }).ok())
-                .filter(|&face| face != primary)
-                .find(|&face| self.has_glyph(face, ch))
-                .unwrap_or(primary)
-        };
-        let mut cache = self
-            .char_faces
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if cache.len() >= CHAR_FACE_CAP {
-            cache.clear();
-        }
-        cache.insert(key, face);
-        face
+        self.face_with_glyph(font, primary, ch)
     }
 
     fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
