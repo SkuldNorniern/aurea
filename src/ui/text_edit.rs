@@ -1,6 +1,7 @@
 //! Editing one line of text: a caret, a selection, what an input method is still composing, and
 //! undo.
 
+use aurea_unicode::grapheme;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -551,12 +552,9 @@ fn class_of(c: char) -> Class {
 
 fn target(text: &str, at: usize, step: Step, direction: Direction) -> usize {
     match (step, direction) {
-        (Step::Char, Direction::Back) => {
-            text[..at].char_indices().next_back().map_or(0, |(i, _)| i)
-        }
-        (Step::Char, Direction::Forward) => {
-            text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
-        }
+        // what shows as one character: a family emoji, a flag, a Hangul syllable kept as letters
+        (Step::Char, Direction::Back) => grapheme::previous(text, at),
+        (Step::Char, Direction::Forward) => grapheme::next(text, at),
         (Step::Word, Direction::Back) => word_back(text, at),
         (Step::Word, Direction::Forward) => word_forward(text, at),
         (Step::Line, Direction::Back) => 0,
@@ -636,6 +634,19 @@ mod tests {
         assert_eq!(edit.caret(), 0);
         edit.move_caret(&text, Step::Char, Direction::Back, false);
         assert_eq!(edit.caret(), 0);
+    }
+
+    #[test]
+    fn backspace_and_arrows_take_what_shows_as_one_character() {
+        let family = "👨\u{200D}👩\u{200D}👧";
+        let decomposed = "\u{1112}\u{1161}\u{11AB}";
+        let (mut text, mut edit) = editing(&format!("a🇰🇷{decomposed}{family}"));
+        edit.delete(&mut text, Step::Char, Direction::Back);
+        assert_eq!(text, format!("a🇰🇷{decomposed}"), "the family goes whole");
+        edit.delete(&mut text, Step::Char, Direction::Back);
+        assert_eq!(text, "a🇰🇷", "and 한 kept as letters");
+        edit.move_caret(&text, Step::Char, Direction::Back, false);
+        assert_eq!(edit.caret(), 1, "a flag is one step");
     }
 
     #[test]

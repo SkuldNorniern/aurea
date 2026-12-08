@@ -1,11 +1,12 @@
 //! One frame of canvas widgets: [`Ui`] draws them and answers what the input did to each.
 
 use crate::ui::paint::Label;
+use aurea_unicode::grapheme;
 use std::borrow::Cow;
 use std::fmt::{self, Write};
+use std::mem;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use std::{iter, mem};
 
 use super::scroll_input::ScrollInput;
 use super::state::{
@@ -1270,35 +1271,10 @@ fn fitting_lines(rect: Rect, font: &Font) -> usize {
     (rect.height / line_pitch(font)).floor().max(0.0) as usize
 }
 
-/// The byte offsets where the clusters of `word` end, the last one `word.len()`. This approximates
-/// grapheme clusters: what joins the character before it stays with it, see [`joins_previous`].
+/// The byte offsets where the grapheme clusters of `word` end, the last one `word.len()`; `0` for
+/// an empty word.
 fn cluster_ends(word: &str) -> impl Iterator<Item = usize> + '_ {
-    let mut joined = false;
-    word.char_indices()
-        .skip(1)
-        .filter_map(move |(at, c)| {
-            let stays = joined || joins_previous(c);
-            joined = c == '\u{200D}';
-            (!stays).then_some(at)
-        })
-        .chain(iter::once(word.len()))
-}
-
-/// Whether `c` belongs to the cluster before it: a combining mark, a joiner, a variation selector,
-/// a skin tone, or a Hangul vowel or final consonant. A character after a joiner does too.
-fn joins_previous(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0300}'..='\u{036F}'
-            | '\u{1160}'..='\u{11FF}'
-            | '\u{1AB0}'..='\u{1AFF}'
-            | '\u{1DC0}'..='\u{1DFF}'
-            | '\u{200D}'
-            | '\u{20D0}'..='\u{20FF}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FE20}'..='\u{FE2F}'
-            | '\u{1F3FB}'..='\u{1F3FF}'
-    )
+    grapheme::ends(word).chain(word.is_empty().then_some(0))
 }
 
 /// The rect of line `i` of `lines` stacked in `rect`, the block centred top to bottom.
