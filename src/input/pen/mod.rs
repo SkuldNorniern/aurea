@@ -12,12 +12,14 @@ mod on;
 #[allow(unused_imports)]
 #[cfg(not(feature = "pen"))]
 pub(crate) use off::{
-    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status, tap,
+    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status,
+    tap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "pen")]
 pub(crate) use on::{
-    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status, tap,
+    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status,
+    tap,
 };
 
 /// Which source pens may use, as a paint app's tablet setting.

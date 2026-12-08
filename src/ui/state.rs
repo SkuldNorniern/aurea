@@ -200,7 +200,7 @@ pub(crate) struct ScrollFling<Id> {
 }
 
 /// How far a press may wander before it is a drag.
-const DRAG_SLOP: f32 = 4.0;
+pub(crate) const DRAG_SLOP: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Press<Id> {

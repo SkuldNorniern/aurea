@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use super::scroll_input::ScrollInput;
 use super::state::{
-    Channel, Fonts, Interaction, Key, Press, Sense, Typed, UiState, WidgetId, caret_flip_in,
-    caret_on,
+    Channel, DRAG_SLOP, Fonts, Interaction, Key, Press, Sense, Typed, UiState, WidgetId,
+    caret_flip_in, caret_on,
 };
 use super::theme::Theme;
 use super::tokens::Tokens;
@@ -145,6 +145,16 @@ pub struct PressAt {
     pub shift: bool,
     /// The modifier keys held: alt for another caret, ctrl or command to follow a link.
     pub modifiers: Modifiers,
+}
+
+/// What a press turned into, from [`Ui::press_drag`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum PressDrag {
+    /// Let go without moving past the threshold.
+    Tap,
+    /// Moved past the threshold and still held; how far the pointer is from where the press landed.
+    Drag(Point),
 }
 
 /// One frame's drawing with widgets.
@@ -418,6 +428,46 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
         *past = *past || pointer.is_some_and(|at| (at.x - from.x).hypot(at.y - from.y) > distance);
         *past
+    }
+
+    /// What the press on that part became: `None` while it is held and still undecided, or after
+    /// a drag lets go; `Drag` with the move from the press point once past `slop` (4 px when
+    /// `None`); `Tap` the frame it lifts without having got that far. Same for mouse, pen and
+    /// touch. Call it every frame with the part's `input`.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{PressDrag, Sense, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) {
+    /// let rect = aurea::Rect::new(0.0, 0.0, 200.0, 24.0);
+    /// let input = ui.interact(1, 0, rect, Sense::Click, true);
+    /// match ui.press_drag(1, 0, input, None) {
+    ///     Some(PressDrag::Drag(by)) => println!("scrub {}", by.x),
+    ///     Some(PressDrag::Tap) => println!("tapped"),
+    ///     _ => {}
+    /// }
+    /// # }
+    /// ```
+    pub fn press_drag(
+        &mut self,
+        id: Id,
+        part: u16,
+        input: Interaction,
+        slop: Option<f32>,
+    ) -> Option<PressDrag> {
+        let slop = slop.unwrap_or(DRAG_SLOP);
+        let (key, from, past) = self.state.drag_from?;
+        if key != Key::new(id, part) {
+            return None;
+        }
+        if input.held {
+            let at = self.pointer()?;
+            return self
+                .dragged_past(id, part, input, slop)
+                .then(|| PressDrag::Drag(Point::new(at.x - from.x, at.y - from.y)));
+        }
+        let lifted = self.state.released_at?;
+        let far = past || (lifted.x - from.x).hypot(lifted.y - from.y) > slop;
+        (input.clicked && !far).then_some(PressDrag::Tap)
     }
 
     /// Marks `rect` as chrome this frame, so [`UiState::shielded`] says a press there isn't the
@@ -1466,6 +1516,34 @@ mod tests {
         assert!(!frame(&mut rig));
         rig.button(50, 50, true);
         assert!(!frame(&mut rig), "the next press starts over");
+    }
+
+    #[test]
+    fn a_press_is_a_drag_only_past_the_threshold() {
+        let rect = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        let frame = |rig: &mut Rig<u8>| {
+            rig.frame(|ui| {
+                let input = ui.interact(1, 0, rect, Sense::Click, true);
+                ui.press_drag(1, 0, input, None)
+            })
+        };
+        frame(&mut rig);
+        rig.button(50, 50, true);
+        assert_eq!(frame(&mut rig), None);
+        rig.drag_to(53, 50);
+        assert_eq!(frame(&mut rig), None, "inside the slop");
+        rig.drag_to(60, 52);
+        assert_eq!(
+            frame(&mut rig),
+            Some(PressDrag::Drag(Point::new(10.0, 2.0)))
+        );
+        rig.button(60, 52, false);
+        assert_eq!(frame(&mut rig), None, "a drag is no tap");
+        rig.button(50, 50, true);
+        frame(&mut rig);
+        rig.button(52, 50, false);
+        assert_eq!(frame(&mut rig), Some(PressDrag::Tap));
     }
 
     #[test]

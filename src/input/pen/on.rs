@@ -207,7 +207,11 @@ mod tests {
         // SAFETY: pure logic.
         unsafe {
             // Auto: live, pressed, wintab quiet.
-            assert_eq!(ng_windows_pen_ink_takes(0, 0, 0, 1), 0, "hover under wintab");
+            assert_eq!(
+                ng_windows_pen_ink_takes(0, 0, 0, 1),
+                0,
+                "hover under wintab"
+            );
             assert_eq!(ng_windows_pen_ink_takes(0, 0, 1, 1), 1, "ink press");
             assert_eq!(ng_windows_pen_ink_takes(0, 1, 0, 1), 1, "ink live");
             assert_eq!(ng_windows_pen_ink_takes(0, 0, 0, 0), 1, "no wintab");

@@ -92,7 +92,8 @@ fn wheel_step() -> f32 {
 
 pub(crate) use crate::wheel_line_pixels;
 
-/// Zoom exponent and pan distance per pixel of scroll: a 16 px wheel click zooms by e^0.16.
+/// Zoom exponent and pan distance per pixel of scroll: a 16 px wheel click zooms by e^0.16. Wheel
+/// events already carry pixels scaled by the user's line setting, so this stays per pixel.
 pub fn wheel_steps() -> (f32, f32) {
     (0.01, 1.0)
 }
@@ -1248,6 +1249,49 @@ mod tests {
         rig.send(key_down(KeyCode::Down, none));
         frame(&mut rig, &mut picks);
         assert_eq!(picks.ranges(), [3..4]);
+    }
+
+    #[test]
+    fn a_scrolled_list_shows_the_rows_it_overlaps() {
+        // a view `height` tall, `top` pixels down a list of `count` rows `row` tall
+        let visible_range = |count, row, top, height| {
+            visible_rows(
+                Rect::new(0.0, 0.0, 0.0, 0.0),
+                Rect::new(0.0, top, 0.0, height),
+                row,
+                count,
+            )
+        };
+        assert_eq!(
+            visible_range(100, 20.0, 0.0, 50.0),
+            0..3,
+            "bottom row partly"
+        );
+        assert_eq!(visible_range(100, 20.0, 30.0, 50.0), 1..4, "top row partly");
+        assert_eq!(visible_range(100, 20.0, 40.0, 40.0), 2..4, "whole rows");
+        assert_eq!(
+            visible_range(5, 20.0, 60.0, 100.0),
+            3..5,
+            "clamped to count"
+        );
+        assert_eq!(
+            visible_range(5, 20.0, 500.0, 100.0),
+            5..5,
+            "scrolled past the end"
+        );
+        assert_eq!(visible_range(0, 20.0, 0.0, 100.0), 0..0, "empty");
+        assert_eq!(
+            visible_range(5, 20.0, -30.0, 100.0),
+            0..4,
+            "pulled above the top"
+        );
+    }
+
+    #[test]
+    fn the_wheel_axis_is_the_larger_one() {
+        assert_eq!(wheel_axis(3.0, -2.0), (3.0, 0.0));
+        assert_eq!(wheel_axis(-1.0, 4.0), (0.0, 4.0));
+        assert_eq!(wheel_axis(-5.0, 5.0), (0.0, 5.0), "a tie goes down");
     }
 
     #[test]

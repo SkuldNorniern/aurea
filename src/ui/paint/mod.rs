@@ -19,6 +19,9 @@ pub use graph::{
 };
 pub use panel::Panel;
 
+use std::fmt::{self, Write};
+use std::mem;
+
 use crate::AureaResult;
 use crate::render::{Color, Font, Icon, Image, Point, Rect, VectorImage};
 use crate::ui::frame::{Align, Ui, hard_lines, line_pitch};
@@ -319,6 +322,96 @@ impl<'t> Label<'t> {
     }
 }
 
+impl<'t> Label<'t> {
+    /// A label of `args`, formatted into a buffer the [`Ui`] keeps between frames when painted, so
+    /// a number's readout needs no `String`. Style it like [`Label::new`].
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Label, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+    /// let at = aurea::Rect::new(0.0, 0.0, 80.0, 20.0);
+    /// Label::fmt(format_args!("{:.1}%", 42.5_f32), ui.theme.palette.dim).small().paint(ui, at)
+    /// # }
+    /// ```
+    pub const fn fmt(args: fmt::Arguments<'t>, color: Color) -> FmtLabel<'t> {
+        FmtLabel {
+            args,
+            style: Label::new("", color),
+        }
+    }
+}
+
+/// A [`Label`] whose text is formatted when it is painted; see [`Label::fmt`].
+#[derive(Clone, Copy, Debug)]
+pub struct FmtLabel<'t> {
+    args: fmt::Arguments<'t>,
+    style: Label<'t>,
+}
+
+impl<'t> FmtLabel<'t> {
+    /// Sets the text size.
+    #[must_use]
+    pub const fn size(mut self, size: TextSize) -> Self {
+        self.style = self.style.size(size);
+        self
+    }
+
+    /// Uses the bold size.
+    #[must_use]
+    pub const fn strong(self) -> Self {
+        self.size(TextSize::Strong)
+    }
+
+    /// Uses the small size.
+    #[must_use]
+    pub const fn small(self) -> Self {
+        self.size(TextSize::Small)
+    }
+
+    /// Uses `font` instead of a theme font.
+    #[must_use]
+    pub const fn font(mut self, font: &'t Font) -> Self {
+        self.style = self.style.font(font);
+        self
+    }
+
+    /// Sets the alignment.
+    #[must_use]
+    pub const fn align(mut self, align: Align) -> Self {
+        self.style = self.style.align(align);
+        self
+    }
+
+    /// Centres the text.
+    #[must_use]
+    pub const fn centered(self) -> Self {
+        self.align(Align::Center)
+    }
+
+    /// Sets what happens to text wider than the rect.
+    #[must_use]
+    pub const fn overflow(mut self, overflow: Overflow) -> Self {
+        self.style = self.style.overflow(overflow);
+        self
+    }
+
+    /// Formats the text and draws it into `rect`.
+    pub fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
+        let mut text = mem::take(&mut ui.state.formatted);
+        text.clear();
+        let drawn = match text.write_fmt(self.args) {
+            Ok(()) => Label {
+                text: &text,
+                ..self.style
+            }
+            .paint(ui, rect),
+            Err(_) => Ok(()),
+        };
+        ui.state.formatted = text;
+        drawn
+    }
+}
+
 impl Label<'_> {
     /// Draws the label into `rect`, without [`Component`] in scope.
     pub fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
@@ -544,6 +637,23 @@ mod tests {
         assert_eq!(out[1], Point::new(0.5, 0.0));
         assert_eq!(drawn(&stroke, 0.75, &mut out), 3);
         assert_eq!(out[2], Point::new(1.0, 0.5));
+    }
+
+    #[test]
+    fn a_formatted_label_writes_what_format_gives() {
+        let c = Color::rgb(200, 200, 200);
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            let at = Rect::new(0.0, 0.0, 100.0, 20.0);
+            Label::fmt(format_args!("{:.2}% of {}", 12.345_f32, "x"), c)
+                .paint(ui, at)
+                .expect("draw");
+            assert_eq!(ui.state.formatted, format!("{:.2}% of {}", 12.345_f32, "x"));
+            Label::fmt(format_args!("{}", 7), c)
+                .paint(ui, at)
+                .expect("draw");
+            assert_eq!(ui.state.formatted, "7", "the buffer is reused");
+        });
     }
 
     #[test]
