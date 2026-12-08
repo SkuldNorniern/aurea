@@ -12,7 +12,9 @@ use crate::AureaResult;
 use crate::render::{Color, Font, LayoutLine, LayoutOptions, Point, Rect, TextLayout, layout_text};
 use crate::ui::accessibility::edit_value;
 use crate::ui::accessibility::{Action, Role};
-use crate::ui::component::editable::{SystemClipboard, Typing, apply};
+use crate::ui::component::editable::{
+    SystemClipboard, Typing, apply, edit_menu_pick, open_edit_menu,
+};
 use crate::ui::component::{EditableText, FocusRing, TextOutcome};
 use crate::ui::frame::{Response, Ui, fill};
 use crate::ui::paint::{Component, Surface};
@@ -125,6 +127,7 @@ struct Editing<'a> {
     wrap: bool,
     line_height: f32,
     commit_on_blur: bool,
+    context_menu: bool,
     input: Interaction,
 }
 
@@ -148,6 +151,7 @@ pub struct TextArea<'a> {
     wrap: bool,
     line_height: f32,
     keeps_tab: bool,
+    context_menu: bool,
 }
 
 impl<'a> TextArea<'a> {
@@ -166,7 +170,14 @@ impl<'a> TextArea<'a> {
             wrap: true,
             line_height: 1.2,
             keeps_tab: false,
+            context_menu: false,
         }
+    }
+
+    /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
+    pub fn context_menu(mut self, menu: bool) -> Self {
+        self.context_menu = menu;
+        self
     }
 
     /// Hands Tab and Shift+Tab to the field, read through `Ui::keys`, instead of moving focus.
@@ -270,6 +281,7 @@ impl<'a> TextArea<'a> {
                     wrap: self.wrap,
                     line_height: self.line_height,
                     commit_on_blur: self.commit_on_blur,
+                    context_menu: self.context_menu,
                     input,
                 },
             },
@@ -300,6 +312,9 @@ impl Editing<'_> {
             input.enabled && (input.focused || ui.state.typed_targets.contains(&Some(key)));
         if editing {
             EditableText::new(self.text).start_editing(ui, key);
+        }
+        if self.context_menu && input.enabled {
+            open_edit_menu(ui, key, self.rules, false);
         }
         let mut edit = if ui.state.edit_for == Some(key) {
             mem::take(&mut ui.state.edit)
@@ -368,6 +383,20 @@ impl Editing<'_> {
                     rect.height,
                 )?);
             }
+        }
+        if self.context_menu
+            && input.enabled
+            && let Some(picked) = edit_menu_pick(ui, key.id)
+        {
+            outcome.merge(edit_input(
+                edit,
+                view,
+                self.text,
+                &picked,
+                (font, options),
+                self.rules,
+                rect.height,
+            )?);
         }
         let reflow = view.prepare(self.text, font, options)?;
         let moved = point(ui, key, rect, input, edit, view, self.text);

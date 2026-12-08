@@ -75,6 +75,7 @@ struct Editing<'v> {
     commit_on_blur: bool,
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
+    context_menu: bool,
     input: Interaction,
 }
 
@@ -103,6 +104,7 @@ pub struct TextField<'v> {
     select_all_on_focus: bool,
     clearable: bool,
     keeps_tab: bool,
+    context_menu: bool,
 }
 
 impl<'v> TextField<'v> {
@@ -120,7 +122,14 @@ impl<'v> TextField<'v> {
             select_all_on_focus: false,
             clearable: false,
             keeps_tab: false,
+            context_menu: false,
         }
+    }
+
+    /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
+    pub fn context_menu(mut self, menu: bool) -> Self {
+        self.context_menu = menu;
+        self
     }
 
     /// Hands Tab and Shift+Tab to the field, read through `Ui::keys`, instead of moving focus.
@@ -279,6 +288,7 @@ impl<'v> TextField<'v> {
                     commit_on_blur: self.commit_on_blur,
                     pass_vertical_keys: self.pass_vertical_keys,
                     select_all_on_focus: self.select_all_on_focus,
+                    context_menu: self.context_menu,
                     input,
                 },
             },
@@ -307,6 +317,7 @@ impl Look<TextFieldParts<'_>> {
             .commit_on_blur(edit.commit_on_blur)
             .pass_vertical_keys(edit.pass_vertical_keys)
             .select_all_on_focus(edit.select_all_on_focus)
+            .context_menu(edit.context_menu)
             .show(ui, (id, 0), parts.text, edit.input)?;
         {
             ui.accessible_description(
@@ -492,6 +503,45 @@ mod tests {
         rig.frame(|ui| show(ui, &mut text, &mut seen));
         assert_eq!(seen, [KeyCode::Tab]);
         assert_eq!(rig.state.focus, Some(Key::new(1, 0)));
+    }
+
+    #[test]
+    fn the_context_menu_acts_on_the_field() {
+        use crate::window::{Modifiers, MouseButton, PointerKind};
+        let mut rig = Rig::new(240, 160);
+        let mut text = "hello".to_string();
+        let draw = |rig: &mut Rig, text: &mut String| {
+            rig.frame(|ui| {
+                TextField::new(text)
+                    .context_menu(true)
+                    .show(ui, 1, Rect::new(10.0, 10.0, 200.0, 30.0))
+                    .expect("field");
+            });
+        };
+        draw(&mut rig, &mut text);
+        rig.state.focus_at_end(1, 0);
+        draw(&mut rig, &mut text);
+        assert!(!rig.state.text_edit(1, 0).expect("edit").has_selection());
+        rig.send(WindowEvent::MouseButton {
+            button: MouseButton::Right,
+            pressed: true,
+            modifiers: Modifiers::default(),
+            x: 50.0,
+            y: 25.0,
+            click_count: 1,
+            time: Default::default(),
+            pointer: PointerKind::Mouse,
+        });
+        draw(&mut rig, &mut text);
+        assert!(rig.state.popup_open());
+        // Select All, the last row
+        for key in [KeyCode::End, KeyCode::Enter] {
+            rig.key(key);
+            draw(&mut rig, &mut text);
+        }
+        draw(&mut rig, &mut text);
+        let edit = rig.state.text_edit(1, 0).expect("edit");
+        assert_eq!(edit.selected(&text), "hello");
     }
 
     #[test]

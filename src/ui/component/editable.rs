@@ -10,6 +10,7 @@ use crate::ui::frame::{Align, Ui, baseline_in, fill};
 use crate::ui::state::{Interaction, Key, Typed, WidgetId, caret_on};
 use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};
 use crate::ui::theme::Palette;
+use crate::ui::widget::popup::MenuItem;
 use crate::window::clipboard;
 use crate::window::{KeyCode, Modifiers};
 use crate::window::{clipboard_text, set_clipboard_text};
@@ -111,6 +112,7 @@ pub struct EditableText<'v> {
     commit_on_blur: bool,
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
+    context_menu: bool,
 }
 
 impl<'v> EditableText<'v> {
@@ -124,6 +126,7 @@ impl<'v> EditableText<'v> {
             commit_on_blur: false,
             pass_vertical_keys: false,
             select_all_on_focus: false,
+            context_menu: false,
         }
     }
 
@@ -163,6 +166,12 @@ impl<'v> EditableText<'v> {
         self
     }
 
+    /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
+    pub fn context_menu(mut self, menu: bool) -> Self {
+        self.context_menu = menu;
+        self
+    }
+
     /// Draws the text in `rect` and applies this frame's typing.
     pub fn show<Id: WidgetId>(
         mut self,
@@ -173,6 +182,9 @@ impl<'v> EditableText<'v> {
     ) -> AureaResult<TextOutcome> {
         let key = Key::new(id, part);
         let mut outcome = TextOutcome::default();
+        if self.context_menu && input.enabled {
+            open_edit_menu(ui, key, self.rules, self.password);
+        }
         if input.enabled && (input.focused || ui.state.typed_targets.contains(&Some(key))) {
             let gained = input.focused && !ui.state.editing.get(&key).is_some_and(|s| s.focused);
             let to_end = ui.state.caret_end == Some(key);
@@ -180,7 +192,15 @@ impl<'v> EditableText<'v> {
             if gained && self.select_all_on_focus && !to_end {
                 ui.state.edit.select_all(self.text);
             }
-            let typed = self.type_in(ui, key);
+            let mut typed = self.type_in(ui, key);
+            if self.context_menu
+                && let Some(picked) = edit_menu_pick(ui, id)
+            {
+                let clip = &mut SystemClipboard {
+                    enabled: !self.password,
+                };
+                typed.merge(apply(&mut ui.state.edit, self.text, &picked, self.rules, clip));
+            }
             outcome = TextOutcome {
                 changed: typed.changed,
                 submitted: typed.submitted,
@@ -542,6 +562,59 @@ impl Clipboard for SystemClipboard {
             log::warn!("clipboard: {e}");
         }
     }
+}
+
+/// The edit menu's rows, each tagged with the key of its shortcut.
+const MENU: [(&str, KeyCode); 5] = [
+    ("Undo", KeyCode::Z),
+    ("Cut", KeyCode::X),
+    ("Copy", KeyCode::C),
+    ("Paste", KeyCode::V),
+    ("Select All", KeyCode::A),
+];
+
+/// Opens field `key`'s edit menu at `at` on a secondary press, with the keyboard in the field.
+/// `secret` hides what a password field holds.
+pub(crate) fn open_edit_menu<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, rules: Rules<'_>, secret: bool) {
+    let Some(at) = ui.secondary_at(key.id, key.part) else {
+        return;
+    };
+    ui.state.give_focus(Some(key));
+    let (selection, undo) = ui
+        .state
+        .text_edit(key.id, key.part)
+        .map_or((false, false), |edit| (edit.has_selection(), edit.can_undo()));
+    let copies = clipboard::built() && !secret;
+    let writes = !rules.read_only;
+    let shown = [
+        writes && undo,
+        writes && selection && copies,
+        selection && copies,
+        writes && clipboard::built(),
+        true,
+    ];
+    let mut rows = Vec::with_capacity(MENU.len() + 2);
+    for (tag, ((label, _), enabled)) in (0u8..).zip(MENU.iter().zip(shown)) {
+        // separators after Undo and Paste
+        if tag == 1 || tag == 4 {
+            rows.push(MenuItem::separator());
+        }
+        rows.push(MenuItem::new(label).enabled(enabled).tag(u64::from(tag)));
+    }
+    ui.open_menu(key.id, at, rows);
+}
+
+/// The key the edit menu of field `id` picked, as its shortcut.
+pub(crate) fn edit_menu_pick<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id) -> Option<Typed> {
+    let tag = ui.menu_picked_tag(id)?;
+    let (_, key) = MENU.get(usize::try_from(tag).ok()?)?;
+    let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+    let command = Modifiers {
+        ctrl: !apple,
+        meta: apple,
+        ..Modifiers::default()
+    };
+    Some(Typed::Key(*key, command))
 }
 
 pub(crate) fn apply(
