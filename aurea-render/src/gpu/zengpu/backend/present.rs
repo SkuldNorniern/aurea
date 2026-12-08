@@ -189,18 +189,6 @@ impl ZenGpuBackend {
             .prepare(device, size_of_val(self.text_instances.as_slice()))
             .map_err(gpu_err)?;
         let mut cmd = device.create_command_list().map_err(gpu_err)?;
-        let frame = match &self.target {
-            Target::Window(surface) => match surface.acquire().map_err(gpu_err)? {
-                Acquire::Frame(f) => Some(f),
-                Acquire::Skip => return Ok(FrameOutcome::Retry),
-            },
-            Target::Offscreen(_) => None,
-        };
-        let (target, sample_after) = match (&frame, &self.target) {
-            (Some(frame), _) => (frame.target(), false),
-            (None, Target::Offscreen(offscreen)) => (offscreen.target.target_handle(), true),
-            (None, Target::Window(_)) => return Ok(FrameOutcome::Retry),
-        };
 
         let rect_handle = self
             .rect_buf
@@ -258,10 +246,8 @@ impl ZenGpuBackend {
 
         // Backdrops read what is under them, so the scene goes to a texture: the pass ends at
         // each one, its blur runs, and the pass goes on with its result drawn in.
-        let mut scene = (target, sample_after, None);
-        if let Some(kept) = kept_scene {
-            scene = kept;
-        }
+        // all that can fail runs before the swap image is taken
+        let mut scene = kept_scene;
         if !plan.backdrops.is_empty() || !plan.blends.is_empty() {
             let size = (plan.viewport_width, plan.viewport_height);
             let format = self.pipelines.format;
@@ -283,7 +269,7 @@ impl ZenGpuBackend {
                 .backdrop_targets
                 .as_ref()
                 .ok_or(AureaError::RenderingFailed)?;
-            scene = match (&targets.scene, &self.target) {
+            scene = Some(match (&targets.scene, &self.target) {
                 (Some((t, slot)), _) => (t.target_handle(), true, Some(*slot)),
                 (None, Target::Offscreen(offscreen)) => {
                     let slot = device
@@ -292,9 +278,23 @@ impl ZenGpuBackend {
                     (offscreen.target.target_handle(), true, Some(slot))
                 }
                 (None, Target::Window(_)) => return Err(AureaError::RenderingFailed),
-            };
+            });
         }
-        let (scene_target, scene_after, scene_slot) = scene;
+        let frame = match &self.target {
+            Target::Window(surface) => match surface.acquire().map_err(gpu_err)? {
+                Acquire::Frame(f) => Some(f),
+                Acquire::Skip => return Ok(FrameOutcome::Retry),
+            },
+            Target::Offscreen(_) => None,
+        };
+        let (scene_target, scene_after, scene_slot) = match (scene, &frame, &self.target) {
+            (Some(scene), ..) => scene,
+            (None, Some(frame), _) => (frame.target(), false, None),
+            (None, None, Target::Offscreen(offscreen)) => {
+                (offscreen.target.target_handle(), true, None)
+            }
+            (None, None, Target::Window(_)) => return Ok(FrameOutcome::Retry),
+        };
         let box_blur = pipelines.box_blur;
         let ping = self.backdrop_targets.as_ref().map(BackdropTargets::ping);
         self.backdrop_slots.clear();
