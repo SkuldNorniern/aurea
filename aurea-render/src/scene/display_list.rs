@@ -16,6 +16,7 @@ use aurea_raster::paint::BlendMode;
 ///
 /// let first = DisplayIndex::new();
 /// let second = DisplayIndex::new();
+/// assert_ne!(first, second);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DisplayIndex(pub u64);
@@ -42,6 +43,8 @@ impl Default for DisplayIndex {
 /// use aurea_render::CacheKey;
 ///
 /// let key = CacheKey::compute(7, 3, 2.0, 11);
+/// assert_eq!(key, CacheKey::compute(7, 3, 2.0, 11));
+/// assert_ne!(key, CacheKey::compute(7, 3, 1.0, 11), "another scale");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CacheKey(pub u64);
@@ -77,6 +80,7 @@ impl CacheKey {
 /// let index = DisplayIndex(1);
 /// let item = DisplayItem::new(index, CacheKey(2), bounds, true, BlendMode::Normal, command)
 ///     .with_opacity(1.5);
+/// assert_eq!(item.opacity, 1.0, "opacity stays within 0 to 1");
 /// ```
 #[derive(Debug, Clone)]
 pub struct DisplayItem {
@@ -194,8 +198,10 @@ impl DisplayItem {
 /// let bounds = Rect::new(0.0, 0.0, 4.0, 4.0);
 /// let index = DisplayIndex(0);
 /// list.push(DisplayItem::new(index, CacheKey(0), bounds, true, BlendMode::Normal, clear));
+/// assert_eq!(list.items().len(), 1);
 ///
 /// list.clear();
+/// assert!(list.items().is_empty());
 /// ```
 #[derive(Debug, Default)]
 pub struct DisplayList {

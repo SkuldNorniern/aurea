@@ -63,6 +63,7 @@ const NO_TEXT: TextMetrics = TextMetrics {
 ///
 /// let font = Font::new("Sans", 16.0);
 /// let size = measure_text("Hello", &font).expect("measure");
+/// assert!(size.width > measure_text("Hi", &font).expect("measure").width);
 /// ```
 pub fn measure_text(text: &str, font: &Font) -> AureaResult<TextMetrics> {
     if text.is_empty() {

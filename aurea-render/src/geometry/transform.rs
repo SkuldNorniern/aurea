@@ -9,6 +9,8 @@ use aurea_raster::geometry::point::Point;
 /// use aurea_render::{Point, Transform};
 ///
 /// let t = Transform::scale(2.0, 2.0).multiply(Transform::translate(10.0, 0.0));
+/// // scaled first, then moved
+/// assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {

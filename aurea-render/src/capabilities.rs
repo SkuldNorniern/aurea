@@ -8,6 +8,7 @@
 /// use aurea_render::GpuFeatures;
 ///
 /// let mine = GpuFeatures { images: true, clips: true, ..GpuFeatures::NONE };
+/// assert!(mine.images && !mine.textures);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GpuFeatures {

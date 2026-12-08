@@ -105,6 +105,10 @@ mod tests {
 /// ```
 /// use aurea_render::FrameOutcome;
 ///
+/// // draw the frame again only when the target asked for it
+/// let again = |outcome| matches!(outcome, FrameOutcome::Retry | FrameOutcome::Recreate);
+/// assert!(again(FrameOutcome::Retry));
+/// assert!(!again(FrameOutcome::Unchanged));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameOutcome {

@@ -12,6 +12,8 @@ use alloc::vec::Vec;
 /// let font = Font::new("Sans", 16.0)
 ///     .with_weight(FontWeight::Bold)
 ///     .with_feature("tnum", 1);
+/// assert_eq!(font.weight, FontWeight::Bold);
+/// assert_eq!((font.features[0].tag, font.features[0].value), (*b"tnum", 1));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
