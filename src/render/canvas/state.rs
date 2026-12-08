@@ -33,6 +33,8 @@ pub(crate) struct CanvasState {
     pub background_color: Color,
     pub draw_callback: Option<DrawCallback>,
     pub needs_redraw: bool,
+    /// Frames in a row that failed; a frame that succeeds resets it.
+    pub failed_frames: u32,
     /// Physical-pixel damage rect from the previous rendered frame.
     pub prev_frame_damage: Option<Rect>,
     pub gpu_cache_limits: Option<GpuCacheLimits>,
@@ -82,6 +84,7 @@ impl CanvasState {
             background_color: Color::rgb(255, 255, 255),
             draw_callback: None,
             needs_redraw: false,
+            failed_frames: 0,
             prev_frame_damage: None,
             gpu_cache_limits: None,
             gpu_timing_enabled: false,

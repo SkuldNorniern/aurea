@@ -1,7 +1,9 @@
 //! Drawing a canvas's frame and showing it, for its scheduler entry and its own calls alike.
 
 use super::backend::ensure_canvas_renderer;
-use super::lifecycle::{canvas_id_is_live, take_frame_request, take_full_redraw_request};
+use super::lifecycle::{
+    canvas_id_is_live, request_canvas_redraw_at, take_frame_request, take_full_redraw_request,
+};
 use super::state::{CanvasId, CanvasState, MaybeRenderer, RendererSlot};
 use crate::ffi::*;
 use crate::platform::presentation::cpu::publish_cpu_buffer;
@@ -17,6 +19,7 @@ use std::ptr::null;
 use std::rc::Rc;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// What a frame needs of a canvas, borrowed from the canvas or its scheduler entry.
 pub(super) struct Driver<'a> {
@@ -28,16 +31,31 @@ pub(super) struct Driver<'a> {
 }
 
 impl Driver<'_> {
-    /// Asks the scheduler for another full frame after a failure, unless the canvas is gone.
-    fn retry(&self) {
-        if canvas_id_is_live(self.id) {
-            self.state.borrow_mut().redraw_all();
+    /// Asks for another full frame after a failure, later each time it keeps failing, unless the
+    /// canvas is gone.
+    fn retry(&self, error: &AureaError) {
+        if !canvas_id_is_live(self.id) {
+            return;
+        }
+        let failures = {
+            let mut st = self.state.borrow_mut();
+            st.failed_frames = st.failed_frames.saturating_add(1);
+            st.redraw_all();
+            st.failed_frames
+        };
+        if failures == 1 {
+            log::warn!("Canvas {} frame failed: {error:?}", self.id.get());
+        }
+        let delay = retry_delay(failures);
+        if delay.is_zero() {
             FrameScheduler::schedule_canvas(self.handle);
+        } else {
+            request_canvas_redraw_at(self.id, Instant::now() + delay);
         }
     }
 
     fn retrying<T>(&self, result: AureaResult<T>) -> AureaResult<T> {
-        result.inspect_err(|_| self.retry())
+        result.inspect_err(|error| self.retry(error))
     }
 
     /// Whether the canvas has a renderer, making a GPU one once its view is attached.
@@ -96,6 +114,7 @@ impl Driver<'_> {
         let result = self.paint_frame(&mut slot, damage, draw);
         drop(slot);
         let (outcome, drawn) = self.retrying(result)?;
+        self.state.borrow_mut().failed_frames = 0;
         match outcome {
             FrameOutcome::Presented => self.publish(drawn),
             outcome => self.follow(outcome),
@@ -223,6 +242,19 @@ impl Driver<'_> {
             return Ok(());
         }
         self.render()
+    }
+}
+
+/// How long the retry after the `failures`th failed frame in a row waits: none for the first,
+/// then doubling up to a cap.
+fn retry_delay(failures: u32) -> Duration {
+    const FIRST: Duration = Duration::from_millis(16);
+    const CAP: Duration = Duration::from_secs(1);
+    match failures {
+        0 | 1 => Duration::ZERO,
+        n => FIRST
+            .saturating_mul(1u32.checked_shl(n - 2).unwrap_or(u32::MAX))
+            .min(CAP),
     }
 }
 
@@ -383,6 +415,19 @@ mod tests {
         fn frame_output(&self) -> Option<FrameOutput<'_>> {
             self.raster.frame_output()
         }
+    }
+
+    #[test]
+    fn retries_back_off_by_doubling_up_to_a_cap() {
+        assert_eq!(retry_delay(1), Duration::ZERO);
+        let delays: Vec<_> = (2..40).map(retry_delay).collect();
+        assert_eq!(delays[0], Duration::from_millis(16));
+        assert!(
+            delays
+                .windows(2)
+                .all(|w| w[1] == (w[0] * 2).min(Duration::from_secs(1)))
+        );
+        assert_eq!(delays.last(), Some(&Duration::from_secs(1)));
     }
 
     #[test]
