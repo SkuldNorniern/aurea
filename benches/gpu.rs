@@ -1,6 +1,7 @@
 //! Frame cost on an offscreen ZenGPU canvas: a tiled canvas zoomed under a changing label.
 //! Then times partial against whole redraws by damage size. Reports the median and the slowest
 //! frame. Needs a GPU, and prints "no GPU here" without one.
+//! Ends with the small-canvas costs, CPU against GPU, behind the rule in `Canvas::new_preferring_gpu`.
 //! Run with `cargo bench --bench gpu --features zengpu`.
 
 use std::sync::Arc;
@@ -8,8 +9,8 @@ use std::time::Instant;
 
 use aurea::AureaResult;
 use aurea::render::{
-    Color, DrawingContext, Font, Image, Paint, Point, Rect, Renderer, Sampling, ZenGpuContext,
-    ZenGpuRenderer,
+    Color, CpuRasterizer, DrawingContext, Font, Image, Paint, Point, Rect, Renderer, Sampling,
+    Surface, SurfaceInfo, ZenGpuContext, ZenGpuRenderer,
 };
 
 const WIDTH: u32 = 1920;
@@ -115,7 +116,144 @@ fn main() -> AureaResult<()> {
         pan.push(frame(&mut gpu, 1.0)?.1);
     }
     report("unchanged", pan);
-    partial_redraws(&gpu_context()?)
+    let context = gpu_context()?;
+    small_canvases(&context)?;
+    partial_redraws(&context)
+}
+
+/// A small widget's frame: a clear, rounded rects, a label, an icon-sized image.
+fn widget(
+    ctx: &mut dyn DrawingContext,
+    side: u32,
+    font: &Font,
+    icon: &Image,
+    flip: bool,
+) -> AureaResult<()> {
+    let s = side as f32;
+    ctx.clear(Color::rgb(30, 30, 36))?;
+    let shade = if flip { 120 } else { 90 };
+    let fill = |r, g, b| Paint::new().color(Color::rgb(r, g, b));
+    let pad = s * 0.08;
+    ctx.draw_round_rect(
+        Rect::new(pad, pad, s - 2.0 * pad, s * 0.3),
+        s * 0.06,
+        &fill(shade, 140, 220),
+    )?;
+    ctx.draw_round_rect(
+        Rect::new(pad, s * 0.5, s * 0.4, s * 0.2),
+        s * 0.05,
+        &fill(70, 170, 110),
+    )?;
+    ctx.draw_round_rect(
+        Rect::new(s * 0.52, s * 0.5, s * 0.4, s * 0.2),
+        s * 0.05,
+        &fill(200, 90, 90),
+    )?;
+    ctx.draw_text_with_font(
+        "Label",
+        Point::new(pad * 2.0, s * 0.2),
+        font,
+        &fill(240, 240, 240),
+    )?;
+    ctx.draw_image_rect(icon, Rect::new(pad, s * 0.8, 16.0, 16.0))
+}
+
+fn median(mut times: Vec<f64>) -> f64 {
+    times.sort_by(f64::total_cmp);
+    times[times.len() / 2]
+}
+
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / (1024.0 * 1024.0)
+}
+
+/// What a small canvas costs on the CPU and on ZenGPU, to set the size under which
+/// `Canvas::new_preferring_gpu` draws on the CPU. Median of 300 frames after 30 of warmup. The
+/// GPU frame is an offscreen one, so it includes the readback a window does not do.
+///
+/// Memory is the retained target: the CPU's frame buffer is 4 bytes a pixel; the GPU target is a
+/// 4-byte BGRA texture, and a window holds a swap chain of them, counted here at 3. The GPU's
+/// shared device, pipelines and glyph atlas are not per canvas and are left out.
+fn small_canvases(context: &Arc<ZenGpuContext>) -> AureaResult<()> {
+    println!(
+        "
+small canvas, ms and MiB
+{:>5}  {:>9}  {:>10}  {:>9}  {:>9}  {:>9}  {:>9}",
+        "side", "cpu frame", "gpu create", "gpu frame", "cpu MiB", "gpu MiB", "gpu x3 MiB"
+    );
+    let font = Font::new("", 12.0);
+    let icon = Image::new(
+        16,
+        16,
+        (0..16 * 16_u32)
+            .flat_map(|i| {
+                let v = u8::try_from(i % 256).unwrap_or(0);
+                [v, 255 - v, 128, 255]
+            })
+            .collect(),
+    );
+    for side in [32_u32, 64, 128, 256, 512] {
+        let mut cpu = CpuRasterizer::new(side, side);
+        cpu.init(
+            Surface::Cpu,
+            SurfaceInfo {
+                width: side,
+                height: side,
+                scale_factor: 1.0,
+                pixels: None,
+            },
+        )?;
+        let mut cpu_times = Vec::new();
+        for frame in 0..330_u32 {
+            let start = Instant::now();
+            let mut ctx = cpu.begin_frame()?;
+            widget(&mut *ctx, side, &font, &icon, frame % 2 == 1)?;
+            drop(ctx);
+            cpu.end_frame()?;
+            if frame >= 30 {
+                cpu_times.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+
+        // the first creation builds pipelines for the format; it is not the per-canvas cost
+        drop(ZenGpuRenderer::offscreen(
+            Arc::clone(context),
+            side,
+            side,
+            1.0,
+        )?);
+        let mut create = Vec::new();
+        for _ in 0..30 {
+            let start = Instant::now();
+            let gpu = ZenGpuRenderer::offscreen(Arc::clone(context), side, side, 1.0)?;
+            create.push(start.elapsed().as_secs_f64() * 1e3);
+            drop(gpu);
+        }
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(context), side, side, 1.0)?;
+        let mut gpu_times = Vec::new();
+        for frame in 0..330_u32 {
+            let start = Instant::now();
+            let mut ctx = gpu.begin_frame()?;
+            widget(&mut *ctx, side, &font, &icon, frame % 2 == 1)?;
+            drop(ctx);
+            gpu.end_frame()?;
+            if frame >= 30 {
+                gpu_times.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+
+        let target = u64::from(side) * u64::from(side) * 4;
+        println!(
+            "{side:>5}  {:>9.3}  {:>10.3}  {:>9.3}  {:>9.3}  {:>9.3}  {:>9.3}",
+            median(cpu_times),
+            median(create),
+            median(gpu_times),
+            mib(target),
+            mib(target),
+            mib(target * 3)
+        );
+    }
+    Ok(())
 }
 
 fn gpu_context() -> AureaResult<Arc<ZenGpuContext>> {
