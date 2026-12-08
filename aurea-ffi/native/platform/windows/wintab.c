@@ -1,7 +1,9 @@
 #include "pen.h"
 #include "window.h"
 #include "utils.h"
+#include "window_state.h"
 #include "common/rust_callbacks.h"
+#include "elements/common.h"
 
 #include <math.h>
 
@@ -9,7 +11,10 @@
 
 #define WT_DEFBASE 0x7FF0
 #define WT_PACKET (WT_DEFBASE + 0)
+#define WT_CTXOVERLAP (WT_DEFBASE + 1)
 #define WT_PROXIMITY (WT_DEFBASE + 5)
+
+#define CXS_ONTOP 0x0004
 
 #define WTI_DEFSYSCTX 4
 #define WTI_DEVICES 100
@@ -91,6 +96,7 @@ typedef HCTX (WINAPI *WtOpenFunc)(HWND, WtContext*, BOOL);
 typedef BOOL (WINAPI *WtCloseFunc)(HCTX);
 typedef int (WINAPI *WtPacketsGetFunc)(HCTX, int, LPVOID);
 typedef BOOL (WINAPI *WtQueueSizeSetFunc)(HCTX, int);
+typedef BOOL (WINAPI *WtOverlapFunc)(HCTX, BOOL);
 
 static struct {
     int looked_up;
@@ -99,12 +105,30 @@ static struct {
     WtCloseFunc close;
     WtPacketsGetFunc packets_get;
     WtQueueSizeSetFunc queue_size_set;
+    WtOverlapFunc overlap;
 } g_wt_api;
 
+/* What the status reports as the last failure. */
+enum { AUREA_WT_OK, AUREA_WT_UNAVAILABLE, AUREA_WT_OPEN_FAILED, AUREA_WT_NO_PRESSURE };
+#define AUREA_WT_RETRY_MS 500
+#define AUREA_WT_RETRIES 8
+#define AUREA_WT_RECENT_MS 1000
+
 static struct {
+    /* The app's foreground window, if any. */
     HWND active_root;
+    /* The window that should hold the context, and the one that does. */
+    HWND host;
     HWND owner;
+    /* The window a stroke in progress belongs to. */
+    HWND target;
     HCTX context;
+    int error;
+    int logged;
+    int attempts;
+    DWORD last_try;
+    DWORD last_packet;
+    int has_packet;
     WtContext shape;
     WtAxis pressure;
     WtAxis orientation[3];
@@ -140,6 +164,7 @@ static int ng_windows_wintab_api(void) {
             g_wt_api.close = (WtCloseFunc)GetProcAddress(dll, "WTClose");
             g_wt_api.packets_get = (WtPacketsGetFunc)GetProcAddress(dll, "WTPacketsGet");
             g_wt_api.queue_size_set = (WtQueueSizeSetFunc)GetProcAddress(dll, "WTQueueSizeSet");
+            g_wt_api.overlap = (WtOverlapFunc)GetProcAddress(dll, "WTOverlap");
         }
     }
     return g_wt_api.info && g_wt_api.open && g_wt_api.close && g_wt_api.packets_get && g_wt_api.queue_size_set;
@@ -147,12 +172,12 @@ static int ng_windows_wintab_api(void) {
 
 /* Reports the stroke as dropped, once. */
 void ng_windows_wintab_yield(void) {
-    if (!g_wt.contact || !g_wt.owner) {
+    if (!g_wt.contact || !g_wt.target) {
         g_wt.contact = 0;
         return;
     }
     g_wt.contact = 0;
-    ng_invoke_pen((void*)g_wt.owner, g_wt.last_x, g_wt.last_y, 0.0f, 0.0f, 0.0f, 0.0f, AUREA_PEN_CANCEL, g_wt.flags,
+    ng_invoke_pen((void*)g_wt.target, g_wt.last_x, g_wt.last_y, 0.0f, 0.0f, 0.0f, 0.0f, AUREA_PEN_CANCEL, g_wt.flags,
                   ng_windows_modifiers(), 0.0);
 }
 
@@ -161,7 +186,18 @@ static void ng_windows_wintab_close(void) {
     if (g_wt.context) g_wt_api.close(g_wt.context);
     g_wt.context = NULL;
     g_wt.owner = NULL;
+    g_wt.target = NULL;
     g_wt.skip = 0;
+    g_wt.has_packet = 0;
+}
+
+/* Each kind of failure is logged once. */
+static void ng_windows_wintab_fail(int error, const char* what) {
+    g_wt.error = error;
+    if (what && !(g_wt.logged & (1 << error))) {
+        g_wt.logged |= 1 << error;
+        LOG_WARN("wintab: %s", what);
+    }
 }
 
 /* A driver can hang in WTOpen for good (a Huion one did), and the window would never draw. So the
@@ -206,11 +242,22 @@ static int ng_windows_wintab_answers(void) {
 }
 
 static void ng_windows_wintab_open(HWND root) {
-    if (!ng_windows_wintab_api() || g_wt_api.info(0, 0, NULL) == 0) return;
-    if (!ng_windows_wintab_answers()) return;
+    g_wt.attempts++;
+    g_wt.last_try = GetTickCount();
+    if (!ng_windows_wintab_api() || g_wt_api.info(0, 0, NULL) == 0) {
+        /* No driver is normal, and nothing to retry. */
+        g_wt.error = AUREA_WT_UNAVAILABLE;
+        g_wt.attempts = AUREA_WT_RETRIES;
+        return;
+    }
+    /* A probe that opened nothing may do better next time; one still running is a hung driver. */
+    InterlockedCompareExchange(&g_wt_probe, AUREA_WT_PROBE_NONE, AUREA_WT_PROBE_FAILED);
     WtContext lc;
     ZeroMemory(&lc, sizeof(lc));
-    if (g_wt_api.info(WTI_DEFSYSCTX, 0, &lc) == 0) return;
+    if (!ng_windows_wintab_answers() || g_wt_api.info(WTI_DEFSYSCTX, 0, &lc) == 0) {
+        ng_windows_wintab_fail(AUREA_WT_OPEN_FAILED, "the driver gave no context");
+        return;
+    }
     lc.lcOptions |= CXO_MESSAGES;
     lc.lcMsgBase = WT_DEFBASE;
     lc.lcPktData = AUREA_WT_PACKET_DATA;
@@ -225,24 +272,51 @@ static void ng_windows_wintab_open(HWND root) {
     lc.lcOutExtY = -lc.lcInExtY;
 
     HCTX context = g_wt_api.open(root, &lc, TRUE);
-    if (!context) return;
+    if (!context) {
+        ng_windows_wintab_fail(AUREA_WT_OPEN_FAILED, "WTOpen failed");
+        return;
+    }
+    /* The device the context reads, not always the first. */
+    UINT device = WTI_DEVICES + lc.lcDevice;
+    WtAxis pressure, orientation[3];
+    ZeroMemory(&pressure, sizeof(pressure));
+    ZeroMemory(orientation, sizeof(orientation));
+    if (g_wt_api.info(device, DVC_NPRESSURE, &pressure) == 0 || ng_windows_wintab_axis(pressure.axMin, pressure.axMax, 0) < 0.0f) {
+        /* Reading every touch as full pressure is worse than no wintab: Ink or the mouse stays. */
+        g_wt_api.close(context);
+        ng_windows_wintab_fail(AUREA_WT_NO_PRESSURE, "the tablet has no pressure axis, not used");
+        g_wt.attempts = AUREA_WT_RETRIES;
+        return;
+    }
+    if (g_wt_api.info(device, DVC_ORIENTATION, orientation) == 0) ZeroMemory(orientation, sizeof(orientation));
     for (int size = AUREA_WT_QUEUE; size >= AUREA_WT_QUEUE_LEAST; size /= 2) {
         if (g_wt_api.queue_size_set(context, size)) break;
     }
-    if (g_wt_api.info(WTI_DEVICES, DVC_NPRESSURE, &g_wt.pressure) == 0) ZeroMemory(&g_wt.pressure, sizeof(g_wt.pressure));
-    if (g_wt_api.info(WTI_DEVICES, DVC_ORIENTATION, g_wt.orientation) == 0) {
-        ZeroMemory(g_wt.orientation, sizeof(g_wt.orientation));
-    }
+    if (g_wt_api.overlap) g_wt_api.overlap(context, TRUE);
+    g_wt.pressure = pressure;
+    memcpy(g_wt.orientation, orientation, sizeof(orientation));
     g_wt.context = context;
     g_wt.owner = root;
     g_wt.shape = lc;
+    g_wt.error = AUREA_WT_OK;
+    g_wt.logged = 0;
 }
 
-/* Only the active window has a context, so one pen goes to one window. */
-/* The context opens once the first frame is out: the driver takes a while to answer. */
+/* Another window of the app to hold the context, other than `skip`. */
+static HWND ng_windows_wintab_pick(HWND skip) {
+    for (NGWindow* w = ng_windows_windows(); w; w = w->next) {
+        if (w->hwnd != skip) return w->hwnd;
+    }
+    return NULL;
+}
+
+/* One context for the whole app, held by one window and open while the app is in the background,
+   so the press that activates a window already has its packets. Packets go to the window under
+   the pen. The context opens once the first frame is out: the driver takes a while to answer. */
 void ng_windows_wintab_sync(void) {
     if (!ng_windows_settled()) return;
-    HWND want = ng_windows_pen_mode() == AUREA_PEN_MODE_SYSTEM ? NULL : g_wt.active_root;
+    if (!g_wt.host) g_wt.host = ng_windows_wintab_pick(NULL);
+    HWND want = ng_windows_pen_mode() == AUREA_PEN_MODE_SYSTEM ? NULL : g_wt.host;
     if (g_wt.owner == want) return;
     ng_windows_wintab_close();
     if (want) ng_windows_wintab_open(want);
@@ -251,14 +325,39 @@ void ng_windows_wintab_sync(void) {
 void ng_windows_wintab_activate(HWND root, int active) {
     if (active) {
         g_wt.active_root = root;
+        if (!g_wt.context) g_wt.attempts = 0;
     } else if (g_wt.active_root == root) {
         g_wt.active_root = NULL;
     }
     ng_windows_wintab_sync();
+    /* The app's context goes above another app's. */
+    if (active && g_wt.context && g_wt_api.overlap) g_wt_api.overlap(g_wt.context, TRUE);
 }
 
 void ng_windows_wintab_destroyed(HWND root) {
-    ng_windows_wintab_activate(root, 0);
+    if (g_wt.active_root == root) g_wt.active_root = NULL;
+    if (g_wt.target == root) {
+        g_wt.contact = 0;
+        g_wt.target = NULL;
+    }
+    if (g_wt.host == root) {
+        ng_windows_wintab_close();
+        g_wt.host = ng_windows_wintab_pick(root);
+        g_wt.attempts = 0;
+        ng_windows_wintab_sync();
+    }
+}
+
+unsigned int ng_windows_wintab_status(void) {
+    unsigned int bits = (unsigned int)g_wt.error << 8;
+    if (g_wt.context) bits |= 1u;
+    if (ng_windows_wintab_recent()) bits |= 2u;
+    return bits;
+}
+
+/* Packets came lately, so wintab is the one sending the pen. */
+int ng_windows_wintab_recent(void) {
+    return g_wt.context && g_wt.has_packet && GetTickCount() - g_wt.last_packet < AUREA_WT_RECENT_MS;
 }
 
 static double ng_windows_wintab_fraction(LONG value, LONG extent) {
@@ -266,11 +365,17 @@ static double ng_windows_wintab_fraction(LONG value, LONG extent) {
     return span > 0 ? (double)value / (double)span : 0.0;
 }
 
+/* A value in an axis's range as 0 to 1; negative for an axis with no range, which reads nothing. */
+float ng_windows_wintab_axis(LONG min, LONG max, LONG value) {
+    if (max <= min) return -1.0f;
+    float at = (float)(value - min) / (float)(max - min);
+    return at < 0.0f ? 0.0f : at > 1.0f ? 1.0f : at;
+}
+
+/* The open checked the axis, so there is a range. */
 static float ng_windows_wintab_pressure(const WtPacket* packet) {
-    const WtAxis* axis = &g_wt.pressure;
-    if (axis->axMax <= axis->axMin) return (packet->buttons & 1u) ? 1.0f : 0.0f;
-    float value = (float)((LONG)packet->pressure - axis->axMin) / (float)(axis->axMax - axis->axMin);
-    return value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+    float value = ng_windows_wintab_axis(g_wt.pressure.axMin, g_wt.pressure.axMax, (LONG)packet->pressure);
+    return value < 0.0f ? 0.0f : value;
 }
 
 /* Azimuth is clockwise from up and altitude up from the tablet; a pen lying towards the right or
@@ -300,13 +405,16 @@ static double ng_windows_wintab_age(const WtPacket* packet) {
     return ms < 1000 ? (double)ms / 1000.0 : 0.0;
 }
 
-static int ng_windows_wintab_inside(HWND root, double sx, double sy) {
+/* The window of the app under a screen point, if one is. */
+static HWND ng_windows_wintab_window_at(double sx, double sy) {
     POINT at = {(LONG)sx, (LONG)sy};
     HWND under = WindowFromPoint(at);
-    return under && GetAncestor(under, GA_ROOT) == root;
+    HWND root = under ? GetAncestor(under, GA_ROOT) : NULL;
+    if (!root || GetWindowThreadProcessId(root, NULL) != GetCurrentThreadId()) return NULL;
+    return ng_windows_window_state(root) ? root : NULL;
 }
 
-static void ng_windows_wintab_packet(HWND root, const WtPacket* packet, POINT origin, double logical) {
+static void ng_windows_wintab_packet(const WtPacket* packet) {
     float pressure = ng_windows_wintab_pressure(packet);
     int in_range = !(packet->status & TPS_PROXIMITY);
     int contact = in_range && ((packet->buttons & 1u) || pressure > 0.0f);
@@ -314,16 +422,21 @@ static void ng_windows_wintab_packet(HWND root, const WtPacket* packet, POINT or
     double sx = lc->lcSysOrgX + ng_windows_wintab_fraction(packet->x, lc->lcOutExtX) * lc->lcSysExtX;
     double sy = lc->lcSysOrgY + ng_windows_wintab_fraction(packet->y, lc->lcOutExtY) * lc->lcSysExtY;
 
-    /* A stroke started outside belongs to whatever is there, and one started here stays here. */
+    /* A stroke started outside belongs to whatever is there, and one started in a window stays there. */
     if (g_wt.skip) {
         if (contact) return;
         g_wt.skip = 0;
     }
-    if (!g_wt.contact && !ng_windows_wintab_inside(root, sx, sy)) {
+    HWND root = g_wt.contact ? g_wt.target : ng_windows_wintab_window_at(sx, sy);
+    if (!root) {
         g_wt.skip = contact;
         return;
     }
 
+    POINT origin = {0, 0};
+    ClientToScreen(root, &origin);
+    float scale = ng_windows_get_scale_factor((NGHandle)root);
+    double logical = scale > 1.0f ? (double)scale : 1.0;
     unsigned int phase = contact ? (g_wt.contact ? AUREA_PEN_MOVE : AUREA_PEN_DOWN)
                                  : (g_wt.contact ? AUREA_PEN_UP : AUREA_PEN_HOVER);
     float tilt_x, tilt_y;
@@ -333,6 +446,7 @@ static void ng_windows_wintab_packet(HWND root, const WtPacket* packet, POINT or
     if (packet->buttons & ~1u) flags |= AUREA_PEN_BARREL;
 
     g_wt.contact = contact;
+    g_wt.target = root;
     g_wt.flags = flags;
     g_wt.last_x = (sx - origin.x) / logical;
     g_wt.last_y = (sy - origin.y) / logical;
@@ -340,27 +454,43 @@ static void ng_windows_wintab_packet(HWND root, const WtPacket* packet, POINT or
                   phase, flags, ng_windows_modifiers(), ng_windows_wintab_age(packet));
 }
 
-static void ng_windows_wintab_drain(HWND root) {
+static void ng_windows_wintab_drain(void) {
     WtPacket packets[AUREA_WT_QUEUE];
     int count = g_wt_api.packets_get(g_wt.context, AUREA_WT_QUEUE, packets);
-    if (count <= 0 || ng_windows_pen_ink_live()) return;
-    POINT origin = {0, 0};
-    ClientToScreen(root, &origin);
-    float scale = ng_windows_get_scale_factor((NGHandle)root);
-    double logical = scale > 1.0f ? (double)scale : 1.0;
+    if (count <= 0) return;
+    g_wt.has_packet = 1;
+    g_wt.last_packet = GetTickCount();
+    if (ng_windows_pen_ink_live()) return;
     for (int i = 0; i < count; i++) {
-        ng_windows_wintab_packet(root, &packets[i], origin, logical);
+        ng_windows_wintab_packet(&packets[i]);
     }
 }
 
-void ng_windows_wintab_message(HWND root, UINT msg, LPARAM lParam) {
-    if (root != g_wt.owner || !g_wt.context) return;
+/* A message that says the pen is about, so a context that failed to open is tried again. */
+static int ng_windows_wintab_pen_about(UINT msg) {
+    return msg == WM_POINTERENTER || msg == WM_POINTERDOWN || msg == WM_POINTERUPDATE || msg == WM_MOUSEMOVE ||
+           msg == WM_LBUTTONDOWN;
+}
+
+void ng_windows_wintab_message(HWND root, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (!g_wt.context) {
+        int wanted = ng_windows_pen_mode() != AUREA_PEN_MODE_SYSTEM;
+        int retry = g_wt.host && g_wt.error == AUREA_WT_OPEN_FAILED && g_wt.attempts < AUREA_WT_RETRIES &&
+                    ng_windows_wintab_pen_about(msg) && GetTickCount() - g_wt.last_try >= AUREA_WT_RETRY_MS;
+        /* A window made after the last was gone has no host yet. */
+        if (wanted && (retry || (!g_wt.host && msg == WM_SHOWWINDOW))) ng_windows_wintab_sync();
+        return;
+    }
+    if (root != g_wt.owner) return;
     if (msg == WT_PACKET) {
-        ng_windows_wintab_drain(root);
-    } else if (msg == WT_PROXIMITY && LOWORD(lParam) == 0 && g_wt.contact) {
+        ng_windows_wintab_drain();
+    } else if (msg == WT_CTXOVERLAP && (HCTX)wParam == g_wt.context) {
+        /* Another app's context went on top while this one is in front. */
+        if (g_wt.active_root && !(lParam & CXS_ONTOP) && g_wt_api.overlap) g_wt_api.overlap(g_wt.context, TRUE);
+    } else if (msg == WT_PROXIMITY && LOWORD(lParam) == 0 && g_wt.contact && g_wt.target) {
         /* Out of range with no packet saying the tip lifted. */
         g_wt.contact = 0;
-        ng_invoke_pen((void*)root, g_wt.last_x, g_wt.last_y, 0.0f, 0.0f, 0.0f, 0.0f, AUREA_PEN_UP, g_wt.flags,
+        ng_invoke_pen((void*)g_wt.target, g_wt.last_x, g_wt.last_y, 0.0f, 0.0f, 0.0f, 0.0f, AUREA_PEN_UP, g_wt.flags,
                       ng_windows_modifiers(), 0.0);
     }
 }

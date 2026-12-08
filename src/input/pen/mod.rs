@@ -12,12 +12,12 @@ mod on;
 #[allow(unused_imports)]
 #[cfg(not(feature = "pen"))]
 pub(crate) use off::{
-    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, tap,
+    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status, tap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "pen")]
 pub(crate) use on::{
-    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, tap,
+    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status, tap,
 };
 
 /// Which source pens may use, as a paint app's tablet setting.
@@ -73,7 +73,71 @@ pub fn pen_source() -> PenSource {
     }
 }
 
+/// Why Wintab is not in use, as the last attempt to open it ended.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WintabError {
+    /// No Wintab driver on the machine.
+    Unavailable,
+    /// The driver would not open a context; it is tried again when a pen is about.
+    OpenFailed,
+    /// The tablet reports no pressure range, so Wintab is left unused.
+    NoPressure,
+}
+
+/// The state of Wintab, for an app that shows why a tablet has no pressure.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PenStatus {
+    /// A Wintab context is open.
+    pub open: bool,
+    /// Wintab packets came within the last second.
+    pub packets: bool,
+    /// The last failure to open; cleared by a success.
+    pub error: Option<WintabError>,
+}
+
+impl PenStatus {
+    /// The native word: bit 0 open, bit 1 packets, the failure code from bit 8.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn from_bits(bits: u32) -> Self {
+        Self {
+            open: bits & 1 != 0,
+            packets: bits & 2 != 0,
+            error: match bits >> 8 {
+                1 => Some(WintabError::Unavailable),
+                2 => Some(WintabError::OpenFailed),
+                3 => Some(WintabError::NoPressure),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// Whether Wintab is open and sending, and the last failure to open it. Everything is off or
+/// `None` where there is no Wintab. Call on the UI thread.
+pub fn pen_status() -> PenStatus {
+    status()
+}
+
 /// Whether pen input is built in.
 pub(crate) const fn built() -> bool {
     cfg!(feature = "pen")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_bits_read_open_packets_and_error() {
+        assert_eq!(PenStatus::from_bits(0), PenStatus::default());
+        let status = PenStatus::from_bits(1 | 2 | (2 << 8));
+        assert!(status.open && status.packets);
+        assert_eq!(status.error, Some(WintabError::OpenFailed));
+        assert_eq!(
+            PenStatus::from_bits(3 << 8).error,
+            Some(WintabError::NoPressure)
+        );
+    }
 }

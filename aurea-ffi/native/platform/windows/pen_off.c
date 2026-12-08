@@ -47,8 +47,9 @@ void ng_windows_wintab_sync(void) {
 void ng_windows_wintab_yield(void) {
 }
 
-void ng_windows_wintab_message(HWND root, UINT msg, LPARAM lParam) {
+void ng_windows_wintab_message(HWND root, UINT msg, WPARAM wParam, LPARAM lParam) {
     (void)root;
     (void)msg;
+    (void)wParam;
     (void)lParam;
 }

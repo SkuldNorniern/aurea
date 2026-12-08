@@ -5,11 +5,15 @@ use std::os::raw::c_void;
 
 use aurea_runtime::EventQueue;
 
-use super::PenMode;
+use super::{PenMode, PenStatus};
 use crate::Point;
 use crate::window::{PenSample, PenTapAction, WindowEvent};
 
 pub(crate) fn set_mode(_: PenMode) {}
+
+pub(crate) fn status() -> PenStatus {
+    PenStatus::default()
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn deliver(

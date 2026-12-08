@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use aurea_runtime::EventQueue;
 
-use super::{MODE, PenMode, SOURCE};
+use super::{MODE, PenMode, PenStatus, SOURCE};
 use crate::Point;
 use crate::ffi::callbacks::event_time;
 use crate::window::{
@@ -39,6 +39,20 @@ pub(crate) fn set_mode(mode: PenMode) {
     unsafe {
         ng_windows_pen_set_mode(i32::from(code));
     }
+}
+
+#[cfg(windows)]
+unsafe extern "C" {
+    fn ng_windows_wintab_status() -> u32;
+}
+
+/// The native Wintab state; none off Windows.
+pub(crate) fn status() -> PenStatus {
+    #[cfg(windows)]
+    // SAFETY: reads the native state, from the UI thread.
+    return PenStatus::from_bits(unsafe { ng_windows_wintab_status() });
+    #[cfg(not(windows))]
+    PenStatus::default()
 }
 
 fn note_source(wintab: bool) {
@@ -166,6 +180,40 @@ mod tests {
             !barrel_tapped(&last, true, PenPhase::Move),
             "on the surface"
         );
+    }
+
+    #[cfg(windows)]
+    unsafe extern "C" {
+        fn ng_windows_wintab_axis(min: i32, max: i32, value: i32) -> f32;
+        fn ng_windows_pen_ink_takes(mode: i32, live: i32, pressed: i32, wintab: i32) -> i32;
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_axis_without_range_reads_no_pressure() {
+        // SAFETY: pure arithmetic.
+        unsafe {
+            assert!(ng_windows_wintab_axis(0, 0, 5) < 0.0);
+            assert!(ng_windows_wintab_axis(10, 3, 5) < 0.0);
+            assert_eq!(ng_windows_wintab_axis(0, 1024, 512), 0.5);
+            assert_eq!(ng_windows_wintab_axis(0, 1024, 4000), 1.0);
+            assert_eq!(ng_windows_wintab_axis(0, 1024, -4), 0.0);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn auto_leaves_ink_hover_to_wintab_until_ink_presses() {
+        // SAFETY: pure logic.
+        unsafe {
+            // Auto: live, pressed, wintab quiet.
+            assert_eq!(ng_windows_pen_ink_takes(0, 0, 0, 1), 0, "hover under wintab");
+            assert_eq!(ng_windows_pen_ink_takes(0, 0, 1, 1), 1, "ink press");
+            assert_eq!(ng_windows_pen_ink_takes(0, 1, 0, 1), 1, "ink live");
+            assert_eq!(ng_windows_pen_ink_takes(0, 0, 0, 0), 1, "no wintab");
+            assert_eq!(ng_windows_pen_ink_takes(1, 0, 0, 1), 1, "system");
+            assert_eq!(ng_windows_pen_ink_takes(2, 1, 1, 0), 0, "wintab");
+        }
     }
 
     #[test]

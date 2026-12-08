@@ -2,7 +2,7 @@
 
 use super::Window;
 use crate::input::pen;
-use crate::input::pen::{PenSource, pen_source};
+use crate::input::pen::{PenSource, PenStatus, pen_source, pen_status};
 use crate::platform::ui_thread;
 
 impl Window {
@@ -57,6 +57,11 @@ impl Window {
     /// [`crate::set_pen_mode`] to choose one.
     pub fn pen_source(&self) -> PenSource {
         pen_source()
+    }
+
+    /// Whether Wintab is open and sending, and why it is not; see [`crate::pen_status`].
+    pub fn pen_status(&self) -> PenStatus {
+        pen_status()
     }
 
     /// Current pen batch limit, or zero for individual pen events.

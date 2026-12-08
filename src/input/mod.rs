@@ -37,7 +37,7 @@ pub(crate) mod text;
 pub(crate) mod touch;
 
 pub use keyboard::{keyboard_connected, keyboard_height, set_keyboard_follows_focus};
-pub use pen::{PenMode, PenSource, pen_mode, pen_source, set_pen_mode};
+pub use pen::{PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_source, pen_status, set_pen_mode};
 
 /// An input feature, for [`supported`].
 #[non_exhaustive]

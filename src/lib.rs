@@ -188,7 +188,9 @@ pub use crate::files::{
     config_dir, data_dir, documents_dir, local_data_dir, open_path, open_url, reveal_path,
 };
 pub use crate::input::keymap::{Chord, Keymap};
-pub use crate::input::pen::{PenMode, PenSource, pen_mode, pen_source, set_pen_mode};
+pub use crate::input::pen::{
+    PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_source, pen_status, set_pen_mode,
+};
 pub use crate::locale::{locale, locales};
 pub use crate::platform::handles::NativeWindowHandle;
 pub use crate::screen::{Screen, screen, simulate_screen};

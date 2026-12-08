@@ -49,6 +49,11 @@ int ng_windows_pen_ink_live(void) {
     return g_ink_seen && GetTickCount() - g_ink_last_tick < AUREA_PEN_INK_LIVE_MS;
 }
 
+int ng_windows_pen_ink_takes(int mode, int live, int pressed, int wintab_recent) {
+    if (mode != AUREA_PEN_MODE_AUTO) return mode == AUREA_PEN_MODE_SYSTEM;
+    return live || pressed || !wintab_recent;
+}
+
 static unsigned int ng_windows_pen_phase(POINTER_FLAGS flags) {
     if (flags & POINTER_FLAG_DOWN) return AUREA_PEN_DOWN;
     if (flags & POINTER_FLAG_UP) return AUREA_PEN_UP;
@@ -145,10 +150,15 @@ void ng_windows_pen_message(HWND root, UINT msg, WPARAM wParam) {
     UINT32 id = GET_POINTERID_WPARAM(wParam);
     POINTER_INPUT_TYPE type;
     if (!g_pointer.type(id, &type) || type != PT_PEN) return;
-    if (g_pen_mode == AUREA_PEN_MODE_WINTAB) return;
-    g_ink_seen = 1;
-    g_ink_last_tick = GetTickCount();
-    ng_windows_wintab_yield();
+    int pressed = msg == WM_POINTERDOWN;
+    int live = ng_windows_pen_ink_live();
+    if (!ng_windows_pen_ink_takes(g_pen_mode, live, pressed, ng_windows_wintab_recent())) return;
+    /* Ink owns the pen from its first press; its hover alone leaves it with wintab. */
+    if (live || pressed) {
+        g_ink_seen = 1;
+        g_ink_last_tick = GetTickCount();
+    }
+    if (pressed) ng_windows_wintab_yield();
 
     POINTER_PEN_INFO samples[AUREA_PEN_HISTORY];
     UINT32 count = AUREA_PEN_HISTORY;

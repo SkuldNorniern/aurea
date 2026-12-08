@@ -646,7 +646,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
     if (ng_windows_ime_message(hwnd, uMsg, wParam, lParam, &ime_result)) {
         return ime_result;
     }
-    ng_windows_wintab_message(hwnd, uMsg, lParam);
+    ng_windows_wintab_message(hwnd, uMsg, wParam, lParam);
 
     int pressed, clicks;
     int button = ng_windows_button_of(uMsg, wParam, &pressed, &clicks);
