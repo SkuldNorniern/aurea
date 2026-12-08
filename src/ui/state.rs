@@ -1316,6 +1316,12 @@ impl<Id: WidgetId> UiState<Id> {
 
     fn resolve_key(&mut self, key: KeyCode, modifiers: Modifiers) -> bool {
         if self.popup.is_card() {
+            if key == KeyCode::Escape && self.popup.held {
+                self.popup.close_asked = true;
+                self.changed = true;
+                // a text field in the card still cancels its edit
+                return !takes_text(self.focused_sense());
+            }
             if key == KeyCode::Escape {
                 self.focus = self.popup.close();
                 self.focus_visible = true;

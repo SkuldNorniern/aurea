@@ -392,6 +392,9 @@ pub(crate) struct Popup<Id> {
     pub(crate) reveal: bool,
     pub(crate) card: bool,
     card_drawn: bool,
+    /// The card closes only when the app says; Escape and a press outside set `close_asked`.
+    pub(crate) held: bool,
+    pub(crate) close_asked: bool,
     pub(crate) focus_order: Vec<Key<Id>>,
     pub(crate) generation: Generation,
 }
@@ -463,6 +466,8 @@ impl<Id> Default for Popup<Id> {
             reveal: false,
             card: false,
             card_drawn: false,
+            held: false,
+            close_asked: false,
             focus_order: Vec::new(),
             generation: Default::default(),
         }
@@ -490,6 +495,8 @@ impl<Id: WidgetId> Popup<Id> {
         self.owner = Some(owner);
         self.card = false;
         self.card_drawn = false;
+        self.held = false;
+        self.close_asked = false;
         self.focus_order.clear();
         self.anchor = anchor;
         self.min_width = min_width;
@@ -1230,10 +1237,18 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.popup.card_drawn = true;
         #[allow(clippy::cast_precision_loss)]
         let canvas = Rect::new(0.0, 0.0, self.ctx.width() as f32, self.ctx.height() as f32);
-        self.interact(id, BACKDROP_PART, canvas, Sense::Hover, true);
+        if self.state.popup.held {
+            self.interact_without_focus(id, BACKDROP_PART, canvas, Sense::Hover, true);
+        } else {
+            self.interact(id, BACKDROP_PART, canvas, Sense::Hover, true);
+        }
         if self.press(id, BACKDROP_PART).is_some() {
-            self.close_popup();
-            return Ok(None);
+            if self.state.popup.held {
+                self.state.popup.close_asked = true;
+            } else {
+                self.close_popup();
+                return Ok(None);
+            }
         }
         let requested = self.state.popup.anchor;
         let width = requested.width.max(0.0).min(canvas.width);
@@ -1268,6 +1283,20 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
         value.map(Some)
     }
+    /// Leaves closing the open card to the app: Escape and a press outside only ask, read with
+    /// [`Self::popup_card_close_asked`], and [`Self::close_popup`] closes it. Tab still stays in it.
+    pub fn hold_popup_card(&mut self) {
+        if self.state.popup.is_card() {
+            self.state.popup.held = true;
+        }
+    }
+
+    /// Whether Escape or a press outside asked held card `id` to close, once.
+    pub fn popup_card_close_asked(&mut self, id: Id) -> bool {
+        self.state.popup.is_open_for(Key::new(id, MENU_PART))
+            && mem::take(&mut self.state.popup.close_asked)
+    }
+
     /// How every menu and dropdown list behaves from now on.
     pub fn set_menu_options(&mut self, options: MenuOptions) {
         self.state.popup.options = options;
@@ -1921,6 +1950,21 @@ mod tests {
         card.frame(false, false);
         assert!(!card.rig.state.popup_open());
         assert_eq!(card.rig.state.focus, Some(Key::new(1, 0)));
+    }
+
+    #[test]
+    fn a_held_card_only_asks_to_close() {
+        let mut card = Card::new();
+        card.rig.state.popup.held = true;
+        card.key(KeyCode::Tab, false);
+        card.key(KeyCode::Escape, false);
+        assert!(card.rig.state.popup_open(), "Escape asks");
+        card.button(290.0, 200.0, true);
+        card.button(290.0, 200.0, false);
+        assert!(card.rig.state.popup_open(), "a press outside asks");
+        assert_eq!(card.background_clicks, 0);
+        assert_eq!(card.rig.state.focus, Some(Key::new(3, 0)));
+        assert!(card.rig.frame(|ui| ui.popup_card_close_asked(9)));
     }
 
     #[test]
