@@ -233,7 +233,7 @@ cargo run --example zengpu_canvas --features zengpu
 | --- | --- |
 | [Ozone](https://github.com/SkuldNorniern/ozone) | ![Ozone editor](https://raw.githubusercontent.com/SkuldNorniern/ozone/main/assets/screenshots/ozone-editor.png) |
 | [Ligase](https://github.com/SkuldNorniern/ligase) | ![Ligase editor](https://raw.githubusercontent.com/SkuldNorniern/ligase/main/assets/screenshots/welcome.png) |
-| [Ossera](https://github.com/SkuldNorniern/ossera), a game engine | |
+| [Ossera](https://github.com/SkuldNorniern/ossera), a game engine | ![Ossera editor with the Dustlight demo](https://raw.githubusercontent.com/SkuldNorniern/ossera/main/assets/screenshots/dustlight.png) |
 
 ## The aurea command
 
