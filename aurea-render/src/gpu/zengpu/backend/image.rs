@@ -34,6 +34,12 @@ impl ZenGpuImage {
         Ok(!locked(&self.context.mip_jobs).contains_key(&self.texture.zengpu()))
     }
 
+    /// The context this image lives on. After the canvas replaces its context the image is gone
+    /// with the old one: draws of it are skipped until it is uploaded again.
+    pub fn context(&self) -> &Arc<ZenGpuContext> {
+        &self.context
+    }
+
     /// The texture to draw, as an app texture.
     pub fn texture(&self) -> GpuTexture {
         self.texture
@@ -347,5 +353,51 @@ mod tests {
         assert_eq!(bgr(5), [0, 0, 255]);
         assert_eq!(bgr(15), [0, 255, 0]);
         assert_eq!(bgr(25), [255, 0, 0]);
+    }
+
+    #[test]
+    fn a_texture_of_another_device_is_skipped_until_uploaded_again() {
+        use aurea_raster::paint::color::Color;
+        let (Ok(old), Ok(current)) = (ZenGpuContext::new(), ZenGpuContext::new()) else {
+            return;
+        };
+        let (old, current) = (Arc::new(old), Arc::new(current));
+        let pixels = |rgba: [u8; 4]| Image::new(2, 2, rgba.repeat(4));
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&current), 30, 10, 1.0).unwrap();
+        let stale = old
+            .upload_image(&pixels([0, 255, 0, 255]), Sampling::Nearest)
+            .expect("upload");
+        let live = current
+            .upload_image(&pixels([255, 0, 0, 255]), Sampling::Nearest)
+            .expect("upload");
+        assert!(!Arc::ptr_eq(stale.context(), &current));
+        let mut draw = |images: [&ZenGpuImage; 2]| {
+            {
+                let mut ctx = gpu.begin_frame().unwrap();
+                ctx.clear(Color::rgb(10, 20, 30)).unwrap();
+                for (i, image) in (0u8..).zip(images) {
+                    let at = Rect::new(f32::from(i) * 10.0, 0.0, 10.0, 10.0);
+                    ctx.draw_texture(image.texture(), Rect::new(0.0, 0.0, 1.0, 1.0), at)
+                        .unwrap();
+                }
+            }
+            assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+            let out = gpu.frame_output().expect("pixels");
+            let bytes = out.bytes();
+            let bgr = |x: usize| {
+                let i = (5 * out.width as usize + x) * 4;
+                [bytes[i], bytes[i + 1], bytes[i + 2]]
+            };
+            [bgr(5), bgr(15)]
+        };
+        // Both textures may share a table index: the stale one must not borrow the live slot.
+        let clear = [30, 20, 10];
+        assert_eq!(draw([&live, &stale]), [[0, 0, 255], clear]);
+        assert_eq!(draw([&stale, &stale]), [clear, clear]);
+        let again = current
+            .upload_image(&pixels([0, 255, 0, 255]), Sampling::Nearest)
+            .expect("upload");
+        assert!(Arc::ptr_eq(again.context(), &current));
+        assert_eq!(draw([&again, &live]), [[0, 255, 0], [0, 0, 255]]);
     }
 }

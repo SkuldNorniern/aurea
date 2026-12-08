@@ -402,6 +402,10 @@ impl Canvas {
 
     /// The device a ZenGPU canvas draws with: the one it was given, or the default device shared by
     /// GPU canvases on this UI thread.
+    ///
+    /// It changes when the device is lost. A texture of an older context is drawn as nothing:
+    /// compare with [`ZenGpuImage::context`](crate::render::ZenGpuImage::context) each frame and
+    /// upload again on a mismatch, as [`Self::on_gpu_lost`] shows.
     #[cfg(feature = "zengpu")]
     pub fn gpu_context(&self) -> Option<Arc<ZenGpuContext>> {
         self.state.borrow().gpu_context.clone()
@@ -425,15 +429,20 @@ impl Canvas {
     /// Returning `None`, like having no handler, reopens the device the canvas had;
     /// [`Self::no_gpu_recovery`] stops that.
     ///
+    /// Textures the app made on the lost context are drawn as nothing. Upload them again when
+    /// their context is no longer the canvas's:
+    ///
     /// ```rust,no_run
     /// # use std::sync::Arc;
-    /// # use aurea::render::{Canvas, ZenGpuContext};
-    /// # fn f(canvas: &Canvas) {
-    /// canvas.on_gpu_lost(|lost| {
-    ///     let fresh = Arc::new(lost.reopen().ok()?);
-    ///     // upload the app's textures to `fresh` again here
-    ///     Some(fresh)
-    /// });
+    /// # use aurea::render::{Canvas, Image, Sampling, ZenGpuImage};
+    /// # fn f(canvas: &Canvas, art: &Image, image: &mut ZenGpuImage) -> Option<()> {
+    /// canvas.on_gpu_lost(|lost| lost.reopen().ok().map(Arc::new));
+    /// // each frame, before drawing `image.texture()`
+    /// let context = canvas.gpu_context()?;
+    /// if !Arc::ptr_eq(image.context(), &context) {
+    ///     *image = context.upload_image(art, Sampling::Smooth).ok()?;
+    /// }
+    /// # Some(())
     /// # }
     /// ```
     #[cfg(feature = "zengpu")]

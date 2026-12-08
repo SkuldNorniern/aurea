@@ -131,7 +131,13 @@ fn resolve_images<B: Gpu2dBackend>(
                 let smooth = draw.sampling == Sampling::Smooth;
                 cache.resolve(image.data.shared_bytes(), (iw, ih), smooth, backend, frame)?
             }
-            ImageSource::Texture(texture) => cache.bind_texture(*texture, backend)?,
+            ImageSource::Texture(texture) => match cache.bind_texture(*texture, backend) {
+                Some(slot) => slot,
+                None => {
+                    out.push(ImagePlanEntry::default());
+                    continue;
+                }
+            },
         };
         let (iwf, ihf) = (iw as f32, ih as f32);
         let nearest = if draw.sampling == Sampling::Nearest {

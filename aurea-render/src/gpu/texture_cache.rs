@@ -143,7 +143,8 @@ pub struct TextureCache {
     cap: usize,
     budget: usize,
     bytes: usize,
-    bound: HashMap<(u32, u32), u32>,
+    bound: HashMap<GpuTexture, Option<u32>>,
+    warned_stale: bool,
 }
 
 impl TextureCache {
@@ -166,6 +167,7 @@ impl TextureCache {
             budget,
             bytes: 0,
             bound: HashMap::default(),
+            warned_stale: false,
         }
     }
 
@@ -194,22 +196,27 @@ impl TextureCache {
     }
 
     /// The shader slot for an app-made `texture`. Binding writes a descriptor, so each texture
-    /// (keyed by its table index and generation) is bound once and its slot reused after that.
+    /// is bound once and its slot reused after that. `None` when the backend refuses it, as for a
+    /// texture of another device or one already freed: the draw is skipped. The refusal is kept
+    /// too, and logged once.
     pub fn bind_texture<B: Gpu2dBackend>(
         &mut self,
         texture: GpuTexture,
         backend: &mut B,
-    ) -> AureaResult<u32> {
-        let key = (texture.index, texture.generation);
-        if let Some(&slot) = self.bound.get(&key) {
-            return Ok(slot);
+    ) -> Option<u32> {
+        if let Some(&slot) = self.bound.get(&texture) {
+            return slot;
         }
         if self.bound.len() >= BOUND_CAP {
             self.bound.clear();
         }
-        let slot = backend.bind_texture(texture)?;
-        self.bound.insert(key, slot);
-        Ok(slot)
+        let slot = backend.bind_texture(texture).ok();
+        if slot.is_none() && !self.warned_stale {
+            self.warned_stale = true;
+            log::warn!("skipping a texture that is not on this renderer's device");
+        }
+        self.bound.insert(texture, slot);
+        slot
     }
 
     /// Whether `pixels` at `width` by `height` has a texture.
