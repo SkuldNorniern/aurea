@@ -1,5 +1,5 @@
 //! The whole app asked to quit: by the person, as with Cmd+Q or the Dock's Quit, or by the system
-//! ending the session. Heard on macOS and Windows.
+//! ending the session. Heard on macOS, Windows and Linux.
 
 use crate::CloseAnswer;
 use crate::window::close_all;
@@ -22,7 +22,8 @@ pub enum QuitReason {
     /// The system is shutting down.
     ShutDown,
     /// The session is ending, and the system does not say why: Windows does not tell a shutdown
-    /// from a restart.
+    /// from a restart, and on Linux it is `SIGTERM` or `SIGHUP`, which systemd also sends at
+    /// log-out and shutdown.
     SessionEnd,
 }
 
@@ -176,7 +177,7 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     use crate::AureaResult;
 
     #[test]
@@ -195,6 +196,44 @@ mod tests {
         answer_quit(false);
         assert!(!WAITING.get());
         HOOK.with_borrow_mut(|kept| kept.0 = None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn sigterm_asks_the_hook_as_a_session_end() -> AureaResult<()> {
+        use crate::Window;
+        use std::process::{self, Command};
+        use std::rc::Rc;
+        use std::thread::sleep;
+        use std::time::Duration;
+
+        let window = Window::new("asked", 200, 100)?;
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let heard = Rc::clone(&asked);
+        on_quit_request(move |reason| {
+            heard.borrow_mut().push(reason);
+            CloseAnswer::Keep
+        });
+        let pid = process::id().to_string();
+        Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .expect("kill");
+        for _ in 0..200 {
+            window.poll_events();
+            if !asked.borrow().is_empty() {
+                break;
+            }
+            sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            *asked.borrow(),
+            [QuitReason::SessionEnd],
+            "heard, and kept running"
+        );
+        HOOK.with_borrow_mut(|kept| kept.0 = None);
+        Ok(())
     }
 
     #[cfg(windows)]

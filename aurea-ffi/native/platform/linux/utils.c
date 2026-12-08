@@ -1,11 +1,30 @@
 #include "utils.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
+#include <glib-unix.h>
 #include <gtk/gtk.h>
+#include <signal.h>
 #include <string.h>
 
 static gboolean gtk_initialized = FALSE;
 static void ng_linux_watch_theme(void);
+
+/* SIGTERM and SIGHUP, which systemd also sends at log-out and shutdown, reach the quit hook on the
+   UI thread as a session end. With no hook each window is asked, as its close button asks. */
+static gboolean ng_linux_quit_signal(gpointer data) {
+    (void)data;
+    if (ng_invoke_quit_request(4) != -1) return G_SOURCE_CONTINUE;
+    GList* windows = gtk_window_list_toplevels();
+    for (GList* at = windows; at; at = at->next) {
+        GtkWindow* window = GTK_WINDOW(at->data);
+        if (gtk_window_get_window_type(window) == GTK_WINDOW_TOPLEVEL &&
+            gtk_widget_get_visible(GTK_WIDGET(window))) {
+            gtk_window_close(window);
+        }
+    }
+    g_list_free(windows);
+    return G_SOURCE_CONTINUE;
+}
 
 int ng_linux_init(void) {
     if (!gtk_initialized) {
@@ -14,6 +33,8 @@ int ng_linux_init(void) {
         gtk_init(&argc, &argv);
         gtk_initialized = TRUE;
         ng_linux_watch_theme();
+        g_unix_signal_add(SIGTERM, ng_linux_quit_signal, NULL);
+        g_unix_signal_add(SIGHUP, ng_linux_quit_signal, NULL);
     }
     return NG_SUCCESS;
 }
