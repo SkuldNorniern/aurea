@@ -63,6 +63,8 @@ typedef struct {
 
 /* The state of a GTK window, made on first use. */
 NgLinuxWindow* ng_linux_window_state(GtkWidget* window);
+/* The state of a GTK window, or NULL when it has none. */
+NgLinuxWindow* ng_linux_window_find(GtkWidget* window);
 /* The NG_MOD_* bits for a GDK modifier state. */
 unsigned int ng_linux_modifiers(GdkModifierType state);
 

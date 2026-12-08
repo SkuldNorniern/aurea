@@ -1,6 +1,8 @@
 #include "utils.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
+#include "window_state.h"
+#include <dlfcn.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <signal.h>
@@ -26,6 +28,45 @@ static gboolean ng_linux_quit_signal(gpointer data) {
     return G_SOURCE_CONTINUE;
 }
 
+/* GMemoryMonitor is GLib 2.64, above the 2.56 floor, so it is looked up at run time. */
+typedef GObject* (*MemoryMonitorDup)(void);
+/* G_MEMORY_MONITOR_WARNING_LEVEL_LOW */
+#define MEMORY_LEVEL_LOW 50
+static GObject* memory_monitor = NULL;
+static gulong memory_handler = 0;
+static gint64 last_memory_warning = 0;
+
+/* There is no signal for the pressure easing, so warnings within 10 s of the last are dropped.
+   Lifecycle code 8 is MemoryWarning in the Rust event_from_id table. */
+static void ng_linux_memory_warning(GObject* monitor, int level, gpointer data) {
+    (void)monitor;
+    (void)data;
+    gint64 now = g_get_monotonic_time();
+    if (level < MEMORY_LEVEL_LOW) return;
+    if (last_memory_warning && now - last_memory_warning < 10 * G_USEC_PER_SEC) return;
+    last_memory_warning = now;
+    GList* windows = gtk_window_list_toplevels();
+    for (GList* at = windows; at; at = at->next) {
+        GtkWidget* window = GTK_WIDGET(at->data);
+        NgLinuxWindow* state = ng_linux_window_find(window);
+        if (state && state->lifecycle) ng_invoke_lifecycle_callback((void*)window, 8);
+    }
+    g_list_free(windows);
+}
+
+static void ng_linux_watch_memory(void) {
+    void* self = dlopen(NULL, RTLD_LAZY);
+    if (!self) return;
+    MemoryMonitorDup dup = (MemoryMonitorDup)dlsym(self, "g_memory_monitor_dup_default");
+    dlclose(self);
+    if (!dup) return;
+    memory_monitor = dup();
+    if (memory_monitor) {
+        memory_handler = g_signal_connect(memory_monitor, "low-memory-warning",
+                                          G_CALLBACK(ng_linux_memory_warning), NULL);
+    }
+}
+
 int ng_linux_init(void) {
     if (!gtk_initialized) {
         int argc = 0;
@@ -35,12 +76,17 @@ int ng_linux_init(void) {
         ng_linux_watch_theme();
         g_unix_signal_add(SIGTERM, ng_linux_quit_signal, NULL);
         g_unix_signal_add(SIGHUP, ng_linux_quit_signal, NULL);
+        ng_linux_watch_memory();
     }
     return NG_SUCCESS;
 }
 
 void ng_linux_cleanup(void) {
     if (gtk_initialized) {
+        if (memory_monitor) {
+            g_signal_handler_disconnect(memory_monitor, memory_handler);
+            g_clear_object(&memory_monitor);
+        }
         gtk_initialized = FALSE;
     }
 }

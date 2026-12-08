@@ -34,7 +34,9 @@ pub enum LifecycleEvent {
     WindowMoved,
     /// Window resized.
     WindowResized,
-    /// Memory warning received (iOS: `didReceiveMemoryWarning`).
+    /// Memory warning received. iOS: `didReceiveMemoryWarning`. Android: `onTrimMemory`. Windows:
+    /// the low memory resource notification. macOS: memory pressure (warn or critical). GTK:
+    /// `GMemoryMonitor`.
     MemoryWarning,
     /// Surface lost (mobile: OpenGL/Vulkan context lost).
     SurfaceLost,

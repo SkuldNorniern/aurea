@@ -74,6 +74,7 @@ int ng_macos_window_set_hide_on_close(NGHandle window, int hide);
 void ng_macos_window_set_close_guard(NGHandle window, int guarded);
 extern int ng_macos_hide_on_close_count;
 int ng_macos_request_close_all(void);
+void ng_macos_send_memory_warning(void);
 /* Closes each shown window as its close button does. The number that stayed. */
 int ng_macos_close_all(void);
 

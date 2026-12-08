@@ -233,6 +233,20 @@ void ng_macos_display_link_follow(NSScreen* screen) {
     }
 }
 
+static dispatch_source_t s_memory_pressure = nil;
+
+/* Warn and critical pressure only; normal means it has eased. */
+static void ng_macos_watch_memory(void) {
+    s_memory_pressure = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+        DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_main_queue());
+    if (!s_memory_pressure) return;
+    dispatch_source_set_event_handler(s_memory_pressure, ^{
+        ng_macos_send_memory_warning();
+    });
+    dispatch_resume(s_memory_pressure);
+}
+
 int ng_macos_init(void) {
     if (!app_initialized) {
         [NSApplication sharedApplication];
@@ -246,6 +260,7 @@ int ng_macos_init(void) {
         [NSApp setDelegate:app_delegate];
         ng_macos_menu_bar_install();
         ng_macos_watch_appearance();
+        ng_macos_watch_memory();
 
         [NSApp finishLaunching];
         ng_macos_activate();
@@ -272,6 +287,10 @@ int ng_macos_init(void) {
 
 void ng_macos_cleanup(void) {
     if (app_initialized) {
+        if (s_memory_pressure) {
+            dispatch_source_cancel(s_memory_pressure);
+            s_memory_pressure = nil;
+        }
         if (s_using_legacy) {
             legacy_display_link_cleanup();
         } else if (@available(macOS 14.0, *)) {

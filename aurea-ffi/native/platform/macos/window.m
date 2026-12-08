@@ -1424,6 +1424,15 @@ int ng_macos_request_close_all(void) {
     return asked;
 }
 
+/* Lifecycle code 8 is MemoryWarning in the Rust event_from_id table. */
+void ng_macos_send_memory_warning(void) {
+    for (NSWindow* window in [[NSApp windows] copy]) {
+        WindowDelegate* delegate = ng_macos_delegate(window);
+        if (!delegate || !delegate.lifecycleCallbackEnabled || !delegate.windowHandle) continue;
+        ng_invoke_lifecycle_callback(delegate.windowHandle, 8);
+    }
+}
+
 int ng_macos_close_all(void) {
     int kept = 0;
     for (NSWindow* window in [[NSApp windows] copy]) {

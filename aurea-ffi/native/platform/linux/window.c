@@ -48,6 +48,10 @@ NgLinuxWindow* ng_linux_window_state(GtkWidget* window) {
     return w;
 }
 
+NgLinuxWindow* ng_linux_window_find(GtkWidget* window) {
+    return g_object_get_data(G_OBJECT(window), AUREA_WINDOW_KEY);
+}
+
 static GtkWidget* main_vbox_of(GtkWidget* window) {
     return GTK_IS_WINDOW(window) ? ng_linux_window_state(window)->main_vbox : NULL;
 }
