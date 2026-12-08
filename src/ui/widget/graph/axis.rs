@@ -120,19 +120,30 @@ impl Axis {
         self.resolved
     }
 
-    pub(super) fn resolve(&mut self, data: Option<Range>, view: Option<Range>) {
-        self.resolved = match (view, self.bounds) {
-            (Some(view), _) => view,
-            (None, Bounds::Fixed(range)) => range,
-            (None, Bounds::Auto { padding }) => match data {
+    /// Sets the range drawn from `data` and the user's `view`, kept inside the bounds if `inside`.
+    /// Returns the view as it was kept.
+    pub(super) fn resolve(
+        &mut self,
+        data: Option<Range>,
+        view: Option<Range>,
+        inside: bool,
+    ) -> Option<Range> {
+        let bounds = match self.bounds {
+            Bounds::Fixed(range) => range,
+            Bounds::Auto { padding } => match data {
                 Some(range) => range.padded(padding).or_widened(1.0),
                 None => self.resolved,
             },
-            (None, Bounds::Window { span }) => match data {
+            Bounds::Window { span } => match data {
                 Some(range) => Range::new(range.max - span.abs(), range.max),
                 None => self.resolved,
             },
         };
+        let view = match view {
+            Some(view) if inside => Some(kept_inside(view, bounds)).filter(|kept| *kept != bounds),
+            view => view,
+        };
+        self.resolved = view.unwrap_or(bounds);
         if self.scale == Scale::Log10 && self.resolved.min <= 0.0 {
             let max = if self.resolved.max > 0.0 {
                 self.resolved.max
@@ -148,6 +159,7 @@ impl Axis {
             self.resolved_ticks = self.ticks.ticks(self.resolved, self.scale);
             self.ticked = Some((self.resolved, self.scale, self.ticks.clone()));
         }
+        view
     }
 
     /// The ticks for the range in use.
@@ -201,13 +213,39 @@ impl Cursor {
     }
 }
 
+/// `view` moved and cut to lie within `bounds`, its direction kept.
+fn kept_inside(view: Range, bounds: Range) -> Range {
+    let (lo, hi) = (bounds.min.min(bounds.max), bounds.min.max(bounds.max));
+    let span = view.span().abs().min(hi - lo);
+    let start = view.min.min(view.max).clamp(lo, hi - span);
+    if view.min <= view.max {
+        Range::new(start, start + span)
+    } else {
+        Range::new(start + span, start)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn resolved(mut axis: Axis, data: Option<Range>) -> Axis {
-        axis.resolve(data, None);
+        axis.resolve(data, None, false);
         axis
+    }
+
+    #[test]
+    fn a_view_kept_inside_stops_at_the_bounds() {
+        let mut axis = Axis::fixed(0.0, 10.0);
+        let wide = Some(Range::new(-3.0, 13.0));
+        assert_eq!(axis.resolve(None, wide, false), wide, "free by default");
+        assert_eq!(axis.resolve(None, wide, true), None, "zoomed out to the whole axis");
+        assert_eq!(axis.range(), Range::new(0.0, 10.0));
+        let left = axis.resolve(None, Some(Range::new(-2.0, 3.0)), true);
+        assert_eq!(left, Some(Range::new(0.0, 5.0)));
+        let mut reversed = Axis::fixed(10.0, 0.0);
+        let right = reversed.resolve(None, Some(Range::new(12.0, 8.0)), true);
+        assert_eq!(right, Some(Range::new(10.0, 6.0)));
     }
 
     #[test]
@@ -255,7 +293,7 @@ mod tests {
     #[test]
     fn a_zoomed_view_wins_over_the_bounds() {
         let mut axis = Axis::fixed(0.0, 100.0);
-        axis.resolve(None, Some(Range::new(10.0, 20.0)));
+        axis.resolve(None, Some(Range::new(10.0, 20.0)), false);
         assert_eq!(axis.range(), Range::new(10.0, 20.0));
     }
 
@@ -263,12 +301,12 @@ mod tests {
     fn ticks_are_made_once_while_the_range_holds() {
         let mut axis = Axis::fixed(0.0, 10.0);
         assert!(axis.resolved_ticks().is_empty(), "none until resolved");
-        axis.resolve(None, None);
+        axis.resolve(None, None, false);
         let first = axis.resolved_ticks().as_ptr();
         assert!(!axis.resolved_ticks().is_empty());
-        axis.resolve(None, None);
+        axis.resolve(None, None, false);
         assert_eq!(axis.resolved_ticks().as_ptr(), first, "kept, not remade");
-        axis.resolve(None, Some(Range::new(0.0, 5.0)));
+        axis.resolve(None, Some(Range::new(0.0, 5.0)), false);
         assert!(axis.resolved_ticks().iter().all(|t| t.value <= 5.0));
     }
 }

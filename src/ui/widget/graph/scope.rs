@@ -440,8 +440,8 @@ impl Scope {
         let seconds = self.timebase.window_seconds();
         self.x.ticks.even_divisions = Some(self.timebase.divisions);
         self.y.ticks.even_divisions = Some(self.vertical_divisions * 2);
-        self.x.resolve(None, Some(Range::new(0.0, seconds)));
-        self.y.resolve(None, Some(vertical));
+        self.x.resolve(None, Some(Range::new(0.0, seconds)), false);
+        self.y.resolve(None, Some(vertical), false);
         let x_map = Mapping::new(self.x.range(), self.x.scale, area.x, area.right());
         let y_map = Mapping::new(self.y.range(), self.y.scale, area.bottom(), area.y);
         (x_map, y_map)

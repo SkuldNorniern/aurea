@@ -30,6 +30,8 @@ pub struct PlotView {
     /// How much a wheel unit zooms: the span is multiplied by `e` to the minus this times the
     /// wheel's travel.
     pub wheel_zoom: f32,
+    /// Zoom and pan stay within each axis's bounds.
+    pub within_bounds: bool,
     /// Set by [`Self::wheel_scrolls`]: the plain wheel pans x instead of zooming.
     wheel_scrolls: bool,
 }
@@ -62,8 +64,16 @@ impl PlotView {
             zoom_x: true,
             zoom_y: true,
             wheel_zoom,
+            within_bounds: false,
             wheel_scrolls: false,
         }
+    }
+
+    /// Zoom and pan stay within each axis's bounds: zooming out stops at them, and a drag stops
+    /// at their ends.
+    pub fn within_bounds(mut self) -> Self {
+        self.within_bounds = true;
+        self
     }
 
     /// Only x moves: for a time series, where y is better left to the data.
@@ -80,6 +90,16 @@ impl PlotView {
     /// The y range the user picked, if they zoomed.
     pub fn y(&self) -> Option<Range> {
         self.y
+    }
+
+    /// Shows `range` of x, or the axis's bounds with `None`.
+    pub fn set_x(&mut self, range: Option<Range>) {
+        self.x = range;
+    }
+
+    /// Shows `range` of y, or the axis's bounds with `None`.
+    pub fn set_y(&mut self, range: Option<Range>) {
+        self.y = range;
     }
 
     /// Whether either axis is zoomed or panned away from its bounds.

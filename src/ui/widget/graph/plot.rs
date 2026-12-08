@@ -155,8 +155,11 @@ impl Graph {
         } else {
             (None, None)
         };
-        self.x.resolve(data_x, self.view.x());
-        self.y.resolve(data_y, self.view.y());
+        let inside = self.view.within_bounds;
+        let x = self.x.resolve(data_x, self.view.x(), inside);
+        let y = self.y.resolve(data_y, self.view.y(), inside);
+        self.view.set_x(x);
+        self.view.set_y(y);
         self.plot_area = area;
     }
 
