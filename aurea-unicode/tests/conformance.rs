@@ -1,7 +1,8 @@
 //! The Unicode test files, from the database version the tables come from. They are not in the
-//! repository: set `AUREA_UCD` to a folder holding `LineBreakTest.txt`.
+//! repository: set `AUREA_UCD` to a folder holding `LineBreakTest.txt` and the others named below.
 
 use aurea_unicode::bidi::{Bidi, Class, Direction, class};
+use aurea_unicode::grapheme::ends;
 use aurea_unicode::line::breaks;
 use std::env;
 use std::fs;
@@ -224,5 +225,41 @@ fn bidi_classes_match_the_unicode_tests() {
         "{} of {cases} failed:\n{}",
         failed.len(),
         failed[..failed.len().min(10)].join("\n")
+    );
+}
+
+#[test]
+#[ignore = "needs the Unicode test files; set AUREA_UCD and run with --ignored"]
+fn grapheme_clusters_match_the_unicode_tests() {
+    let Some(file) = ucd("GraphemeBreakTest.txt") else {
+        return;
+    };
+    let (mut cases, mut failed) = (0, Vec::new());
+    for line in file.lines() {
+        let case = line.split('#').next().unwrap_or_default().trim();
+        if case.is_empty() {
+            continue;
+        }
+        let mut text = String::new();
+        let mut want = Vec::new();
+        for token in case.split_whitespace() {
+            match token {
+                "÷" if !text.is_empty() => want.push(text.len()),
+                "÷" | "×" => {}
+                hex => text.push(char::from_u32(u32::from_str_radix(hex, 16).unwrap()).unwrap()),
+            }
+        }
+        cases += 1;
+        let got: Vec<usize> = ends(&text).collect();
+        if got != want {
+            failed.push(format!("{case}\n  want {want:?} got {got:?}"));
+        }
+    }
+    assert!(cases > 500, "read {cases} cases");
+    assert!(
+        failed.is_empty(),
+        "{} of {cases} failed:\n{}",
+        failed.len(),
+        failed[..failed.len().min(20)].join("\n")
     );
 }
