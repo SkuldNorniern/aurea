@@ -6,6 +6,7 @@
 #import "drop.h"
 #import "menu.h"
 #import "text.h"
+#import "ime.h"
 #import "common/errors.h"
 #import "common/input.h"
 #import "common/rust_callbacks.h"
@@ -774,6 +775,7 @@ NGHandle ng_macos_create_window_with_type(const char* title, int width, int heig
     AureaContentView* contentView = [[AureaContentView alloc] initWithFrame:frame];
     contentView.windowHandle = (__bridge void*)window;
     contentView.windowDelegate = delegate;
+    contentView.imeBlocked = !ng_macos_ime_built();
     [contentView setWantsLayer:YES];
     ng_macos_drop_register(contentView);
     [window setContentView:contentView];

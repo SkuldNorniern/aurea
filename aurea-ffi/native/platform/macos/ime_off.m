@@ -2,7 +2,11 @@
 #import "window.h"
 #import "common/errors.h"
 
-/* Without IME the composition stays with the input method, the app only gets the result. */
+BOOL ng_macos_ime_built(void) {
+    return NO;
+}
+
+/* Without IME a window has no input method, so nothing composes and keys type their own text. */
 void ng_macos_ime_preedit(AureaContentView* view, NSString* text, NSRange selected) {
     (void)view;
     (void)text;

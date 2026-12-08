@@ -5,6 +5,10 @@
 #import "common/rust_callbacks.h"
 #import "text.h"
 
+BOOL ng_macos_ime_built(void) {
+    return YES;
+}
+
 void ng_macos_ime_preedit(AureaContentView* view, NSString* text, NSRange selected) {
     if (!view.windowHandle) return;
     if (!text.length) {
