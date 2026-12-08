@@ -462,9 +462,11 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             );
             Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
         };
+        // a quarter at most: past that, a scissored pass per rect costs more than one whole redraw
+        // (`cargo bench --bench gpu --features zengpu`)
         let small = changed
             .map(|rects| rects.into_iter().map(grow).collect::<Vec<_>>())
-            .filter(|rects| rects.iter().map(|r| r.width * r.height).sum::<f32>() * 2.0 <= wf * hf);
+            .filter(|rects| rects.iter().map(|r| r.width * r.height).sum::<f32>() * 4.0 <= wf * hf);
         self.keep_for = match small {
             Some(_) => KEEP_FRAMES,
             None => self.keep_for.saturating_sub(1),
