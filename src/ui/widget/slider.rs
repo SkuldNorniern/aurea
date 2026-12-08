@@ -883,7 +883,10 @@ mod tests {
         assert_eq!(snap(0.37, 0.0, 1.0, Some(0.0)), 0.37);
         assert_eq!(snap(0.37, 0.0, 1.0, Some(f32::NAN)), 0.37);
         assert_eq!(snap(0.37, 0.0, 1.0, Some(-0.5)), 0.37);
-        // a high-to-low range counts its steps from its start
+    }
+
+    #[test]
+    fn a_high_to_low_range_counts_its_steps_from_its_start() {
         assert_eq!(snap(100.0, 100.0, 0.0, Some(30.0)), 100.0);
         assert_eq!(snap(75.0, 100.0, 0.0, Some(30.0)), 70.0);
         assert_eq!(snap(f32::NAN, 100.0, 0.0, None), 100.0);
