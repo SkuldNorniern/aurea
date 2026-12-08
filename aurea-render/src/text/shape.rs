@@ -170,6 +170,20 @@ impl ShapedText {
 fn joins_previous(ch: char) -> bool {
     matches!(ch, '\u{200C}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
         || class(ch) == Class::NonspacingMark
+        // a Hangul vowel or final consonant goes with the syllable it spells
+        || matches!(ch, '\u{1160}'..='\u{11FF}' | '\u{D7B0}'..='\u{D7FF}')
+}
+
+/// The syllable a leading consonant spells with the vowel and final consonant after it, as the
+/// Unicode Standard composes them (section 3.12); `None` when they do not make a modern syllable.
+fn syllable(lead: char, vowel: Option<char>, last: Option<char>) -> Option<char> {
+    let l = u32::from(lead).checked_sub(0x1100).filter(|&l| l < 19)?;
+    let v = u32::from(vowel?).checked_sub(0x1161).filter(|&v| v < 21)?;
+    let t = last
+        .and_then(|t| u32::from(t).checked_sub(0x11A7))
+        .filter(|&t| (1..28).contains(&t))
+        .unwrap_or(0);
+    char::from_u32(0xAC00 + (l * 21 + v) * 28 + t)
 }
 
 fn face_pieces(
@@ -184,6 +198,10 @@ fn face_pieces(
     while let Some((i, ch)) = chars.next() {
         let at = range.start + i;
         let end = at + ch.len_utf8();
+        let whole = {
+            let mut ahead = chars.clone().map(|(_, c)| c);
+            syllable(ch, ahead.next(), ahead.next())
+        };
         let face = match pieces.last() {
             Some((_, face)) if joins_previous(ch) => *face,
             // a space after an emoji is the text's, not the emoji font's much wider one
@@ -199,6 +217,8 @@ fn face_pieces(
             _ if chars.peek().is_some_and(|&(_, next)| next == '\u{FE0E}') => {
                 raster.face_for_text(font, primary, ch)
             }
+            // Hangul kept as letters, as a Mac file name: the face that has the whole syllable
+            _ if whole.is_some() => raster.face_for_char(font, primary, whole.unwrap_or(ch)),
             _ => raster.face_for_char(font, primary, ch),
         };
         match pieces.last_mut() {
@@ -403,6 +423,19 @@ mod tests {
         );
         assert_eq!([0, 1, 2, 3].map(|i| t.caret_x(i)), [0.0, 10.0, 20.0, 30.0]);
         assert_eq!([2.0, 6.0, 25.0, 40.0].map(|x| t.hit(x)), [0, 1, 3, 3]);
+    }
+
+    #[test]
+    fn hangul_letters_compose_into_their_syllable() {
+        let (h, a, n) = ('\u{1112}', '\u{1161}', '\u{11AB}');
+        assert_eq!(syllable(h, Some(a), Some(n)), Some('한'));
+        assert_eq!(
+            syllable(h, Some(a), Some('x')),
+            Some('하'),
+            "no final consonant"
+        );
+        assert_eq!(syllable(h, Some('x'), None), None, "no vowel");
+        assert_eq!(syllable('a', Some(a), None), None);
     }
 
     #[test]
