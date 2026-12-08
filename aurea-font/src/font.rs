@@ -5,8 +5,9 @@ use core::{error, fmt};
 use crate::bitmap::ColorBitmap;
 use crate::data::Data;
 use crate::table::{
-    cbdt::Cbdt, cff::Cff, cmap::Cmap, fvar::Fvar, glyf::Glyf, gsub::Gsub, gvar::Gvar, head::Head,
-    hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name, os2::Os2, post::Post, sbix::Sbix,
+    cbdt::Cbdt, cff::Cff, cmap::Cmap, colr::Colr, cpal::Cpal, fvar::Fvar, glyf::Glyf, gsub::Gsub,
+    gvar::Gvar, head::Head, hhea::Hhea, hmtx::Hmtx, maxp::Maxp, name::Name, os2::Os2, post::Post,
+    sbix::Sbix,
 };
 
 /// A table tag, four ASCII bytes such as `*b"cmap"`.
@@ -177,6 +178,16 @@ impl<'a> Font<'a> {
     /// Google's color bitmaps, `CBLC` with `CBDT`.
     pub fn cbdt(&self) -> Option<Cbdt<'a>> {
         Cbdt::new(self.table(*b"CBLC")?, self.table(*b"CBDT")?)
+    }
+
+    /// Color layers of outlines, as Windows' emoji font keeps them.
+    pub fn colr(&self) -> Option<Colr<'a>> {
+        self.table(*b"COLR").and_then(Colr::new)
+    }
+
+    /// The colors of `COLR`'s layers.
+    pub fn cpal(&self) -> Option<Cpal<'a>> {
+        self.table(*b"CPAL").and_then(Cpal::new)
     }
 
     /// `glyph`'s color picture at the size closest to `ppem`, from `sbix` or `CBDT`; `None` for a
