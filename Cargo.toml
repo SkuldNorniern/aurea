@@ -360,14 +360,14 @@ required-features = ["widgets", "menu"]
 [patch.crates-io]
 core_maths = { path = "aurea-math/core_maths" }
 # zengpu 0.2.0 from git until it is on crates.io
-zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
-zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3f58d19ef829e9981931345bc1b67b880ba52572" }
+zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
+zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "bc1dbd800f5b0dafc3b32e0c270536515b7ebdf1" }
 
 # aurea-font's tests check every installed font against skrifa; unoptimized they take minutes.
 [profile.dev.package.aurea-font]
