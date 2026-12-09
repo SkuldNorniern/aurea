@@ -11,6 +11,8 @@ use crate::{AureaError, AureaResult};
 use aurea_foundation::Capability;
 #[cfg(windows)]
 use std::os::raw::{c_int, c_void};
+#[cfg(windows)]
+use std::sync::PoisonError;
 
 impl Window {
     /// Builds this window's menu bar and hands back a borrow of it, to add menus to. Errors where
@@ -84,13 +86,37 @@ impl Window {
     }
 
     /// Sets the window's icon from `set`: on Windows a size chosen for the title bar and one for
-    /// Alt+Tab at the window's scale, each with its own pixels. Elsewhere the largest, which the
-    /// system scales itself. Set it again after moving to a screen of another scale.
+    /// Alt+Tab at the window's scale, each with its own pixels, picked again when the scale
+    /// changes. Elsewhere the largest, which the system scales itself.
     pub fn set_icon_set(&self, set: &ImageSet) -> AureaResult<()> {
-        let Some(largest) = set.images().last() else {
+        if set.images().is_empty() {
             return Err(AureaError::ElementOperationFailed);
-        };
+        }
         #[cfg(windows)]
+        {
+            self.apply_icon_set(set)?;
+            *self.icon_set.lock().unwrap_or_else(PoisonError::into_inner) = Some(set.clone());
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let largest = set.images().last().ok_or(AureaError::ElementOperationFailed)?;
+            self.set_icon_rgba(&largest.data, largest.width, largest.height)
+        }
+    }
+
+    /// Sets the icons from the set given to `set_icon_set`, for the window's new scale.
+    #[cfg(windows)]
+    pub(super) fn repick_icon_set(&self) {
+        let set = self.icon_set.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(set) = set {
+            let _ = self.apply_icon_set(&set);
+        }
+    }
+
+    #[cfg(windows)]
+    fn apply_icon_set(&self, set: &ImageSet) -> AureaResult<()> {
+        let largest = set.images().last().ok_or(AureaError::ElementOperationFailed)?;
         {
             #[link(name = "user32")]
             unsafe extern "system" {
@@ -129,7 +155,5 @@ impl Window {
                 Err(AureaError::ElementOperationFailed)
             }
         }
-        #[cfg(not(windows))]
-        self.set_icon_rgba(&largest.data, largest.width, largest.height)
     }
 }

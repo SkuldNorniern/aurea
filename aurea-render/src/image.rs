@@ -3,6 +3,8 @@
 pub use aurea_raster::image::{GlyphMask, Image, Sampling};
 
 use alloc::vec::Vec;
+use aurea_foundation::{AureaError, AureaResult};
+use aurea_image::{Format, Limits, decode, sniff};
 #[cfg(feature = "zengpu")]
 use zengpu::TextureHandle;
 
@@ -27,6 +29,31 @@ impl ImageSet {
     pub fn new(mut images: Vec<Image>) -> Self {
         images.sort_by_key(|image| image.width.max(image.height));
         Self { images }
+    }
+
+    /// A set from PNG files, one image each. `max_bytes` limits every file and its decoded pixels.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] when a file is not a PNG, is damaged or is over the
+    /// limit.
+    pub fn from_pngs(pngs: &[&[u8]], max_bytes: usize) -> AureaResult<Self> {
+        let limits = Limits {
+            max_bytes,
+            max_side: u32::MAX,
+            max_pixels: u64::try_from(max_bytes / 4).unwrap_or(u64::MAX),
+            ..Limits::default()
+        };
+        let mut images = Vec::with_capacity(pngs.len());
+        for bytes in pngs {
+            if sniff(bytes) != Some(Format::Png) {
+                return Err(AureaError::ElementOperationFailed);
+            }
+            let decoded =
+                decode(bytes, &limits).map_err(|_| AureaError::ElementOperationFailed)?;
+            images.push(Image::new(decoded.width, decoded.height, decoded.pixels));
+        }
+        Ok(Self::new(images))
     }
 
     /// The images, smallest first.

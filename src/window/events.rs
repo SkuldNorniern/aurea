@@ -192,6 +192,8 @@ impl Window {
                     .scale_factor
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner) = *scale_factor;
+                #[cfg(windows)]
+                self.repick_icon_set();
             }
         }
         dispatch_window_events(self.handle, &queued);

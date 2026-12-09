@@ -60,6 +60,8 @@ use crate::elements::Element;
 #[cfg(feature = "wgpu")]
 use crate::integration::NativeWindowHandle;
 use crate::menu::MenuBar;
+#[cfg(windows)]
+use crate::render::ImageSet;
 use aurea_foundation::{CapabilityChecker, Platform};
 use aurea_runtime::DamageRegion;
 use close::CloseFlags;
@@ -95,6 +97,9 @@ pub struct Window {
     capabilities: CapabilityChecker,
     damage: Mutex<DamageRegion>,
     scale_factor: Mutex<f32>,
+    /// The set last given to `set_icon_set`, picked from again when the scale changes.
+    #[cfg(windows)]
+    icon_set: Mutex<Option<ImageSet>>,
     event_queue: Arc<EventQueue>,
     id: WindowId,
     /// The handle a wgpu surface takes, where the platform gives one: none under X11 when aurea was
