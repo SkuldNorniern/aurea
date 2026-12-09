@@ -258,6 +258,24 @@ fn fill_linear_general(
     for cy in rows.0..rows.1 {
         let row = (cy.unsigned_abs() * bw) as usize;
         let mut t = ramp.t_at(cols.0 as f32, cy as f32);
+        if let Some(steps) = &steps {
+            // Runs of one step, each a span.
+            let base = row + cols.0.unsigned_abs() as usize;
+            let (mut from, mut run) = (0, lut_index(t));
+            for n in 1..=(cols.1 - cols.0).unsigned_abs() as usize {
+                let next = if n < (cols.1 - cols.0).unsigned_abs() as usize {
+                    t += dt_x;
+                    lut_index(t)
+                } else {
+                    usize::MAX
+                };
+                if next != run {
+                    gradient_over_span(&steps[run], &mut buf[base + from..base + n], luts);
+                    (from, run) = (n, next);
+                }
+            }
+            continue;
+        }
         for cx in cols.0..cols.1 {
             let t_idx = lut_index(t);
             let idx = row + cx.unsigned_abs() as usize;
