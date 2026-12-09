@@ -178,6 +178,7 @@ pub(super) fn gpu_context() -> Option<Arc<ZenGpuContext>> {
 thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
     static BACK: RefCell<Option<Box<dyn FnMut() -> bool>>> = const { RefCell::new(None) };
+    static LAST_FRAME: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     static HOST: RefCell<Host> = RefCell::new(Host {
         app: None,
         theme: Theme::dark(),
@@ -691,9 +692,16 @@ pub(super) fn frame() -> bool {
     let more = draw_frame();
     follow_focus();
     if let Some(started) = started {
+        // the gap from the last frame's start is the vsync interval while frames keep coming; a
+        // work time near or over half of it at 120 Hz means the next frame lands a vsync late.
+        let since = LAST_FRAME.replace(Some(started)).map(|last| started - last);
         log::trace!(
-            "android frame: {:.2} ms",
-            started.elapsed().as_secs_f64() * 1e3
+            "android frame: work {:.2} ms, since last {} ms",
+            started.elapsed().as_secs_f64() * 1e3,
+            since.map_or_else(
+                || "-".to_owned(),
+                |gap| format!("{:.2}", gap.as_secs_f64() * 1e3)
+            )
         );
     }
     more
