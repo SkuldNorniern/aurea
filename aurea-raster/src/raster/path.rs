@@ -141,7 +141,7 @@ pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
     }
 }
 
-const FLATNESS: f32 = 0.1;
+const FLATNESS: f32 = 0.04;
 
 fn curve_steps(degree: f32, dd: f32) -> u16 {
     let n = ceil(sqrt(degree * (degree - 1.0) / 8.0 * dd / FLATNESS));
@@ -283,7 +283,7 @@ mod tests {
                 Point::new(0.0, 0.0),
                 Point::new(1.0, 1.0),
                 Point::new(2.0, 0.0)
-            ) <= 3
+            ) <= 5
         );
         assert_eq!(
             quad_steps(

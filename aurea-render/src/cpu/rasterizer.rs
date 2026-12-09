@@ -1704,12 +1704,15 @@ mod tests {
         use crate::surface::{Surface, SurfaceInfo};
         use crate::types::{Image, Sampling};
         use aurea_math::{floor, round};
+        use aurea_raster::geometry::path::{Path, PathCommand};
+        use aurea_raster::geometry::point::Point;
         use aurea_raster::geometry::rect::Rect;
         use aurea_raster::numeric::f32_to_u32_clamped;
         use aurea_raster::paint::Paint;
         use aurea_raster::paint::PaintStyle;
         use aurea_raster::paint::color::Color;
         use aurea_raster::raster::pixel;
+        use core::f32::consts::TAU;
 
         fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
             let mut r = CpuRasterizer::new(40, 40);
@@ -1881,6 +1884,164 @@ mod tests {
                     );
                     assert_ne!(px(9.0, 9.0), pixel::color_to_u32(green), "outside {case}");
                     assert_ne!(px(31.0, 31.0), pixel::color_to_u32(green), "past it {case}");
+                }
+            }
+        }
+
+        /// One white shape on black, `size` device pixels square, snapping on.
+        fn shape_frame(
+            scale: f32,
+            size: u32,
+            draw: impl FnOnce(&mut dyn DrawingContext),
+        ) -> Vec<u8> {
+            let mut r = CpuRasterizer::new(size, size);
+            r.set_blend_space(BlendSpace::Srgb);
+            r.init(
+                Surface::Cpu,
+                SurfaceInfo {
+                    width: size,
+                    height: size,
+                    scale_factor: scale,
+                    pixels: None,
+                },
+            )
+            .unwrap();
+            let mut ctx = r.begin_frame().unwrap();
+            ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+            ctx.set_pixel_snap(true).unwrap();
+            draw(&mut *ctx);
+            drop(ctx);
+            r.end_frame().unwrap();
+            let (_, _, w, _) = r.get_buffer();
+            (0..size)
+                .flat_map(|y| (0..size).map(move |x| (x, y)))
+                .map(|(x, y)| (pixel::pixel_at(r.pixels(), w, x, y) & 0xFF) as u8)
+                .collect()
+        }
+
+        /// Per-pixel coverage of the ring `inner..=outer` round `center`, from a 16 by 16 grid.
+        fn ring_truth(px: u32, py: u32, center: (f32, f32), inner: f32, outer: f32) -> f32 {
+            let mut inside = 0.0;
+            for sy in 0..16 {
+                for sx in 0..16 {
+                    let dx = px as f32 + (sx as f32 + 0.5) / 16.0 - center.0;
+                    let dy = py as f32 + (sy as f32 + 0.5) / 16.0 - center.1;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    if d >= inner && d <= outer {
+                        inside += 255.0 / 256.0;
+                    }
+                }
+            }
+            inside
+        }
+
+        // `draw_circle` and the same circle as a path are both near the true coverage, so they
+        // agree with each other.
+        /// Worst error of `draw_circle`, of the circle as a path, and between them, for circle `i`.
+        fn circle_errors(scale: f32, stroked: bool, i: u32) -> [f32; 3] {
+            const SIZE: u32 = 80;
+            let frac = |k: u32| ((i * k) % 100) as f32 / 100.0;
+            // A ring's edge needs a radius of a few pixels to read as straight.
+            let radius = if stroked { 4.0 } else { 2.0 } + frac(13) * 14.0;
+            let center = Point::new(18.0 + frac(37), 17.0 + frac(53));
+            let width = 0.5 + frac(29) * 3.0;
+            let paint = Paint::new().color(Color::rgb(255, 255, 255));
+            let paint = if stroked {
+                paint.style(PaintStyle::Stroke).stroke_width(width)
+            } else {
+                paint
+            };
+            let circle = shape_frame(scale, SIZE, |ctx| {
+                ctx.draw_circle(center, radius, &paint).unwrap();
+            });
+            let path = shape_frame(scale, SIZE, |ctx| {
+                let mut p = Path::new();
+                p.arc(center, radius, (0.0, TAU), false);
+                p.commands.push(PathCommand::Close);
+                ctx.draw_path(&p, &paint).unwrap();
+            });
+            let (inner, outer) = if stroked {
+                (radius - width / 2.0, radius + width / 2.0)
+            } else {
+                (0.0, radius)
+            };
+            let mid = (center.x * scale, center.y * scale);
+            let mut worst = [0.0f32; 3];
+            for y in 0..SIZE {
+                for x in 0..SIZE {
+                    let at = (y * SIZE + x) as usize;
+                    let truth = ring_truth(x, y, mid, inner * scale, outer * scale);
+                    worst[0] = worst[0].max((f32::from(circle[at]) - truth).abs());
+                    worst[1] = worst[1].max((f32::from(path[at]) - truth).abs());
+                    worst[2] = worst[2].max(circle[at].abs_diff(path[at]).into());
+                }
+            }
+            worst
+        }
+
+        #[test]
+        fn circles_and_circle_paths_agree_with_true_coverage() {
+            for scale in [1.0f32, 1.5, 2.0] {
+                for stroked in [false, true] {
+                    let mut worst = [0.0f32; 3];
+                    for i in 0..60 {
+                        let each = circle_errors(scale, stroked, i);
+                        worst = [0, 1, 2].map(|k| worst[k].max(each[k]));
+                    }
+                    let [worst_circle, worst_path, worst_between] = worst;
+                    let case = format!("scale {scale}, stroked {stroked}");
+                    assert!(worst_circle <= 12.0, "circle off by {worst_circle}, {case}");
+                    assert!(worst_path <= 16.0, "path off by {worst_path}, {case}");
+                    assert!(
+                        worst_between <= 16.0,
+                        "they differ by {worst_between}, {case}"
+                    );
+                }
+            }
+        }
+
+        // A snapped stroke covers whole device pixels: its outer edges round like a fill's, and
+        // it is `round(width)` pixels thick inward from them.
+        #[test]
+        fn snapped_rect_strokes_cover_whole_pixels_on_the_fill_grid() {
+            const SIZE: u32 = 48;
+            for scale in [1.0f32, 1.5, 2.0] {
+                for width in [1.0f32, 2.0] {
+                    for i in 0..400u32 {
+                        let frac = |k: u32| ((i * k) % 200) as f32 / 100.0;
+                        let (x, y) = (2.0 + frac(37), 2.0 + frac(53));
+                        let (w, h) = (6.0 + frac(71) * 3.0, 5.0 + frac(29) * 4.0);
+                        let rect = Rect::new(x, y, w, h);
+                        let px = shape_frame(scale, SIZE, |ctx| {
+                            let paint = Paint::new()
+                                .color(Color::rgb(255, 255, 255))
+                                .style(PaintStyle::Stroke)
+                                .stroke_width(width);
+                            ctx.draw_rect(rect, &paint).unwrap();
+                        });
+                        let t = round(width * scale).max(1.0);
+                        let edge = |start: f32, len: f32| {
+                            let a = round(start * scale - t / 2.0);
+                            let b = round((start + len) * scale + t / 2.0);
+                            (a, b.max(a + t + 1.0))
+                        };
+                        let (xa, xb) = edge(x, w);
+                        let (ya, yb) = edge(y, h);
+                        for py in 0..SIZE {
+                            for pxl in 0..SIZE {
+                                let (fx, fy) = (pxl as f32, py as f32);
+                                let inside = fx >= xa && fx < xb && fy >= ya && fy < yb;
+                                let hollow =
+                                    fx >= xa + t && fx < xb - t && fy >= ya + t && fy < yb - t;
+                                let want = if inside && !hollow { 255 } else { 0 };
+                                let got = px[(py * SIZE + pxl) as usize];
+                                assert!(
+                                    got == want,
+                                    "scale {scale} width {width} rect {rect:?} at ({pxl},{py}): want {want}, got {got}"
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -49,8 +49,7 @@ impl ImageSet {
             if sniff(bytes) != Some(Format::Png) {
                 return Err(AureaError::ElementOperationFailed);
             }
-            let decoded =
-                decode(bytes, &limits).map_err(|_| AureaError::ElementOperationFailed)?;
+            let decoded = decode(bytes, &limits).map_err(|_| AureaError::ElementOperationFailed)?;
             images.push(Image::new(decoded.width, decoded.height, decoded.pixels));
         }
         Ok(Self::new(images))

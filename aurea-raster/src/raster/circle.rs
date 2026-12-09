@@ -11,6 +11,59 @@ use crate::paint::PaintStyle;
 use crate::raster::band::Band;
 use crate::raster::blend::ConstSrc;
 use crate::raster::pixel;
+use core::f32::consts::FRAC_1_SQRT_2;
+
+/// How far from an edge, in pixels, a pixel centre can be and still be partly covered: half the
+/// diagonal of a pixel.
+const EDGE_REACH: f32 = FRAC_1_SQRT_2;
+
+/// The circle edge as seen from one pixel centre, `(dx, dy)` from the circle's centre and `d`
+/// away. Its unit normal is `(a, b) / d`, kept undivided so a pixel costs one division per edge.
+#[derive(Clone, Copy)]
+struct Normal {
+    a: f32,
+    b: f32,
+    d: f32,
+}
+
+impl Normal {
+    fn at(dx: f32, dy: f32, d: f32) -> Self {
+        let (x, y) = (dx.abs(), dy.abs());
+        if d < 1e-4 {
+            return Self {
+                a: 1.0,
+                b: 0.0,
+                d: 1.0,
+            };
+        }
+        Self {
+            a: x.max(y),
+            b: x.min(y),
+            d,
+        }
+    }
+}
+
+/// Area of a pixel on the inner side of a straight edge whose centre-to-edge distance is `t`
+/// (positive when the centre is inside).
+fn half_plane_area(t: f32, n: Normal) -> f32 {
+    let Normal { a, b, d } = n;
+    let u = t * d;
+    let reach = (a + b) / 2.0;
+    if u >= reach {
+        return 1.0;
+    }
+    if u <= -reach {
+        return 0.0;
+    }
+    if u.abs() <= (a - b) / 2.0 || b < 1e-6 * d {
+        return (0.5 + u / a).clamp(0.0, 1.0);
+    }
+    // The edge cuts off a triangle at one corner.
+    let q = reach - u.abs();
+    let corner = q * q / (2.0 * a * b);
+    if u > 0.0 { 1.0 - corner } else { corner }
+}
 
 /// Padding, in pixels, on each outer-chord span edge so rounding never drops a pixel.
 const STROKE_SPAN_PAD: i32 = 2;
@@ -31,8 +84,6 @@ struct CircleFillCtx<'a> {
     radius: f32,
     paint: &'a Paint,
     mode: BlendMode,
-    r_in: f32,
-    r_out: f32,
     c_full: u32,
     opaque_fast: bool,
     const_src: Option<ConstSrc>,
@@ -113,8 +164,6 @@ fn fill_circle_region(
         radius,
         paint,
         mode,
-        r_in: (radius - 0.5).max(0.0),
-        r_out: radius + 0.5,
         c_full: pixel::color_to_u32(paint.color),
         opaque_fast: mode == BlendMode::Normal && paint.color.a == 255,
         const_src: (mode == BlendMode::Normal)
@@ -126,17 +175,29 @@ fn fill_circle_region(
     }
 }
 
-fn fill_circle_row(buf: &mut Band<'_>, bw: u32, ctx: &CircleFillCtx, x0: u32, x1: u32, y: u32) {
-    let dy = y as f32 + 0.5 - ctx.center.y;
-    if dy.abs() >= ctx.r_out {
-        return;
+/// The pixel columns of row `y` as `[xo0, xi0, xi1, xo1]`: the circle's edge crosses `xo0..xi0`
+/// and `xi1..xo1`, and `xi0..xi1` is inside. `None` for a row the circle misses.
+fn row_spans(ctx: &CircleFillCtx, x0: u32, x1: u32, y: u32) -> Option<[i32; 4]> {
+    // The row's top and bottom edges, from the circle's centre. The circle's edge crosses the
+    // row between the chords there: outside the wider one nothing is covered, inside the
+    // narrower one everything is, and only the pixels between need their area worked out.
+    let (top, bottom) = (y as f32 - ctx.center.y, y as f32 + 1.0 - ctx.center.y);
+    let near = if top <= 0.0 && bottom >= 0.0 {
+        0.0
+    } else {
+        top.abs().min(bottom.abs())
+    };
+    let far = top.abs().max(bottom.abs());
+    if near >= ctx.radius {
+        return None;
     }
-    let half_out = sqrt((ctx.r_out * ctx.r_out - dy * dy).max(0.0));
+    let chord = |dy: f32| sqrt((ctx.radius * ctx.radius - dy * dy).max(0.0));
+    let half_out = if near == 0.0 { ctx.radius } else { chord(near) };
     let xo0 = f32_to_i32_clamped(floor(ctx.center.x - half_out).max(x0 as f32)).min(x1 as i32);
     let xo1 = f32_to_i32_clamped(ceil(ctx.center.x + half_out).min(x1 as f32)).max(x0 as i32);
 
-    let (xi0, xi1) = if dy.abs() < ctx.r_in {
-        let half_in = sqrt((ctx.r_in * ctx.r_in - dy * dy).max(0.0));
+    let (xi0, xi1) = if far < ctx.radius {
+        let half_in = chord(far);
         let a = f32_to_i32_clamped(ceil(ctx.center.x - half_in));
         let b = f32_to_i32_clamped(floor(ctx.center.x + half_in));
         if a < b {
@@ -147,7 +208,13 @@ fn fill_circle_row(buf: &mut Band<'_>, bw: u32, ctx: &CircleFillCtx, x0: u32, x1
     } else {
         (xo0, xo0)
     };
+    Some([xo0, xi0, xi1, xo1])
+}
 
+fn fill_circle_row(buf: &mut Band<'_>, bw: u32, ctx: &CircleFillCtx, x0: u32, x1: u32, y: u32) {
+    let Some([xo0, xi0, xi1, xo1]) = row_spans(ctx, x0, x1, y) else {
+        return;
+    };
     fill_circle_edge_span(buf, bw, ctx, xo0, xi0, y);
 
     if xi0 < xi1 {
@@ -243,14 +310,14 @@ fn stroke_circle_row(
 ) {
     let dy = y as f32 + 0.5 - ctx.center.y;
     let chord = |r: f32| sqrt((r * r - dy * dy).max(0.0));
-    let half_out = chord(ctx.outer + 0.5);
+    let half_out = chord(ctx.outer + EDGE_REACH);
     let pad = STROKE_SPAN_PAD;
     let lo = (f32_to_i32_clamped(floor(ctx.center.x - half_out)) - pad).max(x0 as i32);
     let hi = (f32_to_i32_clamped(ceil(ctx.center.x + half_out)) + pad).min(x1 as i32);
     if lo >= hi {
         return;
     }
-    let half_in = chord(ctx.inner - 0.5);
+    let half_in = chord(ctx.inner - EDGE_REACH);
     if half_in < 1.0 {
         stroke_circle_span(buf, bw, ctx, y, lo, hi);
         return;
@@ -274,8 +341,8 @@ fn stroke_circle_span(
     for x in xa..xb {
         let dx = x as f32 + 0.5 - ctx.center.x;
         let d = sqrt(dx * dx + dy * dy);
-        let cov = ((ctx.outer + 0.5 - d).clamp(0.0, 1.0) - (ctx.inner + 0.5 - d).clamp(0.0, 1.0))
-            .max(0.0);
+        let n = Normal::at(dx, dy, d);
+        let cov = (half_plane_area(ctx.outer - d, n) - half_plane_area(ctx.inner - d, n)).max(0.0);
         if cov > 0.0 {
             let c = pixel::color_to_u32_with_coverage(ctx.paint.color, cov);
             pixel::put(buf, bw, ctx.clip, x, y as i32, c, ctx.mode);
@@ -288,13 +355,13 @@ fn circle_coverage(center: Point, radius: f32, px: f32, py: f32) -> f32 {
     let cy = py + 0.5;
     let (dx, dy) = (cx - center.x, cy - center.y);
     let d = sqrt(dx * dx + dy * dy);
-    if d >= radius + 0.5 {
+    if d >= radius + EDGE_REACH {
         return 0.0;
     }
-    if d <= radius - 0.5 {
+    if d <= radius - EDGE_REACH {
         return 1.0;
     }
-    (radius + 0.5 - d).clamp(0.0, 1.0)
+    half_plane_area(radius - d, Normal::at(dx, dy, d))
 }
 
 #[cfg(test)]

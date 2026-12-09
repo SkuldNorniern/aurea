@@ -33,8 +33,8 @@ use aurea_raster::paint::LineJoin;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
 use aurea_raster::paint::gradient::RadialGradient;
+use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
 use core::f32::consts::TAU;
 use geom::{
     axis_aligned_rect, command_bounds, corners, intersect_rects, quad_path, snap_rect, snap_rule,
@@ -1094,7 +1094,8 @@ mod tests {
     #[test]
     fn drawing_the_same_paths_again_allocates_nothing() {
         let mut path = Path::new();
-        path.commands.push(PathCommand::MoveTo(Point::new(1.0, 1.0)));
+        path.commands
+            .push(PathCommand::MoveTo(Point::new(1.0, 1.0)));
         for i in 0..200 {
             path.commands
                 .push(PathCommand::LineTo(Point::new(i as f32, 5.0)));
