@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use aurea_math::{ceil, floor};
 use core::iter::repeat_n;
 use core::time::Duration;
+use log::{Level, log_enabled, trace};
 
 use aurea_foundation::{AureaError, AureaResult};
 
@@ -191,14 +192,23 @@ impl FrameTimer {
     }
 
     fn start(&self) -> Option<Instant> {
-        self.enabled.then(Instant::now)
+        (self.enabled || log_enabled!(Level::Trace)).then(Instant::now)
     }
 
     fn stop(&mut self, started: Option<Instant>, stage: Stage) {
-        let (Some(started), Some(sample)) = (started, self.sample.as_mut()) else {
+        let Some(started) = started else {
             return;
         };
         let elapsed = started.elapsed();
+        let name = match stage {
+            Stage::Cpu => "cpu",
+            Stage::Resolve => "resolve",
+            Stage::Present => "present",
+        };
+        trace!("gpu frame {name}: {elapsed:?}");
+        let Some(sample) = self.sample.as_mut() else {
+            return;
+        };
         match stage {
             Stage::Cpu => sample.cpu = elapsed,
             Stage::Resolve => sample.resolve = elapsed,
