@@ -33,7 +33,7 @@ use aurea_raster::paint::LineJoin;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::LinearGradient;
+use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
 use aurea_raster::paint::gradient::RadialGradient;
 use core::f32::consts::TAU;
 use geom::{
@@ -970,9 +970,21 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()> {
-        let mut g = gradient.clone();
-        g.start = self.s_pt(g.start);
-        g.end = self.s_pt(g.end);
+        self.fill_linear_gradient_stops(gradient.start, gradient.end, &gradient.stops, rect)
+    }
+
+    fn fill_linear_gradient_stops(
+        &mut self,
+        start: Point,
+        end: Point,
+        stops: &[GradientStop],
+        rect: Rect,
+    ) -> AureaResult<()> {
+        let g = LinearGradient {
+            start: self.s_pt(start),
+            end: self.s_pt(end),
+            stops: self.display_list.stops_from(stops),
+        };
         self.save()?;
         let filled = self
             .device_area(rect)
@@ -982,9 +994,11 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()> {
-        let mut g = gradient.clone();
-        g.center = self.s_pt(g.center);
-        g.radius = self.s(g.radius);
+        let g = RadialGradient {
+            center: self.s_pt(gradient.center),
+            radius: self.s(gradient.radius),
+            stops: self.display_list.stops_from(&gradient.stops),
+        };
         self.save()?;
         let filled = self
             .device_area(rect)
@@ -1019,6 +1033,106 @@ mod tests {
 
     use super::*;
     use crate::scene::display_list::CacheKey;
+
+    mod counting {
+        use std::alloc::{GlobalAlloc, Layout, System};
+        use std::cell::Cell;
+
+        struct Counting;
+
+        thread_local! {
+            static MADE: Cell<u64> = const { Cell::new(0) };
+        }
+
+        #[global_allocator]
+        static GLOBAL: Counting = Counting;
+
+        /// Allocations this thread has made.
+        pub(super) fn allocations() -> u64 {
+            MADE.with(Cell::get)
+        }
+
+        fn count() {
+            let _ = MADE.try_with(|made| made.set(made.get() + 1));
+        }
+
+        unsafe impl GlobalAlloc for Counting {
+            unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+                count();
+                unsafe { System.alloc(layout) }
+            }
+
+            unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+                count();
+                unsafe { System.alloc_zeroed(layout) }
+            }
+
+            unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+                unsafe { System.dealloc(ptr, layout) }
+            }
+
+            unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+                count();
+                unsafe { System.realloc(ptr, layout, size) }
+            }
+        }
+    }
+
+    /// Allocations the second frame of `draw` makes, after a first one filled the spare storage.
+    fn second_frame_allocations(draw: impl Fn(&mut RecordingContext<'_>)) -> u64 {
+        let mut list = DisplayList::new();
+        let mut made = 0;
+        for _ in 0..2 {
+            list.clear();
+            let before = counting::allocations();
+            draw(&mut RecordingContext::new(&mut list, 200, 200));
+            made = counting::allocations() - before;
+        }
+        made
+    }
+
+    #[test]
+    fn drawing_the_same_paths_again_allocates_nothing() {
+        let mut path = Path::new();
+        path.commands.push(PathCommand::MoveTo(Point::new(1.0, 1.0)));
+        for i in 0..200 {
+            path.commands
+                .push(PathCommand::LineTo(Point::new(i as f32, 5.0)));
+        }
+        let paint = Paint::default().color(Color::rgb(9, 9, 9));
+        let made = second_frame_allocations(|ctx| {
+            for _ in 0..50 {
+                ctx.draw_path(&path, &paint).expect("path");
+            }
+        });
+        assert_eq!(made, 0);
+    }
+
+    #[test]
+    fn filling_the_same_gradients_again_allocates_nothing() {
+        let stops = [
+            GradientStop {
+                offset: 0.0,
+                color: Color::rgb(255, 0, 0),
+            },
+            GradientStop {
+                offset: 1.0,
+                color: Color::rgb(0, 0, 255),
+            },
+        ];
+        let made = second_frame_allocations(|ctx| {
+            for _ in 0..50 {
+                ctx.fill_linear_gradient_stops(
+                    Point::new(0.0, 0.0),
+                    Point::new(100.0, 0.0),
+                    &stops,
+                    Rect::new(0.0, 0.0, 100.0, 20.0),
+                )
+                .expect("gradient");
+            }
+        });
+        assert_eq!(made, 0);
+    }
 
     fn ctx_with(list: &mut DisplayList, scale: f32) -> RecordingContext<'_> {
         let mut ctx = RecordingContext::new(list, 100, 100);

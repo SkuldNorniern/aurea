@@ -298,28 +298,32 @@ impl VectorImage {
         let scale = (dest.width / vb.width).min(dest.height / vb.height);
         let x = dest.x + (dest.width - vb.width * scale) / 2.0 - vb.x * scale;
         let y = dest.y + (dest.height - vb.height * scale) / 2.0 - vb.y * scale;
-        let place = |p: Point| Point::new(x + p.x * scale, y + p.y * scale);
-        let mut placed = Path::new();
+        // the canvas places the shapes, so none is copied
+        ctx.save()?;
+        let drawn = ctx
+            .translate(x, y)
+            .and_then(|()| ctx.scale(scale, scale))
+            .and_then(|()| self.draw_shapes(ctx, color));
+        ctx.restore()?;
+        drawn
+    }
+
+    fn draw_shapes(&self, ctx: &mut dyn DrawingContext, color: Color) -> AureaResult<()> {
         for shape in &self.shapes {
-            placed.commands.clear();
-            placed.fill_rule = shape.path.fill_rule;
-            placed
-                .commands
-                .extend(shape.path.commands.iter().map(|c| map_command(*c, &place)));
             if let Some(c) = resolve(shape.fill, color, shape.fill_opacity) {
-                ctx.draw_path(&placed, &Paint::new().color(c))?;
+                ctx.draw_path(&shape.path, &Paint::new().color(c))?;
             }
             if let Some(c) = resolve(shape.stroke, color, shape.stroke_opacity) {
                 let line = shape.line;
                 let mut paint = Paint::new()
                     .color(c)
                     .style(PaintStyle::Stroke)
-                    .stroke_width(shape.stroke_width * scale)
+                    .stroke_width(shape.stroke_width)
                     .line_cap(line.cap)
                     .line_join(line.join)
                     .miter_limit(line.miter_limit);
-                paint.dash = line.dash.map(|dash| dash.scaled(scale));
-                ctx.draw_path(&placed, &paint)?;
+                paint.dash = line.dash;
+                ctx.draw_path(&shape.path, &paint)?;
             }
         }
         Ok(())

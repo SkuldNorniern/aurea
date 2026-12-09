@@ -12,6 +12,7 @@ use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
+use aurea_raster::paint::gradient::GradientStop;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
 
@@ -224,6 +225,39 @@ pub trait DrawingContext: sealed::Sealed {
 
     /// Fills `rect` with a linear gradient.
     fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()>;
+
+    /// Fills `rect` with a linear gradient from `start` to `end` over `stops`, which stay with the
+    /// caller: a gradient built from an array or a slice costs no `Vec`, and a recording reuses
+    /// its own storage.
+    fn fill_linear_gradient_stops(
+        &mut self,
+        start: Point,
+        end: Point,
+        stops: &[GradientStop],
+        rect: Rect,
+    ) -> AureaResult<()> {
+        let stops = stops.to_vec();
+        self.fill_linear_gradient(&LinearGradient { start, end, stops }, rect)
+    }
+
+    /// Fills `path` with a linear gradient from `start` to `end` over `stops`, clipped to its
+    /// outline.
+    fn fill_path_linear_gradient_stops(
+        &mut self,
+        path: &Path,
+        (start, end): (Point, Point),
+        stops: &[GradientStop],
+    ) -> AureaResult<()> {
+        let Some(bounds) = path.bounds() else {
+            return Ok(());
+        };
+        self.save()?;
+        let filled = self
+            .clip_path(path)
+            .and_then(|()| self.fill_linear_gradient_stops(start, end, stops, bounds));
+        self.restore()?;
+        filled
+    }
 
     /// Fills `rect` with a radial gradient.
     fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()>;

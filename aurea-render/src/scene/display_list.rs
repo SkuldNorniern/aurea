@@ -8,6 +8,7 @@ use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
+use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
 
 /// Where an item sits in this frame's display list.
 ///
@@ -209,11 +210,17 @@ pub struct DisplayList {
     last_clear: usize,
     /// Last frame's path storage.
     spare_commands: Vec<Vec<PathCommand>>,
+    /// Commands the spare path storage can hold between them.
+    spare_capacity: usize,
+    /// Last frame's gradient stop storage.
+    spare_stops: Vec<Vec<GradientStop>>,
 }
 
-// about 2 MB at most.
-const MAX_SPARE_PATHS: usize = 1024;
-const MAX_SPARE_COMMANDS: usize = 64;
+// about 2 MB of path storage at most.
+const MAX_SPARE_PATHS: usize = 4096;
+const MAX_SPARE_CAPACITY: usize = 64 * 1024;
+const MAX_SPARE_STOPS: usize = 256;
+const MAX_STOPS: usize = 32;
 
 impl DisplayList {
     /// An empty list.
@@ -241,13 +248,29 @@ impl DisplayList {
     /// Drops every item, keeping the allocation for the next frame.
     pub fn clear(&mut self) {
         for item in self.items.drain(..) {
-            if let DrawCommand::DrawPath(path, _) = item.command
-                && path.commands.capacity() <= MAX_SPARE_COMMANDS
-                && self.spare_commands.len() < MAX_SPARE_PATHS
-            {
-                let mut commands = path.commands;
-                commands.clear();
-                self.spare_commands.push(commands);
+            match item.command {
+                DrawCommand::DrawPath(path, _) => {
+                    let mut commands = path.commands;
+                    let capacity = commands.capacity();
+                    if capacity > 0
+                        && self.spare_commands.len() < MAX_SPARE_PATHS
+                        && self.spare_capacity + capacity <= MAX_SPARE_CAPACITY
+                    {
+                        commands.clear();
+                        self.spare_capacity += capacity;
+                        self.spare_commands.push(commands);
+                    }
+                }
+                DrawCommand::FillLinearGradient(LinearGradient { mut stops, .. }, _)
+                | DrawCommand::FillRadialGradient(RadialGradient { mut stops, .. }, _)
+                    if stops.capacity() > 0
+                        && stops.capacity() <= MAX_STOPS
+                        && self.spare_stops.len() < MAX_SPARE_STOPS =>
+                {
+                    stops.clear();
+                    self.spare_stops.push(stops);
+                }
+                _ => {}
             }
         }
         self.last_clear = 0;
@@ -255,12 +278,23 @@ impl DisplayList {
 
     /// Empty path storage, reused if any.
     pub(crate) fn take_commands(&mut self) -> Vec<PathCommand> {
-        self.spare_commands.pop().unwrap_or_default()
+        let commands = self.spare_commands.pop().unwrap_or_default();
+        self.spare_capacity = self.spare_capacity.saturating_sub(commands.capacity());
+        commands
+    }
+
+    /// `stops` in storage reused if any.
+    pub(crate) fn stops_from(&mut self, stops: &[GradientStop]) -> Vec<GradientStop> {
+        let mut own = self.spare_stops.pop().unwrap_or_default();
+        own.extend_from_slice(stops);
+        own
     }
 
     /// Drops the spare storage.
     pub(crate) fn trim_memory(&mut self) {
         self.spare_commands = Vec::new();
+        self.spare_capacity = 0;
+        self.spare_stops = Vec::new();
     }
 
     /// How many items the list holds.
@@ -306,9 +340,9 @@ mod tests {
     }
 
     #[test]
-    fn clearing_drops_long_paths() {
+    fn clearing_drops_paths_past_the_budget() {
         let mut list = DisplayList::new();
-        list.push(path_item(Vec::with_capacity(MAX_SPARE_COMMANDS + 1)));
+        list.push(path_item(Vec::with_capacity(MAX_SPARE_CAPACITY + 1)));
         list.clear();
         assert_eq!(list.take_commands().capacity(), 0);
     }
