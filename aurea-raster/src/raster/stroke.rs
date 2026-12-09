@@ -550,6 +550,9 @@ fn near(a: Point, b: Point) -> bool {
 
 const MAX_RUN: usize = 48;
 
+/// Cosine of the largest turn, about 26 degrees, still read as part of a smooth curve.
+const SMOOTH_TURN: f32 = 0.9;
+
 fn append_pieces(out: &mut Out<'_>, points: &[Point], style: &StrokeStyle, closed: bool) {
     let half = style.half;
     let segments = if closed {
@@ -637,9 +640,17 @@ fn outline_run(
     if ring.is_empty() {
         return;
     }
-    for (i, at) in run.iter().enumerate().rev() {
-        if let Some(n) = offset_at(i) {
-            ring.push(Point::new(at.x - n.x, at.y - n.y));
+    if ring.len() == run.len() {
+        // Every point moved out, so its other side is the mirror image: no need to work it out again.
+        for (i, at) in run.iter().enumerate().rev() {
+            let out = ring[i];
+            ring.push(Point::new(2.0 * at.x - out.x, 2.0 * at.y - out.y));
+        }
+    } else {
+        for (i, at) in run.iter().enumerate().rev() {
+            if let Some(n) = offset_at(i) {
+                ring.push(Point::new(at.x - n.x, at.y - n.y));
+            }
         }
     }
     (out.sink)(ring.as_slice());
@@ -718,6 +729,13 @@ fn wedge_side(previous: Point, corner: Point, following: Point, half: f32) -> Op
     }
     let notch = half * (cross.abs() / denominator);
     if notch < 0.33 {
+        return None;
+    }
+    // A gentle turn between long enough segments is a flattened curve: the bisector offset
+    // follows it, while cutting here would overlap the pieces and count their edges twice.
+    let shorter = hypot(corner.x - previous.x, corner.y - previous.y)
+        .min(hypot(following.x - corner.x, following.y - corner.y));
+    if dot >= SMOOTH_TURN && notch <= shorter * 0.25 {
         return None;
     }
     Some(if cross > 0.0 { -1.0 } else { 1.0 })
@@ -890,8 +908,8 @@ mod tests {
 
     #[test]
     fn a_stroked_curve_stays_near_its_true_coverage() {
-        for radius in [5.0, 11.5, 40.0] {
-            for width in [1.0, 1.5, 3.0] {
+        for radius in [4.42, 5.0, 11.5, 40.0] {
+            for width in [1.0, 1.5, 3.0, 3.47] {
                 let worst = worst_from_ring(radius, width);
                 assert!(worst <= 32.0, "{radius}, {width}: {worst}");
             }
