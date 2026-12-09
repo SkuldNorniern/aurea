@@ -2,7 +2,7 @@
 //! strip, an alpha strip over a checkerboard, and the ring that marks the picked spot.
 
 use crate::AureaResult;
-use crate::render::{Color, GradientStop, Hsv, LinearGradient, Point, Rect};
+use crate::render::{Color, GradientStop, Hsv, Point, Rect};
 use crate::ui::frame::Ui;
 use crate::ui::state::WidgetId;
 
@@ -208,17 +208,21 @@ fn gradient<Id: WidgetId>(
     (start, end): (Point, Point),
     colors: &[Color],
 ) -> AureaResult<()> {
+    const MOST: usize = 8;
     let last = colors.len().saturating_sub(1).max(1);
-    let stops = colors
-        .iter()
-        .enumerate()
-        .map(|(i, &color)| GradientStop {
+    let mut stops = [GradientStop {
+        offset: 0.0,
+        color: Color::rgba(0, 0, 0, 0),
+    }; MOST];
+    let count = colors.len().min(MOST);
+    for (i, (stop, &color)) in stops.iter_mut().zip(colors).enumerate() {
+        *stop = GradientStop {
             offset: offset(i, last),
             color,
-        })
-        .collect();
+        };
+    }
     ui.ctx
-        .fill_linear_gradient(&LinearGradient { start, end, stops }, rect)
+        .fill_linear_gradient_stops(start, end, &stops[..count], rect)
 }
 
 #[allow(clippy::cast_precision_loss)]

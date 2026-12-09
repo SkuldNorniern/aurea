@@ -339,6 +339,178 @@ mod tests {
     }
 }
 
+/// An allocator that counts per thread, so tests can say what a frame allocates.
+#[cfg(test)]
+mod counting {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct Counting;
+
+    thread_local! {
+        static MADE: Cell<u64> = const { Cell::new(0) };
+    }
+
+    #[global_allocator]
+    static GLOBAL: Counting = Counting;
+
+    /// Allocations this thread has made.
+    pub(super) fn allocations() -> u64 {
+        MADE.with(Cell::get)
+    }
+
+    fn count() {
+        let _ = MADE.try_with(|made| made.set(made.get() + 1));
+    }
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            count();
+            unsafe { System.alloc_zeroed(layout) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            count();
+            unsafe { System.realloc(ptr, layout, size) }
+        }
+    }
+}
+
+/// What a steady frame of each widget allocates.
+#[cfg(test)]
+mod allocations {
+    use crate::Rect;
+    use crate::render::{Color, Icon, Point};
+    use crate::ui::rig::Rig;
+    use crate::ui::{Button, ScrollArea, Slider, TextField, Ui};
+
+    const AT: Rect = Rect::new(10.0, 10.0, 200.0, 24.0);
+
+    /// Allocations in the last of a run of identical frames of `draw`, once the state has settled.
+    fn steady(mut draw: impl FnMut(&mut Ui<'_, u8>)) -> u64 {
+        let mut rig: Rig = Rig::new(400, 300);
+        let mut made = 0;
+        for _ in 0..40 {
+            made = rig.counted(&mut draw).1;
+        }
+        made
+    }
+
+    #[test]
+    fn a_steady_frame_of_a_plain_widget_allocates_nothing() {
+        let mut level = 0.5;
+        let mut text = String::from("hello");
+        let mut offset = 0.0;
+        assert_eq!(
+            steady(|ui| {
+                Slider::new(&mut level, 0.0..=1.0).show(ui, 1, AT).unwrap();
+            }),
+            0,
+            "slider"
+        );
+        assert_eq!(
+            steady(|ui| {
+                ui.circle(Point::new(50.0, 50.0), 8.0, Color::rgb(200, 0, 0))
+                    .unwrap();
+            }),
+            0,
+            "circle"
+        );
+        assert_eq!(
+            steady(|ui| {
+                Button::icon_only(Icon::Plus)
+                    .show(ui, 1, Rect::new(10.0, 10.0, 32.0, 32.0))
+                    .unwrap();
+            }),
+            0,
+            "icon button"
+        );
+        assert_eq!(
+            steady(|ui| {
+                Button::new("Save").show(ui, 1, AT).unwrap();
+            }),
+            0,
+            "text button"
+        );
+        assert_eq!(
+            steady(|ui| {
+                TextField::new(&mut text).show(ui, 1, AT).unwrap();
+            }),
+            0,
+            "text field"
+        );
+        assert_eq!(
+            steady(|ui| {
+                ScrollArea::new(&mut offset, 1000.0)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 300.0, 200.0), |_, _, _| Ok(()))
+                    .unwrap();
+            }),
+            0,
+            "scroll area"
+        );
+    }
+
+    #[cfg(feature = "ui-color")]
+    #[test]
+    fn a_steady_frame_of_the_colour_widgets_allocates_nothing() {
+        use crate::render::Hsv;
+        use crate::ui::{ColorPicker, Swatches};
+        let colors: Vec<Color> = (0..12).map(|i| Color::rgb(i * 20, 90, 200)).collect();
+        let mut picked = Some(2);
+        assert_eq!(
+            steady(|ui| {
+                Swatches::new(&colors, &mut picked)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 80.0))
+                    .unwrap();
+            }),
+            0,
+            "swatches"
+        );
+        let mut hsv = Hsv::new(200.0, 0.5, 0.5, 1.0);
+        let mut hex = String::from("#336699");
+        assert_eq!(
+            steady(|ui| {
+                ColorPicker::new(&mut hsv)
+                    .hex_field(&mut hex)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 240.0, 220.0))
+                    .unwrap();
+            }),
+            0,
+            "colour picker with a hex field"
+        );
+    }
+
+    #[cfg(feature = "ui-dock")]
+    #[test]
+    fn a_steady_frame_of_a_dock_allocates_nothing() {
+        use crate::ui::{Dock, DockSide, DockTree, DockView};
+        let mut tree = DockTree::new(1u8);
+        tree.insert(2, 1, DockSide::Right);
+        let mut dock = Dock::new(tree);
+        assert_eq!(
+            steady(|ui| {
+                DockView::new(
+                    &mut dock,
+                    |p: u8| ["", "One", "Two"][usize::from(p)],
+                    |_: &mut Ui<'_, u8>, _, _| Ok(()),
+                )
+                .show(ui, 0, Rect::new(0.0, 0.0, 400.0, 300.0))
+                .unwrap();
+            }),
+            0
+        );
+    }
+}
+
 /// A canvas, UI state and theme that UI tests draw frames into and feed input to.
 #[cfg(test)]
 pub(crate) mod rig {
@@ -415,6 +587,19 @@ pub(crate) mod rig {
         pub(crate) fn still(mut self) -> Self {
             self.state.set_reduced_motion(true);
             self
+        }
+
+        /// Like [`Self::frame`], also counting the allocations `draw` makes on this thread.
+        pub(crate) fn counted<R>(&mut self, draw: impl FnOnce(&mut Ui<'_, Id>) -> R) -> (R, u64) {
+            let mut ctx = self.raster.begin_frame().expect("frame");
+            let mut ui = self.state.frame(&mut *ctx, &self.theme);
+            let before = super::counting::allocations();
+            let out = draw(&mut ui);
+            let made = super::counting::allocations() - before;
+            drop(ui);
+            drop(ctx);
+            self.raster.end_frame().expect("end");
+            (out, made)
         }
 
         /// Draws one frame with `draw`.

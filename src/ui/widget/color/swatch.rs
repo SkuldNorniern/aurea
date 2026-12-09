@@ -121,6 +121,34 @@ impl<'v> Swatches<'v> {
     /// drawing: the app draws it, or [`Look::paint_default`] does, or one swatch at a time
     /// [`Look::paint_swatch`].
     pub fn look<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, id: Id, rect: Rect) -> Look<SwatchParts> {
+        let mut swatches = Vec::with_capacity(self.colors.len());
+        let (response, style) = self
+            .run(ui, id, rect, |_, swatch, _| {
+                swatches.push(swatch);
+                Ok(())
+            })
+            .expect("collecting swatches cannot fail");
+        Look {
+            rect,
+            // no input of its own: the swatches are always enabled
+            state: Eased {
+                enabled: 1.0,
+                ..Eased::default()
+            },
+            held_at: None,
+            response,
+            parts: SwatchParts { swatches, style },
+        }
+    }
+
+    /// Takes the input and hands each swatch to `each` as it is worked out.
+    fn run<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+        mut each: impl FnMut(&mut Ui<'_, Id>, Swatch, &SwatchStyle) -> AureaResult<()>,
+    ) -> AureaResult<(Response, SwatchStyle)> {
         let style = self.style.unwrap_or_else(|| SwatchStyle::new(ui.theme));
         let mut response = Response {
             rect,
@@ -129,7 +157,6 @@ impl<'v> Swatches<'v> {
         // a row longer than the colours would carry Down past the last
         let row = per_row(rect.width, &style).min(self.colors.len().max(1));
         let mut moved = None;
-        let mut swatches = Vec::with_capacity(self.colors.len());
         for (i, color) in self.colors.iter().enumerate() {
             let part = u16::try_from(i).unwrap_or(u16::MAX);
             #[allow(clippy::cast_precision_loss)]
@@ -170,12 +197,13 @@ impl<'v> Swatches<'v> {
                 f32::from(u8::from(picked)),
                 ui.theme.motion.focus,
             );
-            swatches.push(Swatch {
+            let swatch = Swatch {
                 color: *color,
                 rect: cell,
                 state,
                 picked: lit,
-            });
+            };
+            each(ui, swatch, &style)?;
         }
         if let Some(i) = moved.filter(|i| *self.selected != Some(*i)) {
             if response.focused {
@@ -186,17 +214,7 @@ impl<'v> Swatches<'v> {
             response.changed = true;
             ui.mark_changed();
         }
-        Look {
-            rect,
-            // no input of its own: the swatches are always enabled
-            state: Eased {
-                enabled: 1.0,
-                ..Eased::default()
-            },
-            held_at: None,
-            response,
-            parts: SwatchParts { swatches, style },
-        }
+        Ok((response, style))
     }
 }
 
@@ -215,28 +233,35 @@ impl Look<SwatchParts> {
         let Some(swatch) = self.parts.swatches.get(i) else {
             return Ok(());
         };
-        let style = &self.parts.style;
-        let cell = swatch.rect;
-        FocusRing::new(ui.theme, style.radius + 2.0, swatch.state.focus).paint(ui, cell)?;
-        if swatch.color.a < 255 {
-            checker(ui, cell, style)?;
-        }
-        let grow = 1.5 * swatch.state.hover - 1.5 * swatch.state.press;
-        Surface::new(swatch.color)
-            .radius(style.radius)
-            .border(1.0, style.border)
-            .paint(ui, cell.inset(-grow))?;
-        if swatch.picked > 0.01 {
-            let ring = cell.inset(-3.0);
-            ui.border(
-                ring,
-                style.radius + 3.0,
-                2.0,
-                style.ring.fade(swatch.picked),
-            )?;
-        }
-        Ok(())
+        paint_one(ui, swatch, &self.parts.style)
     }
+}
+
+fn paint_one<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    swatch: &Swatch,
+    style: &SwatchStyle,
+) -> AureaResult<()> {
+    let cell = swatch.rect;
+    FocusRing::new(ui.theme, style.radius + 2.0, swatch.state.focus).paint(ui, cell)?;
+    if swatch.color.a < 255 {
+        checker(ui, cell, style)?;
+    }
+    let grow = 1.5 * swatch.state.hover - 1.5 * swatch.state.press;
+    Surface::new(swatch.color)
+        .radius(style.radius)
+        .border(1.0, style.border)
+        .paint(ui, cell.inset(-grow))?;
+    if swatch.picked > 0.01 {
+        let ring = cell.inset(-3.0);
+        ui.border(
+            ring,
+            style.radius + 3.0,
+            2.0,
+            style.ring.fade(swatch.picked),
+        )?;
+    }
+    Ok(())
 }
 
 fn per_row(width: f32, style: &SwatchStyle) -> usize {
@@ -262,9 +287,10 @@ fn arrow(key: KeyCode, at: usize, row: usize, count: usize) -> usize {
 
 impl<Id: WidgetId> Widget<Id> for Swatches<'_> {
     fn show(self, ui: &mut Ui<'_, Id>, id: Id, rect: Rect) -> AureaResult<Response> {
-        let look = self.look(ui, id, rect);
-        look.paint_default(ui)?;
-        Ok(look.response)
+        let (response, _) = self.run(ui, id, rect, |ui, swatch, style| {
+            paint_one(ui, &swatch, style)
+        })?;
+        Ok(response)
     }
 }
 

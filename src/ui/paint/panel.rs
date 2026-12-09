@@ -2,9 +2,7 @@
 
 use super::{Component, Shadow};
 use crate::AureaResult;
-use crate::render::{
-    Color, Corners, Effect, GradientStop, LinearGradient, Paint, Path, Point, Rect,
-};
+use crate::render::{Color, Corners, Effect, GradientStop, Paint, Path, Point, Rect};
 use crate::ui::frame::Ui;
 use crate::ui::state::WidgetId;
 use crate::ui::{Shape, Tokens};
@@ -185,7 +183,8 @@ fn stop(offset: f32, color: Color) -> GradientStop {
     GradientStop { offset, color }
 }
 
-fn gradient(rect: Rect, fill: Fill) -> Result<LinearGradient, Color> {
+/// The ends of the line and its two stops, or the colour of a solid fill.
+fn gradient(rect: Rect, fill: Fill) -> Result<((Point, Point), [GradientStop; 2]), Color> {
     let (start, end, a, b) = match fill {
         Fill::Solid(color) => return Err(color),
         Fill::Vertical(a, b) => (
@@ -201,11 +200,7 @@ fn gradient(rect: Rect, fill: Fill) -> Result<LinearGradient, Color> {
             b,
         ),
     };
-    Ok(LinearGradient {
-        start,
-        end,
-        stops: vec![stop(0.0, a), stop(1.0, b)],
-    })
+    Ok(((start, end), [stop(0.0, a), stop(1.0, b)]))
 }
 
 /// Fills `path` with `fill`, a gradient spanning `rect`.
@@ -216,7 +211,7 @@ fn fill_path<Id: WidgetId>(
     fill: Fill,
 ) -> AureaResult<()> {
     match gradient(rect, fill) {
-        Ok(gradient) => ui.ctx.fill_path_linear_gradient(path, &gradient),
+        Ok((line, stops)) => ui.ctx.fill_path_linear_gradient_stops(path, line, &stops),
         Err(color) if color.a > 0 => ui.ctx.draw_path(path, &Paint::new().color(color)),
         Err(_) => Ok(()),
     }
@@ -299,7 +294,9 @@ impl Panel {
             bands
                 .into_iter()
                 .try_for_each(|(band, fill)| match gradient(band, fill) {
-                    Ok(gradient) => ui.ctx.fill_linear_gradient(&gradient, band),
+                    Ok(((start, end), stops)) => ui
+                        .ctx
+                        .fill_linear_gradient_stops(start, end, &stops, band),
                     Err(_) => Ok(()),
                 })
         });
