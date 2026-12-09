@@ -129,6 +129,47 @@ pub const SHAPE_FRAG: ZslShader = zsl!(
             d = abs(d) - shape.y * 0.5
         }
         let alpha = clamp(0.5 - d, 0.0, 1.0)
+        // rounded: the exact area under the edge's tangent line, as the CPU's circle
+        if shape.x > 0.0 {
+            let m = max(q, f32x2(0.0, 0.0))
+            let len = length(m)
+            let n = f32x2(1.0, 0.0)
+            if q.y > q.x {
+                n = f32x2(0.0, 1.0)
+            }
+            if len > 0.0001 {
+                n = m / len
+            }
+            let na = max(n.x, n.y)
+            let nb = max(min(n.x, n.y), 0.000001)
+            let reach = (na + nb) * 0.5
+            let flat = (na - nb) * 0.5
+            let base = len + min(max(q.x, q.y), 0.0) - r
+            let half = shape.y * 0.5
+            // inside the outer edge by u, and inside the inner one (strokes) by v
+            let u = half - base
+            let au = clamp(0.5 + u / na, 0.0, 1.0)
+            if abs(u) > flat {
+                let c = max(reach - abs(u), 0.0)
+                au = c * c / (2.0 * na * nb)
+                if u > 0.0 {
+                    au = 1.0 - au
+                }
+            }
+            alpha = au
+            if shape.y > 0.0 {
+                let v = -half - base
+                let av = clamp(0.5 + v / na, 0.0, 1.0)
+                if abs(v) > flat {
+                    let c = max(reach - abs(v), 0.0)
+                    av = c * c / (2.0 * na * nb)
+                    if v > 0.0 {
+                        av = 1.0 - av
+                    }
+                }
+                alpha = au - av
+            }
+        }
         // square corners: the exact area the box covers, as the CPU, not distance to the corner
         if shape.x <= 0.0 {
             let a = abs(local)

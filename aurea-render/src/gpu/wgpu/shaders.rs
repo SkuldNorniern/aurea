@@ -83,6 +83,18 @@ fn vs_main(@builtin(vertex_index) vidx: u32, instance: Instance) -> VsOut {
     return out;
 }
 
+// Area of a pixel inside an edge `u` px away along unit normal `n`, as the CPU's circle.
+fn edge_area(u: f32, n: vec2<f32>) -> f32 {
+    let na = max(n.x, n.y);
+    let nb = max(min(n.x, n.y), 0.000001);
+    if (abs(u) <= (na - nb) * 0.5) {
+        return clamp(0.5 + u / na, 0.0, 1.0);
+    }
+    let c = max((na + nb) * 0.5 - abs(u), 0.0);
+    let corner = c * c / (2.0 * na * nb);
+    return select(corner, 1.0 - corner, u > 0.0);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let r = clamp(in.shape.x, 0.0, min(in.half_size.x, in.half_size.y));
@@ -93,6 +105,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         d = abs(d) - in.shape.y * 0.5;
     }
     var alpha = clamp(0.5 - d, 0.0, 1.0);
+    // Rounded: the exact area under the edge's tangent line, as the CPU's circle.
+    if (in.shape.x > 0.0) {
+        let m = max(q, vec2<f32>(0.0));
+        let len = length(m);
+        var n = select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), q.y > q.x);
+        if (len > 0.0001) {
+            n = m / len;
+        }
+        let base = len + min(max(q.x, q.y), 0.0) - r;
+        let half = in.shape.y * 0.5;
+        alpha = edge_area(half - base, n);
+        if (in.shape.y > 0.0) {
+            alpha = alpha - edge_area(-half - base, n);
+        }
+    }
     // Square corners: the exact area the box covers, as the CPU, not distance to the corner.
     if (in.shape.x <= 0.0) {
         let a = abs(in.local);
