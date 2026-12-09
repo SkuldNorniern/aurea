@@ -102,7 +102,7 @@ pub(crate) fn render(
             );
         }
         DrawCommand::DrawCircle(center, radius, paint) => {
-            circle::draw(
+            circle::draw_cached(
                 *center,
                 *radius,
                 &pixel::fade_paint(paint, alpha),
@@ -110,6 +110,7 @@ pub(crate) fn render(
                 buf,
                 bw,
                 clip,
+                &mut scratch_path.circles,
             );
         }
         DrawCommand::DrawPath(path, paint) => {

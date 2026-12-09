@@ -11,6 +11,7 @@ use crate::paint::BlendMode;
 use crate::paint::color::Color;
 use crate::raster::band::Band;
 use crate::raster::blend::{BlendSpace, ConstSrc, blend_pixel};
+use crate::raster::circle::EdgeCache;
 use crate::raster::path::{Edge, tessellate_path_into};
 use crate::raster::stroke::StrokeScratch;
 use alloc::vec::Vec;
@@ -29,6 +30,8 @@ pub struct PathScratch {
     pub outline: Vec<PathCommand>,
     /// The buffers a stroke builds in, reused from one stroke to the next.
     pub stroke: StrokeScratch,
+    /// Edge coverage of recent circles, reused when a circle shape repeats.
+    pub circles: EdgeCache,
 }
 
 /// Fills `path` in `color` into `buf`, inside `clip`. The fill rule is `path.fill_rule`. Edges

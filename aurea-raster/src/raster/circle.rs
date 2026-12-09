@@ -11,6 +11,7 @@ use crate::paint::PaintStyle;
 use crate::raster::band::Band;
 use crate::raster::blend::ConstSrc;
 use crate::raster::pixel;
+use alloc::vec::Vec;
 use core::f32::consts::FRAC_1_SQRT_2;
 
 /// How far from an edge, in pixels, a pixel centre can be and still be partly covered: half the
@@ -65,6 +66,98 @@ fn half_plane_area(t: f32, n: Normal) -> f32 {
     if u > 0.0 { 1.0 - corner } else { corner }
 }
 
+/// Largest radius whose edge coverage is cached. Edge work grows with the radius while the fill
+/// between the edges grows with its square, so a big circle gains little, and it rarely repeats.
+const MAX_CACHED_RADIUS: f32 = 64.0;
+
+/// Circle shapes kept per cache.
+const CACHED_SHAPES: usize = 8;
+
+/// Columns far enough out to never clip a cached row's spans.
+const OPEN: i32 = 1 << 20;
+
+/// One row of a cached circle: its spans as [`row_spans`] gives them, and where its edge
+/// coverage starts in [`Shape::covs`] (the left edge, then the right).
+#[derive(Clone, Copy)]
+struct CachedRow {
+    spans: [i32; 4],
+    start: usize,
+}
+
+/// A circle's edge coverage, worked out once with the centre `(fx, fy)` inside pixel `(0, 0)`.
+#[derive(Default)]
+struct Shape {
+    key: [u32; 3],
+    first_row: i32,
+    rows: Vec<CachedRow>,
+    covs: Vec<f32>,
+}
+
+impl Shape {
+    fn row(&self, y: i32) -> Option<&CachedRow> {
+        self.rows
+            .get(usize::try_from(y.checked_sub(self.first_row)?).ok()?)
+    }
+
+    fn build(&mut self, key: [u32; 3], center: Point, radius: f32) {
+        self.key = key;
+        self.rows.clear();
+        self.covs.clear();
+        self.first_row = f32_to_i32_clamped(floor(-radius - 1.0));
+        let end = f32_to_i32_clamped(ceil(radius + 1.0)) + 1;
+        for y in self.first_row..end {
+            let start = self.covs.len();
+            let spans = row_spans(center, radius, -OPEN, OPEN, y).unwrap_or([0; 4]);
+            let [xo0, xi0, xi1, xo1] = spans;
+            let edge = (xo0..xi0).chain(xi1..xo1);
+            self.covs
+                .extend(edge.map(|x| circle_coverage(center, radius, x as f32, y as f32)));
+            self.rows.push(CachedRow { spans, start });
+        }
+    }
+}
+
+/// Remembers the edge coverage of recently drawn filled circles for [`draw_cached`]. Coverage
+/// depends only on the radius and the centre's offset inside its pixel, not on the clip or the
+/// whole-pixel position, so a repeated circle shape is a lookup.
+#[derive(Default)]
+pub struct EdgeCache {
+    shapes: Vec<Shape>,
+    next: usize,
+}
+
+impl EdgeCache {
+    /// The cached shape for a circle and the whole-pixel position of its centre, or `None` when
+    /// it is too big or too far out to cache.
+    fn shape(&mut self, center: Point, radius: f32) -> Option<((i32, i32), &Shape)> {
+        if !(radius > 0.0
+            && radius <= MAX_CACHED_RADIUS
+            && center.x.abs() < 1e6
+            && center.y.abs() < 1e6)
+        {
+            return None;
+        }
+        let (fx_floor, fy_floor) = (floor(center.x), floor(center.y));
+        let at = (f32_to_i32_clamped(fx_floor), f32_to_i32_clamped(fy_floor));
+        let (fx, fy) = (center.x - fx_floor, center.y - fy_floor);
+        let key = [radius.to_bits(), fx.to_bits(), fy.to_bits()];
+        let found = self.shapes.iter().position(|s| s.key == key);
+        let slot = found.unwrap_or_else(|| {
+            let slot = if self.shapes.len() < CACHED_SHAPES {
+                self.shapes.push(Shape::default());
+                self.shapes.len() - 1
+            } else {
+                let slot = self.next;
+                self.next = (slot + 1) % CACHED_SHAPES;
+                slot
+            };
+            self.shapes[slot].build(key, Point::new(fx, fy), radius);
+            slot
+        });
+        Some((at, &self.shapes[slot]))
+    }
+}
+
 /// Padding, in pixels, on each outer-chord span edge so rounding never drops a pixel.
 const STROKE_SPAN_PAD: i32 = 2;
 
@@ -80,8 +173,6 @@ struct CircleStrokeCtx<'a> {
 
 struct CircleFillCtx<'a> {
     clip: ClipBox,
-    center: Point,
-    radius: f32,
     paint: &'a Paint,
     mode: BlendMode,
     c_full: u32,
@@ -125,6 +216,37 @@ pub fn draw(
     bw: u32,
     clip: ClipBox,
 ) {
+    draw_with(center, radius, paint, mode, buf, bw, clip, None);
+}
+
+/// [`draw`] that keeps the edge coverage of small filled circles in `cache`, so the same circle
+/// shape drawn again, at any whole-pixel offset, skips the area math. Pixels are the same as
+/// [`draw`] gives. Keep one cache per thread.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_cached(
+    center: Point,
+    radius: f32,
+    paint: &Paint,
+    mode: BlendMode,
+    buf: &mut Band<'_>,
+    bw: u32,
+    clip: ClipBox,
+    cache: &mut EdgeCache,
+) {
+    draw_with(center, radius, paint, mode, buf, bw, clip, Some(cache));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_with(
+    center: Point,
+    radius: f32,
+    paint: &Paint,
+    mode: BlendMode,
+    buf: &mut Band<'_>,
+    bw: u32,
+    clip: ClipBox,
+    cache: Option<&mut EdgeCache>,
+) {
     let reach = match paint.style {
         PaintStyle::Fill => radius,
         PaintStyle::Stroke => radius + paint.stroke_width / 2.0,
@@ -136,7 +258,17 @@ pub fn draw(
 
     match paint.style {
         PaintStyle::Fill => {
-            fill_circle_region(center, radius, paint, mode, buf, bw, clip, x0, y0, x1, y1);
+            fill_circle_region(
+                center,
+                radius,
+                paint,
+                mode,
+                buf,
+                bw,
+                clip,
+                [x0, y0, x1, y1],
+                cache,
+            );
         }
         PaintStyle::Stroke => {
             stroke_circle_region(center, radius, paint, mode, buf, bw, clip, x0, y0, x1, y1);
@@ -153,15 +285,11 @@ fn fill_circle_region(
     buf: &mut Band<'_>,
     bw: u32,
     clip: ClipBox,
-    x0: u32,
-    y0: u32,
-    x1: u32,
-    y1: u32,
+    [x0, y0, x1, y1]: [u32; 4],
+    cache: Option<&mut EdgeCache>,
 ) {
     let ctx = CircleFillCtx {
         clip,
-        center,
-        radius,
         paint,
         mode,
         c_full: pixel::color_to_u32(paint.color),
@@ -170,36 +298,69 @@ fn fill_circle_region(
             .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space())),
     };
 
+    if let Some(cache) = cache
+        && let Some((origin, entry)) = cache.shape(center, radius)
+    {
+        for y in y0..y1 {
+            let Some(row) = entry.row(y as i32 - origin.1) else {
+                continue;
+            };
+            let [uo0, ui0, ui1, uo1] = row.spans;
+            let shift = origin.0;
+            let xo0 = (uo0 + shift).max(x0 as i32).min(x1 as i32);
+            let xo1 = (uo1 + shift).min(x1 as i32).max(x0 as i32);
+            let xi0 = (ui0 + shift).clamp(xo0, xo1);
+            let xi1 = (ui1 + shift).clamp(xo0, xo1);
+            let left = row.start;
+            let right = left + (ui0 - uo0).unsigned_abs() as usize;
+            let spans = [xo0, xi0, xi1, xo1];
+            fill_circle_row(buf, bw, &ctx, spans, y, |x, on_right| {
+                if on_right {
+                    entry.covs[right + (x - shift - ui1).unsigned_abs() as usize]
+                } else {
+                    entry.covs[left + (x - shift - uo0).unsigned_abs() as usize]
+                }
+            });
+        }
+        return;
+    }
+
     for y in y0..y1 {
-        fill_circle_row(buf, bw, &ctx, x0, x1, y);
+        let spans = row_spans(center, radius, x0 as i32, x1 as i32, y as i32);
+        if let Some(spans) = spans {
+            fill_circle_row(buf, bw, &ctx, spans, y, |x, _| {
+                circle_coverage(center, radius, x as f32, y as f32)
+            });
+        }
     }
 }
 
 /// The pixel columns of row `y` as `[xo0, xi0, xi1, xo1]`: the circle's edge crosses `xo0..xi0`
-/// and `xi1..xo1`, and `xi0..xi1` is inside. `None` for a row the circle misses.
-fn row_spans(ctx: &CircleFillCtx, x0: u32, x1: u32, y: u32) -> Option<[i32; 4]> {
+/// and `xi1..xo1`, and `xi0..xi1` is inside. `None` for a row the circle misses. Columns are
+/// kept inside `x0..x1`.
+fn row_spans(center: Point, radius: f32, x0: i32, x1: i32, y: i32) -> Option<[i32; 4]> {
     // The row's top and bottom edges, from the circle's centre. The circle's edge crosses the
     // row between the chords there: outside the wider one nothing is covered, inside the
     // narrower one everything is, and only the pixels between need their area worked out.
-    let (top, bottom) = (y as f32 - ctx.center.y, y as f32 + 1.0 - ctx.center.y);
+    let (top, bottom) = (y as f32 - center.y, y as f32 + 1.0 - center.y);
     let near = if top <= 0.0 && bottom >= 0.0 {
         0.0
     } else {
         top.abs().min(bottom.abs())
     };
     let far = top.abs().max(bottom.abs());
-    if near >= ctx.radius {
+    if near >= radius {
         return None;
     }
-    let chord = |dy: f32| sqrt((ctx.radius * ctx.radius - dy * dy).max(0.0));
-    let half_out = if near == 0.0 { ctx.radius } else { chord(near) };
-    let xo0 = f32_to_i32_clamped(floor(ctx.center.x - half_out).max(x0 as f32)).min(x1 as i32);
-    let xo1 = f32_to_i32_clamped(ceil(ctx.center.x + half_out).min(x1 as f32)).max(x0 as i32);
+    let chord = |dy: f32| sqrt((radius * radius - dy * dy).max(0.0));
+    let half_out = if near == 0.0 { radius } else { chord(near) };
+    let xo0 = f32_to_i32_clamped(floor(center.x - half_out).max(x0 as f32)).min(x1);
+    let xo1 = f32_to_i32_clamped(ceil(center.x + half_out).min(x1 as f32)).max(x0);
 
-    let (xi0, xi1) = if far < ctx.radius {
+    let (xi0, xi1) = if far < radius {
         let half_in = chord(far);
-        let a = f32_to_i32_clamped(ceil(ctx.center.x - half_in));
-        let b = f32_to_i32_clamped(floor(ctx.center.x + half_in));
+        let a = f32_to_i32_clamped(ceil(center.x - half_in));
+        let b = f32_to_i32_clamped(floor(center.x + half_in));
         if a < b {
             (a.clamp(xo0, xo1), b.clamp(xo0, xo1))
         } else {
@@ -211,11 +372,15 @@ fn row_spans(ctx: &CircleFillCtx, x0: u32, x1: u32, y: u32) -> Option<[i32; 4]> 
     Some([xo0, xi0, xi1, xo1])
 }
 
-fn fill_circle_row(buf: &mut Band<'_>, bw: u32, ctx: &CircleFillCtx, x0: u32, x1: u32, y: u32) {
-    let Some([xo0, xi0, xi1, xo1]) = row_spans(ctx, x0, x1, y) else {
-        return;
-    };
-    fill_circle_edge_span(buf, bw, ctx, xo0, xi0, y);
+fn fill_circle_row(
+    buf: &mut Band<'_>,
+    bw: u32,
+    ctx: &CircleFillCtx,
+    [xo0, xi0, xi1, xo1]: [i32; 4],
+    y: u32,
+    cov_at: impl Fn(i32, bool) -> f32,
+) {
+    fill_circle_edge_span(buf, bw, ctx, xo0, xi0, y, |x| cov_at(x, false));
 
     if xi0 < xi1 {
         let row_start = y as usize * bw as usize;
@@ -234,7 +399,7 @@ fn fill_circle_row(buf: &mut Band<'_>, bw: u32, ctx: &CircleFillCtx, x0: u32, x1
         }
     }
 
-    fill_circle_edge_span(buf, bw, ctx, xi1, xo1, y);
+    fill_circle_edge_span(buf, bw, ctx, xi1, xo1, y, |x| cov_at(x, true));
 }
 
 fn fill_circle_edge_span(
@@ -244,9 +409,10 @@ fn fill_circle_edge_span(
     xa: i32,
     xb: i32,
     y: u32,
+    cov_at: impl Fn(i32) -> f32,
 ) {
     for x in xa..xb {
-        let cov = circle_coverage(ctx.center, ctx.radius, x as f32, y as f32);
+        let cov = cov_at(x);
         if cov <= 0.0 {
             continue;
         }
@@ -408,6 +574,35 @@ mod tests {
             }
         }
         worst
+    }
+
+    #[test]
+    fn a_cached_circle_draws_what_an_uncached_one_does() {
+        const W: u32 = 80;
+        let paint = Paint::new().color(Color::rgba(255, 255, 255, 200));
+        let mut cache = super::EdgeCache::default();
+        // shapes repeat at other whole-pixel offsets, some cut by the buffer's edges
+        for i in 0..120_u32 {
+            let frac = |k: u32| ((i % 12 * k) % 100) as f32 / 100.0;
+            let radius = 2.0 + frac(13) * 14.0;
+            let center = Point::new(i as f32 % 7.0 * 10.0 - 4.0 + frac(37), 17.0 + frac(53));
+            let mut plain = vec![0_u32; (W * W) as usize];
+            let mut cached = plain.clone();
+            let clip = ClipBox::surface(W, W);
+            let args = (&paint, BlendMode::Normal);
+            super::draw(
+                center,
+                radius,
+                args.0,
+                args.1,
+                &mut Band::whole(&mut plain),
+                W,
+                clip,
+            );
+            let band = &mut Band::whole(&mut cached);
+            super::draw_cached(center, radius, args.0, args.1, band, W, clip, &mut cache);
+            assert!(plain == cached, "{radius} at {center:?}");
+        }
     }
 
     #[test]
