@@ -100,7 +100,10 @@ impl Window {
         }
         #[cfg(not(windows))]
         {
-            let largest = set.images().last().ok_or(AureaError::ElementOperationFailed)?;
+            let largest = set
+                .images()
+                .last()
+                .ok_or(AureaError::ElementOperationFailed)?;
             self.set_icon_rgba(&largest.data, largest.width, largest.height)
         }
     }
@@ -108,7 +111,11 @@ impl Window {
     /// Sets the icons from the set given to `set_icon_set`, for the window's new scale.
     #[cfg(windows)]
     pub(super) fn repick_icon_set(&self) {
-        let set = self.icon_set.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let set = self
+            .icon_set
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         if let Some(set) = set {
             let _ = self.apply_icon_set(&set);
         }
@@ -116,7 +123,10 @@ impl Window {
 
     #[cfg(windows)]
     fn apply_icon_set(&self, set: &ImageSet) -> AureaResult<()> {
-        let largest = set.images().last().ok_or(AureaError::ElementOperationFailed)?;
+        let largest = set
+            .images()
+            .last()
+            .ok_or(AureaError::ElementOperationFailed)?;
         {
             #[link(name = "user32")]
             unsafe extern "system" {

@@ -294,9 +294,9 @@ impl Panel {
             bands
                 .into_iter()
                 .try_for_each(|(band, fill)| match gradient(band, fill) {
-                    Ok(((start, end), stops)) => ui
-                        .ctx
-                        .fill_linear_gradient_stops(start, end, &stops, band),
+                    Ok(((start, end), stops)) => {
+                        ui.ctx.fill_linear_gradient_stops(start, end, &stops, band)
+                    }
                     Err(_) => Ok(()),
                 })
         });
