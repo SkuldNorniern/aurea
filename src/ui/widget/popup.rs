@@ -372,6 +372,18 @@ pub(crate) struct Parent {
     reveal: bool,
 }
 
+/// A held card with a list or menu open over it, kept for when that closes.
+#[derive(Debug)]
+struct Under<Id> {
+    owner: Key<Id>,
+    anchor: Rect,
+    min_width: f32,
+    return_focus: Option<Key<Id>>,
+    focus_order: Vec<Key<Id>>,
+    close_asked: bool,
+    drawn: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct Popup<Id> {
     pub(crate) style: Option<PopupStyle>,
@@ -395,6 +407,7 @@ pub(crate) struct Popup<Id> {
     /// The card closes only when the app says; Escape and a press outside set `close_asked`.
     pub(crate) held: bool,
     pub(crate) close_asked: bool,
+    under: Option<Under<Id>>,
     pub(crate) focus_order: Vec<Key<Id>>,
     pub(crate) generation: Generation,
 }
@@ -468,6 +481,7 @@ impl<Id> Default for Popup<Id> {
             card_drawn: false,
             held: false,
             close_asked: false,
+            under: None,
             focus_order: Vec::new(),
             generation: Default::default(),
         }
@@ -486,6 +500,17 @@ impl<Id: WidgetId> Popup<Id> {
         self.generation.advance();
         while !self.parents.is_empty() {
             self.back();
+        }
+        if let Some(card_owner) = self.owner.filter(|_| self.is_card() && self.held) {
+            self.under = Some(Under {
+                owner: card_owner,
+                anchor: self.anchor,
+                min_width: self.min_width,
+                return_focus: self.return_focus.take(),
+                focus_order: mem::take(&mut self.focus_order),
+                close_asked: self.close_asked,
+                drawn: self.card_drawn,
+            });
         }
         self.nested = false;
         self.style = None;
@@ -556,14 +581,94 @@ impl<Id: WidgetId> Popup<Id> {
 
     pub(crate) fn begin_frame(&mut self) {
         self.card_drawn = false;
+        if let Some(under) = &mut self.under {
+            under.drawn = false;
+        }
     }
 
+    /// Opens card `owner`, replacing any popup, a held card and the one under a list too.
+    pub(crate) fn open_card(&mut self, owner: Key<Id>, rect: Rect, return_focus: Option<Key<Id>>) {
+        self.held = false;
+        self.under = None;
+        self.open(owner, rect, rect.width, iter::empty(), return_focus);
+        self.card = true;
+    }
+
+    /// A held card no press or window change closes by itself.
+    pub(crate) fn is_held_card(&self) -> bool {
+        self.is_card() && self.held
+    }
+
+    /// Whether `key` is the backdrop of the open card.
+    pub(crate) fn is_backdrop(&self, key: Option<Key<Id>>) -> bool {
+        self.owner
+            .zip(key)
+            .is_some_and(|(owner, key)| owner.id == key.id && key.part == BACKDROP_PART)
+    }
+
+    /// Whether card `owner` is open, or held under a list or menu.
+    pub(crate) fn has_card(&self, owner: Key<Id>) -> bool {
+        (self.is_open_for(owner) && self.card)
+            || self.under.as_ref().is_some_and(|u| u.owner == owner)
+    }
+
+    /// Closes the top popup; a held card under it comes back. Returns the focus to restore.
     pub(crate) fn close(&mut self) -> Option<Key<Id>> {
         while !self.parents.is_empty() {
             self.back();
         }
-        self.owner = None;
-        self.return_focus.take()
+        let focus = self.return_focus.take();
+        let Some(under) = self.under.take() else {
+            self.owner = None;
+            return focus;
+        };
+        self.generation.advance();
+        self.owner = Some(under.owner);
+        self.card = true;
+        self.held = true;
+        self.card_drawn = under.drawn;
+        self.close_asked = under.close_asked;
+        self.focus_order = under.focus_order;
+        self.return_focus = under.return_focus;
+        self.anchor = under.anchor;
+        self.min_width = under.min_width;
+        self.len = 0;
+        self.highlight = None;
+        self.scroll = 0.0;
+        self.style = None;
+        self.reveal = false;
+        self.nested = false;
+        self.drag = None;
+        self.fling = None;
+        focus
+    }
+
+    /// Closes the popup and the held card under it. Returns the focus to restore.
+    pub(crate) fn close_all(&mut self) -> Option<Key<Id>> {
+        let covered = self.under.is_some();
+        let focus = self.close();
+        if covered { self.close() } else { focus }
+    }
+
+    /// Whether the card under a list or menu was drawn this frame.
+    pub(crate) fn card_under_drawn(&self) -> bool {
+        self.under.as_ref().is_none_or(|under| under.drawn)
+    }
+
+    /// The card's state while a list or menu is over it.
+    pub(crate) fn under_card(&mut self, owner: Key<Id>) -> Option<(&mut bool, &mut Vec<Key<Id>>)> {
+        let under = self.under.as_mut().filter(|under| under.owner == owner)?;
+        Some((&mut under.drawn, &mut under.focus_order))
+    }
+
+    /// Whether Escape or a press outside asked card `owner` to close, once.
+    pub(crate) fn take_close_asked(&mut self, owner: Key<Id>) -> bool {
+        if self.is_open_for(owner) {
+            return mem::take(&mut self.close_asked);
+        }
+        self.under
+            .as_mut()
+            .is_some_and(|under| under.owner == owner && mem::take(&mut under.close_asked))
     }
 
     pub(crate) fn take_pick(&mut self, owner: Key<Id>) -> Option<usize> {
@@ -752,6 +857,10 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         if !ui.state.popup.card_drawn {
             ui.close_popup();
         }
+        return Ok(());
+    }
+    if !ui.state.popup.card_under_drawn() {
+        ui.close_popup();
         return Ok(());
     }
     #[allow(clippy::cast_precision_loss)]
@@ -1196,14 +1305,9 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// Opens a card at logical canvas coordinates.
     pub fn open_popup_card(&mut self, id: Id, rect: Rect) {
         let focus = self.state.focus;
-        self.state.popup.open(
-            Key::new(id, MENU_PART),
-            rect,
-            rect.width,
-            iter::empty(),
-            focus,
-        );
-        self.state.popup.card = true;
+        self.state
+            .popup
+            .open_card(Key::new(id, MENU_PART), rect, focus);
         self.state.give_focus(None);
         self.mark_changed();
     }
@@ -1231,13 +1335,22 @@ impl<Id: WidgetId> Ui<'_, Id> {
         content: impl FnOnce(&mut Self, Rect) -> AureaResult<R>,
     ) -> AureaResult<Option<R>> {
         let owner = Key::new(id, MENU_PART);
-        if !self.state.popup.is_open_for(owner) || !self.state.popup.card {
+        if !self.state.popup.has_card(owner) {
             return Ok(None);
         }
-        self.state.popup.card_drawn = true;
+        let under = match self.state.popup.under_card(owner) {
+            Some((drawn, _)) => {
+                *drawn = true;
+                true
+            }
+            None => {
+                self.state.popup.card_drawn = true;
+                false
+            }
+        };
         #[allow(clippy::cast_precision_loss)]
         let canvas = Rect::new(0.0, 0.0, self.ctx.width() as f32, self.ctx.height() as f32);
-        if self.state.popup.held {
+        if under || self.state.popup.held {
             self.interact_without_focus(id, BACKDROP_PART, canvas, Sense::Hover, true);
         } else {
             self.interact(id, BACKDROP_PART, canvas, Sense::Hover, true);
@@ -1265,11 +1378,12 @@ impl<Id: WidgetId> Ui<'_, Id> {
         // Clipped to the card, not its content, so a button at the edge keeps its focus ring.
         let value = self.clipped(rect, |ui| content(ui, rect.inset(ui.theme.padding)));
         let state = &mut *self.state;
-        state.popup.focus_order.clear();
-        state
-            .popup
-            .focus_order
-            .extend_from_slice(&state.order[start..]);
+        let order = match state.popup.under_card(owner) {
+            Some((_, order)) => order,
+            None => &mut state.popup.focus_order,
+        };
+        order.clear();
+        order.extend_from_slice(&state.order[start..]);
         if state.popup.is_card()
             && state.popup.is_open_for(owner)
             && !state.popup.owns_focus(state.focus)
@@ -1285,6 +1399,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
     /// Leaves closing the open card to the app: Escape and a press outside only ask, read with
     /// [`Self::popup_card_close_asked`], and [`Self::close_popup`] closes it. Tab still stays in it.
+    /// A list or menu opened from the card opens over it and gives it back when it closes, and
+    /// losing the window's focus closes only that.
     pub fn hold_popup_card(&mut self) {
         if self.state.popup.is_card() {
             self.state.popup.held = true;
@@ -1293,8 +1409,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// Whether Escape or a press outside asked held card `id` to close, once.
     pub fn popup_card_close_asked(&mut self, id: Id) -> bool {
-        self.state.popup.is_open_for(Key::new(id, MENU_PART))
-            && mem::take(&mut self.state.popup.close_asked)
+        self.state.popup.take_close_asked(Key::new(id, MENU_PART))
     }
 
     /// How every menu and dropdown list behaves from now on.
@@ -1353,15 +1468,16 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.popup.take_tag(Key::new(id, MENU_PART))
     }
 
-    /// Whether `id`'s context menu is open.
+    /// Whether `id`'s context menu is open, or its held card with a list or menu over it.
     pub fn menu_open(&self, id: Id) -> bool {
-        self.state.popup.is_open_for(Key::new(id, MENU_PART))
+        let key = Key::new(id, MENU_PART);
+        self.state.popup.is_open_for(key) || self.state.popup.has_card(key)
     }
 
-    /// Closes whatever popup is open.
+    /// Closes whatever popup is open, and a held card under a list or menu with it.
     pub fn close_popup(&mut self) {
         if self.state.popup.is_open() {
-            let focus = self.state.popup.close();
+            let focus = self.state.popup.close_all();
             self.state.give_focus(focus);
             self.mark_changed();
         }
@@ -1377,7 +1493,7 @@ mod tests {
     use crate::render::{CpuRasterizer, Icon};
     use crate::ui::rig::{Rig, key_down, left_button};
     use crate::ui::{Button, TextField};
-    use crate::window::{Modifiers, WindowEvent};
+    use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
     fn menu_frame(rig: &mut Rig) {
         rig.frame(|ui| {
@@ -1965,6 +2081,85 @@ mod tests {
         assert_eq!(card.background_clicks, 0);
         assert_eq!(card.rig.state.focus, Some(Key::new(3, 0)));
         assert!(card.rig.frame(|ui| ui.popup_card_close_asked(9)));
+    }
+
+    fn right_click(card: &mut Card, x: f64, y: f64) {
+        card.rig.state.handle_input(&WindowEvent::MouseButton {
+            button: MouseButton::Right,
+            pressed: true,
+            modifiers: Modifiers::default(),
+            x,
+            y,
+            click_count: 1,
+            pointer: PointerKind::Mouse,
+            time: Default::default(),
+        });
+        card.frame(false, true);
+    }
+
+    fn held_card_with_menu() -> Card {
+        let mut card = Card::new();
+        card.rig.state.popup.held = true;
+        card.rig.frame(|ui| {
+            ui.popup_card(9, |ui, _| {
+                ui.open_menu(7, Point::new(100.0, 100.0), [MenuItem::new("Copy")]);
+                Ok(())
+            })
+            .expect("card");
+        });
+        card.frame(false, true);
+        card
+    }
+
+    #[test]
+    fn a_right_click_leaves_a_held_card_open_and_outside_only_asks() {
+        let mut card = Card::new();
+        card.rig.state.popup.held = true;
+        right_click(&mut card, 180.0, 170.0);
+        assert!(card.rig.state.popup_open());
+        assert!(!card.rig.state.popup.close_asked);
+        right_click(&mut card, 290.0, 200.0);
+        assert!(card.rig.state.popup_open());
+        assert!(card.rig.state.popup.close_asked);
+    }
+
+    #[test]
+    fn a_menu_over_a_held_card_gives_it_back_when_it_closes() {
+        let mut card = held_card_with_menu();
+        let key = |id| Key::new(id, MENU_PART);
+        assert!(card.rig.state.popup.is_open_for(key(7)));
+        assert!(card.rig.state.popup.has_card(key(9)));
+        card.key(KeyCode::Escape, false);
+        assert!(card.rig.state.popup.is_held_card());
+        card.key(KeyCode::Tab, false);
+        assert_eq!(card.rig.state.focus, Some(Key::new(3, 0)));
+    }
+
+    #[test]
+    fn losing_focus_closes_the_menu_over_a_held_card_but_not_the_card() {
+        let mut card = held_card_with_menu();
+        card.rig.state.handle_input(&WindowEvent::Unfocused);
+        card.frame(false, true);
+        assert!(card.rig.state.popup.is_held_card());
+        card.rig.state.handle_input(&WindowEvent::Unfocused);
+        assert!(card.rig.state.popup.is_held_card(), "nothing over it");
+    }
+
+    #[test]
+    fn close_popup_closes_the_menu_and_the_held_card_under_it() {
+        let mut card = held_card_with_menu();
+        card.rig.frame(|ui| ui.close_popup());
+        assert!(!card.rig.state.popup_open());
+    }
+
+    #[test]
+    fn a_card_that_is_not_held_closes_when_a_menu_opens_over_it() {
+        let mut card = Card::new();
+        card.rig.frame(|ui| {
+            ui.open_menu(7, Point::new(100.0, 100.0), [MenuItem::new("Copy")]);
+        });
+        card.key(KeyCode::Escape, false);
+        assert!(!card.rig.state.popup_open());
     }
 
     #[test]

@@ -821,7 +821,7 @@ impl<Id: WidgetId> UiState<Id> {
                 self.window_focused = false;
                 self.modifiers = Modifiers::default();
                 self.active = None;
-                if self.popup.is_open() {
+                if self.popup.is_open() && !self.popup.is_held_card() {
                     self.focus = self.popup.close();
                 }
                 // compositions stay: the next frame types them in, as when focus moves between
@@ -1265,7 +1265,12 @@ impl<Id: WidgetId> UiState<Id> {
     fn resolve_pointer(&mut self, event: Pointer) {
         match event {
             Pointer::Secondary(at) => {
-                if self.popup.is_open() {
+                if self.popup.is_held_card() {
+                    if self.popup.is_backdrop(self.hit_at(at).map(|hit| hit.key)) {
+                        self.popup.close_asked = true;
+                        self.changed = true;
+                    }
+                } else if self.popup.is_open() {
                     self.popup.close();
                 }
                 self.secondary = self
