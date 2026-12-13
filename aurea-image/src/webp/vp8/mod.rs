@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use self::bool::BoolDecoder;
 use self::modes::{B_PRED, MbInfo};
 use self::tokens::Coeffs;
-use crate::{Error, Limits};
+use crate::{Error, Limits, filled};
 
 /// Decodes a VP8 key frame into straight RGBA8 in `pixels`, returning its size.
 pub(crate) fn decode(
@@ -32,8 +32,8 @@ pub(crate) fn decode(
     let mb_cols = header.width.div_ceil(16);
     let mb_rows = header.height.div_ceil(16);
     let factors = tokens::factors(&header.quant, &header.segmentation);
-    let mut planes = recon::Planes::new(mb_cols, mb_rows);
-    let mut mbs = vec![MbInfo::default(); mb_cols * mb_rows];
+    let mut planes = recon::Planes::new(mb_cols, mb_rows)?;
+    let mut mbs = filled(mb_cols * mb_rows, MbInfo::default())?;
     let mut above_context = vec![[0u8; 9]; mb_cols];
     // One decoder per token partition, carried across the rows that share it.
     let mut token_readers: Vec<BoolDecoder<'_>> = header
@@ -92,6 +92,6 @@ pub(crate) fn decode(
         &header.filter,
         &header.segmentation,
     );
-    yuv::to_rgba(&planes, header.width, header.height, pixels);
+    yuv::to_rgba(&planes, header.width, header.height, pixels)?;
     Ok((header.width.low_u32(), header.height.low_u32()))
 }

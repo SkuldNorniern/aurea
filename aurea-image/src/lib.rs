@@ -81,6 +81,14 @@ impl Limits {
     }
 }
 
+/// A vector of `n` copies of `fill`, or `TooLarge` when the memory is not there.
+pub(crate) fn filled<T: Clone>(n: usize, fill: T) -> Result<Vec<T>, Error> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(n).map_err(|_| Error::TooLarge)?;
+    out.resize(n, fill);
+    Ok(out)
+}
+
 /// Why an image was not decoded.
 ///
 /// ```

@@ -2,6 +2,7 @@
 //! the same integer steps as libwebp) and its fixed-point colour conversion.
 
 use super::recon::Planes;
+use crate::Error;
 use crate::webp::wrap::Low;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -72,9 +73,15 @@ fn upsample_row(a: &[u8], b: &[u8], w: usize, top: bool, out: &mut [u8]) {
 }
 
 /// The `width` by `height` picture at the top left of the planes, as RGBA8 with opaque alpha.
-pub(crate) fn to_rgba(planes: &Planes, width: usize, height: usize, out: &mut Vec<u8>) {
+pub(crate) fn to_rgba(
+    planes: &Planes,
+    width: usize,
+    height: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), Error> {
     out.clear();
-    out.reserve(width * height * 4);
+    out.try_reserve_exact(width * height * 4)
+        .map_err(|_| Error::TooLarge)?;
     let uvs = planes.uv_stride;
     let chroma_rows = height.div_ceil(2);
     let mut u_row = vec![0u8; width];
@@ -112,4 +119,5 @@ pub(crate) fn to_rgba(planes: &Planes, width: usize, height: usize, out: &mut Ve
             out.extend_from_slice(&[r, g, b, 255]);
         }
     }
+    Ok(())
 }

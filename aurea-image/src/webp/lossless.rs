@@ -2,12 +2,11 @@
 //! (prefix codes, a colour cache, backward references) that the transforms undo, in reverse order.
 
 use crate::webp::wrap::Low;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::bits::BitReader;
 use super::huffman::{Code, read_code};
-use crate::Error;
+use crate::{Error, filled};
 
 /// A prefix code for each of the five symbol streams of one entropy group.
 struct Group {
@@ -58,7 +57,9 @@ pub(crate) fn decode(
     }
     let argb = decode_argb(&mut reader, width as usize, height as usize)?;
     pixels.clear();
-    pixels.reserve(argb.len() * 4);
+    pixels
+        .try_reserve_exact(argb.len() * 4)
+        .map_err(|_| Error::TooLarge)?;
     for px in &argb {
         pixels.extend_from_slice(&[
             (px >> 16).low_u8(),
@@ -75,7 +76,12 @@ pub(crate) fn decode(
 pub(crate) fn decode_green(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, Error> {
     let mut reader = BitReader::new(data);
     let argb = decode_argb(&mut reader, width, height)?;
-    Ok(argb.iter().map(|px| (px >> 8).low_u8()).collect())
+    let mut green = Vec::new();
+    green
+        .try_reserve_exact(argb.len())
+        .map_err(|_| Error::TooLarge)?;
+    green.extend(argb.iter().map(|px| (px >> 8).low_u8()));
+    Ok(green)
 }
 
 /// The ARGB pixels of an image of `width` by `height` after the transforms its stream names.
@@ -163,7 +169,7 @@ fn decode_argb(reader: &mut BitReader<'_>, width: usize, height: usize) -> Resul
                 width_bits,
                 coded_width,
                 width,
-            } => expand_indices(&argb, *coded_width, *width, height, *width_bits, palette),
+            } => expand_indices(&argb, *coded_width, *width, height, *width_bits, palette)?,
         };
     }
 
@@ -216,7 +222,10 @@ fn decode_entropy(
         None => 1,
     };
 
-    let mut codes = Vec::with_capacity(groups);
+    let mut codes = Vec::new();
+    codes
+        .try_reserve_exact(groups)
+        .map_err(|_| Error::TooLarge)?;
     for _ in 0..groups {
         codes.push(Group {
             green: read_code(reader, 256 + 24 + cache_size)?,
@@ -227,9 +236,9 @@ fn decode_entropy(
         });
     }
 
-    let total = width * height;
-    let mut out = vec![0u32; total];
-    let mut cache = vec![0u32; cache_size];
+    let total = width.checked_mul(height).ok_or(Error::TooLarge)?;
+    let mut out = filled(total, 0u32)?;
+    let mut cache = filled(cache_size, 0u32)?;
     let mut i = 0;
     while i < total {
         let x = i % width;
@@ -456,11 +465,11 @@ fn expand_indices(
     height: usize,
     width_bits: u32,
     palette: &[u32],
-) -> Vec<u32> {
+) -> Result<Vec<u32>, Error> {
     let per_pixel_bits = 8 >> width_bits;
     let mask = (1u32 << per_pixel_bits) - 1;
     let within = (1usize << width_bits) - 1;
-    let mut out = vec![0u32; width * height];
+    let mut out = filled(width * height, 0u32)?;
     for y in 0..height {
         for x in 0..width {
             let index_word = packed[y * coded_width + (x >> width_bits)];
@@ -469,5 +478,5 @@ fn expand_indices(
             out[y * width + x] = palette.get(index as usize).copied().unwrap_or(0);
         }
     }
-    out
+    Ok(out)
 }

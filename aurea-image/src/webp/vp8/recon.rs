@@ -2,13 +2,13 @@
 //! planes, with the out-of-frame edge rules of the reference decoder.
 
 use crate::webp::wrap::Low;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::modes::{B_PRED, DC_PRED, MbInfo};
 use super::predict;
 use super::tokens::{Coeffs, Y2_BLOCK};
 use super::transform;
+use crate::{Error, filled};
 
 /// The reconstructed frame before loop filtering, at macroblock-aligned size.
 pub(crate) struct Planes {
@@ -20,16 +20,16 @@ pub(crate) struct Planes {
 }
 
 impl Planes {
-    pub(crate) fn new(mb_cols: usize, mb_rows: usize) -> Self {
+    pub(crate) fn new(mb_cols: usize, mb_rows: usize) -> Result<Self, Error> {
         let y_stride = mb_cols * 16;
         let uv_stride = mb_cols * 8;
-        Self {
-            y: vec![0; y_stride * mb_rows * 16],
-            u: vec![0; uv_stride * mb_rows * 8],
-            v: vec![0; uv_stride * mb_rows * 8],
+        Ok(Self {
+            y: filled(y_stride * mb_rows * 16, 0)?,
+            u: filled(uv_stride * mb_rows * 8, 0)?,
+            v: filled(uv_stride * mb_rows * 8, 0)?,
             y_stride,
             uv_stride,
-        }
+        })
     }
 }
 

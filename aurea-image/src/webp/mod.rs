@@ -152,6 +152,8 @@ pub(crate) fn decode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::ptr::null_mut;
+    use std::alloc::{GlobalAlloc, Layout, System};
 
     const LOSSLESS: &[u8] = include_bytes!("../../tests/corpus/webp_lossless.webp");
     const LOSSY: &[u8] = include_bytes!("../../tests/corpus/webp_lossy.webp");
@@ -200,6 +202,63 @@ mod tests {
         assert_eq!(COEFF_TREE[0], -11);
         assert_eq!(ZIGZAG[15], 15);
         assert_eq!(PCAT6.len(), 11);
+    }
+
+    /// Refuses blocks of 512 MiB and up, as an allocator out of memory would.
+    struct Stingy;
+
+    // SAFETY: forwards every call to `System` unchanged, or returns null.
+    unsafe impl GlobalAlloc for Stingy {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if layout.size() >= 512 << 20 {
+                return null_mut();
+            }
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            if layout.size() >= 512 << 20 {
+                return null_mut();
+            }
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new: usize) -> *mut u8 {
+            if new >= 512 << 20 {
+                return null_mut();
+            }
+            unsafe { System.realloc(ptr, layout, new) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: Stingy = Stingy;
+
+    /// A VP8L file of one transparent colour: no transforms, five one-symbol codes.
+    fn one_colour(width: u64, height: u64) -> Vec<u8> {
+        let mut bits = (width - 1) | (height - 1) << 14;
+        for i in 0..5 {
+            bits |= 1 << (35 + 4 * i);
+        }
+        let mut file = b"RIFF\x14\0\0\0WEBPVP8L\x08\0\0\0\x2f".to_vec();
+        file.extend_from_slice(&bits.to_le_bytes()[..7]);
+        file
+    }
+
+    #[test]
+    fn small_one_colour_file_decodes() {
+        let mut pixels = Vec::new();
+        let size = decode(&one_colour(100, 100), &Limits::default(), &mut pixels);
+        assert_eq!(size, Ok((100, 100)));
+        assert_eq!(pixels.len(), 100 * 100 * 4);
+    }
+
+    #[test]
+    fn failed_allocation_is_too_large() {
+        let mut pixels = Vec::new();
+        let result = decode(&one_colour(16384, 16384), &Limits::default(), &mut pixels);
+        assert_eq!(result, Err(Error::TooLarge));
     }
 
     #[test]

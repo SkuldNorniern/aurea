@@ -4,6 +4,7 @@
 use super::lossless;
 use crate::Error;
 use crate::webp::wrap::Low;
+use alloc::vec::Vec;
 
 /// Reads the ALPH payload and writes its alpha values into the fourth byte of each RGBA pixel of
 /// `pixels`, a `width` by `height` picture.
@@ -25,7 +26,12 @@ pub(crate) fn apply(
         if data.len() < width * height {
             return Err(Error::Damaged);
         }
-        data[..width * height].to_vec()
+        let mut plane = Vec::new();
+        plane
+            .try_reserve_exact(width * height)
+            .map_err(|_| Error::TooLarge)?;
+        plane.extend_from_slice(&data[..width * height]);
+        plane
     } else {
         lossless::decode_green(data, width, height)?
     };
