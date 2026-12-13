@@ -12,20 +12,35 @@ static gboolean gtk_initialized = FALSE;
 static void ng_linux_watch_theme(void);
 
 /* SIGTERM and SIGHUP, which systemd also sends at log-out and shutdown, reach the quit hook on the
-   UI thread as a session end. With no hook each window is asked, as its close button asks. */
+   UI thread as a session end. With no hook each window is asked, as its close button asks, hidden
+   ones too: a close guard holds its window, and hide-on-close does not hold a session end. */
 static gboolean ng_linux_quit_signal(gpointer data) {
     (void)data;
     if (ng_invoke_quit_request(4) != -1) return G_SOURCE_CONTINUE;
+    /* the list holds no references and a close may drop any window */
     GList* windows = gtk_window_list_toplevels();
+    g_list_foreach(windows, (GFunc)g_object_ref, NULL);
     for (GList* at = windows; at; at = at->next) {
         GtkWindow* window = GTK_WINDOW(at->data);
-        if (gtk_window_get_window_type(window) == GTK_WINDOW_TOPLEVEL &&
-            gtk_widget_get_visible(GTK_WIDGET(window))) {
-            gtk_window_close(window);
-        }
+        if (gtk_window_get_window_type(window) != GTK_WINDOW_TOPLEVEL) continue;
+        NgLinuxWindow* state = ng_linux_window_find(GTK_WIDGET(window));
+        if (state) state->hide_on_close = FALSE;
+        gtk_window_close(window);
     }
-    g_list_free(windows);
+    g_list_free_full(windows, g_object_unref);
     return G_SOURCE_CONTINUE;
+}
+
+/* Once per process: GTK is set up again for each first window, the handlers must not add up.
+   A SIGHUP ignored at start, as nohup leaves it, stays ignored. */
+static void ng_linux_watch_signals(void) {
+    static gboolean watched = FALSE;
+    if (watched) return;
+    watched = TRUE;
+    g_unix_signal_add(SIGTERM, ng_linux_quit_signal, NULL);
+    struct sigaction inherited;
+    if (sigaction(SIGHUP, NULL, &inherited) == 0 && inherited.sa_handler == SIG_IGN) return;
+    g_unix_signal_add(SIGHUP, ng_linux_quit_signal, NULL);
 }
 
 /* GMemoryMonitor is GLib 2.64, above the 2.56 floor, so it is looked up at run time. */
@@ -76,8 +91,7 @@ int ng_linux_init(void) {
         gtk_init(&argc, &argv);
         gtk_initialized = TRUE;
         ng_linux_watch_theme();
-        g_unix_signal_add(SIGTERM, ng_linux_quit_signal, NULL);
-        g_unix_signal_add(SIGHUP, ng_linux_quit_signal, NULL);
+        ng_linux_watch_signals();
         ng_linux_watch_memory();
     }
     return NG_SUCCESS;
