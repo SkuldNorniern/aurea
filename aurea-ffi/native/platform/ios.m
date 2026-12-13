@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #import "ios/window.h"
 #import "ios/elements.h"
+#import "ios/host.h"
+#import "ios/text.h"
 #import "../common/errors.h"
 #import "../common/clipboard.h"
 #import <UIKit/UIKit.h>
@@ -315,6 +317,55 @@ int ng_platform_window_set_min_size(NGHandle window, int width, int height) {
     (void)width;
     (void)height;
     return NG_ERROR_UNSUPPORTED;
+}
+
+/* iOS has no frame to place, no taskbar and no beep; platform_dispatch.c is not built here, so
+   these answer what it answers for a system without the call. */
+
+void ng_platform_beep(void) {}
+
+NGHandle ng_platform_create_sheet(NGHandle parent, const char* title, int width, int height) {
+    (void)parent;
+    (void)title;
+    (void)width;
+    (void)height;
+    return NULL;
+}
+
+int ng_platform_window_get_placement(NGHandle window, int* rect) {
+    (void)window;
+    (void)rect;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_window_set_placement(NGHandle window, const int* rect, int maximized) {
+    (void)window;
+    (void)rect;
+    (void)maximized;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_window_request_attention(NGHandle window, int critical) {
+    (void)window;
+    (void)critical;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_window_refresh_rate(NGHandle window) {
+    (void)window;
+    return (int)lroundf(ng_ios_refresh_rate() * 1000.0f);
+}
+
+int ng_platform_window_end_ime_composition(NGHandle window) {
+    (void)window;
+    ng_ios_text_drop();
+    return NG_SUCCESS;
+}
+
+int ng_platform_window_await_configure(NGHandle window, unsigned int timeout_ms) {
+    (void)window;
+    (void)timeout_ms;
+    return 1;
 }
 
 void ng_platform_window_set_size(NGHandle window, int width, int height) {

@@ -52,6 +52,7 @@
 /* a password: the keyboard composes and predicts nothing */
 @property (assign) BOOL secure;
 - (void)commitComposing;
+- (void)dropComposing;
 @end
 
 @implementation AureaKeyInput
@@ -154,6 +155,14 @@ static void ng_ios_type(NSString* text) {
     if (!_marked.length) return;
     [self.inputDelegate textWillChange:self];
     [self unmarkText];
+    [self.inputDelegate textDidChange:self];
+}
+
+/* the app took the text already: the composition goes without being typed */
+- (void)dropComposing {
+    if (!_marked.length) return;
+    [self.inputDelegate textWillChange:self];
+    [self endComposing];
     [self.inputDelegate textDidChange:self];
 }
 
@@ -318,6 +327,10 @@ void ng_ios_set_secure_text(int secure) {
 
 void ng_ios_text_commit(AureaHostView* host) {
     [host.keys commitComposing];
+}
+
+void ng_ios_text_drop(void) {
+    [g_ios_view.keys dropComposing];
 }
 
 void ng_ios_show_keyboard(int show) {

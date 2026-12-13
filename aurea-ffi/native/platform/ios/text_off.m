@@ -14,6 +14,8 @@ void ng_ios_text_commit(AureaHostView* host) {
     (void)host;
 }
 
+void ng_ios_text_drop(void) {}
+
 void ng_ios_show_keyboard(int show) {
     (void)show;
 }

@@ -9,5 +9,7 @@
 void ng_ios_text_attach(AureaHostView* host);
 /* A touch commits what is being composed. */
 void ng_ios_text_commit(AureaHostView* host);
+/* Drops what is being composed without typing it. */
+void ng_ios_text_drop(void);
 
 #endif
