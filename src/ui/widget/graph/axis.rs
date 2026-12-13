@@ -216,12 +216,22 @@ impl Cursor {
 /// `view` moved and cut to lie within `bounds`, its direction kept.
 fn kept_inside(view: Range, bounds: Range) -> Range {
     let (lo, hi) = (bounds.min.min(bounds.max), bounds.min.max(bounds.max));
-    let span = view.span().abs().min(hi - lo);
-    let start = view.min.min(view.max).clamp(lo, hi - span);
-    if view.min <= view.max {
-        Range::new(start, start + span)
+    let span = view.span().abs();
+    // ends on a bound take the bound itself; a sum lands a rounding off it, or past it
+    let (start, end) = if span >= (hi - lo) * (1.0 - 1e-12) {
+        (lo, hi)
     } else {
-        Range::new(start + span, start)
+        let start = view.min.min(view.max).max(lo);
+        if start + span >= hi {
+            ((hi - span).max(lo), hi)
+        } else {
+            (start, start + span)
+        }
+    };
+    if view.min <= view.max {
+        Range::new(start, end)
+    } else {
+        Range::new(end, start)
     }
 }
 
@@ -250,6 +260,23 @@ mod tests {
         let mut reversed = Axis::fixed(10.0, 0.0);
         let right = reversed.resolve(None, Some(Range::new(12.0, 8.0)), true);
         assert_eq!(right, Some(Range::new(10.0, 6.0)));
+    }
+
+    #[test]
+    fn a_view_kept_inside_ends_on_the_bounds_whatever_they_round_to() {
+        let ends = (-20..=20).map(|tenth| f64::from(tenth) / 10.0);
+        for lo in ends.clone() {
+            for hi in ends.clone().filter(|hi| *hi > lo) {
+                let bounds = Range::new(lo, hi);
+                // zoomed in at the middle, then out again by the same factor
+                let half = (hi - lo) / 2.0 / 1.25 * 1.25;
+                let mid = (lo + hi) / 2.0;
+                let out = kept_inside(Range::new(mid - half, mid + half), bounds);
+                assert_eq!(out, bounds, "{lo} to {hi}");
+                let pushed = kept_inside(Range::new(hi - 0.05, hi + 0.05), bounds);
+                assert_eq!(pushed.max, hi, "{lo} to {hi}");
+            }
+        }
     }
 
     #[test]
