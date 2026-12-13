@@ -10,9 +10,10 @@ use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::num::TryFromIntError;
 use std::path::{self, Path, PathBuf};
-use std::process::{self, Command};
+use std::process::{self, Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "android")]
 use crate::android;
@@ -104,8 +105,11 @@ pub fn reveal_path(path: &Path) -> AureaResult<()> {
             ])
             .arg(format!("['{uri}']"))
             .arg("")
-            .status()
-            .is_ok_and(|status| status.success());
+            .spawn()
+            .ok()
+            .and_then(settled)
+            // still busy past the wait: the file manager has it
+            .is_none_or(|status| status.is_ok_and(|status| status.success()));
         if shown {
             return Ok(());
         }
@@ -318,19 +322,41 @@ fn launch_path(path: &Path) -> PathBuf {
     }
 }
 
-/// Runs the opener in `command`. `open` and `xdg-open` exit once they have handed the file or
-/// address over, so their exit says whether that worked, and waiting reaps them. `explorer.exe`
-/// exits 1 either way, so it is only started.
+/// How long an opener has to fail before it is taken to have worked.
+const OPENER_ANSWER: Duration = Duration::from_millis(300);
+
+/// Runs the opener in `command`. `open` and `xdg-open` usually exit once they have handed the file
+/// or address over, but `xdg-open` on a desktop it does not know runs the browser itself, so a
+/// failure is only waited for briefly. `explorer.exe` exits 1 either way, so it is only started.
 fn spawn(command: &mut Command) -> AureaResult<()> {
     let failed = |e: io::Error| AureaError::PlatformError(e.raw_os_error().unwrap_or(-1));
+    let child = command.spawn().map_err(failed)?;
     if cfg!(windows) {
-        return command.spawn().map(drop).map_err(failed);
+        return Ok(());
     }
-    let status = command.status().map_err(failed)?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(AureaError::PlatformError(status.code().unwrap_or(-1)))
+    match settled(child) {
+        Some(Ok(status)) if !status.success() => {
+            Err(AureaError::PlatformError(status.code().unwrap_or(-1)))
+        }
+        Some(Err(e)) => Err(failed(e)),
+        _ => Ok(()),
+    }
+}
+
+/// How `child` exited, if it did within [`OPENER_ANSWER`]. Past that a thread waits it out, so
+/// it is reaped all the same.
+fn settled(mut child: Child) -> Option<io::Result<ExitStatus>> {
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(Ok(status)),
+            Err(e) => return Some(Err(e)),
+            Ok(None) if start.elapsed() >= OPENER_ANSWER => {
+                thread::spawn(move || child.wait());
+                return None;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(5)),
+        }
     }
 }
 
@@ -560,8 +586,15 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread;
-    use std::time::Duration;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opener_that_fails_is_reported_and_one_that_stays_is_not_waited_for() {
+        assert!(spawn(&mut Command::new("false")).is_err());
+        let start = Instant::now();
+        assert!(spawn(Command::new("sleep").arg("5")).is_ok());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
 
     #[cfg(all(unix, not(target_os = "android"), not(target_os = "ios")))]
     #[test]
