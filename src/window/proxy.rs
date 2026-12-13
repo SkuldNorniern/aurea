@@ -1,6 +1,7 @@
 //! Reaching the UI thread from somewhere else.
 
 use super::{Window, WindowId};
+use crate::dispatch::{put_front, run_each};
 use aurea_runtime::FrameScheduler;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -117,9 +118,27 @@ pub(super) fn drain_for(window: &Window) {
         }
     };
 
-    for call in calls {
-        call(window);
-    }
+    run_each(
+        calls,
+        |call| call(window),
+        |rest| {
+            let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+            put_front(pending.entry(window.proxy_id()).or_default(), rest);
+        },
+    );
+}
+
+/// Whether the window in [`Window::run`] has calls waiting.
+pub(crate) fn running_queued() -> bool {
+    let window = RUNNING.get();
+    // SAFETY: as in `drain_running`
+    unsafe { window.as_ref() }.is_some_and(|window| {
+        PENDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&window.proxy_id())
+            .is_some_and(|queue| !queue.is_empty())
+    })
 }
 
 pub(super) fn clear_for(id: WindowId) {

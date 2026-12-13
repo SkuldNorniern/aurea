@@ -7,6 +7,7 @@ use std::sync::PoisonError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
+use std::vec::IntoIter;
 
 use aurea_runtime::FrameScheduler;
 
@@ -155,18 +156,70 @@ fn wake_host() {
 
 pub(crate) fn drain() {
     let calls = take(&mut *QUEUE.lock().unwrap_or_else(PoisonError::into_inner));
-    for call in calls {
-        call();
-    }
+    run_each(
+        calls,
+        |call| call(),
+        |rest| {
+            put_front(
+                &mut QUEUE.lock().unwrap_or_else(PoisonError::into_inner),
+                rest,
+            )
+        },
+    );
     let later = LATER.with(|later| take(&mut *later.borrow_mut()));
-    for call in later {
-        call();
+    run_each(
+        later,
+        |call| call(),
+        |rest| LATER.with(|later| put_front(&mut later.borrow_mut(), rest)),
+    );
+}
+
+/// Whether calls wait for the next drain.
+pub(crate) fn queued() -> bool {
+    !QUEUE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty()
+        || LATER.with(|later| !later.borrow().is_empty())
+}
+
+/// Runs `calls` in order. When one panics, the ones after it go to `put_back` and a frame is
+/// asked for, so only the one that panicked is lost; the panic goes on.
+pub(crate) fn run_each<C>(calls: Vec<C>, mut run: impl FnMut(C), put_back: impl FnOnce(Vec<C>)) {
+    struct Rest<C, P: FnOnce(Vec<C>)> {
+        calls: IntoIter<C>,
+        put_back: Option<P>,
     }
+    impl<C, P: FnOnce(Vec<C>)> Drop for Rest<C, P> {
+        fn drop(&mut self) {
+            if self.calls.len() == 0 {
+                return;
+            }
+            if let Some(put_back) = self.put_back.take() {
+                put_back(self.calls.by_ref().collect());
+                wake_host();
+            }
+        }
+    }
+    let mut rest = Rest {
+        calls: calls.into_iter(),
+        put_back: Some(put_back),
+    };
+    for call in rest.calls.by_ref() {
+        run(call);
+    }
+}
+
+/// Puts `rest` ahead of what was queued since it was taken.
+pub(crate) fn put_front<C>(queue: &mut Vec<C>, mut rest: Vec<C>) {
+    rest.append(queue);
+    *queue = rest;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::panic::catch_unwind;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -203,6 +256,33 @@ mod tests {
         );
         drain();
         assert_eq!(runs.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_call_that_panics_loses_only_itself() {
+        let _serial = TEST_QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        for n in 0..3 {
+            let seen = seen.clone();
+            on_ui_thread(move || {
+                assert_ne!(n, 1, "the one that panics");
+                seen.lock().unwrap_or_else(PoisonError::into_inner).push(n);
+            });
+        }
+        let later = Arc::clone(&seen);
+        LATER.with(|queue| {
+            queue.borrow_mut().push(Box::new(move || {
+                later.lock().unwrap_or_else(PoisonError::into_inner).push(7)
+            }))
+        });
+        assert!(catch_unwind(drain).is_err());
+        assert!(queued());
+        drain();
+        assert_eq!(
+            *seen.lock().unwrap_or_else(PoisonError::into_inner),
+            [0, 2, 7]
+        );
+        assert!(!queued());
     }
 
     #[test]

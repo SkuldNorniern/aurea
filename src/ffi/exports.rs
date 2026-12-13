@@ -32,6 +32,10 @@ pub unsafe extern "C" fn ng_process_frames() {
         Write::flush(&mut stderr()).ok();
     }
 
+    // a call queued during the pass asked for a frame the pass then took; ask again
+    if dispatch::queued() || proxy::running_queued() {
+        FrameScheduler::wake();
+    }
     if !FrameScheduler::is_scheduled() {
         unsafe { ng_platform_frame_idle() };
     }
