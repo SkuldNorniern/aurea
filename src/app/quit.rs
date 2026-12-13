@@ -109,6 +109,10 @@ pub fn answer_quit(quit: bool) {
 /// On quit the windows are closed before it returns.
 #[unsafe(no_mangle)]
 pub extern "C" fn ng_invoke_quit_request(reason: c_int) -> c_int {
+    // a question is open: further requests wait with it, the hook is not asked again
+    if WAITING.get() {
+        return 2;
+    }
     let reason = QuitReason::from_raw(reason);
     // taken out while it runs, so a hook that quits again is not asked inside itself
     let Some(mut hook) = HOOK.with_borrow_mut(|kept| kept.0.take()) else {
@@ -193,6 +197,11 @@ mod tests {
         on_quit_request(|_| CloseAnswer::Wait);
         assert_eq!(ng_invoke_quit_request(3), 2);
         assert!(WAITING.get());
+        assert_eq!(
+            ng_invoke_quit_request(4),
+            2,
+            "still waiting: not asked again"
+        );
         answer_quit(false);
         assert!(!WAITING.get());
         HOOK.with_borrow_mut(|kept| kept.0 = None);
