@@ -29,6 +29,7 @@ thread_local! {
     static WINDOW_UPDATE_CALLBACKS: RefCell<HashMap<usize, Vec<WindowUpdateCallback>>> =
         RefCell::new(HashMap::new());
     static READER_PUMPS: Cell<u32> = const { Cell::new(0) };
+    static NATIVE_LOOPS: Cell<u32> = const { Cell::new(0) };
     /// Events a frame dispatched during a reader's pump, waiting for that window's next read.
     static UNREAD: RefCell<HashMap<usize, Vec<WindowEvent>>> = RefCell::new(HashMap::new());
 }
@@ -41,6 +42,26 @@ pub(crate) fn pump_for_reader(pump: impl FnOnce()) {
     READER_PUMPS.with(|pumps| pumps.set(pumps.get() + 1));
     pump();
     READER_PUMPS.with(|pumps| pumps.set(pumps.get() - 1));
+}
+
+/// Runs the platform's own loop, which reads no events back: its frames drop them once heard,
+/// unless a reader's pump runs inside. Frames anywhere else keep them for the next read.
+pub(crate) fn run_without_reader<R>(run: impl FnOnce() -> R) -> R {
+    struct Loop;
+    impl Drop for Loop {
+        fn drop(&mut self) {
+            NATIVE_LOOPS.with(|loops| loops.set(loops.get() - 1));
+        }
+    }
+    NATIVE_LOOPS.with(|loops| loops.set(loops.get() + 1));
+    let _loop = Loop;
+    run()
+}
+
+/// Whether a frame's events wait for a read: not inside the native loop, but a reader's pump
+/// within it still counts.
+fn keeps_unread() -> bool {
+    READER_PUMPS.with(Cell::get) > 0 || NATIVE_LOOPS.with(Cell::get) == 0
 }
 
 /// Takes what frames dispatched for the window since its last read.
@@ -208,7 +229,7 @@ pub fn process_all_window_events() {
 fn dispatch_queue(handle: *mut c_void, queue: &Arc<EventQueue>) {
     let events = queue.pop_all();
     dispatch_window_events(handle, &events);
-    if events.is_empty() || READER_PUMPS.with(Cell::get) == 0 {
+    if events.is_empty() || !keeps_unread() {
         return;
     }
     // a listener may have dropped the window, and its handle may go to the next one
@@ -310,12 +331,33 @@ mod tests {
         assert!(take_unread(window).is_empty());
 
         queue.push(WindowEvent::Focused);
-        dispatch_queue(window, &queue);
+        run_without_reader(|| dispatch_queue(window, &queue));
         assert!(
             take_unread(window).is_empty(),
             "a native run loop reads nothing"
         );
+
+        queue.push(WindowEvent::Focused);
+        run_without_reader(|| pump_for_reader(|| dispatch_queue(window, &queue)));
+        assert!(
+            matches!(take_unread(window)[..], [WindowEvent::Focused]),
+            "a reader's pump inside the native loop still reads"
+        );
         unregister_event_callbacks(window);
+        unregister_event_queue(window);
+    }
+
+    #[test]
+    fn a_frame_outside_any_loop_keeps_the_events_for_the_next_read() {
+        let window = 0xd15f as *mut c_void;
+        let queue = Arc::new(EventQueue::new());
+        register_event_queue(window, &queue);
+        queue.push(WindowEvent::CloseRequested);
+        dispatch_queue(window, &queue);
+        assert!(matches!(
+            take_unread(window)[..],
+            [WindowEvent::CloseRequested]
+        ));
         unregister_event_queue(window);
     }
 

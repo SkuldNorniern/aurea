@@ -7,7 +7,7 @@ use crate::lifecycle::{LifecycleEvent, subscribe_lifecycle_callback};
 use crate::platform::ui_thread;
 use crate::registry::window::{
     dispatch_window_events, pump_for_reader, register_event_callback, register_update_callback,
-    take_unread,
+    run_without_reader, take_unread,
 };
 use crate::{AureaError, AureaResult};
 use std::sync::PoisonError;
@@ -36,7 +36,7 @@ impl Window {
     pub fn run(&self) -> AureaResult<()> {
         ui_thread::check("Window::run");
         let _running = proxy::Running::new(self);
-        let result = unsafe { ng_platform_run() };
+        let result = run_without_reader(|| unsafe { ng_platform_run() });
         if result != 0 {
             return Err(AureaError::EventLoopError);
         }
