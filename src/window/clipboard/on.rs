@@ -429,12 +429,9 @@ mod tests {
         }
     }
 
+    /// What the clipboard holds now, put back when dropped.
     #[cfg(any(windows, target_os = "linux"))]
-    #[test]
-    #[ignore = "uses a native desktop clipboard; run serially with --ignored"]
-    fn native_clipboard_round_trips_images_formats_and_empty_payloads() {
-        use crate::Window;
-        let _window = Window::new("Clipboard test", 32, 32).expect("window");
+    fn saved() -> Restore {
         let mut saved = Vec::new();
         for format in retry(|| clipboard_formats(usize::MAX)).expect("formats") {
             if matches!(
@@ -449,7 +446,16 @@ mod tests {
                 Err(error) => panic!("save clipboard {format}: {error:?}"),
             }
         }
-        let _restore = Restore(saved);
+        Restore(saved)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    #[ignore = "uses a native desktop clipboard; run serially with --ignored"]
+    fn native_clipboard_round_trips_images_formats_and_empty_payloads() {
+        use crate::Window;
+        let _window = Window::new("Clipboard test", 32, 32).expect("window");
+        let _restore = saved();
         exercise_native_round_trip();
         exercise_text();
         #[cfg(windows)]
@@ -592,7 +598,9 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    #[ignore = "writes the system clipboard; run serially with --ignored"]
     fn a_read_waits_out_a_brief_hold_and_reports_a_longer_one_busy() {
+        let _restore = saved();
         let text = CString::new("held").expect("no nul");
         retry(
             || match unsafe { ng_platform_set_clipboard_text(text.as_ptr()) } {
