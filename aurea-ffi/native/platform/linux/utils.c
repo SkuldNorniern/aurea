@@ -45,13 +45,15 @@ static void ng_linux_memory_warning(GObject* monitor, int level, gpointer data) 
     if (level < MEMORY_LEVEL_LOW) return;
     if (last_memory_warning && now - last_memory_warning < 10 * G_USEC_PER_SEC) return;
     last_memory_warning = now;
+    /* the list holds no references and a callback may drop any window, so hold them all */
     GList* windows = gtk_window_list_toplevels();
+    g_list_foreach(windows, (GFunc)g_object_ref, NULL);
     for (GList* at = windows; at; at = at->next) {
         GtkWidget* window = GTK_WIDGET(at->data);
         NgLinuxWindow* state = ng_linux_window_find(window);
         if (state && state->lifecycle) ng_invoke_lifecycle_callback((void*)window, 8);
     }
-    g_list_free(windows);
+    g_list_free_full(windows, g_object_unref);
 }
 
 static void ng_linux_watch_memory(void) {
