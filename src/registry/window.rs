@@ -9,6 +9,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     os::raw::c_void,
+    ptr,
     rc::Rc,
     sync::{Arc, LazyLock, Mutex, Weak},
 };
@@ -204,10 +205,19 @@ pub fn process_all_window_events() {
     }
 }
 
-fn dispatch_queue(handle: *mut c_void, queue: &EventQueue) {
+fn dispatch_queue(handle: *mut c_void, queue: &Arc<EventQueue>) {
     let events = queue.pop_all();
     dispatch_window_events(handle, &events);
     if events.is_empty() || READER_PUMPS.with(Cell::get) == 0 {
+        return;
+    }
+    // a listener may have dropped the window, and its handle may go to the next one
+    let still = WINDOW_QUEUE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&handle_key(handle))
+        .is_some_and(|kept| ptr::eq(kept.as_ptr(), Arc::as_ptr(queue)));
+    if !still {
         return;
     }
     UNREAD.with(|unread| {
@@ -284,7 +294,8 @@ mod tests {
     #[test]
     fn a_frame_during_a_readers_pump_leaves_the_events_for_the_read() {
         let window = 0xd15c as *mut c_void;
-        let queue = EventQueue::new();
+        let queue = Arc::new(EventQueue::new());
+        register_event_queue(window, &queue);
         let heard = Rc::new(Cell::new(0));
         let counter = heard.clone();
         register_event_callback(
@@ -305,12 +316,29 @@ mod tests {
             "a native run loop reads nothing"
         );
         unregister_event_callbacks(window);
+        unregister_event_queue(window);
+    }
+
+    #[test]
+    fn a_window_dropped_by_its_listener_leaves_no_events_for_its_handle() {
+        let window = 0xd15e as *mut c_void;
+        let queue = Arc::new(EventQueue::new());
+        register_event_queue(window, &queue);
+        register_event_callback(
+            window,
+            Rc::new(move |_: &WindowEvent| unregister_event_queue(window)),
+        );
+        queue.push(WindowEvent::CloseRequested);
+        pump_for_reader(|| dispatch_queue(window, &queue));
+        assert!(take_unread(window).is_empty());
+        unregister_event_callbacks(window);
     }
 
     #[test]
     fn a_window_no_one_reads_keeps_only_its_newest_events() {
         let window = 0xd15d as *mut c_void;
-        let queue = EventQueue::new();
+        let queue = Arc::new(EventQueue::new());
+        register_event_queue(window, &queue);
         pump_for_reader(|| {
             for _ in 0..=MAX_UNREAD {
                 queue.push(WindowEvent::Focused);
@@ -321,6 +349,7 @@ mod tests {
         let unread = take_unread(window);
         assert_eq!(unread.len(), MAX_UNREAD);
         assert!(matches!(unread.last(), Some(WindowEvent::Unfocused)));
+        unregister_event_queue(window);
     }
 
     #[test]
