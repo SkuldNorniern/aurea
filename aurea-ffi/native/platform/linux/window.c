@@ -91,6 +91,9 @@ static void on_window_destroy(GtkWidget* widget, gpointer data) {
     (void)data;
     ng_linux_lifecycle(widget, 5);
     ng_linux_menu_window_destroyed(widget);
+    /* the box goes with the window; the window stays until Rust drops it */
+    NgLinuxWindow* state = ng_linux_window_find(widget);
+    if (state) state->main_vbox = NULL;
     if (gtk_main_level() == 0) return;
 
     GList* toplevels = gtk_window_list_toplevels();
