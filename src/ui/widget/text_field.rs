@@ -103,6 +103,7 @@ pub struct TextField<'v> {
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
     clearable: bool,
+    clear_label: &'v str,
     keeps_tab: bool,
     context_menu: bool,
 }
@@ -121,6 +122,7 @@ impl<'v> TextField<'v> {
             pass_vertical_keys: false,
             select_all_on_focus: false,
             clearable: false,
+            clear_label: "Clear",
             keeps_tab: false,
             context_menu: false,
         }
@@ -206,6 +208,12 @@ impl<'v> TextField<'v> {
         self
     }
 
+    /// What a screen reader calls the clear button; "Clear" by default.
+    pub fn clear_label(mut self, label: &'v str) -> Self {
+        self.clear_label = label;
+        self
+    }
+
     /// Draws it in `rect` and reports the input.
     pub fn show<Id: WidgetId>(
         self,
@@ -253,6 +261,7 @@ impl<'v> TextField<'v> {
             let button = Rect::new(button.x, rect.y + (rect.height - side) / 2.0, side, side);
             inner = rest;
             let hit = ui.interact(id, CLEAR_PART, button, Sense::Click, true);
+            ui.accessible_label(id, CLEAR_PART, self.clear_label);
             if hit.clicked {
                 self.text.clear();
                 ui.state.focus(id, 0);
