@@ -229,9 +229,18 @@ impl PlotView {
     }
 }
 
+/// The range zoomed by `factor` about the pixel `at`. A step so strong both edges land on one
+/// pixel is weakened until a range is left, so it zooms as far as it can rather than not at all.
 fn zoomed(map: Mapping, at: f32, factor: f32) -> Option<Range> {
     let (lo, hi) = map.pixels();
-    span(map, at + (lo - at) * factor, at + (hi - at) * factor)
+    let mut factor = factor;
+    loop {
+        let range = span(map, at + (lo - at) * factor, at + (hi - at) * factor);
+        if range.is_some() || !(f32::MIN_POSITIVE..1.0).contains(&factor) {
+            return range;
+        }
+        factor = (factor * 2.0).min(1.0);
+    }
 }
 
 fn shifted(map: Mapping, by: f32) -> Option<Range> {
@@ -266,6 +275,14 @@ mod tests {
         let map = x_map(0.0, 100.0);
         let range = zoomed(map, 25.0, 0.5).expect("zoomed");
         assert!(close(range, Range::new(12.5, 62.5)), "got {range:?}");
+    }
+
+    #[test]
+    fn a_step_too_strong_for_the_pixels_still_zooms_in() {
+        let map = x_map(0.0, 100.0);
+        let range = zoomed(map, 50.0, 1e-12).expect("zoomed");
+        assert!(range.min >= 0.0 && range.max <= 100.0 && range.span() < 1.0);
+        assert!(range.min <= 50.0 && range.max >= 50.0, "about the pointer");
     }
 
     #[test]
