@@ -75,7 +75,7 @@ struct Ids {
 pub struct FontFileRasterizer {
     /// The installed fonts. Read on the first family asked for by name; text that names none never
     /// pays for it.
-    system: Installed,
+    system: &'static Installed,
     ids: Mutex<Ids>,
     /// Faces without variations. Few, and fallbacks rely on them, so they are never evicted.
     pinned: Mutex<HashMap<FaceId, Arc<FaceData>>>,
@@ -95,7 +95,7 @@ static EMBEDDED: LazyLock<Arc<Vec<u8>>> =
 impl FontFileRasterizer {
     pub fn new() -> Self {
         Self {
-            system: Installed::new(),
+            system: Installed::shared(),
             ids: Mutex::new(Ids::default()),
             pinned: Mutex::new(HashMap::default()),
             varied: shared(CacheKind::Face, LruCache::new(VARIED_FACES)),

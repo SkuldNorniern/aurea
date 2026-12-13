@@ -2,6 +2,7 @@
 //! `std`.
 
 use super::{Located, PathBuf};
+use crate::text::fonts::InstalledFace;
 use crate::text::platform::FontRef;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -11,8 +12,12 @@ use alloc::vec::Vec;
 pub(crate) struct Installed;
 
 impl Installed {
-    pub(crate) fn new() -> Self {
-        Self
+    pub(crate) fn shared() -> &'static Self {
+        &Self
+    }
+
+    pub(crate) fn faces(&self) -> &[InstalledFace] {
+        &[]
     }
 
     pub(crate) fn find(&self, _font: FontRef) -> Option<Located> {

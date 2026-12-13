@@ -21,6 +21,8 @@ pub const FULL: NameId = 4;
 pub const POSTSCRIPT: NameId = 6;
 /// The family without the four-style limit.
 pub const TYPOGRAPHIC_FAMILY: NameId = 16;
+/// The style within the typographic family, such as "Display Bold".
+pub const TYPOGRAPHIC_SUBFAMILY: NameId = 17;
 
 const UNICODE: u16 = 0;
 const MAC: u16 = 1;
@@ -157,7 +159,7 @@ fn mac_roman(b: u8) -> char {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAMILY, FULL, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY};
+    use super::{FAMILY, FULL, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY, TYPOGRAPHIC_SUBFAMILY};
     use crate::{Font, samples};
     use skrifa::MetadataProvider;
     use skrifa::raw::types::NameId as SkrifaId;
@@ -168,7 +170,14 @@ mod tests {
             .name()
             .expect("name");
         let theirs = skrifa::FontRef::from_index(bytes, index).expect("face");
-        for id in [FAMILY, SUBFAMILY, FULL, POSTSCRIPT, TYPOGRAPHIC_FAMILY] {
+        for id in [
+            FAMILY,
+            SUBFAMILY,
+            FULL,
+            POSTSCRIPT,
+            TYPOGRAPHIC_FAMILY,
+            TYPOGRAPHIC_SUBFAMILY,
+        ] {
             // skrifa gives "" for encodings it can't decode, such as Mac Korean; those are skipped
             // here, so empties are left out of both.
             let want: Vec<String> = theirs

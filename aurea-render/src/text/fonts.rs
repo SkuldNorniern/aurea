@@ -28,18 +28,23 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(test)]
 use std::sync::RwLock;
 
-use aurea_font::table::name::{FAMILY, FULL, POSTSCRIPT, TYPOGRAPHIC_FAMILY};
+use core::ops::RangeInclusive;
+
+use aurea_font::table::name::{
+    FAMILY, FULL, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY, TYPOGRAPHIC_SUBFAMILY,
+};
 use aurea_font::{Font as OurFont, Style, woff};
 use aurea_foundation::{AureaError, AureaResult};
 
 use crate::text::glyph::{FaceData, FontBytes};
 use crate::text::platform::{FontRef, get_platform_rasterizer};
+use crate::text::system::Installed;
 use crate::types::{FontStyle, FontVariation};
 
 const WGHT: [u8; 4] = *b"wght";
+const WDTH: [u8; 4] = *b"wdth";
 
 /// Words a face name may end with and still be the plain face: "bolditalicmt" is style only.
-#[cfg(feature = "system-fonts")]
 const STYLE_WORDS: &[&str] = &[
     "regular",
     "roman",
@@ -66,7 +71,6 @@ const STYLE_WORDS: &[&str] = &[
 ];
 
 /// Whether `rest`, normalised, is only style words.
-#[cfg(feature = "system-fonts")]
 fn is_style(rest: &str) -> bool {
     rest.is_empty()
         || STYLE_WORDS
@@ -83,7 +87,16 @@ fn qualified(name: &str, want: &str) -> bool {
 
 /// What a face's own tables say about it: what it is called and how it looks.
 pub(crate) struct FaceInfo {
+    /// The typographic family (name id 16), else the legacy one.
     pub(crate) family: String,
+    /// The legacy family (id 1) when it differs from `family`: "Aptos Display" for "Aptos".
+    pub(crate) legacy: Option<String>,
+    /// The style inside the typographic family (id 17), else inside the legacy one (id 2).
+    #[cfg_attr(not(feature = "system-fonts"), allow(dead_code))]
+    subfamily: String,
+    /// In a typographic family only as an optical or width variant, like "Display": its style
+    /// is more than style words.
+    variant: bool,
     /// Normalised family, full and PostScript names, in every language the font has them.
     names: Vec<String>,
     /// Normalised full and PostScript names.
@@ -98,7 +111,11 @@ pub(crate) struct FaceInfo {
     weight: f32,
     width: f32,
     italic: bool,
+    #[cfg_attr(not(feature = "system-fonts"), allow(dead_code))]
+    style: Style,
     weights: Option<(f32, f32)>,
+    #[cfg_attr(not(feature = "system-fonts"), allow(dead_code))]
+    widths: Option<(f32, f32)>,
 }
 
 impl FaceInfo {
@@ -106,10 +123,16 @@ impl FaceInfo {
     pub(crate) fn read(contents: &[u8], index: u32) -> Option<Self> {
         let font = OurFont::from_index(contents, index).ok()?;
         let table = font.name()?;
-        let family = [TYPOGRAPHIC_FAMILY, FAMILY]
-            .into_iter()
-            .find_map(|id| table.english_or_first(id))?
-            .to_string();
+        let english = |id| table.english_or_first(id).map(|name| name.to_string());
+        let typographic = english(TYPOGRAPHIC_FAMILY);
+        let legacy = english(FAMILY);
+        let subfamily = english(TYPOGRAPHIC_SUBFAMILY)
+            .or_else(|| english(SUBFAMILY))
+            .unwrap_or_default();
+        let variant = typographic.is_some()
+            && english(TYPOGRAPHIC_SUBFAMILY).is_some_and(|style| !is_style(&normalise(&style)));
+        let family = typographic.or_else(|| legacy.clone())?;
+        let legacy = legacy.filter(|name| *name != family);
         let mut names: Vec<String> = [TYPOGRAPHIC_FAMILY, FAMILY, FULL, POSTSCRIPT]
             .into_iter()
             .flat_map(|id| table.strings(id))
@@ -132,8 +155,16 @@ impl FaceInfo {
             .fvar()
             .and_then(|fvar| fvar.axis(WGHT))
             .map(|axis| (axis.min, axis.max));
+        // The axis is in percent of normal width; the class is a ratio.
+        let widths = font
+            .fvar()
+            .and_then(|fvar| fvar.axis(WDTH))
+            .map(|axis| (axis.min / 100.0, axis.max / 100.0));
         Some(Self {
             family,
+            legacy,
+            subfamily,
+            variant,
             names,
             #[cfg(feature = "system-fonts")]
             full,
@@ -144,7 +175,9 @@ impl FaceInfo {
             weight: attributes.weight,
             width: attributes.width,
             italic: !matches!(attributes.style, Style::Normal),
+            style: attributes.style,
             weights,
+            widths,
         })
     }
 
@@ -153,12 +186,39 @@ impl FaceInfo {
         self.names.iter().any(|own| own == name)
     }
 
+    /// Whether the face is a variant of the family `want`, normalised, rather than its plain
+    /// face: Aptos Display is one of Aptos, but is Aptos Display itself.
+    pub(crate) fn is_variant(&self, want: &str) -> bool {
+        self.variant && self.legacy.as_deref().map(normalise).as_deref() != Some(want)
+    }
+
+    /// What the face is called to pick it from a list, and how it looks.
+    #[cfg(feature = "system-fonts")]
+    pub(crate) fn describe(&self) -> InstalledFace {
+        let range = |axis: Option<(f32, f32)>, one: f32| axis.map_or(one..=one, |(a, b)| a..=b);
+        InstalledFace {
+            family: self.legacy.clone().unwrap_or_else(|| self.family.clone()),
+            typographic_family: self.family.clone(),
+            subfamily: self.subfamily.clone(),
+            weight: range(self.weights, self.weight),
+            width: range(self.widths, self.width),
+            style: match self.style {
+                Style::Italic => FaceStyle::Italic,
+                Style::Oblique => FaceStyle::Oblique,
+                _ => FaceStyle::Normal,
+            },
+        }
+    }
+
     /// A face with a family and full name and nothing else read from a file.
     #[cfg(all(test, feature = "system-fonts"))]
     pub(crate) fn synthetic(family: &str, full: &str, fixed_pitch: bool, symbol: bool) -> Self {
         let full = normalise(full);
         Self {
             family: family.to_owned(),
+            legacy: None,
+            subfamily: String::new(),
+            variant: false,
             names: vec![normalise(family), full.clone()],
             full: vec![full],
             fixed_pitch,
@@ -166,17 +226,21 @@ impl FaceInfo {
             weight: 400.0,
             width: 1.0,
             italic: false,
+            style: Style::Normal,
             weights: None,
+            widths: None,
         }
     }
 
     /// Where the face stands for the request `want`, normalised; lower sorts first. The family's
-    /// own name, then no words beyond the request, then a text cmap, then the pitch asked for: a
-    /// request with "mono" in it wants fixed pitch.
+    /// own name, then not a variant of it, then no words beyond the request, then a text cmap,
+    /// then the pitch asked for: a request with "mono" in it wants fixed pitch.
     #[cfg(feature = "system-fonts")]
-    pub(crate) fn plainness(&self, want: &str) -> [bool; 4] {
+    pub(crate) fn plainness(&self, want: &str) -> [bool; 5] {
         [
-            normalise(&self.family) != want,
+            normalise(&self.family) != want
+                && self.legacy.as_deref().map(normalise).as_deref() != Some(want),
+            self.is_variant(want),
             self.full.iter().any(|name| qualified(name, want)),
             self.symbol,
             self.fixed_pitch != want.contains("mono"),
@@ -261,8 +325,13 @@ impl Registry {
             let Some(face) = Face::read(id, bytes, index) else {
                 break;
             };
-            if !families.contains(&face.info.family) {
-                families.push(face.info.family.clone());
+            for name in [Some(&face.info.family), face.info.legacy.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                if !families.contains(name) {
+                    families.push(name.clone());
+                }
             }
             added.push(Arc::new(face));
         }
@@ -280,23 +349,38 @@ impl Registry {
             (false, _) => font.family,
         };
         let want = normalise(family);
-        closest(self.faces.iter().filter(|f| f.info.is_named(&want)), font)
+        closest(
+            self.faces.iter().filter(|f| f.info.is_named(&want)),
+            font,
+            Some(&want),
+        )
     }
 
     fn covering(&self, font: FontRef, ch: char) -> Option<Arc<Face>> {
-        closest(self.faces.iter().filter(|f| f.data.has_char(ch)), font)
+        closest(
+            self.faces.iter().filter(|f| f.data.has_char(ch)),
+            font,
+            None,
+        )
     }
 }
 
-/// The face nearest `font`'s style. Of faces equally near, the one registered last, so a font
-/// registered later stands in for one with the same names, as a later CSS `@font-face` does.
+/// The face nearest `font`'s style, one that is not a variant of the family `want` first. Of faces
+/// equally near, the one registered last, so a font registered later stands in for one with the
+/// same names, as a later CSS `@font-face` does.
 fn closest<'a>(
     faces: impl DoubleEndedIterator<Item = &'a Arc<Face>>,
     font: FontRef,
+    want: Option<&str>,
 ) -> Option<Arc<Face>> {
+    let variant = |face: &Face| want.is_some_and(|want| face.info.is_variant(want));
     faces
         .rev()
-        .min_by(|a, b| a.info.distance(font).total_cmp(&b.info.distance(font)))
+        .min_by(|a, b| {
+            variant(a)
+                .cmp(&variant(b))
+                .then_with(|| a.info.distance(font).total_cmp(&b.info.distance(font)))
+        })
         .cloned()
 }
 
@@ -319,8 +403,9 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 /// Adds a font from its bytes: `.ttf`, `.otf`, `.ttc` or `.woff`. `include_bytes!` is not copied,
 /// WOFF is unpacked once. Returns the family names it holds, for
-/// [`Font::new`](crate::types::Font::new). From any thread; registered fonts stay until the app
-/// exits.
+/// [`Font::new`](crate::types::Font::new). A face goes by its typographic family (name id 16) and
+/// its legacy one (id 1) when they differ, "Aptos" and "Aptos Display"; both are returned and
+/// either finds it. From any thread; registered fonts stay until the app exits.
 ///
 /// System fonts only promise letters and common punctuation. A symbol like `☷` or `≡`
 /// falls back to whatever the device has, and may draw as a box or nothing on a phone, so
@@ -390,7 +475,9 @@ pub fn families() -> Vec<String> {
         .unwrap_or_else(PoisonError::into_inner)
         .faces
         .iter()
-        .map(|f| f.info.family.clone())
+        .flat_map(|f| [Some(&f.info.family), f.info.legacy.as_ref()])
+        .flatten()
+        .cloned()
         .collect();
     families.sort_unstable();
     families.dedup();
@@ -398,8 +485,8 @@ pub fn families() -> Vec<String> {
 }
 
 /// The family names installed on the system, sorted, for a font menu. Where the platform has no
-/// list of its own, each call rescans the font folders, so keep the result. Empty without the
-/// `system-fonts` feature.
+/// list of its own, the font folders are read once and kept. Empty without the `system-fonts`
+/// feature.
 ///
 /// ```
 /// use aurea_render::text::fonts;
@@ -409,6 +496,57 @@ pub fn families() -> Vec<String> {
 /// ```
 pub fn system_families() -> Vec<String> {
     get_platform_rasterizer().system_families()
+}
+
+/// How a face slants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum FaceStyle {
+    /// Upright.
+    Normal,
+    /// Drawn italic.
+    Italic,
+    /// A slanted upright.
+    Oblique,
+}
+
+/// One installed face, from [`system_faces`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct InstalledFace {
+    /// The family to show and to give [`Font::new`](crate::types::Font::new): the legacy name (id
+    /// 1), so "Aptos Display" and "Segoe UI Semibold" are entries of their own, as in Office.
+    /// The typographic name when the face has no legacy one.
+    pub family: String,
+    /// The typographic family (id 16), "Aptos" for "Aptos Display", to group faces under. Same
+    /// as `family` when the face has no other.
+    pub typographic_family: String,
+    /// The style in `typographic_family` (id 17), else in `family` (id 2): "Display Bold".
+    pub subfamily: String,
+    /// The weights it draws, 1 to 1000. One value for a static face (`OS/2` weight class); the
+    /// `wght` axis range for a variable one.
+    pub weight: RangeInclusive<f32>,
+    /// The widths it draws as ratios of normal: 0.5 ultra condensed to 2.0 ultra expanded. One
+    /// value for a static face (`OS/2` width class); the `wdth` axis range for a variable one.
+    pub width: RangeInclusive<f32>,
+    /// How it slants.
+    pub style: FaceStyle,
+}
+
+/// The faces installed on the system, sorted by family, then weight, width and style, for a font
+/// menu that shows weights and widths. The font folders are read once and kept, as for
+/// [`system_families`], and a variable font is one face with its axis ranges. Faces whose family
+/// starts with `.` are left out. Empty without the `system-fonts` feature.
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// for face in fonts::system_faces() {
+///     assert!(face.weight.start() <= face.weight.end());
+/// }
+/// ```
+pub fn system_faces() -> Vec<InstalledFace> {
+    Installed::shared().faces().to_vec()
 }
 
 /// Counts changes to the registered fonts and default family. It moves when text may draw
@@ -453,7 +591,7 @@ pub(crate) fn covering(font: FontRef, ch: char) -> Option<Arc<Face>> {
 pub(crate) static TEST_GUARD: RwLock<()> = RwLock::new(());
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::types::{Font, FontWeight};
 
@@ -572,6 +710,171 @@ mod tests {
         let variations = face.info.variations((&picked).into());
         assert_eq!(variations.len(), 1);
         assert_eq!(variations[0].value, 300.0);
+    }
+
+    /// A font of only a name table, an `OS/2` table of `weight` and an `fvar` table of `axes`
+    /// as `(tag, min, max)`. `names` are `(id, string)`.
+    #[allow(clippy::cast_possible_truncation)]
+    pub(crate) fn sfnt(
+        names: &[(u16, &str)],
+        weight: u16,
+        axes: &[([u8; 4], i32, i32)],
+    ) -> Vec<u8> {
+        let mut strings = Vec::new();
+        let mut name = vec![0, 0, 0, names.len() as u8];
+        name.extend_from_slice(&u16::try_from(6 + names.len() * 12).unwrap().to_be_bytes());
+        for &(id, text) in names {
+            let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for field in [3, 1, 0x409, id, utf16.len() as u16, strings.len() as u16] {
+                name.extend_from_slice(&field.to_be_bytes());
+            }
+            strings.extend(utf16);
+        }
+        name.extend(strings);
+        let mut os2 = vec![0; 78];
+        os2[4..6].copy_from_slice(&weight.to_be_bytes());
+        os2[6..8].copy_from_slice(&5u16.to_be_bytes());
+        let mut tables = vec![(*b"OS/2", os2), (*b"name", name)];
+        if !axes.is_empty() {
+            let mut fvar = vec![
+                0,
+                1,
+                0,
+                0,
+                0,
+                16,
+                0,
+                0,
+                0,
+                axes.len() as u8,
+                0,
+                20,
+                0,
+                0,
+                0,
+                0,
+            ];
+            for &(tag, min, max) in axes {
+                fvar.extend_from_slice(&tag);
+                for value in [min, 400 << 16, max] {
+                    fvar.extend_from_slice(&value.to_be_bytes());
+                }
+                fvar.extend_from_slice(&[0; 4]);
+            }
+            tables.push((*b"fvar", fvar));
+        }
+        let mut font = vec![0, 1, 0, 0, 0, tables.len() as u8, 0, 0, 0, 0, 0, 0];
+        let mut at = 12 + tables.len() * 16;
+        for (tag, data) in &tables {
+            font.extend_from_slice(tag);
+            font.extend_from_slice(&[0; 4]);
+            font.extend_from_slice(&(at as u32).to_be_bytes());
+            font.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            at += data.len();
+        }
+        font.extend(tables.into_iter().flat_map(|(_, data)| data));
+        font
+    }
+
+    /// A Tuffy face standing as the font `bytes`, with a style for the weight pick.
+    fn face_as(id: u32, bytes: &[u8]) -> Arc<Face> {
+        let mut face = Face::read(id, &tuffy(), 0).expect("face");
+        face.info = FaceInfo::read(bytes, 0).expect("names");
+        Arc::new(face)
+    }
+
+    #[test]
+    fn a_face_is_found_by_its_legacy_and_its_typographic_family() {
+        let plain = sfnt(&[(1, "Aptos"), (2, "Regular")], 400, &[]);
+        let display = sfnt(
+            &[
+                (1, "Aptos Display"),
+                (2, "Regular"),
+                (16, "Aptos"),
+                (17, "Display"),
+            ],
+            400,
+            &[],
+        );
+        let semibold = sfnt(
+            &[
+                (1, "Aptos SemiBold"),
+                (2, "Regular"),
+                (16, "Aptos"),
+                (17, "SemiBold"),
+            ],
+            600,
+            &[],
+        );
+        let info = FaceInfo::read(&display, 0).expect("names");
+        assert_eq!(
+            (info.family.as_str(), info.legacy.as_deref()),
+            ("Aptos", Some("Aptos Display"))
+        );
+
+        // The display face last, which would win a tie.
+        let registry = Registry {
+            faces: vec![
+                face_as(0, &plain),
+                face_as(1, &semibold),
+                face_as(2, &display),
+            ],
+            ..Registry::default()
+        };
+        let pick = |name: &str, weight: u16| {
+            let font = Font::new(name, 14.0).with_weight(FontWeight::Number(weight));
+            registry.find((&font).into()).map(|face| face.id)
+        };
+        assert_eq!(pick("Aptos Display", 400), Some(2));
+        assert_eq!(pick("aptos display", 700), Some(2));
+        assert_eq!(pick("Aptos", 400), Some(0), "not the Display face");
+        assert_eq!(
+            pick("Aptos", 600),
+            Some(1),
+            "SemiBold is Aptos, not a variant"
+        );
+        assert_eq!(pick("Aptos SemiBold", 400), Some(1));
+        assert_eq!(pick("Aptos Narrow", 400), None);
+    }
+
+    #[test]
+    fn a_face_inside_a_legacy_family_is_picked_by_its_subfamily() {
+        let at = |style: &str, weight| {
+            sfnt(
+                &[(1, "X Display"), (2, style), (16, "X"), (17, "Display")],
+                weight,
+                &[],
+            )
+        };
+        let registry = Registry {
+            faces: vec![
+                face_as(0, &at("Regular", 400)),
+                face_as(1, &at("Bold", 700)),
+            ],
+            ..Registry::default()
+        };
+        let bold = Font::new("X Display", 14.0).with_weight(FontWeight::Bold);
+        assert_eq!(registry.find((&bold).into()).map(|f| f.id), Some(1));
+        let regular = Font::new("X", 14.0);
+        assert_eq!(registry.find((&regular).into()).map(|f| f.id), Some(0));
+        assert_eq!(registry.faces[1].info.subfamily, "Display");
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn an_installed_faces_ranges_come_from_os2_or_fvar() {
+        let fixed = sfnt(&[(1, "Fixed Bold"), (16, "Fixed")], 700, &[]);
+        let fixed = FaceInfo::read(&fixed, 0).expect("names").describe();
+        assert_eq!(fixed.family, "Fixed Bold");
+        assert_eq!(fixed.typographic_family, "Fixed");
+        assert_eq!((fixed.weight, fixed.width), (700.0..=700.0, 1.0..=1.0));
+
+        let axes = [(WGHT, 100 << 16, 900 << 16), (WDTH, 75 << 16, 125 << 16)];
+        let variable = sfnt(&[(1, "Var")], 400, &axes);
+        let variable = FaceInfo::read(&variable, 0).expect("names").describe();
+        assert_eq!(variable.weight, 100.0..=900.0);
+        assert_eq!(variable.width, 0.75..=1.25);
+        assert_eq!(variable.style, FaceStyle::Normal);
     }
 
     // The registry is global, so everything that goes through it is here.

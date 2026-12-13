@@ -7,10 +7,10 @@ use std::env::var;
 use std::env::var_os;
 use std::fs::read_dir;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::Instant;
 
-use crate::text::fonts::{FaceInfo, normalise};
+use crate::text::fonts::{FaceInfo, InstalledFace, normalise};
 use crate::text::platform::FontRef;
 use crate::text::system::{Located, file_bytes};
 use crate::types::{FontStyle, FontWeight};
@@ -368,6 +368,7 @@ pub(crate) struct Installed {
     dirs: Vec<PathBuf>,
     files: OnceLock<Vec<FontFile>>,
     system_faces: OnceLock<Vec<SystemFace>>,
+    listed: OnceLock<Vec<InstalledFace>>,
     fallbacks: OnceLock<Vec<PathBuf>>,
 }
 
@@ -377,6 +378,12 @@ impl Installed {
             dirs: font_search_dirs(),
             ..Self::default()
         }
+    }
+
+    /// The one every rasterizer and font list shares, so the folders are read once.
+    pub(crate) fn shared() -> &'static Self {
+        static SHARED: LazyLock<Installed> = LazyLock::new(Installed::new);
+        &SHARED
     }
 
     fn files(&self) -> &[FontFile] {
@@ -420,18 +427,42 @@ impl Installed {
         })
     }
 
-    /// Family names of the installed faces, sorted, without duplicates.
+    /// Family names of the installed faces, typographic and legacy, sorted, without duplicates.
     pub(crate) fn families(&self) -> Vec<String> {
         let mut families: Vec<String> = self
             .system_faces()
             .iter()
-            .map(|face| face.info.family.clone())
+            .flat_map(|face| [Some(&face.info.family), face.info.legacy.as_ref()])
+            .flatten()
             // macOS keeps its own interface faces out of menus this way.
             .filter(|family| !family.starts_with('.'))
+            .cloned()
             .collect();
         families.sort_unstable();
         families.dedup();
         families
+    }
+
+    /// The installed faces, by family, weight, width and style.
+    pub(crate) fn faces(&self) -> &[InstalledFace] {
+        self.listed.get_or_init(|| {
+            let mut faces: Vec<InstalledFace> = self
+                .system_faces()
+                .iter()
+                .map(|face| face.info.describe())
+                .filter(|face| !face.family.starts_with('.'))
+                .collect();
+            faces.sort_by(|a, b| {
+                a.family
+                    .cmp(&b.family)
+                    .then_with(|| a.weight.start().total_cmp(b.weight.start()))
+                    .then_with(|| a.weight.end().total_cmp(b.weight.end()))
+                    .then_with(|| a.width.start().total_cmp(b.width.start()))
+                    .then_with(|| a.width.end().total_cmp(b.width.end()))
+                    .then_with(|| a.style.cmp(&b.style))
+            });
+            faces
+        })
     }
 
     /// Files of the fallback faces the system has, in `fallback_stems` order.
@@ -685,6 +716,31 @@ mod tests {
         let ornaments = system_face(0, "Hoefler Text", "Hoefler Text Ornaments", false, true);
         let plain = system_face(1, "Hoefler Text", "Hoefler Text", false, false);
         assert_eq!(picked("Hoefler Text", &[ornaments, plain]), Some(1));
+    }
+
+    #[test]
+    fn a_legacy_name_finds_its_face_and_the_typographic_one_the_plain_face() {
+        use crate::text::fonts::tests::sfnt;
+        let face = |file, names: &[(u16, &str)]| SystemFace {
+            file,
+            index: 0,
+            info: FaceInfo::read(&sfnt(names, 400, &[]), 0).expect("names"),
+        };
+        // The display face first in file order.
+        let faces = [
+            face(
+                0,
+                &[
+                    (1, "Aptos Display"),
+                    (2, "Regular"),
+                    (16, "Aptos"),
+                    (17, "Display"),
+                ],
+            ),
+            face(1, &[(1, "Aptos"), (2, "Regular")]),
+        ];
+        assert_eq!(picked("Aptos Display", &faces), Some(0));
+        assert_eq!(picked("Aptos", &faces), Some(1));
     }
 
     #[test]
