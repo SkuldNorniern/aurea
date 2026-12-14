@@ -419,6 +419,34 @@ mod tests {
     }
 
     #[test]
+    fn a_held_button_keeps_repeating_with_and_without_reduced_motion() {
+        use std::thread::sleep;
+        use std::time::{Duration, Instant};
+        for still in [false, true] {
+            let rig = Rig::new(150, 30);
+            let mut spin = Spin {
+                rig: if still { rig.still() } else { rig },
+                value: 0.0,
+            };
+            spin.frame();
+            spin.rig.button(140.0, 15.0, true);
+            spin.frame();
+            assert_eq!(spin.value, 0.5, "the press steps once");
+            // past the first wait, a hold must step again
+            let until = Instant::now() + Duration::from_secs(2);
+            while spin.value <= 0.5 && Instant::now() < until {
+                sleep(Duration::from_millis(10));
+                spin.frame();
+            }
+            assert!(
+                spin.value > 0.5,
+                "reduced motion {still}: still {}",
+                spin.value
+            );
+        }
+    }
+
+    #[test]
     fn look_draws_the_apps_look_and_still_steps() {
         let mut rig: Rig = Rig::new(150, 30);
         let at = Rect::new(0.0, 0.0, 150.0, 30.0);
