@@ -170,7 +170,7 @@ impl Palette {
             success: Color::rgb(38, 150, 82),
             warning: Color::rgb(196, 130, 20),
             focus: Color::rgba(56, 92, 230, 150),
-            selection: Color::rgba(56, 92, 230, 64),
+            selection: Color::rgba(56, 92, 230, 100),
             knob: Color::rgb(255, 255, 255),
             shadow: Color::rgba(16, 24, 40, 60),
         }

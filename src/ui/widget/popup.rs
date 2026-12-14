@@ -41,7 +41,7 @@ impl PopupStyle {
     pub fn new(theme: &Theme) -> Self {
         Self {
             check: theme.palette.accent,
-            highlight: theme.palette.hover,
+            highlight: theme.palette.selection,
         }
     }
 }
