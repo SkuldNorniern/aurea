@@ -1035,15 +1035,12 @@ int ng_macos_window_set_placement(NGHandle window, const int* rect, int maximize
 void ng_macos_window_request_close(NGHandle window) {
     if (!window) return;
     NSWindow* nsWindow = (__bridge NSWindow*)window;
-    
-    if ([nsWindow styleMask] & NSWindowStyleMaskClosable) {
-        [nsWindow performClose:nil];
-    } else {
-        id<NSWindowDelegate> delegate = [nsWindow delegate];
-        if ([delegate respondsToSelector:@selector(windowShouldClose:)]) {
-            [delegate windowShouldClose:nsWindow];
-        }
-    }
+    /* performClose: needs a close button, which a sheet, a popup and a window under a sheet lack */
+    WindowDelegate* delegate = ng_macos_delegate(nsWindow);
+    if (delegate && ![delegate windowShouldClose:nsWindow]) return;
+    for (NSWindow* sheet in [nsWindow.sheets copy]) [nsWindow endSheet:sheet];
+    ng_macos_end_sheet(nsWindow);
+    [nsWindow close];
 }
 
 int ng_macos_window_is_focused(NGHandle window) {

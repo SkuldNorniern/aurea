@@ -874,6 +874,8 @@ static gboolean held_by_compositor(GtkWidget* window) {
 
 void ng_linux_window_set_size(NGHandle window, int width, int height) {
     if (!GTK_IS_WINDOW(window) || held_by_compositor((GtkWidget*)window)) return;
+    /* a canvas's first size would hold the window larger than asked */
+    ng_linux_canvases_drop_first_size(window);
     gtk_window_resize(GTK_WINDOW(window), width, height);
 }
 
@@ -992,8 +994,25 @@ int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximize
     return NG_SUCCESS;
 }
 
+/* gtk_window_close sends a delete event that GTK drops for any window but the modal sheet's.
+   The event goes to the window's handlers from the loop instead, and the default is a destroy. */
+static gboolean close_from_loop(gpointer data) {
+    GtkWidget* widget = GTK_WIDGET(data);
+    if (gtk_widget_get_realized(widget)) {
+        GdkEvent* event = gdk_event_new(GDK_DELETE);
+        event->any.window = g_object_ref(gtk_widget_get_window(widget));
+        event->any.send_event = TRUE;
+        gboolean handled = FALSE;
+        g_signal_emit_by_name(widget, "delete-event", event, &handled);
+        gdk_event_free(event);
+        if (!handled) gtk_widget_destroy(widget);
+    }
+    g_object_unref(widget);
+    return G_SOURCE_REMOVE;
+}
+
 void ng_linux_window_request_close(NGHandle window) {
-    if (GTK_IS_WINDOW(window)) gtk_window_close(GTK_WINDOW(window));
+    if (GTK_IS_WINDOW(window)) g_idle_add(close_from_loop, g_object_ref(window));
 }
 
 int ng_linux_window_is_focused(NGHandle window) {
