@@ -79,11 +79,16 @@ struct DetachedPopup {
     editor: Rc<RefCell<TextEditor>>,
 }
 
+/// One buffer per document in `file_contents`; the main editor shows `current_file` and is
+/// copied back into its buffer before it shows anything else.
 struct AppState {
     file_contents: HashMap<String, String>,
+    saved: HashMap<String, String>,
     current_file: Option<String>,
     detached: Vec<DetachedPopup>,
     pending_file_index: Option<i32>,
+    /// Show the current file again from its buffer, after a detached copy came back.
+    reload: bool,
 }
 
 impl AppState {
@@ -93,10 +98,63 @@ impl AppState {
             file_contents.insert((*name).to_string(), (*content).to_string());
         }
         Self {
+            saved: file_contents.clone(),
             file_contents,
             current_file: Some("Welcome".to_string()),
             detached: Vec::new(),
             pending_file_index: None,
+            reload: false,
+        }
+    }
+
+    /// Copies the main editor into the buffer of the file it shows.
+    fn stash(&mut self, editor: &TextEditor) {
+        if let Some(name) = self.current_file.clone() {
+            self.set(&name, editor.get_content().unwrap_or_default());
+        }
+    }
+
+    /// Shows `name` in the main editor, keeping the edits of the file it leaves.
+    fn show(&mut self, editor: &mut TextEditor, name: &str) {
+        let same = self.current_file.as_deref() == Some(name);
+        if same && !self.reload {
+            return;
+        }
+        if !same {
+            self.stash(editor);
+        }
+        let _ = editor.set_content(self.get(name).unwrap_or_default());
+        self.current_file = Some(name.to_string());
+        self.reload = false;
+    }
+
+    /// The text of `name`, from the editor while it is the file shown there.
+    fn text_of(&self, name: &str, editor: &TextEditor) -> String {
+        if self.current_file.as_deref() == Some(name) {
+            editor.get_content().unwrap_or_default()
+        } else {
+            self.get(name).unwrap_or_default().to_string()
+        }
+    }
+
+    fn is_dirty(&self, name: &str, editor: &TextEditor) -> bool {
+        self.saved.get(name).map(String::as_str) != Some(self.text_of(name, editor).as_str())
+    }
+
+    fn title(&self, editor: &TextEditor) -> String {
+        let current = self.current_file.as_deref().unwrap_or("Untitled");
+        let mark = if self.is_dirty(current, editor) {
+            "*"
+        } else {
+            ""
+        };
+        let others = FILES
+            .iter()
+            .filter(|(n, _)| *n != current && self.is_dirty(n, editor))
+            .count();
+        match others {
+            0 => format!("Aurea Editor - {current}{mark}"),
+            n => format!("Aurea Editor - {current}{mark} (+{n} unsaved)"),
         }
     }
 
@@ -159,6 +217,7 @@ fn main() -> AureaResult<()> {
     manager.register(main_arc.clone());
 
     let mut last_sidebar_idx: i32 = 0;
+    let mut last_title = String::new();
 
     loop {
         if main_arc
@@ -190,6 +249,12 @@ fn main() -> AureaResult<()> {
             handle_detached_window(dp, &state, &ui, &manager, &mut last_sidebar_idx);
         }
 
+        let title = state.borrow().title(&ui.editor.borrow());
+        if title != last_title {
+            let _ = main_arc.set_title(&title);
+            last_title = title;
+        }
+
         unsafe { ng_platform_poll_events() };
         manager.process_all_frames()?;
         sleep(Duration::from_millis(16));
@@ -202,15 +267,9 @@ fn apply_pending_file_index(idx: i32, ui: &UiRefs, state: &Rc<RefCell<AppState>>
     let Some((name, _)) = FILES.get(idx.cast_unsigned() as usize) else {
         return;
     };
-    {
-        let st = state.borrow();
-        if let Some(c) = st.get(name) {
-            let _ = ui.editor.borrow_mut().set_content(c);
-            let _ = ui.tab_bar.borrow_mut().set_selected(idx);
-            let _ = ui.sidebar_list.borrow_mut().set_selected(idx);
-        }
-    }
-    state.borrow_mut().current_file = Some((*name).to_string());
+    state.borrow_mut().show(&mut ui.editor.borrow_mut(), name);
+    let _ = ui.tab_bar.borrow_mut().set_selected(idx);
+    let _ = ui.sidebar_list.borrow_mut().set_selected(idx);
 }
 
 fn sync_sidebar_selection(
@@ -231,11 +290,8 @@ fn sync_sidebar_selection(
     }
 
     *last_sidebar_idx = file_idx;
-    if let Some((name, _)) = FILES.get(file_idx.cast_unsigned() as usize)
-        && let Some(c) = st.get(name)
-    {
-        let _ = main_ed.set_content(c);
-        st.current_file = Some((*name).to_string());
+    if let Some((name, _)) = FILES.get(file_idx.cast_unsigned() as usize) {
+        st.show(&mut main_ed, name);
     }
     drop((sidebar_list, main_ed, st));
     {
@@ -262,9 +318,9 @@ fn handle_detached_window(
                 let mut s = state.borrow_mut();
                 let mut main_ed = ui.editor.borrow_mut();
                 let content: String = ed.get_content().unwrap_or_default();
-                s.set(&dp.filename, content.clone());
-                s.current_file = Some(dp.filename.clone());
-                let _ = main_ed.set_content(&content);
+                s.set(&dp.filename, content);
+                s.reload = s.current_file.as_deref() == Some(dp.filename.as_str());
+                s.show(&mut main_ed, &dp.filename);
                 if let Some(idx) = FILES.iter().position(|(n, _)| n == &dp.filename) {
                     let idx = i32::try_from(idx).expect("FILES.len() fits in i32");
                     *last_sidebar_idx = idx;
@@ -306,7 +362,16 @@ fn setup_main_menu(
         })?;
     }
     file.add_separator()?;
-    file.add_item("Save\tCtrl+S", || println!("File -> Save"))?;
+    let st = Rc::clone(&state);
+    let ed = Rc::clone(&ui.editor);
+    file.add_item("Save\tCtrl+S", move || {
+        let mut s = st.borrow_mut();
+        s.stash(&ed.borrow());
+        if let Some(name) = s.current_file.clone() {
+            let content = s.get(&name).unwrap_or_default().to_string();
+            s.saved.insert(name, content);
+        }
+    })?;
     file.add_item("Save As...\tCtrl+Shift+S", || println!("File -> Save As"))?;
     file.add_item("Exit\tAlt+F4", || exit(0))?;
 
@@ -334,16 +399,13 @@ fn setup_main_menu(
             .current_file
             .clone()
             .unwrap_or_else(|| "Untitled".to_string());
-        let content = ed.get_content().unwrap_or_default();
+        let content = s.text_of(&name, &ed);
         s.set(&name, content.clone());
         drop(s);
         drop(ed);
-        if let Ok((popup, popup_editor)) = create_editor_popup(
-            &name,
-            content,
-            Rc::clone(&state_clone),
-            Rc::clone(&editor_clone),
-        ) {
+        if let Ok((popup, popup_editor)) =
+            create_editor_popup(&name, content, Rc::clone(&state_clone))
+        {
             let popup_arc = Rc::new(popup);
             popup_arc.show();
             manager_clone.register(popup_arc.clone());
@@ -369,7 +431,6 @@ fn create_editor_popup(
     filename: &str,
     content: String,
     state: Rc<RefCell<AppState>>,
-    main_editor: Rc<RefCell<TextEditor>>,
 ) -> AureaResult<(Window, Rc<RefCell<TextEditor>>)> {
     let mut popup = Window::with_type(
         &format!("{filename} (detached)"),
@@ -389,15 +450,12 @@ fn create_editor_popup(
     let name = filename.to_string();
     let pe = Rc::clone(&popup_editor);
     let st = Rc::clone(&state);
-    let me = Rc::clone(&main_editor);
 
-    box_.add(SharedEditor(Rc::clone(&popup_editor)))?;
-    box_.add(Label::new("")?)?;
+    box_.add_weighted(SharedEditor(Rc::clone(&popup_editor)), 1.0)?;
 
     let name2 = name.clone();
     let pe2 = Rc::clone(&pe);
     let st2 = Rc::clone(&st);
-    let me2 = Rc::clone(&me);
     let idx = FILES
         .iter()
         .position(|(n, _)| *n == name2)
@@ -407,12 +465,10 @@ fn create_editor_popup(
         {
             let ed = pe2.borrow_mut();
             let mut s = st2.borrow_mut();
-            let mut main_ed = me2.borrow_mut();
             let content = ed.get_content().unwrap_or_default();
-            s.set(&name2, content.clone());
-            s.current_file = Some(name2.clone());
+            s.set(&name2, content);
+            s.reload = s.current_file.as_deref() == Some(name2.as_str());
             s.pending_file_index = Some(idx);
-            let _ = main_ed.set_content(&content);
         }
         unsafe {
             ng_platform_window_request_close(popup_handle as *mut c_void);
@@ -468,7 +524,7 @@ fn setup_main_ui(
     let status_bar = build_status_bar()?;
 
     let mut editor_with_tabs = Stack::new(Orientation::Vertical)?;
-    editor_with_tabs.add_weighted(tab_bar, 0.05)?;
+    editor_with_tabs.add(tab_bar)?;
     editor_with_tabs.add_weighted(shared_editor, 1.0)?;
 
     let mut editor_area = SplitView::new(SplitOrientation::Horizontal)?;
@@ -483,7 +539,7 @@ fn setup_main_ui(
 
     let mut content_box = Stack::new(Orientation::Vertical)?;
     content_box.add_weighted(main_split, 1.0)?;
-    content_box.add_weighted(status_bar, 0.03)?;
+    content_box.add(status_bar)?;
 
     window.set_content(content_box)?;
 
@@ -502,35 +558,25 @@ fn build_tab_bar(
     let mut tab_bar_box = Stack::new(Orientation::Horizontal)?;
 
     let state_sel = Rc::clone(&state);
-    let editor_sel = Rc::clone(&editor_arc);
     let state_det = Rc::clone(&state);
     let editor_det = Rc::clone(&editor_arc);
     let mut tab_bar = TabBar::with_callbacks(
         move |idx| {
-            if let Some((name, _)) = FILES.get(idx.cast_unsigned() as usize) {
-                let mut ed = editor_sel.borrow_mut();
-                let mut st = state_sel.borrow_mut();
-                if let Some(c) = st.get(name) {
-                    let _ = ed.set_content(c);
-                    st.current_file = Some((*name).to_string());
-                    st.pending_file_index = Some(idx);
-                }
+            if FILES.get(idx.cast_unsigned() as usize).is_some() {
+                state_sel.borrow_mut().pending_file_index = Some(idx);
             }
         },
         move |idx| {
             if let Some((name, _)) = FILES.get(idx.cast_unsigned() as usize) {
                 let mut s = state_det.borrow_mut();
                 let ed = editor_det.borrow_mut();
-                let content = ed.get_content().unwrap_or_default();
+                let content = s.text_of(name, &ed);
                 s.set(name, content.clone());
                 drop(s);
                 drop(ed);
-                if let Ok((popup, popup_editor)) = create_editor_popup(
-                    name,
-                    content,
-                    Rc::clone(&state_det),
-                    Rc::clone(&editor_det),
-                ) {
+                if let Ok((popup, popup_editor)) =
+                    create_editor_popup(name, content, Rc::clone(&state_det))
+                {
                     let popup_arc = Rc::new(popup);
                     popup_arc.show();
                     manager.register(popup_arc.clone());
@@ -630,7 +676,7 @@ fn build_panel() -> AureaResult<Stack> {
         println!("Debug Console")
     })?)?;
     tabs.add(Label::new("")?)?;
-    panel.add_weighted(tabs, 0.04)?;
+    panel.add(tabs)?;
     let mut terminal = TextView::new(false)?;
     terminal.set_content(TERMINAL_OUTPUT)?;
     panel.add_weighted(terminal, 1.0)?;
