@@ -1,5 +1,6 @@
 ﻿#include "window.h"
 #include "utils.h"
+#include "monitor.h"
 #include "menu.h"
 #include "common/menu_table.h"
 #include "ime.h"
@@ -114,6 +115,7 @@ static void on_window_destroy(GtkWidget* widget, gpointer data) {
 static gboolean on_window_state_event(GtkWidget* widget, GdkEventWindowState* event, gpointer data) {
     (void)data;
     if (event->changed_mask & NG_LINUX_UNSIZED_STATES) ng_linux_window_state(widget)->placement_pending = FALSE;
+    if (event->changed_mask & GDK_WINDOW_STATE_FULLSCREEN) ng_linux_lifecycle(widget, 16);
     if (!(event->changed_mask & GDK_WINDOW_STATE_ICONIFIED)) return FALSE;
     if (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) {
         ng_linux_lifecycle(widget, 6);
@@ -577,6 +579,7 @@ static GtkWidget* new_window(const char* title, int width, int height) {
             GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_FOCUS_CHANGE_MASK);
 
     ng_linux_window_state(window);
+    ng_linux_watch_monitors();
     ng_linux_ime_attach(window);
     g_signal_connect(window, "realize", G_CALLBACK(on_realize_uncompressed), NULL);
     g_signal_connect(window, "key-press-event", G_CALLBACK(on_key_press), NULL);
@@ -948,6 +951,52 @@ int ng_linux_window_get_placement(NGHandle window, int* rect) {
     GdkWindow* gdk = gtk_widget_get_window(GTK_WIDGET(window));
     GdkWindowState state = gdk ? gdk_window_get_state(gdk) : 0;
     return (gtk_window_is_maximized(gtk) ? 1 : 0) | ((state & GDK_WINDOW_STATE_ICONIFIED) ? 2 : 0);
+}
+
+/* The window manager does the work and answers with a window-state event, which tells Rust; with
+   none (a bare X server) GDK fills the monitor itself. Leaving gives the old size back. */
+int ng_linux_window_set_fullscreen(NGHandle window, int on, int monitor) {
+    if (!GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
+    GtkWindow* gtk = GTK_WINDOW(window);
+    if (!on) {
+        gtk_window_unfullscreen(gtk);
+        return NG_SUCCESS;
+    }
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    if (monitor >= 0) {
+        if (!display || monitor >= gdk_display_get_n_monitors(display)) return NG_ERROR_INVALID_PARAMETER;
+        gtk_window_fullscreen_on_monitor(gtk, gtk_window_get_screen(gtk), monitor);
+    } else {
+        gtk_window_fullscreen(gtk);
+    }
+    return NG_SUCCESS;
+}
+
+int ng_linux_window_is_fullscreen(NGHandle window) {
+    if (!GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
+    GdkWindow* gdk = gtk_widget_get_window(GTK_WIDGET(window));
+    return gdk && (gdk_window_get_state(gdk) & GDK_WINDOW_STATE_FULLSCREEN) ? 1 : 0;
+}
+
+/* Centered in the monitor's work area, the size cut to fit it. */
+int ng_linux_window_move_to_monitor(NGHandle window, int monitor) {
+    if (!GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
+    GtkWindow* gtk = GTK_WINDOW(window);
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    if (!display || monitor < 0 || monitor >= gdk_display_get_n_monitors(display)) {
+        return NG_ERROR_INVALID_PARAMETER;
+    }
+    if (ng_linux_window_is_fullscreen(window) == 1) return ng_linux_window_set_fullscreen(window, 1, monitor);
+    GdkRectangle work;
+    gdk_monitor_get_workarea(gdk_display_get_monitor(display, monitor), &work);
+    int width = 0, height = 0;
+    gtk_window_get_size(gtk, &width, &height);
+    if (width > work.width) width = work.width;
+    if (height > work.height) height = work.height;
+    if (gtk_window_is_maximized(gtk)) gtk_window_unmaximize(gtk);
+    gtk_window_resize(gtk, width, height);
+    gtk_window_move(gtk, work.x + (work.width - width) / 2, work.y + (work.height - height) / 2);
+    return NG_SUCCESS;
 }
 
 /* A compositor that floats a new window late puts its first size back after the placement is

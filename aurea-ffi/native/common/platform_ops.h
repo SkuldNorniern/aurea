@@ -57,6 +57,12 @@ typedef struct ng_platform_ops {
     int (*window_request_attention)(NGHandle window, int critical);
     int (*window_refresh_rate)(NGHandle window);
     int (*window_set_placement)(NGHandle window, const int* rect, int maximized);
+    int (*window_set_fullscreen)(NGHandle window, int on, int monitor);
+    int (*window_is_fullscreen)(NGHandle window);
+    int (*window_move_to_monitor)(NGHandle window, int monitor);
+    int (*window_monitor)(NGHandle window);
+    int (*monitor_count)(void);
+    int (*monitor_get)(int index, int* rects, float* scale, char* name, int name_cap);
     void (*window_set_position)(NGHandle window, int x, int y);
     void (*window_get_position)(NGHandle window, int* x, int* y);
     int (*window_get_xcb_handle)(NGHandle window, uint32_t* xcb_window, void** xcb_connection);

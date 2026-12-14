@@ -9,6 +9,7 @@
 #include "common/errors.h"
 #include "platform/windows/utils.h"
 #include "platform/windows/window.h"
+#include "platform/windows/monitor.h"
 #ifdef NG_FEATURE_MENU
 #include "platform/windows/menu.h"
 #endif
@@ -68,6 +69,12 @@ static const ng_platform_ops_t windows_ops = {
     .window_request_attention = ng_windows_window_request_attention,
     .window_refresh_rate = ng_windows_window_refresh_rate,
     .window_set_placement = ng_windows_window_set_placement,
+    .window_set_fullscreen = ng_windows_window_set_fullscreen,
+    .window_is_fullscreen = ng_windows_window_is_fullscreen,
+    .window_move_to_monitor = ng_windows_window_move_to_monitor,
+    .window_monitor = ng_windows_window_monitor,
+    .monitor_count = ng_windows_monitor_count,
+    .monitor_get = ng_windows_monitor_get,
     .window_set_position = ng_windows_window_set_position,
     .window_get_position = ng_windows_window_get_position,
     .window_get_xcb_handle = NULL,

@@ -45,6 +45,8 @@ static void ng_macos_cursor_confine(NSWindow* window);
 @property (nonatomic, assign) BOOL zoomedBeforeFullScreen;
 @property (nonatomic, assign) NSRect zoomedExitFrame;
 @property (nonatomic, assign) BOOL leftFullScreenZoomed;
+/* Leaving full screen to enter it again on this screen. */
+@property (nonatomic, strong) NSScreen* fullScreenTarget;
 /* A zoom animating towards zoomTarget: its in-between frames are not the restored one. */
 @property (nonatomic, assign) BOOL zooming;
 @property (nonatomic, assign) NSRect zoomTarget;
@@ -472,6 +474,17 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
     delegate.hasRestoredFrame = YES;
 }
 
+/* Centers the window in the screen's visible area, its size cut to fit. */
+static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
+    NSRect visible = [screen visibleFrame];
+    NSRect frame = [window frame];
+    frame.size.width = MIN(frame.size.width, visible.size.width);
+    frame.size.height = MIN(frame.size.height, visible.size.height);
+    frame.origin.x = NSMidX(visible) - frame.size.width / 2;
+    frame.origin.y = NSMidY(visible) - frame.size.height / 2;
+    [window setFrame:frame display:YES];
+}
+
 @implementation WindowDelegate
 - (BOOL)windowShouldClose:(NSWindow*)sender {
     if (self.lifecycleCallbackEnabled && self.windowHandle) {
@@ -586,6 +599,9 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
     (void)notification;
     self.fullScreenMoving = NO;
+    if (self.lifecycleCallbackEnabled && self.windowHandle) {
+        ng_invoke_lifecycle_callback(self.windowHandle, 16);
+    }
 }
 
 - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
@@ -622,6 +638,15 @@ static void ng_macos_keep_frame(WindowDelegate* delegate, NSWindow* window) {
         }
         delegate.fullScreenMoving = NO;
         ng_macos_keep_frame(delegate, window);
+        if (delegate.lifecycleCallbackEnabled && delegate.windowHandle) {
+            ng_invoke_lifecycle_callback(delegate.windowHandle, 16);
+        }
+        NSScreen* target = delegate.fullScreenTarget;
+        delegate.fullScreenTarget = nil;
+        if (target) {
+            ng_macos_center_on(window, target);
+            [window toggleFullScreen:nil];
+        }
     });
 }
 @end
@@ -748,6 +773,7 @@ NGHandle ng_macos_create_window_with_type(const char* title, int width, int heig
     [window setLevel:windowLevel];
     [window setReleasedWhenClosed:NO];
     
+    ng_macos_observe_screens();
     WindowDelegate* delegate = [[WindowDelegate alloc] init];
     delegate.windowHandle = (__bridge void*)window;
     [window setDelegate:delegate];
@@ -1419,6 +1445,75 @@ int ng_macos_request_close_all(void) {
         asked++;
     }
     return asked;
+}
+
+/* Lifecycle code 17 is MonitorsChanged. */
+void ng_macos_send_monitors_changed(void) {
+    for (NSWindow* window in [[NSApp windows] copy]) {
+        WindowDelegate* delegate = ng_macos_delegate(window);
+        if (!delegate || !delegate.lifecycleCallbackEnabled || !delegate.windowHandle) continue;
+        ng_invoke_lifecycle_callback(delegate.windowHandle, 17);
+    }
+}
+
+static NSScreen* ng_macos_screen_at(int index) {
+    NSArray<NSScreen*>* screens = [NSScreen screens];
+    return index >= 0 && (NSUInteger)index < [screens count] ? [screens objectAtIndex:(NSUInteger)index] : nil;
+}
+
+/* Native full screen is a space of its own, entered with an animation; `fullscreen` is true once
+   AppKit has begun it. A chosen screen is moved to first, or left for and entered again. */
+int ng_macos_window_set_fullscreen(NGHandle window, int on, int monitor) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    NSWindow* nsWindow = (__bridge NSWindow*)window;
+    WindowDelegate* delegate = ng_macos_delegate(nsWindow);
+    BOOL full = ([nsWindow styleMask] & NSWindowStyleMaskFullScreen) != 0;
+    if (!on) {
+        if (delegate) delegate.fullScreenTarget = nil;
+        if (full) [nsWindow toggleFullScreen:nil];
+        return NG_SUCCESS;
+    }
+    NSScreen* target = nil;
+    if (monitor >= 0) {
+        target = ng_macos_screen_at(monitor);
+        if (!target) return NG_ERROR_INVALID_PARAMETER;
+    }
+    [nsWindow setCollectionBehavior:([nsWindow collectionBehavior] & ~NSWindowCollectionBehaviorFullScreenNone)
+                                    | NSWindowCollectionBehaviorFullScreenPrimary];
+    if (full) {
+        if (!target || [nsWindow screen] == target) return NG_SUCCESS;
+        if (delegate) delegate.fullScreenTarget = target;
+        [nsWindow toggleFullScreen:nil];
+        return NG_SUCCESS;
+    }
+    if (target && [nsWindow screen] != target) ng_macos_center_on(nsWindow, target);
+    [nsWindow toggleFullScreen:nil];
+    return NG_SUCCESS;
+}
+
+int ng_macos_window_is_fullscreen(NGHandle window) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    return ([(__bridge NSWindow*)window styleMask] & NSWindowStyleMaskFullScreen) ? 1 : 0;
+}
+
+int ng_macos_window_move_to_monitor(NGHandle window, int monitor) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    NSScreen* target = ng_macos_screen_at(monitor);
+    if (!target) return NG_ERROR_INVALID_PARAMETER;
+    NSWindow* nsWindow = (__bridge NSWindow*)window;
+    if ([nsWindow styleMask] & NSWindowStyleMaskFullScreen) {
+        return ng_macos_window_set_fullscreen(window, 1, monitor);
+    }
+    if ([nsWindow isZoomed]) [nsWindow zoom:nil];
+    ng_macos_center_on(nsWindow, target);
+    return NG_SUCCESS;
+}
+
+int ng_macos_window_monitor(NGHandle window) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    NSScreen* screen = [(__bridge NSWindow*)window screen];
+    NSUInteger index = screen ? [[NSScreen screens] indexOfObject:screen] : NSNotFound;
+    return index == NSNotFound ? NG_ERROR_PLATFORM_SPECIFIC : (int)index;
 }
 
 /* Lifecycle code 8 is MemoryWarning in the Rust event_from_id table. */

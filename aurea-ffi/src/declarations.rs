@@ -390,6 +390,28 @@ unsafe extern "C" {
         rect: *const c_int,
         maximized: c_int,
     ) -> c_int;
+    /// Fills a screen with a window, or gives its frame back.
+    pub fn ng_platform_window_set_fullscreen(
+        window: *mut c_void,
+        on: c_int,
+        monitor: c_int,
+    ) -> c_int;
+    /// Whether a window is fullscreen.
+    pub fn ng_platform_window_is_fullscreen(window: *mut c_void) -> c_int;
+    /// Moves a window to a monitor.
+    pub fn ng_platform_window_move_to_monitor(window: *mut c_void, monitor: c_int) -> c_int;
+    /// The monitor a window is mostly on.
+    pub fn ng_platform_window_monitor(window: *mut c_void) -> c_int;
+    /// How many monitors there are.
+    pub fn ng_platform_monitor_count() -> c_int;
+    /// Writes a monitor's rects, scale and name; returns bit 0 for the primary one.
+    pub fn ng_platform_monitor_get(
+        index: c_int,
+        rects: *mut c_int,
+        scale: *mut f32,
+        name: *mut c_char,
+        name_cap: c_int,
+    ) -> c_int;
     /// Moves a window.
     pub fn ng_platform_window_set_position(window: *mut c_void, x: c_int, y: c_int);
     /// Gets a window's position.

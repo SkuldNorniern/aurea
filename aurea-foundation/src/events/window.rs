@@ -275,6 +275,12 @@ pub enum WindowEvent {
     /// Other windows now cover more or less of this one, or it was minimized or restored; see
     /// [`Occlusion`]. An app can pause work no one sees, or warn when its window is hidden.
     OcclusionChanged(Occlusion),
+    /// The window entered or left fullscreen, by `Window::set_fullscreen` or by the user or the
+    /// window manager. The size follows as [`Self::Resized`].
+    FullscreenChanged(bool),
+    /// A monitor was plugged in or out, or the screens were arranged or resized anew; see
+    /// `Window::monitors`. Sent to every window.
+    MonitorsChanged,
     /// The system switched between light and dark appearance. Sent to every window; see
     /// `aurea::prefers_dark` for the current setting.
     ThemeChanged {

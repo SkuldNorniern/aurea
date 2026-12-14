@@ -87,6 +87,12 @@ static const ng_platform_ops_t macos_ops = {
     .window_request_attention = ng_macos_window_request_attention,
     .window_refresh_rate = ng_macos_window_refresh_rate,
     .window_set_placement = ng_macos_window_set_placement,
+    .window_set_fullscreen = ng_macos_window_set_fullscreen,
+    .window_is_fullscreen = ng_macos_window_is_fullscreen,
+    .window_move_to_monitor = ng_macos_window_move_to_monitor,
+    .window_monitor = ng_macos_window_monitor,
+    .monitor_count = ng_macos_monitor_count,
+    .monitor_get = ng_macos_monitor_get,
     .window_set_position = ng_macos_window_set_position,
     .window_get_position = ng_macos_window_get_position,
 #ifdef NG_FEATURE_MENU

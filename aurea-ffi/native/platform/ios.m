@@ -353,6 +353,42 @@ int ng_platform_window_set_placement(NGHandle window, const int* rect, int maxim
     return NG_ERROR_UNSUPPORTED;
 }
 
+int ng_platform_window_set_fullscreen(NGHandle window, int on, int monitor) {
+    (void)window;
+    (void)on;
+    (void)monitor;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_window_is_fullscreen(NGHandle window) {
+    (void)window;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_window_move_to_monitor(NGHandle window, int monitor) {
+    (void)window;
+    (void)monitor;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_window_monitor(NGHandle window) {
+    (void)window;
+    return NG_ERROR_UNSUPPORTED;
+}
+
+int ng_platform_monitor_count(void) {
+    return 0;
+}
+
+int ng_platform_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
+    (void)index;
+    (void)rects;
+    (void)scale;
+    (void)name;
+    (void)name_cap;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 int ng_platform_window_request_attention(NGHandle window, int critical) {
     (void)window;
     (void)critical;

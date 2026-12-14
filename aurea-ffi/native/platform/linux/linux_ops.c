@@ -9,6 +9,7 @@
 #include "common/errors.h"
 #include "platform/linux/utils.h"
 #include "platform/linux/window.h"
+#include "platform/linux/monitor.h"
 #ifdef NG_FEATURE_MENU
 #include "platform/linux/menu.h"
 #endif
@@ -71,6 +72,12 @@ static const ng_platform_ops_t linux_ops = {
     .window_request_attention = ng_linux_window_request_attention,
     .window_refresh_rate = ng_linux_window_refresh_rate,
     .window_set_placement = ng_linux_window_set_placement,
+    .window_set_fullscreen = ng_linux_window_set_fullscreen,
+    .window_is_fullscreen = ng_linux_window_is_fullscreen,
+    .window_move_to_monitor = ng_linux_window_move_to_monitor,
+    .window_monitor = ng_linux_window_monitor,
+    .monitor_count = ng_linux_monitor_count,
+    .monitor_get = ng_linux_monitor_get,
     .window_set_position = ng_linux_window_set_position,
     .window_get_position = ng_linux_window_get_position,
     .window_get_xcb_handle = ng_linux_window_get_xcb_handle,

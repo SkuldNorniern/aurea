@@ -27,6 +27,7 @@ mod ime;
 mod input;
 mod lifecycle;
 mod manager;
+mod monitor;
 pub(crate) mod native;
 mod placement;
 pub(crate) mod proxy;
@@ -53,6 +54,7 @@ pub use clipboard::{clipboard_text, set_clipboard_text};
 pub(crate) use close::close_all;
 pub(crate) use create::{acquire_platform, forget_handle, release_platform};
 pub use manager::WindowManager;
+pub use monitor::{Monitor, ScreenRect};
 pub use proxy::{WindowClosed, WindowProxy};
 pub use types::{CursorGrabMode, CursorIcon, WindowId, WindowType};
 

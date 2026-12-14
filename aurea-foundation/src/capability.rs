@@ -161,7 +161,7 @@ impl Capability {
             Capability::WindowResizing => true,
             Capability::WindowMinimization => false,
             Capability::WindowMaximization => false,
-            Capability::FullscreenMode => true,
+            Capability::FullscreenMode => false,
             Capability::MenuBar => matches!(mobile, MobilePlatform::IOS),
             Capability::ContextMenus => true,
             Capability::KeyboardShortcuts => true,

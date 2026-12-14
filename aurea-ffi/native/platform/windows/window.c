@@ -1,5 +1,6 @@
 ﻿#include "window.h"
 #include "occlusion.h"
+#include "monitor.h"
 #include "drop.h"
 #include "gesture.h"
 #include "raw.h"
@@ -322,6 +323,9 @@ int ng_windows_window_get_placement(NGHandle window, int* rect) {
     if (!hwnd || !IsWindow(hwnd) || !rect) return NG_ERROR_INVALID_HANDLE;
     WINDOWPLACEMENT wp = {sizeof wp};
     if (!GetWindowPlacement(hwnd, &wp)) return NG_ERROR_PLATFORM_SPECIFIC;
+    NGWindow* state = ng_windows_window_state(hwnd);
+    /* a fullscreen window gives the place it left */
+    if (state && state->fullscreen) wp = state->fullscreen_placement;
     RECT r = wp.rcNormalPosition;
     /* the rect is relative to the work area of the monitor the window is on */
     POINT offset = ng_windows_workspace_offset(hwnd, MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
@@ -331,7 +335,10 @@ int ng_windows_window_get_placement(NGHandle window, int* rect) {
     rect[3] = r.bottom - r.top;
     BOOL minimized = IsIconic(hwnd);
     BOOL maximized = minimized ? (wp.flags & WPF_RESTORETOMAXIMIZED) != 0 : IsZoomed(hwnd);
-    NGWindow* w = ng_windows_window_state(hwnd);
+    if (state && state->fullscreen) {
+        maximized = wp.showCmd == SW_SHOWMAXIMIZED || (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
+    }
+    NGWindow* w = state;
     if (!IsWindowVisible(hwnd) && w && w->maximize_on_show) maximized = TRUE;
     return (maximized ? 1 : 0) | (minimized ? 2 : 0);
 }
@@ -344,6 +351,13 @@ int ng_windows_window_set_placement(NGHandle window, const int* rect, int maximi
     POINT offset = ng_windows_workspace_offset(hwnd, MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST));
     OffsetRect(&r, -offset.x, -offset.y);
     BOOL visible = IsWindowVisible(hwnd);
+    NGWindow* state = ng_windows_window_state(hwnd);
+    if (state && state->fullscreen) {
+        /* applies on leaving */
+        state->fullscreen_placement.rcNormalPosition = r;
+        state->fullscreen_placement.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+        return NG_SUCCESS;
+    }
     WINDOWPLACEMENT wp = {sizeof wp};
     GetWindowPlacement(hwnd, &wp);
     wp.flags = 0;
@@ -354,6 +368,105 @@ int ng_windows_window_set_placement(NGHandle window, const int* rect, int maximi
     if (!SetWindowPlacement(hwnd, &wp)) return NG_ERROR_PLATFORM_SPECIFIC;
     NGWindow* w = ng_windows_window_state(hwnd);
     if (w) w->maximize_on_show = !visible && maximized;
+    return NG_SUCCESS;
+}
+
+/* Tells Rust the fullscreen state may have changed. */
+static void ng_windows_fullscreen_changed(HWND hwnd, NGWindow* w) {
+    if (w->lifecycle) ng_invoke_lifecycle_callback((void*)hwnd, 16);
+}
+
+static int ng_windows_fill_monitor(HWND hwnd, HMONITOR monitor) {
+    MONITORINFO info = {sizeof info};
+    if (!GetMonitorInfoW(monitor, &info)) return NG_ERROR_PLATFORM_SPECIFIC;
+    RECT r = info.rcMonitor;
+    if (!SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                      SWP_NOOWNERZORDER | SWP_FRAMECHANGED)) {
+        return NG_ERROR_PLATFORM_SPECIFIC;
+    }
+    return NG_SUCCESS;
+}
+
+/* A borderless window over the whole monitor; leaving puts back the frame, the menu and the place. */
+int ng_windows_window_set_fullscreen(NGHandle window, int on, int monitor) {
+    HWND hwnd = (HWND)window;
+    if (!hwnd || !IsWindow(hwnd)) return NG_ERROR_INVALID_HANDLE;
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (!w) return NG_ERROR_INVALID_HANDLE;
+    if (on) {
+        HMONITOR target = monitor >= 0 ? ng_windows_monitor_at(monitor)
+                                       : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if (!target) return NG_ERROR_INVALID_PARAMETER;
+        BOOL entering = !w->fullscreen;
+        if (entering) {
+            w->fullscreen_placement.length = sizeof w->fullscreen_placement;
+            if (!GetWindowPlacement(hwnd, &w->fullscreen_placement)) return NG_ERROR_PLATFORM_SPECIFIC;
+            w->fullscreen_style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            w->fullscreen_ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            w->fullscreen_menu = GetMenu(hwnd);
+            if (!IsWindowVisible(hwnd)) w->fullscreen_placement.showCmd = SW_HIDE;
+            w->fullscreen = TRUE;
+            if (IsZoomed(hwnd) || IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNORMAL);
+            SetWindowLongPtrW(hwnd, GWL_STYLE,
+                w->fullscreen_style & ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME));
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE,
+                w->fullscreen_ex_style & ~(LONG_PTR)(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE |
+                                                      WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
+            if (w->fullscreen_menu) SetMenu(hwnd, NULL);
+        }
+        int result = ng_windows_fill_monitor(hwnd, target);
+        if (entering) ng_windows_fullscreen_changed(hwnd, w);
+        return result;
+    }
+    if (!w->fullscreen) return NG_SUCCESS;
+    w->fullscreen = FALSE;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, w->fullscreen_style);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, w->fullscreen_ex_style);
+    if (w->fullscreen_menu && IsMenu(w->fullscreen_menu)) SetMenu(hwnd, w->fullscreen_menu);
+    w->fullscreen_menu = NULL;
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    SetWindowPlacement(hwnd, &w->fullscreen_placement);
+    ng_windows_fullscreen_changed(hwnd, w);
+    return NG_SUCCESS;
+}
+
+int ng_windows_window_is_fullscreen(NGHandle window) {
+    HWND hwnd = (HWND)window;
+    if (!hwnd || !IsWindow(hwnd)) return NG_ERROR_INVALID_HANDLE;
+    NGWindow* w = ng_windows_window_state(hwnd);
+    return w && w->fullscreen ? 1 : 0;
+}
+
+int ng_windows_window_monitor(NGHandle window) {
+    HWND hwnd = (HWND)window;
+    if (!hwnd || !IsWindow(hwnd)) return NG_ERROR_INVALID_HANDLE;
+    int index = ng_windows_monitor_index(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+    return index >= 0 ? index : NG_ERROR_PLATFORM_SPECIFIC;
+}
+
+/* Centered in the monitor's work area, the size cut to fit it. */
+int ng_windows_window_move_to_monitor(NGHandle window, int monitor) {
+    HWND hwnd = (HWND)window;
+    if (!hwnd || !IsWindow(hwnd)) return NG_ERROR_INVALID_HANDLE;
+    HMONITOR target = ng_windows_monitor_at(monitor);
+    if (!target) return NG_ERROR_INVALID_PARAMETER;
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (w && w->fullscreen) return ng_windows_fill_monitor(hwnd, target);
+    MONITORINFO info = {sizeof info};
+    RECT r;
+    if (!GetMonitorInfoW(target, &info) || !GetWindowRect(hwnd, &r)) return NG_ERROR_PLATFORM_SPECIFIC;
+    if (IsZoomed(hwnd) || IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNORMAL);
+    GetWindowRect(hwnd, &r);
+    RECT work = info.rcWork;
+    int width = r.right - r.left, height = r.bottom - r.top;
+    if (width > work.right - work.left) width = work.right - work.left;
+    if (height > work.bottom - work.top) height = work.bottom - work.top;
+    int x = work.left + (work.right - work.left - width) / 2;
+    int y = work.top + (work.bottom - work.top - height) / 2;
+    if (!SetWindowPos(hwnd, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE)) {
+        return NG_ERROR_PLATFORM_SPECIFIC;
+    }
     return NG_SUCCESS;
 }
 

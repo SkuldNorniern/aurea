@@ -41,6 +41,12 @@ typedef struct NGWindow {
     BOOL close_guard;
     BOOL hide_on_close;
     BOOL maximize_on_show;
+    /* Fullscreen: what the window was before, to put back on leaving. */
+    BOOL fullscreen;
+    LONG_PTR fullscreen_style;
+    LONG_PTR fullscreen_ex_style;
+    HMENU fullscreen_menu;
+    WINDOWPLACEMENT fullscreen_placement;
     /* Logical minimum client size; 0 is unset. */
     int min_client_w;
     int min_client_h;

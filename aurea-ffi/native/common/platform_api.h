@@ -95,6 +95,23 @@ int ng_platform_window_request_attention(NGHandle window, int critical);
 int ng_platform_window_refresh_rate(NGHandle window);
 /* Puts the frame at `rect` (kept on a screen), maximized after when asked. */
 int ng_platform_window_set_placement(NGHandle window, const int* rect, int maximized);
+/* Fills the screen the window is on without a frame (`monitor` -1), or the monitor at that index in
+ * ng_platform_monitor_get's order; `on` 0 puts the frame and the old place back. A change, also one
+ * the user makes, is lifecycle event 16. NG_ERROR_UNSUPPORTED where there is no such mode. */
+int ng_platform_window_set_fullscreen(NGHandle window, int on, int monitor);
+/* 1 when the window is fullscreen, 0 when not, or a negative error. */
+int ng_platform_window_is_fullscreen(NGHandle window);
+/* Moves the window to the monitor at that index, keeping its size where it fits; a fullscreen window
+ * fills that monitor instead. */
+int ng_platform_window_move_to_monitor(NGHandle window, int monitor);
+/* The index of the monitor most of the window is on, or a negative error. */
+int ng_platform_window_monitor(NGHandle window);
+/* How many monitors are connected; 0 when the platform can not list them. */
+int ng_platform_monitor_count(void);
+/* Monitor `index`: `rects` gets its x y width height and then its work area's x y width height, in
+ * screen units; `scale` its pixels per unit; `name` its UTF-8 name, or empty. Returns bit 0 set for
+ * the primary one, or a negative error. A change of the list is lifecycle event 17. */
+int ng_platform_monitor_get(int index, int* rects, float* scale, char* name, int name_cap);
 void ng_platform_window_set_position(NGHandle window, int x, int y);
 void ng_platform_window_get_position(NGHandle window, int* x, int* y);
 int ng_platform_window_get_xcb_handle(NGHandle window, uint32_t* xcb_window, void** xcb_connection);

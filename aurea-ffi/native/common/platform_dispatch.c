@@ -271,6 +271,30 @@ int ng_platform_window_set_placement(NGHandle w, const int* rect, int maximized)
     DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_set_placement, w, rect, maximized);
 }
 
+int ng_platform_window_set_fullscreen(NGHandle w, int on, int monitor) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_set_fullscreen, w, on, monitor);
+}
+
+int ng_platform_window_is_fullscreen(NGHandle w) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_is_fullscreen, w);
+}
+
+int ng_platform_window_move_to_monitor(NGHandle w, int monitor) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_move_to_monitor, w, monitor);
+}
+
+int ng_platform_window_monitor(NGHandle w) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_monitor, w);
+}
+
+int ng_platform_monitor_count(void) {
+    DISPATCH_INIT(int, monitor_count);
+}
+
+int ng_platform_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, monitor_get, index, rects, scale, name, name_cap);
+}
+
 void ng_platform_window_set_position(NGHandle w, int x, int y) {
     DISPATCH_VOID(window_set_position, w, x, y);
 }

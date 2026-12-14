@@ -736,6 +736,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             ng_windows_modal_end(hwnd);
             break;
         case WM_DISPLAYCHANGE:
+            ng_windows_lifecycle(hwnd, 17);
+            ng_windows_display_changed();
+            break;
         case WM_SHOWWINDOW:
             ng_windows_display_changed();
             break;

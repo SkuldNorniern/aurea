@@ -66,6 +66,10 @@ fn convert(handle: *mut c_void, close: &CloseFlags, event: LifecycleEvent) -> Op
             trim_memory();
             WindowEvent::MemoryWarning
         }
+        LifecycleEvent::WindowFullscreenChanged => {
+            WindowEvent::FullscreenChanged(super::monitor::is_fullscreen(handle))
+        }
+        LifecycleEvent::MonitorsChanged => WindowEvent::MonitorsChanged,
         LifecycleEvent::Occlusion(level) => WindowEvent::OcclusionChanged(level),
         LifecycleEvent::SurfaceLost => WindowEvent::SurfaceLost,
         LifecycleEvent::SurfaceRecreated => WindowEvent::SurfaceRecreated,

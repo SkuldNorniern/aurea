@@ -44,6 +44,10 @@ pub enum LifecycleEvent {
     SurfaceRecreated,
     /// Other windows cover more or less of the window.
     Occlusion(Occlusion),
+    /// Window entered or left fullscreen.
+    WindowFullscreenChanged,
+    /// The set of monitors or their layout changed.
+    MonitorsChanged,
 }
 
 /// Callback function type for lifecycle events.
@@ -151,6 +155,8 @@ pub fn event_from_id(event_id: u32) -> Option<LifecycleEvent> {
         13..=15 => LifecycleEvent::Occlusion(Occlusion::from_raw(
             i32::try_from(event_id - 13).unwrap_or(0),
         )),
+        16 => LifecycleEvent::WindowFullscreenChanged,
+        17 => LifecycleEvent::MonitorsChanged,
         _ => return None,
     };
     Some(event)

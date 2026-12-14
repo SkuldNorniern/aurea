@@ -168,8 +168,8 @@ pub use crate::native_font::set_native_font;
 pub use crate::tray::TrayIcon;
 pub use crate::window::clipboard;
 pub use crate::window::{
-    CloseAnswer, CursorGrabMode, CursorIcon, Window, WindowClosed, WindowId, WindowManager,
-    WindowPlacement, WindowProxy, WindowType,
+    CloseAnswer, CursorGrabMode, CursorIcon, Monitor, ScreenRect, Window, WindowClosed, WindowId,
+    WindowManager, WindowPlacement, WindowProxy, WindowType,
 };
 pub use crate::window::{clipboard_text, set_clipboard_text};
 
