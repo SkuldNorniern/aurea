@@ -362,16 +362,13 @@ fn touch_drag<Id: WidgetId>(
     drag.dragging
 }
 
-/// How much of a flung list's speed goes each second: a long glide, as on iOS.
-const FLING_DECAY: f32 = 2.0;
-
 /// Moves `offset` on with the flick `key` was left with, slowing it. True while it moves.
 fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, room: f32, offset: &mut f32) -> bool {
     let Some(mut thrown) = ui.state.scroll_fling.filter(|f| f.owner == key) else {
         return false;
     };
     thrown.seen = true;
-    let (travel, going) = thrown.fling.step(Instant::now(), FLING_DECAY);
+    let (travel, going) = thrown.fling.step(Instant::now());
     let next = (*offset + travel).clamp(0.0, room);
     let blocked = next != *offset + travel;
     *offset = next;

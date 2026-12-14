@@ -1103,7 +1103,11 @@ fn finger_drag<Id: WidgetId>(
             input.hovered = false;
             input.clicked = false;
             let thrown = drag.throw.release(now, ui.reduced_motion());
-            ui.state.popup.fling = thrown.map(|fling| Thrown { level, fling });
+            let decay = ui.state.popup.options.fling_decay;
+            ui.state.popup.fling = thrown.map(|fling| Thrown {
+                level,
+                fling: fling.with_decay(decay),
+            });
             ui.mark_changed();
         }
     }
@@ -1117,7 +1121,7 @@ fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, level: usize, room: f32) {
     let Some(mut thrown) = p.fling.filter(|thrown| thrown.level == level) else {
         return;
     };
-    let (travel, moving) = thrown.fling.step(Instant::now(), p.options.fling_decay);
+    let (travel, moving) = thrown.fling.step(Instant::now());
     p.scroll = (p.scroll + travel).clamp(0.0, room);
     let going = moving && p.scroll > 0.0 && p.scroll < room;
     p.fling = going.then_some(thrown);
@@ -1440,6 +1444,18 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
     }
 
+    /// Opens a context menu built from data with explicit check and highlight colors.
+    pub fn open_owned_menu_styled(
+        &mut self,
+        id: Id,
+        at: Point,
+        items: &[OwnedMenuItem],
+        style: PopupStyle,
+    ) {
+        self.open_owned_menu(id, at, items);
+        self.state.popup.style = Some(style);
+    }
+
     /// Opens a context menu with explicit check and highlight colors.
     pub fn open_menu_styled<'a>(
         &mut self,
@@ -1691,6 +1707,24 @@ mod tests {
             None,
         );
         assert!(rig.state.popup.style.is_none());
+    }
+
+    #[test]
+    fn an_owned_menu_takes_the_popup_colors_too() {
+        let mut rig = Rig::new(320, 240).still();
+        rig.frame(|ui| {
+            ui.open_owned_menu_styled(
+                9,
+                Point::new(20.0, 20.0),
+                &[OwnedMenuItem::new("Picked").checked(true)],
+                PopupStyle {
+                    check: Color::rgb(255, 0, 255),
+                    highlight: Color::rgb(0, 255, 0),
+                },
+            );
+        });
+        assert!(rig.raster.pixels().contains(&0xff00_ff00));
+        assert!(rig.state.popup.style.is_some());
     }
 
     #[test]

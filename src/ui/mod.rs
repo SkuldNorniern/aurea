@@ -15,6 +15,7 @@ pub mod widget;
 pub use component::{
     EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome, Track, card,
 };
+pub use fling::{FLING_DECAY, Fling, Throw};
 pub use frame::{Align, Eased, FrameAsk, PressAt, PressDrag, Response, TypedInput, Ui};
 pub use paint::{
     Badge, BadgeTone, Border, Component, DetailRow, FmtLabel, IconMark, IconSource, Label, Mark,
