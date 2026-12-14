@@ -34,6 +34,8 @@ pub struct PlotView {
     pub within_bounds: bool,
     /// Set by [`Self::wheel_scrolls`]: the plain wheel pans x instead of zooming.
     wheel_scrolls: bool,
+    min_x: Option<f64>,
+    min_y: Option<f64>,
 }
 
 impl Default for PlotView {
@@ -66,7 +68,22 @@ impl PlotView {
             wheel_zoom,
             within_bounds: false,
             wheel_scrolls: false,
+            min_x: None,
+            min_y: None,
         }
+    }
+
+    /// Zooming in stops when x shows `span` data units, keeping the value under the pointer. A
+    /// range given to [`Self::set_x`] is widened to it, too. Zero or less lifts the limit.
+    pub fn min_span_x(mut self, span: f64) -> Self {
+        self.min_x = Some(span).filter(|span| *span > 0.0);
+        self
+    }
+
+    /// Like [`Self::min_span_x`], for y.
+    pub fn min_span_y(mut self, span: f64) -> Self {
+        self.min_y = Some(span).filter(|span| *span > 0.0);
+        self
     }
 
     /// Zoom and pan stay within each axis's bounds: zooming out stops at them, and a drag stops
@@ -94,12 +111,12 @@ impl PlotView {
 
     /// Shows `range` of x, or the axis's bounds with `None`.
     pub fn set_x(&mut self, range: Option<Range>) {
-        self.x = range;
+        self.x = range.map(|range| centered(range, self.min_x));
     }
 
     /// Shows `range` of y, or the axis's bounds with `None`.
     pub fn set_y(&mut self, range: Option<Range>) {
-        self.y = range;
+        self.y = range.map(|range| centered(range, self.min_y));
     }
 
     /// Whether either axis is zoomed or panned away from its bounds.
@@ -209,13 +226,13 @@ impl PlotView {
 
     fn zoom_x_at(&mut self, map: Mapping, at: f32, factor: f32) {
         if self.zoom_x {
-            self.x = zoomed(map, at, factor).or(self.x);
+            self.x = zoomed(map, at, factor, self.min_x).or(self.x);
         }
     }
 
     fn zoom_y_at(&mut self, map: Mapping, at: f32, factor: f32) {
         if self.zoom_y {
-            self.y = zoomed(map, at, factor).or(self.y);
+            self.y = zoomed(map, at, factor, self.min_y).or(self.y);
         }
     }
 
@@ -231,15 +248,43 @@ impl PlotView {
 
 /// The range zoomed by `factor` about the pixel `at`. A step so strong both edges land on one
 /// pixel is weakened until a range is left, so it zooms as far as it can rather than not at all.
-fn zoomed(map: Mapping, at: f32, factor: f32) -> Option<Range> {
+/// A zoom in stops at `least` data units, with the value under `at` kept where it was.
+fn zoomed(map: Mapping, at: f32, factor: f32, least: Option<f64>) -> Option<Range> {
     let (lo, hi) = map.pixels();
-    let mut factor = factor;
-    loop {
-        let range = span(map, at + (lo - at) * factor, at + (hi - at) * factor);
-        if range.is_some() || !(f32::MIN_POSITIVE..1.0).contains(&factor) {
-            return range;
+    let mut weak = factor;
+    let range = loop {
+        let range = span(map, at + (lo - at) * weak, at + (hi - at) * weak);
+        if range.is_some() || !(f32::MIN_POSITIVE..1.0).contains(&weak) {
+            break range;
         }
-        factor = (factor * 2.0).min(1.0);
+        weak = (weak * 2.0).min(1.0);
+    };
+    let (Some(least), true) = (least, factor < 1.0) else {
+        return range;
+    };
+    let (old, value) = (span(map, lo, hi)?, map.value_at(at)?);
+    let held = f64::from((at - lo) / (hi - lo));
+    if old.span().abs() <= least {
+        return None;
+    }
+    let narrow = range.unwrap_or(Range::new(value, value));
+    if narrow.span().abs() >= least {
+        return range;
+    }
+    let by = old.span().signum() * least;
+    let wide = Range::new(value - by * held, value + by * (1.0 - held));
+    (wide.min.is_finite() && wide.max.is_finite()).then_some(wide)
+}
+
+/// `range` widened about its middle to `least` data units, if it is narrower.
+fn centered(range: Range, least: Option<f64>) -> Range {
+    match least {
+        Some(least) if range.span().is_finite() && range.span().abs() < least => {
+            let mid = (range.min + range.max) / 2.0;
+            let half = range.span().signum() * least / 2.0;
+            Range::new(mid - half, mid + half)
+        }
+        _ => range,
     }
 }
 
@@ -273,16 +318,44 @@ mod tests {
     #[test]
     fn zooming_keeps_the_value_under_the_pointer() {
         let map = x_map(0.0, 100.0);
-        let range = zoomed(map, 25.0, 0.5).expect("zoomed");
+        let range = zoomed(map, 25.0, 0.5, None).expect("zoomed");
         assert!(close(range, Range::new(12.5, 62.5)), "got {range:?}");
     }
 
     #[test]
     fn a_step_too_strong_for_the_pixels_still_zooms_in() {
         let map = x_map(0.0, 100.0);
-        let range = zoomed(map, 50.0, 1e-12).expect("zoomed");
+        let range = zoomed(map, 50.0, 1e-12, None).expect("zoomed");
         assert!(range.min >= 0.0 && range.max <= 100.0 && range.span() < 1.0);
         assert!(range.min <= 50.0 && range.max >= 50.0, "about the pointer");
+    }
+
+    #[test]
+    fn zooming_in_stops_at_the_least_span_about_the_pointer() {
+        let map = x_map(0.0, 100.0);
+        let range = zoomed(map, 25.0, 0.01, Some(5.0)).expect("zoomed");
+        assert!(close(range, Range::new(23.75, 28.75)), "got {range:?}");
+        let strong = zoomed(map, 25.0, 1e-12, Some(5.0)).expect("zoomed");
+        assert!(close(strong, Range::new(23.75, 28.75)), "got {strong:?}");
+        assert!(zoomed(x_map(23.75, 28.75), 25.0, 0.5, Some(5.0)).is_none());
+        let out = zoomed(x_map(23.75, 28.75), 25.0, 2.0, Some(5.0)).expect("out");
+        assert!(out.span() > 5.0, "zooming out is free");
+        let reversed = zoomed(x_map(100.0, 0.0), 25.0, 0.01, Some(5.0)).expect("zoomed");
+        assert!(
+            close(reversed, Range::new(76.25, 71.25)),
+            "got {reversed:?}"
+        );
+    }
+
+    #[test]
+    fn set_x_widens_a_range_that_is_too_narrow() {
+        let mut view = PlotView::new().min_span_x(4.0);
+        view.set_x(Some(Range::new(10.0, 11.0)));
+        assert!(close(view.x().expect("set"), Range::new(8.5, 12.5)));
+        view.set_x(Some(Range::new(0.0, 10.0)));
+        assert_eq!(view.x(), Some(Range::new(0.0, 10.0)));
+        view.set_y(Some(Range::new(1.0, 1.0001)));
+        assert_eq!(view.y(), Some(Range::new(1.0, 1.0001)), "y has no limit");
     }
 
     #[test]
@@ -295,7 +368,7 @@ mod tests {
     #[test]
     fn a_reversed_axis_stays_reversed() {
         let map = x_map(10.0, 0.0);
-        let zoom = zoomed(map, 50.0, 0.5).expect("zoomed");
+        let zoom = zoomed(map, 50.0, 0.5, None).expect("zoomed");
         assert!(close(zoom, Range::new(7.5, 2.5)), "got {zoom:?}");
         let pan = shifted(map, -10.0).expect("moved");
         assert!(close(pan, Range::new(11.0, 1.0)), "got {pan:?}");
@@ -304,7 +377,7 @@ mod tests {
     #[test]
     fn a_log_axis_zooms_by_decades() {
         let map = Mapping::new(Range::new(1.0, 1000.0), Scale::Log10, 0.0, 300.0);
-        let range = zoomed(map, 0.0, 2.0 / 3.0).expect("zoomed");
+        let range = zoomed(map, 0.0, 2.0 / 3.0, None).expect("zoomed");
         assert!(close(range, Range::new(1.0, 100.0)), "got {range:?}");
     }
 
