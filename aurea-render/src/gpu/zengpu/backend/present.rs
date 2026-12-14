@@ -452,6 +452,7 @@ mod tests {
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::PaintStyle;
     use aurea_raster::paint::color::Color;
+    use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
     use std::sync::Arc;
 
     #[test]
@@ -495,6 +496,53 @@ mod tests {
         let middle = got.words()[(19 * w + 24) as usize] & 0xFF;
         // black at alpha 200 over white is 128 in linear light
         assert!(middle < 160, "no shadow under the middle: {middle}");
+    }
+
+    #[test]
+    fn stretched_and_reflected_shapes_match_the_cpu() {
+        let Some(worst) = worst_against_cpu(64, 48, |ctx| {
+            ctx.clear(Color::rgb(255, 255, 255)).unwrap();
+            let stops = vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: Color::rgb(255, 0, 0),
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Color::rgb(0, 0, 255),
+                },
+            ];
+            ctx.save().unwrap();
+            ctx.scale(2.0, 1.0).unwrap();
+            ctx.draw_circle(Point::new(8.0, 12.0), 8.0, &Paint::new())
+                .unwrap();
+            ctx.draw_shadow(
+                Rect::new(18.0, 4.0, 10.0, 10.0),
+                3.0,
+                3.0,
+                Color::rgb(0, 0, 0),
+            )
+            .unwrap();
+            ctx.fill_radial_gradient(
+                &RadialGradient {
+                    center: Point::new(8.0, 36.0),
+                    radius: 8.0,
+                    stops: stops.clone(),
+                },
+                Rect::new(0.0, 28.0, 16.0, 16.0),
+            )
+            .unwrap();
+            ctx.restore().unwrap();
+            ctx.save().unwrap();
+            ctx.translate(64.0, 0.0).unwrap();
+            ctx.scale(-1.0, 1.0).unwrap();
+            ctx.draw_columns(34.0, 5.0, &[(2.0, 20.0), (8.0, 40.0)], Color::rgb(0, 0, 0))
+                .unwrap();
+            ctx.restore().unwrap();
+        }) else {
+            return;
+        };
+        assert!(worst <= 8, "gpu and cpu differ by {worst}");
     }
 
     /// The largest channel difference between `draw` on the GPU and on the CPU, or `None`

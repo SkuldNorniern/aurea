@@ -1,8 +1,9 @@
 //! Geometry the recorder snaps, bounds and clips with, in physical pixels unless noted.
 
+use crate::geometry::Transform;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::hit_test::path_bounds;
-use aurea_math::round;
+use aurea_math::{round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -173,6 +174,42 @@ fn keep(start: f32, len: f32) -> (f32, f32) {
 fn edges(start: f32, len: f32) -> (f32, f32) {
     let outer = round(start);
     (outer, (round(start + len) - outer).max(1.0))
+}
+
+/// What a transform's linear part does to shapes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum LinearMap {
+    /// Collapses the plane to a line or a point, or is not finite. Nothing is drawn.
+    Singular,
+    /// Turns, mirrors and scales alike in both directions, by this much: circles stay circles.
+    Similar(f32),
+    /// Stretches or shears: circles become ellipses.
+    General,
+}
+
+/// Sorts `t` by what its linear part does to shapes.
+pub(super) fn classify(t: Transform) -> LinearMap {
+    let (a2, b2) = (t.m11 * t.m11 + t.m12 * t.m12, t.m21 * t.m21 + t.m22 * t.m22);
+    let dot = t.m11 * t.m21 + t.m12 * t.m22;
+    let det = t.m11 * t.m22 - t.m12 * t.m21;
+    if !(a2.is_finite() && b2.is_finite() && det.is_finite()) || det * det <= 1e-12 * a2 * b2 {
+        return LinearMap::Singular;
+    }
+    if (a2 - b2).abs() <= 1e-4 * a2.max(b2) && dot.abs() <= 1e-4 * a2.max(b2) {
+        LinearMap::Similar(sqrt(det.abs()))
+    } else {
+        LinearMap::General
+    }
+}
+
+/// Signed distance from `p` to the rounded rectangle `rect`: negative inside.
+pub(super) fn rounded_distance(rect: Rect, radius: f32, p: Point) -> f32 {
+    let (hx, hy) = (rect.width / 2.0, rect.height / 2.0);
+    let r = radius.max(0.0).min(hx).min(hy);
+    let qx = (p.x - rect.x - hx).abs() - (hx - r);
+    let qy = (p.y - rect.y - hy).abs() - (hy - r);
+    let (ox, oy) = (qx.max(0.0), qy.max(0.0));
+    sqrt(ox * ox + oy * oy) + qx.max(qy).min(0.0) - r
 }
 
 /// The box a recorded command can paint, for damage and hit tests.

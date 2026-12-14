@@ -28,6 +28,7 @@ use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::numeric::{f32_to_u8_clamped, f32_to_u32_clamped, f32_to_usize_clamped};
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::LineJoin;
 use aurea_raster::paint::Paint;
@@ -35,9 +36,12 @@ use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::RadialGradient;
 use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+use aurea_raster::raster::gradient::build_lut;
+use aurea_raster::raster::round_rect::shadow_coverage;
 use core::f32::consts::TAU;
 use geom::{
-    axis_aligned_rect, command_bounds, corners, intersect_rects, quad_path, snap_rect, snap_rule,
+    LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, quad_path,
+    rounded_distance, snap_rect, snap_rule,
 };
 use key::{clip_paths_hash, command_key, under_clip};
 
@@ -46,6 +50,8 @@ static DEFAULT_FONT: LazyLock<Font> =
     LazyLock::new(|| Font::new(DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE));
 const DEFAULT_FONT_FAMILY: &str = "Sans";
 const DEFAULT_FONT_SIZE: f32 = 16.0;
+/// Most device pixels [`RecordingContext::draw_sampled`] bakes.
+const MAX_SAMPLED: f32 = 16.0 * 1024.0 * 1024.0;
 const NO_TEXT: TextMetrics = TextMetrics {
     width: 0.0,
     height: 0.0,
@@ -402,6 +408,25 @@ impl<'list> RecordingContext<'list> {
             && self.state.transform.m22 >= 0.0
     }
 
+    fn linear_map(&self) -> LinearMap {
+        classify(self.state.transform)
+    }
+
+    /// Whether a circle or rounded rectangle can be drawn as a primitive: axis-aligned, scaled
+    /// alike both ways. A stretch or shear takes the path route.
+    fn upright_similar(&self) -> bool {
+        self.transform_is_axis_aligned() && matches!(self.linear_map(), LinearMap::Similar(_))
+    }
+
+    /// Whether the transform turns by a multiple of a quarter turn, scaled alike both ways.
+    fn quarter_turn(&self) -> bool {
+        let t = self.state.transform;
+        let scale = self.transform_scale();
+        matches!(self.linear_map(), LinearMap::Similar(_))
+            && t.m11.abs() <= 1e-4 * scale
+            && t.m22.abs() <= 1e-4 * scale
+    }
+
     fn transform_scale(&self) -> f32 {
         let t = self.state.transform;
         let det = t.m11 * t.m22 - t.m12 * t.m21;
@@ -504,6 +529,54 @@ impl<'list> RecordingContext<'list> {
         Ok(bounds)
     }
 
+    /// Records `sample`, evaluated in local space for every device pixel of `bounds` that the
+    /// clip and the surface leave, as an image drawn pixel for pixel. For what has no primitive
+    /// under this transform.
+    fn draw_sampled(&mut self, bounds: Rect, sample: impl Fn(Point) -> Color) {
+        let (x0, y0) = (floor(bounds.x), floor(bounds.y));
+        let (x1, y1) = (
+            ceil(bounds.x + bounds.width),
+            ceil(bounds.y + bounds.height),
+        );
+        let mut area = Rect::new(x0, y0, x1 - x0, y1 - y0);
+        if let Some(clip) = self.state.clip_rect {
+            area = intersect_rects(area, clip);
+        }
+        if self.width > 0 && self.height > 0 {
+            let surface = Rect::new(
+                0.0,
+                0.0,
+                self.width as f32 * self.scale_factor,
+                self.height as f32 * self.scale_factor,
+            );
+            area = intersect_rects(area, surface);
+        }
+        if !(area.width >= 1.0 && area.height >= 1.0) || area.width * area.height > MAX_SAMPLED {
+            return;
+        }
+        let (w, h) = (
+            f32_to_u32_clamped(area.width),
+            f32_to_u32_clamped(area.height),
+        );
+        let inverse = self.state.transform.inverse();
+        let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+        for row in 0..h {
+            for col in 0..w {
+                let device = Point::new(
+                    (area.x + col as f32 + 0.5) / self.scale_factor,
+                    (area.y + row as f32 + 0.5) / self.scale_factor,
+                );
+                let c = sample(inverse.map_point(device));
+                data.extend_from_slice(&[c.r, c.g, c.b, c.a]);
+            }
+        }
+        self.add_command(DrawCommand::DrawImageRect(
+            Image::new(w, h, data),
+            area,
+            Sampling::Nearest,
+        ));
+    }
+
     /// `text` as filled glyph outlines, for a turned or skewed transform a mask can't follow.
     fn draw_text_outlines(
         &mut self,
@@ -550,6 +623,53 @@ impl<'list> RecordingContext<'list> {
             self.draw_picture(&glyph.image, rect, paint)?;
         }
         Ok(())
+    }
+
+    /// The device-pixel axis of a linear gradient from `start` to `end` in local space, under a
+    /// stretch or shear: its bands stay perpendicular to the local axis, which the transform tilts.
+    /// `None` for a zero-length axis.
+    fn device_axis(&self, start: Point, end: Point) -> Option<(Point, Point)> {
+        let t = self.state.transform;
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        let len2 = dx * dx + dy * dy;
+        let det = t.m11 * t.m22 - t.m12 * t.m21;
+        if !(len2 > 0.0 && len2.is_finite()) {
+            return None;
+        }
+        // the gradient of the position along the axis, in device pixels
+        let k = 1.0 / (det * len2 * self.scale_factor);
+        let (gx, gy) = ((t.m22 * dx - t.m12 * dy) * k, (t.m11 * dy - t.m21 * dx) * k);
+        let g2 = gx * gx + gy * gy;
+        if !(g2 > 0.0 && g2.is_finite()) {
+            return None;
+        }
+        let from = self.s_pt(start);
+        Some((from, Point::new(from.x + gx / g2, from.y + gy / g2)))
+    }
+
+    /// A radial gradient under a stretch or shear, an ellipse in device pixels, sampled in local
+    /// space.
+    fn fill_stretched_radial(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()> {
+        if gradient.radius.is_nan() || gradient.radius <= 0.0 {
+            return Ok(());
+        }
+        let lut = build_lut(&gradient.stops);
+        let (center, radius) = (gradient.center, gradient.radius);
+        self.save()?;
+        let filled = self.device_area(rect).map(|area| {
+            self.draw_sampled(area, |p| {
+                let d =
+                    sqrt((p.x - center.x) * (p.x - center.x) + (p.y - center.y) * (p.y - center.y));
+                let step = f32_to_usize_clamped(round((d / radius).clamp(0.0, 1.0) * 255.0));
+                let argb = lut[step.min(255)];
+                {
+                    let [b, g, r, a] = argb.to_le_bytes();
+                    Color::rgba(r, g, b, a)
+                }
+            });
+        });
+        self.restore()?;
+        filled
     }
 
     /// A colour glyph's picture, faded as the text's paint is.
@@ -663,7 +783,10 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_round_rect(&mut self, rect: Rect, radius: f32, paint: &Paint) -> AureaResult<()> {
-        if !self.transform_is_axis_aligned() || paint.dash.is_some() {
+        if self.linear_map() == LinearMap::Singular {
+            return Ok(());
+        }
+        if !self.upright_similar() || paint.dash.is_some() {
             return self.draw_path(&Path::rounded_rect(rect, radius), paint);
         }
         self.add_command(DrawCommand::DrawRoundRect(
@@ -696,11 +819,31 @@ impl DrawingContext for RecordingContext<'_> {
         if color.a == 0 {
             return Ok(());
         }
-        if !self.transform_is_axis_aligned() {
-            return self.draw_path(
-                &Path::rounded_rect(rect, radius),
-                &Paint::new().color(color),
+        if self.linear_map() == LinearMap::Singular {
+            return Ok(());
+        }
+        if !self.upright_similar() && !self.quarter_turn() {
+            // blurred in local space, then turned or stretched: sampled there per device pixel
+            let blur = blur.max(0.0);
+            let reach = blur * 3.0 + 1.0;
+            let local = Rect::new(
+                rect.x - reach,
+                rect.y - reach,
+                rect.width + 2.0 * reach,
+                rect.height + 2.0 * reach,
             );
+            let bounds = path_bounds(&quad_path(self.s_corners(local)));
+            self.draw_sampled(bounds, |p| {
+                let d = rounded_distance(rect, radius, p);
+                let cover = if blur > 0.0 {
+                    shadow_coverage(d, blur)
+                } else {
+                    (0.5 - d).clamp(0.0, 1.0)
+                };
+                let alpha = f32::from(color.a) * cover;
+                Color::rgba(color.r, color.g, color.b, f32_to_u8_clamped(round(alpha)))
+            });
+            return Ok(());
         }
         self.add_command(DrawCommand::DrawShadow(
             self.s_rect(rect),
@@ -740,6 +883,15 @@ impl DrawingContext for RecordingContext<'_> {
             path.commands.push(PathCommand::Close);
             return self.draw_path(&path, paint);
         }
+        if self.linear_map() == LinearMap::Singular {
+            return Ok(());
+        }
+        if !matches!(self.linear_map(), LinearMap::Similar(_)) {
+            let mut path = Path::new();
+            path.arc(center, radius, (0.0, TAU), false);
+            path.commands.push(PathCommand::Close);
+            return self.draw_path(&path, paint);
+        }
         self.add_command(DrawCommand::DrawCircle(
             self.s_pt(center),
             self.s(radius),
@@ -767,15 +919,25 @@ impl DrawingContext for RecordingContext<'_> {
             }
             return Ok(());
         }
-        let start = self.s_pt(Point::new(x, 0.0)).x;
-        let wide = self.s_pt(Point::new(x + width, 0.0)).x - start;
+        let first = self.s_pt(Point::new(x, 0.0)).x;
+        let wide = self.s_pt(Point::new(x + width, 0.0)).x - first;
+        let last = self.s_pt(Point::new(x + width * spans.len() as f32, 0.0)).x;
         let mut physical = Vec::with_capacity(spans.len());
         for &(top, bottom) in spans {
             let a = self.s_pt(Point::new(x, top)).y;
             let b = self.s_pt(Point::new(x, bottom)).y;
             physical.push((a.min(b), a.max(b)));
         }
-        self.add_command(DrawCommand::DrawColumns(start, wide, physical, color));
+        // Columns run left to right with a positive width; a mirror reverses their order.
+        if wide < 0.0 {
+            physical.reverse();
+        }
+        self.add_command(DrawCommand::DrawColumns(
+            first.min(last),
+            wide.abs(),
+            physical,
+            color,
+        ));
         Ok(())
     }
 
@@ -983,9 +1145,17 @@ impl DrawingContext for RecordingContext<'_> {
         stops: &[GradientStop],
         rect: Rect,
     ) -> AureaResult<()> {
+        let (start, end) = match self.linear_map() {
+            LinearMap::Singular => return Ok(()),
+            LinearMap::Similar(_) => (self.s_pt(start), self.s_pt(end)),
+            LinearMap::General => match self.device_axis(start, end) {
+                Some(axis) => axis,
+                None => (self.s_pt(start), self.s_pt(end)),
+            },
+        };
         let g = LinearGradient {
-            start: self.s_pt(start),
-            end: self.s_pt(end),
+            start,
+            end,
             stops: self.display_list.stops_from(stops),
         };
         self.save()?;
@@ -997,6 +1167,11 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()> {
+        match self.linear_map() {
+            LinearMap::Singular => return Ok(()),
+            LinearMap::General => return self.fill_stretched_radial(gradient, rect),
+            LinearMap::Similar(_) => {}
+        }
         let g = RadialGradient {
             center: self.s_pt(gradient.center),
             radius: self.s(gradient.radius),

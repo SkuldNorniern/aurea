@@ -768,6 +768,31 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_reflected_bar_clears_its_old_footprint() {
+        let spans = [(4.0, 20.0), (8.0, 28.0)];
+        let frame = |r: &mut CpuRasterizer, x: f32| {
+            {
+                let mut ctx = r.begin_frame().expect("begin");
+                ctx.clear(Color::rgb(255, 255, 255)).expect("clear");
+                ctx.translate(40.0, 0.0).expect("translate");
+                ctx.scale(-1.0, 1.0).expect("scale");
+                ctx.draw_columns(x, 6.0, &spans, Color::rgb(0, 0, 0))
+                    .expect("columns");
+            }
+            r.end_frame().expect("end");
+            r.pixels().to_vec()
+        };
+        let mut moved = CpuRasterizer::new(40, 32);
+        frame(&mut moved, 4.0);
+        let after = frame(&mut moved, 20.0);
+        let fresh = frame(&mut CpuRasterizer::new(40, 32), 20.0);
+        assert_eq!(
+            after, fresh,
+            "the old bars are gone and the new ones are whole"
+        );
+    }
+
+    #[test]
     fn changed_item_unions_old_and_new_bounds() {
         let mut r = CpuRasterizer::new(100, 100);
         let old_bounds = Rect::new(0.0, 0.0, 8.0, 8.0);

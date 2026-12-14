@@ -258,8 +258,11 @@ mod tests {
 
     use crate::cpu::{H, RED, W, dump, px, render, render_scaled, stroke};
     use crate::vector::append_path_data;
-    use crate::{Color, Image, LineCap, Path, PathCommand, Point, Rect, Sampling, Transform};
-    use core::f32::consts::FRAC_PI_2;
+    use crate::{
+        Color, DrawingContext, GradientStop, Image, LineCap, LinearGradient, Paint, Path,
+        PathCommand, Point, RadialGradient, Rect, Sampling, Transform,
+    };
+    use core::f32::consts::{FRAC_PI_2, TAU};
 
     #[test]
     fn affine_images_preserve_orientation_and_source_regions() {
@@ -383,8 +386,6 @@ mod tests {
 
     #[test]
     fn a_gradient_moves_with_its_rect() {
-        use crate::{GradientStop, LinearGradient};
-
         let gradient = LinearGradient {
             start: Point::new(0.0, 0.0),
             end: Point::new(8.0, 0.0),
@@ -429,8 +430,6 @@ mod tests {
 
     #[test]
     fn a_fade_reaches_both_end_colours() {
-        use crate::{GradientStop, LinearGradient};
-
         let (from, to) = (Color::rgb(255, 255, 255), Color::rgb(0, 0, 0));
         let gradient = LinearGradient {
             start: Point::new(0.0, 0.0),
@@ -456,8 +455,6 @@ mod tests {
 
     #[test]
     fn a_radial_gradient_moves_and_scales_with_the_transform() {
-        use crate::{GradientStop, RadialGradient};
-
         let gradient = RadialGradient {
             center: Point::new(4.0, 4.0),
             radius: 4.0,
@@ -533,5 +530,328 @@ mod tests {
         assert_eq!(px(&round, 13, 13) >> 24, 0, "a round dot has no corners");
         let square = dot(LineCap::Square);
         assert_ne!(px(&square, 14, 14) >> 24, 0, "{}", dump(&square));
+    }
+
+    /// `path` with every point mapped by hand, so it needs no help from the recorder.
+    fn mapped(path: &Path, map: impl Fn(Point) -> Point) -> Path {
+        let mut out = Path::new();
+        for command in &path.commands {
+            out.commands.push(match *command {
+                PathCommand::MoveTo(p) => PathCommand::MoveTo(map(p)),
+                PathCommand::LineTo(p) => PathCommand::LineTo(map(p)),
+                PathCommand::QuadTo(c, p) => PathCommand::QuadTo(map(c), map(p)),
+                PathCommand::CubicTo(a, b, p) => PathCommand::CubicTo(map(a), map(b), map(p)),
+                PathCommand::Close => PathCommand::Close,
+            });
+        }
+        out
+    }
+
+    fn alpha(buf: &[u32], x: u32, y: u32) -> u32 {
+        px(buf, x, y) >> 24
+    }
+
+    fn stretch(p: Point) -> Point {
+        Point::new(p.x * 2.0, p.y)
+    }
+
+    #[test]
+    fn a_circle_stretched_sideways_is_the_ellipse() {
+        let mut circle = Path::new();
+        circle.arc(Point::new(8.0, 16.0), 8.0, (0.0, TAU), false);
+        circle.commands.push(PathCommand::Close);
+        let drawn = render(|ctx| {
+            ctx.scale(2.0, 1.0).expect("scale");
+            ctx.draw_circle(Point::new(8.0, 16.0), 8.0, &Paint::new().color(RED))
+                .expect("circle");
+        });
+        let direct = render(|ctx| {
+            ctx.draw_path(&mapped(&circle, stretch), &Paint::new().color(RED))
+                .expect("path");
+        });
+        assert_eq!(drawn, direct);
+        // 16 wide, 8 tall around (16, 16): inside along x, outside along y
+        assert_ne!(alpha(&drawn, 29, 16), 0, "{}", dump(&drawn));
+        assert_eq!(alpha(&drawn, 16, 26), 0);
+    }
+
+    #[test]
+    fn a_round_rect_stretched_sideways_matches_its_path() {
+        let rect = Rect::new(1.0, 4.0, 14.0, 20.0);
+        let paint = Paint::new().color(RED);
+        let drawn = render(|ctx| {
+            ctx.scale(2.0, 1.0).expect("scale");
+            ctx.draw_round_rect(rect, 6.0, &paint).expect("round rect");
+        });
+        let direct = render(|ctx| {
+            ctx.draw_path(&mapped(&Path::rounded_rect(rect, 6.0), stretch), &paint)
+                .expect("path");
+        });
+        assert_eq!(drawn, direct);
+    }
+
+    #[test]
+    fn a_sheared_circle_is_the_sheared_path() {
+        let mut circle = Path::new();
+        circle.arc(Point::new(12.0, 12.0), 6.0, (0.0, TAU), false);
+        circle.commands.push(PathCommand::Close);
+        let shear = Transform {
+            m21: 0.8,
+            ..Transform::identity()
+        };
+        let drawn = render(|ctx| {
+            ctx.transform(shear).expect("shear");
+            ctx.draw_circle(Point::new(12.0, 12.0), 6.0, &Paint::new().color(RED))
+                .expect("circle");
+        });
+        let direct = render(|ctx| {
+            ctx.draw_path(
+                &mapped(&circle, |p| shear.map_point(p)),
+                &Paint::new().color(RED),
+            )
+            .expect("path");
+        });
+        assert_eq!(drawn, direct);
+    }
+
+    /// Two-stop gradient from red to blue: the red channel is `255 * (1 - t)`.
+    fn red_to_blue(start: Point, end: Point) -> LinearGradient {
+        LinearGradient {
+            start,
+            end,
+            stops: vec![
+                GradientStop {
+                    offset: 0.0,
+                    color: RED,
+                },
+                GradientStop {
+                    offset: 1.0,
+                    color: Color::rgb(0, 0, 255),
+                },
+            ],
+        }
+    }
+
+    fn red_of(buf: &[u32], x: u32, y: u32) -> f32 {
+        ((px(buf, x, y) >> 16) & 0xff) as f32
+    }
+
+    #[test]
+    fn a_stretched_linear_gradient_is_sampled_in_local_space() {
+        let (start, end) = (Point::new(0.0, 0.0), Point::new(14.0, 14.0));
+        let gradient = red_to_blue(start, end);
+        let buf = render(|ctx| {
+            ctx.scale(2.0, 1.0).expect("scale");
+            ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 15.0, 30.0))
+                .expect("gradient");
+        });
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        for (x, y) in [
+            (2_u32, 2_u32),
+            (20, 4),
+            (6, 20),
+            (28, 26),
+            (10, 10),
+            (24, 24),
+        ] {
+            let (lx, ly) = ((x as f32 + 0.5) / 2.0, y as f32 + 0.5);
+            let t =
+                (((lx - start.x) * dx + (ly - start.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            let want = 255.0 * (1.0 - t);
+            assert!(
+                (red_of(&buf, x, y) - want).abs() <= 6.0,
+                "({x}, {y}): {} against {want}",
+                red_of(&buf, x, y)
+            );
+        }
+    }
+
+    #[test]
+    fn a_stretched_radial_gradient_is_sampled_in_local_space() {
+        let gradient = RadialGradient {
+            center: Point::new(8.0, 16.0),
+            radius: 8.0,
+            stops: red_to_blue(Point::default(), Point::default()).stops,
+        };
+        let buf = render(|ctx| {
+            ctx.scale(2.0, 1.0).expect("scale");
+            ctx.fill_radial_gradient(&gradient, Rect::new(0.0, 0.0, 16.0, 32.0))
+                .expect("gradient");
+        });
+        // the same local distance along x and y gives the same value; the pixels are not equal
+        // distances from the centre in the device
+        for (x, y) in [
+            (16_u32, 16_u32),
+            (22, 16),
+            (16, 22),
+            (10, 13),
+            (28, 6),
+            (4, 28),
+        ] {
+            let (lx, ly) = ((x as f32 + 0.5) / 2.0, y as f32 + 0.5);
+            let d = ((lx - 8.0) * (lx - 8.0) + (ly - 16.0) * (ly - 16.0)).sqrt() / 8.0;
+            let want = 255.0 * (1.0 - d.clamp(0.0, 1.0));
+            assert!(
+                (red_of(&buf, x, y) - want).abs() <= 3.0,
+                "({x}, {y}): {} against {want}",
+                red_of(&buf, x, y)
+            );
+        }
+    }
+
+    #[test]
+    fn a_collapsed_transform_draws_nothing() {
+        let gradient = red_to_blue(Point::new(0.0, 0.0), Point::new(8.0, 0.0));
+        let buf = render(|ctx| {
+            ctx.scale(0.0, 1.0).expect("scale");
+            let area = Rect::new(0.0, 0.0, 16.0, 16.0);
+            let paint = Paint::new().color(RED);
+            ctx.draw_circle(Point::new(8.0, 8.0), 8.0, &paint)
+                .expect("circle");
+            ctx.draw_round_rect(area, 4.0, &paint).expect("round rect");
+            ctx.draw_shadow(area, 4.0, 3.0, RED).expect("shadow");
+            ctx.fill_linear_gradient(&gradient, area).expect("linear");
+            ctx.fill_radial_gradient(
+                &RadialGradient {
+                    center: Point::new(8.0, 8.0),
+                    radius: 8.0,
+                    stops: gradient.stops.clone(),
+                },
+                area,
+            )
+            .expect("radial");
+        });
+        assert!(buf.iter().all(|&p| p == 0), "{}", dump(&buf));
+    }
+
+    fn shadow_alpha(buf: &[u32], x: u32, y: u32) -> i32 {
+        alpha(buf, x, y) as i32
+    }
+
+    #[test]
+    fn a_quarter_turned_shadow_keeps_its_blur() {
+        let (rect, radius, blur) = (Rect::new(6.0, 11.0, 20.0, 10.0), 3.0, 3.0);
+        let black = Color::rgb(0, 0, 0);
+        // turned about (16, 16): 20 by 10 becomes 10 by 20
+        let turned = render(|ctx| {
+            ctx.translate(16.0, 16.0).expect("translate");
+            ctx.rotate(FRAC_PI_2).expect("rotate");
+            ctx.translate(-16.0, -16.0).expect("translate");
+            ctx.draw_shadow(rect, radius, blur, black).expect("shadow");
+        });
+        let upright = render(|ctx| {
+            ctx.draw_shadow(Rect::new(11.0, 6.0, 10.0, 20.0), radius, blur, black)
+                .expect("shadow");
+        });
+        for (a, b) in turned.iter().zip(&upright) {
+            assert!((*a >> 24).abs_diff(*b >> 24) <= 1);
+        }
+        // blurred: a pixel just past the edge is neither clear nor solid
+        let soft = shadow_alpha(&turned, 22, 16);
+        assert!(soft > 0 && soft < 255, "{soft}");
+    }
+
+    #[test]
+    fn a_shadow_turned_off_the_axes_is_still_blurred_and_symmetric() {
+        // a circle, so every turn about its centre leaves it as it was
+        let (rect, blur) = (Rect::new(8.0, 8.0, 16.0, 16.0), 4.0);
+        let black = Color::rgb(0, 0, 0);
+        let still = render(|ctx| {
+            ctx.draw_shadow(rect, 8.0, blur, black).expect("shadow");
+        });
+        let turned = render(|ctx| {
+            ctx.translate(16.0, 16.0).expect("translate");
+            ctx.rotate(0.5).expect("rotate");
+            ctx.translate(-16.0, -16.0).expect("translate");
+            ctx.draw_shadow(rect, 8.0, blur, black).expect("shadow");
+        });
+        for y in 0..H {
+            for x in 0..W {
+                let (a, b) = (shadow_alpha(&still, x, y), shadow_alpha(&turned, x, y));
+                assert!((a - b).abs() <= 4, "({x}, {y}): {a} against {b}");
+            }
+        }
+        let edge = shadow_alpha(&turned, 27, 16);
+        assert!(edge > 0 && edge < 255, "blurred edge, got {edge}");
+    }
+
+    #[test]
+    fn a_stretched_shadow_is_blurred_and_mirror_symmetric() {
+        let buf = render(|ctx| {
+            ctx.translate(8.0, 0.0).expect("translate");
+            ctx.scale(1.0, 0.5).expect("scale");
+            ctx.draw_shadow(Rect::new(0.0, 16.0, 16.0, 16.0), 4.0, 3.0, RED)
+                .expect("shadow");
+            ctx.scale(1.0, 1.0).expect("scale");
+        });
+        for y in 0..H {
+            for x in 0..W / 2 {
+                let (a, b) = (shadow_alpha(&buf, 8 + x, y), shadow_alpha(&buf, 23 - x, y));
+                assert!((a - b).abs() <= 2, "({x}, {y}): {a} against {b}");
+            }
+        }
+        assert!(
+            buf.iter().any(|&p| (1..255).contains(&(p >> 24))),
+            "{}",
+            dump(&buf)
+        );
+    }
+
+    #[test]
+    fn reflected_columns_paint_the_pixels_of_the_reflected_rects() {
+        let spans = [(2.0, 10.0), (4.0, 30.0), (12.0, 20.0)];
+        let (x, width) = (3.0, 7.0);
+        for flip in [false, true] {
+            let place = |ctx: &mut dyn DrawingContext| {
+                if flip {
+                    ctx.translate(W as f32, 0.0).expect("translate");
+                    ctx.scale(-1.0, 1.0).expect("scale");
+                }
+            };
+            let columns = render(|ctx| {
+                place(ctx);
+                ctx.draw_columns(x, width, &spans, RED).expect("columns");
+            });
+            let rects = render(|ctx| {
+                place(ctx);
+                for (i, &(top, bottom)) in spans.iter().enumerate() {
+                    let left = x + i as f32 * width;
+                    ctx.draw_rect(
+                        Rect::new(left, top, width, bottom - top),
+                        &Paint::new().color(RED),
+                    )
+                    .expect("rect");
+                }
+            });
+            assert!(
+                columns.iter().any(|&p| p != 0),
+                "flip {flip}{}",
+                dump(&columns)
+            );
+            assert_eq!(columns, rects, "flip {flip}");
+        }
+    }
+
+    #[test]
+    fn a_clip_over_the_last_reflected_column_keeps_that_column() {
+        let spans = [(2.0, 10.0), (4.0, 30.0), (12.0, 20.0)];
+        let draw = |ctx: &mut dyn DrawingContext, rects: bool| {
+            ctx.translate(W as f32, 0.0).expect("translate");
+            ctx.scale(-1.0, 1.0).expect("scale");
+            // the local columns 3..10, 10..17, 17..24; this clip touches only the last
+            ctx.clip_rect(Rect::new(18.0, 0.0, 4.0, 32.0))
+                .expect("clip");
+            if rects {
+                for (i, &(top, bottom)) in spans.iter().enumerate() {
+                    let rect = Rect::new(3.0 + i as f32 * 7.0, top, 7.0, bottom - top);
+                    ctx.draw_rect(rect, &Paint::new().color(RED)).expect("rect");
+                }
+            } else {
+                ctx.draw_columns(3.0, 7.0, &spans, RED).expect("columns");
+            }
+        };
+        let columns = render(|ctx| draw(ctx, false));
+        assert_eq!(columns, render(|ctx| draw(ctx, true)));
+        assert!(columns.iter().any(|&p| p != 0));
     }
 }
