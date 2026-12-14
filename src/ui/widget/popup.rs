@@ -299,7 +299,7 @@ impl OwnedMenuItem {
 #[derive(Debug, Default)]
 pub(crate) struct Row {
     pub(crate) label: String,
-    shortcut: String,
+    pub(crate) shortcut: String,
     pub(crate) enabled: bool,
     pub(crate) checked: bool,
     separator: bool,

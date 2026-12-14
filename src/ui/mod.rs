@@ -13,7 +13,7 @@ mod tokens;
 pub mod widget;
 
 pub use component::{
-    EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome, Track, card,
+    EditMenuLabels, EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome, Track, card,
 };
 pub use fling::{FLING_DECAY, Fling, Throw};
 pub use frame::{Align, Eased, FrameAsk, PressAt, PressDrag, Response, TypedInput, Ui};

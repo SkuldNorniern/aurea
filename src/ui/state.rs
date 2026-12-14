@@ -17,7 +17,7 @@ const KEEP_EDITS: usize = 64;
 use aurea_animation::Tweens;
 use aurea_foundation::{FastBuild, FastHasher};
 
-use super::component::editable::EditingSession;
+use super::component::editable::{EditMenuLabels, EditingSession};
 use super::paint::TextSize;
 use super::scroll_input::{AxisLock, ScrollInput, StepCarry};
 use super::text_edit::TextEdit;
@@ -403,6 +403,7 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) press: Option<Press<Id>>,
     pub(crate) secondary: Option<(Key<Id>, Point)>,
     pub(crate) popup: Popup<Id>,
+    pub(crate) edit_labels: EditMenuLabels,
     pub(crate) clip: Option<Rect>,
     pub(crate) edit: TextEdit,
     pub(crate) edit_for: Option<Key<Id>>,
@@ -524,6 +525,7 @@ impl<Id: WidgetId> UiState<Id> {
             press: None,
             secondary: None,
             popup: Popup::default(),
+            edit_labels: EditMenuLabels::default(),
             clip: None,
             edit: TextEdit::new(),
             edit_for: None,

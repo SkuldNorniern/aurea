@@ -3,7 +3,7 @@
 use super::Widget;
 use super::look::Look;
 use crate::AureaResult;
-use crate::render::{Color, Rect};
+use crate::render::{Color, Font, Rect};
 use crate::ui::accessibility::{Action, Role};
 use crate::ui::component::{EditableText, FocusRing, StateColors};
 use crate::ui::frame::{Response, Ui};
@@ -76,6 +76,7 @@ struct Editing<'v> {
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
     context_menu: bool,
+    font: Option<&'v Font>,
     input: Interaction,
 }
 
@@ -106,6 +107,7 @@ pub struct TextField<'v> {
     clear_label: &'v str,
     keeps_tab: bool,
     context_menu: bool,
+    font: Option<&'v Font>,
 }
 
 impl<'v> TextField<'v> {
@@ -125,7 +127,14 @@ impl<'v> TextField<'v> {
             clear_label: "Clear",
             keeps_tab: false,
             context_menu: false,
+            font: None,
         }
+    }
+
+    /// Draws and measures the text, placeholder, caret and selection in `font`, not the theme's.
+    pub fn font(mut self, font: &'v Font) -> Self {
+        self.font = Some(font);
+        self
     }
 
     /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
@@ -298,6 +307,7 @@ impl<'v> TextField<'v> {
                     pass_vertical_keys: self.pass_vertical_keys,
                     select_all_on_focus: self.select_all_on_focus,
                     context_menu: self.context_menu,
+                    font: self.font,
                     input,
                 },
             },
@@ -319,7 +329,11 @@ impl Look<TextFieldParts<'_>> {
     pub fn paint_text<Id: WidgetId>(&mut self, ui: &mut Ui<'_, Id>, id: Id) -> AureaResult<()> {
         let parts = &mut self.parts;
         let edit = &mut parts.edit;
-        let outcome = EditableText::new(&mut *edit.text)
+        let mut field = EditableText::new(&mut *edit.text);
+        if let Some(font) = edit.font {
+            field = field.font(font);
+        }
+        let outcome = field
             .placeholder(parts.placeholder)
             .password(parts.password)
             .rules(edit.rules)
@@ -551,6 +565,135 @@ mod tests {
         draw(&mut rig, &mut text);
         let edit = rig.state.text_edit(1, 0).expect("edit");
         assert_eq!(edit.selected(&text), "hello");
+    }
+
+    fn right_click(rig: &mut Rig, x: f64) {
+        use crate::window::{Modifiers, MouseButton, PointerKind};
+        rig.send(WindowEvent::MouseButton {
+            button: MouseButton::Right,
+            pressed: true,
+            modifiers: Modifiers::default(),
+            x,
+            y: 25.0,
+            click_count: 1,
+            time: Default::default(),
+            pointer: PointerKind::Mouse,
+        });
+    }
+
+    fn menu_field(rig: &mut Rig, text: &mut String) {
+        rig.frame(|ui| {
+            TextField::new(text)
+                .context_menu(true)
+                .show(ui, 1, Rect::new(10.0, 10.0, 200.0, 30.0))
+                .expect("field");
+        });
+    }
+
+    #[test]
+    fn the_edit_menu_has_redo_labels_and_shortcuts() {
+        use crate::ui::EditMenuLabels;
+        let mut rig = Rig::new(240, 160);
+        let mut text = "hello".to_string();
+        menu_field(&mut rig, &mut text);
+        rig.frame(|ui| ui.set_edit_menu_labels(EditMenuLabels::new().redo("다시 실행")));
+        menu_field(&mut rig, &mut text);
+        right_click(&mut rig, 50.0);
+        menu_field(&mut rig, &mut text);
+        let popup = &rig.state.popup;
+        let rows = &popup.rows[..popup.len];
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Undo",
+                "다시 실행",
+                "",
+                "Cut",
+                "Copy",
+                "Paste",
+                "",
+                "Select All"
+            ]
+        );
+        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
+        assert_eq!(rows[7].shortcut, if apple { "\u{2318}A" } else { "Ctrl+A" });
+        assert!(
+            rows[1].shortcut.contains('Z')
+                && rows[1]
+                    .shortcut
+                    .contains(if apple { '\u{21e7}' } else { 'S' })
+        );
+    }
+
+    #[test]
+    fn shift_f10_opens_the_menu_of_the_focused_field() {
+        use crate::window::Modifiers;
+        let mut rig = Rig::new(240, 160);
+        let mut text = "hello".to_string();
+        menu_field(&mut rig, &mut text);
+        rig.state.focus(1, 0);
+        menu_field(&mut rig, &mut text);
+        rig.send(WindowEvent::KeyInput {
+            key: KeyCode::F10,
+            pressed: true,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        });
+        menu_field(&mut rig, &mut text);
+        assert!(rig.state.popup_open());
+    }
+
+    #[test]
+    fn a_right_click_moves_the_caret_unless_it_is_in_the_selection() {
+        let mut rig = Rig::new(400, 160);
+        let mut text = "one two three four".to_string();
+        menu_field(&mut rig, &mut text);
+        rig.state.focus_at_end(1, 0);
+        menu_field(&mut rig, &mut text);
+        right_click(&mut rig, 20.0);
+        menu_field(&mut rig, &mut text);
+        let at = rig.state.text_edit(1, 0).expect("edit").caret();
+        assert!(at < 4, "caret at {at}");
+        rig.key(KeyCode::Escape);
+        menu_field(&mut rig, &mut text);
+        rig.state.text_edit(1, 0).expect("edit").select_all(&text);
+        right_click(&mut rig, 20.0);
+        menu_field(&mut rig, &mut text);
+        assert_eq!(
+            rig.state.text_edit(1, 0).expect("edit").selected(&text),
+            text,
+            "inside the selection keeps it"
+        );
+    }
+
+    #[test]
+    fn a_field_font_sets_the_caret_height_and_width() {
+        use crate::render::Font;
+        let mut rig = Rig::new(240, 160);
+        let mut text = "hello".to_string();
+        let big = Font::new("Sans", 30.0);
+        let mut caret = |rig: &mut Rig, font: Option<&Font>| {
+            rig.state.focus_at_end(1, 0);
+            for _ in 0..2 {
+                rig.frame(|ui| {
+                    let mut field = TextField::new(&mut text);
+                    if let Some(font) = font {
+                        field = field.font(font);
+                    }
+                    field
+                        .show(ui, 1, Rect::new(10.0, 10.0, 200.0, 60.0))
+                        .expect("field");
+                });
+            }
+            rig.state.ime_area.expect("caret").height
+        };
+        let plain = caret(&mut rig, None);
+        let sized = caret(&mut rig, Some(&big));
+        assert_eq!(sized, 30.0 * 1.3);
+        assert!(sized > plain);
     }
 
     #[test]

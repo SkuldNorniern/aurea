@@ -13,7 +13,8 @@ use crate::render::{Color, Font, LayoutLine, LayoutOptions, Point, Rect, TextLay
 use crate::ui::accessibility::edit_value;
 use crate::ui::accessibility::{Action, Role};
 use crate::ui::component::editable::{
-    SystemClipboard, Typing, apply, edit_menu_pick, open_edit_menu,
+    EditFlags, SystemClipboard, Typing, apply, caret_for_menu, edit_menu_pick, menu_request,
+    open_edit_menu,
 };
 use crate::ui::component::{EditableText, FocusRing, TextOutcome};
 use crate::ui::frame::{Response, Ui, fill};
@@ -128,6 +129,7 @@ struct Editing<'a> {
     line_height: f32,
     commit_on_blur: bool,
     context_menu: bool,
+    font: Option<&'a Font>,
     input: Interaction,
 }
 
@@ -152,6 +154,7 @@ pub struct TextArea<'a> {
     line_height: f32,
     keeps_tab: bool,
     context_menu: bool,
+    font: Option<&'a Font>,
 }
 
 impl<'a> TextArea<'a> {
@@ -171,7 +174,14 @@ impl<'a> TextArea<'a> {
             line_height: 1.2,
             keeps_tab: false,
             context_menu: false,
+            font: None,
         }
+    }
+
+    /// Draws and measures the text, placeholder, caret and selection in `font`, not the theme's.
+    pub fn font(mut self, font: &'a Font) -> Self {
+        self.font = Some(font);
+        self
     }
 
     /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
@@ -282,6 +292,7 @@ impl<'a> TextArea<'a> {
                     line_height: self.line_height,
                     commit_on_blur: self.commit_on_blur,
                     context_menu: self.context_menu,
+                    font: self.font,
                     input,
                 },
             },
@@ -313,9 +324,6 @@ impl Editing<'_> {
         if editing {
             EditableText::new(self.text).start_editing(ui, key);
         }
-        if self.context_menu && input.enabled {
-            open_edit_menu(ui, key, self.rules, false);
-        }
         let mut edit = if ui.state.edit_for == Some(key) {
             mem::take(&mut ui.state.edit)
         } else {
@@ -324,7 +332,7 @@ impl Editing<'_> {
         edit.clamp(self.text);
         let mut view = edit.multiline.take().unwrap_or_default();
         let fonts = ui.fonts();
-        let font = &fonts.text;
+        let font = self.font.unwrap_or(&fonts.text);
         let options = LayoutOptions {
             max_width: self.wrap.then_some(rect.width.max(0.0)),
             line_height: self.line_height,
@@ -345,6 +353,26 @@ impl Editing<'_> {
             ui.state.edits.insert(key, edit);
         }
         result
+    }
+
+    fn menu<Id: WidgetId>(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        key: Key<Id>,
+        rect: Rect,
+        (edit, view): (&mut TextEdit, &mut EditorView),
+    ) {
+        let Some((at, pointer)) = menu_request(ui, key, rect) else {
+            return;
+        };
+        if pointer {
+            let index = view.hit(Point::new(
+                at.x - rect.x + edit.scroll,
+                at.y - rect.y + view.scroll_y,
+            ));
+            caret_for_menu(edit, self.text, index);
+        }
+        open_edit_menu(ui, key, at, EditFlags::of(edit), self.rules, false);
     }
 
     fn update<Id: WidgetId>(
@@ -399,6 +427,9 @@ impl Editing<'_> {
             )?);
         }
         let reflow = view.prepare(self.text, font, options)?;
+        if self.context_menu && input.enabled {
+            self.menu(ui, key, rect, (edit, view));
+        }
         let moved = point(ui, key, rect, input, edit, view, self.text);
         if moved || outcome.moved {
             ui.state.blink_from = Instant::now();
@@ -1123,5 +1154,40 @@ mod tests {
         rig.type_text("hi");
         draw(&mut rig, &mut text);
         assert_eq!(text, "hi");
+    }
+
+    #[test]
+    fn an_area_font_sets_the_caret_height_and_a_right_click_moves_the_caret() {
+        use crate::window::{MouseButton, PointerKind};
+        let mut rig = Rig::new(300, 200);
+        let mut text = "one two three four".to_string();
+        let big = Font::new("Sans", 30.0);
+        let show = |rig: &mut Rig, text: &mut String| {
+            rig.frame(|ui| {
+                TextArea::new(text)
+                    .font(&big)
+                    .context_menu(true)
+                    .show(ui, 1, Rect::new(10.0, 10.0, 280.0, 150.0))
+                    .expect("area");
+            });
+        };
+        show(&mut rig, &mut text);
+        rig.state.focus_at_end(1, 0);
+        show(&mut rig, &mut text);
+        show(&mut rig, &mut text);
+        let bar = rig.state.ime_area.expect("caret");
+        assert!(bar.height >= 30.0, "caret {} tall", bar.height);
+        rig.send(WindowEvent::MouseButton {
+            button: MouseButton::Right,
+            pressed: true,
+            modifiers: Modifiers::default(),
+            x: 12.0,
+            y: 20.0,
+            click_count: 1,
+            time: Default::default(),
+            pointer: PointerKind::Mouse,
+        });
+        show(&mut rig, &mut text);
+        assert_eq!(rig.state.text_edit(1, 0).expect("edit").caret(), 0);
     }
 }

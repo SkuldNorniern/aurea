@@ -4,6 +4,7 @@ use std::mem;
 use std::time::Instant;
 
 use crate::AureaResult;
+use crate::input::keymap::Chord;
 use crate::render::{Font, Paint, PaintStyle, Point, Rect, shape_text};
 use crate::ui::accessibility::edit_value;
 use crate::ui::frame::{Align, Ui, baseline_in, fill};
@@ -113,6 +114,7 @@ pub struct EditableText<'v> {
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
     context_menu: bool,
+    font: Option<&'v Font>,
 }
 
 impl<'v> EditableText<'v> {
@@ -127,7 +129,14 @@ impl<'v> EditableText<'v> {
             pass_vertical_keys: false,
             select_all_on_focus: false,
             context_menu: false,
+            font: None,
         }
+    }
+
+    /// Draws and measures the text in `font` instead of the theme's.
+    pub fn font(mut self, font: &'v Font) -> Self {
+        self.font = Some(font);
+        self
     }
 
     /// Shown, faint, while the text is empty.
@@ -182,8 +191,20 @@ impl<'v> EditableText<'v> {
     ) -> AureaResult<TextOutcome> {
         let key = Key::new(id, part);
         let mut outcome = TextOutcome::default();
-        if self.context_menu && input.enabled {
-            open_edit_menu(ui, key, self.rules, self.password);
+        if self.context_menu
+            && input.enabled
+            && let Some((at, pointer)) = menu_request(ui, key, rect)
+        {
+            self.start_editing(ui, key);
+            if pointer {
+                let origin = rect.x - ui.state.edit.scroll;
+                let fonts = ui.fonts();
+                let font = self.font.unwrap_or(&fonts.text);
+                let index = self.index_at(ui, font, at.x - origin);
+                caret_for_menu(&mut ui.state.edit, self.text, index);
+            }
+            let flags = EditFlags::of(&ui.state.edit);
+            open_edit_menu(ui, key, at, flags, self.rules, self.password);
         }
         if input.enabled && (input.focused || ui.state.typed_targets.contains(&Some(key))) {
             let gained = input.focused && !ui.state.editing.get(&key).is_some_and(|s| s.focused);
@@ -303,7 +324,7 @@ impl<'v> EditableText<'v> {
         held: bool,
     ) -> bool {
         let fonts = ui.fonts();
-        let font = &fonts.text;
+        let font = self.font.unwrap_or(&fonts.text);
         let origin = rect.x - ui.state.edit.scroll;
         if let Some(press) = ui.state.press.filter(|press| press.key == key) {
             let at = self.index_at(ui, font, press.at.x - origin);
@@ -361,7 +382,7 @@ impl<'v> EditableText<'v> {
         enabled: bool,
     ) -> AureaResult<()> {
         let fonts = ui.fonts();
-        let font = &fonts.text;
+        let font = self.font.unwrap_or(&fonts.text);
         let fade = if enabled {
             1.0
         } else {
@@ -571,64 +592,221 @@ impl Clipboard for SystemClipboard {
     }
 }
 
-/// The edit menu's rows, each tagged with the key of its shortcut.
-const MENU: [(&str, KeyCode); 5] = [
-    ("Undo", KeyCode::Z),
-    ("Cut", KeyCode::X),
-    ("Copy", KeyCode::C),
-    ("Paste", KeyCode::V),
-    ("Select All", KeyCode::A),
+/// The words on the rows of the edit menu of a text field, for the whole UI; set with
+/// [`Ui::set_edit_menu_labels`]. English by default.
+///
+/// ```
+/// use aurea::ui::EditMenuLabels;
+///
+/// let labels = EditMenuLabels::new().cut("잘라내기").copy("복사");
+/// assert_eq!(labels.cut, "잘라내기");
+/// assert_eq!(labels.paste, "Paste");
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EditMenuLabels {
+    /// Undo.
+    pub undo: String,
+    /// Redo.
+    pub redo: String,
+    /// Cut.
+    pub cut: String,
+    /// Copy.
+    pub copy: String,
+    /// Paste.
+    pub paste: String,
+    /// Select all.
+    pub select_all: String,
+}
+
+impl Default for EditMenuLabels {
+    fn default() -> Self {
+        Self {
+            undo: "Undo".into(),
+            redo: "Redo".into(),
+            cut: "Cut".into(),
+            copy: "Copy".into(),
+            paste: "Paste".into(),
+            select_all: "Select All".into(),
+        }
+    }
+}
+
+impl EditMenuLabels {
+    /// The English labels.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the Undo label.
+    #[must_use]
+    pub fn undo(mut self, label: impl Into<String>) -> Self {
+        self.undo = label.into();
+        self
+    }
+
+    /// Sets the Redo label.
+    #[must_use]
+    pub fn redo(mut self, label: impl Into<String>) -> Self {
+        self.redo = label.into();
+        self
+    }
+
+    /// Sets the Cut label.
+    #[must_use]
+    pub fn cut(mut self, label: impl Into<String>) -> Self {
+        self.cut = label.into();
+        self
+    }
+
+    /// Sets the Copy label.
+    #[must_use]
+    pub fn copy(mut self, label: impl Into<String>) -> Self {
+        self.copy = label.into();
+        self
+    }
+
+    /// Sets the Paste label.
+    #[must_use]
+    pub fn paste(mut self, label: impl Into<String>) -> Self {
+        self.paste = label.into();
+        self
+    }
+
+    /// Sets the Select All label.
+    #[must_use]
+    pub fn select_all(mut self, label: impl Into<String>) -> Self {
+        self.select_all = label.into();
+        self
+    }
+
+    fn row(&self, tag: usize) -> &str {
+        match tag {
+            0 => &self.undo,
+            1 => &self.redo,
+            2 => &self.cut,
+            3 => &self.copy,
+            4 => &self.paste,
+            _ => &self.select_all,
+        }
+    }
+}
+
+impl<Id: WidgetId> Ui<'_, Id> {
+    /// The words on the edit menu of every text field from now on.
+    pub fn set_edit_menu_labels(&mut self, labels: EditMenuLabels) {
+        self.state.edit_labels = labels;
+    }
+}
+
+/// The edit menu's rows, each as the chord that does the same by key.
+const MENU: [Chord; 6] = [
+    Chord::UNDO,
+    Chord::REDO,
+    Chord::command(KeyCode::X),
+    Chord::command(KeyCode::C),
+    Chord::command(KeyCode::V),
+    Chord::SELECT_ALL,
 ];
 
-/// Opens field `key`'s edit menu at `at` on a secondary press, with the keyboard in the field.
-/// `secret` hides what a password field holds.
+/// What the edit menu needs to know of the field's editing.
+#[derive(Clone, Copy)]
+pub(crate) struct EditFlags {
+    selection: bool,
+    undo: bool,
+    redo: bool,
+}
+
+impl EditFlags {
+    pub(crate) fn of(edit: &TextEdit) -> Self {
+        Self {
+            selection: edit.has_selection(),
+            undo: edit.can_undo(),
+            redo: edit.can_redo(),
+        }
+    }
+}
+
+/// Where field `key`'s edit menu was asked for: a secondary press, whose point is returned with
+/// `true`, or Shift+F10 in the focused field, which opens at the foot of `rect`.
+pub(crate) fn menu_request<Id: WidgetId>(
+    ui: &Ui<'_, Id>,
+    key: Key<Id>,
+    rect: Rect,
+) -> Option<(Point, bool)> {
+    if let Some(at) = ui.secondary_at(key.id, key.part) {
+        return Some((at, true));
+    }
+    let asked = ui
+        .state
+        .typed
+        .iter()
+        .zip(&ui.state.typed_targets)
+        .any(|(typed, target)| {
+            *target == Some(key)
+                && matches!(typed, Typed::Key(KeyCode::F10, mods) if mods.shift && !mods.command() && !mods.alt)
+        });
+    asked.then(|| (Point::new(rect.x, rect.bottom()), false))
+}
+
+/// Moves the caret to `at` for a secondary press, unless it is inside the selection.
+pub(crate) fn caret_for_menu(edit: &mut TextEdit, text: &str, at: usize) {
+    let selection = edit.selection();
+    if !edit.has_selection() || at < selection.start || at > selection.end {
+        edit.set_caret(text, at, false);
+    }
+}
+
+/// Opens field `key`'s edit menu at `at`, with the keyboard in the field. `secret` hides what a
+/// password field holds.
 pub(crate) fn open_edit_menu<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     key: Key<Id>,
+    at: Point,
+    flags: EditFlags,
     rules: Rules<'_>,
     secret: bool,
 ) {
-    let Some(at) = ui.secondary_at(key.id, key.part) else {
-        return;
-    };
     ui.state.give_focus(Some(key));
-    let (selection, undo) = ui
-        .state
-        .text_edit(key.id, key.part)
-        .map_or((false, false), |edit| {
-            (edit.has_selection(), edit.can_undo())
-        });
     let copies = clipboard::built() && !secret;
     let writes = !rules.read_only;
+    let EditFlags {
+        selection,
+        undo,
+        redo,
+    } = flags;
     let shown = [
         writes && undo,
+        writes && redo,
         writes && selection && copies,
         selection && copies,
         writes && clipboard::built(),
         true,
     ];
+    let keys = MENU.map(Chord::label);
+    let labels = mem::take(&mut ui.state.edit_labels);
     let mut rows = Vec::with_capacity(MENU.len() + 2);
-    for (tag, ((label, _), enabled)) in (0u8..).zip(MENU.iter().zip(shown)) {
-        // separators after Undo and Paste
-        if tag == 1 || tag == 4 {
+    for (tag, enabled) in shown.into_iter().enumerate() {
+        // separators after Redo and Paste
+        if tag == 2 || tag == 5 {
             rows.push(MenuItem::separator());
         }
-        rows.push(MenuItem::new(label).enabled(enabled).tag(u64::from(tag)));
+        rows.push(
+            MenuItem::new(labels.row(tag))
+                .shortcut(&keys[tag])
+                .enabled(enabled)
+                .tag(tag as u64),
+        );
     }
     ui.open_menu(key.id, at, rows);
+    ui.state.edit_labels = labels;
 }
 
 /// The key the edit menu of field `id` picked, as its shortcut.
 pub(crate) fn edit_menu_pick<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id) -> Option<Typed> {
     let tag = ui.menu_picked_tag(id)?;
-    let (_, key) = MENU.get(usize::try_from(tag).ok()?)?;
-    let apple = cfg!(any(target_os = "macos", target_os = "ios"));
-    let command = Modifiers {
-        ctrl: !apple,
-        meta: apple,
-        ..Modifiers::default()
-    };
-    Some(Typed::Key(*key, command))
+    let chord = MENU.get(usize::try_from(tag).ok()?)?;
+    Some(Typed::Key(chord.key, chord.modifiers))
 }
 
 pub(crate) fn apply(
