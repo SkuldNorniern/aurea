@@ -220,11 +220,45 @@ pub(crate) enum Typed {
 
 #[derive(Clone, Copy, Debug)]
 enum Pointer {
-    Press(Point, u8, Modifiers),
-    /// Let go at the point; whether the press moved past the click slop before.
-    Release(Point, bool),
+    /// Went down at the point, when it arrived.
+    Press(Point, u8, Modifiers, Instant),
+    /// Let go at the point, when it arrived; whether the press moved past the click slop before.
+    Release(Point, bool, Instant),
     /// The secondary button went down, for a context menu.
     Secondary(Point),
+    /// The platform took the press back: it neither clicks nor drags.
+    Cancel,
+    /// A long press at the point: the press is gone and a context menu is asked for.
+    LongPress(Point),
+}
+
+/// When an input arrived. Tests move it by hand.
+fn stamp() -> Instant {
+    #[cfg(test)]
+    return clock::now();
+    #[cfg(not(test))]
+    Instant::now()
+}
+
+/// The clock tests move by hand, per thread.
+#[cfg(test)]
+mod clock {
+    use std::{
+        cell::Cell,
+        sync::OnceLock,
+        time::{Duration, Instant},
+    };
+
+    thread_local!(static SKEW: Cell<Duration> = const { Cell::new(Duration::ZERO) });
+
+    pub(super) fn now() -> Instant {
+        static BASE: OnceLock<Instant> = OnceLock::new();
+        *BASE.get_or_init(Instant::now) + SKEW.with(Cell::get)
+    }
+
+    pub(super) fn advance(by: Duration) {
+        SKEW.with(|skew| skew.set(skew.get() + by));
+    }
 }
 
 /// The fonts widgets draw with, made once per theme rather than per call: a [`Font`] owns its
@@ -401,6 +435,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) click_at: Option<Point>,
     /// Where a press ended this frame, on anything, even when a touch has since left.
     pub(crate) released_at: Option<Point>,
+    /// The widget a press began on and where it ended this frame, even when let go elsewhere.
+    pub(crate) let_go: Option<(Key<Id>, Point)>,
     pub(crate) press: Option<Press<Id>>,
     pub(crate) secondary: Option<(Key<Id>, Point)>,
     pub(crate) popup: Popup<Id>,
@@ -524,6 +560,7 @@ impl<Id: WidgetId> UiState<Id> {
             clicked: Vec::new(),
             click_at: None,
             released_at: None,
+            let_go: None,
             press: None,
             secondary: None,
             popup: Popup::default(),
@@ -786,9 +823,9 @@ impl<Id: WidgetId> UiState<Id> {
                 let event = if *pressed {
                     self.press_from = Some(at);
                     self.press_moved = false;
-                    Pointer::Press(at, *click_count, self.merged_modifiers())
+                    Pointer::Press(at, *click_count, self.merged_modifiers(), stamp())
                 } else {
-                    Pointer::Release(at, self.press_moved)
+                    Pointer::Release(at, self.press_moved, stamp())
                 };
                 self.queue_pointer(event);
                 true
@@ -806,15 +843,16 @@ impl<Id: WidgetId> UiState<Id> {
                 true
             }
             WindowEvent::PressCancelled => {
-                self.drop_press();
+                self.pointer_down = false;
+                self.queue_pointer(Pointer::Cancel);
                 true
             }
             WindowEvent::LongPress { x, y } => {
                 let at = point(*x, *y);
                 self.pointer = Some(at);
                 self.hot = self.hit_at(at).map(|hit| hit.key);
-                self.drop_press();
-                self.queue_pointer(Pointer::Secondary(at));
+                self.pointer_down = false;
+                self.queue_pointer(Pointer::LongPress(at));
                 true
             }
             WindowEvent::Scroll(scroll) => {
@@ -863,11 +901,14 @@ impl<Id: WidgetId> UiState<Id> {
         self.pointer_events.push((self.typed.len(), event));
     }
 
-    /// The press under the pointer is gone: nothing it began is still held or clicked.
-    fn drop_press(&mut self) {
-        self.pointer_down = false;
+    /// The press under the pointer is gone: nothing it began is still held, dragged, clicked or
+    /// paired into a double click.
+    fn cancel_press(&mut self) {
         self.active = None;
         self.press = None;
+        self.drag_from = None;
+        self.double_pending = None;
+        self.last_click = None;
     }
 
     fn pointer_moved(&mut self, at: Point) -> bool {
@@ -1305,16 +1346,21 @@ impl<Id: WidgetId> UiState<Id> {
                     .filter(|hit| hit.enabled)
                     .map(|hit| (hit.key, at));
             }
-            Pointer::Press(at, clicks, modifiers) => {
+            Pointer::Cancel => self.cancel_press(),
+            Pointer::LongPress(at) => {
+                self.cancel_press();
+                self.resolve_pointer(Pointer::Secondary(at));
+            }
+            Pointer::Press(at, clicks, modifiers, when) => {
                 self.beside_press(at);
                 let hit = self.hit_at(at).copied().filter(|hit| hit.enabled);
                 let previous = self.last_click.take();
                 self.double_pending = hit.and_then(|hit| {
                     previous
-                        .filter(|(key, from, when)| {
+                        .filter(|(key, from, last)| {
                             *key == hit.key
                                 && from.distance_to(at) <= self.double_click_slop
-                                && when.elapsed() <= self.double_click_time
+                                && when.saturating_duration_since(*last) <= self.double_click_time
                         })
                         .map(|_| hit.key)
                 });
@@ -1331,11 +1377,13 @@ impl<Id: WidgetId> UiState<Id> {
                     });
                 }
             }
-            Pointer::Release(at, moved) => {
+            Pointer::Release(at, moved, when) => {
                 self.released_at = Some(at);
                 let under = self.hit_at(at).map(|hit| hit.key);
                 let pending = self.double_pending.take();
-                if let Some(active) = self.active.take()
+                let owner = self.active.take();
+                self.let_go = owner.map(|active| (active, at));
+                if let Some(active) = owner
                     && under == Some(active)
                 {
                     self.clicked.push(active);
@@ -1344,7 +1392,7 @@ impl<Id: WidgetId> UiState<Id> {
                         if pending == Some(active) {
                             self.double_clicked.push(active);
                         } else {
-                            self.last_click = Some((active, at, Instant::now()));
+                            self.last_click = Some((active, at, when));
                         }
                     }
                 }
@@ -1622,6 +1670,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.double_clicked.clear();
         self.click_at = None;
         self.released_at = None;
+        self.let_go = None;
         self.escaped = false;
         self.text_submitted = false;
         self.text_cancelled = false;
@@ -1973,6 +2022,92 @@ mod tests {
         let response = draw(&mut rig);
         assert!(response.hovered, "the finger's widget is hovered");
         assert!(!response.held, "and holds nothing");
+    }
+
+    #[test]
+    fn a_cancelled_press_never_clicks_with_or_without_frames_between() {
+        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
+        for frames in [false, true] {
+            let mut rig = Rig::<u8>::new(200, 120).still();
+            let draw =
+                |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
+            draw(&mut rig);
+            rig.click(20.0, 20.0);
+            draw(&mut rig);
+            rig.button(20.0, 20.0, true);
+            if frames {
+                assert!(draw(&mut rig).held);
+            }
+            rig.send(WindowEvent::PressCancelled);
+            rig.button(20.0, 20.0, false);
+            let response = draw(&mut rig);
+            assert!(!response.clicked, "frames between: {frames}");
+            assert!(!response.held, "frames between: {frames}");
+            rig.click(20.0, 20.0);
+            let after = draw(&mut rig);
+            assert!(
+                after.clicked && !after.double_clicked,
+                "a cancel breaks the pair"
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_cancelled_in_the_same_batch_is_not_a_drag() {
+        let mut rig = Rig::<u8>::new(200, 120).still();
+        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
+        let draw =
+            |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
+        draw(&mut rig);
+        rig.button(20.0, 20.0, true);
+        rig.send(WindowEvent::PressCancelled);
+        draw(&mut rig);
+        assert!(rig.state.drag_from.is_none());
+        assert!(rig.state.active.is_none());
+    }
+
+    #[test]
+    fn a_long_press_keeps_the_secondary_and_drops_the_click() {
+        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
+        for frames in [false, true] {
+            let mut rig = Rig::<u8>::new(200, 120).still();
+            let draw =
+                |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
+            draw(&mut rig);
+            rig.button(20.0, 20.0, true);
+            if frames {
+                draw(&mut rig);
+            }
+            rig.send(WindowEvent::PressCancelled);
+            rig.send(WindowEvent::LongPress { x: 20.0, y: 20.0 });
+            rig.button(20.0, 20.0, false);
+            let response = draw(&mut rig);
+            assert!(response.secondary_clicked, "frames between: {frames}");
+            assert!(!response.clicked, "frames between: {frames}");
+        }
+    }
+
+    #[test]
+    fn a_slow_redraw_does_not_turn_two_singles_into_a_double() {
+        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
+        for frames in [false, true] {
+            let mut rig = Rig::<u8>::new(200, 120).still();
+            rig.state.set_double_click(Duration::from_millis(50), 4.0);
+            let draw =
+                |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
+            draw(&mut rig);
+            rig.click(20.0, 20.0);
+            let first = if frames { Some(draw(&mut rig)) } else { None };
+            clock::advance(Duration::from_millis(120));
+            rig.click(20.0, 20.0);
+            let second = draw(&mut rig);
+            assert!(first.is_none_or(|first| first.clicked && !first.double_clicked));
+            assert!(second.clicked, "frames between: {frames}");
+            assert!(!second.double_clicked, "frames between: {frames}");
+            clock::advance(Duration::from_millis(20));
+            rig.click(20.0, 20.0);
+            assert!(draw(&mut rig).double_clicked, "within the limit");
+        }
     }
 
     #[test]

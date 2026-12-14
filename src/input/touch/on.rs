@@ -544,6 +544,31 @@ mod tests {
         Point::new(x, y)
     }
 
+    #[cfg(feature = "ui")]
+    #[test]
+    fn a_touch_long_press_asks_for_the_menu_without_clicking() {
+        use crate::Rect;
+        use crate::ui::Sense;
+        use crate::ui::rig::Rig;
+        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
+        let now = Instant::now();
+        let mut t = Touches::new();
+        let mut events = t.touch(Phase::Down, 1, p(20.0, 20.0), false, now);
+        events.extend(t.tick(now + HOLD));
+        events.extend(t.tick(now + LONG_PRESS));
+        events.extend(t.touch(Phase::Up, 1, p(20.0, 20.0), false, now + LONG_PRESS));
+        let mut rig = Rig::<u8>::new(200, 120).still();
+        let draw =
+            |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
+        draw(&mut rig);
+        for event in events {
+            rig.send(event);
+        }
+        let response = draw(&mut rig);
+        assert!(response.secondary_clicked);
+        assert!(!response.clicked && !response.held);
+    }
+
     #[test]
     fn a_tap_clicks_where_it_landed() {
         let mut t = Touches::new();

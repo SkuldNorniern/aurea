@@ -389,6 +389,16 @@ impl<Id: WidgetId> Ui<'_, Id> {
             .map(|(_, at, _)| at)
     }
 
+    /// Where a press that began on that part ended this frame, wherever it was let go. A widget
+    /// that drags uses it for a release that came with the last move, before it drew again.
+    pub(crate) fn let_go_at(&self, id: Id, part: u16) -> Option<Point> {
+        let key = Key::new(id, part);
+        self.state
+            .let_go
+            .filter(|(owner, _)| *owner == key)
+            .map(|(_, at)| at)
+    }
+
     /// The press that landed on that part this frame, if one did.
     pub fn press(&self, id: Id, part: u16) -> Option<PressAt> {
         let key = Key::new(id, part);

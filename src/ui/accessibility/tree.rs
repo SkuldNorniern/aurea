@@ -1196,6 +1196,52 @@ mod tests {
         assert!(tree.find(Role::Button, "Save").is_none());
     }
 
+    #[test]
+    fn an_icon_toolbar_is_named_by_tooltip_or_name_and_each_acts_alone() {
+        use crate::render::Icon;
+        let mut state = UiState::new();
+        state.set_accessibility_snapshots(true);
+        let mut raster = CpuRasterizer::new(320, 120);
+        let theme = Theme::dark();
+        let mut toolbar = |state: &mut UiState<u8>| {
+            let mut ctx = raster.begin_frame().expect("begin");
+            let clicked = {
+                let mut ui = state.frame(&mut *ctx, &theme);
+                let at = |i: f32| Rect::new(10.0 + i * 40.0, 10.0, 32.0, 32.0);
+                [
+                    Button::icon_only(Icon::Brush)
+                        .tooltip("Brush")
+                        .show(&mut ui, 1, at(0.0)),
+                    Button::icon_only(Icon::Eraser)
+                        .tooltip("Eraser (E)")
+                        .accessible_name("Eraser")
+                        .show(&mut ui, 2, at(1.0)),
+                    Button::icon_only(Icon::Close)
+                        .accessible_name("Close")
+                        .show(&mut ui, 3, at(2.0)),
+                ]
+                .map(|r| r.expect("button").clicked)
+            };
+            drop(ctx);
+            raster.end_frame().expect("end");
+            clicked
+        };
+        toolbar(&mut state);
+        let tree = state.accessibility_snapshot();
+        let names: Vec<_> = tree
+            .nodes()
+            .filter(|n| n.role() == Role::Button)
+            .map(|n| n.name())
+            .collect();
+        assert_eq!(names, ["Brush", "Eraser", "Close"]);
+        for (i, id) in [1u8, 2, 3].into_iter().enumerate() {
+            state.clicked.push(Key::new(id, 0));
+            let mut expected = [false; 3];
+            expected[i] = true;
+            assert_eq!(toolbar(&mut state), expected, "button {id}");
+        }
+    }
+
     const TABS: [&str; 12] = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
 
     fn draw_tabs(state: &mut UiState<u8>, raster: &mut CpuRasterizer, picked: &mut usize) {

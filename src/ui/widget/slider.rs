@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 use super::Widget;
 use super::look::Look;
 use crate::AureaResult;
-use crate::render::{Color, Rect};
+use crate::render::{Color, Point, Rect};
 use crate::ui::accessibility::{Action, ActionData, set_numeric};
 use crate::ui::component::{FocusRing, Knob, StateColors, Track};
 use crate::ui::frame::{Response, Ui};
@@ -255,8 +255,16 @@ impl<'v> Slider<'v> {
         self.accessibility(ui, id, (lo, hi));
         let groove = self.groove(area, r);
         if input.held {
-            self.pointer(ui, id, groove, (lo, span));
+            if let Some(at) = ui.pointer() {
+                self.pointer(ui, id, groove, (lo, span), at);
+            }
         } else {
+            // a release that came with the last move, before this frame
+            if self.enabled
+                && let Some(at) = ui.let_go_at(id, 0)
+            {
+                self.pointer(ui, id, groove, (lo, span), at);
+            }
             ui.set_animated(id, 0, RESET_HELD, 0.0);
         }
         if input.focused {
@@ -372,6 +380,7 @@ impl<'v> Slider<'v> {
         id: Id,
         groove: Rect,
         (lo, span): (f32, f32),
+        at: Point,
     ) {
         let press = ui.press(id, 0);
         let resetting = ui.state.tweens.get((Key::new(id, 0), RESET_HELD));
@@ -383,9 +392,6 @@ impl<'v> Slider<'v> {
             *self.value = reset;
             return;
         }
-        let Some(at) = ui.pointer() else {
-            return;
-        };
         let (along, length) = if self.vertical {
             (groove.bottom() - at.y, groove.height.max(1.0))
         } else {
@@ -707,6 +713,48 @@ mod tests {
             value > 0.0,
             "a new press past the middle drags again: {value}"
         );
+    }
+
+    #[test]
+    fn the_release_position_lands_whenever_the_slider_is_drawn() {
+        // down and move, each with a frame after it or not, then up and a frame
+        let schedules = [[false, false], [true, false], [true, true]];
+        for [after_down, after_move] in schedules {
+            for end in [200.0, 400.0] {
+                let (mut raster, mut state, mut value) =
+                    (CpuRasterizer::new(218, 24), UiState::new(), 0.0);
+                frame(&mut raster, &mut state, &mut value);
+                button(&mut state, 109.0, true, 1);
+                if after_down {
+                    frame(&mut raster, &mut state, &mut value);
+                }
+                moved(&mut state, end, false);
+                if after_move {
+                    frame(&mut raster, &mut state, &mut value);
+                }
+                button(&mut state, end, false, 1);
+                frame(&mut raster, &mut state, &mut value);
+                let reached = if end > 218.0 {
+                    value > 99.9
+                } else {
+                    value > 85.0
+                };
+                assert!(reached, "{after_down} {after_move}: {value} at {end}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_drag_does_not_take_the_release_position() {
+        let (mut raster, mut state, mut value) = (CpuRasterizer::new(218, 24), UiState::new(), 0.0);
+        frame(&mut raster, &mut state, &mut value);
+        button(&mut state, 109.0, true, 1);
+        frame(&mut raster, &mut state, &mut value);
+        moved(&mut state, 30.0, false);
+        state.handle(&WindowEvent::PressCancelled);
+        button(&mut state, 30.0, false, 1);
+        frame(&mut raster, &mut state, &mut value);
+        assert!(value.abs() < 6.0, "kept what it had: {value}");
     }
 
     #[test]
