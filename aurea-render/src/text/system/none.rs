@@ -24,6 +24,10 @@ impl Installed {
         None
     }
 
+    pub(crate) fn find_text(&self, _font: FontRef, _ch: char) -> Option<Located> {
+        None
+    }
+
     pub(crate) fn families(&self) -> Vec<String> {
         Vec::new()
     }

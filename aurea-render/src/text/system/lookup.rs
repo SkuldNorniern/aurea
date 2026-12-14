@@ -6,14 +6,19 @@ use std::env::var;
 #[cfg(target_os = "windows")]
 use std::env::var_os;
 use std::fs::read_dir;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 use std::time::Instant;
 
+use aurea_font::Font as OurFont;
+
+use crate::collections::HashMap;
+use crate::text::color::has_color_table;
 use crate::text::fonts::{FaceInfo, InstalledFace, normalise};
 use crate::text::platform::FontRef;
 use crate::text::system::{Located, file_bytes};
-use crate::types::{FontStyle, FontWeight};
+use crate::types::{Font, FontStyle, FontWeight};
 
 #[cfg(target_os = "android")]
 fn font_search_dirs() -> Vec<PathBuf> {
@@ -248,6 +253,52 @@ fn closest_system_face<'a>(
         })
 }
 
+/// Where the emoji are, but for `#`, `*`, digits, `©` and `®`, which text faces have.
+const EMOJI_BLOCKS: [RangeInclusive<char>; 2] =
+    ['\u{2000}'..='\u{33FF}', '\u{1F000}'..='\u{1FAFF}'];
+
+/// The last private use character. A font that has it has a box for everything, as LastResort.
+const PLACEHOLDER: char = '\u{10FFFD}';
+
+/// For each character of [`EMOJI_BLOCKS`], the place in `faces` of the face that draws it without
+/// colour: closest to regular, then file order.
+fn read_text_faces(files: &[FontFile], faces: &[SystemFace]) -> HashMap<char, usize> {
+    let started = Instant::now();
+    let regular = Font::new("", 16.0);
+    let distance = |at: usize| faces[at].info.distance((&regular).into());
+    let mut order: Vec<usize> = (0..faces.len()).collect();
+    order.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
+    let mut missing: Vec<char> = EMOJI_BLOCKS.into_iter().flatten().collect();
+    let mut found = HashMap::default();
+    // a file's faces together, so its bytes are read once
+    for run in order.chunk_by(|&a, &b| faces[a].file == faces[b].file) {
+        let Some(bytes) = file_bytes(&files[faces[run[0]].file].1) else {
+            continue;
+        };
+        for &at in run {
+            let Some(cmap) = OurFont::from_index((*bytes).as_ref(), faces[at].index)
+                .ok()
+                .filter(|font| !has_color_table(font))
+                .and_then(|font| font.cmap())
+                .filter(|cmap| cmap.map(PLACEHOLDER).is_none())
+            else {
+                continue;
+            };
+            found.extend(
+                missing
+                    .extract_if(.., |ch| cmap.map(*ch).is_some())
+                    .map(|ch| (ch, at)),
+            );
+        }
+    }
+    log::debug!(
+        "font: looked for emoji without colour in {} faces in {:?}",
+        faces.len(),
+        started.elapsed()
+    );
+    found
+}
+
 fn scan_font_files(dirs: &[PathBuf]) -> Vec<FontFile> {
     let mut files = Vec::new();
     let mut pending = dirs.to_vec();
@@ -370,12 +421,22 @@ pub(crate) struct Installed {
     system_faces: OnceLock<Vec<SystemFace>>,
     listed: OnceLock<Vec<InstalledFace>>,
     fallbacks: OnceLock<Vec<PathBuf>>,
+    text_faces: OnceLock<HashMap<char, usize>>,
 }
 
 impl Installed {
     pub(crate) fn new() -> Self {
         Self {
             dirs: font_search_dirs(),
+            ..Self::default()
+        }
+    }
+
+    /// The fonts in `dir` alone.
+    #[cfg(test)]
+    pub(crate) fn in_dir(dir: PathBuf) -> Self {
+        Self {
+            dirs: vec![dir],
             ..Self::default()
         }
     }
@@ -412,18 +473,32 @@ impl Installed {
 
     fn find_family(&self, family: &str, font: FontRef) -> Option<Located> {
         if let Some(face) = closest_system_face(family, font, self.system_faces()) {
-            let (_, path) = self.files().get(face.file)?;
-            return Some(Located {
-                path: path.clone(),
-                index: face.index,
-                variations: face.info.variations(font),
-            });
+            return self.locate(face, font);
         }
         let path = find_font_file(family, font.weight, font.style, self.files())?;
         Some(Located {
             path: path.to_path_buf(),
             index: 0,
             variations: font.variations.to_vec(),
+        })
+    }
+
+    /// An installed face of any family that draws the emoji `ch` without colour. The first call
+    /// looks through every face, for all emoji at once.
+    pub(crate) fn find_text(&self, font: FontRef, ch: char) -> Option<Located> {
+        let faces = self.system_faces();
+        let found = self
+            .text_faces
+            .get_or_init(|| read_text_faces(self.files(), faces));
+        self.locate(faces.get(*found.get(&ch)?)?, font)
+    }
+
+    fn locate(&self, face: &SystemFace, font: FontRef) -> Option<Located> {
+        let (_, path) = self.files().get(face.file)?;
+        Some(Located {
+            path: path.clone(),
+            index: face.index,
+            variations: face.info.variations(font),
         })
     }
 
@@ -482,7 +557,6 @@ impl Installed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::Font;
     use std::env::temp_dir;
     use std::fs::{create_dir_all, read, remove_dir_all, write};
     use std::process::id;
@@ -581,11 +655,7 @@ mod tests {
         let root = temp_dir().join(format!("aurea-named-{}-{name}", id()));
         create_dir_all(&root).expect("create font dir");
         write(root.join(name), TUFFY).expect("write font");
-        let installed = Installed {
-            dirs: vec![root.clone()],
-            ..Installed::default()
-        };
-        (installed, root)
+        (Installed::in_dir(root.clone()), root)
     }
 
     #[test]

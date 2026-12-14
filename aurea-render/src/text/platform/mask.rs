@@ -1,7 +1,7 @@
 //! Masks a shaped run is drawn into, and the ink rows of one glyph.
 
 use super::{PlatformTextRasterizer, RunMask, SubpixelGlyph};
-use crate::text::color::has_picture;
+use crate::text::color::draws_picture;
 use crate::text::shape::ShapedText;
 use crate::types::GlyphMask;
 use alloc::vec;
@@ -52,10 +52,8 @@ pub(super) fn draw_run(
     let baseline = round(ascent + PAD);
     let centre = PAD + shaped.size / 2.0;
     for (pen, glyph) in shaped.pen_positions() {
-        // a COLR glyph keeps a plain outline too; its colour picture is drawn over the mask instead
-        if rasterizer.draws_in_color(glyph.face)
-            && has_picture(rasterizer.face_data(glyph.face)?.as_ref(), glyph.id)
-        {
+        // its picture is drawn over the mask instead
+        if draws_picture(rasterizer, glyph.face, glyph.id)? {
             continue;
         }
         let g = rasterizer.rasterize_subpixel(glyph.face, glyph.id, shaped.size)?;

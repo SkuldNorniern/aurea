@@ -4,7 +4,7 @@
 mod cache;
 mod mask;
 
-use crate::text::color::{ColorGlyph, color_glyph};
+use crate::text::color::{ColorGlyph, color_glyph, draws_picture};
 use crate::text::file_backend::FontFileRasterizer;
 use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey};
 use crate::text::layout::{LayoutOptions, TextLayout, layout_text};
@@ -373,6 +373,11 @@ impl TextRenderer {
         Ok(placed)
     }
 
+    /// Whether `glyph` of `face` is drawn as a color picture, and not from its outline.
+    pub(crate) fn draws_picture(&self, face: FaceId, glyph: u16) -> AureaResult<bool> {
+        draws_picture(self.rasterizer.as_ref(), face, glyph)
+    }
+
     /// `glyph`'s picture at `size`, when its face keeps one.
     fn color_glyph(
         &self,
@@ -608,6 +613,7 @@ mod tests {
 
     #[test]
     fn an_emoji_draws_from_a_color_font_in_its_place() {
+        let _still = fonts::TEST_GUARD.read();
         let renderer = TextRenderer::new();
         let font = Font::new("", 32.0);
         let shaped = renderer.shape("a😀", (&font).into()).expect("shaped");
@@ -640,6 +646,7 @@ mod tests {
 
     #[test]
     fn a_variation_selector_asks_for_the_color_emoji() {
+        let _still = fonts::TEST_GUARD.read();
         let renderer = TextRenderer::new();
         let font = Font::new("", 32.0);
         let face = |text| renderer.shape(text, (&font).into()).expect("shaped").glyphs[0].face;
@@ -661,6 +668,25 @@ mod tests {
         if text.has_char('☔') {
             assert!(renderer.rasterizer.draws_in_color(face("☔")));
             assert!(!renderer.rasterizer.draws_in_color(face("☔\u{FE0E}")));
+        }
+    }
+
+    #[test]
+    fn a_skin_tone_or_a_joiner_keeps_an_emoji_in_one_font() {
+        let _still = fonts::TEST_GUARD.read();
+        let renderer = TextRenderer::new();
+        let font = Font::new("", 32.0);
+        let faces = |text| -> Vec<FaceId> {
+            let shaped = renderer.shape(text, (&font).into()).expect("shaped");
+            shaped.glyphs.iter().map(|g| g.face).collect()
+        };
+        let color = faces("😀")[0];
+        if !renderer.rasterizer.draws_in_color(color) {
+            eprintln!("no color emoji font here; skipped");
+            return;
+        }
+        for text in ["☝🏽", "✌🏽", "✍🏽", "🤷\u{200D}♂", "❤\u{200D}🔥"] {
+            assert!(faces(text).iter().all(|&face| face == color), "{text}");
         }
     }
 

@@ -517,6 +517,9 @@ impl<'list> RecordingContext<'list> {
             TEXT_RENDERER.shape_directed(text, FontRef::with_size(font, font.size), rtl)?;
         let mut path = Path::new();
         for (pen, glyph) in shaped.pen_positions() {
+            if TEXT_RENDERER.draws_picture(glyph.face, glyph.id)? {
+                continue;
+            }
             let Some(outline) = TEXT_RENDERER.glyph_outline(glyph.face, glyph.id, shaped.size)?
             else {
                 continue;
@@ -539,7 +542,7 @@ impl<'list> RecordingContext<'list> {
             }
         }
         self.draw_path(&path, &Paint::new().color(paint.color))?;
-        // pictures have no outline: drawn as images, which take the transform
+        // pictures are drawn as images, which take the transform
         let size = FontRef::with_size(font, font.size);
         for glyph in TEXT_RENDERER.color_glyphs_directed(text, size, rtl)?.iter() {
             let r = glyph.rect;
@@ -1016,6 +1019,7 @@ impl DrawingContext for RecordingContext<'_> {
 mod tests {
     use aurea_math::{cos, sin};
 
+    use crate::text::fonts;
     use std::thread::spawn;
 
     #[test]
@@ -1143,6 +1147,7 @@ mod tests {
 
     #[test]
     fn emoji_pictures_turn_and_fade_with_their_text() {
+        let _still = fonts::TEST_GUARD.read();
         let font = Font::new("", 24.0);
         let pictures = |turned: bool, alpha: u8| {
             let mut list = DisplayList::new();

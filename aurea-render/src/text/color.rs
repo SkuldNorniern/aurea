@@ -1,11 +1,13 @@
 //! Glyphs drawn from a picture in the font instead of an outline, such as emoji.
 
-use crate::text::glyph::FaceData;
+use crate::text::glyph::{FaceData, FaceId};
 use crate::text::outline::outline_coverage;
+use crate::text::platform::PlatformTextRasterizer;
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_font::Font as OurFont;
 use aurea_font::table::colr::TEXT_COLOR;
+use aurea_foundation::AureaResult;
 use aurea_image::{Limits, decode};
 use aurea_math::ceil;
 use aurea_raster::image::Image;
@@ -64,8 +66,12 @@ pub(crate) fn color_glyph(face: &FaceData, glyph: u16, size: f32) -> Option<Colo
 
 /// Whether `face` keeps colour glyphs: pictures in `sbix` or `CBDT`, or layers in `COLR`.
 pub(crate) fn colored(face: &FaceData) -> bool {
-    OurFont::from_index(face.bytes(), face.index())
-        .is_ok_and(|f| f.sbix().is_some() || f.cbdt().is_some() || f.colr().is_some())
+    OurFont::from_index(face.bytes(), face.index()).is_ok_and(|font| has_color_table(&font))
+}
+
+/// See [`colored`].
+pub(crate) fn has_color_table(font: &OurFont) -> bool {
+    font.sbix().is_some() || font.cbdt().is_some() || font.colr().is_some()
 }
 
 /// Whether `glyph` of `face` is drawn from a picture or colour layers, not from its outline.
@@ -74,6 +80,16 @@ pub(crate) fn has_picture(face: &FaceData, glyph: u16) -> bool {
         font.color_bitmap(glyph, 0).is_some()
             || font.colr().is_some_and(|colr| colr.layers(glyph).is_some())
     })
+}
+
+/// Whether `glyph` is drawn as a picture alone. A `COLR` glyph keeps a plain outline too, which
+/// must not show under its picture.
+pub(crate) fn draws_picture(
+    rasterizer: &dyn PlatformTextRasterizer,
+    face: FaceId,
+    glyph: u16,
+) -> AureaResult<bool> {
+    Ok(rasterizer.draws_in_color(face) && has_picture(rasterizer.face_data(face)?.as_ref(), glyph))
 }
 
 /// `glyph` built from its `COLR` layers: each layer's outline in its `CPAL` colour, bottom first.

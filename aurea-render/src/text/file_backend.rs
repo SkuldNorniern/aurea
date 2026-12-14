@@ -73,8 +73,8 @@ struct Ids {
 }
 
 pub struct FontFileRasterizer {
-    /// The installed fonts. Read on the first family asked for by name; text that names none never
-    /// pays for it.
+    /// The installed fonts. Read on the first family asked for by name, or the first emoji asked
+    /// for as text that no fallback has; other text never pays for it.
     system: &'static Installed,
     ids: Mutex<Ids>,
     /// Faces without variations. Few, and fallbacks rely on them, so they are never evicted.
@@ -299,6 +299,12 @@ impl FontFileRasterizer {
         let found = self.system.find(font)?;
         self.load(FaceSource::File(found.path, found.index), &found.variations)
     }
+
+    /// An installed face of any family that draws the emoji `ch` without colour.
+    fn installed_text(&self, font: FontRef, ch: char) -> Option<FaceId> {
+        let found = self.system.find_text(font, ch)?;
+        self.load(FaceSource::File(found.path, found.index), &found.variations)
+    }
 }
 
 impl Default for FontFileRasterizer {
@@ -348,15 +354,29 @@ impl PlatformTextRasterizer for FontFileRasterizer {
         {
             return id;
         }
-        self.text_fallback(ch)
-            .unwrap_or_else(|| self.face_with_glyph(font, primary, ch))
+        if let Some(face) = self.text_fallback(ch) {
+            return face;
+        }
+        let face = self.face_with_glyph(font, primary, ch);
+        if !self.has_color(face) {
+            return face;
+        }
+        // only a color font so far: the rest of the installed fonts come before it
+        self.installed_text(font, ch).unwrap_or(face)
     }
 
     fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
-        if !self.has_color(primary)
-            && let Some(face) = self.color_fallback(ch)
-        {
-            return face;
+        if !self.has_color(primary) {
+            // registered fonts come before the system's
+            if let Some(face) = fonts::covering_in_color(font, ch)
+                && let Some(id) =
+                    self.load(FaceSource::Registered(face.id), &face.info.variations(font))
+            {
+                return id;
+            }
+            if let Some(face) = self.color_fallback(ch) {
+                return face;
+            }
         }
         self.face_with_glyph(font, primary, ch)
     }
@@ -664,6 +684,63 @@ mod tests {
         let drawn = r.face_for_char((&font).into(), primary, '가');
         assert_eq!(r.has_glyph(drawn, '가'), covered);
         assert_eq!(r.face_for_char((&font).into(), primary, ' '), primary);
+    }
+
+    /// Tuffy with `chars` alone, each drawn as its A; with `color`, also an empty `sbix` table.
+    #[cfg(feature = "system-fonts")]
+    fn symbol_font(chars: &[char], color: bool) -> Vec<u8> {
+        let mut font = EMBEDDED.to_vec();
+        let mut replace = |old: &[u8; 4], new: &[u8; 4], table: &[u32]| {
+            let (tags, _) = font.as_chunks::<4>();
+            let at = tags.iter().position(|tag| tag == old).expect("table") * 4;
+            font.resize(font.len().next_multiple_of(4), 0);
+            let start = u32::try_from(font.len()).expect("small");
+            let len = u32::try_from(table.len() * 4).expect("small");
+            font[at..at + 4].copy_from_slice(new);
+            font[at + 8..at + 12].copy_from_slice(&start.to_be_bytes());
+            font[at + 12..at + 16].copy_from_slice(&len.to_be_bytes());
+            font.extend(table.iter().flat_map(|word| word.to_be_bytes()));
+        };
+        let count = u32::try_from(chars.len()).expect("few");
+        // one full Unicode subtable, in format 12
+        let mut cmap = vec![1, 0x0003_000A, 12, 12 << 16, 16 + count * 12, 0, count];
+        cmap.extend(chars.iter().flat_map(|&ch| [ch.into(), ch.into(), 36]));
+        replace(b"cmap", b"cmap", &cmap);
+        if color {
+            replace(b"prop", b"sbix", &[1 << 16, 0]);
+        }
+        font
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn an_emoji_asked_for_as_text_comes_from_any_font_without_color() {
+        let root = temp_dir().join(format!("aurea-text-emoji-{}", id()));
+        create_dir_all(&root).expect("create font dir");
+        let file = |name: &str, chars: &[char], color| {
+            let path = root.join(name);
+            write(&path, symbol_font(chars, color)).expect("write font");
+            path
+        };
+        let color = file("a.ttf", &['⌚', '⌛', '⏰'], true);
+        // a font with a box for every character draws none of them
+        file("b.ttf", &['⌚', '⌛', '⏰', '\u{10FFFD}'], false);
+        let plain = file("c.ttf", &['⌚', '⌛'], false);
+        let r = FontFileRasterizer {
+            system: Box::leak(Box::new(Installed::in_dir(root.clone()))),
+            ..FontFileRasterizer::new()
+        };
+        let font = Font::new("", 14.0);
+        let color = r.load_file(&color).expect("color font");
+        assert!(r.has_color(color));
+        let text = |ch| r.face_for_text((&font).into(), color, ch);
+        let watch = text('⌚');
+        let plain = r.load_file(&plain);
+        remove_dir_all(&root).expect("remove");
+        assert_eq!(Some(watch), plain);
+        assert_eq!(text('⌛'), watch, "found without reading the fonts again");
+        assert_eq!(text('⏰'), color, "no other font has it");
+        assert_eq!(r.face_for_emoji((&font).into(), color, '⌚'), color);
     }
 
     #[test]

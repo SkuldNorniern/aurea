@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use aurea_unicode::bidi::{self, Bidi, Class, class};
+use aurea_unicode::emoji::pictographic;
 use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShaperFont, Tag, shape};
 
 use crate::text::glyph::FaceId;
@@ -186,6 +187,19 @@ fn syllable(lead: char, vowel: Option<char>, last: Option<char>) -> Option<char>
     char::from_u32(0xAC00 + (l * 21 + v) * 28 + t)
 }
 
+/// Whether what is around `ch` asks for its picture: U+FE0F, as in ❤️, a keycap's U+20E3, as in
+/// 1⃣, a skin tone, as in ☝🏽, or a joiner and another pictograph, as in ❤‍🔥. `joined` is whether
+/// `ch` follows a joiner after a color emoji.
+fn asks_for_emoji(ch: char, next: Option<char>, after: Option<char>, joined: bool) -> bool {
+    match next {
+        Some('\u{FE0F}' | '\u{20E3}') => true,
+        Some('\u{FE0E}') => false,
+        Some('\u{1F3FB}'..='\u{1F3FF}') => pictographic(ch),
+        Some('\u{200D}') if after.is_some_and(pictographic) => pictographic(ch),
+        _ => joined && pictographic(ch),
+    }
+}
+
 fn face_pieces(
     text: &str,
     range: Range<usize>,
@@ -194,29 +208,28 @@ fn face_pieces(
     raster: &dyn PlatformTextRasterizer,
 ) -> Vec<(Range<usize>, FaceId)> {
     let mut pieces: Vec<(Range<usize>, FaceId)> = Vec::new();
-    let mut chars = text[range.clone()].char_indices().peekable();
+    let mut chars = text[range.clone()].char_indices();
+    let mut before = None;
     while let Some((i, ch)) = chars.next() {
         let at = range.start + i;
         let end = at + ch.len_utf8();
-        let whole = {
-            let mut ahead = chars.clone().map(|(_, c)| c);
-            syllable(ch, ahead.next(), ahead.next())
-        };
+        let mut ahead = chars.clone().map(|(_, c)| c);
+        let (next, after) = (ahead.next(), ahead.next());
+        let whole = syllable(ch, next, after);
+        // the sign in 🤷‍♂: after a joiner that follows a color emoji
+        let joined = before.replace(ch) == Some('\u{200D}')
+            && pieces
+                .last()
+                .is_some_and(|(_, face)| raster.draws_in_color(*face));
         let face = match pieces.last() {
             Some((_, face)) if joins_previous(ch) => *face,
             // a space after an emoji is the text's, not the emoji font's much wider one
             Some((_, face)) if ch.is_whitespace() && !raster.draws_in_color(*face) => *face,
-            // U+FE0F asks for the picture, as in ❤️, and so does a keycap's U+20E3, as in 1⃣
-            _ if chars
-                .peek()
-                .is_some_and(|&(_, next)| matches!(next, '\u{FE0F}' | '\u{20E3}')) =>
-            {
+            _ if asks_for_emoji(ch, next, after, joined) => {
                 raster.face_for_emoji(font, primary, ch)
             }
             // U+FE0E asks for text, as in ⌚︎
-            _ if chars.peek().is_some_and(|&(_, next)| next == '\u{FE0E}') => {
-                raster.face_for_text(font, primary, ch)
-            }
+            _ if next == Some('\u{FE0E}') => raster.face_for_text(font, primary, ch),
             // Hangul kept as letters, as a Mac file name: the face that has the whole syllable
             _ if whole.is_some() => raster.face_for_char(font, primary, whole.unwrap_or(ch)),
             _ => raster.face_for_char(font, primary, ch),
@@ -227,6 +240,47 @@ fn face_pieces(
         }
     }
     pieces
+}
+
+/// The parts of `range` that are each in one script, in reading order. Characters that belong to
+/// no script, such as spaces, digits and marks, go with the script before them.
+fn script_runs(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    let mut current = None;
+    let mut buffer = Buffer::new();
+    for (i, ch) in text[range.clone()].char_indices() {
+        let at = range.start + i;
+        let script = script(ch, &mut buffer);
+        match runs.last_mut() {
+            Some(run) if script.is_none() || current.is_none() || script == current => {
+                run.end = at + ch.len_utf8();
+            }
+            _ => runs.push(at..at + ch.len_utf8()),
+        }
+        current = script.or(current);
+    }
+    runs
+}
+
+/// The script of `ch`; `None` for a character several scripts share. Kana count as Han, as
+/// Japanese words mix them.
+fn script(ch: char, buffer: &mut Buffer) -> Option<Tag> {
+    // the big blocks of letters, without asking the shaper
+    match ch {
+        'A'..='Z' | 'a'..='z' | '\u{C0}'..='\u{24F}' if ch != '×' && ch != '÷' => {
+            return Some(Tag::new(b"Latn"));
+        }
+        '\0'..='\u{7F}' => return None,
+        '\u{AC00}'..='\u{D7A3}' => return Some(Tag::new(b"Hang")),
+        '\u{4E00}'..='\u{9FFF}' => return Some(Tag::new(b"Hani")),
+        _ => {}
+    }
+    buffer.clear();
+    buffer.push(ch.into(), 0);
+    buffer.guess_segment_properties();
+    let tag = buffer.script()?.tag();
+    let kana = [Tag::new(b"Hira"), Tag::new(b"Kana")].contains(&tag);
+    Some(if kana { Tag::new(b"Hani") } else { tag })
 }
 
 /// Shape `text` in `font` as one line, in the direction its first strong character reads.
@@ -324,7 +378,30 @@ struct Shaping<'a> {
 }
 
 impl Shaping<'_> {
+    /// Shapes each script of `range` by itself: the shaper takes the rules of the first script it
+    /// finds for the whole buffer, and Latin's do not move Hindi vowel signs or join Hangul letters.
     fn piece(
+        &self,
+        text: &str,
+        range: Range<usize>,
+        face: FaceId,
+        direction: Direction,
+        shaped: &mut ShapedText,
+    ) -> AureaResult<()> {
+        if text[range.clone()].is_ascii() {
+            return self.run(text, range, face, direction, shaped);
+        }
+        let mut runs = script_runs(text, range);
+        if direction == Direction::RightToLeft {
+            runs.reverse();
+        }
+        for run in runs {
+            self.run(text, run, face, direction, shaped)?;
+        }
+        Ok(())
+    }
+
+    fn run(
         &self,
         text: &str,
         range: Range<usize>,
@@ -382,7 +459,13 @@ impl Shaping<'_> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::String;
+    use alloc::sync::Arc;
+
     use super::*;
+    use crate::text::font::Font;
+    use crate::text::glyph::FaceData;
+    use crate::text::platform::SubpixelGlyph;
 
     fn glyph(cluster: usize, advance: f32, rtl: bool) -> ShapedGlyph {
         ShapedGlyph {
@@ -436,6 +519,106 @@ mod tests {
         );
         assert_eq!(syllable(h, Some('x'), None), None, "no vowel");
         assert_eq!(syllable('a', Some(a), None), None);
+    }
+
+    #[test]
+    fn a_skin_tone_or_a_joiner_asks_for_the_emoji() {
+        let (zwj, tone) = ('\u{200D}', '\u{1F3FD}');
+        assert!(asks_for_emoji('☝', Some(tone), None, false));
+        assert!(asks_for_emoji('❤', Some(zwj), Some('🔥'), false));
+        assert!(asks_for_emoji('♂', None, None, true));
+        assert!(!asks_for_emoji('☝', None, None, false), "alone it is text");
+        assert!(
+            !asks_for_emoji('♂', None, None, false),
+            "a joiner after a letter"
+        );
+        assert!(!asks_for_emoji('❤', Some(zwj), Some('a'), false));
+        assert!(
+            !asks_for_emoji('1', Some(tone), None, false),
+            "not a pictograph"
+        );
+        assert!(
+            !asks_for_emoji('☝', Some('\u{FE0E}'), None, true),
+            "text asked for"
+        );
+    }
+
+    #[test]
+    fn a_line_is_split_where_its_script_changes() {
+        let runs = |text: &str| -> Vec<String> {
+            let runs = script_runs(text, 0..text.len());
+            runs.into_iter().map(|run| text[run].into()).collect()
+        };
+        assert_eq!(runs("(1) a\u{301}, 한글 2"), ["(1) a\u{301}, ", "한글 2"]);
+        assert_eq!(runs("hi हिन्दी"), ["hi ", "हिन्दी"]);
+        assert_eq!(runs("日本のテスト"), ["日本のテスト"], "Japanese is one");
+        assert!(runs("").is_empty());
+    }
+
+    /// One face for everything.
+    struct OneFace(Arc<FaceData>);
+
+    impl PlatformTextRasterizer for OneFace {
+        fn face(&self, _: FontRef) -> AureaResult<FaceId> {
+            Ok(FaceId(0))
+        }
+
+        fn face_for_char(&self, _: FontRef, primary: FaceId, _: char) -> FaceId {
+            primary
+        }
+
+        fn face_data(&self, _: FaceId) -> AureaResult<Arc<FaceData>> {
+            Ok(self.0.clone())
+        }
+
+        fn face_metrics(&self, _: FaceId, size: f32) -> (f32, f32) {
+            (size, 0.0)
+        }
+
+        fn rasterize_subpixel(&self, _: FaceId, _: u16, _: f32) -> AureaResult<Arc<SubpixelGlyph>> {
+            Err(AureaError::RenderingFailed)
+        }
+
+        fn system_families(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    /// Tuffy with `chars` alone, in order, as the glyphs from 1, and without its own shaping rules
+    /// (`morx`), which would go before the script's.
+    fn font_of(chars: &[char]) -> OneFace {
+        let mut font = include_bytes!("../../fonts/Tuffy.ttf").to_vec();
+        // one full Unicode subtable, in format 12, with a group for each
+        let count = u32::try_from(chars.len()).expect("few");
+        let mut cmap = vec![1, 0x0003_000A, 12, 12 << 16, 16 + 12 * count, 0, count];
+        for (glyph, &ch) in (1..).zip(chars) {
+            cmap.extend([ch.into(), ch.into(), glyph]);
+        }
+        let (tags, _) = font.as_chunks::<4>();
+        let table = |name| tags.iter().position(|tag| tag == name).expect("table") * 4;
+        let (at, rules) = (table(b"cmap"), table(b"morx"));
+        font[rules..rules + 4].copy_from_slice(b"mory");
+        font.resize(font.len().next_multiple_of(4), 0);
+        let start = u32::try_from(font.len()).expect("small");
+        font.extend(cmap.into_iter().flat_map(u32::to_be_bytes));
+        let len = u32::try_from(font.len()).expect("small") - start;
+        font[at + 8..at + 12].copy_from_slice(&start.to_be_bytes());
+        font[at + 12..at + 16].copy_from_slice(&len.to_be_bytes());
+        OneFace(Arc::new(
+            FaceData::new(Arc::new(font), 0, &[]).expect("a font"),
+        ))
+    }
+
+    #[test]
+    fn hangul_letters_join_after_latin_too() {
+        let raster = font_of(&['a', '\u{1112}', '\u{1161}', '\u{11AB}', '한']);
+        let font = Font::new("", 20.0);
+        let glyphs = |text| -> Vec<(u16, usize)> {
+            let shaped = shape_text(text, (&font).into(), &raster).expect("shaped");
+            shaped.glyphs.iter().map(|g| (g.id, g.cluster)).collect()
+        };
+        assert_eq!(glyphs("\u{1112}\u{1161}\u{11AB}"), [(5, 0)]);
+        assert_eq!(glyphs("a\u{1112}\u{1161}\u{11AB}"), [(1, 0), (5, 1)]);
     }
 
     #[test]

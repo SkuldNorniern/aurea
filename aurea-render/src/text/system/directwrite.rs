@@ -10,6 +10,7 @@ use aurea_foundation::sync::PoisonError;
 use aurea_foundation::{AureaError, AureaResult, FastHasher};
 use aurea_unicode::emoji::presentation;
 use std::collections::HashMap;
+use std::iter::once;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -257,13 +258,33 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
     }
 
     fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
-        self.face(FontRef {
-            family: EMOJI_FAMILY,
-            ..font
-        })
-        .ok()
-        .filter(|&face| self.has_glyph(face, ch))
-        .unwrap_or_else(|| self.face_with_glyph(font, primary, ch))
+        if self.has_glyph(primary, ch) && self.draws_in_color(primary) {
+            return primary;
+        }
+        // registered fonts come before the system's
+        let registered = fonts::covering_in_color(font, ch);
+        let family = registered
+            .as_ref()
+            .map_or(EMOJI_FAMILY, |face| face.info.family.as_str());
+        self.face(FontRef { family, ..font })
+            .ok()
+            .filter(|&face| self.has_glyph(face, ch))
+            .unwrap_or_else(|| self.face_with_glyph(font, primary, ch))
+    }
+
+    fn face_for_text(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
+        let face = self.face_for_char(font, primary, ch);
+        if !self.draws_in_color(face) {
+            return face;
+        }
+        // Segoe UI Symbol, one of the fallbacks, has most emoji without color
+        let fallbacks = FALLBACK_FAMILIES
+            .iter()
+            .filter_map(|family| self.face(FontRef { family, ..font }).ok());
+        once(self.face_with_glyph(font, primary, ch))
+            .chain(fallbacks)
+            .find(|&face| self.has_glyph(face, ch) && !self.draws_in_color(face))
+            .unwrap_or(face)
     }
 
     fn face_for_char(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
@@ -400,6 +421,23 @@ mod tests {
         let face = r.face_for_char(font, primary, '가');
         assert_ne!(face, primary);
         assert!(r.has_glyph(face, '가'));
+    }
+
+    #[test]
+    fn an_emoji_asked_for_as_text_comes_without_color() {
+        let r = DirectWriteRasterizer::new().expect("directwrite");
+        // the second has them in color itself
+        for family in ["Segoe UI", EMOJI_FAMILY] {
+            let font = Font::new(family, 14.0);
+            let font: FontRef = (&font).into();
+            let primary = r.face(font).expect("face");
+            for ch in ['☔', '⚡', '⌚'] {
+                assert!(r.draws_in_color(r.face_for_char(font, primary, ch)));
+                let text = r.face_for_text(font, primary, ch);
+                assert!(r.has_glyph(text, ch), "{family}: {ch}");
+                assert!(!r.draws_in_color(text), "{family}: {ch}");
+            }
+        }
     }
 
     #[test]

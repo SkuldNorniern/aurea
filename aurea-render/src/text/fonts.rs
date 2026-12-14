@@ -36,6 +36,7 @@ use aurea_font::table::name::{
 use aurea_font::{Font as OurFont, Style, woff};
 use aurea_foundation::{AureaError, AureaResult};
 
+use crate::text::color::colored;
 use crate::text::glyph::{FaceData, FontBytes};
 use crate::text::platform::{FontRef, get_platform_rasterizer};
 use crate::text::system::Installed;
@@ -286,17 +287,21 @@ pub(crate) struct Face {
     pub(crate) index: u32,
     pub(crate) info: FaceInfo,
     data: FaceData,
+    /// Whether it keeps color pictures.
+    color: bool,
 }
 
 impl Face {
     fn read(id: u32, bytes: &FontBytes, index: u32) -> Option<Self> {
         let contents: &[u8] = (**bytes).as_ref();
+        let data = FaceData::new(bytes.clone(), index, &[])?;
         Some(Self {
             id,
             bytes: bytes.clone(),
             index,
             info: FaceInfo::read(contents, index)?,
-            data: FaceData::new(bytes.clone(), index, &[])?,
+            color: colored(&data),
+            data,
         })
     }
 }
@@ -362,6 +367,11 @@ impl Registry {
             font,
             None,
         )
+    }
+
+    fn covering_in_color(&self, font: FontRef, ch: char) -> Option<Arc<Face>> {
+        let faces = self.faces.iter();
+        closest(faces.filter(|f| f.color && f.data.has_char(ch)), font, None)
     }
 }
 
@@ -586,6 +596,14 @@ pub(crate) fn covering(font: FontRef, ch: char) -> Option<Arc<Face>> {
         .covering(font, ch)
 }
 
+/// As [`covering`], of the faces that keep color pictures.
+pub(crate) fn covering_in_color(font: FontRef, ch: char) -> Option<Arc<Face>> {
+    REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .covering_in_color(font, ch)
+}
+
 /// Taken shared by tests that count cache hits, and exclusively by one that registers.
 #[cfg(test)]
 pub(crate) static TEST_GUARD: RwLock<()> = RwLock::new(());
@@ -671,6 +689,95 @@ pub(crate) mod tests {
         let font = Font::new("", 14.0);
         assert!(registry.covering((&font).into(), 'A').is_some());
         assert!(registry.covering((&font).into(), '가').is_none());
+    }
+
+    /// Tuffy as `name` with U+1F600 alone, its A in one color layer.
+    fn color_font(name: &[u8; 5]) -> Vec<u8> {
+        let mut font = TUFFY.to_vec();
+        let mut replace = |old: &[u8; 4], new: &[u8; 4], table: &[u8]| {
+            let (tags, _) = font.as_chunks::<4>();
+            let at = tags.iter().position(|tag| tag == old).expect("table") * 4;
+            font.resize(font.len().next_multiple_of(4), 0);
+            let start = u32::try_from(font.len()).expect("small");
+            let len = u32::try_from(table.len()).expect("small");
+            font[at..at + 4].copy_from_slice(new);
+            font[at + 8..at + 12].copy_from_slice(&start.to_be_bytes());
+            font[at + 12..at + 16].copy_from_slice(&len.to_be_bytes());
+            font.extend(table);
+        };
+        // one full Unicode subtable, in format 12, with one group
+        let cmap: [u32; 10] = [1, 0x0003_000A, 12, 12 << 16, 28, 0, 1, 0x1F600, 0x1F600, 36];
+        replace(b"cmap", b"cmap", &cmap.map(u32::to_be_bytes).concat());
+        let colr: [u16; 12] = [0, 1, 0, 14, 0, 20, 1, 36, 0, 1, 36, 0];
+        replace(b"prop", b"COLR", &colr.map(u16::to_be_bytes).concat());
+        // one family name, for Windows in English
+        let mut names: Vec<u8> = [0u16, 1, 18, 3, 1, 0x409, 1, 10, 0]
+            .map(u16::to_be_bytes)
+            .concat();
+        names.extend(name.iter().flat_map(|&letter| [0, letter]));
+        replace(b"name", b"name", &names);
+        font
+    }
+
+    #[test]
+    fn a_registered_color_font_comes_before_the_systems() {
+        let _only_one = TEST_GUARD.write();
+        let bytes = color_font(b"Smile");
+        assert_eq!(register(bytes.clone()).expect("a font"), ["Smile"]);
+        let raster = get_platform_rasterizer();
+        for (family, ch) in [("", '😀'), ("Tuffy", '😀'), ("Smile", '😀')] {
+            let font = Font::new(family, 24.0);
+            let primary = raster.face((&font).into()).expect("a face");
+            for face in [
+                raster.face_for_char((&font).into(), primary, ch),
+                raster.face_for_emoji((&font).into(), primary, ch),
+            ] {
+                let data = raster.face_data(face).expect("data");
+                assert!(data.bytes() == bytes, "in {family:?}");
+            }
+        }
+        REGISTRY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .faces
+            .pop();
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn turned_text_has_no_outline_under_a_layered_glyph() {
+        use crate::recording::RecordingContext;
+        use crate::renderer::DrawingContext;
+        use crate::scene::command::DrawCommand;
+        use crate::scene::display_list::DisplayList;
+        use crate::types::{Paint, Point};
+
+        let _only_one = TEST_GUARD.write();
+        // 😀 is one color layer; the plain outline of its glyph is there too
+        register(color_font(b"Smile")).expect("a font");
+        let (outlines, pictures) = {
+            let mut list = DisplayList::new();
+            let mut ctx = RecordingContext::new(&mut list, 100, 100);
+            ctx.rotate(0.5).expect("rotate");
+            let font = Font::new("Smile", 24.0);
+            ctx.draw_text_with_font("😀", Point::new(40.0, 40.0), &font, &Paint::default())
+                .expect("text");
+            drop(ctx);
+            let count = |of: fn(&DrawCommand) -> bool| {
+                list.items().iter().filter(|item| of(&item.command)).count()
+            };
+            (
+                count(|c| matches!(c, DrawCommand::DrawPath(p, _) if !p.commands.is_empty())),
+                count(|c| matches!(c, DrawCommand::DrawImageQuad(..))),
+            )
+        };
+        REGISTRY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .faces
+            .pop();
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+        assert_eq!((outlines, pictures), (0, 1));
     }
 
     #[test]
