@@ -378,3 +378,7 @@ opt-level = 3
 
 [profile.dev.package.read-fonts]
 opt-level = 3
+
+# one codegen unit: bench numbers stay put when unrelated code moves
+[profile.bench]
+codegen-units = 1
