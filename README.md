@@ -106,14 +106,14 @@ Same scene in both: 1280x800, 40 cards with 280 text runs (normal), and 400 card
 | --- | ---: | ---: | ---: |
 | CPU per animated frame, normal | 1.14 ms | 0.68 ms | 1.73 ms |
 | CPU per animated frame, heavy | 1.39 ms | 0.77 ms | 5.82 ms |
-| launch to first frame | 74 ms | 82 ms | 384 ms |
-| idle CPU | 0 | 0 | 0-5 ms/s |
-| private memory | 9 MB | 193 MB | 101-109 MB |
+| launch to first frame | 246 ms | 244 ms | 506 ms |
+| idle CPU | 0 | 0 | 0 |
+| private memory | 9 MB | 193 MB | 100-109 MB |
 | GPU memory | 0 | 64 MB | 28 MB |
 | threads | 13 | 35 | 89 |
-| exe size | 3.0 MB | 4.1 MB | 10.4 MB |
+| exe size | 3.3 MB | 4.3 MB | 10.4 MB |
 
-Animated frames from 2026-12-03, the rest from 2026-12-04. Launch is the median of 12. Aurea's GPU memory is the NVIDIA Vulkan driver floor: `vkcube` alone takes 176 MB private and 62 MB GPU memory.
+Animated frames from 2026-12-03, the rest from 2026-12-14 at `be33d8de`. Launch counts from process start, median of 5. Aurea's GPU memory is the NVIDIA Vulkan driver floor: `vkcube` alone takes 176 MB private and 62 MB GPU memory.
 
 | | Aurea | GPUI |
 | --- | --- | --- |
