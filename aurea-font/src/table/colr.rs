@@ -28,7 +28,8 @@ const LAYER: usize = 4;
 
 impl<'a> Colr<'a> {
     pub(crate) fn new(data: Data<'a>) -> Option<Self> {
-        let count = data.u16_usize(2)?;
+        // version 1 glyphs alone leave no layers to draw
+        let count = data.u16_usize(2).filter(|&count| count > 0)?;
         let layer_count = data.u16_usize(12)?;
         let bases = data.from(data.offset32(4)?)?;
         let layers = data.from(data.offset32(8)?)?;
@@ -89,5 +90,12 @@ mod tests {
         assert_eq!(three, [Layer { glyph: 5, color: 1 }, text]);
         assert_eq!(colr.layers(9).expect("layers").count(), 1);
         assert!(colr.layers(4).is_none());
+    }
+
+    #[test]
+    fn a_table_without_base_glyphs_is_none() {
+        let mut t = [0; 34];
+        t[1] = 1;
+        assert!(Colr::new(Data::new(&t)).is_none());
     }
 }
