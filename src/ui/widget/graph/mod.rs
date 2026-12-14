@@ -582,6 +582,19 @@ mod tests {
         buf[(y * W + x) as usize]
     }
 
+    /// Fully covered trace pixels: unnamed, so no legend swatch shares the colour.
+    const TRACE: u32 = 0xFFFF_00FF;
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn trace_pixels(buf: &[u32], area: Rect) -> Vec<(u32, u32)> {
+        let (x0, y0) = (area.x as u32, area.y as u32);
+        let (x1, y1) = (area.right() as u32, area.bottom() as u32);
+        (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| px(buf, x, y) == TRACE)
+            .collect()
+    }
+
     fn line(count: usize) -> Graph {
         let mut graph = Graph::new();
         graph.add_series(Series::xy(
@@ -596,35 +609,60 @@ mod tests {
         graph
     }
 
-    fn ground(rig: &Rig) -> u32 {
-        let c = rig.theme.palette.background;
-        u32::from_be_bytes([255, c.r, c.g, c.b])
+    fn traced(count: usize, y: impl Fn(f64) -> f64) -> Graph {
+        let mut graph = Graph::new().with_y(Axis::fixed(0.0, 1.0));
+        let points = (0..count)
+            .map(|i| {
+                let x = i as f64 / count as f64 * 100.0;
+                (x, y(x))
+            })
+            .collect();
+        graph.add_series(
+            Series::xy("", points)
+                .with_color(Color::rgb(255, 0, 255))
+                .with_width(3.0),
+        );
+        graph
     }
 
     #[test]
     fn a_line_is_drawn_at_every_density() {
         let mut rig = Rig::new(W, H).still();
-        let ground = ground(&rig);
         let mut blank = Vec::new();
         for count in [2usize, 50, 479, 480, 481, 1000, 100_000] {
-            let buf = paint(&mut rig, &mut line(count), None);
-            if ink(&buf, ground) < 200 {
+            let mut graph = traced(count, |x| (x * 0.12).sin() * 0.4 + 0.5);
+            let buf = paint(&mut rig, &mut graph, None);
+            if trace_pixels(&buf, graph.plot_area()).len() < 20 {
                 blank.push(count);
             }
         }
-        assert!(blank.is_empty(), "traces with too little ink: {blank:?}");
+        assert!(
+            blank.is_empty(),
+            "traces without their own pixels: {blank:?}"
+        );
     }
 
     #[test]
+    #[allow(clippy::cast_precision_loss)]
     fn a_windowed_line_draws_its_newest_data() {
         let mut rig = Rig::new(W, H).still();
-        let ground = ground(&rig);
         for count in [50usize, 5000, 100_000] {
-            let mut graph = line(count).with_x(Axis::window(50.0));
+            // the older half sits high and the newest half low
+            let mut graph =
+                traced(count, |x| if x < 50.0 { 0.9 } else { 0.1 }).with_x(Axis::window(50.0));
             let buf = paint(&mut rig, &mut graph, None);
+            let area = graph.plot_area();
+            let pixels = trace_pixels(&buf, area);
+            assert!(pixels.len() >= 20, "{count} points left the plot blank");
+            let mid = area.y + area.height / 2.0;
+            // the step from old to new may still show at the left edge
+            let from = area.x + area.width / 10.0;
             assert!(
-                ink(&buf, ground) > 200,
-                "{count} points left the plot blank"
+                pixels
+                    .iter()
+                    .filter(|&&(x, _)| x as f32 > from)
+                    .all(|&(_, y)| y as f32 > mid),
+                "{count} points: the visible trace is the old range"
             );
         }
     }
@@ -654,8 +692,16 @@ mod tests {
         let mut graph = Graph::new()
             .with_x(Axis::fixed(0.0, 1.0))
             .with_y(Axis::fixed(0.0, 1.0));
-        graph.add_series(Series::xy("s", vec![(-50.0, -50.0), (50.0, 50.0)]));
+        graph.add_series(
+            Series::xy("", vec![(-50.0, -50.0), (50.0, 50.0)])
+                .with_color(Color::rgb(255, 0, 255))
+                .with_width(3.0),
+        );
         let buf = paint(&mut rig, &mut graph, Some(style));
+        assert!(
+            trace_pixels(&buf, graph.plot_area()).len() >= 20,
+            "the part of the trace inside the plot is drawn"
+        );
         for y in 0..H {
             for x in 0..38 {
                 assert_eq!(px(&buf, x, y), 0, "trace escaped at ({x}, {y})");
