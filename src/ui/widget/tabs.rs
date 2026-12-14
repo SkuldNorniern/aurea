@@ -266,13 +266,15 @@ impl<'v> TabBar<'v> {
         };
 
         let mut selected = *self.selected;
-        if pick_by_keys(ui, id, n, &mut selected) {
+        let (picked, keyed) = pick_by_keys(ui, id, n, &mut selected);
+        if picked {
             response.changed = true;
             ui.mark_changed();
         }
-        // a pick that moved since the last frame, by keys or by the app, is scrolled to
+        // a pick that moved since the last frame, by keys or by the app, is scrolled to, as is the
+        // tab a key landed on
         let seen = ui.animated(id, STATE_PART, SEEN);
-        let moved = seen != Some(index_f32(selected));
+        let moved = keyed || seen != Some(index_f32(selected));
         ui.set_animated(id, STATE_PART, SEEN, index_f32(selected));
 
         let strip = strip(
@@ -399,11 +401,17 @@ impl<'v> TabBar<'v> {
 }
 
 /// Moves `selected` by the arrow keys, Home and End from the focused tab, and gives the keyboard to
-/// the tab it lands on. Whether it moved.
-fn pick_by_keys<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, n: usize, selected: &mut usize) -> bool {
+/// the tab it lands on. Whether it moved, and whether any of those keys came, which shows the
+/// focused tab even if the pick stayed.
+fn pick_by_keys<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    id: Id,
+    n: usize,
+    selected: &mut usize,
+) -> (bool, bool) {
     let last = n.saturating_sub(1);
     let Some(focus) = (0..n).find(|&i| ui.state.focus == Some(Key::new(id, tab_part(i)))) else {
-        return false;
+        return (false, false);
     };
     let mut target = None;
     for (key, _) in ui.keys() {
@@ -416,15 +424,16 @@ fn pick_by_keys<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, n: usize, selected: &
             _ => target,
         };
     }
-    match target.filter(|&to| to != *selected) {
-        Some(to) => {
-            *selected = to;
-            ui.state.give_focus(Some(Key::new(id, tab_part(to))));
-            ui.mark_changed();
-            true
-        }
-        None => false,
+    let Some(to) = target else {
+        return (false, false);
+    };
+    let moved = to != *selected;
+    *selected = to;
+    if moved || to != focus {
+        ui.state.give_focus(Some(Key::new(id, tab_part(to))));
+        ui.mark_changed();
     }
+    (moved, true)
 }
 
 /// The row's offset into its strip, moved by the wheel, by a drag from a tab, and to bring
@@ -1189,6 +1198,39 @@ mod tests {
         rig.key(KeyCode::Right);
         draw(&mut rig, &mut picked, TabOverflow::Scroll);
         assert_eq!(picked, 1, "and the arrows pick on from it");
+        let shown = draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[1];
+        assert!(
+            shown.width > 0.0 && shown.x >= BAR.x,
+            "the key reveals the focused tab: {shown:?}"
+        );
+    }
+
+    #[test]
+    fn an_arrow_that_leaves_the_pick_alone_still_shows_the_focused_tab() {
+        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut picked = 0;
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        rig.key(KeyCode::Tab);
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        rig.key(KeyCode::End);
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        assert_eq!(picked, 5);
+        for _ in 0..10 {
+            rig.wheel(10.0, 18.0, 0.0, 3.0);
+            draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        }
+        assert_eq!(
+            draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[5].width,
+            0.0,
+            "scrolled out"
+        );
+        rig.key(KeyCode::Right);
+        let shown = draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[5];
+        assert_eq!(picked, 5, "already the last");
+        assert!(
+            shown.width > 0.0 && shown.right() <= BAR.right() + 1e-3,
+            "{shown:?}"
+        );
     }
 
     #[test]
