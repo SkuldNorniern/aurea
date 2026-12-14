@@ -775,7 +775,7 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         #[allow(clippy::cast_possible_wrap)]
-        fn a_border_is_outside_the_client_size()-> AureaResult<()> {
+        fn a_border_is_outside_the_client_size() -> AureaResult<()> {
             if !sway_up() {
                 return Ok(());
             }
