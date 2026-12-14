@@ -21,6 +21,7 @@ typedef struct {
     int allocated_width;
     int allocated_height;
     gboolean laid_out;
+    gboolean made_tiny;
 } CanvasState;
 
 static void on_destroy(GtkWidget* widget, gpointer data) {
@@ -31,6 +32,8 @@ static void on_destroy(GtkWidget* widget, gpointer data) {
 /* After the default handler, so the new allocation is what the app reads back. */
 static void on_size_allocate(GtkWidget* widget, GdkRectangle* allocation, gpointer data) {
     CanvasState* state = data;
+    /* GTK first allocates 1x1 to a widget of a window not sized yet; the real size follows */
+    if (!state->laid_out && !state->made_tiny && allocation->width == 1 && allocation->height == 1) return;
     /* the size it is created with is a preference: after the first layout a box may give less */
     if (!state->laid_out) {
         state->laid_out = TRUE;
@@ -109,6 +112,7 @@ NGHandle ng_linux_create_canvas(int width, int height) {
     gtk_widget_show(drawing_area);
 
     CanvasState* state = ng_control_attach(drawing_area, &canvas_kind, sizeof(CanvasState), g_free);
+    state->made_tiny = width == 1 && height == 1;
     g_signal_connect(drawing_area, "draw", G_CALLBACK(on_draw), state);
     g_signal_connect_after(drawing_area, "size-allocate", G_CALLBACK(on_size_allocate), state);
     g_signal_connect(drawing_area, "destroy", G_CALLBACK(on_destroy), NULL);
