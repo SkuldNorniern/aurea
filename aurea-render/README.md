@@ -1,10 +1,8 @@
 # aurea-render
 
-Aurea's rendering framework: a display list, the CPU rasterizer, optional GPU backends and the text
-pipeline.
+Aurea's rendering: display list, CPU rasterizer, optional GPU backends, text.
 
-Apps normally use it through [`aurea::render`](https://docs.rs/aurea/latest/aurea/render/). It also
-works alone: `CpuRasterizer` draws to pixels with no window.
+Apps use it through [`aurea::render`](https://docs.rs/aurea/latest/aurea/render/). Alone, `CpuRasterizer` draws to pixels with no window.
 
 | Feature | What it adds |
 | --- | --- |

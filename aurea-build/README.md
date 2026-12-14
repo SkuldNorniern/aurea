@@ -1,7 +1,6 @@
 # aurea-build
 
-Reads an [Aurea](https://docs.rs/aurea) app's identity from its `Cargo.toml` and hands it to the app's
-code: display name, bundle id, icon and the file types it opens.
+Reads an [Aurea](https://docs.rs/aurea) app's identity from its `Cargo.toml`: name, bundle id, icon, file types.
 
 ```toml
 [package.metadata.aurea]
@@ -14,10 +13,7 @@ version = "auto"
 aurea-build = "0.1"
 ```
 
-Call `aurea_build::identity()` from the app's `build.rs`, and `aurea::identity!()` in the app picks it
-up. Missing keys fall back to the package: its name for `name` and `id`, its version for `version`.
-
-The crate's docs list every key.
+Call `aurea_build::identity()` from `build.rs`. Missing keys fall back to the package.
 
 ## License
 

@@ -1,6 +1,6 @@
 # aurea-animation
 
-Time-based animations and eased values for Aurea, with no dependency on a window.
+Time-based animations and eased values for Aurea. No window needed.
 
 ```rust
 use aurea_animation::{Animation, EaseMode};
@@ -12,8 +12,8 @@ let progress = fade.tick(Duration::from_millis(16));
 assert!(progress.is_some_and(|t| t > 0.0 && t < 1.0));
 ```
 
-- `Animation`: a timed run that gives eased progress.
-- `Tweens`: values that ease towards targets, one per key, for hover highlights and panels sliding in.
+- `Animation`: timed run with eased progress.
+- `Tweens`: values easing to targets, one per key.
 
 In an Aurea app it is `aurea::animation`.
 

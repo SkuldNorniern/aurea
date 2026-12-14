@@ -1,7 +1,6 @@
 # Aurea
 
-Pre-alpha Rust GUI toolkit: native windows and widgets, canvases, canvas
-widgets in `aurea::ui`, and a renderer with CPU and optional GPU backends.
+Rust GUI toolkit: native windows and widgets, canvas widgets in `aurea::ui`, and a renderer with CPU and optional GPU backends.
 
 > Pre-alpha. APIs still move. Not for production.
 
@@ -24,49 +23,11 @@ fn main() -> AureaResult<()> {
 }
 ```
 
-## Which widgets to use
+## Widgets
 
-Both kinds live in the same window, and `examples/hybrid_ui.rs` mixes them.
-
-- Native widgets, `aurea::elements`: the system's own controls. They look and behave like the
-  platform, and screen readers work without extra setup. Not on Android.
-- Canvas widgets, `aurea::ui`: drawn by Aurea, the same on every platform, styled by a `Theme`.
-  Mobile apps use these. Screen readers need the `accessibility` feature.
-
-## Drawing on a canvas
-
-A canvas redraws when asked. Its draw callback records what to paint.
-
-```rust,no_run
-use aurea::prelude::*;
-
-fn main() -> AureaResult<()> {
-    let mut window = Window::new("Canvas", 480, 320)?;
-    let canvas = Canvas::new(480, 320, RendererBackend::Cpu)?;
-    canvas.set_background_color(Color::rgb(30, 30, 30));
-    canvas.set_draw_callback(|ctx| {
-        let blue = Paint::new().color(Color::rgb(60, 120, 200)).style(PaintStyle::Fill);
-        let white = Paint::new().color(Color::rgb(235, 235, 235)).style(PaintStyle::Fill);
-        ctx.draw_rect(Rect::new(40.0, 40.0, 200.0, 120.0), &blue)?;
-        ctx.draw_text("Hello", Point::new(56.0, 100.0), &white)?;
-        Ok(())
-    })?;
-
-    let mut layout = Stack::new(Orientation::Vertical)?;
-    layout.add(canvas)?;
-    window.set_content(layout)?;
-    window.run()
-}
-```
-
-To animate, `Canvas::on_frame` runs every frame until it returns `false`, and redraws after each.
-`FrameInfo::delta` is the time to move by. It stays on a steady beat, so motion doesn't pick up
-timer jitter.
+Native widgets (`aurea::elements`) are the system's own controls. Canvas widgets (`aurea::ui`) are drawn by Aurea, the same everywhere, and styled by a `Theme`. Both can share a window, see `examples/hybrid_ui.rs`.
 
 ## Canvas widgets
-
-A frame draws the widgets and reads what they answer. Window events go to `UiState`, and a redraw
-follows when one of them matters.
 
 ```rust,no_run
 use aurea::elements::{Container, Orientation, Stack};
@@ -117,10 +78,7 @@ fn main() -> AureaResult<()> {
 
 ## Threads
 
-Windows, widgets and canvases stay on the UI thread, the one that made the first window; on macOS
-and iOS that has to be the main thread. From other threads, `aurea::on_ui_thread` queues a closure and `Window::proxy` gives a `Send + Sync` handle.
-In a draw callback, `aurea::after_frame` holds work that needs nothing borrowed, such as opening a
-file dialog.
+Widgets and canvases stay on the UI thread, the one that made the first window (the main thread on macOS and iOS). From other threads, use `aurea::on_ui_thread`, or `Window::proxy` for a `Send + Sync` handle. `aurea::after_frame` queues work from a draw callback that borrows nothing, such as opening a file dialog.
 
 ## Support
 
@@ -136,18 +94,13 @@ file dialog.
 | Fractional scaling | yes | yes | whole scales only | not needed | yes |
 | Screen readers | yes | yes | yes | canvas widgets | canvas widgets |
 
-Everywhere: canvas widgets, IME, mouse, wheel, pinch, twist and two-finger scroll, game
-controllers, dropped files, clipboard text and images, file pickers, dark mode, reduced motion and
-app fonts.
+Everywhere: canvas widgets, IME, mouse, wheel, pinch, twist, two-finger scroll, game controllers, dropped files, clipboard text and images, file pickers, dark mode, reduced motion, app fonts.
 
-iOS and Android are experimental; their sample apps are in [`mobile/`](mobile/). Mobile apps draw
-with canvas widgets. On the wgpu backend, blend modes other than normal draw through the CPU; ZenGPU draws them itself.
+iOS and Android are experimental. Samples are in [`mobile/`](mobile/). On the wgpu backend, non-normal blend modes draw on the CPU; ZenGPU draws them itself.
 
 ## Compared with GPUI
 
-The same scene in both: 1280x800, 40 cards with 280 text runs, and a heavy one with 400 cards and
-800 runs. Windows 11, Ryzen 9 9900X, RTX 4090, release builds. GPUI is `gpui 0.2.2` from
-crates.io, on DirectX 11. Aurea's GPU build is on Vulkan.
+Same scene in both: 1280x800, 40 cards with 280 text runs (normal), and 400 cards with 800 runs (heavy). Windows 11, Ryzen 9 9900X, RTX 4090, release builds. GPUI is `gpui 0.2.2` on DirectX 11. Aurea's GPU build is on Vulkan.
 
 | | Aurea CPU | Aurea GPU | GPUI |
 | --- | ---: | ---: | ---: |
@@ -160,10 +113,7 @@ crates.io, on DirectX 11. Aurea's GPU build is on Vulkan.
 | threads | 13 | 35 | 89 |
 | exe size | 3.0 MB | 4.1 MB | 10.4 MB |
 
-Animated frames are from 2026-12-03, the rest from 2026-12-04. Launch is the median of 12, from
-the process starting to the first frame's draw. Aurea's GPU memory is the NVIDIA
-Vulkan driver's floor: `vkcube` alone takes 176 MB private and 62 MB of GPU memory there. GPUI's
-DirectX 11 device costs less on that driver. The CPU build has no driver at all.
+Animated frames from 2026-12-03, the rest from 2026-12-04. Launch is the median of 12. Aurea's GPU memory is the NVIDIA Vulkan driver floor: `vkcube` alone takes 176 MB private and 62 MB GPU memory.
 
 | | Aurea | GPUI |
 | --- | --- | --- |
@@ -186,35 +136,20 @@ DirectX 11 device costs less on that driver. The CPU build has no driver at all.
 
 ## Features
 
-Input, clipboard, files, menus, tray, dialogs and the canvas widgets are on by default, each with
-its own feature to turn off. These four are opt-in. The CPU renderer always works.
+Input, clipboard, files, menus, tray, dialogs and canvas widgets are on by default, each with its own feature to turn off. The four below are opt-in. The CPU renderer always works.
 
 | Feature | What it adds |
 | --- | --- |
-| `zengpu` | GPU rendering through ZenGPU, on Metal on macOS and Vulkan elsewhere. `app::run` and `Canvas::new_preferring_gpu` draw with it, and on the CPU where no GPU opens. Vulkan needs a driver with descriptor indexing, which the Raspberry Pi 5's has not. |
-| `wgpu` | `render::WgpuRenderer` and surface helpers, for fitting Aurea into a wgpu app. An integration: new drawing comes to ZenGPU first. |
-| `accessibility` | Screen reader support for canvas widgets, through AccessKit. |
+| `zengpu` | GPU rendering through ZenGPU, on Metal (macOS) or Vulkan. Vulkan needs descriptor indexing, which the Raspberry Pi 5 driver lacks. |
+| `wgpu` | `render::WgpuRenderer` and surface helpers for a wgpu app. |
+| `accessibility` | Screen readers for canvas widgets, through AccessKit. |
 | `mobile` | iOS and Android hosts. See [`mobile/`](mobile/). |
 
 ```toml
 aurea = { version = "0.1", features = ["zengpu"] }
 ```
 
-The GPU is the one the system picks for graphics. If it fails to open, the next hardware GPU is
-tried, and a software one such as llvmpipe only when no hardware GPU opens.
-`render::ZenGpuContext::info` returns a `GpuInfo` with the name and why it is a fallback, and
-`adapters` and `on_adapter` pick one by uuid.
-
 `aurea::set_native_font` sets the font of native menus and widgets. Not on iOS and Android.
-
-Pens on Windows use Windows Ink, or Wintab when Ink sends no pen. `aurea::set_pen_mode` forces one
-and `Window::pen_source` says which is live. Wintab needs no build step: the driver ships the dll.
-
-## Memory
-
-A canvas's memory follows its pixels: 4 bytes each, at the window's real scale. A 1920x1080 canvas
-at 2x is about 32 MB per frame, and how many frames are held depends on the platform. Apps without
-a canvas don't pay this. `aurea::trim_memory` frees caches that can be rebuilt.
 
 ## Examples
 
@@ -244,9 +179,7 @@ cargo run --example zengpu_canvas --features zengpu
 
 ## The aurea command
 
-`cargo install aurea-cli` adds `aurea`. `aurea run` builds an app, runs it, and restarts it when
-its code changes, with its window where it was. `aurea new <name>` makes an app that also runs on
-Android and iOS, and `aurea run --android` or `--ios` runs it there. See [`mobile/`](mobile/).
+`cargo install aurea-cli` adds `aurea`. `aurea run` builds and runs an app, restarting it on code changes. `aurea new <name>` makes an app that also runs on Android and iOS. `aurea run --android` or `--ios` runs it there. See [`mobile/`](mobile/).
 
 ## Building
 
@@ -262,8 +195,7 @@ Rust 1.90+.
 
   The `zengpu` feature also needs `libvulkan-dev`.
 
-`scripts/linux-sway.sh [scale] [filter]` runs the Linux window size tests under headless sway, on
-Wayland and on XWayland.
+`scripts/linux-sway.sh [scale] [filter]` runs the Linux window size tests under headless sway, on Wayland and XWayland.
 
 ## License
 
