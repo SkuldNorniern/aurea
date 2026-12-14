@@ -91,6 +91,8 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     pending_damage: Option<Rect>,
     /// The regions the frame being presented redraws, or none for all of it.
     region: Vec<Rect>,
+    /// The share of the target the grown damage may cover for a partial redraw.
+    damage_share: f32,
     /// Frames left that keep their target for partial redraws; refilled by each frame with
     /// little damage, so a run of whole redraws (a scroll) lets the kept frame go.
     keep_for: u32,
@@ -98,6 +100,9 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
 
 /// Separate regions a partial frame redraws at most.
 const DAMAGE_RECTS: usize = 4;
+
+/// Share of the target the damage may cover by default for a partial redraw.
+const DAMAGE_SHARE: f32 = 0.25;
 
 /// Frames a target is kept after the last one with little damage.
 const KEEP_FRAMES: u32 = 120;
@@ -248,6 +253,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             timer: FrameTimer::default(),
             pending_damage: None,
             region: Vec::new(),
+            damage_share: DAMAGE_SHARE,
             keep_for: 0,
             logical_width: width,
             logical_height: height,
@@ -309,6 +315,22 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
     /// Stage times of the last `end_frame`, or `None` while timing is off.
     pub fn gpu_frame_timings(&self) -> Option<GpuFrameTimings> {
         self.timer.sample
+    }
+
+    /// Sets the share of the target, 0.0 to 1.0, the damage may cover for a partial redraw; more
+    /// goes whole. 0.25 by default; 0.0 always redraws whole. Meant for measuring.
+    pub fn set_damage_share_limit(&mut self, share: f32) {
+        self.damage_share = if share.is_nan() {
+            DAMAGE_SHARE
+        } else {
+            share.clamp(0.0, 1.0)
+        };
+    }
+
+    /// The regions the last frame redrew, in physical pixels after merging. Empty when it redrew
+    /// all of the target, or presented nothing.
+    pub fn last_redraw(&self) -> &[Rect] {
+        &self.region
     }
 
     /// The kinds of drawing the last frame used that the backend lacks. Empty when the backend has
@@ -463,6 +485,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             .filter(|rects| !rects.is_empty());
         let (w, h) = target.physical;
         let (wf, hf) = (w as f32, h as f32);
+        let share = self.damage_share;
         // a pixel more around, for antialiased edges, out to whole pixels
         let grow = |r: Rect| {
             let (x0, y0) = (floor(r.x - 1.0).max(0.0), floor(r.y - 1.0).max(0.0));
@@ -472,11 +495,13 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             );
             Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
         };
-        // a quarter at most: past that, a scissored pass per rect costs more than one whole redraw
+        // a share at most: past it, a scissored pass per rect costs more than one whole redraw
         // (`cargo bench --bench gpu --features zengpu`)
         let small = changed
             .map(|rects| rects.into_iter().map(grow).collect::<Vec<_>>())
-            .filter(|rects| rects.iter().map(|r| r.width * r.height).sum::<f32>() * 4.0 <= wf * hf);
+            .filter(|rects| {
+                rects.iter().map(|r| r.width * r.height).sum::<f32>() <= wf * hf * share
+            });
         self.keep_for = match small {
             Some(_) => KEEP_FRAMES,
             None => self.keep_for.saturating_sub(1),

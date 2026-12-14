@@ -333,15 +333,16 @@ fn damage_rects(w: f32, h: f32, share: f32, n: usize, overlap: bool) -> Vec<Rect
         .collect()
 }
 
-/// Median frame time over 300 frames after 30 of warmup. `whole` hints the full target as
-/// damaged, which sends the frame down the whole-redraw path.
+/// Median frame time over 300 frames after 30 of warmup, and the regions the last frame redrew
+/// (none: it went whole). `share` is the damage share limit: 0.0 forces whole, 1.0 forces partial.
 fn damage_median(
     context: &Arc<ZenGpuContext>,
     (w, h): (u32, u32),
     rects: &[Rect],
-    whole: bool,
-) -> AureaResult<f64> {
+    share: f32,
+) -> AureaResult<(f64, usize)> {
     let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(context), w, h, 1.0)?;
+    gpu.set_damage_share_limit(share);
     let font = Font::new("", 12.0);
     let mut times = Vec::new();
     for frame in 0..330_u32 {
@@ -349,45 +350,55 @@ fn damage_median(
         let mut ctx = gpu.begin_frame()?;
         busy(&mut *ctx, w as f32, h as f32, &font, rects, frame % 2 == 1)?;
         drop(ctx);
-        if whole {
-            gpu.set_damage(Some(Rect::new(0.0, 0.0, w as f32, h as f32)));
-        }
         gpu.end_frame()?;
         if frame >= 30 {
             times.push(start.elapsed().as_secs_f64() * 1e3);
         }
     }
     times.sort_by(f64::total_cmp);
-    Ok(times[times.len() / 2])
+    Ok((times[times.len() / 2], gpu.last_redraw().len()))
 }
 
-/// Partial against whole redraws, by target size, damage share and rect layout. The offscreen
-/// target is its own kept frame, so the partial path applies; it reads the whole frame back each
-/// time, which the "tiny" row shows as the floor.
+/// "12.34 3r" for a partial frame of three regions, "12.34 whole" for a whole one.
+fn path((ms, regions): (f64, usize)) -> String {
+    match regions {
+        0 => format!("{ms:>6.2} whole"),
+        n => format!("{ms:>6.2} {n}r   "),
+    }
+}
+
+/// Partial against whole redraws, by target size, damage share and rect layout: the default
+/// policy, then partial and whole forced, with the path each frame took. The offscreen target is
+/// its own kept frame, so the partial path applies; the "tiny" row is the floor.
 fn partial_redraws(context: &Arc<ZenGpuContext>) -> AureaResult<()> {
     println!(
         "
-partial redraw, median ms of 300 frames (partial / whole)"
+partial redraw, median ms of 300 frames (default policy | forced partial | forced whole)"
     );
     for size in [(1280, 800), (2560, 1600), (3840, 2160)] {
         let (w, h) = (size.0 as f32, size.1 as f32);
         let tiny = [Rect::new(100.0, 100.0, 16.0, 16.0)];
-        let floor = damage_median(context, size, &tiny, false)?;
-        println!("{}x{}  tiny damage floor {floor:.2}", size.0, size.1);
+        let floor = damage_median(context, size, &tiny, 0.25)?;
+        println!("{}x{}  tiny damage floor {}", size.0, size.1, path(floor));
         for (name, n, overlap) in [
             ("1 rect", 1, false),
             ("4 apart", 4, false),
             ("4 over", 4, true),
             ("8 apart", 8, false),
         ] {
-            let mut line = format!("  {name:<8}");
             for share in [0.05, 0.25, 0.45, 0.6] {
                 let rects = damage_rects(w, h, share, n, overlap);
-                let part = damage_median(context, size, &rects, false)?;
-                let whole = damage_median(context, size, &rects, true)?;
-                line += &format!("  {:>2.0}%: {part:>6.2}/{whole:>6.2}", share * 100.0);
+                let auto = damage_median(context, size, &rects, 0.25)?;
+                let part = damage_median(context, size, &rects, 1.0)?;
+                let whole = damage_median(context, size, &rects, 0.0)?;
+                println!(
+                    "  {name:<8} {:>2.0}%: {} | {} | {}",
+                    share * 100.0,
+                    path(auto),
+                    path(part),
+                    path(whole)
+                );
             }
-            println!("{line}");
         }
     }
     Ok(())
