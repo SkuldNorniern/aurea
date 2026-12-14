@@ -1,10 +1,13 @@
 //! WebP: the RIFF container, the still image's header, and the alpha chunk. The pixel
-//! decoders for lossless (VP8L) and lossy (VP8) data read what this module hands them.
+//! decoders for lossless (VP8L) and lossy (VP8) data read what this module hands them, and
+//! `animation` draws the frames of an animated file.
 
-use crate::{Error, Limits};
+use crate::{Animation, Error, Frame, Image, Limits};
 use alloc::vec::Vec;
+use core::iter::from_fn;
 
 mod alpha;
+mod animation;
 mod bits;
 mod huffman;
 mod lossless;
@@ -14,7 +17,7 @@ mod wrap;
 #[rustfmt::skip]
 mod vp8_tables;
 
-/// How the first frame's pixels are coded.
+/// How an image's pixels are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Coding<'a> {
     /// A VP8L bitstream: lossless, alpha in the stream.
@@ -23,7 +26,7 @@ pub(crate) enum Coding<'a> {
     Lossy(&'a [u8]),
 }
 
-/// The parts of a still WebP file that the pixel decoders need.
+/// The parts of a still image, or of one animation frame, that the pixel decoders need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Still<'a> {
     pub width: u32,
@@ -43,11 +46,32 @@ fn le32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// Reads the still image in a WebP file: its size, its coding, and its alpha.
-///
-/// Animations give `Unsupported`: their first frame sits in an ANMF chunk that is not read yet.
-/// Damage and truncation give `Damaged`.
-pub(crate) fn parse(bytes: &[u8]) -> Result<Still<'_>, Error> {
+/// The chunks of a RIFF body as tag and payload. One cut short is `Damaged`.
+fn chunks(body: &[u8]) -> impl Iterator<Item = Result<(&[u8], &[u8]), Error>> {
+    let mut at = 0;
+    from_fn(move || {
+        if at >= body.len() {
+            return None;
+        }
+        let chunk = (|| {
+            let header = body.get(at..at + 8).ok_or(Error::Damaged)?;
+            let size = usize::try_from(le32(header, 4).ok_or(Error::Damaged)?)
+                .map_err(|_| Error::Damaged)?;
+            let data_end = (at + 8).checked_add(size).ok_or(Error::Damaged)?;
+            let data = body.get(at + 8..data_end).ok_or(Error::Damaged)?;
+            // Chunk payloads are padded to an even length.
+            at = data_end + (size & 1);
+            Ok((&header[..4], data))
+        })();
+        if chunk.is_err() {
+            at = body.len();
+        }
+        Some(chunk)
+    })
+}
+
+/// The RIFF body after the `WEBP` tag, or `NotAnImage` / `Damaged`.
+fn riff_body(bytes: &[u8]) -> Result<&[u8], Error> {
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
         return Err(Error::NotAnImage);
     }
@@ -58,43 +82,50 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Still<'_>, Error> {
     if riff_end > bytes.len() || riff_end < 12 {
         return Err(Error::Damaged);
     }
-    let body = &bytes[..riff_end];
-    let mut at = 12;
+    Ok(&bytes[12..riff_end])
+}
+
+/// The image in a run of chunks: the ALPH chunk, if any, and the VP8 or VP8L chunk after it.
+/// `None` when the chunks hold no image.
+fn image_in(body: &[u8]) -> Result<Option<Still<'_>>, Error> {
     let mut alpha = None;
+    for chunk in chunks(body) {
+        match chunk? {
+            (b"ALPH", data) => alpha = Some(data),
+            (b"VP8L", data) => return lossless_header(data).map(Some),
+            (b"VP8 ", data) => return lossy_header(data, alpha.take()).map(Some),
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+/// Reads the still image in a WebP file: its size, its coding, and its alpha.
+///
+/// An animation gives `Unsupported`, as it has no still image; [`animation`] reads it.
+/// Damage and truncation give `Damaged`.
+pub(crate) fn parse(bytes: &[u8]) -> Result<Still<'_>, Error> {
     let mut animated = false;
-    let mut still = None;
-    while at < body.len() {
-        let header = body.get(at..at + 8).ok_or(Error::Damaged)?;
-        let size =
-            usize::try_from(le32(header, 4).ok_or(Error::Damaged)?).map_err(|_| Error::Damaged)?;
-        let data_start = at + 8;
-        let data_end = data_start.checked_add(size).ok_or(Error::Damaged)?;
-        let data = body.get(data_start..data_end).ok_or(Error::Damaged)?;
-        match &header[..4] {
-            b"VP8X" => {
+    let mut alpha = None;
+    for chunk in chunks(riff_body(bytes)?) {
+        match chunk? {
+            (b"VP8X", data) => {
                 animated |= data
                     .first()
                     .is_some_and(|flags| flags & VP8X_ANIMATION != 0);
             }
-            b"ALPH" => alpha = Some(data),
-            b"VP8L" => {
-                still = Some(lossless_header(data)?);
-                break;
-            }
-            b"VP8 " => {
-                still = Some(lossy_header(data, alpha.take())?);
-                break;
-            }
+            (b"ANMF", _) => return Err(Error::Unsupported),
+            (b"ALPH", data) => alpha = Some(data),
+            (b"VP8L", data) => return lossless_header(data),
+            (b"VP8 ", data) => return lossy_header(data, alpha.take()),
             _ => {}
         }
-        // Chunk payloads are padded to an even length.
-        at = data_end + (size & 1);
     }
-    match still {
-        Some(still) => Ok(still),
-        None if animated => Err(Error::Unsupported),
-        None => Err(Error::Damaged),
-    }
+    Err(if animated {
+        Error::Unsupported
+    } else {
+        Error::Damaged
+    })
 }
 
 /// Size and coding of a VP8L payload: the signature byte, then 14 bits of width minus one and
@@ -127,14 +158,55 @@ fn lossy_header<'a>(data: &'a [u8], alpha: Option<&'a [u8]>) -> Result<Still<'a>
     })
 }
 
-/// Decodes the still image into straight RGBA8 in `pixels`, returning its size. Lossy images
-/// give `Unsupported` until the VP8 decoder lands.
+/// Decodes the still image into straight RGBA8 in `pixels`, returning its size. An animation
+/// gives its first frame, composed on the canvas.
 pub(crate) fn decode(
     bytes: &[u8],
     limits: &Limits,
     pixels: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
-    let still = parse(bytes)?;
+    match parse(bytes) {
+        Ok(still) => decode_still(&still, limits, pixels),
+        // only an animation has no still image to read
+        Err(Error::Unsupported) => {
+            let frame = animation::decode(bytes, limits, true)?
+                .frames
+                .swap_remove(0);
+            *pixels = frame.image.pixels;
+            Ok((frame.image.width, frame.image.height))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Decodes every frame of the file; a still image is one frame.
+pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
+    match parse(bytes) {
+        Err(Error::Unsupported) => animation::decode(bytes, limits, false),
+        _ => {
+            let mut pixels = Vec::new();
+            let (width, height) = decode(bytes, limits, &mut pixels)?;
+            Ok(Animation {
+                frames: alloc::vec![Frame {
+                    image: Image {
+                        width,
+                        height,
+                        pixels,
+                    },
+                    delay_ms: 0,
+                }],
+                loop_count: None,
+            })
+        }
+    }
+}
+
+/// Decodes one VP8 or VP8L image, with its alpha, into `pixels`.
+fn decode_still(
+    still: &Still<'_>,
+    limits: &Limits,
+    pixels: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
     limits.rgba_len(still.width, still.height)?;
     match still.coding {
         Coding::Lossless(data) => lossless::decode(data, still.width, still.height, pixels)?,

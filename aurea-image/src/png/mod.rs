@@ -1,5 +1,5 @@
-//! PNG: every colour type and bit depth, Adam7 interlacing and tRNS transparency, expanded to
-//! straight RGBA8. The chunk CRCs are not checked; the zlib stream is.
+//! PNG and APNG: every colour type and bit depth, Adam7 interlacing and tRNS transparency,
+//! expanded to straight RGBA8. The chunk CRCs are not checked; the zlib stream is.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -7,14 +7,17 @@
     clippy::cast_lossless
 )]
 
+mod apng;
 mod encode;
 mod filter;
 
+pub(crate) use apng::decode_animation;
 pub use encode::encode;
 
 use crate::{Error, Limits};
 use alloc::vec::Vec;
 use aurea_compress::zlib::inflate;
+use core::iter::from_fn;
 use core::mem;
 
 #[derive(Clone, Copy)]
@@ -110,34 +113,63 @@ fn raw_len(header: Header) -> Option<usize> {
     })
 }
 
+/// The chunks of a PNG file as tag and body, up to IEND. A chunk cut short is `Damaged`.
+fn chunks(bytes: &[u8]) -> impl Iterator<Item = Result<(&[u8], &[u8]), Error>> {
+    let mut at = 8;
+    from_fn(move || {
+        if at + 8 > bytes.len() {
+            return None;
+        }
+        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        let tag = &bytes[at + 4..at + 8];
+        let body = bytes
+            .get(at + 8..)
+            .and_then(|rest| rest.get(..length as usize));
+        let Some(body) = body else {
+            at = bytes.len();
+            return Some(Err(Error::Damaged));
+        };
+        at += 12 + length as usize;
+        if tag == b"IEND" {
+            at = bytes.len();
+            return None;
+        }
+        Some(Ok((tag, body)))
+    })
+}
+
 pub(crate) fn decode(
     bytes: &[u8],
     limits: &Limits,
     out: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
-    let mut at = 8;
     let mut header = None;
     let mut palette: &[u8] = &[];
     let mut transparency: &[u8] = &[];
     let mut compressed = Vec::new();
-    while at + 8 <= bytes.len() {
-        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        let tag = &bytes[at + 4..at + 8];
-        let body = bytes
-            .get(at + 8..)
-            .and_then(|rest| rest.get(..length as usize))
-            .ok_or(Error::Damaged)?;
-        at += 12 + length as usize;
+    for chunk in chunks(bytes) {
+        let (tag, body) = chunk?;
         match tag {
             b"IHDR" => header = Some(parse_header(body, limits)?),
             b"PLTE" => palette = body,
             b"tRNS" => transparency = body,
             b"IDAT" => compressed.extend_from_slice(body),
-            b"IEND" => break,
             _ => {}
         }
     }
     let header = header.ok_or(Error::Damaged)?;
+    decode_pixels(header, palette, transparency, &compressed, limits, out)
+}
+
+/// Inflates and unfilters one image's data into `out`, whose size is the header's.
+fn decode_pixels(
+    header: Header,
+    palette: &[u8],
+    transparency: &[u8],
+    compressed: &[u8],
+    limits: &Limits,
+    out: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
     if header.colour == 3 && palette.is_empty() {
         return Err(Error::Damaged);
     }
@@ -145,7 +177,7 @@ pub(crate) fn decode(
     let mut raw = Vec::new();
     // the strides below are this sum's parts, so they fit too
     let raw_len = raw_len(header).ok_or(Error::TooLarge)?;
-    inflate(&compressed, raw_len, &mut raw)?;
+    inflate(compressed, raw_len, &mut raw)?;
     out.clear();
     out.try_reserve_exact(rgba).map_err(|_| Error::TooLarge)?;
     out.resize(rgba, 0);

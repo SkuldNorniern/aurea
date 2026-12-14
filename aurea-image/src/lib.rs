@@ -1,7 +1,8 @@
-//! Decodes PNG, JPEG and GIF into straight RGBA8 under caps the caller states.
+//! Decodes PNG, JPEG, GIF and WebP into straight RGBA8 under caps the caller states.
 //!
-//! [`decode`] reads a still image, [`decode_animation`] reads every GIF frame, and
-//! [`encode_png`] writes an [`Image`] back out as PNG. Set the caps in [`Limits`].
+//! [`decode`] reads a still image, [`decode_animation`] reads every frame of a GIF, APNG or
+//! animated WebP, and [`encode_png`] writes an [`Image`] back out as PNG. Set the caps in
+//! [`Limits`].
 //!
 //! Sizes are checked against [`Limits`] before memory is reserved for them, so a file cannot
 //! make the decoder allocate more than the caller allowed. The crate is `no_std` and needs `alloc`.
@@ -13,6 +14,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod anim;
 mod gif;
 mod jpeg;
 mod png;
@@ -105,7 +107,7 @@ pub enum Error {
     /// An animation with more frames than [`Limits::max_frames`] allows. Only [`decode_animation`]
     /// gives this.
     TooManyFrames,
-    /// Not a PNG, JPEG or GIF file.
+    /// Not a PNG, JPEG, GIF or WebP file.
     NotAnImage,
     /// A valid image in a feature this decoder does not read, such as arithmetic-coded or lossless
     /// JPEG.
@@ -142,7 +144,7 @@ pub struct Frame {
     /// The canvas as shown for this frame, the size of the logical screen.
     pub image: Image,
     /// How long the frame stays on screen, in milliseconds. GIF stores hundredths of a second,
-    /// so this is a multiple of 10. Zero when the file gives no delay.
+    /// so this is a multiple of 10 there. Zero when the file gives no delay.
     pub delay_ms: u32,
 }
 
@@ -151,24 +153,25 @@ pub struct Frame {
 pub struct Animation {
     /// Frames in display order. A still image is one frame with a delay of zero.
     pub frames: Vec<Frame>,
-    /// Times the animation repeats after its first play, from the NETSCAPE2.0 (or ANIMEXTS1.0)
-    /// extension. `Some(0)` loops forever. `None` means the file has no such extension, so it
-    /// plays once.
+    /// Times the animation repeats after its first play, from the GIF NETSCAPE2.0 (or ANIMEXTS1.0)
+    /// extension, the APNG `acTL` play count or the WebP `ANIM` loop count. `Some(0)` loops
+    /// forever. `None` means the file plays once.
     pub loop_count: Option<u16>,
 }
 
 /// The encoding of a file, told apart by its leading bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
-    /// Portable Network Graphics, every colour type and bit depth.
+    /// Portable Network Graphics, every colour type and bit depth. [`decode`] reads the default
+    /// image of an animated PNG (APNG); [`decode_animation`] reads all its frames.
     Png,
     /// JPEG. Baseline or progressive Huffman coding only.
     Jpeg,
     /// Graphics Interchange Format. [`decode`] reads the first frame; [`decode_animation`]
     /// reads all.
     Gif,
-    /// WebP: lossless (VP8L) or lossy (VP8) with optional alpha. Animations decode their first
-    /// frame only.
+    /// WebP: lossless (VP8L) or lossy (VP8) with optional alpha. [`decode`] reads the first frame
+    /// of an animation; [`decode_animation`] reads all.
     WebP,
 }
 
@@ -216,7 +219,8 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
     png::encode(image)
 }
 
-/// Decodes `bytes` into a new [`Image`]. For a GIF this is the first frame.
+/// Decodes `bytes` into a new [`Image`]. For a GIF or animated WebP this is the first frame, and
+/// for an APNG the default image.
 ///
 /// Errors are the same as [`decode_into`].
 ///
@@ -280,9 +284,10 @@ pub fn decode_into(
     }
 }
 
-/// Decodes every frame of `bytes`. A GIF yields one [`Frame`] per image in the file; PNG and JPEG
-/// yield their single image as one frame with a delay of zero. A GIF frame that clears its area
-/// leaves it transparent black, not the file's background colour.
+/// Decodes every frame of `bytes`. A GIF, APNG or animated WebP yields one [`Frame`] per frame in
+/// the file, each the whole canvas after blending and disposal; a still PNG, JPEG or WebP is one
+/// frame with a delay of zero. A frame that clears its area leaves it transparent black, not the
+/// file's background colour. An APNG's default image is skipped when it is not its first frame.
 ///
 /// ```
 /// use aurea_image::{decode_animation, Limits};
@@ -302,7 +307,9 @@ pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Erro
     }
     match sniff(bytes).ok_or(Error::NotAnImage)? {
         Format::Gif => gif::decode_animation(bytes, limits),
-        Format::Png | Format::Jpeg | Format::WebP => Ok(Animation {
+        Format::Png => png::decode_animation(bytes, limits),
+        Format::WebP => webp::decode_animation(bytes, limits),
+        Format::Jpeg => Ok(Animation {
             frames: alloc::vec![Frame {
                 image: decode(bytes, limits)?,
                 delay_ms: 0,

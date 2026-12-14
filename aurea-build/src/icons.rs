@@ -58,8 +58,8 @@ const CONTENTS_JSON: &str = r#"{
 "#;
 
 /// The master icon at `path`, or at `path` with a `.png` extension if there is no file at `path`.
-/// Errors unless the picture is square. Any PNG, JPEG or GIF works, made RGBA, opaque when it
-/// has no alpha.
+/// Errors unless the picture is square. Any PNG, JPEG, GIF or WebP works, made RGBA, opaque when
+/// it has no alpha.
 ///
 /// ```no_run
 /// use aurea_build::icons;

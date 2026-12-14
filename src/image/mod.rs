@@ -46,9 +46,8 @@ impl ClipboardImage {
         encode_png(self)
     }
 
-    /// Decodes PNG, JPEG or GIF (its first frame), told apart by their
-    /// signatures, on any thread. `max_bytes` limits the input and the
-    /// decoded pixels.
+    /// Decodes PNG, JPEG, GIF or WebP (the first frame of an animation), told apart by their
+    /// signatures, on any thread. `max_bytes` limits the input and the decoded pixels.
     pub fn decode(bytes: &[u8], max_bytes: usize) -> AureaResult<Self> {
         let mut rgba = Vec::new();
         let (width, height) = decode_pixels(bytes, max_bytes, &mut rgba)?;
