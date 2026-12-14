@@ -78,6 +78,9 @@ impl WindowProxy {
 
     /// Queues `call` to run on the UI thread with the window it came from, the next time that
     /// window pumps. Gives [`WindowClosed`] once the window is gone.
+    ///
+    /// Under [`Window::run`] only the running window pumps; a call for another window waits
+    /// until that one is polled. Use [`crate::on_ui_thread`] for work that must run regardless.
     pub fn dispatch<F>(&self, call: F) -> Result<(), WindowClosed>
     where
         F: FnOnce(&Window) + Send + 'static,
