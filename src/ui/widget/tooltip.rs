@@ -102,6 +102,9 @@ impl TooltipOptions {
 pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
     let Some(anchor) = anchor_now(ui) else {
         ui.state.tip.since = None;
+        if !ui.state.tip.held_off {
+            ui.state.tip.dismissed = None;
+        }
         return Ok(());
     };
     let since = match ui.state.tip.since {
@@ -294,5 +297,42 @@ mod tests {
         frame(&mut rig);
         assert!(!rig.state.tip.long_pressed);
         assert!(rig.state.tip.linger.is_none());
+    }
+
+    #[test]
+    fn keyboard_focus_asks_for_the_tip_and_escape_puts_it_away() {
+        use crate::window::KeyCode;
+        let mut rig = Rig::new(200, 100).still();
+        frame(&mut rig);
+        rig.key(KeyCode::Tab);
+        frame(&mut rig);
+        assert!(rig.state.tip.anchor.is_some(), "focus asks");
+        assert!(
+            rig.state.tip.since.is_some(),
+            "and waits the delay as hover does"
+        );
+        rig.key(KeyCode::Escape);
+        let button = frame(&mut rig);
+        assert!(rig.state.tip.anchor.is_none(), "Escape puts it away");
+        assert!(!button.clicked, "and does not press the button");
+    }
+
+    #[test]
+    fn escape_keeps_a_hovered_tip_away_until_the_pointer_leaves() {
+        use crate::window::KeyCode;
+        let mut rig = Rig::new(200, 100).still();
+        frame(&mut rig);
+        rig.at(20, 20);
+        frame(&mut rig);
+        assert!(rig.state.tip.anchor.is_some(), "hover asks");
+        rig.key(KeyCode::Escape);
+        frame(&mut rig);
+        frame(&mut rig);
+        assert!(rig.state.tip.anchor.is_none());
+        rig.at(150, 80);
+        frame(&mut rig);
+        rig.at(20, 20);
+        frame(&mut rig);
+        assert!(rig.state.tip.anchor.is_some(), "back again after leaving");
     }
 }

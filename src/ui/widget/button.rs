@@ -339,7 +339,7 @@ impl<'t> Button<'t> {
         let input = ui.interact(id, self.part, rect, Sense::Click, self.enabled);
         let mut response = Response::new(rect, input);
         if self.repeat || self.on_press {
-            let keyed = input.clicked && !ui.clicked_by_pointer();
+            let keyed = input.clicked && ui.keyed_clicks(id, self.part) > 0;
             let fired = if self.repeat {
                 fires(ui, id, self.part, input.held && self.enabled) > 0.0
             } else {
@@ -357,6 +357,9 @@ impl<'t> Button<'t> {
             ui.with_accessible(id, self.part, |node| node.set_toggled(on.into()));
         }
         if let Some(tip) = self.tip {
+            if tip != name {
+                ui.with_accessible(id, self.part, |node| node.set_description(tip));
+            }
             ui.tooltip(&response, tip);
         }
         let mut state = ui.eased(id, self.part, input);
@@ -560,6 +563,55 @@ mod tests {
         assert!(show(&mut rig), "Enter");
     }
 
+    #[test]
+    fn a_pointer_click_does_not_swallow_enter_on_another_button() {
+        for on_press in [false, true] {
+            let mut rig = Rig::new(120, 40);
+            let (a, b) = (
+                Rect::new(0.0, 0.0, 60.0, 40.0),
+                Rect::new(60.0, 0.0, 60.0, 40.0),
+            );
+            let show = |rig: &mut Rig| {
+                rig.frame(|ui| {
+                    let first = Button::new("A").on_press(on_press).show(ui, 1, a);
+                    let second = Button::new("B").on_press(on_press).show(ui, 2, b);
+                    (first.expect("a").clicked, second.expect("b").clicked)
+                })
+            };
+            show(&mut rig);
+            rig.key(KeyCode::Tab);
+            show(&mut rig);
+            rig.at(90, 20);
+            show(&mut rig);
+            rig.key(KeyCode::Enter);
+            if on_press {
+                rig.button(90, 20, true);
+            } else {
+                rig.click(90, 20);
+            }
+            assert_eq!(show(&mut rig), (true, true), "on_press {on_press}");
+        }
+    }
+
+    #[test]
+    fn two_clicks_before_a_frame_make_one_clicked_and_a_count_of_two() {
+        let mut rig = Rig::new(120, 40);
+        let at = Rect::new(0.0, 0.0, 120.0, 40.0);
+        let show = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                let clicked = Button::new("Add").show(ui, 1, at).expect("draw").clicked;
+                (clicked, ui.click_count(1, 0))
+            })
+        };
+        show(&mut rig);
+        rig.at(20, 20);
+        show(&mut rig);
+        rig.click(20, 20);
+        rig.click(20, 20);
+        assert_eq!(show(&mut rig), (true, 2));
+        assert_eq!(show(&mut rig), (false, 0), "a frame later");
+    }
+
     #[cfg(feature = "accessibility")]
     #[test]
     fn a_toggle_button_flips_and_reads_the_same_by_mouse_key_and_action() {
@@ -656,14 +708,15 @@ mod tests {
         assert!(add.response.clicked);
     }
 
-    #[cfg(feature = "system-fonts")]
     #[test]
     fn one_symbol_labels_sit_in_the_middle() {
+        let font = Font::new("Tuffy", 14.0);
         for symbol in ["\u{d7}", "\u{2191}", "+", "A"] {
             let mut rig = Rig::new(30, 30);
             rig.frame(|ui| {
                 Button::new(symbol)
                     .quiet()
+                    .font(&font)
                     .show(ui, 1, Rect::new(0.0, 0.0, 30.0, 30.0))
                     .expect("draw");
             });

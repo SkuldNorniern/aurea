@@ -372,9 +372,24 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.tweens.to((key, channel), target, rate)
     }
 
-    /// Whether this frame's click came from a pointer let go, not Enter or Space.
-    pub(crate) fn clicked_by_pointer(&self) -> bool {
-        self.state.click_at.is_some()
+    /// How many times that part was activated this frame: a pointer let go on it, Enter or
+    /// Space, or an assistive action, each counted. `Response::clicked` is whether it is above
+    /// zero, so an increment button reads two quick clicks here.
+    pub fn click_count(&self, id: Id, part: u16) -> usize {
+        let key = Key::new(id, part);
+        self.state.clicked.iter().filter(|k| **k == key).count()
+    }
+
+    /// The activations of that part this frame that did not come from a pointer let go.
+    pub(crate) fn keyed_clicks(&self, id: Id, part: u16) -> usize {
+        let key = Key::new(id, part);
+        let pointer = self
+            .state
+            .pointer_clicked
+            .iter()
+            .filter(|k| **k == key)
+            .count();
+        self.click_count(id, part).saturating_sub(pointer)
     }
 
     /// Where the press holding that part landed, while a pointer holds it.
@@ -869,9 +884,11 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.state.blink_from = Instant::now();
     }
 
-    /// Shows `text` under `response`'s rect while the pointer rests on it, after a short delay.
+    /// Shows `text` under `response`'s rect while the pointer rests on it or the keyboard focus
+    /// is on it, after a short delay. Escape puts it away.
     pub fn tooltip(&mut self, response: &Response, text: &str) {
-        if response.hovered && !response.held {
+        let keyboard = response.focused && self.state.focus_visible;
+        if (response.hovered && !response.held) || keyboard {
             self.show_tip(response.rect, text);
         }
     }
@@ -907,6 +924,10 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     fn show_tip(&mut self, anchor: Rect, text: &str) {
+        if self.state.tip.dismissed == Some(anchor) {
+            self.state.tip.held_off = true;
+            return;
+        }
         self.state.tip.anchor = Some(anchor);
         self.state.tip.text.clear();
         self.state.tip.text.push_str(text);

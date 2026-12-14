@@ -327,6 +327,10 @@ pub(crate) struct Tip {
     pub long_pressed: bool,
     /// Where it stays, and until when.
     pub linger: Option<(Rect, Instant)>,
+    /// Escape put this one away; it stays away until nothing asks for it any more.
+    pub dismissed: Option<Rect>,
+    /// Something asked for the dismissed tip this frame.
+    pub held_off: bool,
     pub options: TooltipOptions,
 }
 
@@ -431,6 +435,8 @@ pub struct UiState<Id: WidgetId> {
     double_pending: Option<Key<Id>>,
     pub(crate) double_clicked: Vec<Key<Id>>,
     pub(crate) clicked: Vec<Key<Id>>,
+    /// The clicks above that a pointer let go made, not a key or an assistive action.
+    pub(crate) pointer_clicked: Vec<Key<Id>>,
     /// Accepted release position, even when a touch has since left the surface.
     pub(crate) click_at: Option<Point>,
     /// Where a press ended this frame, on anything, even when a touch has since left.
@@ -558,6 +564,7 @@ impl<Id: WidgetId> UiState<Id> {
             double_pending: None,
             double_clicked: Vec::new(),
             clicked: Vec::new(),
+            pointer_clicked: Vec::new(),
             click_at: None,
             released_at: None,
             let_go: None,
@@ -1316,6 +1323,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.ime_secure = false;
         self.ime_read_only = false;
         self.tip.anchor = None;
+        self.tip.held_off = false;
         self.clip = None;
         self.focus_seen = false;
         self.pulling = false;
@@ -1387,6 +1395,7 @@ impl<Id: WidgetId> UiState<Id> {
                     && under == Some(active)
                 {
                     self.clicked.push(active);
+                    self.pointer_clicked.push(active);
                     self.click_at = Some(at);
                     if !moved {
                         if pending == Some(active) {
@@ -1482,6 +1491,7 @@ impl<Id: WidgetId> UiState<Id> {
                 true
             }
             KeyCode::Escape if !takes_text(sense) => {
+                self.tip.dismissed = self.tip.since.map(|(rect, _)| rect);
                 self.escaped = true;
                 self.focus = None;
                 true
@@ -1667,6 +1677,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.typed_targets.clear();
         self.pointer_events.clear();
         self.clicked.clear();
+        self.pointer_clicked.clear();
         self.double_clicked.clear();
         self.click_at = None;
         self.released_at = None;
