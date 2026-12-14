@@ -47,6 +47,10 @@ typedef struct {
     gint64 pending_deadline;
     /* until when a window back at the size before the ask is asked again */
     gint64 reassert_deadline;
+    /* the app wants fullscreen; a watch that asks again stops once this is FALSE */
+    gboolean fullscreen_wanted;
+    /* a fullscreen asked again: its leave and re-enter are not told to the app */
+    gboolean fullscreen_retry;
     GtkWidget* main_vbox;
     /* Where the pointer last was, for relative motion while grabbed. */
     int grab_mode;

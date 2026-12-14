@@ -115,7 +115,14 @@ static void on_window_destroy(GtkWidget* widget, gpointer data) {
 static gboolean on_window_state_event(GtkWidget* widget, GdkEventWindowState* event, gpointer data) {
     (void)data;
     if (event->changed_mask & NG_LINUX_UNSIZED_STATES) ng_linux_window_state(widget)->placement_pending = FALSE;
-    if (event->changed_mask & GDK_WINDOW_STATE_FULLSCREEN) ng_linux_lifecycle(widget, 16);
+    if (event->changed_mask & GDK_WINDOW_STATE_FULLSCREEN) {
+        NgLinuxWindow* w = ng_linux_window_state(widget);
+        if (!w->fullscreen_retry) {
+            ng_linux_lifecycle(widget, 16);
+        } else if (event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) {
+            w->fullscreen_retry = FALSE;
+        }
+    }
     if (!(event->changed_mask & GDK_WINDOW_STATE_ICONIFIED)) return FALSE;
     if (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) {
         ng_linux_lifecycle(widget, 6);
@@ -953,21 +960,83 @@ int ng_linux_window_get_placement(NGHandle window, int* rect) {
     return (gtk_window_is_maximized(gtk) ? 1 : 0) | ((state & GDK_WINDOW_STATE_ICONIFIED) ? 2 : 0);
 }
 
+/* Sway on XWayland can take the state while it is still floating the new window, and then leave the
+   window at its old size. A fullscreen that keeps the wrong size for a moment is asked again, once. */
+#define NG_LINUX_FULLSCREEN_TICK_MS 50
+#define NG_LINUX_FULLSCREEN_TICKS 40
+#define NG_LINUX_FULLSCREEN_STALE_TICKS 5
+
+typedef struct {
+    GtkWidget* window;
+    int monitor;
+    int ticks;
+    int stale;
+    gboolean leaving;
+} FullscreenWatch;
+
+static void ask_fullscreen(GtkWindow* gtk, int monitor) {
+    if (monitor >= 0) {
+        gtk_window_fullscreen_on_monitor(gtk, gtk_window_get_screen(gtk), monitor);
+    } else {
+        gtk_window_fullscreen(gtk);
+    }
+}
+
+static gboolean watch_fullscreen(gpointer data) {
+    FullscreenWatch* watch = data;
+    GtkWindow* gtk = GTK_WINDOW(watch->window);
+    GdkWindow* gdk = gtk_widget_get_window(watch->window);
+    GdkDisplay* display = gtk_widget_get_display(watch->window);
+    NgLinuxWindow* w = ng_linux_window_state(watch->window);
+    gboolean done = !w || !gdk || !display || !w->fullscreen_wanted || ++watch->ticks > NG_LINUX_FULLSCREEN_TICKS;
+    if (!done && watch->leaving) {
+        ask_fullscreen(gtk, watch->monitor);
+        done = TRUE;
+    } else if (!done && (gdk_window_get_state(gdk) & GDK_WINDOW_STATE_FULLSCREEN)) {
+        GdkMonitor* target = watch->monitor >= 0 ? gdk_display_get_monitor(display, watch->monitor)
+                                                 : gdk_display_get_monitor_at_window(display, gdk);
+        GdkRectangle rect = {0};
+        int width = 0, height = 0;
+        if (target) gdk_monitor_get_geometry(target, &rect);
+        gtk_window_get_size(gtk, &width, &height);
+        if (!target || (width == rect.width && height == rect.height)) {
+            done = TRUE;
+        } else if (++watch->stale >= NG_LINUX_FULLSCREEN_STALE_TICKS) {
+            w->fullscreen_retry = TRUE;
+            gtk_window_unfullscreen(gtk);
+            watch->leaving = TRUE;
+        }
+    }
+    if (done) {
+        if (w && !watch->leaving) w->fullscreen_retry = FALSE;
+        g_object_unref(watch->window);
+        g_free(watch);
+    }
+    return !done;
+}
+
 /* The window manager does the work and answers with a window-state event, which tells Rust; with
    none (a bare X server) GDK fills the monitor itself. Leaving gives the old size back. */
 int ng_linux_window_set_fullscreen(NGHandle window, int on, int monitor) {
     if (!GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
     GtkWindow* gtk = GTK_WINDOW(window);
+    NgLinuxWindow* w = ng_linux_window_state((GtkWidget*)window);
+    w->fullscreen_wanted = on != 0;
     if (!on) {
+        w->fullscreen_retry = FALSE;
         gtk_window_unfullscreen(gtk);
         return NG_SUCCESS;
     }
     GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
-    if (monitor >= 0) {
-        if (!display || monitor >= gdk_display_get_n_monitors(display)) return NG_ERROR_INVALID_PARAMETER;
-        gtk_window_fullscreen_on_monitor(gtk, gtk_window_get_screen(gtk), monitor);
-    } else {
-        gtk_window_fullscreen(gtk);
+    if (monitor >= 0 && (!display || monitor >= gdk_display_get_n_monitors(display))) {
+        return NG_ERROR_INVALID_PARAMETER;
+    }
+    ask_fullscreen(gtk, monitor);
+    if (gtk_widget_get_mapped(GTK_WIDGET(window))) {
+        FullscreenWatch* watch = g_new0(FullscreenWatch, 1);
+        watch->window = g_object_ref(window);
+        watch->monitor = monitor;
+        g_timeout_add(NG_LINUX_FULLSCREEN_TICK_MS, watch_fullscreen, watch);
     }
     return NG_SUCCESS;
 }
