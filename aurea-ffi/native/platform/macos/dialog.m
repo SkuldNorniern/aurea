@@ -6,10 +6,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Cmd+X, C, V, A and Z reach a panel's fields through the main menu. An app built without menus
-   has none, so a bare Edit menu is put up while the panel is; true when it was. */
-static BOOL edit_menu_up(void) {
-    if ([NSApp mainMenu]) return NO;
+static BOOL has_paste(NSMenu* menu) {
+    const NSEventModifierFlags relevant = NSEventModifierFlagCommand | NSEventModifierFlagShift
+        | NSEventModifierFlagOption | NSEventModifierFlagControl;
+    for (NSMenuItem* item in menu.itemArray) {
+        if ([item.keyEquivalent isEqualToString:@"v"]
+            && (item.keyEquivalentModifierMask & relevant) == NSEventModifierFlagCommand) {
+            return YES;
+        }
+        if (item.submenu && has_paste(item.submenu)) return YES;
+    }
+    return NO;
+}
+
+/* Cmd+X, C, V, A and Z reach a panel's fields through the main menu. An app whose menu has no
+   Cmd+V item gets a bare Edit menu while the panel is up; true when it was, and `before` holds
+   the menu to put back. */
+static BOOL edit_menu_up(NSMenu** before) {
+    if (has_paste([NSApp mainMenu])) return NO;
+    *before = [NSApp mainMenu];
     NSMenu* bar = [[NSMenu alloc] init];
     NSMenu* edit = [[NSMenu alloc] initWithTitle:@"Edit"];
     struct { NSString* title; SEL action; NSString* key; NSEventModifierFlags mods; } items[] = {
@@ -30,8 +45,8 @@ static BOOL edit_menu_up(void) {
     return YES;
 }
 
-static void edit_menu_down(BOOL up) {
-    if (up) [NSApp setMainMenu:nil];
+static void edit_menu_down(BOOL up, NSMenu* before) {
+    if (up) [NSApp setMainMenu:before];
 }
 
 /* Each filter is a name and the extensions it allows; nil allows every file. */
@@ -153,9 +168,10 @@ char* ng_macos_file_dialog(NGHandle window, int kind, const char* title, const c
         if (directory && *directory) {
             [panel setDirectoryURL:[NSURL fileURLWithPath:ng_macos_to_nsstring(directory) isDirectory:YES]];
         }
-        BOOL menu = edit_menu_up();
+        NSMenu* before = nil;
+        BOOL menu = edit_menu_up(&before);
         NSModalResponse response = [panel runModal];
-        edit_menu_down(menu);
+        edit_menu_down(menu, before);
         if (response != NSModalResponseOK) return NULL;
         if (kind == NG_DIALOG_SAVE) return panel.URL ? joined(@[panel.URL]) : NULL;
         return joined([(NSOpenPanel*)panel URLs]);
@@ -279,9 +295,10 @@ int ng_macos_color_dialog(NGHandle window, const char* title, unsigned int argb_
                         [NSApp stopModalWithCode:NSModalResponseCancel];
                     }];
         [panel makeKeyAndOrderFront:nil];
-        BOOL menu = edit_menu_up();
+        NSMenu* before = nil;
+        BOOL menu = edit_menu_up(&before);
         NSModalResponse answer = [NSApp runModalForWindow:panel];
-        edit_menu_down(menu);
+        edit_menu_down(menu, before);
         [[NSNotificationCenter defaultCenter] removeObserver:observer];
         panel.accessoryView = previous;
         [panel orderOut:nil];

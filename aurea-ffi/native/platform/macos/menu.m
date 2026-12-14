@@ -16,10 +16,13 @@
        field; the app hears it everywhere else. */
     if ([item.representedObject isKindOfClass:[NSString class]]) {
         SEL standard = NSSelectorFromString(item.representedObject);
+        /* a modal panel's fields sit in another process; its first responder takes the action */
+        if ([NSApp modalWindow]) {
+            [NSApp sendAction:standard to:nil from:item];
+            return;
+        }
         id target = [NSApp targetForAction:standard to:nil from:item];
-        /* a panel's own fields and lists take the edit actions too */
-        if ([target isKindOfClass:[NSText class]] || [[NSApp keyWindow] isKindOfClass:[NSSavePanel class]] ||
-            [[NSApp keyWindow] isKindOfClass:[NSColorPanel class]]) {
+        if ([target isKindOfClass:[NSText class]]) {
             [NSApp sendAction:standard to:target from:item];
             return;
         }
@@ -29,7 +32,17 @@
 }
 @end
 
+/* The target of an item that replaced a standard one: it works while a panel is modal, so the
+   panel's fields still get Cmd+V and the rest. Other app items stay blocked then. */
+@interface StandardTwinTarget : MenuItemTarget
+@end
+
+@implementation StandardTwinTarget
+- (BOOL)worksWhenModal { return YES; }
+@end
+
 static MenuItemTarget* menuItemTarget = nil;
+static MenuItemTarget* standardTwinTarget = nil;
 
 @interface NGEditMenu : NSMenu
 @end
@@ -119,6 +132,7 @@ BOOL ng_macos_menu_key(NSEvent* event) {
 NGMenuHandle ng_macos_create_menu(void) {
     if (!menuItemTarget) {
         menuItemTarget = [[MenuItemTarget alloc] init];
+        standardTwinTarget = [[StandardTwinTarget alloc] init];
     }
     return (__bridge_retained void*)ng_macos_standard_menu_bar();
 }
@@ -221,7 +235,10 @@ static void drop_standard_twin(NSMenu* menu, NSMenuItem* item) {
             && [other.keyEquivalent isEqualToString:item.keyEquivalent]
             && other.keyEquivalentModifierMask == item.keyEquivalentModifierMask;
         if (!sameKey && ![other.title isEqualToString:item.title]) continue;
-        if (other.action && !item.representedObject) item.representedObject = NSStringFromSelector(other.action);
+        if (other.action && !item.representedObject) {
+            item.representedObject = NSStringFromSelector(other.action);
+            item.target = standardTwinTarget;
+        }
         [menu removeItem:other];
     }
     for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--) {
