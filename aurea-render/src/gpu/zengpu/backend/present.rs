@@ -221,8 +221,13 @@ impl ZenGpuBackend {
                 true => ((c + 0.055) / 1.055).powf(2.4),
             }
         };
+        // the target holds premultiplied colour, which is what the blend state's source-alpha
+        // factor leaves over a premultiplied destination; readback undoes it
         let mut load = match plan.clear {
-            Some(c) => LoadOp::clear_rgb(channel(c.r), channel(c.g), channel(c.b)),
+            Some(c) => {
+                let a = f32::from(c.a) / 255.0;
+                LoadOp::Clear([channel(c.r) * a, channel(c.g) * a, channel(c.b) * a, a])
+            }
             None => LoadOp::Load,
         };
         let buffers = FrameBuffers {

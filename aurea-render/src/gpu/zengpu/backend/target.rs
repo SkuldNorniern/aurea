@@ -12,6 +12,7 @@ use zengpu::{
 };
 
 use crate::memory::smaller_buffer;
+use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// Readback hands out BGRA, whatever a window's swapchain uses. sRGB, so blending runs in linear
 /// light as on the CPU; the bytes read back are still the encoded values.
@@ -76,7 +77,13 @@ impl Offscreen {
                 size_of_val(self.pixels.as_slice()),
             )
         };
-        device.read_buffer_into(buffer, 0, bytes).map_err(gpu_err)
+        device.read_buffer_into(buffer, 0, bytes).map_err(gpu_err)?;
+        for p in &mut self.pixels {
+            if (1..255).contains(&(*p >> 24)) {
+                *p = unpremultiply(*p);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn release(&mut self, device: &NativeDevice) {
@@ -84,6 +91,27 @@ impl Offscreen {
             device.destroy_buffer(buffer);
         }
     }
+}
+
+/// A pixel as the target holds it, colour premultiplied in linear light, as straight sRGB.
+fn unpremultiply(p: u32) -> u32 {
+    let a = (p >> 24) as f32 / 255.0;
+    let channel = |shift: u32| {
+        let c = ((p >> shift) & 0xFF) as f32 / 255.0;
+        let linear = if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        };
+        let l = (linear / a).min(1.0);
+        let encoded = if l <= 0.003_130_8 {
+            l * 12.92
+        } else {
+            1.055 * l.powf(1.0 / 2.4) - 0.055
+        };
+        f32_to_u32_clamped(encoded * 255.0 + 0.5)
+    };
+    (p & 0xFF00_0000) | channel(16) << 16 | channel(8) << 8 | channel(0)
 }
 
 #[cfg(test)]
