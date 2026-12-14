@@ -101,7 +101,7 @@ pub struct PenStatus {
 
 impl PenStatus {
     /// The native word: bit 0 open, bit 1 packets, the failure code from bit 8.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(all(windows, feature = "pen")), allow(dead_code))]
     fn from_bits(bits: u32) -> Self {
         Self {
             open: bits & 1 != 0,
