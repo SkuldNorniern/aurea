@@ -10,7 +10,7 @@ use aurea::logger;
 use aurea::render::Rect;
 use aurea::{AureaResult, Window, WindowEvent, WindowManager, WindowType};
 use log::LevelFilter;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process::exit;
@@ -181,6 +181,22 @@ impl Element for SharedSidebarList {
     unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
         let guard = self.0.borrow();
         unsafe { Element::invalidate_platform(&*guard, rect) }
+    }
+}
+
+struct SharedSplit(Rc<SplitView>);
+
+impl Element for SharedSplit {
+    fn handle(&self) -> *mut c_void {
+        self.0.handle()
+    }
+
+    fn released_to_parent(&self) {
+        self.0.released_to_parent();
+    }
+
+    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
+        unsafe { Element::invalidate_platform(&*self.0, rect) }
     }
 }
 
@@ -385,8 +401,14 @@ fn setup_main_menu(
     let mut view = menu_bar.add_submenu("View")?;
     view.add_item("Explorer\tCtrl+Shift+E", || println!("View -> Explorer"))?;
     view.add_item("Terminal\tCtrl+`", || println!("View -> Terminal"))?;
-    view.add_item("Toggle Sidebar\tCtrl+B", || {
-        println!("View -> Toggle Sidebar")
+    let editor_area = Rc::clone(&ui.editor_area);
+    let sidebar_open = Cell::new(true);
+    view.add_item("Toggle Sidebar\tCtrl+B", move || {
+        let open = !sidebar_open.get();
+        let width = if open { SIDEBAR_WIDTH as f32 } else { 0.0 };
+        if editor_area.set_divider_position(0, width).is_ok() {
+            sidebar_open.set(open);
+        }
     })?;
 
     let state_clone = Rc::clone(&state);
@@ -501,6 +523,7 @@ struct UiRefs {
     editor: Rc<RefCell<TextEditor>>,
     tab_bar: Rc<RefCell<TabBar>>,
     sidebar_list: Rc<RefCell<SidebarList>>,
+    editor_area: Rc<SplitView>,
 }
 
 fn setup_main_ui(
@@ -531,9 +554,10 @@ fn setup_main_ui(
     editor_area.add(sidebar)?;
     editor_area.add(editor_with_tabs)?;
     editor_area.set_divider_position(0, SIDEBAR_WIDTH as f32)?;
+    let editor_area = Rc::new(editor_area);
 
     let mut main_split = SplitView::new(SplitOrientation::Vertical)?;
-    main_split.add(editor_area)?;
+    main_split.add(SharedSplit(Rc::clone(&editor_area)))?;
     main_split.add(panel)?;
     main_split.set_divider_position(0, (WINDOW_HEIGHT - PANEL_HEIGHT) as f32)?;
 
@@ -547,6 +571,7 @@ fn setup_main_ui(
         editor: editor_arc,
         tab_bar: tab_bar_arc,
         sidebar_list,
+        editor_area,
     })
 }
 
