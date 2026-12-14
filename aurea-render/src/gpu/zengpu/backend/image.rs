@@ -323,13 +323,13 @@ impl ZenGpuBackend {
         batch: &[(usize, u32, u32, &[u8], u32)],
     ) -> AureaResult<Vec<u32>> {
         let device = self.context.device();
-        let mut textures: Vec<TextureHandle> = Vec::with_capacity(batch.len());
         let usage = TextureUsage::SAMPLED
             | TextureUsage::TRANSFER_DST
             | TextureUsage::TRANSFER_SRC
             | TextureUsage::STORAGE;
-        for &(_, width, height, _, levels) in batch {
-            let made = device.create_texture(TextureDesc {
+        let descs: Vec<TextureDesc> = batch
+            .iter()
+            .map(|&(_, width, height, _, levels)| TextureDesc {
                 width,
                 height,
                 depth: 1,
@@ -339,15 +339,9 @@ impl ZenGpuBackend {
                 dimension: TexDim::D2,
                 mip_levels: levels,
                 array_layers: 1,
-            });
-            match made {
-                Ok(texture) => textures.push(texture),
-                Err(e) => {
-                    self.destroy_textures(textures);
-                    return Err(gpu_err(e));
-                }
-            }
-        }
+            })
+            .collect();
+        let textures = device.create_textures(&descs).map_err(gpu_err)?;
         let jobs: Vec<MipJob<'_>> = batch
             .iter()
             .zip(&textures)
