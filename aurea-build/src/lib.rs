@@ -30,7 +30,7 @@ pub mod linux;
 pub mod plist;
 mod winres;
 
-use icons::{icns, ico, load_master};
+use icons::{icns, ico, load_master, master_file};
 
 /// An app's identity, as `[package.metadata.aurea]` gives it, with the package's own name and
 /// version standing in for what it leaves out.
@@ -185,7 +185,7 @@ impl Identity {
 /// `AUREA_APP_VERSION` and, when the manifest gives them, `AUREA_APP_ORGANIZATION` and
 /// `AUREA_APP_ICON` for the package's code, which `aurea::identity!()` reads.
 ///
-/// It also reruns the build when `Cargo.toml` or the icon changes, and embeds the identity in the
+/// It also reruns the build when `Cargo.toml` or an icon changes, and embeds the identity in the
 /// binary: a version resource and manifest in Windows MSVC builds, an `Info.plist` in macOS
 /// builds. An app icon that fails to load gives a cargo warning and is left out. A document icon
 /// that fails is left out without one.
@@ -217,10 +217,30 @@ pub fn identity() -> Identity {
             "cargo:rustc-env=AUREA_APP_ICON={}",
             one_line(&icon.to_string_lossy())
         );
-        println!("cargo:rerun-if-changed={}", icon.display());
+    }
+    for file in watched_icons(&identity) {
+        println!("cargo:rerun-if-changed={}", file.display());
     }
     embed(&identity);
     identity
+}
+
+/// The icon files a build reads. A missing document icon is left out: it is skipped without a
+/// warning, and a watched file that is not there reruns every build.
+fn watched_icons(identity: &Identity) -> Vec<PathBuf> {
+    let documents = identity
+        .documents
+        .iter()
+        .filter_map(|document| document.icon.as_deref())
+        .map(master_file)
+        .filter(|file| file.exists());
+    identity
+        .icon
+        .as_deref()
+        .map(master_file)
+        .into_iter()
+        .chain(documents)
+        .collect()
 }
 
 /// Embeds `identity` in the binary: a version resource and manifest on Windows MSVC, an
@@ -405,6 +425,31 @@ ext = "not this"
             ("png", "application/x-png")
         );
         assert!(!png.editor);
+    }
+
+    #[test]
+    fn icons_named_without_png_are_watched_as_the_files_read() {
+        use std::process;
+        let dir = env::temp_dir().join(format!("aurea-build-watch-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("app.png"), b"").unwrap();
+        fs::write(dir.join("doc.png"), b"").unwrap();
+        let manifest = r#"
+[package.metadata.aurea]
+icon = "app"
+
+[[package.metadata.aurea.document]]
+ext = "a"
+icon = "doc"
+
+[[package.metadata.aurea.document]]
+ext = "b"
+icon = "gone"
+"#;
+        let id = Identity::parse(manifest, &dir, "p", "1.0.0");
+        let watched = watched_icons(&id);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(watched, [dir.join("app.png"), dir.join("doc.png")]);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use aurea_image::{Image as Pixels, Limits, decode, encode_png};
 use std::error::Error;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A picture as straight-alpha RGBA: `width * height * 4` bytes, rows top to bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,8 +57,17 @@ const CONTENTS_JSON: &str = r#"{
 }
 "#;
 
-/// The master icon at `path`, or at `path` with a `.png` extension if there is no file at `path`.
-/// Errors unless the picture is square. Any PNG, JPEG, GIF or WebP works, made RGBA, opaque when
+/// The file a master icon at `path` is read from: `path`, or `path` with a `.png` extension if
+/// there is no file at `path`.
+pub fn master_file(path: &Path) -> PathBuf {
+    if path.exists() {
+        path.to_path_buf()
+    } else {
+        path.with_extension("png")
+    }
+}
+
+/// The master icon at [`master_file`] of `path`. Errors unless the picture is square. Any PNG, JPEG, GIF or WebP works, made RGBA, opaque when
 /// it has no alpha.
 ///
 /// ```no_run
@@ -69,12 +78,7 @@ const CONTENTS_JSON: &str = r#"{
 /// assert_eq!(master.width, master.height);
 /// ```
 pub fn load_master(path: &Path) -> io::Result<Image> {
-    let bytes = match fs::read(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            fs::read(path.with_extension("png"))?
-        }
-        read => read?,
-    };
+    let bytes = fs::read(master_file(path))?;
     let image = decode(&bytes, &Limits::default()).map_err(|e| invalid(format!("{e:?}")))?;
     if image.width != image.height {
         return Err(invalid("master icon is not square"));
