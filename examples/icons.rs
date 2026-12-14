@@ -32,7 +32,7 @@ fn main() -> AureaResult<()> {
     })?;
     let mut stack = Stack::new(Orientation::Vertical)?;
     stack.set_padding(0)?;
-    stack.add(canvas)?;
+    stack.add_weighted(canvas, 1.0)?;
     window.set_content(stack)?;
     window.run()
 }

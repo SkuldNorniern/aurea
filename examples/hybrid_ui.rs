@@ -66,7 +66,7 @@ fn main() -> AureaResult<()> {
 
     let mut main_layout = Stack::new(Orientation::Horizontal)?;
     main_layout.add(control_panel)?;
-    main_layout.add(canvas)?;
+    main_layout.add_weighted(canvas, 1.0)?;
 
     window.set_content(main_layout)?;
 

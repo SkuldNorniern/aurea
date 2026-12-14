@@ -36,7 +36,7 @@ fn main() -> AureaResult<()> {
 
     render_web_content(&content_canvas, &viewport)?;
 
-    main_layout.add(content_canvas)?;
+    main_layout.add_weighted(content_canvas, 1.0)?;
 
     info!("Setting window content");
     window.set_content(main_layout)?;

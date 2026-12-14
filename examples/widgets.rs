@@ -207,7 +207,7 @@ fn main() -> AureaResult<()> {
 
     let mut layout = Stack::new(Orientation::Vertical)?;
     layout.set_padding(0)?;
-    layout.add(canvas)?;
+    layout.add_weighted(canvas, 1.0)?;
     window.set_content(layout)?;
     let window = Rc::new(window);
     *window_ref.borrow_mut() = Rc::downgrade(&window);
