@@ -95,11 +95,7 @@ impl ZenGpuRenderer {
         let (pw, ph) = pixel_size(width, height, scale, None);
         let target = NativeOffscreenTarget::new(context.device(), OFFSCREEN_FORMAT, pw, ph)
             .map_err(gpu_err)?;
-        let offscreen = Offscreen {
-            target,
-            readback: None,
-            pixels: Vec::new(),
-        };
+        let offscreen = Offscreen::new(target);
         Self::on_target(Target::Offscreen(offscreen), context, width, height, scale)
     }
 

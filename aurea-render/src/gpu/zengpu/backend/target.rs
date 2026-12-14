@@ -12,6 +12,7 @@ use zengpu::{
 };
 
 use crate::memory::smaller_buffer;
+use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// Readback hands out BGRA, whatever a window's swapchain uses. sRGB, so blending runs in linear
@@ -29,10 +30,93 @@ pub(super) struct Offscreen {
     pub(super) target: NativeOffscreenTarget,
     pub(super) readback: Option<(BufferHandle, u64)>,
     pub(super) pixels: Vec<u32>,
+    /// Whether `pixels` holds the last frame, so a partial frame can patch it.
+    pub(super) current: bool,
+    scratch: Vec<u32>,
 }
 
 impl Offscreen {
-    pub(super) fn read_back(&mut self, device: &NativeDevice) -> AureaResult<()> {
+    pub(super) fn new(target: NativeOffscreenTarget) -> Self {
+        Self {
+            target,
+            readback: None,
+            pixels: Vec::new(),
+            current: false,
+            scratch: Vec::new(),
+        }
+    }
+
+    /// Reads back what the frame drew: only `damage` when `pixels` holds the frame before it and
+    /// the regions fit, else the whole target.
+    pub(super) fn read_back(&mut self, device: &NativeDevice, damage: &[Rect]) -> AureaResult<()> {
+        let patch = self.current && !damage.is_empty();
+        self.current = false;
+        if patch && self.read_regions(device, damage)? {
+            self.current = true;
+            return Ok(());
+        }
+        self.read_all(device)?;
+        self.current = true;
+        Ok(())
+    }
+
+    /// Patches `pixels` with `damage`; false, with `pixels` untouched, when it cannot.
+    fn read_regions(&mut self, device: &NativeDevice, damage: &[Rect]) -> AureaResult<bool> {
+        let (width, height) = self.target.extent();
+        let full = usize::try_from(u64::from(width) * u64::from(height))
+            .map_err(|_| AureaError::RenderingFailed)?;
+        let Some((buffer, size)) = self.readback else {
+            return Ok(false);
+        };
+        let mut boxes = Vec::with_capacity(damage.len());
+        for r in damage {
+            let (x0, y0) = (f32_to_u32_clamped(r.x), f32_to_u32_clamped(r.y));
+            let x1 = f32_to_u32_clamped(r.x + r.width).min(width);
+            let y1 = f32_to_u32_clamped(r.y + r.height).min(height);
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            let (w, h) = (x1 - x0, y1 - y0);
+            if u64::from(w) * u64::from(h) * 4 > size {
+                return Ok(false);
+            }
+            boxes.push((x0, y0, w, h));
+        }
+        if self.pixels.len() != full {
+            return Ok(false);
+        }
+        for (x0, y0, w, h) in boxes {
+            let count = (w as usize) * (h as usize);
+            device
+                .copy_texture_region_to_buffer(
+                    self.target.texture_handle(),
+                    TextureRegion::rect(x0, y0, w, h),
+                    buffer,
+                    0,
+                    w * 4,
+                )
+                .map_err(gpu_err)?
+                .wait(Duration::MAX)
+                .map_err(gpu_err)?;
+            self.scratch.resize(count, 0);
+            let bytes = unsafe {
+                from_raw_parts_mut(
+                    self.scratch.as_mut_ptr().cast::<u8>(),
+                    size_of_val(self.scratch.as_slice()),
+                )
+            };
+            device.read_buffer_into(buffer, 0, bytes).map_err(gpu_err)?;
+            for (row, src) in self.scratch.chunks_exact(w as usize).enumerate() {
+                let at = (y0 as usize + row) * width as usize + x0 as usize;
+                for (dst, &p) in self.pixels[at..at + w as usize].iter_mut().zip(src) {
+                    *dst = straight(p);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn read_all(&mut self, device: &NativeDevice) -> AureaResult<()> {
         let (width, height) = self.target.extent();
         let row = width.checked_mul(4).ok_or(AureaError::RenderingFailed)?;
         let len = u64::from(row) * u64::from(height);
@@ -79,9 +163,7 @@ impl Offscreen {
         };
         device.read_buffer_into(buffer, 0, bytes).map_err(gpu_err)?;
         for p in &mut self.pixels {
-            if (1..255).contains(&(*p >> 24)) {
-                *p = unpremultiply(*p);
-            }
+            *p = straight(*p);
         }
         Ok(())
     }
@@ -90,6 +172,15 @@ impl Offscreen {
         if let Some((buffer, _)) = self.readback.take() {
             device.destroy_buffer(buffer);
         }
+    }
+}
+
+/// A target pixel as straight sRGB; opaque and clear pixels already are.
+fn straight(p: u32) -> u32 {
+    if (1..255).contains(&(p >> 24)) {
+        unpremultiply(p)
+    } else {
+        p
     }
 }
 
@@ -246,6 +337,45 @@ mod tests {
         );
         assert!(gpu.backend().rect_buf.reserved_bytes() > 0);
         assert!(gpu.backend().image_buf.reserved_bytes() > 0);
+    }
+
+    #[test]
+    fn a_partial_frame_reads_back_to_the_pixels_of_a_whole_one() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let frame = |gpu: &mut ZenGpuRenderer, x: f32| {
+            {
+                let mut ctx = gpu.begin_frame().unwrap();
+                ctx.clear(Color::rgb(20, 24, 30)).unwrap();
+                ctx.draw_rect(
+                    Rect::new(40.0, 30.0, 50.0, 20.0),
+                    &Paint::new().color(Color::rgb(30, 90, 200)),
+                )
+                .unwrap();
+                ctx.draw_circle(
+                    Point::new(x, 20.0),
+                    7.5,
+                    &Paint::new().color(Color::rgba(240, 120, 40, 150)),
+                )
+                .unwrap();
+            }
+            gpu.end_frame().unwrap()
+        };
+        let mut part = ZenGpuRenderer::offscreen(Arc::clone(&context), 128, 96, 1.0).unwrap();
+        assert_eq!(frame(&mut part, 20.0), FrameOutcome::Presented);
+        assert!(part.last_redraw().is_empty());
+        assert_eq!(frame(&mut part, 60.3), FrameOutcome::Presented);
+        assert!(!part.last_redraw().is_empty(), "the move redraws regions");
+
+        let mut whole = ZenGpuRenderer::offscreen(context, 128, 96, 1.0).unwrap();
+        assert_eq!(frame(&mut whole, 60.3), FrameOutcome::Presented);
+        assert!(whole.last_redraw().is_empty());
+        assert_eq!(
+            part.frame_output().unwrap().words(),
+            whole.frame_output().unwrap().words()
+        );
     }
 
     #[test]

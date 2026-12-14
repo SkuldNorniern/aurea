@@ -431,7 +431,7 @@ impl ZenGpuBackend {
             (Target::Offscreen(offscreen), _) => {
                 let device = self.context.device();
                 device.submit_and_wait(cmd).map_err(gpu_err)?;
-                offscreen.read_back(device)?;
+                offscreen.read_back(device, &plan.damage)?;
             }
             (Target::Window(_), None) => return Ok(FrameOutcome::Retry),
         }
