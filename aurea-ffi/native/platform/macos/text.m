@@ -20,8 +20,13 @@
    input method sees the press first like in a text view, it commits by itself.
    if it keeps the text, put ours in. either way it drops its copy, so it cant come twice. */
 - (void)commitMarkedText:(NSEvent*)event {
+    BOOL held = heldText != nil;
     [self endRun:YES];
-    if (![self hasMarkedText]) return;
+    if (![self hasMarkedText]) {
+        /* a held syllable was never marked, but the input method still has it */
+        if (held) [[self inputContext] discardMarkedText];
+        return;
+    }
     [[self inputContext] handleEvent:event];
     if ([self hasMarkedText]) {
         NSString* text = markedText;
@@ -33,8 +38,12 @@
 /* on focus loss the Rust side types the composition in itself; drop ours and the input
    method's, so it cant come twice and keyDown doesnt hold keys back after focus comes back */
 - (void)dropMarkedText {
+    BOOL held = heldText != nil;
     [self endRun:NO];
-    if (![self hasMarkedText]) return;
+    if (![self hasMarkedText]) {
+        if (held) [[self inputContext] discardMarkedText];
+        return;
+    }
     markedText = nil;
     [[self inputContext] discardMarkedText];
 }
