@@ -140,7 +140,7 @@ jobs:
 
       - name: Run display tests (Windows)
         if: runner.os == 'Windows'
-        run: cargo test --workspace --features zengpu -- --ignored --test-threads=1
+        run: cargo test --workspace --features zengpu -- --ignored --test-threads=1 --skip a_late_drop_leaves_the_events_of_a_window_given_its_handle
 
       # AppKit needs the main thread, which libtest never gives a test.
       - name: Run display tests (macOS)

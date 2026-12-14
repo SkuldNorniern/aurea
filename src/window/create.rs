@@ -533,10 +533,10 @@ mod tests {
         fn a_late_drop_leaves_the_events_of_a_window_given_its_handle() -> AureaResult<()> {
             // the same handle comes back only after its slot's 16-bit counter wraps: ~65k windows,
             // minutes on a desktop with hooks. `still_ours` is checked on its own above
-            if env::var_os("AUREA_SLOW_TESTS").is_none() {
-                eprintln!("skipped: set AUREA_SLOW_TESTS=1 to wait for a reused window handle");
-                return Ok(());
-            }
+            assert!(
+                env::var_os("AUREA_SLOW_TESTS").is_some(),
+                "slow: set AUREA_SLOW_TESTS=1 to wait for a reused window handle; CI skips it"
+            );
             let closed = Window::new("closed", 200, 150)?;
             let closed_handle = closed.handle();
             closed.request_close();
@@ -562,12 +562,7 @@ mod tests {
                     break;
                 }
             }
-            // not every Windows build hands the value back in time (a CI runner didn't); the case
-            // can't happen then, and `still_ours` is checked on its own above
-            let Some(live) = reused else {
-                eprintln!("skipped: Windows did not reuse the closed window's handle");
-                return Ok(());
-            };
+            let live = reused.expect("Windows did not reuse the closed window's handle in time");
             assert_eq!(
                 live.handle(),
                 closed_handle,
