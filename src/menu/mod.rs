@@ -387,14 +387,14 @@ pub struct SubMenu {
 pub struct MenuItem {
     menu: *mut c_void,
     id: u32,
-    shortcut: Option<MenuShortcut>,
     text: Rc<RefCell<Text>>,
     item_ids: Weak<RefCell<Vec<u32>>>,
 }
 
-/// An item's title and badge. Kept together, so a change to one keeps the other.
+/// An item's title, shortcut and badge. Kept together, so a change to one keeps the others.
 struct Text {
     title: String,
+    shortcut: Option<MenuShortcut>,
     badge: Option<String>,
 }
 
@@ -702,9 +702,9 @@ impl SubMenu {
         Ok(MenuItem {
             menu: self.handle,
             id,
-            shortcut,
             text: Rc::new(RefCell::new(Text {
                 title: title.to_string(),
+                shortcut,
                 badge: None,
             })),
             item_ids: Rc::downgrade(&ids),
@@ -772,10 +772,33 @@ impl MenuItem {
 
     /// A new badge after the text, or none. The image or colour stays.
     pub fn set_badge(&self, badge: Option<&str>) -> AureaResult<()> {
-        let title = self.text.borrow().title.clone();
-        self.show_text(&title, badge)?;
+        let (title, shortcut) = {
+            let text = self.text.borrow();
+            (text.title.clone(), text.shortcut)
+        };
+        self.show_text(&title, shortcut, badge)?;
         self.text.borrow_mut().badge = badge.map(str::to_string);
         Ok(())
+    }
+
+    /// A new shortcut, or none, the title and badge kept. The native row and its key follow.
+    pub fn set_shortcut(&self, shortcut: Option<MenuShortcut>) -> AureaResult<()> {
+        let (title, badge) = {
+            let text = self.text.borrow();
+            if text.shortcut == shortcut {
+                return Ok(());
+            }
+            (text.title.clone(), text.badge.clone())
+        };
+        self.show_text(&title, shortcut, badge.as_deref())?;
+        self.text.borrow_mut().shortcut = shortcut;
+        Ok(())
+    }
+
+    /// Like [`Self::set_shortcut`], with what a keymap's chord stands for. A chord with no
+    /// shortcut for its key takes it away.
+    pub fn set_chord(&self, chord: Option<Chord>) -> AureaResult<()> {
+        self.set_shortcut(chord.and_then(MenuShortcut::from_chord))
     }
 
     /// Gives an item made with an adornment the adornment, or takes it back out again when the
@@ -796,8 +819,13 @@ impl MenuItem {
     /// Gives the native row `title` and `badge`. Windows takes the badge in the title; other
     /// platforms have a badge call of their own. Both are checked before either is sent, so a
     /// refused one leaves the row and the kept text as they were.
-    fn show_text(&self, title: &str, badge: Option<&str>) -> AureaResult<()> {
-        let label = c_title(label(title, self.shortcut, badge))?;
+    fn show_text(
+        &self,
+        title: &str,
+        shortcut: Option<MenuShortcut>,
+        badge: Option<&str>,
+    ) -> AureaResult<()> {
+        let label = c_title(label(title, shortcut, badge))?;
         let badge = badge.map(c_title).transpose()?;
         self.native(|menu, id| unsafe {
             ng_platform_menu_item_set_title(menu, id, label.as_ptr())
@@ -825,8 +853,11 @@ impl MenuItem {
 
     /// A new label, the shortcut and badge kept: "Undo Brush Stroke", or another language.
     pub fn set_label(&self, title: &str) -> AureaResult<()> {
-        let badge = self.text.borrow().badge.clone();
-        self.show_text(title, badge.as_deref())?;
+        let (shortcut, badge) = {
+            let text = self.text.borrow();
+            (text.shortcut, text.badge.clone())
+        };
+        self.show_text(title, shortcut, badge.as_deref())?;
         self.text.borrow_mut().title = title.to_string();
         Ok(())
     }

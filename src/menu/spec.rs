@@ -170,6 +170,17 @@ fn shown<C>(rows: &[MenuRow<C>], out: &mut Vec<Shown>) {
     }
 }
 
+/// The command of every runnable row of `rows`, in the order of [`shown`].
+fn commands<'a, C>(rows: &'a [MenuRow<C>], out: &mut Vec<&'a C>) {
+    for row in rows {
+        match row {
+            MenuRow::Item { command, .. } => out.push(command),
+            MenuRow::Sub { rows, .. } => commands(rows, out),
+            MenuRow::Line | MenuRow::Filled { .. } => {}
+        }
+    }
+}
+
 /// A native menu bar built from [`MenuSpec`]s, on any platform that has one.
 pub struct NativeMenus {
     live: Vec<(MenuItem, Shown)>,
@@ -270,6 +281,20 @@ impl NativeMenus {
             if *was != now {
                 show_row(item, was, &now);
                 *was = now;
+            }
+        }
+    }
+
+    /// Gives every row the chord `keys` now has for its command, or none, for a bar whose keymap
+    /// the person changed. The tree must have the shape the bar was built from.
+    pub fn set_keys<C: PartialEq>(&mut self, specs: &[MenuSpec<C>], keys: &Keymap<C>) {
+        let mut found = Vec::with_capacity(self.live.len());
+        for spec in specs {
+            commands(&spec.rows, &mut found);
+        }
+        for ((item, _), command) in self.live.iter().zip(found) {
+            if let Err(error) = item.set_chord(keys.chord_for(command)) {
+                log::warn!("menu: {error}");
             }
         }
     }
@@ -431,6 +456,16 @@ mod tests {
     }
 
     #[test]
+    fn commands_come_in_the_order_rows_are_shown() {
+        let specs = tree(true, true);
+        let mut found = Vec::new();
+        for spec in &specs {
+            commands(&spec.rows, &mut found);
+        }
+        assert_eq!(found, [&1, &2]);
+    }
+
+    #[test]
     fn a_popup_follows_the_tree_and_gives_back_its_commands() {
         let mut keys = Keymap::new();
         keys.bind(Chord::key(KeyCode::F2), 1_u8);
@@ -494,6 +529,8 @@ mod tests {
         menus.update(&tree(true, true));
         assert!(menus.live[0].1.enabled);
         assert_eq!(menus.live[1].1.checked, Some(true));
+        keys.bind(Chord::key(KeyCode::F3), 2_u8);
+        menus.set_keys(&tree(true, true), &keys);
         let recent = menus.filled("Recent").expect("filled");
         recent.add_item("a.lpaint", || {})?;
         assert!(menus.filled("Nothing").is_none());
