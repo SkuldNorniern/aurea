@@ -7,7 +7,7 @@ widgets in `aurea::ui`, and a renderer with CPU and optional GPU backends.
 
 API docs: [docs.rs/aurea](https://docs.rs/aurea)
 
-## Quick Start
+## Quick start
 
 ```bash
 cargo add aurea
@@ -28,9 +28,9 @@ fn main() -> AureaResult<()> {
 
 Both kinds live in the same window, and `examples/hybrid_ui.rs` mixes them.
 
-- **Native widgets**, `aurea::elements`: the system's own controls. They look and behave like the
+- Native widgets, `aurea::elements`: the system's own controls. They look and behave like the
   platform, and screen readers work without extra setup. Not on Android.
-- **Canvas widgets**, `aurea::ui`: drawn by Aurea, the same on every platform, styled by a `Theme`.
+- Canvas widgets, `aurea::ui`: drawn by Aurea, the same on every platform, styled by a `Theme`.
   Mobile apps use these. Screen readers need the `accessibility` feature.
 
 ## Drawing on a canvas
@@ -200,6 +200,13 @@ its own feature to turn off. These four are opt-in. The CPU renderer always work
 aurea = { version = "0.1", features = ["zengpu"] }
 ```
 
+The GPU is the one the system picks for graphics. If it fails to open, the next hardware GPU is
+tried, and a software one such as llvmpipe only when no hardware GPU opens.
+`render::ZenGpuContext::info` returns a `GpuInfo` with the name and why it is a fallback, and
+`adapters` and `on_adapter` pick one by uuid.
+
+`aurea::set_native_font` sets the font of native menus and widgets. Not on iOS and Android.
+
 Pens on Windows use Windows Ink, or Wintab when Ink sends no pen. `aurea::set_pen_mode` forces one
 and `Window::pen_source` says which is live. Wintab needs no build step: the driver ships the dll.
 
@@ -227,7 +234,7 @@ cargo run --example zengpu_canvas --features zengpu
 | ZenGPU (`--features zengpu`) | `zengpu_canvas`, `zengpu_demo`, `zengpu_triangle`, `zengpu_cube`, `zengpu_textured_quad`, `zengpu_offscreen`, `zengpu_2d_displaylist`, `zengpu_shared_context` |
 | wgpu (`--features wgpu`) | `wgpu_window`, `wgpu_canvas` |
 
-## Projects Using Aurea
+## Projects using Aurea
 
 | Project | Preview |
 | --- | --- |
@@ -245,15 +252,18 @@ Android and iOS, and `aurea run --android` or `--ios` runs it there. See [`mobil
 
 Rust 1.90+.
 
-- **Windows:** MSVC.
-- **macOS:** Xcode command line tools.
-- **Linux:** GTK3 dev libraries. On Debian and Ubuntu:
+- Windows: MSVC.
+- macOS: Xcode command line tools.
+- Linux: GTK3 dev libraries. On Debian and Ubuntu:
 
   ```bash
   sudo apt install libgtk-3-dev libx11-xcb-dev pkg-config
   ```
 
   The `zengpu` feature also needs `libvulkan-dev`.
+
+`scripts/linux-sway.sh [scale] [filter]` runs the Linux window size tests under headless sway, on
+Wayland and on XWayland.
 
 ## License
 

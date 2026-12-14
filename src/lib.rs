@@ -46,7 +46,7 @@
 //!   `text-input`, `ime`, `raw-mouse`, `pen`, `touch`, `gestures`, `drop-files` and `gamepad`, and
 //!   [`input::supported`] says which are there.
 //! - `gamepad`: game controllers, polled through [`input::gamepad::Pads`], while a window has
-//!   focus, or on iOS while the app is active. Windows, Linux, macOS and iOS.
+//!   focus, or on iOS and Android while the app is active. Windows, Linux, macOS, iOS and Android.
 //! - `clipboard`: clipboard text and images. Text fields copy and paste only with it.
 //! - `files`: opening, revealing and sharing files, and the app's folders. Pick and save on the
 //!   desktop need `dialog` too; on phones they are part of `files`.

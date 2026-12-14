@@ -159,18 +159,18 @@ otherwise, or when the GPU cannot start (`aurea::ios::use_gpu(false)` asks for t
 `aurea::ios::gpu_context()` shares the GPU with the app. The CPU path uploads only the tiles a frame
 changed. The app hears, through `aurea::ios::on_event`:
 
-- **Touches as the mouse.** An Apple Pencil presses at once. A finger presses once it moves, stays
+- Touches as the mouse. An Apple Pencil presses at once. A finger presses once it moves, stays
   down a moment, or lifts (a tap), so a second finger can still turn it into a gesture.
-- **Two-finger gestures.** Moving together scrolls (`Scroll` from touch, content following the fingers);
+- Two-finger gestures. Moving together scrolls (`Scroll` from touch, content following the fingers);
   spreading or closing zooms (`Magnify`), and turning rotates (`Rotate`). `ui::PanZoom` handles all three, turning only with `rotate_with_gestures` set.
-- **Apple Pencil samples** as `Pen`, with pressure, tilt, twist and hover, and its double tap or
+- Apple Pencil samples as `Pen`, with pressure, tilt, twist and hover, and its double tap or
   Pencil Pro squeeze as `PenTap`, with what the user set it to do in Settings.
-- **A hardware keyboard** as `KeyInput` and `TextInput`.
-- **The on-screen keyboard**, while `aurea::ios::show_keyboard(true)` holds it up, as `TextInput`,
+- A hardware keyboard as `KeyInput` and `TextInput`.
+- The on-screen keyboard, while `aurea::ios::show_keyboard(true)` holds it up, as `TextInput`,
   with delete and return as Backspace and Enter, and what an input method such as Korean or
   Japanese is still composing as `ImePreedit`. `keyboard_height()` says how much it covers, and
   `set_text_area` where candidate lists should show.
-- **The lifecycle.** `Focused` and `Unfocused`; `Minimized` on going to the background, where iOS
+- The lifecycle. `Focused` and `Unfocused`; `Minimized` on going to the background, where iOS
   may stop the app without warning, so save there; `Restored`; and `MemoryWarning`.
 
 Work on other threads asks for a frame with `aurea::ios::request_frame()`, or through
