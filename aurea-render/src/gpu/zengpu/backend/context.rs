@@ -40,7 +40,7 @@ pub struct ZenGpuContext {
     pub(super) mip_jobs: Mutex<HashMap<TextureHandle, PendingMip>>,
     instance: NativeInstance,
     device: NativeDevice,
-    adapter: [u8; 16],
+    info: GpuInfo,
 }
 
 impl Drop for ZenGpuContext {
@@ -130,6 +130,59 @@ pub struct GpuChoice {
     pub uuid: [u8; 16],
     /// A discrete card, not one built into the CPU.
     pub discrete: bool,
+}
+
+/// The GPU a context runs on and how it came to be that one. See [`ZenGpuContext::info`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct GpuInfo {
+    /// Display name.
+    pub name: String,
+    /// The [`GpuChoice::uuid`] of this GPU.
+    pub uuid: [u8; 16],
+    /// A discrete card, not one built into the CPU.
+    pub discrete: bool,
+    /// Runs on the CPU, such as llvmpipe, not on a GPU.
+    pub software: bool,
+    /// Why this is not the GPU the system picked first, or why it is a software one. `None`
+    /// when the system's pick opened, or the GPU was asked for by uuid.
+    pub fallback: Option<String>,
+}
+
+fn info_of(adapter: &NativeAdapter, fallback: Option<String>) -> GpuInfo {
+    let info = adapter.info();
+    GpuInfo {
+        name: info.name.clone(),
+        uuid: adapter.uuid(),
+        discrete: info.device_type == DeviceType::Discrete,
+        software: info.device_type == DeviceType::Cpu,
+        fallback,
+    }
+}
+
+/// Why `used` is not the system's pick `first`: it is software, or the pick did not open.
+fn fallback_reason(
+    first: &(String, bool),
+    used: &NativeAdapter,
+    first_uuid: [u8; 16],
+    skipped: &[String],
+) -> Option<String> {
+    let software = used.info().device_type == DeviceType::Cpu;
+    if used.uuid() == first_uuid && !software {
+        return None;
+    }
+    let tried = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!("; did not open: {}", skipped.join(", "))
+    };
+    if software {
+        Some(format!("no hardware GPU opened{tried}"))
+    } else if first.1 {
+        Some(format!("the system's pick {} is software", first.0))
+    } else {
+        Some(format!("the system's pick {} did not open{tried}", first.0))
+    }
 }
 
 impl ZenGpuContext {
@@ -223,30 +276,56 @@ impl ZenGpuContext {
         cached.map_or(Mips::Cpu, Mips::Gpu)
     }
 
-    /// A context on the GPU the system picks for graphics. If that one fails to open, the other
-    /// GPUs are tried in order. [`AureaError::GpuUnavailable`] says why there is none: no GPU,
-    /// or drivers without what ZenGPU needs, with the first GPU's error.
+    /// A context on a GPU: the one the system picks for graphics, or if that fails to open, the
+    /// next hardware GPU in order. A software adapter (llvmpipe) is used only when no hardware
+    /// GPU opens, and [`info`](Self::info) says so, with the reason, which is also logged.
+    /// [`AureaError::GpuUnavailable`] says why there is none: no GPU, or drivers without what
+    /// ZenGPU needs, with the first GPU's error.
     pub fn new() -> AureaResult<Self> {
         let instance = NativeInstance::new_with_surface().map_err(unavailable)?;
         let first = instance
             .request_graphics_adapter()
             .ok_or_else(|| AureaError::GpuUnavailable("no GPU adapter".into()))?;
-        let error = match first.open_graphics(DeviceRequest::default()) {
-            Ok(device) => return Ok(Self::with(instance, first.uuid(), device)),
-            Err(error) => error,
-        };
-        let next = instance
-            .graphics_adapters()
-            .iter()
-            .filter(|adapter| adapter.uuid() != first.uuid())
-            .find_map(|adapter| {
-                let device = adapter.open_graphics(DeviceRequest::default()).ok()?;
-                Some((adapter.uuid(), device))
-            });
-        match next {
-            Some((uuid, device)) => Ok(Self::with(instance, uuid, device)),
-            None => Err(unavailable(error)),
+        let first_uuid = first.uuid();
+        let pick = (
+            first.info().name.clone(),
+            first.info().device_type == DeviceType::Cpu,
+        );
+        let mut order = vec![first];
+        order.extend(
+            instance
+                .graphics_adapters()
+                .into_iter()
+                .filter(|adapter| adapter.uuid() != first_uuid),
+        );
+        // hardware before software, the system's order kept inside each
+        order.sort_by_key(|adapter| adapter.info().device_type == DeviceType::Cpu);
+
+        let mut skipped = Vec::new();
+        let mut first_error = None;
+        for adapter in &order {
+            match adapter.open_graphics(DeviceRequest::default()) {
+                Ok(device) => {
+                    let fallback = fallback_reason(&pick, adapter, first_uuid, &skipped);
+                    let info = info_of(adapter, fallback);
+                    match (&info.fallback, info.software) {
+                        (Some(why), true) => {
+                            log::warn!("GPU: software adapter {}: {why}", info.name)
+                        }
+                        (Some(why), false) => log::info!("GPU: {}: {why}", info.name),
+                        _ => {}
+                    }
+                    return Ok(Self::with(instance, info, device));
+                }
+                Err(error) => {
+                    skipped.push(format!("{}: {error:?}", adapter.info().name));
+                    first_error.get_or_insert(error);
+                }
+            }
         }
+        Err(unavailable(
+            first_error.expect("the system's pick was tried"),
+        ))
     }
 
     /// The GPUs a context can open, for a GPU setting.
@@ -275,7 +354,7 @@ impl ZenGpuContext {
     /// A new context on this one's GPU, for after a device loss. Use it once
     /// [`is_lost`](Self::is_lost) is true.
     pub fn reopen(&self) -> AureaResult<Self> {
-        Self::on_adapter(self.adapter)
+        Self::on_adapter(self.info.uuid)
     }
 
     /// Whether the device is gone, after a driver reset or a GPU removal.
@@ -285,22 +364,28 @@ impl ZenGpuContext {
 
     /// Which GPU this context is on.
     pub fn adapter_uuid(&self) -> [u8; 16] {
-        self.adapter
+        self.info.uuid
+    }
+
+    /// The GPU this context runs on: name, whether it is software, and why it is not the
+    /// system's pick when it is not.
+    pub fn info(&self) -> &GpuInfo {
+        &self.info
     }
 
     fn open(instance: NativeInstance, adapter: &NativeAdapter) -> AureaResult<Self> {
         let device = adapter
             .open_graphics(DeviceRequest::default())
             .map_err(unavailable)?;
-        Ok(Self::with(instance, adapter.uuid(), device))
+        Ok(Self::with(instance, info_of(adapter, None), device))
     }
 
-    fn with(instance: NativeInstance, adapter: [u8; 16], device: NativeDevice) -> Self {
+    fn with(instance: NativeInstance, info: GpuInfo, device: NativeDevice) -> Self {
         Self {
             pipelines: Mutex::new(Vec::new()),
             mip_down: Mutex::new(None),
             mip_jobs: Mutex::new(HashMap::new()),
-            adapter,
+            info,
             instance,
             device,
         }
@@ -554,5 +639,28 @@ mod tests {
         let again = context.reopen().expect("reopen");
         assert_eq!(again.adapter_uuid(), uuid);
         assert!(ZenGpuContext::on_adapter([0xEE; 16]).is_err());
+    }
+
+    #[test]
+    fn the_default_context_prefers_hardware_and_says_why_it_is_software() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let info = context.info();
+        let listed = ZenGpuContext::adapters().expect("adapters");
+        let ours = listed.iter().find(|a| a.uuid == info.uuid).expect("listed");
+        assert_eq!(ours.name, info.name);
+        if info.software {
+            assert!(
+                info.fallback.is_some(),
+                "software without a reason: {info:?}"
+            );
+            assert!(
+                listed.iter().all(|a| ZenGpuContext::on_adapter(a.uuid)
+                    .map_or(true, |other| other.info().software)),
+                "a hardware GPU opens, yet the default is software"
+            );
+        }
+        assert_eq!(context.reopen().expect("reopen").info().fallback, None);
     }
 }

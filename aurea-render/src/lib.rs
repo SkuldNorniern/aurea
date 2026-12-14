@@ -81,7 +81,7 @@ pub use viewport::*;
 
 #[cfg(feature = "zengpu")]
 pub use gpu::zengpu::{
-    self, GpuChoice, PreparedPipelines, ZenGpuContext, ZenGpuImage, ZenGpuRenderer,
+    self, GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext, ZenGpuImage, ZenGpuRenderer,
 };
 
 #[cfg(feature = "wgpu")]
