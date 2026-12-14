@@ -104,24 +104,43 @@ pub struct GradientInstance {
 }
 
 impl GradientInstance {
-    fn linear(rect: Rect, grad: &LinearGradient, lut: Arc<[u8]>) -> Self {
+    /// `None` where the CPU paints nothing: an axis shorter than the CPU's cutoff, or no pixel
+    /// centre inside `rect`.
+    fn linear(rect: Rect, grad: &LinearGradient, lut: Arc<[u8]>) -> Option<Self> {
         let (start, end) = grad.pixel_axis();
-        Self {
-            rect: [rect.x, rect.y, rect.width, rect.height],
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        if dx * dx + dy * dy < 1e-10 {
+            return None;
+        }
+        Some(Self {
+            rect: covered(rect)?,
             a: [start.x, start.y, 0.0, 0.0],
             b: [end.x, end.y, 0.0, 0.0],
             lut,
-        }
+        })
     }
 
-    fn radial(rect: Rect, grad: &RadialGradient, lut: Arc<[u8]>) -> Self {
-        Self {
-            rect: [rect.x, rect.y, rect.width, rect.height],
+    /// `None` where the CPU paints nothing: a radius of zero or less, or no pixel centre inside
+    /// `rect`.
+    fn radial(rect: Rect, grad: &RadialGradient, lut: Arc<[u8]>) -> Option<Self> {
+        if grad.radius <= 0.0 {
+            return None;
+        }
+        Some(Self {
+            rect: covered(rect)?,
             a: [grad.center.x, grad.center.y, grad.radius, 1.0],
             b: [0.0, 0.0, 0.0, 0.0],
             lut,
-        }
+        })
     }
+}
+
+/// The pixels the CPU fills for `rect`: near edges rounded up, far edges down, half-open. The
+/// ramp is sampled at the pixel position, so only the quad is snapped.
+fn covered(rect: Rect) -> Option<[f32; 4]> {
+    let (x0, y0) = (ceil(rect.x), ceil(rect.y));
+    let (x1, y1) = (floor(rect.x + rect.width), floor(rect.y + rect.height));
+    (x0 < x1 && y0 < y1).then_some([x0, y0, x1 - x0, y1 - y0])
 }
 
 fn color_f32(c: Color) -> [f32; 4] {
@@ -728,11 +747,15 @@ impl RenderBatches {
             }
             DrawCommand::FillLinearGradient(grad, rect) => {
                 let lut = self.faded_gradient_lut(&grad.stops, alpha);
-                self.push_gradient(GradientInstance::linear(*rect, grad, lut));
+                if let Some(g) = GradientInstance::linear(*rect, grad, lut) {
+                    self.push_gradient(g);
+                }
             }
             DrawCommand::FillRadialGradient(grad, rect) => {
                 let lut = self.faded_gradient_lut(&grad.stops, alpha);
-                self.push_gradient(GradientInstance::radial(*rect, grad, lut));
+                if let Some(g) = GradientInstance::radial(*rect, grad, lut) {
+                    self.push_gradient(g);
+                }
             }
             DrawCommand::DrawGlyphMask(mask, origin, color) => {
                 if let Some(rgba) = self.text_mask(mask) {
