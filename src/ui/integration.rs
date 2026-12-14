@@ -801,6 +801,48 @@ fn the_input_method_composes_only_in_a_focused_field_that_is_no_password() {
 }
 
 #[test]
+fn a_focused_read_only_field_neither_composes_nor_asks_for_the_keyboard() {
+    let mut rig = rig();
+    let (mut a, mut b) = (String::from("text"), String::from("text"));
+    let mut draw = |rig: &mut Rig, read_only: bool| {
+        rig.frame(|ui| {
+            TextField::new(&mut a)
+                .read_only(read_only)
+                .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 30.0))
+                .expect("field");
+            TextArea::new(&mut b)
+                .read_only(read_only)
+                .show(ui, 2, Rect::new(0.0, 40.0, 200.0, 60.0))
+                .expect("area");
+        });
+    };
+    for id in [1, 2] {
+        rig.state.focus(id, 0);
+        draw(&mut rig, false);
+        assert!(rig.state.ime_allowed() && rig.state.wants_keyboard());
+        draw(&mut rig, true);
+        assert!(!rig.state.ime_allowed(), "read-only does not compose");
+        assert!(!rig.state.wants_keyboard(), "read-only raises no keyboard");
+    }
+}
+
+#[test]
+fn modifiers_follow_the_keys_with_no_pointer_moving() {
+    let mut rig = rig();
+    for shift in [true, false] {
+        rig.send(WindowEvent::KeyInput {
+            key: KeyCode::Down,
+            pressed: true,
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+        });
+        assert_eq!(rig.frame(|ui| ui.modifiers().shift), shift);
+    }
+}
+
+#[test]
 fn reduced_motion_holds_decor_still_but_not_what_the_app_animates() {
     use super::{Component, FrameAsk, Spinner};
     let mut rig = rig();

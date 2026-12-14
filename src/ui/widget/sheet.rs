@@ -170,6 +170,11 @@ impl BottomSheet {
             state.open = false;
         }
         ui.take_wheel();
+        // like a dialog: what is under it leaves the tree and the Tab order, and the keyboard
+        // goes into the sheet at frame end
+        ui.accessible_modal();
+        ui.state.order.clear();
+        ui.state.trap_focus = true;
 
         let top = canvas.bottom() - tall * state.shown + state.pulled;
         let rect = Rect::new(canvas.x, top, canvas.width, tall);
@@ -353,6 +358,44 @@ mod tests {
             draw(&mut rig, &mut state);
         }
         assert!(state.open);
+    }
+
+    #[test]
+    fn the_keyboard_stays_in_the_sheet() {
+        use crate::ui::widget::button::Button;
+        use crate::window::KeyCode;
+        let mut rig = Rig::new(400, 600);
+        let mut state = SheetState::opened();
+        let mut hits = [false; 2];
+        let frame = |rig: &mut Rig, state: &mut SheetState, hits: &mut [bool; 2]| {
+            rig.frame(|ui| {
+                hits[0] |= Button::new("Under")
+                    .show(ui, 1, Rect::new(0.0, 0.0, 100.0, 30.0))
+                    .expect("draw")
+                    .clicked;
+                BottomSheet::new(200.0)
+                    .show(ui, state, OPEN, |ui, inner| {
+                        hits[1] |= Button::new("In")
+                            .show(ui, 2, Rect::new(inner.x, inner.y, 100.0, 30.0))
+                            .expect("draw")
+                            .clicked;
+                        Ok(())
+                    })
+                    .expect("draw");
+            });
+        };
+        for _ in 0..40 {
+            frame(&mut rig, &mut state, &mut hits);
+        }
+        for key in [KeyCode::Tab, KeyCode::Space] {
+            rig.key(key);
+            frame(&mut rig, &mut state, &mut hits);
+        }
+        assert_eq!(
+            hits,
+            [false, true],
+            "tab stays in the sheet, space presses its button"
+        );
     }
 
     #[test]

@@ -364,6 +364,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) text_submitted: bool,
     /// A text widget took Escape this frame.
     pub(crate) text_cancelled: bool,
+    /// A sheet is up: at frame end only what it drew keeps the Tab order and the keyboard.
+    pub(crate) trap_focus: bool,
     hits: Vec<Hit<Id>>,
     last_hits: Vec<Hit<Id>>,
     /// `last_hits` by where they are, for the pointer's hit test.
@@ -427,6 +429,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) ime_area: Option<Rect>,
     /// The focused field hides what is typed: the input method stays out of it.
     pub(crate) ime_secure: bool,
+    /// The focused field is read-only: no composing, no on-screen keyboard.
+    pub(crate) ime_read_only: bool,
     /// A field took its composition as focus left: the window's input method drops its copy.
     pub(crate) ime_finish: bool,
     /// What a field took that way, where ending the input method's composition commits its copy
@@ -540,6 +544,8 @@ impl<Id: WidgetId> UiState<Id> {
             cursor: CursorIcon::Default,
             ime_area: None,
             ime_secure: false,
+            ime_read_only: false,
+            trap_focus: false,
             ime_finish: false,
             ime_echo: None,
             changed: false,
@@ -742,6 +748,10 @@ impl<Id: WidgetId> UiState<Id> {
             return false;
         }
         self.update_input_source(event);
+        // keys carry the modifiers too: Shift pressed with no pointer moving since is still held
+        if let WindowEvent::KeyInput { modifiers, .. } = event {
+            self.modifiers = *modifiers;
+        }
         match event {
             WindowEvent::MouseMove {
                 x, y, modifiers, ..
@@ -1126,9 +1136,9 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Whether an input method may compose now: only where a field shows its caret, never in a
-    /// password.
+    /// password or a read-only field. Selecting and copying there still work.
     pub fn ime_allowed(&self) -> bool {
-        self.ime_area.is_some() && !self.ime_secure
+        self.ime_area.is_some() && !self.ime_secure && !self.ime_read_only
     }
 
     /// Tells `window` the pointer shape, the caret area for an input method and whether one may
@@ -1256,6 +1266,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.cursor = CursorIcon::Default;
         self.ime_area = None;
         self.ime_secure = false;
+        self.ime_read_only = false;
         self.tip.anchor = None;
         self.clip = None;
         self.focus_seen = false;
@@ -1415,10 +1426,10 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Whether what has focus takes typing, own editor or not: what a touch host raises the
-    /// on-screen keyboard for.
+    /// on-screen keyboard for. A read-only field takes none.
     #[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
     pub(crate) fn wants_keyboard(&self) -> bool {
-        matches!(self.focused_sense(), Some(Sense::Text | Sense::Typing))
+        !self.ime_read_only && matches!(self.focused_sense(), Some(Sense::Text | Sense::Typing))
     }
 
     /// How far a scroll area showing `view` should move for the focused field to clear a
@@ -1505,7 +1516,34 @@ impl<Id: WidgetId> UiState<Id> {
         self.last_shields.iter().any(|rect| rect.contains(point))
     }
 
+    /// Keeps the keyboard with a modal that drew its widgets after `first` in the order: what
+    /// was drawn before leaves the Tab order, and the keyboard goes to `fallback` unless a widget
+    /// of the modal or an open popup has it.
+    pub(crate) fn trap(&mut self, first: usize, fallback: Option<Key<Id>>) {
+        self.order.drain(..first);
+        let ours = self.focus.is_some_and(|f| self.order.contains(&f));
+        if let Some(key) = fallback
+            && !ours
+            && !self.popup_open()
+        {
+            self.give_focus(Some(key));
+        }
+    }
+
+    /// Traps the keyboard in what a sheet drew, if one is up: its first widget has it, or none.
+    fn trap_sheet(&mut self) {
+        if !mem::take(&mut self.trap_focus) {
+            return;
+        }
+        let first = self.order.first().copied();
+        self.trap(0, first);
+        if first.is_none() && !self.popup_open() {
+            self.give_focus(None);
+        }
+    }
+
     pub(crate) fn end(&mut self) {
+        self.trap_sheet();
         mem::swap(&mut self.shields, &mut self.last_shields);
         self.shields.clear();
         if !self.focus_seen {

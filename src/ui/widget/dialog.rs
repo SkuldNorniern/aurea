@@ -289,11 +289,8 @@ impl<'t> Dialog<'t> {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
-        ui.state.order.drain(..first);
-        let ours = ui.state.focus.is_some_and(|f| ui.state.order.contains(&f));
-        if !ours && !ui.state.popup_open() && !self.buttons.is_empty() {
-            ui.state.give_focus(Some(Key::new(id_of(last), 0)));
-        }
+        let keyboard = (!self.buttons.is_empty()).then(|| Key::new(id_of(last), 0));
+        ui.state.trap(first, keyboard);
         if answer != DialogAnswer::Open {
             ui.mark_changed();
         }
@@ -352,8 +349,9 @@ impl Foot {
         let gaps = widths.len().saturating_sub(1) as f32 * Self::gap(ui);
         let row = widths.iter().sum::<f32>() + gaps;
         let most = (ui.ctx.width() as f32 - MARGIN * 2.0).max(0.0);
-        let card = (row + inset(ui) * 2.0).max(WIDTH).min(most);
-        let stacked = row > card - inset(ui) * 2.0;
+        let need = row + inset(ui) * 2.0;
+        let card = need.max(WIDTH).min(most);
+        let stacked = need > most;
         Self {
             widths,
             card,
@@ -628,14 +626,7 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
-        ui.state.order.drain(..parts.first);
-        let ours = ui.state.focus.is_some_and(|f| ui.state.order.contains(&f));
-        if let Some(key) = parts.keyboard
-            && !ours
-            && !ui.state.popup_open()
-        {
-            ui.state.give_focus(Some(key));
-        }
+        ui.state.trap(parts.first, parts.keyboard);
         if answer != DialogAnswer::Open {
             ui.mark_changed();
         }
@@ -669,6 +660,27 @@ mod tests {
                 .expect("draw");
             (answer, under)
         })
+    }
+
+    #[test]
+    fn a_row_that_fits_the_canvas_never_stacks() {
+        let labels = ["Discard the changes", "Keep editing", "Save and close"];
+        for step in 0..=24 {
+            let padding = 6.0 + step as f32 * 1.1;
+            let mut wide: Rig = Rig::new(2000, 40);
+            wide.theme.padding = padding;
+            let need = wide.frame(|ui| {
+                let foot = Foot::new(ui, &labels);
+                let gaps = (labels.len() - 1) as f32 * Foot::gap(ui);
+                foot.widths.iter().sum::<f32>() + gaps + inset(ui) * 2.0
+            });
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let canvas = (need + MARGIN * 2.0).ceil() as u32;
+            let mut rig: Rig = Rig::new(canvas, 40);
+            rig.theme.padding = padding;
+            let stacked = rig.frame(|ui| Foot::new(ui, &labels).stacked);
+            assert!(!stacked, "padding {padding}: row {need} in {canvas}");
+        }
     }
 
     #[test]

@@ -378,6 +378,7 @@ impl<'v> EditableText<'v> {
         };
         // a password keeps the input method out, empty or not
         ui.state.ime_secure |= editing && self.password;
+        ui.state.ime_read_only |= editing && self.rules.read_only;
         let preedit = if editing {
             ui.state.edit.preedit().to_string()
         } else {

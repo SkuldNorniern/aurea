@@ -488,6 +488,7 @@ impl Look<TextAreaParts<'_>> {
     pub fn paint_text<Id: WidgetId>(&mut self, ui: &mut Ui<'_, Id>, id: Id) -> AureaResult<()> {
         let parts = &mut self.parts;
         let input = parts.edit.input;
+        ui.state.ime_read_only |= input.focused && parts.edit.rules.read_only;
         let typed = parts.edit.edit(ui, id, parts.text, input)?;
         let edit = &mut parts.edit;
         let mut outcome = TextOutcome {
