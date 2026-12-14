@@ -323,14 +323,6 @@ mod tests {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
             }
-            // under sway a tiled window takes its tile's size; outside sway this finds no swaymsg
-            let _ = Command::new("swaymsg")
-                .arg("[title=\"placed clamped\"] floating enable")
-                .output();
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
             // asked below the minimum: the size given back is the minimum, not the one asked
             window.set_placement(&WindowPlacement {
                 x: 40,
@@ -435,16 +427,35 @@ mod tests {
             )
         }
 
+        /// Whether sway answers. Without it the test skips, unless AUREA_SWAY says it must run.
+        fn sway_up() -> bool {
+            let up = sway_tree().is_some_and(|tree| tree.contains("\"type\":\"root\""));
+            assert!(
+                up || env::var_os("AUREA_SWAY").is_none(),
+                "AUREA_SWAY is set but sway does not answer"
+            );
+            up
+        }
+
         fn sway(command: &str) {
             let _ = Command::new("swaymsg").arg(command).output();
         }
 
-        /// The rect sway gives the window titled `title`.
+        /// The container sway gives the window titled `title`, border included.
         fn sway_rect(title: &str) -> Option<(i32, i32, i32, i32)> {
+            sway_object(title, "rect")
+        }
+
+        /// The client area of the window titled `title`.
+        fn sway_client(title: &str) -> Option<(i32, i32, i32, i32)> {
+            sway_object(title, "window_rect")
+        }
+
+        fn sway_object(title: &str, key: &str) -> Option<(i32, i32, i32, i32)> {
             let tree = sway_tree()?;
             let at = tree.find(&format!("\"name\":\"{title}\""))?;
-            // a node's own rect comes before its name
-            let start = tree[..at].rfind("\"rect\":{")? + "\"rect\":".len();
+            // a node's rects come before its name
+            let start = tree[..at].rfind(&format!("\"{key}\":{{"))? + key.len() + 3;
             let object = &tree[start..];
             let end = object.find('}')?;
             let values: Vec<i32> = object[1..end]
@@ -457,8 +468,9 @@ mod tests {
             }
         }
 
+        /// The client size of the window titled `title`, the space of `Window::size`.
         fn sway_size(title: &str) -> Option<(u32, u32)> {
-            let (_, _, width, height) = sway_rect(title)?;
+            let (_, _, width, height) = sway_client(title)?;
             Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
         }
 
@@ -472,11 +484,24 @@ mod tests {
             events
         }
 
+        /// A shown window; the launcher floats every window.
         fn shown(title: &str, width: i32, height: i32) -> AureaResult<Window> {
             let window = Window::new(title, width, height)?;
             window.show();
             settle(&window);
             Ok(window)
+        }
+
+        /// A shown window put into the tiling layout.
+        fn tiled(title: &str, width: i32, height: i32) -> AureaResult<Window> {
+            let window = shown(title, width, height)?;
+            tile(&window, title);
+            Ok(window)
+        }
+
+        fn tile(window: &Window, title: &str) {
+            sway(&format!("[title=\"{title}\"] floating disable"));
+            settle(window);
         }
 
         /// The last `Resized` as (width, height, canvas width, canvas height).
@@ -496,11 +521,11 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_split_gives_each_window_its_tile() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
-            let a = shown("split-a", 600, 400)?;
-            let b = shown("split-b", 600, 400)?;
+            let a = tiled("split-a", 600, 400)?;
+            let b = tiled("split-b", 600, 400)?;
             let events = settle(&a);
             let (width, height) = a.size();
             assert_eq!(sway_size("split-a"), Some((width, height)));
@@ -516,11 +541,11 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_closed_sibling_hands_its_space_back() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
-            let a = shown("close-a", 600, 400)?;
-            let b = shown("close-b", 600, 400)?;
+            let a = tiled("close-a", 600, 400)?;
+            let b = tiled("close-b", 600, 400)?;
             settle(&a);
             sway("[title=\"close-b\"] kill");
             let events = settle(&a);
@@ -538,11 +563,11 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_size_asked_for_while_tiled_reports_the_tile() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
-            let a = shown("refused-a", 600, 400)?;
-            let _b = shown("refused-b", 600, 400)?;
+            let a = tiled("refused-a", 600, 400)?;
+            let _b = tiled("refused-b", 600, 400)?;
             a.set_size(900, 700);
             settle(&a);
             assert_eq!(sway_size("refused-a"), Some(a.size()));
@@ -553,11 +578,11 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_minimum_wider_than_the_tile_reports_the_tile() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
-            let a = shown("min-a", 600, 400)?;
-            let _b = shown("min-b", 600, 400)?;
+            let a = tiled("min-a", 600, 400)?;
+            let _b = tiled("min-b", 600, 400)?;
             a.set_min_size(800, 300)?;
             settle(&a);
             assert_eq!(sway_size("min-a"), Some(a.size()));
@@ -567,7 +592,7 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_placement_on_a_floating_window_is_the_size_asked() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
             let a = shown("place-a", 600, 400)?;
@@ -592,7 +617,7 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_placement_keeps_the_size_asked_when_maximized() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
             let a = shown("max-a", 600, 400)?;
@@ -624,11 +649,11 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_size_asked_for_while_tiled_is_not_applied_when_floated() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
-            let a = shown("held-a", 600, 400)?;
-            let _b = shown("held-b", 600, 400)?;
+            let a = tiled("held-a", 600, 400)?;
+            let _b = tiled("held-b", 600, 400)?;
             a.set_size(900, 700);
             settle(&a);
             sway("[title=\"held-a\"] floating enable");
@@ -643,14 +668,15 @@ mod tests {
         #[ignore = "needs sway; run through linux-sway.sh"]
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         fn a_canvas_window_shrinks_into_its_tile() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
             let mut window = Window::new("canvas-tile", 800, 600)?;
             window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
-            let _b = shown("canvas-tile-b", 600, 400)?;
+            tile(&window, "canvas-tile");
+            let _b = tiled("canvas-tile-b", 600, 400)?;
             let (a_width, _) = sway_size("canvas-tile").unwrap_or_default();
             let (b_width, _) = sway_size("canvas-tile-b").unwrap_or_default();
             sway("[title=\"canvas-tile-b\"] focus");
@@ -667,7 +693,7 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn a_floating_canvas_window_can_be_smaller_than_its_canvas() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
             let mut window = Window::new("canvas-float", 800, 600)?;
@@ -686,7 +712,7 @@ mod tests {
         #[test]
         #[ignore = "needs sway; run through linux-sway.sh"]
         fn fullscreen_keeps_the_floating_size_for_the_restore() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
             let a = shown("full-a", 600, 400)?;
@@ -717,14 +743,15 @@ mod tests {
         #[ignore = "needs sway; run through linux-sway.sh"]
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         fn the_canvas_follows_the_tile_at_the_output_scale() -> AureaResult<()> {
-            if sway_tree().is_none() {
+            if !sway_up() {
                 return Ok(());
             }
             let mut window = Window::new("canvas-a", 600, 400)?;
             window.set_content(Canvas::new(200, 100, RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
-            let _b = shown("canvas-b", 600, 400)?;
+            tile(&window, "canvas-a");
+            let _b = tiled("canvas-b", 600, 400)?;
             let events = settle(&window);
             let (width, height) = window.size();
             let scale = window.scale_factor();
@@ -742,6 +769,26 @@ mod tests {
                 Some((width, height, canvas.0, canvas.1)),
                 "{events:?}"
             );
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        #[allow(clippy::cast_possible_wrap)]
+        fn a_border_is_outside_the_client_size()-> AureaResult<()> {
+            if !sway_up() {
+                return Ok(());
+            }
+            let a = shown("border-a", 600, 400)?;
+            sway("[title=\"border-a\"] border pixel 4");
+            settle(&a);
+            let (width, height) = a.size();
+            let (_, _, rect_width, rect_height) = sway_rect("border-a").unwrap_or_default();
+            assert_eq!(
+                (rect_width, rect_height),
+                (width as i32 + 8, height as i32 + 8)
+            );
+            assert_eq!(sway_size("border-a"), Some((width, height)));
             Ok(())
         }
     }

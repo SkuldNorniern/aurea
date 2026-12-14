@@ -138,6 +138,12 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo test --workspace --features zengpu -- --ignored --test-threads=1
 
+      - name: Run size tests under sway (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y sway xwayland
+          FEATURES=zengpu bash scripts/linux-sway.sh
+
       - name: Run display tests (Windows)
         if: runner.os == 'Windows'
         run: cargo test --workspace --features zengpu -- --ignored --test-threads=1 --skip a_late_drop_leaves_the_events_of_a_window_given_its_handle
