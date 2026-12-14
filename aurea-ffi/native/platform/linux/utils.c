@@ -19,7 +19,7 @@ static gboolean ng_linux_quit_signal(gpointer data) {
     if (ng_invoke_quit_request(4) != -1) return G_SOURCE_CONTINUE;
     /* the list holds no references and a close may drop any window */
     GList* windows = gtk_window_list_toplevels();
-    g_list_foreach(windows, (GFunc)g_object_ref, NULL);
+    for (GList* at = windows; at; at = at->next) g_object_ref(at->data);
     for (GList* at = windows; at; at = at->next) {
         GtkWindow* window = GTK_WINDOW(at->data);
         if (gtk_window_get_window_type(window) != GTK_WINDOW_TOPLEVEL) continue;
@@ -62,7 +62,7 @@ static void ng_linux_memory_warning(GObject* monitor, int level, gpointer data) 
     last_memory_warning = now;
     /* the list holds no references and a callback may drop any window, so hold them all */
     GList* windows = gtk_window_list_toplevels();
-    g_list_foreach(windows, (GFunc)g_object_ref, NULL);
+    for (GList* at = windows; at; at = at->next) g_object_ref(at->data);
     for (GList* at = windows; at; at = at->next) {
         GtkWidget* window = GTK_WIDGET(at->data);
         NgLinuxWindow* state = ng_linux_window_find(window);
