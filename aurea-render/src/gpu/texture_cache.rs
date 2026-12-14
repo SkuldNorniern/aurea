@@ -88,6 +88,14 @@ impl CacheKey {
     }
 }
 
+/// How an image goes up: an R8 mask, plain RGBA, or RGBA with mips.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Mask,
+    Plain,
+    Mipmapped,
+}
+
 /// Pixels, size and whether the draw is smooth.
 type PlainUpload<'a> = (&'a Arc<[u8]>, (u32, u32), bool);
 
@@ -309,9 +317,9 @@ impl TextureCache {
         Ok(slot)
     }
 
-    /// Upload the uncached plain images in `pending` with one backend call and cache them, so
-    /// the draws that follow hit. Repeats upload once. A key flagged `smooth` anywhere in
-    /// `pending` is left to [`resolve`](Self::resolve).
+    /// Upload the uncached images in `pending` with a backend call per kind and cache them, so
+    /// the draws that follow hit. A key flagged `smooth` anywhere in `pending` gets mips, unless
+    /// it is a mask. Repeats upload once.
     pub fn upload_plain<B: Gpu2dBackend>(
         &mut self,
         pending: &[PlainUpload<'_>],
@@ -327,7 +335,7 @@ impl TextureCache {
         let mut fresh = Vec::new();
         for &(pixels, (width, height), _) in pending {
             let key = CacheKey::from_pixels(pixels, width, height);
-            if !self.map.contains_key(&key) && !smooth.contains(&key) && seen.insert(key) {
+            if !self.map.contains_key(&key) && seen.insert(key) {
                 fresh.push((key, pixels, width, height));
             }
         }
@@ -338,33 +346,66 @@ impl TextureCache {
         let clock = self.clock;
         self.free_retired(backend, frame);
 
-        let total: usize = fresh.iter().map(|&(_, pixels, ..)| pixels.len()).sum();
+        // masks, plain images and mipmapped images go up as three batches
+        let kind = |&(key, pixels, width, height): &(CacheKey, &Arc<[u8]>, u32, u32)| {
+            if is_mask(pixels, width, height) {
+                Kind::Mask
+            } else if smooth.contains(&key) {
+                Kind::Mipmapped
+            } else {
+                Kind::Plain
+            }
+        };
+        let bytes_of = |entry: &(CacheKey, &Arc<[u8]>, u32, u32)| match kind(entry) {
+            Kind::Mipmapped => texture_bytes(entry.2, entry.3, true),
+            _ => entry.1.len(),
+        };
+        let total: usize = fresh.iter().map(bytes_of).sum();
         self.trim(backend, frame, fresh.len(), total);
-        // one-channel masks and RGBA images go up as two batches
-        fresh.sort_by_key(|&(_, pixels, width, height)| !is_mask(pixels, width, height));
-        let masks = fresh
-            .iter()
-            .take_while(|&&(_, pixels, width, height)| is_mask(pixels, width, height))
-            .count();
+        fresh.sort_by_key(kind);
+        let count = |of: Kind| fresh.iter().filter(|entry| kind(entry) == of).count();
+        let (masks, plain) = (count(Kind::Mask), count(Kind::Plain));
         let mut slots = Vec::with_capacity(fresh.len());
         if masks > 0 {
             slots.extend(backend.upload_masks(&uploads(&fresh[..masks]))?);
         }
-        if masks < fresh.len() {
-            slots.extend(backend.upload_images(&uploads(&fresh[masks..]))?);
+        let result = if plain > 0 {
+            backend.upload_images(&uploads(&fresh[masks..masks + plain]))
+        } else {
+            Ok(Vec::new())
+        };
+        match result {
+            Ok(made) => slots.extend(made),
+            Err(e) => {
+                for slot in slots {
+                    backend.evict_image(slot);
+                }
+                return Err(e);
+            }
         }
-        for ((key, pixels, ..), slot) in fresh.into_iter().zip(slots) {
-            let bytes = pixels.len();
+        if masks + plain < fresh.len() {
+            match backend.upload_images_mipmapped(&uploads(&fresh[masks + plain..])) {
+                Ok(made) => slots.extend(made),
+                Err(e) => {
+                    for slot in slots {
+                        backend.evict_image(slot);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        for (entry, slot) in fresh.iter().zip(slots) {
+            let bytes = bytes_of(entry);
             self.bytes += bytes;
             self.map.insert(
-                key,
+                entry.0,
                 Entry {
                     slot,
-                    keepalive: Arc::clone(pixels),
+                    keepalive: Arc::clone(entry.1),
                     last_used: clock,
                     frame,
                     resolved_frame: frame,
-                    mipmapped: false,
+                    mipmapped: kind(entry) == Kind::Mipmapped,
                     bytes,
                 },
             );

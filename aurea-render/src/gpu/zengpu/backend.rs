@@ -163,6 +163,10 @@ impl Gpu2dBackend for ZenGpuBackend {
         )
     }
 
+    fn upload_images_mipmapped(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        self.upload_mipmapped(images)
+    }
+
     fn upload_images(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
         self.upload_plain(images, false)
     }

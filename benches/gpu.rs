@@ -94,14 +94,19 @@ fn main() -> AureaResult<()> {
     // A zoom onto a new pyramid level brings tiles the device has not seen.
     // The frame after reuses them.
     let (mut same_frame, mut settled) = (Vec::new(), Vec::new());
+    let (mut same_recording, mut same_end) = (Vec::new(), Vec::new());
     for seed in 0..6_u32 {
         let fresh: Vec<Image> = (0..72).map(|i| tile(1000 * (seed + 1) + i)).collect();
         let start = Instant::now();
         let mut ctx = gpu.begin_frame()?;
         zoomed(&mut *ctx, &fresh, 1.0, &font)?;
         drop(ctx);
+        let recorded = start.elapsed().as_secs_f64() * 1e3;
         gpu.end_frame()?;
-        same_frame.push(start.elapsed().as_secs_f64() * 1e3);
+        let total = start.elapsed().as_secs_f64() * 1e3;
+        same_recording.push(recorded);
+        same_end.push(total - recorded);
+        same_frame.push(total);
         let start = Instant::now();
         let mut ctx = gpu.begin_frame()?;
         zoomed(&mut *ctx, &fresh, 1.01, &font)?;
@@ -110,6 +115,8 @@ fn main() -> AureaResult<()> {
         settled.push(start.elapsed().as_secs_f64() * 1e3);
     }
     report("72 new tiles", same_frame);
+    report("  of it, recording", same_recording);
+    report("  of it, end_frame", same_end);
     report("  the frame after", settled);
     let mut pan = Vec::new();
     for _ in 0..120 {

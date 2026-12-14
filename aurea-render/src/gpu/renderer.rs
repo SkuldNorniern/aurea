@@ -971,7 +971,7 @@ mod tests {
         assert_eq!(
             (r.backend().batches, r.backend().uploads),
             (1, 4),
-            "three plain images share one batch, a repeat uploads once, the smooth one goes alone"
+            "three plain images share one batch, a repeat uploads once, the smooth one has a batch of its own"
         );
         {
             let mut ctx = r.begin_frame().expect("begin");

@@ -1,17 +1,19 @@
 //! Mip chains for images: built on the GPU when it can, else on the CPU.
 
 use std::iter::once;
+use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use aurea_raster::image::downsample::area_downsample;
 use zengpu::native::NativeDevice;
 use zengpu::{
-    Bindings, DispatchOp, GpuDevice, GpuError, PipelineHandle, Scalar, TextureHandle,
+    Bindings, DispatchOp, GpuDevice, GpuError, PipelineHandle, Scalar, Submission, TextureHandle,
     TextureRegion, TextureWrite,
 };
 
-use super::context::{PendingMip, ZenGpuContext, locked, track_upload};
+use super::context::{PendingMip, SharedWork, ZenGpuContext, locked, track_upload};
 
 /// Who builds an image's mips: the CPU, or the GPU kernel with its pipeline.
 #[derive(Clone, Copy)]
@@ -92,6 +94,126 @@ pub(super) fn upload_levels(
     Ok(())
 }
 
+/// One image of a batch for [`upload_levels_batch`]: its texture, size, pixels and level count.
+pub(super) type MipJob<'a> = (TextureHandle, u32, u32, &'a [u8], u32);
+
+/// Level views one batch plans at most. The device has 256 for all pending mip builds.
+const VIEWS_PER_BATCH: u32 = 128;
+
+/// Writes the base levels and builds every mip chain on the GPU, a write and a batch for each
+/// run of images within [`VIEWS_PER_BATCH`] level views. The device must write texture regions.
+/// On error the caller destroys the textures.
+pub(super) fn upload_levels_batch(
+    context: &ZenGpuContext,
+    pipeline: PipelineHandle,
+    batch: &[MipJob<'_>],
+) -> Result<(), GpuError> {
+    let mut rest = batch;
+    while !rest.is_empty() {
+        let mut views = 0;
+        let take = rest
+            .iter()
+            .take_while(|job| {
+                views += job.4 - 1;
+                views <= VIEWS_PER_BATCH
+            })
+            .count()
+            .max(1);
+        let (run, tail) = rest.split_at(take);
+        if upload_run(context, pipeline, run).is_err() {
+            // the views of earlier runs may fill the table: let them finish and retry
+            drain_uploads(context)?;
+            upload_run(context, pipeline, run)?;
+        }
+        rest = tail;
+    }
+    Ok(())
+}
+
+/// Waits for every pending upload, then releases what they held.
+fn drain_uploads(context: &ZenGpuContext) -> Result<(), GpuError> {
+    for job in locked(&context.mip_jobs).values() {
+        job.work.wait(Duration::MAX)?;
+    }
+    context.collect_uploads().map(drop)
+}
+
+/// One write of the base levels and one build batch for `run`. Nothing is tracked on error.
+fn upload_run(
+    context: &ZenGpuContext,
+    pipeline: PipelineHandle,
+    run: &[MipJob<'_>],
+) -> Result<(), GpuError> {
+    context.collect_uploads()?;
+    let device = context.device();
+    let writes: Vec<TextureWrite<'_>> = run
+        .iter()
+        .map(|&(texture, width, height, rgba, _)| TextureWrite {
+            texture,
+            region: TextureRegion::rect(0, 0, width, height),
+            data: rgba,
+            bytes_per_row: width * 4,
+        })
+        .collect();
+    let upload = Arc::new(device.write_textures(&writes)?);
+    // The lock keeps the level views alive while the batch is planned.
+    let mut jobs = locked(&context.mip_jobs);
+    let built = build_mip_batch(device, pipeline, run);
+    let work = match built {
+        Ok(work) => Arc::new(work),
+        Err(e) => {
+            // the write must be done before the caller destroys the textures
+            let _ = upload.wait(Duration::MAX);
+            return Err(e);
+        }
+    };
+    for &(texture, ..) in run {
+        let job = PendingMip {
+            dependencies: vec![Box::new(SharedWork(Arc::clone(&upload)))],
+            ..PendingMip::new(Box::new(SharedWork(Arc::clone(&work))))
+        };
+        track_upload(&mut jobs, texture, job);
+    }
+    Ok(())
+}
+
+fn build_mip_batch(
+    device: &NativeDevice,
+    pipeline: PipelineHandle,
+    batch: &[MipJob<'_>],
+) -> Result<Submission, GpuError> {
+    let mut levels_to_build = Vec::new();
+    for &(texture, width, height, _, levels) in batch {
+        let (mut w, mut h) = (width, height);
+        for mip in 1..levels {
+            let (dw, dh) = ((w >> 1).max(1), (h >> 1).max(1));
+            let images = [
+                device.storage_level(texture, mip - 1)?,
+                device.storage_level(texture, mip)?,
+            ];
+            let scalars = [
+                Scalar::F32(w as f32 / dw as f32),
+                Scalar::F32(h as f32 / dh as f32),
+            ];
+            levels_to_build.push((images, scalars, [dw.div_ceil(8), dh.div_ceil(8), 1]));
+            (w, h) = (dw, dh);
+        }
+    }
+    let ops: Vec<_> = levels_to_build
+        .iter()
+        .map(|(images, scalars, grid)| DispatchOp {
+            pipeline,
+            bindings: Bindings {
+                images,
+                scalars,
+                ..Default::default()
+            },
+            grid: *grid,
+        })
+        .collect();
+    device.submit_batch(0, &ops)
+}
+
 /// Upload level 0 without a host wait, then build all dependent levels in one batch.
 /// The batch's barriers make each level visible to the next. The caller retains
 /// its submission and level views until completion, including after image drop.
@@ -161,7 +283,6 @@ mod tests {
     use aurea_raster::image::downsample::area_downsample;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
-    use std::time::Duration;
     use zengpu::Format;
 
     #[test]
@@ -397,6 +518,53 @@ mod tests {
             before,
             "no image fell back to CPU mips"
         );
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation)]
+    fn a_batch_of_mipmapped_images_matches_the_single_uploads() {
+        use super::super::ZenGpuRenderer;
+        use crate::gpu::Gpu2dBackend;
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), 8, 8, 1.0).unwrap();
+        // the 1x1 has no mips and takes the single path inside the batch
+        let sizes = [(64u32, 64u32), (37, 23), (1, 8), (1, 1), (100, 3)];
+        let images: Vec<(u32, u32, Vec<u8>)> = sizes
+            .iter()
+            .enumerate()
+            .map(|(n, &(w, h))| {
+                let data = (0..w * h * 4)
+                    .map(|i| (i.wrapping_mul(31).wrapping_add(n as u32 * 77) >> 1) as u8)
+                    .collect();
+                (w, h, data)
+            })
+            .collect();
+        let refs: Vec<(u32, u32, &[u8])> = images
+            .iter()
+            .map(|(w, h, data)| (*w, *h, data.as_slice()))
+            .collect();
+        let backend = gpu.backend_mut();
+        let batch = backend.upload_images_mipmapped(&refs).expect("batch");
+        assert_eq!(batch.len(), refs.len());
+        for (&(w, h, data), &slot) in refs.iter().zip(&batch) {
+            let single = backend.upload_image_mipmapped(w, h, data).expect("single");
+            if mip_levels(w, h) == 1 {
+                continue;
+            }
+            let (a, b) = (backend.slot_textures[&slot], backend.slot_textures[&single]);
+            for level in 0..mip_levels(w, h) {
+                let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
+                let device = context.device();
+                assert_eq!(
+                    read_mip(device, a, level, lw, lh),
+                    read_mip(device, b, level, lw, lh),
+                    "{w}x{h} mip {level}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -6,14 +6,15 @@ use std::sync::Arc;
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::Submission;
 use zengpu::{
-    Format, GpuDevice, GpuError, TexDim, TextureDesc, TextureHandle, TextureRegion, TextureUsage,
-    TextureWrite,
+    Format, GpuDevice, GpuError, PipelineHandle, TexDim, TextureDesc, TextureHandle, TextureRegion,
+    TextureUsage, TextureWrite,
 };
 
 use super::ZenGpuBackend;
 use super::context::{PendingMip, SharedWork, ZenGpuContext, locked, track_upload};
-use super::mip::{Mips, upload_levels};
+use super::mip::{MipJob, Mips, mip_levels, upload_levels, upload_levels_batch};
 use crate::gpu::PixelFormat;
+use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::batch::valid_rgba_image;
 use crate::types::{GpuTexture, Image};
 
@@ -259,6 +260,122 @@ impl ZenGpuBackend {
             self.slot_textures.insert(slot, texture);
         }
         Ok(slots)
+    }
+
+    /// Uploads `images` with mip chains. Those the GPU can mip go up as one write and one batch,
+    /// the rest one by one. On error, nothing uploaded is left behind.
+    pub(super) fn upload_mipmapped(
+        &mut self,
+        images: &[(u32, u32, &[u8])],
+    ) -> AureaResult<Vec<u32>> {
+        let device = self.context.device();
+        let regions = device.capabilities().transfers.texture_region_write;
+        let mut slots: Vec<Option<u32>> = vec![None; images.len()];
+        let mut batch = Vec::new();
+        let mut pipeline = None;
+        for (i, &(width, height, rgba)) in images.iter().enumerate() {
+            let levels = mip_levels(width, height);
+            let mips = self.context.mip_path(Format::Rgba8Unorm, levels);
+            if let (true, true, Mips::Gpu(p)) =
+                (regions, valid_rgba_image(width, height, rgba), mips)
+            {
+                pipeline = Some(p);
+                batch.push((i, width, height, rgba, levels));
+                continue;
+            }
+            match self.upload(width, height, rgba, levels, PixelFormat::Rgba8) {
+                Ok(slot) => slots[i] = Some(slot),
+                Err(e) => {
+                    self.evict_all(slots);
+                    return Err(e);
+                }
+            }
+        }
+        if let Some(pipeline) = pipeline {
+            match self.upload_gpu_mipped(pipeline, &batch) {
+                Ok(made) => {
+                    for (&(i, ..), slot) in batch.iter().zip(made) {
+                        slots[i] = Some(slot);
+                    }
+                }
+                Err(e) => {
+                    self.evict_all(slots);
+                    return Err(e);
+                }
+            }
+        }
+        slots
+            .into_iter()
+            .collect::<Option<Vec<u32>>>()
+            .ok_or(AureaError::RenderingFailed)
+    }
+
+    fn evict_all(&mut self, slots: Vec<Option<u32>>) {
+        for slot in slots.into_iter().flatten() {
+            self.evict_image(slot);
+        }
+    }
+
+    /// The textures of `batch`, `(index, width, height, rgba, levels)`, mipped on the GPU together.
+    fn upload_gpu_mipped(
+        &mut self,
+        pipeline: PipelineHandle,
+        batch: &[(usize, u32, u32, &[u8], u32)],
+    ) -> AureaResult<Vec<u32>> {
+        let device = self.context.device();
+        let mut textures: Vec<TextureHandle> = Vec::with_capacity(batch.len());
+        let usage = TextureUsage::SAMPLED
+            | TextureUsage::TRANSFER_DST
+            | TextureUsage::TRANSFER_SRC
+            | TextureUsage::STORAGE;
+        for &(_, width, height, _, levels) in batch {
+            let made = device.create_texture(TextureDesc {
+                width,
+                height,
+                depth: 1,
+                format: Format::Rgba8Unorm,
+                usage,
+                samples: 1,
+                dimension: TexDim::D2,
+                mip_levels: levels,
+                array_layers: 1,
+            });
+            match made {
+                Ok(texture) => textures.push(texture),
+                Err(e) => {
+                    self.destroy_textures(textures);
+                    return Err(gpu_err(e));
+                }
+            }
+        }
+        let jobs: Vec<MipJob<'_>> = batch
+            .iter()
+            .zip(&textures)
+            .map(|(&(_, w, h, rgba, levels), &texture)| (texture, w, h, rgba, levels))
+            .collect();
+        if let Err(e) = upload_levels_batch(&self.context, pipeline, &jobs) {
+            self.destroy_textures(textures);
+            return Err(gpu_err(e));
+        }
+        let sampler = self.sampler;
+        let bound: Option<Vec<u32>> = textures
+            .iter()
+            .map(|&texture| device.bind_texture(texture, sampler))
+            .collect();
+        let Some(slots) = bound else {
+            self.destroy_textures(textures);
+            return Err(AureaError::RenderingFailed);
+        };
+        for (&slot, &texture) in slots.iter().zip(&textures) {
+            self.slot_textures.insert(slot, texture);
+        }
+        Ok(slots)
+    }
+
+    fn destroy_textures(&self, textures: Vec<TextureHandle>) {
+        for texture in textures {
+            self.context.destroy_image(texture);
+        }
     }
 
     pub(super) fn upload(

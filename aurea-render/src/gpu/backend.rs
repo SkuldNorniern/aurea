@@ -66,6 +66,25 @@ pub trait Gpu2dBackend {
         self.upload_image(width, height, rgba)
     }
 
+    /// Several images as [`upload_image_mipmapped`](Self::upload_image_mipmapped) would, one
+    /// `(width, height, rgba)` each, with their slots in order. A backend that can mip them
+    /// together overrides this. On error, nothing uploaded is left behind.
+    fn upload_images_mipmapped(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        let mut slots = Vec::with_capacity(images.len());
+        for &(width, height, rgba) in images {
+            match self.upload_image_mipmapped(width, height, rgba) {
+                Ok(slot) => slots.push(slot),
+                Err(e) => {
+                    for slot in slots {
+                        self.evict_image(slot);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        Ok(slots)
+    }
+
     /// An empty `size` by `size` page that small masks are written into, R8 when `mono` and RGBA8
     /// otherwise, and its shader slot. `None`, the default, keeps each mask in a texture of its
     /// own. The page is freed with [`evict_image`](Self::evict_image).
