@@ -460,6 +460,33 @@ mod allocations {
         );
     }
 
+    #[test]
+    fn a_steady_frame_of_a_field_with_suggestions_allocates_only_their_list() {
+        let items = ["alpha", "beta"];
+        let focused = |items: &[&str]| {
+            let mut text = String::from("a");
+            let mut rig: Rig = Rig::new(400, 300);
+            rig.state.focus(1, 0);
+            let mut made = 0;
+            for _ in 0..40 {
+                made = rig
+                    .counted(|ui| {
+                        TextField::new(&mut text)
+                            .suggestions(items)
+                            .show(ui, 1, AT)
+                            .unwrap();
+                    })
+                    .1;
+            }
+            made
+        };
+        assert_eq!(
+            focused(&items),
+            focused(&items[..0]) + 1,
+            "the borrowed list of the items"
+        );
+    }
+
     #[cfg(feature = "ui-color")]
     #[test]
     fn a_steady_frame_of_the_colour_widgets_allocates_nothing() {

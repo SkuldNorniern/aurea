@@ -11,6 +11,7 @@ use crate::ui::frame::{Align, Ui, baseline_in, fill};
 use crate::ui::state::{Interaction, Key, Typed, WidgetId, caret_on};
 use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};
 use crate::ui::theme::Palette;
+use crate::ui::widget::beside::Nav;
 use crate::ui::widget::popup::MenuItem;
 use crate::window::clipboard;
 use crate::window::{KeyCode, Modifiers};
@@ -115,6 +116,7 @@ pub struct EditableText<'v> {
     select_all_on_focus: bool,
     context_menu: bool,
     font: Option<&'v Font>,
+    nav: Option<&'v mut Nav>,
 }
 
 impl<'v> EditableText<'v> {
@@ -130,6 +132,7 @@ impl<'v> EditableText<'v> {
             select_all_on_focus: false,
             context_menu: false,
             font: None,
+            nav: None,
         }
     }
 
@@ -178,6 +181,12 @@ impl<'v> EditableText<'v> {
     /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
     pub fn context_menu(mut self, menu: bool) -> Self {
         self.context_menu = menu;
+        self
+    }
+
+    /// Lets a suggestion list take Up, Down, Enter and Escape before the text does.
+    pub(crate) fn nav(mut self, nav: Option<&'v mut Nav>) -> Self {
+        self.nav = nav;
         self
     }
 
@@ -295,6 +304,12 @@ impl<'v> EditableText<'v> {
         };
         for (typed, target) in state.typed.iter().zip(&state.typed_targets) {
             if *target != Some(key) {
+                continue;
+            }
+            if let Some(nav) = &mut self.nav
+                && let Typed::Key(code, mods) = typed
+                && nav.key(*code, *mods)
+            {
                 continue;
             }
             if self.pass_vertical_keys

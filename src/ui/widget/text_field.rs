@@ -11,6 +11,8 @@ use crate::ui::paint::{Component, Mark, MarkShape, Surface};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::text_edit::Rules;
 use crate::ui::theme::Theme;
+use crate::ui::widget::beside::MAX_ROWS;
+use crate::ui::widget::popup::PopupStyle;
 
 /// How a text field looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +80,8 @@ struct Editing<'v> {
     context_menu: bool,
     font: Option<&'v Font>,
     input: Interaction,
+    suggestions: Vec<&'v str>,
+    suggestion_style: Option<PopupStyle>,
 }
 
 /// A field to type one line into.
@@ -108,6 +112,8 @@ pub struct TextField<'v> {
     keeps_tab: bool,
     context_menu: bool,
     font: Option<&'v Font>,
+    suggestions: Vec<&'v str>,
+    suggestion_style: Option<PopupStyle>,
 }
 
 impl<'v> TextField<'v> {
@@ -128,12 +134,35 @@ impl<'v> TextField<'v> {
             keeps_tab: false,
             context_menu: false,
             font: None,
+            suggestions: Vec::new(),
+            suggestion_style: None,
         }
     }
 
     /// Draws and measures the text, placeholder, caret and selection in `font`, not the theme's.
     pub fn font(mut self, font: &'v Font) -> Self {
         self.font = Some(font);
+        self
+    }
+
+    /// Lists `items` under the field while it has the keyboard, flipped over it when there is no
+    /// room below. The field keeps the keyboard and the text: Up and Down move a highlight, Enter
+    /// picks it and Escape closes the list, then Escape works as usual. A click picks too. A pick
+    /// is [`Response::suggestion_picked`], the index in `items`, and the app decides what it does,
+    /// such as replacing the text. Typing opens a closed list again. No items, no list. Allocates a
+    /// `Vec` each frame it has items.
+    pub fn suggestions<S: AsRef<str>>(mut self, items: &'v [S]) -> Self {
+        self.suggestions = items
+            .iter()
+            .take(MAX_ROWS)
+            .map(|item| item.as_ref())
+            .collect();
+        self
+    }
+
+    /// The highlight colour of the suggestion list; the theme's selection by default.
+    pub fn suggestion_style(mut self, style: PopupStyle) -> Self {
+        self.suggestion_style = Some(style);
         self
     }
 
@@ -309,6 +338,8 @@ impl<'v> TextField<'v> {
                     context_menu: self.context_menu,
                     font: self.font,
                     input,
+                    suggestions: self.suggestions,
+                    suggestion_style: self.suggestion_style,
                 },
             },
         }
@@ -329,6 +360,16 @@ impl Look<TextFieldParts<'_>> {
     pub fn paint_text<Id: WidgetId>(&mut self, ui: &mut Ui<'_, Id>, id: Id) -> AureaResult<()> {
         let parts = &mut self.parts;
         let edit = &mut parts.edit;
+        let live = !edit.suggestions.is_empty()
+            && edit.input.focused
+            && edit.input.enabled
+            && !edit.rules.read_only;
+        let mut nav = if live {
+            Some(ui.state.beside.nav(id, edit.suggestions.len()))
+        } else {
+            ui.state.beside.release(id);
+            None
+        };
         let mut field = EditableText::new(&mut *edit.text);
         if let Some(font) = edit.font {
             field = field.font(font);
@@ -341,13 +382,32 @@ impl Look<TextFieldParts<'_>> {
             .pass_vertical_keys(edit.pass_vertical_keys)
             .select_all_on_focus(edit.select_all_on_focus)
             .context_menu(edit.context_menu)
+            .nav(nav.as_mut())
             .show(ui, (id, 0), parts.text, edit.input)?;
+        let mut picked = None;
+        let mut listed = false;
+        if let Some(nav) = &mut nav {
+            if outcome.changed {
+                nav.closed = false;
+                nav.highlight = None;
+            }
+            picked = nav.picked.take();
+            listed = !nav.closed;
+            ui.state.beside.keep(*nav);
+            if listed {
+                ui.state
+                    .beside
+                    .show_list(id, self.rect, &edit.suggestions, edit.suggestion_style);
+            }
+        }
         {
             ui.accessible_description(
                 id,
                 0,
                 if parts.password {
                     Role::PasswordInput
+                } else if !edit.suggestions.is_empty() {
+                    Role::ComboBox
                 } else {
                     Role::TextInput
                 },
@@ -361,6 +421,9 @@ impl Look<TextFieldParts<'_>> {
                 if parts.password {
                     node.clear_value();
                 }
+                if live {
+                    node.set_expanded(listed);
+                }
             });
         }
         let response = &mut self.response;
@@ -370,6 +433,7 @@ impl Look<TextFieldParts<'_>> {
         response.editing_started = outcome.editing_started;
         response.focus_lost = outcome.focus_lost;
         response.committed = outcome.committed;
+        response.suggestion_picked = picked;
         response.focused = edit.input.focused && !outcome.cancelled;
         Ok(())
     }
@@ -420,6 +484,7 @@ mod tests {
     use super::*;
     use crate::ui::rig::Rig;
     use crate::ui::state::Key;
+    use crate::ui::widget::popup::Metrics;
     use crate::window::{KeyCode, WindowEvent};
 
     fn field(
@@ -767,5 +832,172 @@ mod tests {
         rig.type_text("x");
         show(&mut rig, &mut a, &mut b);
         assert_eq!((a.as_str(), b.as_str()), ("라", "x"));
+    }
+
+    const MATCHES: [&str; 3] = ["alpha", "beta", "gamma"];
+    const BOX: Rect = Rect::new(20.0, 20.0, 200.0, 30.0);
+
+    fn suggesting(rig: &mut Rig, text: &mut String, items: &[&str]) -> Response {
+        rig.frame(|ui| {
+            TextField::new(text)
+                .suggestions(items)
+                .show(ui, 1, BOX)
+                .expect("field")
+        })
+    }
+
+    fn suggesting_rig(text: &mut String, items: &[&str]) -> Rig {
+        let mut rig = Rig::new(320, 240).still();
+        rig.state.focus(1, 0);
+        suggesting(&mut rig, text, items);
+        suggesting(&mut rig, text, items);
+        rig
+    }
+
+    #[test]
+    fn typing_keeps_the_keyboard_while_the_list_is_open() {
+        let mut text = String::new();
+        let mut rig = suggesting_rig(&mut text, &MATCHES);
+        assert!(rig.state.beside.listed(), "the focused field lists");
+        rig.type_text("a");
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert_eq!(text, "a");
+        assert!(shown.focused && shown.changed);
+        assert!(rig.state.beside.listed());
+    }
+
+    #[test]
+    fn down_and_enter_pick_a_suggestion_and_leave_the_text() {
+        let mut text = String::from("x");
+        let mut rig = suggesting_rig(&mut text, &MATCHES);
+        rig.key(KeyCode::Down);
+        rig.key(KeyCode::Down);
+        suggesting(&mut rig, &mut text, &MATCHES);
+        rig.key(KeyCode::Enter);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert_eq!(shown.suggestion_picked, Some(1));
+        assert!(!shown.submitted && shown.focused);
+        assert_eq!(text, "x", "the app decides what a pick does");
+        assert!(!rig.state.beside.listed(), "a pick closes the list");
+        assert_eq!(
+            suggesting(&mut rig, &mut text, &MATCHES).suggestion_picked,
+            None,
+            "once"
+        );
+    }
+
+    #[test]
+    fn up_starts_from_the_last_and_enter_without_a_highlight_submits() {
+        let mut text = String::new();
+        let mut rig = suggesting_rig(&mut text, &MATCHES);
+        rig.key(KeyCode::Enter);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert!(shown.submitted && shown.suggestion_picked.is_none());
+        rig.key(KeyCode::Up);
+        rig.key(KeyCode::Enter);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert_eq!(shown.suggestion_picked, Some(2));
+    }
+
+    #[test]
+    fn escape_closes_the_list_then_works_as_usual() {
+        let mut text = String::from("x");
+        let mut rig = suggesting_rig(&mut text, &MATCHES);
+        rig.key(KeyCode::Escape);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert!(!shown.cancelled && shown.focused);
+        assert!(!rig.state.beside.listed());
+        rig.key(KeyCode::Escape);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert!(shown.cancelled && !shown.focused, "the second one cancels");
+    }
+
+    #[test]
+    fn typing_opens_a_closed_list_again() {
+        let mut text = String::new();
+        let mut rig = suggesting_rig(&mut text, &MATCHES);
+        rig.key(KeyCode::Escape);
+        suggesting(&mut rig, &mut text, &MATCHES);
+        assert!(!rig.state.beside.listed());
+        rig.type_text("b");
+        suggesting(&mut rig, &mut text, &MATCHES);
+        assert!(rig.state.beside.listed());
+    }
+
+    #[test]
+    fn a_click_picks_and_the_field_keeps_the_keyboard() {
+        let mut text = String::new();
+        let mut rig = suggesting_rig(&mut text, &MATCHES);
+        let m = Metrics::of(rig.theme.control_height);
+        let y = BOX.bottom() + 4.0 + m.pad + m.row * 1.5;
+        rig.click(BOX.x + 20.0, y);
+        suggesting(&mut rig, &mut text, &MATCHES);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert_eq!(shown.suggestion_picked, Some(1));
+        assert!(shown.focused);
+    }
+
+    #[test]
+    fn no_items_show_no_list() {
+        let mut text = String::new();
+        let mut rig = suggesting_rig(&mut text, &[]);
+        assert!(!rig.state.beside.listed());
+        rig.key(KeyCode::Down);
+        let shown = suggesting(&mut rig, &mut text, &[]);
+        assert!(shown.focused && shown.suggestion_picked.is_none());
+    }
+
+    #[test]
+    fn the_list_flips_over_a_field_at_the_bottom() {
+        let mut text = String::new();
+        let mut rig = Rig::new(320, 200).still();
+        let low = Rect::new(20.0, 150.0, 200.0, 30.0);
+        rig.state.focus(1, 0);
+        for _ in 0..2 {
+            rig.frame(|ui| {
+                TextField::new(&mut text)
+                    .suggestions(&MATCHES)
+                    .show(ui, 1, low)
+                    .expect("field");
+            });
+        }
+        let m = Metrics::of(rig.theme.control_height);
+        let y = low.y - 4.0 - m.pad - m.row * 0.5;
+        rig.click(low.x + 20.0, y);
+        let mut shown = Response::default();
+        for _ in 0..2 {
+            shown = rig.frame(|ui| {
+                TextField::new(&mut text)
+                    .suggestions(&MATCHES)
+                    .show(ui, 1, low)
+                    .expect("field")
+            });
+        }
+        assert_eq!(shown.suggestion_picked, Some(2));
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn the_field_is_a_combo_box_over_a_list_of_rows() {
+        let mut text = String::new();
+        let mut rig = Rig::new(320, 240).still();
+        rig.state.set_accessibility_snapshots(true);
+        rig.state.focus(1, 0);
+        for _ in 0..2 {
+            suggesting(&mut rig, &mut text, &MATCHES);
+        }
+        rig.key(KeyCode::Down);
+        suggesting(&mut rig, &mut text, &MATCHES);
+        suggesting(&mut rig, &mut text, &MATCHES);
+        let tree = rig.state.accessibility_snapshot();
+        assert!(tree.nodes().any(|n| n.role() == Role::ComboBox));
+        assert!(
+            tree.find(Role::MenuItem, "alpha")
+                .is_some_and(|n| n.selected())
+        );
+        assert!(
+            tree.find(Role::MenuItem, "beta")
+                .is_some_and(|n| !n.selected())
+        );
     }
 }

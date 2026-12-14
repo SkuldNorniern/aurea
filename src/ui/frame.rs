@@ -84,6 +84,8 @@ pub struct Response {
     pub activated: bool,
     /// A list row was pressed: its index, even when it was already the pick.
     pub row_clicked: Option<usize>,
+    /// A text field's suggestion was picked, by Enter or a click: its index.
+    pub suggestion_picked: Option<usize>,
 }
 
 impl Response {
@@ -105,6 +107,7 @@ impl Response {
             focus_lost: false,
             committed: false,
             row_clicked: None,
+            suggestion_picked: None,
         }
     }
 }
@@ -227,6 +230,9 @@ const BUSY_WAKE: Duration = Duration::from_millis(100);
 
 impl<Id: WidgetId> Drop for Ui<'_, Id> {
     fn drop(&mut self) {
+        if let Err(e) = super::widget::beside::draw(self) {
+            log::warn!("beside: {e}");
+        }
         if let Err(e) = super::widget::popup::draw(self) {
             log::warn!("popup: {e}");
         }

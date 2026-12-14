@@ -23,6 +23,7 @@ use super::scroll_input::{AxisLock, ScrollInput, StepCarry};
 use super::text_edit::TextEdit;
 use super::theme::Theme;
 use super::tokens::Tokens;
+use super::widget::beside::Beside;
 use super::widget::popup::Popup;
 use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
@@ -403,6 +404,7 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) press: Option<Press<Id>>,
     pub(crate) secondary: Option<(Key<Id>, Point)>,
     pub(crate) popup: Popup<Id>,
+    pub(crate) beside: Beside<Id>,
     pub(crate) edit_labels: EditMenuLabels,
     pub(crate) clip: Option<Rect>,
     pub(crate) edit: TextEdit,
@@ -525,6 +527,7 @@ impl<Id: WidgetId> UiState<Id> {
             press: None,
             secondary: None,
             popup: Popup::default(),
+            beside: Beside::default(),
             edit_labels: EditMenuLabels::default(),
             clip: None,
             edit: TextEdit::new(),
@@ -836,6 +839,7 @@ impl<Id: WidgetId> UiState<Id> {
                 if self.popup.is_open() && !self.popup.is_held_card() {
                     self.focus = self.popup.close();
                 }
+                self.beside.close();
                 // compositions stay: the next frame types them in, as when focus moves between
                 // fields; the input method's own last commit is dropped with the input
                 self.clear_input();
@@ -1254,6 +1258,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.changed = false;
         self.accessibility_begin();
         self.popup.begin_frame();
+        self.beside.begin_frame();
         self.resolve_keys();
         if let Some(at) = self.pointer {
             self.hot = self.hit_at(at).map(|hit| hit.key);
@@ -1275,9 +1280,18 @@ impl<Id: WidgetId> UiState<Id> {
         self.pulling = false;
     }
 
+    /// A press at `at` closes what is open beside its owner, unless it lands on it.
+    fn beside_press(&mut self, at: Point) {
+        let hit = self.hit_at(at).map(|hit| hit.key.id);
+        if self.beside.press(at, hit) {
+            self.changed = true;
+        }
+    }
+
     fn resolve_pointer(&mut self, event: Pointer) {
         match event {
             Pointer::Secondary(at) => {
+                self.beside_press(at);
                 if self.popup.is_held_card() {
                     if self.popup.is_backdrop(self.hit_at(at).map(|hit| hit.key)) {
                         self.popup.close_asked = true;
@@ -1292,6 +1306,7 @@ impl<Id: WidgetId> UiState<Id> {
                     .map(|hit| (hit.key, at));
             }
             Pointer::Press(at, clicks, modifiers) => {
+                self.beside_press(at);
                 let hit = self.hit_at(at).copied().filter(|hit| hit.enabled);
                 let previous = self.last_click.take();
                 self.double_pending = hit.and_then(|hit| {

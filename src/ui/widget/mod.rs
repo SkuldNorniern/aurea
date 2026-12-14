@@ -1,6 +1,7 @@
 //! The top layer: widgets, each a few components and one call to [`Ui::interact`].
 
 pub mod adorn;
+pub(crate) mod beside;
 pub mod button;
 pub mod chip;
 #[cfg(feature = "ui-color")]

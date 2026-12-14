@@ -25,7 +25,7 @@ const BACKDROP_PART: u16 = 0xEFFF;
 /// Covers an open card, so a press in it does not close it.
 const CARD_PART: u16 = 0xEFFE;
 /// Fade of an open popup, by its owner.
-const FADE: Channel = Channel::Custom(0xF0F0);
+pub(super) const FADE: Channel = Channel::Custom(0xF0F0);
 
 /// Selection colors shared by a popup and its nested menus.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -415,7 +415,7 @@ pub(crate) struct Popup<Id> {
 /// How menus and dropdown lists behave, for the whole UI; set with [`Ui::set_menu_options`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MenuOptions {
-    tallest: f32,
+    pub(super) tallest: f32,
     drag_slop: f32,
     fling_decay: f32,
 }
@@ -817,14 +817,14 @@ impl<Id: WidgetId> Popup<Id> {
     }
 }
 
-struct Metrics {
-    row: f32,
+pub(super) struct Metrics {
+    pub(super) row: f32,
     gap: f32,
-    pad: f32,
+    pub(super) pad: f32,
 }
 
 impl Metrics {
-    fn of(height: f32) -> Self {
+    pub(super) fn of(height: f32) -> Self {
         Self {
             row: (height * 0.92).round(),
             gap: 9.0,
@@ -980,6 +980,12 @@ fn place<Id: WidgetId>(ui: &mut Ui<'_, Id>, canvas: Rect, m: &Metrics) -> Rect {
             height,
         );
     }
+    place_beside(anchor, width, height, canvas)
+}
+
+/// A `width` by `height` box under `anchor`, or over it when the canvas has no room below.
+pub(super) fn place_beside(anchor: Rect, width: f32, height: f32, canvas: Rect) -> Rect {
+    let margin = 4.0f32.min(canvas.width / 2.0).min(canvas.height / 2.0);
     let x = anchor
         .x
         .clamp(margin, (canvas.right() - width - margin).max(margin));
