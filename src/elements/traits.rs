@@ -107,6 +107,11 @@ pub trait Container: Element {
     }
 
     /// Adds `element` with the given layout weight.
+    ///
+    /// Every child gets its natural size along the stack; the room left over is shared among
+    /// the weighted children in proportion to their weights. A weight of 0 never grows. A
+    /// canvas keeps no natural size after its first layout, so one that should fill the space
+    /// needs a positive weight.
     fn add_weighted<E: Element + 'static>(&mut self, element: E, weight: f32) -> AureaResult<()>;
 
     /// Adds each element with no layout weight.

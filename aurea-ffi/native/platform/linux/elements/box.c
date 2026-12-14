@@ -3,6 +3,7 @@
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
 #include <gtk/gtk.h>
+#include <math.h>
 
 static void on_destroyed(GtkWidget* widget, gpointer id) {
     (void)widget;
@@ -83,9 +84,94 @@ int ng_linux_box_set_padding(NGHandle box, int padding) {
     return NG_SUCCESS;
 }
 
+/* A GtkBox that sizes like the other backends: every child gets its natural size along the
+ * stack, and the room left over is shared by weight. GtkBox itself can only expand or not. */
+typedef struct { GtkBox parent; } AureaStack;
+typedef struct { GtkBoxClass parent; } AureaStackClass;
+G_DEFINE_TYPE(AureaStack, aurea_stack, GTK_TYPE_BOX)
+
+#define WEIGHT_KEY "aurea-stack-weight"
+
+static float weight_of(GtkWidget* child) {
+    int stored = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(child), WEIGHT_KEY));
+    return stored > 0 ? (float)(stored - 1) / 1000.0f : 0.0f;
+}
+
+typedef struct { int min, nat; } Extent;
+
+static void stack_size_allocate(GtkWidget* widget, GtkAllocation* allocation) {
+    gtk_widget_set_allocation(widget, allocation);
+    gboolean vertical = gtk_orientable_get_orientation(GTK_ORIENTABLE(widget)) == GTK_ORIENTATION_VERTICAL;
+    GList* all = gtk_container_get_children(GTK_CONTAINER(widget));
+    GList* shown = NULL;
+    for (GList* l = all; l; l = l->next) {
+        if (gtk_widget_get_visible(l->data)) shown = g_list_append(shown, l->data);
+    }
+    g_list_free(all);
+    guint n = g_list_length(shown);
+    if (n) {
+        int border = (int)gtk_container_get_border_width(GTK_CONTAINER(widget));
+        int spacing = gtk_box_get_spacing(GTK_BOX(widget));
+        int cross = (vertical ? allocation->width : allocation->height) - 2 * border;
+        if (cross < 1) cross = 1;
+        int room = (vertical ? allocation->height : allocation->width) - 2 * border - spacing * (int)(n - 1);
+        Extent* ext = g_new0(Extent, n);
+        float weights = 0.0f;
+        int natural = 0, slack = 0, i = 0;
+        for (GList* l = shown; l; l = l->next, i++) {
+            GtkWidget* c = l->data;
+            if (vertical) gtk_widget_get_preferred_height_for_width(c, cross, &ext[i].min, &ext[i].nat);
+            else gtk_widget_get_preferred_width(c, &ext[i].min, &ext[i].nat);
+            natural += ext[i].nat;
+            slack += ext[i].nat - ext[i].min;
+            weights += weight_of(c);
+        }
+        int left = room - natural;
+        /* short of room, children give up their natural size down to their minimum */
+        float shrink = left < 0 && slack > 0 ? fminf(1.0f, (float)-left / (float)slack) : 0.0f;
+        gboolean rtl = !vertical && gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL;
+        int at = border;
+        GdkRectangle clip = *allocation;
+        i = 0;
+        for (GList* l = shown; l; l = l->next, i++) {
+            GtkWidget* c = l->data;
+            float w = weight_of(c);
+            int size = ext[i].nat;
+            if (left > 0 && weights > 0.0f && w > 0.0f) size += (int)((float)left * w / weights);
+            else if (shrink > 0.0f) size -= (int)((float)(ext[i].nat - ext[i].min) * shrink);
+            if (size < 1) size = 1;
+            GtkAllocation child = {0};
+            if (vertical) {
+                child = (GtkAllocation){allocation->x + border, allocation->y + at, cross, size};
+            } else {
+                int x = rtl ? allocation->width - at - size : at;
+                child = (GtkAllocation){allocation->x + x, allocation->y + border, size, cross};
+            }
+            gtk_widget_size_allocate(c, &child);
+            GdkRectangle c_clip;
+            gtk_widget_get_clip(c, &c_clip);
+            gdk_rectangle_union(&clip, &c_clip, &clip);
+            at += size + spacing;
+        }
+        gtk_widget_set_clip(widget, &clip);
+        g_free(ext);
+    } else {
+        gtk_widget_set_clip(widget, allocation);
+    }
+    g_list_free(shown);
+}
+
+static void aurea_stack_class_init(AureaStackClass* klass) {
+    GTK_WIDGET_CLASS(klass)->size_allocate = stack_size_allocate;
+}
+
+static void aurea_stack_init(AureaStack* stack) {
+    (void)stack;
+}
+
 NGHandle ng_linux_create_box(int is_vertical) {
     GtkOrientation orientation = is_vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL;
-    GtkWidget* box = gtk_box_new(orientation, 8);
+    GtkWidget* box = g_object_new(aurea_stack_get_type(), "orientation", orientation, "spacing", 8, NULL);
     gtk_widget_show(box);
     return (NGHandle)box;
 }
@@ -101,7 +187,9 @@ int ng_linux_box_add(NGHandle box, NGHandle element, float weight) {
     GtkWidget* child = (GtkWidget*)element;
     g_object_ref(child);
     ng_linux_unparent(child);
-    gtk_box_pack_start(GTK_BOX(box), child, weight > 0.0f, TRUE, 0);
+    if (weight > 1e6f) weight = 1e6f;
+    g_object_set_data(G_OBJECT(child), WEIGHT_KEY, GINT_TO_POINTER(weight > 0.0f ? (int)(weight * 1000.0f) + 1 : 0));
+    gtk_box_pack_start(GTK_BOX(box), child, FALSE, TRUE, 0);
     g_object_unref(child);
     gtk_widget_show(child);
     return NG_SUCCESS;
