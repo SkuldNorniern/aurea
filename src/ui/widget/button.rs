@@ -110,6 +110,9 @@ pub struct Button<'t> {
     icon_size: Option<f32>,
     repeat: bool,
     on_press: bool,
+    name: Option<&'t str>,
+    tip: Option<&'t str>,
+    toggled: Option<bool>,
     part: u16,
 }
 
@@ -128,19 +131,26 @@ impl<'t> Button<'t> {
             icon_size: None,
             repeat: false,
             on_press: false,
+            name: None,
+            tip: None,
+            toggled: None,
             part: 0,
         }
     }
 
-    /// A button showing only an icon; give it a tooltip.
+    /// A button showing only an icon; give it a [`tooltip`](Self::tooltip) or an
+    /// [`accessible_name`](Self::accessible_name), or screen readers find it unnamed.
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Button, Ui};
     /// # use aurea::render::Icon;
     /// # fn f(ui: &mut Ui<'_, u8>, brush: bool) -> aurea::AureaResult<()> {
     /// let at = aurea::Rect::new(0.0, 0.0, 32.0, 32.0);
-    /// let r = Button::icon_only(Icon::Brush).quiet().selected(brush).show(ui, 1, at)?;
-    /// ui.tooltip(&r, "Brush (B)");
+    /// Button::icon_only(Icon::Brush)
+    ///     .quiet()
+    ///     .toggle(brush)
+    ///     .tooltip("Brush (B)")
+    ///     .show(ui, 1, at)?;
     /// # Ok(())
     /// # }
     /// ```
@@ -157,6 +167,28 @@ impl<'t> Button<'t> {
     /// Drawn held down, for the current tool in a tool strip.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// A toggle button, on or off: drawn held down when on, and exposed to assistive technology
+    /// as pressed or not. Flip your own state when it reports a click, by mouse, key or action.
+    pub fn toggle(mut self, on: bool) -> Self {
+        self.selected = on;
+        self.toggled = Some(on);
+        self
+    }
+
+    /// The name assistive technology reads, for a button whose face is no text. Defaults to the
+    /// label, or for an icon-only button to its [`tooltip`](Self::tooltip).
+    pub fn accessible_name(mut self, name: &'t str) -> Self {
+        self.name = Some(name);
+        self
+    }
+
+    /// Shows `text` under the button while the pointer rests on it. Also its accessible name when
+    /// it has neither a label nor an [`accessible_name`](Self::accessible_name).
+    pub fn tooltip(mut self, text: &'t str) -> Self {
+        self.tip = Some(text);
         self
     }
 
@@ -315,7 +347,18 @@ impl<'t> Button<'t> {
             };
             response.clicked = keyed || (fired && self.enabled);
         }
-        ui.accessible_description(id, self.part, Role::Button, self.label, None);
+        let name = match (self.name, self.label, self.tip) {
+            (Some(name), ..) => name,
+            (None, "", Some(tip)) => tip,
+            _ => self.label,
+        };
+        ui.accessible_description(id, self.part, Role::Button, name, None);
+        if let Some(on) = self.toggled {
+            ui.with_accessible(id, self.part, |node| node.set_toggled(on.into()));
+        }
+        if let Some(tip) = self.tip {
+            ui.tooltip(&response, tip);
+        }
         let mut state = ui.eased(id, self.part, input);
         let mut style = self
             .style
@@ -515,6 +558,51 @@ mod tests {
         show(&mut rig);
         rig.key(KeyCode::Enter);
         assert!(show(&mut rig), "Enter");
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn a_toggle_button_flips_and_reads_the_same_by_mouse_key_and_action() {
+        use crate::ui::accessibility::Toggled;
+        use crate::ui::state::Key;
+        let mut rig = Rig::new(120, 40);
+        rig.state.set_accessibility_snapshots(true);
+        let at = Rect::new(0.0, 0.0, 120.0, 40.0);
+        let mut bold = false;
+        let show = |rig: &mut Rig, bold: &mut bool| {
+            rig.frame(|ui| {
+                if Button::new("Bold")
+                    .toggle(*bold)
+                    .show(ui, 1, at)
+                    .expect("draw")
+                    .clicked
+                {
+                    *bold = !*bold;
+                }
+            });
+            // the next frame shows the state the click set
+            rig.frame(|ui| {
+                Button::new("Bold")
+                    .toggle(*bold)
+                    .show(ui, 1, at)
+                    .expect("draw");
+            });
+            let tree = rig.state.accessibility_snapshot();
+            tree.find(Role::Button, "Bold").and_then(|n| n.toggled())
+        };
+        let read = |on: bool| Some(Toggled::from(on));
+        assert_eq!(show(&mut rig, &mut bold), read(false));
+        rig.at(20, 20);
+        show(&mut rig, &mut bold);
+        rig.click(20, 20);
+        assert_eq!(show(&mut rig, &mut bold), read(true), "mouse");
+        assert!(bold);
+        rig.key(KeyCode::Enter);
+        assert_eq!(show(&mut rig, &mut bold), read(false), "key");
+        assert!(!bold);
+        rig.state.clicked.push(Key::new(1, 0));
+        assert_eq!(show(&mut rig, &mut bold), read(true), "action");
+        assert!(bold);
     }
 
     #[test]
