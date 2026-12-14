@@ -18,7 +18,11 @@ while path=$(plutil -extract "packages.$i.manifest_path" raw -o - "$meta" 2>/dev
     [ "$path" = "$manifest_abs" ] && break
     i=$((i + 1))
 done
-get() { plutil -extract "packages.$i.$1" raw -o - "$meta" 2>/dev/null || true; }
+# plutil prints its error text on stdout too, so a value counts only when it succeeded
+get() {
+    value=$(plutil -extract "packages.$i.$1" raw -o - "$meta" 2>/dev/null) || return 0
+    printf '%s\n' "$value"
+}
 
 package=$(get name)
 [ -n "$package" ] || { echo "error: no package for $manifest"; exit 1; }
