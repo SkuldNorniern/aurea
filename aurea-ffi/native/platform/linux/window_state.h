@@ -45,6 +45,8 @@ typedef struct {
     int pending_width, pending_height;
     int pending_from_width, pending_from_height;
     gint64 pending_deadline;
+    /* until when a window back at the size before the ask is asked again */
+    gint64 reassert_deadline;
     GtkWidget* main_vbox;
     /* Where the pointer last was, for relative motion while grabbed. */
     int grab_mode;
