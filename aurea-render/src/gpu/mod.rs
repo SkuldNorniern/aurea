@@ -5,6 +5,9 @@ mod atlas;
 mod backend;
 pub(crate) mod batch;
 mod frame_plan;
+#[cfg(test)]
+#[cfg(feature = "zengpu")]
+mod parity;
 mod renderer;
 mod resolve;
 mod texture_cache;
