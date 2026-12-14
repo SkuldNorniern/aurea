@@ -116,6 +116,7 @@ NSMenu* ng_macos_standard_menu_bar(void) {
         [window addItem:[NSMenuItem separatorItem]];
         add_standard(window, @"Bring All to Front", @selector(arrangeInFront:), @"", 0);
         [NSApp setWindowsMenu:window];
+        ng_macos_style_menu(bar);
 
         return bar;
     }
@@ -323,6 +324,7 @@ NGMenuHandle ng_macos_create_submenu(NGMenuHandle parentMenu, const char* title)
             [parent addItem:menuItem];
         }
     
+        ng_macos_style_menu(submenu);
         return (__bridge void*)submenu;
     }
 }

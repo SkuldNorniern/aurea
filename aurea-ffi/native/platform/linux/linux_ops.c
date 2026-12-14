@@ -24,6 +24,7 @@ static const ng_platform_ops_t linux_ops = {
     .double_click = ng_linux_double_click,
     .prefers_dark = ng_linux_prefers_dark,
     .beep = ng_linux_beep,
+    .set_native_font = ng_linux_set_native_font,
     .cleanup = ng_linux_cleanup,
     .run = ng_linux_run,
     .poll_events = ng_linux_poll_events,

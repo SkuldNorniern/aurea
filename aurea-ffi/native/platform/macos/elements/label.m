@@ -64,6 +64,7 @@ NGHandle ng_macos_create_label(const char* text) {
     [label setEditable:NO];
     [label setSelectable:NO];
     [label sizeToFit];
+    ng_macos_style_view(label);
     
     return (__bridge_retained void*)label;
 }
@@ -88,6 +89,7 @@ int ng_macos_label_set_style(NGHandle label, int style) {
                                                   : [NSFont systemFontOfSize:size];
     NSTextField* lbl = (__bridge NSTextField*)label;
     [lbl setFont:font];
+    ng_macos_style_view(lbl);
     if ([lbl isKindOfClass:[NGLabel class]]) [(NGLabel*)lbl textChanged];
     else [lbl invalidateIntrinsicContentSize];
     return NG_SUCCESS;

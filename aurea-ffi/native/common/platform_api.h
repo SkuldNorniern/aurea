@@ -26,6 +26,11 @@ int ng_platform_prefers_dark(void);
 int ng_platform_wheel_lines(void);
 /* The system's alert sound. */
 void ng_platform_beep(void);
+/* The font of native menus and widgets, for ones made later and, where the system allows, ones
+   made before. `family` NULL goes back to the system font and "" keeps the system family; `size` is
+   in logical px, 0 for the system's; `weight` is CSS 1..1000. NG_ERROR_UNSUPPORTED where there is
+   none. */
+int ng_platform_set_native_font(const char* family, float size, int weight, int italic);
 int ng_platform_locales(char* buf, int cap);
 void ng_platform_cleanup(void);
 int ng_platform_run(void);

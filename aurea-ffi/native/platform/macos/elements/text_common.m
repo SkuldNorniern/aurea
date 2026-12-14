@@ -85,6 +85,7 @@ NGHandle ng_macos_create_text_field(void) {
         [field setFont:[NSFont systemFontOfSize:13.0]];
         [field setTranslatesAutoresizingMaskIntoConstraints:NO];
         [[field.heightAnchor constraintGreaterThanOrEqualToConstant:24.0] setActive:YES];
+        ng_macos_style_view(field);
         return (__bridge_retained void*)field;
     }
 }
@@ -94,6 +95,7 @@ NGHandle ng_macos_create_search_field(void) {
         NSSearchField* field = [[NSSearchField alloc] init];
         [field setFont:[NSFont systemFontOfSize:13.0]];
         [field setTranslatesAutoresizingMaskIntoConstraints:NO];
+        ng_macos_style_view(field);
         return (__bridge_retained void*)field;
     }
 }
@@ -136,6 +138,7 @@ NGHandle ng_macos_create_text_area(int editable, double min_height) {
         NGTextDelegate* delegate = [[NGTextDelegate alloc] init];
         [textView setDelegate:delegate];
         objc_setAssociatedObject(textView, "delegate", delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ng_macos_style_view(textView);
 
         [scrollView setDocumentView:textView];
         [[scrollView.heightAnchor constraintGreaterThanOrEqualToConstant:min_height] setActive:YES];
@@ -312,6 +315,7 @@ int ng_macos_text_set_feature(NGHandle text, int feature, int on) {
             }
             if (view) [view setFont:font];
             else [field setFont:font];
+            ng_macos_style_view(view ? (NSView*)view : (NSView*)field);
             return NG_SUCCESS;
         }
         case NG_TEXT_FEATURE_UNDO:

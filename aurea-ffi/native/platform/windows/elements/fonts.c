@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "../utils.h"
+#include "common/errors.h"
 #include "common/platform_api.h"
 #include <richedit.h>
 #include <stdlib.h>
@@ -37,7 +38,17 @@ typedef struct {
     int kind;
     UINT dpi;
     HFONT font;
+    BOOL stale; /* made before the app's font changed: found by its kind, never handed out */
 } MadeFont;
+
+/* The app's font from ng_platform_set_native_font; size 0 keeps the system's size. */
+static struct {
+    BOOL active;
+    WCHAR face[LF_FACESIZE]; /* empty keeps the system's face */
+    float size;
+    int weight;
+    BOOL italic;
+} g_native = {0};
 
 static MadeFont* g_fonts = NULL;
 static int g_font_count = 0;
@@ -68,7 +79,19 @@ static HFONT ng_windows_make_font(int kind, UINT dpi) {
         metrics.lfMessageFont.lfHeight = MulDiv(metrics.lfMessageFont.lfHeight, (int)dpi, system);
     }
     LOGFONTW lf = metrics.lfMessageFont;
-    if (kind == FONT_STRONG || kind == FONT_HEADING) lf.lfWeight = FW_SEMIBOLD;
+    if (g_native.active) {
+        if (g_native.face[0]) {
+            wcscpy_s(lf.lfFaceName, LF_FACESIZE, g_native.face);
+            lf.lfCharSet = DEFAULT_CHARSET;
+            lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
+        }
+        if (g_native.size > 0.0f) lf.lfHeight = -(LONG)(g_native.size * (float)dpi / 96.0f + 0.5f);
+        lf.lfWeight = g_native.weight;
+        lf.lfItalic = g_native.italic ? TRUE : FALSE;
+    }
+    if ((kind == FONT_STRONG || kind == FONT_HEADING) && lf.lfWeight < FW_SEMIBOLD) {
+        lf.lfWeight = FW_SEMIBOLD;
+    }
     if (kind == FONT_SMALL) lf.lfHeight = MulDiv(lf.lfHeight, 9, 10);
     if (kind == FONT_HEADING) lf.lfHeight = MulDiv(lf.lfHeight, 7, 5);
     HFONT font = CreateFontIndirectW(&lf);
@@ -77,7 +100,9 @@ static HFONT ng_windows_make_font(int kind, UINT dpi) {
 
 static HFONT ng_windows_font(int kind, UINT dpi) {
     for (int i = 0; i < g_font_count; i++) {
-        if (g_fonts[i].kind == kind && g_fonts[i].dpi == dpi) return g_fonts[i].font;
+        if (!g_fonts[i].stale && g_fonts[i].kind == kind && g_fonts[i].dpi == dpi) {
+            return g_fonts[i].font;
+        }
     }
     HFONT font = ng_windows_make_font(kind, dpi);
     if (g_font_count == g_font_cap) {
@@ -90,6 +115,7 @@ static HFONT ng_windows_font(int kind, UINT dpi) {
     g_fonts[g_font_count].kind = kind;
     g_fonts[g_font_count].dpi = dpi;
     g_fonts[g_font_count].font = font;
+    g_fonts[g_font_count].stale = FALSE;
     g_font_count++;
     return font;
 }
@@ -221,4 +247,42 @@ void ng_windows_refresh_dpi(HWND root) {
     if (!root) return;
     EnumChildWindows(root, ng_windows_refont_child, (LPARAM)ng_windows_dpi(root));
     EnumChildWindows(root, ng_windows_relayout_child, 0);
+}
+
+static BOOL CALLBACK ng_windows_refresh_top(HWND top, LPARAM unused) {
+    (void)unused;
+    ng_windows_refresh_dpi(top);
+    return TRUE;
+}
+
+/* The font of every control, now and later: the old fonts are swapped out of each window of this
+   thread, then freed. The menu bar and popup menus are drawn by Windows, in its own font. */
+int ng_windows_set_native_font(const char* family, float size, int weight, int italic) {
+    WCHAR face[LF_FACESIZE] = {0};
+    if (family && family[0] &&
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, family, -1, face, LF_FACESIZE) == 0) {
+        return NG_ERROR_INVALID_PARAMETER;
+    }
+    g_native.active = family != NULL;
+    wcscpy_s(g_native.face, LF_FACESIZE, face);
+    g_native.size = size;
+    g_native.weight = weight < 1 ? FW_NORMAL : weight > 1000 ? 1000 : weight;
+    g_native.italic = italic != 0;
+    for (int i = 0; i < g_font_count; i++) {
+        if (g_fonts[i].kind != FONT_MONO) g_fonts[i].stale = TRUE;
+    }
+    EnumThreadWindows(GetCurrentThreadId(), ng_windows_refresh_top, 0);
+    HWND parked = ng_windows_detached_parent();
+    EnumChildWindows(parked, ng_windows_refont_child, (LPARAM)ng_windows_dpi(parked));
+    int kept = 0;
+    for (int i = 0; i < g_font_count; i++) {
+        if (!g_fonts[i].stale) {
+            g_fonts[kept++] = g_fonts[i];
+        } else if (g_fonts[i].font != (HFONT)GetStockObject(DEFAULT_GUI_FONT) &&
+                   g_fonts[i].font != (HFONT)GetStockObject(ANSI_FIXED_FONT)) {
+            DeleteObject(g_fonts[i].font);
+        }
+    }
+    g_font_count = kept;
+    return NG_SUCCESS;
 }

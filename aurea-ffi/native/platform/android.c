@@ -61,6 +61,14 @@ void ng_platform_beep(void) {
     activity_call("beepFromNative");
 }
 
+int ng_platform_set_native_font(const char* family, float size, int weight, int italic) {
+    (void)family;
+    (void)size;
+    (void)weight;
+    (void)italic;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 int ng_platform_prefers_dark(void) {
     return activity_flag("darkFromNative");
 }

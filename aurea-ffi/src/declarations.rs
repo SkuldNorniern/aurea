@@ -320,6 +320,13 @@ unsafe extern "C" {
     pub fn ng_platform_wheel_lines() -> c_int;
     /// System alert sound.
     pub fn ng_platform_beep();
+    /// Sets the font of native menus and widgets; a null `family` restores the system's.
+    pub fn ng_platform_set_native_font(
+        family: *const c_char,
+        size: f32,
+        weight: c_int,
+        italic: c_int,
+    ) -> c_int;
     /// Writes the system locales into `buf`.
     pub fn ng_platform_locales(buf: *mut c_char, cap: c_int) -> c_int;
     /// Sets a window's keyboard shortcuts.

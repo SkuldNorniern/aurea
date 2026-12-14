@@ -84,12 +84,66 @@ static void ng_linux_watch_memory(void) {
     }
 }
 
+/* The app's font as a style sheet on the screen, so widgets and menus made before it change too.
+   NULL while the system's font is wanted. Kept until GTK is up, then put on by init. */
+static gchar* g_native_css = NULL;
+static GtkCssProvider* g_native_provider = NULL;
+
+/* A CSS number for a weight: GTK3 takes the hundreds. */
+static int ng_linux_css_weight(int weight) {
+    int hundreds = (weight + 50) / 100;
+    return (hundreds < 1 ? 1 : hundreds > 9 ? 9 : hundreds) * 100;
+}
+
+static gchar* ng_linux_native_font_css(const char* family, float size, int weight, int italic) {
+    GString* css = g_string_new("window, window *, menubar, menubar *, menu, menu *, tooltip *\n{\n");
+    if (family[0]) {
+        g_string_append(css, "  font-family: \"");
+        for (const char* at = family; *at; at++) {
+            if ((unsigned char)*at < 0x20) continue;
+            if (*at == '"' || *at == '\\') g_string_append_c(css, '\\');
+            g_string_append_c(css, *at);
+        }
+        g_string_append(css, "\";\n");
+    }
+    if (size > 0.0f) g_string_append_printf(css, "  font-size: %dpx;\n", (int)(size + 0.5f));
+    g_string_append_printf(css, "  font-weight: %d;\n  font-style: %s;\n}\n",
+                           ng_linux_css_weight(weight), italic ? "italic" : "normal");
+    return g_string_free(css, FALSE);
+}
+
+void ng_linux_apply_native_font(void) {
+    GdkScreen* screen = gdk_screen_get_default();
+    if (!screen) return;
+    if (g_native_provider) {
+        gtk_style_context_remove_provider_for_screen(screen, GTK_STYLE_PROVIDER(g_native_provider));
+        g_clear_object(&g_native_provider);
+    }
+    if (!g_native_css) return;
+    GtkCssProvider* provider = gtk_css_provider_new();
+    if (!gtk_css_provider_load_from_data(provider, g_native_css, -1, NULL)) {
+        g_object_unref(provider);
+        return;
+    }
+    gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider),
+                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_native_provider = provider;
+}
+
+int ng_linux_set_native_font(const char* family, float size, int weight, int italic) {
+    g_free(g_native_css);
+    g_native_css = family ? ng_linux_native_font_css(family, size, weight, italic) : NULL;
+    ng_linux_apply_native_font();
+    return NG_SUCCESS;
+}
+
 int ng_linux_init(void) {
     if (!gtk_initialized) {
         int argc = 0;
         char **argv = NULL;
         gtk_init(&argc, &argv);
         gtk_initialized = TRUE;
+        ng_linux_apply_native_font();
         ng_linux_watch_theme();
         ng_linux_watch_signals();
         ng_linux_watch_memory();

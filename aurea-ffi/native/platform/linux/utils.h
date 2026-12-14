@@ -18,6 +18,8 @@ int ng_linux_reduced_motion(void);
 void ng_linux_double_click(unsigned int* ms, float* distance);
 int ng_linux_prefers_dark(void);
 void ng_linux_beep(void);
+int ng_linux_set_native_font(const char* family, float size, int weight, int italic);
+void ng_linux_apply_native_font(void);
 
 #ifdef __cplusplus
 }

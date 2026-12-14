@@ -39,6 +39,7 @@ NGHandle ng_macos_create_button(const char* title, unsigned int id) {
         
         NSSize minSize = NSMakeSize(60, 24);
         [button setFrameSize:minSize];
+        ng_macos_style_view(button);
         
         return (__bridge_retained void*)button;
     }

@@ -133,6 +133,7 @@ pub mod locale;
 /// Logging setup.
 pub mod logger;
 pub mod menu;
+mod native_font;
 pub mod platform;
 pub mod prelude;
 /// Callback registries that native code calls back into.
@@ -162,6 +163,7 @@ pub use crate::elements::{
 pub use crate::elements::{Container, Divider, DividerOrientation, Element, Orientation, Stack};
 use crate::ffi::{ng_platform_beep, ng_platform_wheel_lines};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
+pub use crate::native_font::set_native_font;
 #[cfg(feature = "tray")]
 pub use crate::tray::TrayIcon;
 pub use crate::window::clipboard;

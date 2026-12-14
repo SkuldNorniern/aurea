@@ -29,6 +29,7 @@ static const ng_platform_ops_t windows_ops = {
     .double_click = ng_windows_double_click,
     .prefers_dark = ng_windows_prefers_dark,
     .beep = ng_windows_beep,
+    .set_native_font = ng_windows_set_native_font,
     .wheel_lines = ng_windows_wheel_lines,
     .locales = ng_windows_locales,
     .cleanup = ng_windows_cleanup,

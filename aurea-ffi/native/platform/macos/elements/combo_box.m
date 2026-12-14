@@ -6,6 +6,7 @@
 NGHandle ng_macos_create_combo_box(void) {
     NSPopUpButton* comboBox = [[NSPopUpButton alloc] init];
     [comboBox setTranslatesAutoresizingMaskIntoConstraints:NO];
+    ng_macos_style_view(comboBox);
     
     return (__bridge_retained void*)comboBox;
 }

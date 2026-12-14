@@ -324,6 +324,14 @@ int ng_platform_window_set_min_size(NGHandle window, int width, int height) {
 
 void ng_platform_beep(void) {}
 
+int ng_platform_set_native_font(const char* family, float size, int weight, int italic) {
+    (void)family;
+    (void)size;
+    (void)weight;
+    (void)italic;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 NGHandle ng_platform_create_sheet(NGHandle parent, const char* title, int width, int height) {
     (void)parent;
     (void)title;

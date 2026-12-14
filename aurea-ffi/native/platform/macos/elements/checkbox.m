@@ -18,6 +18,7 @@ NGHandle ng_macos_create_checkbox(const char* label) {
     [checkbox setState:NSControlStateValueOff];
     [checkbox setTranslatesAutoresizingMaskIntoConstraints:NO];
     ng_macos_keep_size(checkbox);
+    ng_macos_style_view(checkbox);
 
     return (__bridge_retained void*)checkbox;
 }
@@ -46,6 +47,7 @@ NGHandle ng_macos_create_radio(const char* label, NGHandle previous) {
     [radio setAction:@selector(changed:)];
     [radio setTranslatesAutoresizingMaskIntoConstraints:NO];
     ng_macos_keep_size(radio);
+    ng_macos_style_view(radio);
     return (__bridge_retained void*)radio;
 }
 

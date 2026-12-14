@@ -77,6 +77,10 @@ void ng_platform_beep(void) {
     DISPATCH_VOID(beep);
 }
 
+int ng_platform_set_native_font(const char* family, float size, int weight, int italic) {
+    DISPATCH_INT(set_native_font, family, size, weight, italic);
+}
+
 int ng_platform_prefers_dark(void) {
     ENTER();
     return (g_ops && g_ops->prefers_dark) ? g_ops->prefers_dark() : -1;
