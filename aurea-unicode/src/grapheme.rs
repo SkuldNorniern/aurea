@@ -9,7 +9,7 @@ use crate::tables::grapheme::{
     LVT, PICTOGRAPHIC, PREPEND, REGIONAL_INDICATOR, SPACING_MARK, T, V, ZWJ, props,
 };
 
-fn table(c: char) -> u8 {
+pub(crate) fn table(c: char) -> u8 {
     let code = u32::from(c);
     if code < 0x80 {
         ASCII[code as usize]
