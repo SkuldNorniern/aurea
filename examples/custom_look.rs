@@ -17,8 +17,8 @@ use aurea::render::{
     request_canvas_redraw_at,
 };
 use aurea::ui::{
-    Align, Button, ButtonParts, Chip, ChipParts, Component, Eased, Look, Panel, Shadow, Slider,
-    SliderParts, Theme, Toggle, ToggleParts, Ui, UiState,
+    Align, Button, ButtonParts, Chip, ChipParts, Component, Eased, FocusRing, Look, Panel, Shadow,
+    Slider, SliderParts, Theme, Toggle, ToggleParts, Ui, UiState,
 };
 use aurea::{AureaResult, Rect, Window, WindowEvent, reduced_motion};
 
@@ -48,6 +48,7 @@ struct Model {
     m_volume: f32,
     m_tags: [bool; 3],
     plays: u32,
+    shares: u32,
 }
 
 impl Default for Model {
@@ -60,6 +61,7 @@ impl Default for Model {
             m_volume: 0.4,
             m_tags: [false, true, false],
             plays: 0,
+            shares: 0,
         }
     }
 }
@@ -153,15 +155,22 @@ fn label(
     ui.text(text, rect, &fonts.text, color, align)
 }
 
+/// The theme's focus ring around `rect`, as far as the keyboard has focus there.
+fn focus_ring(ui: &mut Ui<'_, Id>, rect: Rect, radius: f32, state: Eased) -> AureaResult<()> {
+    FocusRing::new(ui.theme, radius, state.focus).paint(ui, rect)
+}
+
 fn glass_button(ui: &mut Ui<'_, Id>, look: &Look<ButtonParts<'_>>) -> AureaResult<()> {
     let s = look.state;
     let rect = look.rect.inset(s.press * 1.5);
+    focus_ring(ui, look.rect, rect.height / 2.0, s)?;
     glass(ui, rect, rect.height / 2.0, 0.12 * s.hover + 0.08 * s.press)?;
     label(ui, look.parts.label, rect, white(0.95), Align::Center)
 }
 
 fn glass_toggle(ui: &mut Ui<'_, Id>, look: &Look<ToggleParts<'_>>) -> AureaResult<()> {
     let r = look.rect;
+    focus_ring(ui, r, r.height / 2.0, look.state)?;
     glass(ui, r, r.height / 2.0, 0.05 * look.state.hover)?;
     let p = look.parts.progress;
     if p > 0.0 {
@@ -192,12 +201,14 @@ fn glass_volume(ui: &mut Ui<'_, Id>, look: &Look<SliderParts<'_>>) -> AureaResul
     let k = look.parts.knob;
     let d = 22.0 + 4.0 * look.state.press;
     let knob = Rect::new(k.center().x - d / 2.0, k.center().y - d / 2.0, d, d);
+    focus_ring(ui, knob, d / 2.0, look.state)?;
     ui.shadow(knob, d / 2.0, 8.0, Color::rgba(0, 0, 0, 100))?;
     ui.round(knob, d / 2.0, white(0.98))
 }
 
 fn glass_tag(ui: &mut Ui<'_, Id>, look: &Look<ChipParts<'_>>) -> AureaResult<()> {
     let on = look.parts.progress;
+    focus_ring(ui, look.rect, look.rect.height / 2.0, look.state)?;
     glass(
         ui,
         look.rect,
@@ -226,7 +237,7 @@ fn glass_panel(ui: &mut Ui<'_, Id>, m: &mut Model) -> AureaResult<()> {
         white(0.95),
         Align::Start,
     )?;
-    let plays = format!("Played {} times", m.plays);
+    let plays = format!("Played {} times, shared {}", m.plays, m.shares);
     label(
         ui,
         &plays,
@@ -242,6 +253,9 @@ fn glass_panel(ui: &mut Ui<'_, Id>, m: &mut Model) -> AureaResult<()> {
     }
     let share = Button::new("Share").look(ui, Id::GlassShare, Rect::new(220.0, 126.0, 140.0, 44.0));
     glass_button(ui, &share)?;
+    if share.response.clicked {
+        m.shares += 1;
+    }
 
     label(
         ui,
@@ -324,6 +338,7 @@ fn filled_button(
 ) -> AureaResult<()> {
     let r = look.rect;
     let radius = r.height / 2.0;
+    focus_ring(ui, r, radius, look.state)?;
     ui.round(r, radius, fill)?;
     state_layer(ui, r, radius, ink, look.state, look.held_at)?;
     label(ui, look.parts.label, r, ink, Align::Center)
@@ -332,6 +347,7 @@ fn filled_button(
 fn material_toggle(ui: &mut Ui<'_, Id>, look: &Look<ToggleParts<'_>>) -> AureaResult<()> {
     let r = look.rect;
     let p = look.parts.progress;
+    focus_ring(ui, r, r.height / 2.0, look.state)?;
     ui.round(r, r.height / 2.0, m3::SURFACE_HIGHEST.mix(m3::PRIMARY, p))?;
     if p < 1.0 {
         let rim = Paint::new()
@@ -354,6 +370,12 @@ fn material_volume(ui: &mut Ui<'_, Id>, look: &Look<SliderParts<'_>>) -> AureaRe
     let active = Rect::new(track.x, track.y, track.width * look.parts.position, 4.0);
     ui.round(active, 2.0, m3::PRIMARY)?;
     let c = look.parts.knob.center();
+    focus_ring(
+        ui,
+        Rect::new(c.x - 10.0, c.y - 10.0, 20.0, 20.0),
+        10.0,
+        look.state,
+    )?;
     let halo = 40.0 * look.state.hover.max(look.state.press);
     if halo > 0.0 {
         ui.round(
@@ -372,6 +394,7 @@ fn material_volume(ui: &mut Ui<'_, Id>, look: &Look<SliderParts<'_>>) -> AureaRe
 fn material_tag(ui: &mut Ui<'_, Id>, look: &Look<ChipParts<'_>>) -> AureaResult<()> {
     let r = look.rect;
     let on = look.parts.progress;
+    focus_ring(ui, r, 8.0, look.state)?;
     ui.round(r, 8.0, m3::SECONDARY_CONTAINER.fade(on))?;
     if on < 1.0 {
         let rim = Paint::new()
@@ -404,9 +427,10 @@ fn material_panel(ui: &mut Ui<'_, Id>, m: &mut Model) -> AureaResult<()> {
         m3::ON_SURFACE,
         Align::Start,
     )?;
+    let status = format!("Played {}, shared {}", m.plays, m.shares);
     label(
         ui,
-        "Material 3, drawn by the app",
+        &status,
         Rect::new(x, 88.0, 300.0, 22.0),
         m3::OUTLINE,
         Align::Start,
@@ -424,6 +448,9 @@ fn material_panel(ui: &mut Ui<'_, Id>, m: &mut Model) -> AureaResult<()> {
         m3::SECONDARY_CONTAINER,
         m3::ON_SECONDARY_CONTAINER,
     )?;
+    if share.response.clicked {
+        m.shares += 1;
+    }
 
     label(
         ui,
