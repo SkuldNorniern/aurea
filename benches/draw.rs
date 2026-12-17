@@ -180,6 +180,15 @@ fn main() -> AureaResult<()> {
             c.draw_text_with_font(LINE, at, &font, &text)
         })
     })?;
+    run("text turned 15deg", &|c| {
+        c.translate(WIDTH as f32 / 2.0, HEIGHT as f32 / 2.0)?;
+        c.rotate(15f32.to_radians())?;
+        c.translate(-(WIDTH as f32) / 2.0, -(HEIGHT as f32) / 2.0)?;
+        (0..55).try_for_each(|row| {
+            let at = Point::new(10.0, 20.0 + row as f32 * 21.0);
+            c.draw_text_with_font(LINE, at, &font, &text)
+        })
+    })?;
     run("glass text", &|c| {
         (0..55).try_for_each(|row| {
             let at = Point::new(10.0, 20.0 + row as f32 * 21.0);

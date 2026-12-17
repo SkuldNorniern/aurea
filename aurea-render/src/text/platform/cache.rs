@@ -18,6 +18,8 @@ pub(super) enum Mode {
     Run(Option<bool>),
     /// A run with letter spacing (bits of the nonzero spacing) after each cluster.
     Tracked(Option<bool>, u32),
+    /// A run drawn as one grey-coverage image in a colour (RGB bits), for turned text.
+    Ink(Option<bool>, u32, u32),
     Layout {
         max_width: Option<u32>,
         align: TextAlign,

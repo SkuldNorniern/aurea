@@ -122,6 +122,8 @@ pub struct PlacedColorGlyph {
 
 /// A run's mask, the ascent above its top edge, and the pad around its ink.
 type RunMask = (GlyphMask, f32, f32);
+/// A turned run's image, its ascent and pad.
+pub type InkRun = (Image, f32, f32);
 
 /// The text backend: faces, glyph bitmaps and metrics. [`get_platform_rasterizer`] gives the
 /// platform's one, and [`shape_text`](crate::text::shape_text) takes any.
@@ -235,6 +237,7 @@ pub struct TextRenderer {
     rasterizer: Box<dyn PlatformTextRasterizer>,
     shaped: Memo<Arc<ShapedText>>,
     masks: Memo<RunMask>,
+    inks: Memo<InkRun>,
     colors: Memo<Arc<[PlacedColorGlyph]>>,
     /// Each glyph's picture, or `None` for one drawn from its outline.
     color_glyphs: Arc<Mutex<LruCache<GlyphKey, Option<Arc<ColorGlyph>>>>>,
@@ -261,6 +264,7 @@ impl TextRenderer {
             rasterizer,
             shaped: Memo::keeping_recent(CacheKind::Shape, RUN_CAP, SHAPED_BYTES),
             masks: Memo::keeping_recent(CacheKind::Mask, RUN_CAP, MASK_BYTES),
+            inks: Memo::keeping_recent(CacheKind::Mask, RUN_CAP, MASK_BYTES),
             colors: Memo::keeping_recent(CacheKind::Mask, RUN_CAP, MASK_BYTES),
             color_glyphs: shared(
                 CacheKind::Glyph,
@@ -375,6 +379,40 @@ impl TextRenderer {
         let shaped = self.shape_tracked(text, font, rtl, spacing)?;
         let run = mask::draw_run(self.rasterizer.as_ref(), &shaped)?;
         self.masks.put(id, text, run.clone(), run.0.coverage.len());
+        Ok(run)
+    }
+
+    /// As [`TextRenderer::render_text_tracked`], as an image of `rgb` whose alpha is the mask's
+    /// strongest subpixel channel, for drawing under a turn where the stripes don't line up. Cached
+    /// per colour.
+    pub fn render_text_ink(
+        &self,
+        text: &str,
+        font: FontRef,
+        rtl: Option<bool>,
+        spacing: f32,
+        rgb: [u8; 3],
+    ) -> AureaResult<InkRun> {
+        let packed = u32::from(rgb[0]) << 16 | u32::from(rgb[1]) << 8 | u32::from(rgb[2]);
+        let id = Ident::new(text, font, Mode::Ink(rtl, spacing.to_bits(), packed));
+        if let Some(hit) = self.inks.get(id, text) {
+            return Ok(hit);
+        }
+        let (mask, ascent, pad) = self.render_text_tracked(text, font, rtl, spacing)?;
+        let mut data = Vec::with_capacity(mask.coverage.len() / 3 * 4);
+        for px in mask.coverage.as_chunks::<3>().0 {
+            data.extend_from_slice(&[rgb[0], rgb[1], rgb[2], px[0].max(px[1]).max(px[2])]);
+        }
+        // a run of pictures only leaves a blank mask; no image for it
+        let blank = mask.coverage.iter().all(|&c| c == 0);
+        let image = if blank {
+            Image::new(0, 0, Vec::new())
+        } else {
+            Image::new(mask.width, mask.height, data)
+        };
+        let run = (image, ascent, pad);
+        self.inks
+            .put(id, text, run.clone(), mask.coverage.len() / 3 * 4);
         Ok(run)
     }
 
@@ -705,6 +743,7 @@ impl Default for TextRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::text::{cache_stats, fonts};
 
     #[test]

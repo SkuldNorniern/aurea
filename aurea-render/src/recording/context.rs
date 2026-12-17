@@ -53,6 +53,8 @@ const DEFAULT_FONT_FAMILY: &str = "Sans";
 const DEFAULT_FONT_SIZE: f32 = 16.0;
 /// Most device pixels [`RecordingContext::draw_sampled`] bakes.
 const MAX_SAMPLED: f32 = 16.0 * 1024.0 * 1024.0;
+/// Largest glyph size, in device pixels, that turned text draws from a mask.
+const MAX_TURNED_PX: f32 = 256.0;
 const NO_TEXT: TextMetrics = TextMetrics {
     width: 0.0,
     height: 0.0,
@@ -593,7 +595,82 @@ impl<'list> RecordingContext<'list> {
         ));
     }
 
-    /// `text` as filled glyph outlines, for a turned or skewed transform a mask can't follow.
+    /// Device pixels per logical pixel for turned text, with the size snapped to quarter pixels
+    /// so zooming keeps hitting the mask cache. `None` when the transform has a perspective part
+    /// or the glyphs would be past `MAX_TURNED_PX` or under a quarter pixel; those take
+    /// outlines.
+    fn turned_text_scale(&self, font: &Font) -> Option<f32> {
+        if !is_upright_affine(self.state.transform) || !font.size.is_finite() || font.size <= 0.0 {
+            return None;
+        }
+        let px = font.size * self.transform_scale() * self.scale_factor;
+        if !(0.25..=MAX_TURNED_PX).contains(&px) {
+            return None;
+        }
+        Some(round(px * 4.0) / 4.0 / font.size)
+    }
+
+    /// `text` as its mask rendered at `f` device pixels per logical pixel, drawn as an image quad
+    /// that the transform carries, with picture glyphs on top. Coverage is one channel: subpixel
+    /// stripes don't survive a turn.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_text_turned(
+        &mut self,
+        text: &str,
+        point: Point,
+        font: &Font,
+        paint: &Paint,
+        rtl: Option<bool>,
+        spacing: f32,
+        f: f32,
+    ) -> AureaResult<()> {
+        if paint.color.a == 0 {
+            return Ok(());
+        }
+        let size = FontRef::with_size(font, font.size * f);
+        let spacing = spacing * f;
+        let c = paint.color;
+        let (ink, ascent, pad) =
+            TEXT_RENDERER.render_text_ink(text, size, rtl, spacing, [c.r, c.g, c.b])?;
+        let opacity = self.state.opacity;
+        self.state.opacity = opacity * f32::from(c.a) / 255.0;
+        if ink.width > 0 && ink.height > 0 {
+            // the mask's corner and edges in logical units
+            let h = ink.height as f32 / f;
+            let (x, y) = (point.x - pad / f, point.y - (ascent + pad) / f);
+            let w = ink.width as f32 / f;
+            self.add_command(DrawCommand::DrawImageQuad(
+                ink.clone(),
+                Rect::new(0.0, 0.0, w * f, h * f),
+                self.image_quad(Rect::new(x, y, w, h)),
+                Sampling::Linear,
+            ));
+        }
+        for glyph in TEXT_RENDERER
+            .color_glyphs_tracked(text, size, rtl, spacing)?
+            .iter()
+        {
+            let r = glyph.rect;
+            let rect = Rect::new(
+                point.x + r.x / f,
+                point.y + r.y / f,
+                r.width / f,
+                r.height / f,
+            );
+            let image = &glyph.image;
+            self.add_command(DrawCommand::DrawImageQuad(
+                image.clone(),
+                Rect::new(0.0, 0.0, image.width as f32, image.height as f32),
+                self.image_quad(rect),
+                Sampling::Linear,
+            ));
+        }
+        self.state.opacity = opacity;
+        Ok(())
+    }
+
+    /// `text` as filled glyph outlines, for a transform with a perspective part, or glyphs too
+    /// big or small for a mask.
     fn draw_text_outlines(
         &mut self,
         text: &str,
@@ -1005,6 +1082,9 @@ impl DrawingContext for RecordingContext<'_> {
             return Ok(());
         }
         if !self.transform_is_axis_aligned() {
+            if let Some(f) = self.turned_text_scale(font) {
+                return self.draw_text_turned(text, point, font, paint, rtl, spacing, f);
+            }
             return self.draw_text_outlines(text, point, font, paint, rtl, spacing);
         }
 
@@ -1228,6 +1308,7 @@ impl DrawingContext for RecordingContext<'_> {
 #[cfg(test)]
 mod tests {
     use aurea_math::{cos, sin};
+    use core::f32::consts::{FRAC_PI_2, FRAC_PI_6};
 
     use crate::text::fonts;
     use std::thread::spawn;
@@ -1385,13 +1466,128 @@ mod tests {
             eprintln!("no color emoji font here; skipped");
             return;
         }
-        assert_eq!(pictures(true, 255).len(), 1, "turned text keeps its emoji");
+        assert_eq!(
+            pictures(true, 255).len(),
+            2,
+            "turned text keeps its emoji beside its ink"
+        );
         assert_eq!(pictures(false, 0), [], "invisible text, no picture");
         let half = pictures(false, 128)[0];
         assert!(
             (half - 128.0 / 255.0).abs() < 1e-6,
             "faded with the text: {half}"
         );
+    }
+
+    /// Ink of `text` drawn at (30, 70) in a 160 square, turned by `angle` about (80, 80): total
+    /// alpha, centroid and bounds.
+    fn turned_ink(angle: f32, spacing: f32) -> (f32, (f32, f32), [f32; 4]) {
+        use crate::cpu::CpuRasterizer;
+        use crate::{Renderer, Surface, SurfaceInfo};
+        let _still = fonts::TEST_GUARD.read();
+        let mut r = CpuRasterizer::new(160, 160);
+        let info = SurfaceInfo {
+            width: 160,
+            height: 160,
+            scale_factor: 1.0,
+            pixels: None,
+        };
+        r.init(Surface::Cpu, info).expect("init");
+        {
+            let mut ctx = r.begin_frame().expect("frame");
+            ctx.translate(80.0, 80.0).expect("translate");
+            ctx.rotate(angle).expect("rotate");
+            ctx.translate(-80.0, -80.0).expect("translate");
+            let paint = Paint::default().color(Color::rgb(0, 0, 0));
+            ctx.draw_text_tracked(
+                "Hamburg Wow",
+                Point::new(30.0, 70.0),
+                &Font::new("", 16.0),
+                &paint,
+                None,
+                spacing,
+            )
+            .expect("text");
+        }
+        r.end_frame().expect("end");
+        let (mut sum, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (i, p) in r.pixels().iter().enumerate() {
+            let a = (p >> 24) as f32 / 255.0;
+            if a == 0.0 {
+                continue;
+            }
+            let (x, y) = ((i % 160) as f32 + 0.5, (i / 160) as f32 + 0.5);
+            (sum, cx, cy) = (sum + a, cx + a * x, cy + a * y);
+            bounds = [
+                bounds[0].min(x - 0.5),
+                bounds[1].min(y - 0.5),
+                bounds[2].max(x + 0.5),
+                bounds[3].max(y + 0.5),
+            ];
+        }
+        (sum, (cx / sum, cy / sum), bounds)
+    }
+
+    #[test]
+    fn a_hair_of_turn_draws_where_upright_text_does() {
+        let (flat, flat_mid, flat_box) = turned_ink(0.0, 0.0);
+        // a hair of turn takes the quad path with the same placement
+        let (near, near_mid, near_box) = turned_ink(1e-3, 0.0);
+        // same strongest-channel alpha as upright text
+        assert!((near - flat).abs() < 0.08 * flat, "{near} against {flat}");
+        for i in 0..4 {
+            assert!(
+                (near_box[i] - flat_box[i]).abs() <= 2.0,
+                "{near_box:?} {flat_box:?}"
+            );
+        }
+        assert!((near_mid.0 - flat_mid.0).abs() < 1.0 && (near_mid.1 - flat_mid.1).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_quarter_turn_lands_on_the_turned_bounds() {
+        let (near, _, near_box) = turned_ink(1e-3, 0.0);
+        // about (80, 80): (x, y) goes to (160 - y, x)
+        let (quarter, _, quarter_box) = turned_ink(FRAC_PI_2, 0.0);
+        assert!(
+            (quarter - near).abs() < 0.03 * near,
+            "{quarter} against {near}"
+        );
+        let want = [
+            160.0 - near_box[3],
+            near_box[0],
+            160.0 - near_box[1],
+            near_box[2],
+        ];
+        for i in 0..4 {
+            assert!(
+                (quarter_box[i] - want[i]).abs() <= 1.5,
+                "{quarter_box:?} {want:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn thirty_degrees_turn_the_inks_centre_and_spacing_still_spreads_it() {
+        let (near, near_mid, near_box) = turned_ink(1e-3, 0.0);
+        let angle = FRAC_PI_6;
+        let (turned, mid, _) = turned_ink(angle, 0.0);
+        assert!(
+            (turned - near).abs() < 0.05 * near,
+            "{turned} against {near}"
+        );
+        let (dx, dy) = (near_mid.0 - 80.0, near_mid.1 - 80.0);
+        let (c, s) = (cos(angle), sin(angle));
+        let want = (80.0 + dx * c - dy * s, 80.0 + dx * s + dy * c);
+        assert!(
+            (mid.0 - want.0).abs() < 1.5 && (mid.1 - want.1).abs() < 1.5,
+            "{mid:?} against {want:?}"
+        );
+
+        // letter spacing still spreads the turned run
+        let (_, _, spaced) = turned_ink(1e-3, 2.0);
+        assert!(spaced[2] - spaced[0] > near_box[2] - near_box[0] + 15.0);
     }
 
     #[test]
