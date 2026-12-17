@@ -83,7 +83,15 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     ///
     /// The step is capped at 0.1 s while values were moving, and at 1/60 s after a quiet frame.
     pub fn frame(&mut self) {
-        let now = Instant::now();
+        self.frame_at(Instant::now());
+    }
+
+    /// Like [`Tweens::frame`], with the time given. The first call sets what [`Tweens::time_at`]
+    /// counts from.
+    pub fn frame_at(&mut self, now: Instant) {
+        if self.last.is_none() {
+            self.start = now;
+        }
         let limit = if self.busy { MAX_STEP } else { FIRST_STEP };
         self.dt = self
             .last
@@ -98,9 +106,15 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
         self.instant
     }
 
-    /// Seconds since these tweens were made. For looping effects.
+    /// Seconds since the first frame, or since made before one. For looping effects.
     pub fn time(&self) -> f32 {
-        self.start.elapsed().as_secs_f32()
+        self.time_at(Instant::now())
+    }
+
+    /// Like [`Tweens::time`] at `now`: seconds since these tweens were made, or since the first
+    /// [`Tweens::frame_at`] if that came later.
+    pub fn time_at(&self, now: Instant) -> f32 {
+        now.saturating_duration_since(self.start).as_secs_f32()
     }
 
     /// Whether something moved this frame and wants another frame.
