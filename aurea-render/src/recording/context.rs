@@ -42,7 +42,7 @@ use core::f32::consts::TAU;
 use core::ops::Range;
 use geom::{
     LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, quad_path,
-    rounded_distance, snap_rect, snap_rule,
+    rounded_distance, rule_rect, snap_clip, snap_rect, snap_rule,
 };
 use key::{clip_paths_hash, command_key, under_clip};
 
@@ -397,6 +397,26 @@ impl<'list> RecordingContext<'list> {
         let result = self.draw_path(path, paint);
         self.interactive = old;
         result
+    }
+
+    /// Whether snapping is on and the transform leaves pixel edges where they are: the identity,
+    /// or a translate by whole device pixels.
+    fn snapping(&self) -> bool {
+        let t = self.state.transform;
+        let whole = |v: f32| {
+            let px = v * self.scale_factor;
+            (px - round(px)).abs() < 1e-3
+        };
+        self.state.pixel_snap
+            && (t.m11 - 1.0).abs() < 1e-6
+            && (t.m22 - 1.0).abs() < 1e-6
+            && (t.m33 - 1.0).abs() < 1e-6
+            && t.m12.abs() < 1e-6
+            && t.m21.abs() < 1e-6
+            && t.m13.abs() < 1e-6
+            && t.m23.abs() < 1e-6
+            && whole(t.m31)
+            && whole(t.m32)
     }
 
     fn transform_is_axis_aligned(&self) -> bool {
@@ -819,7 +839,7 @@ impl<'list> RecordingContext<'list> {
 
     /// A straight line drawn as a filled `rect`, snapped by [`snap_rule`] when snapping is on.
     fn draw_rule(&mut self, rect: Rect, color: Color) -> AureaResult<()> {
-        if !self.state.pixel_snap || !self.transform_is_axis_aligned() {
+        if !self.snapping() {
             return self.draw_rect(rect, &fill_with(color));
         }
         let device = self.s_rect(rect);
@@ -858,19 +878,8 @@ impl DrawingContext for RecordingContext<'_> {
         // Filling zero area drew a hairline whole and leaked bars along a clip edge. Stroke it.
         let stroke = paint.clone().style(PaintStyle::Stroke);
         let paint = &stroke;
-        if paint.stroke_width > 0.0 && !paint.needs_path_stroke() {
-            let half = paint.stroke_width / 2.0;
-            let horizontal = (y1 - y2).abs() < 1e-4;
-            let vertical = (x1 - x2).abs() < 1e-4;
-
-            if horizontal && !vertical {
-                let rect = Rect::new(x1.min(x2), y1 - half, (x2 - x1).abs(), paint.stroke_width);
-                return self.draw_rule(rect, paint.color);
-            }
-            if vertical && !horizontal {
-                let rect = Rect::new(x1 - half, y1.min(y2), paint.stroke_width, (y2 - y1).abs());
-                return self.draw_rule(rect, paint.color);
-            }
+        if let Some(rect) = rule_rect(x1, y1, x2, y2, paint) {
+            return self.draw_rule(rect, paint.color);
         }
 
         let mut path = Path::new();
@@ -886,11 +895,11 @@ impl DrawingContext for RecordingContext<'_> {
         if !self.upright_similar() || paint.dash.is_some() {
             return self.draw_path(&Path::rounded_rect(rect, radius), paint);
         }
-        self.add_command(DrawCommand::DrawRoundRect(
-            self.s_rect(rect),
-            self.s(radius),
-            self.s_paint(paint),
-        ));
+        let (mut rect, mut paint) = (self.s_rect(rect), self.s_paint(paint));
+        if self.snapping() {
+            (rect, paint.stroke_width) = snap_rect(rect, &paint);
+        }
+        self.add_command(DrawCommand::DrawRoundRect(rect, self.s(radius), paint));
         Ok(())
     }
 
@@ -905,7 +914,7 @@ impl DrawingContext for RecordingContext<'_> {
             return Ok(());
         }
         let (mut rect, mut paint) = (self.s_rect(rect), self.s_paint(paint));
-        if self.state.pixel_snap {
+        if self.snapping() {
             (rect, paint.stroke_width) = snap_rect(rect, &paint);
         }
         self.add_command(DrawCommand::DrawRect(rect, paint));
@@ -1039,6 +1048,13 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_path(&mut self, path: &Path, paint: &Paint) -> AureaResult<()> {
+        if self.snapping()
+            && paint.style == PaintStyle::Stroke
+            && let [PathCommand::MoveTo(a), PathCommand::LineTo(b)] = path.commands[..]
+            && let Some(rect) = rule_rect(a.x, a.y, b.x, b.y, paint)
+        {
+            return self.draw_rule(rect, paint.color);
+        }
         let physical = self.physical_path(path);
         self.add_command(DrawCommand::DrawPath(physical, self.s_paint(paint)));
         Ok(())
@@ -1229,7 +1245,10 @@ impl DrawingContext for RecordingContext<'_> {
         if !self.transform_is_axis_aligned() {
             return self.clip_physical(quad_path(self.s_corners(rect)));
         }
-        let r = self.s_rect(rect);
+        let mut r = self.s_rect(rect);
+        if self.snapping() {
+            r = snap_clip(r);
+        }
         self.narrow_clip(r);
         Ok(())
     }
@@ -1665,6 +1684,90 @@ mod tests {
         let out = snapped_rects(&[Rect::new(4.3, 0.0, 6.4, 1.0)]);
         assert_eq!(out[0].x, 4.0);
         assert_eq!(out[0].x + out[0].width, 11.0);
+    }
+
+    /// The first recorded command after `draw` ran on a snapping context at `scale`.
+    fn snapped_command(
+        scale: f32,
+        draw: impl FnOnce(&mut RecordingContext<'_>),
+    ) -> (DrawCommand, Option<Rect>) {
+        let mut list = DisplayList::new();
+        {
+            let mut ctx = ctx_with(&mut list, scale);
+            ctx.set_pixel_snap(true).expect("snap");
+            draw(&mut ctx);
+            ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &Paint::default())
+                .expect("probe");
+        }
+        let items = list.items();
+        let last = items.last().expect("probe");
+        (items[0].command.clone(), last.clip)
+    }
+
+    #[test]
+    fn snapped_round_rects_land_on_whole_pixels() {
+        let (command, _) = snapped_command(1.0, |ctx| {
+            ctx.draw_round_rect(Rect::new(4.3, 0.4, 6.4, 5.2), 2.0, &Paint::default())
+                .expect("draw");
+        });
+        let DrawCommand::DrawRoundRect(rect, ..) = command else {
+            panic!("round rect")
+        };
+        assert_eq!((rect.x, rect.y), (4.0, 0.0));
+        assert_eq!((rect.x + rect.width, rect.y + rect.height), (11.0, 6.0));
+    }
+
+    #[test]
+    fn snapped_clips_cut_whole_pixels() {
+        let (_, clip) = snapped_command(1.0, |ctx| {
+            ctx.clip_rect(Rect::new(2.4, 1.6, 5.0, 3.0)).expect("clip");
+        });
+        let clip = clip.expect("clip");
+        assert_eq!(
+            (clip.x, clip.y, clip.width, clip.height),
+            (2.0, 2.0, 5.0, 3.0)
+        );
+    }
+
+    #[test]
+    fn a_two_point_path_snaps_like_a_line() {
+        let line = |ctx: &mut RecordingContext<'_>, as_path: bool| {
+            let paint = Paint::new().style(PaintStyle::Stroke).stroke_width(1.0);
+            if as_path {
+                let mut path = Path::new();
+                path.commands
+                    .push(PathCommand::MoveTo(Point::new(1.2, 3.4)));
+                path.commands
+                    .push(PathCommand::LineTo(Point::new(9.7, 3.4)));
+                ctx.draw_path(&path, &paint).expect("path");
+            } else {
+                ctx.draw_line(1.2, 3.4, 9.7, 3.4, &paint).expect("line");
+            }
+        };
+        let (path, _) = snapped_command(1.0, |ctx| line(ctx, true));
+        let (direct, _) = snapped_command(1.0, |ctx| line(ctx, false));
+        let (DrawCommand::DrawRect(a, _), DrawCommand::DrawRect(b, _)) = (path, direct) else {
+            panic!("rects")
+        };
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn snapping_waits_for_a_plain_or_whole_pixel_transform() {
+        let rect_x = |transform: Transform| {
+            let (command, _) = snapped_command(1.0, |ctx| {
+                ctx.transform(transform).expect("transform");
+                ctx.draw_rect(Rect::new(0.3, 0.0, 4.0, 1.0), &Paint::default())
+                    .expect("rect");
+            });
+            let DrawCommand::DrawRect(rect, _) = command else {
+                panic!("rect")
+            };
+            rect.x
+        };
+        assert_eq!(rect_x(Transform::translate(3.0, 0.0)), 3.0);
+        assert!((rect_x(Transform::translate(3.5, 0.0)) - 3.8).abs() < 1e-5);
+        assert!((rect_x(Transform::scale(2.0, 2.0)) - 0.6).abs() < 1e-5);
     }
 
     #[test]

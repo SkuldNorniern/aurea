@@ -153,6 +153,41 @@ fn snap_span(start: f32, len: f32, inset: f32) -> (f32, f32) {
     (outer + inset, size - 2.0 * inset)
 }
 
+/// A clip's edges rounded to whole pixels, so it never cuts a half-covered row.
+pub(super) fn snap_clip(rect: Rect) -> Rect {
+    let (x, y) = (round(rect.x), round(rect.y));
+    let (right, bottom) = (round(rect.x + rect.width), round(rect.y + rect.height));
+    Rect::new(x, y, (right - x).max(0.0), (bottom - y).max(0.0))
+}
+
+/// The filled rect a level or upright `paint` stroke from `(x1, y1)` to `(x2, y2)` comes to, if
+/// the fast rect path draws it as asked.
+pub(super) fn rule_rect(x1: f32, y1: f32, x2: f32, y2: f32, paint: &Paint) -> Option<Rect> {
+    if paint.stroke_width <= 0.0 || paint.needs_path_stroke() {
+        return None;
+    }
+    let half = paint.stroke_width / 2.0;
+    let horizontal = (y1 - y2).abs() < 1e-4;
+    let vertical = (x1 - x2).abs() < 1e-4;
+    if horizontal && !vertical {
+        Some(Rect::new(
+            x1.min(x2),
+            y1 - half,
+            (x2 - x1).abs(),
+            paint.stroke_width,
+        ))
+    } else if vertical && !horizontal {
+        Some(Rect::new(
+            x1 - half,
+            y1.min(y2),
+            paint.stroke_width,
+            (y2 - y1).abs(),
+        ))
+    } else {
+        None
+    }
+}
+
 /// A straight rule snapped: its ends round on their own like a fill's edges, its thickness rounds
 /// as a whole so every rule of one width comes out alike.
 pub(super) fn snap_rule(rect: Rect, horizontal: bool) -> Rect {

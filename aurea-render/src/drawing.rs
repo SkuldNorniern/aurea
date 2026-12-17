@@ -124,9 +124,11 @@ pub trait DrawingContext: sealed::Sealed {
     /// Sets how the image and texture draws that follow are filtered. Restored by `restore`.
     fn set_sampling(&mut self, sampling: Sampling) -> AureaResult<()>;
 
-    /// Snaps the rects and horizontal or vertical `draw_line`s drawn next to whole device pixels.
-    /// Each rect edge rounds on its own, so touching rects stay touching. Paths are not snapped.
-    /// Restored by `restore`.
+    /// Snaps rects, round rects, clip rects and horizontal or vertical lines (a `draw_line`, or a
+    /// stroked two-point `draw_path`) drawn next to whole device pixels. Each edge rounds on its
+    /// own, so touching rects stay touching. Only while the transform is the identity or a
+    /// translate by whole device pixels; under any other it does nothing. Other paths are not
+    /// snapped. Restored by `restore`.
     fn set_pixel_snap(&mut self, snap: bool) -> AureaResult<()> {
         let _ = snap;
         Ok(())
