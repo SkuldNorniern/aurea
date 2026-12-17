@@ -45,6 +45,7 @@ mod gpu;
 mod image;
 mod interaction;
 mod memory;
+pub mod metafile;
 mod picture;
 mod renderer;
 mod scene;
