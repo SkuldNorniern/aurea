@@ -199,9 +199,8 @@ impl<'v> ScrollArea<'v> {
     /// ScrollArea::measured(offset).show_measured(
     ///     ui, 1, Rect::new(0.0, 0.0, 200.0, 100.0),
     ///     |_, width| {
-    ///         let layout = layout_text(text, &font, LayoutOptions {
-    ///             max_width: Some(width), ..LayoutOptions::default()
-    ///         })?;
+    ///         let options = LayoutOptions::default().max_width(Some(width));
+    ///         let layout = layout_text(text, &font, options)?;
     ///         Ok((layout.height, layout))
     ///     },
     ///     |ui, content, _, layout| ui.ctx.draw_text_layout(

@@ -480,10 +480,7 @@ impl TextRenderer {
     ///
     /// let renderer = TextRenderer::new();
     /// let font = Font::new("Sans", 16.0);
-    /// let options = LayoutOptions {
-    ///     max_width: Some(200.0),
-    ///     ..LayoutOptions::default()
-    /// };
+    /// let options = LayoutOptions::default().max_width(Some(200.0));
     /// let layout = renderer.layout("Hello world", (&font).into(), options)?;
     /// let caret = layout.caret(6);
     /// let index = layout.hit(Point::new(caret.x, caret.y));
@@ -501,6 +498,7 @@ impl TextRenderer {
             align: options.align,
             line_height: options.line_height.to_bits(),
             word_break: options.word_break,
+            letter_spacing: options.letter_spacing.to_bits(),
         };
         let id = Ident::new(text, font, mode);
         if let Some(hit) = self.layouts.get(id, text) {

@@ -50,16 +50,15 @@ pub enum TextAlign {
 ///
 /// let renderer = TextRenderer::new();
 /// let font = Font::new("", 16.0);
-/// let options = LayoutOptions {
-///     max_width: Some(60.0),
-///     align: TextAlign::Center,
-///     ..LayoutOptions::default()
-/// };
+/// let options = LayoutOptions::default()
+///     .max_width(Some(60.0))
+///     .align(TextAlign::Center);
 /// let layout = renderer.layout("one two three four", (&font).into(), options)?;
 /// assert!(layout.lines.len() > 1);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct LayoutOptions {
     /// Wrap lines longer than this (columns taller than this, for vertical text); `None` breaks
     /// only at newlines.
@@ -70,6 +69,9 @@ pub struct LayoutOptions {
     pub line_height: f32,
     /// How words may break at the wrap width.
     pub word_break: WordBreak,
+    /// Extra space after every cluster but a line's last, in the font's size units (pixels); may be
+    /// negative. Finite.
+    pub letter_spacing: f32,
 }
 
 impl Default for LayoutOptions {
@@ -79,7 +81,40 @@ impl Default for LayoutOptions {
             align: TextAlign::Start,
             line_height: 1.0,
             word_break: WordBreak::Normal,
+            letter_spacing: 0.0,
         }
+    }
+}
+
+impl LayoutOptions {
+    /// Sets [`max_width`](Self::max_width).
+    pub fn max_width(mut self, max_width: Option<f32>) -> Self {
+        self.max_width = max_width;
+        self
+    }
+
+    /// Sets [`align`](Self::align).
+    pub fn align(mut self, align: TextAlign) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// Sets [`line_height`](Self::line_height).
+    pub fn line_height(mut self, line_height: f32) -> Self {
+        self.line_height = line_height;
+        self
+    }
+
+    /// Sets [`word_break`](Self::word_break).
+    pub fn word_break(mut self, word_break: WordBreak) -> Self {
+        self.word_break = word_break;
+        self
+    }
+
+    /// Sets [`letter_spacing`](Self::letter_spacing).
+    pub fn letter_spacing(mut self, letter_spacing: f32) -> Self {
+        self.letter_spacing = letter_spacing;
+        self
     }
 }
 
@@ -209,13 +244,18 @@ impl TextLayout {
     }
 }
 
-fn span_width(text: &str, clusters: &[(usize, f32)], range: Range<usize>) -> f32 {
+fn span_width(
+    text: &str,
+    clusters: &[(usize, f32)],
+    range: Range<usize>,
+    spacing: f32,
+) -> f32 {
     let end = range.start + text[range.clone()].trim_end().len();
-    clusters
+    let (count, sum) = clusters
         .iter()
         .filter(|(c, _)| (range.start..end).contains(c))
-        .map(|(_, w)| w)
-        .sum()
+        .fold((0usize, 0.0f32), |(n, s), (_, w)| (n + 1, s + w));
+    sum + spacing * count.saturating_sub(1) as f32
 }
 
 fn cluster_widths(shaped: &ShapedText) -> Vec<(usize, f32)> {
@@ -230,11 +270,17 @@ fn cluster_widths(shaped: &ShapedText) -> Vec<(usize, f32)> {
     clusters
 }
 
-fn break_inside(paragraph: &str, clusters: &[(usize, f32)], start: usize, max_width: f32) -> usize {
+fn break_inside(
+    paragraph: &str,
+    clusters: &[(usize, f32)],
+    start: usize,
+    max_width: f32,
+    spacing: f32,
+) -> usize {
     let after = clusters.iter().map(|(c, _)| *c).filter(|&c| c > start);
     after
         .clone()
-        .take_while(|&c| span_width(paragraph, clusters, start..c) <= max_width)
+        .take_while(|&c| span_width(paragraph, clusters, start..c, spacing) <= max_width)
         .last()
         .or_else(|| after.clone().next())
         .unwrap_or(paragraph.len())
@@ -255,6 +301,7 @@ fn wrap(
     shaped: &ShapedText,
     max_width: f32,
     word_break: WordBreak,
+    spacing: f32,
 ) -> Vec<Range<usize>> {
     let clusters = cluster_widths(shaped);
     let mut lines = Vec::new();
@@ -270,14 +317,14 @@ fn wrap(
             breaks.next();
             continue;
         }
-        if span_width(paragraph, &clusters, start..at) <= max_width {
+        if span_width(paragraph, &clusters, start..at, spacing) <= max_width {
             fits = Some(at);
             breaks.next();
             continue;
         }
         let end = match fits.take() {
             Some(end) if end > start => end,
-            _ => break_inside(paragraph, &clusters, start, max_width),
+            _ => break_inside(paragraph, &clusters, start, max_width, spacing),
         };
         lines.push(start..end);
         start = end;
@@ -316,7 +363,13 @@ fn align(lines: &mut [LayoutLine], text: &str, options: LayoutOptions) -> f32 {
             .filter(|g| g.cluster >= body.len() - trailing)
             .map(|g| g.advance)
             .sum();
-        (l.shaped.width - hang, hang)
+        // in a left-to-right line the spacing after the last visible cluster hangs with the blanks
+        let tracked = if trailing > 0 && !l.rtl && hang > 0.0 {
+            options.letter_spacing
+        } else {
+            0.0
+        };
+        (l.shaped.width - hang - tracked, hang + tracked)
     };
     let width = options
         .max_width
@@ -355,6 +408,7 @@ pub(crate) fn layout_text(
     renderer: &TextRenderer,
 ) -> AureaResult<TextLayout> {
     if options.max_width.is_some_and(|w| !w.is_finite() || w < 0.0)
+        || !options.letter_spacing.is_finite()
         || !options.line_height.is_finite()
         || options.line_height <= 0.0
         || !font.size.is_finite()
@@ -370,7 +424,13 @@ pub(crate) fn layout_text(
         let ranges = match options.max_width {
             Some(max) if !body.is_empty() => {
                 let shaped = renderer.shape_directed(body, font, Some(rtl))?;
-                wrap(body, &shaped, max, options.word_break)
+                wrap(
+                    body,
+                    &shaped,
+                    max,
+                    options.word_break,
+                    options.letter_spacing,
+                )
             }
             _ => Vec::from([Range {
                 start: 0,
@@ -378,7 +438,10 @@ pub(crate) fn layout_text(
             }]),
         };
         for range in ranges {
-            let shaped = renderer.shape_directed(&body[range.clone()], font, Some(rtl))?;
+            let mut shaped = renderer.shape_directed(&body[range.clone()], font, Some(rtl))?;
+            if options.letter_spacing != 0.0 {
+                shaped = Arc::new(shaped.tracked(options.letter_spacing));
+            }
             let natural = shaped.ascent + shaped.descent;
             let height = natural * options.line_height;
             let baseline = top + shaped.ascent + (height - natural) / 2.0;
@@ -476,7 +539,7 @@ mod tests {
                 glyph.cluster = 0;
             }
         }
-        let ranges = wrap(text, &shaped, 0.0, WordBreak::Normal);
+        let ranges = wrap(text, &shaped, 0.0, WordBreak::Normal, 0.0);
         assert_eq!(ranges, [0..4, 4..5]);
     }
 
@@ -669,6 +732,67 @@ mod tests {
             layout_text(text, font, options, &r).expect("layout")
         );
         assert!(after.hits > before.hits, "{before:?} then {after:?}");
+    }
+
+    #[test]
+    fn letter_spacing_goes_between_clusters() {
+        let spaced = LayoutOptions::default().letter_spacing(3.0);
+        let (plain, wide) = (
+            lay("abcd", LayoutOptions::default()),
+            lay("abcd", spaced),
+        );
+        assert!((wide.width - (plain.width + 3.0 * 3.0)).abs() < 0.01);
+        assert!((wide.lines[0].shaped.width - wide.width).abs() < 0.01);
+        for i in 0..=4 {
+            let shift = wide.caret(i).x - plain.caret(i).x;
+            // the end caret sits at the width, past no trailing spacing
+            let gaps = i.min(3) as f32;
+            assert!((shift - 3.0 * gaps).abs() < 0.01, "{i}: {shift}");
+            let x = wide.caret(i).x;
+            assert_eq!(wide.hit(Point::new(x + 0.1, 1.0)), i);
+        }
+        let sel = wide.selection_rects(0..4);
+        assert!((sel[0].width - wide.width).abs() < 0.01, "{sel:?}");
+    }
+
+    #[test]
+    fn letter_spacing_wraps_earlier_and_keeps_alignment() {
+        let one = lay("word", LayoutOptions::default()).width;
+        let text = "word word word";
+        let base = LayoutOptions::default().max_width(Some(one * 2.2));
+        assert_eq!(lines(&lay(text, base)), ["word word ", "word"]);
+        let spaced = lay(text, base.letter_spacing(4.0));
+        assert!(spaced.lines.len() > 2, "{:?}", lines(&spaced));
+        let right = lay(
+            "hi",
+            LayoutOptions::default()
+                .max_width(Some(200.0))
+                .align(TextAlign::Right)
+                .letter_spacing(5.0),
+        );
+        let l = &right.lines[0];
+        assert!((l.x + l.shaped.width - 200.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn letter_spacing_applies_in_right_to_left_runs() {
+        let text = "\u{05D0}\u{05D1}\u{05D2}";
+        let plain = lay(text, LayoutOptions::default());
+        let wide = lay(text, LayoutOptions::default().letter_spacing(2.0));
+        assert!((wide.width - (plain.width + 4.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn zero_letter_spacing_changes_nothing() {
+        let text = "ab cd\nef";
+        assert_eq!(
+            lay(text, LayoutOptions::default()),
+            lay(text, LayoutOptions::default().letter_spacing(0.0))
+        );
+        let bad = LayoutOptions::default().letter_spacing(f32::NAN);
+        let r = TextRenderer::new();
+        let font = Font::new("", 16.0);
+        assert!(layout_text("a", (&font).into(), bad, &r).is_err());
     }
 
     #[test]

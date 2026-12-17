@@ -20,6 +20,7 @@ pub(super) enum Mode {
         align: TextAlign,
         line_height: u32,
         word_break: WordBreak,
+        letter_spacing: u32,
     },
 }
 

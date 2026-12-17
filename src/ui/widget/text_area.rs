@@ -333,11 +333,9 @@ impl Editing<'_> {
         let mut view = edit.multiline.take().unwrap_or_default();
         let fonts = ui.fonts();
         let font = self.font.unwrap_or(&fonts.text);
-        let options = LayoutOptions {
-            max_width: self.wrap.then_some(rect.width.max(0.0)),
-            line_height: self.line_height,
-            ..LayoutOptions::default()
-        };
+        let options = LayoutOptions::default()
+            .max_width(self.wrap.then_some(rect.width.max(0.0)))
+            .line_height(self.line_height);
         let result = self.update(
             ui,
             key,
@@ -1032,10 +1030,7 @@ mod tests {
     fn wrapped_line_hits_keep_the_caret_on_the_clicked_line_and_reuse_layout() {
         let text = "abcdefghabcdefghabcdefgh";
         let font = Font::new("sans-serif", 14.0);
-        let options = LayoutOptions {
-            max_width: Some(50.0),
-            ..LayoutOptions::default()
-        };
+        let options = LayoutOptions::default().max_width(Some(50.0));
         let mut view = EditorView::default();
         view.prepare(text, &font, options).expect("layout");
         let second = &view.layout().lines[1];

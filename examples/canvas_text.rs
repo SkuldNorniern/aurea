@@ -115,22 +115,18 @@ fn draw_text_showcase(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
     let body = Font::new("", 14.0);
     let paragraph = "Text wraps at word boundaries, 줄바꿈도 됩니다, and keeps \
                      right-to-left words like שלום in order.";
-    let options = LayoutOptions {
-        max_width: Some(230.0),
-        align: TextAlign::Center,
-        line_height: 1.2,
-        word_break: WordBreak::KeepAll,
-    };
+    let options = LayoutOptions::default()
+        .max_width(Some(230.0))
+        .align(TextAlign::Center)
+        .line_height(1.2)
+        .word_break(WordBreak::KeepAll);
     let layout = layout_text(paragraph, &body, options)?;
     let frame = Rect::new(436.0, 280.0, 238.0, layout.height + 8.0);
     ctx.draw_rect(frame, &stroke)?;
     ctx.draw_text_layout(&layout, Point::new(440.0, 284.0), &body, &black)?;
 
     let column = Font::new("", 20.0).with_vertical(true);
-    let columns = LayoutOptions {
-        max_width: Some(180.0),
-        ..LayoutOptions::default()
-    };
+    let columns = LayoutOptions::default().max_width(Some(180.0));
     let vertical = layout_text("縦書きの文字は右から左へ並びます", &column, columns)?;
     let at = Point::new(704.0 - vertical.width, 40.0);
     ctx.draw_text_layout(&vertical, at, &column, &blue)?;

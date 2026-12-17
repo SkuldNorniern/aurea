@@ -77,6 +77,20 @@ impl ShapedText {
         })
     }
 
+    /// A copy with `spacing` added after each cluster but the last, so measuring, carets, hits and
+    /// selections all see it.
+    pub(crate) fn tracked(&self, spacing: f32) -> ShapedText {
+        let mut out = self.clone();
+        let n = out.glyphs.len();
+        for i in 0..n.saturating_sub(1) {
+            if out.glyphs[i].cluster != out.glyphs[i + 1].cluster {
+                out.glyphs[i].advance += spacing;
+            }
+        }
+        out.width = out.glyphs.iter().map(|g| g.advance).sum();
+        out
+    }
+
     /// Where the caret goes before the character at byte `index` (or at the end for `index ==
     /// len`), from the line's left edge.
     pub fn caret_x(&self, index: usize) -> f32 {
