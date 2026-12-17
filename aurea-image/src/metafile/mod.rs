@@ -34,7 +34,8 @@ use alloc::vec::Vec;
 use aurea_raster::math::double::sqrt;
 use player::Player;
 
-/// The size the file asks for at 96 dpi, rounded to whole pixels and at least one each way.
+/// The size the file asks for, rounded to whole pixels and at least one each way. An EMF gives its
+/// frame in the pixels of its reference device, a placeable WMF its box at 96 dpi.
 ///
 /// # Errors
 ///
@@ -295,6 +296,26 @@ mod tests {
         assert_eq!(px(&image, 8, 8), BLUE);
         assert_eq!(px(&image, 2, 2), CLEAR);
         assert_eq!(px(&image, 13, 13), CLEAR);
+    }
+
+    #[test]
+    fn the_frame_in_reference_pixels_scales_onto_the_output() {
+        // 2 device pixels to the millimetre makes the 16 mm frame 32 pixels across
+        let mut e = Emf::new(16);
+        e.buf[72..76].copy_from_slice(&200_i32.to_le_bytes());
+        e.buf[76..80].copy_from_slice(&200_i32.to_le_bytes());
+        e.null_pen();
+        e.brush(1, 0x00FF_0000);
+        e.rec(43, &[8, 8, 24, 24]);
+        let file = e.finish();
+        assert_eq!(natural_size(&file), Ok((32, 32)));
+        let image = render(&file, 16);
+        assert_eq!(px(&image, 8, 8), BLUE);
+        assert_eq!(px(&image, 3, 8), CLEAR);
+        assert_eq!(px(&image, 12, 8), CLEAR);
+        let wide = decode_metafile(&file, 64, 64, &Limits::default()).unwrap();
+        assert_eq!(px(&wide, 33, 33), BLUE);
+        assert_eq!(px(&wide, 14, 33), CLEAR);
     }
 
     #[test]

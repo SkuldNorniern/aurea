@@ -30,6 +30,8 @@ pub(crate) struct Header {
     pub frame: [i32; 4],
     pub device: (i32, i32),
     pub millimeters: (i32, i32),
+    /// `szlMicrometers`, present in headers of 100 bytes or more; zero when absent.
+    pub micrometers: (i32, i32),
 }
 
 pub(crate) fn header(b: &[u8]) -> Option<Header> {
@@ -49,22 +51,29 @@ pub(crate) fn header(b: &[u8]) -> Option<Header> {
         frame: rect(24)?,
         device: (i32le(b, 72)?, i32le(b, 76)?),
         millimeters: (i32le(b, 80)?, i32le(b, 84)?),
+        micrometers: if u32le(b, 4)? >= 108 {
+            (i32le(b, 100)?, i32le(b, 104)?)
+        } else {
+            (0, 0)
+        },
     })
 }
 
 impl Header {
     /// Device pixels to the millimetre, across and down.
     pub fn ppmm(&self) -> (f64, f64) {
-        let one = |px: i32, mm: i32| {
-            if px > 0 && mm > 0 {
+        let one = |px: i32, mm: i32, um: i32| {
+            if px > 0 && um > 0 {
+                f64::from(px) / f64::from(um) * 1000.0
+            } else if px > 0 && mm > 0 {
                 f64::from(px) / f64::from(mm)
             } else {
                 96.0 / 25.4
             }
         };
         (
-            one(self.device.0, self.millimeters.0),
-            one(self.device.1, self.millimeters.1),
+            one(self.device.0, self.millimeters.0, self.micrometers.0),
+            one(self.device.1, self.millimeters.1, self.micrometers.1),
         )
     }
 
@@ -92,12 +101,10 @@ impl Header {
         ]
     }
 
-    /// The size at 96 dpi.
+    /// The frame in reference-device pixels, the size the picture was drawn at.
     pub fn natural(&self) -> (f64, f64) {
-        let (px, py) = self.ppmm();
         let f = self.frame_device();
-        let to_px = 96.0 / 25.4;
-        ((f[2] - f[0]) / px * to_px, (f[3] - f[1]) / py * to_px)
+        (f[2] - f[0], f[3] - f[1])
     }
 }
 
