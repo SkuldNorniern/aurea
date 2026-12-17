@@ -47,6 +47,12 @@ impl<'a> Name<'a> {
         Some(Self { records, storage })
     }
 
+    /// The names in the bytes of a `name` table alone, as read from a font file without the rest of
+    /// the font. `None` when the table is cut short.
+    pub fn from_table(table: &'a [u8]) -> Option<Self> {
+        Self::new(Data::new(table))
+    }
+
     /// Every readable string for `id`, in table order.
     pub fn strings(&self, id: NameId) -> impl Iterator<Item = NameString<'a>> + 'a {
         let Self { records, storage } = *self;
@@ -111,6 +117,12 @@ impl<'a> NameString<'a> {
             MAC => self.language == 0,
             _ => false,
         }
+    }
+
+    /// The Windows language id (LCID, `0x409` for US English) of a Windows record; `None` for
+    /// other platforms, whose language codes mean something else.
+    pub fn windows_language(&self) -> Option<u16> {
+        (self.platform == WINDOWS).then_some(self.language)
     }
 
     /// The characters. Unpaired UTF-16 surrogates come out as U+FFFD.
