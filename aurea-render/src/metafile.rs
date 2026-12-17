@@ -5,6 +5,7 @@ use crate::types::{Font, FontStyle, FontWeight, Image, Sampling, Transform};
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_math::{ceil, floor, round, sqrt};
 use aurea_image::metafile::{
     self as meta, Cap, FillRule, Gradient, GradientKind, HAlign, Join, MetaTarget,
     Paint as MetaPaint, Path as MetaPath, Point as MetaPoint, Segment, Stroke, TextRun, VAlign,
@@ -40,8 +41,8 @@ pub fn draw(ctx: &mut dyn DrawingContext, bytes: &[u8], rect: Rect) -> AureaResu
     {
         return Ok(());
     }
-    let width = rect.width.round().clamp(1.0, 16384.0);
-    let height = rect.height.round().clamp(1.0, 16384.0);
+    let width = round(rect.width).clamp(1.0, 16384.0);
+    let height = round(rect.height).clamp(1.0, 16384.0);
     ctx.save()?;
     let setup = ctx
         .translate(rect.x, rect.y)
@@ -139,7 +140,7 @@ impl Canvas<'_> {
         let reach = if radial {
             corners
                 .iter()
-                .map(|c| (c.0 * c.0 + c.1 * c.1).sqrt())
+                .map(|c| sqrt(c.0 * c.0 + c.1 * c.1))
                 .fold(0.0, f32::max)
         } else {
             hi.0
@@ -148,9 +149,9 @@ impl Canvas<'_> {
         let (first, last) = if g.wrap == Wrap::Pad {
             (0, 1)
         } else if radial {
-            (0, (reach.ceil() as i64).clamp(1, MAX_PERIODS))
+            (0, (ceil(reach) as i64).clamp(1, MAX_PERIODS))
         } else {
-            let (a, b) = (lo.0.floor() as i64, hi.0.ceil() as i64);
+            let (a, b) = (floor(lo.0) as i64, ceil(hi.0) as i64);
             (
                 a.max(-MAX_PERIODS),
                 b.clamp(a.max(-MAX_PERIODS) + 1, MAX_PERIODS),
@@ -247,10 +248,10 @@ impl MetaTarget for Canvas<'_> {
                 if tw == 0 || th == 0 || tile.rgba.len() < tw * th * 4 {
                     return;
                 }
-                let x0 = bounds.x.floor().max(-1.0e4);
-                let y0 = bounds.y.floor().max(-1.0e4);
-                let w = (bounds.right().ceil().min(1.0e4) - x0).max(1.0);
-                let h = (bounds.bottom().ceil().min(1.0e4) - y0).max(1.0);
+                let x0 = floor(bounds.x).max(-1.0e4);
+                let y0 = floor(bounds.y).max(-1.0e4);
+                let w = (ceil(bounds.right()).min(1.0e4) - x0).max(1.0);
+                let h = (ceil(bounds.bottom()).min(1.0e4) - y0).max(1.0);
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let (iw, ih) = (w as usize, h as usize);
                 if iw.saturating_mul(ih) > 1 << 24 {
@@ -259,8 +260,8 @@ impl MetaTarget for Canvas<'_> {
                 let mut pixels = Vec::with_capacity(iw * ih * 4);
                 #[allow(clippy::cast_possible_truncation)]
                 let (ox, oy) = (
-                    (x0 - tile.origin.x.floor()) as i64,
-                    (y0 - tile.origin.y.floor()) as i64,
+                    (x0 - floor(tile.origin.x)) as i64,
+                    (y0 - floor(tile.origin.y)) as i64,
                 );
                 for y in 0..ih as i64 {
                     for x in 0..iw as i64 {
