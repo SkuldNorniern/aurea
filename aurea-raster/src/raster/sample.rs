@@ -252,6 +252,10 @@ fn between_rows(top: &[u8], bottom: &[u8], x: Taps, y: Taps, alpha: f32, af: u32
     ) else {
         return 0;
     };
+    // four clear texels read as nothing; most of a text image is
+    if (p00 | p10 | p01 | p11) >> 24 == 0 {
+        return 0;
+    }
     if alpha < 1.0 || p00 & p10 & p01 & p11 < 0xFF00_0000 {
         return blend_translucent([p00, p10, p01, p11], x, y, af);
     }
