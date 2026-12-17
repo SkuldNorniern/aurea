@@ -2,6 +2,7 @@
 
 use super::{PlatformTextRasterizer, RunMask, SubpixelGlyph};
 use crate::text::color::draws_picture;
+use crate::text::glyph::SHEAR;
 use crate::text::shape::ShapedText;
 use crate::types::GlyphMask;
 use alloc::vec;
@@ -37,10 +38,16 @@ pub(super) fn draw_run(
     } else {
         shaped.ink_ascent.max(0.0)
     };
+    // a slanted glyph's top leans past its advance
+    let lean = if shaped.vertical || !slants(rasterizer, shaped) {
+        0.0
+    } else {
+        SHEAR * ascent
+    };
     let (w, h) = if shaped.vertical {
         (shaped.size, shaped.width)
     } else {
-        (shaped.width, ascent + shaped.ink_descent.max(0.0))
+        (shaped.width + lean, ascent + shaped.ink_descent.max(0.0))
     };
     let dev_w = f32_to_u32_clamped(ceil(w + PAD * 2.0).max(1.0));
     let dev_h = f32_to_u32_clamped(ceil(h + PAD * 2.0).max(1.0));
@@ -71,6 +78,17 @@ pub(super) fn draw_run(
     }
 
     Ok((GlyphMask::new(dev_w, dev_h, coverage.into()), ascent, PAD))
+}
+
+/// Whether any face of `shaped` is drawn oblique. Asks once per face of a run, not per glyph.
+fn slants(rasterizer: &dyn PlatformTextRasterizer, shaped: &ShapedText) -> bool {
+    let mut last = None;
+    shaped.glyphs.iter().any(|g| {
+        last.replace(g.face) != Some(g.face)
+            && rasterizer
+                .face_data(g.face)
+                .is_ok_and(|data| data.synthetic().oblique)
+    })
 }
 
 /// Max-blends `g` into `coverage`, a `dev` sized RGB mask, with its top left at `origin`.

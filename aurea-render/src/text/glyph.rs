@@ -4,8 +4,8 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use aurea_font::Font as OurFont;
 use aurea_font::table::cmap::Cmap;
+use aurea_font::{Font as OurFont, Style};
 use harfrust::font::{Blob, NormalizedCoord, Variation};
 use harfrust::{Font, Tag};
 use skrifa::instance::{LocationRef, Size};
@@ -13,7 +13,8 @@ use skrifa::metrics::Decoration;
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef as SkrifaFont, GlyphId, MetadataProvider};
 
-use crate::types::{FontMetrics, FontVariation};
+use crate::text::platform::FontRef;
+use crate::types::{FontMetrics, FontStyle, FontVariation};
 
 /// Shared font file bytes: any `AsRef<[u8]>` that is `Send` and `Sync`.
 pub type FontBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
@@ -21,6 +22,71 @@ pub type FontBytes = Arc<dyn AsRef<[u8]> + Send + Sync>;
 /// A face a rasterizer has loaded. Ids are the rasterizer's own and mean nothing to another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FaceId(pub u32);
+
+/// What a face is made to be that its file is not: bold or slanted by changing the outlines, as
+/// text does when a family has no bold or italic face. A face that has the bold or italic itself
+/// is not synthetic. Get one from [`TextRenderer::synthetic`](crate::text::TextRenderer::synthetic).
+///
+/// ```
+/// use aurea_render::text::glyph::Synthetic;
+///
+/// assert!(Synthetic::default().is_none());
+/// assert!(!Synthetic::new(true, false).is_none());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub struct Synthetic {
+    /// Outlines are emboldened and the advance grows by [`Self::strength`].
+    pub bold: bool,
+    /// Outlines are sheared by about 12 degrees.
+    pub oblique: bool,
+}
+
+/// Shear of a synthetic oblique, as run over rise: tan 12 degrees.
+pub(crate) const SHEAR: f32 = 0.2126;
+
+impl Synthetic {
+    /// Neither bold nor oblique.
+    pub const NONE: Self = Self {
+        bold: false,
+        oblique: false,
+    };
+
+    /// A face made `bold` and `oblique` as given.
+    pub const fn new(bold: bool, oblique: bool) -> Self {
+        Self { bold, oblique }
+    }
+
+    /// Whether the face is drawn as its file is.
+    pub const fn is_none(self) -> bool {
+        !self.bold && !self.oblique
+    }
+
+    /// How much wider a bold glyph is than its original at `size` pixels, a 24th of the em; 0 when
+    /// not bold. A bold glyph's advance grows by it, so measuring matches drawing.
+    pub fn strength(self, size: f32) -> f32 {
+        if self.bold { size / 24.0 } else { 0.0 }
+    }
+}
+
+/// What a request asks of a face, for [`FaceData::synthetic_for`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Want {
+    weight: u16,
+    italic: bool,
+    /// Whether the request set its own `wght`.
+    own_weight: bool,
+}
+
+impl Want {
+    pub(crate) fn of(font: FontRef) -> Self {
+        Self {
+            weight: font.weight.number(),
+            italic: font.style == FontStyle::Italic,
+            own_weight: font.variations.iter().any(|v| v.tag == *b"wght"),
+        }
+    }
+}
 
 /// A glyph of a face at a size, as a glyph cache key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,6 +123,11 @@ pub struct FaceData {
     font: Font,
     /// Where the face's character map is in `bytes`, and whether it is a symbol map.
     cmap: Option<(usize, bool)>,
+    /// The heaviest weight the face has: its `OS/2` class, or its `wght` axis's top.
+    weight: f32,
+    /// Whether the face is italic or oblique itself.
+    slanted: bool,
+    synthetic: Synthetic,
 }
 
 impl FaceData {
@@ -84,16 +155,51 @@ impl FaceData {
                 )
                 .build();
         }
-        let cmap = OurFont::from_index((*bytes).as_ref(), index)
-            .ok()
+        let ours = OurFont::from_index((*bytes).as_ref(), index).ok();
+        let cmap = ours
+            .as_ref()
             .and_then(|f| f.cmap())
             .map(|c| (c.offset(), c.is_symbol()));
+        let (weight, slanted) = ours.as_ref().map_or((400.0, false), |f| {
+            let attributes = f.attributes();
+            let axis = f.fvar().and_then(|fvar| fvar.axis(*b"wght"));
+            (
+                axis.map_or(attributes.weight, |a| a.max),
+                attributes.style != Style::Normal,
+            )
+        });
         Some(Self {
             bytes,
             index,
             font,
             cmap,
+            weight,
+            slanted,
+            synthetic: Synthetic::NONE,
         })
+    }
+
+    /// The face made bold or oblique as `synthetic` says, for a request its file does not meet.
+    pub(crate) fn with_synthetic(mut self, synthetic: Synthetic) -> Self {
+        self.synthetic = synthetic;
+        self
+    }
+
+    /// What `want` needs of this face that its file lacks: bold when it asks for 600 or more and
+    /// the face tops out 150 below it, unless it set its own `wght`; oblique when it asks for
+    /// italic and the face is upright.
+    pub(crate) fn synthetic_for(&self, want: Want) -> Synthetic {
+        Synthetic {
+            bold: !want.own_weight
+                && want.weight >= 600
+                && self.weight < f32::from(want.weight) - 150.0,
+            oblique: want.italic && !self.slanted,
+        }
+    }
+
+    /// Whether the face is drawn bold or oblique by changing its outlines.
+    pub fn synthetic(&self) -> Synthetic {
+        self.synthetic
     }
 
     /// Where on its axes the face is, normalized; empty at the defaults.
@@ -197,4 +303,51 @@ pub struct GlyphCoverage {
     pub top: i32,
     /// One byte per pixel, row by row from the top.
     pub coverage: Vec<u8>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn want(weight: u16, italic: bool) -> Want {
+        Want {
+            weight,
+            italic,
+            own_weight: false,
+        }
+    }
+
+    #[test]
+    fn bold_and_italic_are_made_only_where_the_face_is_far_from_them() {
+        let bytes = Arc::new(include_bytes!("../../fonts/Tuffy.ttf").to_vec());
+        let mut face = FaceData::new(bytes, 0, &[]).expect("Tuffy");
+        face.weight = 400.0;
+        face.slanted = false;
+        assert!(face.synthetic_for(want(700, false)).bold);
+        assert!(face.synthetic_for(want(600, false)).bold);
+        assert!(!face.synthetic_for(want(500, false)).bold, "not asked for");
+        assert!(!face.synthetic_for(want(400, false)).bold);
+        assert!(face.synthetic_for(want(400, true)).oblique);
+        face.weight = 700.0;
+        face.slanted = true;
+        assert!(
+            !face.synthetic_for(want(700, true)).bold,
+            "a bold face is bold"
+        );
+        assert!(
+            !face.synthetic_for(want(700, true)).oblique,
+            "an italic face is slanted"
+        );
+        face.weight = 500.0;
+        assert!(!face.synthetic_for(want(600, false)).bold, "near enough");
+        face.weight = 400.0;
+        let own = Want {
+            own_weight: true,
+            ..want(700, false)
+        };
+        assert!(
+            !face.synthetic_for(own).bold,
+            "the request set its own weight"
+        );
+    }
 }

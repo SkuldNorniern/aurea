@@ -1,7 +1,8 @@
 //! DirectWrite glyph rasterizer (Windows): hinted ClearType subpixel coverage.
 
 use super::dwrite::{FontCollection, FontFace, FontFile};
-use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphKey};
+use crate::text::file_backend::outline_subpixel;
+use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphKey, Synthetic, Want};
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::text::{color, fonts};
@@ -48,6 +49,8 @@ struct FaceEntry {
     data: OnceLock<Option<Arc<FaceData>>>,
     /// Set for a registered font, which has no file DirectWrite could read back.
     registered: Option<FontBytes>,
+    /// What the request asked of the face, to find what it lacks.
+    want: Want,
 }
 
 const FALLBACK_FAMILIES: &[&str] = &[
@@ -150,7 +153,7 @@ impl DirectWriteRasterizer {
         let face = family
             .matching_face(font.weight.number(), font.style == FontStyle::Italic)
             .ok_or(AureaError::RenderingFailed)?;
-        Ok(entry(face, font.variations.to_vec(), None))
+        Ok(entry(face, font.variations.to_vec(), None, Want::of(font)))
     }
 
     fn registered(face: &fonts::Face, font: FontRef) -> Option<FaceEntry> {
@@ -159,6 +162,7 @@ impl DirectWriteRasterizer {
             native,
             face.info.variations(font),
             Some(face.bytes.clone()),
+            Want::of(font),
         ))
     }
 
@@ -172,6 +176,7 @@ fn entry(
     face: FontFace,
     variations: Vec<FontVariation>,
     registered: Option<FontBytes>,
+    want: Want,
 ) -> FaceEntry {
     let face = if variations.is_empty() {
         face
@@ -187,6 +192,7 @@ fn entry(
         variations,
         data: OnceLock::new(),
         registered,
+        want,
     }
 }
 
@@ -309,7 +315,15 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
                         self.shared_bytes(&file)?
                     }
                 };
-                FaceData::new(bytes, entry.face.index(), &entry.variations).map(Arc::new)
+                FaceData::new(bytes, entry.face.index(), &entry.variations).map(|data| {
+                    // a picture font keeps its pictures as they are
+                    let synthetic = if color::colored(&data) {
+                        Synthetic::NONE
+                    } else {
+                        data.synthetic_for(entry.want)
+                    };
+                    Arc::new(data.with_synthetic(synthetic))
+                })
             })
             .clone()
             .ok_or(AureaError::RenderingFailed)
@@ -342,11 +356,16 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
         {
             return Ok(cached);
         }
-        let glyph = self
-            .get(face)?
-            .face
-            .subpixel_glyph(glyph, size)
-            .ok_or(AureaError::RenderingFailed)?;
+        // a made-bold or slanted face is drawn from its altered outlines, which DirectWrite's
+        // hinted bitmaps cannot follow
+        let glyph = match self.face_data(face) {
+            Ok(data) if !data.synthetic().is_none() => outline_subpixel(&data, glyph, size),
+            _ => self
+                .get(face)?
+                .face
+                .subpixel_glyph(glyph, size)
+                .ok_or(AureaError::RenderingFailed)?,
+        };
         let bytes = glyph.coverage.len();
         let glyph = Arc::new(glyph);
         self.glyphs

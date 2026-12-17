@@ -439,6 +439,8 @@ impl Shaping<'_> {
         )
         .map_err(|_| AureaError::RenderingFailed)?;
         let scale = self.size / data.units_per_em();
+        // a made-bold glyph is wider by its strength, marks that advance nothing excepted
+        let bold = data.synthetic().strength(self.size);
         let vertical = direction == Direction::TopToBottom;
         let deltas = if vertical {
             Vec::new()
@@ -461,7 +463,11 @@ impl Shaping<'_> {
                 face,
                 id: u16::try_from(info.glyph_id).unwrap_or(0),
                 cluster: range.start + info.cluster as usize,
-                advance: advance * scale,
+                advance: if advance == 0.0 {
+                    0.0
+                } else {
+                    advance * scale + bold
+                },
                 offset_x: pos.x_offset as f32 * scale,
                 offset_y: -(pos.y_offset as f32) * scale,
                 rtl: direction == Direction::RightToLeft,
@@ -478,7 +484,7 @@ mod tests {
 
     use super::*;
     use crate::text::font::Font;
-    use crate::text::glyph::FaceData;
+    use crate::text::glyph::{FaceData, Synthetic};
     use crate::text::platform::SubpixelGlyph;
 
     fn glyph(cluster: usize, advance: f32, rtl: bool) -> ShapedGlyph {
@@ -601,6 +607,10 @@ mod tests {
     /// Tuffy with `chars` alone, in order, as the glyphs from 1, and without its own shaping rules
     /// (`morx`), which would go before the script's.
     fn font_of(chars: &[char]) -> OneFace {
+        font_made(chars, Synthetic::NONE)
+    }
+
+    fn font_made(chars: &[char], synthetic: Synthetic) -> OneFace {
         let mut font = include_bytes!("../../fonts/Tuffy.ttf").to_vec();
         // one full Unicode subtable, in format 12, with a group for each
         let count = u32::try_from(chars.len()).expect("few");
@@ -619,7 +629,9 @@ mod tests {
         font[at + 8..at + 12].copy_from_slice(&start.to_be_bytes());
         font[at + 12..at + 16].copy_from_slice(&len.to_be_bytes());
         OneFace(Arc::new(
-            FaceData::new(Arc::new(font), 0, &[]).expect("a font"),
+            FaceData::new(Arc::new(font), 0, &[])
+                .expect("a font")
+                .with_synthetic(synthetic),
         ))
     }
 
@@ -648,5 +660,31 @@ mod tests {
         assert_eq!(t.caret_x(2), 10.0);
         assert_eq!(t.hit(2.0), 4);
         assert_eq!(t.hit(18.0), 0);
+    }
+
+    #[test]
+    fn a_made_bold_glyph_is_a_24th_of_the_em_wider() {
+        let font = Font::new("", 24.0);
+        let width = |synthetic| {
+            let raster = font_made(&['a', 'b'], synthetic);
+            let shaped = shape_text("ab", (&font).into(), &raster).expect("shaped");
+            let sum: f32 = shaped.glyphs.iter().map(|g| g.advance).sum();
+            assert_eq!(shaped.width, sum, "the width is what the glyphs advance");
+            shaped.width
+        };
+        let (plain, bold) = (width(Synthetic::NONE), width(Synthetic::new(true, false)));
+        let raster = font_of(&['a', 'b']);
+        let shaped = shape_text("ab", (&font).into(), &raster).expect("shaped");
+        let advancing = shaped.glyphs.iter().filter(|g| g.advance > 0.0).count() as f32;
+        assert!(advancing >= 1.0);
+        assert!(
+            (bold - plain - advancing).abs() < 1e-4,
+            "{plain} then {bold}"
+        );
+        assert_eq!(
+            width(Synthetic::new(false, true)),
+            plain,
+            "a slant is no wider"
+        );
     }
 }

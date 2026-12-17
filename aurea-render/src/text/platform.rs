@@ -6,7 +6,7 @@ mod mask;
 
 use crate::text::color::{ColorGlyph, color_glyph, draws_picture};
 use crate::text::file_backend::FontFileRasterizer;
-use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey};
+use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey, Synthetic};
 use crate::text::layout::{LayoutOptions, TextLayout, layout_runs, layout_text, normalize_runs};
 use crate::text::outline::glyph_outline;
 use crate::text::shape::{ShapedGlyph, ShapedText, shape_line};
@@ -731,6 +731,54 @@ impl TextRenderer {
     /// ```
     pub fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
         self.rasterizer.face_data(face)
+    }
+
+    /// What `face` is made of that its file lacks: set when text asked for a bold or italic the
+    /// family has no face for, so it is drawn by emboldening or slanting the regular outlines.
+    /// Glyph masks, outlines and advances already include it.
+    ///
+    /// ```
+    /// use aurea_render::text::{TextRenderer, font::Font};
+    ///
+    /// let renderer = TextRenderer::new();
+    /// let font = Font::new("", 16.0);
+    /// let face = renderer.shape("A", (&font).into())?.glyphs[0].face;
+    /// assert!(renderer.synthetic(face)?.is_none());
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
+    pub fn synthetic(&self, face: FaceId) -> AureaResult<Synthetic> {
+        Ok(self.rasterizer.face_data(face)?.synthetic())
+    }
+
+    /// What `font`'s own face is made of, without drawing: bold when it asks for a weight the
+    /// family has no face near, oblique when it asks for italic and the family has none.
+    ///
+    /// ```
+    /// use aurea_render::text::{TextRenderer, font::Font};
+    ///
+    /// let renderer = TextRenderer::new();
+    /// let font = Font::new("", 16.0);
+    /// assert!(renderer.font_synthetic((&font).into())?.is_none());
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
+    pub fn font_synthetic(&self, font: FontRef) -> AureaResult<Synthetic> {
+        let face = self.rasterizer.face(font)?;
+        self.synthetic(face)
+    }
+
+    /// What any face of `shaped` is made of: bold if some glyph is, oblique if some glyph is. A
+    /// run that falls back to other faces can mix; ask [`Self::synthetic`] per glyph then.
+    pub fn synthetic_of(&self, shaped: &ShapedText) -> AureaResult<Synthetic> {
+        let mut out = Synthetic::NONE;
+        let mut last = None;
+        for glyph in &shaped.glyphs {
+            if last.replace(glyph.face) == Some(glyph.face) {
+                continue;
+            }
+            let s = self.synthetic(glyph.face)?;
+            out = Synthetic::new(out.bold || s.bold, out.oblique || s.oblique);
+        }
+        Ok(out)
     }
 }
 

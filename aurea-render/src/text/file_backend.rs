@@ -1,7 +1,7 @@
 //! Font files found on disk, drawn from their outlines: the backend everywhere but Windows.
 
 use crate::collections::HashMap;
-use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey};
+use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey, Synthetic, Want};
 use crate::text::outline::outline_coverage;
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph, variation_hash};
 use crate::text::system::{Installed, PathBuf, WeakBytes, file_bytes};
@@ -58,6 +58,7 @@ enum FaceSource {
 struct Recipe {
     source: FaceSource,
     variations: Vec<FontVariation>,
+    synthetic: Synthetic,
 }
 
 /// Variation faces built at once. Each holds a parsed font, so without a bound an animated axis
@@ -66,7 +67,7 @@ const VARIED_FACES: usize = 64;
 
 #[derive(Default)]
 struct Ids {
-    by_key: HashMap<(FaceSource, u64), FaceId>,
+    by_key: HashMap<(FaceSource, u64, Synthetic), FaceId>,
     /// Indexed by face id. Ids are handed out in order and never reused, so a cache keyed by one
     /// keeps meaning the same face after it is evicted.
     recipes: Vec<Recipe>,
@@ -127,16 +128,9 @@ impl FontFileRasterizer {
         {
             return Ok(hit);
         }
-        let (source, variations) = {
-            let ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
-            let recipe = ids
-                .recipes
-                .get(face.0 as usize)
-                .ok_or(AureaError::RenderingFailed)?;
-            (recipe.source.clone(), recipe.variations.clone())
-        };
+        let (source, variations, synthetic) = self.recipe(face)?;
         let built = self
-            .build(&source, &variations)
+            .build(&source, &variations, synthetic)
             .ok_or(AureaError::RenderingFailed)?;
         let built = Arc::new(built);
         self.varied
@@ -166,20 +160,66 @@ impl FontFileRasterizer {
             }
         }
     }
-    fn build(&self, source: &FaceSource, variations: &[FontVariation]) -> Option<FaceData> {
+    fn build(
+        &self,
+        source: &FaceSource,
+        variations: &[FontVariation],
+        synthetic: Synthetic,
+    ) -> Option<FaceData> {
         let (bytes, index) = self.bytes(source)?;
-        FaceData::new(bytes, index, variations)
+        FaceData::new(bytes, index, variations).map(|data| data.with_synthetic(synthetic))
+    }
+
+    fn recipe(&self, face: FaceId) -> AureaResult<(FaceSource, Vec<FontVariation>, Synthetic)> {
+        let ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        let recipe = ids
+            .recipes
+            .get(face.0 as usize)
+            .ok_or(AureaError::RenderingFailed)?;
+        Ok((
+            recipe.source.clone(),
+            recipe.variations.clone(),
+            recipe.synthetic,
+        ))
+    }
+
+    /// `face` as `font` needs it: the same file made bold or oblique where it has no such face,
+    /// else `face`. A picture font is never changed.
+    fn adapt(&self, face: FaceId, font: FontRef) -> FaceId {
+        let Ok(data) = self.get(face) else {
+            return face;
+        };
+        let mut want = data.synthetic_for(Want::of(font));
+        if want == data.synthetic() {
+            return face;
+        }
+        if color::colored(&data) {
+            want = Synthetic::NONE;
+        }
+        let Ok((source, variations, _)) = self.recipe(face) else {
+            return face;
+        };
+        self.load_as(source, &variations, want).unwrap_or(face)
     }
 
     /// The id of `source` at `variations`, built now if it is new. A face with variations may be
     /// evicted later and is then built again under the same id.
     fn load(&self, source: FaceSource, variations: &[FontVariation]) -> Option<FaceId> {
-        let key = (source, variation_hash(variations));
+        self.load_as(source, variations, Synthetic::NONE)
+    }
+
+    fn load_as(
+        &self,
+        source: FaceSource,
+        variations: &[FontVariation],
+        synthetic: Synthetic,
+    ) -> Option<FaceId> {
+        let key = (source, variation_hash(variations), synthetic);
         let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(&id) = ids.by_key.get(&key) {
             return Some(id);
         }
-        let Some(face) = self.build(&key.0, variations) else {
+        let Some(face) = self.build(&key.0, variations, synthetic) else {
             log::warn!("font: cannot load {:?}", key.0);
             return None;
         };
@@ -188,6 +228,7 @@ impl FontFileRasterizer {
         ids.recipes.push(Recipe {
             source: key.0.clone(),
             variations: variations.to_vec(),
+            synthetic,
         });
         ids.by_key.insert(key, id);
         if variations.is_empty() {
@@ -248,9 +289,10 @@ impl FontFileRasterizer {
             && let Some(id) =
                 self.load(FaceSource::Registered(face.id), &face.info.variations(font))
         {
-            return id;
+            return self.adapt(id, font);
         }
-        self.fallback_covering(ch).unwrap_or(primary)
+        self.fallback_covering(ch)
+            .map_or(primary, |face| self.adapt(face, font))
     }
 
     /// Whether `face` keeps glyphs as color pictures.
@@ -324,7 +366,7 @@ impl PlatformTextRasterizer for FontFileRasterizer {
         {
             return Ok(hit);
         }
-        let id = self.load_for_key(font)?;
+        let id = self.adapt(self.load_for_key(font)?, font);
         self.font_cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -352,17 +394,18 @@ impl PlatformTextRasterizer for FontFileRasterizer {
                 self.load(FaceSource::Registered(face.id), &face.info.variations(font))
             && !self.has_color(id)
         {
-            return id;
+            return self.adapt(id, font);
         }
         if let Some(face) = self.text_fallback(ch) {
-            return face;
+            return self.adapt(face, font);
         }
         let face = self.face_with_glyph(font, primary, ch);
         if !self.has_color(face) {
             return face;
         }
         // only a color font so far: the rest of the installed fonts come before it
-        self.installed_text(font, ch).unwrap_or(face)
+        self.installed_text(font, ch)
+            .map_or(face, |text| self.adapt(text, font))
     }
 
     fn face_for_emoji(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
@@ -432,7 +475,7 @@ impl PlatformTextRasterizer for FontFileRasterizer {
     }
 }
 
-fn outline_subpixel(data: &FaceData, glyph: u16, size: f32) -> SubpixelGlyph {
+pub(crate) fn outline_subpixel(data: &FaceData, glyph: u16, size: f32) -> SubpixelGlyph {
     let cov = outline_coverage(data, glyph, size, 3.0);
     if cov.width == 0 || cov.height == 0 {
         return SubpixelGlyph {

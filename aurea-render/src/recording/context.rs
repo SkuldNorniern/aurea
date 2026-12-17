@@ -15,8 +15,8 @@ use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{DisplayIndex, DisplayItem, DisplayList};
 use crate::scene::hit_test::{hit_test_path, path_bounds};
 use crate::text::{
-    FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, TextLayout, TextRenderer,
-    frame_begun,
+    FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, Synthetic, TextLayout,
+    TextRenderer, frame_begun,
 };
 use crate::types::*;
 use alloc::sync::Arc;
@@ -139,6 +139,19 @@ pub fn font_covers(font: &Font, ch: char) -> AureaResult<bool> {
 /// The font file behind a shaped glyph's face.
 pub fn face_data(face: FaceId) -> AureaResult<Arc<FaceData>> {
     TEXT_RENDERER.face_data(face)
+}
+
+/// What a shaped glyph's face is made of that its file lacks: bold or oblique, drawn by altering
+/// the outlines. See [`TextRenderer::synthetic`].
+pub fn face_synthetic(face: FaceId) -> AureaResult<Synthetic> {
+    TEXT_RENDERER.synthetic(face)
+}
+
+/// What `font` is drawn as that no face of its family is: set when it asks for a bold or italic
+/// the family lacks. Fallback faces for characters the family lacks can differ; ask
+/// [`face_synthetic`] per glyph.
+pub fn font_synthetic(font: &Font) -> AureaResult<Synthetic> {
+    TEXT_RENDERER.font_synthetic(FontRef::with_size(font, font.size))
 }
 
 /// Drawing state that `save` and `restore` cover.
