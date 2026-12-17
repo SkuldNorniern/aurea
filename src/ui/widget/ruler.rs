@@ -345,7 +345,13 @@ impl Look<RulerParts> {
                 let mut one = [0_u8; 4];
                 for c in text.chars() {
                     let row = Rect::new(cell.x, y, cell.width, pitch);
-                    ui.text(c.encode_utf8(&mut one), row, &font, parts.text, Align::Center)?;
+                    ui.text(
+                        c.encode_utf8(&mut one),
+                        row,
+                        &font,
+                        parts.text,
+                        Align::Center,
+                    )?;
                     y += pitch;
                 }
                 Ok(())
@@ -353,7 +359,8 @@ impl Look<RulerParts> {
             _ => {
                 // turned so the text's start is the cell's bottom and it reads upward
                 ui.ctx.save()?;
-                ui.ctx.transform(Transform::translate(cell.x, cell.bottom()))?;
+                ui.ctx
+                    .transform(Transform::translate(cell.x, cell.bottom()))?;
                 ui.ctx.transform(Transform::rotate(-FRAC_PI_2))?;
                 let local = Rect::new(0.0, 0.0, cell.height, cell.width);
                 let drawn = ui.text(text, local, &font, parts.text, Align::Start);

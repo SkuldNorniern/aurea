@@ -5,9 +5,9 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use super::{AccessibilityTree, AccessibleAction, Node, Role};
 #[cfg(any(test, feature = "test-harness"))]
 use super::{Action, ActionData};
-use super::{AccessibilityTree, AccessibleAction, Node, Role};
 use crate::render::Rect;
 use crate::ui::frame::Ui;
 use crate::ui::state::{Key, Sense, UiState, WidgetId};
@@ -101,7 +101,12 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Nothing is kept without the feature, so nothing can be asked.
     #[cfg(any(test, feature = "test-harness"))]
-    pub(crate) fn accessibility_request(&mut self, _: u64, _: Action, _: Option<ActionData>) -> bool {
+    pub(crate) fn accessibility_request(
+        &mut self,
+        _: u64,
+        _: Action,
+        _: Option<ActionData>,
+    ) -> bool {
         false
     }
 

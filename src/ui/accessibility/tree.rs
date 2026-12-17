@@ -294,10 +294,8 @@ impl<Id: WidgetId> Bridge<Id> {
                 && entry.node.supports_action(action)
             {
                 actions.push((*key, AccessibleAction { action, data }));
-            } else if let Some((target, entry)) = self
-                .menus
-                .iter()
-                .find(|(_, entry)| entry.id == node)
+            } else if let Some((target, entry)) =
+                self.menus.iter().find(|(_, entry)| entry.id == node)
                 && !entry.node.is_disabled()
                 && entry.node.supports_action(action)
             {

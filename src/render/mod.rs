@@ -18,9 +18,9 @@ pub use aurea_render::cpu::{
     layout_runs, layout_text, measure_text, shape_text,
 };
 pub use aurea_render::text::{
-    FaceData, FaceId, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph, ShapedText, TextAlign,
-    TextCacheLimits, TextCacheStats, TextCacheStatsSet, TextLayout, WordBreak, cache_stats,
-    set_text_cache_limits, text_cache_limits,
+    FaceData, FaceId, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph, ShapedText,
+    TextAlign, TextCacheLimits, TextCacheStats, TextCacheStatsSet, TextLayout, WordBreak,
+    cache_stats, set_text_cache_limits, text_cache_limits,
 };
 pub use aurea_render::vector::{Icon, SvgError, VectorImage, parse_path_data};
 pub use aurea_render::{

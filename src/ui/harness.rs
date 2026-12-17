@@ -35,9 +35,7 @@ use super::widget::scroll::wheel_line_pixels;
 use super::{Theme, Ui, UiState, WidgetId};
 use crate::clock;
 use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
-use crate::ui::accessibility::{
-    AccessibilityTree, AccessibleNode, Action, ActionData, Role,
-};
+use crate::ui::accessibility::{AccessibilityTree, AccessibleNode, Action, ActionData, Role};
 use crate::ui::clipboard;
 use crate::window::{
     KeyCode, Modifiers, MouseButton, MouseButtons, PointerKind, ScrollEvent, ScrollPhase,
@@ -376,8 +374,9 @@ mod tests {
     fn a_button_found_by_role_and_name_is_clicked_with_the_pointer() {
         let mut h = Harness::<u8>::new(200, 80);
         let at = Rect::new(10.0, 10.0, 80.0, 30.0);
-        let draw =
-            |h: &mut Harness<u8>| h.frame(|ui| Button::new("Add").show(ui, 1, at).expect("draw").clicked);
+        let draw = |h: &mut Harness<u8>| {
+            h.frame(|ui| Button::new("Add").show(ui, 1, at).expect("draw").clicked)
+        };
         assert!(!draw(&mut h));
         let add = h.find(Role::Button, "Add").expect("in the tree");
         assert!(h.find(Role::Button, "Remove").is_none());
@@ -458,7 +457,10 @@ mod tests {
             });
         };
         draw(&mut h, &mut on);
-        let toggled = |h: &Harness<u8>| h.find(Role::CheckBox, "Dark mode").and_then(|n| n.toggled());
+        let toggled = |h: &Harness<u8>| {
+            h.find(Role::CheckBox, "Dark mode")
+                .and_then(|n| n.toggled())
+        };
         assert_eq!(toggled(&h), Some(Toggled::False));
         let node = h.find(Role::CheckBox, "Dark mode").expect("drawn");
         assert!(h.invoke(&node, Invoke::Click));

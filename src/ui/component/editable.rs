@@ -7,13 +7,13 @@ use crate::clock;
 use crate::input::keymap::Chord;
 use crate::render::{Font, Paint, PaintStyle, Point, Rect, shape_text};
 use crate::ui::accessibility::edit_value;
+use crate::ui::clipboard;
 use crate::ui::frame::{Align, Ui, baseline_in, fill};
 use crate::ui::state::{Interaction, Key, Typed, WidgetId, caret_on};
 use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};
 use crate::ui::theme::Palette;
 use crate::ui::widget::beside::Nav;
 use crate::ui::widget::popup::MenuItem;
-use crate::ui::clipboard;
 use crate::window::{KeyCode, Modifiers};
 
 const MASK: char = '\u{2022}';

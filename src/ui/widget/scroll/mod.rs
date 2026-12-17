@@ -8,9 +8,9 @@ use std::time::Duration;
 use super::Widget;
 #[cfg(target_os = "android")]
 use crate::android::pointer_is_pencil;
+use crate::clock;
 #[cfg(target_os = "ios")]
 use crate::ios::pointer_is_pencil;
-use crate::clock;
 use crate::render::{Color, Rect};
 use crate::ui::accessibility::{Role, set_numeric};
 use crate::ui::component::FocusRing;
