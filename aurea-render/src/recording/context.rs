@@ -1606,6 +1606,43 @@ mod tests {
     }
 
     #[test]
+    fn plain_text_falls_back_like_a_layout() {
+        let _still = fonts::TEST_GUARD.read();
+        let font = Font::new("", 16.0);
+        let text = "A한글";
+        let shaped = shape_text(text, &font).expect("shape");
+        if shaped.glyphs.iter().any(|g| g.id == 0) {
+            eprintln!("no font with hangul here; skipped");
+            return;
+        }
+        let ink = |draw: &dyn Fn(&mut RecordingContext)| {
+            let mut list = DisplayList::new();
+            draw(&mut ctx_with(&mut list, 1.0));
+            let DrawCommand::DrawGlyphMask(mask, ..) = &list.items()[0].command else {
+                panic!("glyph mask")
+            };
+            (mask.width, mask.coverage.iter().filter(|&&c| c > 0).count())
+        };
+        let layout = layout_text(text, &font, LayoutOptions::default()).expect("layout");
+        let paint = Paint::default();
+        let plain = ink(&|ctx| {
+            ctx.draw_text_with_font(text, Point::new(0.0, 20.0), &font, &paint)
+                .expect("text");
+        });
+        let laid = ink(&|ctx| {
+            ctx.draw_text_layout(&layout, Point::new(0.0, 0.0), &font, &paint)
+                .expect("text");
+        });
+        assert_eq!(plain, laid);
+        let width = measure_text(text, &font).expect("measure").width;
+        assert!(
+            (width - layout.width).abs() < 0.5,
+            "{width} vs {}",
+            layout.width
+        );
+    }
+
+    #[test]
     fn a_layout_with_letter_spacing_draws_its_glyphs_spaced() {
         let font = Font::new("", 16.0);
         let mask_width = |spacing: f32| {

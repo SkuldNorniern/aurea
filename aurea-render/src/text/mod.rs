@@ -19,9 +19,9 @@ pub use layout::*;
 pub use platform::*;
 pub use shape::*;
 
-// Several font sizes and display scales should coexist without cycling at 512 entries.
-// The byte budget still bounds bitmap payloads, including large glyphs.
-pub(crate) const GLYPH_CAP: usize = 2048;
+// Several font sizes and display scales should coexist without cycling.
+// The byte budget bounds bitmap payloads, including large glyphs; the cap only bounds bookkeeping.
+pub(crate) const GLYPH_CAP: usize = 8192;
 pub(crate) const GLYPH_BYTES: usize = 4 << 20;
 pub(crate) const MASK_BYTES: usize = 8 << 20;
 pub(crate) const SHAPED_BYTES: usize = 8 << 20;
