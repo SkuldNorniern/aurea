@@ -58,14 +58,14 @@ pub fn set_pen_mode(mode: PenMode) {
     set_mode(mode);
 }
 
-/// Turns on or off the `WindowEvent::PenPredicted` points the desktop makes from a stroke's last
-/// samples, for the whole app. On by default, as iOS always sends its own; hosts that predict
-/// themselves are not affected. Call on the UI thread.
+/// Turns on or off the `WindowEvent::PenPredicted` points the desktop and Android make from a
+/// stroke's last samples, for the whole app. On by default, as iOS always sends its own; hosts
+/// that predict themselves are not affected. Call on the UI thread.
 pub fn set_pen_prediction(on: bool) {
     predict::set_enabled(on);
 }
 
-/// Whether desktop pen prediction is on; see [`set_pen_prediction`].
+/// Whether desktop and Android pen prediction is on; see [`set_pen_prediction`].
 pub fn pen_prediction() -> bool {
     predict::enabled()
 }

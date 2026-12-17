@@ -54,6 +54,8 @@ struct Host {
     shape: Shape,
     touches: Touches,
     keyboard: KeyboardFocus,
+    /// The pen stroke `PenPredicted` points are made from.
+    pen_predictor: pen::Predictor,
 }
 
 /// The screen past its insets, in buffer pixels, as the Activity last said.
@@ -193,6 +195,7 @@ thread_local! {
         shape: Shape::default(),
         touches: Touches::new(),
         keyboard: KeyboardFocus::default(),
+        pen_predictor: pen::Predictor::default(),
     });
 }
 
@@ -551,6 +554,7 @@ pub(super) fn pointer(
         let lean = (tilt, orientation);
         let sample = pen_sample(phase, tool, at, pressure, lean, barrel, age);
         events.extend(pen::sample(sample));
+        HOST.with_borrow_mut(|host| pen::predict(&mut host.pen_predictor, &mut events));
     }
     match phase {
         // a pen above the screen moves the pointer without pressing.
