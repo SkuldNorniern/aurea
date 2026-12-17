@@ -35,6 +35,7 @@ pub(crate) mod pen;
 pub(crate) mod raw;
 pub(crate) mod text;
 pub(crate) mod touch;
+pub(crate) mod touch_mode;
 
 pub use keyboard::{keyboard_connected, keyboard_height, set_keyboard_follows_focus};
 pub use pen::{

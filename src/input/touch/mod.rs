@@ -24,7 +24,7 @@ mod on;
 #[cfg(not(feature = "touch"))]
 pub(crate) use off::Touches;
 #[cfg(feature = "touch")]
-pub(crate) use on::Touches;
+pub(crate) use on::{Phase, Touches};
 
 /// Whether touches are built in.
 pub(crate) const fn built() -> bool {

@@ -7,6 +7,7 @@ use crate::ffi::c_title;
 use crate::ffi::ng_platform_request_frame;
 use crate::ffi::*;
 use crate::input::gamepad::{forget_window, watch_window};
+use crate::input::touch_mode;
 use crate::lifecycle::{register_lifecycle_callback, unregister_lifecycle_callback};
 #[cfg(feature = "wgpu")]
 use crate::platform::handles::native_handle_from_window_ptr;
@@ -294,6 +295,7 @@ pub(crate) fn forget_handle(handle: *mut c_void) {
     unregister_event_queue(handle);
     unregister_update_callbacks(handle);
     unregister_event_callbacks(handle);
+    touch_mode::forget(handle);
     forget_window(handle);
     WindowId::forget(handle);
 }

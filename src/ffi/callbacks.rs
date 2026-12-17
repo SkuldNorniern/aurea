@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use crate::app::opened;
-use crate::input::{drop, gesture, ime, pen, raw, text};
+use crate::input::{drop, gesture, ime, pen, raw, text, touch_mode};
 use crate::registry::custom::invoke_custom_callback;
 use crate::registry::elements::{
     invoke_button_callback, invoke_row_list_activated, invoke_row_list_selected,
@@ -170,8 +170,20 @@ pub extern "C" fn ng_invoke_mouse_button(
             time: event_time(0.0),
             pointer: PointerKind::from_bits(modifiers),
         };
-        push_window_event(window, event);
+        push_mouse(window, event);
     });
+}
+
+/// Queues a mouse event for `window`, as touches when the window is in touch mode.
+fn push_mouse(window: *mut c_void, event: WindowEvent) {
+    match touch_mode::translate(window, &event) {
+        Some(events) => {
+            for event in events {
+                push_window_event(window, event);
+            }
+        }
+        None => push_window_event(window, event),
+    }
 }
 
 /// Queues a mouse move for `window`.
@@ -193,7 +205,7 @@ pub extern "C" fn ng_invoke_mouse_move(
             time: event_time(0.0),
             pointer: PointerKind::from_bits(modifiers),
         };
-        push_window_event(window, event);
+        push_mouse(window, event);
     });
 }
 
@@ -327,6 +339,9 @@ pub unsafe extern "C" fn ng_invoke_file_opened(path: *const c_char) {
 #[unsafe(no_mangle)]
 pub extern "C" fn ng_invoke_cursor_entered(window: *mut c_void, entered: c_int) {
     guard("ng_invoke_cursor_entered", || {
+        if touch_mode::hides_cursor(window) {
+            return;
+        }
         let event = if entered != 0 {
             WindowEvent::MouseEntered
         } else {

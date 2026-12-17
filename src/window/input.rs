@@ -1,9 +1,11 @@
-//! Pen sample batching and the pen source.
+//! Pen sample batching, the pen source and touch mode.
 
 use super::Window;
 use crate::input::pen;
 use crate::input::pen::{PenSource, PenStatus, pen_source, pen_status};
+use crate::input::touch_mode::{self, TouchMode};
 use crate::platform::ui_thread;
+use crate::screen;
 
 impl Window {
     /// Delivers new consecutive pen samples as `WindowEvent::PenBatch`, at most
@@ -68,5 +70,51 @@ impl Window {
     pub fn pen_batch_size(&self) -> usize {
         ui_thread::check("Window::pen_batch_size");
         pen::batch_size(&self.event_queue)
+    }
+
+    /// Makes the window act like a tablet, or like a desktop window again with `None`, to try a
+    /// mobile layout and its gestures at a desk. Call on the UI thread, any time.
+    ///
+    /// - The window reports [`TouchMode::scale`] as its scale factor, whatever its monitor says:
+    ///   the logical size follows, and drawing stays sharp. Windows only; elsewhere the scale
+    ///   stays the monitor's.
+    /// - [`Self::safe_area`] and [`crate::screen`] give [`TouchMode::safe_area`]. The window is
+    ///   not cropped to it: events and drawing keep the window's own origin.
+    /// - The mouse is one finger, through the state machine the phones use: the UI gets touch
+    ///   pointers, taps and long presses, and no hover. Right and middle buttons do nothing.
+    ///   Holding Ctrl as the left button goes down makes it two fingers either side of the
+    ///   press: dragging out zooms, dragging around turns. Needs the `touch` feature, and
+    ///   `gestures` for the pinch.
+    /// - Pen events from a tablet stay pens, and scroll wheels still scroll.
+    ///
+    /// [`crate::touch_active`] says whether any window is in it, for a theme to pick
+    /// [`Theme::touch`](crate::ui::Theme::touch).
+    ///
+    /// ```rust,no_run
+    /// use aurea::{TouchMode, Window};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = Window::new("Tablet", 1024, 768)?;
+    /// window.set_touch_mode(TouchMode::default());
+    /// assert_eq!(window.safe_area(), [0.0, 24.0, 0.0, 20.0]);
+    /// window.set_touch_mode(None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_touch_mode(&self, mode: impl Into<Option<TouchMode>>) {
+        ui_thread::check("Window::set_touch_mode");
+        touch_mode::set(self.handle, mode.into());
+        self.update_scale_factor();
+    }
+
+    /// What [`Self::set_touch_mode`] set, `None` for a plain desktop window.
+    pub fn touch_mode(&self) -> Option<TouchMode> {
+        touch_mode::get(self.handle)
+    }
+
+    /// The insets the UI keeps clear of, left, top, right and bottom, in logical pixels: touch
+    /// mode's, else [`crate::screen`]'s, which is all zero on the desktop.
+    pub fn safe_area(&self) -> [f32; 4] {
+        touch_mode::get(self.handle).map_or_else(|| screen().safe_area, |mode| mode.safe_area)
     }
 }

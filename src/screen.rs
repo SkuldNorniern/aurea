@@ -28,7 +28,6 @@ pub struct Screen {
 
 impl Screen {
     /// A screen with only `safe_area`.
-    #[cfg(target_os = "ios")]
     pub(crate) fn safe(safe_area: [f32; 4]) -> Self {
         Self {
             safe_area,

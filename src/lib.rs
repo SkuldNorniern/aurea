@@ -182,6 +182,7 @@ pub use crate::window::{
     ScrollPhase, ScrollSource, WindowEvent,
 };
 
+use crate::input::touch_mode;
 use crate::render::trim_renderers;
 pub use crate::render::{Canvas, Color, DrawingContext, Point, Rect, RendererBackend};
 pub use aurea_render::text::fonts;
@@ -196,6 +197,7 @@ pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::input::pen::{
     PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_source, pen_status, set_pen_mode,
 };
+pub use crate::input::touch_mode::TouchMode;
 pub use crate::locale::{locale, locales};
 pub use crate::platform::handles::NativeWindowHandle;
 pub use crate::screen::{Screen, screen, simulate_screen};
@@ -267,6 +269,16 @@ pub fn press_on_hold() -> bool {
 /// ```
 pub const fn is_touch() -> bool {
     cfg!(any(target_os = "ios", target_os = "android"))
+}
+
+/// Whether fingers are the pointer now: on a touch host, or while a window is in
+/// [touch mode](Window::set_touch_mode). Pick [`ui::Theme::touch`] and touch sizes by this.
+///
+/// ```
+/// assert_eq!(aurea::touch_active(), aurea::is_touch());
+/// ```
+pub fn touch_active() -> bool {
+    is_touch() || touch_mode::any()
 }
 
 /// Plays the system's alert sound, as a terminal's bell does.

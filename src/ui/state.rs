@@ -36,7 +36,7 @@ use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
-use crate::{double_click, is_touch, reduced_motion};
+use crate::{double_click, is_touch, reduced_motion, touch_active};
 
 mod hit_grid;
 
@@ -369,6 +369,8 @@ pub struct UiState<Id: WidgetId> {
     /// Reused by formatted text.
     pub(crate) formatted: String,
     touch_mode: bool,
+    /// A window is in touch mode, which makes the mouse's drags scroll as a finger's do.
+    window_touch: bool,
     /// The field and the keyboard height the last lift was asked for, so it is asked once.
     lifted: Option<(Key<Id>, u32)>,
     pub(crate) typed: Vec<Typed>,
@@ -515,6 +517,7 @@ impl<Id: WidgetId> UiState<Id> {
             last_shields: Vec::new(),
             formatted: String::new(),
             touch_mode: false,
+            window_touch: false,
             lifted: None,
             typed: Vec::new(),
             typed_targets: Vec::new(),
@@ -644,6 +647,7 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Takes one window event, in the canvas's coordinates.
     pub fn handle(&mut self, event: &WindowEvent) -> bool {
+        self.follow_window_touch();
         if self.touch_mode {
             return self.handle_as_touch(event);
         }
@@ -655,7 +659,18 @@ impl<Id: WidgetId> UiState<Id> {
     /// `aurea::simulate_screen` for the insets. Gestures of more fingers aren't simulated.
     pub fn set_touch_mode(&mut self, on: bool) {
         self.touch_mode = on;
-        self.touch_scrolling = on || cfg!(any(target_os = "ios", target_os = "android"));
+        self.touch_scrolling =
+            on || self.window_touch || cfg!(any(target_os = "ios", target_os = "android"));
+    }
+
+    /// A window's touch mode (see `Window::set_touch_mode`) turns on touch scrolling as well,
+    /// for the touches it sends.
+    fn follow_window_touch(&mut self) {
+        let any = touch_active() && !is_touch();
+        if any != self.window_touch {
+            self.window_touch = any;
+            self.set_touch_mode(self.touch_mode);
+        }
     }
 
     fn handle_as_touch(&mut self, event: &WindowEvent) -> bool {
@@ -724,6 +739,7 @@ impl<Id: WidgetId> UiState<Id> {
                 |(_, event)| matches!(event, Pointer::Press(at, ..) if self.hit_at(*at).is_some()),
             );
         let popup = self.popup_open();
+        self.follow_window_touch();
         let redraw = self.handle_event(event);
         let consumed = match event {
             WindowEvent::MouseMove { .. } => popup || captured || self.hot.is_some(),
