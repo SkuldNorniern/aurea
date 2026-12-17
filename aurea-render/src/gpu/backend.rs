@@ -7,6 +7,7 @@ use crate::capabilities::GpuFeatures;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::renderer::FrameOutcome;
 use crate::types::{GpuTexture, PresentMode};
+use aurea_raster::raster::blend::BlendSpace;
 
 use super::frame_plan::{FramePlan, ImagePlanEntry};
 
@@ -193,6 +194,12 @@ pub trait Gpu2dBackend {
     /// How a window target waits for the display.
     fn set_present_mode(&mut self, _mode: PresentMode) -> AureaResult<()> {
         Ok(())
+    }
+
+    /// Moves the target to the format that mixes colours in `space`. True when the target was
+    /// remade, so the next frame redraws in full. A backend whose target cannot change ignores it.
+    fn set_blend_space(&mut self, _space: BlendSpace) -> AureaResult<bool> {
+        Ok(false)
     }
 
     /// The last frame's pixels, `0xAARRGGBB` rows top to bottom, with its width and height, for a

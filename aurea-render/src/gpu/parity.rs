@@ -12,6 +12,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
+use aurea_raster::raster::blend::BlendSpace;
 use core::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 
@@ -20,6 +21,15 @@ const H: u32 = 48;
 
 /// Both frames, as straight ARGB words, or `None` without a GPU.
 fn frames(scale: f32, draw: impl Fn(&mut dyn DrawingContext)) -> Option<(Vec<u32>, Vec<u32>)> {
+    frames_in(BlendSpace::default(), scale, draw)
+}
+
+/// [`frames`], both mixing in `space`.
+fn frames_in(
+    space: BlendSpace,
+    scale: f32,
+    draw: impl Fn(&mut dyn DrawingContext),
+) -> Option<(Vec<u32>, Vec<u32>)> {
     let context = ZenGpuContext::new().ok()?;
     let uuid = context.adapter_uuid();
     let adapter = ZenGpuContext::adapters()
@@ -28,11 +38,13 @@ fn frames(scale: f32, draw: impl Fn(&mut dyn DrawingContext)) -> Option<(Vec<u32
         .map_or_else(|| "unknown".into(), |a| a.name);
     eprintln!("parity: backend zengpu, adapter {adapter}");
     let mut cpu = CpuRasterizer::new(W, H);
+    cpu.set_blend_space(space);
     cpu.init(RenderSurface::Cpu, SurfaceInfo::new(W, H, scale))
         .unwrap();
     draw(&mut *cpu.begin_frame().unwrap());
     cpu.end_frame().unwrap();
     let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), W, H, scale).unwrap();
+    gpu.set_blend_space(space);
     draw(&mut *gpu.begin_frame().unwrap());
     assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
     assert!(
@@ -338,5 +350,46 @@ mod transparent {
             return;
         };
         assert!(worst(&got, &want) <= 2, "{}", worst(&got, &want));
+    }
+}
+
+mod srgb_space {
+    use super::*;
+
+    #[test]
+    fn translucent_shapes_gradients_and_images_mix_as_the_cpu_does() {
+        let image = Image::new(
+            2,
+            2,
+            [
+                [255, 0, 0, 255],
+                [0, 0, 255, 128],
+                [0, 255, 0, 64],
+                [255, 255, 0, 255],
+            ]
+            .concat(),
+        );
+        for space in [BlendSpace::Srgb, BlendSpace::Linear] {
+            let Some((got, want)) = frames_in(space, 1.0, |ctx| {
+                ctx.clear(Color::rgb(30, 35, 60)).unwrap();
+                let layer = |r, g, b, a| Paint::new().color(Color::rgba(r, g, b, a));
+                ctx.draw_rect(Rect::new(8.0, 8.0, 30.0, 24.0), &layer(20, 200, 40, 128))
+                    .unwrap();
+                ctx.draw_circle(Point::new(48.0, 12.0), 6.0, &layer(30, 30, 230, 90))
+                    .unwrap();
+                ctx.fill_linear_gradient(
+                    &linear(Point::new(52.0, 36.0)),
+                    Rect::new(4.0, 30.0, 40.0, 14.0),
+                )
+                .unwrap();
+                ctx.draw_image_rect(&image, Rect::new(44.0, 26.0, 16.0, 16.0))
+                    .unwrap();
+                ctx.draw_text("ab", Point::new(6.0, 24.0), &layer(255, 240, 200, 200))
+                    .unwrap();
+            }) else {
+                return;
+            };
+            assert!(worst(&got, &want) <= 4, "{space:?}: {}", worst(&got, &want));
+        }
     }
 }

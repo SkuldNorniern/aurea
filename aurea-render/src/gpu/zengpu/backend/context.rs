@@ -480,7 +480,7 @@ pub(super) struct SharedPipelines {
 impl SharedPipelines {
     /// Whether the target is sRGB: the hardware then blends in linear light, as the CPU does.
     pub(super) fn linear(&self) -> bool {
-        matches!(self.format, Format::Bgra8UnormSrgb | Format::Rgba8UnormSrgb)
+        super::target::is_srgb(self.format)
     }
 }
 

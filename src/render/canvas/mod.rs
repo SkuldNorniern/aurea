@@ -159,8 +159,9 @@ impl Canvas {
         Ok(())
     }
 
-    /// The space the CPU mixes this canvas's colours in, [`BlendSpace::Linear`] by default. A
-    /// GPU canvas keeps it for when it draws on the CPU; ZenGPU itself blends as its surface does.
+    /// The space this canvas mixes colours in, [`BlendSpace::Linear`] by default; the CPU and
+    /// ZenGPU renderers agree. ZenGPU remakes its swap chain when the space changes, and draws
+    /// the next frame in full. A platform that offers no plain (non-sRGB) surface keeps linear.
     pub fn set_blend_space(&self, space: BlendSpace) -> AureaResult<()> {
         let (mut state, mut slot) = self.settings()?;
         state.blend_space = space;

@@ -27,11 +27,11 @@ use self::context::SharedPipelines;
 use self::image::write_page;
 use self::mip::{Mips, mip_levels, upload_levels};
 use self::present::CpuFrame;
-use self::target::Target;
+use self::target::{Offscreen, Target, offscreen_format};
 use super::buffer::GrowableBuffer;
 use super::clips::ClipMasks;
 use super::pipelines::{GradientInstance, ImageInstance, TextInstance};
-use super::surface::set_present_mode;
+use super::surface::{set_format, set_present_mode, window_format};
 use crate::capabilities::GpuFeatures;
 use crate::gpu::backend::full_frame_plan;
 use crate::gpu::batch::{RectInstance, ShapeInstance};
@@ -39,6 +39,7 @@ use crate::gpu::{FramePlan, Gpu2dBackend, PixelFormat};
 use crate::memory::smaller_buffer;
 use crate::renderer::FrameOutcome;
 use crate::types::{GpuTexture, PresentMode};
+use aurea_raster::raster::blend::BlendSpace;
 
 const _: () = assert!(size_of::<RectInstance>() == size_of::<super::pipelines::RectInstance>());
 const _: () = assert!(size_of::<ShapeInstance>() == size_of::<super::pipelines::ShapeInstance>());
@@ -69,6 +70,8 @@ pub struct ZenGpuBackend {
     kept: Option<(NativeOffscreenTarget, u32)>,
     /// Whether the kept frame, or an offscreen target, holds the last frame drawn.
     kept_valid: bool,
+    /// How the window waits for the display, kept for remaking its swap chain.
+    wait: PresentMode,
 }
 
 impl ZenGpuBackend {
@@ -87,10 +90,42 @@ impl Gpu2dBackend for ZenGpuBackend {
     }
 
     fn set_present_mode(&mut self, mode: PresentMode) -> AureaResult<()> {
+        self.wait = mode;
         match &self.target {
             Target::Window(surface) => set_present_mode(surface, mode).map_err(gpu_err),
             Target::Offscreen(_) => Ok(()),
         }
+    }
+
+    fn set_blend_space(&mut self, space: BlendSpace) -> AureaResult<bool> {
+        let (wanted, current) = match &self.target {
+            Target::Window(surface) => (window_format(space), surface.format()),
+            Target::Offscreen(o) => (offscreen_format(space), o.target.format()),
+        };
+        if wanted == current {
+            return Ok(false);
+        }
+        let context = Arc::clone(&self.context);
+        let device = context.device();
+        device.wait_idle().map_err(gpu_err)?;
+        let format = match &mut self.target {
+            Target::Window(surface) => {
+                set_format(surface, wanted, self.wait).map_err(gpu_err)?;
+                surface.format()
+            }
+            Target::Offscreen(o) => {
+                let (w, h) = o.target.extent();
+                o.release(device);
+                let target = NativeOffscreenTarget::new(device, wanted, w, h).map_err(gpu_err)?;
+                *o = Offscreen::new(target);
+                wanted
+            }
+        };
+        self.pipelines = context.shared_pipelines(format)?;
+        self.backdrop_targets = None;
+        self.kept = None;
+        self.kept_valid = false;
+        Ok(true)
     }
 
     fn trim_memory(&mut self) {

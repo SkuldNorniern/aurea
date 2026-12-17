@@ -14,6 +14,7 @@ use zengpu::{
 use crate::memory::smaller_buffer;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::raster::blend::BlendSpace;
 
 /// Readback hands out BGRA, whatever a window's swapchain uses. sRGB, so blending runs in linear
 /// light as on the CPU; the bytes read back are still the encoded values.
@@ -106,10 +107,11 @@ impl Offscreen {
                 )
             };
             device.read_buffer_into(buffer, 0, bytes).map_err(gpu_err)?;
+            let linear = is_srgb(self.target.format());
             for (row, src) in self.scratch.chunks_exact(w as usize).enumerate() {
                 let at = (y0 as usize + row) * width as usize + x0 as usize;
                 for (dst, &p) in self.pixels[at..at + w as usize].iter_mut().zip(src) {
-                    *dst = straight(p);
+                    *dst = straight(p, linear);
                 }
             }
         }
@@ -162,8 +164,9 @@ impl Offscreen {
             )
         };
         device.read_buffer_into(buffer, 0, bytes).map_err(gpu_err)?;
+        let linear = is_srgb(self.target.format());
         for p in &mut self.pixels {
-            *p = straight(*p);
+            *p = straight(*p, linear);
         }
         Ok(())
     }
@@ -175,12 +178,33 @@ impl Offscreen {
     }
 }
 
-/// A target pixel as straight sRGB; opaque and clear pixels already are.
-fn straight(p: u32) -> u32 {
-    if (1..255).contains(&(p >> 24)) {
+/// The offscreen format that mixes colours in `space`.
+pub(super) fn offscreen_format(space: BlendSpace) -> Format {
+    match space {
+        BlendSpace::Srgb => Format::Bgra8Unorm,
+        _ => OFFSCREEN_FORMAT,
+    }
+}
+
+/// Whether blending on `format` runs in linear light.
+pub(super) fn is_srgb(format: Format) -> bool {
+    matches!(format, Format::Bgra8UnormSrgb | Format::Rgba8UnormSrgb)
+}
+
+/// A target pixel as straight sRGB; opaque and clear pixels already are. `linear` when the target
+/// holds colour in linear light.
+fn straight(p: u32, linear: bool) -> u32 {
+    if !(1..255).contains(&(p >> 24)) {
+        p
+    } else if linear {
         unpremultiply(p)
     } else {
-        p
+        let a = f32::from((p >> 24) as u8);
+        let channel = |shift: u32| {
+            let c = f32::from(((p >> shift) & 0xFF) as u8);
+            f32_to_u32_clamped(c * 255.0 / a + 0.5).min(255)
+        };
+        (p & 0xFF00_0000) | channel(16) << 16 | channel(8) << 8 | channel(0)
     }
 }
 
@@ -402,5 +426,47 @@ mod tests {
         assert_eq!(gpu.frame_output().expect("kept pixels").words(), &first[..]);
         assert_eq!(frame(&mut gpu, 5.0), FrameOutcome::Presented);
         assert_ne!(gpu.frame_output().expect("new pixels").words(), &first[..]);
+    }
+
+    #[test]
+    fn gpu_blends_in_the_space_it_is_set_to_as_the_cpu_does() {
+        use crate::types::Image;
+        use aurea_raster::raster::blend::BlendSpace;
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let image = Image::new(1, 1, [255, 255, 255, 128].to_vec());
+        let draw = |ctx: &mut dyn DrawingContext| {
+            ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+            let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+            ctx.draw_rect(Rect::new(0.0, 0.0, 8.0, 8.0), &half).unwrap();
+            ctx.set_sampling(Sampling::Nearest).unwrap();
+            ctx.draw_image_rect(&image, Rect::new(8.0, 0.0, 8.0, 8.0))
+                .unwrap();
+        };
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), 16, 8, 1.0).unwrap();
+        // linear first, then each way, so a change of space on a live renderer is covered
+        for space in [BlendSpace::Linear, BlendSpace::Srgb, BlendSpace::Linear] {
+            let mut cpu = CpuRasterizer::new(16, 8);
+            cpu.set_blend_space(space);
+            cpu.init(RenderSurface::Cpu, SurfaceInfo::new(16, 8, 1.0))
+                .unwrap();
+            draw(&mut *cpu.begin_frame().unwrap());
+            cpu.end_frame().unwrap();
+
+            gpu.set_blend_space(space);
+            draw(&mut *gpu.begin_frame().unwrap());
+            gpu.end_frame().unwrap();
+            let got = gpu.frame_output().expect("gpu frame").words().to_vec();
+            let want = cpu.frame_output().expect("cpu frame").words().to_vec();
+            for (x, label) in [(4, "rect"), (12, "image")] {
+                let (g, w) = (got[3 * 16 + x], want[3 * 16 + x]);
+                for shift in [0, 8, 16] {
+                    let (g, w) = ((g >> shift) & 0xFF, (w >> shift) & 0xFF);
+                    assert!(g.abs_diff(w) <= 2, "{space:?} {label}: gpu {g} cpu {w}");
+                }
+            }
+        }
     }
 }

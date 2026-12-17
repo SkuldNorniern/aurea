@@ -28,6 +28,7 @@ use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::color::Color;
+use aurea_raster::raster::blend::BlendSpace;
 
 use super::atlas::MaskAtlas;
 use super::backend::{Gpu2dBackend, PixelFormat};
@@ -727,6 +728,15 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
 
     fn set_present_mode(&mut self, mode: PresentMode) -> AureaResult<()> {
         self.backend.set_present_mode(mode)
+    }
+
+    fn set_blend_space(&mut self, space: BlendSpace) {
+        match self.backend.set_blend_space(space) {
+            // the target was remade, so the next frame draws in full
+            Ok(true) => self.presented.target = None,
+            Ok(false) => {}
+            Err(e) => log::error!("[gpu] blend space {space:?}: {e:?}"),
+        }
     }
 
     fn gpu_frame_timings(&self) -> Option<GpuFrameTimings> {
