@@ -73,6 +73,7 @@ pub use gpu::{
 };
 pub use interaction::*;
 pub use picture::Picture;
+pub use recording::NullContext;
 pub use renderer::*;
 pub use scene::command::DrawCommand;
 pub use scene::display_list::*;
