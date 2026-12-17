@@ -400,17 +400,26 @@ fn dashes(points: &[Point], closed: bool, dash: &Dash, runs: &mut DashRuns) {
     } else {
         points.len() - 1
     };
+    // Whether the anchored pattern is currently mirrored, on an edge going left or up.
+    let mut mirrored = false;
     for i in 0..count {
         let (a, b) = (points[i], points[(i + 1) % points.len()]);
         if dash.along_edges {
-            // An edge going left or up is dashed from its far end, so any pattern keeps its
-            // screen places whichever way the edge runs.
-            let (from, to) = if runs_backward(a, b) { (b, a) } else { (a, b) };
-            dasher.restart(edge_phase(dash, from, to), from);
-            dasher.segment(from, to);
-        } else {
-            dasher.segment(a, b);
+            let backward = runs_backward(a, b);
+            let along = if (b.x - a.x).abs() >= (b.y - a.y).abs() {
+                a.x
+            } else {
+                a.y
+            };
+            dasher.restart(mirrored_phase(dash, along, backward), a);
+        } else if dash.anchored {
+            let backward = (b.x - a.x) + (b.y - a.y) < 0.0;
+            if backward != mirrored {
+                dasher.restart(mirrored_phase(dash, a.x + a.y, backward), a);
+            }
+            mirrored = backward;
         }
+        dasher.segment(a, b);
     }
     dasher.finish();
 }
@@ -425,11 +434,14 @@ fn runs_backward(a: Point, b: Point) -> bool {
     }
 }
 
-/// Where the pattern stands at `a` on the forward edge to `b`: `offset` plus `a` along the edge's
-/// own axis.
-fn edge_phase(dash: &Dash, a: Point, b: Point) -> f32 {
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
-    dash.offset + if dx.abs() >= dy.abs() { a.x } else { a.y }
+/// Where the pattern stands at `along` on the grid. Going left or up it is mirrored about the
+/// first dash, so that dash keeps its place and the rest still read forward along the edge.
+fn mirrored_phase(dash: &Dash, along: f32, backward: bool) -> f32 {
+    if backward {
+        dash.lengths()[0] - dash.offset - along
+    } else {
+        dash.offset + along
+    }
 }
 
 struct Dasher<'d> {
@@ -735,7 +747,7 @@ fn wedge_side(previous: Point, corner: Point, following: Point, half: f32) -> Op
     // follows it, while cutting here would overlap the pieces and count their edges twice.
     let shorter = hypot(corner.x - previous.x, corner.y - previous.y)
         .min(hypot(following.x - corner.x, following.y - corner.y));
-    if dot >= SMOOTH_TURN && notch <= shorter * 0.25 {
+    if dot >= SMOOTH_TURN && notch <= shorter * 0.5 {
         return None;
     }
     Some(if cross > 0.0 { -1.0 } else { 1.0 })
@@ -913,6 +925,15 @@ mod tests {
                 let worst = worst_from_ring(radius, width);
                 assert!(worst <= 32.0, "{radius}, {width}: {worst}");
             }
+        }
+    }
+
+    #[test]
+    fn a_wide_stroked_curve_stays_near_its_true_coverage() {
+        // half the width is a good part of the radius: the inner side must not count twice
+        for (radius, width) in [(33.2, 37.08), (22.8, 28.44), (40.0, 20.0)] {
+            let worst = worst_from_ring(radius, width);
+            assert!(worst <= 32.0, "{radius}, {width}: {worst}");
         }
     }
 
@@ -1158,6 +1179,19 @@ mod tests {
             assert!(
                 !(0.01..=6.99).contains(&phase),
                 "a dash starts on the grid: {a} {phase}"
+            );
+        }
+    }
+
+    #[test]
+    fn long_patterns_read_forward_going_left_and_stay_on_the_grid() {
+        let left = [Point::new(4.0, 0.0), Point::new(-8.0, 0.0)];
+        let plain = Dash::new(&[4.0, 2.0, 1.0, 2.0], 0.0).expect("pattern");
+        for dash in [plain.along_edges(), plain.anchored()] {
+            // the first dash sits where it does going right, then 4, 2, 1 in travel order
+            assert_eq!(
+                dash_spans(&[&left], &dash),
+                vec![(4.0, 0.0), (-2.0, -3.0), (-5.0, -8.0)],
             );
         }
     }

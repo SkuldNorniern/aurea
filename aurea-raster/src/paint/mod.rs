@@ -114,16 +114,18 @@ impl Dash {
     ///
     /// Along an edge going right or down the dashes then fall on a fixed grid of `x + y`, so
     /// separate subpaths that share it stay in phase (marching ants on a selection outline).
-    /// Edges going left or up won't line up.
+    /// Going left or up the pattern is mirrored about its first dash, so that dash keeps its
+    /// place on the grid and the pattern still reads forward along the edge.
     pub fn anchored(mut self) -> Self {
         self.anchored = true;
         self
     }
 
     /// Starts the pattern afresh on each edge, at `offset` plus the edge's start along its own
-    /// axis (x for a mostly level edge, y for a mostly upright one). Dashes then sit at fixed
-    /// screen places whichever way an edge runs, for any pattern, so a selection outline's dashes
-    /// line up on all four sides and march together when `offset` moves.
+    /// axis (x for a mostly level edge, y for a mostly upright one). The first dash then sits at
+    /// the same screen places whichever way an edge runs, and a longer pattern reads forward
+    /// along each edge (mirrored about that dash going left or up), so a selection outline's
+    /// dashes line up on all four sides and march together when `offset` moves.
     pub fn along_edges(mut self) -> Self {
         self.along_edges = true;
         self

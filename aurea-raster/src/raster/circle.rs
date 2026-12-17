@@ -483,7 +483,9 @@ fn stroke_circle_row(
     if lo >= hi {
         return;
     }
-    let half_in = chord(ctx.inner - EDGE_REACH);
+    // a stroke wider than the circle has no hole (and a negative radius must not square up)
+    let hole = ctx.inner - EDGE_REACH;
+    let half_in = if hole > 0.0 { chord(hole) } else { 0.0 };
     if half_in < 1.0 {
         stroke_circle_span(buf, bw, ctx, y, lo, hi);
         return;
@@ -504,11 +506,28 @@ fn stroke_circle_span(
     xb: i32,
 ) {
     let dy = y as f32 + 0.5 - ctx.center.y;
+    // an edge on a circle this small is counted out, which also gives a hole of no size no edge
+    let outer_small = ctx.outer < SMALL_RADIUS;
+    let inner_small = ctx.inner < SMALL_RADIUS;
     for x in xa..xb {
         let dx = x as f32 + 0.5 - ctx.center.x;
         let d = sqrt(dx * dx + dy * dy);
         let n = Normal::at(dx, dy, d);
-        let cov = (half_plane_area(ctx.outer - d, n) - half_plane_area(ctx.inner - d, n)).max(0.0);
+        let cov = if outer_small || inner_small {
+            let outer = if outer_small {
+                sampled_area(ctx.outer, dx, dy, d)
+            } else {
+                half_plane_area(ctx.outer - d, n)
+            };
+            let inner = if inner_small {
+                sampled_area(ctx.inner, dx, dy, d)
+            } else {
+                half_plane_area(ctx.inner - d, n)
+            };
+            (outer - inner).max(0.0)
+        } else {
+            (half_plane_area(ctx.outer - d, n) - half_plane_area(ctx.inner - d, n)).max(0.0)
+        };
         if cov > 0.0 {
             let c = pixel::color_to_u32_with_coverage(ctx.paint.color, cov);
             pixel::put(buf, bw, ctx.clip, x, y as i32, c, ctx.mode);
@@ -521,6 +540,9 @@ fn circle_coverage(center: Point, radius: f32, px: f32, py: f32) -> f32 {
     let cy = py + 0.5;
     let (dx, dy) = (cx - center.x, cy - center.y);
     let d = sqrt(dx * dx + dy * dy);
+    if radius < SMALL_RADIUS {
+        return sampled_area(radius, dx, dy, d);
+    }
     if d >= radius + EDGE_REACH {
         return 0.0;
     }
@@ -528,6 +550,33 @@ fn circle_coverage(center: Point, radius: f32, px: f32, py: f32) -> f32 {
         return 1.0;
     }
     half_plane_area(radius - d, Normal::at(dx, dy, d))
+}
+
+/// Circles under this radius bend too much across a pixel to read as a straight edge.
+const SMALL_RADIUS: f32 = 3.0;
+
+/// Rows each pixel of a small circle is cut into; each row's covered length is exact.
+const ROWS: u16 = 16;
+
+/// Area of the pixel centred `(dx, dy)` from a disc's centre, `d` away, that a disc of `radius`
+/// covers: [`ROWS`] strips across the pixel, each as long as the disc's chord there.
+fn sampled_area(radius: f32, dx: f32, dy: f32, d: f32) -> f32 {
+    if radius <= 0.0 || d >= radius + EDGE_REACH {
+        return 0.0;
+    }
+    if d <= radius - EDGE_REACH {
+        return 1.0;
+    }
+    let r2 = radius * radius;
+    let rows = f32::from(ROWS);
+    let (left, right) = (dx - 0.5, dx + 0.5);
+    let mut covered = 0.0;
+    for j in 0..ROWS {
+        let y = dy - 0.5 + (f32::from(j) + 0.5) / rows;
+        let half = sqrt((r2 - y * y).max(0.0));
+        covered += (right.min(half) - left.max(-half)).max(0.0);
+    }
+    covered / rows
 }
 
 #[cfg(test)]
@@ -608,10 +657,11 @@ mod tests {
     #[test]
     fn a_circle_stays_near_its_true_coverage() {
         let white = Paint::new().color(Color::rgb(255, 255, 255));
-        for radius in [3.0, 5.0, 11.5, 40.0] {
+        for radius in [0.6, 1.5, 2.5, 3.0, 5.0, 11.5, 40.0] {
             let worst = worst_from_truth(radius, &white, 0.0, radius);
             assert!(worst <= 32.0, "filled, {radius}: {worst}");
-            for width in [1.0, 1.5, 3.0] {
+            // the widest is a stroke that leaves no hole
+            for width in [1.0, 1.5, 3.0, 12.0] {
                 let line = white.clone().style(PaintStyle::Stroke).stroke_width(width);
                 let half = width / 2.0;
                 let worst = worst_from_truth(radius, &line, radius - half, radius + half);
