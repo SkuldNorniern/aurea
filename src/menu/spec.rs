@@ -399,8 +399,8 @@ fn rows_as_items<C: Clone + PartialEq>(
                     .tag(tag);
                 item.leading = adornment.leading.clone();
                 item.badge = adornment.badge.clone();
-                if let Some(chord) = keys.chord_for(command) {
-                    item = item.shortcut(chord.label());
+                if let Some(label) = keys.label_for(command) {
+                    item = item.shortcut(label);
                 }
                 item
             }
@@ -487,6 +487,19 @@ mod tests {
         let snap = &popup.items[1].children[0].children[0];
         assert!(snap.checked);
         assert_eq!(snap.tag, Some(1));
+    }
+
+    #[test]
+    fn a_popup_row_shows_a_sequence_as_a_label() {
+        let mut keys = Keymap::new();
+        let chords = [Chord::command(KeyCode::K), Chord::command(KeyCode::C)];
+        keys.bind_sequence(&chords, 1_u8);
+        let popup = MenuPopup::new(&tree(true, true), &keys);
+        let undo = &popup.items[0].children[0];
+        assert_eq!(
+            undo.shortcut.as_deref(),
+            Some(Chord::sequence_label(&chords).as_str())
+        );
     }
 
     #[test]

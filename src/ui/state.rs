@@ -29,6 +29,7 @@ use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
 use crate::fonts;
 use crate::input::ime;
+use crate::input::keymap::Scope;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
@@ -415,6 +416,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) active: Option<Key<Id>>,
     pub(crate) focus: Option<Key<Id>>,
     pub(crate) focus_visible: bool,
+    /// The shortcut scopes each widget declared, for the focused one's [`Self::focus_scopes`].
+    scopes: HashMap<Key<Id>, Vec<Scope>>,
     /// The last thing the user did was on the keyboard, so focus given by the app shows its ring.
     keyboard_last: bool,
     focus_seen: bool,
@@ -551,6 +554,7 @@ impl<Id: WidgetId> UiState<Id> {
             active: None,
             focus: None,
             focus_visible: false,
+            scopes: HashMap::new(),
             keyboard_last: !is_touch(),
             focus_seen: false,
             caret_end: None,
@@ -1098,6 +1102,26 @@ impl<Id: WidgetId> UiState<Id> {
     /// to it.
     pub fn text_focused(&self) -> bool {
         self.window_focused && self.focused_sense() == Some(Sense::Text)
+    }
+
+    /// Declares the shortcut scopes part `part` of widget `id` is in, most specific first; none
+    /// takes the declaration back. It stays until changed, so a widget needs it once.
+    pub fn set_scopes(&mut self, id: Id, part: u16, scopes: &[Scope]) {
+        let key = Key::new(id, part);
+        if scopes.is_empty() {
+            self.scopes.remove(&key);
+        } else {
+            self.scopes.insert(key, scopes.to_vec());
+        }
+    }
+
+    /// The scopes the focused widget declared, for [`crate::input::keymap::Keymap::dispatch`];
+    /// empty with no focus, and when the window lost the keyboard.
+    pub fn focus_scopes(&self) -> &[Scope] {
+        match self.focus {
+            Some(key) if self.window_focused => self.scopes.get(&key).map_or(&[], Vec::as_slice),
+            _ => &[],
+        }
     }
 
     /// Whether anything has the keyboard.
@@ -2530,6 +2554,21 @@ mod tests {
         rig.key(KeyCode::F1);
         rig.state.focus(1, 0);
         assert!(ring(&mut rig), "after a key, a ring");
+    }
+
+    #[test]
+    fn the_focused_widget_gives_its_scopes() {
+        let mut rig = Rig::<u8>::new(200, 100);
+        let tree = Scope("tree");
+        rig.state.set_scopes(1, 0, &[tree]);
+        assert!(rig.state.focus_scopes().is_empty());
+        rig.state.focus(1, 0);
+        assert_eq!(rig.state.focus_scopes(), [tree]);
+        rig.state.focus(2, 0);
+        assert!(rig.state.focus_scopes().is_empty());
+        rig.state.set_scopes(1, 0, &[]);
+        rig.state.focus(1, 0);
+        assert!(rig.state.focus_scopes().is_empty());
     }
 
     #[test]

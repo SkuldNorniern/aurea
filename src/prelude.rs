@@ -16,7 +16,7 @@ pub use crate::elements::{
 };
 pub use crate::elements::{Container, Divider, DividerOrientation, Element, Orientation, Stack};
 
-pub use crate::input::keymap::{Chord, Keymap};
+pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
 
 pub use crate::render::{
@@ -33,7 +33,7 @@ pub use aurea_runtime::{DamageRegion, FrameInfo, FrameScheduler};
 
 /// What every app needs, whichever widgets it draws with.
 mod core {
-    pub use crate::input::keymap::{Chord, Keymap};
+    pub use crate::input::keymap::{Chord, Keymap, Scope};
     pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
     pub use crate::render::{
         Canvas, Color, DrawingContext, Paint, PaintStyle, Point, Rect, RendererBackend,

@@ -18,10 +18,38 @@
 //! window.run()
 //! # }
 //! ```
+//!
+//! A binding can be limited to a [`Scope`] and can be a sequence of chords. The canvas UI says
+//! which scopes the focused widget is in:
+//!
+//! ```rust,no_run
+//! use aurea::input::keymap::{Chord, Dispatch, Keymap, Scope};
+//! use aurea::ui::UiState;
+//! use aurea::{KeyCode, WindowEvent};
+//!
+//! const TREE: Scope = Scope("tree");
+//!
+//! let mut keys = Keymap::new();
+//! keys.bind(Chord::DELETE, "delete text")
+//!     .bind_in(TREE, Chord::DELETE, "delete file")
+//!     .bind_sequence(
+//!         &[Chord::command(KeyCode::K), Chord::command(KeyCode::C)],
+//!         "comment line",
+//!     );
+//! let mut state = UiState::<u8>::new();
+//! state.set_scopes(7, 0, &[TREE]); // the file tree is widget 7
+//! # let event = WindowEvent::CloseRequested;
+//! match keys.dispatch(&event, state.focus_scopes(), state.text_focused()) {
+//!     Dispatch::Action(action) => println!("{action}"),
+//!     Dispatch::Pending => println!("{}…", Chord::sequence_label(keys.pending())),
+//!     _ => {}
+//! }
+//! ```
 
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::mem;
+use std::time::{Duration, Instant};
 
 use crate::AureaResult;
 use crate::window::{KeyCode, Modifiers, Window, WindowEvent};
@@ -287,13 +315,70 @@ fn letter_index(key: KeyCode) -> Option<usize> {
     ORDER.iter().position(|k| *k == key)
 }
 
-/// Chords bound to the app's actions.
+impl Chord {
+    /// How a sequence reads: `Ctrl+K Ctrl+C`.
+    pub fn sequence_label(chords: &[Self]) -> String {
+        let mut out = String::new();
+        for chord in chords {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&chord.label());
+        }
+        out
+    }
+}
+
+/// A named part of the app a binding is limited to, such as a file tree or an editor. The app
+/// tells [`Keymap::dispatch`] which scopes the keyboard is in, most specific first;
+/// [`crate::ui::UiState::focus_scopes`] has the ones a focused widget declared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Scope(pub &'static str);
+
+/// What a key press did to a [`Keymap`].
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Dispatch<'a, A> {
+    /// The press completed a binding.
+    Action(&'a A),
+    /// The press began or continued a sequence; wait for the next chord. See
+    /// [`Keymap::pending`].
+    Pending,
+    /// Escape ended a pending sequence.
+    Cancelled,
+    /// Nothing is bound to it.
+    Unhandled,
+}
+
+#[derive(Clone, Debug)]
+struct Binding<A> {
+    scope: Option<Scope>,
+    chords: Vec<Chord>,
+    action: A,
+}
+
+impl<A> Binding<A> {
+    fn is_global_chord(&self) -> bool {
+        self.scope.is_none() && self.chords.len() == 1
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Pending {
+    chords: Vec<Chord>,
+    scopes: Vec<Scope>,
+    since: Option<Instant>,
+}
+
+/// Chords bound to the app's actions, alone or as sequences, globally or in a [`Scope`].
 ///
 /// On Windows a native menu bar takes Alt+letter for its mnemonics, so those chords may never
 /// reach the app.
 #[derive(Clone, Debug)]
 pub struct Keymap<A> {
-    bindings: Vec<(Chord, A)>,
+    bindings: Vec<Binding<A>>,
+    pending: Pending,
+    timeout: Duration,
 }
 
 // The usual chords, so every app starts the same.
@@ -335,7 +420,187 @@ impl<A> Keymap<A> {
     pub const fn new() -> Self {
         Self {
             bindings: Vec::new(),
+            pending: Pending {
+                chords: Vec::new(),
+                scopes: Vec::new(),
+                since: None,
+            },
+            timeout: Duration::from_millis(1500),
         }
+    }
+
+    /// Binds `chord` to `action` in `scope` only. In that scope it wins over a global binding of
+    /// the same chord, and it may take chords a focused text field edits with.
+    pub fn bind_in(&mut self, scope: Scope, chord: Chord, action: A) -> &mut Self {
+        self.put(Some(scope), vec![chord], action);
+        self
+    }
+
+    /// Binds a sequence of chords, such as Ctrl+K then Ctrl+C, to `action`. A native menu cannot
+    /// run a sequence, so it only shows its label.
+    pub fn bind_sequence(&mut self, chords: &[Chord], action: A) -> &mut Self {
+        self.put(None, chords.to_vec(), action);
+        self
+    }
+
+    /// Binds a sequence of chords to `action` in `scope` only.
+    pub fn bind_sequence_in(&mut self, scope: Scope, chords: &[Chord], action: A) -> &mut Self {
+        self.put(Some(scope), chords.to_vec(), action);
+        self
+    }
+
+    fn put(&mut self, scope: Option<Scope>, chords: Vec<Chord>, action: A) -> Option<A> {
+        if chords.is_empty() {
+            return Some(action);
+        }
+        match self
+            .bindings
+            .iter_mut()
+            .find(|b| b.scope == scope && b.chords == chords)
+        {
+            Some(slot) => Some(mem::replace(&mut slot.action, action)),
+            None => {
+                self.bindings.push(Binding {
+                    scope,
+                    chords,
+                    action,
+                });
+                None
+            }
+        }
+    }
+
+    /// How long a half-typed sequence waits for its next chord.
+    pub const fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    /// Sets how long a half-typed sequence waits for its next chord; 1.5 seconds at first.
+    pub fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
+    }
+
+    /// The chords of the sequence waiting for its next one, empty when none is.
+    pub fn pending(&self) -> &[Chord] {
+        &self.pending.chords
+    }
+
+    /// Drops a half-typed sequence.
+    pub fn cancel_pending(&mut self) {
+        self.pending.chords.clear();
+        self.pending.scopes.clear();
+        self.pending.since = None;
+    }
+
+    /// Drops a half-typed sequence that has waited past the timeout at `now`. Whether it did,
+    /// for an app that clears its "Ctrl+K…" hint.
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let late = self
+            .pending
+            .since
+            .is_some_and(|since| now.saturating_duration_since(since) > self.timeout);
+        if late {
+            self.cancel_pending();
+        }
+        late
+    }
+
+    /// What a key press does, with the scopes the keyboard is in, most specific first, and
+    /// whether a text field has it. See [`Self::dispatch_at`].
+    pub fn dispatch(
+        &mut self,
+        event: &WindowEvent,
+        scopes: &[Scope],
+        typing: bool,
+    ) -> Dispatch<'_, A> {
+        self.dispatch_at(event, scopes, typing, Instant::now())
+    }
+
+    /// Like [`Self::dispatch`] at a given time. A scoped binding wins over a global one, the
+    /// innermost scope first. With `typing` set, global bindings leave the chords a text field
+    /// edits with; scoped ones keep them. A press that starts a sequence gives
+    /// [`Dispatch::Pending`]. The next press completes it, or ends it and looks up on its own;
+    /// so do a change of `scopes` and the timeout, and Escape ends it alone. Pressing only a
+    /// modifier changes nothing.
+    pub fn dispatch_at(
+        &mut self,
+        event: &WindowEvent,
+        scopes: &[Scope],
+        typing: bool,
+        now: Instant,
+    ) -> Dispatch<'_, A> {
+        let Some(chord) = Chord::of(event) else {
+            return Dispatch::Unhandled;
+        };
+        if matches!(
+            chord.key,
+            KeyCode::Shift | KeyCode::Control | KeyCode::Alt | KeyCode::Meta
+        ) {
+            return Dispatch::Unhandled;
+        }
+        self.expire(now);
+        if !self.pending.chords.is_empty() && self.pending.scopes != scopes {
+            self.cancel_pending();
+        }
+        let continuing = !self.pending.chords.is_empty();
+        if continuing && chord.key == KeyCode::Escape {
+            self.cancel_pending();
+            return Dispatch::Cancelled;
+        }
+        let mut seq = mem::take(&mut self.pending.chords);
+        seq.push(chord);
+        let skip_global = !continuing && typing && chord.edits_text();
+        let levels = scopes.iter().map(|s| Some(*s)).chain([None]);
+        let mut found = None;
+        for level in levels {
+            if level.is_none() && skip_global {
+                break;
+            }
+            if let Some(i) = self
+                .bindings
+                .iter()
+                .position(|b| b.scope == level && b.chords == seq)
+            {
+                found = Some(Some(i));
+                break;
+            }
+            if self.bindings.iter().any(|b| {
+                b.scope == level && b.chords.len() > seq.len() && b.chords.starts_with(&seq)
+            }) {
+                found = Some(None);
+                break;
+            }
+        }
+        match found {
+            Some(Some(i)) => {
+                self.cancel_pending();
+                Dispatch::Action(&self.bindings[i].action)
+            }
+            Some(None) => {
+                self.pending = Pending {
+                    chords: seq,
+                    scopes: scopes.to_vec(),
+                    since: Some(now),
+                };
+                Dispatch::Pending
+            }
+            None if continuing => {
+                self.cancel_pending();
+                self.dispatch_at(event, scopes, typing, now)
+            }
+            None => Dispatch::Unhandled,
+        }
+    }
+
+    /// How the first global binding of `action` reads, a sequence as `Ctrl+K Ctrl+C`.
+    pub fn label_for(&self, action: &A) -> Option<String>
+    where
+        A: PartialEq,
+    {
+        self.bindings
+            .iter()
+            .find(|b| b.scope.is_none() && b.action == *action)
+            .map(|b| Chord::sequence_label(&b.chords))
     }
 
     /// Binds `chord` to `action`, replacing what it was bound to; debug builds warn when it was
@@ -365,31 +630,27 @@ impl<A> Keymap<A> {
     ///
     /// `action`, when `chord` is bound already.
     pub fn try_bind(&mut self, chord: Chord, action: A) -> Result<&mut Self, A> {
-        if self.bindings.iter().any(|(c, _)| *c == chord) {
+        if self.action(chord).is_some() {
             return Err(action);
         }
-        self.bindings.push((chord, action));
+        self.put(None, vec![chord], action);
         Ok(self)
     }
 
     /// Binds `chord` to `action`, returning what it was bound to before.
     pub fn insert(&mut self, chord: Chord, action: A) -> Option<A> {
-        match self.bindings.iter_mut().find(|(c, _)| *c == chord) {
-            Some(slot) => Some(mem::replace(&mut slot.1, action)),
-            None => {
-                self.bindings.push((chord, action));
-                None
-            }
-        }
+        self.put(None, vec![chord], action)
     }
 
     /// Drops what `chord` was bound to.
     pub fn unbind(&mut self, chord: Chord) {
-        self.bindings.retain(|(c, _)| *c != chord);
+        self.bindings
+            .retain(|b| !(b.is_global_chord() && b.chords[0] == chord));
     }
 
-    /// The action a key press asks for. With `typing` set, a focused text field has the keys it
-    /// edits with, so those give `None`.
+    /// The action a global single-chord binding gives a key press, for a keymap with no scopes or
+    /// sequences; [`Self::dispatch`] does all of them. With `typing` set, a focused text field has
+    /// the keys it edits with, so those give `None`.
     pub fn resolve(&self, event: &WindowEvent, typing: bool) -> Option<&A> {
         let chord = Chord::of(event)?;
         if typing && chord.edits_text() {
@@ -398,12 +659,12 @@ impl<A> Keymap<A> {
         self.action(chord)
     }
 
-    /// What `chord` is bound to.
+    /// What `chord` alone is bound to, globally.
     pub fn action(&self, chord: Chord) -> Option<&A> {
         self.bindings
             .iter()
-            .find(|(c, _)| *c == chord)
-            .map(|(_, action)| action)
+            .find(|b| b.is_global_chord() && b.chords[0] == chord)
+            .map(|b| &b.action)
     }
 
     /// Every action's first chord, as [`Self::chord_for`] finds it, for looking up many at once.
@@ -412,8 +673,8 @@ impl<A> Keymap<A> {
         A: Eq + Hash,
     {
         let mut index = HashMap::with_capacity(self.bindings.len());
-        for (chord, action) in &self.bindings {
-            index.entry(action).or_insert(*chord);
+        for (chord, action) in self.iter() {
+            index.entry(action).or_insert(chord);
         }
         index
     }
@@ -424,25 +685,26 @@ impl<A> Keymap<A> {
     where
         A: PartialEq,
     {
-        self.bindings
-            .iter()
-            .find(|(_, a)| a == action)
-            .map(|(c, _)| *c)
+        self.iter().find(|(_, a)| *a == action).map(|(c, _)| c)
     }
 
-    /// Iterates over every binding.
+    /// Iterates over the global single-chord bindings.
     pub fn iter(&self) -> impl Iterator<Item = (Chord, &A)> {
-        self.bindings.iter().map(|(c, a)| (*c, a))
+        self.bindings
+            .iter()
+            .filter(|b| b.is_global_chord())
+            .map(|b| (b.chords[0], &b.action))
     }
 
     /// Keeps the chords that are not text editing reaching `window` while a child view has the
-    /// keyboard.
+    /// keyboard. Every binding's first chord counts.
     pub fn install(&self, window: &Window) -> AureaResult<()> {
         let keys: Vec<(KeyCode, Modifiers)> = self
             .bindings
             .iter()
-            .filter(|(c, _)| !c.edits_text())
-            .map(|(c, _)| (c.key, c.modifiers))
+            .map(|b| b.chords[0])
+            .filter(|c| !c.edits_text())
+            .map(|c| (c.key, c.modifiers))
             .collect();
         window.set_shortcuts(&keys)
     }
@@ -522,6 +784,139 @@ mod tests {
         );
         assert!(!Chord::key(KeyCode::F5).edits_text());
         assert!(Chord::key(KeyCode::Left).alt().edits_text());
+    }
+
+    const TREE: Scope = Scope("tree");
+    const EDITOR: Scope = Scope("editor");
+
+    fn ctrl(key: KeyCode) -> Chord {
+        Chord::key(key).ctrl()
+    }
+
+    fn scoped() -> Keymap<&'static str> {
+        let mut map = Keymap::new();
+        map.bind(Chord::DELETE, "delete text")
+            .bind_in(TREE, Chord::DELETE, "delete item")
+            .bind_sequence(&[ctrl(KeyCode::K), ctrl(KeyCode::C)], "comment")
+            .bind_in(EDITOR, ctrl(KeyCode::Z), "editor undo");
+        map
+    }
+
+    fn act<'a>(
+        map: &'a mut Keymap<&'static str>,
+        chord: Chord,
+        scopes: &[Scope],
+    ) -> Option<&'a str> {
+        match map.dispatch(&press(chord), scopes, false) {
+            Dispatch::Action(a) => Some(*a),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_scoped_binding_wins_in_its_scope_only() {
+        let mut map = scoped();
+        assert_eq!(act(&mut map, Chord::DELETE, &[TREE]), Some("delete item"));
+        assert_eq!(
+            act(&mut map, Chord::DELETE, &[EDITOR, TREE]),
+            Some("delete item")
+        );
+        assert_eq!(act(&mut map, Chord::DELETE, &[EDITOR]), Some("delete text"));
+        assert_eq!(act(&mut map, Chord::DELETE, &[]), Some("delete text"));
+    }
+
+    #[test]
+    fn a_sequence_completes_and_waits_between() {
+        let mut map = scoped();
+        let now = Instant::now();
+        let first = press(ctrl(KeyCode::K));
+        assert_eq!(map.dispatch_at(&first, &[], false, now), Dispatch::Pending);
+        assert_eq!(map.pending(), [ctrl(KeyCode::K)]);
+        let shift = press(Chord::key(KeyCode::Control));
+        assert_eq!(
+            map.dispatch_at(&shift, &[], false, now),
+            Dispatch::Unhandled
+        );
+        assert_eq!(map.pending().len(), 1, "a modifier alone changes nothing");
+        let second = press(ctrl(KeyCode::C));
+        assert_eq!(
+            map.dispatch_at(&second, &[], false, now),
+            Dispatch::Action(&"comment")
+        );
+        assert!(map.pending().is_empty());
+    }
+
+    #[test]
+    fn a_wrong_chord_ends_a_sequence_and_is_looked_up() {
+        let mut map = scoped();
+        let now = Instant::now();
+        map.dispatch_at(&press(ctrl(KeyCode::K)), &[], false, now);
+        assert_eq!(
+            map.dispatch_at(&press(Chord::DELETE), &[], false, now),
+            Dispatch::Action(&"delete text")
+        );
+        assert!(map.pending().is_empty());
+        map.dispatch_at(&press(ctrl(KeyCode::K)), &[], false, now);
+        assert_eq!(
+            map.dispatch_at(&press(Chord::key(KeyCode::Q)), &[], false, now),
+            Dispatch::Unhandled
+        );
+        assert!(map.pending().is_empty());
+    }
+
+    #[test]
+    fn a_sequence_ends_on_a_scope_change_escape_and_timeout() {
+        let mut map = scoped();
+        let now = Instant::now();
+        let start = press(ctrl(KeyCode::K));
+        let end = press(ctrl(KeyCode::C));
+        map.dispatch_at(&start, &[TREE], false, now);
+        assert_eq!(
+            map.dispatch_at(&end, &[EDITOR], false, now),
+            Dispatch::Unhandled
+        );
+        assert!(map.pending().is_empty());
+
+        map.dispatch_at(&start, &[], false, now);
+        let esc = press(Chord::key(KeyCode::Escape));
+        assert_eq!(map.dispatch_at(&esc, &[], false, now), Dispatch::Cancelled);
+        assert_eq!(map.dispatch_at(&end, &[], false, now), Dispatch::Unhandled);
+
+        map.dispatch_at(&start, &[], false, now);
+        let late = now + map.timeout() + Duration::from_millis(1);
+        assert_eq!(map.dispatch_at(&end, &[], false, late), Dispatch::Unhandled);
+        map.dispatch_at(&start, &[], false, now);
+        assert!(map.expire(late));
+        assert!(map.pending().is_empty());
+    }
+
+    #[test]
+    fn a_text_field_keeps_delete_from_global_bindings_only() {
+        let mut map = scoped();
+        let event = press(Chord::DELETE);
+        assert_eq!(map.dispatch(&event, &[EDITOR], true), Dispatch::Unhandled);
+        assert_eq!(
+            map.dispatch(&event, &[TREE], true),
+            Dispatch::Action(&"delete item")
+        );
+        let undo = press(ctrl(KeyCode::Z));
+        assert_eq!(
+            map.dispatch(&undo, &[EDITOR], true),
+            Dispatch::Action(&"editor undo")
+        );
+    }
+
+    #[test]
+    fn a_sequence_reads_with_spaces() {
+        let map = scoped();
+        let chords = [ctrl(KeyCode::K), ctrl(KeyCode::C)];
+        let label = Chord::sequence_label(&chords);
+        assert_eq!(
+            label,
+            format!("{} {}", chords[0].label(), chords[1].label())
+        );
+        assert_eq!(map.label_for(&"comment"), Some(label));
+        assert_eq!(map.chord_for(&"comment"), None);
     }
 
     #[test]

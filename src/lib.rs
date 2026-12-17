@@ -189,7 +189,7 @@ pub use crate::files::{
     FileCache, Stamp, app_cache_dir, app_config_dir, app_data_dir, app_local_data_dir, cache_dir,
     config_dir, data_dir, documents_dir, local_data_dir, open_path, open_url, reveal_path,
 };
-pub use crate::input::keymap::{Chord, Keymap};
+pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::input::pen::{
     PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_source, pen_status, set_pen_mode,
 };
