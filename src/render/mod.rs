@@ -15,10 +15,10 @@ pub use aurea_render::cpu::RgbaPixels;
 pub use aurea_render::cpu::warm_text;
 pub use aurea_render::cpu::{
     face_data, font_covers, font_metrics, glyph_coverage, glyph_ink_rows, glyph_outline,
-    layout_text, measure_text, shape_text,
+    layout_runs, layout_text, measure_text, shape_text,
 };
 pub use aurea_render::text::{
-    FaceData, FaceId, GlyphCoverage, LayoutLine, LayoutOptions, ShapedGlyph, ShapedText, TextAlign,
+    FaceData, FaceId, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph, ShapedText, TextAlign,
     TextCacheLimits, TextCacheStats, TextCacheStatsSet, TextLayout, WordBreak, cache_stats,
     set_text_cache_limits, text_cache_limits,
 };

@@ -10,6 +10,7 @@ use aurea_foundation::FastHasher;
 use aurea_foundation::sync::Mutex;
 use aurea_foundation::sync::PoisonError;
 use core::hash::{Hash, Hasher};
+use core::ops::Range;
 
 /// What a cached run or layout was built from beyond its text and font.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,6 +22,8 @@ pub(super) enum Mode {
         line_height: u32,
         word_break: WordBreak,
         letter_spacing: u32,
+        /// Hash of the font runs, 0 for one font.
+        runs: u64,
     },
 }
 
@@ -64,6 +67,16 @@ fn hash_font(font: FontRef, hasher: &mut impl Hasher) {
     font.variation_hash().hash(hasher);
     font.vertical.hash(hasher);
     fonts::generation().hash(hasher);
+}
+
+/// A hash of font runs: their ranges and fonts.
+pub(super) fn runs_hash(runs: &[(Range<usize>, FontRef)]) -> u64 {
+    let mut hasher = FastHasher::default();
+    for (range, font) in runs {
+        (range.start, range.end).hash(&mut hasher);
+        hash_font(*font, &mut hasher);
+    }
+    hasher.finish() | 1
 }
 
 /// A cached value and the text it was built from.

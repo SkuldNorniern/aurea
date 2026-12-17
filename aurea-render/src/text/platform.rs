@@ -7,7 +7,7 @@ mod mask;
 use crate::text::color::{ColorGlyph, color_glyph, draws_picture};
 use crate::text::file_backend::FontFileRasterizer;
 use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey};
-use crate::text::layout::{LayoutOptions, TextLayout, layout_text};
+use crate::text::layout::{LayoutOptions, TextLayout, layout_runs, layout_text, normalize_runs};
 use crate::text::outline::glyph_outline;
 use crate::text::shape::{ShapedGlyph, ShapedText, shape_line};
 use crate::text::system::native_rasterizer;
@@ -31,6 +31,7 @@ use aurea_raster::image::Image;
 use cache::{Ident, Memo, Mode};
 use core::hash::{Hash, Hasher};
 use core::mem::size_of;
+use core::ops::Range;
 
 /// A [`Font`] borrowed for one text call, so the call copies nothing. Make one with
 /// `(&font).into()`, or [`FontRef::with_size`] for another size.
@@ -499,12 +500,57 @@ impl TextRenderer {
             line_height: options.line_height.to_bits(),
             word_break: options.word_break,
             letter_spacing: options.letter_spacing.to_bits(),
+            runs: 0,
         };
         let id = Ident::new(text, font, mode);
         if let Some(hit) = self.layouts.get(id, text) {
             return Ok(hit);
         }
         let layout = layout_text(text, font, options, self)?;
+        self.layouts
+            .put(id, text, layout.clone(), layout_bytes(&layout));
+        Ok(layout)
+    }
+
+    /// `text` laid out as one paragraph set in several fonts: each of `runs` is a byte range with
+    /// its font, and together they cover the text in order, on character boundaries. Lines wrap
+    /// across runs and each is as tall as its tallest run. A bad cover is an error. Cached by
+    /// text, runs and options.
+    ///
+    /// ```
+    /// use aurea_render::text::{LayoutOptions, TextRenderer, font::Font};
+    ///
+    /// let renderer = TextRenderer::new();
+    /// let (small, big) = (Font::new("", 12.0), Font::new("", 24.0));
+    /// let runs = [(0..3, (&small).into()), (3..5, (&big).into())];
+    /// let layout = renderer.layout_runs("abcde", &runs, LayoutOptions::default())?;
+    /// assert_eq!(layout.lines.len(), 1);
+    /// assert_eq!(layout.lines[0].pieces.len(), 2);
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
+    pub fn layout_runs(
+        &self,
+        text: &str,
+        runs: &[(Range<usize>, FontRef)],
+        options: LayoutOptions,
+    ) -> AureaResult<TextLayout> {
+        let runs = normalize_runs(text, runs)?;
+        if let [(_, font)] = runs[..] {
+            return self.layout(text, font, options);
+        }
+        let mode = Mode::Layout {
+            max_width: options.max_width.map(f32::to_bits),
+            align: options.align,
+            line_height: options.line_height.to_bits(),
+            word_break: options.word_break,
+            letter_spacing: options.letter_spacing.to_bits(),
+            runs: cache::runs_hash(&runs),
+        };
+        let id = Ident::new(text, runs[0].1, mode);
+        if let Some(hit) = self.layouts.get(id, text) {
+            return Ok(hit);
+        }
+        let layout = layout_runs(text, &runs, options, self)?;
         self.layouts
             .put(id, text, layout.clone(), layout_bytes(&layout));
         Ok(layout)

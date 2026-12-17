@@ -6,9 +6,10 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 use core::ops::Range;
 
-use aurea_unicode::bidi::{Direction, base_direction};
+use aurea_unicode::bidi::{self, Bidi, Direction, base_direction};
 use aurea_unicode::line::{Break, breaks, closing};
 
+use crate::text::font::Font;
 use crate::text::platform::{FontRef, TextRenderer};
 use crate::text::shape::{ShapedGlyph, ShapedText};
 use aurea_foundation::{AureaError, AureaResult};
@@ -120,6 +121,7 @@ impl LayoutOptions {
 
 /// One laid-out line, or column of vertical text. Get them from [`TextLayout::lines`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct LayoutLine {
     /// The bytes of the text it shows, without the newline ending it.
     pub range: Range<usize>,
@@ -134,6 +136,24 @@ pub struct LayoutLine {
     /// How tall the line is: how wide, for a column.
     pub height: f32,
     /// Whether its paragraph reads right to left.
+    pub rtl: bool,
+    /// Where its fonts change, in visual order, when the layout has several fonts (see
+    /// [`TextLayout::fonts`]); empty for a layout in one font.
+    pub pieces: Vec<LinePiece>,
+}
+
+/// A stretch of a [`LayoutLine`] in one font, from a layout with several.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LinePiece {
+    /// The bytes of the layout's text it shows.
+    pub range: Range<usize>,
+    /// Its font, an index into [`TextLayout::fonts`].
+    pub font: usize,
+    /// Where it starts along the line, from the line's start: its left edge, or for a column its
+    /// top.
+    pub offset: f32,
+    /// Whether it reads right to left.
     pub rtl: bool,
 }
 
@@ -155,6 +175,7 @@ pub struct LayoutLine {
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct TextLayout {
     /// The laid-out text.
     pub text: Arc<str>,
@@ -167,6 +188,9 @@ pub struct TextLayout {
     pub height: f32,
     /// Set in columns, top to bottom, the first on the right.
     pub vertical: bool,
+    /// The fonts of a layout from `layout_runs` with more than one, which its lines' pieces
+    /// index; empty when the whole text is in the one font the layout was made with.
+    pub fonts: Arc<[Font]>,
 }
 
 impl TextLayout {
@@ -397,8 +421,202 @@ pub(crate) fn layout_bytes(layout: &TextLayout) -> usize {
         + layout
             .lines
             .iter()
-            .map(|l| size_of::<LayoutLine>() + l.shaped.glyphs.len() * size_of::<ShapedGlyph>())
+            .map(|l| {
+                size_of::<LayoutLine>()
+                    + l.shaped.glyphs.len() * size_of::<ShapedGlyph>()
+                    + l.pieces.len() * size_of::<LinePiece>()
+            })
             .sum::<usize>()
+        + layout.fonts.len() * size_of::<Font>()
+}
+
+fn same_font(a: FontRef, b: FontRef) -> bool {
+    a.family == b.family
+        && a.size.to_bits() == b.size.to_bits()
+        && a.weight == b.weight
+        && a.style == b.style
+        && a.features == b.features
+        && a.variations == b.variations
+        && a.vertical == b.vertical
+}
+
+/// Checks that `runs` cover `text` in order, from byte 0, on character boundaries, and joins
+/// neighbours in one font. Empty runs are dropped, except when nothing else is left.
+pub(crate) fn normalize_runs<'a>(
+    text: &str,
+    runs: &[(Range<usize>, FontRef<'a>)],
+) -> AureaResult<Vec<(Range<usize>, FontRef<'a>)>> {
+    let mut out: Vec<(Range<usize>, FontRef<'a>)> = Vec::with_capacity(runs.len());
+    let mut at = 0;
+    for (range, font) in runs {
+        if range.start != at
+            || range.end < range.start
+            || !text.is_char_boundary(range.start)
+            || !text.is_char_boundary(range.end)
+        {
+            return Err(AureaError::RenderingFailed);
+        }
+        at = range.end;
+        if range.is_empty() {
+            if text.is_empty() && out.is_empty() {
+                out.push((range.clone(), *font));
+            }
+            continue;
+        }
+        match out.last_mut() {
+            Some((last, prev)) if same_font(*prev, *font) => last.end = range.end,
+            _ => out.push((range.clone(), *font)),
+        }
+    }
+    if at != text.len() || out.is_empty() {
+        return Err(AureaError::RenderingFailed);
+    }
+    Ok(out)
+}
+
+fn owned(font: FontRef) -> Font {
+    Font {
+        family: font.family.into(),
+        size: font.size,
+        weight: font.weight,
+        style: font.style,
+        features: font.features.to_vec(),
+        variations: font.variations.to_vec(),
+        vertical: font.vertical,
+    }
+}
+
+/// The parts of `range` in each run, as byte ranges with the run's index; an empty range is
+/// taken by the run it starts in.
+fn segments(runs: &[(Range<usize>, FontRef)], range: &Range<usize>) -> Vec<(Range<usize>, usize)> {
+    if range.is_empty() {
+        let at = runs.iter().position(|(r, _)| range.start < r.end);
+        return Vec::from([(range.clone(), at.unwrap_or(runs.len() - 1))]);
+    }
+    runs.iter()
+        .enumerate()
+        .filter_map(|(i, (r, _))| {
+            let (start, end) = (r.start.max(range.start), r.end.min(range.end));
+            (start < end).then_some((start..end, i))
+        })
+        .collect()
+}
+
+/// `segs` cut at the bidi runs of `body` (which starts at byte `start`), as line-relative ranges
+/// with their run and direction, in visual order.
+fn visual_order(
+    body: &str,
+    segs: &[(Range<usize>, usize)],
+    start: usize,
+    rtl: bool,
+    vertical: bool,
+) -> Vec<(Range<usize>, usize, bool)> {
+    let mut order: Vec<(Range<usize>, usize, bool)> = Vec::new();
+    if vertical {
+        order.extend(
+            segs.iter()
+                .map(|(r, i)| (r.start - start..r.end - start, *i, false)),
+        );
+        return order;
+    }
+    let base = if rtl { bidi::Direction::Rtl } else { bidi::Direction::Ltr };
+    let levels = Bidi::new(body, Some(base));
+    for paragraph in levels.paragraphs() {
+        for run in levels.visual_runs(body, paragraph.range.clone()) {
+            let from = order.len();
+            for (r, i) in segs {
+                let (a, b) = (
+                    r.start.max(start + run.range.start),
+                    r.end.min(start + run.range.end),
+                );
+                if a < b {
+                    order.push((a - start..b - start, *i, run.rtl()));
+                }
+            }
+            if run.rtl() {
+                order[from..].reverse();
+            }
+        }
+    }
+    order
+}
+
+/// `line` of `text` shaped across `runs`: its glyphs in visual order, each piece in its run's
+/// font, and where the pieces start. Clusters count from the line's start.
+fn shape_runs(
+    renderer: &TextRenderer,
+    text: &str,
+    runs: &[(Range<usize>, FontRef)],
+    line: Range<usize>,
+    rtl: bool,
+    spacing: f32,
+) -> AureaResult<(Arc<ShapedText>, Vec<LinePiece>)> {
+    let segs = segments(runs, &line);
+    let body = &text[line.clone()];
+    if let [(_, run)] = segs[..] {
+        let shaped = renderer.shape_directed(body, runs[run].1, Some(rtl))?;
+        let shaped = if spacing != 0.0 {
+            Arc::new(shaped.tracked(spacing))
+        } else {
+            shaped
+        };
+        let piece = LinePiece {
+            range: line,
+            font: run,
+            offset: 0.0,
+            rtl,
+        };
+        return Ok((shaped, Vec::from([piece])));
+    }
+    let order = visual_order(body, &segs, line.start, rtl, runs[0].1.vertical);
+    let mut glyphs = Vec::new();
+    let mut spans = Vec::with_capacity(order.len());
+    let (mut ascent, mut descent, mut ink_ascent, mut ink_descent, mut size) =
+        (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for (range, run, rtl) in order {
+        let shaped = renderer.shape_directed(&body[range.clone()], runs[run].1, Some(rtl))?;
+        ascent = ascent.max(shaped.ascent);
+        descent = descent.max(shaped.descent);
+        ink_ascent = ink_ascent.max(shaped.ink_ascent);
+        ink_descent = ink_descent.max(shaped.ink_descent);
+        size = size.max(shaped.size);
+        let first = glyphs.len();
+        glyphs.extend(shaped.glyphs.iter().map(|g| ShapedGlyph {
+            cluster: g.cluster + range.start,
+            ..*g
+        }));
+        spans.push((first, range, run, rtl));
+    }
+    let mut shaped = ShapedText {
+        width: glyphs.iter().map(|g| g.advance).sum(),
+        glyphs,
+        ascent,
+        descent,
+        ink_ascent,
+        ink_descent,
+        size,
+        len: body.len(),
+        vertical: runs[0].1.vertical,
+    };
+    if spacing != 0.0 {
+        shaped = shaped.tracked(spacing);
+    }
+    let mut pieces = Vec::with_capacity(spans.len());
+    let mut offset = 0.0;
+    for (i, (first, range, run, rtl)) in spans.iter().enumerate() {
+        let end = spans.get(i + 1).map_or(shaped.glyphs.len(), |s| s.0);
+        pieces.push(LinePiece {
+            range: line.start + range.start..line.start + range.end,
+            font: *run,
+            offset,
+            rtl: *rtl,
+        });
+        offset += shaped.glyphs[*first..end]
+            .iter()
+            .map(|g| g.advance)
+            .sum::<f32>();
+    }
+    Ok((Arc::new(shaped), pieces))
 }
 
 pub(crate) fn layout_text(
@@ -407,15 +625,30 @@ pub(crate) fn layout_text(
     options: LayoutOptions,
     renderer: &TextRenderer,
 ) -> AureaResult<TextLayout> {
+    layout_runs(text, &[(0..text.len(), font)], options, renderer)
+}
+
+/// Lays `text` out with `runs`, which [`normalize_runs`] has checked; one run is the plain case.
+pub(crate) fn layout_runs(
+    text: &str,
+    runs: &[(Range<usize>, FontRef)],
+    options: LayoutOptions,
+    renderer: &TextRenderer,
+) -> AureaResult<TextLayout> {
+    let Some(&(_, font)) = runs.first() else {
+        return Err(AureaError::RenderingFailed);
+    };
     if options.max_width.is_some_and(|w| !w.is_finite() || w < 0.0)
         || !options.letter_spacing.is_finite()
         || !options.line_height.is_finite()
         || options.line_height <= 0.0
-        || !font.size.is_finite()
-        || font.size < 0.0
+        || runs
+            .iter()
+            .any(|(_, f)| !f.size.is_finite() || f.size < 0.0 || f.vertical != font.vertical)
     {
         return Err(AureaError::RenderingFailed);
     }
+    let mixed = runs.len() > 1;
     let mut lines = Vec::new();
     let mut top = 0.0;
     for para in paragraphs(text) {
@@ -423,7 +656,11 @@ pub(crate) fn layout_text(
         let rtl = base_direction(body) == Some(Direction::Rtl);
         let ranges = match options.max_width {
             Some(max) if !body.is_empty() => {
-                let shaped = renderer.shape_directed(body, font, Some(rtl))?;
+                let shaped = if mixed {
+                    shape_runs(renderer, text, runs, para.clone(), rtl, 0.0)?.0
+                } else {
+                    renderer.shape_directed(body, font, Some(rtl))?
+                };
                 wrap(
                     body,
                     &shaped,
@@ -438,27 +675,39 @@ pub(crate) fn layout_text(
             }]),
         };
         for range in ranges {
-            let mut shaped = renderer.shape_directed(&body[range.clone()], font, Some(rtl))?;
-            if options.letter_spacing != 0.0 {
-                shaped = Arc::new(shaped.tracked(options.letter_spacing));
-            }
+            let line = para.start + range.start..para.start + range.end;
+            let (shaped, pieces) = if mixed {
+                shape_runs(renderer, text, runs, line.clone(), rtl, options.letter_spacing)?
+            } else {
+                let mut shaped = renderer.shape_directed(&body[range], font, Some(rtl))?;
+                if options.letter_spacing != 0.0 {
+                    shaped = Arc::new(shaped.tracked(options.letter_spacing));
+                }
+                (shaped, Vec::new())
+            };
             let natural = shaped.ascent + shaped.descent;
             let height = natural * options.line_height;
             let baseline = top + shaped.ascent + (height - natural) / 2.0;
             lines.push(LayoutLine {
-                range: para.start + range.start..para.start + range.end,
+                range: line,
                 shaped,
                 x: 0.0,
                 top,
                 baseline,
                 height,
                 rtl,
+                pieces,
             });
             top += height;
         }
     }
 
     let length = align(&mut lines, text, options);
+    let fonts: Arc<[Font]> = if mixed {
+        runs.iter().map(|(_, f)| owned(*f)).collect()
+    } else {
+        Arc::default()
+    };
     if !font.vertical {
         return Ok(TextLayout {
             text: text.into(),
@@ -466,6 +715,7 @@ pub(crate) fn layout_text(
             width: length,
             height: top,
             vertical: false,
+            fonts,
         });
     }
     for line in &mut lines {
@@ -480,6 +730,7 @@ pub(crate) fn layout_text(
         width: top,
         height: length,
         vertical: true,
+        fonts,
     })
 }
 
@@ -784,6 +1035,7 @@ mod tests {
 
     #[test]
     fn zero_letter_spacing_changes_nothing() {
+        let _still = TEST_GUARD.read();
         let text = "ab cd\nef";
         assert_eq!(
             lay(text, LayoutOptions::default()),
@@ -793,6 +1045,146 @@ mod tests {
         let r = TextRenderer::new();
         let font = Font::new("", 16.0);
         assert!(layout_text("a", (&font).into(), bad, &r).is_err());
+    }
+
+    fn lay_runs(text: &str, runs: &[(Range<usize>, Font)], options: LayoutOptions) -> TextLayout {
+        let r = TextRenderer::new();
+        let refs: Vec<_> = runs.iter().map(|(r, f)| (r.clone(), f.into())).collect();
+        r.layout_runs(text, &refs, options).expect("layout")
+    }
+
+    fn small_big() -> [Font; 2] {
+        [Font::new("", 12.0), Font::new("", 32.0)]
+    }
+
+    #[test]
+    fn a_line_is_as_tall_as_its_tallest_run() {
+        let [small, big] = small_big();
+        let text = "abcdef";
+        let mixed = lay_runs(
+            text,
+            &[(0..3, small.clone()), (3..6, big.clone())],
+            LayoutOptions::default().line_height(1.5),
+        );
+        let only_big = lay_runs(
+            text,
+            &[(0..6, big.clone())],
+            LayoutOptions::default().line_height(1.5),
+        );
+        let line = &mixed.lines[0];
+        assert_eq!(line.height, only_big.lines[0].height);
+        assert_eq!(line.baseline, only_big.lines[0].baseline);
+        assert_eq!(line.pieces.len(), 2);
+        assert_eq!(mixed.fonts.len(), 2);
+        // a line of the small run alone is shorter
+        let wrapped = lay_runs(
+            "ab\ncd",
+            &[(0..2, small), (2..5, big)],
+            LayoutOptions::default(),
+        );
+        assert!(wrapped.lines[0].height < wrapped.lines[1].height);
+    }
+
+    #[test]
+    fn one_run_is_the_plain_layout() {
+        let _still = TEST_GUARD.read();
+        let r = TextRenderer::new();
+        let font = Font::new("", 16.0);
+        let text = "one two\nthree four five";
+        let options = LayoutOptions::default().max_width(Some(70.0));
+        let plain = r.layout(text, (&font).into(), options).expect("layout");
+        let runs = [(0..text.len(), (&font).into())];
+        assert_eq!(r.layout_runs(text, &runs, options).expect("runs"), plain);
+        // two neighbours in one font join
+        let split = [(0..4, (&font).into()), (4..text.len(), (&font).into())];
+        assert_eq!(r.layout_runs(text, &split, options).expect("runs"), plain);
+    }
+
+    #[test]
+    fn lines_wrap_across_a_run_boundary() {
+        let [small, big] = small_big();
+        let text = "aaa bbb ccc ddd";
+        let runs = [(0..6, small), (6..text.len(), big)];
+        let whole = lay_runs(text, &runs, LayoutOptions::default());
+        let max = whole.width * 0.6;
+        let l = lay_runs(text, &runs, LayoutOptions::default().max_width(Some(max)));
+        assert!(l.lines.len() > 1);
+        assert_eq!(lines(&l).concat(), text);
+        assert!(l.lines.iter().all(|line| line.shaped.width <= max + 0.01));
+        let across = l.lines.iter().find(|line| line.pieces.len() == 2);
+        let across = across.expect("a line holds both runs");
+        assert_eq!(across.pieces[0].range.end, across.pieces[1].range.start);
+        assert!(across.pieces[1].offset > 0.0);
+        let first = across.pieces[0].range.clone();
+        assert!(l.fonts[across.pieces[1].font].size > l.fonts[across.pieces[0].font].size);
+        assert!(first.start >= across.range.start);
+    }
+
+    #[test]
+    fn carets_and_hits_cross_runs() {
+        let [small, big] = small_big();
+        let text = "abcdef";
+        let l = lay_runs(
+            text,
+            &[(0..3, small), (3..6, big)],
+            LayoutOptions::default().letter_spacing(2.0),
+        );
+        let xs: Vec<f32> = (0..=6).map(|i| l.caret(i).x).collect();
+        assert!(xs.windows(2).all(|w| w[1] > w[0]), "{xs:?}");
+        for (i, x) in xs.iter().enumerate().take(6) {
+            assert_eq!(l.hit(Point::new(x + 0.1, 1.0)), i);
+        }
+        let sel = l.selection_rects(1..5);
+        assert_eq!(sel.len(), 1);
+        assert!((sel[0].x - xs[1]).abs() < 0.01 && (sel[0].right() - xs[5]).abs() < 0.01);
+        // spacing sits between clusters of both runs and across their boundary
+        let plain = lay_runs(
+            text,
+            &[(0..3, Font::new("", 12.0)), (3..6, Font::new("", 32.0))],
+            LayoutOptions::default(),
+        );
+        assert!((l.width - (plain.width + 2.0 * 5.0)).abs() < 0.01);
+        let offset = l.lines[0].pieces[1].offset;
+        assert!((offset - (plain.lines[0].pieces[1].offset + 2.0 * 3.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn right_to_left_pieces_read_from_the_right() {
+        let [small, big] = small_big();
+        let text = "\u{05D0}\u{05D1}\u{05D2}\u{05D3}";
+        let l = lay_runs(text, &[(0..4, small), (4..8, big)], LayoutOptions::default());
+        let pieces = &l.lines[0].pieces;
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().all(|p| p.rtl));
+        assert_eq!((pieces[0].range.clone(), pieces[1].range.clone()), (4..8, 0..4));
+        assert!(pieces[1].offset > pieces[0].offset);
+        // the caret before the first letter is at the right edge
+        assert!((l.caret(0).x - l.lines[0].shaped.width).abs() < 0.01);
+    }
+
+    #[test]
+    fn runs_must_cover_the_text_in_order() {
+        let r = TextRenderer::new();
+        let font = Font::new("", 16.0);
+        let f: FontRef = (&font).into();
+        let options = LayoutOptions::default();
+        let cases: [(&str, &[(usize, usize)]); 7] = [
+            ("abcd", &[(0, 2), (3, 4)]),
+            ("abcd", &[(0, 3), (2, 4)]),
+            ("abcd", &[(0, 2)]),
+            ("abcd", &[(0, 2), (2, 5)]),
+            ("abcd", &[(1, 4)]),
+            ("é", &[(0, 1), (1, 2)]),
+            ("abcd", &[]),
+        ];
+        for (text, ranges) in cases {
+            let runs: Vec<_> = ranges.iter().map(|&(a, b)| (a..b, f)).collect();
+            assert!(r.layout_runs(text, &runs, options).is_err(), "{ranges:?}");
+        }
+        #[allow(clippy::reversed_empty_ranges)]
+        let backwards = [(0..4, f), (4..2, f)];
+        assert!(r.layout_runs("abcd", &backwards, options).is_err());
+        assert!(r.layout_runs("", &[(0..0, f)], options).is_ok());
     }
 
     #[test]

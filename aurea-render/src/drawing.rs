@@ -161,6 +161,8 @@ pub trait DrawingContext: sealed::Sealed {
     }
 
     /// Draws every line of `layout`, which was laid out in `font`, with its top left at `origin`.
+    /// A layout from `layout_runs` with several fonts draws each piece in its own, and `font` is
+    /// not used.
     fn draw_text_layout(
         &mut self,
         layout: &TextLayout,
@@ -169,6 +171,25 @@ pub trait DrawingContext: sealed::Sealed {
         paint: &Paint,
     ) -> AureaResult<()> {
         for line in &layout.lines {
+            for piece in &line.pieces {
+                let Some(face) = layout.fonts.get(piece.font) else {
+                    continue;
+                };
+                let at = if layout.vertical {
+                    let inset = (line.height - face.size) / 2.0;
+                    Point::new(
+                        origin.x + line.x + inset,
+                        origin.y + line.top + piece.offset,
+                    )
+                } else {
+                    Point::new(origin.x + line.x + piece.offset, origin.y + line.baseline)
+                };
+                let text = &layout.text[piece.range.clone()];
+                self.draw_text_directed(text, at, face, paint, Some(piece.rtl))?;
+            }
+            if !line.pieces.is_empty() {
+                continue;
+            }
             let at = if layout.vertical {
                 let inset = (line.height - font.size) / 2.0;
                 Point::new(origin.x + line.x + inset, origin.y + line.top)

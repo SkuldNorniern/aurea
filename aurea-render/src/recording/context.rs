@@ -39,6 +39,7 @@ use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
 use aurea_raster::raster::gradient::build_lut;
 use aurea_raster::raster::round_rect::shadow_coverage;
 use core::f32::consts::TAU;
+use core::ops::Range;
 use geom::{
     LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, quad_path,
     rounded_distance, snap_rect, snap_rule,
@@ -88,6 +89,21 @@ pub fn shape_text(text: &str, font: &Font) -> AureaResult<Arc<ShapedText>> {
 /// editors.
 pub fn layout_text(text: &str, font: &Font, options: LayoutOptions) -> AureaResult<TextLayout> {
     TEXT_RENDERER.layout(text, FontRef::with_size(font, font.size), options)
+}
+
+/// `text` as one paragraph set in several fonts, at logical size: `runs` are byte ranges with
+/// their fonts, covering the text in order on character boundaries, else an error. Lines wrap across
+/// runs, and each is as tall as its tallest run. Draw it with `draw_text_layout`.
+pub fn layout_runs(
+    text: &str,
+    runs: &[(Range<usize>, Font)],
+    options: LayoutOptions,
+) -> AureaResult<TextLayout> {
+    let runs: Vec<_> = runs
+        .iter()
+        .map(|(range, font)| (range.clone(), FontRef::with_size(font, font.size)))
+        .collect();
+    TEXT_RENDERER.layout_runs(text, &runs, options)
 }
 
 /// A shaped glyph's outline at `size` pixels, pen at the origin on the baseline; `None` for one
