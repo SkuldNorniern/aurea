@@ -1,6 +1,6 @@
 [package]
 name = "aurea-image"
-description = "PNG, JPEG, GIF, WebP, BMP and ICO/CUR decoding, animations included, to RGBA8 under explicit byte and pixel caps, PNG and BMP encoding, no_std with alloc"
+description = "PNG, JPEG, GIF, WebP, BMP, ICO/CUR and WMF/EMF decoding, animations included, to RGBA8 under explicit byte and pixel caps, PNG and BMP encoding, no_std with alloc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,8 +12,13 @@ categories = ["multimedia::images", "no-std"]
 [lints]
 workspace = true
 
+[features]
+# Windows metafiles: WMF and EMF are parsed and replayed into a `MetaTarget`, or drawn to RGBA8.
+metafile = ["dep:aurea-raster"]
+
 [dependencies]
 aurea-compress = { path = "../aurea-compress", version = "0.1.0" }
+aurea-raster = { path = "../aurea-raster", version = "0.1.0", optional = true }
 
 [[bench]]
 name = "decode"

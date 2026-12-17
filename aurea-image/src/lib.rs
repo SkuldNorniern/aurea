@@ -1,4 +1,5 @@
-//! Decodes PNG, JPEG, GIF, WebP, BMP and ICO/CUR into straight RGBA8 under caps the caller states.
+//! Decodes PNG, JPEG, GIF, WebP, BMP, ICO/CUR and, with the `metafile` feature, WMF and EMF into
+//! straight RGBA8 under caps the caller states.
 //!
 //! [`decode`] reads a still image, [`decode_animation`] reads every frame of a GIF, APNG or
 //! animated WebP, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
@@ -19,6 +20,9 @@ mod bmp;
 mod gif;
 mod ico;
 mod jpeg;
+#[cfg(feature = "metafile")]
+pub mod metafile;
+mod metasniff;
 mod png;
 mod webp;
 
@@ -184,6 +188,11 @@ pub enum Format {
     /// Windows icon or cursor (ICO and CUR). [`decode`] reads the largest image;
     /// [`decode_icon_entries`] reads all.
     Ico,
+    /// Windows Metafile, plain or placeable. Drawn when the `metafile` feature is on, at its
+    /// natural size by [`decode`]; otherwise [`decode`] gives [`Error::Unsupported`].
+    Wmf,
+    /// Enhanced Metafile, read like [`Format::Wmf`].
+    Emf,
 }
 
 /// The format `bytes` starts with, or `None` when it starts with none of them.
@@ -212,7 +221,7 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
     } else if ico::sniff(bytes) {
         Some(Format::Ico)
     } else {
-        None
+        metasniff::sniff(bytes)
     }
 }
 
@@ -339,6 +348,7 @@ pub fn decode_into(
         Format::WebP => webp::decode(bytes, limits, pixels),
         Format::Bmp => bmp::decode(bytes, limits, pixels),
         Format::Ico => ico::decode(bytes, limits, pixels),
+        Format::Wmf | Format::Emf => decode_metafile_into(bytes, limits, pixels),
     }
 }
 
@@ -367,7 +377,7 @@ pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Erro
         Format::Gif => gif::decode_animation(bytes, limits),
         Format::Png => png::decode_animation(bytes, limits),
         Format::WebP => webp::decode_animation(bytes, limits),
-        Format::Jpeg | Format::Bmp | Format::Ico => Ok(Animation {
+        Format::Jpeg | Format::Bmp | Format::Ico | Format::Wmf | Format::Emf => Ok(Animation {
             frames: alloc::vec![Frame {
                 image: decode(bytes, limits)?,
                 delay_ms: 0,
@@ -375,4 +385,22 @@ pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Erro
             loop_count: None,
         }),
     }
+}
+
+#[cfg(feature = "metafile")]
+fn decode_metafile_into(
+    bytes: &[u8],
+    limits: &Limits,
+    pixels: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
+    metafile::decode_into(bytes, limits, pixels)
+}
+
+#[cfg(not(feature = "metafile"))]
+fn decode_metafile_into(
+    _bytes: &[u8],
+    _limits: &Limits,
+    _pixels: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
+    Err(Error::Unsupported)
 }
