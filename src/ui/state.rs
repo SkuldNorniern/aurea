@@ -1,5 +1,6 @@
 //! What canvas widgets keep between frames, and the input that reaches them.
 
+use crate::ui::drag::Drag;
 use crate::ui::fling::{Fling, Throw};
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -386,6 +387,8 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) scroll_fling: Option<ScrollFling<Id>>,
     /// What the last press landed on, where, and whether it has become a drag.
     pub(crate) drag_from: Option<(Key<Id>, Point, bool)>,
+    /// A typed drag between widgets, if one is going.
+    pub(crate) drag: Drag<Id>,
     scroll_hits: HashMap<Key<Id>, Range<usize>>,
     last_scroll_hits: HashMap<Key<Id>, Range<usize>>,
     /// This frame's and the last frame's shield rects.
@@ -533,6 +536,7 @@ impl<Id: WidgetId> UiState<Id> {
             scroll_drag: None,
             scroll_fling: None,
             drag_from: None,
+            drag: Drag::default(),
             scroll_hits: HashMap::new(),
             last_scroll_hits: HashMap::new(),
             shields: Vec::new(),
@@ -885,6 +889,7 @@ impl<Id: WidgetId> UiState<Id> {
                 self.window_focused = false;
                 self.modifiers = Modifiers::default();
                 self.active = None;
+                self.drag.cancel();
                 if self.popup.is_open() && !self.popup.is_held_card() {
                     self.focus = self.popup.close();
                 }
@@ -1328,6 +1333,7 @@ impl<Id: WidgetId> UiState<Id> {
             self.fonts = Some(Rc::new(Fonts::new(theme)));
         }
         self.changed = false;
+        self.drag.begin_frame();
         self.accessibility_begin();
         self.popup.begin_frame();
         self.beside.begin_frame();
@@ -1378,7 +1384,10 @@ impl<Id: WidgetId> UiState<Id> {
                     .filter(|hit| hit.enabled)
                     .map(|hit| (hit.key, at));
             }
-            Pointer::Cancel => self.cancel_press(),
+            Pointer::Cancel => {
+                self.drag.cancel();
+                self.cancel_press();
+            }
             Pointer::LongPress(at) => {
                 self.cancel_press();
                 self.resolve_pointer(Pointer::Secondary(at));
@@ -1411,6 +1420,7 @@ impl<Id: WidgetId> UiState<Id> {
             }
             Pointer::Release(at, moved, when) => {
                 self.released_at = Some(at);
+                self.drag.release(at);
                 let under = self.hit_at(at).map(|hit| hit.key);
                 let pending = self.double_pending.take();
                 let owner = self.active.take();
@@ -1462,6 +1472,12 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     fn resolve_key(&mut self, key: KeyCode, modifiers: Modifiers) -> bool {
+        // Escape drops a drag in flight; nothing else takes it that frame
+        if key == KeyCode::Escape && self.drag.live() {
+            self.drag.cancel();
+            self.cancel_press();
+            return true;
+        }
         if self.popup.is_card() {
             if key == KeyCode::Escape && self.popup.held {
                 self.popup.close_asked = true;
@@ -1689,6 +1705,10 @@ impl<Id: WidgetId> UiState<Id> {
             .build(self.last_hits.iter().map(|hit| hit.rect));
         mem::swap(&mut self.order, &mut self.last_order);
         self.accessibility_finish();
+        if let Some(accepted) = self.drag.accepted() {
+            self.cursor = super::drag::cursor(accepted);
+        }
+        self.changed |= self.drag.finish_frame();
         self.wants_frame |= self.tweens.busy() || self.changed || !self.clicked.is_empty();
         self.clear_input();
         self.measures.retain(|_, (_, used)| mem::take(used));

@@ -239,6 +239,9 @@ impl<Id: WidgetId> Drop for Ui<'_, Id> {
         if let Err(e) = super::widget::tooltip::draw(self) {
             log::warn!("tooltip: {e}");
         }
+        if let Err(e) = super::drag::draw(self) {
+            log::warn!("drag: {e}");
+        }
         self.state.end();
     }
 }

@@ -697,6 +697,13 @@ fn follow_drag<'t, Id: WidgetId, P: Copy + PartialEq>(
     let Some(panel) = dock.drag else {
         return Ok(());
     };
+    // Escape puts the panel back; the held press must not start the drag again
+    if ui.escaped() {
+        dock.drag = None;
+        dock.target = None;
+        dock.press = None;
+        return Ok(());
+    }
     if !held {
         let target = dock.target.take();
         if let Some((beside, side)) = target
@@ -1071,6 +1078,30 @@ mod tests {
         rig.move_to(80.0, 30.0);
         assert_eq!(rig.dock.dragging(), Some(1));
         rig.button(80.0, 30.0, false);
+    }
+
+    #[test]
+    fn escape_puts_a_dragged_tab_back() {
+        let mut rig = Screen::new();
+        rig.move_to(6.0, 14.0);
+        rig.button(6.0, 14.0, true);
+        rig.move_to(40.0, 30.0);
+        assert_eq!(rig.dock.dragging(), Some(1));
+        rig.move_to(300.0, 290.0);
+        rig.rig.key(KeyCode::Escape);
+        rig.frame();
+        assert_eq!(rig.dock.dragging(), None);
+        rig.move_to(310.0, 290.0);
+        assert_eq!(
+            rig.dock.dragging(),
+            None,
+            "the held press does not restart it"
+        );
+        rig.button(310.0, 290.0, false);
+        assert!(
+            rig.dock.layout().groups[0].rect.width < 404.0,
+            "1 stayed beside 2 and 3"
+        );
     }
 
     #[test]

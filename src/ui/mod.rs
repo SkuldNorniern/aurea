@@ -2,6 +2,7 @@
 
 pub mod accessibility;
 pub mod component;
+mod drag;
 mod fling;
 mod frame;
 pub mod paint;
@@ -15,6 +16,7 @@ pub mod widget;
 pub use component::{
     EditMenuLabels, EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome, Track, card,
 };
+pub use drag::DragEnd;
 pub use fling::{FLING_DECAY, Fling, Throw};
 pub use frame::{Align, Eased, FrameAsk, PressAt, PressDrag, Response, TypedInput, Ui};
 pub use paint::{

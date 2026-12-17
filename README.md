@@ -163,7 +163,7 @@ cargo run --example zengpu_canvas --features zengpu
 | --- | --- |
 | Windows | `window`, `multi_window`, `one_entry`, `single_instance`, `tray`, `cursor_lock` |
 | Native widgets | `native_inputs`, `table`, `row_list`, `notepad`, `custom_control` |
-| Canvas widgets | `widgets`, `icons`, `live_chart`, `scope`, `ide_like`, `hybrid_ui`, `variable_list` |
+| Canvas widgets | `widgets`, `icons`, `live_chart`, `scope`, `ide_like`, `hybrid_ui`, `variable_list`, `drag_rows` |
 | Drawing | `canvas_showcase`, `canvas_demo`, `canvas_text`, `canvas_gradient`, `canvas_image`, `canvas_blend`, `fontkit` |
 | Animation | `animate_fade`, `animate_bounce`, `animate_multi` |
 | ZenGPU (`--features zengpu`) | `zengpu_canvas`, `zengpu_demo`, `zengpu_triangle`, `zengpu_cube`, `zengpu_textured_quad`, `zengpu_offscreen`, `zengpu_2d_displaylist`, `zengpu_shared_context` |
