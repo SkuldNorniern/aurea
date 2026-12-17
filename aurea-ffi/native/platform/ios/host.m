@@ -722,13 +722,15 @@ float ng_ios_refresh_rate(void) {
     return (float)screen.maximumFramesPerSecond;
 }
 
-void ng_ios_set_high_frame_rate(int high) {
+int ng_ios_set_high_frame_rate(int high) {
     AureaHostView* host = g_ios_view;
-    if (!host) return;
+    if (!host) return 0;
     if (@available(iOS 15.0, *)) {
         float top = ng_ios_refresh_rate();
         host.link.preferredFrameRateRange =
             high && top > 60 ? CAFrameRateRangeMake(80, top, top) : CAFrameRateRangeDefault;
+        return 1;
     }
+    return 0;
 }
 

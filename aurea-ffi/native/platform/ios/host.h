@@ -122,7 +122,7 @@ float ng_ios_refresh_rate(void);
 
 /* Asks for the screen's top rate while `high`, as for a live pencil stroke; the system's own
  * pacing otherwise. */
-void ng_ios_set_high_frame_rate(int high);
+int ng_ios_set_high_frame_rate(int high);
 
 /* Hears the files a document picker chose: NUL-terminated paths ended by an empty one, none when
    the user cancelled. On the main thread, once. */
