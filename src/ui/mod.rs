@@ -50,7 +50,7 @@ pub use widget::pager::{Pager, PagerDot, PagerParts, PagerStyle};
 pub use widget::popup::{MenuItem, MenuOptions, OwnedMenuItem, PopupStyle};
 pub use widget::progress::{ProgressBar, ProgressParts, ProgressStyle};
 pub use widget::radio::{RadioGroup, RadioParts, RadioStyle};
-pub use widget::ruler::{Ruler, RulerParts};
+pub use widget::ruler::{Ruler, RulerNumbers, RulerParts};
 pub use widget::scroll::{
     ListRow, ListView, Picks, RowHeights, ScrollArea, ScrollStyle, VariableList, scroll_into_view,
     visible_rows, wheel_axis, wheel_steps,
