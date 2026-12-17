@@ -1,8 +1,8 @@
-//! Decodes PNG, JPEG, GIF and WebP into straight RGBA8 under caps the caller states.
+//! Decodes PNG, JPEG, GIF, WebP, BMP and ICO/CUR into straight RGBA8 under caps the caller states.
 //!
 //! [`decode`] reads a still image, [`decode_animation`] reads every frame of a GIF, APNG or
-//! animated WebP, and [`encode_png`] writes an [`Image`] back out as PNG. Set the caps in
-//! [`Limits`].
+//! animated WebP, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
+//! and [`encode_bmp`] write an [`Image`] back out. Set the caps in [`Limits`].
 //!
 //! Sizes are checked against [`Limits`] before memory is reserved for them, so a file cannot
 //! make the decoder allocate more than the caller allowed. The crate is `no_std` and needs `alloc`.
@@ -15,13 +15,17 @@ extern crate alloc;
 extern crate std;
 
 mod anim;
+mod bmp;
 mod gif;
+mod ico;
 mod jpeg;
 mod png;
 mod webp;
 
 use alloc::vec::Vec;
 use aurea_compress::Error as Compress;
+
+pub use ico::IconEntry;
 
 /// Caps applied before an image is decoded. The default allows a 32 MiB file, sides up to 16384
 /// pixels, and 16384 x 16384 pixels, which is 1 GiB of RGBA8. An animation may also hold 4096
@@ -107,7 +111,7 @@ pub enum Error {
     /// An animation with more frames than [`Limits::max_frames`] allows. Only [`decode_animation`]
     /// gives this.
     TooManyFrames,
-    /// Not a PNG, JPEG, GIF or WebP file.
+    /// Not a PNG, JPEG, GIF, WebP, BMP or ICO/CUR file.
     NotAnImage,
     /// A valid image in a feature this decoder does not read, such as arithmetic-coded or lossless
     /// JPEG.
@@ -161,6 +165,7 @@ pub struct Animation {
 
 /// The encoding of a file, told apart by its leading bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Format {
     /// Portable Network Graphics, every colour type and bit depth. [`decode`] reads the default
     /// image of an animated PNG (APNG); [`decode_animation`] reads all its frames.
@@ -173,11 +178,18 @@ pub enum Format {
     /// WebP: lossless (VP8L) or lossy (VP8) with optional alpha. [`decode`] reads the first frame
     /// of an animation; [`decode_animation`] reads all.
     WebP,
+    /// Windows or OS/2 bitmap: palette, 16, 24 and 32-bit, bit masks, RLE8 and RLE4. [`encode_bmp`]
+    /// writes it.
+    Bmp,
+    /// Windows icon or cursor (ICO and CUR). [`decode`] reads the largest image;
+    /// [`decode_icon_entries`] reads all.
+    Ico,
 }
 
 /// The format `bytes` starts with, or `None` when it starts with none of them.
 ///
-/// Only the first twelve bytes are read, so a damaged file still sniffs by its signature.
+/// Only the first 22 bytes are read, so a damaged file still sniffs by its signature. An ICO or
+/// CUR is told apart by a sane directory, since its signature is only six bytes.
 ///
 /// ```
 /// use aurea_image::{sniff, Format};
@@ -195,9 +207,53 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
         Some(Format::Gif)
     } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
         Some(Format::WebP)
+    } else if bmp::sniff(bytes) {
+        Some(Format::Bmp)
+    } else if ico::sniff(bytes) {
+        Some(Format::Ico)
     } else {
         None
     }
+}
+
+/// Encodes `image` as a 32-bit BMP: a V4 header, `BI_BITFIELDS` masks with alpha, rows bottom
+/// first. Gives [`Error::Damaged`] when a side is zero or `pixels` is not `width * height * 4`
+/// bytes, and [`Error::TooLarge`] past what a BMP can hold. An image whose alpha is zero
+/// everywhere reads back opaque.
+///
+/// ```
+/// use aurea_image::{decode, encode_bmp, Image, Limits};
+///
+/// let image = Image {
+///     width: 1,
+///     height: 1,
+///     pixels: vec![0, 0, 255, 128],
+/// };
+/// let bmp = encode_bmp(&image).unwrap();
+/// assert_eq!(decode(&bmp, &Limits::default()).unwrap(), image);
+/// ```
+pub fn encode_bmp(image: &Image) -> Result<Vec<u8>, Error> {
+    bmp::encode(image)
+}
+
+/// Decodes every image of an ICO or CUR in file order, each a PNG or a DIB with its AND mask
+/// applied. Gives [`Error::TooManyFrames`] past [`Limits::max_frames`] entries and
+/// [`Error::TooLarge`] past [`Limits::max_total_bytes`] of RGBA8 across them, and
+/// [`Error::NotAnImage`] for any other file.
+///
+/// ```
+/// use aurea_image::{decode_icon_entries, Error, Limits};
+///
+/// assert_eq!(
+///     decode_icon_entries(b"GIF89a", &Limits::default()),
+///     Err(Error::NotAnImage)
+/// );
+/// ```
+pub fn decode_icon_entries(bytes: &[u8], limits: &Limits) -> Result<Vec<IconEntry>, Error> {
+    if bytes.len() > limits.max_bytes {
+        return Err(Error::TooLarge);
+    }
+    ico::decode_entries(bytes, limits)
 }
 
 /// Encodes `image` as an 8-bit RGBA PNG: each row filtered, then deflated, so the file is usually
@@ -281,11 +337,13 @@ pub fn decode_into(
         Format::Jpeg => jpeg::decode(bytes, limits, pixels),
         Format::Gif => gif::decode(bytes, limits, pixels),
         Format::WebP => webp::decode(bytes, limits, pixels),
+        Format::Bmp => bmp::decode(bytes, limits, pixels),
+        Format::Ico => ico::decode(bytes, limits, pixels),
     }
 }
 
 /// Decodes every frame of `bytes`. A GIF, APNG or animated WebP yields one [`Frame`] per frame in
-/// the file, each the whole canvas after blending and disposal; a still PNG, JPEG or WebP is one
+/// the file, each the whole canvas after blending and disposal; a still PNG, JPEG, WebP, BMP or ICO is one
 /// frame with a delay of zero. A frame that clears its area leaves it transparent black, not the
 /// file's background colour. An APNG's default image is skipped when it is not its first frame.
 ///
@@ -309,7 +367,7 @@ pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Erro
         Format::Gif => gif::decode_animation(bytes, limits),
         Format::Png => png::decode_animation(bytes, limits),
         Format::WebP => webp::decode_animation(bytes, limits),
-        Format::Jpeg => Ok(Animation {
+        Format::Jpeg | Format::Bmp | Format::Ico => Ok(Animation {
             frames: alloc::vec![Frame {
                 image: decode(bytes, limits)?,
                 delay_ms: 0,
