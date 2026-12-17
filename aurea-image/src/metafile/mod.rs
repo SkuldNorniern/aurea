@@ -5,8 +5,11 @@
 //! Records this reader does not know are skipped by their size, and a record cut short or with a
 //! bad field is skipped too, so a damaged file draws what is left of it.
 //!
-//! GDI records are covered. EMF+ records inside `EMR_COMMENT` are not read yet; the GDI records a
-//! dual file carries for older readers play instead. Single-byte text is read as Latin-1.
+//! GDI records are covered, and so are the EMF+ records ([MS-EMFPLUS]) inside `EMR_COMMENT`: once
+//! a file has an EMF+ header, its GDI drawing is skipped except after a `GetDC` record. Path
+//! gradient brushes are drawn as elliptic gradients, custom line caps and image attributes are
+//! ignored, and a combined clip region that cannot be one outline is approximated.
+//! Single-byte text is read as Latin-1.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -16,6 +19,7 @@
 
 mod draw;
 mod emf;
+mod emfplus;
 mod player;
 mod raster;
 mod read;
@@ -25,8 +29,8 @@ mod wmf;
 
 pub use raster::RasterTarget;
 pub use target::{
-    Cap, FillRule, Font, HAlign, Join, MetaTarget, Paint, Path, Point, Rgba, Segment, Stroke,
-    TextRun, Tile, VAlign,
+    Cap, FillRule, Font, Gradient, GradientKind, HAlign, Join, MetaTarget, Paint, Path, Point,
+    Rgba, Segment, Stroke, TextRun, Tile, VAlign, Wrap,
 };
 
 use crate::{Error, Format, Image, Limits, sniff};
@@ -90,6 +94,18 @@ pub fn play_with(
     height: u32,
     limits: &Limits,
 ) -> Result<(), Error> {
+    play_depth(bytes, target, width, height, limits, 0)
+}
+
+/// [`play_with`] for a file nested `depth` levels inside another.
+pub(crate) fn play_depth(
+    bytes: &[u8],
+    target: &mut dyn MetaTarget,
+    width: u32,
+    height: u32,
+    limits: &Limits,
+    depth: u8,
+) -> Result<(), Error> {
     if width == 0 || height == 0 {
         return Err(Error::Damaged);
     }
@@ -98,7 +114,7 @@ pub fn play_with(
         Some(Format::Emf) => {
             let header = emf::header(bytes).ok_or(Error::Damaged)?;
             let mut p = Player::new(target, *limits, out, header.frame_device(), header.ppmm());
-            emf::play(bytes, &mut p)
+            emf::play(bytes, &mut p, depth)
         }
         Some(Format::Wmf) => {
             let header = wmf::header(bytes).ok_or(Error::Damaged)?;

@@ -67,6 +67,51 @@ pub enum Paint<'a> {
     Solid(Rgba),
     /// A pattern repeated across the output without scaling, as a GDI pattern brush.
     Tile(Tile<'a>),
+    /// A colour ramp.
+    Gradient(Gradient<'a>),
+}
+
+/// The shape of a [`Gradient`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GradientKind {
+    /// The colour changes along `axis_x`, and is the same along `axis_y`.
+    Linear,
+    /// The colour changes with the distance from `origin`, measured in `axis_x` and `axis_y`
+    /// lengths, so the rings are ellipses.
+    Radial,
+}
+
+/// What a gradient does past offset 0 and 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Wrap {
+    /// The end colours go on for ever.
+    #[default]
+    Pad,
+    /// The ramp starts over.
+    Repeat,
+    /// The ramp turns round and runs back.
+    Reflect,
+}
+
+/// A colour ramp in output pixels. A point `p` has offset `a` for a linear ramp, and the length
+/// of `(a, b)` for a radial one, where `p - origin = a * axis_x + b * axis_y`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Gradient<'a> {
+    /// Linear or radial.
+    pub kind: GradientKind,
+    /// Where offset 0 is.
+    pub origin: Point,
+    /// The step from offset 0 to offset 1.
+    pub axis_x: Point,
+    /// The second axis.
+    pub axis_y: Point,
+    /// Offset and straight colour, sorted by offset, at least one.
+    pub stops: &'a [(f32, Rgba)],
+    /// What happens outside 0 to 1.
+    pub wrap: Wrap,
 }
 
 /// A pattern to repeat, straight RGBA8.

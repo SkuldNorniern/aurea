@@ -909,7 +909,7 @@ impl<'t> Player<'t> {
         path
     }
 
-    fn complement(path: &Path) -> Path {
+    pub(super) fn complement(path: &Path) -> Path {
         let far = |x: f32, y: f32| Point::new(x, y);
         let mut out = Path {
             segments: alloc::vec![
@@ -944,6 +944,11 @@ impl<'t> Player<'t> {
 
     pub fn offset_clip(&mut self, dx: i32, dy: i32) {
         let (ox, oy) = self.full.apply_vec(f64::from(dx), f64::from(dy));
+        self.shift_clip(ox, oy);
+    }
+
+    /// Moves the clip by `ox`, `oy` output pixels.
+    pub(super) fn shift_clip(&mut self, ox: f64, oy: f64) {
         let (ox, oy) = (ox as f32, oy as f32);
         let mut clip = (*self.dc.clip).clone();
         for path in &mut clip {

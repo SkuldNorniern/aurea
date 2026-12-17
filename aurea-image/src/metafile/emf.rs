@@ -8,6 +8,7 @@
 )]
 
 use super::draw::{Alpha, dib_image, latin1, utf16};
+use super::emfplus::Plus;
 use super::player::{P, Player};
 use super::read::{colorref, f32le, i32le, points16, points32, u16le, u32le};
 use super::state::{Brush, FontSpec, Object, Pen, Xform};
@@ -109,7 +110,8 @@ impl Header {
 }
 
 /// Plays every record after the header.
-pub(crate) fn play(bytes: &[u8], p: &mut Player<'_>) -> Result<(), Error> {
+pub(crate) fn play(bytes: &[u8], p: &mut Player<'_>, depth: u8) -> Result<(), Error> {
+    let mut plus = Plus::new(depth);
     let mut at = 0usize;
     let mut count = 0usize;
     while at + 8 <= bytes.len() {
@@ -127,8 +129,9 @@ pub(crate) fn play(bytes: &[u8], p: &mut Player<'_>) -> Result<(), Error> {
         if ty == 14 {
             break;
         }
-        if ty != 1 {
-            let _ = record(p, ty, &bytes[at..at + size]);
+        let body = &bytes[at..at + size];
+        if !(ty == 70 && plus.comment(p, body)) && ty != 1 && !plus.gdi_blocked() {
+            let _ = record(p, ty, body);
         }
         if p.over_budget {
             return Err(Error::TooLarge);
@@ -420,7 +423,7 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
         65 | 66 => {}
         67 => p.select_clip_path(u32le(r, 8)?),
         68 => p.abort_path(),
-        // EMF+ rides in comments; phase two reads it, and the GDI records of a dual file play now
+        // EMF+ rides in comments and is read before this
         70 => {}
         71..=74 => {
             let cb = u32le(r, 24)? as usize;

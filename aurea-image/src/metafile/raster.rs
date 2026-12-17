@@ -5,7 +5,10 @@
     clippy::cast_lossless
 )]
 
-use super::target::{Cap, FillRule, Join, MetaTarget, Paint, Path, Point, Segment, Stroke, Tile};
+use super::target::{
+    Cap, FillRule, Gradient, GradientKind, Join, MetaTarget, Paint, Path, Point, Rgba, Segment,
+    Stroke, Tile, Wrap,
+};
 use crate::{Error, Image, Limits};
 use alloc::vec::Vec;
 use aurea_raster::clip::ClipBox;
@@ -13,6 +16,7 @@ use aurea_raster::geometry::path::{FillRule as RFillRule, Path as RPath, PathCom
 use aurea_raster::geometry::point::Point as RPoint;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::image::{Image as RImage, Sampling};
+use aurea_raster::math::double::sqrt;
 use aurea_raster::math::floor;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::{BlendMode, Dash, LineCap, LineJoin};
@@ -149,6 +153,82 @@ impl RasterTarget {
             }
         }
     }
+
+    fn fill_gradient(&mut self, path: &RPath, g: &Gradient<'_>) {
+        if g.stops.is_empty() {
+            return;
+        }
+        let w = self.width;
+        self.layer.clear();
+        self.layer.resize(self.buf.len(), 0);
+        fill_path(
+            path,
+            Color::rgb(255, 255, 255),
+            BlendMode::Normal,
+            &mut Band::whole(&mut self.layer),
+            w,
+            self.clip,
+            &mut self.paths,
+        );
+        let (ax, ay) = (f64::from(g.axis_x.x), f64::from(g.axis_x.y));
+        let (bx, by) = (f64::from(g.axis_y.x), f64::from(g.axis_y.y));
+        let det = ax * by - bx * ay;
+        let (ox, oy) = (f64::from(g.origin.x), f64::from(g.origin.y));
+        let flat = det.abs() < 1e-12;
+        let last = g.stops.last().map_or([0; 4], |s| s.1);
+        let pick = |x: u32, y: u32, s: u32| {
+            let c = if flat {
+                last
+            } else {
+                let (dx, dy) = (f64::from(x) + 0.5 - ox, f64::from(y) + 0.5 - oy);
+                let a = (dx * by - dy * bx) / det;
+                let t = match g.kind {
+                    GradientKind::Radial => {
+                        let b = (ax * dy - ay * dx) / det;
+                        sqrt(a * a + b * b)
+                    }
+                    _ => a,
+                };
+                ramp(g.stops, g.wrap, t as f32)
+            };
+            let a = (u32::from(c[3]) * (s >> 24) + 127) / 255;
+            (a << 24) | (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2])
+        };
+        match &self.mask {
+            Some(mask) => compose(&self.layer, mask, &mut self.buf, w, self.clip, pick),
+            None => compose_unmasked(&self.layer, &mut self.buf, w, self.clip, pick),
+        }
+    }
+}
+
+/// The colour at offset `t` of a ramp.
+fn ramp(stops: &[(f32, Rgba)], wrap: Wrap, t: f32) -> Rgba {
+    let t = match wrap {
+        Wrap::Repeat => t - floor(t),
+        Wrap::Reflect => {
+            let u = t - 2.0 * floor(t / 2.0);
+            if u > 1.0 { 2.0 - u } else { u }
+        }
+        _ => t,
+    };
+    let (first, last) = (stops[0], stops[stops.len() - 1]);
+    if t.is_nan() || t <= first.0 {
+        return first.1;
+    }
+    if t >= last.0 {
+        return last.1;
+    }
+    for pair in stops.windows(2) {
+        let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+        if t <= t1 {
+            let k = if t1 > t0 { (t - t0) / (t1 - t0) } else { 1.0 };
+            let mix = |i: usize| {
+                (f32::from(c0[i]) + (f32::from(c1[i]) - f32::from(c0[i])) * k + 0.5) as u8
+            };
+            return [mix(0), mix(1), mix(2), mix(3)];
+        }
+    }
+    last.1
 }
 
 fn convert(path: &Path) -> RPath {
@@ -260,6 +340,7 @@ impl MetaTarget for RasterTarget {
         match paint {
             Paint::Solid(c) => self.fill_solid(&rpath, *c),
             Paint::Tile(t) => self.fill_tile(&rpath, t),
+            Paint::Gradient(g) => self.fill_gradient(&rpath, g),
         }
     }
 
