@@ -6,14 +6,16 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_image::metafile::{
-    self as meta, Cap, FillRule, HAlign, Join, MetaTarget, Paint as MetaPaint, Path as MetaPath,
-    Point as MetaPoint, Segment, Stroke, TextRun, VAlign,
+    self as meta, Cap, FillRule, Gradient, GradientKind, HAlign, Join, MetaTarget,
+    Paint as MetaPaint, Path as MetaPath, Point as MetaPoint, Segment, Stroke, TextRun, VAlign,
+    Wrap,
 };
 use aurea_image::{Image as MetaImage, Limits};
 use aurea_raster::geometry::path::{FillRule as RFillRule, Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::color::Color;
+use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
 use aurea_raster::paint::{LineCap, LineJoin, Paint, PaintStyle};
 
 /// The size of the file at 96 dpi, or `None` when `bytes` is not a WMF or EMF.
@@ -77,7 +79,126 @@ struct Canvas<'a> {
     error: Option<AureaError>,
 }
 
+/// Most periods a repeating gradient is unrolled into stops.
+const MAX_PERIODS: i64 = 128;
+
+/// The stops of a ramp repeated or reflected over the periods `first..last`, offsets scaled to
+/// 0 to 1 across them.
+fn unrolled(g: &Gradient<'_>, first: i64, last: i64) -> Vec<GradientStop> {
+    let span = (last - first) as f32;
+    let mut out = Vec::new();
+    for period in first..last {
+        let flip = g.wrap == Wrap::Reflect && period.rem_euclid(2) == 1;
+        let at = |t: f32| (period as f32 - first as f32 + if flip { 1.0 - t } else { t }) / span;
+        let mut one: Vec<GradientStop> = g
+            .stops
+            .iter()
+            .map(|(t, c)| GradientStop {
+                offset: at(*t),
+                color: color(*c),
+            })
+            .collect();
+        if flip {
+            one.reverse();
+        }
+        out.extend(one);
+    }
+    out
+}
+
 impl Canvas<'_> {
+    /// Fills `path` with a ramp. The ramp is drawn in a space where its axes are the unit
+    /// vectors, mapped onto the canvas, so a skewed or elliptic ramp is exact.
+    fn gradient(&mut self, path: &Path, g: &Gradient<'_>) {
+        let (Some(bounds), false) = (path.bounds(), g.stops.is_empty()) else {
+            return;
+        };
+        let (ax, ay, bx, by) = (g.axis_x.x, g.axis_x.y, g.axis_y.x, g.axis_y.y);
+        let det = ax * by - bx * ay;
+        if det.abs() < 1e-9 {
+            return;
+        }
+        let unit = |x: f32, y: f32| {
+            let (dx, dy) = (x - g.origin.x, y - g.origin.y);
+            ((dx * by - dy * bx) / det, (ax * dy - ay * dx) / det)
+        };
+        let corners = [
+            unit(bounds.x, bounds.y),
+            unit(bounds.right(), bounds.y),
+            unit(bounds.x, bounds.bottom()),
+            unit(bounds.right(), bounds.bottom()),
+        ];
+        let lo = corners
+            .iter()
+            .fold((f32::MAX, f32::MAX), |m, c| (m.0.min(c.0), m.1.min(c.1)));
+        let hi = corners
+            .iter()
+            .fold((f32::MIN, f32::MIN), |m, c| (m.0.max(c.0), m.1.max(c.1)));
+        let rect = Rect::new(lo.0, lo.1, hi.0 - lo.0, hi.1 - lo.1);
+        let radial = g.kind == GradientKind::Radial;
+        let reach = if radial {
+            corners
+                .iter()
+                .map(|c| (c.0 * c.0 + c.1 * c.1).sqrt())
+                .fold(0.0, f32::max)
+        } else {
+            hi.0
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let (first, last) = if g.wrap == Wrap::Pad {
+            (0, 1)
+        } else if radial {
+            (0, (reach.ceil() as i64).clamp(1, MAX_PERIODS))
+        } else {
+            let (a, b) = (lo.0.floor() as i64, hi.0.ceil() as i64);
+            (
+                a.max(-MAX_PERIODS),
+                b.clamp(a.max(-MAX_PERIODS) + 1, MAX_PERIODS),
+            )
+        };
+        let stops = if g.wrap == Wrap::Pad {
+            g.stops
+                .iter()
+                .map(|(t, c)| GradientStop {
+                    offset: *t,
+                    color: color(*c),
+                })
+                .collect()
+        } else {
+            unrolled(g, first, last)
+        };
+        let map = {
+            let mut t = Transform::identity();
+            (t.m11, t.m12, t.m21, t.m22) = (ax, ay, bx, by);
+            (t.m31, t.m32) = (g.origin.x, g.origin.y);
+            t
+        };
+        let (first, last) = (first as f32, last as f32);
+        self.run(|ctx| {
+            ctx.save()?;
+            let drawn = ctx.clip_path(path).and_then(|()| ctx.transform(map));
+            let drawn = drawn.and_then(|()| {
+                if radial {
+                    let gradient = RadialGradient {
+                        center: Point::new(0.0, 0.0),
+                        radius: last,
+                        stops,
+                    };
+                    ctx.fill_radial_gradient(&gradient, rect)
+                } else {
+                    ctx.fill_linear_gradient_stops(
+                        Point::new(first, 0.0),
+                        Point::new(last, 0.0),
+                        &stops,
+                        rect,
+                    )
+                }
+            });
+            ctx.restore()?;
+            drawn
+        });
+    }
+
     fn run(&mut self, step: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>) {
         if self.error.is_none() {
             self.error = step(&mut *self.ctx).err();
@@ -166,6 +287,7 @@ impl MetaTarget for Canvas<'_> {
                     drawn
                 });
             }
+            MetaPaint::Gradient(g) => self.gradient(&path, g),
             _ => {}
         }
     }
@@ -391,5 +513,72 @@ mod tests {
         .unwrap();
         let dark = frame.rgba.chunks(4).filter(|p| p[0] < 128).count();
         assert!(dark > 20, "{dark} dark pixels");
+    }
+
+    /// A 100 by 100 pixel EMF holding one EMF+ comment with `records`.
+    fn emf_plus(records: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&88u32.to_le_bytes());
+        for v in [0, 0, 99, 99, 0, 0, 1000, 1000] {
+            out.extend_from_slice(&i32::to_le_bytes(v));
+        }
+        out.extend_from_slice(&0x464D_4520_u32.to_le_bytes());
+        out.extend_from_slice(&0x0001_0000_u32.to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
+        for v in [0, 0, 0, 0, 1000, 1000, 100, 100] {
+            out.extend_from_slice(&i32::to_le_bytes(v));
+        }
+        let mut body = ((records.len() + 4) as u32).to_le_bytes().to_vec();
+        body.extend_from_slice(&0x2B46_4D45_u32.to_le_bytes());
+        body.extend_from_slice(records);
+        out.extend_from_slice(&70u32.to_le_bytes());
+        out.extend_from_slice(&((8 + body.len()) as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&[
+            14, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 20, 0, 0, 0,
+        ]);
+        out
+    }
+
+    fn plus_record(ty: u16, flags: u16, data: &[u8]) -> Vec<u8> {
+        let mut out = ty.to_le_bytes().to_vec();
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&((12 + data.len()) as u32).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+        out
+    }
+
+    #[test]
+    fn an_emf_plus_linear_gradient_ramps_across_its_rect() {
+        let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+        let mut brush = 0xDBC0_1002_u32.to_le_bytes().to_vec();
+        brush.extend_from_slice(&4u32.to_le_bytes());
+        brush.extend_from_slice(&[0; 8]); // flags, wrap mode
+        brush.extend_from_slice(&floats(&[0.0, 0.0, 100.0, 100.0]));
+        // red, then blue, as blue-first ARGB
+        for c in [[0u8, 0, 255, 255], [255, 0, 0, 255], [0; 4], [0; 4]] {
+            brush.extend_from_slice(&c);
+        }
+        let mut fill = 0u32.to_le_bytes().to_vec();
+        fill.extend_from_slice(&1u32.to_le_bytes());
+        fill.extend_from_slice(&floats(&[0.0, 0.0, 100.0, 100.0]));
+        let mut records = plus_record(
+            0x4001,
+            0,
+            &[2, 0x10, 0xC0, 0xDB, 1, 0, 0, 0, 96, 0, 0, 0, 96, 0, 0, 0],
+        );
+        records.extend(plus_record(0x4008, 0x0100, &brush));
+        records.extend(plus_record(0x400A, 0, &fill));
+        let file = emf_plus(&records);
+        let frame = CpuRasterizer::draw_offscreen(100, 100, 1.0, |ctx| {
+            draw(ctx, &file, Rect::new(0.0, 0.0, 100.0, 100.0))
+        })
+        .unwrap();
+        let at = |x: usize| frame.rgba[(50 * 100 + x) * 4..][..4].to_vec();
+        let (left, right) = (at(4), at(95));
+        assert!(left[0] > 200 && left[2] < 60, "{left:?}");
+        assert!(right[2] > 200 && right[0] < 60, "{right:?}");
     }
 }
