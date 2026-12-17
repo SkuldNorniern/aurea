@@ -171,6 +171,9 @@ fn quad_row_span(q: [Point; 3], inverse: f32, y: i32, (x0, x1): (i32, i32)) -> (
     )
 }
 
+/// Pixels along a quad row between exact recomputations of its texture position.
+const QUAD_RUN: i32 = 16;
+
 #[allow(clippy::too_many_arguments)]
 fn sample_quad_pixels(
     q: [Point; 3],
@@ -191,20 +194,27 @@ fn sample_quad_pixels(
     );
     for y in y0..y1 {
         let (from, to) = quad_row_span(q, inverse, y, (x0, x1));
-        for x in from..to {
-            let dx = x as f32 + 0.5 - q[0].x;
-            let dy = y as f32 + 0.5 - q[0].y;
-            let u = (dx * by - dy * bx) * inverse;
-            let v = (dy * ax - dx * ay) * inverse;
-            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
-                continue;
+        let dy = y as f32 + 0.5 - q[0].y;
+        // u and v step by a constant along the row; each run starts afresh, so rounding
+        // doesn't pile up over a wide quad
+        let (du, dv) = (by * inverse, -ay * inverse);
+        let mut run = from;
+        while run < to {
+            let end = (run + QUAD_RUN).min(to);
+            let dx = run as f32 + 0.5 - q[0].x;
+            let mut u = (dx * by - dy * bx) * inverse;
+            let mut v = (dy * ax - dx * ay) * inverse;
+            for x in run..end {
+                if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                    let c = sample(src.x + u * src.width, src.y + v * src.height);
+                    if c >> 24 != 0 {
+                        pixel::put(buf, bw, clip, x, y, c, mode);
+                    }
+                }
+                u += du;
+                v += dv;
             }
-            let u = src.x + u * src.width;
-            let v = src.y + v * src.height;
-            let c = sample(u, v);
-            if c >> 24 != 0 {
-                pixel::put(buf, bw, clip, x, y, c, mode);
-            }
+            run = end;
         }
     }
 }
@@ -687,6 +697,7 @@ mod quads {
         )
     }
     use alloc::vec;
+    use alloc::vec::Vec;
 
     use crate::clip::ClipBox;
     use crate::raster::band::Band;
@@ -735,6 +746,91 @@ mod quads {
         );
     }
 
+    #[test]
+    fn stepped_quad_rows_match_direct_math() {
+        use crate::raster::{pixel, sample};
+        let image = tile();
+        let src = Rect::new(2.5, 3.25, 249.0, 246.0);
+        let clip = ClipBox::surface(512, 512);
+        for q in [
+            [
+                Point::new(5.3, 1.7),
+                Point::new(500.3, 131.7),
+                Point::new(-25.0, 490.7),
+            ],
+            [
+                Point::new(300.37, 20.11),
+                Point::new(430.13, 330.07),
+                Point::new(40.31, 120.19),
+            ],
+        ] {
+            let mut got = vec![0xff123456; 512 * 512];
+            let mut want = got.clone();
+            let bounds = quad_extent(&q);
+            super::draw_quad(
+                &image,
+                src,
+                q,
+                bounds,
+                Sampling::Linear,
+                BlendMode::Normal,
+                1.0,
+                &mut Band::whole(&mut got),
+                &mut ImageScratch::default(),
+                false,
+                512,
+                clip,
+            );
+            let b = sample::Bounds {
+                x0: 2,
+                y0: 3,
+                x1: 251,
+                y1: 249,
+            };
+            let (ax, ay, bx, by) = (
+                q[1].x - q[0].x,
+                q[1].y - q[0].y,
+                q[2].x - q[0].x,
+                q[2].y - q[0].y,
+            );
+            let inverse = (ax * by - ay * bx).recip();
+            let mut band = Band::whole(&mut want);
+            for y in 0..512 {
+                for x in 0..512 {
+                    let (dx, dy) = (x as f32 + 0.5 - q[0].x, y as f32 + 0.5 - q[0].y);
+                    let u = (dx * by - dy * bx) * inverse;
+                    let v = (dy * ax - dx * ay) * inverse;
+                    if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                        let c = sample::bilinear_fast(
+                            &image,
+                            b,
+                            src.x + u * src.width,
+                            src.y + v * src.height,
+                            1.0,
+                        );
+                        if c >> 24 != 0 {
+                            pixel::put(&mut band, 512, clip, x, y, c, BlendMode::Normal);
+                        }
+                    }
+                }
+            }
+            let spread = |g: &u32, w: &u32| {
+                (0..4)
+                    .map(|s| ((g >> (s * 8)) & 255).abs_diff((w >> (s * 8)) & 255))
+                    .max()
+                    .unwrap_or(0)
+            };
+            let far: Vec<_> = got
+                .iter()
+                .zip(&want)
+                .enumerate()
+                .filter(|(_, (g, w))| spread(g, w) > 1)
+                .map(|(i, _)| (i % 512, i / 512))
+                .collect();
+            // a pixel on the quad's edge may fall either side of it
+            assert!(far.len() <= 4, "{q:?}: {far:?}");
+        }
+    }
     #[test]
     fn prepared_quad_sampling_matches_direct_reads_for_alpha_rotation_and_shrink() {
         let image = tile();
