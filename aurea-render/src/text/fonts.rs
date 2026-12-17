@@ -16,7 +16,13 @@
 #[cfg(feature = "std")]
 mod files;
 #[cfg(feature = "std")]
+mod folder;
+#[cfg(feature = "system-fonts")]
+mod locale;
+#[cfg(feature = "std")]
 pub use files::register_file;
+#[cfg(feature = "std")]
+pub use folder::add_folder;
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::string::{String, ToString};
@@ -98,6 +104,12 @@ pub(crate) struct FaceInfo {
     /// In a typographic family only as an optical or width variant, like "Display": its style
     /// is more than style words.
     variant: bool,
+    /// The legacy family (id 1) in the languages but English, as Windows language ids.
+    #[cfg(feature = "system-fonts")]
+    legacy_local: Vec<(u16, String)>,
+    /// The same for the typographic family (id 16).
+    #[cfg(feature = "system-fonts")]
+    typographic_local: Vec<(u16, String)>,
     /// Normalised family, full and PostScript names, in every language the font has them.
     names: Vec<String>,
     /// Normalised full and PostScript names.
@@ -151,6 +163,8 @@ impl FaceInfo {
         #[cfg(feature = "system-fonts")]
         let fixed_pitch = font.post().is_some_and(|post| post.is_fixed_pitch())
             || font.os2().is_some_and(|os2| os2.panose()[3] == 9);
+        #[cfg(feature = "system-fonts")]
+        let local = |id| locale::non_english(&table, id);
         let attributes = font.attributes();
         let weights = font
             .fvar()
@@ -166,6 +180,10 @@ impl FaceInfo {
             legacy,
             subfamily,
             variant,
+            #[cfg(feature = "system-fonts")]
+            legacy_local: local(FAMILY),
+            #[cfg(feature = "system-fonts")]
+            typographic_local: local(TYPOGRAPHIC_FAMILY),
             names,
             #[cfg(feature = "system-fonts")]
             full,
@@ -196,10 +214,21 @@ impl FaceInfo {
     /// What the face is called to pick it from a list, and how it looks.
     #[cfg(feature = "system-fonts")]
     pub(crate) fn describe(&self) -> InstalledFace {
+        self.describe_in(locale::wanted())
+    }
+
+    /// As [`describe`](Self::describe), naming the family in the first of the language ids `wanted`
+    /// it has.
+    #[cfg(feature = "system-fonts")]
+    fn describe_in(&self, wanted: &[u16]) -> InstalledFace {
         let range = |axis: Option<(f32, f32)>, one: f32| axis.map_or(one..=one, |(a, b)| a..=b);
+        let shown = self.legacy.clone().unwrap_or_else(|| self.family.clone());
         InstalledFace {
-            family: self.legacy.clone().unwrap_or_else(|| self.family.clone()),
+            family: shown.clone(),
             typographic_family: self.family.clone(),
+            localized_family: locale::pick(wanted, &self.legacy_local)
+                .or_else(|| locale::pick(wanted, &self.typographic_local))
+                .map_or_else(|| shown.clone(), ToOwned::to_owned),
             subfamily: self.subfamily.clone(),
             weight: range(self.weights, self.weight),
             width: range(self.widths, self.width),
@@ -220,6 +249,8 @@ impl FaceInfo {
             legacy: None,
             subfamily: String::new(),
             variant: false,
+            legacy_local: Vec::new(),
+            typographic_local: Vec::new(),
             names: vec![normalise(family), full.clone()],
             full: vec![full],
             fixed_pitch,
@@ -531,6 +562,13 @@ pub struct InstalledFace {
     /// The typographic family (id 16), "Aptos" for "Aptos Display", to group faces under. Same
     /// as `family` when the face has no other.
     pub typographic_family: String,
+    /// `family` in the user's UI language, for a font menu: the legacy name (id 1), else the
+    /// typographic one (id 16), from the face's Windows record in that language, "함초롬바탕"
+    /// for "HCR Batang". Same as `family` when the face has none in it. [`Font::new`] finds the
+    /// face by this name as well.
+    ///
+    /// [`Font::new`]: crate::types::Font::new
+    pub localized_family: String,
     /// The style in `typographic_family` (id 17), else in `family` (id 2): "Display Bold".
     pub subfamily: String,
     /// The weights it draws, 1 to 1000. One value for a static face (`OS/2` weight class); the
@@ -583,10 +621,18 @@ pub(crate) fn get(id: u32) -> Option<Arc<Face>> {
 }
 
 pub(crate) fn find(font: FontRef) -> Option<Arc<Face>> {
-    REGISTRY
+    let found = REGISTRY
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .find(font)
+        .find(font);
+    #[cfg(feature = "std")]
+    if found.is_none() && !is_default(font.family) && folder::load(&normalise(font.family)) {
+        return REGISTRY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .find(font);
+    }
+    found
 }
 
 pub(crate) fn covering(font: FontRef, ch: char) -> Option<Arc<Face>> {
@@ -617,6 +663,21 @@ pub(crate) mod tests {
 
     fn tuffy() -> FontBytes {
         Arc::new(TUFFY)
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn a_menu_name_is_in_the_users_language_with_the_family_as_fallback() {
+        let mut face = FaceInfo::synthetic("HCR Batang", "HCR Batang Regular", false, false);
+        face.legacy_local = vec![(0x412, "함초롬바탕".to_owned())];
+        face.typographic_local = vec![(0x411, "ハンチョロム".to_owned())];
+        assert_eq!(face.describe_in(&[0x412]).localized_family, "함초롬바탕");
+        assert_eq!(
+            face.describe_in(&[0x409, 0x412]).localized_family,
+            "HCR Batang"
+        );
+        assert_eq!(face.describe_in(&[]).localized_family, "HCR Batang");
+        assert_eq!(face.describe_in(&[0x411]).localized_family, "ハンチョロム");
     }
 
     #[cfg(feature = "system-fonts")]
