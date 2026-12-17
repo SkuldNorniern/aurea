@@ -6,6 +6,7 @@ use crate::input::pen::{PenSource, PenStatus, pen_source, pen_status};
 use crate::input::touch_mode::{self, TouchMode};
 use crate::platform::ui_thread;
 use crate::screen;
+use crate::set_high_frame_rate;
 
 impl Window {
     /// Delivers new consecutive pen samples as `WindowEvent::PenBatch`, at most
@@ -53,6 +54,13 @@ impl Window {
     pub fn set_pen_batch_size(&self, size: usize) {
         ui_thread::check("Window::set_pen_batch_size");
         pen::set_batch_size(&self.event_queue, size);
+    }
+
+    /// Asks for frames at the screen's top rate while `high`, and the system's pacing after; see
+    /// [`crate::set_high_frame_rate`]. Whether the host honours it: false on every desktop, where
+    /// frames already follow the screen.
+    pub fn set_high_frame_rate(&self, high: bool) -> bool {
+        set_high_frame_rate(high)
     }
 
     /// Which source the latest pen sample came from, so an app can show it; see

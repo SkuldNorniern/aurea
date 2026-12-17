@@ -59,6 +59,7 @@ pub use proxy::{WindowClosed, WindowProxy};
 pub use types::{CursorGrabMode, CursorIcon, WindowId, WindowType};
 
 use crate::elements::Element;
+use crate::input::pen::Predictor;
 #[cfg(feature = "wgpu")]
 use crate::integration::NativeWindowHandle;
 use crate::menu::MenuBar;
@@ -99,6 +100,8 @@ pub struct Window {
     capabilities: CapabilityChecker,
     damage: Mutex<DamageRegion>,
     scale_factor: Mutex<f32>,
+    /// The stroke pen prediction reads, kept between drains.
+    pen_predictor: Mutex<Predictor>,
     /// The set last given to `set_icon_set`, picked from again when the scale changes.
     #[cfg(windows)]
     icon_set: Mutex<Option<ImageSet>>,

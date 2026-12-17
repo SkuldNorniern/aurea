@@ -50,6 +50,8 @@ abstract class AureaActivity :
 
     private var hasSurface = false
     private var frameQueued = false
+    private var inFrame = false
+    private var frameWanted = false
     private var lightBars: Boolean? = null
     private lateinit var surface: AureaSurface
     private var highFrameRate = false
@@ -468,13 +470,14 @@ abstract class AureaActivity :
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display?.refreshRate ?: 0f
         else windowManager.defaultDisplay.refreshRate
 
-    /** Top rate while [high], system pacing otherwise. */
+    /** Top rate while [high], system pacing otherwise; false where the system has no such ask. */
     @Suppress("unused")
-    fun setHighFrameRateFromNative(high: Boolean) {
+    fun setHighFrameRateFromNative(high: Boolean): Boolean {
         runOnUiThread {
             highFrameRate = high
             applyFrameRate()
         }
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     }
 
     private fun applyFrameRate() {
@@ -595,6 +598,7 @@ abstract class AureaActivity :
     }
 
     fun requestFrame() {
+        if (inFrame) frameWanted = true
         if (hasSurface && !frameQueued) {
             frameQueued = true
             Choreographer.getInstance().postFrameCallback(this)
@@ -609,9 +613,21 @@ abstract class AureaActivity :
 
     override fun doFrame(frameTimeNanos: Long) {
         frameQueued = false
-        val more = hasSurface && nativeFrame()
+        // the next callback goes in before the work, so a frame that runs long still lands on
+        // the next vsync after it, not one later; it comes back out when nothing more is wanted.
+        requestFrame()
+        frameWanted = false
+        inFrame = true
+        val more = try {
+            hasSurface && nativeFrame()
+        } finally {
+            inFrame = false
+        }
         updateBars()
-        if (more) requestFrame()
+        if (!more && !frameWanted && frameQueued) {
+            Choreographer.getInstance().removeFrameCallback(this)
+            frameQueued = false
+        }
     }
 
     private fun updateBars() {

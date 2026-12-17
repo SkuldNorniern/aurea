@@ -41,6 +41,8 @@ pub(crate) fn predicted(_: PenSample) -> Option<WindowEvent> {
     None
 }
 
+pub(crate) fn predict(_: &mut super::Predictor, _: &mut Vec<WindowEvent>) {}
+
 #[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
 pub(crate) fn tap(_: bool, _: PenTapAction) -> Option<WindowEvent> {
     None

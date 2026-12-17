@@ -8,6 +8,7 @@ use log::{Level, LevelFilter, Log, Metadata, Record, max_level, set_logger, set_
 #[link(name = "log")]
 unsafe extern "C" {
     fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
 }
 
 struct Logcat;
@@ -41,9 +42,28 @@ impl Log for Logcat {
     fn flush(&self) {}
 }
 
-/// Sends `log` output at info and up to logcat, unless the app set a logger already.
+/// The level the `debug.aurea.log` system property names (`adb shell setprop debug.aurea.log
+/// trace`), info when unset.
+fn level() -> LevelFilter {
+    // PROP_VALUE_MAX is 92.
+    let mut value = [0 as c_char; 92];
+    // SAFETY: the name is NUL-ended and the buffer is as long as bionic writes.
+    let len = unsafe { __system_property_get(c"debug.aurea.log".as_ptr(), value.as_mut_ptr()) };
+    let bytes: Vec<u8> = value[..usize::try_from(len).unwrap_or(0)]
+        .iter()
+        .map(|&c| c as u8)
+        .collect();
+    match bytes.as_slice() {
+        b"trace" => LevelFilter::Trace,
+        b"debug" => LevelFilter::Debug,
+        _ => LevelFilter::Info,
+    }
+}
+
+/// Sends `log` output to logcat at info and up, or at the `debug.aurea.log` level, unless the app
+/// set a logger already.
 pub(super) fn install() {
     if set_logger(&LOGCAT).is_ok() {
-        set_max_level(LevelFilter::Info);
+        set_max_level(level());
     }
 }

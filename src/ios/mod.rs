@@ -376,10 +376,10 @@ pub fn refresh_rate() -> f32 {
 /// Asks for frames at the screen's top rate while `high`, such as while a pencil stroke is live,
 /// and the system's own pacing again after, which saves power. iPhones also need
 /// `CADisableMinimumFrameDurationOnPhone` in the app's Info.plist to go past 60. Call on the main
-/// thread.
-pub fn set_high_frame_rate(high: bool) {
+/// thread. False before iOS 15 or with no host view yet, where nothing changes.
+pub fn set_high_frame_rate(high: bool) -> bool {
     // SAFETY: on the main thread, as documented.
-    unsafe { ng_ios_set_high_frame_rate(c_int::from(high)) };
+    unsafe { ng_ios_set_high_frame_rate(c_int::from(high)) != 0 }
 }
 
 /// Switches the theme from the next frame.

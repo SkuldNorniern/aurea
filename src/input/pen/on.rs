@@ -128,6 +128,11 @@ pub(crate) fn predicted(sample: PenSample) -> Option<WindowEvent> {
     Some(WindowEvent::PenPredicted(sample))
 }
 
+/// Appends `PenPredicted` points for the pen samples in `events`, from the window's stroke.
+pub(crate) fn predict(predictor: &mut super::Predictor, events: &mut Vec<WindowEvent>) {
+    predictor.extend(events, event_time(-1.0));
+}
+
 /// A pen's side button or squeeze, from a mobile host.
 #[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
 pub(crate) fn tap(squeeze: bool, action: PenTapAction) -> Option<WindowEvent> {

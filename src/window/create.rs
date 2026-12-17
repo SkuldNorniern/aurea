@@ -210,6 +210,7 @@ impl Window {
             capabilities,
             damage: Mutex::new(DamageRegion::new(16)),
             scale_factor: Mutex::new(scale_factor),
+            pen_predictor: Mutex::default(),
             #[cfg(windows)]
             icon_set: Mutex::new(None),
             event_queue,

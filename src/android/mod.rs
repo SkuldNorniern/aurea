@@ -134,9 +134,10 @@ pub fn refresh_rate() -> f32 {
 }
 
 /// Asks for frames at the screen's top rate while `high`, such as while a pen stroke is live, and
-/// the system's own pacing again after, which saves power. Android 11 and later; from any thread.
-pub fn set_high_frame_rate(high: bool) {
-    call("setHighFrameRateFromNative", "(Z)V", &[Arg::Bool(high)]);
+/// the system's own pacing again after, which saves power. Android 11 and later, and false where
+/// older or before the Activity is up; from any thread.
+pub fn set_high_frame_rate(high: bool) -> bool {
+    java::call_bool("setHighFrameRateFromNative", "(Z)Z", &[Arg::Bool(high)])
 }
 
 /// The screen as a canvas id, so code that wakes a [`crate::Canvas`] with

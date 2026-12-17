@@ -3,6 +3,7 @@
 use super::{Window, WindowEvent, WindowId, WindowProxy, proxy};
 use crate::dispatch;
 use crate::ffi::*;
+use crate::input::pen;
 use crate::lifecycle::{LifecycleEvent, subscribe_lifecycle_callback};
 use crate::platform::ui_thread;
 use crate::registry::window::{
@@ -185,7 +186,14 @@ impl Window {
         self.drain_shared();
 
         let mut events = take_unread(self.handle);
-        let queued = self.event_queue.pop_all();
+        let mut queued = self.event_queue.pop_all();
+        pen::predict(
+            &mut self
+                .pen_predictor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            &mut queued,
+        );
         for event in events.iter().chain(&queued) {
             if let WindowEvent::ScaleFactorChanged { scale_factor } = event {
                 *self

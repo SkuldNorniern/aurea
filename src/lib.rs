@@ -195,7 +195,8 @@ pub use crate::files::{
 };
 pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::input::pen::{
-    PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_source, pen_status, set_pen_mode,
+    PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_prediction, pen_source, pen_status,
+    set_pen_mode, set_pen_prediction,
 };
 pub use crate::input::touch_mode::TouchMode;
 pub use crate::locale::{locale, locales};
@@ -208,19 +209,23 @@ pub use aurea_foundation::{
 
 /// Asks for frames at the screen's top rate while `high`, such as while a pen stroke runs, and the
 /// system's own pacing after, which saves power. Desktop windows already follow their screen, so
-/// there this does nothing.
+/// there this does nothing. Answers whether the host honours the ask: true on iOS 15 and later and
+/// on Android 11 and later, false on the desktop and where the system has no such control.
 ///
 /// ```
-/// aurea::set_high_frame_rate(true);
-/// aurea::set_high_frame_rate(false);
+/// let _ = aurea::set_high_frame_rate(true);
+/// let _ = aurea::set_high_frame_rate(false);
 /// ```
-pub fn set_high_frame_rate(high: bool) {
+pub fn set_high_frame_rate(high: bool) -> bool {
     #[cfg(target_os = "ios")]
-    ios::set_high_frame_rate(high);
+    return ios::set_high_frame_rate(high);
     #[cfg(target_os = "android")]
-    android::set_high_frame_rate(high);
+    return android::set_high_frame_rate(high);
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    let _ = high;
+    {
+        let _ = high;
+        false
+    }
 }
 
 /// Whether the last pointer press came from a stylus. A check every host answers, so "pen draws,

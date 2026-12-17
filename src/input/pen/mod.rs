@@ -7,19 +7,22 @@ use std::sync::atomic::{AtomicU8, Ordering};
 mod off;
 #[cfg(feature = "pen")]
 mod on;
+mod predict;
+
+pub(crate) use predict::Predictor;
 
 // The mobile builders are each used by one or two of the hosts, not on every target.
 #[allow(unused_imports)]
 #[cfg(not(feature = "pen"))]
 pub(crate) use off::{
-    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status,
-    tap,
+    batch_size, deliver, hover, predict, predicted, sample, set_batch_size, set_batching, set_mode,
+    status, tap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "pen")]
 pub(crate) use on::{
-    batch_size, deliver, hover, predicted, sample, set_batch_size, set_batching, set_mode, status,
-    tap,
+    batch_size, deliver, hover, predict, predicted, sample, set_batch_size, set_batching, set_mode,
+    status, tap,
 };
 
 /// Which source pens may use, as a paint app's tablet setting.
@@ -53,6 +56,18 @@ static SOURCE: AtomicU8 = AtomicU8::new(0);
 /// drawn by the source that stops is cancelled. Call on the UI thread.
 pub fn set_pen_mode(mode: PenMode) {
     set_mode(mode);
+}
+
+/// Turns on or off the `WindowEvent::PenPredicted` points the desktop makes from a stroke's last
+/// samples, for the whole app. On by default, as iOS always sends its own; hosts that predict
+/// themselves are not affected. Call on the UI thread.
+pub fn set_pen_prediction(on: bool) {
+    predict::set_enabled(on);
+}
+
+/// Whether desktop pen prediction is on; see [`set_pen_prediction`].
+pub fn pen_prediction() -> bool {
+    predict::enabled()
 }
 
 /// The source chosen with [`set_pen_mode`], on every platform, even where it changes nothing.
