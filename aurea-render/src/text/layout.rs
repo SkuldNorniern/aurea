@@ -191,6 +191,8 @@ pub struct TextLayout {
     /// The fonts of a layout from `layout_runs` with more than one, which its lines' pieces
     /// index; empty when the whole text is in the one font the layout was made with.
     pub fonts: Arc<[Font]>,
+    /// The `letter_spacing` it was laid out with, which drawing repeats.
+    pub letter_spacing: f32,
 }
 
 impl TextLayout {
@@ -268,12 +270,7 @@ impl TextLayout {
     }
 }
 
-fn span_width(
-    text: &str,
-    clusters: &[(usize, f32)],
-    range: Range<usize>,
-    spacing: f32,
-) -> f32 {
+fn span_width(text: &str, clusters: &[(usize, f32)], range: Range<usize>, spacing: f32) -> f32 {
     let end = range.start + text[range.clone()].trim_end().len();
     let (count, sum) = clusters
         .iter()
@@ -519,7 +516,11 @@ fn visual_order(
         );
         return order;
     }
-    let base = if rtl { bidi::Direction::Rtl } else { bidi::Direction::Ltr };
+    let base = if rtl {
+        bidi::Direction::Rtl
+    } else {
+        bidi::Direction::Ltr
+    };
     let levels = Bidi::new(body, Some(base));
     for paragraph in levels.paragraphs() {
         for run in levels.visual_runs(body, paragraph.range.clone()) {
@@ -677,7 +678,14 @@ pub(crate) fn layout_runs(
         for range in ranges {
             let line = para.start + range.start..para.start + range.end;
             let (shaped, pieces) = if mixed {
-                shape_runs(renderer, text, runs, line.clone(), rtl, options.letter_spacing)?
+                shape_runs(
+                    renderer,
+                    text,
+                    runs,
+                    line.clone(),
+                    rtl,
+                    options.letter_spacing,
+                )?
             } else {
                 let mut shaped = renderer.shape_directed(&body[range], font, Some(rtl))?;
                 if options.letter_spacing != 0.0 {
@@ -716,6 +724,7 @@ pub(crate) fn layout_runs(
             height: top,
             vertical: false,
             fonts,
+            letter_spacing: options.letter_spacing,
         });
     }
     for line in &mut lines {
@@ -731,6 +740,7 @@ pub(crate) fn layout_runs(
         height: length,
         vertical: true,
         fonts,
+        letter_spacing: options.letter_spacing,
     })
 }
 
@@ -988,10 +998,7 @@ mod tests {
     #[test]
     fn letter_spacing_goes_between_clusters() {
         let spaced = LayoutOptions::default().letter_spacing(3.0);
-        let (plain, wide) = (
-            lay("abcd", LayoutOptions::default()),
-            lay("abcd", spaced),
-        );
+        let (plain, wide) = (lay("abcd", LayoutOptions::default()), lay("abcd", spaced));
         assert!((wide.width - (plain.width + 3.0 * 3.0)).abs() < 0.01);
         assert!((wide.lines[0].shaped.width - wide.width).abs() < 0.01);
         for i in 0..=4 {
@@ -1031,6 +1038,33 @@ mod tests {
         let plain = lay(text, LayoutOptions::default());
         let wide = lay(text, LayoutOptions::default().letter_spacing(2.0));
         assert!((wide.width - (plain.width + 4.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn drawing_places_glyphs_where_the_layout_does() {
+        let r = TextRenderer::new();
+        let spacing = 3.0;
+        let options = LayoutOptions::default().letter_spacing(spacing);
+        for (text, vertical) in [
+            ("abcd", false),
+            ("\u{05D0}\u{05D1}\u{05D2}", false),
+            ("縦書き", true),
+        ] {
+            let font = Font::new("", 16.0).with_vertical(vertical);
+            let layout = layout_text(text, (&font).into(), options, &r).expect("layout");
+            assert_eq!(layout.letter_spacing, spacing);
+            for line in &layout.lines {
+                let body = &layout.text[line.range.clone()];
+                let drawn = r
+                    .shape_tracked(body, (&font).into(), Some(line.rtl), layout.letter_spacing)
+                    .expect("shape");
+                let (a, b): (Vec<f32>, Vec<f32>) = (
+                    drawn.pen_positions().map(|(p, _)| p).collect(),
+                    line.shaped.pen_positions().map(|(p, _)| p).collect(),
+                );
+                assert_eq!(a, b, "{text}");
+            }
+        }
     }
 
     #[test]
@@ -1152,11 +1186,18 @@ mod tests {
     fn right_to_left_pieces_read_from_the_right() {
         let [small, big] = small_big();
         let text = "\u{05D0}\u{05D1}\u{05D2}\u{05D3}";
-        let l = lay_runs(text, &[(0..4, small), (4..8, big)], LayoutOptions::default());
+        let l = lay_runs(
+            text,
+            &[(0..4, small), (4..8, big)],
+            LayoutOptions::default(),
+        );
         let pieces = &l.lines[0].pieces;
         assert_eq!(pieces.len(), 2);
         assert!(pieces.iter().all(|p| p.rtl));
-        assert_eq!((pieces[0].range.clone(), pieces[1].range.clone()), (4..8, 0..4));
+        assert_eq!(
+            (pieces[0].range.clone(), pieces[1].range.clone()),
+            (4..8, 0..4)
+        );
         assert!(pieces[1].offset > pieces[0].offset);
         // the caret before the first letter is at the right edge
         assert!((l.caret(0).x - l.lines[0].shaped.width).abs() < 0.01);

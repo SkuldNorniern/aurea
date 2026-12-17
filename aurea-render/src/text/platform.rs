@@ -241,6 +241,14 @@ pub struct TextRenderer {
     layouts: Memo<TextLayout>,
 }
 
+fn run_mode(rtl: Option<bool>, spacing: f32) -> Mode {
+    if spacing == 0.0 {
+        Mode::Run(rtl)
+    } else {
+        Mode::Tracked(rtl, spacing.to_bits())
+    }
+}
+
 impl TextRenderer {
     /// A renderer over the platform's rasterizer. Its caches only help while it lives, so keep
     /// one and reuse it.
@@ -297,6 +305,28 @@ impl TextRenderer {
         Ok(shaped)
     }
 
+    /// As [`Self::shape_directed`], with `spacing` after each cluster but the last, as a layout
+    /// with that `letter_spacing` shapes its lines.
+    pub fn shape_tracked(
+        &self,
+        text: &str,
+        font: FontRef,
+        rtl: Option<bool>,
+        spacing: f32,
+    ) -> AureaResult<Arc<ShapedText>> {
+        if spacing == 0.0 {
+            return self.shape_directed(text, font, rtl);
+        }
+        let id = Ident::new(text, font, Mode::Tracked(rtl, spacing.to_bits()));
+        if let Some(hit) = self.shaped.get(id, text) {
+            return Ok(hit);
+        }
+        let shaped = Arc::new(self.shape_directed(text, font, rtl)?.tracked(spacing));
+        let bytes = shaped.glyphs.len() * size_of::<ShapedGlyph>();
+        self.shaped.put(id, text, shaped.clone(), bytes);
+        Ok(shaped)
+    }
+
     /// `text` drawn into an RGB subpixel coverage mask. Returns the mask, the font's ascent (0
     /// for vertical text) and the pad (3 pixels) left around the ink. The baseline sits the
     /// ascent plus the pad below the mask's top edge.
@@ -327,11 +357,22 @@ impl TextRenderer {
         font: FontRef,
         rtl: Option<bool>,
     ) -> AureaResult<(GlyphMask, f32, f32)> {
-        let id = Ident::new(text, font, Mode::Run(rtl));
+        self.render_text_tracked(text, font, rtl, 0.0)
+    }
+
+    /// As [`Self::render_text_directed`], with letter `spacing` as in [`Self::shape_tracked`].
+    pub fn render_text_tracked(
+        &self,
+        text: &str,
+        font: FontRef,
+        rtl: Option<bool>,
+        spacing: f32,
+    ) -> AureaResult<(GlyphMask, f32, f32)> {
+        let id = Ident::new(text, font, run_mode(rtl, spacing));
         if let Some(hit) = self.masks.get(id, text) {
             return Ok(hit);
         }
-        let shaped = self.shape_directed(text, font, rtl)?;
+        let shaped = self.shape_tracked(text, font, rtl, spacing)?;
         let run = mask::draw_run(self.rasterizer.as_ref(), &shaped)?;
         self.masks.put(id, text, run.clone(), run.0.coverage.len());
         Ok(run)
@@ -345,11 +386,22 @@ impl TextRenderer {
         font: FontRef,
         rtl: Option<bool>,
     ) -> AureaResult<Arc<[PlacedColorGlyph]>> {
-        let id = Ident::new(text, font, Mode::Run(rtl));
+        self.color_glyphs_tracked(text, font, rtl, 0.0)
+    }
+
+    /// As [`Self::color_glyphs_directed`], with letter `spacing` as in [`Self::shape_tracked`].
+    pub fn color_glyphs_tracked(
+        &self,
+        text: &str,
+        font: FontRef,
+        rtl: Option<bool>,
+        spacing: f32,
+    ) -> AureaResult<Arc<[PlacedColorGlyph]>> {
+        let id = Ident::new(text, font, run_mode(rtl, spacing));
         if let Some(hit) = self.colors.get(id, text) {
             return Ok(hit);
         }
-        let shaped = self.shape_directed(text, font, rtl)?;
+        let shaped = self.shape_tracked(text, font, rtl, spacing)?;
         let mut placed = Vec::new();
         for (pen, glyph) in shaped.pen_positions() {
             let Some(c) = self.color_glyph(glyph.face, glyph.id, shaped.size)? else {

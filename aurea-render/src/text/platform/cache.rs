@@ -16,6 +16,8 @@ use core::ops::Range;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
     Run(Option<bool>),
+    /// A run with letter spacing (bits of the nonzero spacing) after each cluster.
+    Tracked(Option<bool>, u32),
     Layout {
         max_width: Option<u32>,
         align: TextAlign,

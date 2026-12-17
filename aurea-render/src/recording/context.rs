@@ -601,9 +601,10 @@ impl<'list> RecordingContext<'list> {
         font: &Font,
         paint: &Paint,
         rtl: Option<bool>,
+        spacing: f32,
     ) -> AureaResult<()> {
         let shaped =
-            TEXT_RENDERER.shape_directed(text, FontRef::with_size(font, font.size), rtl)?;
+            TEXT_RENDERER.shape_tracked(text, FontRef::with_size(font, font.size), rtl, spacing)?;
         let mut path = Path::new();
         for (pen, glyph) in shaped.pen_positions() {
             if TEXT_RENDERER.draws_picture(glyph.face, glyph.id)? {
@@ -633,7 +634,10 @@ impl<'list> RecordingContext<'list> {
         self.draw_path(&path, &Paint::new().color(paint.color))?;
         // pictures are drawn as images, which take the transform
         let size = FontRef::with_size(font, font.size);
-        for glyph in TEXT_RENDERER.color_glyphs_directed(text, size, rtl)?.iter() {
+        for glyph in TEXT_RENDERER
+            .color_glyphs_tracked(text, size, rtl, spacing)?
+            .iter()
+        {
             let r = glyph.rect;
             let rect = Rect::new(point.x + r.x, point.y + r.y, r.width, r.height);
             self.draw_picture(&glyph.image, rect, paint)?;
@@ -985,15 +989,30 @@ impl DrawingContext for RecordingContext<'_> {
         paint: &Paint,
         rtl: Option<bool>,
     ) -> AureaResult<()> {
+        self.draw_text_tracked(text, point, font, paint, rtl, 0.0)
+    }
+
+    fn draw_text_tracked(
+        &mut self,
+        text: &str,
+        point: Point,
+        font: &Font,
+        paint: &Paint,
+        rtl: Option<bool>,
+        spacing: f32,
+    ) -> AureaResult<()> {
         if text.is_empty() {
             return Ok(());
         }
         if !self.transform_is_axis_aligned() {
-            return self.draw_text_outlines(text, point, font, paint, rtl);
+            return self.draw_text_outlines(text, point, font, paint, rtl, spacing);
         }
 
+        // spacing is in logical px like the size, so it scales with the mask
         let physical_font = FontRef::with_size(font, self.s(font.size));
-        let (mask, ascent, pad) = TEXT_RENDERER.render_text_directed(text, physical_font, rtl)?;
+        let spacing = self.s(spacing);
+        let (mask, ascent, pad) =
+            TEXT_RENDERER.render_text_tracked(text, physical_font, rtl, spacing)?;
         if mask.width == 0 || mask.height == 0 {
             return Ok(());
         }
@@ -1004,7 +1023,7 @@ impl DrawingContext for RecordingContext<'_> {
         // emoji and other picture glyphs keep their own colors, over the mask
         let pen = Point::new(origin.x + pad, origin.y + round(ascent + pad));
         for glyph in TEXT_RENDERER
-            .color_glyphs_directed(text, physical_font, rtl)?
+            .color_glyphs_tracked(text, physical_font, rtl, spacing)?
             .iter()
         {
             if paint.color.a == 0 {
@@ -1373,6 +1392,27 @@ mod tests {
             (half - 128.0 / 255.0).abs() < 1e-6,
             "faded with the text: {half}"
         );
+    }
+
+    #[test]
+    fn a_layout_with_letter_spacing_draws_its_glyphs_spaced() {
+        let font = Font::new("", 16.0);
+        let mask_width = |spacing: f32| {
+            let options = LayoutOptions::default().letter_spacing(spacing);
+            let layout = layout_text("abcd", &font, options).expect("layout");
+            let mut list = DisplayList::new();
+            {
+                let mut ctx = ctx_with(&mut list, 1.0);
+                ctx.draw_text_layout(&layout, Point::new(0.0, 0.0), &font, &Paint::default())
+                    .expect("text");
+            }
+            let DrawCommand::DrawGlyphMask(mask, ..) = &list.items()[0].command else {
+                panic!("glyph mask")
+            };
+            mask.width as f32
+        };
+        let grown = mask_width(6.0) - mask_width(0.0);
+        assert!((grown - 18.0).abs() <= 2.0, "grew by {grown}");
     }
 
     #[test]

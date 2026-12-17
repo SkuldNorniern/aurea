@@ -160,6 +160,21 @@ pub trait DrawingContext: sealed::Sealed {
         self.draw_text_with_font(text, position, font, paint)
     }
 
+    /// As [`Self::draw_text_directed`], with `spacing` after each cluster but the last, as a layout
+    /// with that `letter_spacing` places its glyphs. Renderers that do not track draw it unspaced.
+    fn draw_text_tracked(
+        &mut self,
+        text: &str,
+        position: Point,
+        font: &Font,
+        paint: &Paint,
+        rtl: Option<bool>,
+        spacing: f32,
+    ) -> AureaResult<()> {
+        let _ = spacing;
+        self.draw_text_directed(text, position, font, paint, rtl)
+    }
+
     /// Draws every line of `layout`, which was laid out in `font`, with its top left at `origin`.
     /// A layout from `layout_runs` with several fonts draws each piece in its own, and `font` is
     /// not used.
@@ -185,7 +200,8 @@ pub trait DrawingContext: sealed::Sealed {
                     Point::new(origin.x + line.x + piece.offset, origin.y + line.baseline)
                 };
                 let text = &layout.text[piece.range.clone()];
-                self.draw_text_directed(text, at, face, paint, Some(piece.rtl))?;
+                let spacing = layout.letter_spacing;
+                self.draw_text_tracked(text, at, face, paint, Some(piece.rtl), spacing)?;
             }
             if !line.pieces.is_empty() {
                 continue;
@@ -197,7 +213,8 @@ pub trait DrawingContext: sealed::Sealed {
                 Point::new(origin.x + line.x, origin.y + line.baseline)
             };
             let text = &layout.text[line.range.clone()];
-            self.draw_text_directed(text, at, font, paint, Some(line.rtl))?;
+            let spacing = layout.letter_spacing;
+            self.draw_text_tracked(text, at, font, paint, Some(line.rtl), spacing)?;
         }
         Ok(())
     }
