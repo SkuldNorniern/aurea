@@ -507,15 +507,9 @@ mod tests {
     fn stretched_and_reflected_shapes_match_the_cpu() {
         let Some(worst) = worst_against_cpu(64, 48, |ctx| {
             ctx.clear(Color::rgb(255, 255, 255)).unwrap();
-            let stops = vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: Color::rgb(255, 0, 0),
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgb(0, 0, 255),
-                },
+            let stops = [
+                GradientStop::new(0.0, Color::rgb(255, 0, 0)),
+                GradientStop::new(1.0, Color::rgb(0, 0, 255)),
             ];
             ctx.save().unwrap();
             ctx.scale(2.0, 1.0).unwrap();
@@ -529,11 +523,7 @@ mod tests {
             )
             .unwrap();
             ctx.fill_radial_gradient(
-                &RadialGradient {
-                    center: Point::new(8.0, 36.0),
-                    radius: 8.0,
-                    stops: stops.clone(),
-                },
+                &RadialGradient::new(Point::new(8.0, 36.0), 8.0).with_stops(&stops),
                 Rect::new(0.0, 28.0, 16.0, 16.0),
             )
             .unwrap();
@@ -658,7 +648,7 @@ mod tests {
 
     #[test]
     fn every_blend_mode_matches_the_cpu() {
-        use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+        use aurea_raster::paint::gradient::LinearGradient;
         const MODES: [BlendMode; 11] = [
             BlendMode::Multiply,
             BlendMode::Screen,
@@ -677,21 +667,9 @@ mod tests {
             // a translucent, antialiased item over every shade of a gradient
             let draw = |ctx: &mut dyn DrawingContext| {
                 ctx.clear(Color::rgb(255, 255, 255)).unwrap();
-                let stops = vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: Color::rgb(10, 200, 90),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: Color::rgb(240, 30, 160),
-                    },
-                ];
-                let gradient = LinearGradient {
-                    start: Point::new(0.0, 0.0),
-                    end: Point::new(64.0, 0.0),
-                    stops,
-                };
+                let gradient = LinearGradient::new(Point::new(0.0, 0.0), Point::new(64.0, 0.0))
+                    .stop(0.0, Color::rgb(10, 200, 90))
+                    .stop(1.0, Color::rgb(240, 30, 160));
                 ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 64.0, 40.0))
                     .unwrap();
                 ctx.save().unwrap();

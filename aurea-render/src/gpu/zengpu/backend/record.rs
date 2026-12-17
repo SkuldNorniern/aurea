@@ -392,7 +392,6 @@ mod tests {
     #[allow(clippy::cognitive_complexity)] // Compare all painter pipelines against the same clip oracle.
     fn native_path_clips_cover_every_painter_pipeline() {
         use crate::types::Font;
-        use aurea_raster::paint::gradient::GradientStop;
         use aurea_raster::paint::gradient::LinearGradient;
         let Ok(context) = ZenGpuContext::new() else {
             return;
@@ -423,20 +422,9 @@ mod tests {
                 0 => ctx.draw_rect(rect, &paint),
                 1 => ctx.draw_round_rect(Rect::new(1.0, 1.0, 61.0, 61.0), 12.0, &paint),
                 2 => ctx.fill_linear_gradient(
-                    &LinearGradient {
-                        start: Point::new(0.0, 0.0),
-                        end: Point::new(64.0, 0.0),
-                        stops: vec![
-                            GradientStop {
-                                offset: 0.0,
-                                color: Color::rgb(240, 90, 40),
-                            },
-                            GradientStop {
-                                offset: 1.0,
-                                color: Color::rgba(60, 210, 150, 160),
-                            },
-                        ],
-                    },
+                    &LinearGradient::new(Point::new(0.0, 0.0), Point::new(64.0, 0.0))
+                        .stop(0.0, Color::rgb(240, 90, 40))
+                        .stop(1.0, Color::rgba(60, 210, 150, 160)),
                     rect,
                 ),
                 3 => ctx.draw_image_rect(&image, rect),

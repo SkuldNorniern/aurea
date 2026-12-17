@@ -179,11 +179,8 @@ impl Canvas<'_> {
             let drawn = ctx.clip_path(path).and_then(|()| ctx.transform(map));
             let drawn = drawn.and_then(|()| {
                 if radial {
-                    let gradient = RadialGradient {
-                        center: Point::new(0.0, 0.0),
-                        radius: last,
-                        stops,
-                    };
+                    let gradient =
+                        RadialGradient::new(Point::new(0.0, 0.0), last).with_stops(&stops);
                     ctx.fill_radial_gradient(&gradient, rect)
                 } else {
                     ctx.fill_linear_gradient_stops(

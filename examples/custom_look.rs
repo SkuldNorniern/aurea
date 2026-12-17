@@ -12,9 +12,8 @@ use std::rc::{Rc, Weak};
 use aurea::clipboard::ClipboardImage;
 use aurea::elements::{Container, Orientation, Stack};
 use aurea::render::{
-    Canvas, Color, Corners, CpuRasterizer, DrawingContext, GradientStop, Paint, PaintStyle, Path,
-    Point, RadialGradient, Renderer, RendererBackend, request_canvas_redraw,
-    request_canvas_redraw_at,
+    Canvas, Color, Corners, CpuRasterizer, DrawingContext, Paint, PaintStyle, Path, Point,
+    RadialGradient, Renderer, RendererBackend, request_canvas_redraw, request_canvas_redraw_at,
 };
 use aurea::ui::{
     Align, Button, ButtonParts, Chip, ChipParts, Component, Eased, FocusRing, Look, Panel, Shadow,
@@ -71,10 +70,6 @@ const fn white(alpha: f32) -> Color {
     Color::rgba(255, 255, 255, (alpha * 255.0) as u8)
 }
 
-fn stop(offset: f32, color: Color) -> GradientStop {
-    GradientStop { offset, color }
-}
-
 /// A capsule or card of glass: continuous corners, a frosted face, light on top, a rim brighter
 /// along the top, a soft shadow. `frost` blurs what is behind it where backdrop effects exist;
 /// elsewhere the face is only translucent.
@@ -113,11 +108,9 @@ fn wallpaper(ui: &mut Ui<'_, Id>, area: Rect) -> AureaResult<()> {
         ),
     ];
     for (center, radius, color) in blobs {
-        let glow = RadialGradient {
-            center,
-            radius,
-            stops: vec![stop(0.0, color), stop(1.0, color.with_alpha(0))],
-        };
+        let glow = RadialGradient::new(center, radius)
+            .stop(0.0, color)
+            .stop(1.0, color.with_alpha(0));
         ui.ctx.fill_radial_gradient(&glow, area)?;
     }
     // sharp lines and letters, so the frost shows

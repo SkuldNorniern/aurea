@@ -746,13 +746,13 @@ impl RenderBatches {
                 self.push_shape(shape);
             }
             DrawCommand::FillLinearGradient(grad, rect) => {
-                let lut = self.faded_gradient_lut(&grad.stops, alpha);
+                let lut = self.faded_gradient_lut(grad.stops(), alpha);
                 if let Some(g) = GradientInstance::linear(*rect, grad, lut) {
                     self.push_gradient(g);
                 }
             }
             DrawCommand::FillRadialGradient(grad, rect) => {
-                let lut = self.faded_gradient_lut(&grad.stops, alpha);
+                let lut = self.faded_gradient_lut(grad.stops(), alpha);
                 if let Some(g) = GradientInstance::radial(*rect, grad, lut) {
                     self.push_gradient(g);
                 }
@@ -1029,20 +1029,12 @@ mod tests {
             let mut list = DisplayList::new();
             let shade = u8::try_from(frame % 256).expect("in range");
             list.push(item(DrawCommand::FillLinearGradient(
-                LinearGradient {
-                    start: Point::new(0.0, 0.0),
-                    end: Point::new(10.0, 0.0),
-                    stops: vec![
-                        GradientStop {
-                            offset: 0.0,
-                            color: Color::rgb(shade, 0, 0),
-                        },
-                        GradientStop {
-                            offset: 1.0,
-                            color: Color::rgb(0, 0, u8::try_from(frame / 256).expect("in range")),
-                        },
-                    ],
-                },
+                LinearGradient::new(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
+                    .stop(0.0, Color::rgb(shade, 0, 0))
+                    .stop(
+                        1.0,
+                        Color::rgb(0, 0, u8::try_from(frame / 256).expect("in range")),
+                    ),
                 Rect::new(0.0, 0.0, 10.0, 10.0),
             )));
             batches.lower_into(&list);
@@ -1058,20 +1050,9 @@ mod tests {
     fn repeated_lowering_reuses_gradient_lut_arc() {
         let mut list = DisplayList::new();
         list.push(item(DrawCommand::FillLinearGradient(
-            LinearGradient {
-                start: Point::new(0.0, 0.0),
-                end: Point::new(10.0, 0.0),
-                stops: vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: Color::rgb(0, 0, 0),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: Color::rgb(255, 255, 255),
-                    },
-                ],
-            },
+            LinearGradient::new(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
+                .stop(0.0, Color::rgb(0, 0, 0))
+                .stop(1.0, Color::rgb(255, 255, 255)),
             Rect::new(0.0, 0.0, 10.0, 10.0),
         )));
         let mut batches = RenderBatches::default();

@@ -107,33 +107,19 @@ fn over(words: &[u32], base: u8) -> Vec<u32> {
         .collect()
 }
 
-fn two_stops() -> Vec<GradientStop> {
-    vec![
-        GradientStop {
-            offset: 0.0,
-            color: Color::rgb(220, 70, 10),
-        },
-        GradientStop {
-            offset: 1.0,
-            color: Color::rgb(10, 25, 120),
-        },
+fn two_stops() -> [GradientStop; 2] {
+    [
+        GradientStop::new(0.0, Color::rgb(220, 70, 10)),
+        GradientStop::new(1.0, Color::rgb(10, 25, 120)),
     ]
 }
 
 fn radial(radius: f32) -> RadialGradient {
-    RadialGradient {
-        center: Point::new(32.0, 24.0),
-        radius,
-        stops: two_stops(),
-    }
+    RadialGradient::new(Point::new(32.0, 24.0), radius).with_stops(&two_stops())
 }
 
 fn linear(end: Point) -> LinearGradient {
-    LinearGradient {
-        start: Point::new(12.0, 10.0),
-        end,
-        stops: two_stops(),
-    }
+    LinearGradient::new(Point::new(12.0, 10.0), end).with_stops(&two_stops())
 }
 
 mod opaque {

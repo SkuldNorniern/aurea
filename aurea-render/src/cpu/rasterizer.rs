@@ -701,7 +701,6 @@ mod tests {
     use aurea_raster::paint::BlendMode;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
-    use aurea_raster::paint::gradient::GradientStop;
     use aurea_raster::paint::gradient::LinearGradient;
     use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
@@ -1015,21 +1014,10 @@ mod tests {
                 let square = Rect::new(-16.0, -16.0, 32.0, 32.0);
                 if gradient {
                     let black = Color::rgb(0, 0, 0);
-                    let stops = vec![
-                        GradientStop {
-                            offset: 0.0,
-                            color: black,
-                        },
-                        GradientStop {
-                            offset: 1.0,
-                            color: black,
-                        },
-                    ];
-                    let gradient = LinearGradient {
-                        start: Point::new(-16.0, 0.0),
-                        end: Point::new(16.0, 0.0),
-                        stops,
-                    };
+                    let gradient =
+                        LinearGradient::new(Point::new(-16.0, 0.0), Point::new(16.0, 0.0))
+                            .stop(0.0, black)
+                            .stop(1.0, black);
                     ctx.fill_linear_gradient(&gradient, square)
                         .expect("gradient");
                 } else {
@@ -1085,21 +1073,9 @@ mod tests {
                     &Paint::new().color(Color::rgb(tint, 0, 0)),
                 )
                 .expect("rect");
-                let stops = vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: Color::rgb(0, 0, 0),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: Color::rgb(255, 255, 255),
-                    },
-                ];
-                let gradient = LinearGradient {
-                    start: Point::new(4.0, 0.0),
-                    end: Point::new(60.0, 0.0),
-                    stops,
-                };
+                let gradient = LinearGradient::new(Point::new(4.0, 0.0), Point::new(60.0, 0.0))
+                    .stop(0.0, Color::rgb(0, 0, 0))
+                    .stop(1.0, Color::rgb(255, 255, 255));
                 ctx.fill_linear_gradient(&gradient, Rect::new(4.0, 4.0, 56.0, 20.0))
                     .expect("gradient");
                 let mut outline = Path::new();
@@ -2172,15 +2148,9 @@ mod tests {
 
         /// One of every kind of draw, over row edges a band may split.
         fn scene(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-            let stops = vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: Color::rgba(255, 0, 0, 255),
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgba(0, 0, 255, 120),
-                },
+            let stops = [
+                GradientStop::new(0.0, Color::rgba(255, 0, 0, 255)),
+                GradientStop::new(1.0, Color::rgba(0, 0, 255, 120)),
             ];
             let mut pixels = Vec::new();
             for y in 0..16u8 {
@@ -2234,19 +2204,12 @@ mod tests {
                 .dash(&[6.0, 4.0], 1.5);
             ctx.draw_path(&star, &dashed)?;
             ctx.fill_linear_gradient(
-                &LinearGradient {
-                    start: Point::new(0.0, 150.0),
-                    end: Point::new(180.0, 190.0),
-                    stops: stops.clone(),
-                },
+                &LinearGradient::new(Point::new(0.0, 150.0), Point::new(180.0, 190.0))
+                    .with_stops(&stops),
                 Rect::new(0.0, 150.0, 180.0, 40.0),
             )?;
             ctx.fill_radial_gradient(
-                &RadialGradient {
-                    center: Point::new(160.0, 60.0),
-                    radius: 40.0,
-                    stops,
-                },
+                &RadialGradient::new(Point::new(160.0, 60.0), 40.0).with_stops(&stops),
                 Rect::new(120.0, 20.0, 80.0, 80.0),
             )?;
             ctx.draw_image_rect(&image, Rect::new(5.0, 60.0, 50.0, 70.0))?;

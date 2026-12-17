@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use aurea::AureaResult;
 use aurea::render::{
-    Color, CpuRasterizer, DrawingContext, Font, GradientStop, Image, LinearGradient, Paint,
-    PaintStyle, Path, PathCommand, Point, Rect, Renderer, Sampling,
+    Color, CpuRasterizer, DrawingContext, Font, Image, LinearGradient, Paint, PaintStyle, Path,
+    PathCommand, Point, Rect, Renderer, Sampling,
 };
 
 mod support;
@@ -130,20 +130,9 @@ fn main() -> AureaResult<()> {
     }
     let image = Image::new(side, side, pixels);
     let whole = Rect::new(0.0, 0.0, side as f32, side as f32);
-    let gradient = LinearGradient {
-        start: Point::new(0.0, 0.0),
-        end: Point::new(800.0, 500.0),
-        stops: vec![
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgba(255, 0, 0, 200),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgba(0, 0, 255, 200),
-            },
-        ],
-    };
+    let gradient = LinearGradient::new(Point::new(0.0, 0.0), Point::new(800.0, 500.0))
+        .stop(0.0, Color::rgba(255, 0, 0, 200))
+        .stop(1.0, Color::rgba(0, 0, 255, 200));
 
     println!("{:<20} {:>7} {:>7} {:>7}", "", "1", "4", "auto");
     run("clear", &|_| Ok(()))?;

@@ -340,19 +340,17 @@ impl<'v> Slider<'v> {
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Slider, Ui};
-    /// # use aurea::render::{Color, GradientStop, LinearGradient, Point, Rect};
+    /// # use aurea::render::{Color, LinearGradient, Point, Rect};
     /// # fn hue(ui: &mut Ui<'_, u8>, value: &mut f32) -> aurea::AureaResult<()> {
     /// Slider::new(value, 0.0..=1.0).show_with_track(
     ///     ui, 1, Rect::new(0.0, 0.0, 200.0, 24.0), |ui, track| {
     ///         let bar = track.rect;
-    ///         ui.ctx.fill_linear_gradient(&LinearGradient {
-    ///             start: Point::new(bar.x, bar.y),
-    ///             end: Point::new(bar.right(), bar.y),
-    ///             stops: vec![
-    ///                 GradientStop { offset: 0.0, color: Color::rgb(255, 0, 0) },
-    ///                 GradientStop { offset: 1.0, color: Color::rgb(0, 0, 255) },
-    ///             ],
-    ///         }, bar)
+    ///         ui.ctx.fill_linear_gradient(
+    ///             &LinearGradient::new(Point::new(bar.x, bar.y), Point::new(bar.right(), bar.y))
+    ///                 .stop(0.0, Color::rgb(255, 0, 0))
+    ///                 .stop(1.0, Color::rgb(0, 0, 255)),
+    ///             bar,
+    ///         )
     ///     },
     /// )?;
     /// # Ok(()) }

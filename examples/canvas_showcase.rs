@@ -3,8 +3,8 @@
 
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{
-    BlendMode, Canvas, Color, DrawingContext, GradientStop, Image, LinearGradient, Paint,
-    PaintStyle, Path, PathCommand, Point, RadialGradient, Rect, RendererBackend,
+    BlendMode, Canvas, Color, DrawingContext, Image, LinearGradient, Paint, PaintStyle, Path,
+    PathCommand, Point, RadialGradient, Rect, RendererBackend,
 };
 use aurea::{AureaResult, Container, Window};
 
@@ -79,44 +79,16 @@ fn path_triangle(origin: Point, size: f32) -> Path {
 }
 
 fn draw_gradients(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-    let linear = LinearGradient {
-        start: Point::new(24.0, 160.0),
-        end: Point::new(200.0, 260.0),
-        stops: vec![
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgb(220, 120, 120),
-            },
-            GradientStop {
-                offset: 0.5,
-                color: Color::rgb(255, 255, 200),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgb(120, 120, 220),
-            },
-        ],
-    };
+    let linear = LinearGradient::new(Point::new(24.0, 160.0), Point::new(200.0, 260.0))
+        .stop(0.0, Color::rgb(220, 120, 120))
+        .stop(0.5, Color::rgb(255, 255, 200))
+        .stop(1.0, Color::rgb(120, 120, 220));
     ctx.fill_linear_gradient(&linear, Rect::new(24.0, 160.0, 200.0, 120.0))?;
 
-    let radial = RadialGradient {
-        center: Point::new(320.0, 220.0),
-        radius: 80.0,
-        stops: vec![
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgb(255, 240, 200),
-            },
-            GradientStop {
-                offset: 0.6,
-                color: Color::rgb(220, 180, 100),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgb(140, 100, 60),
-            },
-        ],
-    };
+    let radial = RadialGradient::new(Point::new(320.0, 220.0), 80.0)
+        .stop(0.0, Color::rgb(255, 240, 200))
+        .stop(0.6, Color::rgb(220, 180, 100))
+        .stop(1.0, Color::rgb(140, 100, 60));
     ctx.fill_radial_gradient(&radial, Rect::new(260.0, 160.0, 120.0, 120.0))?;
 
     Ok(())

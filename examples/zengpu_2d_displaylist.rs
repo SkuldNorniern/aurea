@@ -4,8 +4,8 @@
 use aurea::{
     Window, WindowEvent,
     render::{
-        Color, GpuTexture, GradientStop, Image, LinearGradient, Paint, Point, RadialGradient, Rect,
-        Renderer, Sampling,
+        Color, GpuTexture, Image, LinearGradient, Paint, Point, RadialGradient, Rect, Renderer,
+        Sampling,
     },
 };
 use std::error::Error;
@@ -105,41 +105,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         ctx.draw_circle(Point::new(440.0, 440.0), 80.0, &paint(120, 220, 255, 200))?;
         ctx.draw_rect(Rect::new(420.0, 420.0, 55.0, 55.0), &paint(35, 35, 48, 255))?;
         ctx.fill_linear_gradient(
-            &LinearGradient {
-                start: Point::new(560.0, 360.0),
-                end: Point::new(760.0, 360.0),
-                stops: vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: Color::rgb(230, 60, 60),
-                    },
-                    GradientStop {
-                        offset: 0.5,
-                        color: Color::rgb(70, 220, 120),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: Color::rgb(60, 90, 230),
-                    },
-                ],
-            },
+            &LinearGradient::new(Point::new(560.0, 360.0), Point::new(760.0, 360.0))
+                .stop(0.0, Color::rgb(230, 60, 60))
+                .stop(0.5, Color::rgb(70, 220, 120))
+                .stop(1.0, Color::rgb(60, 90, 230)),
             Rect::new(560.0, 360.0, 200.0, 180.0),
         )?;
         ctx.fill_radial_gradient(
-            &RadialGradient {
-                center: Point::new(120.0, 450.0),
-                radius: 90.0,
-                stops: vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: Color::rgb(250, 240, 140),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: Color::rgb(40, 40, 60),
-                    },
-                ],
-            },
+            &RadialGradient::new(Point::new(120.0, 450.0), 90.0)
+                .stop(0.0, Color::rgb(250, 240, 140))
+                .stop(1.0, Color::rgb(40, 40, 60)),
             Rect::new(30.0, 360.0, 180.0, 180.0),
         )?;
         ctx.draw_image_rect(&image, Rect::new(300.0, 390.0, 128.0, 128.0))?;

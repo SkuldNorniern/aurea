@@ -259,8 +259,8 @@ mod tests {
     use crate::cpu::{H, RED, W, dump, px, render, render_scaled, stroke};
     use crate::vector::append_path_data;
     use crate::{
-        Color, DrawingContext, GradientStop, Image, LineCap, LinearGradient, Paint, Path,
-        PathCommand, Point, RadialGradient, Rect, Sampling, Transform,
+        Color, DrawingContext, Image, LineCap, LinearGradient, Paint, Path, PathCommand, Point,
+        RadialGradient, Rect, Sampling, Transform,
     };
     use core::f32::consts::{FRAC_PI_2, TAU};
 
@@ -386,20 +386,9 @@ mod tests {
 
     #[test]
     fn a_gradient_moves_with_its_rect() {
-        let gradient = LinearGradient {
-            start: Point::new(0.0, 0.0),
-            end: Point::new(8.0, 0.0),
-            stops: vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: RED,
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgb(0, 0, 255),
-                },
-            ],
-        };
+        let gradient = LinearGradient::new(Point::new(0.0, 0.0), Point::new(8.0, 0.0))
+            .stop(0.0, RED)
+            .stop(1.0, Color::rgb(0, 0, 255));
 
         let buf = render(|ctx| {
             ctx.translate(16.0, 8.0).expect("translate");
@@ -431,20 +420,9 @@ mod tests {
     #[test]
     fn a_fade_reaches_both_end_colours() {
         let (from, to) = (Color::rgb(255, 255, 255), Color::rgb(0, 0, 0));
-        let gradient = LinearGradient {
-            start: Point::new(0.0, 0.0),
-            end: Point::new(0.0, H as f32),
-            stops: vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: from,
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: to,
-                },
-            ],
-        };
+        let gradient = LinearGradient::new(Point::new(0.0, 0.0), Point::new(0.0, H as f32))
+            .stop(0.0, from)
+            .stop(1.0, to);
         let buf = render(|ctx| {
             ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 4.0, H as f32))
                 .expect("gradient");
@@ -455,20 +433,9 @@ mod tests {
 
     #[test]
     fn a_radial_gradient_moves_and_scales_with_the_transform() {
-        let gradient = RadialGradient {
-            center: Point::new(4.0, 4.0),
-            radius: 4.0,
-            stops: vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: RED,
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgb(0, 0, 255),
-                },
-            ],
-        };
+        let gradient = RadialGradient::new(Point::new(4.0, 4.0), 4.0)
+            .stop(0.0, RED)
+            .stop(1.0, Color::rgb(0, 0, 255));
 
         let buf = render(|ctx| {
             ctx.translate(12.0, 12.0).expect("translate");
@@ -616,20 +583,9 @@ mod tests {
 
     /// Two-stop gradient from red to blue: the red channel is `255 * (1 - t)`.
     fn red_to_blue(start: Point, end: Point) -> LinearGradient {
-        LinearGradient {
-            start,
-            end,
-            stops: vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: RED,
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: Color::rgb(0, 0, 255),
-                },
-            ],
-        }
+        LinearGradient::new(start, end)
+            .stop(0.0, RED)
+            .stop(1.0, Color::rgb(0, 0, 255))
     }
 
     fn red_of(buf: &[u32], x: u32, y: u32) -> f32 {
@@ -668,11 +624,8 @@ mod tests {
 
     #[test]
     fn a_stretched_radial_gradient_is_sampled_in_local_space() {
-        let gradient = RadialGradient {
-            center: Point::new(8.0, 16.0),
-            radius: 8.0,
-            stops: red_to_blue(Point::default(), Point::default()).stops,
-        };
+        let gradient = RadialGradient::new(Point::new(8.0, 16.0), 8.0)
+            .with_stops(red_to_blue(Point::default(), Point::default()).stops());
         let buf = render(|ctx| {
             ctx.scale(2.0, 1.0).expect("scale");
             ctx.fill_radial_gradient(&gradient, Rect::new(0.0, 0.0, 16.0, 32.0))
@@ -712,11 +665,7 @@ mod tests {
             ctx.draw_shadow(area, 4.0, 3.0, RED).expect("shadow");
             ctx.fill_linear_gradient(&gradient, area).expect("linear");
             ctx.fill_radial_gradient(
-                &RadialGradient {
-                    center: Point::new(8.0, 8.0),
-                    radius: 8.0,
-                    stops: gradient.stops.clone(),
-                },
+                &RadialGradient::new(Point::new(8.0, 8.0), 8.0).with_stops(gradient.stops()),
                 area,
             )
             .expect("radial");

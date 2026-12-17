@@ -122,14 +122,14 @@ fn hash_command(command: &DrawCommand, h: &mut impl Hasher) {
             hash_point(grad.start, h);
             hash_point(grad.end, h);
             hash_rect(*rect, h);
-            hash_stops(&grad.stops, h);
+            hash_stops(grad.stops(), h);
         }
         DrawCommand::FillRadialGradient(grad, rect) => {
             "FillRadialGradient".hash(h);
             hash_point(grad.center, h);
             grad.radius.to_bits().hash(h);
             hash_rect(*rect, h);
-            hash_stops(&grad.stops, h);
+            hash_stops(grad.stops(), h);
         }
         DrawCommand::DrawColumns(x, wide, spans, color) => {
             "DrawColumns".hash(h);

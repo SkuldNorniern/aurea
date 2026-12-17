@@ -8,7 +8,7 @@ use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
-use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
+use aurea_raster::paint::gradient::{GradientStop, INLINE_STOPS};
 
 /// Where an item sits in this frame's display list.
 ///
@@ -212,7 +212,7 @@ pub struct DisplayList {
     spare_commands: Vec<Vec<PathCommand>>,
     /// Commands the spare path storage can hold between them.
     spare_capacity: usize,
-    /// Last frame's gradient stop storage.
+    /// Last frame's stop storage of gradients past the inline stops.
     spare_stops: Vec<Vec<GradientStop>>,
 }
 
@@ -221,6 +221,18 @@ const MAX_SPARE_PATHS: usize = 4096;
 const MAX_SPARE_CAPACITY: usize = 64 * 1024;
 const MAX_SPARE_STOPS: usize = 256;
 const MAX_STOPS: usize = 32;
+
+/// Keeps `stops` for reuse, if there is room.
+fn keep_stops(spare: &mut Vec<Vec<GradientStop>>, stops: Option<Vec<GradientStop>>) {
+    if let Some(mut stops) = stops
+        && stops.capacity() > 0
+        && stops.capacity() <= MAX_STOPS
+        && spare.len() < MAX_SPARE_STOPS
+    {
+        stops.clear();
+        spare.push(stops);
+    }
+}
 
 impl DisplayList {
     /// An empty list.
@@ -261,14 +273,13 @@ impl DisplayList {
                         self.spare_commands.push(commands);
                     }
                 }
-                DrawCommand::FillLinearGradient(LinearGradient { mut stops, .. }, _)
-                | DrawCommand::FillRadialGradient(RadialGradient { mut stops, .. }, _)
-                    if stops.capacity() > 0
-                        && stops.capacity() <= MAX_STOPS
-                        && self.spare_stops.len() < MAX_SPARE_STOPS =>
-                {
-                    stops.clear();
-                    self.spare_stops.push(stops);
+                DrawCommand::FillLinearGradient(mut grad, _) => {
+                    let stops = grad.take_stop_vec();
+                    keep_stops(&mut self.spare_stops, stops);
+                }
+                DrawCommand::FillRadialGradient(mut grad, _) => {
+                    let stops = grad.take_stop_vec();
+                    keep_stops(&mut self.spare_stops, stops);
                 }
                 _ => {}
             }
@@ -283,11 +294,14 @@ impl DisplayList {
         commands
     }
 
-    /// `stops` in storage reused if any.
-    pub(crate) fn stops_from(&mut self, stops: &[GradientStop]) -> Vec<GradientStop> {
+    /// Spare stop storage holding `stops`, or none while they fit inline.
+    pub(crate) fn spilled_stops(&mut self, stops: &[GradientStop]) -> Option<Vec<GradientStop>> {
+        if stops.len() <= INLINE_STOPS {
+            return None;
+        }
         let mut own = self.spare_stops.pop().unwrap_or_default();
         own.extend_from_slice(stops);
-        own
+        Some(own)
     }
 
     /// Drops the spare storage.

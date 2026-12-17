@@ -267,8 +267,7 @@ pub trait DrawingContext: sealed::Sealed {
     fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()>;
 
     /// Fills `rect` with a linear gradient from `start` to `end` over `stops`, which stay with the
-    /// caller: a gradient built from an array or a slice costs no `Vec`, and a recording reuses
-    /// its own storage.
+    /// caller. Up to four stops cost no allocation.
     fn fill_linear_gradient_stops(
         &mut self,
         start: Point,
@@ -276,8 +275,7 @@ pub trait DrawingContext: sealed::Sealed {
         stops: &[GradientStop],
         rect: Rect,
     ) -> AureaResult<()> {
-        let stops = stops.to_vec();
-        self.fill_linear_gradient(&LinearGradient { start, end, stops }, rect)
+        self.fill_linear_gradient(&LinearGradient::new(start, end).with_stops(stops), rect)
     }
 
     /// Fills `path` with a linear gradient from `start` to `end` over `stops`, clipped to its

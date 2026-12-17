@@ -117,20 +117,15 @@ pub fn build_lut(stops: &[GradientStop]) -> [u32; 256] {
 /// use aurea_raster::geometry::rect::Rect;
 /// use aurea_raster::paint::BlendMode;
 /// use aurea_raster::paint::color::Color;
-/// use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+/// use aurea_raster::paint::gradient::LinearGradient;
 /// use aurea_raster::raster::band::Band;
 /// use aurea_raster::raster::gradient::fill_linear;
 ///
 /// let (w, h) = (4, 1);
 /// let mut buf = vec![0u32; 4];
-/// let grad = LinearGradient {
-///     start: Point::new(0.0, 0.0),
-///     end: Point::new(4.0, 0.0),
-///     stops: vec![
-///         GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) },
-///         GradientStop { offset: 1.0, color: Color::rgb(255, 255, 255) },
-///     ],
-/// };
+/// let grad = LinearGradient::new(Point::new(0.0, 0.0), Point::new(4.0, 0.0))
+///     .stop(0.0, Color::rgb(0, 0, 0))
+///     .stop(1.0, Color::rgb(255, 255, 255));
 /// let mut indices = Vec::new();
 /// fill_linear(
 ///     &grad,
@@ -159,7 +154,7 @@ pub fn fill_linear(
     if len_sq < 1e-10 {
         return;
     }
-    let lut = build_lut(&grad.stops);
+    let lut = build_lut(grad.stops());
     let x0 = f32_to_i32_clamped(ceil(rect.x.max(clip.left())));
     let y0 = f32_to_i32_clamped(ceil(rect.y.max(clip.top())));
     let x1 = f32_to_i32_clamped(floor((rect.x + rect.width).min(clip.right())));
@@ -327,20 +322,15 @@ fn radial_thresholds(inv_radius: f32) -> [f32; 255] {
 /// use aurea_raster::geometry::rect::Rect;
 /// use aurea_raster::paint::BlendMode;
 /// use aurea_raster::paint::color::Color;
-/// use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
+/// use aurea_raster::paint::gradient::RadialGradient;
 /// use aurea_raster::raster::band::Band;
 /// use aurea_raster::raster::gradient::fill_radial;
 ///
 /// let (w, h) = (4, 4);
 /// let mut buf = vec![0u32; 16];
-/// let grad = RadialGradient {
-///     center: Point::new(2.0, 2.0),
-///     radius: 2.0,
-///     stops: vec![
-///         GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) },
-///         GradientStop { offset: 1.0, color: Color::rgb(255, 255, 255) },
-///     ],
-/// };
+/// let grad = RadialGradient::new(Point::new(2.0, 2.0), 2.0)
+///     .stop(0.0, Color::rgb(0, 0, 0))
+///     .stop(1.0, Color::rgb(255, 255, 255));
 /// fill_radial(
 ///     &grad,
 ///     Rect::new(0.0, 0.0, 4.0, 4.0),
@@ -363,7 +353,7 @@ pub fn fill_radial(
     if grad.radius <= 0.0 {
         return;
     }
-    let lut = build_lut(&grad.stops);
+    let lut = build_lut(grad.stops());
     let x0 = f32_to_i32_clamped(ceil(rect.x.max(clip.left())));
     let y0 = f32_to_i32_clamped(ceil(rect.y.max(clip.top())));
     let x1 = f32_to_i32_clamped(floor((rect.x + rect.width).min(clip.right())));
@@ -403,37 +393,24 @@ pub fn fill_radial(
     }
 }
 
-fn fade_stops(stops: &[GradientStop], alpha: f32) -> Vec<GradientStop> {
-    stops
-        .iter()
-        .map(|stop| GradientStop {
-            color: pixel::fade_color(stop.color, alpha),
-            ..*stop
-        })
-        .collect()
-}
-
 /// `grad` with every stop's alpha scaled by `alpha`.
 ///
 /// ```
 /// use aurea_raster::geometry::point::Point;
 /// use aurea_raster::paint::color::Color;
-/// use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
+/// use aurea_raster::paint::gradient::LinearGradient;
 /// use aurea_raster::raster::gradient::fade_linear;
 ///
-/// let grad = LinearGradient {
-///     start: Point::new(0.0, 0.0),
-///     end: Point::new(10.0, 0.0),
-///     stops: vec![GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) }],
-/// };
-/// assert_eq!(fade_linear(&grad, 0.0).stops[0].color.a, 0);
+/// let grad = LinearGradient::new(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
+///     .stop(0.0, Color::rgb(0, 0, 0));
+/// assert_eq!(fade_linear(&grad, 0.0).stops()[0].color.a, 0);
 /// ```
 pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
-    LinearGradient {
-        start: grad.start,
-        end: grad.end,
-        stops: fade_stops(&grad.stops, alpha),
+    let mut out = LinearGradient::new(grad.start, grad.end);
+    for stop in grad.stops() {
+        out = out.stop(stop.offset, pixel::fade_color(stop.color, alpha));
     }
+    out
 }
 
 /// `grad` with every stop's alpha scaled by `alpha`.
@@ -441,22 +418,18 @@ pub fn fade_linear(grad: &LinearGradient, alpha: f32) -> LinearGradient {
 /// ```
 /// use aurea_raster::geometry::point::Point;
 /// use aurea_raster::paint::color::Color;
-/// use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
+/// use aurea_raster::paint::gradient::RadialGradient;
 /// use aurea_raster::raster::gradient::fade_radial;
 ///
-/// let grad = RadialGradient {
-///     center: Point::new(5.0, 5.0),
-///     radius: 5.0,
-///     stops: vec![GradientStop { offset: 0.0, color: Color::rgb(0, 0, 0) }],
-/// };
-/// assert_eq!(fade_radial(&grad, 0.0).stops[0].color.a, 0);
+/// let grad = RadialGradient::new(Point::new(5.0, 5.0), 5.0).stop(0.0, Color::rgb(0, 0, 0));
+/// assert_eq!(fade_radial(&grad, 0.0).stops()[0].color.a, 0);
 /// ```
 pub fn fade_radial(grad: &RadialGradient, alpha: f32) -> RadialGradient {
-    RadialGradient {
-        center: grad.center,
-        radius: grad.radius,
-        stops: fade_stops(&grad.stops, alpha),
+    let mut out = RadialGradient::new(grad.center, grad.radius);
+    for stop in grad.stops() {
+        out = out.stop(stop.offset, pixel::fade_color(stop.color, alpha));
     }
+    out
 }
 
 fn gradient_steps(lut: &[u32; 256], luts: LinearLuts) -> [GradientStep; 256] {
@@ -559,11 +532,7 @@ mod tests {
         let whole = Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32);
         for alpha in [255, 128] {
             let along = |end: Point| {
-                let grad = LinearGradient {
-                    start: Point::new(0.0, 0.0),
-                    end,
-                    stops: ramp(alpha),
-                };
+                let grad = LinearGradient::new(Point::new(0.0, 0.0), end).with_stops(&ramp(alpha));
                 painted(SIDE, |buf, clip| {
                     fill_linear(
                         &grad,
@@ -595,11 +564,8 @@ mod tests {
     #[test]
     fn an_angled_ramp_is_level_across_its_axis() {
         const SIDE: u32 = 48;
-        let grad = LinearGradient {
-            start: Point::new(0.0, 0.0),
-            end: Point::new(SIDE as f32, SIDE as f32),
-            stops: ramp(128),
-        };
+        let grad = LinearGradient::new(Point::new(0.0, 0.0), Point::new(SIDE as f32, SIDE as f32))
+            .with_stops(&ramp(128));
         let px = painted(SIDE, |buf, clip| {
             let whole = Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32);
             fill_linear(
@@ -623,18 +589,14 @@ mod tests {
     #[test]
     fn a_radial_runs_from_its_centre_to_its_edge() {
         const SIDE: u32 = 65;
-        let grad = RadialGradient {
-            center: Point::new(32.5, 32.5),
-            radius: 20.0,
-            stops: ramp(255),
-        };
+        let grad = RadialGradient::new(Point::new(32.5, 32.5), 20.0).with_stops(&ramp(255));
         let px = painted(SIDE, |buf, clip| {
             let whole = Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32);
             fill_radial(&grad, whole, BlendMode::Normal, buf, SIDE, clip);
         });
         let at = |x: u32, y: u32| px[(y * SIDE + x) as usize];
         assert!((at(32, 32) >> 16) & 0xFF > 200, "{:08x}", at(32, 32));
-        let last = grad.stops[1].color;
+        let last = grad.stops()[1].color;
         assert_eq!(
             at(0, 0),
             u32::from_be_bytes([255, last.r, last.g, last.b]),

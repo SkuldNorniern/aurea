@@ -770,7 +770,7 @@ impl<'list> RecordingContext<'list> {
         if gradient.radius.is_nan() || gradient.radius <= 0.0 {
             return Ok(());
         }
-        let lut = build_lut(&gradient.stops);
+        let lut = build_lut(gradient.stops());
         let (center, radius) = (gradient.center, gradient.radius);
         self.save()?;
         let filled = self.device_area(rect).map(|area| {
@@ -1269,7 +1269,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()> {
-        self.fill_linear_gradient_stops(gradient.start, gradient.end, &gradient.stops, rect)
+        self.fill_linear_gradient_stops(gradient.start, gradient.end, gradient.stops(), rect)
     }
 
     fn fill_linear_gradient_stops(
@@ -1287,10 +1287,10 @@ impl DrawingContext for RecordingContext<'_> {
                 None => (self.s_pt(start), self.s_pt(end)),
             },
         };
-        let g = LinearGradient {
-            start,
-            end,
-            stops: self.display_list.stops_from(stops),
+        let g = LinearGradient::new(start, end);
+        let g = match self.display_list.spilled_stops(stops) {
+            Some(own) => g.with_stop_vec(own),
+            None => g.with_stops(stops),
         };
         self.save()?;
         let filled = self
@@ -1306,10 +1306,10 @@ impl DrawingContext for RecordingContext<'_> {
             LinearMap::General => return self.fill_stretched_radial(gradient, rect),
             LinearMap::Similar(_) => {}
         }
-        let g = RadialGradient {
-            center: self.s_pt(gradient.center),
-            radius: self.s(gradient.radius),
-            stops: self.display_list.stops_from(&gradient.stops),
+        let g = RadialGradient::new(self.s_pt(gradient.center), self.s(gradient.radius));
+        let g = match self.display_list.spilled_stops(gradient.stops()) {
+            Some(own) => g.with_stop_vec(own),
+            None => g.with_stops(gradient.stops()),
         };
         self.save()?;
         let filled = self
@@ -1426,14 +1426,10 @@ mod tests {
     #[test]
     fn filling_the_same_gradients_again_allocates_nothing() {
         let stops = [
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgb(255, 0, 0),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgb(0, 0, 255),
-            },
+            GradientStop::new(0.0, Color::rgb(255, 0, 0)),
+            GradientStop::new(0.3, Color::rgb(255, 255, 0)),
+            GradientStop::new(0.6, Color::rgb(0, 255, 0)),
+            GradientStop::new(1.0, Color::rgb(0, 0, 255)),
         ];
         let made = second_frame_allocations(|ctx| {
             for _ in 0..50 {
