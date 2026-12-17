@@ -280,7 +280,32 @@ impl CpuRasterizer {
         scale: f32,
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<RgbaPixels> {
+        Self::draw_offscreen_in(BlendSpace::default(), width, height, scale, draw)
+    }
+
+    /// [`draw_offscreen`](Self::draw_offscreen) mixing colours in `space`. The plain call uses
+    /// [`BlendSpace::default`], the same as a new rasterizer or canvas.
+    ///
+    /// ```
+    /// use aurea_render::{BlendSpace, Color, CpuRasterizer, Paint, Rect};
+    ///
+    /// let image = CpuRasterizer::draw_offscreen_in(BlendSpace::Srgb, 1, 1, 1.0, |ctx| {
+    ///     ctx.clear(Color::rgb(0, 0, 0))?;
+    ///     let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+    ///     ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &half)
+    /// })?;
+    /// assert_eq!(image.rgba[0], 128);
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
+    pub fn draw_offscreen_in(
+        space: BlendSpace,
+        width: u32,
+        height: u32,
+        scale: f32,
+        draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
+    ) -> AureaResult<RgbaPixels> {
         let mut r = Self::new(0, 0);
+        r.set_blend_space(space);
         r.configure(SurfaceInfo::new(width, height, scale))?;
         {
             let mut ctx = r.begin_frame()?;
@@ -2317,6 +2342,53 @@ mod tests {
         use aurea_raster::geometry::rect::Rect;
         use aurea_raster::paint::Paint;
         use aurea_raster::paint::color::Color;
+
+        fn half_white(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
+            ctx.clear(Color::rgb(0, 0, 0))?;
+            let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &half)
+        }
+
+        fn red_after(space: Option<BlendSpace>) -> i32 {
+            let image = match space {
+                Some(s) => CpuRasterizer::draw_offscreen_in(s, 4, 4, 1.0, half_white),
+                None => CpuRasterizer::draw_offscreen(4, 4, 1.0, half_white),
+            }
+            .expect("draw");
+            i32::from(image.rgba[0])
+        }
+
+        #[test]
+        fn offscreen_space_picks_the_half_blend() {
+            assert!((red_after(Some(BlendSpace::Srgb)) - 128).abs() <= 1);
+            assert!((red_after(Some(BlendSpace::Linear)) - 188).abs() <= 1);
+        }
+
+        #[test]
+        fn plain_offscreen_blends_as_a_new_rasterizer_does() {
+            assert_eq!(red_after(None), red_after(Some(BlendSpace::default())));
+            let mut r = CpuRasterizer::new(0, 0);
+            r.configure(SurfaceInfo::new(4, 4, 1.0)).unwrap();
+            {
+                let mut ctx = r.begin_frame().unwrap();
+                half_white(ctx.as_mut()).unwrap();
+            }
+            r.end_frame().unwrap();
+            assert_eq!(i32::from(r.pixels()[0].to_be_bytes()[1]), red_after(None));
+        }
+
+        #[test]
+        fn window_setting_changes_the_result() {
+            let mut r = CpuRasterizer::new(0, 0);
+            r.configure(SurfaceInfo::new(4, 4, 1.0)).unwrap();
+            r.set_blend_space(BlendSpace::Srgb);
+            {
+                let mut ctx = r.begin_frame().unwrap();
+                half_white(ctx.as_mut()).unwrap();
+            }
+            r.end_frame().unwrap();
+            assert!((i32::from(r.pixels()[0].to_be_bytes()[1]) - 128).abs() <= 1);
+        }
 
         fn draw_rects(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
             ctx.draw_rect(
