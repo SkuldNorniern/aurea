@@ -195,7 +195,9 @@ NGHandle ng_windows_create_window(const char* title, int width, int height) {
 float ng_windows_get_scale_factor(NGHandle window) {
     if (!window) return 1.0f;
     HWND hwnd = (HWND)window;
-    
+    UINT forced = ng_windows_dpi_override(hwnd);
+    if (forced) return (float)forced / 96.0f;
+
     typedef UINT (WINAPI *GetDpiForWindowFunc)(HWND);
     static GetDpiForWindowFunc getDpiForWindow = NULL;
     static BOOL looked_up = FALSE;

@@ -634,6 +634,10 @@ float ng_platform_get_scale_factor(NGHandle w) {
     return g_ops && g_ops->get_scale_factor ? g_ops->get_scale_factor(w) : 1.0f;
 }
 
+int ng_platform_window_set_scale_override(NGHandle w, float scale) {
+    DISPATCH_INIT_DEFAULT(int, 0, window_set_scale_override, w, scale);
+}
+
 void ng_platform_window_set_scale_factor_callback(NGHandle w, ScaleFactorCallback cb) {
     DISPATCH_VOID(window_set_scale_factor_callback, w, cb);
 }

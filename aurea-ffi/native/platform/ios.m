@@ -300,6 +300,12 @@ float ng_platform_get_scale_factor(NGHandle window) {
     return ng_ios_get_scale_factor(window);
 }
 
+int ng_platform_window_set_scale_override(NGHandle window, float scale) {
+    (void)window;
+    (void)scale;
+    return 0;
+}
+
 void ng_platform_window_set_scale_factor_callback(NGHandle window, ScaleFactorCallback callback) {
     ng_ios_window_set_scale_factor_callback(window, callback);
 }

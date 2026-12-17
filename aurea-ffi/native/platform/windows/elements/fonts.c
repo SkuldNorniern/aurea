@@ -8,7 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+UINT ng_windows_dpi_override(HWND hwnd) {
+    HWND root = hwnd ? GetAncestor(hwnd, GA_ROOT) : NULL;
+    return root ? (UINT)(UINT_PTR)GetPropW(root, L"AureaScaleOverride") : 0;
+}
+
 UINT ng_windows_dpi(HWND hwnd) {
+    UINT forced = ng_windows_dpi_override(hwnd);
+    if (forced) return forced;
     typedef UINT (WINAPI *GetDpiForWindowFunc)(HWND);
     static GetDpiForWindowFunc get_dpi = NULL;
     static BOOL looked_up = FALSE;

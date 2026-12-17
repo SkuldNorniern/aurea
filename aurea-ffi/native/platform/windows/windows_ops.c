@@ -160,6 +160,7 @@ static const ng_platform_ops_t windows_ops = {
     .canvas_get_wayland_handle = NULL,
     .get_scale_factor = ng_windows_get_scale_factor,
     .window_set_scale_factor_callback = ng_windows_window_set_scale_factor_callback,
+    .window_set_scale_override = ng_windows_window_set_scale_override,
     .window_set_lifecycle_callback = ng_windows_window_set_lifecycle_callback,
 #ifdef NG_FEATURE_WIDGETS
     .create_image_view = ng_windows_create_image_view,

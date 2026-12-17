@@ -296,6 +296,22 @@ void ng_windows_register_scale_callback(HWND hwnd, ScaleFactorCallback callback)
     if (w) w->on_scale = callback;
 }
 
+int ng_windows_window_set_scale_override(NGHandle window, float scale) {
+    HWND hwnd = (HWND)window;
+    NGWindow* w = hwnd ? ng_windows_window_state(hwnd) : NULL;
+    if (!w) return 0;
+    if (scale > 0.0f) {
+        SetPropW(hwnd, L"AureaScaleOverride", (HANDLE)(UINT_PTR)(UINT)(scale * 96.0f + 0.5f));
+    } else {
+        RemovePropW(hwnd, L"AureaScaleOverride");
+    }
+    ng_windows_refresh_dpi(hwnd);
+    ng_windows_fit_content(hwnd);
+    if (w->on_scale) w->on_scale((void*)hwnd, ng_windows_get_scale_factor(window));
+    ng_windows_lifecycle(hwnd, 12);
+    return 1;
+}
+
 void ng_windows_register_lifecycle_callback(HWND hwnd) {
     NGWindow* w = ng_windows_window_state(hwnd);
     if (!w) return;

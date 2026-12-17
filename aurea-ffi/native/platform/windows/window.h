@@ -32,6 +32,7 @@ int ng_windows_window_monitor(NGHandle window);
 int ng_windows_set_window_content(NGHandle window, NGHandle content);
 float ng_windows_get_scale_factor(NGHandle window);
 void ng_windows_window_set_scale_factor_callback(NGHandle window, ScaleFactorCallback callback);
+int ng_windows_window_set_scale_override(NGHandle window, float scale);
 void ng_windows_window_set_lifecycle_callback(NGHandle window);
 void ng_windows_window_set_title(NGHandle window, const char* title);
 int ng_windows_window_set_icon_rgba(

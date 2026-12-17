@@ -225,6 +225,8 @@ int ng_platform_canvas_get_wayland_handle(NGHandle canvas, void** surface, void*
 
 float ng_platform_get_scale_factor(NGHandle window);
 void ng_platform_window_set_scale_factor_callback(NGHandle window, ScaleFactorCallback callback);
+/* Makes the window report `scale` whatever its monitor says, 0 or less to follow the monitor again. 1 if it took, 0 where the platform has no such thing. */
+int ng_platform_window_set_scale_override(NGHandle window, float scale);
 void ng_platform_window_set_lifecycle_callback(NGHandle window);
 
 NGHandle ng_platform_create_image_view(void);

@@ -681,6 +681,9 @@ unsafe extern "C" {
     pub fn ng_platform_canvas_get_native_handle(canvas: *mut c_void) -> *mut c_void;
     /// Gets a window's scale factor.
     pub fn ng_platform_get_scale_factor(window: *mut c_void) -> f32;
+    /// Makes a window report `scale` whatever its monitor says; 0 or less follows the monitor
+    /// again. 1 if it took, 0 where the platform has no such thing.
+    pub fn ng_platform_window_set_scale_override(window: *mut c_void, scale: f32) -> c_int;
     /// Sets the callback for scale factor changes.
     pub fn ng_platform_window_set_scale_factor_callback(
         window: *mut c_void,

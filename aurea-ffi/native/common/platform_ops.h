@@ -152,6 +152,7 @@ typedef struct ng_platform_ops {
 
     float (*get_scale_factor)(NGHandle window);
     void (*window_set_scale_factor_callback)(NGHandle window, ScaleFactorCallback callback);
+    int (*window_set_scale_override)(NGHandle window, float scale);
     void (*window_set_lifecycle_callback)(NGHandle window);
 
     NGHandle (*create_image_view)(void);

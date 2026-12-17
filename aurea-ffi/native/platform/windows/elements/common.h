@@ -84,6 +84,8 @@ HFONT ng_windows_mono_font(HWND hwnd);
 HFONT ng_windows_style_font(HWND hwnd, int style);
 /* The DPI `hwnd` is drawn at, 96 when Windows cannot say. */
 UINT ng_windows_dpi(HWND hwnd);
+/* The DPI a touch mode set on `hwnd`'s window, 0 when none. */
+UINT ng_windows_dpi_override(HWND hwnd);
 /* `logical` pixels in `hwnd`'s device pixels. */
 int ng_windows_px(HWND hwnd, int logical);
 /* Gives every control under `root` the UI font for its DPI and lays the content out again, after a DPI change or new content. */
