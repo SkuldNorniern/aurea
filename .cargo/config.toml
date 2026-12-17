@@ -1,0 +1,3 @@
+[env]
+# khronos layer crashes in its own allocator under parallel tests
+ZENGPU_VALIDATION = "0"
