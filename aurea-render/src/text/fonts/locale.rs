@@ -40,7 +40,7 @@ pub(super) fn wanted() -> &'static [u16] {
 }
 
 /// The language id of a BCP 47 or POSIX tag such as `ko-KR` or `zh_TW.UTF-8`.
-#[cfg(any(unix, test))]
+#[cfg(any(all(unix, not(target_os = "android"), not(target_os = "ios")), test))]
 pub(super) fn id_of(tag: &str) -> Option<u16> {
     let tag = tag.split(['.', '@']).next()?.to_ascii_lowercase();
     let mut parts = tag.split(['-', '_']);
