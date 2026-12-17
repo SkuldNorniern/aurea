@@ -5,13 +5,13 @@ use crate::types::{Font, FontStyle, FontWeight, Image, Sampling, Transform};
 use alloc::string::ToString;
 use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_math::{ceil, floor, round, sqrt};
 use aurea_image::metafile::{
     self as meta, Cap, FillRule, Gradient, GradientKind, HAlign, Join, MetaTarget,
     Paint as MetaPaint, Path as MetaPath, Point as MetaPoint, Segment, Stroke, TextRun, VAlign,
     Wrap,
 };
 use aurea_image::{Image as MetaImage, Limits};
+use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::{FillRule as RFillRule, Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
