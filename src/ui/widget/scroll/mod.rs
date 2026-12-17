@@ -23,8 +23,14 @@ use crate::window::{KeyCode, Modifiers};
 use crate::{AureaResult, WheelScroll, wheel_scroll};
 
 mod picks;
+mod variable;
 
 pub use picks::Picks;
+pub use variable::{RowHeights, VariableList};
+
+/// How far a finger travels before a press is a scroll; a finger wobbles more than the pointer's
+/// shared `DRAG_SLOP`.
+const TOUCH_SLOP: f32 = 8.0;
 
 const THUMB_PART: u16 = 0xE000;
 const THUMB_X_PART: u16 = 0xE001;
@@ -342,7 +348,7 @@ fn touch_drag<Id: WidgetId>(
     drag.seen = true;
     if let Some(at) = ui.pointer() {
         let dy = at.y - drag.start.y;
-        if !drag.dragging && dy.abs() > 8.0 && dy.abs() > (at.x - drag.start.x).abs() {
+        if !drag.dragging && dy.abs() > TOUCH_SLOP && dy.abs() > (at.x - drag.start.x).abs() {
             drag.dragging = true;
         }
         if drag.dragging && at != drag.last {

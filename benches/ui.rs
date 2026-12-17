@@ -4,7 +4,10 @@
 use std::time::Instant;
 
 use aurea::render::{CpuRasterizer, Renderer};
-use aurea::ui::{Align, Button, ListView, Slider, TextField, Theme, Toggle, Ui, UiState};
+use aurea::ui::{
+    Align, Button, ListView, RowHeights, Slider, TextField, Theme, Toggle, Ui, UiState,
+    VariableList,
+};
 use aurea::{AureaResult, Modifiers, MouseButtons, PointerKind, Rect, ScrollEvent, WindowEvent};
 
 mod support;
@@ -33,6 +36,8 @@ struct App {
     names: Vec<String>,
     scroll: f32,
     picked: Option<usize>,
+    /// Draw 100k rows of differing height instead of 2000 of one.
+    variable: Option<RowHeights>,
 }
 
 fn panel(ui: &mut Ui<'_, Id>, app: &mut App) -> AureaResult<()> {
@@ -67,6 +72,23 @@ fn panel(ui: &mut Ui<'_, Id>, app: &mut App) -> AureaResult<()> {
         }
     }
     let list = Rect::new(870.0, 16.0, 390.0, 760.0);
+    if let Some(heights) = &mut app.variable {
+        VariableList::new(&mut app.scroll, heights)
+            .selected(&mut app.picked)
+            .show(ui, Id::List, list, |ui, row| {
+                let fonts = ui.fonts();
+                let text = Rect::new(row.rect.x + 10.0, row.rect.y, row.rect.width - 20.0, 26.0);
+                ui.text(
+                    "A row in a long list",
+                    text,
+                    &fonts.text,
+                    ui.theme.palette.text,
+                    Align::Start,
+                )?;
+                Ok(26.0 + (row.index % 5) as f32 * 8.0)
+            })?;
+        return Ok(());
+    }
     ListView::new(&mut app.scroll, 2000, 26.0)
         .selected(&mut app.picked)
         .show(ui, Id::List, list, |ui, row| {
@@ -102,6 +124,9 @@ fn run(name: &str, event: impl Fn(u32) -> Option<WindowEvent>) -> AureaResult<()
         names: (0..n).map(|i| format!("Item {i}")).collect(),
         scroll: 0.0,
         picked: None,
+        variable: name
+            .starts_with("var")
+            .then(|| RowHeights::new(100_000, 40.0)),
     };
     let mut frame = |state: &mut UiState<Id>, app: &mut App| -> AureaResult<(f64, f64)> {
         let start = Instant::now();
@@ -158,6 +183,13 @@ fn main() -> AureaResult<()> {
         Some(moved(20.0 + i * 4.0, 20.0 + (i * 3.3) % 700.0))
     })?;
     run("scroll", |i| {
+        Some(if i == 0 {
+            moved(1000.0, 400.0)
+        } else {
+            WindowEvent::Scroll(ScrollEvent::wheel(0.0, -1.0, 16.0, Modifiers::default()))
+        })
+    })?;
+    run("var", |i| {
         Some(if i == 0 {
             moved(1000.0, 400.0)
         } else {

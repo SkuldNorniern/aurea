@@ -1,0 +1,684 @@
+//! A list whose rows differ in height: [`RowHeights`] keeps what is known of them and
+//! [`VariableList`] draws the rows in sight.
+
+use std::iter::repeat_n;
+use std::ops::Range;
+use std::time::Duration;
+
+use super::{Layout, ListRow, Pick, Reveal, ScrollArea, ScrollStyle, scroll_into_view};
+use crate::AureaResult;
+use crate::render::Rect;
+use crate::ui::component::FocusRing;
+use crate::ui::frame::{Response, Ui};
+use crate::ui::paint::Component;
+use crate::ui::state::{Key, Sense, WidgetId};
+use crate::ui::widget::scroll::Picks;
+use crate::window::{KeyCode, Modifiers};
+
+/// Height changes smaller than this are not changes.
+const SAME: f32 = 0.01;
+/// Frames a reveal is re-applied while rows still turn out other than estimated.
+const SETTLE: u8 = 4;
+
+/// The row at the top of the view as of the last frame, and how far into it the view starts.
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    index: usize,
+    delta: f32,
+    offset: f32,
+}
+
+/// The heights of the rows of a [`VariableList`], which the app keeps across frames.
+///
+/// Rows not yet drawn count as the estimate. Prefix sums sit in a Fenwick tree, so placing a row
+/// or finding the row at a height costs O(log n) however long the list is.
+#[derive(Clone, Debug)]
+pub struct RowHeights {
+    heights: Vec<f32>,
+    measured: Vec<bool>,
+    /// Fenwick tree over `heights`, one-based.
+    tree: Vec<f64>,
+    estimate: f32,
+    anchor: Option<Anchor>,
+    reveal: Option<usize>,
+    tries: u8,
+}
+
+impl RowHeights {
+    /// Heights for `count` rows, each `estimate` tall until measured.
+    pub fn new(count: usize, estimate: f32) -> Self {
+        let estimate = estimate.max(1.0);
+        let mut heights = Self {
+            heights: vec![estimate; count],
+            measured: vec![false; count],
+            tree: Vec::new(),
+            estimate,
+            anchor: None,
+            reveal: None,
+            tries: 0,
+        };
+        heights.rebuild();
+        heights
+    }
+
+    fn rebuild(&mut self) {
+        let n = self.heights.len();
+        self.tree.clear();
+        self.tree.push(0.0);
+        self.tree.extend(self.heights.iter().map(|h| f64::from(*h)));
+        for i in 1..=n {
+            let up = i + (i & i.wrapping_neg());
+            if up <= n {
+                let below = self.tree[i];
+                self.tree[up] += below;
+            }
+        }
+    }
+
+    fn add(&mut self, row: usize, by: f64) {
+        let n = self.heights.len();
+        let mut i = row + 1;
+        while i <= n {
+            self.tree[i] += by;
+            i += i & i.wrapping_neg();
+        }
+    }
+
+    /// Height of the first `rows` rows.
+    fn prefix(&self, rows: usize) -> f64 {
+        let mut i = rows.min(self.heights.len());
+        let mut sum = 0.0;
+        while i > 0 {
+            sum += self.tree[i];
+            i &= i - 1;
+        }
+        sum
+    }
+
+    /// Number of rows.
+    pub fn len(&self) -> usize {
+        self.heights.len()
+    }
+
+    /// Whether there are no rows.
+    pub fn is_empty(&self) -> bool {
+        self.heights.is_empty()
+    }
+
+    /// Height a row counts as until it is measured.
+    pub fn estimate(&self) -> f32 {
+        self.estimate
+    }
+
+    /// Changes the estimate; rows already measured keep their height.
+    pub fn set_estimate(&mut self, estimate: f32) {
+        self.estimate = estimate.max(1.0);
+        for (h, seen) in self.heights.iter_mut().zip(&self.measured) {
+            if !seen {
+                *h = self.estimate;
+            }
+        }
+        self.rebuild();
+    }
+
+    /// Height of `index`, measured or estimated.
+    pub fn height(&self, index: usize) -> f32 {
+        self.heights.get(index).copied().unwrap_or(self.estimate)
+    }
+
+    /// Whether `index` has been measured.
+    pub fn is_measured(&self, index: usize) -> bool {
+        self.measured.get(index).copied().unwrap_or(false)
+    }
+
+    /// Records the measured `height` of `index`; true if it differs from what was counted.
+    pub fn set(&mut self, index: usize, height: f32) -> bool {
+        let Some(old) = self.heights.get(index).copied() else {
+            return false;
+        };
+        let height = if height.is_finite() {
+            height.max(1.0)
+        } else {
+            old
+        };
+        self.measured[index] = true;
+        if (height - old).abs() < SAME {
+            return false;
+        }
+        self.heights[index] = height;
+        self.add(index, f64::from(height) - f64::from(old));
+        true
+    }
+
+    /// Makes room for `n` unmeasured rows at `at`. The row at the top of the view stays where it is
+    /// on screen when they go above it.
+    pub fn insert(&mut self, at: usize, n: usize) {
+        let at = at.min(self.heights.len());
+        self.heights.splice(at..at, repeat_n(self.estimate, n));
+        self.measured.splice(at..at, repeat_n(false, n));
+        self.rebuild();
+        if let Some(a) = &mut self.anchor
+            && a.index >= at
+        {
+            a.index += n;
+        }
+        if let Some(r) = &mut self.reveal
+            && *r >= at
+        {
+            *r += n;
+        }
+    }
+
+    /// Takes out the rows in `range`. The row at the top of the view stays where it is on screen
+    /// when they go above it.
+    pub fn remove(&mut self, range: Range<usize>) {
+        let end = range.end.min(self.heights.len());
+        let start = range.start.min(end);
+        let n = end - start;
+        if n == 0 {
+            return;
+        }
+        self.heights.drain(start..end);
+        self.measured.drain(start..end);
+        self.rebuild();
+        if let Some(a) = &mut self.anchor {
+            if a.index >= end {
+                a.index -= n;
+            } else if a.index >= start {
+                a.index = start;
+                a.delta = 0.0;
+            }
+        }
+        match self.reveal {
+            Some(r) if r >= end => self.reveal = Some(r - n),
+            Some(r) if r >= start => self.reveal = None,
+            _ => {}
+        }
+    }
+
+    /// `count` unmeasured rows, as for a new list.
+    pub fn reset(&mut self, count: usize) {
+        self.heights.clear();
+        self.heights.resize(count, self.estimate);
+        self.measured.clear();
+        self.measured.resize(count, false);
+        self.rebuild();
+        self.anchor = None;
+        self.reveal = None;
+    }
+
+    /// Height of all rows.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn total(&self) -> f32 {
+        self.prefix(self.heights.len()) as f32
+    }
+
+    /// Where `index` starts; the total for the row past the last.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn offset_of(&self, index: usize) -> f32 {
+        self.prefix(index) as f32
+    }
+
+    /// The row that covers `y`, the first for `y` above the list and the last for `y` below it.
+    pub fn index_at(&self, y: f32) -> usize {
+        let n = self.heights.len();
+        if n == 0 || y.is_nan() {
+            return 0;
+        }
+        let mut y = f64::from(y);
+        let mut at = 0;
+        let mut step = 1usize << n.ilog2();
+        while step > 0 {
+            let next = at + step;
+            if next <= n && self.tree[next] <= y {
+                at = next;
+                y -= self.tree[next];
+            }
+            step >>= 1;
+        }
+        at.min(n - 1)
+    }
+
+    /// Asks the list to scroll `index` fully into view, by the nearest edge, the next time it is
+    /// shown. It holds for a few frames while the rows round it are measured.
+    pub fn reveal(&mut self, index: usize) {
+        self.reveal = Some(index);
+        self.tries = 0;
+    }
+
+    /// The offset that keeps the anchored row where it was, if the rows above it changed and
+    /// `offset` is still where the last frame left it.
+    fn anchored(&mut self, offset: f32) -> Option<f32> {
+        let a = self.anchor.take()?;
+        if offset <= 0.0 || (offset - a.offset).abs() > 0.5 || a.index >= self.heights.len() {
+            return None;
+        }
+        let target = self.offset_of(a.index) + a.delta;
+        ((target - offset).abs() > SAME).then_some(target)
+    }
+
+    /// The keys' view of the list: a page is the rows from the cursor that fit `view`.
+    #[allow(clippy::cast_precision_loss)]
+    fn key_layout(&self, cursor: Option<usize>, view: f32) -> Layout {
+        let count = self.heights.len();
+        let at = cursor.unwrap_or(0).min(count.saturating_sub(1));
+        let fits = self
+            .index_at(self.offset_of(at) + view)
+            .saturating_sub(at)
+            .max(1);
+        Layout {
+            count,
+            columns: 1,
+            page: fits as f32,
+        }
+    }
+
+    /// Ends a pending reveal once its row is drawn as counted, or after a few tries; false while
+    /// it holds.
+    fn settle(&mut self, stable: bool) -> bool {
+        self.tries += 1;
+        let done = stable || self.tries >= SETTLE;
+        if done {
+            self.reveal = None;
+        }
+        done
+    }
+
+    fn anchor_at(&mut self, offset: f32) {
+        self.anchor = (offset > 0.0 && !self.heights.is_empty()).then(|| {
+            let index = self.index_at(offset);
+            Anchor {
+                index,
+                delta: offset - self.offset_of(index),
+                offset,
+            }
+        });
+    }
+}
+
+#[derive(Default)]
+struct Steered {
+    changed: bool,
+    activated: bool,
+}
+
+/// Follows the keys over the rows; a pick that moved is asked to be revealed.
+fn steer<Id: WidgetId>(
+    ui: &Ui<'_, Id>,
+    heights: &mut RowHeights,
+    selected: &mut Pick<'_>,
+    view: f32,
+) -> Steered {
+    if matches!(selected, Pick::None) || heights.is_empty() {
+        return Steered::default();
+    }
+    let layout = heights.key_layout(selected.cursor(), view);
+    let changed = selected.keys(ui, layout);
+    let cursor = selected.cursor();
+    if changed && let Some(at) = cursor {
+        heights.reveal(at);
+    }
+    Steered {
+        changed,
+        activated: cursor.is_some() && ui.keys().any(|(k, _)| k == KeyCode::Enter),
+    }
+}
+
+/// A long list of rows of differing heights, only those in sight drawn. The row callback returns
+/// the height its row came to, which [`RowHeights`] keeps.
+pub struct VariableList<'v> {
+    offset: &'v mut f32,
+    heights: &'v mut RowHeights,
+    selected: Pick<'v>,
+    style: Option<ScrollStyle>,
+    reveal: Reveal,
+}
+
+impl<'v> VariableList<'v> {
+    /// Creates a list of the rows `heights` knows, scrolled to `offset`.
+    pub fn new(offset: &'v mut f32, heights: &'v mut RowHeights) -> Self {
+        Self {
+            offset,
+            heights,
+            selected: Pick::None,
+            style: None,
+            reveal: Reveal::default(),
+        }
+    }
+
+    /// How long the bar stays after the content stops moving; 0.9 seconds by default.
+    #[must_use]
+    pub fn linger(mut self, linger: Duration) -> Self {
+        self.reveal.linger = linger;
+        self
+    }
+
+    /// Shows the bar whenever the content is taller than the area, not only while it moves.
+    #[must_use]
+    pub fn always_show_bar(mut self, always: bool) -> Self {
+        self.reveal.always = always;
+        self
+    }
+
+    /// Sets the variable that holds the pick.
+    #[must_use]
+    pub fn selected(mut self, selected: &'v mut Option<usize>) -> Self {
+        self.selected = Pick::One(selected);
+        self
+    }
+
+    /// Picks several rows into `picks`, as [`super::ListView::multi_select`].
+    #[must_use]
+    pub fn multi_select(mut self, picks: &'v mut Picks) -> Self {
+        self.selected = Pick::Many(picks);
+        self
+    }
+
+    /// Sets the look; defaults to the theme's.
+    #[must_use]
+    pub fn style(mut self, style: ScrollStyle) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    /// Draws each row in sight with `row`, which returns the height the row came to; a height that
+    /// is not positive leaves the row as it was counted. Rows below a remeasured one move with it
+    /// in the same frame.
+    pub fn show<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+        mut row: impl FnMut(&mut Ui<'_, Id>, ListRow) -> AureaResult<f32>,
+    ) -> AureaResult<Response> {
+        let Self {
+            offset,
+            heights,
+            mut selected,
+            style,
+            reveal,
+        } = self;
+        let count = heights.len();
+        selected.keep_below(count);
+        if let Some(target) = heights.anchored(*offset) {
+            ScrollArea::shift(ui, id, offset, target - *offset);
+        }
+        let input = ui.interact(id, 1, rect, Sense::Adjust, !matches!(selected, Pick::None));
+        let keyed = if input.focused {
+            steer(ui, heights, &mut selected, rect.height)
+        } else {
+            Steered::default()
+        };
+        let (mut changed, mut activated) = (keyed.changed, keyed.activated);
+        let wanted = heights.reveal.filter(|r| *r < count);
+        if let Some(at) = wanted {
+            let top = heights.offset_of(at);
+            scroll_into_view(offset, top, top + heights.height(at), rect.height);
+        }
+        let mut area = ScrollArea::new(&mut *offset, heights.total());
+        area.reveal = reveal;
+        if let Some(style) = style {
+            area = area.style(style);
+        }
+        let ring = ui.eased(id, 1, input).focus;
+        let press = ui.press(id, 0);
+        let pointer = ui
+            .pointer()
+            .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
+        let mut wanted_drawn = false;
+        let mut wanted_moved = false;
+        let (mut response, clicked) = area.show(ui, id, rect, |ui, content, view| {
+            let mut clicked = None;
+            let press = if ui.state.touch_scrolling {
+                ui.state
+                    .clicked
+                    .contains(&Key::new(id, 0))
+                    .then_some(ui.state.click_at)
+                    .flatten()
+                    .map(|at| (at, 1, Modifiers::default()))
+            } else {
+                press.map(|p| (p.at, p.clicks, p.modifiers))
+            };
+            let first = heights.index_at((view.y - content.y).max(0.0));
+            let mut y = content.y + heights.offset_of(first);
+            for i in first..count {
+                if y >= view.bottom() {
+                    break;
+                }
+                let at = Rect::new(content.x, y, content.width, heights.height(i));
+                let state = ListRow {
+                    index: i,
+                    rect: at,
+                    picked: selected.contains(i),
+                    hovered: pointer.is_some_and(|p| rect.contains(p) && at.contains(p)),
+                };
+                let got = row(ui, state)?;
+                let moved = got > 0.0 && heights.set(i, got);
+                let at = Rect::new(at.x, at.y, at.width, heights.height(i));
+                if wanted == Some(i) {
+                    wanted_drawn = true;
+                    wanted_moved = moved;
+                }
+                if let Some((point, clicks, modifiers)) = press
+                    && at.contains(point)
+                {
+                    clicked = Some((i, clicks, modifiers));
+                }
+                y += at.height;
+            }
+            Ok(clicked)
+        })?;
+        if wanted.is_some() && !heights.settle(wanted_drawn && !wanted_moved) {
+            ui.mark_changed();
+        }
+        heights.anchor_at(*offset);
+        FocusRing::new(ui.theme, ui.theme.radius, ring).paint(ui, rect)?;
+        let row_clicked = clicked.map(|(i, ..)| i);
+        if let Some((i, clicks, modifiers)) = clicked
+            && !matches!(selected, Pick::None)
+        {
+            changed |= selected.click(i, modifiers);
+            activated |= clicks >= 2;
+            ui.state.give_focus(Some(Key::new(id, 1)));
+        }
+        response.row_clicked = row_clicked;
+        if changed {
+            ui.mark_changed();
+        }
+        response.changed |= changed;
+        response.activated = activated;
+        response.focused = input.focused;
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::rig::Rig;
+
+    /// Heights from a fixed pseudo-random walk, 12 to 91.
+    fn spread(n: usize) -> Vec<f32> {
+        let mut x = 12345u32;
+        (0..n)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                12.0 + ((x >> 16) % 80) as f32
+            })
+            .collect()
+    }
+
+    fn filled(data: &[f32]) -> RowHeights {
+        let mut heights = RowHeights::new(data.len(), 30.0);
+        for (i, h) in data.iter().enumerate() {
+            heights.set(i, *h);
+        }
+        heights
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    #[test]
+    fn prefix_sums_and_lookups_match_a_plain_sum() {
+        let data = spread(1000);
+        let heights = filled(&data);
+        let mut sum = 0.0f64;
+        for (i, h) in data.iter().enumerate() {
+            assert!(
+                (f64::from(heights.offset_of(i)) - sum).abs() < 0.01,
+                "row {i}"
+            );
+            assert_eq!(heights.index_at((sum + f64::from(*h) / 2.0) as f32), i);
+            sum += f64::from(*h);
+        }
+        assert!((f64::from(heights.total()) - sum).abs() < 0.01);
+        assert_eq!(heights.index_at(-5.0), 0);
+        assert_eq!(heights.index_at(1e9), data.len() - 1);
+    }
+
+    #[test]
+    fn rows_inserted_or_removed_keep_the_sums_right() {
+        let mut data = spread(200);
+        let mut heights = filled(&data);
+        heights.insert(10, 3);
+        data.splice(10..10, [30.0; 3]);
+        heights.remove(50..70);
+        data.drain(50..70);
+        assert_eq!(heights.len(), data.len());
+        let total: f32 = data.iter().sum();
+        assert!((heights.total() - total).abs() < 0.01);
+        let before: f32 = data[..120].iter().sum();
+        assert!((heights.offset_of(120) - before).abs() < 0.01);
+    }
+
+    /// One frame at a time of a list 200 by 100 whose items are `data` tall.
+    struct Scene {
+        rig: Rig,
+        offset: f32,
+        heights: RowHeights,
+        data: Vec<f32>,
+        picked: Option<usize>,
+        rows: Vec<(usize, Rect)>,
+    }
+
+    impl Scene {
+        fn new(count: usize) -> Self {
+            let data = spread(count);
+            let mut scene = Self {
+                rig: Rig::new(200, 100).still(),
+                offset: 0.0,
+                heights: RowHeights::new(count, 30.0),
+                data,
+                picked: None,
+                rows: Vec::new(),
+            };
+            scene.frames(3);
+            scene
+        }
+
+        fn frames(&mut self, n: usize) {
+            for _ in 0..n {
+                self.frame();
+            }
+        }
+
+        fn frame(&mut self) {
+            self.rows.clear();
+            let (data, rows) = (&self.data, &mut self.rows);
+            self.rig.frame(|ui| {
+                let style = ScrollStyle {
+                    smooth: false,
+                    ..ScrollStyle::new(ui.theme)
+                };
+                VariableList::new(&mut self.offset, &mut self.heights)
+                    .selected(&mut self.picked)
+                    .style(style)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 100.0), |_, row| {
+                        rows.push((row.index, row.rect));
+                        Ok(data[row.index])
+                    })
+                    .expect("list");
+            });
+        }
+
+        /// The first row that meets the view, and where it starts on screen.
+        fn top(&self) -> (usize, f32) {
+            let (i, r) = self
+                .rows
+                .iter()
+                .find(|(_, r)| r.bottom() > 0.0)
+                .expect("rows");
+            (*i, r.y)
+        }
+    }
+
+    #[test]
+    fn rows_above_the_top_row_change_without_moving_it() {
+        let mut s = Scene::new(500);
+        s.offset = 2_000.5;
+        s.frames(3);
+        let (index, y) = s.top();
+        s.heights.insert(3, 7);
+        s.data.splice(3..3, [55.0; 7]);
+        s.frames(3);
+        assert_eq!(s.top().0, index + 7, "inserted above");
+        assert!((s.top().1 - y).abs() < 0.01);
+        s.heights.remove(0..5);
+        s.data.drain(0..5);
+        s.frames(3);
+        assert_eq!(s.top().0, index + 2, "removed above");
+        assert!((s.top().1 - y).abs() < 0.01);
+        s.data[1] += 40.0;
+        s.heights.set(1, s.data[1]);
+        s.frames(3);
+        assert!((s.top().1 - y).abs() < 0.01, "remeasured above");
+    }
+
+    #[test]
+    fn a_reveal_brings_the_row_fully_into_view() {
+        let mut s = Scene::new(500);
+        s.heights.reveal(300);
+        s.frames(6);
+        let (_, at) = *s.rows.iter().find(|(i, _)| *i == 300).expect("drawn");
+        assert!(at.y >= -0.01 && at.bottom() <= 100.01, "{at:?}");
+        assert!((at.bottom() - 100.0).abs() < 0.01, "entered from below");
+        s.heights.reveal(100);
+        s.frames(6);
+        let (_, at) = *s.rows.iter().find(|(i, _)| *i == 100).expect("drawn");
+        assert!(at.y.abs() < 0.01, "entered from above: {at:?}");
+    }
+
+    #[test]
+    fn down_past_the_bottom_reveals_the_next_row() {
+        let mut s = Scene::new(200);
+        s.rig.key(KeyCode::Tab);
+        s.frame();
+        let last = s
+            .rows
+            .iter()
+            .rev()
+            .find(|(_, r)| r.bottom() <= 100.0)
+            .expect("rows")
+            .0;
+        s.picked = Some(last);
+        s.frame();
+        s.rig.key(KeyCode::Down);
+        s.frames(4);
+        assert_eq!(s.picked, Some(last + 1));
+        let (_, at) = *s.rows.iter().find(|(i, _)| *i == last + 1).expect("drawn");
+        assert!(at.y >= -0.01 && at.bottom() <= 100.01, "{at:?}");
+    }
+
+    #[test]
+    fn page_down_moves_about_a_view() {
+        let mut s = Scene::new(200);
+        s.picked = Some(0);
+        s.rig.key(KeyCode::Tab);
+        s.frame();
+        s.rig.key(KeyCode::PageDown);
+        s.frames(4);
+        let at = s.picked.expect("picked");
+        assert!(at > 0);
+        let (top, next) = (s.heights.offset_of(at), s.heights.offset_of(at + 1));
+        assert!(top <= 100.0 && next > 100.0, "{top} to {next}");
+    }
+}

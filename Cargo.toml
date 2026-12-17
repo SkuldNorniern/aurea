@@ -352,6 +352,10 @@ name = "widgets"
 required-features = ["ui-color", "widgets"]
 
 [[example]]
+name = "variable_list"
+required-features = ["ui", "widgets"]
+
+[[example]]
 name = "window"
 required-features = ["widgets", "menu"]
 
