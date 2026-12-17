@@ -28,6 +28,7 @@ use super::widget::beside::Beside;
 use super::widget::popup::Popup;
 use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
+use crate::clock;
 use crate::fonts;
 use crate::input::ime;
 use crate::input::keymap::Scope;
@@ -232,35 +233,6 @@ enum Pointer {
     Cancel,
     /// A long press at the point: the press is gone and a context menu is asked for.
     LongPress(Point),
-}
-
-/// When an input arrived. Tests move it by hand.
-fn stamp() -> Instant {
-    #[cfg(test)]
-    return clock::now();
-    #[cfg(not(test))]
-    Instant::now()
-}
-
-/// The clock tests move by hand, per thread.
-#[cfg(test)]
-mod clock {
-    use std::{
-        cell::Cell,
-        sync::OnceLock,
-        time::{Duration, Instant},
-    };
-
-    thread_local!(static SKEW: Cell<Duration> = const { Cell::new(Duration::ZERO) });
-
-    pub(super) fn now() -> Instant {
-        static BASE: OnceLock<Instant> = OnceLock::new();
-        *BASE.get_or_init(Instant::now) + SKEW.with(Cell::get)
-    }
-
-    pub(super) fn advance(by: Duration) {
-        SKEW.with(|skew| skew.set(skew.get() + by));
-    }
 }
 
 /// The fonts widgets draw with, made once per theme rather than per call: a [`Font`] owns its
@@ -587,7 +559,7 @@ impl<Id: WidgetId> UiState<Id> {
             edits: HashMap::new(),
             editing: HashMap::new(),
             edit_seen: HashMap::new(),
-            blink_from: Instant::now(),
+            blink_from: clock::now(),
             scroll: ScrollInput::default(),
             scroll_lock: AxisLock::default(),
             step_carry: StepCarry::default(),
@@ -838,9 +810,9 @@ impl<Id: WidgetId> UiState<Id> {
                 let event = if *pressed {
                     self.press_from = Some(at);
                     self.press_moved = false;
-                    Pointer::Press(at, *click_count, self.merged_modifiers(), stamp())
+                    Pointer::Press(at, *click_count, self.merged_modifiers(), clock::now())
                 } else {
-                    Pointer::Release(at, self.press_moved, stamp())
+                    Pointer::Release(at, self.press_moved, clock::now())
                 };
                 self.queue_pointer(event);
                 true
@@ -1204,7 +1176,7 @@ impl<Id: WidgetId> UiState<Id> {
         if !self.window_focused || !takes_text(self.focused_sense()) {
             return None;
         }
-        caret_flip_in(true, self.blink_from.elapsed()).map(|wait| Instant::now() + wait)
+        caret_flip_in(true, clock::since(self.blink_from)).map(|wait| clock::now() + wait)
     }
 
     /// The pointer shape for what the pointer is over.
@@ -1347,7 +1319,7 @@ impl<Id: WidgetId> UiState<Id> {
         if let Some(drag) = &mut self.scroll_drag {
             drag.seen = false;
         }
-        self.tweens.frame();
+        self.tweens.frame_at(clock::now());
         self.cursor = CursorIcon::Default;
         self.ime_area = None;
         self.ime_secure = false;
@@ -1594,7 +1566,7 @@ impl<Id: WidgetId> UiState<Id> {
     /// Drops edit state for fields not drawn for [`KEEP_EDITS_FOR`], and the stalest past
     /// [`KEEP_EDITS`].
     fn forget_old_edits(&mut self) {
-        let now = Instant::now();
+        let now = clock::now();
         for hit in &self.hits {
             let kept = self.edits.contains_key(&hit.key)
                 || self.editing.contains_key(&hit.key)
@@ -1689,7 +1661,7 @@ impl<Id: WidgetId> UiState<Id> {
         {
             // a flick goes on after the finger leaves
             self.scroll_fling = (drag.dragging && drag.seen)
-                .then(|| drag.throw.release(Instant::now(), self.tweens.is_instant()))
+                .then(|| drag.throw.release(clock::now(), self.tweens.is_instant()))
                 .flatten()
                 .map(|fling| ScrollFling {
                     owner: drag.owner,
@@ -2153,13 +2125,13 @@ mod tests {
             draw(&mut rig);
             rig.click(20.0, 20.0);
             let first = if frames { Some(draw(&mut rig)) } else { None };
-            clock::advance(Duration::from_millis(120));
+            rig.advance(Duration::from_millis(120));
             rig.click(20.0, 20.0);
             let second = draw(&mut rig);
             assert!(first.is_none_or(|first| first.clicked && !first.double_clicked));
             assert!(second.clicked, "frames between: {frames}");
             assert!(!second.double_clicked, "frames between: {frames}");
-            clock::advance(Duration::from_millis(20));
+            rig.advance(Duration::from_millis(20));
             rig.click(20.0, 20.0);
             assert!(draw(&mut rig).double_clicked, "within the limit");
         }

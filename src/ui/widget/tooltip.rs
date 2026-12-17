@@ -5,6 +5,7 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use crate::AureaResult;
+use crate::clock;
 use crate::render::Rect;
 use crate::ui::component::card;
 use crate::ui::frame::{Ui, line_pitch};
@@ -110,13 +111,13 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
     let since = match ui.state.tip.since {
         Some((rect, since)) if rect == anchor => since,
         _ => {
-            let now = Instant::now();
+            let now = clock::now();
             ui.state.tip.since = Some((anchor, now));
             now
         }
     };
     let tip = &ui.state.tip;
-    let shown = tip.options.shown(tip.long_pressed, since.elapsed());
+    let shown = tip.options.shown(tip.long_pressed, clock::since(since));
     if shown <= 0.0 {
         // Waiting: sleep until the delay is up, no busy frames.
         let (delay_end, _) = tip.options.ends(tip.long_pressed, since);
@@ -143,7 +144,7 @@ fn anchor_now<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> Option<Rect> {
         tip.linger = None;
         return tip.anchor;
     }
-    let now = Instant::now();
+    let now = clock::now();
     if let Some(anchor) = tip.anchor {
         tip.linger = Some((anchor, now + tip.options.linger));
         return Some(anchor);
@@ -261,7 +262,7 @@ mod tests {
         long_press(&mut rig);
         frame(&mut rig);
         rig.send(WindowEvent::MouseExited);
-        rig.state.tip.linger = Some((Rect::default(), Instant::now()));
+        rig.state.tip.linger = Some((Rect::default(), clock::now()));
         frame(&mut rig);
         assert!(rig.state.tip.since.is_none());
         assert!(!rig.state.tip.long_pressed);

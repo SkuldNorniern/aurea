@@ -4,10 +4,10 @@ use std::iter;
 use std::mem;
 #[cfg(test)]
 use std::time::Duration;
-use std::time::Instant;
 
 use super::adorn::{Adornment, OwnedBadge, OwnedIcon, OwnedLeading, paint_leading};
 use crate::AureaResult;
+use crate::clock;
 use crate::render::{Color, Point, Rect};
 use crate::ui::accessibility::Generation;
 use crate::ui::component::card;
@@ -1078,7 +1078,7 @@ fn finger_drag<Id: WidgetId>(
     if !fingers || room <= 0.0 {
         return input;
     }
-    let now = Instant::now();
+    let now = clock::now();
     let mine = ui.state.popup.drag.filter(|drag| drag.level == level);
     let pointer = ui.pointer().filter(|_| input.held);
     if let Some(at) = pointer {
@@ -1127,7 +1127,7 @@ fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, level: usize, room: f32) {
     let Some(mut thrown) = p.fling.filter(|thrown| thrown.level == level) else {
         return;
     };
-    let (travel, moving) = thrown.fling.step(Instant::now());
+    let (travel, moving) = thrown.fling.step(clock::now());
     p.scroll = (p.scroll + travel).clamp(0.0, room);
     let going = moving && p.scroll > 0.0 && p.scroll < room;
     p.fling = going.then_some(thrown);
@@ -1634,7 +1634,7 @@ mod tests {
         // the rows' offset going down the list
         rig.state.popup.fling = Some(Thrown {
             level: 0,
-            fling: Fling::new(2000.0, Instant::now() - Duration::from_millis(20)),
+            fling: Fling::new(2000.0, clock::now() - Duration::from_millis(20)),
         });
         menu_frame(&mut rig);
         let first = rig.state.popup.scroll;
@@ -1652,7 +1652,7 @@ mod tests {
         // back past the top
         rig.state.popup.fling = Some(Thrown {
             level: 0,
-            fling: Fling::new(-1000.0, Instant::now() - Duration::from_millis(20)),
+            fling: Fling::new(-1000.0, clock::now() - Duration::from_millis(20)),
         });
         menu_frame(&mut rig);
         assert_eq!(rig.state.popup.scroll, 0.0);

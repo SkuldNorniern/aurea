@@ -204,6 +204,8 @@ pub(crate) struct Bridge<Id: WidgetId> {
     menus: HashMap<MenuTarget<Id>, Entry>,
     menu_order: Vec<MenuTarget<Id>>,
     menu_requests: Vec<(MenuTarget<Id>, Action)>,
+    /// Requests an app or a test harness made, taken with the platform's at the next frame.
+    injected: Vec<(NodeId, Action, Option<ActionData>)>,
     menu_focus: Option<NodeId>,
     /// The node that held focus in the last frame.
     focus: NodeId,
@@ -234,6 +236,7 @@ impl<Id: WidgetId> Bridge<Id> {
             menus: HashMap::new(),
             menu_order: Vec::new(),
             menu_requests: Vec::new(),
+            injected: Vec::new(),
             menu_focus: None,
             focus: ROOT,
             build: false,
@@ -269,32 +272,32 @@ impl<Id: WidgetId> Bridge<Id> {
                 )
             })
             .unwrap_or_default();
-        let mut actions = Vec::new();
+        let mut asked = mem::take(&mut self.injected);
         for request in requests {
-            let Some(action) = native::action(request.action) else {
-                continue;
-            };
-            if request.target_tree != TreeId::ROOT {
-                continue;
+            if let Some(action) = native::action(request.action)
+                && request.target_tree == TreeId::ROOT
+            {
+                asked.push((
+                    request.target_node,
+                    action,
+                    request.data.and_then(native::action_data),
+                ));
             }
+        }
+        let mut actions = Vec::new();
+        for (node, action, data) in asked {
             let found = self
                 .entries
                 .iter()
-                .find(|(_, entry)| entry.id == request.target_node && !entry.node.is_disabled());
+                .find(|(_, entry)| entry.id == node && !entry.node.is_disabled());
             if let Some((key, entry)) = found
                 && entry.node.supports_action(action)
             {
-                actions.push((
-                    *key,
-                    AccessibleAction {
-                        action,
-                        data: request.data.and_then(native::action_data),
-                    },
-                ));
+                actions.push((*key, AccessibleAction { action, data }));
             } else if let Some((target, entry)) = self
                 .menus
                 .iter()
-                .find(|(_, entry)| entry.id == request.target_node)
+                .find(|(_, entry)| entry.id == node)
                 && !entry.node.is_disabled()
                 && entry.node.supports_action(action)
             {
@@ -635,6 +638,22 @@ impl<Id: WidgetId> UiState<Id> {
             .as_ref()
             .map(|bridge| bridge.snapshot())
             .unwrap_or_default()
+    }
+
+    /// Asks for `action` on the node with `node` from the last snapshot, as a screen reader
+    /// would; it lands at the start of the next frame. False when no tree is kept.
+    #[cfg(any(test, feature = "test-harness"))]
+    pub(crate) fn accessibility_request(
+        &mut self,
+        node: u64,
+        action: Action,
+        data: Option<ActionData>,
+    ) -> bool {
+        let Some(bridge) = &mut self.accessibility else {
+            return false;
+        };
+        bridge.injected.push((NodeId(node), action, data));
+        true
     }
 
     pub(crate) fn accessibility_begin(&mut self) {

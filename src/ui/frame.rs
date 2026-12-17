@@ -19,6 +19,7 @@ use super::tokens::Tokens;
 use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
 use crate::AureaResult;
+use crate::clock;
 use crate::render::{Color, DrawingContext, Font, Paint, PaintStyle, Point, Rect, TextMetrics};
 use crate::screen::{Screen, screen};
 use crate::window::{CursorIcon, KeyCode, Modifiers, PointerKind};
@@ -833,7 +834,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// Seconds since the state was made, for looping effects.
     pub fn time(&self) -> f32 {
-        self.state.tweens.time()
+        self.state.tweens.time_at(clock::now())
     }
 
     /// Asks for another frame after this one, for something the app animates itself. Reduced
@@ -859,7 +860,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
             self.keep_animating();
         }
         if ask.busy {
-            self.wake_at(Instant::now() + BUSY_WAKE);
+            self.wake_at(clock::now() + BUSY_WAKE);
         }
     }
 
@@ -872,19 +873,19 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// Whether a blinking caret shows now, so custom editors blink with the built-in fields.
     pub fn caret_on(&self) -> bool {
-        caret_on(self.theme.caret_blink, self.state.blink_from.elapsed())
+        caret_on(self.theme.caret_blink, clock::since(self.state.blink_from))
     }
 
     /// When [`Self::caret_on`] flips next, `None` once the caret stays on: a custom editor passes
     /// it to [`Self::wake_at`] and sleeps until then.
     pub fn caret_flips_at(&self) -> Option<Instant> {
-        caret_flip_in(self.theme.caret_blink, self.state.blink_from.elapsed())
-            .map(|wait| Instant::now() + wait)
+        caret_flip_in(self.theme.caret_blink, clock::since(self.state.blink_from))
+            .map(|wait| clock::now() + wait)
     }
 
     /// Shows the caret solid again, for after the app moves its caret.
     pub fn restart_blink(&mut self) {
-        self.state.blink_from = Instant::now();
+        self.state.blink_from = clock::now();
     }
 
     /// Shows `text` under `response`'s rect while the pointer rests on it or the keyboard focus

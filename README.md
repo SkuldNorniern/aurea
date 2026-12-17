@@ -136,13 +136,14 @@ Animated frames from 2026-12-03, the rest from 2026-12-14 at `be33d8de`. Launch 
 
 ## Features
 
-Input, clipboard, files, menus, tray, dialogs and canvas widgets are on by default, each with its own feature to turn off. The four below are opt-in. The CPU renderer always works.
+Input, clipboard, files, menus, tray, dialogs and canvas widgets are on by default, each with its own feature to turn off. The five below are opt-in. The CPU renderer always works.
 
 | Feature | What it adds |
 | --- | --- |
 | `zengpu` | GPU rendering through ZenGPU, on Metal (macOS) or Vulkan. Vulkan needs descriptor indexing, which the Raspberry Pi 5 driver lacks. |
 | `wgpu` | `render::WgpuRenderer` and surface helpers for a wgpu app. |
 | `accessibility` | Screen readers for canvas widgets, through AccessKit. |
+| `test-harness` | `ui::harness`: headless frames, input, a held clock and clipboard for testing an app's canvas widgets. |
 | `mobile` | iOS and Android hosts. See [`mobile/`](mobile/). |
 
 ```toml

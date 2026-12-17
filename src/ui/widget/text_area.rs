@@ -3,12 +3,12 @@
 use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Instant;
 
 use super::Widget;
 use super::look::Look;
 use super::text_field::FieldStyle;
 use crate::AureaResult;
+use crate::clock;
 use crate::render::{Color, Font, LayoutLine, LayoutOptions, Point, Rect, TextLayout, layout_text};
 use crate::ui::accessibility::edit_value;
 use crate::ui::accessibility::{Action, Role};
@@ -432,7 +432,7 @@ impl Editing<'_> {
         }
         let moved = point(ui, key, rect, input, edit, view, self.text);
         if moved || outcome.moved {
-            ui.state.blink_from = Instant::now();
+            ui.state.blink_from = clock::now();
         }
         if outcome.cancelled && input.focused {
             ui.clear_focus();
@@ -806,7 +806,7 @@ fn draw<Id: WidgetId>(
             caret.height,
         );
         ui.state.ime_area = Some(bar);
-        let on = caret_on(ui.theme.caret_blink, ui.state.blink_from.elapsed());
+        let on = caret_on(ui.theme.caret_blink, clock::since(ui.state.blink_from));
         if on && (!edit.has_selection() || !composition.is_empty()) {
             ui.fill(bar, ui.theme.palette.accent)?;
         }

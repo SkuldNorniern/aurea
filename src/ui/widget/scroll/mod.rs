@@ -3,13 +3,14 @@
 
 use crate::keyboard::keyboard_height;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::Widget;
 #[cfg(target_os = "android")]
 use crate::android::pointer_is_pencil;
 #[cfg(target_os = "ios")]
 use crate::ios::pointer_is_pencil;
+use crate::clock;
 use crate::render::{Color, Rect};
 use crate::ui::accessibility::{Role, set_numeric};
 use crate::ui::component::FocusRing;
@@ -339,7 +340,7 @@ fn touch_drag<Id: WidgetId>(
             last: at,
             dragging: false,
             seen: true,
-            throw: Throw::new(Instant::now()),
+            throw: Throw::new(clock::now()),
         });
     }
     let Some(mut drag) = ui.state.scroll_drag.filter(|d| d.owner == key) else {
@@ -354,7 +355,7 @@ fn touch_drag<Id: WidgetId>(
         if drag.dragging && at != drag.last {
             let moved = drag.last.y - at.y;
             *offset = (*offset + moved).clamp(0.0, room);
-            drag.throw.moved(moved, Instant::now());
+            drag.throw.moved(moved, clock::now());
             drag.last = at;
             ui.mark_changed();
         }
@@ -374,7 +375,7 @@ fn fling<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, room: f32, offset: &mu
         return false;
     };
     thrown.seen = true;
-    let (travel, going) = thrown.fling.step(Instant::now());
+    let (travel, going) = thrown.fling.step(clock::now());
     let next = (*offset + travel).clamp(0.0, room);
     let blocked = next != *offset + travel;
     *offset = next;
@@ -1114,59 +1115,56 @@ mod tests {
 
     #[test]
     fn a_flick_carries_on_after_the_finger_lifts_and_a_press_catches_it() {
-        use std::thread::sleep;
         let mut touch = Touch::new();
         touch.rig.state.set_reduced_motion(false);
         touch.button(150.0, 60.0, true);
         // 20 px each 10 ms: a flick of about 2000 px a second
         for y in [40.0, 20.0] {
-            sleep(Duration::from_millis(10));
+            touch.rig.advance(Duration::from_millis(10));
             touch.drag(150.0, y);
         }
         touch.button(150.0, 20.0, false);
         let lifted = touch.offset;
-        sleep(Duration::from_millis(20));
+        touch.rig.advance(Duration::from_millis(20));
         touch.frame();
         assert!(touch.offset > lifted, "{} after {lifted}", touch.offset);
         assert!(touch.rig.state.scroll_fling.is_some(), "still moving");
         touch.button(150.0, 50.0, true);
         let caught = touch.offset;
-        sleep(Duration::from_millis(20));
+        touch.rig.advance(Duration::from_millis(20));
         touch.frame();
         assert_eq!(touch.offset, caught);
     }
 
     #[test]
     fn a_flick_stops_when_its_area_is_not_drawn() {
-        use std::thread::sleep;
         let mut touch = Touch::new();
         touch.rig.state.set_reduced_motion(false);
         touch.button(150.0, 60.0, true);
         for y in [40.0, 20.0] {
-            sleep(Duration::from_millis(10));
+            touch.rig.advance(Duration::from_millis(10));
             touch.drag(150.0, y);
         }
         touch.button(150.0, 20.0, false);
         assert!(touch.rig.state.scroll_fling.is_some(), "thrown");
         touch.rig.frame(|_| {});
         let hidden = touch.offset;
-        sleep(Duration::from_millis(50));
+        touch.rig.advance(Duration::from_millis(50));
         touch.frame();
         assert_eq!(touch.offset, hidden);
     }
 
     #[test]
     fn a_finger_that_rests_before_lifting_throws_nothing() {
-        use std::thread::sleep;
         let mut touch = Touch::new();
         touch.rig.state.set_reduced_motion(false);
         touch.button(150.0, 60.0, true);
         touch.drag(150.0, 40.0);
         touch.drag(150.0, 20.0);
-        sleep(Duration::from_millis(100));
+        touch.rig.advance(Duration::from_millis(100));
         touch.button(150.0, 20.0, false);
         let lifted = touch.offset;
-        sleep(Duration::from_millis(20));
+        touch.rig.advance(Duration::from_millis(20));
         touch.frame();
         assert_eq!(touch.offset, lifted);
     }
@@ -1787,6 +1785,8 @@ mod tests {
         /// shown.
         fn draw(&mut self, jump: bool, edit: impl FnOnce(&mut Ui<'_, u8>, &mut f32)) -> f32 {
             let mut shown = 0.0;
+            // a frame's worth of time, so an ease has moved
+            self.rig.advance(Duration::from_millis(16));
             self.rig.frame(|ui| {
                 edit(ui, &mut self.offset);
                 let mut area = ScrollArea::new(&mut self.offset, CONTENT);

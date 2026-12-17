@@ -52,6 +52,7 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use crate::AureaResult;
+use crate::clock;
 use crate::window::{KeyCode, Modifiers, Window, WindowEvent};
 
 /// A key and the modifiers held with it.
@@ -513,7 +514,7 @@ impl<A> Keymap<A> {
         scopes: &[Scope],
         typing: bool,
     ) -> Dispatch<'_, A> {
-        self.dispatch_at(event, scopes, typing, Instant::now())
+        self.dispatch_at(event, scopes, typing, clock::now())
     }
 
     /// Like [`Self::dispatch`] at a given time. A scoped binding wins over a global one, the

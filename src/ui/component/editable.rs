@@ -1,9 +1,9 @@
 //! One line of editable text: the inside of a text field, without its box.
 
 use std::mem;
-use std::time::Instant;
 
 use crate::AureaResult;
+use crate::clock;
 use crate::input::keymap::Chord;
 use crate::render::{Font, Paint, PaintStyle, Point, Rect, shape_text};
 use crate::ui::accessibility::edit_value;
@@ -13,9 +13,8 @@ use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};
 use crate::ui::theme::Palette;
 use crate::ui::widget::beside::Nav;
 use crate::ui::widget::popup::MenuItem;
-use crate::window::clipboard;
+use crate::ui::clipboard;
 use crate::window::{KeyCode, Modifiers};
-use crate::window::{clipboard_text, set_clipboard_text};
 
 const MASK: char = '\u{2022}';
 
@@ -247,7 +246,7 @@ impl<'v> EditableText<'v> {
                 ui.clear_focus();
             }
             if (input.focused && self.point(ui, key, rect, input.held)) || typed.moved {
-                ui.state.blink_from = Instant::now();
+                ui.state.blink_from = clock::now();
             }
             if typed.changed {
                 ui.mark_changed();
@@ -280,7 +279,7 @@ impl<'v> EditableText<'v> {
                 state.edit.set_caret(self.text, self.text.len(), false);
             }
             state.edit_for = Some(key);
-            state.blink_from = Instant::now();
+            state.blink_from = clock::now();
         }
         if state.caret_end == Some(key) {
             state.caret_end = None;
@@ -522,7 +521,7 @@ fn caret_at<Id: WidgetId>(ui: &mut Ui<'_, Id>, rect: Rect, font: &Font, x: f32) 
     let h = font.size * 1.3;
     let bar = Rect::new(x.round() - 0.5, rect.y + (rect.height - h) / 2.0, 1.5, h);
     ui.state.ime_area = Some(bar);
-    let on = caret_on(ui.theme.caret_blink, ui.state.blink_from.elapsed());
+    let on = caret_on(ui.theme.caret_blink, clock::since(ui.state.blink_from));
     if !on || (ui.state.edit.has_selection() && ui.state.edit.preedit().is_empty()) {
         return Ok(());
     }
@@ -591,19 +590,11 @@ impl Clipboard for SystemClipboard {
     }
 
     fn get(&mut self) -> Option<String> {
-        match clipboard_text() {
-            Ok(text) => text,
-            Err(e) => {
-                log::warn!("clipboard: {e}");
-                None
-            }
-        }
+        clipboard::text()
     }
 
     fn set(&mut self, text: &str) {
-        if let Err(e) = set_clipboard_text(text) {
-            log::warn!("clipboard: {e}");
-        }
+        clipboard::set_text(text);
     }
 }
 

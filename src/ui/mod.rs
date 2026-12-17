@@ -1,10 +1,13 @@
 //! Widgets drawn on a canvas, styled by a [`Theme`] and the same on every platform.
 
 pub mod accessibility;
+mod clipboard;
 pub mod component;
 mod drag;
 mod fling;
 mod frame;
+#[cfg(any(test, feature = "test-harness"))]
+pub mod harness;
 pub mod paint;
 mod scroll_input;
 mod state;
@@ -541,86 +544,21 @@ mod allocations {
     }
 }
 
-/// A canvas, UI state and theme that UI tests draw frames into and feed input to.
+/// The harness UI tests draw frames into and feed input to, plus the alloc-counting frame.
 #[cfg(test)]
 pub(crate) mod rig {
-    use super::widget::scroll::wheel_line_pixels;
-    use super::{Theme, Ui, UiState, WidgetId};
-    use crate::render::{CpuRasterizer, Renderer};
-    use crate::window::{
-        KeyCode, Modifiers, MouseButton, MouseButtons, PointerKind, ScrollEvent, ScrollPhase,
-        ScrollSource, WindowEvent,
+    use super::{Ui, WidgetId};
+    use crate::render::Renderer;
+
+    pub(crate) use super::harness::{
+        Harness as Rig, key_down, left_button, left_button_clicks, mouse_move,
     };
 
-    /// A pointer move to `(x, y)` with `buttons` held.
-    pub(crate) fn mouse_move(x: impl Into<f64>, y: impl Into<f64>, buttons: u32) -> WindowEvent {
-        WindowEvent::MouseMove {
-            x: x.into(),
-            y: y.into(),
-            buttons: MouseButtons::from_bits(buttons),
-            modifiers: Modifiers::default(),
-            pointer: PointerKind::Mouse,
-            time: Default::default(),
-        }
-    }
-
-    /// The left button going down or up at `(x, y)`.
-    pub(crate) fn left_button(x: impl Into<f64>, y: impl Into<f64>, pressed: bool) -> WindowEvent {
-        left_button_clicks(x, y, pressed, 1)
-    }
-
-    /// Like [`left_button`], as click `clicks` in a row.
-    pub(crate) fn left_button_clicks(
-        x: impl Into<f64>,
-        y: impl Into<f64>,
-        pressed: bool,
-        clicks: u8,
-    ) -> WindowEvent {
-        WindowEvent::MouseButton {
-            button: MouseButton::Left,
-            pressed,
-            modifiers: Modifiers::default(),
-            x: x.into(),
-            y: y.into(),
-            click_count: clicks,
-            pointer: PointerKind::Mouse,
-            time: Default::default(),
-        }
-    }
-
-    /// A key going down with `modifiers`.
-    pub(crate) fn key_down(key: KeyCode, modifiers: Modifiers) -> WindowEvent {
-        WindowEvent::KeyInput {
-            key,
-            pressed: true,
-            modifiers,
-        }
-    }
-
-    pub(crate) struct Rig<Id: WidgetId = u8> {
-        pub(crate) raster: CpuRasterizer,
-        pub(crate) state: UiState<Id>,
-        pub(crate) theme: Theme,
-    }
-
     impl<Id: WidgetId> Rig<Id> {
-        /// A `width` by `height` canvas with the dark theme.
-        pub(crate) fn new(width: u32, height: u32) -> Self {
-            Self {
-                raster: CpuRasterizer::new(width, height),
-                state: UiState::new(),
-                theme: Theme::dark(),
-            }
-        }
-
-        /// Values land at once instead of easing.
-        pub(crate) fn still(mut self) -> Self {
-            self.state.set_reduced_motion(true);
-            self
-        }
-
         /// Like [`Self::frame`], also counting the allocations `draw` makes on this thread.
         pub(crate) fn counted<R>(&mut self, draw: impl FnOnce(&mut Ui<'_, Id>) -> R) -> (R, u64) {
+            // the accessibility tree allocates, and is not what is counted
+            self.state.set_accessibility_snapshots(false);
             let mut ctx = self.raster.begin_frame().expect("frame");
             let mut ui = self.state.frame(&mut *ctx, &self.theme);
             let before = super::counting::allocations();
@@ -630,101 +568,6 @@ pub(crate) mod rig {
             drop(ctx);
             self.raster.end_frame().expect("end");
             (out, made)
-        }
-
-        /// Draws one frame with `draw`.
-        pub(crate) fn frame<R>(&mut self, draw: impl FnOnce(&mut Ui<'_, Id>) -> R) -> R {
-            let mut ctx = self.raster.begin_frame().expect("frame");
-            let out = draw(&mut self.state.frame(&mut *ctx, &self.theme));
-            drop(ctx);
-            self.raster.end_frame().expect("end");
-            out
-        }
-
-        /// Hands `event` to the state; whether it changed anything.
-        pub(crate) fn send(&mut self, event: WindowEvent) -> bool {
-            self.state.handle(&event)
-        }
-
-        /// Moves the pointer to `(x, y)`, no button held.
-        pub(crate) fn at(&mut self, x: impl Into<f64>, y: impl Into<f64>) {
-            self.send(mouse_move(x, y, 0));
-        }
-
-        /// Moves the pointer to `(x, y)` with the left button held.
-        pub(crate) fn drag_to(&mut self, x: impl Into<f64>, y: impl Into<f64>) {
-            self.send(mouse_move(x, y, 1));
-        }
-
-        /// The left button going down or up at `(x, y)`.
-        pub(crate) fn button(&mut self, x: impl Into<f64>, y: impl Into<f64>, pressed: bool) {
-            self.send(left_button(x, y, pressed));
-        }
-
-        /// A press and release at `(x, y)`.
-        pub(crate) fn click(&mut self, x: impl Into<f64> + Copy, y: impl Into<f64> + Copy) {
-            self.button(x, y, true);
-            self.button(x, y, false);
-        }
-
-        /// The pointer at `(x, y)` and the wheel turned by `(dx, dy)` notches.
-        pub(crate) fn wheel(
-            &mut self,
-            x: impl Into<f64> + Copy,
-            y: impl Into<f64> + Copy,
-            dx: impl Into<f64>,
-            dy: impl Into<f64>,
-        ) {
-            self.at(x, y);
-            let line = f64::from(wheel_line_pixels());
-            self.send(WindowEvent::Scroll(ScrollEvent {
-                x: x.into(),
-                y: y.into(),
-                ..ScrollEvent::wheel(dx.into(), dy.into(), line, Modifiers::default())
-            }));
-        }
-
-        /// The pointer at `(x, y)` and a trackpad moving `(dx, dy)` pixels in `phase`.
-        pub(crate) fn trackpad(
-            &mut self,
-            x: impl Into<f64> + Copy,
-            y: impl Into<f64> + Copy,
-            dx: impl Into<f64>,
-            dy: impl Into<f64>,
-            phase: ScrollPhase,
-        ) {
-            self.at(x, y);
-            self.send(WindowEvent::Scroll(ScrollEvent {
-                delta_x: dx.into(),
-                delta_y: dy.into(),
-                clicks: None,
-                source: ScrollSource::Trackpad,
-                phase,
-                inverted: true,
-                x: x.into(),
-                y: y.into(),
-                modifiers: Modifiers::default(),
-            }));
-        }
-
-        /// `key` going down, no modifiers.
-        pub(crate) fn key(&mut self, key: KeyCode) {
-            self.send(key_down(key, Modifiers::default()));
-        }
-
-        /// `text` typed.
-        pub(crate) fn type_text(&mut self, text: &str) {
-            self.send(WindowEvent::TextInput {
-                text: text.to_string(),
-            });
-        }
-
-        /// The drawn pixel at `(x, y)` as the frame stores it: B, G, R, A.
-        pub(crate) fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
-            let frame = self.raster.frame_output().expect("pixels");
-            let at = (y as usize * frame.width as usize + x as usize) * 4;
-            let bytes = frame.bytes();
-            [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
         }
     }
 }

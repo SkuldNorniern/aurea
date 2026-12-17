@@ -75,6 +75,8 @@
 //! - `wgpu`: `render::WgpuRenderer` and surface helpers, for fitting Aurea into a wgpu app. An
 //!   integration: new drawing comes to ZenGPU first.
 //! - `accessibility`: screen reader support for canvas widgets, through AccessKit.
+//! - `test-harness`: [`ui::harness`], a headless UI with a held clock and clipboard for testing
+//!   an app's canvas widgets; off by default, and it brings `accessibility`.
 //! - `mobile`: iOS and Android hosts. They draw with `ui`, so it brings `ui`, `dialog`, `files`,
 //!   `menu` and `clipboard` with it.
 //!
@@ -111,6 +113,7 @@ pub use aurea_animation as animation;
 
 pub mod app;
 mod appearance;
+mod clock;
 mod device;
 pub mod dialog;
 mod dispatch;

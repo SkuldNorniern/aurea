@@ -420,8 +420,7 @@ mod tests {
 
     #[test]
     fn a_held_button_keeps_repeating_with_and_without_reduced_motion() {
-        use std::thread::sleep;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
         for still in [false, true] {
             let rig = Rig::new(150, 30);
             let mut spin = Spin {
@@ -433,9 +432,11 @@ mod tests {
             spin.frame();
             assert_eq!(spin.value, 0.5, "the press steps once");
             // past the first wait, a hold must step again
-            let until = Instant::now() + Duration::from_secs(2);
-            while spin.value <= 0.5 && Instant::now() < until {
-                sleep(Duration::from_millis(10));
+            for _ in 0..200 {
+                if spin.value > 0.5 {
+                    break;
+                }
+                spin.rig.advance(Duration::from_millis(10));
                 spin.frame();
             }
             assert!(

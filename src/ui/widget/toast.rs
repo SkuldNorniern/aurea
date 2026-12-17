@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use crate::AureaResult;
+use crate::clock;
 use crate::render::{Color, Rect};
 use crate::ui::accessibility::{Live, Role};
 use crate::ui::component::card;
@@ -241,7 +242,7 @@ impl Toasts {
     /// # }
     /// ```
     pub fn look<Id: WidgetId>(&mut self, ui: &mut Ui<'_, Id>, id: Id) -> Look<ToastsParts<'_>> {
-        let now = Instant::now();
+        let now = clock::now();
         #[allow(clippy::cast_precision_loss)]
         let canvas = Rect::new(0.0, 0.0, ui.ctx.width() as f32, ui.ctx.height() as f32);
         let margin = self.margin;
@@ -590,7 +591,7 @@ mod tests {
         toasts.add(Toast::new("Saved").stay(Duration::from_secs(60)));
         show(&mut rig, &mut toasts);
         let due = rig.state.next_frame_at().expect("a wake");
-        assert!(due > Instant::now() + Duration::from_secs(50));
+        assert!(due > clock::now() + Duration::from_secs(50));
     }
 
     #[test]

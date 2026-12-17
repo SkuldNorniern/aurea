@@ -24,7 +24,7 @@ exclude = [
 ]
 
 [package.metadata.docs.rs]
-features = ["accessibility", "wgpu", "zengpu"]
+features = ["accessibility", "wgpu", "zengpu", "test-harness"]
 targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
 
 # The mobile demo app built from `examples/android_demo.rs` and the iOS sample.
@@ -179,6 +179,9 @@ effects = ["aurea-render/effects"]
 # Installed fonts by name and for fallback (DirectWrite, the font folders, Core Text). Off: only
 # fonts the app registers, then the built-in face.
 system-fonts = ["aurea-render/system-fonts"]
+# `ui::harness`: a headless UI with a held clock and clipboard, for testing an app's canvas
+# widgets. Reads the accessibility tree, so it brings `accessibility`.
+test-harness = ["ui-core", "accessibility"]
 accessibility = ["aurea-ffi/accessibility", "dep:accesskit", "dep:accesskit_windows", "dep:accesskit_macos", "dep:accesskit_unix", "dep:accesskit_android", "dep:windows"]
 # wgpu, for apps that already run it: surface helpers on windows and canvases, and
 # aurea-render's WgpuRenderer. An integration, not a second backend; ZenGPU gets new drawing first.
