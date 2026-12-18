@@ -20,7 +20,10 @@ use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
 use crate::AureaResult;
 use crate::clock;
-use crate::render::{Color, DrawingContext, Font, Paint, PaintStyle, Point, Rect, TextMetrics};
+use crate::render::{
+    Color, DrawingContext, Font, LayoutOptions, Paint, PaintStyle, Point, Rect, TextMetrics,
+    layout_text,
+};
 use crate::screen::{Screen, screen};
 use crate::window::{CursorIcon, KeyCode, Modifiers, PointerKind};
 
@@ -964,10 +967,20 @@ impl<Id: WidgetId> Ui<'_, Id> {
             }
         }
         let ctx = &mut *self.ctx;
+        let spacing = self.state.tracking;
         self.state.measure(text, font, || {
-            ctx.measure_text(text, font)
-                .unwrap_or_else(|_| estimate(text, font))
+            let plain = ctx
+                .measure_text(text, font)
+                .unwrap_or_else(|_| estimate(text, font));
+            spaced(plain, text, font, spacing)
         })
+    }
+
+    /// Sets the letter spacing that [`Self::measure`] and the line drawing use, from now on; zero
+    /// is none. Returns the one it had, to set back.
+    pub(crate) fn track(&mut self, spacing: f32) -> f32 {
+        let spacing = if spacing.is_finite() { spacing } else { 0.0 };
+        mem::replace(&mut self.state.tracking, spacing)
     }
 
     /// The width `text` takes in `font`: the widest line's, with line breaks honoured.
@@ -1021,8 +1034,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
             Align::End => rect.right() - m.width,
         };
         let baseline = baseline_in(rect, &m, font);
-        self.ctx
-            .draw_text_with_font(text, Point::new(x, baseline), font, &fill(color))
+        let at = Point::new(x, baseline);
+        let spacing = self.state.tracking;
+        if spacing != 0.0 {
+            return self
+                .ctx
+                .draw_text_tracked(text, at, font, &fill(color), None, spacing);
+        }
+        self.ctx.draw_text_with_font(text, at, font, &fill(color))
     }
 
     /// Like [`Self::text`], but within `rect`: the lines that fit its height, the first always,
@@ -1389,6 +1408,22 @@ pub(crate) fn baseline_in(rect: Rect, m: &TextMetrics, font: &Font) -> f32 {
         (font.size * 0.8, font.size * 0.2)
     };
     rect.y + (rect.height - (ascent + descent)) / 2.0 + ascent
+}
+
+/// `plain` with the width `text` takes laid out with `spacing` after each glyph, as drawn.
+fn spaced(plain: TextMetrics, text: &str, font: &Font, spacing: f32) -> TextMetrics {
+    if spacing == 0.0 {
+        return plain;
+    }
+    let options = LayoutOptions::default().letter_spacing(spacing);
+    match layout_text(text, font, options) {
+        Ok(layout) => TextMetrics {
+            width: layout.width,
+            advance: layout.width,
+            ..plain
+        },
+        Err(_) => plain,
+    }
 }
 
 fn estimate(text: &str, font: &Font) -> TextMetrics {

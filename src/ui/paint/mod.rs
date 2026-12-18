@@ -235,6 +235,8 @@ pub struct Label<'t> {
     pub align: Align,
     /// What happens to text wider than the rect.
     pub overflow: Overflow,
+    /// Extra space after each glyph but a line's last, in pixels; may be negative. Zero by default.
+    pub letter_spacing: f32,
 }
 
 impl<'t> Label<'t> {
@@ -247,7 +249,14 @@ impl<'t> Label<'t> {
             font: None,
             align: Align::Start,
             overflow: Overflow::Ellipsis,
+            letter_spacing: 0.0,
         }
+    }
+
+    /// Sets the space after each glyph, as the text is measured and drawn.
+    pub const fn letter_spacing(mut self, letter_spacing: f32) -> Self {
+        self.letter_spacing = letter_spacing;
+        self
     }
 
     /// Sets the text size.
@@ -293,7 +302,10 @@ impl<'t> Label<'t> {
     pub fn width<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>) -> f32 {
         let fonts = ui.fonts();
         let font = self.font.unwrap_or_else(|| fonts.of(self.size));
-        ui.lines_width(self.text, font)
+        let was = ui.track(self.letter_spacing);
+        let width = ui.lines_width(self.text, font);
+        ui.track(was);
+        width
     }
 
     /// How many lines the text takes when set in `width`: wrapped for [`Overflow::Wrap`], else
@@ -302,7 +314,12 @@ impl<'t> Label<'t> {
         let fonts = ui.fonts();
         let font = self.font.unwrap_or_else(|| fonts.of(self.size));
         match self.overflow {
-            Overflow::Wrap(_) => ui.wrapped_lines(self.text, font, width),
+            Overflow::Wrap(_) => {
+                let was = ui.track(self.letter_spacing);
+                let lines = ui.wrapped_lines(self.text, font, width);
+                ui.track(was);
+                lines
+            }
             _ => hard_lines(self.text).count(),
         }
     }
@@ -395,6 +412,13 @@ impl<'t> FmtLabel<'t> {
         self
     }
 
+    /// Sets the space after each glyph, as [`Label::letter_spacing`].
+    #[must_use]
+    pub const fn letter_spacing(mut self, letter_spacing: f32) -> Self {
+        self.style = self.style.letter_spacing(letter_spacing);
+        self
+    }
+
     /// Formats the text and draws it into `rect`.
     pub fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
         let mut text = mem::take(&mut ui.state.formatted);
@@ -423,7 +447,8 @@ impl Component for Label<'_> {
     fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
         let fonts = ui.fonts();
         let font = self.font.unwrap_or_else(|| fonts.of(self.size));
-        match self.overflow {
+        let was = ui.track(self.letter_spacing);
+        let drawn = match self.overflow {
             Overflow::Ellipsis => ui
                 .text_clipped(self.text, rect, font, self.color, self.align)
                 .map(drop),
@@ -431,7 +456,9 @@ impl Component for Label<'_> {
                 .text_wrapped(self.text, rect, font, self.color, line)
                 .map(drop),
             Overflow::Visible => ui.text(self.text, rect, font, self.color, self.align),
-        }
+        };
+        ui.track(was);
+        drawn
     }
 }
 
@@ -653,6 +680,18 @@ mod tests {
                 .paint(ui, at)
                 .expect("draw");
             assert_eq!(ui.state.formatted, "7", "the buffer is reused");
+        });
+    }
+
+    #[test]
+    fn letter_spacing_adds_to_a_label_between_its_glyphs_only() {
+        let c = Color::rgb(200, 200, 200);
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            let plain = Label::new("abcd", c).width(ui);
+            let spaced = Label::new("abcd", c).letter_spacing(3.0).width(ui);
+            assert!((spaced - plain - 9.0).abs() < 0.01, "{plain} {spaced}");
+            assert_eq!(Label::new("abcd", c).width(ui), plain, "and no more after");
         });
     }
 

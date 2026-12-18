@@ -383,6 +383,12 @@ pub struct UiState<Id: WidgetId> {
     pub(crate) text_cancelled: bool,
     /// A sheet is up: at frame end only what it drew keeps the Tab order and the keyboard.
     pub(crate) trap_focus: bool,
+    /// What had the keyboard before the modal now up, for when it closes.
+    modal_back: Option<Option<Key<Id>>>,
+    /// A modal trapped the keyboard this frame.
+    modal_live: bool,
+    /// Extra space after each glyph of the text being measured and drawn, set by a spaced label.
+    pub(crate) tracking: f32,
     hits: Vec<Hit<Id>>,
     last_hits: Vec<Hit<Id>>,
     /// `last_hits` by where they are, for the pointer's hit test.
@@ -578,6 +584,9 @@ impl<Id: WidgetId> UiState<Id> {
             ime_secure: false,
             ime_read_only: false,
             trap_focus: false,
+            modal_back: None,
+            modal_live: false,
+            tracking: 0.0,
             ime_finish: false,
             ime_echo: None,
             changed: false,
@@ -1624,6 +1633,10 @@ impl<Id: WidgetId> UiState<Id> {
     /// of the modal or an open popup has it.
     pub(crate) fn trap(&mut self, first: usize, fallback: Option<Key<Id>>) {
         self.order.drain(..first);
+        self.modal_live = true;
+        if self.modal_back.is_none() {
+            self.modal_back = Some(self.focus.filter(|f| !self.order.contains(f)));
+        }
         let ours = self.focus.is_some_and(|f| self.order.contains(&f));
         if let Some(key) = fallback
             && !ours
@@ -1645,10 +1658,24 @@ impl<Id: WidgetId> UiState<Id> {
         }
     }
 
+    /// A modal that trapped the keyboard is gone this frame: if it left the keyboard on a widget
+    /// no longer drawn, it goes back to what had it before, when that is drawn, else to nothing.
+    fn leave_modal(&mut self) {
+        if mem::take(&mut self.modal_live) {
+            return;
+        }
+        if let Some(back) = self.modal_back.take()
+            && !self.focus_seen
+        {
+            self.give_focus(back.filter(|key| self.order.contains(key)));
+        }
+    }
+
     pub(crate) fn end(&mut self) {
         self.trap_sheet();
         mem::swap(&mut self.shields, &mut self.last_shields);
         self.shields.clear();
+        self.leave_modal();
         if !self.focus_seen {
             self.focus = None;
         }
@@ -1840,6 +1867,7 @@ impl<Id: WidgetId> UiState<Id> {
             variation.value.to_bits().hash(&mut hasher);
         }
         font.vertical.hash(&mut hasher);
+        self.tracking.to_bits().hash(&mut hasher);
         let entry = self
             .measures
             .entry(hasher.finish())

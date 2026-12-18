@@ -441,6 +441,42 @@ mod tests {
         assert_eq!(h.focused(), Some(1));
     }
 
+    #[test]
+    fn escape_closes_a_dialog_and_the_keyboard_goes_back_to_its_opener() {
+        use crate::ui::{Dialog, DialogAnswer};
+        let mut h = Harness::<u8>::new(320, 240).still();
+        let mut open = false;
+        let mut draw = |h: &mut Harness<u8>| {
+            h.frame(|ui| {
+                if Button::new("Ask")
+                    .show(ui, 1, Rect::new(10.0, 10.0, 100.0, 30.0))
+                    .expect("draw")
+                    .clicked
+                {
+                    open = true;
+                }
+                if open
+                    && Dialog::new("Sure?")
+                        .buttons(&["No", "Yes"])
+                        .show(ui, |i| 10 + u8::try_from(i).unwrap_or(0))
+                        .expect("dialog")
+                        != DialogAnswer::Open
+                {
+                    open = false;
+                }
+            });
+        };
+        draw(&mut h);
+        h.click(60, 25);
+        draw(&mut h);
+        draw(&mut h);
+        assert_ne!(h.focused(), Some(1), "the dialog has the keyboard");
+        h.escape();
+        draw(&mut h);
+        draw(&mut h);
+        assert_eq!(h.focused(), Some(1));
+    }
+
     #[cfg(feature = "accessibility")]
     #[test]
     fn a_check_box_reads_on_after_the_click_action() {
