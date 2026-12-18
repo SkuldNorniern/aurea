@@ -11,7 +11,7 @@ use aurea_render::ZenGpuContext;
 
 #[cfg(feature = "zengpu")]
 use super::backend::{GpuBuild, GpuWarmup};
-use aurea_render::{BlendSpace, Color, GpuCacheLimits, PresentMode, Rect, Renderer};
+use aurea_render::{BlendSpace, Color, DisplayItem, GpuCacheLimits, PresentMode, Rect, Renderer};
 use aurea_runtime::DamageRegion;
 
 use super::DrawCallback;
@@ -21,6 +21,9 @@ use super::fallback::GpuFallback;
 /// A canvas's renderer, shared with its scheduler entry; empty until a GPU canvas is attached.
 pub(crate) type RendererSlot = Rc<RefCell<MaybeRenderer>>;
 pub(crate) type MaybeRenderer = Option<Box<dyn Renderer>>;
+
+/// Says which recorded items a frame keeps.
+pub(crate) type ItemFilter = Box<dyn FnMut(&DisplayItem) -> bool>;
 
 #[cfg(feature = "zengpu")]
 pub(crate) type GpuLostHandler = Box<dyn FnMut(&Arc<ZenGpuContext>) -> Option<Arc<ZenGpuContext>>>;
@@ -41,6 +44,8 @@ pub(crate) struct CanvasState {
     pub prev_frame_damage: Option<Rect>,
     pub gpu_cache_limits: Option<GpuCacheLimits>,
     pub gpu_timing_enabled: bool,
+    /// Set by [`Canvas::set_item_filter`](super::Canvas::set_item_filter).
+    pub item_filter: Option<ItemFilter>,
     /// CPU settings, kept for a CPU renderer made later: a GPU canvas's warm-up or fallback.
     pub cpu_threads: Option<usize>,
     pub blend_space: BlendSpace,
@@ -93,6 +98,7 @@ impl CanvasState {
             prev_frame_damage: None,
             gpu_cache_limits: None,
             gpu_timing_enabled: false,
+            item_filter: None,
             cpu_threads: None,
             blend_space: BlendSpace::default(),
             present_mode: PresentMode::default(),

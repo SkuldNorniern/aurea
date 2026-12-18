@@ -148,6 +148,12 @@ impl Driver<'_> {
             *slot = None;
             return Err(AureaError::ElementOperationFailed);
         }
+        // taken out while it runs, so it may call back into the canvas
+        let filter = self.state.borrow_mut().item_filter.take();
+        if let Some(mut keep) = filter {
+            renderer.retain_items(&mut keep);
+            self.state.borrow_mut().item_filter.get_or_insert(keep);
+        }
         let outcome = renderer.end_frame()?;
         Ok((outcome, renderer.last_frame_damage()))
     }

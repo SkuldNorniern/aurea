@@ -6,9 +6,9 @@ use crate::platform::handles::{NativeWindowHandle, native_handle_from_canvas_ptr
 use crate::registry::handle_key;
 use crate::{AureaError, AureaResult};
 use aurea_render::{
-    BlendSpace, ClickCallback, Color, CpuRasterizer, DrawingContext, GpuCacheLimits, GpuCacheStats,
-    GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId, Point,
-    PresentMode, Renderer, RendererBackend, Surface, SurfaceInfo,
+    BlendSpace, ClickCallback, Color, CpuRasterizer, DisplayItem, DrawingContext, GpuCacheLimits,
+    GpuCacheStats, GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId,
+    Point, PresentMode, Renderer, RendererBackend, Surface, SurfaceInfo,
 };
 use aurea_runtime::FrameScheduler;
 use aurea_runtime::{FrameInfo, TickerId};
@@ -222,6 +222,23 @@ impl Canvas {
         if let Some(renderer) = slot.as_mut() {
             renderer.set_gpu_timing_enabled(enabled);
         }
+        Ok(())
+    }
+
+    /// Sets a filter every frame passes after its draw callback and before it is drawn: items it
+    /// says no to are dropped. For splitting a frame's cost by part, such as the tiles from the
+    /// chrome. The filter must not draw on this canvas. [`Self::clear_item_filter`] removes it.
+    pub fn set_item_filter(
+        &self,
+        keep: impl FnMut(&DisplayItem) -> bool + 'static,
+    ) -> AureaResult<()> {
+        self.settings()?.0.item_filter = Some(Box::new(keep));
+        Ok(())
+    }
+
+    /// Removes the filter [`Self::set_item_filter`] set.
+    pub fn clear_item_filter(&self) -> AureaResult<()> {
+        self.settings()?.0.item_filter = None;
         Ok(())
     }
 

@@ -21,6 +21,7 @@ static GLOBAL: support::Counting = support::Counting;
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1200;
 const FRAMES: u32 = 60;
+const COLUMNS: usize = 2000;
 
 type Draw<'a> = &'a dyn Fn(&mut dyn DrawingContext) -> AureaResult<()>;
 
@@ -162,6 +163,29 @@ fn main() -> AureaResult<()> {
         grid(60.0).try_for_each(|(x, y)| {
             c.draw_path(&round_rect_path(Rect::new(x, y, 56.0, 56.0), 12.0), &line)
         })
+    })?;
+    // a waveform: min and max per column
+    let wave: Vec<(f32, f32)> = (0..COLUMNS)
+        .map(|i| {
+            let mid = HEIGHT as f32 / 2.0;
+            let size = 40.0 + 300.0 * ((i as f32 * 0.07).sin() * (i as f32 * 0.013).cos()).abs();
+            (mid - size, mid + size)
+        })
+        .collect();
+    let step = WIDTH as f32 / COLUMNS as f32;
+    let column_line = line.clone().stroke_width(step);
+    run("columns 2000", &|c| {
+        c.draw_columns(0.0, step, &wave, Color::rgb(200, 200, 210))
+    })?;
+    run("column paths 2000", &|c| {
+        let mut path = Path::new();
+        for (i, (top, bottom)) in wave.iter().enumerate() {
+            let x = (i as f32 + 0.5) * step;
+            path.commands.push(PathCommand::MoveTo(Point::new(x, *top)));
+            path.commands
+                .push(PathCommand::LineTo(Point::new(x, *bottom)));
+        }
+        c.draw_path(&path, &column_line)
     })?;
     run("text", &|c| {
         (0..55).try_for_each(|row| {
