@@ -5,6 +5,7 @@ use super::backdrop::BackdropTargets;
 use super::record::FrameBuffers;
 use super::{as_bytes, gpu_err, reset_vec};
 use std::mem::size_of_val;
+use std::sync::atomic::Ordering;
 
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::{Acquire, ColorAttachment, LoadOp, RenderPassDesc, Scalar, Viewport, ViewportScissor};
@@ -12,6 +13,7 @@ use zengpu::{Frame, GraphicsDevice, RenderCommands, Surface, TargetHandle};
 
 use super::ZenGpuBackend;
 use super::target::Target;
+use super::tiles::TILE_BIT;
 use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, PixelFormat};
@@ -50,6 +52,11 @@ impl ZenGpuBackend {
         if blends {
             pipelines
                 .ensure_composite(device, format)
+                .map_err(gpu_err)?;
+        }
+        if plan.images.iter().any(|i| i.slot & TILE_BIT != 0) {
+            pipelines
+                .ensure_image_array(device, format)
                 .map_err(gpu_err)?;
         }
         if plan.path_clips.iter().any(Option::is_some) {
@@ -101,6 +108,9 @@ impl ZenGpuBackend {
         rects: &[RectInstance],
         shapes: &[ShapeInstance],
     ) -> AureaResult<FrameOutcome> {
+        self.draw_runs.store(0, Ordering::Relaxed);
+        // a present does not flush the frame's queued uploads
+        self.context.flush_uploads().map_err(gpu_err)?;
         let window = matches!(self.target, Target::Window(_));
         // a window keeps its frame in a texture while partial redraws are coming
         let keep_scene = window && plan.keep && plan.backdrops.is_empty() && plan.blends.is_empty();
@@ -131,16 +141,23 @@ impl ZenGpuBackend {
                 _pad: [0; 3],
             }));
         reset_vec(&mut self.image_instances, plan.images.len());
-        self.image_instances
-            .extend(plan.images.iter().map(|i| ImageInstance {
+        self.image_instances.extend(plan.images.iter().map(|i| {
+            // a tile draws from its array's slot, at its layer
+            let tile = (i.slot & TILE_BIT != 0)
+                .then(|| self.tiles.find(i.slot))
+                .flatten();
+            ImageInstance {
                 rect: i.rect,
                 uv: i.uv,
                 tint: i.tint,
                 sampling: i.sampling,
                 affine: i.affine,
-                slot: i.slot,
-                _pad: [0; 3],
-            }));
+                slot: tile.map_or(i.slot, |(slot, _)| slot),
+                layer: tile.map_or(0.0, |(_, layer)| layer as f32),
+                array: u32::from(tile.is_some()),
+                _pad: 0,
+            }
+        }));
         // A backdrop's result is drawn as an image over its bounds, after the plan's images.
         self.backdrop_base =
             u32::try_from(plan.images.len()).map_err(|_| AureaError::RenderingFailed)?;
@@ -159,7 +176,9 @@ impl ZenGpuBackend {
                 // the blur's result is on the target's format, so sampling it already decodes
                 affine: [0.0, 0.0, 1.0, 0.0],
                 slot: 0,
-                _pad: [0; 3],
+                layer: 0.0,
+                array: 0,
+                _pad: 0,
             }
         }));
         reset_vec(&mut self.text_instances, plan.texts.len());

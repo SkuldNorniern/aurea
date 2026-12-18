@@ -4,14 +4,13 @@ use super::gpu_err;
 use std::sync::Arc;
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::Submission;
 use zengpu::{
     Format, GpuDevice, GpuError, PipelineHandle, TexDim, TextureDesc, TextureHandle, TextureRegion,
     TextureUsage, TextureWrite,
 };
 
 use super::ZenGpuBackend;
-use super::context::{PendingMip, SharedWork, ZenGpuContext, locked, track_upload};
+use super::context::{ZenGpuContext, locked};
 use super::mip::{MipJob, Mips, mip_levels, upload_levels, upload_levels_batch};
 use crate::gpu::PixelFormat;
 use crate::gpu::backend::Gpu2dBackend;
@@ -65,6 +64,7 @@ impl ZenGpuImage {
             self.levels,
             self.mips,
         )
+        .and_then(|()| self.context.flush_uploads())
         .map_err(gpu_err)
     }
 }
@@ -116,9 +116,8 @@ pub(super) fn make_image_texture(
     Ok(texture)
 }
 
-/// One plain RGBA8 texture per image, all filled by one device write. On failure, the
-/// textures made so far are destroyed.
-/// One texture per image, RGBA8, or R8 for `mono` coverage masks of one byte a pixel.
+/// One texture per image, RGBA8, or R8 for `mono` coverage masks of one byte a pixel, their
+/// pixels queued for the next flush. On failure, the textures made so far are destroyed.
 pub(super) fn make_plain_textures(
     context: &ZenGpuContext,
     images: &[(u32, u32, &[u8])],
@@ -139,17 +138,8 @@ pub(super) fn make_plain_textures(
     }
     context.collect_uploads().map_err(gpu_err)?;
     let mut textures = Vec::with_capacity(images.len());
-    let work = fill_plain_textures(context, images, mono, &mut textures);
-    match work {
-        Ok(work) => {
-            // The lock covers only the bookkeeping, not the write.
-            let mut jobs = locked(&context.mip_jobs);
-            for &texture in &textures {
-                let shared = PendingMip::new(Box::new(SharedWork(Arc::clone(&work))));
-                track_upload(&mut jobs, texture, shared);
-            }
-            Ok(textures)
-        }
+    match fill_plain_textures(context, images, mono, &mut textures) {
+        Ok(()) => Ok(textures),
         Err(e) => {
             for texture in textures {
                 context.destroy_image(texture);
@@ -164,7 +154,7 @@ fn fill_plain_textures(
     images: &[(u32, u32, &[u8])],
     mono: bool,
     textures: &mut Vec<TextureHandle>,
-) -> Result<Arc<Submission>, GpuError> {
+) -> Result<(), GpuError> {
     let device = context.device();
     let (format, texel) = if mono {
         (Format::R8Unorm, 1)
@@ -194,11 +184,10 @@ fn fill_plain_textures(
             bytes_per_row: width * texel,
         })
         .collect();
-    Ok(Arc::new(device.write_textures(&writes)?))
+    context.queue_writes(textures.iter().copied(), &writes)
 }
 
-/// Writes masks into the page `texture`, each `(x, y, width, height, bytes)` in its format, in one
-/// submission.
+/// Queues masks for the page `texture`, each `(x, y, width, height, bytes)` in its format.
 pub(super) fn write_page(
     context: &ZenGpuContext,
     texture: TextureHandle,
@@ -208,7 +197,6 @@ pub(super) fn write_page(
         return Ok(());
     }
     context.collect_uploads().map_err(gpu_err)?;
-    let device = context.device();
     let region_writes: Vec<TextureWrite<'_>> = writes
         .iter()
         .map(|&(x, y, width, height, data)| TextureWrite {
@@ -218,11 +206,9 @@ pub(super) fn write_page(
             bytes_per_row: u32::try_from(data.len() / height.max(1) as usize).unwrap_or(0),
         })
         .collect();
-    let work = device.write_textures(&region_writes).map_err(gpu_err)?;
-    let mut jobs = locked(&context.mip_jobs);
-    let shared = PendingMip::new(Box::new(SharedWork(Arc::new(work))));
-    track_upload(&mut jobs, texture, shared);
-    Ok(())
+    context
+        .queue_writes([texture], &region_writes)
+        .map_err(gpu_err)
 }
 
 pub(super) fn texture_format(format: PixelFormat) -> Format {
@@ -403,7 +389,7 @@ mod tests {
     use crate::types::Sampling;
     use aurea_raster::geometry::rect::Rect;
     use std::sync::Arc;
-    use zengpu::SamplerDesc;
+    use zengpu::{GpuDevice, SamplerDesc};
     #[test]
     fn owned_shared_images_update_and_release_their_native_texture() {
         let Ok(context) = ZenGpuContext::new() else {
@@ -443,7 +429,8 @@ mod tests {
         let Ok(context) = ZenGpuContext::new() else {
             return;
         };
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), 30, 10, 1.0).unwrap();
+        let context = Arc::new(context);
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), 30, 10, 1.0).unwrap();
         let images = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
             .map(|rgba: [u8; 4]| Image::new(2, 2, rgba.repeat(4)));
         {
@@ -454,7 +441,10 @@ mod tests {
                 ctx.draw_image_rect(image, at).unwrap();
             }
         }
+        let before = context.device().upload_stats().submits;
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+        // queued uploads of the frame share one submit
+        assert_eq!(context.device().upload_stats().submits - before, 1);
         let out = gpu.frame_output().expect("pixels");
         let bytes = out.bytes();
         let bgr = |x: usize| {

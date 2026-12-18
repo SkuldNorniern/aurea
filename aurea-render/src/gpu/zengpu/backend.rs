@@ -8,6 +8,7 @@ mod present;
 mod record;
 mod renderer;
 mod target;
+mod tiles;
 
 pub use context::{GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext};
 pub use image::ZenGpuImage;
@@ -17,6 +18,7 @@ use std::collections::HashMap;
 use std::mem::{size_of, size_of_val};
 use std::slice::from_raw_parts;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::native::{NativeDevice, NativeOffscreenTarget};
@@ -28,6 +30,7 @@ use self::image::write_page;
 use self::mip::{Mips, mip_levels, upload_levels};
 use self::present::CpuFrame;
 use self::target::{Offscreen, Target, offscreen_format};
+use self::tiles::{TILE_BIT, Tiles};
 use super::buffer::GrowableBuffer;
 use super::clips::ClipMasks;
 use super::pipelines::{GradientInstance, ImageInstance, TextInstance};
@@ -60,6 +63,8 @@ pub struct ZenGpuBackend {
     image_instances: Vec<ImageInstance>,
     text_instances: Vec<TextInstance>,
     slot_textures: HashMap<u32, TextureHandle>,
+    /// Images drawn from array layers, named by slots with [`TILE_BIT`] set.
+    tiles: Tiles,
     cpu_frame: Option<CpuFrame>,
     backdrop_targets: Option<BackdropTargets>,
     /// Per backdrop this frame: the slot its result is in.
@@ -72,9 +77,28 @@ pub struct ZenGpuBackend {
     kept_valid: bool,
     /// How the window waits for the display, kept for remaking its swap chain.
     wait: PresentMode,
+    /// Draw calls the last frame recorded.
+    draw_runs: AtomicU32,
 }
 
 impl ZenGpuBackend {
+    /// Draw calls the last frame recorded, one per stretch of draws that share a kind, texture
+    /// and clip.
+    pub fn draw_runs(&self) -> u32 {
+        self.draw_runs.load(Ordering::Relaxed)
+    }
+
+    /// Textures this renderer holds on the device for images and mask pages, tile arrays
+    /// included.
+    pub fn device_textures(&self) -> usize {
+        self.slot_textures.len() + self.tiles.counts().0
+    }
+
+    /// Images drawn from array layers instead of textures of their own.
+    pub fn tile_count(&self) -> usize {
+        self.tiles.counts().1
+    }
+
     fn release_buffers(&mut self, device: &NativeDevice) {
         self.rect_buf.destroy(device);
         self.shape_buf.destroy(device);
@@ -132,6 +156,7 @@ impl Gpu2dBackend for ZenGpuBackend {
         let context = Arc::clone(&self.context);
         let device = context.device();
         self.clip_masks.trim(device);
+        self.trim_tiles();
         self.release_buffers(device);
         self.gradient_instances = Vec::new();
         self.image_instances = Vec::new();
@@ -210,6 +235,14 @@ impl Gpu2dBackend for ZenGpuBackend {
         self.upload_plain(masks, true)
     }
 
+    fn pools_tiles(&self, width: u32, height: u32) -> bool {
+        self.tile_class(width, height)
+    }
+
+    fn upload_tiles(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        self.upload_into_tiles(images)
+    }
+
     fn create_mask_page(&mut self, size: u32, mono: bool) -> AureaResult<Option<u32>> {
         if !self
             .context
@@ -239,7 +272,9 @@ impl Gpu2dBackend for ZenGpuBackend {
     }
 
     fn evict_image(&mut self, shader_slot: u32) {
-        if let Some(texture) = self.slot_textures.remove(&shader_slot) {
+        if shader_slot & TILE_BIT != 0 {
+            self.evict_tile(shader_slot);
+        } else if let Some(texture) = self.slot_textures.remove(&shader_slot) {
             self.context.destroy_image(texture);
         }
     }
@@ -348,6 +383,7 @@ impl Drop for ZenGpuBackend {
         for (_, texture) in self.slot_textures.drain() {
             self.context.destroy_image(texture);
         }
+        self.destroy_tiles();
         self.release_buffers(device);
         device.destroy_sampler(self.sampler);
     }

@@ -317,6 +317,80 @@ pub const IMAGE_FRAG: ZslShader = zsl!(
     }
 );
 
+/// [`IMAGE_VERT`] for an instance with an array layer, which it hands on.
+pub const IMAGE_ARRAY_VERT: ZslShader = zsl!(
+    push Pc { viewport: f32x2 }
+    vertex image_array_vs(
+        @location(0) rect: f32x4,
+        @location(1) uv: f32x4,
+        @location(2) tint: f32x4,
+        @location(3) sampling: f32x4,
+        @location(4) affine: f32x4,
+        @location(5) layer: f32,
+        vi: vertex_index,
+        pc: Pc,
+    ) -> (f32x4, f32x2, f32x4, f32x4, f32x2, f32, f32x4, f32) {
+        let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
+        let px = rect.xy + corner * rect.zw + f32x2(corner.y * affine.y, corner.x * affine.x)
+        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z, uv, layer)
+    }
+);
+
+/// [`IMAGE_FRAG`] sampling a layer of the array texture at `pc.slot` in the array table.
+pub const IMAGE_ARRAY_FRAG: ZslShader = zsl!(
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
+    fragment image_array_fs(
+        @location(0) uv: f32x2,
+        @location(1) tint: f32x4,
+        @location(2) sampling: f32x4,
+        @location(3) px: f32x2,
+        @location(4) decoded: f32,
+        @location(5) region: f32x4,
+        @location(6) layer: f32,
+        tex: textures,
+        arr: texture_arrays,
+        pc: Pc,
+    ) -> f32x4 {
+        let clip_cov = 1.0
+        if pc.mask_on != 0 {
+            clip_cov = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
+        }
+        if clip_cov <= 0.0 { discard }
+        // Taps stay in the source rect's texels and mix premultiplied, as the CPU.
+        let size = sampling.xy
+        let lo = floor(min(region.xy, region.zw) * size + 0.001)
+        let hi = max(ceil(max(region.xy, region.zw) * size - 0.001) - 1.0, lo)
+        let color = f32x4(0.0, 0.0, 0.0, 0.0)
+        if sampling.w > 0.5 {
+            color = arr[pc.slot].sample(uv, layer)
+        } else {
+            if sampling.z > 0.5 {
+                color = arr[pc.slot].sample_level((clamp(floor(uv * size), lo, hi) + 0.5) / size, layer, 0.0)
+            } else {
+                let p = uv * size - 0.5
+                let f = floor(p)
+                let t = p - f
+                let a = (clamp(f, lo, hi) + 0.5) / size
+                let b = (clamp(f + 1.0, lo, hi) + 0.5) / size
+                let c00 = arr[pc.slot].sample_level(a, layer, 0.0)
+                let c10 = arr[pc.slot].sample_level(f32x2(b.x, a.y), layer, 0.0)
+                let c01 = arr[pc.slot].sample_level(f32x2(a.x, b.y), layer, 0.0)
+                let c11 = arr[pc.slot].sample_level(b, layer, 0.0)
+                let top = mix(f32x4(c00.rgb * c00.a, c00.a), f32x4(c10.rgb * c10.a, c10.a), t.x)
+                let bottom = mix(f32x4(c01.rgb * c01.a, c01.a), f32x4(c11.rgb * c11.a, c11.a), t.x)
+                let m = mix(top, bottom, t.y)
+                color = f32x4(m.rgb / max(m.a, 0.000001), m.a)
+            }
+        }
+        let painted = color * tint
+        let rgb = painted.rgb
+        if pc.linear != 0 && decoded < 0.5 {
+            rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
+        }
+        f32x4(rgb, painted.a * clip_cov)
+    }
+);
+
 pub const TEXT_VERT: ZslShader = zsl!(
     push Pc { viewport: f32x2 }
     vertex text_vs(
@@ -577,7 +651,7 @@ mod tests {
 
     use super::*;
 
-    const SHADERS: [(&str, &ZslShader); 16] = [
+    const SHADERS: [(&str, &ZslShader); 18] = [
         ("clip_mask", &CLIP_MASK),
         ("rect.vert", &RECT_VERT),
         ("rect.frag", &RECT_FRAG),
@@ -587,6 +661,8 @@ mod tests {
         ("gradient.frag", &GRADIENT_FRAG),
         ("image.vert", &IMAGE_VERT),
         ("image.frag", &IMAGE_FRAG),
+        ("image_array.vert", &IMAGE_ARRAY_VERT),
+        ("image_array.frag", &IMAGE_ARRAY_FRAG),
         ("text.vert", &TEXT_VERT),
         ("text.frag", &TEXT_FRAG),
         ("text_lcd.frag", &TEXT_DUAL_SOURCE_FRAG),

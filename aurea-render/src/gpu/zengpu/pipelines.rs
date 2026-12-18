@@ -53,7 +53,11 @@ pub struct ImageInstance {
     /// Skew in x and y, then 1 when the texels are already linear and need no decoding.
     pub affine: [f32; 4],
     pub slot: u32,
-    pub _pad: [u32; 3],
+    /// The layer of an array texture, for an instance with `array` set.
+    pub layer: f32,
+    /// 1 when `slot` is a slot of the array table, not the texture table.
+    pub array: u32,
+    pub _pad: u32,
 }
 
 /// One text-run coverage quad.
@@ -94,6 +98,18 @@ const IMAGE_ATTRS: [VertexAttribute; 5] = [
     float4(3, 48),
     float4(4, 64),
 ];
+const IMAGE_ARRAY_ATTRS: [VertexAttribute; 6] = [
+    float4(0, 0),
+    float4(1, 16),
+    float4(2, 32),
+    float4(3, 48),
+    float4(4, 64),
+    VertexAttribute {
+        location: 5,
+        offset: 84,
+        format: VertexFormat::Float32,
+    },
+];
 const TEXT_ATTRS: [VertexAttribute; 4] = [
     float4(0, 0),
     float4(1, 16),
@@ -125,6 +141,11 @@ const IMAGE_LAYOUT: VertexLayout = VertexLayout {
     attributes: &IMAGE_ATTRS,
     step_mode: StepMode::Instance,
 };
+const IMAGE_ARRAY_LAYOUT: VertexLayout = VertexLayout {
+    stride: 96,
+    attributes: &IMAGE_ARRAY_ATTRS,
+    step_mode: StepMode::Instance,
+};
 const TEXT_LAYOUT: VertexLayout = VertexLayout {
     stride: 64,
     attributes: &TEXT_ATTRS,
@@ -146,6 +167,8 @@ pub struct Pipelines {
     pub shape: Option<PipelineHandle>,
     pub gradient: Option<PipelineHandle>,
     pub image: Option<PipelineHandle>,
+    /// Draws images from the layers of array textures.
+    pub image_array: Option<PipelineHandle>,
     pub text: Option<PipelineHandle>,
     /// Backdrop blur passes, and the copy of a scene onto a window it was drawn off.
     pub box_blur: Option<PipelineHandle>,
@@ -181,6 +204,25 @@ impl Pipelines {
         self.clip_mask = Some(pipeline);
         Ok(pipeline)
     }
+    /// Creates the pipeline that draws array layers if it is not there yet.
+    pub fn ensure_image_array(
+        &mut self,
+        device: &NativeDevice,
+        color_format: Format,
+    ) -> Result<()> {
+        if self.image_array.is_none() {
+            self.image_array = Some(create_pipeline(
+                device,
+                &IMAGE_ARRAY_VERT,
+                &IMAGE_ARRAY_FRAG,
+                &[IMAGE_ARRAY_LAYOUT],
+                BlendMode::AlphaBlend,
+                color_format,
+            )?);
+        }
+        Ok(())
+    }
+
     /// Creates the blend mode pipeline if it is not there yet.
     pub fn ensure_composite(&mut self, device: &NativeDevice, color_format: Format) -> Result<()> {
         if self.composite.is_none() {
@@ -302,6 +344,7 @@ impl Pipelines {
             self.shape,
             self.gradient,
             self.image,
+            self.image_array,
             self.text,
             self.clip_mask,
             self.box_blur,

@@ -129,7 +129,7 @@ fn upload_plain_images<B: Gpu2dBackend>(
             ImageSource::Texture(_) => None,
         })
         .collect();
-    cache.upload_plain(&pending, backend, frame)
+    cache.upload_pictures(&pending, backend, frame)
 }
 
 fn resolve_images<B: Gpu2dBackend>(
@@ -152,7 +152,13 @@ fn resolve_images<B: Gpu2dBackend>(
                     return Err(AureaError::RenderingFailed);
                 }
                 let smooth = draw.sampling == Sampling::Smooth;
-                cache.resolve(image.data.shared_bytes(), (iw, ih), smooth, backend, frame)?
+                cache.resolve_picture(
+                    image.data.shared_bytes(),
+                    (iw, ih),
+                    smooth,
+                    backend,
+                    frame,
+                )?
             }
             ImageSource::Texture(texture) => match cache.bind_texture(*texture, backend) {
                 Some(slot) => slot,

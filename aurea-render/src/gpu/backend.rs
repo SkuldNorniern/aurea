@@ -147,6 +147,22 @@ pub trait Gpu2dBackend {
         Ok(slots)
     }
 
+    /// Whether an RGBA8 image of this size is drawn from a layer of a texture array that other
+    /// images share, so [`upload_tiles`](Self::upload_tiles) takes it. False, the default, keeps
+    /// each image in a texture of its own.
+    fn pools_tiles(&self, width: u32, height: u32) -> bool {
+        let _ = (width, height);
+        false
+    }
+
+    /// Uploads RGBA8 images that [`pools_tiles`](Self::pools_tiles) accepts into array layers,
+    /// without mips, and returns their slots in order. Only images drawn as images may go this
+    /// way: other draws cannot sample a layer. On error, nothing uploaded is left behind.
+    fn upload_tiles(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        let _ = images;
+        Err(AureaError::RenderingFailed)
+    }
+
     /// Release the GPU texture at `shader_slot` (previously returned by
     /// [`upload_image`](Self::upload_image)).
     fn evict_image(&mut self, shader_slot: u32);

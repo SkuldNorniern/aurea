@@ -49,17 +49,7 @@ pub(super) fn upload_levels(
         #[cfg(test)]
         GPU_MIP_FALLBACKS.fetch_add(1, Ordering::Relaxed);
     }
-    let mut chain = Vec::with_capacity(levels.saturating_sub(1) as usize);
-    let (mut w, mut h) = (width, height);
-    for _ in 1..levels {
-        let (dw, dh) = ((w >> 1).max(1), (h >> 1).max(1));
-        let level = area_downsample(chain.last().map_or(rgba, Vec::as_slice), (w, h), (dw, dh))
-            .map_err(|_| GpuError::Backend("CPU mip filtering failed".into()))?;
-        chain.push(level);
-        (w, h) = (dw, dh);
-    }
-    // filtering stays out of the lock, other threads poll through it.
-    let mut jobs = locked(&context.mip_jobs);
+    let chain = cpu_chain(width, height, rgba, levels)?;
     if device.capabilities().transfers.texture_region_write {
         let writes: Vec<TextureWrite<'_>> = once(rgba)
             .chain(chain.iter().map(Vec::as_slice))
@@ -77,9 +67,7 @@ pub(super) fn upload_levels(
                 }
             })
             .collect();
-        let work = device.write_textures(&writes)?;
-        track_upload(&mut jobs, texture, PendingMip::new(work));
-        return Ok(());
+        return context.queue_writes([texture], &writes);
     }
     device.upload_texture_data(texture, rgba)?;
     for (mip, level) in (1..).zip(&chain) {
@@ -92,6 +80,20 @@ pub(super) fn upload_levels(
         }
     }
     Ok(())
+}
+
+/// The levels below `rgba`, `levels - 1` of them, each area filtered from the one above.
+fn cpu_chain(width: u32, height: u32, rgba: &[u8], levels: u32) -> Result<Vec<Vec<u8>>, GpuError> {
+    let mut chain = Vec::with_capacity(levels.saturating_sub(1) as usize);
+    let (mut w, mut h) = (width, height);
+    for _ in 1..levels {
+        let (dw, dh) = ((w >> 1).max(1), (h >> 1).max(1));
+        let level = area_downsample(chain.last().map_or(rgba, Vec::as_slice), (w, h), (dw, dh))
+            .map_err(|_| GpuError::Backend("CPU mip filtering failed".into()))?;
+        chain.push(level);
+        (w, h) = (dw, dh);
+    }
+    Ok(chain)
 }
 
 /// One image of a batch for [`upload_levels_batch`]: its texture, size, pixels and level count.
@@ -120,14 +122,37 @@ pub(super) fn upload_levels_batch(
             .count()
             .max(1);
         let (run, tail) = rest.split_at(take);
-        if upload_run(context, pipeline, run).is_err() {
+        // a write per run lets the GPU take one run while the next is staged
+        let upload = write_bases(context, run)?;
+        if build_run(context, pipeline, run, upload.as_ref()).is_err() {
             // the views of earlier runs may fill the table: let them finish and retry
             drain_uploads(context)?;
-            upload_run(context, pipeline, run)?;
+            build_run(context, pipeline, run, upload.as_ref())?;
         }
         rest = tail;
     }
     Ok(())
+}
+
+/// Writes the base levels of `run`. Builds are compute work, which does not flush the queue,
+/// so the writes go out now.
+fn write_bases(
+    context: &ZenGpuContext,
+    run: &[MipJob<'_>],
+) -> Result<Option<Arc<Submission>>, GpuError> {
+    context.collect_uploads()?;
+    let writes: Vec<TextureWrite<'_>> = run
+        .iter()
+        .map(|&(texture, width, height, rgba, _)| TextureWrite {
+            texture,
+            region: TextureRegion::rect(0, 0, width, height),
+            data: rgba,
+            bytes_per_row: width * 4,
+        })
+        .collect();
+    let device = context.device();
+    device.queue_texture_writes(&writes)?;
+    Ok(device.flush_texture_writes()?.map(Arc::new))
 }
 
 /// Waits for every pending upload, then releases what they held.
@@ -138,24 +163,15 @@ fn drain_uploads(context: &ZenGpuContext) -> Result<(), GpuError> {
     context.collect_uploads().map(drop)
 }
 
-/// One write of the base levels and one build batch for `run`. Nothing is tracked on error.
-fn upload_run(
+/// One build batch for `run`, whose base levels `upload` wrote. Nothing is tracked on error.
+fn build_run(
     context: &ZenGpuContext,
     pipeline: PipelineHandle,
     run: &[MipJob<'_>],
+    upload: Option<&Arc<Submission>>,
 ) -> Result<(), GpuError> {
     context.collect_uploads()?;
     let device = context.device();
-    let writes: Vec<TextureWrite<'_>> = run
-        .iter()
-        .map(|&(texture, width, height, rgba, _)| TextureWrite {
-            texture,
-            region: TextureRegion::rect(0, 0, width, height),
-            data: rgba,
-            bytes_per_row: width * 4,
-        })
-        .collect();
-    let upload = Arc::new(device.write_textures(&writes)?);
     // The lock keeps the level views alive while the batch is planned.
     let mut jobs = locked(&context.mip_jobs);
     let built = build_mip_batch(device, pipeline, run);
@@ -163,13 +179,18 @@ fn upload_run(
         Ok(work) => Arc::new(work),
         Err(e) => {
             // the write must be done before the caller destroys the textures
-            let _ = upload.wait(Duration::MAX);
+            if let Some(upload) = upload {
+                let _ = upload.wait(Duration::MAX);
+            }
             return Err(e);
         }
     };
     for &(texture, ..) in run {
         let job = PendingMip {
-            dependencies: vec![Box::new(SharedWork(Arc::clone(&upload)))],
+            dependencies: upload
+                .map(|upload| Box::new(SharedWork(Arc::clone(upload))) as Submission)
+                .into_iter()
+                .collect(),
             ..PendingMip::new(Box::new(SharedWork(Arc::clone(&work))))
         };
         track_upload(&mut jobs, texture, job);

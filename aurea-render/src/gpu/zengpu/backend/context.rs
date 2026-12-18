@@ -1,6 +1,7 @@
 //! The ZenGPU instance and device, with the upload jobs and pipeline sets kept on it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use zengpu::DeviceContext;
 use zengpu::native::{NativeAdapter, NativeDevice, NativeInstance};
 use zengpu::{
     DeviceRequest, DeviceType, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
-    TextureHandle,
+    TextureHandle, TextureWrite,
 };
 use zengpu::{GpuSubmission, Submission, SubmissionStatus};
 
@@ -38,6 +39,8 @@ pub struct ZenGpuContext {
     /// The mip kernel, made on first use. Owned here, not by `pipelines`, which may be gone.
     mip_down: Mutex<Option<PipelineHandle>>,
     pub(super) mip_jobs: Mutex<HashMap<TextureHandle, PendingMip>>,
+    /// Textures with writes queued on the device and not yet tracked, until the next flush.
+    queued: Mutex<HashSet<TextureHandle>>,
     instance: NativeInstance,
     device: NativeDevice,
     info: GpuInfo,
@@ -218,7 +221,42 @@ impl ZenGpuContext {
         }
     }
 
+    /// Queues `writes` to `textures`, to share a submission with the others queued. They reach the
+    /// device's work at once, but a present only sees them after [`Self::flush_uploads`].
+    pub(super) fn queue_writes(
+        &self,
+        textures: impl IntoIterator<Item = TextureHandle>,
+        writes: &[TextureWrite<'_>],
+    ) -> Result<(), GpuError> {
+        self.device.queue_texture_writes(writes)?;
+        locked(&self.queued).extend(textures);
+        Ok(())
+    }
+
+    /// Submits the queued writes and tracks their textures on that submission, so
+    /// [`ZenGpuImage::upload_complete`] and deferred destroys see it. Textures whose writes went
+    /// out with other work are not tracked: the queue is ordered, so their texels are there.
+    pub(super) fn flush_uploads(&self) -> Result<(), GpuError> {
+        let textures = mem::take(&mut *locked(&self.queued));
+        let Some(work) = self.device.flush_texture_writes()? else {
+            return Ok(());
+        };
+        let work = Arc::new(work);
+        let mut jobs = locked(&self.mip_jobs);
+        for texture in textures {
+            let shared = PendingMip::new(Box::new(SharedWork(Arc::clone(&work))));
+            track_upload(&mut jobs, texture, shared);
+        }
+        Ok(())
+    }
+
+    /// Has `work` tracked on `texture`, so it is not destroyed before `work` completes.
+    pub(super) fn track_work(&self, texture: TextureHandle, work: PendingMip) {
+        track_upload(&mut locked(&self.mip_jobs), texture, work);
+    }
+
     pub(super) fn destroy_image(&self, texture: TextureHandle) {
+        locked(&self.queued).remove(&texture);
         let _ = self.collect_uploads();
         let mut jobs = locked(&self.mip_jobs);
         if let Some(job) = jobs.get_mut(&texture) {
@@ -250,12 +288,15 @@ impl ZenGpuContext {
             Format::Rgba8Unorm,
             mips,
         )?;
-        Ok(ZenGpuImage {
+        let owned = ZenGpuImage {
             context: Arc::clone(self),
             texture: GpuTexture::from_zengpu(handle, image.width, image.height),
             levels,
             mips,
-        })
+        };
+        // an app may draw it on its own, where nothing flushes for it
+        self.flush_uploads().map_err(gpu_err)?;
+        Ok(owned)
     }
 
     /// Where mips for `format` are built: on the GPU when this device can write them to a
@@ -385,6 +426,7 @@ impl ZenGpuContext {
             pipelines: Mutex::new(Vec::new()),
             mip_down: Mutex::new(None),
             mip_jobs: Mutex::new(HashMap::new()),
+            queued: Mutex::new(HashSet::new()),
             info,
             instance,
             device,

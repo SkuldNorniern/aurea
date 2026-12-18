@@ -5,6 +5,7 @@ use super::super::clips::ClipMasks;
 use super::super::surface::create_surface;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
 use zengpu::native::NativeOffscreenTarget;
 use zengpu::{GpuDevice, Surface};
 
@@ -137,6 +138,7 @@ impl ZenGpuRenderer {
             image_instances: Vec::new(),
             text_instances: Vec::new(),
             slot_textures: HashMap::new(),
+            tiles: Default::default(),
             cpu_frame: None,
             backdrop_targets: None,
             kept: None,
@@ -144,6 +146,7 @@ impl ZenGpuRenderer {
             wait: Default::default(),
             backdrop_slots: Vec::new(),
             backdrop_base: 0,
+            draw_runs: AtomicU32::new(0),
         };
         Ok(Gpu2dRenderer::from_backend(backend, width, height, scale))
     }
