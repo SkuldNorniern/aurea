@@ -215,12 +215,15 @@ pub struct DisplayList {
     spare_capacity: usize,
     /// Last frame's stop storage of gradients past the inline stops.
     spare_stops: Vec<Vec<GradientStop>>,
+    /// Clip path sets with their hashes, for the next item under the same clips to share.
+    clip_sets: Vec<(u64, Arc<[Path]>)>,
 }
 
 // about 2 MB of path storage at most.
 const MAX_SPARE_PATHS: usize = 4096;
 const MAX_SPARE_CAPACITY: usize = 64 * 1024;
 const MAX_SPARE_STOPS: usize = 256;
+const MAX_CLIP_SETS: usize = 256;
 const MAX_STOPS: usize = 32;
 
 /// Keeps `stops` for reuse, if there is room.
@@ -308,18 +311,7 @@ impl DisplayList {
     /// Keeps a dropped command's path and stop storage for the next frame.
     fn recycle(&mut self, command: DrawCommand) {
         match command {
-            DrawCommand::DrawPath(path, _) => {
-                let mut commands = path.commands;
-                let capacity = commands.capacity();
-                if capacity > 0
-                    && self.spare_commands.len() < MAX_SPARE_PATHS
-                    && self.spare_capacity + capacity <= MAX_SPARE_CAPACITY
-                {
-                    commands.clear();
-                    self.spare_capacity += capacity;
-                    self.spare_commands.push(commands);
-                }
-            }
+            DrawCommand::DrawPath(path, _) => self.give_commands(path.commands),
             DrawCommand::FillLinearGradient(mut grad, _) => {
                 let stops = grad.take_stop_vec();
                 keep_stops(&mut self.spare_stops, stops);
@@ -329,6 +321,58 @@ impl DisplayList {
                 keep_stops(&mut self.spare_stops, stops);
             }
             _ => {}
+        }
+    }
+
+    /// The set of `base` then `top` as clip paths, which hash to `hash`. Equal sets are shared
+    /// from one frame to the next, and one nobody holds is rewritten in place, so a steady
+    /// frame allocates nothing for its clips.
+    pub(crate) fn clip_set(&mut self, hash: u64, base: &[Path], top: Option<&Path>) -> Arc<[Path]> {
+        let len = base.len() + usize::from(top.is_some());
+        let same = |set: &[Path]| {
+            set.len() == len
+                && set[..base.len()] == *base
+                && top.is_none_or(|top| set[base.len()] == *top)
+        };
+        if let Some((_, set)) = self
+            .clip_sets
+            .iter()
+            .rev()
+            .find(|(at, set)| *at == hash && same(set))
+        {
+            return Arc::clone(set);
+        }
+        for (at, set) in &mut self.clip_sets {
+            if set.len() == len
+                && let Some(slots) = Arc::get_mut(set)
+            {
+                for (slot, path) in slots.iter_mut().zip(base.iter().chain(top)) {
+                    slot.commands.clear();
+                    slot.commands.extend_from_slice(&path.commands);
+                    slot.fill_rule = path.fill_rule;
+                }
+                *at = hash;
+                return Arc::clone(set);
+            }
+        }
+        let set: Arc<[Path]> = base.iter().chain(top).cloned().collect();
+        if self.clip_sets.len() >= MAX_CLIP_SETS {
+            self.clip_sets.remove(0);
+        }
+        self.clip_sets.push((hash, Arc::clone(&set)));
+        set
+    }
+
+    /// Keeps path storage for reuse, if there is room.
+    pub(crate) fn give_commands(&mut self, mut commands: Vec<PathCommand>) {
+        let capacity = commands.capacity();
+        if capacity > 0
+            && self.spare_commands.len() < MAX_SPARE_PATHS
+            && self.spare_capacity + capacity <= MAX_SPARE_CAPACITY
+        {
+            commands.clear();
+            self.spare_capacity += capacity;
+            self.spare_commands.push(commands);
         }
     }
 
@@ -354,6 +398,7 @@ impl DisplayList {
         self.spare_commands = Vec::new();
         self.spare_capacity = 0;
         self.spare_stops = Vec::new();
+        self.clip_sets = Vec::new();
     }
 
     /// How many items the list holds.
@@ -446,6 +491,25 @@ mod tests {
         list.push(path_item(Vec::with_capacity(MAX_SPARE_CAPACITY + 1)));
         list.clear();
         assert_eq!(list.take_commands().capacity(), 0);
+    }
+
+    #[test]
+    fn equal_clip_sets_are_shared_and_a_free_one_is_rewritten_in_place() {
+        let mut list = DisplayList::new();
+        let line = |x: f32| {
+            let mut path = Path::new();
+            path.commands = vec![PathCommand::MoveTo(Point::new(x, 0.0))];
+            path
+        };
+        let first = list.clip_set(1, &[], Some(&line(1.0)));
+        let again = list.clip_set(1, &[], Some(&line(1.0)));
+        assert!(Arc::ptr_eq(&first, &again));
+        let at = Arc::as_ptr(&first);
+        drop((first, again));
+        // nobody else holds the set now, so a different one of the same size reuses it
+        let other = list.clip_set(2, &[], Some(&line(2.0)));
+        assert_eq!(Arc::as_ptr(&other), at);
+        assert_eq!(other[0], line(2.0));
     }
 
     #[test]

@@ -222,35 +222,40 @@ impl SaveStack {
     }
 }
 
-/// Clip paths in force, with the shared copy and hash that items under them carry.
+/// Clip paths in force, as the shared set and hash that items under them carry.
 #[derive(Default)]
 struct ClipPaths {
-    paths: Vec<Path>,
     shared: Option<Arc<[Path]>>,
     hash: u64,
 }
 
 impl ClipPaths {
-    fn push(&mut self, path: Path) {
-        self.paths.push(path);
-        self.sync();
+    fn len(&self) -> usize {
+        self.shared.as_ref().map_or(0, |set| set.len())
     }
 
-    fn truncate(&mut self, len: usize) {
-        if len != self.paths.len() {
-            self.paths.truncate(len);
-            self.sync();
+    /// Adds `path` on top.
+    fn push(&mut self, list: &mut DisplayList, path: Path) {
+        let base: &[Path] = self.shared.as_deref().unwrap_or(&[]);
+        let hash = clip_paths_hash(base.iter().chain(Some(&path)));
+        self.shared = Some(list.clip_set(hash, base, Some(&path)));
+        self.hash = hash;
+        list.give_commands(path.commands);
+    }
+
+    /// Keeps only the first `len` paths.
+    fn truncate(&mut self, list: &mut DisplayList, len: usize) {
+        if len >= self.len() {
+            return;
         }
-    }
-
-    /// Rebuilds the shared copy and hash after `paths` changed.
-    fn sync(&mut self) {
-        self.shared = if self.paths.is_empty() {
-            None
-        } else {
-            Some(Arc::from(self.paths.as_slice()))
+        let Some(old) = self.shared.take() else {
+            return;
         };
-        self.hash = clip_paths_hash(&self.paths);
+        let keep = &old[..len];
+        self.hash = clip_paths_hash(keep);
+        if len > 0 {
+            self.shared = Some(list.clip_set(self.hash, keep, None));
+        }
     }
 }
 
@@ -563,7 +568,7 @@ impl<'list> RecordingContext<'list> {
         let b = path_bounds(&physical);
         let (x, y) = (floor(b.x), floor(b.y));
         let rect = Rect::new(x, y, ceil(b.x + b.width) - x, ceil(b.y + b.height) - y);
-        self.clips.push(physical);
+        self.clips.push(self.display_list, physical);
         self.narrow_clip(rect);
         Ok(())
     }
@@ -1236,7 +1241,7 @@ impl DrawingContext for RecordingContext<'_> {
     fn save(&mut self) -> AureaResult<()> {
         self.saves.push(Saved {
             state: self.state,
-            clip_paths: self.clips.paths.len(),
+            clip_paths: self.clips.len(),
         });
         Ok(())
     }
@@ -1244,7 +1249,7 @@ impl DrawingContext for RecordingContext<'_> {
     fn restore(&mut self) -> AureaResult<()> {
         if let Some(saved) = self.saves.pop() {
             self.state = saved.state;
-            self.clips.truncate(saved.clip_paths);
+            self.clips.truncate(self.display_list, saved.clip_paths);
         }
         Ok(())
     }

@@ -39,7 +39,7 @@ pub(super) fn under_clip(key: CacheKey, clip_hash: u64) -> CacheKey {
     CacheKey(hasher.finish_mixed())
 }
 
-pub(super) fn clip_paths_hash(paths: &[Path]) -> u64 {
+pub(super) fn clip_paths_hash<'a>(paths: impl IntoIterator<Item = &'a Path>) -> u64 {
     let mut hasher = FastHasher::default();
     for path in paths {
         path.commands.len().hash(&mut hasher);
