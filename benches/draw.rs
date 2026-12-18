@@ -242,16 +242,14 @@ fn main() -> AureaResult<()> {
         c.scale(0.6, 0.6)?;
         c.draw_image_region(&image, whole, Rect::new(-256.0, -256.0, 512.0, 512.0))
     })?;
+    let round_clip = round_rect_path(Rect::new(40.0, 40.0, 1840.0, 1120.0), 16.0);
     run("round clip rects", &|c| {
-        c.clip_path(&round_rect_path(
-            Rect::new(40.0, 40.0, 1840.0, 1120.0),
-            16.0,
-        ))?;
+        c.clip_path(&round_clip)?;
         grid(24.0).try_for_each(|(x, y)| c.draw_rect(Rect::new(x, y, 20.0, 20.0), &solid))
     })?;
+    let left = round_rect_path(Rect::new(10.0, 10.0, 940.0, 1180.0), 16.0);
+    let right = round_rect_path(Rect::new(970.0, 10.0, 940.0, 1180.0), 16.0);
     run("clips taking turns", &|c| {
-        let left = round_rect_path(Rect::new(10.0, 10.0, 940.0, 1180.0), 16.0);
-        let right = round_rect_path(Rect::new(970.0, 10.0, 940.0, 1180.0), 16.0);
         (0..200).try_for_each(|i| {
             let y = (i % 20) as f32 * 55.0 + 20.0;
             let x = (i / 20) as f32 * 90.0 + 20.0;
@@ -266,10 +264,7 @@ fn main() -> AureaResult<()> {
         })
     })?;
     run("round clip image", &|c| {
-        c.clip_path(&round_rect_path(
-            Rect::new(40.0, 40.0, 1840.0, 1120.0),
-            16.0,
-        ))?;
+        c.clip_path(&round_clip)?;
         c.draw_image_region(
             &image,
             whole,
