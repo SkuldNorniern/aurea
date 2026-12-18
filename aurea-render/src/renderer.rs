@@ -5,7 +5,7 @@ pub use crate::frame::{FrameOutcome, FrameOutput};
 
 use crate::capabilities::GpuFeatures;
 use crate::gpu::{GpuCacheLimits, GpuCacheStats, GpuFrameTimings};
-use crate::scene::display_list::DisplayList;
+use crate::scene::display_list::{DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
 use crate::types::PresentMode;
 use alloc::boxed::Box;
@@ -59,6 +59,12 @@ pub trait Renderer {
     /// The display list of the last frame, for hit testing. `None` when the renderer keeps none.
     fn display_list(&self) -> Option<&DisplayList> {
         None
+    }
+
+    /// Drops the recorded items `keep` says no to, before [`end_frame`](Self::end_frame) draws
+    /// them. For splitting a frame's cost by part. Does nothing when the renderer keeps no list.
+    fn retain_items(&mut self, keep: &mut dyn FnMut(&DisplayItem) -> bool) {
+        let _ = keep;
     }
 
     /// The pixels of the last frame, in physical pixels. `None` when the renderer keeps no frame

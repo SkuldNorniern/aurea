@@ -567,6 +567,10 @@ impl Renderer for CpuRasterizer {
     fn display_list(&self) -> Option<&DisplayList> {
         Some(&self.display_list)
     }
+
+    fn retain_items(&mut self, keep: &mut dyn FnMut(&DisplayItem) -> bool) {
+        self.display_list.retain(keep);
+    }
 }
 
 impl CpuRasterizer {

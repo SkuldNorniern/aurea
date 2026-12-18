@@ -1,6 +1,9 @@
 //! Resolves a lowered [`RenderBatches`] into a [`FramePlan`].
 
 use alloc::vec::Vec;
+use core::time::Duration;
+
+use crate::clock::Instant;
 use aurea_foundation::{AureaError, AureaResult};
 
 use crate::gpu::batch::{
@@ -14,7 +17,17 @@ use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::frame_plan::{FramePlan, GradientPlanEntry, ImagePlanEntry, TextPlanEntry};
 use crate::gpu::texture_cache::TextureCache;
 
-/// Fill `plan` from `batches`, resolving all texture slots through `cache`.
+/// Where [`resolve_frame`]'s time went, read only when asked for.
+#[derive(Clone, Copy, Default)]
+pub struct ResolveTimes {
+    /// Gradients and images, with their uploads.
+    pub images: Duration,
+    /// Text masks, with their atlas uploads.
+    pub glyphs: Duration,
+}
+
+/// Fill `plan` from `batches`, resolving all texture slots through `cache`. With `timed`, the
+/// times of its two parts come back.
 pub fn resolve_frame<B: Gpu2dBackend>(
     batches: &RenderBatches,
     cache: &mut TextureCache,
@@ -22,7 +35,10 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     backend: &mut B,
     frame: u64,
     plan: &mut FramePlan,
-) -> AureaResult<()> {
+    timed: bool,
+) -> AureaResult<ResolveTimes> {
+    let mut times = ResolveTimes::default();
+    let started = timed.then(Instant::now);
     plan.reset();
     plan.clear = batches.clear;
     plan.order.extend_from_slice(&batches.order);
@@ -51,6 +67,10 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     )?;
     upload_plain_images(&batches.images, cache, backend, frame)?;
     resolve_images(&batches.images, cache, backend, frame, &mut plan.images)?;
+    if let Some(from) = started {
+        times.images = from.elapsed();
+    }
+    let texts_from = timed.then(Instant::now);
     resolve_texts(
         &batches.texts,
         cache,
@@ -59,8 +79,11 @@ pub fn resolve_frame<B: Gpu2dBackend>(
         frame,
         &mut plan.texts,
     )?;
+    if let Some(from) = texts_from {
+        times.glyphs = from.elapsed();
+    }
 
-    Ok(())
+    Ok(times)
 }
 
 fn resolve_gradients<B: Gpu2dBackend>(

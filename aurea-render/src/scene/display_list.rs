@@ -9,6 +9,7 @@ use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::gradient::{GradientStop, INLINE_STOPS};
+use core::mem::take;
 
 /// Where an item sits in this frame's display list.
 ///
@@ -259,32 +260,76 @@ impl DisplayList {
 
     /// Drops every item, keeping the allocation for the next frame.
     pub fn clear(&mut self) {
-        for item in self.items.drain(..) {
-            match item.command {
-                DrawCommand::DrawPath(path, _) => {
-                    let mut commands = path.commands;
-                    let capacity = commands.capacity();
-                    if capacity > 0
-                        && self.spare_commands.len() < MAX_SPARE_PATHS
-                        && self.spare_capacity + capacity <= MAX_SPARE_CAPACITY
-                    {
-                        commands.clear();
-                        self.spare_capacity += capacity;
-                        self.spare_commands.push(commands);
-                    }
+        let mut items = take(&mut self.items);
+        for item in items.drain(..) {
+            self.recycle(item.command);
+        }
+        self.items = items;
+        self.last_clear = 0;
+    }
+
+    /// Keeps the items `keep` says yes to, in order, and drops the rest. Call it after recording,
+    /// before the frame is drawn, to split a frame's cost by part.
+    ///
+    /// ```
+    /// use aurea_render::{
+    ///     BlendMode, CacheKey, Color, DisplayIndex, DisplayItem, DisplayList, DrawCommand, Rect,
+    /// };
+    ///
+    /// let mut list = DisplayList::new();
+    /// let bounds = Rect::new(0.0, 0.0, 4.0, 4.0);
+    /// for i in 0..3 {
+    ///     let rect = DrawCommand::Clear(Color::rgb(i, 0, 0));
+    ///     let item = DisplayItem::new(DisplayIndex(i as u64), CacheKey(0), bounds, true, BlendMode::Normal, rect);
+    ///     list.push(item);
+    /// }
+    /// list.retain(|item| item.index != DisplayIndex(1));
+    /// assert_eq!(list.len(), 2);
+    /// ```
+    pub fn retain(&mut self, mut keep: impl FnMut(&DisplayItem) -> bool) {
+        let mut items = take(&mut self.items);
+        let mut kept = 0;
+        self.last_clear = 0;
+        for at in 0..items.len() {
+            if keep(&items[at]) {
+                if matches!(items[at].command, DrawCommand::Clear(_)) {
+                    self.last_clear = kept;
                 }
-                DrawCommand::FillLinearGradient(mut grad, _) => {
-                    let stops = grad.take_stop_vec();
-                    keep_stops(&mut self.spare_stops, stops);
-                }
-                DrawCommand::FillRadialGradient(mut grad, _) => {
-                    let stops = grad.take_stop_vec();
-                    keep_stops(&mut self.spare_stops, stops);
-                }
-                _ => {}
+                items.swap(kept, at);
+                kept += 1;
             }
         }
-        self.last_clear = 0;
+        for item in items.drain(kept..) {
+            self.recycle(item.command);
+        }
+        self.items = items;
+    }
+
+    /// Keeps a dropped command's path and stop storage for the next frame.
+    fn recycle(&mut self, command: DrawCommand) {
+        match command {
+            DrawCommand::DrawPath(path, _) => {
+                let mut commands = path.commands;
+                let capacity = commands.capacity();
+                if capacity > 0
+                    && self.spare_commands.len() < MAX_SPARE_PATHS
+                    && self.spare_capacity + capacity <= MAX_SPARE_CAPACITY
+                {
+                    commands.clear();
+                    self.spare_capacity += capacity;
+                    self.spare_commands.push(commands);
+                }
+            }
+            DrawCommand::FillLinearGradient(mut grad, _) => {
+                let stops = grad.take_stop_vec();
+                keep_stops(&mut self.spare_stops, stops);
+            }
+            DrawCommand::FillRadialGradient(mut grad, _) => {
+                let stops = grad.take_stop_vec();
+                keep_stops(&mut self.spare_stops, stops);
+            }
+            _ => {}
+        }
     }
 
     /// Empty path storage, reused if any.
@@ -327,6 +372,7 @@ mod tests {
     use super::*;
     use aurea_raster::geometry::point::Point;
     use aurea_raster::paint::Paint;
+    use aurea_raster::paint::color::Color;
 
     fn path_item(commands: Vec<PathCommand>) -> DisplayItem {
         let mut path = Path::new();
@@ -351,6 +397,47 @@ mod tests {
         let reused = list.take_commands();
         assert_eq!(reused.as_ptr(), storage);
         assert!(reused.is_empty());
+    }
+
+    #[test]
+    fn retaining_keeps_order_the_last_clear_and_dropped_storage() {
+        let mut list = DisplayList::new();
+        let marked = |at: u64, command: DrawCommand| {
+            let bounds = Rect::new(0.0, 0.0, 1.0, 1.0);
+            let index = DisplayIndex(at);
+            DisplayItem::new(
+                index,
+                CacheKey(0),
+                bounds,
+                false,
+                BlendMode::Normal,
+                command,
+            )
+        };
+        let clear = || DrawCommand::Clear(Color::rgb(0, 0, 0));
+        let path = || {
+            let commands = vec![PathCommand::Close];
+            DrawCommand::DrawPath(
+                Path {
+                    commands,
+                    ..Path::new()
+                },
+                Paint::new(),
+            )
+        };
+        list.push(marked(0, clear()));
+        list.push(marked(1, path()));
+        list.push(marked(2, clear()));
+        list.push(marked(3, path()));
+        list.retain(|item| item.index != DisplayIndex(1) && item.index != DisplayIndex(2));
+        let order: Vec<u64> = list.items().iter().map(|i| i.index.0).collect();
+        assert_eq!(order, [0, 3]);
+        assert_eq!(list.items_since_clear().len(), 2);
+        assert_eq!(
+            list.take_commands().capacity(),
+            1,
+            "the dropped path's storage"
+        );
     }
 
     #[test]

@@ -6,7 +6,6 @@ use crate::scene::command::DrawCommand;
 use crate::scene::command::quad_bounds;
 use crate::scene::display_list::DisplayItem;
 use aurea_foundation::AureaResult;
-use aurea_math::floor;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
@@ -15,6 +14,7 @@ use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::circle;
+use aurea_raster::raster::columns;
 use aurea_raster::raster::fill::{self, PathScratch};
 use aurea_raster::raster::glyph;
 use aurea_raster::raster::gradient;
@@ -55,18 +55,8 @@ pub(crate) fn render(
             );
         }
         DrawCommand::DrawColumns(x, wide, spans, color) => {
-            let paint = Paint::new().color(pixel::fade_color(*color, alpha));
-            // Start at the first column the clip reaches. Stop past its right edge.
-            let first = floor((clip.left() - x) / wide).max(0.0);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            for (i, (top, bottom)) in spans.iter().enumerate().skip(first as usize) {
-                let left = x + i as f32 * wide;
-                if left >= clip.right() {
-                    break;
-                }
-                let bar = Rect::new(left, *top, *wide, bottom - top);
-                rect::draw(&bar, &paint, item.blend_mode, buf, bw, clip);
-            }
+            let color = pixel::fade_color(*color, alpha);
+            columns::draw(*x, *wide, spans, color, item.blend_mode, buf, bw, clip);
         }
         DrawCommand::DrawRect(rect, paint) => {
             rect::draw(

@@ -33,7 +33,7 @@ use aurea_raster::raster::blend::BlendSpace;
 use super::atlas::MaskAtlas;
 use super::backend::{Gpu2dBackend, PixelFormat};
 use super::frame_plan::FramePlan;
-use super::resolve::resolve_frame;
+use super::resolve::{ResolveTimes, resolve_frame};
 use super::texture_cache::TextureCache;
 use super::{GpuCacheLimits, GpuCacheStats};
 
@@ -41,11 +41,17 @@ use super::{GpuCacheLimits, GpuCacheStats};
 ///
 /// These are host clock times, not GPU timestamps. Recording and batch lowering are not in them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuFrameTimings {
     /// CPU fallback rasterization and layer composition.
     pub cpu: Duration,
     /// Image and glyph resolution, uploads and frame-plan construction.
     pub resolve: Duration,
+    /// Of `resolve`: gradients and images, with their uploads.
+    pub images: Duration,
+    /// Of `resolve`: text masks, with their atlas uploads. A frame at a new zoom or font size
+    /// shows its first glyphs here.
+    pub glyphs: Duration,
     /// Backend presentation, including its uploads, conversion and host waits.
     pub present: Duration,
 }
@@ -199,6 +205,17 @@ impl FrameTimer {
 
     fn start(&self) -> Option<Instant> {
         (self.enabled || log_enabled!(Level::Trace)).then(Instant::now)
+    }
+
+    fn split_resolve(&mut self, times: &ResolveTimes) {
+        trace!(
+            "gpu frame resolve: images {:?}, glyphs {:?}",
+            times.images, times.glyphs
+        );
+        if let Some(sample) = self.sample.as_mut() {
+            sample.images = times.images;
+            sample.glyphs = times.glyphs;
+        }
     }
 
     fn stop(&mut self, started: Option<Instant>, stage: Stage) {
@@ -535,10 +552,15 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             &mut self.backend,
             fc,
             &mut self.frame_plan,
+            started.is_some(),
         );
         self.frame_plan.damage.clone_from(&self.region);
         self.frame_plan.keep = self.keep_for > 0;
         self.timer.stop(started, Stage::Resolve);
+        if let Ok(times) = &resolved {
+            self.timer.split_resolve(times);
+        }
+        let resolved = resolved.map(|_| ());
         let presented = match resolved {
             Ok(()) => self.present_resolved(),
             Err(e) => Err(e),
@@ -704,6 +726,10 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
 
     fn display_list(&self) -> Option<&DisplayList> {
         Some(&self.display_list)
+    }
+
+    fn retain_items(&mut self, keep: &mut dyn FnMut(&DisplayItem) -> bool) {
+        self.display_list.retain(keep);
     }
 
     fn features(&self) -> GpuFeatures {
