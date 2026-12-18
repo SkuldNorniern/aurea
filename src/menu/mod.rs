@@ -395,7 +395,19 @@ pub struct MenuItem {
 struct Text {
     title: String,
     shortcut: Option<MenuShortcut>,
+    /// Key sequence text shown where a shortcut goes. No shortcut at the same time.
+    sequence: Option<String>,
     badge: Option<String>,
+}
+
+impl Text {
+    /// What follows the tab: the shortcut, or the sequence text.
+    fn tab(&self) -> Option<String> {
+        match (self.shortcut, &self.sequence) {
+            (Some(shortcut), _) => Some(shortcut.encode_for_platform()),
+            (None, sequence) => sequence.clone(),
+        }
+    }
 }
 
 impl MenuBar {
@@ -562,6 +574,42 @@ impl SubMenu {
         )
     }
 
+    /// Adds an item that shows `sequence`, such as `Ctrl+K Ctrl+S`, where a shortcut goes. The text
+    /// only labels: see [`MenuItem::set_sequence`].
+    pub fn add_item_with_sequence<F>(
+        &mut self,
+        title: &str,
+        sequence: &str,
+        callback: F,
+    ) -> AureaResult<MenuItem>
+    where
+        F: Fn() + 'static,
+    {
+        let item = self.add(title, None, Kind::Plain, callback)?;
+        item.set_sequence(Some(sequence))?;
+        Ok(item)
+    }
+
+    /// Like [`Self::add_item_with_sequence`], with a check mark, `checked` to start with.
+    pub fn add_check_item_with_sequence<F>(
+        &mut self,
+        title: &str,
+        sequence: &str,
+        checked: bool,
+        callback: F,
+    ) -> AureaResult<MenuItem>
+    where
+        F: Fn() + 'static,
+    {
+        let kind = Kind::Check {
+            checked,
+            radio: false,
+        };
+        let item = self.add(title, None, kind, callback)?;
+        item.set_sequence(Some(sequence))?;
+        Ok(item)
+    }
+
     /// Add an item with a check mark, `checked` to start with.
     pub fn add_check_item<F>(
         &mut self,
@@ -705,6 +753,7 @@ impl SubMenu {
             text: Rc::new(RefCell::new(Text {
                 title: title.to_string(),
                 shortcut,
+                sequence: None,
                 badge: None,
             })),
             item_ids: Rc::downgrade(&ids),
@@ -734,12 +783,21 @@ fn windows_submenu_title(title: &str) -> String {
 /// The label a native row is given: the title, the shortcut after a tab, and on Windows the badge
 /// in the title, as the tab holds the shortcut.
 fn label(title: &str, shortcut: Option<MenuShortcut>, badge: Option<&str>) -> String {
+    tabbed(
+        title,
+        shortcut.map(MenuShortcut::encode_for_platform),
+        badge,
+    )
+}
+
+/// [`label`] with `tab` already text.
+fn tabbed(title: &str, tab: Option<String>, badge: Option<&str>) -> String {
     let title = match badge {
         Some(badge) if cfg!(windows) => format!("{title} ({})", badge.replace('&', "&&")),
         _ => title.to_string(),
     };
-    match shortcut {
-        Some(s) => format!("{}\t{}", title, s.encode_for_platform()),
+    match tab {
+        Some(tab) => format!("{title}\t{tab}"),
         None => title,
     }
 }
@@ -772,26 +830,56 @@ impl MenuItem {
 
     /// A new badge after the text, or none. The image or colour stays.
     pub fn set_badge(&self, badge: Option<&str>) -> AureaResult<()> {
-        let (title, shortcut) = {
+        let (title, tab) = {
             let text = self.text.borrow();
-            (text.title.clone(), text.shortcut)
+            (text.title.clone(), text.tab())
         };
-        self.show_text(&title, shortcut, badge)?;
+        self.show_text(&title, tab, badge)?;
         self.text.borrow_mut().badge = badge.map(str::to_string);
         Ok(())
     }
 
-    /// A new shortcut, or none, the title and badge kept. The native row and its key follow.
+    /// A new shortcut, or none, the title and badge kept. The native row and its key follow. Any
+    /// key sequence text goes.
     pub fn set_shortcut(&self, shortcut: Option<MenuShortcut>) -> AureaResult<()> {
         let (title, badge) = {
             let text = self.text.borrow();
-            if text.shortcut == shortcut {
+            if text.shortcut == shortcut && text.sequence.is_none() {
                 return Ok(());
             }
             (text.title.clone(), text.badge.clone())
         };
-        self.show_text(&title, shortcut, badge.as_deref())?;
-        self.text.borrow_mut().shortcut = shortcut;
+        self.show_text(
+            &title,
+            shortcut.map(MenuShortcut::encode_for_platform),
+            badge.as_deref(),
+        )?;
+        let mut text = self.text.borrow_mut();
+        text.shortcut = shortcut;
+        text.sequence = None;
+        Ok(())
+    }
+
+    /// Shows `sequence`, such as `Ctrl+K Ctrl+S`, where a shortcut goes, or nothing, the title and
+    /// badge kept. It is text only: no platform runs a chord from a menu, so the app's keymap
+    /// does. Write the chords with a space between, which is how the platform layer tells it from
+    /// a shortcut. On macOS the text follows the title, as a key equivalent cannot be a chord. Any
+    /// shortcut goes.
+    pub fn set_sequence(&self, sequence: Option<&str>) -> AureaResult<()> {
+        let sequence = sequence
+            .map(|s| s.replace(['\t', '\n', '\r'], " ").trim().to_string())
+            .filter(|s| !s.is_empty());
+        let (title, badge) = {
+            let text = self.text.borrow();
+            if text.shortcut.is_none() && text.sequence == sequence {
+                return Ok(());
+            }
+            (text.title.clone(), text.badge.clone())
+        };
+        self.show_text(&title, sequence.clone(), badge.as_deref())?;
+        let mut text = self.text.borrow_mut();
+        text.shortcut = None;
+        text.sequence = sequence;
         Ok(())
     }
 
@@ -819,13 +907,8 @@ impl MenuItem {
     /// Gives the native row `title` and `badge`. Windows takes the badge in the title; other
     /// platforms have a badge call of their own. Both are checked before either is sent, so a
     /// refused one leaves the row and the kept text as they were.
-    fn show_text(
-        &self,
-        title: &str,
-        shortcut: Option<MenuShortcut>,
-        badge: Option<&str>,
-    ) -> AureaResult<()> {
-        let label = c_title(label(title, shortcut, badge))?;
+    fn show_text(&self, title: &str, tab: Option<String>, badge: Option<&str>) -> AureaResult<()> {
+        let label = c_title(tabbed(title, tab, badge))?;
         let badge = badge.map(c_title).transpose()?;
         self.native(|menu, id| unsafe {
             ng_platform_menu_item_set_title(menu, id, label.as_ptr())
@@ -853,11 +936,11 @@ impl MenuItem {
 
     /// A new label, the shortcut and badge kept: "Undo Brush Stroke", or another language.
     pub fn set_label(&self, title: &str) -> AureaResult<()> {
-        let (shortcut, badge) = {
+        let (tab, badge) = {
             let text = self.text.borrow();
-            (text.shortcut, text.badge.clone())
+            (text.tab(), text.badge.clone())
         };
-        self.show_text(title, shortcut, badge.as_deref())?;
+        self.show_text(title, tab, badge.as_deref())?;
         self.text.borrow_mut().title = title.to_string();
         Ok(())
     }
@@ -995,6 +1078,24 @@ mod tests {
                 let title = label("Item", Some(MenuShortcut::new(key).primary().shift()), None);
                 assert!(parse(&title).is_some(), "{title:?}");
             }
+        }
+
+        #[cfg(any(windows, target_os = "linux"))]
+        #[test]
+        fn a_key_sequence_in_a_label_is_no_accelerator() {
+            use std::ffi::{CString, c_char, c_int};
+            unsafe extern "C" {
+                fn ng_shortcut_parse(
+                    title: *const c_char,
+                    keycode: *mut u32,
+                    modifiers: *mut u32,
+                ) -> c_int;
+            }
+            let title =
+                CString::new(tabbed("Comment", Some("Ctrl+K Ctrl+C".into()), None)).expect("title");
+            let (mut key, mut mods) = (0, 0);
+            let parsed = unsafe { ng_shortcut_parse(title.as_ptr(), &raw mut key, &raw mut mods) };
+            assert_eq!(parsed, 0);
         }
 
         #[test]

@@ -245,6 +245,11 @@ impl NativeMenus {
                         }
                         (None, Some(on)) => menu.add_check_item(label, *on, callback)?,
                     };
+                    if chord.is_none()
+                        && let Some(sequence) = keys.label_for(command)
+                    {
+                        item.set_sequence(Some(&sequence))?;
+                    }
                     let item = item.adorn(native_adornment(adornment))?;
                     if !enabled {
                         item.set_enabled(false)?;
@@ -293,7 +298,11 @@ impl NativeMenus {
             commands(&spec.rows, &mut found);
         }
         for ((item, _), command) in self.live.iter().zip(found) {
-            if let Err(error) = item.set_chord(keys.chord_for(command)) {
+            let shown = match keys.chord_for(command) {
+                Some(chord) => item.set_chord(Some(chord)),
+                None => item.set_sequence(keys.label_for(command).as_deref()),
+            };
+            if let Err(error) = shown {
                 log::warn!("menu: {error}");
             }
         }
