@@ -114,14 +114,20 @@ const DAMAGE_SHARE: f32 = 0.25;
 /// Frames a target is kept after the last one with little damage.
 const KEEP_FRAMES: u32 = 120;
 
-/// The frame's CPU runs, cut at its textures, and each run's pixels.
+/// The frame's CPU runs, one per level that holds CPU items, and each run's pixels.
 #[derive(Default)]
 struct CpuLayers {
     rasterizers: Vec<CpuRasterizer>,
     /// Items of each run, in frame order.
     lists: Vec<DisplayList>,
-    /// Index among the frame's items where each run starts.
-    starts: Vec<usize>,
+    /// Each item's level: CPU items sit on even levels, textures on odd ones.
+    levels: Vec<usize>,
+    /// The bounds of everything on each level so far.
+    reach: Vec<Option<Rect>>,
+    /// The run drawing each even level, or `usize::MAX`.
+    run_of: Vec<usize>,
+    /// The frame's textures by level, in frame order within one.
+    order: Vec<usize>,
     /// The run's pixels and where they go; `None` when the run draws nothing.
     images: Vec<Option<(Image, Rect)>>,
     /// What is shown from the runs and textures, in order.
@@ -133,8 +139,77 @@ impl CpuLayers {
         self.rasterizers.clear();
         self.images.clear();
         self.lists.clear();
-        self.starts.clear();
+        self.levels.clear();
+        self.reach.clear();
+        self.run_of.clear();
+        self.order.clear();
         self.composite.clear();
+    }
+
+    /// Gives each item a level above every earlier item it may overlap, CPU items on even levels
+    /// and textures on odd ones. A level draws together, so the frame costs a run per level, not
+    /// one per texture. Returns the top level.
+    fn assign_levels(&mut self, items: &[DisplayItem]) -> usize {
+        self.levels.clear();
+        self.reach.clear();
+        self.order.clear();
+        for (at, item) in items.iter().enumerate() {
+            let texture = is_texture(&item.command);
+            let bounds = finite_or_everywhere(item.bounds);
+            let mut level = usize::from(texture);
+            for (below, reach) in self.reach.iter().enumerate() {
+                if reach.is_some_and(|r| !clear_of(bounds, &[r])) {
+                    let same_kind = below % 2 == usize::from(texture);
+                    level = level.max(if same_kind { below } else { below + 1 });
+                }
+            }
+            if self.reach.len() <= level {
+                self.reach.resize(level + 1, None);
+            }
+            let reach = &mut self.reach[level];
+            *reach = Some(reach.map_or(bounds, |r| union_rects(r, bounds)));
+            self.levels.push(level);
+            if texture {
+                self.order.push(at);
+            }
+        }
+        let levels = &self.levels;
+        self.order.sort_by_key(|&at| levels[at]);
+        self.reach.len().saturating_sub(1)
+    }
+
+    /// Fills one list per level up to `top` that holds CPU items.
+    fn fill_runs(&mut self, items: &[DisplayItem], top: usize) {
+        self.run_of.clear();
+        self.run_of.resize(top + 1, usize::MAX);
+        for (item, &level) in items.iter().zip(&self.levels) {
+            if !is_texture(&item.command) {
+                self.run_of[level] = 0;
+            }
+        }
+        let mut runs = 0;
+        for run in &mut self.run_of {
+            if *run == 0 {
+                *run = runs;
+                runs += 1;
+            }
+        }
+        for k in 0..runs {
+            self.open_run(k);
+        }
+        for (at, (item, &level)) in items.iter().zip(&self.levels).enumerate() {
+            if is_texture(&item.command) {
+                continue;
+            }
+            let k = self.run_of[level];
+            // A first run that textures precede starts transparent, or its default clear would
+            // cover them.
+            if k == 0 && at > 0 && self.lists[0].is_empty() {
+                self.lists[0].push(plain_item(transparent_clear()));
+            }
+            self.lists[k].push(item.clone());
+        }
+        self.lists.truncate(runs);
     }
 
     /// Opens run `index` as an empty list. Runs after the first start transparent so textures
@@ -403,7 +478,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
 
     fn present_layered(&mut self) -> AureaResult<FrameOutcome> {
         let started = self.timer.start();
-        self.split_at_textures();
+        let top = self.split_into_levels();
         let info = self.surface_info();
         let runs = self.layers.lists.len();
         self.layers.rasterizers.truncate(runs);
@@ -415,17 +490,18 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             self.layers.images.push(None);
         }
         self.layers.composite.clear();
-        let mut textures = self
-            .display_list
-            .items_since_clear()
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| is_texture(&item.command))
-            .peekable();
-        for k in 0..runs {
-            let start = self.layers.starts[k];
-            while let Some((_, texture)) = textures.next_if(|(at, _)| *at < start) {
-                self.layers.composite.push(texture.clone());
+        let items = self.display_list.items_since_clear();
+        let mut textures = self.layers.order.iter().peekable();
+        for level in 0..=top {
+            if level % 2 == 1 {
+                while let Some(&at) = textures.next_if(|&&at| self.layers.levels[at] == level) {
+                    self.layers.composite.push(items[at].clone());
+                }
+                continue;
+            }
+            let k = self.layers.run_of[level];
+            if k == usize::MAX {
+                continue;
             }
             let list = &mut self.layers.lists[k];
             let rasterizer = &mut self.layers.rasterizers[k];
@@ -444,45 +520,18 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
                     )));
             }
         }
-        for (_, texture) in textures {
-            self.layers.composite.push(texture.clone());
-        }
         self.timer.stop(started, Stage::Cpu);
         self.last_on_cpu = false;
         self.batches.lower_into(&self.layers.composite);
         self.present_batches()
     }
 
-    /// Splits the frame's items into CPU runs, cut at the textures.
-    fn split_at_textures(&mut self) {
-        self.layers.starts.clear();
-        let mut runs = 0;
-        let mut needs_layer = true;
-        // Texture bounds since the open run began. An item clear of all of them joins the run,
-        // so tiles with labels between them cost one run, not one each.
-        let mut textures_since: Vec<Rect> = Vec::new();
-        for (at, item) in self.display_list.items_since_clear().iter().enumerate() {
-            if is_texture(&item.command) {
-                textures_since.push(item.bounds);
-                needs_layer = true;
-                continue;
-            }
-            let joins = runs > 0 && clear_of(item.bounds, &textures_since);
-            if needs_layer && !joins {
-                textures_since.clear();
-                self.layers.open_run(runs);
-                runs += 1;
-                // Even the first CPU run needs a transparent background if textures
-                // precede it; otherwise its default clear would cover those textures.
-                if runs == 1 && at > 0 {
-                    self.layers.lists[0].push(plain_item(transparent_clear()));
-                }
-                self.layers.starts.push(at);
-                needs_layer = false;
-            }
-            self.layers.lists[runs - 1].push(item.clone());
-        }
-        self.layers.lists.truncate(runs);
+    /// Splits the frame's items by level, one list per used CPU level. Returns the top level.
+    fn split_into_levels(&mut self) -> usize {
+        let items = self.display_list.items_since_clear();
+        let top = self.layers.assign_levels(items);
+        self.layers.fill_runs(items, top);
+        top
     }
 
     /// The regions of the last frame this one changes, when the backend kept that frame and the
@@ -850,6 +899,27 @@ fn layer_extent(list: &DisplayList, width: u32, height: u32) -> Option<(u32, u32
 }
 
 /// Whether `bounds`, with room for its antialiasing, touches none of `rects`.
+/// `bounds`, or a rect covering everything when it has no finite extent.
+fn finite_or_everywhere(bounds: Rect) -> Rect {
+    if [bounds.x, bounds.y, bounds.width, bounds.height]
+        .iter()
+        .all(|v| v.is_finite())
+    {
+        bounds
+    } else {
+        Rect::new(-1e9, -1e9, 2e9, 2e9)
+    }
+}
+
+fn union_rects(a: Rect, b: Rect) -> Rect {
+    let (x0, y0) = (a.x.min(b.x), a.y.min(b.y));
+    let (x1, y1) = (
+        (a.x + a.width).max(b.x + b.width),
+        (a.y + a.height).max(b.y + b.height),
+    );
+    Rect::new(x0, y0, x1 - x0, y1 - y0)
+}
+
 fn clear_of(bounds: Rect, rects: &[Rect]) -> bool {
     const REACH: f32 = 3.0;
     if !bounds.width.is_finite() || !bounds.height.is_finite() {
@@ -1195,7 +1265,7 @@ mod tests {
         assert_eq!(r.layers.rasterizers.len(), 1);
         assert!(matches!(
             r.layers.composite.items()[0].command,
-            DrawCommand::DrawTexture(..)
+            DrawCommand::DrawImageRect(..)
         ));
         let (image, _) = r.layers.images[0].as_ref().expect("overlay image");
         assert_eq!(
@@ -1212,7 +1282,7 @@ mod tests {
     }
 
     #[test]
-    fn labels_beside_tiles_share_a_layer_and_one_over_a_tile_does_not() {
+    fn labels_share_a_layer_whether_beside_tiles_or_over_them() {
         let mut r = with_features(
             FrameOutcome::Presented,
             GpuFeatures {
@@ -1251,9 +1321,56 @@ mod tests {
         draw(&mut r, 5.0);
         assert_eq!(
             r.layers.rasterizers.len(),
-            20,
-            "each label over its tile stays above it"
+            1,
+            "every label over its tile shares the one layer above the tiles"
         );
+        let order: Vec<bool> = r
+            .layers
+            .composite
+            .items()
+            .iter()
+            .map(|i| matches!(i.command, DrawCommand::DrawTexture(..)))
+            .collect();
+        assert!(order[..20].iter().all(|t| *t) && !order[20]);
+    }
+
+    #[test]
+    fn a_label_between_two_overlapping_tiles_stays_between_them() {
+        let mut r = with_features(
+            FrameOutcome::Presented,
+            GpuFeatures {
+                rounded_rects: false,
+                textures: true,
+                ..GpuFeatures::ALL
+            },
+        );
+        let texture = GpuTexture {
+            #[cfg(feature = "zengpu")]
+            handle: TextureHandle::from_parts(9, 0),
+            index: 9,
+            generation: 0,
+            width: 4,
+            height: 4,
+        };
+        let paint = Paint::new().color(Color::rgb(220, 20, 60));
+        let mut ctx = r.begin_frame().expect("begin");
+        let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
+        ctx.draw_texture(texture, whole, Rect::new(0.0, 0.0, 20.0, 20.0))
+            .expect("under");
+        ctx.draw_round_rect(Rect::new(5.0, 5.0, 10.0, 10.0), 2.0, &paint)
+            .expect("label");
+        ctx.draw_texture(texture, whole, Rect::new(10.0, 10.0, 20.0, 20.0))
+            .expect("over");
+        drop(ctx);
+        r.end_frame().expect("end");
+        let kinds: Vec<bool> = r
+            .layers
+            .composite
+            .items()
+            .iter()
+            .map(|i| matches!(i.command, DrawCommand::DrawTexture(..)))
+            .collect();
+        assert_eq!(kinds, [true, false, true]);
     }
 
     #[test]
