@@ -11,6 +11,22 @@ use crate::raster::band::Band;
 use crate::raster::blend::{ConstSrc, LinearLuts, blend_pixel};
 use crate::raster::pixel;
 
+/// `FADES[alpha][c]` is coverage `c` scaled by `alpha`, rounded.
+#[allow(clippy::cast_possible_truncation)] // at most 255
+static FADES: [[u8; 256]; 256] = {
+    let mut fades = [[0u8; 256]; 256];
+    let mut alpha = 0;
+    while alpha < 256 {
+        let mut c = 0;
+        while c < 256 {
+            fades[alpha][c] = ((c * alpha + 127) / 255) as u8;
+            c += 1;
+        }
+        alpha += 1;
+    }
+    fades
+};
+
 #[cfg(test)]
 /// Draws the coverage `mask` at `origin` in `color` over `buf`, inside `clip`.
 pub fn draw(
@@ -94,16 +110,8 @@ pub fn draw_blended(
     let px = usize::try_from(i64::from(dx) + x_lo as i64).unwrap_or(0);
     let py = usize::try_from(i64::from(dy) + y_lo as i64).unwrap_or(0);
     // Colour alpha applied to each coverage byte. At 255 that is the identity, so no table.
-    let fade_table = (color.a != 255).then(|| {
-        let alpha = u16::from(color.a);
-        let mut fade = [0u8; 256];
-        for (c, slot) in fade.iter_mut().enumerate() {
-            let c = u16::try_from(c).unwrap_or(0);
-            *slot = u8::try_from((c * alpha + 127) / 255).unwrap_or(255);
-        }
-        fade
-    });
-    let fade = |c: u8| fade_table.as_ref().map_or(c, |t| t[usize::from(c)]);
+    let fade_table = (color.a != 255).then(|| &FADES[usize::from(color.a)]);
+    let fade = |c: u8| fade_table.map_or(c, |t| t[usize::from(c)]);
     let normal = mode == BlendMode::Normal;
     let rgb = opaque_pixel & 0x00ff_ffff;
     for my in y_lo..y_hi {
