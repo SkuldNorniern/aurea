@@ -131,6 +131,8 @@ int ng_shortcut_parse(const char* title, unsigned int* keycode, unsigned int* mo
         while (*part == ' ') part++;
         char* end = part + strlen(part);
         while (end > part && end[-1] == ' ') *--end = '\0';
+        /* "Ctrl+K Ctrl+S" is a key sequence, shown but never one accelerator */
+        if (strchr(part, ' ')) return 0;
         if (token_eq(part, "Ctrl") || token_eq(part, "Control") || token_eq(part, "Cmd") ||
             token_eq(part, "Command")) {
             mods |= NG_MOD_CTRL;

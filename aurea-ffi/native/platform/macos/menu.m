@@ -201,6 +201,11 @@ static void parse_title_and_shortcut(NSString* full, NSString** outTitle, NSStri
     if (parts.count < 2) return;
     NSString* keyCombo = [parts[1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
     if (keyCombo.length == 0) return;
+    /* A key sequence cannot be a key equivalent: its text follows the title. */
+    if ([keyCombo rangeOfString:@" "].location != NSNotFound) {
+        *outTitle = [*outTitle stringByAppendingFormat:@"  %@", keyCombo];
+        return;
+    }
     NSArray* tokens = [keyCombo componentsSeparatedByString:@"+"];
     NSString* keyChar = nil;
     NSEventModifierFlags mods = 0;
