@@ -423,12 +423,17 @@ fn on_pixel_grid(rect: &Rect) -> bool {
         .all(|v| (*v - round(*v)).abs() < 1e-3)
 }
 
+/// How much of pixel `at` the span `lo..hi` covers, along one axis.
+pub(crate) fn coverage(at: u32, lo: f32, hi: f32) -> f32 {
+    ((at as f32 + 1.0).min(hi) - (at as f32).max(lo)).clamp(0.0, 1.0)
+}
+
 fn rect_cov_x(x: u32, xl: f32, xr: f32) -> f32 {
-    ((x as f32 + 1.0).min(xr) - (x as f32).max(xl)).clamp(0.0, 1.0)
+    coverage(x, xl, xr)
 }
 
 fn rect_cov_y(y: u32, yl: f32, yr: f32) -> f32 {
-    ((y as f32 + 1.0).min(yr) - (y as f32).max(yl)).clamp(0.0, 1.0)
+    coverage(y, yl, yr)
 }
 
 #[cfg(test)]

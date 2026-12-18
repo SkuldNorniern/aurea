@@ -3,6 +3,7 @@
 pub mod band;
 pub mod blend;
 pub mod circle;
+pub mod columns;
 pub mod fill;
 pub mod glyph;
 pub mod gradient;
