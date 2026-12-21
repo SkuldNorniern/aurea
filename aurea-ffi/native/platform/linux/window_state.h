@@ -51,6 +51,17 @@ typedef struct {
     gboolean fullscreen_wanted;
     /* a fullscreen asked again: its leave and re-enter are not told to the app */
     gboolean fullscreen_retry;
+    /* A set_placement asked for a maximized window, which no state event or answered configure
+       has shown yet: the rect is the restored one, and the window's own is not. */
+    gboolean pending_maximize;
+    /* Whether the window was maximized under its fullscreen; some X11 window managers drop that
+       state meanwhile and bring it back on leaving. */
+    gboolean maximized_below_fullscreen;
+    /* A placement held back while the window is fullscreen: the window manager ignores a move or
+       resize now, or shrinks the window under a fullscreen state, and it is made on leaving. */
+    gboolean later;
+    int later_rect[4];
+    gboolean later_maximize;
     GtkWidget* main_vbox;
     /* Where the pointer last was, for relative motion while grabbed. */
     int grab_mode;

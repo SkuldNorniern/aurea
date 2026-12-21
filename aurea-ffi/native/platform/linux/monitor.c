@@ -9,10 +9,14 @@ static GdkDisplay* display_of(void) {
     return gdk_display_get_default();
 }
 
-static void monitors_changed(GdkDisplay* display, GdkMonitor* monitor, gpointer data) {
-    (void)display;
-    (void)monitor;
+/* A new mode or place comes as several notifies, a plug as a few signals: the windows hear once. */
+#define NG_LINUX_MONITORS_SETTLE_MS 50
+
+static guint settle_source = 0;
+
+static gboolean tell_windows(gpointer data) {
     (void)data;
+    settle_source = 0;
     /* the list holds no references and a callback may drop any window, so hold them all */
     GList* windows = gtk_window_list_toplevels();
     for (GList* at = windows; at; at = at->next) g_object_ref(at->data);
@@ -22,6 +26,41 @@ static void monitors_changed(GdkDisplay* display, GdkMonitor* monitor, gpointer 
         if (state && state->lifecycle) ng_invoke_lifecycle_callback((void*)window, 17);
     }
     g_list_free_full(windows, g_object_unref);
+    return G_SOURCE_REMOVE;
+}
+
+static void monitors_changed(void) {
+    if (!settle_source) settle_source = g_timeout_add(NG_LINUX_MONITORS_SETTLE_MS, tell_windows, NULL);
+}
+
+static void on_monitor_removed(GdkDisplay* display, GdkMonitor* monitor, gpointer data) {
+    (void)display;
+    (void)monitor;
+    (void)data;
+    monitors_changed();
+}
+
+static void on_monitor_notify(GObject* monitor, GParamSpec* spec, gpointer data) {
+    (void)monitor;
+    (void)spec;
+    (void)data;
+    monitors_changed();
+}
+
+/* A monitor that gets another mode, place or scale stays the same object and tells so. */
+static void watch_monitor(GdkMonitor* monitor) {
+    static const char key[] = "aurea-watched";
+    if (g_object_get_data(G_OBJECT(monitor), key)) return;
+    g_object_set_data(G_OBJECT(monitor), key, GINT_TO_POINTER(1));
+    g_signal_connect(monitor, "notify::geometry", G_CALLBACK(on_monitor_notify), NULL);
+    g_signal_connect(monitor, "notify::scale-factor", G_CALLBACK(on_monitor_notify), NULL);
+}
+
+static void on_monitor_added(GdkDisplay* display, GdkMonitor* monitor, gpointer data) {
+    (void)display;
+    (void)data;
+    watch_monitor(monitor);
+    monitors_changed();
 }
 
 void ng_linux_watch_monitors(void) {
@@ -29,8 +68,11 @@ void ng_linux_watch_monitors(void) {
     GdkDisplay* display = display_of();
     if (watching || !display) return;
     watching = TRUE;
-    g_signal_connect(display, "monitor-added", G_CALLBACK(monitors_changed), NULL);
-    g_signal_connect(display, "monitor-removed", G_CALLBACK(monitors_changed), NULL);
+    g_signal_connect(display, "monitor-added", G_CALLBACK(on_monitor_added), NULL);
+    g_signal_connect(display, "monitor-removed", G_CALLBACK(on_monitor_removed), NULL);
+    for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
+        watch_monitor(gdk_display_get_monitor(display, i));
+    }
 }
 
 int ng_linux_monitor_count(void) {

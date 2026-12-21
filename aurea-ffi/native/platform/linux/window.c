@@ -22,8 +22,10 @@
 #include <gdk/gdkkeysyms.h>
 #include <limits.h>
 #include <string.h>
-#if defined(GDK_WINDOWING_X11) && defined(AUREA_HAVE_X11_XCB)
+#ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
+#endif
+#if defined(GDK_WINDOWING_X11) && defined(AUREA_HAVE_X11_XCB)
 #include <X11/Xlib-xcb.h>
 #endif
 #ifdef GDK_WINDOWING_WAYLAND
@@ -112,16 +114,41 @@ static void on_window_destroy(GtkWidget* widget, gpointer data) {
     (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN | GDK_WINDOW_STATE_TILED | \
      GDK_WINDOW_STATE_ICONIFIED)
 
+static void place_window(GtkWidget* widget, const int* rect, int maximized);
+
+static void end_placement(NgLinuxWindow* w) {
+    w->placement_pending = FALSE;
+    w->pending_maximize = FALSE;
+}
+
+/* Makes the placement held back while fullscreen, if there is one. */
+static void place_later(GtkWidget* widget, NgLinuxWindow* w) {
+    if (!w->later) return;
+    w->later = FALSE;
+    place_window(widget, w->later_rect, w->later_maximize);
+}
+
 static gboolean on_window_state_event(GtkWidget* widget, GdkEventWindowState* event, gpointer data) {
     (void)data;
-    if (event->changed_mask & NG_LINUX_UNSIZED_STATES) ng_linux_window_state(widget)->placement_pending = FALSE;
+    NgLinuxWindow* w = ng_linux_window_state(widget);
+    GdkWindowState now = event->new_window_state;
+    /* a maximize asked for is answered by the state, not by the configures or the unmaximize before */
+    if ((event->changed_mask & NG_LINUX_UNSIZED_STATES) &&
+        (!w->pending_maximize || (now & GDK_WINDOW_STATE_MAXIMIZED))) {
+        end_placement(w);
+    }
     if (event->changed_mask & GDK_WINDOW_STATE_FULLSCREEN) {
-        NgLinuxWindow* w = ng_linux_window_state(widget);
+        gboolean entered = (now & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+        if (entered && !w->fullscreen_retry) {
+            GdkWindowState before = now ^ event->changed_mask;
+            w->maximized_below_fullscreen = (before & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+        }
         if (!w->fullscreen_retry) {
             ng_linux_lifecycle(widget, 16);
-        } else if (event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) {
+        } else if (entered) {
             w->fullscreen_retry = FALSE;
         }
+        if (!entered && !w->fullscreen_retry) place_later(widget, w);
     }
     if (!(event->changed_mask & GDK_WINDOW_STATE_ICONIFIED)) return FALSE;
     if (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) {
@@ -528,6 +555,8 @@ static gboolean on_leave(GtkWidget* widget, GdkEventCrossing* event, gpointer da
    compositor chose; or the wait running out. The size before the ask is what an older configure
    still shows, so it cannot end the placement. */
 static gboolean placement_answered(NgLinuxWindow* w, int width, int height) {
+    /* a maximize shows in the state event; only the wait running out ends it otherwise */
+    if (w->pending_maximize) return g_get_monotonic_time() >= w->pending_deadline;
     if (w->pending_width < 0) return TRUE;
     if (width == w->pending_width && height == w->pending_height) return TRUE;
     if (width != w->pending_from_width || height != w->pending_from_height) return TRUE;
@@ -551,9 +580,7 @@ static gboolean on_configure_event(GtkWidget* widget, GdkEventConfigure* event, 
     w->configured = TRUE;
     GdkWindow* gdk = gtk_widget_get_window(widget);
     if (gdk && w->on_scale) w->on_scale((void*)widget, (float)gdk_window_get_scale_factor(gdk));
-    if (w->placement_pending && placement_answered(w, event->width, event->height)) {
-        w->placement_pending = FALSE;
-    }
+    if (w->placement_pending && placement_answered(w, event->width, event->height)) end_placement(w);
     if (!w->placement_pending) record_restored(widget, w);
     if (!w->lifecycle) return FALSE;
     if (w->x != event->x || w->y != event->y) {
@@ -946,10 +973,13 @@ int ng_linux_window_get_placement(NGHandle window, int* rect) {
     NgLinuxWindow* w = ng_linux_window_state((GtkWidget*)window);
     /* no configure came for a placement made after show: the window's own size is the answer */
     if (w->placement_pending && w->pending_width >= 0 && g_get_monotonic_time() >= w->pending_deadline) {
-        w->placement_pending = FALSE;
+        end_placement(w);
         record_restored((GtkWidget*)window, w);
     }
-    if (w->has_restored) {
+    if (w->later) {
+        /* the place to make on leaving fullscreen is the window's, whatever configures came since */
+        memcpy(rect, w->later_rect, sizeof w->later_rect);
+    } else if (w->has_restored) {
         memcpy(rect, w->restored, sizeof w->restored);
     } else {
         gtk_window_get_position(gtk, &rect[0], &rect[1]);
@@ -957,7 +987,10 @@ int ng_linux_window_get_placement(NGHandle window, int* rect) {
     }
     GdkWindow* gdk = gtk_widget_get_window(GTK_WIDGET(window));
     GdkWindowState state = gdk ? gdk_window_get_state(gdk) : 0;
-    return (gtk_window_is_maximized(gtk) ? 1 : 0) | ((state & GDK_WINDOW_STATE_ICONIFIED) ? 2 : 0);
+    /* a window manager that drops the maximized state under fullscreen brings it back after */
+    gboolean maximized = gtk_window_is_maximized(gtk) ||
+                         ((state & GDK_WINDOW_STATE_FULLSCREEN) && w->maximized_below_fullscreen);
+    return (maximized ? 1 : 0) | ((state & GDK_WINDOW_STATE_ICONIFIED) ? 2 : 0);
 }
 
 /* Sway on XWayland can take the state while it is still floating the new window, and then leave the
@@ -1000,7 +1033,14 @@ static gboolean watch_fullscreen(gpointer data) {
         if (target) gdk_monitor_get_geometry(target, &rect);
         gtk_window_get_size(gtk, &width, &height);
         if (!target || (width == rect.width && height == rect.height)) {
-            done = TRUE;
+            /* the size fits and the monitor does not: a compositor that fills the window's own
+               monitor whatever is asked, which asking again does not change */
+            if (watch->monitor < 0 || gdk_display_get_monitor_at_window(display, gdk) == target) {
+                done = TRUE;
+            } else if (++watch->stale >= NG_LINUX_FULLSCREEN_STALE_TICKS) {
+                g_warning("fullscreen on monitor %d: the window manager filled another monitor", watch->monitor);
+                done = TRUE;
+            }
         } else if (++watch->stale >= NG_LINUX_FULLSCREEN_STALE_TICKS) {
             w->fullscreen_retry = TRUE;
             gtk_window_unfullscreen(gtk);
@@ -1009,27 +1049,69 @@ static gboolean watch_fullscreen(gpointer data) {
     }
     if (done) {
         if (w && !watch->leaving) w->fullscreen_retry = FALSE;
+        /* it never came: a placement held back for it has nothing to wait for */
+        if (w && gdk && w->fullscreen_wanted && watch->ticks > NG_LINUX_FULLSCREEN_TICKS &&
+            !(gdk_window_get_state(gdk) & GDK_WINDOW_STATE_FULLSCREEN)) {
+            w->fullscreen_wanted = FALSE;
+            place_later(watch->window, w);
+        }
         g_object_unref(watch->window);
         g_free(watch);
     }
     return !done;
 }
 
+static gboolean on_x11(GtkWidget* widget) {
+#ifdef GDK_WINDOWING_X11
+    return GDK_IS_X11_DISPLAY(gtk_widget_get_display(widget));
+#else
+    (void)widget;
+    return FALSE;
+#endif
+}
+
+/* Fullscreen is the window manager's work, asked with _NET_WM_STATE_FULLSCREEN. On a bare X
+   server nobody answers, and the window would stay as it is. */
+static gboolean can_fullscreen(GtkWidget* widget) {
+#ifdef GDK_WINDOWING_X11
+    GdkScreen* screen = gtk_widget_get_screen(widget);
+    if (on_x11(widget)) {
+        return gdk_x11_screen_supports_net_wm_hint(screen, gdk_atom_intern_static_string("_NET_WM_STATE_FULLSCREEN"));
+    }
+#else
+    (void)widget;
+#endif
+    return TRUE;
+}
+
 /* The window manager does the work and answers with a window-state event, which tells Rust; with
-   none (a bare X server) GDK fills the monitor itself. Leaving gives the old size back. */
+   none (a bare X server) it is refused. Leaving gives the old place and size back. */
 int ng_linux_window_set_fullscreen(NGHandle window, int on, int monitor) {
     if (!GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
+    GtkWidget* widget = (GtkWidget*)window;
     GtkWindow* gtk = GTK_WINDOW(window);
-    NgLinuxWindow* w = ng_linux_window_state((GtkWidget*)window);
-    w->fullscreen_wanted = on != 0;
+    NgLinuxWindow* w = ng_linux_window_state(widget);
     if (!on) {
+        w->fullscreen_wanted = FALSE;
         w->fullscreen_retry = FALSE;
         gtk_window_unfullscreen(gtk);
+        /* never fullscreen, so no state event will come to make the placement held back for it */
+        if (!ng_linux_window_is_fullscreen(window)) place_later(widget, w);
         return NG_SUCCESS;
     }
-    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    GdkDisplay* display = gtk_widget_get_display(widget);
     if (monitor >= 0 && (!display || monitor >= gdk_display_get_n_monitors(display))) {
         return NG_ERROR_INVALID_PARAMETER;
+    }
+    if (!can_fullscreen(widget)) return NG_ERROR_UNSUPPORTED;
+    w->fullscreen_wanted = TRUE;
+    /* gtk moves the window onto the monitor, and some X11 window managers then take that place
+       for the one to go back to */
+    if (monitor >= 0 && !w->later && w->has_restored && on_x11(widget) &&
+        !ng_linux_window_is_fullscreen(window) && !gtk_window_is_maximized(gtk)) {
+        memcpy(w->later_rect, w->restored, sizeof w->restored);
+        w->later_maximize = FALSE;
+        w->later = TRUE;
     }
     ask_fullscreen(gtk, monitor);
     if (gtk_widget_get_mapped(GTK_WIDGET(window))) {
@@ -1047,7 +1129,8 @@ int ng_linux_window_is_fullscreen(NGHandle window) {
     return gdk && (gdk_window_get_state(gdk) & GDK_WINDOW_STATE_FULLSCREEN) ? 1 : 0;
 }
 
-/* Centered in the monitor's work area, the size cut to fit it. */
+/* Centered in the monitor's work area, the size cut to fit it. A maximized window goes back to its
+   restored size there. */
 int ng_linux_window_move_to_monitor(NGHandle window, int monitor) {
     if (!GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
     GtkWindow* gtk = GTK_WINDOW(window);
@@ -1058,13 +1141,25 @@ int ng_linux_window_move_to_monitor(NGHandle window, int monitor) {
     if (ng_linux_window_is_fullscreen(window) == 1) return ng_linux_window_set_fullscreen(window, 1, monitor);
     GdkRectangle work;
     gdk_monitor_get_workarea(gdk_display_get_monitor(display, monitor), &work);
+    NgLinuxWindow* w = ng_linux_window_state((GtkWidget*)window);
+    gboolean maximized = gtk_window_is_maximized(gtk);
     int width = 0, height = 0;
-    gtk_window_get_size(gtk, &width, &height);
+    if (maximized && w->has_restored) {
+        width = w->restored[2];
+        height = w->restored[3];
+    } else {
+        gtk_window_get_size(gtk, &width, &height);
+    }
     if (width > work.width) width = work.width;
     if (height > work.height) height = work.height;
-    if (gtk_window_is_maximized(gtk)) gtk_window_unmaximize(gtk);
+    int centred[4] = {work.x + (work.width - width) / 2, work.y + (work.height - height) / 2, width, height};
+    /* a placement keeps the window's own place and size wherever the window manager puts it */
+    if (maximized) {
+        place_window((GtkWidget*)window, centred, FALSE);
+        return NG_SUCCESS;
+    }
     gtk_window_resize(gtk, width, height);
-    gtk_window_move(gtk, work.x + (work.width - width) / 2, work.y + (work.height - height) / 2);
+    gtk_window_move(gtk, centred[0], centred[1]);
     return NG_SUCCESS;
 }
 
@@ -1088,13 +1183,12 @@ static gboolean reassert_placement(gpointer data) {
     return again;
 }
 
-int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximized) {
-    if (!GTK_IS_WINDOW(window) || !rect) return NG_ERROR_INVALID_HANDLE;
-    if (rect[2] <= 0 || rect[3] <= 0) return NG_ERROR_INVALID_PARAMETER;
-    GtkWindow* gtk = GTK_WINDOW(window);
+/* Puts the window at `rect`, maximized or not, and keeps `rect` as the restored one. */
+static void place_window(GtkWidget* widget, const int* rect, int maximized) {
+    GtkWindow* gtk = GTK_WINDOW(widget);
     int x = rect[0], y = rect[1];
     /* off every monitor now, as after unplugging one: put it on the primary one */
-    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    GdkDisplay* display = gtk_widget_get_display(widget);
     GdkRectangle want = {x, y, rect[2], rect[3]};
     gboolean seen = FALSE;
     for (int i = 0; display && i < gdk_display_get_n_monitors(display); i++) {
@@ -1116,27 +1210,48 @@ int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximize
        own size, which would undo the resize below */
     if (gtk_window_is_maximized(gtk)) gtk_window_unmaximize(gtk);
     /* the size placed wins over a canvas's first size, which would hold the window larger */
-    ng_linux_canvases_drop_first_size(window);
+    ng_linux_canvases_drop_first_size(widget);
     gtk_window_move(gtk, x, y);
     gtk_window_resize(gtk, rect[2], rect[3]);
     if (maximized) gtk_window_maximize(gtk);
     /* the rect asked for is the restored one, whatever the compositor makes of the request */
-    NgLinuxWindow* w = ng_linux_window_state((GtkWidget*)window);
+    NgLinuxWindow* w = ng_linux_window_state(widget);
     w->restored[0] = x;
     w->restored[1] = y;
     w->restored[2] = rect[2];
     w->restored[3] = rect[3];
     w->has_restored = TRUE;
     w->placement_pending = TRUE;
+    w->pending_maximize = maximized != 0;
     /* -1: any size ends it, see placement_answered */
-    gboolean mapped = gtk_widget_get_mapped(GTK_WIDGET(window));
+    gboolean mapped = gtk_widget_get_mapped(widget);
     w->pending_width = mapped ? rect[2] : -1;
     w->pending_height = rect[3];
     w->pending_from_width = from_width;
     w->pending_from_height = from_height;
     w->pending_deadline = g_get_monotonic_time() + NG_LINUX_PLACEMENT_WAIT_US;
     w->reassert_deadline = g_get_monotonic_time() + NG_LINUX_REASSERT_US;
-    if (mapped) g_timeout_add(NG_LINUX_REASSERT_TICK_MS, reassert_placement, g_object_ref(window));
+    if (mapped) g_timeout_add(NG_LINUX_REASSERT_TICK_MS, reassert_placement, g_object_ref(widget));
+}
+
+int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximized) {
+    if (!GTK_IS_WINDOW(window) || !rect) return NG_ERROR_INVALID_HANDLE;
+    if (rect[2] <= 0 || rect[3] <= 0) return NG_ERROR_INVALID_PARAMETER;
+    GtkWidget* widget = (GtkWidget*)window;
+    NgLinuxWindow* w = ng_linux_window_state(widget);
+    /* a window that is or will be fullscreen: the window manager drops a move and resize now, or
+       shrinks the window under its fullscreen state. It is made when the window leaves. */
+    if (gtk_widget_get_mapped(widget) && (w->fullscreen_wanted || ng_linux_window_is_fullscreen(window) == 1)) {
+        memcpy(w->later_rect, rect, sizeof w->later_rect);
+        w->later_maximize = maximized != 0;
+        w->later = TRUE;
+        memcpy(w->restored, rect, sizeof w->restored);
+        w->has_restored = TRUE;
+        w->maximized_below_fullscreen = maximized != 0;
+        return NG_SUCCESS;
+    }
+    w->later = FALSE;
+    place_window(widget, rect, maximized);
     return NG_SUCCESS;
 }
 

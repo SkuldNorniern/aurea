@@ -161,8 +161,23 @@ static void stack_size_allocate(GtkWidget* widget, GtkAllocation* allocation) {
     g_list_free(shown);
 }
 
+static void draw_child(GtkWidget* child, gpointer data) {
+    gpointer* args = data;
+    gtk_container_propagate_draw(GTK_CONTAINER(args[0]), child, args[1]);
+}
+
+/* GtkBox draws through a gadget that only its own size_allocate sizes, which stack_size_allocate
+   replaces: GTK warns on each draw. A stack has nothing to paint but its children. */
+static gboolean stack_draw(GtkWidget* widget, cairo_t* cr) {
+    gpointer args[2] = {widget, cr};
+    gtk_container_forall(GTK_CONTAINER(widget), draw_child, args);
+    return FALSE;
+}
+
 static void aurea_stack_class_init(AureaStackClass* klass) {
-    GTK_WIDGET_CLASS(klass)->size_allocate = stack_size_allocate;
+    GtkWidgetClass* widget = GTK_WIDGET_CLASS(klass);
+    widget->size_allocate = stack_size_allocate;
+    widget->draw = stack_draw;
 }
 
 static void aurea_stack_init(AureaStack* stack) {

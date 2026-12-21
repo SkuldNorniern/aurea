@@ -1,6 +1,7 @@
 #include "utils.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
+#include "window.h"
 #include "window_state.h"
 #include <dlfcn.h>
 #include <glib-unix.h>
@@ -25,7 +26,8 @@ static gboolean ng_linux_quit_signal(gpointer data) {
         if (gtk_window_get_window_type(window) != GTK_WINDOW_TOPLEVEL) continue;
         NgLinuxWindow* state = ng_linux_window_find(GTK_WIDGET(window));
         if (state) state->hide_on_close = FALSE;
-        gtk_window_close(window);
+        /* gtk_window_close is dropped for a window a modal sheet blocks, which would keep the app up */
+        ng_linux_window_request_close((NGHandle)window);
     }
     g_list_free_full(windows, g_object_unref);
     return G_SOURCE_CONTINUE;
@@ -109,6 +111,8 @@ static gchar* ng_linux_native_font_css(const char* family, float size, int weigh
     if (size > 0.0f) g_string_append_printf(css, "  font-size: %dpx;\n", (int)(size + 0.5f));
     g_string_append_printf(css, "  font-weight: %d;\n  font-style: %s;\n}\n",
                            ng_linux_css_weight(weight), italic ? "italic" : "normal");
+    /* the rule above outranks the theme's own for fixed-width widgets: they keep their face */
+    if (family[0]) g_string_append(css, "window .monospace, window .monospace *\n{\n  font-family: monospace;\n}\n");
     return g_string_free(css, FALSE);
 }
 

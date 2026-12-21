@@ -181,6 +181,13 @@ void ng_linux_canvas_get_size(NGHandle canvas, unsigned int* width, unsigned int
     if (!canvas || !GTK_IS_WIDGET(canvas) || !width || !height) return;
     GtkAllocation allocation;
     gtk_widget_get_allocation((GtkWidget*)canvas, &allocation);
+    CanvasState* state = state_of(canvas);
+    /* the 1x1 GTK gives a widget before its window is laid out is no size: no area yet */
+    if (state && !state->laid_out && !state->made_tiny && allocation.width == 1 && allocation.height == 1) {
+        *width = 0;
+        *height = 0;
+        return;
+    }
     *width = (unsigned int)allocation.width;
     *height = (unsigned int)allocation.height;
 }
