@@ -1044,6 +1044,33 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn no_frame_is_drawn_before_the_canvas_has_its_size() -> AureaResult<()> {
+        let mut window = Window::new("first frame", 600, 400)?;
+        let canvas = Canvas::new(600, 400, RendererBackend::Cpu)?;
+        use std::{cell::RefCell, rc::Rc};
+        let sizes = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&sizes);
+        canvas.set_draw_callback(move |ctx| {
+            seen.borrow_mut().push((ctx.width(), ctx.height()));
+            Ok(())
+        })?;
+        let mut layout = Stack::new(Orientation::Vertical)?;
+        layout.add(canvas.clone())?;
+        window.set_content(layout)?;
+        window.show();
+        settle(&window)?;
+        let sizes = sizes.borrow();
+        assert!(!sizes.is_empty(), "nothing was drawn");
+        assert!(
+            sizes.iter().all(|&(width, height)| width > 1 && height > 1),
+            "{sizes:?}"
+        );
+        Ok(())
+    }
+
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn invalidate_keeps_immediate_mode_pixels() -> AureaResult<()> {

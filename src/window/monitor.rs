@@ -110,7 +110,8 @@ impl Window {
     /// Fills the screen the window is on, without a frame, or gives the frame and the old place
     /// back. Where the system takes a moment (macOS animates into its own space), the window
     /// is not fullscreen yet when this returns; [`WindowEvent::FullscreenChanged`] says when.
-    /// Errors where there is no such mode (mobile).
+    /// Errors where there is no such mode (mobile), and on an X11 display with no window manager,
+    /// which is what makes a window fullscreen there.
     ///
     /// [`WindowEvent::FullscreenChanged`]: WindowEvent::FullscreenChanged
     pub fn set_fullscreen(&self, fullscreen: bool) -> AureaResult<()> {
@@ -122,6 +123,12 @@ impl Window {
 
     /// Fills `monitor`, say the projector for a slide show while the app's other window stays on
     /// the laptop. Leave with `set_fullscreen(false)`: the window goes back to where it was.
+    ///
+    /// On X11 the window manager picks the monitor from the request, and one that ignores it
+    /// fills the window's own: read [`Window::monitor`] once [`WindowEvent::FullscreenChanged`]
+    /// came to see where the window is.
+    ///
+    /// [`WindowEvent::FullscreenChanged`]: WindowEvent::FullscreenChanged
     pub fn set_fullscreen_on(&self, monitor: &Monitor) -> AureaResult<()> {
         ui_thread::check("Window::set_fullscreen_on");
         let index = c_int::try_from(monitor.id).unwrap_or(-1);
@@ -157,6 +164,15 @@ mod tests {
     use std::thread::sleep;
     use std::time::{Duration, Instant};
 
+    /// Asks for fullscreen; false on an X server with no window manager, which has nobody to fill
+    /// the monitor.
+    fn enter(window: &Window) -> AureaResult<bool> {
+        match window.set_fullscreen(true) {
+            Err(error) if error.is_unsupported() => Ok(false),
+            other => other.map(|()| true),
+        }
+    }
+
     /// Pumps events until `until` holds or 5 seconds pass; returns what came.
     fn settle(window: &Window, until: impl Fn(&Window) -> bool) -> Vec<WindowEvent> {
         let mut events = Vec::new();
@@ -190,7 +206,10 @@ mod tests {
         let before = window.size();
         assert!(!window.is_fullscreen());
 
-        window.set_fullscreen(true)?;
+        if !enter(&window)? {
+            eprintln!("skipped: no window manager to make the window fullscreen");
+            return Ok(());
+        }
         let mut events = settle(&window, Window::is_fullscreen);
         assert!(window.is_fullscreen());
         let monitor = window.monitor().expect("the window is on a monitor");
@@ -233,6 +252,185 @@ mod tests {
         assert!(!window.is_fullscreen());
         assert_eq!(window.size(), before);
         Ok(())
+    }
+
+    /// Window manager behaviour on Linux; each test skips where the window manager does not take
+    /// part (no fullscreen, a tiler that keeps its own sizes).
+    #[cfg(target_os = "linux")]
+    mod linux {
+        use super::*;
+        use crate::WindowPlacement;
+        use std::process::Command;
+
+        fn pump(window: &Window, ms: u64) -> Vec<WindowEvent> {
+            let mut events = Vec::new();
+            let end = Instant::now() + Duration::from_millis(ms);
+            while Instant::now() < end {
+                events.extend(window.poll_events());
+                sleep(Duration::from_millis(10));
+            }
+            events
+        }
+
+        fn shown(title: &str) -> AureaResult<Window> {
+            let window = Window::new(title, 420, 300)?;
+            window.show();
+            pump(&window, 800);
+            Ok(window)
+        }
+
+        fn place(x: i32, y: i32, width: i32, height: i32, maximized: bool) -> WindowPlacement {
+            WindowPlacement {
+                x,
+                y,
+                width,
+                height,
+                maximized,
+                minimized: false,
+            }
+        }
+
+        fn near(a: (i32, i32), b: (i32, i32)) -> bool {
+            (a.0 - b.0).abs() <= 3 && (a.1 - b.1).abs() <= 3
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_maximized_placement_keeps_the_place_to_go_back_to() -> AureaResult<()> {
+            let window = shown("maximized place")?;
+            window.set_placement(&place(500, 200, 420, 300, true))?;
+            pump(&window, 1000);
+            let got = window.placement()?;
+            if !got.maximized {
+                return Ok(()); // a window manager that keeps its own sizes
+            }
+            assert_eq!((got.x, got.y, got.width, got.height), (500, 200, 420, 300));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn fullscreen_keeps_a_maximized_placement_maximized() -> AureaResult<()> {
+            let window = shown("maximized fullscreen")?;
+            window.set_placement(&place(500, 200, 420, 300, true))?;
+            pump(&window, 1000);
+            if !window.placement()?.maximized || !enter(&window)? {
+                return Ok(());
+            }
+            settle(&window, Window::is_fullscreen);
+            assert!(window.placement()?.maximized, "while fullscreen");
+            window.set_fullscreen(false)?;
+            settle(&window, |w| !w.is_fullscreen());
+            pump(&window, 300);
+            assert!(window.placement()?.maximized, "after leaving");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_maximized_window_moved_to_a_monitor_is_centered_there() -> AureaResult<()> {
+            let window = shown("maximized move")?;
+            window.set_placement(&place(100, 100, 420, 300, true))?;
+            pump(&window, 1000);
+            if !window.placement()?.maximized {
+                return Ok(());
+            }
+            let monitor = window.monitor().expect("the window is on a monitor");
+            window.move_to_monitor(&monitor)?;
+            pump(&window, 1000);
+            let area = monitor.work_area;
+            let want = (
+                area.x + (area.width - 420) / 2,
+                area.y + (area.height - 300) / 2,
+            );
+            assert!(!window.placement()?.maximized);
+            assert_eq!(window.size(), (420, 300));
+            assert!(
+                near(window.position(), want),
+                "{:?} not {want:?}",
+                window.position()
+            );
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_placement_made_while_fullscreen_is_made_on_leaving() -> AureaResult<()> {
+            let window = shown("placed fullscreen")?;
+            if !enter(&window)? {
+                return Ok(());
+            }
+            settle(&window, Window::is_fullscreen);
+            window.set_placement(&place(500, 200, 480, 320, false))?;
+            pump(&window, 500);
+            assert!(window.is_fullscreen(), "the placement did not end it");
+            let held = window.placement()?;
+            assert_eq!((held.width, held.height), (480, 320));
+            window.set_fullscreen(false)?;
+            settle(&window, |w| !w.is_fullscreen() && w.size() == (480, 320));
+            assert_eq!(window.size(), (480, 320));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn leaving_fullscreen_on_a_monitor_gives_the_place_back() -> AureaResult<()> {
+            let window = shown("fullscreen on")?;
+            window.set_placement(&place(200, 150, 420, 300, false))?;
+            pump(&window, 800);
+            let before = window.position();
+            let monitor = window.monitor().expect("the window is on a monitor");
+            match window.set_fullscreen_on(&monitor) {
+                Err(error) if error.is_unsupported() => return Ok(()),
+                other => other?,
+            }
+            settle(&window, Window::is_fullscreen);
+            window.set_fullscreen(false)?;
+            settle(&window, |w| !w.is_fullscreen());
+            pump(&window, 500);
+            assert!(
+                near(window.position(), before),
+                "{:?} not {before:?}",
+                window.position()
+            );
+            Ok(())
+        }
+
+        /// The first output's name in sway's list.
+        fn sway_output() -> Option<String> {
+            let out = Command::new("swaymsg")
+                .args(["-t", "get_outputs", "-r"])
+                .output()
+                .ok()?;
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let rest = text.split("\"name\":").nth(1)?;
+            Some(rest.split('"').nth(1)?.to_owned())
+        }
+
+        #[test]
+        #[ignore = "needs sway; run through linux-sway.sh"]
+        fn a_monitor_that_gets_another_mode_is_told() -> AureaResult<()> {
+            let (Some(output), Some(first)) = (sway_output(), Monitor::all().first().cloned())
+            else {
+                return Ok(());
+            };
+            let window = shown("monitor mode")?;
+            let mode = |width: i32, height: i32| {
+                let _ = Command::new("swaymsg")
+                    .args(["output", &output, "resolution"])
+                    .arg(format!("{width}x{height}"))
+                    .output();
+            };
+            mode(first.rect.width - 80, first.rect.height - 80);
+            let told = pump(&window, 1500)
+                .iter()
+                .filter(|event| matches!(event, WindowEvent::MonitorsChanged))
+                .count();
+            mode(first.rect.width, first.rect.height);
+            pump(&window, 500);
+            assert_eq!(told, 1, "one event for the new mode");
+            Ok(())
+        }
     }
 
     #[cfg(windows)]

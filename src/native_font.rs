@@ -26,7 +26,8 @@ use crate::render::{Font, FontStyle};
 ///   dialog the desktop portal opens is drawn by the portal and keeps its own font.
 /// - iOS and Android: [`AureaError::Unsupported`](crate::AureaError::Unsupported), nothing changes.
 ///
-/// A widget's text style (strong, small, heading) keeps its weight and size relative to `font`.
+/// A widget's text style (strong, small, heading) keeps its weight and size relative to `font`. On
+/// Linux a fixed-width text widget keeps its fixed-width family.
 /// The canvas is not touched; its fonts come from the `Theme`.
 ///
 /// # Errors
@@ -76,6 +77,8 @@ impl Spec {
 #[cfg(test)]
 mod tests {
     use super::Spec;
+    #[cfg(all(target_os = "linux", feature = "widgets"))]
+    use crate::AureaResult;
     use crate::render::{Font, FontStyle, FontWeight};
 
     #[test]
@@ -98,5 +101,57 @@ mod tests {
     #[test]
     fn a_nul_in_the_family_is_refused() {
         assert!(Spec::of(&Font::new("A\0B", 12.0)).is_err());
+    }
+
+    #[cfg(all(target_os = "linux", feature = "widgets"))]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn a_fixed_width_editor_keeps_its_face() -> AureaResult<()> {
+        use crate::elements::{Button, Element, Orientation, Stack, TextEditor};
+        use crate::{Container, Window, set_native_font};
+        use std::ffi::{CStr, c_char, c_void};
+        use std::thread::sleep;
+        use std::time::{Duration, Instant};
+
+        #[link(name = "gtk-3")]
+        #[link(name = "pango-1.0")]
+        unsafe extern "C" {
+            fn gtk_bin_get_child(bin: *mut c_void) -> *mut c_void;
+            fn gtk_widget_get_pango_context(widget: *mut c_void) -> *mut c_void;
+            fn pango_context_get_font_description(context: *mut c_void) -> *mut c_void;
+            fn pango_font_description_get_family(font: *mut c_void) -> *const c_char;
+        }
+
+        fn family(widget: *mut c_void) -> String {
+            unsafe {
+                let font = pango_context_get_font_description(gtk_widget_get_pango_context(widget));
+                CStr::from_ptr(pango_font_description_get_family(font))
+                    .to_string_lossy()
+                    .into_owned()
+            }
+        }
+
+        let mut window = Window::new("native font", 400, 300)?;
+        let mut stack = Stack::new(Orientation::Vertical)?;
+        let button = Button::new("Save")?;
+        let editor = TextEditor::with_content("iiiiii\nMMMMMM")?;
+        // the editor's handle is its scrolled window, with the text box inside
+        let (button_at, editor_at) = (button.handle(), editor.handle());
+        stack.add(button)?;
+        stack.add_weighted(editor, 1.0)?;
+        window.set_content(stack)?;
+        window.show();
+        set_native_font(Some(&Font::new("Aurea Test Serif", 13.0)))?;
+        let end = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < end {
+            window.poll_events();
+            sleep(Duration::from_millis(10));
+        }
+        let button_face = family(button_at.cast());
+        let editor_face = family(unsafe { gtk_bin_get_child(editor_at.cast()) });
+        set_native_font(None)?;
+        assert_eq!(button_face, "Aurea Test Serif");
+        assert!(editor_face.to_lowercase().contains("mono"), "{editor_face}");
+        Ok(())
     }
 }

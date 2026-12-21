@@ -245,6 +245,39 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn sigterm_closes_every_window_without_a_hook_even_under_a_sheet() -> AureaResult<()> {
+        use crate::Window;
+        use std::process::{self, Command};
+        use std::thread::sleep;
+        use std::time::Duration;
+
+        HOOK.with_borrow_mut(|kept| kept.0 = None);
+        let window = Window::new("owner", 300, 200)?;
+        window.show();
+        let sheet = Window::sheet(&window, "sheet", 200, 120)?;
+        for _ in 0..50 {
+            window.poll_events();
+            sleep(Duration::from_millis(10));
+        }
+        Command::new("kill")
+            .args(["-TERM", &process::id().to_string()])
+            .status()
+            .expect("kill");
+        for _ in 0..200 {
+            window.poll_events();
+            if !window.is_visible() && !sheet.is_visible() {
+                break;
+            }
+            sleep(Duration::from_millis(10));
+        }
+        assert!(!sheet.is_visible(), "the sheet stays");
+        assert!(!window.is_visible(), "the window under the sheet stays");
+        Ok(())
+    }
+
     #[cfg(windows)]
     #[test]
     #[ignore = "creates a native window; run with --ignored"]

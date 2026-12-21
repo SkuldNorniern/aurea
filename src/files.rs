@@ -92,25 +92,20 @@ pub fn reveal_path(path: &Path) -> AureaResult<()> {
     ))]
     {
         let uri = file_uri(path);
-        let shown = Command::new("gdbus")
-            .args([
-                "call",
-                "--session",
-                "--dest",
-                "org.freedesktop.FileManager1",
-                "--object-path",
-                "/org/freedesktop/FileManager1",
-                "--method",
-                "org.freedesktop.FileManager1.ShowItems",
-            ])
-            .arg(format!("['{uri}']"))
-            .arg("")
-            .spawn()
-            .ok()
-            .and_then(settled)
-            // still busy past the wait: the file manager has it
-            .is_none_or(|status| status.is_ok_and(|status| status.success()));
-        if shown {
+        let mut show = Command::new("gdbus");
+        show.args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.FileManager1",
+            "--object-path",
+            "/org/freedesktop/FileManager1",
+            "--method",
+            "org.freedesktop.FileManager1.ShowItems",
+        ])
+        .arg(format!("['{uri}']"))
+        .arg("");
+        if took_it(&mut show) {
             return Ok(());
         }
         let folder = path.parent().unwrap_or(path);
@@ -341,6 +336,23 @@ fn spawn(command: &mut Command) -> AureaResult<()> {
         Some(Err(e)) => Err(failed(e)),
         _ => Ok(()),
     }
+}
+
+/// Whether the program in `command` started and did not fail within [`OPENER_ANSWER`]; one still
+/// busy past that has the job. A program that is not installed did not.
+#[cfg(any(
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ),
+    all(unix, test)
+))]
+fn took_it(command: &mut Command) -> bool {
+    command
+        .spawn()
+        .is_ok_and(|child| settled(child).is_none_or(|end| end.is_ok_and(|end| end.success())))
 }
 
 /// How `child` exited, if it did within [`OPENER_ANSWER`]. Past that a thread waits it out, so
@@ -594,6 +606,15 @@ mod tests {
         let start = Instant::now();
         assert!(spawn(Command::new("sleep").arg("5")).is_ok());
         assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_missing_or_fails_did_not_take_the_job() {
+        assert!(!took_it(&mut Command::new("aurea-no-such-program")));
+        assert!(!took_it(&mut Command::new("false")));
+        assert!(took_it(&mut Command::new("true")));
+        assert!(took_it(Command::new("sleep").arg("5")), "still busy");
     }
 
     #[cfg(all(unix, not(target_os = "android"), not(target_os = "ios")))]

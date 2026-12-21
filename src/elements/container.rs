@@ -175,4 +175,69 @@ mod tests {
             Ok(())
         }
     }
+
+    #[cfg(all(target_os = "linux", feature = "widgets"))]
+    mod drawing {
+        use super::{Orientation, Stack};
+        use crate::render::{Canvas, RendererBackend};
+        use crate::{AureaResult, Container, Window};
+        use std::ffi::{CStr, c_char, c_int, c_void};
+        use std::ptr::null_mut;
+        use std::slice::from_raw_parts;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::thread::sleep;
+        use std::time::{Duration, Instant};
+
+        static WARNINGS: AtomicU32 = AtomicU32::new(0);
+
+        #[repr(C)]
+        struct LogField {
+            key: *const c_char,
+            value: *const c_void,
+            length: isize,
+        }
+
+        type Writer = extern "C" fn(c_int, *const LogField, usize, *mut c_void) -> c_int;
+
+        unsafe extern "C" {
+            fn g_log_set_writer_func(writer: Writer, data: *mut c_void, free: *const c_void);
+        }
+
+        /// Counts the messages naming the stack; GTK logs through GLib's structured writer.
+        extern "C" fn count(
+            _level: c_int,
+            fields: *const LogField,
+            len: usize,
+            _data: *mut c_void,
+        ) -> c_int {
+            for field in unsafe { from_raw_parts(fields, len) } {
+                if unsafe { CStr::from_ptr(field.key) } == c"MESSAGE" {
+                    let text = unsafe { CStr::from_ptr(field.value.cast()) }.to_string_lossy();
+                    if text.contains("AureaStack") {
+                        WARNINGS.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+            1
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn gtk_draws_a_stack_without_a_warning() -> AureaResult<()> {
+            // GLib takes a writer once per process
+            unsafe { g_log_set_writer_func(count, null_mut(), null_mut()) };
+            let mut window = Window::new("stack", 300, 200)?;
+            let mut stack = Stack::new(Orientation::Vertical)?;
+            stack.add_weighted(Canvas::new(100, 100, RendererBackend::Cpu)?, 1.0)?;
+            window.set_content(stack)?;
+            window.show();
+            let end = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < end {
+                window.poll_events();
+                sleep(Duration::from_millis(10));
+            }
+            assert_eq!(WARNINGS.load(Ordering::Relaxed), 0);
+            Ok(())
+        }
+    }
 }
