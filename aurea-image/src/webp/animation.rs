@@ -22,6 +22,7 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits, first_only: bool) -> Result<
     let mut pixels = Vec::new();
     for chunk in chunks(riff_body(bytes)?) {
         match chunk? {
+            (b"VP8X", _) if size.is_some() => return Err(Error::Damaged),
             (b"VP8X", data) => {
                 size = Some((le24(data, 4)? + 1, le24(data, 7)? + 1));
             }
@@ -262,6 +263,25 @@ mod tests {
         );
         let animation = decode_animation(&bytes, &Limits::default()).unwrap();
         assert_eq!(pixel(&animation.frames[1], 0), CLEAR);
+    }
+
+    #[test]
+    fn a_second_header_is_damaged() {
+        let second = chunk(b"VP8X", &[0x12, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+        let bytes = file(
+            4,
+            1,
+            None,
+            &[
+                anmf(0, 0, 2, 1, 40, 0, RED),
+                second,
+                anmf(2, 0, 2, 1, 70, 0, BLUE),
+            ],
+        );
+        assert_eq!(
+            decode_animation(&bytes, &Limits::default()).err(),
+            Some(Error::Damaged)
+        );
     }
 
     #[test]

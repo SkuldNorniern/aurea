@@ -65,6 +65,7 @@ pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animatio
     for chunk in chunks(bytes) {
         let (tag, body) = chunk?;
         match tag {
+            b"IHDR" if header.is_some() => return Err(Error::Damaged),
             b"IHDR" => header = Some(parse_header(body, limits)?),
             b"PLTE" => palette = body,
             b"tRNS" => transparency = body,
@@ -444,6 +445,21 @@ mod tests {
             ..Limits::default()
         };
         assert_eq!(decode_animation(&file, &small).err(), Some(Error::TooLarge));
+    }
+
+    #[test]
+    fn a_second_header_is_damaged() {
+        let mut file = apng(1, 1, 0, &RED, true, &[spec(1, 1, 0, 0, 0, 0, RED)]);
+        file.truncate(file.len() - 12);
+        let mut ihdr = 2u32.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&2u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        chunk(&mut file, b"IHDR", &ihdr);
+        chunk(&mut file, b"IEND", &[]);
+        assert_eq!(
+            decode_animation(&file, &Limits::default()).err(),
+            Some(Error::Damaged)
+        );
     }
 
     #[test]
