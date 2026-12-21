@@ -7,4 +7,6 @@ pub(super) use crate::ffi::{
     ng_platform_menu_item_set_badge, ng_platform_menu_item_set_checked,
     ng_platform_menu_item_set_enabled, ng_platform_menu_item_set_icon,
     ng_platform_menu_item_set_title, ng_platform_menu_move_last,
+    ng_platform_menu_set_submenu_title, ng_platform_window_menu_bar_visible,
+    ng_platform_window_set_menu_bar_visible,
 };

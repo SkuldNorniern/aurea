@@ -378,6 +378,9 @@ pub struct MenuBar {
 pub struct SubMenu {
     /// The native submenu handle.
     pub handle: *mut c_void,
+    /// The menu this one hangs in, and whether that is the bar.
+    parent: *mut c_void,
+    top: bool,
     item_ids: Weak<RefCell<Vec<u32>>>,
     own: Rc<Branch>,
 }
@@ -437,6 +440,8 @@ impl MenuBar {
 
         Ok(SubMenu {
             handle,
+            parent: self.handle,
+            top: true,
             item_ids: Rc::downgrade(&self.item_ids),
             own: Rc::default(),
         })
@@ -449,6 +454,31 @@ impl MenuBar {
 }
 
 impl SubMenu {
+    /// A new title for this menu, in the bar or in its parent: another language, say. Called from
+    /// the thread that built the menu, like [`MenuItem::set_label`]. A top-level title on Windows
+    /// gets its first letter as mnemonic unless it marks one with `&`, as in
+    /// [`MenuBar::add_submenu`].
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] when the menu bar is gone or the platform has no such
+    /// menu title to change, and [`AureaError::InvalidTitle`] for a NUL byte in `title`.
+    pub fn set_title(&self, title: &str) -> AureaResult<()> {
+        self.alive()?;
+        let native = if cfg!(windows) && self.top {
+            windows_submenu_title(title)
+        } else {
+            title.to_string()
+        };
+        let title = c_title(native)?;
+        if unsafe { ng_platform_menu_set_submenu_title(self.parent, self.handle, title.as_ptr()) }
+            != 0
+        {
+            return Err(AureaError::ElementOperationFailed);
+        }
+        Ok(())
+    }
+
     /// Adds a submenu inside this one, called `title`.
     pub fn add_submenu(&mut self, title: &str) -> AureaResult<SubMenu> {
         self.alive()?;
@@ -461,6 +491,8 @@ impl SubMenu {
         self.own.children.borrow_mut().push(Rc::clone(&own));
         Ok(SubMenu {
             handle,
+            parent: self.handle,
+            top: false,
             item_ids: self.item_ids.clone(),
             own,
         })
@@ -995,6 +1027,22 @@ pub(crate) fn create_bar(window: *mut c_void, capable: bool) -> AureaResult<Menu
     Ok(MenuBar::new(handle))
 }
 
+/// Hides or shows the menu bar of the window with native handle `window`.
+pub(crate) fn set_bar_visible(window: *mut c_void, visible: bool) -> AureaResult<()> {
+    if !built() {
+        return Err(AureaError::unsupported("menu bar"));
+    }
+    if unsafe { ng_platform_window_set_menu_bar_visible(window, c_int::from(visible)) } != 0 {
+        return Err(AureaError::ElementOperationFailed);
+    }
+    Ok(())
+}
+
+/// False while the bar is hidden by [`set_bar_visible`].
+pub(crate) fn bar_visible(window: *mut c_void) -> bool {
+    unsafe { ng_platform_window_menu_bar_visible(window) != 0 }
+}
+
 impl Drop for MenuBar {
     fn drop(&mut self) {
         for id in self.item_ids.borrow().iter() {
@@ -1201,6 +1249,41 @@ mod tests {
             grid.set_checked(false)?;
             grid.set_checked(true)?;
             assert_eq!(calls.get(), 0);
+            Ok(())
+        }
+
+        #[test]
+        #[cfg(windows)]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_hidden_bar_comes_back_and_a_title_changes() -> AureaResult<()> {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetMenu(window: *mut c_void) -> *mut c_void;
+                fn GetMenuStringW(
+                    menu: *mut c_void,
+                    at: u32,
+                    out: *mut u16,
+                    max: i32,
+                    flags: u32,
+                ) -> i32;
+            }
+            let mut window = Window::new("bar", 300, 200)?;
+            let bar = window.create_menu_bar()?;
+            let handle = bar.handle();
+            let file = bar.add_submenu("File")?;
+            assert!(window.menu_bar_visible());
+            window.set_menu_bar_visible(false)?;
+            assert!(!window.menu_bar_visible());
+            assert!(unsafe { GetMenu(window.handle()) }.is_null());
+            window.set_menu_bar_visible(true)?;
+            assert_eq!(unsafe { GetMenu(window.handle()) }, handle);
+            file.set_title("Datei")?;
+            let mut text = [0u16; 16];
+            let len = unsafe { GetMenuStringW(handle, 0, text.as_mut_ptr(), 16, 0x400) };
+            assert_eq!(
+                String::from_utf16_lossy(&text[..usize::try_from(len).unwrap_or(0)]),
+                "&Datei"
+            );
             Ok(())
         }
 

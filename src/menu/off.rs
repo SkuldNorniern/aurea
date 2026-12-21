@@ -37,6 +37,22 @@ pub(super) unsafe fn ng_platform_add_menu_check_item(
     -1
 }
 
+pub(super) unsafe fn ng_platform_window_set_menu_bar_visible(_: *mut c_void, _: c_int) -> c_int {
+    -1
+}
+
+pub(super) unsafe fn ng_platform_window_menu_bar_visible(_: *mut c_void) -> c_int {
+    1
+}
+
+pub(super) unsafe fn ng_platform_menu_set_submenu_title(
+    _: *mut c_void,
+    _: *mut c_void,
+    _: *const c_char,
+) -> c_int {
+    -1
+}
+
 pub(super) unsafe fn ng_platform_menu_item_set_enabled(_: *mut c_void, _: u32, _: c_int) -> c_int {
     -1
 }

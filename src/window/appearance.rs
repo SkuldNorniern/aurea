@@ -22,6 +22,32 @@ impl Window {
         Ok(self.menu_bar.insert(bar))
     }
 
+    /// Hides or shows the menu bar [`create_menu_bar`](Self::create_menu_bar) made, without
+    /// dropping it: its shortcuts keep working and its menus keep their items. The content grows
+    /// or shrinks by the bar's height, and the window hears a resize.
+    ///
+    /// On Windows a hidden bar shows for a moment when Alt is pressed and released on its own, or
+    /// Alt and a menu's letter are pressed, with the keyboard focus in it, and hides again when
+    /// the menu closes. On Linux the bar widget is hidden. On macOS the bar belongs to the app and
+    /// not the window, so this changes nothing and [`menu_bar_visible`](Self::menu_bar_visible)
+    /// stays true; the same holds on iOS and Android.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] when the platform refuses, and an unsupported error
+    /// without the `menu` feature.
+    pub fn set_menu_bar_visible(&self, visible: bool) -> AureaResult<()> {
+        ui_thread::check("Window::set_menu_bar_visible");
+        menu::set_bar_visible(self.handle, visible)
+    }
+
+    /// False while [`set_menu_bar_visible`](Self::set_menu_bar_visible) has the bar hidden, also
+    /// during a short Alt peek. Always true where the call changes nothing.
+    pub fn menu_bar_visible(&self) -> bool {
+        ui_thread::check("Window::menu_bar_visible");
+        menu::bar_visible(self.handle)
+    }
+
     /// Sets the window title.
     ///
     /// # Errors
