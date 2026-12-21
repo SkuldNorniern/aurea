@@ -35,6 +35,11 @@ pub use aurea_render::{
 };
 pub use canvas::*;
 
+/// Plays Windows metafiles (WMF, EMF) as vector shapes and text.
+pub mod metafile {
+    pub use aurea_render::metafile::{draw, natural_size, rasterize};
+}
+
 #[cfg(feature = "zengpu")]
 pub use aurea_render::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
 #[cfg(feature = "wgpu")]
