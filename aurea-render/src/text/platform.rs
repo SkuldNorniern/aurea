@@ -7,7 +7,9 @@ mod mask;
 use crate::text::color::{ColorGlyph, color_glyph, draws_picture};
 use crate::text::file_backend::FontFileRasterizer;
 use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey, Synthetic};
-use crate::text::layout::{LayoutOptions, TextLayout, layout_runs, layout_text, normalize_runs};
+use crate::text::layout::{
+    LayoutOptions, TextLayout, layout_runs, layout_text, normalize_runs, owned,
+};
 use crate::text::outline::glyph_outline;
 use crate::text::shape::{ShapedGlyph, ShapedText, shape_line};
 use crate::text::system::native_rasterizer;
@@ -53,6 +55,8 @@ pub struct FontRef<'a> {
     pub variations: &'a [FontVariation],
     /// Whether the text runs vertically.
     pub vertical: bool,
+    /// Whether a missing bold may be made by widening the outlines.
+    pub synthetic_bold: bool,
 }
 
 impl<'a> FontRef<'a> {
@@ -74,6 +78,7 @@ impl<'a> FontRef<'a> {
             features: &font.features,
             variations: &font.variations,
             vertical: font.vertical,
+            synthetic_bold: font.synthetic_bold,
         }
     }
 
@@ -636,7 +641,10 @@ impl TextRenderer {
     ) -> AureaResult<TextLayout> {
         let runs = normalize_runs(text, runs)?;
         if let [(_, font)] = runs[..] {
-            return self.layout(text, font, options);
+            // one font: lines without pieces, drawn in the run's font
+            let mut layout = self.layout(text, font, options)?;
+            layout.fonts = Arc::from([owned(font)]);
+            return Ok(layout);
         }
         let mode = Mode::Layout {
             max_width: options.max_width.map(f32::to_bits),

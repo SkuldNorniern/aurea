@@ -4,6 +4,7 @@ use super::dwrite::{FontCollection, FontFace, FontFile};
 use crate::text::file_backend::outline_subpixel;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphKey, Synthetic, Want};
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph};
+use crate::text::system::{Installed, file_bytes};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::text::{color, fonts};
 use crate::types::{FontStyle, FontVariation, FontWeight};
@@ -145,7 +146,11 @@ impl DirectWriteRasterizer {
             && !font.family.is_empty()
             && self.collection.family_by_name(font.family).is_none()
         {
-            log::warn!("font: no family {:?}, using the default", font.family);
+            // DirectWrite groups by typographic family and does not know "Segoe UI Semibold";
+            // the installed faces go by it, as `fonts::system_faces` lists them.
+            if let Some(entry) = self.installed(font) {
+                return Ok(entry);
+            }
         }
         let family = names
             .into_iter()
@@ -156,6 +161,16 @@ impl DirectWriteRasterizer {
             .matching_face(font.weight.number(), font.style == FontStyle::Italic)
             .ok_or(AureaError::RenderingFailed)?;
         Ok(entry(face, font.variations.to_vec(), None, Want::of(font)))
+    }
+
+    /// The face of an installed file that goes by `font`'s family name, which logs when none does.
+    fn installed(&self, font: FontRef) -> Option<FaceEntry> {
+        let located = Installed::shared().find(font)?;
+        let bytes = file_bytes(&located.path)?;
+        let native = FontFace::from_bytes(bytes.clone(), located.index)?;
+        let mut entry = entry(native, located.variations, Some(bytes), Want::of(font));
+        entry.registered_file = Some((located.path, located.index));
+        Some(entry)
     }
 
     fn registered(face: &fonts::Face, font: FontRef) -> Option<FaceEntry> {
@@ -425,6 +440,39 @@ mod tests {
         };
         assert!(weight(light_face) < weight(regular_face));
         assert!(weight(semibold_face) > weight(regular_face));
+    }
+
+    #[test]
+    fn every_listed_family_and_localized_name_is_found() {
+        let r = DirectWriteRasterizer::new().expect("directwrite");
+        let missing: Vec<String> = fonts::system_faces()
+            .into_iter()
+            .flat_map(|face| [face.family, face.localized_family])
+            .filter(|name| {
+                r.collection.family_by_name(name).is_none()
+                    && r.installed(FontRef::from(&Font::new(name, 16.0))).is_none()
+            })
+            .collect();
+        assert!(missing.is_empty(), "not found: {missing:?}");
+    }
+
+    #[test]
+    fn a_legacy_family_draws_its_own_face() {
+        let r = DirectWriteRasterizer::new().expect("directwrite");
+        if r.collection.family_by_name("Segoe UI Semibold").is_some()
+            || !fonts::system_faces()
+                .iter()
+                .any(|face| face.family == "Segoe UI Semibold")
+        {
+            return;
+        }
+        let plain = r
+            .face((&Font::new("Segoe UI", 16.0)).into())
+            .expect("plain");
+        let semi = r
+            .face((&Font::new("Segoe UI Semibold", 16.0)).into())
+            .expect("semibold");
+        assert_ne!(r.face_file(plain), r.face_file(semi));
     }
 
     #[test]

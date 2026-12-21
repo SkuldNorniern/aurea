@@ -502,13 +502,13 @@ impl Installed {
         })
     }
 
-    /// Family names of the installed faces, typographic and legacy, sorted, without duplicates.
+    /// Typographic family names of the installed faces, sorted, without duplicates: the weights
+    /// of a family are not families of their own.
     pub(crate) fn families(&self) -> Vec<String> {
         let mut families: Vec<String> = self
             .system_faces()
             .iter()
-            .flat_map(|face| [Some(&face.info.family), face.info.legacy.as_ref()])
-            .flatten()
+            .map(|face| &face.info.family)
             // macOS keeps its own interface faces out of menus this way.
             .filter(|family| !family.starts_with('.'))
             .cloned()
@@ -671,6 +671,23 @@ mod tests {
         assert_eq!(bytes.as_deref(), Some(TUFFY));
         assert!(missing.is_none());
         assert_eq!(families, ["Tuffy"]);
+    }
+
+    #[test]
+    fn families_are_the_typographic_ones_without_their_weights() {
+        use crate::text::fonts::tests::named;
+        let root = temp_dir().join(format!("aurea-grouped-{}", id()));
+        create_dir_all(&root).expect("create font dir");
+        for (file, legacy) in [("a.ttf", "Report Sans"), ("b.ttf", "Report Sans Semibold")] {
+            let font = named(&[(0x409, 1, legacy), (0x409, 16, "Report Sans")]);
+            write(root.join(file), font).expect("write font");
+        }
+        let r = Installed::in_dir(root.clone());
+        let families = r.families();
+        let faces = r.faces().len();
+        remove_dir_all(&root).expect("remove");
+        assert_eq!(families, ["Report Sans"]);
+        assert_eq!(faces, 2);
     }
 
     #[test]

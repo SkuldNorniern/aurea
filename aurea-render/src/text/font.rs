@@ -32,6 +32,8 @@ pub struct Font {
     pub variations: Vec<FontVariation>,
     /// Set top to bottom, glyphs upright, as CJK text is written in columns.
     pub vertical: bool,
+    /// Whether a bold its family lacks may be made by widening the outlines. On by default.
+    pub synthetic_bold: bool,
 }
 
 /// An OpenType feature setting, such as `liga` off or `ss01` on.
@@ -72,6 +74,7 @@ impl Font {
             features: Vec::new(),
             variations: Vec::new(),
             vertical: false,
+            synthetic_bold: true,
         }
     }
 
@@ -108,7 +111,9 @@ impl Font {
     }
 
     /// With variable axis `name` at `value`, e.g. `("wght", 650.0)`. Setting an axis again
-    /// replaces its value. Fonts without the axis ignore it.
+    /// replaces its value. Fonts without the axis ignore it. A font that sets its own `wght` is
+    /// never made bold by widening its outlines; see
+    /// [`without_synthetic_bold`](Self::without_synthetic_bold).
     ///
     /// ```
     /// use aurea_render::text::font::Font;
@@ -123,6 +128,24 @@ impl Font {
         let tag = tag(name);
         self.variations.retain(|v| v.tag != tag);
         self.variations.push(FontVariation { tag, value });
+        self
+    }
+
+    /// Never makes this font bold by widening its outlines where its family has no bold face:
+    /// the regular face draws at bold weight, as a pixel font or a face drawn for one weight
+    /// wants. Not for the family at large, see
+    /// [`fonts::set_synthetic_bold`](super::fonts::set_synthetic_bold).
+    ///
+    /// ```
+    /// use aurea_render::text::font::{Font, FontWeight};
+    ///
+    /// let font = Font::new("My Pixel Font", 16.0)
+    ///     .with_weight(FontWeight::Bold)
+    ///     .without_synthetic_bold();
+    /// assert_eq!(font.weight, FontWeight::Bold);
+    /// ```
+    pub fn without_synthetic_bold(mut self) -> Self {
+        self.synthetic_bold = false;
         self
     }
 

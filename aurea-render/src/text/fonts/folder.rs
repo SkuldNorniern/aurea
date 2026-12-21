@@ -1,6 +1,6 @@
 //! Folders of font files, indexed by name when a family is first asked for.
 
-use super::{add, normalise};
+use super::{GENERATION, add, normalise};
 use crate::text::system::file_bytes;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -47,12 +47,15 @@ pub fn add_folder(path: impl AsRef<Path>) -> AureaResult<()> {
     let mut folders = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
     if !folders.iter().any(|folder| folder.path == path) {
         folders.push(Folder::new(path.to_path_buf()));
+        // A family asked for before may be in it now.
+        GENERATION.fetch_add(1, Ordering::Relaxed);
     }
     ANY.store(true, Ordering::Release);
     Ok(())
 }
 
-/// Registers the files of the added folders that go by the normalised `want`; whether any did.
+/// Registers the files of the added folders that go by the normalised `want`, and the files that
+/// share a family with them; whether any were.
 pub(super) fn load(want: &str) -> bool {
     if !ANY.load(Ordering::Acquire) {
         return false;
@@ -60,16 +63,32 @@ pub(super) fn load(want: &str) -> bool {
     // Held while registering, so a second asker finds the font there rather than a gap.
     let mut folders = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut any = false;
-    for path in folders.iter_mut().flat_map(|folder| folder.claim(want)) {
+    for path in claim_family(&mut folders, want) {
         any |= file_bytes(&path).is_some_and(|bytes| add(&bytes, Some(&path)).is_ok());
     }
     any
+}
+
+/// The files of `folders` going by `want`, and those sharing a family with them: asked by one
+/// weight's full name, a family comes whole.
+fn claim_family(folders: &mut [Folder], want: &str) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut asked = alloc::vec![want.to_string()];
+    while let Some(name) = asked.pop() {
+        for (path, families) in folders.iter_mut().flat_map(|folder| folder.claim(&name)) {
+            files.push(path);
+            asked.extend(families);
+        }
+    }
+    files
 }
 
 struct Indexed {
     path: PathBuf,
     /// Normalised names of every face in the file, sorted.
     names: Vec<String>,
+    /// Normalised family names (typographic and legacy), sorted.
+    families: Vec<String>,
     taken: bool,
 }
 
@@ -83,8 +102,9 @@ impl Folder {
         Self { path, files: None }
     }
 
-    /// The files going by `want` not handed out before, listing the folder the first time.
-    fn claim(&mut self, want: &str) -> Vec<PathBuf> {
+    /// The files going by `want` not handed out before, with their families, listing the folder
+    /// the first time.
+    fn claim(&mut self, want: &str) -> Vec<(PathBuf, Vec<String>)> {
         let path = &self.path;
         let files = self.files.get_or_insert_with(|| index(path));
         files
@@ -98,7 +118,7 @@ impl Folder {
             })
             .map(|file| {
                 file.taken = true;
-                file.path.clone()
+                (file.path.clone(), file.families.clone())
             })
             .collect()
     }
@@ -125,10 +145,11 @@ fn index(folder: &Path) -> Vec<Indexed> {
     paths
         .into_iter()
         .filter_map(|path| {
-            let names = names_of(&path)?;
+            let (names, families) = names_of(&path)?;
             Some(Indexed {
                 path,
                 names,
+                families,
                 taken: false,
             })
         })
@@ -181,11 +202,12 @@ fn name_table_of(file: &mut File, face: u64) -> Option<(u32, u32)> {
     Some((u32_at(record, 8)?, u32_at(record, 12)?))
 }
 
-/// The sorted normalised names of every face in a font file, from its table directories and `name`
-/// tables alone. `None` for a file that is no font.
-fn names_of(path: &Path) -> Option<Vec<String>> {
+/// The sorted normalised names of every face in a font file, and the family names among them,
+/// from its table directories and `name` tables alone. `None` for a file that is no font.
+fn names_of(path: &Path) -> Option<(Vec<String>, Vec<String>)> {
     let mut file = File::open(path).ok()?;
     let mut names = Vec::new();
+    let mut families = Vec::new();
     // Faces of a collection often share one table.
     let mut seen = Vec::new();
     for face in faces_of(&mut file)? {
@@ -198,45 +220,52 @@ fn names_of(path: &Path) -> Option<Vec<String>> {
         seen.push(offset);
         let table = read_at(&mut file, u64::from(offset), usize::try_from(len).ok()?)?;
         let table = Name::from_table(&table)?;
-        names.extend(
-            [TYPOGRAPHIC_FAMILY, FAMILY, FULL, POSTSCRIPT]
-                .into_iter()
+        let read = |ids: &[u16]| -> Vec<String> {
+            ids.iter()
+                .copied()
                 .flat_map(|id| table.strings(id))
-                .map(|name| normalise(&name.to_string())),
-        );
+                .map(|name| normalise(&name.to_string()))
+                .collect()
+        };
+        families.extend(read(&[TYPOGRAPHIC_FAMILY, FAMILY]));
+        names.extend(read(&[TYPOGRAPHIC_FAMILY, FAMILY, FULL, POSTSCRIPT]));
     }
-    names.sort_unstable();
-    names.dedup();
-    (!names.is_empty()).then_some(names)
+    for list in [&mut names, &mut families] {
+        list.sort_unstable();
+        list.dedup();
+    }
+    (!names.is_empty()).then_some((names, families))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Folder, names_of};
-    use crate::text::fonts::normalise;
+    use super::{Folder, claim_family, names_of};
+    use crate::text::fonts::{generation, normalise};
     use std::env::temp_dir;
     use std::fs::{create_dir_all, remove_dir_all, write};
     use std::process::id;
 
     const TUFFY: &[u8] = include_bytes!("../../../fonts/Tuffy.ttf");
 
-    /// A font file holding only a `name` table: family names in US English and Korean.
-    fn named(english: &str, korean: &str) -> Vec<u8> {
-        let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_be_bytes).collect() };
-        let strings = [utf16(english), utf16(korean)];
+    /// A font file holding only a `name` table of `(language, id, string)` records.
+    fn named(records: &[(u16, u16, &str)]) -> Vec<u8> {
+        let count = u16::try_from(records.len()).expect("few");
         let mut table = Vec::new();
-        for value in [0u16, 2, 6 + 2 * 12] {
+        for value in [0, count, 6 + 12 * count] {
             table.extend(value.to_be_bytes());
         }
-        let mut offset = 0u16;
-        for (language, string) in [0x409u16, 0x412].into_iter().zip(&strings) {
-            let length = u16::try_from(string.len()).expect("short");
-            for value in [3u16, 1, language, 1, length, offset] {
+        let mut strings = Vec::new();
+        for &(language, id, text) in records {
+            let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for value in [3, 1, language, id] {
                 table.extend(value.to_be_bytes());
             }
-            offset += length;
+            for value in [utf16.len(), strings.len()] {
+                table.extend(u16::try_from(value).expect("short").to_be_bytes());
+            }
+            strings.extend(utf16);
         }
-        table.extend(strings.concat());
+        table.extend(strings);
         let mut font = Vec::new();
         font.extend(0x0001_0000u32.to_be_bytes());
         font.extend([0, 1, 0, 0, 0, 0, 0, 0]);
@@ -252,19 +281,51 @@ mod tests {
     fn a_folder_finds_a_family_by_either_name_and_hands_a_file_out_once() {
         let dir = temp_dir().join(format!("aurea_folder_{}", id()));
         create_dir_all(&dir).expect("dir");
-        write(dir.join("batang.ttf"), named("HCR Batang", "함초롬바탕")).expect("write");
+        let batang = named(&[(0x409, 1, "HCR Batang"), (0x412, 1, "함초롬바탕")]);
+        write(dir.join("batang.ttf"), batang).expect("write");
         write(dir.join("tuffy.ttf"), TUFFY).expect("write");
         write(dir.join("notes.txt"), b"x").expect("write");
-        let names = names_of(&dir.join("batang.ttf")).expect("names");
+        let (names, _) = names_of(&dir.join("batang.ttf")).expect("names");
         assert_eq!(names, [normalise("HCR Batang"), normalise("함초롬바탕")]);
         let mut folder = Folder::new(dir.clone());
         assert_eq!(
-            folder.claim(&normalise("함초롬바탕")),
-            [dir.join("batang.ttf")]
+            folder.claim(&normalise("함초롬바탕"))[0].0,
+            dir.join("batang.ttf")
         );
         assert!(folder.claim(&normalise("HCR Batang")).is_empty());
-        assert_eq!(folder.claim("tuffy"), [dir.join("tuffy.ttf")]);
+        assert_eq!(folder.claim("tuffy")[0].0, dir.join("tuffy.ttf"));
         assert!(folder.claim("arial").is_empty());
+        remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_full_name_hands_out_the_whole_family() {
+        let dir = temp_dir().join(format!("aurea_family_{}", id()));
+        create_dir_all(&dir).expect("dir");
+        for (file, full) in [
+            ("a.ttf", "Report Sans Regular"),
+            ("b.ttf", "Report Sans Bold"),
+        ] {
+            let font = named(&[(0x409, 1, "Report Sans"), (0x409, 4, full)]);
+            write(dir.join(file), font).expect("write");
+        }
+        let other = named(&[(0x409, 1, "Other Sans"), (0x409, 4, "Other Sans Bold")]);
+        write(dir.join("c.ttf"), other).expect("write");
+        let mut folders = [Folder::new(dir.clone())];
+        let mut files = claim_family(&mut folders, &normalise("Report Sans Bold"));
+        files.sort();
+        assert_eq!(files, [dir.join("a.ttf"), dir.join("b.ttf")]);
+        assert!(claim_family(&mut folders, "reportsans").is_empty());
+        remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_new_folder_moves_the_generation() {
+        let dir = temp_dir().join(format!("aurea_generation_{}", id()));
+        create_dir_all(&dir).expect("dir");
+        let before = generation();
+        super::add_folder(&dir).expect("folder");
+        assert!(generation() > before);
         remove_dir_all(&dir).ok();
     }
 }

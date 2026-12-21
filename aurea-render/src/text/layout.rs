@@ -188,8 +188,9 @@ pub struct TextLayout {
     pub height: f32,
     /// Set in columns, top to bottom, the first on the right.
     pub vertical: bool,
-    /// The fonts of a layout from `layout_runs` with more than one, which its lines' pieces
-    /// index; empty when the whole text is in the one font the layout was made with.
+    /// The fonts of a layout from `layout_runs`: the lines' pieces index them, and a layout of one
+    /// run has that one for its piece-less lines. Empty for a layout from `layout`, which is in
+    /// the font it was made with.
     pub fonts: Arc<[Font]>,
     /// The `letter_spacing` it was laid out with, which drawing repeats.
     pub letter_spacing: f32,
@@ -471,7 +472,7 @@ pub(crate) fn normalize_runs<'a>(
     Ok(out)
 }
 
-fn owned(font: FontRef) -> Font {
+pub(crate) fn owned(font: FontRef) -> Font {
     Font {
         family: font.family.into(),
         size: font.size,
@@ -480,6 +481,7 @@ fn owned(font: FontRef) -> Font {
         features: font.features.to_vec(),
         variations: font.variations.to_vec(),
         vertical: font.vertical,
+        synthetic_bold: font.synthetic_bold,
     }
 }
 
@@ -750,6 +752,7 @@ mod tests {
     use crate::text::cache_stats;
     use crate::text::fonts::TEST_GUARD;
     use crate::types::Font;
+    use core::slice::from_ref;
 
     fn lay(text: &str, options: LayoutOptions) -> TextLayout {
         let r = TextRenderer::new();
@@ -1128,10 +1131,16 @@ mod tests {
         let options = LayoutOptions::default().max_width(Some(70.0));
         let plain = r.layout(text, (&font).into(), options).expect("layout");
         let runs = [(0..text.len(), (&font).into())];
-        assert_eq!(r.layout_runs(text, &runs, options).expect("runs"), plain);
+        // it keeps its font, which the plain layout does not
+        let mut one = r.layout_runs(text, &runs, options).expect("runs");
+        assert_eq!(&one.fonts[..], from_ref(&font));
+        one.fonts = Arc::default();
+        assert_eq!(one, plain);
         // two neighbours in one font join
         let split = [(0..4, (&font).into()), (4..text.len(), (&font).into())];
-        assert_eq!(r.layout_runs(text, &split, options).expect("runs"), plain);
+        let mut joined = r.layout_runs(text, &split, options).expect("runs");
+        joined.fonts = Arc::default();
+        assert_eq!(joined, plain);
     }
 
     #[test]

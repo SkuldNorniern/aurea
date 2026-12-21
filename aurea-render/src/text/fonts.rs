@@ -116,7 +116,8 @@ pub(crate) struct FaceInfo {
     typographic_local: Vec<(u16, String)>,
     /// Normalised family, full and PostScript names, in every language the font has them.
     names: Vec<String>,
-    /// Normalised full and PostScript names.
+    /// Normalised full and PostScript names, English or the first: a style word of another
+    /// language, "Negrita", is not a word beyond the style.
     #[cfg(feature = "system-fonts")]
     full: Vec<String>,
     /// Fixed pitch by the post table or the panose proportion.
@@ -160,8 +161,8 @@ impl FaceInfo {
         #[cfg(feature = "system-fonts")]
         let full: Vec<String> = [FULL, POSTSCRIPT]
             .into_iter()
-            .flat_map(|id| table.strings(id))
-            .map(|name| normalise(&name.to_string()))
+            .filter_map(english)
+            .map(|name| normalise(&name))
             .collect();
         // PANOSE proportion 9 is monospaced.
         #[cfg(feature = "system-fonts")]
@@ -349,6 +350,8 @@ impl Face {
 struct Registry {
     faces: Vec<Arc<Face>>,
     default: Option<String>,
+    /// Normalised families whose bold is never made up from a lighter face.
+    plain_bold: Vec<String>,
 }
 
 impl Registry {
@@ -510,6 +513,46 @@ pub fn set_default_family(family: &str) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Sets whether bold text in `family` may be made by widening its outlines, as it is by default
+/// where the family has no bold face. Off, the regular face draws at bold weight, as a pixel font
+/// wants. It holds for every [`Font`](crate::types::Font) of the family, widgets' and the theme's
+/// included; [`Font::without_synthetic_bold`](crate::types::Font::without_synthetic_bold) does it
+/// for one font. The name is matched as [`Font::new`](crate::types::Font::new) matches it. Changes
+/// [`generation`].
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// let before = fonts::generation();
+/// fonts::set_synthetic_bold("My Pixel Font", false);
+/// assert_ne!(fonts::generation(), before);
+/// fonts::set_synthetic_bold("My Pixel Font", true);
+/// ```
+pub fn set_synthetic_bold(family: &str, allowed: bool) {
+    let want = normalise(family);
+    let mut registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+    registry.plain_bold.retain(|name| *name != want);
+    if !allowed {
+        registry.plain_bold.push(want);
+    }
+    drop(registry);
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Whether [`set_synthetic_bold`] turned bold synthesis off for `family`.
+pub(crate) fn synthetic_bold_off(family: &str) -> bool {
+    let registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+    if registry.plain_bold.is_empty() {
+        return false;
+    }
+    let family = match (is_default(family), &registry.default) {
+        (true, Some(default)) => default.as_str(),
+        _ => family,
+    };
+    let want = normalise(family);
+    registry.plain_bold.contains(&want)
+}
+
 /// The family names registered so far, sorted and without repeats.
 ///
 /// ```
@@ -534,9 +577,10 @@ pub fn families() -> Vec<String> {
     families
 }
 
-/// The family names installed on the system, sorted, for a font menu. Where the platform has no
-/// list of its own, the font folders are read once and kept. Empty without the `system-fonts`
-/// feature.
+/// The families installed on the system, sorted, for a font menu: the typographic family of each
+/// face, so "Segoe UI" and not also "Segoe UI Semibold", on every platform. [`system_faces`] lists
+/// the weights. Where the platform has no list of its own, the font folders are read once and
+/// kept. Empty without the `system-fonts` feature.
 ///
 /// ```
 /// use aurea_render::text::fonts;
@@ -697,6 +741,56 @@ pub(crate) mod tests {
         assert!(!qualified("osaka", "osaka"));
         assert!(!qualified("osakabolditalicmt", "osaka"));
         assert!(!qualified("osakamono", "hoefler"));
+    }
+
+    /// A font file with only a `name` table of `(language, id, string)` records.
+    #[cfg(feature = "system-fonts")]
+    pub(crate) fn named(records: &[(u16, u16, &str)]) -> Vec<u8> {
+        let count = u16::try_from(records.len()).expect("few");
+        let mut table = Vec::new();
+        for value in [0, count, 6 + 12 * count] {
+            table.extend(value.to_be_bytes());
+        }
+        let mut strings = Vec::new();
+        for &(language, id, text) in records {
+            let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            for value in [3, 1, language, id] {
+                table.extend(value.to_be_bytes());
+            }
+            for value in [utf16.len(), strings.len()] {
+                table.extend(u16::try_from(value).expect("short").to_be_bytes());
+            }
+            strings.extend(utf16);
+        }
+        table.extend(strings);
+        let mut font = Vec::new();
+        font.extend(0x0001_0000u32.to_be_bytes());
+        font.extend([0, 1, 0, 0, 0, 0, 0, 0]);
+        font.extend(*b"name");
+        font.extend(0u32.to_be_bytes());
+        font.extend(28u32.to_be_bytes());
+        font.extend(u32::try_from(table.len()).expect("short").to_be_bytes());
+        font.extend(table);
+        font
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn a_style_word_of_another_language_does_not_make_a_face_less_plain() {
+        // Arial Bold is also "Arial Negrita"
+        let bold = named(&[
+            (0x409, FAMILY, "Report Sans"),
+            (0x409, FULL, "Report Sans Bold"),
+            (0x0C0A, FULL, "Report Sans Negrita"),
+        ]);
+        let bold = FaceInfo::read(&bold, 0).expect("a face");
+        assert!(!bold.plainness("reportsans")[2]);
+        let mono = named(&[
+            (0x409, FAMILY, "Report Sans"),
+            (0x409, FULL, "Report Sans Mono"),
+        ]);
+        let mono = FaceInfo::read(&mono, 0).expect("a face");
+        assert!(mono.plainness("reportsans")[2]);
     }
 
     #[test]
