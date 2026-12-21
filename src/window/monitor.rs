@@ -200,6 +200,11 @@ mod tests {
     #[ignore = "creates a native window; run with --ignored"]
     #[allow(clippy::cast_possible_truncation)]
     fn fullscreen_fills_the_monitor_and_leaving_gives_the_size_back() -> AureaResult<()> {
+        if cfg!(target_os = "macos") {
+            // libtest is off the main thread; tests/macos_native.rs has this check
+            eprintln!("skipped: macOS runs it in tests/macos_native.rs");
+            return Ok(());
+        }
         let window = Window::new("fullscreen", 420, 300)?;
         window.show();
         settle(&window, |w| w.size().0 > 0);

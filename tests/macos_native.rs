@@ -1558,9 +1558,64 @@ mod checks {
             (640, 420),
             "full screen keeps the rect"
         );
+        assert!(!full.maximized, "it was not zoomed before");
         assert!(toggle(false), "full screen did not end");
         let left = window.placement()?;
         assert_eq!((left.width, left.height), (640, 420), "leaving restores it");
+        assert!(!left.maximized);
+        Ok(())
+    }
+
+    /// The macOS side of the library's fullscreen test, which libtest runs off the main thread.
+    pub fn fullscreen_fills_the_screen_and_a_leave_asked_early_is_met() -> AureaResult<()> {
+        use aurea::WindowEvent;
+        use std::thread::sleep;
+        use std::time::Duration;
+        let window = Window::new("fullscreen", 420, 300)?;
+        window.show();
+        settle(&window);
+        let before = window.size();
+        assert!(!window.is_fullscreen());
+        // pumps until `FullscreenChanged(full)` comes or 10 seconds pass
+        let told = |full: bool| {
+            for _ in 0..400 {
+                let events = window.poll_events();
+                if events
+                    .iter()
+                    .any(|e| matches!(e, WindowEvent::FullscreenChanged(now) if *now == full))
+                {
+                    return true;
+                }
+                sleep(Duration::from_millis(25));
+            }
+            false
+        };
+
+        window.set_fullscreen(true)?;
+        assert!(told(true), "no FullscreenChanged(true)");
+        assert!(window.is_fullscreen());
+        let monitor = window.monitor().expect("the window is on a monitor");
+        let (width, height) = window.size();
+        assert_eq!(i64::from(width), i64::from(monitor.rect.width));
+        // a screen with a camera housing keeps a strip above a full screen window
+        let short = i64::from(monitor.rect.height) - i64::from(height);
+        assert!(
+            (0..=80).contains(&short),
+            "{height} high on {:?}",
+            monitor.rect
+        );
+        window.set_fullscreen(false)?;
+        assert!(told(false), "no FullscreenChanged(false)");
+        assert!(!window.is_fullscreen());
+        animate(&window, 500);
+        assert_eq!(window.size(), before);
+
+        // a leave asked while the window is still going in is met when it is in
+        window.set_fullscreen(true)?;
+        animate(&window, 100);
+        window.set_fullscreen(false)?;
+        assert!(told(false), "the early leave was dropped");
+        assert!(!window.is_fullscreen());
         Ok(())
     }
 
@@ -1641,6 +1696,7 @@ fn main() {
         a_press_commits_what_an_input_method_composes,
         korean_retyped_in_place_still_composes,
         a_window_keeps_its_minimum_size,
+        fullscreen_fills_the_screen_and_a_leave_asked_early_is_met,
         a_styled_text_view_keeps_its_look_when_attached,
         a_window_with_a_filling_canvas_shrinks_both_ways,
         the_input_method_can_be_kept_out_and_let_back,
