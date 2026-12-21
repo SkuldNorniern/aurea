@@ -843,7 +843,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             }
             break;
         case WM_DPICHANGED: {
-            if (w->on_scale) w->on_scale((void*)hwnd, (float)LOWORD(wParam) / 96.0f);
+            /* a scale set for the window stands in for the monitor's */
+            UINT forced = ng_windows_dpi_override(hwnd);
+            if (w->on_scale) w->on_scale((void*)hwnd, (float)(forced ? forced : LOWORD(wParam)) / 96.0f);
             RECT* suggested = (RECT*)lParam;
             SetWindowPos(hwnd, NULL,
                 suggested->left, suggested->top,

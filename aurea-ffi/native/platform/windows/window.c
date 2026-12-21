@@ -403,12 +403,19 @@ int ng_windows_window_set_fullscreen(NGHandle window, int on, int monitor) {
         if (entering) {
             w->fullscreen_placement.length = sizeof w->fullscreen_placement;
             if (!GetWindowPlacement(hwnd, &w->fullscreen_placement)) return NG_ERROR_PLATFORM_SPECIFIC;
-            w->fullscreen_style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            BOOL visible = IsWindowVisible(hwnd);
+            BOOL maximized = IsIconic(hwnd)
+                ? (w->fullscreen_placement.flags & WPF_RESTORETOMAXIMIZED) != 0
+                : IsZoomed(hwnd);
+            /* the placement keeps only normal or maximized; leaving decides shown or hidden */
+            w->fullscreen_placement.flags = 0;
+            w->fullscreen_placement.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+            /* restore first so the style read below holds no minimized or maximized bit */
+            if (visible && (IsZoomed(hwnd) || IsIconic(hwnd))) ShowWindow(hwnd, SW_SHOWNORMAL);
+            w->fullscreen_style = GetWindowLongPtrW(hwnd, GWL_STYLE) & ~(LONG_PTR)(WS_MINIMIZE | WS_MAXIMIZE);
             w->fullscreen_ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             w->fullscreen_menu = GetMenu(hwnd);
-            if (!IsWindowVisible(hwnd)) w->fullscreen_placement.showCmd = SW_HIDE;
             w->fullscreen = TRUE;
-            if (IsZoomed(hwnd) || IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNORMAL);
             SetWindowLongPtrW(hwnd, GWL_STYLE,
                 w->fullscreen_style & ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME));
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE,
@@ -422,13 +429,21 @@ int ng_windows_window_set_fullscreen(NGHandle window, int on, int monitor) {
     }
     if (!w->fullscreen) return NG_SUCCESS;
     w->fullscreen = FALSE;
-    SetWindowLongPtrW(hwnd, GWL_STYLE, w->fullscreen_style);
+    /* the frame comes back; shown, minimized, maximized and disabled stay as they are now */
+    const LONG_PTR state_bits = WS_VISIBLE | WS_MINIMIZE | WS_MAXIMIZE | WS_DISABLED;
+    LONG_PTR now_style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    BOOL hidden = !(now_style & WS_VISIBLE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, (w->fullscreen_style & ~state_bits) | (now_style & state_bits));
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, w->fullscreen_ex_style);
     if (w->fullscreen_menu && IsMenu(w->fullscreen_menu)) SetMenu(hwnd, w->fullscreen_menu);
     w->fullscreen_menu = NULL;
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    SetWindowPlacement(hwnd, &w->fullscreen_placement);
+    BOOL maximized = w->fullscreen_placement.showCmd == SW_SHOWMAXIMIZED;
+    WINDOWPLACEMENT back = w->fullscreen_placement;
+    if (hidden) back.showCmd = SW_HIDE;
+    SetWindowPlacement(hwnd, &back);
+    if (hidden) w->maximize_on_show = maximized;
     ng_windows_fullscreen_changed(hwnd, w);
     return NG_SUCCESS;
 }
@@ -706,8 +721,12 @@ int ng_windows_window_set_min_size(NGHandle window, int width, int height) {
 void ng_windows_window_get_size(NGHandle window, int* width, int* height) {
     if (!window || !width || !height) return;
     HWND hwnd = (HWND)window;
-    RECT rect;
-    GetClientRect(hwnd, &rect);
+    RECT rect = {0, 0, 0, 0};
+    if (!GetClientRect(hwnd, &rect)) {
+        *width = 0;
+        *height = 0;
+        return;
+    }
     *width = ng_windows_unscale(hwnd, rect.right - rect.left);
     *height = ng_windows_unscale(hwnd, rect.bottom - rect.top);
 }
