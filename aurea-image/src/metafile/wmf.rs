@@ -76,16 +76,16 @@ impl Header {
                 return Some(f);
             }
         }
-        let (mut org, mut ext) = ((0.0, 0.0), None);
+        let (mut org, mut ext) = (None, None);
         for (function, d) in records(b, self.records) {
             let pair = || Some((f64::from(i16le(d, 2)?), f64::from(i16le(d, 0)?)));
             match function {
-                0x020B => org = pair().unwrap_or(org),
-                0x020C => ext = pair().or(ext),
+                0x020B if org.is_none() => org = pair(),
+                0x020C if ext.is_none() => ext = pair(),
                 _ => {}
             }
         }
-        let (w, h) = ext?;
+        let (org, (w, h)) = (org.unwrap_or((0.0, 0.0)), ext?);
         (w != 0.0 && h != 0.0).then_some([org.0, org.1, org.0 + w, org.1 + h])
     }
 
@@ -178,6 +178,46 @@ fn selected_region(p: &Player<'_>, index: u32) -> Option<Rc<Vec<[i32; 4]>>> {
     }
 }
 
+fn pen(d: &[u8]) -> Option<Pen> {
+    Some(Pen {
+        style: wu(d, 0)? & 0xFF,
+        width: f64::from(w(d, 1)?),
+        color: colorref(d, 6)?,
+        cosmetic: false,
+        cap: Cap::Round,
+        join: Join::Round,
+        dashes: Rc::default(),
+    })
+}
+
+fn brush(d: &[u8]) -> Option<Brush> {
+    let color = colorref(d, 2)?;
+    Some(match wu(d, 0)? {
+        1 => Brush::Null,
+        2 => Brush::Hatch {
+            style: wu(d, 3)?,
+            color,
+        },
+        _ => Brush::Solid(color),
+    })
+}
+
+fn font(d: &[u8]) -> Option<FontSpec> {
+    // the name runs to the end of a short record, at most 32 bytes
+    let face = d.get(18..)?;
+    let face = &face[..face.len().min(32)];
+    let end = face.iter().position(|&b| b == 0).unwrap_or(face.len());
+    Some(FontSpec {
+        height: w(d, 0)?,
+        escapement: w(d, 2)?,
+        weight: wu(d, 4)?.min(1000) as u16,
+        italic: *d.get(10)? != 0,
+        underline: *d.get(11)? != 0,
+        strikeout: *d.get(12)? != 0,
+        face: latin1(&face[..end]),
+    })
+}
+
 fn record(p: &mut Player<'_>, function: u16, d: &[u8]) -> Option<()> {
     match function {
         0x001E => p.save(),
@@ -267,56 +307,22 @@ fn record(p: &mut Player<'_>, function: u16, d: &[u8]) -> Option<()> {
             });
             p.text_out(x, y, &text, dx.as_deref(), opts, rect);
         }
-        0x02FA => {
-            let style = wu(d, 0)?;
-            let pen = Pen {
-                style: style & 0xFF,
-                width: f64::from(w(d, 1)?),
-                color: colorref(d, 6)?,
-                cosmetic: false,
-                cap: Cap::Round,
-                join: Join::Round,
-                dashes: Vec::new(),
-            };
-            p.create_next(Object::Pen(pen));
-        }
-        0x02FC => {
-            let color = colorref(d, 2)?;
-            let brush = match wu(d, 0)? {
-                1 => Brush::Null,
-                2 => Brush::Hatch {
-                    style: wu(d, 3)?,
-                    color,
-                },
-                _ => Brush::Solid(color),
-            };
-            p.create_next(Object::Brush(brush));
-        }
-        0x02FB => {
-            let face = d.get(18..50)?;
-            let end = face.iter().position(|&b| b == 0).unwrap_or(face.len());
-            let font = FontSpec {
-                height: w(d, 0)?,
-                escapement: w(d, 2)?,
-                weight: wu(d, 4)?.min(1000) as u16,
-                italic: *d.get(10)? != 0,
-                underline: *d.get(11)? != 0,
-                strikeout: *d.get(12)? != 0,
-                face: latin1(&face[..end]),
-            };
-            p.create_next(Object::Font(font));
-        }
+        // a create record takes its slot even when its body cannot be read
+        0x02FA => p.create_next(pen(d).map_or(Object::Other, Object::Pen)),
+        0x02FC => p.create_next(brush(d).map_or(Object::Other, Object::Brush)),
+        0x02FB => p.create_next(font(d).map_or(Object::Other, Object::Font)),
         0x06FF => {
             let rects = region(d).unwrap_or_default();
             p.create_next(Object::Region(Rc::new(rects)));
         }
         0x0142 => {
+            // every style but BS_PATTERN, whose Bitmap16 is not read, holds a DIB
             let object = match wu(d, 0)? {
-                2 | 5 => match dib_packed(d.get(4..)?, &p.limits) {
+                3 => Object::Brush(Brush::Solid([128, 128, 128, 255])),
+                _ => match d.get(4..).and_then(|b| dib_packed(p, b)) {
                     Some((img, _)) => Object::Brush(Brush::Pattern(Rc::new(img))),
                     None => Object::Other,
                 },
-                _ => Object::Brush(Brush::Solid([128, 128, 128, 255])),
             };
             p.create_next(object);
         }
@@ -326,7 +332,7 @@ fn record(p: &mut Player<'_>, function: u16, d: &[u8]) -> Option<()> {
         0x0F43 => {
             let (rop, sh, sw, sy, sx) = (rop(d, 0)?, w(d, 3)?, w(d, 4)?, w(d, 5)?, w(d, 6)?);
             let (dh, dw, dy, dx) = (w(d, 7)?, w(d, 8)?, w(d, 9)?, w(d, 10)?);
-            let (img, bottom_up) = dib_packed(d.get(22..)?, &p.limits)?;
+            let (img, bottom_up) = dib_packed(p, d.get(22..)?)?;
             let sy = if bottom_up {
                 img.height as i32 - sy - sh.abs()
             } else {
@@ -343,8 +349,19 @@ fn record(p: &mut Player<'_>, function: u16, d: &[u8]) -> Option<()> {
         }
         0x0B41 => {
             let (rop, sh, sw, sy, sx) = (rop(d, 0)?, w(d, 2)?, w(d, 3)?, w(d, 4)?, w(d, 5)?);
-            let (dh, dw, dy, dx) = (w(d, 6)?, w(d, 7)?, w(d, 8)?, w(d, 9)?);
-            blit(p, d, 20, rop, [sx, sy, sw, sh], [dx, dy, dw, dh]);
+            // without a bitmap a reserved word comes before the destination
+            let (at, first) = if d.len() <= 22 {
+                (usize::MAX, 7)
+            } else {
+                (20, 6)
+            };
+            let (dh, dw, dy, dx) = (
+                w(d, first)?,
+                w(d, first + 1)?,
+                w(d, first + 2)?,
+                w(d, first + 3)?,
+            );
+            blit(p, d, at, rop, [sx, sy, sw, sh], [dx, dy, dw, dh]);
         }
         0x0940 => {
             let rop = rop(d, 0)?;
@@ -360,7 +377,7 @@ fn record(p: &mut Player<'_>, function: u16, d: &[u8]) -> Option<()> {
         0x0D33 => {
             let (sy, sx, h, wd, dy, dx) =
                 (w(d, 3)?, w(d, 4)?, w(d, 5)?, w(d, 6)?, w(d, 7)?, w(d, 8)?);
-            let (img, bottom_up) = dib_packed(d.get(18..)?, &p.limits)?;
+            let (img, bottom_up) = dib_packed(p, d.get(18..)?)?;
             let sy = if bottom_up {
                 img.height as i32 - sy - h.abs()
             } else {
@@ -421,7 +438,7 @@ fn blit(p: &mut Player<'_>, d: &[u8], at: usize, rop: u32, src: [i32; 4], dest: 
     let dib = d
         .get(at..)
         .filter(|s| s.len() > 12)
-        .and_then(|s| dib_packed(s, &p.limits));
+        .and_then(|s| dib_packed(p, s));
     match dib {
         Some((img, bottom_up)) => {
             let mut src = src;
@@ -438,5 +455,19 @@ fn blit(p: &mut Player<'_>, d: &[u8], at: usize, rop: u32, src: [i32; 4], dest: 
             };
             p.draw_bitmap(&empty, [0, 0, 0, 0], dest, rop, Alpha::Ignore, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_face_name_ends_with_a_short_record() {
+        let mut d = [0u8; 18].to_vec();
+        d.extend_from_slice(b"Arial");
+        assert_eq!(font(&d).unwrap().face, "Arial");
+        d.truncate(17);
+        assert!(font(&d).is_none());
     }
 }

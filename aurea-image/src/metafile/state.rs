@@ -85,7 +85,7 @@ pub(crate) struct Pen {
     pub cosmetic: bool,
     pub cap: Cap,
     pub join: Join,
-    pub dashes: Vec<f64>,
+    pub dashes: Rc<[f64]>,
 }
 
 impl Pen {
@@ -97,7 +97,7 @@ impl Pen {
             cosmetic: true,
             cap: Cap::Round,
             join: Join::Round,
-            dashes: Vec::new(),
+            dashes: Rc::default(),
         }
     }
 
@@ -282,6 +282,14 @@ mod tests {
         dc.vp_ext = (400.0, 200.0);
         dc.fit_isotropic();
         assert_eq!(dc.vp_ext, (200.0, 200.0));
+    }
+
+    #[test]
+    fn a_saved_state_shares_the_dash_list() {
+        let mut dc = Dc::new();
+        dc.pen.dashes = Rc::from([1.0, 2.0, 3.0]);
+        let saved = dc.clone();
+        assert!(Rc::ptr_eq(&dc.pen.dashes, &saved.pen.dashes));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use super::state::{Brush, Dc, FontSpec, MM_ANISOTROPIC, MM_ISOTROPIC, Object, Pe
 use super::target::{
     Cap, FillRule, Join, MetaTarget, Paint, Path, Point, Rgba, Segment, Stroke, Tile,
 };
-use crate::Limits;
+use crate::{Image, Limits};
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use aurea_raster::math::double as m;
@@ -47,6 +47,8 @@ pub(crate) struct Player<'t> {
     fig_start: P,
     pub(super) clip_dirty: bool,
     budget: usize,
+    /// Pixels still to be touched, from `Limits::max_work`.
+    work: u64,
     pub(super) full: Xform,
     /// Set when a limit stopped the replay.
     pub over_budget: bool,
@@ -98,6 +100,7 @@ impl<'t> Player<'t> {
             fig_start: (0.0, 0.0),
             clip_dirty: false,
             budget: POINT_BUDGET,
+            work: limits.max_work,
             full: Xform::ID,
             over_budget: false,
         };
@@ -140,6 +143,83 @@ impl<'t> Player<'t> {
         true
     }
 
+    /// Pixels of the drawing budget not spent yet.
+    pub(super) fn work_left(&self) -> u64 {
+        self.work
+    }
+
+    /// Spends `n` pixels of the drawing budget that `Limits::max_work` sets.
+    pub(super) fn spend_work(&mut self, n: u64) -> bool {
+        if self.over_budget {
+            return false;
+        }
+        if n > self.work {
+            self.over_budget = true;
+            return false;
+        }
+        self.work -= n;
+        true
+    }
+
+    /// The canvas pixels in the box of `path` grown by `grow`, and one at the least.
+    fn path_area(&self, path: &Path, grow: f64) -> u64 {
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        let mut add = |p: &Point| {
+            let (x, y) = (f64::from(p.x), f64::from(p.y));
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        };
+        for s in &path.segments {
+            match s {
+                Segment::Move(a) | Segment::Line(a) => add(a),
+                Segment::Cubic(a, b, c) => [a, b, c].into_iter().for_each(&mut add),
+                Segment::Close => {}
+            }
+        }
+        self.box_area([x0, y0, x1, y1], grow)
+    }
+
+    fn box_area(&self, [x0, y0, x1, y1]: [f64; 4], grow: f64) -> u64 {
+        let (w, h) = (f64::from(self.out.0), f64::from(self.out.1));
+        let across = (x1 + grow).min(w) - (x0 - grow).max(0.0);
+        let down = (y1 + grow).min(h) - (y0 - grow).max(0.0);
+        if !(across > 0.0 && down > 0.0) {
+            return 1;
+        }
+        (m::ceil(across) as u64 + 1) * (m::ceil(down) as u64 + 1)
+    }
+
+    /// Fills `path` on the target, spending the pixels of its box.
+    pub(super) fn fill_target(&mut self, path: &Path, paint: &Paint<'_>) {
+        let area = self.path_area(path, 1.0);
+        if self.spend_work(area) {
+            self.target.fill_path(path, paint);
+        }
+    }
+
+    /// Strokes `path` on the target, spending the pixels of its box and the stroke around it.
+    pub(super) fn stroke_target(&mut self, path: &Path, stroke: &Stroke) {
+        let reach = f64::from(stroke.width) * f64::from(stroke.miter_limit).max(1.0) / 2.0 + 1.0;
+        let area = self.path_area(path, reach);
+        if self.spend_work(area) {
+            self.target.stroke_path(path, stroke);
+        }
+    }
+
+    /// Draws `image` on the quad, spending the pixels of its box and of the image.
+    pub(super) fn image_target(&mut self, image: &Image, quad: [Point; 3], smooth: bool) {
+        let [a, b, c] = quad.map(|q| (f64::from(q.x), f64::from(q.y)));
+        let d = (b.0 + c.0 - a.0, b.1 + c.1 - a.1);
+        let xs = [a.0, b.0, c.0, d.0];
+        let ys = [a.1, b.1, c.1, d.1];
+        let lo = |v: [f64; 4]| v.into_iter().fold(f64::MAX, f64::min);
+        let hi = |v: [f64; 4]| v.into_iter().fold(f64::MIN, f64::max);
+        let area = self.box_area([lo(xs), lo(ys), hi(xs), hi(ys)], 1.0);
+        let copy = u64::from(image.width) * u64::from(image.height);
+        if self.spend_work(area.saturating_add(copy)) {
+            self.target.draw_image(image, quad, smooth);
+        }
+    }
+
     pub fn pt(&self, x: f64, y: f64) -> Point {
         let (x, y) = self.full.apply(x, y);
         Point::new(x as f32, y as f32)
@@ -147,6 +227,11 @@ impl<'t> Player<'t> {
 
     pub(super) fn sync_clip(&mut self) {
         if self.clip_dirty {
+            // a clip that is not a rectangle costs a pass over a mask the size of the canvas
+            let canvas = u64::from(self.out.0) * u64::from(self.out.1);
+            if !self.dc.clip.is_empty() && !self.spend_work(canvas / 16 + 1) {
+                return;
+            }
             self.target.set_clip(&self.dc.clip);
             self.clip_dirty = false;
         }
@@ -390,18 +475,18 @@ impl<'t> Player<'t> {
     pub(super) fn fill_brush(&mut self, path: &Path) {
         match self.dc.brush.clone() {
             Brush::Null => {}
-            Brush::Solid(c) => self.target.fill_path(path, &Paint::Solid(c)),
+            Brush::Solid(c) => self.fill_target(path, &Paint::Solid(c)),
             Brush::Hatch { style, color } => {
                 if self.dc.opaque_bk {
-                    self.target.fill_path(path, &Paint::Solid(self.dc.bk_color));
+                    self.fill_target(path, &Paint::Solid(self.dc.bk_color));
                 }
                 let tile = hatch_tile(style, color);
-                self.target
-                    .fill_path(path, &Paint::Tile(self.tile(&tile, 8, 8)));
+                let paint = Paint::Tile(self.tile(&tile, 8, 8));
+                self.fill_target(path, &paint);
             }
             Brush::Pattern(image) => {
                 let tile = self.tile(&image.pixels, image.width, image.height);
-                self.target.fill_path(path, &Paint::Tile(tile));
+                self.fill_target(path, &Paint::Tile(tile));
             }
         }
     }
@@ -420,7 +505,7 @@ impl<'t> Player<'t> {
 
     pub(super) fn stroke_pen(&mut self, path: &Path) {
         if let Some(stroke) = self.stroke_style() {
-            self.target.stroke_path(path, &stroke);
+            self.stroke_target(path, &stroke);
         }
     }
 
@@ -622,7 +707,8 @@ impl<'t> Player<'t> {
         let mut path = self.new_path();
         let mut at = self.dc.pos;
         let mut start = at;
-        let mut open = self.fig_open;
+        // always starts from the current point, so `shape` can drop that move inside a path
+        let mut open = false;
         let mut i = 0;
         while i < pts.len().min(types.len()) {
             let kind = types[i] & !1;
@@ -664,7 +750,8 @@ impl<'t> Player<'t> {
             }
             i += 1;
         }
-        self.shape(path, false, true, true);
+        let from_here = types.first().is_none_or(|t| t & !1 != 6);
+        self.shape(path, false, true, from_here);
         self.dc.pos = at;
     }
 
@@ -761,8 +848,8 @@ impl<'t> Player<'t> {
             (f64::from(rect[1]) + f64::from(rect[3])) / 2.0,
         );
         let r = (
-            f64::from(rect[2] - rect[0]).abs() / 2.0,
-            f64::from(rect[3] - rect[1]).abs() / 2.0,
+            (f64::from(rect[2]) - f64::from(rect[0])).abs() / 2.0,
+            (f64::from(rect[3]) - f64::from(rect[1])).abs() / 2.0,
         );
         if r.0 <= 0.0 || r.1 <= 0.0 {
             return None;
@@ -825,8 +912,15 @@ impl<'t> Player<'t> {
     pub fn angle_arc(&mut self, cx: i32, cy: i32, radius: u32, start: f32, sweep: f32) {
         let c = (f64::from(cx), f64::from(cy));
         let r = (f64::from(radius), f64::from(radius));
+        if !start.is_finite() || !sweep.is_finite() {
+            return;
+        }
         let a0 = -f64::from(start).to_radians();
-        let sw = -f64::from(sweep).to_radians();
+        let mut sw = -f64::from(sweep).to_radians();
+        // turns after the first run over the same circle: keep one and the rest
+        if sw.abs() > TAU {
+            sw = TAU.copysign(sw) + sw % TAU;
+        }
         let p = self.dc.pos;
         let mut path = self.new_path();
         path.segments.push(Segment::Move(self.pt(p.0, p.1)));
@@ -847,7 +941,7 @@ impl<'t> Player<'t> {
             f64::from(y) + 1.0,
         );
         self.sync_clip();
-        self.target.fill_path(&path, &Paint::Solid(color));
+        self.fill_target(&path, &Paint::Solid(color));
     }
 
     // ---- paths ----
@@ -1059,7 +1153,7 @@ impl<'t> Player<'t> {
         };
         stroke.width = stroke.width.max(1.0);
         self.sync_clip();
-        self.target.stroke_path(&path, &stroke);
+        self.stroke_target(&path, &stroke);
     }
 }
 

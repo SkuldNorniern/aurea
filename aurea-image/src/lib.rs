@@ -33,7 +33,7 @@ pub use ico::IconEntry;
 
 /// Caps applied before an image is decoded. The default allows a 32 MiB file, sides up to 16384
 /// pixels, and 16384 x 16384 pixels, which is 1 GiB of RGBA8. An animation may also hold 4096
-/// frames and 1 GiB of RGBA8 across them.
+/// frames and 1 GiB of RGBA8 across them. A metafile may touch 2^32 pixels in drawing.
 ///
 /// ```
 /// use aurea_image::Limits;
@@ -53,10 +53,14 @@ pub struct Limits {
     pub max_side: u32,
     /// Largest width times height accepted.
     pub max_pixels: u64,
-    /// Most frames an animation may hold.
+    /// Most frames an animation may hold, and most images an ICO or CUR may hold.
     pub max_frames: usize,
-    /// Most RGBA8 bytes an animation may hold across all its frames.
+    /// Most RGBA8 bytes an animation may hold across all its frames, and [`decode_icon_entries`]
+    /// across all images.
     pub max_total_bytes: usize,
+    /// Most pixels a metafile may touch when it is drawn, summed over its fills, strokes and
+    /// bitmaps. A file that asks for more ends with [`Error::TooLarge`].
+    pub max_work: u64,
 }
 
 impl Default for Limits {
@@ -67,6 +71,7 @@ impl Default for Limits {
             max_pixels: 16_384 * 16_384,
             max_frames: 4096,
             max_total_bytes: 1024 * 1024 * 1024,
+            max_work: 1 << 32,
         }
     }
 }
@@ -112,8 +117,8 @@ pub enum Error {
     /// Larger than the [`Limits`] allow, or its pixels could not be allocated. An animation over
     /// [`Limits::max_total_bytes`] also gives this.
     TooLarge,
-    /// An animation with more frames than [`Limits::max_frames`] allows. Only [`decode_animation`]
-    /// gives this.
+    /// An animation with more frames, or an ICO or CUR with more images, than
+    /// [`Limits::max_frames`] allows. [`decode`] and [`decode_into`] give this for an ICO or CUR.
     TooManyFrames,
     /// Not a PNG, JPEG, GIF, WebP, BMP or ICO/CUR file.
     NotAnImage,
@@ -311,8 +316,9 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
     })
 }
 
-/// Decodes `bytes` into `pixels`, reusing its allocation when it is large enough. Returns the
-/// width and height in pixels. On error `pixels` holds unspecified contents.
+/// Decodes `bytes` into `pixels`, reusing its allocation when it is large enough. A WMF, an EMF and
+/// an animated WebP are drawn into a new allocation that replaces it. Returns the width and height
+/// in pixels. On error `pixels` holds unspecified contents.
 ///
 /// Use it to decode many images into one buffer.
 ///

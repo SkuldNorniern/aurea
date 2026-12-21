@@ -11,7 +11,7 @@ use super::super::read::{f32le, i32le, u16le, u32le};
 use super::super::target::Point;
 use super::path::{P, read_points};
 use super::{Plus, read_rect};
-use crate::{Image, Limits, decode};
+use crate::{Format, Image, Limits, decode, sniff};
 use alloc::vec::Vec;
 use aurea_raster::math::double as m;
 
@@ -47,6 +47,10 @@ pub(super) fn parse_bitmap(d: &[u8], limits: &Limits) -> Option<Image> {
     let (format, kind) = (u32le(d, 20)?, u32le(d, 24)?);
     let body = d.get(28..)?;
     if kind == 1 {
+        // a metafile here would play without the depth count of the metafile kind
+        if matches!(sniff(body), Some(Format::Emf | Format::Wmf)) {
+            return None;
+        }
         return decode(body, limits).ok();
     }
     let (w, h) = (u32::try_from(w).ok()?, u32::try_from(h).ok()?);
@@ -222,7 +226,7 @@ impl Plus {
                 let same = |a: f64, b: u32| (a - f64::from(b)).abs() < 0.01 * f64::from(b);
                 let smooth = !self.nearest && !(same(dw, cw) && same(dh, ch));
                 p.sync_clip();
-                p.target.draw_image(shown, pts, smooth);
+                p.image_target(shown, pts, smooth);
             }
             Img::Meta(bytes) => {
                 if self.depth >= MAX_DEPTH || !(dw >= 1.0 && dh >= 1.0) {
@@ -233,17 +237,62 @@ impl Plus {
                     m::round(dw * k).max(1.0) as u32,
                     m::round(dh * k).max(1.0) as u32,
                 );
+                // the nested file draws from what is left of this one's work
+                if !p.spend_work(u64::from(w) * u64::from(h)) {
+                    return;
+                }
                 let Ok(mut t) = RasterTarget::new(w, h, &p.limits) else {
                     return;
                 };
-                let limits = p.limits;
-                if super::super::play_depth(bytes, &mut t, w, h, &limits, self.depth + 1).is_err() {
+                let limits = Limits {
+                    max_work: p.work_left(),
+                    ..p.limits
+                };
+                let Ok(left) =
+                    super::super::play_depth(bytes, &mut t, w, h, &limits, self.depth + 1)
+                else {
+                    return;
+                };
+                if !p.spend_work(limits.max_work - left) {
                     return;
                 }
-                let image = t.into_image();
+                let Ok(image) = t.into_image() else {
+                    return;
+                };
                 p.sync_clip();
-                p.target.draw_image(&image, pts, true);
+                p.image_target(&image, pts, true);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encode_png;
+    use alloc::vec;
+
+    /// An `EmfPlusImage` of a bitmap whose data is the compressed file `body`.
+    fn compressed(body: &[u8]) -> Vec<u8> {
+        let mut d = vec![0u8; 28];
+        (d[4], d[24]) = (1, 1);
+        d.extend_from_slice(body);
+        d
+    }
+
+    #[test]
+    fn a_compressed_bitmap_may_be_a_picture_but_not_a_metafile() {
+        let png = encode_png(&Image {
+            width: 1,
+            height: 1,
+            pixels: vec![1, 2, 3, 255],
+        })
+        .unwrap();
+        assert!(parse_bitmap(&compressed(&png), &Limits::default()).is_some());
+        let mut emf = vec![0u8; 88];
+        (emf[0], emf[4]) = (1, 88);
+        emf[40..44].copy_from_slice(b" EMF");
+        assert_eq!(sniff(&emf), Some(Format::Emf));
+        assert!(parse_bitmap(&compressed(&emf), &Limits::default()).is_none());
     }
 }

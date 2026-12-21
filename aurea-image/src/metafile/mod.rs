@@ -94,10 +94,11 @@ pub fn play_with(
     height: u32,
     limits: &Limits,
 ) -> Result<(), Error> {
-    play_depth(bytes, target, width, height, limits, 0)
+    play_depth(bytes, target, width, height, limits, 0).map(|_| ())
 }
 
-/// [`play_with`] for a file nested `depth` levels inside another.
+/// [`play_with`] for a file nested `depth` levels inside another. Returns the drawing work left
+/// of `limits.max_work`.
 pub(crate) fn play_depth(
     bytes: &[u8],
     target: &mut dyn MetaTarget,
@@ -105,7 +106,7 @@ pub(crate) fn play_depth(
     height: u32,
     limits: &Limits,
     depth: u8,
-) -> Result<(), Error> {
+) -> Result<u64, Error> {
     if width == 0 || height == 0 {
         return Err(Error::Damaged);
     }
@@ -114,7 +115,8 @@ pub(crate) fn play_depth(
         Some(Format::Emf) => {
             let header = emf::header(bytes).ok_or(Error::Damaged)?;
             let mut p = Player::new(target, *limits, out, header.frame_device(), header.ppmm());
-            emf::play(bytes, &mut p, depth)
+            emf::play(bytes, &mut p, depth)?;
+            Ok(p.work_left())
         }
         Some(Format::Wmf) => {
             let header = wmf::header(bytes).ok_or(Error::Damaged)?;
@@ -122,7 +124,8 @@ pub(crate) fn play_depth(
             let ppmm = header.inch() / 25.4;
             let mut p = Player::new(target, *limits, out, frame, (ppmm, ppmm));
             p.use_window_frame(frame);
-            wmf::play(bytes, &header, &mut p)
+            wmf::play(bytes, &header, &mut p)?;
+            Ok(p.work_left())
         }
         _ => Err(Error::NotAnImage),
     }
@@ -145,7 +148,7 @@ pub fn decode_metafile(
     }
     let mut target = RasterTarget::new(width, height, limits)?;
     play_with(bytes, &mut target, width, height, limits)?;
-    Ok(target.into_image())
+    target.into_image()
 }
 
 /// The canvas size for a file at its natural size, shrunk to fit `limits`.
@@ -532,14 +535,16 @@ mod tests {
         texts: Vec<(String, String, f32, Option<Vec<f32>>, Point, HAlign, VAlign)>,
         fills: usize,
         strokes: usize,
+        stroked: Vec<Vec<Segment>>,
     }
 
     impl MetaTarget for Recorder {
         fn fill_path(&mut self, _: &Path, _: &Paint<'_>) {
             self.fills += 1;
         }
-        fn stroke_path(&mut self, _: &Path, _: &Stroke) {
+        fn stroke_path(&mut self, path: &Path, _: &Stroke) {
             self.strokes += 1;
+            self.stroked.push(path.segments.clone());
         }
         fn draw_image(&mut self, _: &Image, _: [Point; 3], _: bool) {}
         fn draw_text(&mut self, run: &TextRun<'_>) {
@@ -556,8 +561,13 @@ mod tests {
     }
 
     fn text_file() -> Vec<u8> {
+        text_file_with(-20, "Hi", &[12, 9])
+    }
+
+    /// One text record at (10, 50) in a font `height` high, with an advance for each UTF-16 unit.
+    fn text_file_with(height: i32, text: &str, dx: &[i32]) -> Vec<u8> {
         let mut e = Emf::new(100);
-        let mut font = le(&[1, -20, 0, 0, 0, 700]);
+        let mut font = le(&[1, height, 0, 0, 0, 700]);
         font.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]);
         let mut face = [0u8; 64];
         for (i, c) in "Arial".encode_utf16().enumerate() {
@@ -567,13 +577,102 @@ mod tests {
         e.raw(82, &font);
         e.rec(37, &[1]);
         e.rec(22, &[24]); // baseline
-        let text: Vec<u8> = "Hi".encode_utf16().flat_map(u16::to_le_bytes).collect();
-        let mut body = le(&[0, 0, 0, 0, 1, f(1.0), f(1.0), 10, 50, 2, 76, 0]);
-        body.extend_from_slice(&le(&[0, 0, 0, 0, 76 + 4]));
-        body.extend_from_slice(&text);
-        body.extend_from_slice(&le(&[12, 9]));
+        let mut units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let count = units.len() / 2;
+        units.resize(units.len().next_multiple_of(4), 0);
+        let mut body = le(&[0, 0, 0, 0, 1, f(1.0), f(1.0), 10, 50, count as i32, 76, 0]);
+        body.extend_from_slice(&le(&[0, 0, 0, 0, 76 + units.len() as i32]));
+        body.extend_from_slice(&units);
+        body.extend_from_slice(&le(dx));
         e.raw(84, &body);
         e.finish()
+    }
+
+    #[test]
+    fn a_character_of_two_utf16_units_takes_both_advances() {
+        let mut target = Recorder::default();
+        let file = text_file_with(-20, "a\u{1F600}b", &[10, 20, 5, 30]);
+        play(&file, &mut target, 100, 100).unwrap();
+        let advances = target.texts[0].3.as_deref();
+        assert_eq!(advances, Some(&[10.0, 25.0, 30.0][..]));
+    }
+
+    #[test]
+    fn extreme_integers_in_a_font_or_an_arc_do_not_panic() {
+        let _ = decode_metafile(
+            &text_file_with(i32::MIN, "Hi", &[12, 9]),
+            16,
+            16,
+            &Limits::default(),
+        );
+        for (a, b) in [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN)] {
+            for kind in [45, 46, 47, 55] {
+                let mut e = Emf::new(16);
+                e.rec(kind, &[a, a, b, b, 0, 0, 16, 16]);
+                let _ = decode_metafile(&e.finish(), 16, 16, &Limits::default());
+            }
+        }
+    }
+
+    /// The segments of the one stroke the angle arc makes, for a sweep in degrees.
+    fn angle_arc_segments(sweep: f32) -> Option<usize> {
+        let mut e = Emf::new(16);
+        e.rec(41, &[8, 8, 4, f(0.0), f(sweep)]);
+        let mut target = Recorder::default();
+        play(&e.finish(), &mut target, 16, 16).unwrap();
+        target.stroked.first().map(Vec::len)
+    }
+
+    #[test]
+    fn an_angle_arc_makes_at_most_two_turns_of_curves() {
+        let one_turn = angle_arc_segments(360.0).unwrap();
+        for sweep in [3600.0, -3600.0, 1e30, f32::MAX] {
+            let n = angle_arc_segments(sweep).unwrap();
+            assert!(n <= 2 * one_turn, "{sweep}: {n} segments");
+        }
+        assert_eq!(angle_arc_segments(f32::INFINITY), None);
+        assert_eq!(angle_arc_segments(f32::NAN), None);
+    }
+
+    #[test]
+    fn poly_draw_in_a_path_keeps_its_first_segment() {
+        // a move, then a polydraw of two lines: the path holds both
+        let mut e = Emf::new(16);
+        e.rec(59, &[]);
+        e.rec(27, &[2, 2]);
+        let mut body = le(&[0, 0, 15, 15, 2, 10, 2, 10, 10]);
+        body.extend_from_slice(&[2, 2]);
+        e.raw(56, &body);
+        e.rec(60, &[]);
+        e.rec(64, &[0, 0, 15, 15]);
+        let mut target = Recorder::default();
+        play(&e.finish(), &mut target, 16, 16).unwrap();
+        let lines = target.stroked[0]
+            .iter()
+            .filter(|s| matches!(s, Segment::Line(_)))
+            .count();
+        assert_eq!(lines, 2, "{:?}", target.stroked[0]);
+    }
+
+    #[test]
+    fn hatched_fills_end_with_too_large_past_the_work_limit() {
+        let mut e = Emf::new(64);
+        e.null_pen();
+        e.rec(39, &[1, 2, 0x00FF_0000, 0]);
+        e.rec(37, &[1]);
+        for _ in 0..100 {
+            e.rec(43, &[0, 0, 10, 10]);
+        }
+        let file = e.finish();
+        let tight = Limits {
+            max_work: 1000,
+            ..Limits::default()
+        };
+        assert_eq!(
+            decode_metafile(&file, 64, 64, &tight).err(),
+            Some(Error::TooLarge)
+        );
+        assert!(decode_metafile(&file, 64, 64, &Limits::default()).is_ok());
     }
 
     #[test]
@@ -638,6 +737,83 @@ mod tests {
         inner.extend(wmf_rec(0x041B, &[16, 16, 0, 0]));
         let image = render(&placeable(&inner, 16), 16);
         assert_eq!(px(&image, 8, 8), [0, 255, 0, 255]);
+    }
+
+    /// A WMF record whose parameters are raw bytes, an even number of them.
+    fn wmf_bytes(function: u16, params: &[u8]) -> Vec<u8> {
+        let mut out = (3 + params.len() as u32 / 2).to_le_bytes().to_vec();
+        out.extend_from_slice(&function.to_le_bytes());
+        out.extend_from_slice(params);
+        out
+    }
+
+    #[test]
+    fn wmf_short_font_record_still_takes_its_slot() {
+        let mut inner = Vec::new();
+        inner.extend(wmf_rec(0x020C, &[16, 16]));
+        // a font whose record ends right after the face name
+        let mut font = Vec::new();
+        for v in [-10_i16, 0, 0, 0, 400, 0, 0, 0, 0] {
+            font.extend_from_slice(&v.to_le_bytes());
+        }
+        font.extend_from_slice(b"Arial\0");
+        inner.extend(wmf_bytes(0x02FB, &font));
+        inner.extend(wmf_rec(0x02FC, &[0, 0x00FF, 0, 0])); // slot 1, red
+        inner.extend(wmf_rec(0x012D, &[1]));
+        inner.extend(wmf_rec(0x041B, &[16, 16, 0, 0]));
+        let image = render(&placeable(&inner, 16), 16);
+        assert_eq!(px(&image, 8, 8), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn wmf_dib_pattern_brush_uses_its_bitmap_for_every_style_but_pattern() {
+        let dib = Dib1 {
+            pixels: rows(&[&[255, 0, 0]]),
+            ..Dib1::default()
+        }
+        .dib();
+        for (style, want) in [
+            (0_i16, BLUE),
+            (5, BLUE),
+            (6, BLUE),
+            (3, [128, 128, 128, 255]),
+        ] {
+            let mut params = style.to_le_bytes().to_vec();
+            params.extend_from_slice(&[0, 0]);
+            params.extend_from_slice(&dib);
+            let mut inner = Vec::new();
+            inner.extend(wmf_rec(0x020C, &[16, 16]));
+            inner.extend(wmf_bytes(0x0142, &params));
+            inner.extend(wmf_rec(0x012D, &[0]));
+            inner.extend(wmf_rec(0x041B, &[16, 16, 0, 0]));
+            let image = render(&placeable(&inner, 16), 16);
+            assert_eq!(px(&image, 8, 8), want, "style {style}");
+        }
+    }
+
+    #[test]
+    fn wmf_dib_stretch_blt_without_a_bitmap_fills_with_the_brush() {
+        let mut inner = Vec::new();
+        inner.extend(wmf_rec(0x020C, &[16, 16]));
+        inner.extend(wmf_rec(0x02FC, &[0, 0x00FF, 0, 0]));
+        inner.extend(wmf_rec(0x012D, &[0]));
+        // PATCOPY, source height, width, y, x, reserved, then the destination height, width, y, x
+        inner.extend(wmf_rec(
+            0x0B41,
+            &[0x0021, 0x00F0, 0, 0, 0, 0, 0, 16, 16, 0, 0],
+        ));
+        let image = render(&placeable(&inner, 16), 16);
+        assert_eq!(px(&image, 8, 8), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn wmf_without_a_placeable_header_takes_the_first_window_records() {
+        let mut inner = Vec::new();
+        inner.extend(wmf_rec(0x020C, &[50, 100]));
+        inner.extend(wmf_rec(0x020B, &[7, 9]));
+        inner.extend(wmf_rec(0x020C, &[10, 10]));
+        let bytes = placeable(&inner, 0)[22..].to_vec();
+        assert_eq!(natural_size(&bytes), Ok((100, 50)));
     }
 
     #[test]

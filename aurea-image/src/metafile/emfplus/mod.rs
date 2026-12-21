@@ -506,8 +506,9 @@ fn combine(p: &mut Player<'_>, mode: u32, paths: Vec<Path>) {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-    use crate::metafile::decode_metafile;
+    use crate::metafile::{MetaTarget, Paint, Path, Point, Stroke, TextRun, decode_metafile, play};
     use crate::{Image, Limits};
+    use alloc::string::String;
     use alloc::vec::Vec;
 
     const BLUE: [u8; 4] = [0, 0, 255, 255];
@@ -713,6 +714,54 @@ mod tests {
                 copy[at] = v;
                 let _ = decode_metafile(&copy, 16, 16, &Limits::default());
             }
+        }
+    }
+
+    /// Collects the text of every run.
+    #[derive(Default)]
+    struct Words(Vec<String>);
+
+    impl MetaTarget for Words {
+        fn fill_path(&mut self, _: &Path, _: &Paint<'_>) {}
+        fn stroke_path(&mut self, _: &Path, _: &Stroke) {}
+        fn draw_image(&mut self, _: &Image, _: [Point; 3], _: bool) {}
+        fn draw_text(&mut self, run: &TextRun<'_>) {
+            self.0.push(run.text.into());
+        }
+    }
+
+    /// A driver string of three characters, with `pad` bytes between glyphs and positions.
+    fn driver_string(pad: usize) -> Vec<u8> {
+        let mut font = 0u32.to_le_bytes().to_vec();
+        font.extend_from_slice(&floats(&[10.0]));
+        for v in [2u32, 0, 0, 1] {
+            font.extend_from_slice(&v.to_le_bytes());
+        }
+        font.extend_from_slice(&[b'A', 0]);
+        let mut d = argb(BLUE).to_le_bytes().to_vec();
+        for v in [1u32, 0, 3] {
+            d.extend_from_slice(&v.to_le_bytes());
+        }
+        for c in *b"abc" {
+            d.extend_from_slice(&[c, 0]);
+        }
+        d.resize(d.len() + pad, 0);
+        for x in [1.0, 5.0, 9.0] {
+            d.extend_from_slice(&floats(&[x, 8.0]));
+        }
+        let mut records = rec(0x4008, 0x0600, &font);
+        records.extend(rec(0x4036, 0x8000, &d));
+        records
+    }
+
+    #[test]
+    fn a_driver_string_of_odd_length_is_drawn_with_or_without_padding() {
+        for pad in [0, 2] {
+            let mut f = File::new();
+            f.plus(&driver_string(pad));
+            let mut words = Words::default();
+            play(&f.finish(), &mut words, 16, 16).unwrap();
+            assert_eq!(words.0, ["abc"], "pad {pad}");
         }
     }
 }

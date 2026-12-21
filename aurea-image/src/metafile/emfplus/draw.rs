@@ -211,6 +211,6 @@ impl Plus {
             return;
         }
         p.sync_clip();
-        p.target.stroke_path(&out, &stroke);
+        p.stroke_target(&out, &stroke);
     }
 }

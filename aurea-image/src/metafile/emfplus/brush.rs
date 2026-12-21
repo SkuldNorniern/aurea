@@ -290,7 +290,7 @@ pub(super) fn fill(p: &mut Player<'_>, brush: &Brush, path: &Path) {
     match brush {
         Brush::Solid(c) => {
             if c[3] != 0 {
-                p.target.fill_path(path, &Paint::Solid(*c));
+                p.fill_target(path, &Paint::Solid(*c));
             }
         }
         Brush::Hatch { style, fore, back } => {
@@ -306,7 +306,7 @@ pub(super) fn fill(p: &mut Player<'_>, brush: &Brush, path: &Path) {
                 rgba: &tile,
                 origin: Point::new(0.0, 0.0),
             });
-            p.target.fill_path(path, &paint);
+            p.fill_target(path, &paint);
         }
         Brush::Texture { image, xf } => {
             let t = xf.then(&p.full);
@@ -327,7 +327,7 @@ pub(super) fn fill(p: &mut Player<'_>, brush: &Brush, path: &Path) {
                 rgba,
                 origin: Point::new(o.0 as f32, o.1 as f32),
             };
-            p.target.fill_path(path, &Paint::Tile(tile));
+            p.fill_target(path, &Paint::Tile(tile));
         }
         Brush::Linear {
             rect,
@@ -347,7 +347,7 @@ pub(super) fn fill(p: &mut Player<'_>, brush: &Brush, path: &Path) {
                 stops,
                 wrap: *wrap,
             };
-            p.target.fill_path(path, &Paint::Gradient(g));
+            p.fill_target(path, &Paint::Gradient(g));
         }
         Brush::Radial {
             center,
@@ -367,7 +367,7 @@ pub(super) fn fill(p: &mut Player<'_>, brush: &Brush, path: &Path) {
                 stops,
                 wrap: Wrap::Pad,
             };
-            p.target.fill_path(path, &Paint::Gradient(g));
+            p.fill_target(path, &Paint::Gradient(g));
         }
     }
 }

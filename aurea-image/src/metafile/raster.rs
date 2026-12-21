@@ -17,7 +17,7 @@ use aurea_raster::geometry::point::Point as RPoint;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::image::{Image as RImage, Sampling};
 use aurea_raster::math::double::sqrt;
-use aurea_raster::math::floor;
+use aurea_raster::math::{ceil, floor};
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::{BlendMode, Dash, LineCap, LineJoin};
 use aurea_raster::raster::band::Band;
@@ -33,12 +33,16 @@ use core::mem::take;
 /// text.
 ///
 /// Clips that are pixel-aligned rectangles cost nothing; any other clip keeps a coverage mask
-/// and each draw goes through a scratch layer.
+/// and each draw goes through a scratch layer, which only the box of the draw is cleared and
+/// composed in.
 pub struct RasterTarget {
     width: u32,
     height: u32,
     buf: Vec<u32>,
+    /// Scratch of the canvas's size, all clear between draws.
     layer: Vec<u32>,
+    /// Set when memory for a scratch buffer was refused; drawing stops and the picture is lost.
+    failed: bool,
     clip: ClipBox,
     mask: Option<Vec<u8>>,
     paths: PathScratch,
@@ -62,6 +66,7 @@ impl RasterTarget {
             height,
             buf,
             layer: Vec::new(),
+            failed: false,
             clip: ClipBox::surface(width, height),
             mask: None,
             paths: PathScratch::default(),
@@ -70,71 +75,133 @@ impl RasterTarget {
     }
 
     /// The canvas as straight RGBA8.
-    #[must_use]
-    pub fn into_image(self) -> Image {
-        let mut pixels = Vec::with_capacity(self.buf.len() * 4);
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TooLarge`] when memory for the pixels, or for a scratch buffer during drawing, was
+    /// refused.
+    pub fn into_image(self) -> Result<Image, Error> {
+        if self.failed {
+            return Err(Error::TooLarge);
+        }
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(self.buf.len() * 4)
+            .map_err(|_| Error::TooLarge)?;
         for p in &self.buf {
             pixels.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]);
         }
-        Image {
+        Ok(Image {
             width: self.width,
             height: self.height,
             pixels,
+        })
+    }
+
+    /// Makes the scratch layer, clear, and says whether there is memory for it.
+    fn ensure_layer(&mut self) -> bool {
+        if self.failed {
+            return false;
+        }
+        let n = self.buf.len();
+        if self.layer.len() != n {
+            if self.layer.try_reserve_exact(n).is_err() {
+                self.failed = true;
+                return false;
+            }
+            self.layer.resize(n, 0);
+        }
+        true
+    }
+
+    /// Clears `region` of the scratch layer after a draw.
+    fn clear_layer(&mut self, region: ClipBox) {
+        let w = self.width as usize;
+        for y in region.y0..region.y1.min(self.height) {
+            let row = y as usize * w;
+            let (x0, x1) = (region.x0 as usize, (region.x1 as usize).min(w));
+            if let Some(cells) = self.layer.get_mut(row + x0..row + x1.max(x0)) {
+                cells.fill(0);
+            }
+        }
+    }
+
+    /// The clip box narrowed to the box of `bounds` (left, top, right, bottom) grown by `grow`.
+    fn region(&self, bounds: [f32; 4], grow: f32) -> ClipBox {
+        let edge = |v: f32| v.max(0.0) as u32;
+        ClipBox {
+            x0: self.clip.x0.max(edge(floor(bounds[0] - grow))),
+            y0: self.clip.y0.max(edge(floor(bounds[1] - grow))),
+            x1: self
+                .clip
+                .x1
+                .min(edge(ceil(bounds[2] + grow)).saturating_add(1)),
+            y1: self
+                .clip
+                .y1
+                .min(edge(ceil(bounds[3] + grow)).saturating_add(1)),
         }
     }
 
     /// Runs `draw` against the canvas, or against a scratch layer composed through the clip mask.
+    /// It touches only `region`.
     fn paint(
         &mut self,
+        region: ClipBox,
         draw: impl FnOnce(&mut Band<'_>, u32, ClipBox, &mut PathScratch, &mut ImageScratch),
     ) {
         let w = self.width;
-        let Some(mask) = &self.mask else {
+        if self.mask.is_none() {
             draw(
                 &mut Band::whole(&mut self.buf),
                 w,
-                self.clip,
+                region,
                 &mut self.paths,
                 &mut self.images,
             );
             return;
-        };
-        self.layer.clear();
-        self.layer.resize(self.buf.len(), 0);
+        }
+        if !self.ensure_layer() {
+            return;
+        }
         draw(
             &mut Band::whole(&mut self.layer),
             w,
-            self.clip,
+            region,
             &mut self.paths,
             &mut self.images,
         );
-        compose(&self.layer, mask, &mut self.buf, w, self.clip, |_, _, s| s);
+        if let Some(mask) = &self.mask {
+            compose(&self.layer, mask, &mut self.buf, w, region, |_, _, s| s);
+        }
+        self.clear_layer(region);
     }
 
-    fn fill_solid(&mut self, path: &RPath, c: [u8; 4]) {
+    fn fill_solid(&mut self, path: &RPath, bounds: [f32; 4], c: [u8; 4]) {
         let color = Color::rgba(c[0], c[1], c[2], c[3]);
-        self.paint(|band, w, clip, paths, _| {
+        let region = self.region(bounds, 1.0);
+        self.paint(region, |band, w, clip, paths, _| {
             fill_path(path, color, BlendMode::Normal, band, w, clip, paths);
         });
     }
 
-    fn fill_tile(&mut self, path: &RPath, tile: &Tile<'_>) {
+    fn fill_tile(&mut self, path: &RPath, bounds: [f32; 4], tile: &Tile<'_>) {
         if tile.width == 0
             || tile.height == 0
             || tile.rgba.len() < tile.width as usize * tile.height as usize * 4
+            || !self.ensure_layer()
         {
             return;
         }
         let w = self.width;
-        self.layer.clear();
-        self.layer.resize(self.buf.len(), 0);
+        let region = self.region(bounds, 1.0);
         fill_path(
             path,
             Color::rgb(255, 255, 255),
             BlendMode::Normal,
             &mut Band::whole(&mut self.layer),
             w,
-            self.clip,
+            region,
             &mut self.paths,
         );
         let (ox, oy) = (floor(tile.origin.x) as i64, floor(tile.origin.y) as i64);
@@ -147,27 +214,25 @@ impl RasterTarget {
             (a << 24) | (u32::from(t[0]) << 16) | (u32::from(t[1]) << 8) | u32::from(t[2])
         };
         match &self.mask {
-            Some(mask) => compose(&self.layer, mask, &mut self.buf, w, self.clip, pick),
-            None => {
-                compose_unmasked(&self.layer, &mut self.buf, w, self.clip, pick);
-            }
+            Some(mask) => compose(&self.layer, mask, &mut self.buf, w, region, pick),
+            None => compose_unmasked(&self.layer, &mut self.buf, w, region, pick),
         }
+        self.clear_layer(region);
     }
 
-    fn fill_gradient(&mut self, path: &RPath, g: &Gradient<'_>) {
-        if g.stops.is_empty() {
+    fn fill_gradient(&mut self, path: &RPath, bounds: [f32; 4], g: &Gradient<'_>) {
+        if g.stops.is_empty() || !self.ensure_layer() {
             return;
         }
         let w = self.width;
-        self.layer.clear();
-        self.layer.resize(self.buf.len(), 0);
+        let region = self.region(bounds, 1.0);
         fill_path(
             path,
             Color::rgb(255, 255, 255),
             BlendMode::Normal,
             &mut Band::whole(&mut self.layer),
             w,
-            self.clip,
+            region,
             &mut self.paths,
         );
         let (ax, ay) = (f64::from(g.axis_x.x), f64::from(g.axis_x.y));
@@ -195,10 +260,27 @@ impl RasterTarget {
             (a << 24) | (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2])
         };
         match &self.mask {
-            Some(mask) => compose(&self.layer, mask, &mut self.buf, w, self.clip, pick),
-            None => compose_unmasked(&self.layer, &mut self.buf, w, self.clip, pick),
+            Some(mask) => compose(&self.layer, mask, &mut self.buf, w, region, pick),
+            None => compose_unmasked(&self.layer, &mut self.buf, w, region, pick),
+        }
+        self.clear_layer(region);
+    }
+}
+
+/// The box of a path's points, controls included, as left, top, right, bottom.
+fn bounds_of(path: &Path) -> [f32; 4] {
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    let mut add = |p: &Point| {
+        b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+    };
+    for s in &path.segments {
+        match s {
+            Segment::Move(a) | Segment::Line(a) => add(a),
+            Segment::Cubic(a, c, d) => [a, c, d].into_iter().for_each(&mut add),
+            Segment::Close => {}
         }
     }
+    b
 }
 
 /// The colour at offset `t` of a ramp.
@@ -336,15 +418,22 @@ fn compose_unmasked(
 
 impl MetaTarget for RasterTarget {
     fn fill_path(&mut self, path: &Path, paint: &Paint<'_>) {
+        if self.failed {
+            return;
+        }
         let rpath = convert(path);
+        let bounds = bounds_of(path);
         match paint {
-            Paint::Solid(c) => self.fill_solid(&rpath, *c),
-            Paint::Tile(t) => self.fill_tile(&rpath, t),
-            Paint::Gradient(g) => self.fill_gradient(&rpath, g),
+            Paint::Solid(c) => self.fill_solid(&rpath, bounds, *c),
+            Paint::Tile(t) => self.fill_tile(&rpath, bounds, t),
+            Paint::Gradient(g) => self.fill_gradient(&rpath, bounds, g),
         }
     }
 
     fn stroke_path(&mut self, path: &Path, stroke: &Stroke) {
+        if self.failed {
+            return;
+        }
         let rpath = convert(path);
         let style = StrokeStyle {
             half: (stroke.width / 2.0).max(0.05),
@@ -367,7 +456,9 @@ impl MetaTarget for RasterTarget {
         };
         let c = stroke.color;
         let color = Color::rgba(c[0], c[1], c[2], c[3]);
-        self.paint(|band, w, clip, paths, _| {
+        let reach = stroke.width.max(0.1) * stroke.miter_limit.max(1.0) / 2.0 + 1.0;
+        let region = self.region(bounds_of(path), reach);
+        self.paint(region, |band, w, clip, paths, _| {
             let commands = take(&mut paths.outline);
             let outline = outline_path(&rpath, &style, commands, &mut paths.stroke);
             fill_path(&outline, color, BlendMode::Normal, band, w, clip, paths);
@@ -376,10 +467,16 @@ impl MetaTarget for RasterTarget {
     }
 
     fn draw_image(&mut self, image: &Image, quad: [Point; 3], smooth: bool) {
-        if image.width == 0 || image.height == 0 {
+        if image.width == 0 || image.height == 0 || self.failed {
             return;
         }
-        let raster = RImage::new(image.width, image.height, image.pixels.clone());
+        let mut copy = Vec::new();
+        if copy.try_reserve_exact(image.pixels.len()).is_err() {
+            self.failed = true;
+            return;
+        }
+        copy.extend_from_slice(&image.pixels);
+        let raster = RImage::new(image.width, image.height, copy);
         let q = quad.map(|p| RPoint::new(p.x, p.y));
         let fourth = RPoint::new(q[1].x + q[2].x - q[0].x, q[1].y + q[2].y - q[0].y);
         let xs = [q[0].x, q[1].x, q[2].x, fourth.x];
@@ -393,7 +490,16 @@ impl MetaTarget for RasterTarget {
         } else {
             Sampling::Nearest
         };
-        self.paint(|band, w, clip, _, scratch| {
+        let region = self.region(
+            [
+                bounds.x,
+                bounds.y,
+                bounds.x + bounds.width,
+                bounds.y + bounds.height,
+            ],
+            1.0,
+        );
+        self.paint(region, |band, w, clip, _, scratch| {
             draw_quad(
                 &raster,
                 src,
@@ -420,23 +526,59 @@ impl MetaTarget for RasterTarget {
                 self.clip = self.clip.intersect(r);
                 continue;
             }
-            self.layer.clear();
-            self.layer.resize(self.buf.len(), 0);
+            if !self.ensure_layer() {
+                return;
+            }
+            let b = bounds_of(part);
+            let edge = |v: f32| v.max(0.0) as u32;
+            let region = ClipBox {
+                x0: edge(floor(b[0] - 1.0)).min(self.width),
+                y0: edge(floor(b[1] - 1.0)).min(self.height),
+                x1: edge(ceil(b[2] + 1.0)).saturating_add(1).min(self.width),
+                y1: edge(ceil(b[3] + 1.0)).saturating_add(1).min(self.height),
+            };
             fill_path(
                 &convert(part),
                 Color::rgb(255, 255, 255),
                 BlendMode::Normal,
                 &mut Band::whole(&mut self.layer),
                 w,
-                ClipBox::surface(self.width, self.height),
+                region,
                 &mut self.paths,
             );
-            let mask = self
-                .mask
-                .get_or_insert_with(|| alloc::vec![255u8; self.layer.len()]);
-            for (m, l) in mask.iter_mut().zip(&self.layer) {
-                *m = ((u32::from(*m) * (l >> 24) + 127) / 255) as u8;
+            if self.mask.is_none() {
+                let mut mask = Vec::new();
+                if mask.try_reserve_exact(self.layer.len()).is_err() {
+                    self.failed = true;
+                    return;
+                }
+                mask.resize(self.layer.len(), 255u8);
+                self.mask = Some(mask);
             }
+            let Some(mask) = self.mask.as_mut() else {
+                return;
+            };
+            // outside the part's box nothing is let through
+            let row = w as usize;
+            for (y, (m, l)) in mask.chunks_mut(row).zip(self.layer.chunks(row)).enumerate() {
+                let (x0, x1) = (
+                    region.x0 as usize,
+                    (region.x1 as usize).max(region.x0 as usize),
+                );
+                if (y as u32) < region.y0 || (y as u32) >= region.y1 {
+                    m.fill(0);
+                    continue;
+                }
+                m[..x0.min(row)].fill(0);
+                m[x1.min(row)..].fill(0);
+                for (m, l) in m[x0.min(row)..x1.min(row)]
+                    .iter_mut()
+                    .zip(&l[x0.min(row)..])
+                {
+                    *m = ((u32::from(*m) * (l >> 24) + 127) / 255) as u8;
+                }
+            }
+            self.clear_layer(region);
         }
     }
 }

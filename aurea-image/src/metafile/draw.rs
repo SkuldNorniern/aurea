@@ -10,14 +10,18 @@
 use super::player::Player;
 use super::state::Brush;
 use super::target::{Font, HAlign, Paint, Point, Rgba, TextRun, VAlign};
+use crate::Image;
 use crate::bmp;
-use crate::{Image, Limits};
 use alloc::string::String;
 use alloc::vec::Vec;
 use aurea_raster::math::double as m;
 
 /// A DIB cut out of a record: header and palette, then the pixel rows.
-pub(crate) fn dib_image(bmi: &[u8], bits: &[u8], limits: &Limits) -> Option<(Image, bool)> {
+pub(crate) fn dib_image(p: &mut Player<'_>, bmi: &[u8], bits: &[u8]) -> Option<(Image, bool)> {
+    if !p.spend_work(claimed_pixels(bmi)?) {
+        return None;
+    }
+    let limits = p.limits;
     let size = bmp::u32le(bmi, 0).ok()? as usize;
     let bottom_up = if size == 12 {
         true
@@ -30,7 +34,7 @@ pub(crate) fn dib_image(bmi: &[u8], bits: &[u8], limits: &Limits) -> Option<(Ima
     data.extend_from_slice(bmi);
     data.extend_from_slice(bits);
     let mut pixels = Vec::new();
-    let dib = bmp::decode_dib(&data, Some(bmi.len()), false, limits, &mut pixels).ok()?;
+    let dib = bmp::decode_dib(&data, Some(bmi.len()), false, &limits, &mut pixels).ok()?;
     Some((
         Image {
             width: dib.width,
@@ -39,6 +43,17 @@ pub(crate) fn dib_image(bmi: &[u8], bits: &[u8], limits: &Limits) -> Option<(Ima
         },
         bottom_up,
     ))
+}
+
+/// The pixels a DIB header claims, spent from the drawing work before its bitmap is decoded.
+fn claimed_pixels(header: &[u8]) -> Option<u64> {
+    let (w, h) = if bmp::u32le(header, 0).ok()? == 12 {
+        (bmp::u16le(header, 4).ok()?, bmp::u16le(header, 6).ok()?)
+    } else {
+        let side = |at| Some((bmp::u32le(header, at).ok()? as i32).unsigned_abs());
+        (side(4)?, side(8)?)
+    };
+    Some(u64::from(w) * u64::from(h))
 }
 
 /// How a bitmap's alpha is read.
@@ -79,7 +94,7 @@ impl Player<'_> {
                 };
                 let path = self.rect_path(dl, dt, dl + dw, dt + dh);
                 self.sync_clip();
-                self.target.fill_path(&path, &Paint::Solid(c));
+                self.fill_target(&path, &Paint::Solid(c));
                 return;
             }
             0x00F0_0021 | 0x005A_0049 => {
@@ -168,7 +183,7 @@ impl Player<'_> {
             pixels,
         };
         self.sync_clip();
-        self.target.draw_image(&cropped, quad, smooth);
+        self.image_target(&cropped, quad, smooth);
     }
 
     /// `GradientFill`: `verts` are x, y and 16-bit red, green, blue, alpha.
@@ -219,7 +234,7 @@ impl Player<'_> {
         };
         let quad = [self.pt(x0, y0), self.pt(x1, y0), self.pt(x0, y1)];
         self.sync_clip();
-        self.target.draw_image(&image, quad, true);
+        self.image_target(&image, quad, true);
     }
 
     fn gradient_triangle(&mut self, v: [(i32, i32, [u16; 4]); 3]) {
@@ -280,7 +295,7 @@ impl Player<'_> {
             Point::new(x0 as f32, y1 as f32),
         ];
         self.sync_clip();
-        self.target.draw_image(&image, quad, false);
+        self.image_target(&image, quad, false);
     }
 
     /// `ExtTextOut` and friends. `dx` are advances in logical units, `rect` the options' rectangle.
@@ -305,7 +320,7 @@ impl Player<'_> {
         let at = self.pt(lx, ly);
         let spec = &self.dc.font;
         let em = match spec.height {
-            h if h < 0 => f64::from(-h),
+            h if h < 0 => -f64::from(h),
             0 => 12.0,
             h => f64::from(h) / 1.12,
         };
@@ -322,11 +337,17 @@ impl Player<'_> {
             strikeout: spec.strikeout,
             angle: m::atan2(-vy, vx).to_degrees() as f32,
         };
-        let count = text.chars().count();
+        // the file has one advance per UTF-16 unit; a character takes the sum of its units
+        let count = text.chars().map(char::len_utf16).sum::<usize>();
         let advances: Option<Vec<f32>> = dx.filter(|d| d.len() >= count).map(|d| {
-            d[..count]
-                .iter()
-                .map(|v| (f64::from(*v) * self.full.scale_x()) as f32)
+            let mut rest = &d[..count];
+            text.chars()
+                .map(|c| {
+                    let (own, tail) = rest.split_at(c.len_utf16());
+                    rest = tail;
+                    let sum: i64 = own.iter().map(|v| i64::from(*v)).sum();
+                    (sum as f64 * self.full.scale_x()) as f32
+                })
                 .collect()
         });
         let ta = self.dc.text_align;
@@ -345,8 +366,7 @@ impl Player<'_> {
         if let Some(r) = rect {
             let path = self.clip_rect_path(r);
             if options & 2 != 0 {
-                self.target
-                    .fill_path(&path, &Paint::Solid(self.dc.bk_color));
+                self.fill_target(&path, &Paint::Solid(self.dc.bk_color));
             }
             if options & 4 != 0 {
                 self.push_clip(path);
@@ -402,7 +422,11 @@ pub(crate) fn utf16(units: impl Iterator<Item = u16>) -> String {
 }
 
 /// A packed DIB: header, palette and pixels in one run, as in a WMF record or the clipboard.
-pub(crate) fn dib_packed(data: &[u8], limits: &Limits) -> Option<(Image, bool)> {
+pub(crate) fn dib_packed(p: &mut Player<'_>, data: &[u8]) -> Option<(Image, bool)> {
+    if !p.spend_work(claimed_pixels(data)?) {
+        return None;
+    }
+    let limits = p.limits;
     let size = bmp::u32le(data, 0).ok()? as usize;
     let bottom_up = if size == 12 {
         true
@@ -410,7 +434,7 @@ pub(crate) fn dib_packed(data: &[u8], limits: &Limits) -> Option<(Image, bool)> 
         (bmp::u32le(data, 8).ok()? as i32) > 0
     };
     let mut pixels = Vec::new();
-    let dib = bmp::decode_dib(data, None, false, limits, &mut pixels).ok()?;
+    let dib = bmp::decode_dib(data, None, false, &limits, &mut pixels).ok()?;
     Some((
         Image {
             width: dib.width,

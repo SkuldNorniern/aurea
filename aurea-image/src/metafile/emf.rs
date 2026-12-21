@@ -13,7 +13,7 @@ use super::player::{P, Player};
 use super::read::{colorref, f32le, i32le, points16, points32, u16le, u32le};
 use super::state::{Brush, FontSpec, Object, Pen, Xform};
 use super::target::{Cap, Join};
-use crate::{Error, Image, Limits};
+use crate::{Error, Image};
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -170,10 +170,10 @@ fn part(r: &[u8], off: u32, len: u32) -> Option<&[u8]> {
 }
 
 /// The DIB a record points at with the four offset and size fields starting at `at`.
-fn dib_at(r: &[u8], at: usize, limits: &Limits) -> Option<(Image, bool)> {
+fn dib_at(p: &mut Player<'_>, r: &[u8], at: usize) -> Option<(Image, bool)> {
     let bmi = part(r, u32le(r, at)?, u32le(r, at + 4)?)?;
     let bits = part(r, u32le(r, at + 8)?, u32le(r, at + 12)?)?;
-    dib_image(bmi, bits, limits)
+    dib_image(p, bmi, bits)
 }
 
 fn xform(r: &[u8], at: usize) -> Option<Xform> {
@@ -290,7 +290,7 @@ fn pen_style(p: &mut Player<'_>, style: u32, width: f64, color: [u8; 4], ext: bo
             0x2000 => Join::Miter,
             _ => Join::Round,
         },
-        dashes: Vec::new(),
+        dashes: Rc::default(),
     }
 }
 
@@ -457,7 +457,7 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
         80 => {
             let (dx, dy, sx, sy) = (i(24)?, i(28)?, i(32)?, i(36)?);
             let (cx, cy) = (i(40)?, i(44)?);
-            let (img, bottom_up) = dib_at(r, 48, &p.limits)?;
+            let (img, bottom_up) = dib_at(p, r, 48)?;
             let sy = flip_src(sy, cy, img.height, bottom_up);
             p.draw_bitmap(
                 &img,
@@ -473,7 +473,7 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
             let (sw, sh) = (i(40)?, i(44)?);
             let rop = u32le(r, 68)?;
             let (dw, dh) = (i(72)?, i(76)?);
-            let (img, bottom_up) = dib_at(r, 48, &p.limits)?;
+            let (img, bottom_up) = dib_at(p, r, 48)?;
             let sy = flip_src(sy, sh, img.height, bottom_up);
             p.draw_bitmap(
                 &img,
@@ -499,7 +499,7 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
         83 => text_record(p, r, false)?,
         84 => text_record(p, r, true)?,
         93 | 94 => {
-            let (img, _) = dib_at(r, 16, &p.limits)?;
+            let (img, _) = dib_at(p, r, 16)?;
             p.create_at(
                 u32le(r, 8)? as usize,
                 Object::Brush(Brush::Pattern(Rc::new(img))),
@@ -531,7 +531,7 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
             let _ = flags;
             let (sx, sy) = (i(44)?, i(48)?);
             let (sw, sh) = (i(100)?, i(104)?);
-            let (img, _) = dib_at(r, 84, &p.limits)?;
+            let (img, _) = dib_at(p, r, 84)?;
             let alpha = Alpha::Blend {
                 constant,
                 per_pixel: format & 1 != 0,
@@ -550,7 +550,7 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
             let key = colorref(r, 40)?;
             let (sx, sy) = (i(44)?, i(48)?);
             let (sw, sh) = (i(100)?, i(104)?);
-            let (img, _) = dib_at(r, 84, &p.limits)?;
+            let (img, _) = dib_at(p, r, 84)?;
             p.draw_bitmap(
                 &img,
                 [sx, sy, sw, sh],
@@ -590,7 +590,9 @@ fn record(p: &mut Player<'_>, ty: u32, r: &[u8]) -> Option<()> {
 /// The top-down source row for a bottom-up DIB's row `y` of `h` rows.
 fn flip_src(y: i32, h: i32, image_h: u32, bottom_up: bool) -> i32 {
     if bottom_up {
-        (image_h as i32).saturating_sub(y).saturating_sub(h.abs())
+        (image_h as i32)
+            .saturating_sub(y)
+            .saturating_sub(h.saturating_abs())
     } else {
         y
     }
@@ -621,7 +623,7 @@ fn bit_blt(p: &mut Player<'_>, r: &[u8], stretch: bool) -> Option<()> {
         );
         return Some(());
     }
-    let (img, _) = dib_at(r, 84, &p.limits)?;
+    let (img, _) = dib_at(p, r, 84)?;
     p.draw_bitmap(
         &img,
         [sx, sy, sw, sh],
@@ -636,7 +638,7 @@ fn bit_blt(p: &mut Player<'_>, r: &[u8], stretch: bool) -> Option<()> {
 fn mask_blt(p: &mut Player<'_>, r: &[u8]) -> Option<()> {
     let (dx, dy, dw, dh) = (i32le(r, 24)?, i32le(r, 28)?, i32le(r, 32)?, i32le(r, 36)?);
     let (sx, sy) = (i32le(r, 44)?, i32le(r, 48)?);
-    let (img, _) = dib_at(r, 84, &p.limits)?;
+    let (img, _) = dib_at(p, r, 84)?;
     p.draw_bitmap(
         &img,
         [sx, sy, dw, dh],
@@ -646,4 +648,15 @@ fn mask_blt(p: &mut Player<'_>, r: &[u8]) -> Option<()> {
         None,
     );
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flip_src;
+
+    #[test]
+    fn extreme_source_heights_do_not_overflow() {
+        assert_eq!(flip_src(0, i32::MIN, 10, true), 10 - i32::MAX);
+        assert_eq!(flip_src(i32::MIN, i32::MAX, 10, true), 0);
+    }
 }

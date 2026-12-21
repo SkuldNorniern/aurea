@@ -206,8 +206,21 @@ impl Plus {
                 .chunks_exact(2)
                 .map(|c| u16::from_le_bytes([c[0], c[1]])),
         );
-        let mut at = (16 + n * 2).next_multiple_of(4);
-        let mut pos = Vec::with_capacity(n);
+        // [MS-EMFPLUS] has no padding after the glyphs, but a 2-byte one is taken when the
+        // record size says so
+        let plain = 16 + n * 2;
+        let tail = n * 8 + if has_matrix { 24 } else { 0 };
+        let padded = plain.next_multiple_of(4);
+        let mut at = if padded != plain && d.len() == padded + tail {
+            padded
+        } else {
+            plain
+        };
+        if d.len() < at.checked_add(tail)? {
+            return None;
+        }
+        let mut pos = Vec::new();
+        pos.try_reserve_exact(n).ok()?;
         for _ in 0..n {
             pos.push((f64::from(f32le(d, at)?), f64::from(f32le(d, at + 4)?)));
             at += 8;

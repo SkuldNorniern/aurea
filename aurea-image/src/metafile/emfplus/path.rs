@@ -32,10 +32,19 @@ pub(super) struct Wp {
 
 /// Points read for a record or path object: `flags` bit 0x4000 means 16-bit, 0x0800 relative.
 pub(super) fn read_points(d: &[u8], at: &mut usize, n: usize, flags: u16) -> Option<Vec<P>> {
-    if n > d.len() {
+    // the smallest a point can be in the file: two relative bytes, 16-bit or float pairs
+    let least = if flags & 0x0800 != 0 {
+        2
+    } else if flags & 0x4000 != 0 {
+        4
+    } else {
+        8
+    };
+    if n > d.len().saturating_sub(*at) / least {
         return None;
     }
-    let mut out = Vec::with_capacity(n);
+    let mut out = Vec::new();
+    out.try_reserve_exact(n).ok()?;
     if flags & 0x0800 != 0 {
         let (mut x, mut y) = (0i32, 0i32);
         for _ in 0..n {
