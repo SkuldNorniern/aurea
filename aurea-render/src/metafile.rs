@@ -82,6 +82,8 @@ struct Canvas<'a> {
 
 /// Most periods a repeating gradient is unrolled into stops.
 const MAX_PERIODS: i64 = 128;
+/// Furthest first period of the unrolled stops, within what an `f32` counts exactly.
+const MAX_FIRST: i64 = 1 << 23;
 
 /// The stops of a ramp repeated or reflected over the periods `first..last`, offsets scaled to
 /// 0 to 1 across them.
@@ -151,11 +153,10 @@ impl Canvas<'_> {
         } else if radial {
             (0, (ceil(reach) as i64).clamp(1, MAX_PERIODS))
         } else {
-            let (a, b) = (floor(lo.0) as i64, ceil(hi.0) as i64);
-            (
-                a.max(-MAX_PERIODS),
-                b.clamp(a.max(-MAX_PERIODS) + 1, MAX_PERIODS),
-            )
+            // the stops start where the shape does; `a` stays where an f32 holds every integer
+            let a = (floor(lo.0) as i64).clamp(-MAX_FIRST, MAX_FIRST);
+            let b = (ceil(hi.0) as i64).clamp(a + 1, a + 2 * MAX_PERIODS);
+            (a, b)
         };
         let stops = if g.wrap == Wrap::Pad {
             g.stops
@@ -578,5 +579,34 @@ mod tests {
         let (left, right) = (at(4), at(95));
         assert!(left[0] > 200 && left[2] < 60, "{left:?}");
         assert!(right[2] > 200 && right[0] < 60, "{right:?}");
+    }
+
+    #[test]
+    fn a_repeating_gradient_far_from_its_origin_still_draws() {
+        let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+        let mut brush = 0xDBC0_1002_u32.to_le_bytes().to_vec();
+        brush.extend_from_slice(&4u32.to_le_bytes());
+        brush.extend_from_slice(&[0; 8]); // flags, tile wrap mode
+        brush.extend_from_slice(&floats(&[0.0, 0.0, 0.5, 100.0]));
+        for c in [[0u8, 0, 255, 255], [255, 0, 0, 255], [0; 4], [0; 4]] {
+            brush.extend_from_slice(&c);
+        }
+        let mut fill = 0u32.to_le_bytes().to_vec();
+        fill.extend_from_slice(&1u32.to_le_bytes());
+        // 140 widths from the origin
+        fill.extend_from_slice(&floats(&[70.0, 0.0, 10.0, 100.0]));
+        let mut records = plus_record(
+            0x4001,
+            0,
+            &[2, 0x10, 0xC0, 0xDB, 1, 0, 0, 0, 96, 0, 0, 0, 96, 0, 0, 0],
+        );
+        records.extend(plus_record(0x4008, 0x0100, &brush));
+        records.extend(plus_record(0x400A, 0, &fill));
+        let file = emf_plus(&records);
+        let frame = CpuRasterizer::draw_offscreen(100, 100, 1.0, |ctx| {
+            draw(ctx, &file, Rect::new(0.0, 0.0, 100.0, 100.0))
+        })
+        .unwrap();
+        assert_eq!(frame.rgba[(50 * 100 + 75) * 4 + 3], 255);
     }
 }
