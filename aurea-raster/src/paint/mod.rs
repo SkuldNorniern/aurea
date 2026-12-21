@@ -115,7 +115,8 @@ impl Dash {
     /// Along an edge going right or down the dashes then fall on a fixed grid of `x + y`, so
     /// separate subpaths that share it stay in phase (marching ants on a selection outline).
     /// Going left or up the pattern is mirrored about its first dash, so that dash keeps its
-    /// place on the grid and the pattern still reads forward along the edge.
+    /// place on the grid and the pattern still reads forward along the edge. That is for edges
+    /// along an axis; a slanted edge carries the pattern on as it is.
     pub fn anchored(mut self) -> Self {
         self.anchored = true;
         self

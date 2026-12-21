@@ -412,7 +412,9 @@ fn dashes(points: &[Point], closed: bool, dash: &Dash, runs: &mut DashRuns) {
                 a.y
             };
             dasher.restart(mirrored_phase(dash, along, backward), a);
-        } else if dash.anchored {
+        } else if dash.anchored && on_axis(a, b) {
+            // The grid of `x + y` is the travelled length along an axis only; a slanted edge
+            // carries the pattern on, so a restart never cuts a dash short.
             let backward = (b.x - a.x) + (b.y - a.y) < 0.0;
             if backward != mirrored {
                 dasher.restart(mirrored_phase(dash, a.x + a.y, backward), a);
@@ -422,6 +424,11 @@ fn dashes(points: &[Point], closed: bool, dash: &Dash, runs: &mut DashRuns) {
         dasher.segment(a, b);
     }
     dasher.finish();
+}
+
+/// Whether the edge runs along an axis.
+fn on_axis(a: Point, b: Point) -> bool {
+    (b.x - a.x).abs() < 1e-3 || (b.y - a.y).abs() < 1e-3
 }
 
 /// Whether the edge runs left or up along its own axis.
@@ -1194,6 +1201,32 @@ mod tests {
                 vec![(4.0, 0.0), (-2.0, -3.0), (-5.0, -8.0)],
             );
         }
+    }
+
+    #[test]
+    fn anchored_dashes_keep_their_length_round_slanted_edges() {
+        // a wobbly closed outline of short slanted edges, as a freehand selection has
+        let points: Vec<Point> = (0..90)
+            .map(|i| {
+                let a = 2.0 * PI * i as f32 / 90.0;
+                let r = 50.0 + 9.0 * sin(5.0 * a) + 3.0 * cos(17.0 * a);
+                Point::new(70.5 + r * cos(a), 70.5 + r * sin(a))
+            })
+            .collect();
+        let dash = Dash::new(&[6.0, 4.0], 0.0).expect("pattern").anchored();
+        let mut runs = DashRuns::default();
+        dashes(&points, true, &dash, &mut runs);
+        let lengths: Vec<f32> = runs
+            .iter()
+            .map(|run| {
+                run.windows(2)
+                    .map(|w| hypot(w[1].x - w[0].x, w[1].y - w[0].y))
+                    .sum()
+            })
+            .collect();
+        // only the dashes the closing point cuts may be short
+        let short = lengths.iter().filter(|&&l| (l - 6.0).abs() > 0.01).count();
+        assert!(short <= 2, "{lengths:?}");
     }
 
     #[test]
