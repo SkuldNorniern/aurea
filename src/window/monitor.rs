@@ -234,4 +234,88 @@ mod tests {
         assert_eq!(window.size(), before);
         Ok(())
     }
+
+    #[cfg(windows)]
+    mod win32 {
+        use super::*;
+        use std::ffi::c_void;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+            fn IsIconic(hwnd: *mut c_void) -> i32;
+            fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+        }
+
+        fn visible(window: &Window) -> bool {
+            unsafe { IsWindowVisible(window.handle()) != 0 }
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_window_hidden_on_entering_is_shown_when_shown_and_stays_after_leaving()
+        -> AureaResult<()> {
+            let window = Window::new("fullscreen hidden", 420, 300)?;
+            window.hide();
+            settle(&window, |_| false);
+            window.set_fullscreen(true)?;
+            window.show();
+            settle(&window, |_| false);
+            assert!(visible(&window));
+            window.set_fullscreen(false)?;
+            settle(&window, |_| false);
+            assert!(visible(&window), "leaving hid a shown window");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_placement_set_while_hidden_and_fullscreen_does_not_show_the_window() -> AureaResult<()>
+        {
+            let window = Window::new("fullscreen placed", 420, 300)?;
+            let placement = window.placement()?;
+            window.hide();
+            settle(&window, |_| false);
+            window.set_fullscreen(true)?;
+            window.set_placement(&placement)?;
+            window.set_fullscreen(false)?;
+            settle(&window, |_| false);
+            assert!(!visible(&window), "leaving showed a hidden window");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_minimized_window_comes_up_fullscreen() -> AureaResult<()> {
+            let window = Window::new("fullscreen minimized", 420, 300)?;
+            window.show();
+            settle(&window, |_| false);
+            unsafe { ShowWindow(window.handle(), 6) };
+            settle(&window, |_| false);
+            assert_ne!(unsafe { IsIconic(window.handle()) }, 0);
+            window.set_fullscreen(true)?;
+            settle(&window, |w| w.size().0 > 600);
+            assert_eq!(unsafe { IsIconic(window.handle()) }, 0);
+            assert!(window.size().0 > 600, "{:?}", window.size());
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_maximized_window_is_maximized_again_after_fullscreen() -> AureaResult<()> {
+            let window = Window::new("fullscreen maximized", 420, 300)?;
+            window.show();
+            settle(&window, |_| false);
+            unsafe { ShowWindow(window.handle(), 3) };
+            settle(&window, |_| false);
+            assert!(window.placement()?.maximized);
+            window.set_fullscreen(true)?;
+            settle(&window, |_| false);
+            window.set_fullscreen(false)?;
+            settle(&window, |_| false);
+            assert!(window.placement()?.maximized);
+            assert!(visible(&window));
+            Ok(())
+        }
+    }
 }

@@ -249,4 +249,45 @@ mod tests {
         assert_eq!(mode.safe_area, [0.0, 0.0, 1.0, 2.0]);
         assert_eq!(TouchMode::new().with_scale(0.2).clamped().scale, 1.0);
     }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn a_dpi_change_keeps_the_scale_touch_mode_set() {
+        use crate::{Window, WindowEvent};
+        use std::thread::sleep;
+        use std::time::Duration;
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SendMessageW(hwnd: *mut c_void, message: u32, wparam: usize, lparam: isize)
+            -> isize;
+        }
+        const WM_DPICHANGED: u32 = 0x02E0;
+
+        let window = Window::new("dpi change", 420, 300).expect("window");
+        window.show();
+        window.set_touch_mode(Some(TouchMode::new().with_scale(2.0)));
+        window.poll_events();
+        // the rect Windows suggests for the new dpi
+        let mut rect = [100i32, 100, 620, 460];
+        unsafe {
+            SendMessageW(
+                window.handle(),
+                WM_DPICHANGED,
+                120 | (120 << 16),
+                (&raw mut rect) as isize,
+            );
+        }
+        sleep(Duration::from_millis(100));
+        let events = window.poll_events();
+        assert!(
+            !events.iter().any(|event| matches!(
+                event,
+                WindowEvent::ScaleFactorChanged { scale_factor } if *scale_factor != 2.0
+            )),
+            "{events:?}"
+        );
+        assert_eq!(window.scale_factor(), 2.0);
+    }
 }

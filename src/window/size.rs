@@ -113,7 +113,10 @@ mod tests {
         // A window asked to be bigger than its work area.
 
         use crate::{AureaResult, Window};
+        use std::hint::black_box;
         use std::os::raw::c_void;
+        use std::thread::sleep;
+        use std::time::Duration;
 
         #[repr(C)]
         #[derive(Default, Clone, Copy)]
@@ -122,6 +125,25 @@ mod tests {
             top: i32,
             right: i32,
             bottom: i32,
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn a_closed_window_has_a_fixed_size() -> AureaResult<()> {
+            let window = Window::new("closed size", 420, 300)?;
+            window.show();
+            window.close();
+            for _ in 0..30 {
+                let _ = window.poll_events();
+                sleep(Duration::from_millis(10));
+            }
+            for _ in 0..16 {
+                // fill the stack below with numbers a missed rect would pick up
+                let filler = black_box([0x3C3C_3C3C_i32; 256]);
+                black_box(filler);
+                assert_eq!(window.size(), (0, 0));
+            }
+            Ok(())
         }
 
         #[test]
