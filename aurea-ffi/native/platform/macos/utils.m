@@ -91,8 +91,10 @@ void ng_macos_style_view(NSView* view) {
     NSFont* current = nil;
     if ([view isKindOfClass:[NSTextView class]]) current = [(NSTextView*)view font];
     else if ([view isKindOfClass:[NSControl class]]) current = [(NSControl*)view font];
-    if (!current || current.isFixedPitch) return;
+    if (!current) return;
     NGFontBase* base = objc_getAssociatedObject(view, &kFontBaseKey);
+    /* a fixed pitch font is the control's own, unless it is the one we put on it */
+    if (current.isFixedPitch && !(base && base.assigned == current)) return;
     if (!base || base.assigned != current) {
         if (!g_native.active) return;
         base = [[NGFontBase alloc] init];
@@ -133,7 +135,12 @@ int ng_macos_set_native_font(const char* family, float size, int weight, int ita
     @autoreleasepool {
         g_native.active = family != NULL;
         NSString* name = family ? [NSString stringWithUTF8String:family] : nil;
-        BOOL known = name.length && [[NSFontManager sharedFontManager].availableFontFamilies containsObject:name];
+        /* asked of the font system: the family list is made once and misses fonts registered later */
+        BOOL known = NO;
+        if (name.length) {
+            NSFontDescriptor* wanted = [NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}];
+            known = [wanted matchingFontDescriptorWithMandatoryKeys:[NSSet setWithObject:NSFontFamilyAttribute]] != nil;
+        }
         g_native.family = known ? name : @"";
         g_native.size = size;
         g_native.weight = weight < 1 ? 400 : weight > 1000 ? 1000 : weight;

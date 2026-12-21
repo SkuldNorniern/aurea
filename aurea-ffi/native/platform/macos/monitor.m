@@ -10,16 +10,43 @@ static void ng_macos_rect_out(NSRect rect, CGFloat top, int* out) {
     out[3] = (int)rect.size.height;
 }
 
-/* Tells every window when screens come, go or are rearranged. */
+/* What the screens look like now, as text to compare: the frames and scales, and the visible
+   frames apart, since those change as the menu bar and the Dock hide for a full screen window. */
+static NSArray<NSString*>* ng_macos_screens_snapshot(void) {
+    NSMutableString* f = [NSMutableString string];
+    NSMutableString* v = [NSMutableString string];
+    for (NSScreen* screen in [NSScreen screens]) {
+        [f appendFormat:@"%@ %g;", NSStringFromRect([screen frame]), (double)[screen backingScaleFactor]];
+        [v appendFormat:@"%@;", NSStringFromRect([screen visibleFrame])];
+    }
+    return @[f, v];
+}
+
+static NSString* g_screen_frames;
+static NSString* g_screen_visible;
+
+/* Tells every window when screens come, go or are rearranged, or their work area changes on its own.
+   The work area changing for a full screen window is not told; it comes back when that ends. */
 void ng_macos_observe_screens(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        NSArray<NSString*>* first = ng_macos_screens_snapshot();
+        g_screen_frames = first[0];
+        g_screen_visible = first[1];
         [[NSNotificationCenter defaultCenter]
             addObserverForName:NSApplicationDidChangeScreenParametersNotification
                         object:nil
                          queue:[NSOperationQueue mainQueue]
                     usingBlock:^(NSNotification* note) {
                         (void)note;
+                        NSArray<NSString*>* now = ng_macos_screens_snapshot();
+                        NSString* frames = now[0];
+                        NSString* visible = now[1];
+                        BOOL moved = ![frames isEqualToString:g_screen_frames];
+                        BOOL resized = ![visible isEqualToString:g_screen_visible] && !ng_macos_fullscreen_busy();
+                        if (!moved && !resized) return;
+                        g_screen_frames = frames;
+                        g_screen_visible = visible;
                         ng_macos_send_monitors_changed();
                     }];
     });

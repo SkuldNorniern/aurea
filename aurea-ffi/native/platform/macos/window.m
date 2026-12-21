@@ -47,6 +47,10 @@ static void ng_macos_cursor_confine(NSWindow* window);
 @property (nonatomic, assign) BOOL leftFullScreenZoomed;
 /* Leaving full screen to enter it again on this screen. */
 @property (nonatomic, strong) NSScreen* fullScreenTarget;
+/* The last enter or leave asked while the animation ran, met when it ends; AppKit drops a toggle
+   that comes during it. */
+@property (nonatomic, assign) BOOL fullScreenQueued;
+@property (nonatomic, assign) BOOL fullScreenQueuedOn;
 /* A zoom animating towards zoomTarget: its in-between frames are not the restored one. */
 @property (nonatomic, assign) BOOL zooming;
 @property (nonatomic, assign) NSRect zoomTarget;
@@ -451,6 +455,7 @@ static int ng_macos_scroll_phase(NSEvent* event) {
 @end
 
 static void ng_macos_cursor_grab_focus(NSWindow* window, BOOL focused);
+int ng_macos_window_set_fullscreen(NGHandle window, int on, int monitor);
 
 /* Zoomed or full screen: the frame is the system's, not the one the user placed. */
 static BOOL ng_macos_window_unsized(NSWindow* window) {
@@ -602,11 +607,25 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
     if (self.lifecycleCallbackEnabled && self.windowHandle) {
         ng_invoke_lifecycle_callback(self.windowHandle, 16);
     }
+    /* a turn later: AppKit takes no toggle from inside its own callback */
+    NSWindow* window = [notification object];
+    __weak WindowDelegate* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf meetQueuedFullScreen:window];
+    });
+}
+
+/* Meets the request kept during the animation, if the window is not already as asked. */
+- (void)meetQueuedFullScreen:(NSWindow *)window {
+    if (!self.fullScreenQueued || self.fullScreenMoving) return;
+    self.fullScreenQueued = NO;
+    ng_macos_window_set_fullscreen((__bridge NGHandle)window, self.fullScreenQueuedOn ? 1 : 0, -1);
 }
 
 - (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
     (void)window;
     self.fullScreenMoving = NO;
+    self.fullScreenQueued = NO;
 }
 
 - (void)windowWillExitFullScreen:(NSNotification *)notification {
@@ -617,6 +636,7 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
 - (void)windowDidFailToExitFullScreen:(NSWindow *)window {
     (void)window;
     self.fullScreenMoving = NO;
+    self.fullScreenQueued = NO;
 }
 
 /* back to the kept frame: one placed in full screen, or the one from before when AppKit restores
@@ -646,6 +666,8 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
         if (target) {
             ng_macos_center_on(window, target);
             [window toggleFullScreen:nil];
+        } else {
+            [delegate meetQueuedFullScreen:window];
         }
     });
 }
@@ -1005,6 +1027,15 @@ static NSRect ng_macos_restored_frame(NSWindow* window) {
     return [window frame];
 }
 
+/* Zoomed, as the app sees it: a full screen window counts as zoomed only when it was before. */
+static BOOL ng_macos_window_maximized(NSWindow* window) {
+    WindowDelegate* delegate = ng_macos_delegate(window);
+    if (delegate && (delegate.fullScreenMoving || ([window styleMask] & NSWindowStyleMaskFullScreen) != 0)) {
+        return delegate.zoomedBeforeFullScreen;
+    }
+    return ng_macos_window_unsized(window);
+}
+
 int ng_macos_window_get_placement(NGHandle window, int* rect) {
     if (!window || !rect) return NG_ERROR_INVALID_HANDLE;
     NSWindow* nsWindow = (__bridge NSWindow*)window;
@@ -1014,7 +1045,7 @@ int ng_macos_window_get_placement(NGHandle window, int* rect) {
     rect[1] = (int)(top - (frame.origin.y + frame.size.height));
     rect[2] = (int)frame.size.width;
     rect[3] = (int)frame.size.height;
-    return (ng_macos_window_unsized(nsWindow) ? 1 : 0) | ([nsWindow isMiniaturized] ? 2 : 0);
+    return (ng_macos_window_maximized(nsWindow) ? 1 : 0) | ([nsWindow isMiniaturized] ? 2 : 0);
 }
 
 int ng_macos_window_set_placement(NGHandle window, const int* rect, int maximized) {
@@ -1456,6 +1487,15 @@ void ng_macos_send_monitors_changed(void) {
     }
 }
 
+/* 1 while a window of the app is in full screen or going in or out of it. */
+int ng_macos_fullscreen_busy(void) {
+    for (NSWindow* window in [[NSApp windows] copy]) {
+        WindowDelegate* delegate = ng_macos_delegate(window);
+        if (delegate.fullScreenMoving || ([window styleMask] & NSWindowStyleMaskFullScreen) != 0) return 1;
+    }
+    return 0;
+}
+
 static NSScreen* ng_macos_screen_at(int index) {
     NSArray<NSScreen*>* screens = [NSScreen screens];
     return index >= 0 && (NSUInteger)index < [screens count] ? [screens objectAtIndex:(NSUInteger)index] : nil;
@@ -1468,6 +1508,12 @@ int ng_macos_window_set_fullscreen(NGHandle window, int on, int monitor) {
     NSWindow* nsWindow = (__bridge NSWindow*)window;
     WindowDelegate* delegate = ng_macos_delegate(nsWindow);
     BOOL full = ([nsWindow styleMask] & NSWindowStyleMaskFullScreen) != 0;
+    if (delegate && delegate.fullScreenMoving && (!on || monitor < 0)) {
+        if (!on) delegate.fullScreenTarget = nil;
+        delegate.fullScreenQueued = YES;
+        delegate.fullScreenQueuedOn = on != 0;
+        return NG_SUCCESS;
+    }
     if (!on) {
         if (delegate) delegate.fullScreenTarget = nil;
         if (full) [nsWindow toggleFullScreen:nil];

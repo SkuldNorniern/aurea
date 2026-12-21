@@ -73,6 +73,7 @@ int ng_macos_window_is_fullscreen(NGHandle window);
 int ng_macos_window_move_to_monitor(NGHandle window, int monitor);
 int ng_macos_window_monitor(NGHandle window);
 void ng_macos_send_monitors_changed(void);
+int ng_macos_fullscreen_busy(void);
 void ng_macos_observe_screens(void);
 int ng_macos_monitor_count(void);
 int ng_macos_monitor_get(int index, int* rects, float* scale, char* name, int name_cap);
