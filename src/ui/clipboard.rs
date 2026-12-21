@@ -33,6 +33,19 @@ pub(crate) fn set_text(text: &str) {
 #[cfg(any(test, feature = "test-harness"))]
 pub(crate) use held::Hold;
 
+/// The text of the held clipboard, for the public clipboard calls: `None` while no harness holds
+/// one, `Some(None)` when it is empty.
+#[cfg(feature = "test-harness")]
+pub(crate) fn held_text() -> Option<Option<String>> {
+    held::active().then(|| held::text().filter(|text| !text.is_empty()))
+}
+
+/// Puts `text` on the held clipboard; false while no harness holds one.
+#[cfg(feature = "test-harness")]
+pub(crate) fn set_held(text: &str) -> bool {
+    held::active().then(|| held::set(text)).is_some()
+}
+
 /// A clipboard in memory that a harness puts in place of the system's, per thread.
 #[cfg(any(test, feature = "test-harness"))]
 mod held {

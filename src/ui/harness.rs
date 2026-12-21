@@ -346,19 +346,35 @@ impl<Id: WidgetId> Harness<Id> {
             Invoke::SetValue(text) => (Action::SetValue, Some(ActionData::Value(text.into()))),
             Invoke::SetNumber(number) => (Action::SetValue, Some(ActionData::NumericValue(number))),
         };
-        self.state.accessibility_request(node.id(), action, data)
+        let offered = self
+            .tree()
+            .nodes()
+            .any(|held| held.id() == node.id() && held.actions().contains(&action));
+        offered && self.state.accessibility_request(node.id(), action, data)
     }
 
-    /// The drawn pixel at `(x, y)` in device pixels, as the frame stores it: B, G, R, A.
+    /// The drawn pixel at `(x, y)` in device pixels, as the frame stores it: B, G, R, A. A canvas
+    /// nothing has been drawn on reads as all zero.
+    ///
+    /// The canvas is not cleared between frames: ink stays until something is drawn over it.
     ///
     /// # Panics
     ///
-    /// When no frame has been drawn yet.
+    /// When something has been drawn and `(x, y)` is outside the canvas.
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
-        let frame = self.raster.frame_output().expect("pixels");
+        let Some(frame) = self.raster.frame_output() else {
+            return [0; 4];
+        };
         let at = (y as usize * frame.width as usize + x as usize) * 4;
         let bytes = frame.bytes();
         [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
+    }
+
+    /// The whole frame as `0xAARRGGBB` words, with its width and height in device pixels. `None`
+    /// until something has been drawn.
+    pub fn pixels(&self) -> Option<(&[u32], u32, u32)> {
+        let frame = self.raster.frame_output()?;
+        Some((frame.words(), frame.width, frame.height))
     }
 }
 
@@ -366,8 +382,10 @@ impl<Id: WidgetId> Harness<Id> {
 mod tests {
     use super::*;
     use crate::input::keymap::{Chord, Dispatch, Keymap};
-    use crate::render::{Point, Rect};
+    use crate::render::{Color, Point, Rect};
     use crate::ui::{Button, MenuItem, TextField};
+    #[cfg(feature = "test-harness")]
+    use crate::window::{clipboard_text, set_clipboard_text};
 
     #[cfg(feature = "accessibility")]
     #[test]
@@ -384,6 +402,55 @@ mod tests {
         h.click(centre.x, centre.y);
         assert!(draw(&mut h), "the click lands on the next frame");
         assert!(!draw(&mut h), "and only once");
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn invoke_is_false_for_an_action_not_offered_and_a_node_gone() {
+        let mut h = Harness::<u8>::new(200, 80);
+        let draw = |h: &mut Harness<u8>, shown: bool| {
+            h.frame(|ui| {
+                if shown {
+                    Button::new("Add")
+                        .show(ui, 1, Rect::new(10.0, 10.0, 80.0, 30.0))
+                        .expect("draw");
+                }
+            });
+        };
+        draw(&mut h, true);
+        let add = h.find(Role::Button, "Add").expect("in the tree");
+        assert!(!h.invoke(&add, Invoke::SetNumber(3.0)));
+        assert!(h.invoke(&add, Invoke::Click));
+        draw(&mut h, false);
+        assert!(!h.invoke(&add, Invoke::Click));
+    }
+
+    #[test]
+    fn pixel_reads_zero_before_anything_is_drawn_and_pixels_none() {
+        let mut h = Harness::<u8>::new(20, 20);
+        h.frame(|_| ());
+        assert_eq!(h.pixel(0, 0), [0; 4]);
+        assert!(h.pixels().is_none());
+        h.frame(|ui| {
+            ui.fill(Rect::new(0.0, 0.0, 20.0, 20.0), Color::rgb(9, 8, 7))
+                .expect("fill")
+        });
+        let (words, width, height) = h.pixels().expect("drawn");
+        assert_eq!((words.len(), width, height), (400, 20, 20));
+        assert_eq!(words[0], 0xFF09_0807);
+    }
+
+    #[cfg(feature = "test-harness")]
+    #[test]
+    fn the_public_clipboard_calls_use_the_harness_clipboard() {
+        let mut h = Harness::<u8>::new(20, 20);
+        h.set_clipboard("from the harness");
+        assert_eq!(
+            clipboard_text().expect("read"),
+            Some("from the harness".into())
+        );
+        set_clipboard_text("from the app").expect("write");
+        assert_eq!(h.clipboard().as_deref(), Some("from the app"));
     }
 
     #[test]

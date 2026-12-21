@@ -16,6 +16,8 @@ use crate::ffi::{
     ng_platform_free_clipboard_text, ng_platform_get_clipboard_text, ng_platform_set_clipboard_text,
 };
 use crate::platform::ui_thread;
+#[cfg(feature = "test-harness")]
+use crate::ui::clipboard::{held_text, set_held};
 use crate::{AureaError, AureaResult};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
@@ -275,6 +277,10 @@ pub fn clipboard_text() -> AureaResult<Option<String>> {
 /// `PlatformError(CLIPBOARD_BUSY)` while another process holds the clipboard.
 #[cfg(not(target_os = "android"))]
 pub fn clipboard_text() -> AureaResult<Option<String>> {
+    #[cfg(feature = "test-harness")]
+    if let Some(held) = held_text() {
+        return Ok(held);
+    }
     ui_thread::check("clipboard_text");
     let mut out = ptr::null_mut();
     status(unsafe { ng_platform_get_clipboard_text(&mut out) })?;
@@ -300,6 +306,10 @@ pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
 /// with `PlatformError(CLIPBOARD_BUSY)` while another process holds the clipboard.
 #[cfg(not(target_os = "android"))]
 pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
+    #[cfg(feature = "test-harness")]
+    if set_held(text) {
+        return Ok(());
+    }
     ui_thread::check("set_clipboard_text");
     let cstr = c_text(text)?;
     match unsafe { ng_platform_set_clipboard_text(cstr.as_ptr()) } {

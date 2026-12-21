@@ -1,6 +1,8 @@
 //! The clipboard without `clipboard`: nothing is read or written, and byte formats are unsupported.
 
 use super::ClipboardData;
+#[cfg(feature = "test-harness")]
+use crate::ui::clipboard::{held_text, set_held};
 use crate::{AureaError, AureaResult, image::ClipboardImage};
 
 fn unsupported() -> AureaError {
@@ -42,10 +44,18 @@ pub fn set_clipboard_image(
 
 /// Always `Ok(None)` without `clipboard`.
 pub fn clipboard_text() -> AureaResult<Option<String>> {
+    #[cfg(feature = "test-harness")]
+    if let Some(held) = held_text() {
+        return Ok(held);
+    }
     Ok(None)
 }
 
 /// Unsupported without `clipboard`.
 pub fn set_clipboard_text(_text: &str) -> AureaResult<()> {
+    #[cfg(feature = "test-harness")]
+    if set_held(_text) {
+        return Ok(());
+    }
     Err(unsupported())
 }

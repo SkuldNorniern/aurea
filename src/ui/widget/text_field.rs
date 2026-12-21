@@ -5,7 +5,7 @@ use super::look::Look;
 use crate::AureaResult;
 use crate::render::{Color, Font, Rect};
 use crate::ui::accessibility::{Action, Role};
-use crate::ui::component::{EditableText, FocusRing, StateColors};
+use crate::ui::component::{EditRow, EditableText, FocusRing, StateColors};
 use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::{Component, Mark, MarkShape, Surface};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
@@ -78,6 +78,8 @@ struct Editing<'v> {
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
     context_menu: bool,
+    menu_rows: &'v [EditRow],
+    text_color: Option<Color>,
     font: Option<&'v Font>,
     input: Interaction,
     suggestions: Vec<&'v str>,
@@ -111,6 +113,8 @@ pub struct TextField<'v> {
     clear_label: &'v str,
     keeps_tab: bool,
     context_menu: bool,
+    menu_rows: &'v [EditRow],
+    text_color: Option<Color>,
     font: Option<&'v Font>,
     suggestions: Vec<&'v str>,
     suggestion_style: Option<PopupStyle>,
@@ -133,6 +137,8 @@ impl<'v> TextField<'v> {
             clear_label: "Clear",
             keeps_tab: false,
             context_menu: false,
+            menu_rows: &EditRow::ALL,
+            text_color: None,
             font: None,
             suggestions: Vec::new(),
             suggestion_style: None,
@@ -172,6 +178,19 @@ impl<'v> TextField<'v> {
         self
     }
 
+    /// Shows only `rows` in the context menu, in that order. Turns the menu on.
+    pub fn context_menu_rows(mut self, rows: &'v [EditRow]) -> Self {
+        self.context_menu = true;
+        self.menu_rows = rows;
+        self
+    }
+
+    /// Draws the text in `color`, not the theme's. The placeholder keeps its own.
+    pub fn text_color(mut self, color: Color) -> Self {
+        self.text_color = Some(color);
+        self
+    }
+
     /// Hands Tab and Shift+Tab to the field, read through `Ui::keys`, instead of moving focus.
     pub fn keeps_tab(mut self, keeps: bool) -> Self {
         self.keeps_tab = keeps;
@@ -191,7 +210,8 @@ impl<'v> TextField<'v> {
         self
     }
 
-    /// Most characters the field takes; a longer paste is cut to fit.
+    /// Most characters the field takes; a longer paste is cut to fit. What was turned away is
+    /// [`Response::refused`].
     pub fn max_chars(mut self, max: usize) -> Self {
         self.rules.max_chars = Some(max);
         self
@@ -336,6 +356,8 @@ impl<'v> TextField<'v> {
                     pass_vertical_keys: self.pass_vertical_keys,
                     select_all_on_focus: self.select_all_on_focus,
                     context_menu: self.context_menu,
+                    menu_rows: self.menu_rows,
+                    text_color: self.text_color,
                     font: self.font,
                     input,
                     suggestions: self.suggestions,
@@ -374,6 +396,9 @@ impl Look<TextFieldParts<'_>> {
         if let Some(font) = edit.font {
             field = field.font(font);
         }
+        if let Some(color) = edit.text_color {
+            field = field.text_color(color);
+        }
         let outcome = field
             .placeholder(parts.placeholder)
             .password(parts.password)
@@ -382,6 +407,7 @@ impl Look<TextFieldParts<'_>> {
             .pass_vertical_keys(edit.pass_vertical_keys)
             .select_all_on_focus(edit.select_all_on_focus)
             .context_menu(edit.context_menu)
+            .menu_rows(edit.menu_rows)
             .nav(nav.as_mut())
             .show(ui, (id, 0), parts.text, edit.input)?;
         let mut picked = None;
@@ -433,6 +459,7 @@ impl Look<TextFieldParts<'_>> {
         response.editing_started = outcome.editing_started;
         response.focus_lost = outcome.focus_lost;
         response.committed = outcome.committed;
+        response.refused = outcome.refused;
         response.suggestion_picked = picked;
         response.focused = edit.input.focused && !outcome.cancelled;
         Ok(())
@@ -485,7 +512,7 @@ mod tests {
     use crate::ui::rig::Rig;
     use crate::ui::state::Key;
     use crate::ui::widget::popup::Metrics;
-    use crate::window::{KeyCode, WindowEvent};
+    use crate::window::{KeyCode, Modifiers, WindowEvent};
 
     fn field(
         ui: &mut Ui<'_, u8>,
@@ -884,6 +911,132 @@ mod tests {
             None,
             "once"
         );
+    }
+
+    #[test]
+    fn text_over_max_chars_is_counted_as_refused() {
+        let mut text = String::new();
+        let mut rig = Rig::new(320, 240).still();
+        rig.state.focus(1, 0);
+        let show = |rig: &mut Rig, text: &mut String| {
+            rig.frame(|ui| {
+                TextField::new(text)
+                    .max_chars(3)
+                    .show(ui, 1, BOX)
+                    .expect("field")
+            })
+        };
+        show(&mut rig, &mut text);
+        rig.type_text("abcde");
+        let shown = show(&mut rig, &mut text);
+        assert_eq!((text.as_str(), shown.refused), ("abc", 2));
+        rig.type_text("f");
+        assert_eq!(show(&mut rig, &mut text).refused, 1);
+        assert_eq!(show(&mut rig, &mut text).refused, 0, "once");
+    }
+
+    #[test]
+    fn a_text_colour_is_the_ink_of_one_field() {
+        let mut text = String::from("MMMM");
+        let mut rig = Rig::new(320, 240).still();
+        rig.frame(|ui| {
+            TextField::new(&mut text)
+                .text_color(Color::rgb(250, 0, 0))
+                .show(ui, 1, BOX)
+                .expect("field")
+        });
+        let (words, ..) = rig.pixels().expect("drawn");
+        assert!(
+            words
+                .iter()
+                .any(|w| (w >> 16) & 0xFF > 230 && (w >> 8) & 0xFF < 40)
+        );
+    }
+
+    #[test]
+    fn the_context_menu_shows_the_rows_it_was_given() {
+        let mut text = String::from("abc");
+        let mut rig = Rig::new(320, 240).still();
+        let rows = [EditRow::SelectAll, EditRow::Copy];
+        rig.state.focus(1, 0);
+        rig.frame(|ui| {
+            TextField::new(&mut text)
+                .context_menu_rows(&rows)
+                .show(ui, 1, BOX)
+                .expect("field")
+        });
+        rig.key_with(
+            KeyCode::F10,
+            Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        rig.frame(|ui| {
+            TextField::new(&mut text)
+                .context_menu_rows(&rows)
+                .show(ui, 1, BOX)
+                .expect("field")
+        });
+        let open = &rig.state.popup;
+        let labels: Vec<_> = open.rows[..open.len]
+            .iter()
+            .map(|row| row.label.as_str())
+            .filter(|label| !label.is_empty())
+            .collect();
+        assert_eq!(labels, ["Select All", "Copy"]);
+    }
+
+    #[test]
+    fn a_resting_pointer_over_the_list_does_not_highlight() {
+        let mut text = String::from("al");
+        let mut rig = Rig::new(320, 240).still();
+        let m = Metrics::of(rig.theme.control_height);
+        rig.at(BOX.x + 20.0, BOX.bottom() + 4.0 + m.pad + m.row * 1.5);
+        rig.state.focus(1, 0);
+        for _ in 0..3 {
+            suggesting(&mut rig, &mut text, &MATCHES);
+        }
+        rig.key(KeyCode::Enter);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert!(shown.submitted && shown.suggestion_picked.is_none());
+        rig.at(BOX.x + 21.0, BOX.bottom() + 4.0 + m.pad + m.row * 1.5);
+        for _ in 0..2 {
+            suggesting(&mut rig, &mut text, &MATCHES);
+        }
+        rig.key(KeyCode::Enter);
+        let shown = suggesting(&mut rig, &mut text, &MATCHES);
+        assert_eq!(shown.suggestion_picked, Some(1), "a move highlights");
+    }
+
+    #[test]
+    fn suggestions_show_inside_a_popup_card_and_ask_for_no_frame() {
+        let mut text = String::new();
+        let mut rig = Rig::new(320, 240).still();
+        let area = Rect::new(10.0, 10.0, 260.0, 60.0);
+        let mut draw = |rig: &mut Rig, open: bool| {
+            rig.frame(|ui| {
+                if open {
+                    ui.open_popup_card(9, area);
+                }
+                ui.popup_card(9, |ui, rect| {
+                    TextField::new(&mut text)
+                        .suggestions(&MATCHES)
+                        .show(ui, 1, Rect::new(rect.x, rect.y, rect.width, 30.0))
+                        .map(|_| ())
+                })
+                .expect("card");
+            });
+        };
+        draw(&mut rig, true);
+        for _ in 0..3 {
+            draw(&mut rig, false);
+        }
+        assert!(rig.state.beside.listed());
+        for _ in 0..3 {
+            draw(&mut rig, false);
+            assert!(!rig.state.wants_frame());
+        }
     }
 
     #[test]

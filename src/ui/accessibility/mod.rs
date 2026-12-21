@@ -81,9 +81,15 @@ pub struct AccessibleNode {
     disabled: bool,
     focused: bool,
     children: Vec<u64>,
+    actions: Vec<Action>,
 }
 
 impl AccessibleNode {
+    /// What assistive technologies may ask of it.
+    pub fn actions(&self) -> &[Action] {
+        &self.actions
+    }
+
     /// Unique within its tree.
     pub fn id(&self) -> u64 {
         self.id

@@ -1,7 +1,7 @@
 //! Widgets drawn on a canvas, styled by a [`Theme`] and the same on every platform.
 
 pub mod accessibility;
-mod clipboard;
+pub(crate) mod clipboard;
 pub mod component;
 mod drag;
 mod fling;
@@ -17,7 +17,8 @@ mod tokens;
 pub mod widget;
 
 pub use component::{
-    EditMenuLabels, EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome, Track, card,
+    EditMenuLabels, EditRow, EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome,
+    Track, card,
 };
 pub use drag::DragEnd;
 pub use fling::{FLING_DECAY, Fling, Throw};

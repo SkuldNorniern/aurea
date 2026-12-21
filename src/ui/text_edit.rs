@@ -4,6 +4,7 @@
 use aurea_unicode::grapheme;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::mem;
 use std::ops::Range;
 
 /// How far a caret motion or a deletion goes.
@@ -87,6 +88,8 @@ pub struct TextEdit {
     last: Kind,
     /// Hash of the text as the editor last left it; another text means the app changed it.
     seen: u64,
+    /// Characters `max_chars` turned away since the last [`Self::take_refused`].
+    refused: usize,
     // Only `TextArea` reads it, and it is absent without `ui-text-edit`.
     #[allow(dead_code)]
     pub(crate) multiline: Option<Box<super::widget::Multiline>>,
@@ -111,8 +114,14 @@ impl TextEdit {
             redo: Vec::new(),
             last: Kind::None,
             seen: 0,
+            refused: 0,
             multiline: None,
         }
+    }
+
+    /// How many typed or pasted characters `max_chars` turned away since the last call.
+    pub fn take_refused(&mut self) -> usize {
+        mem::take(&mut self.refused)
     }
 
     /// Where the caret is.
@@ -248,7 +257,8 @@ impl TextEdit {
         if rules.read_only {
             return false;
         }
-        let kept = allowed(text, self.selection(), typed, rules);
+        let (kept, refused) = allowed(text, self.selection(), typed, rules);
+        self.refused += refused;
         if kept.is_empty() {
             return false;
         }
@@ -519,7 +529,8 @@ fn affix(old: &str, new: &str) -> (usize, usize) {
     (prefix, suffix)
 }
 
-fn allowed(text: &str, replacing: Range<usize>, typed: &str, rules: Rules<'_>) -> String {
+/// The part of `typed` the rules let in, and how many characters the length limit turned away.
+fn allowed(text: &str, replacing: Range<usize>, typed: &str, rules: Rules<'_>) -> (String, usize) {
     let left = rules.max_chars.map_or(usize::MAX, |max| {
         let staying = text.chars().count() - text[replacing].chars().count();
         max.saturating_sub(staying)
@@ -531,7 +542,7 @@ fn allowed(text: &str, replacing: Range<usize>, typed: &str, rules: Rules<'_>) -
     } else {
         typed
     };
-    typed
+    let mut fits = typed
         .chars()
         .map(|c| {
             if !rules.multiline && (c == '\n' || c == '\r') {
@@ -543,9 +554,9 @@ fn allowed(text: &str, replacing: Range<usize>, typed: &str, rules: Rules<'_>) -
         .filter(|&c| {
             ((!c.is_control()) || (rules.multiline && (c == '\n' || c == '\t')))
                 && rules.accept.is_none_or(|accept| accept(c))
-        })
-        .take(left)
-        .collect()
+        });
+    let kept: String = fits.by_ref().take(left).collect();
+    (kept, fits.count())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

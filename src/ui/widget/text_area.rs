@@ -16,7 +16,7 @@ use crate::ui::component::editable::{
     EditFlags, SystemClipboard, Typing, apply, caret_for_menu, edit_menu_pick, menu_request,
     open_edit_menu,
 };
-use crate::ui::component::{EditableText, FocusRing, TextOutcome};
+use crate::ui::component::{EditRow, EditableText, FocusRing, TextOutcome};
 use crate::ui::frame::{Response, Ui, fill};
 use crate::ui::paint::{Component, Surface};
 use crate::ui::state::{Interaction, Key, Sense, Typed, WidgetId, caret_on};
@@ -127,8 +127,11 @@ struct Editing<'a> {
     rules: Rules<'a>,
     wrap: bool,
     line_height: f32,
+    line_px: Option<f32>,
     commit_on_blur: bool,
     context_menu: bool,
+    menu_rows: &'a [EditRow],
+    text_color: Option<Color>,
     font: Option<&'a Font>,
     input: Interaction,
 }
@@ -152,8 +155,11 @@ pub struct TextArea<'a> {
     commit_on_blur: bool,
     wrap: bool,
     line_height: f32,
+    line_px: Option<f32>,
     keeps_tab: bool,
     context_menu: bool,
+    menu_rows: &'a [EditRow],
+    text_color: Option<Color>,
     font: Option<&'a Font>,
 }
 
@@ -172,8 +178,11 @@ impl<'a> TextArea<'a> {
             commit_on_blur: false,
             wrap: true,
             line_height: 1.2,
+            line_px: None,
             keeps_tab: false,
             context_menu: false,
+            menu_rows: &EditRow::ALL,
+            text_color: None,
             font: None,
         }
     }
@@ -243,6 +252,26 @@ impl<'a> TextArea<'a> {
         self
     }
 
+    /// Lines `px` apart, in pixels, instead of a multiple of the font's height. Positive and
+    /// finite; [`Self::line_height`] is ignored.
+    pub fn line_height_px(mut self, px: f32) -> Self {
+        self.line_px = Some(px);
+        self
+    }
+
+    /// Draws the text in `color`, not the theme's.
+    pub fn text_color(mut self, color: Color) -> Self {
+        self.text_color = Some(color);
+        self
+    }
+
+    /// Shows only `rows` in the context menu, in that order. Turns the menu on.
+    pub fn context_menu_rows(mut self, rows: &'a [EditRow]) -> Self {
+        self.context_menu = true;
+        self.menu_rows = rows;
+        self
+    }
+
     /// Takes the input for the field and works out its chrome, without drawing: the app draws the
     /// chrome, or [`Look::paint_default`] does, then [`Look::paint_text`] edits and draws the text,
     /// as [`TextArea::show`] does.
@@ -290,8 +319,11 @@ impl<'a> TextArea<'a> {
                     rules: self.rules,
                     wrap: self.wrap,
                     line_height: self.line_height,
+                    line_px: self.line_px,
                     commit_on_blur: self.commit_on_blur,
                     context_menu: self.context_menu,
+                    menu_rows: self.menu_rows,
+                    text_color: self.text_color,
                     font: self.font,
                     input,
                 },
@@ -335,7 +367,7 @@ impl Editing<'_> {
         let font = self.font.unwrap_or(&fonts.text);
         let options = LayoutOptions::default()
             .max_width(self.wrap.then_some(rect.width.max(0.0)))
-            .line_height(self.line_height);
+            .line_height(self.line_factor(ui, font));
         let result = self.update(
             ui,
             key,
@@ -345,12 +377,21 @@ impl Editing<'_> {
             (font, options),
         );
         edit.multiline = Some(view);
+        let refused = edit.take_refused();
         if ui.state.edit_for == Some(key) {
             ui.state.edit = edit;
         } else {
             ui.state.edits.insert(key, edit);
         }
-        result
+        result.map(|typing| Typing { refused, ..typing })
+    }
+
+    /// The line spacing as a multiple of the font's height, from pixels if the app gave them.
+    fn line_factor<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, font: &Font) -> f32 {
+        match self.line_px {
+            Some(px) if px.is_finite() && px > 0.0 => px / ui.measure("M", font).height.max(1.0),
+            _ => self.line_height,
+        }
     }
 
     fn menu<Id: WidgetId>(
@@ -370,7 +411,15 @@ impl Editing<'_> {
             ));
             caret_for_menu(edit, self.text, index);
         }
-        open_edit_menu(ui, key, at, EditFlags::of(edit), self.rules, false);
+        open_edit_menu(
+            ui,
+            key,
+            at,
+            EditFlags::of(edit),
+            self.rules,
+            false,
+            self.menu_rows,
+        );
     }
 
     fn update<Id: WidgetId>(
@@ -444,12 +493,18 @@ impl Editing<'_> {
             self.prepare_display(edit, view, font, options, input.focused)?;
         scroll(ui, rect, edit, view, caret, (reveal, input.hovered));
         ui.clipped(rect, |ui| {
-            draw(ui, rect, (edit, view), (font, caret, composition), input)
+            draw(
+                ui,
+                rect,
+                (edit, view),
+                (font, caret, composition),
+                (input, self.text_color),
+            )
         })?;
         if self.text.is_empty() && edit.preedit().is_empty() {
             let faint = ui.theme.palette.faint;
             // spaced like typed text: a multiple of ascent plus descent, not of the size
-            let line = ui.measure("M", font).height * self.line_height;
+            let line = ui.measure("M", font).height * self.line_factor(ui, font);
             ui.clipped(rect, |ui| {
                 ui.text_wrapped(self.placeholder, rect, font, faint, line)
                     .map(|_| ())
@@ -524,6 +579,7 @@ impl Look<TextAreaParts<'_>> {
             changed: typed.changed,
             submitted: typed.submitted,
             cancelled: typed.cancelled,
+            refused: typed.refused,
             ..TextOutcome::default()
         };
         outcome.lifecycle(
@@ -553,6 +609,7 @@ impl Look<TextAreaParts<'_>> {
         response.editing_started = outcome.editing_started;
         response.focus_lost = outcome.focus_lost;
         response.committed = outcome.committed;
+        response.refused = outcome.refused;
         response.focused = input.focused && !outcome.cancelled;
         Ok(())
     }
@@ -767,15 +824,17 @@ fn draw<Id: WidgetId>(
     rect: Rect,
     (edit, view): (&TextEdit, &EditorView),
     (font, index, composition): (&Font, usize, Range<usize>),
-    input: Interaction,
+    (input, color): (Interaction, Option<Color>),
 ) -> AureaResult<()> {
     let layout = view.layout();
     let origin = Point::new(rect.x - edit.scroll, rect.y - view.scroll_y);
-    let ink = ui.theme.palette.text.fade(if input.enabled {
-        1.0
-    } else {
-        ui.theme.disabled_alpha
-    });
+    let ink = color
+        .unwrap_or(ui.theme.palette.text)
+        .fade(if input.enabled {
+            1.0
+        } else {
+            ui.theme.disabled_alpha
+        });
     let paint = fill(ink);
     let start = layout
         .lines
@@ -1149,6 +1208,48 @@ mod tests {
         rig.type_text("hi");
         draw(&mut rig, &mut text);
         assert_eq!(text, "hi");
+    }
+
+    #[test]
+    fn line_height_px_sets_the_distance_between_lines() {
+        let mut rig = Rig::new(320, 200).still();
+        let mut text = "one\ntwo\nthree".to_string();
+        rig.state.focus(1, 0);
+        for _ in 0..3 {
+            rig.frame(|ui| {
+                TextArea::new(&mut text)
+                    .line_height_px(26.0)
+                    .show(ui, 1, Rect::new(10.0, 10.0, 280.0, 150.0))
+                    .expect("area");
+            });
+        }
+        let edit = rig.state.text_edit(1, 0).expect("edit");
+        let view = edit.multiline.as_ref().expect("laid out");
+        let lines = &view.layout().lines;
+        assert!(
+            (lines[1].top - lines[0].top - 26.0).abs() < 0.5,
+            "{}",
+            lines[1].top - lines[0].top
+        );
+    }
+
+    #[test]
+    fn an_area_reports_refused_characters() {
+        let mut rig = Rig::new(320, 200).still();
+        let mut text = String::new();
+        rig.state.focus(1, 0);
+        let show = |rig: &mut Rig, text: &mut String| {
+            rig.frame(|ui| {
+                TextArea::new(text)
+                    .max_chars(2)
+                    .show(ui, 1, Rect::new(10.0, 10.0, 280.0, 150.0))
+                    .expect("area")
+            })
+        };
+        show(&mut rig, &mut text);
+        rig.type_text("abcd");
+        let shown = show(&mut rig, &mut text);
+        assert_eq!((text.as_str(), shown.refused), ("ab", 2));
     }
 
     #[test]

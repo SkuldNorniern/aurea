@@ -5,7 +5,7 @@ use std::mem;
 use crate::AureaResult;
 use crate::clock;
 use crate::input::keymap::Chord;
-use crate::render::{Font, Paint, PaintStyle, Point, Rect, shape_text};
+use crate::render::{Color, Font, Paint, PaintStyle, Point, Rect, shape_text};
 use crate::ui::accessibility::edit_value;
 use crate::ui::clipboard;
 use crate::ui::frame::{Align, Ui, baseline_in, fill};
@@ -33,6 +33,8 @@ pub struct TextOutcome {
     pub focus_lost: bool,
     /// Text was committed this frame.
     pub committed: bool,
+    /// Characters the length limit turned away this frame.
+    pub refused: usize,
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +116,8 @@ pub struct EditableText<'v> {
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
     context_menu: bool,
+    menu_rows: &'v [EditRow],
+    text_color: Option<Color>,
     font: Option<&'v Font>,
     nav: Option<&'v mut Nav>,
 }
@@ -130,6 +134,8 @@ impl<'v> EditableText<'v> {
             pass_vertical_keys: false,
             select_all_on_focus: false,
             context_menu: false,
+            menu_rows: &EditRow::ALL,
+            text_color: None,
             font: None,
             nav: None,
         }
@@ -183,6 +189,25 @@ impl<'v> EditableText<'v> {
         self
     }
 
+    /// Shows only `rows` in the context menu, in that order. Turns the menu on.
+    pub fn context_menu_rows(mut self, rows: &'v [EditRow]) -> Self {
+        self.context_menu = true;
+        self.menu_rows = rows;
+        self
+    }
+
+    /// Sets the rows without turning the menu on.
+    pub(crate) fn menu_rows(mut self, rows: &'v [EditRow]) -> Self {
+        self.menu_rows = rows;
+        self
+    }
+
+    /// Draws the text in `color`, not the theme's.
+    pub fn text_color(mut self, color: Color) -> Self {
+        self.text_color = Some(color);
+        self
+    }
+
     /// Lets a suggestion list take Up, Down, Enter and Escape before the text does.
     pub(crate) fn nav(mut self, nav: Option<&'v mut Nav>) -> Self {
         self.nav = nav;
@@ -212,7 +237,15 @@ impl<'v> EditableText<'v> {
                 caret_for_menu(&mut ui.state.edit, self.text, index);
             }
             let flags = EditFlags::of(&ui.state.edit);
-            open_edit_menu(ui, key, at, flags, self.rules, self.password);
+            open_edit_menu(
+                ui,
+                key,
+                at,
+                flags,
+                self.rules,
+                self.password,
+                self.menu_rows,
+            );
         }
         if input.enabled && (input.focused || ui.state.typed_targets.contains(&Some(key))) {
             let gained = input.focused && !ui.state.editing.get(&key).is_some_and(|s| s.focused);
@@ -240,6 +273,7 @@ impl<'v> EditableText<'v> {
                 changed: typed.changed,
                 submitted: typed.submitted,
                 cancelled: typed.cancelled,
+                refused: ui.state.edit.take_refused(),
                 ..TextOutcome::default()
             };
             if typed.cancelled && input.focused {
@@ -445,7 +479,10 @@ impl<'v> EditableText<'v> {
         (shown, caret, preedit): (&str, usize, &str),
         (editing, fade): (bool, f32),
     ) -> AureaResult<()> {
-        let p = ui.theme.palette;
+        let mut p = ui.theme.palette;
+        if let Some(color) = self.text_color {
+            p.text = color;
+        }
         let in_preedit = ui.state.edit.preedit_caret().unwrap_or(preedit.len());
         let after_start = if preedit.is_empty() {
             caret
@@ -546,10 +583,12 @@ pub(crate) struct Typing {
     pub(crate) moved: bool,
     pub(crate) submitted: bool,
     pub(crate) cancelled: bool,
+    pub(crate) refused: usize,
 }
 
 impl Typing {
     pub(crate) fn merge(&mut self, other: Self) {
+        self.refused += other.refused;
         self.changed |= other.changed;
         self.moved |= other.moved;
         self.submitted |= other.submitted;
@@ -715,6 +754,51 @@ const MENU: [Chord; 6] = [
     Chord::SELECT_ALL,
 ];
 
+/// A row of a field's edit menu, for [`EditableText::context_menu_rows`] and the text widgets'
+/// `context_menu_rows`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EditRow {
+    /// Undo.
+    Undo,
+    /// Redo.
+    Redo,
+    /// Cut.
+    Cut,
+    /// Copy.
+    Copy,
+    /// Paste.
+    Paste,
+    /// Select all.
+    SelectAll,
+}
+
+impl EditRow {
+    /// Every row, in the order of the full menu.
+    pub const ALL: [Self; 6] = [
+        Self::Undo,
+        Self::Redo,
+        Self::Cut,
+        Self::Copy,
+        Self::Paste,
+        Self::SelectAll,
+    ];
+
+    /// The row's place in the full menu, which its pick is told by.
+    fn tag(self) -> usize {
+        self as usize
+    }
+
+    /// Rows of one group are not told apart by a line: undo and redo, the clipboard, select all.
+    fn group(self) -> u8 {
+        match self {
+            Self::Undo | Self::Redo => 0,
+            Self::Cut | Self::Copy | Self::Paste => 1,
+            Self::SelectAll => 2,
+        }
+    }
+}
+
 /// What the edit menu needs to know of the field's editing.
 #[derive(Clone, Copy)]
 pub(crate) struct EditFlags {
@@ -772,6 +856,7 @@ pub(crate) fn open_edit_menu<Id: WidgetId>(
     flags: EditFlags,
     rules: Rules<'_>,
     secret: bool,
+    shown_rows: &[EditRow],
 ) {
     ui.state.give_focus(Some(key));
     let copies = clipboard::built() && !secret;
@@ -792,15 +877,18 @@ pub(crate) fn open_edit_menu<Id: WidgetId>(
     let keys = MENU.map(Chord::label);
     let labels = mem::take(&mut ui.state.edit_labels);
     let mut rows = Vec::with_capacity(MENU.len() + 2);
-    for (tag, enabled) in shown.into_iter().enumerate() {
-        // separators after Redo and Paste
-        if tag == 2 || tag == 5 {
+    let mut last = None;
+    for row in shown_rows {
+        let tag = row.tag();
+        // a separator between groups
+        if last.is_some_and(|group| group != row.group()) {
             rows.push(MenuItem::separator());
         }
+        last = Some(row.group());
         rows.push(
             MenuItem::new(labels.row(tag))
                 .shortcut(&keys[tag])
-                .enabled(enabled)
+                .enabled(shown[tag])
                 .tag(tag as u64),
         );
     }
