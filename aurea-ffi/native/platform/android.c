@@ -937,6 +937,21 @@ int ng_platform_menu_item_set_checked(NGMenuHandle m, unsigned int id, int c) {
     return NG_ERROR_UNSUPPORTED;
 }
 
+int ng_platform_window_set_menu_bar_visible(NGHandle window, int visible) {
+    (void)window; (void)visible;
+    return 0;
+}
+
+int ng_platform_window_menu_bar_visible(NGHandle window) {
+    (void)window;
+    return 1;
+}
+
+int ng_platform_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title) {
+    (void)parent; (void)submenu; (void)title;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 int ng_platform_menu_item_set_title(NGMenuHandle m, unsigned int id, const char* t) {
     (void)m; (void)id; (void)t;
     return NG_ERROR_UNSUPPORTED;

@@ -26,6 +26,7 @@ int ng_macos_menu_item_remove(NGMenuHandle menu, unsigned int id);
 int ng_macos_menu_clear(NGMenuHandle menu);
 int ng_macos_menu_move_last(NGMenuHandle menu, unsigned int index);
 NGMenuHandle ng_macos_create_submenu(NGMenuHandle parentMenu, const char* title);
+int ng_macos_menu_set_submenu_title(NGMenuHandle parentMenu, NGMenuHandle submenu, const char* title);
 #ifdef __OBJC__
 #import <objc/objc.h>
 @class NSEvent;

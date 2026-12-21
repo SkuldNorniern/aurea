@@ -476,6 +476,17 @@ unsafe extern "C" {
         checked: c_int,
         radio: c_int,
     ) -> c_int;
+    /// Hides or shows a window's menu bar. 0 on success, also where the bar is not the window's
+    /// (macOS, iOS, Android), where it changes nothing.
+    pub fn ng_platform_window_set_menu_bar_visible(window: *mut c_void, visible: c_int) -> c_int;
+    /// 0 only while the bar is hidden with `ng_platform_window_set_menu_bar_visible`.
+    pub fn ng_platform_window_menu_bar_visible(window: *mut c_void) -> c_int;
+    /// Sets the title of `submenu`, a submenu of `parent`.
+    pub fn ng_platform_menu_set_submenu_title(
+        parent: *mut c_void,
+        submenu: *mut c_void,
+        title: *const c_char,
+    ) -> c_int;
     /// Enables or disables a menu item.
     pub fn ng_platform_menu_item_set_enabled(
         menu_handle: *mut c_void,

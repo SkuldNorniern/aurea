@@ -341,6 +341,15 @@ int ng_ios_menu_item_set_title(NGMenuHandle menu, unsigned int itemId, const cha
     return ng_ios_change(menu, itemId, ^(AureaMenuNode* item) { ng_ios_read_label(label, item); });
 }
 
+int ng_ios_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title) {
+    AureaMenuNode* owner = (__bridge AureaMenuNode*)parent;
+    AureaMenuNode* node = (__bridge AureaMenuNode*)submenu;
+    if (!title || !owner.children || ![owner.children containsObject:node]) return NG_ERROR_INVALID_PARAMETER;
+    node.title = [NSString stringWithUTF8String:title];
+    ng_ios_menus_changed();
+    return NG_SUCCESS;
+}
+
 int ng_ios_menu_item_remove(NGMenuHandle menu, unsigned int itemId) {
     AureaMenuNode* owner = nil;
     AureaMenuNode* item = ng_ios_find((__bridge AureaMenuNode*)menu, itemId, &owner);

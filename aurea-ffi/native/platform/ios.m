@@ -494,6 +494,21 @@ int ng_platform_menu_item_set_checked(NGMenuHandle m, unsigned int id, int c) {
     return ng_ios_menu_item_set_checked(m, id, c);
 }
 
+int ng_platform_window_set_menu_bar_visible(NGHandle window, int visible) {
+    (void)window;
+    (void)visible;
+    return 0;
+}
+
+int ng_platform_window_menu_bar_visible(NGHandle window) {
+    (void)window;
+    return 1;
+}
+
+int ng_platform_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title) {
+    return ng_ios_menu_set_submenu_title(parent, submenu, title);
+}
+
 int ng_platform_menu_item_set_title(NGMenuHandle m, unsigned int id, const char* t) {
     return ng_ios_menu_item_set_title(m, id, t);
 }

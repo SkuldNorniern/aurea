@@ -16,12 +16,23 @@ extern "C" {
 /* Key messages the menu bar may take; NG_MENU_KEY_* says what WindowProc does next. */
 int ng_windows_menu_key_down(HWND hwnd, UINT msg, WPARAM wParam, unsigned int keycode, unsigned int modifiers);
 int ng_windows_menu_key_up(HWND hwnd, UINT msg, WPARAM wParam);
+/* Posted when the menu loop of a bar shown for one Alt press ends; the window then hides it. */
+#define NG_WM_MENU_PEEK_END (WM_APP + 0x4D)
+/* Another input came in, so a lone Alt press is no more. */
+void ng_windows_menu_alt_cancel(HWND hwnd);
+/* The menu loop ended: a bar shown for it is to be hidden again. */
+void ng_windows_menu_loop_exit(HWND hwnd);
+/* NG_WM_MENU_PEEK_END arrived. */
+void ng_windows_menu_peek_end(HWND hwnd);
 /* A WM_COMMAND with no window control: a menu item's id. */
 void ng_windows_menu_command(unsigned int command_id, LPARAM lParam);
 
 NGMenuHandle ng_windows_create_menu(void);
 void ng_windows_destroy_menu(NGMenuHandle handle);
 int ng_windows_attach_menu(NGHandle window, NGMenuHandle menu);
+int ng_windows_window_set_menu_bar_visible(NGHandle window, int visible);
+int ng_windows_window_menu_bar_visible(NGHandle window);
+int ng_windows_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title);
 int ng_windows_add_menu_item(NGMenuHandle menu, const char* title, unsigned int id);
 int ng_windows_add_menu_separator(NGMenuHandle menu);
 NGMenuHandle ng_windows_create_submenu(NGMenuHandle parent_menu, const char* title);

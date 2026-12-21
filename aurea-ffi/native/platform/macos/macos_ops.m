@@ -111,6 +111,7 @@ static const ng_platform_ops_t macos_ops = {
     .menu_clear = ng_macos_menu_clear,
     .menu_move_last = ng_macos_menu_move_last,
     .create_submenu = ng_macos_create_submenu,
+    .menu_set_submenu_title = ng_macos_menu_set_submenu_title,
 #endif
 #ifdef NG_FEATURE_WIDGETS
     .create_button = ng_macos_create_button,

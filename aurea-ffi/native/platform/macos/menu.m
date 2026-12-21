@@ -334,6 +334,21 @@ NGMenuHandle ng_macos_create_submenu(NGMenuHandle parentMenu, const char* title)
     }
 }
 
+/* The item and the menu under it both take the new title, access keys stripped as when made. */
+int ng_macos_menu_set_submenu_title(NGMenuHandle parentMenu, NGMenuHandle submenu, const char* title) {
+    @autoreleasepool {
+        if (!parentMenu || !submenu || !title) return NG_ERROR_INVALID_PARAMETER;
+        NSMenu* parent = (__bridge NSMenu*)parentMenu;
+        NSMenu* child = (__bridge NSMenu*)submenu;
+        NSInteger index = [parent indexOfItemWithSubmenu:child];
+        if (index < 0) return NG_ERROR_INVALID_PARAMETER;
+        NSString* itemTitle = strip_access_keys(ng_macos_to_nsstring(title));
+        [[parent itemAtIndex:index] setTitle:itemTitle];
+        [child setTitle:itemTitle];
+        return NG_SUCCESS;
+    }
+}
+
 static NSMenuItem* item_with_id(NGMenuHandle menu, unsigned int id) {
     if (!menu) return nil;
     return [(__bridge NSMenu*)menu itemWithTag:(NSInteger)id];

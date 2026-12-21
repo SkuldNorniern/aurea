@@ -95,6 +95,9 @@ static const ng_platform_ops_t windows_ops = {
     .menu_item_remove = ng_windows_menu_item_remove,
     .menu_clear = ng_windows_menu_clear,
     .menu_move_last = ng_windows_menu_move_last,
+    .window_set_menu_bar_visible = ng_windows_window_set_menu_bar_visible,
+    .window_menu_bar_visible = ng_windows_window_menu_bar_visible,
+    .menu_set_submenu_title = ng_windows_menu_set_submenu_title,
 #endif
 #ifdef NG_FEATURE_WIDGETS
     .create_button = ng_windows_create_button,

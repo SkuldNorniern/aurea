@@ -20,3 +20,15 @@ void ng_windows_menu_command(unsigned int command_id, LPARAM lParam) {
     (void)command_id;
     (void)lParam;
 }
+
+void ng_windows_menu_alt_cancel(HWND hwnd) {
+    (void)hwnd;
+}
+
+void ng_windows_menu_loop_exit(HWND hwnd) {
+    (void)hwnd;
+}
+
+void ng_windows_menu_peek_end(HWND hwnd) {
+    (void)hwnd;
+}

@@ -19,6 +19,8 @@
 #define MENU_BADGE_KEY "aurea-badge"
 #define MENU_SHORTCUT_KEY "aurea-shortcut"
 #define MENU_PAD_KEY "aurea-pad"
+/* Set on a window whose menu bar is hidden. */
+#define MENU_HIDDEN_KEY "aurea-menu-hidden"
 
 static void menu_destroyed(GtkWidget* menu, gpointer data) {
     (void)data;
@@ -186,6 +188,47 @@ int ng_linux_attach_menu(NGHandle window, NGMenuHandle menu) {
     gtk_box_reorder_child(GTK_BOX(vbox), menu_widget, 0);
     ng_menu_table_bind_window(window, ng_menu_table_root(menu_widget));
     gtk_widget_show_all((GtkWidget*)window);
+    /* show_all brought back a bar hidden on request */
+    if (g_object_get_data(G_OBJECT(window), MENU_HIDDEN_KEY)) gtk_widget_hide(menu_widget);
+    return NG_SUCCESS;
+}
+
+/* The window's bar is hidden or shown; the flag also holds for a bar attached later. Shortcuts of a
+   hidden bar still run, as the menu table does not depend on the widget. */
+int ng_linux_window_set_menu_bar_visible(NGHandle window, int visible) {
+    if (!window || !GTK_IS_WINDOW(window)) return NG_ERROR_INVALID_HANDLE;
+    g_object_set_data(G_OBJECT(window), MENU_HIDDEN_KEY, visible ? NULL : GINT_TO_POINTER(1));
+    GtkWidget* bar = (GtkWidget*)ng_menu_table_window_root(window);
+    if (bar && GTK_IS_WIDGET(bar)) gtk_widget_set_visible(bar, visible ? TRUE : FALSE);
+    return NG_SUCCESS;
+}
+
+int ng_linux_window_menu_bar_visible(NGHandle window) {
+    if (!window || !GTK_IS_WINDOW(window)) return 1;
+    return g_object_get_data(G_OBJECT(window), MENU_HIDDEN_KEY) ? 0 : 1;
+}
+
+/* The title of the menu item that opens `submenu`, in `parent`. */
+int ng_linux_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title) {
+    if (!parent || !submenu || !title || !GTK_IS_MENU_SHELL(parent)) return NG_ERROR_INVALID_PARAMETER;
+    GtkWidget* item = NULL;
+    GList* children = gtk_container_get_children(GTK_CONTAINER(parent));
+    for (GList* l = children; l && !item; l = l->next) {
+        if (GTK_IS_MENU_ITEM(l->data) && gtk_menu_item_get_submenu(GTK_MENU_ITEM(l->data)) == (GtkWidget*)submenu) {
+            item = GTK_WIDGET(l->data);
+        }
+    }
+    g_list_free(children);
+    if (!item) return NG_ERROR_INVALID_PARAMETER;
+    char* label = menu_label(title);
+    GtkWidget* text = g_object_get_data(G_OBJECT(item), MENU_TEXT_KEY);
+    if (text) {
+        gtk_label_set_text_with_mnemonic(GTK_LABEL(text), label);
+    } else {
+        gtk_menu_item_set_use_underline(GTK_MENU_ITEM(item), TRUE);
+        gtk_menu_item_set_label(GTK_MENU_ITEM(item), label);
+    }
+    g_free(label);
     return NG_SUCCESS;
 }
 

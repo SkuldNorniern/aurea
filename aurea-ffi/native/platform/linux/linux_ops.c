@@ -99,6 +99,9 @@ static const ng_platform_ops_t linux_ops = {
     .menu_clear = ng_linux_menu_clear,
     .menu_move_last = ng_linux_menu_move_last,
     .create_submenu = ng_linux_create_submenu,
+    .window_set_menu_bar_visible = ng_linux_window_set_menu_bar_visible,
+    .window_menu_bar_visible = ng_linux_window_menu_bar_visible,
+    .menu_set_submenu_title = ng_linux_menu_set_submenu_title,
 #endif
 #ifdef NG_FEATURE_WIDGETS
     .create_button = ng_linux_create_button,

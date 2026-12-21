@@ -46,6 +46,13 @@ typedef struct NGWindow {
     LONG_PTR fullscreen_style;
     LONG_PTR fullscreen_ex_style;
     HMENU fullscreen_menu;
+    /* The menu bar is hidden on request, and the menu is kept here. */
+    BOOL menu_hidden;
+    HMENU hidden_menu;
+    /* Alt went down on its own and may show the hidden bar; any other input clears it. */
+    BOOL menu_alt;
+    /* The hidden bar is showing for one menu loop. */
+    BOOL menu_peek;
     WINDOWPLACEMENT fullscreen_placement;
     /* Logical minimum client size; 0 is unset. */
     int min_client_w;

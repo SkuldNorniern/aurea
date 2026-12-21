@@ -127,6 +127,12 @@ int ng_platform_add_menu_item(NGMenuHandle menu, const char* title, unsigned int
 int ng_platform_add_menu_separator(NGMenuHandle menu);
 NGMenuHandle ng_platform_create_submenu(NGMenuHandle parent_menu, const char* title);
 int ng_platform_add_menu_check_item(NGMenuHandle menu, const char* title, unsigned int id, int checked, int radio);
+/* Hides or shows the window's menu bar. 0 on success, also where the bar is not the window's (macOS). */
+int ng_platform_window_set_menu_bar_visible(NGHandle window, int visible);
+/* 0 only while the bar is hidden by the call above. */
+int ng_platform_window_menu_bar_visible(NGHandle window);
+/* Sets the title of `submenu`, one of `parent`'s. */
+int ng_platform_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title);
 int ng_platform_menu_item_set_enabled(NGMenuHandle menu, unsigned int id, int enabled);
 int ng_platform_menu_item_set_checked(NGMenuHandle menu, unsigned int id, int checked);
 int ng_platform_menu_item_set_title(NGMenuHandle menu, unsigned int id, const char* title);

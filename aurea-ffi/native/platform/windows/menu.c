@@ -20,6 +20,9 @@ NGMenuHandle ng_windows_create_menu(void) {
 
 void ng_windows_destroy_menu(NGMenuHandle handle) {
     if (!handle) return;
+    for (NGWindow* w = ng_windows_windows(); w; w = w->next) {
+        if (w->hidden_menu == (HMENU)handle) w->hidden_menu = NULL;
+    }
     ng_windows_menu_clear(handle);
     ng_menu_table_forget_menu(handle);
     DestroyMenu((HMENU)handle);
@@ -27,13 +30,117 @@ void ng_windows_destroy_menu(NGMenuHandle handle) {
 
 int ng_windows_attach_menu(NGHandle window, NGMenuHandle menu) {
     if (!window || !menu) return NG_ERROR_INVALID_HANDLE;
-    
+
+    /* A bar hidden on request stays hidden; the new one waits for the show. */
+    NGWindow* w = ng_windows_window_state((HWND)window);
+    if (w && w->menu_hidden) {
+        w->hidden_menu = (HMENU)menu;
+        return NG_SUCCESS;
+    }
     if (!SetMenu((HWND)window, (HMENU)menu)) {
         return NG_ERROR_PLATFORM_SPECIFIC;
     }
     DrawMenuBar((HWND)window);
     ng_windows_fit_content((HWND)window);
     return NG_SUCCESS;
+}
+
+/* The window's bar, shown or hidden. */
+static HMENU bar_of(HWND hwnd) {
+    HMENU bar = GetMenu(hwnd);
+    if (bar) return bar;
+    NGWindow* w = ng_windows_window_state(hwnd);
+    return w && w->hidden_menu && IsMenu(w->hidden_menu) ? w->hidden_menu : NULL;
+}
+
+/* The bar came or went, so the client area changed: the content refits and Rust hears the resize. */
+static void bar_changed(HWND hwnd) {
+    DrawMenuBar(hwnd);
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (IsIconic(hwnd)) return;
+    RECT client;
+    GetClientRect(hwnd, &client);
+    SendMessageW(hwnd, WM_SIZE, IsZoomed(hwnd) ? SIZE_MAXIMIZED : SIZE_RESTORED,
+        MAKELPARAM(client.right - client.left, client.bottom - client.top));
+}
+
+int ng_windows_window_set_menu_bar_visible(NGHandle window, int visible) {
+    HWND hwnd = (HWND)window;
+    NGWindow* w = hwnd ? ng_windows_window_state(hwnd) : NULL;
+    if (!w) return NG_ERROR_INVALID_HANDLE;
+    if (!visible) {
+        if (w->menu_hidden) {
+            /* Hidden for good while it peeks. */
+            w->menu_peek = FALSE;
+            if (w->hidden_menu && GetMenu(hwnd) == w->hidden_menu) {
+                SetMenu(hwnd, NULL);
+                bar_changed(hwnd);
+            }
+            return NG_SUCCESS;
+        }
+        HMENU bar = GetMenu(hwnd);
+        if (!bar && w->fullscreen) {
+            bar = w->fullscreen_menu;
+            w->fullscreen_menu = NULL;
+        }
+        w->menu_hidden = TRUE;
+        w->hidden_menu = bar;
+        w->menu_alt = w->menu_peek = FALSE;
+        if (GetMenu(hwnd)) {
+            SetMenu(hwnd, NULL);
+            bar_changed(hwnd);
+        }
+        return NG_SUCCESS;
+    }
+    if (!w->menu_hidden) return NG_SUCCESS;
+    HMENU bar = w->hidden_menu;
+    w->menu_hidden = w->menu_alt = w->menu_peek = FALSE;
+    w->hidden_menu = NULL;
+    if (!bar || !IsMenu(bar)) return NG_SUCCESS;
+    if (w->fullscreen) {
+        w->fullscreen_menu = bar;
+    } else if (GetMenu(hwnd) != bar) {
+        SetMenu(hwnd, bar);
+        bar_changed(hwnd);
+    }
+    return NG_SUCCESS;
+}
+
+/* Hidden on request counts as hidden while the bar peeks too. */
+int ng_windows_window_menu_bar_visible(NGHandle window) {
+    NGWindow* w = window ? ng_windows_window_state((HWND)window) : NULL;
+    return w && w->menu_hidden ? 0 : 1;
+}
+
+/* Shows the hidden bar for one menu loop. */
+static void peek_show(HWND hwnd, NGWindow* w) {
+    if (!w->menu_hidden || w->menu_peek || w->fullscreen || GetMenu(hwnd)) return;
+    if (!w->hidden_menu || !IsMenu(w->hidden_menu)) return;
+    if (!SetMenu(hwnd, w->hidden_menu)) return;
+    w->menu_peek = TRUE;
+    bar_changed(hwnd);
+}
+
+void ng_windows_menu_alt_cancel(HWND hwnd) {
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (w) w->menu_alt = FALSE;
+}
+
+void ng_windows_menu_loop_exit(HWND hwnd) {
+    NGWindow* w = ng_windows_window_state(hwnd);
+    /* Not hidden inside the message: the loop is still unwinding. */
+    if (w && w->menu_peek) PostMessageW(hwnd, NG_WM_MENU_PEEK_END, 0, 0);
+}
+
+void ng_windows_menu_peek_end(HWND hwnd) {
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (!w || !w->menu_peek) return;
+    w->menu_peek = FALSE;
+    if (w->menu_hidden && w->hidden_menu && GetMenu(hwnd) == w->hidden_menu) {
+        SetMenu(hwnd, NULL);
+        bar_changed(hwnd);
+    }
 }
 
 /* The bitmap a row shows, or NULL. Found by command id, or by position when by_position. */
@@ -164,6 +271,31 @@ int ng_windows_menu_move_last(NGMenuHandle menu, unsigned int index) {
     return InsertMenuItemW(handle, index, TRUE, &info) ? NG_SUCCESS : NG_ERROR_PLATFORM_SPECIFIC;
 }
 
+int ng_windows_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title) {
+    if (!parent || !submenu || !title) return NG_ERROR_INVALID_PARAMETER;
+    char display_buf[256];
+    wchar_t* wide = ng_windows_utf8_to_wide(display_title(title, display_buf, sizeof(display_buf)));
+    if (!wide) return NG_ERROR_PLATFORM_SPECIFIC;
+    int result = NG_ERROR_INVALID_PARAMETER;
+    int count = GetMenuItemCount((HMENU)parent);
+    for (int i = 0; i < count; i++) {
+        if (GetSubMenu((HMENU)parent, i) != (HMENU)submenu) continue;
+        MENUITEMINFOW info = {0};
+        info.cbSize = sizeof(info);
+        info.fMask = MIIM_STRING;
+        info.dwTypeData = wide;
+        if (SetMenuItemInfoW((HMENU)parent, (UINT)i, TRUE, &info)) result = NG_SUCCESS;
+        break;
+    }
+    free(wide);
+    if (result != NG_SUCCESS) return result;
+    /* A top-level title sits in the window's bar, which is to be drawn again. */
+    for (NGWindow* w = ng_windows_windows(); w; w = w->next) {
+        if (GetMenu(w->hwnd) == (HMENU)parent) DrawMenuBar(w->hwnd);
+    }
+    return NG_SUCCESS;
+}
+
 int ng_windows_add_menu_separator(NGMenuHandle menu) {
     if (!menu) return NG_ERROR_INVALID_HANDLE;
 
@@ -190,7 +322,7 @@ static int title_access_key(const wchar_t* text, wchar_t* key) {
 
 int ng_windows_menu_takes_key(NGHandle window, unsigned int key) {
     if (!window) return 0;
-    HMENU bar = GetMenu((HWND)window);
+    HMENU bar = bar_of((HWND)window);
     if (!bar) return 0;
     if (!((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'))) return 0;
 
@@ -206,7 +338,7 @@ int ng_windows_menu_takes_key(NGHandle window, unsigned int key) {
 
 static int shortcut_item(NGHandle window, unsigned int keycode, unsigned int modifiers) {
     if (!window) return -1;
-    HMENU menu = GetMenu((HWND)window);
+    HMENU menu = bar_of((HWND)window);
     if (!menu) return -1;
 
     void* root = ng_menu_table_root(menu);
@@ -326,6 +458,19 @@ int ng_windows_menu_clear(NGMenuHandle menu) {
 
 int ng_windows_menu_key_down(HWND hwnd, UINT msg, WPARAM wParam, unsigned int keycode, unsigned int modifiers) {
     NGWindow* w = ng_windows_window_state(hwnd);
+    if (w->menu_hidden) {
+        if (wParam == VK_MENU) {
+            w->menu_alt = !w->menu_peek;
+        } else {
+            w->menu_alt = FALSE;
+            /* Alt and a title's letter opens that menu, as with a shown bar. */
+            if (msg == WM_SYSKEYDOWN && (modifiers & NG_MOD_ALT) && !(modifiers & NG_MOD_CTRL)
+                && !ng_windows_menu_has_shortcut((void*)hwnd, keycode, modifiers)
+                && ng_windows_menu_takes_key((void*)hwnd, (unsigned int)wParam)) {
+                peek_show(hwnd, w);
+            }
+        }
+    }
     if (msg == WM_SYSKEYDOWN && wParam == VK_MENU && GetMenu(hwnd)) {
         return NG_MENU_KEY_DEFAULT;
     }
@@ -346,6 +491,16 @@ int ng_windows_menu_key_down(HWND hwnd, UINT msg, WPARAM wParam, unsigned int ke
 
 int ng_windows_menu_key_up(HWND hwnd, UINT msg, WPARAM wParam) {
     NGWindow* w = ng_windows_window_state(hwnd);
+    if (w->menu_hidden && msg == WM_SYSKEYUP && wParam == VK_MENU) {
+        BOOL alone = w->menu_alt;
+        w->menu_alt = FALSE;
+        if (alone) {
+            peek_show(hwnd, w);
+            /* What Alt on its own does for a shown bar: keyboard focus goes into it. */
+            if (w->menu_peek) PostMessageW(hwnd, WM_SYSCOMMAND, SC_KEYMENU, 0);
+            return NG_MENU_KEY_PASS;
+        }
+    }
     if (msg == WM_SYSKEYUP && wParam == VK_MENU && GetMenu(hwnd)) {
         return NG_MENU_KEY_DEFAULT;
     }

@@ -668,6 +668,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
     int button = ng_windows_button_of(uMsg, wParam, &pressed, &clicks);
     if (button >= 0) {
         if (pressed) {
+            ng_windows_menu_alt_cancel(hwnd);
             SetCapture(hwnd);
             /* Before the press goes out, so the app has the text when it hears the click. */
             ng_windows_ime_complete(hwnd);
@@ -748,9 +749,15 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             ng_windows_modal_tick();
             break;
         case WM_EXITSIZEMOVE:
-        case WM_EXITMENULOOP:
             ng_windows_modal_end(hwnd);
             break;
+        case WM_EXITMENULOOP:
+            ng_windows_modal_end(hwnd);
+            ng_windows_menu_loop_exit(hwnd);
+            break;
+        case NG_WM_MENU_PEEK_END:
+            ng_windows_menu_peek_end(hwnd);
+            return 0;
         case WM_DISPLAYCHANGE:
             ng_windows_lifecycle(hwnd, 17);
             ng_windows_display_changed();

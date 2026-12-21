@@ -75,6 +75,9 @@ typedef struct ng_platform_ops {
     int (*add_menu_item)(NGMenuHandle menu, const char* title, unsigned int id);
     int (*add_menu_separator)(NGMenuHandle menu);
     NGMenuHandle (*create_submenu)(NGMenuHandle parent, const char* title);
+    int (*window_set_menu_bar_visible)(NGHandle window, int visible);
+    int (*window_menu_bar_visible)(NGHandle window);
+    int (*menu_set_submenu_title)(NGMenuHandle parent, NGMenuHandle submenu, const char* title);
     int (*add_menu_check_item)(NGMenuHandle menu, const char* title, unsigned int id, int checked, int radio);
     int (*menu_item_set_enabled)(NGMenuHandle menu, unsigned int id, int enabled);
     int (*menu_item_set_checked)(NGMenuHandle menu, unsigned int id, int checked);

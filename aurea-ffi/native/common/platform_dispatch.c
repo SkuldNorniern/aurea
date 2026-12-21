@@ -346,6 +346,18 @@ int ng_platform_add_menu_check_item(NGMenuHandle m, const char* t, unsigned int 
     DISPATCH_INT(add_menu_check_item, m, t, id, c, r);
 }
 
+int ng_platform_window_set_menu_bar_visible(NGHandle w, int visible) {
+    DISPATCH_INIT_DEFAULT(int, 0, window_set_menu_bar_visible, w, visible);
+}
+
+int ng_platform_window_menu_bar_visible(NGHandle w) {
+    DISPATCH_INIT_DEFAULT(int, 1, window_menu_bar_visible, w);
+}
+
+int ng_platform_menu_set_submenu_title(NGMenuHandle p, NGMenuHandle s, const char* t) {
+    DISPATCH_INT(menu_set_submenu_title, p, s, t);
+}
+
 int ng_platform_menu_item_set_enabled(NGMenuHandle m, unsigned int id, int e) {
     DISPATCH_INT(menu_item_set_enabled, m, id, e);
 }
