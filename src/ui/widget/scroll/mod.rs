@@ -961,23 +961,34 @@ fn list_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picked: &mut Option<usize>, layout: 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let page = (page.floor() as usize).max(1) * columns;
     let before = *picked;
-    let last = count - 1;
     for (key, _) in ui.keys() {
-        let at = picked.unwrap_or(0);
-        *picked = Some(match key {
-            KeyCode::Down | KeyCode::Right if picked.is_none() => 0,
-            KeyCode::Down => (at + columns).min(last),
-            KeyCode::Up => at.saturating_sub(columns),
-            KeyCode::Right if columns > 1 => (at + 1).min(last),
-            KeyCode::Left if columns > 1 => at.saturating_sub(1),
-            KeyCode::PageDown => (at + page).min(last),
-            KeyCode::PageUp => at.saturating_sub(page),
-            KeyCode::Home => 0,
-            KeyCode::End => last,
-            _ => continue,
-        });
+        step_key(key, picked, columns, page, count - 1);
     }
     *picked != before
+}
+
+/// Moves the cursor for `key`. Returns whether the key moves a list cursor at all.
+fn step_key(
+    key: KeyCode,
+    picked: &mut Option<usize>,
+    columns: usize,
+    page: usize,
+    last: usize,
+) -> bool {
+    let at = picked.unwrap_or(0);
+    *picked = Some(match key {
+        KeyCode::Down | KeyCode::Right if picked.is_none() => 0,
+        KeyCode::Down => (at + columns).min(last),
+        KeyCode::Up => at.saturating_sub(columns),
+        KeyCode::Right if columns > 1 => (at + 1).min(last),
+        KeyCode::Left if columns > 1 => at.saturating_sub(1),
+        KeyCode::PageDown => (at + page).min(last),
+        KeyCode::PageUp => at.saturating_sub(page),
+        KeyCode::Home => 0,
+        KeyCode::End => last,
+        _ => return false,
+    });
+    true
 }
 
 /// The keys of a list that picks several: the arrows move the cursor, picking it alone or, with
@@ -990,14 +1001,27 @@ fn many_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picks: &mut Picks, layout: Layout) -
     {
         picks.pick_all(layout.count);
     }
+    let Layout {
+        count,
+        columns,
+        page,
+    } = layout;
+    if count == 0 {
+        return *picks != before;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let page = (page.floor() as usize).max(1) * columns;
     let mut cursor = picks.cursor();
-    if list_keys(ui, &mut cursor, layout)
-        && let Some(at) = cursor
-    {
-        if ui.modifiers().shift {
-            picks.extend_to(at);
-        } else {
-            picks.pick(at);
+    // Each key picks its row, also when the cursor stays, with its own shift.
+    for (key, modifiers) in ui.keys() {
+        if step_key(key, &mut cursor, columns, page, count - 1)
+            && let Some(at) = cursor
+        {
+            if ui.state.with_sticky(modifiers).shift {
+                picks.extend_to(at);
+            } else {
+                picks.pick(at);
+            }
         }
     }
     *picks != before
@@ -1249,6 +1273,13 @@ mod tests {
         rig.send(key_down(KeyCode::Down, none));
         frame(&mut rig, &mut picks);
         assert_eq!(picks.ranges(), [3..4]);
+        rig.send(key_down(KeyCode::End, shift));
+        frame(&mut rig, &mut picks);
+        assert_eq!(picks.ranges(), [3..10]);
+        // a plain key on the last row still leaves one row
+        rig.send(key_down(KeyCode::Down, none));
+        frame(&mut rig, &mut picks);
+        assert_eq!(picks.ranges(), [9..10]);
     }
 
     #[test]

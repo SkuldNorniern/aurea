@@ -17,7 +17,7 @@ use crate::ui::paint::{AlphaStrip, Checker, Component, HueStrip, PickRing, Surfa
 use crate::ui::state::{Interaction, Sense, WidgetId};
 use crate::ui::text_edit::Rules;
 use crate::ui::theme::Theme;
-use crate::window::KeyCode;
+use crate::window::{KeyCode, Modifiers};
 
 /// How a colour picker looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -423,8 +423,13 @@ pub(super) fn merge(response: &mut Response, input: Interaction) {
     response.focused |= input.focused;
 }
 
-pub(super) fn step<Id: WidgetId>(ui: &Ui<'_, Id>) -> f32 {
-    if ui.modifiers().shift { 0.1 } else { 0.01 }
+/// The step of a key pressed with `modifiers`.
+pub(super) fn step<Id: WidgetId>(ui: &Ui<'_, Id>, modifiers: Modifiers) -> f32 {
+    if ui.state.with_sticky(modifiers).shift {
+        0.1
+    } else {
+        0.01
+    }
 }
 
 pub(super) fn follow_square<Id: WidgetId>(
@@ -442,8 +447,8 @@ pub(super) fn follow_square<Id: WidgetId>(
     if !input.focused {
         return;
     }
-    let by = step(ui);
-    for (key, _) in ui.keys() {
+    for (key, modifiers) in ui.keys() {
+        let by = step(ui, modifiers);
         match key {
             KeyCode::Left => value.s = (value.s - by).max(0.0),
             KeyCode::Right => value.s = (value.s + by).min(1.0),
@@ -469,8 +474,8 @@ fn follow_strip<Id: WidgetId>(
     if !input.focused {
         return;
     }
-    let by = step(ui) * span;
-    for (key, _) in ui.keys() {
+    for (key, modifiers) in ui.keys() {
+        let by = step(ui, modifiers) * span;
         match key {
             KeyCode::Up | KeyCode::Left => *value = (*value - by).max(0.0),
             KeyCode::Down | KeyCode::Right => *value = (*value + by).min(span),

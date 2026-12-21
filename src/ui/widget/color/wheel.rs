@@ -269,8 +269,8 @@ fn follow_ring<Id: WidgetId>(
     if !input.focused {
         return;
     }
-    let by = step(ui) * 360.0;
-    for (key, _) in ui.keys() {
+    for (key, modifiers) in ui.keys() {
+        let by = step(ui, modifiers) * 360.0;
         match key {
             KeyCode::Left => value.h = (value.h - by).rem_euclid(360.0),
             KeyCode::Right => value.h = (value.h + by).rem_euclid(360.0),

@@ -257,6 +257,30 @@ impl RowHeights {
         ((target - offset).abs() > SAME).then_some(target)
     }
 
+    /// The anchor of the last frame, if `offset` is still where that frame left it.
+    fn held_anchor(&self, offset: f32) -> Option<Anchor> {
+        self.anchor.filter(|a| {
+            offset > 0.0 && (offset - a.offset).abs() <= 0.5 && a.index < self.heights.len()
+        })
+    }
+
+    /// How far to shift `offset` so the anchored row `a` keeps its place under the scroll `moved`
+    /// since the frame began, now the rows above it are measured; and the anchor to keep. Scrolling
+    /// up the row that was in view stays the anchor, up to one `view` away.
+    fn follow(&self, a: Anchor, (offset, moved): (f32, f32), view: f32) -> (f32, Option<Anchor>) {
+        if moved.abs() > view {
+            return (0.0, None);
+        }
+        let delta = a.delta + moved;
+        let by = self.offset_of(a.index) + delta - offset;
+        let keep = (moved < 0.0 && delta >= -view).then_some(Anchor {
+            index: a.index,
+            delta,
+            offset: offset + by,
+        });
+        (by, keep)
+    }
+
     /// The keys' view of the list: a page is the rows from the cursor that fit `view`.
     #[allow(clippy::cast_precision_loss)]
     fn key_layout(&self, cursor: Option<usize>, view: f32) -> Layout {
@@ -294,6 +318,34 @@ impl RowHeights {
             }
         });
     }
+}
+
+/// Shifts `offset` so the row the last frame anchored on keeps its place, now the rows above it
+/// are measured, and anchors the next frame. `started` is the offset the frame began with; whether
+/// another frame is needed.
+fn keep_place<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    id: Id,
+    heights: &mut RowHeights,
+    held: Option<Anchor>,
+    (offset, started): (&mut f32, f32),
+    view: f32,
+) -> bool {
+    let mut shifted = false;
+    let mut carried = None;
+    if let Some(a) = held {
+        let (by, keep) = heights.follow(a, (*offset, *offset - started), view);
+        if by.abs() > SAME {
+            ScrollArea::shift(ui, id, offset, by);
+            shifted = true;
+        }
+        carried = keep;
+    }
+    match carried {
+        Some(a) => heights.anchor = Some(a),
+        None => heights.anchor_at(*offset),
+    }
+    shifted
 }
 
 #[derive(Default)]
@@ -400,9 +452,11 @@ impl<'v> VariableList<'v> {
         } = self;
         let count = heights.len();
         selected.keep_below(count);
+        let held = heights.held_anchor(*offset);
         if let Some(target) = heights.anchored(*offset) {
             ScrollArea::shift(ui, id, offset, target - *offset);
         }
+        let started = *offset;
         let input = ui.interact(id, 1, rect, Sense::Adjust, !matches!(selected, Pick::None));
         let keyed = if input.focused {
             steer(ui, heights, &mut selected, rect.height)
@@ -427,6 +481,7 @@ impl<'v> VariableList<'v> {
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
         let mut wanted_drawn = false;
         let mut wanted_moved = false;
+        let mut measured = false;
         let (mut response, clicked) = area.show(ui, id, rect, |ui, content, view| {
             let mut clicked = None;
             let press = if ui.state.touch_scrolling {
@@ -454,6 +509,7 @@ impl<'v> VariableList<'v> {
                 };
                 let got = row(ui, state)?;
                 let moved = got > 0.0 && heights.set(i, got);
+                measured |= moved;
                 let at = Rect::new(at.x, at.y, at.width, heights.height(i));
                 if wanted == Some(i) {
                     wanted_drawn = true;
@@ -468,10 +524,13 @@ impl<'v> VariableList<'v> {
             }
             Ok(clicked)
         })?;
-        if wanted.is_some() && !heights.settle(wanted_drawn && !wanted_moved) {
+        // Rows measured above the one in view move it; the offset follows, by the scroll only.
+        measured |= keep_place(ui, id, heights, held, (offset, started), rect.height);
+        let unsettled = wanted.is_some() && !heights.settle(wanted_drawn && !wanted_moved);
+        // The scroll room came from the heights before this frame; another frame uses the new ones.
+        if measured || unsettled {
             ui.mark_changed();
         }
-        heights.anchor_at(*offset);
         FocusRing::new(ui.theme, ui.theme.radius, ring).paint(ui, rect)?;
         let row_clicked = clicked.map(|(i, ..)| i);
         if let Some((i, clicks, modifiers)) = clicked
@@ -609,6 +668,39 @@ mod tests {
                 .expect("rows");
             (*i, r.y)
         }
+    }
+
+    #[test]
+    fn a_notch_up_into_taller_rows_moves_the_view_by_the_notch() {
+        let mut s = Scene::new(100);
+        s.data = vec![80.0; 100];
+        s.offset = 1500.0;
+        s.frames(4);
+        let (index, before) = s.top();
+        s.rig.wheel(100.0, 50.0, 0.0, 1.0);
+        s.frames(4);
+        let after = s.rows.iter().find(|(i, _)| *i == index).map(|(_, r)| r.y);
+        let step = after.expect("still in view") - before;
+        assert!(step > 0.0 && step < 80.0, "moved by {step}");
+    }
+
+    #[test]
+    fn measuring_shorter_rows_than_estimated_asks_for_frames_until_it_fills_the_view() {
+        let mut s = Scene::new(0);
+        s.data = vec![12.0; 100];
+        s.heights = RowHeights::new(100, 30.0);
+        s.offset = s.heights.total() - 100.0;
+        let mut asked = 0;
+        while asked < 30 {
+            s.frame();
+            if !s.rig.state.wants_frame() {
+                break;
+            }
+            asked += 1;
+        }
+        assert!(asked < 30, "settles");
+        let last = s.rows.last().expect("rows").1;
+        assert!((last.bottom() - 100.0).abs() < 0.5, "{}", last.bottom());
     }
 
     #[test]

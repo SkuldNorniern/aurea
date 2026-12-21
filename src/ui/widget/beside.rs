@@ -90,7 +90,8 @@ struct List<Id> {
     len: usize,
     style: Option<PopupStyle>,
     scroll: f32,
-    hover: Option<usize>,
+    /// Where the pointer was in the last frame the rows were drawn; only a move highlights.
+    rest: Option<Option<Point>>,
     seen: Option<usize>,
 }
 
@@ -103,7 +104,7 @@ impl<Id> Default for List<Id> {
             len: 0,
             style: None,
             scroll: 0.0,
-            hover: None,
+            rest: None,
             seen: None,
         }
     }
@@ -298,7 +299,9 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         return Ok(());
     };
     let lost = open.follows && ui.state.focus.is_none_or(|key| key.id != open.owner);
-    if !open.drawn || lost || ui.state.popup.is_open() {
+    // A popup closes it, but not the card its owner is drawn in.
+    let covered = ui.state.popup.is_open() && !ui.state.popup.card_holds(open.owner);
+    if !open.drawn || lost || covered {
         ui.state.beside.close();
         ui.mark_changed();
         return Ok(());
@@ -412,13 +415,13 @@ fn rows<Id: WidgetId>(
         ui.state.beside.list.rows[i] = label;
         drawn?;
     }
+    let at = ui.pointer();
     let list = &mut ui.state.beside.list;
-    if hovered != list.hover {
-        list.hover = hovered;
-        if hovered.is_some() {
-            list.nav.highlight = hovered;
-            ui.mark_changed();
-        }
+    let moved = list.rest.is_some_and(|rest| rest != at);
+    list.rest = Some(at);
+    if moved && hovered.is_some() && hovered != list.nav.highlight {
+        list.nav.highlight = hovered;
+        ui.mark_changed();
     }
     if let Some(at) = picked {
         ui.state.beside.list.nav.pick(at);

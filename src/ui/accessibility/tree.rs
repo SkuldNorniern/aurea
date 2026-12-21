@@ -551,6 +551,7 @@ fn plain(id: NodeId, node: &Node, focus: NodeId, children: Vec<u64>) -> Accessib
         disabled: node.is_disabled(),
         focused: id == focus,
         children,
+        actions: node.actions().to_vec(),
     }
 }
 
@@ -795,7 +796,7 @@ impl<Id: WidgetId> Popup<Id> {
             return None;
         }
         let focus = self.pick(leaf);
-        (!self.is_open()).then_some(focus)
+        (!self.is_list_open()).then_some(focus)
     }
 }
 

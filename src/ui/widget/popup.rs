@@ -549,6 +549,23 @@ impl<Id: WidgetId> Popup<Id> {
         self.owner.is_some()
     }
 
+    /// Whether the open popup is a card that holds widget `id`.
+    pub(crate) fn card_holds(&self, id: Id) -> bool {
+        self.is_card() && self.focus_order.iter().any(|key| key.id == id)
+    }
+
+    /// Where the card sits: its own place while a list or menu is over it.
+    pub(crate) fn card_anchor(&self) -> Rect {
+        self.under
+            .as_ref()
+            .map_or(self.anchor, |under| under.anchor)
+    }
+
+    /// Whether a list or menu is open, not just a card.
+    pub(crate) fn is_list_open(&self) -> bool {
+        self.is_open() && !self.card
+    }
+
     pub(crate) fn is_card(&self) -> bool {
         self.is_open() && self.card
     }
@@ -932,7 +949,7 @@ fn apply_action<Id: WidgetId>(
             ui.state.popup.highlight = Some(row);
             if clicked {
                 let focus = ui.state.popup.pick(row);
-                if !ui.state.popup.is_open() {
+                if !ui.state.popup.is_list_open() {
                     ui.state.give_focus(focus);
                 }
             } else {
@@ -1365,7 +1382,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
         } else {
             self.interact(id, BACKDROP_PART, canvas, Sense::Hover, true);
         }
-        if self.press(id, BACKDROP_PART).is_some() {
+        // Over a list or menu the press outside is theirs, even with the card's own id.
+        if !under && self.press(id, BACKDROP_PART).is_some() {
             if self.state.popup.held {
                 self.state.popup.close_asked = true;
             } else {
@@ -1373,7 +1391,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
                 return Ok(None);
             }
         }
-        let requested = self.state.popup.anchor;
+        let requested = self.state.popup.card_anchor();
         let width = requested.width.max(0.0).min(canvas.width);
         let height = requested.height.max(0.0).min(canvas.height);
         let rect = Rect::new(
@@ -2190,6 +2208,77 @@ mod tests {
         let mut card = held_card_with_menu();
         card.rig.frame(|ui| ui.close_popup());
         assert!(!card.rig.state.popup_open());
+    }
+
+    #[test]
+    fn a_click_on_a_row_over_a_held_card_gives_focus_back() {
+        let mut card = Card::new();
+        card.rig.state.popup.held = true;
+        let owner = Key::new(4, 0);
+        card.rig.frame(|ui| {
+            ui.popup_card(9, |ui, _| {
+                let rows = [MenuItem::new("Small"), MenuItem::new("Large")];
+                let at = Rect::new(60.0, 60.0, 80.0, 24.0);
+                ui.state.popup.open(owner, at, 80.0, rows, Some(owner));
+                Ok(())
+            })
+            .expect("card");
+        });
+        card.frame(false, true);
+        let row = card.rig.state.popup.rows[1].rect;
+        let (x, y) = (f64::from(row.x) + 4.0, f64::from(row.y) + 4.0);
+        card.button(x, y, true);
+        card.button(x, y, false);
+        assert!(card.rig.state.popup.is_held_card());
+        assert_eq!(card.rig.state.popup.take_pick(owner), Some(1));
+        assert_eq!(card.rig.state.focus, Some(owner));
+    }
+
+    #[test]
+    fn a_menu_with_the_id_of_the_held_card_closes_alone() {
+        let mut card = Card::new();
+        card.rig.state.popup.held = true;
+        card.rig.frame(|ui| {
+            ui.popup_card(9, |ui, _| {
+                ui.open_menu(9, Point::new(100.0, 100.0), [MenuItem::new("Copy")]);
+                Ok(())
+            })
+            .expect("card");
+        });
+        card.frame(false, true);
+        assert!(!card.rig.state.popup.is_held_card());
+        card.button(290.0, 200.0, true);
+        card.button(290.0, 200.0, false);
+        assert!(card.rig.state.popup.is_held_card());
+        assert!(!card.rig.state.popup.close_asked);
+    }
+
+    #[test]
+    fn a_held_card_keeps_its_place_under_a_menu_and_a_list() {
+        let mut card = Card::new();
+        card.rig.state.popup.held = true;
+        let mut seen = Vec::new();
+        let list = Key::new(4, 0);
+        for over in 0..3 {
+            card.rig.frame(|ui| {
+                ui.popup_card(9, |ui, rect| {
+                    seen.push(rect);
+                    if over == 0 {
+                        ui.open_menu(7, Point::new(100.0, 100.0), [MenuItem::new("Copy")]);
+                    } else if over == 1 {
+                        let at = Rect::new(60.0, 60.0, 80.0, 24.0);
+                        ui.state.popup.close();
+                        ui.state
+                            .popup
+                            .open(list, at, 80.0, [MenuItem::new("A")], Some(list));
+                    }
+                    Ok(())
+                })
+                .expect("card");
+            });
+        }
+        assert_eq!(seen.len(), 3);
+        assert!(seen.iter().all(|rect| *rect == seen[0]), "{seen:?}");
     }
 
     #[test]
