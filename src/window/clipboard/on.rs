@@ -86,6 +86,9 @@ fn status(result: i32) -> AureaResult<()> {
         code => Err(AureaError::PlatformError(code)),
     }
 }
+/// The format name of UTF-8 text with LF line ends, the same on every system.
+const TEXT_PLAIN: &str = "text/plain";
+
 fn format_name(format: &str) -> AureaResult<CString> {
     if format.is_empty() {
         return Err(AureaError::ElementOperationFailed);
@@ -124,16 +127,49 @@ pub fn clipboard_formats(max_bytes: usize) -> AureaResult<Vec<String>> {
 
 /// Reads the bytes of one format, or `None` when the clipboard does not have it. Fails when the
 /// bytes are over `max_bytes`.
+///
+/// A format name is one of these:
+/// - `text/plain`: UTF-8 text with LF line ends on every system. Windows holds it as
+///   `CF_UNICODETEXT` with CRLF, macOS and iOS as `public.utf8-plain-text`, Linux as
+///   `UTF8_STRING` or `text/plain;charset=utf-8`, Android as the plain text clip.
+/// - any other name with a `/`, an application's own MIME-style name such as
+///   `application/x-lunia-slides-shapes`. Windows registers it under that name with
+///   `RegisterClipboardFormatW`, Linux uses it as the target, macOS and iOS turn it into the UTI
+///   the system derives from the MIME type: a known type keeps its UTI (`image/png` is
+///   `public.png`), any other gets the same `dyn.*` UTI on every run. Android has no such formats.
+/// - a name without `/` is an operating system name, such as `CF_DIB` or `public.png`, and goes
+///   through as it is.
 pub fn clipboard_data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
     ui_thread::check("clipboard_data");
+    #[cfg(target_os = "android")]
+    if format == TEXT_PLAIN {
+        let text = android::clipboard_text();
+        return match text {
+            Some(text) if text.len() > max_bytes => Err(image::limit_error()),
+            text => Ok(text.map(String::into_bytes)),
+        };
+    }
     native_bytes(Some(&format_name(format)?), max_bytes)
 }
 
 /// Replaces the clipboard with all `items` in one operation. Fails when `items` is empty, or a
 /// format is empty, repeats, or holds a NUL. Zero items would clear it; use `clear_clipboard`.
+///
+/// Format names map as for [`clipboard_data`]: `text/plain` is UTF-8 text with LF line ends and
+/// fails with `InvalidText` when the bytes are not UTF-8 or hold a NUL, other names with a `/` are
+/// an application's MIME-style formats, and names without one are operating system names. Two
+/// names that map to the same system format, such as `text/plain` and `CF_UNICODETEXT`, repeat.
+/// Android takes `text/plain` alone.
 pub fn set_clipboard_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
     ui_thread::check("set_clipboard_data");
     let names = validated_names(items)?;
+    #[cfg(target_os = "android")]
+    if let [item] = items
+        && item.format == TEXT_PLAIN
+    {
+        let text = str::from_utf8(item.bytes).map_err(|_| AureaError::InvalidText)?;
+        return written(android::set_clipboard_text(text));
+    }
     let entries: Vec<_> = items
         .iter()
         .zip(&names)
@@ -166,6 +202,11 @@ fn validated_names(items: &[ClipboardData<'_>]) -> AureaResult<Vec<CString>> {
         .map(|item| {
             if !seen.insert(item.format) {
                 return Err(AureaError::ElementOperationFailed);
+            }
+            if item.format == TEXT_PLAIN
+                && (str::from_utf8(item.bytes).is_err() || item.bytes.contains(&0))
+            {
+                return Err(AureaError::InvalidText);
             }
             format_name(item.format)
         })
@@ -483,6 +524,94 @@ mod tests {
                 "bounded UTF-16 scan rejects missing terminators"
             );
         }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    #[ignore = "uses a native desktop clipboard; run serially with --ignored"]
+    fn text_plain_and_app_formats_map_on_every_system() {
+        use crate::Window;
+        let _window = Window::new("Clipboard test", 32, 32).expect("window");
+        let _restore = saved();
+        retry(|| {
+            set_clipboard_data(&[ClipboardData {
+                format: "text/plain",
+                bytes: "a\nb".as_bytes(),
+            }])
+        })
+        .expect("write text/plain");
+        let read = retry(|| clipboard_data("text/plain", 64)).expect("read text/plain");
+        assert_eq!(read.as_deref(), Some("a\nb".as_bytes()));
+        assert_eq!(read_text(), "a\nb");
+        #[cfg(windows)]
+        {
+            let raw = retry(|| clipboard_data("CF_UNICODETEXT", usize::MAX))
+                .expect("read raw text")
+                .expect("raw text");
+            let wide: Vec<u16> = raw
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| u16::from_le_bytes(*p))
+                .collect();
+            assert_eq!(String::from_utf16_lossy(&wide), "a\r\nb\0");
+        }
+        assert!(matches!(
+            clipboard_data("text/plain", 2),
+            Err(AureaError::PlatformError(-6))
+        ));
+        assert!(matches!(
+            set_clipboard_data(&[ClipboardData {
+                format: "text/plain",
+                bytes: &[0xff],
+            }]),
+            Err(AureaError::InvalidText)
+        ));
+
+        exercise_app_format();
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn exercise_app_format() {
+        let app = "application/x-aurea-mapping-test-v1";
+        retry(|| {
+            set_clipboard_data(&[
+                ClipboardData {
+                    format: "text/plain",
+                    bytes: b"x",
+                },
+                ClipboardData {
+                    format: app,
+                    bytes: &[1, 0, 2],
+                },
+            ])
+        })
+        .expect("write text and app format");
+        assert_eq!(
+            retry(|| clipboard_data(app, 64)).expect("read app format"),
+            Some(vec![1, 0, 2])
+        );
+        assert!(
+            retry(|| clipboard_formats(4096))
+                .expect("formats")
+                .iter()
+                .any(|name| name == app)
+        );
+        #[cfg(windows)]
+        assert!(
+            set_clipboard_data(&[
+                ClipboardData {
+                    format: "text/plain",
+                    bytes: b"x",
+                },
+                ClipboardData {
+                    format: "CF_UNICODETEXT",
+                    bytes: b"y\0",
+                },
+            ])
+            .is_err(),
+            "two names for one system format repeat"
+        );
     }
 
     #[cfg(any(windows, target_os = "linux"))]
