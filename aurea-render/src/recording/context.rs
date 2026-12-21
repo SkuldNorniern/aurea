@@ -2,6 +2,7 @@
 
 mod geom;
 mod key;
+mod sampled;
 #[cfg(feature = "std")]
 mod warm;
 
@@ -22,7 +23,7 @@ use crate::types::*;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::LazyLock;
-use aurea_foundation::{AureaError, AureaResult};
+use aurea_foundation::{AureaError, AureaResult, FastHasher};
 use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
@@ -39,6 +40,7 @@ use aurea_raster::paint::gradient::{GradientStop, LinearGradient};
 use aurea_raster::raster::gradient::build_lut;
 use aurea_raster::raster::round_rect::shadow_coverage;
 use core::f32::consts::TAU;
+use core::hash::Hash;
 use core::ops::Range;
 use geom::{
     LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, quad_path,
@@ -464,6 +466,12 @@ impl<'list> RecordingContext<'list> {
             && self.state.transform.m22 >= 0.0
     }
 
+    /// Whether glyph masks can be drawn as they are: upright, scaled alike both ways and not
+    /// mirrored. A stretch, a mirror or a turn carries the text as an image.
+    fn upright_text(&self) -> bool {
+        self.upright_similar() && self.state.transform.m11 > 0.0 && self.state.transform.m22 > 0.0
+    }
+
     fn linear_map(&self) -> LinearMap {
         classify(self.state.transform)
     }
@@ -587,8 +595,9 @@ impl<'list> RecordingContext<'list> {
 
     /// Records `sample`, evaluated in local space for every device pixel of `bounds` that the
     /// clip and the surface leave, as an image drawn pixel for pixel. For what has no primitive
-    /// under this transform.
-    fn draw_sampled(&mut self, bounds: Rect, sample: impl Fn(Point) -> Color) {
+    /// under this transform. `what` is a hash of everything `sample` depends on but the
+    /// transform, which makes a frame that repeats the call get the same image back.
+    fn draw_sampled(&mut self, bounds: Rect, what: u64, sample: impl Fn(Point) -> Color) {
         let (x0, y0) = (floor(bounds.x), floor(bounds.y));
         let (x1, y1) = (
             ceil(bounds.x + bounds.width),
@@ -607,7 +616,24 @@ impl<'list> RecordingContext<'list> {
             );
             area = intersect_rects(area, surface);
         }
-        if !(area.width >= 1.0 && area.height >= 1.0) || area.width * area.height > MAX_SAMPLED {
+        if !(area.width >= 1.0 && area.height >= 1.0) {
+            return;
+        }
+        // whole pixels, so the samples sit at pixel centres whatever the clip's edges; the clip of
+        // the recorded item does the cutting
+        let (x0, y0) = (floor(area.x), floor(area.y));
+        let area = Rect::new(
+            x0,
+            y0,
+            ceil(area.x + area.width) - x0,
+            ceil(area.y + area.height) - y0,
+        );
+        if area.width * area.height > MAX_SAMPLED {
+            return;
+        }
+        let key = sampled::key(what, self.state.transform, self.scale_factor, area);
+        if let Some(image) = sampled::get(key) {
+            self.add_command(DrawCommand::DrawImageRect(image, area, Sampling::Nearest));
             return;
         }
         let (w, h) = (
@@ -626,11 +652,9 @@ impl<'list> RecordingContext<'list> {
                 data.extend_from_slice(&[c.r, c.g, c.b, c.a]);
             }
         }
-        self.add_command(DrawCommand::DrawImageRect(
-            Image::new(w, h, data),
-            area,
-            Sampling::Nearest,
-        ));
+        let image = Image::new(w, h, data);
+        sampled::put(key, &image);
+        self.add_command(DrawCommand::DrawImageRect(image, area, Sampling::Nearest));
     }
 
     /// Device pixels per logical pixel for turned text, with the size snapped to quarter pixels
@@ -790,9 +814,16 @@ impl<'list> RecordingContext<'list> {
         }
         let lut = build_lut(gradient.stops());
         let (center, radius) = (gradient.center, gradient.radius);
+        let mut what = FastHasher::default();
+        "radial".hash(&mut what);
+        for v in [center.x, center.y, radius] {
+            v.to_bits().hash(&mut what);
+        }
+        lut.hash(&mut what);
+        let what = what.finish_mixed();
         self.save()?;
         let filled = self.device_area(rect).map(|area| {
-            self.draw_sampled(area, |p| {
+            self.draw_sampled(area, what, |p| {
                 let d =
                     sqrt((p.x - center.x) * (p.x - center.x) + (p.y - center.y) * (p.y - center.y));
                 let step = f32_to_usize_clamped(round((d / radius).clamp(0.0, 1.0) * 255.0));
@@ -957,7 +988,13 @@ impl DrawingContext for RecordingContext<'_> {
                 rect.height + 2.0 * reach,
             );
             let bounds = path_bounds(&quad_path(self.s_corners(local)));
-            self.draw_sampled(bounds, |p| {
+            let mut what = FastHasher::default();
+            "shadow".hash(&mut what);
+            for v in [rect.x, rect.y, rect.width, rect.height, radius, blur] {
+                v.to_bits().hash(&mut what);
+            }
+            color.hash(&mut what);
+            self.draw_sampled(bounds, what.finish_mixed(), |p| {
                 let d = rounded_distance(rect, radius, p);
                 let cover = if blur > 0.0 {
                     shadow_coverage(d, blur)
@@ -1115,7 +1152,10 @@ impl DrawingContext for RecordingContext<'_> {
         if text.is_empty() {
             return Ok(());
         }
-        if !self.transform_is_axis_aligned() {
+        if self.linear_map() == LinearMap::Singular {
+            return Ok(());
+        }
+        if !self.upright_text() {
             if let Some(f) = self.turned_text_scale(font) {
                 return self.draw_text_turned(text, point, font, paint, rtl, spacing, f);
             }
@@ -1364,6 +1404,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::CpuRasterizer;
     use crate::scene::display_list::CacheKey;
 
     mod counting {
@@ -1512,16 +1553,19 @@ mod tests {
         );
     }
 
-    /// Ink of `text` drawn at (30, 70) in a 160 square, turned by `angle` about (80, 80): total
-    /// alpha, centroid and bounds.
+    /// Wide enough for the text in any default font, with spacing.
+    const SIDE: u32 = 260;
+
+    /// Ink of `text` drawn at (30, 70), turned by `angle` about (80, 80): total alpha, centroid
+    /// and bounds.
     fn turned_ink(angle: f32, spacing: f32) -> (f32, (f32, f32), [f32; 4]) {
         use crate::cpu::CpuRasterizer;
         use crate::{Renderer, Surface, SurfaceInfo};
         let _still = fonts::TEST_GUARD.read();
-        let mut r = CpuRasterizer::new(160, 160);
+        let mut r = CpuRasterizer::new(SIDE, SIDE);
         let info = SurfaceInfo {
-            width: 160,
-            height: 160,
+            width: SIDE,
+            height: SIDE,
             scale_factor: 1.0,
             pixels: None,
         };
@@ -1550,7 +1594,10 @@ mod tests {
             if a == 0.0 {
                 continue;
             }
-            let (x, y) = ((i % 160) as f32 + 0.5, (i / 160) as f32 + 0.5);
+            let (x, y) = (
+                (i % SIDE as usize) as f32 + 0.5,
+                (i / SIDE as usize) as f32 + 0.5,
+            );
             (sum, cx, cy) = (sum + a, cx + a * x, cy + a * y);
             bounds = [
                 bounds[0].min(x - 0.5),
@@ -1731,6 +1778,123 @@ mod tests {
         };
         let grown = mask_width(6.0) - mask_width(0.0);
         assert!((grown - 18.0).abs() <= 2.0, "grew by {grown}");
+    }
+
+    fn turned_shadow(list: &mut DisplayList, clip: Option<Rect>) {
+        let mut ctx = ctx_with(list, 1.0);
+        if let Some(clip) = clip {
+            ctx.clip_rect(clip).expect("clip");
+        }
+        ctx.translate(14.0, 2.0).expect("translate");
+        ctx.rotate(0.5).expect("rotate");
+        ctx.draw_shadow(
+            Rect::new(0.0, 0.0, 24.0, 16.0),
+            4.0,
+            3.0,
+            Color::rgb(0, 0, 0),
+        )
+        .expect("shadow");
+    }
+
+    #[test]
+    fn a_repeated_turned_shadow_keeps_its_key() {
+        let keys = || {
+            let mut list = DisplayList::new();
+            turned_shadow(&mut list, None);
+            list.items()
+                .iter()
+                .map(|item| item.cache_key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(), keys());
+    }
+
+    #[test]
+    fn a_clip_between_pixels_only_cuts_a_turned_shadow() {
+        let frame = |clip: Option<Rect>| {
+            CpuRasterizer::draw_offscreen(48, 48, 1.0, |ctx| {
+                ctx.clear(Color::rgb(255, 255, 255))?;
+                if let Some(clip) = clip {
+                    ctx.clip_rect(clip)?;
+                }
+                ctx.translate(14.0, 2.0)?;
+                ctx.rotate(0.5)?;
+                ctx.draw_shadow(
+                    Rect::new(0.0, 0.0, 24.0, 16.0),
+                    4.0,
+                    3.0,
+                    Color::rgb(0, 0, 0),
+                )
+            })
+            .expect("draw")
+        };
+        let free = frame(None);
+        let clipped = frame(Some(Rect::new(5.5, 5.5, 29.4, 29.4)));
+        for y in 6..34 {
+            for x in 6..34 {
+                let at = (y * 48 + x) * 4;
+                assert_eq!(free.rgba[at], clipped.rgba[at], "({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn upright_text_is_stretched_and_mirrored_like_a_shape() {
+        let _still = fonts::TEST_GUARD.read();
+        let font = Font::new("", 24.0);
+        let area = |sx: f32, sy: f32| {
+            let mut list = DisplayList::new();
+            {
+                let mut ctx = ctx_with(&mut list, 1.0);
+                ctx.scale(sx, sy).expect("scale");
+                ctx.draw_text_with_font("Hamburg", Point::new(0.0, 0.0), &font, &Paint::default())
+                    .expect("text");
+            }
+            // the box of the text's first command, as a shape under the same scale would give
+            list.items()[0].bounds
+        };
+        let plain = area(1.0, 1.0);
+        for (sx, sy) in [(3.0, 1.0), (1.0, 0.5), (-1.0, 1.0), (2.0, -2.0)] {
+            let scaled = area(sx, sy);
+            let (w, h) = (scaled.width / plain.width, scaled.height / plain.height);
+            assert!(
+                (w - sx.abs()).abs() < 0.2 * sx.abs(),
+                "({sx}, {sy}) width x{w}"
+            );
+            assert!(
+                (h - sy.abs()).abs() < 0.2 * sy.abs(),
+                "({sx}, {sy}) height x{h}"
+            );
+            let (left, top) = (plain.x * sx, plain.y * sy);
+            let (right, bottom) = ((plain.x + plain.width) * sx, (plain.y + plain.height) * sy);
+            // the first edge of the mirrored box is where the plain box's edge is carried to
+            assert!(
+                (scaled.x - left.min(right)).abs() < 3.0 * sx.abs(),
+                "({sx}, {sy}) x"
+            );
+            assert!(
+                (scaled.y - top.min(bottom)).abs() < 3.0 * sy.abs(),
+                "({sx}, {sy}) y"
+            );
+        }
+    }
+
+    #[test]
+    fn a_layout_of_one_run_draws_in_the_runs_font_not_the_argument() {
+        let (big, small) = (Font::new("", 32.0), Font::new("", 10.0));
+        let layout =
+            layout_runs("abc", &[(0..3, big.clone())], LayoutOptions::default()).expect("layout");
+        let mask_height = |argument: &Font| {
+            let mut list = DisplayList::new();
+            ctx_with(&mut list, 1.0)
+                .draw_text_layout(&layout, Point::new(0.0, 0.0), argument, &Paint::default())
+                .expect("text");
+            let DrawCommand::DrawGlyphMask(mask, ..) = &list.items()[0].command else {
+                panic!("glyph mask")
+            };
+            mask.height
+        };
+        assert_eq!(mask_height(&small), mask_height(&big));
     }
 
     #[test]

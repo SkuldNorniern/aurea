@@ -178,8 +178,7 @@ pub trait DrawingContext: sealed::Sealed {
     }
 
     /// Draws every line of `layout`, which was laid out in `font`, with its top left at `origin`.
-    /// A layout from `layout_runs` with several fonts draws each piece in its own, and `font` is
-    /// not used.
+    /// A layout from `layout_runs` draws in the fonts of its runs, and `font` is not used.
     fn draw_text_layout(
         &mut self,
         layout: &TextLayout,
@@ -208,6 +207,7 @@ pub trait DrawingContext: sealed::Sealed {
             if !line.pieces.is_empty() {
                 continue;
             }
+            let font = layout.fonts.first().unwrap_or(font);
             let at = if layout.vertical {
                 let inset = (line.height - font.size) / 2.0;
                 Point::new(origin.x + line.x + inset, origin.y + line.top)
