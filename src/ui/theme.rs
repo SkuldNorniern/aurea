@@ -277,7 +277,9 @@ impl Theme {
         Font::new(self.family(), size)
     }
 
-    /// The theme's font at `size`, bold.
+    /// The theme's font at `size`, bold. A family without a bold face is made bold by widening
+    /// its outlines; `fonts::set_synthetic_bold(family, false)` turns that off for every widget
+    /// that uses this font.
     pub fn bold(&self, size: f32) -> Font {
         Font::new(self.family(), size).with_weight(FontWeight::Bold)
     }

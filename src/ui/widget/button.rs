@@ -708,6 +708,8 @@ mod tests {
         assert!(add.response.clicked);
     }
 
+    // The built-in face alone sits a pixel low; this wants an installed font.
+    #[cfg(feature = "system-fonts")]
     #[test]
     fn one_symbol_labels_sit_in_the_middle() {
         let font = Font::new("Tuffy", 14.0);

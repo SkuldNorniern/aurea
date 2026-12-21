@@ -420,7 +420,7 @@ fn rows_as_items<C: Clone + PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(all(feature = "menu", any(windows, target_os = "linux")))]
     use crate::Window;
     use crate::input::keymap::Chord;
     use crate::window::KeyCode;

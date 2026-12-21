@@ -1,6 +1,8 @@
 //! The time the ui and key maps read. The real clock, unless a test harness holds it.
 
-use std::time::{Duration, Instant};
+#[cfg(feature = "ui-core")]
+use std::time::Duration;
+use std::time::Instant;
 
 /// Now: the held time while a harness has the clock, else the real one.
 #[cfg(not(any(test, feature = "test-harness")))]
@@ -10,6 +12,7 @@ pub(crate) fn now() -> Instant {
 }
 
 /// How long ago `then` was.
+#[cfg(feature = "ui-core")]
 #[inline]
 pub(crate) fn since(then: Instant) -> Duration {
     now().saturating_duration_since(then)

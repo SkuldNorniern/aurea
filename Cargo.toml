@@ -355,6 +355,10 @@ name = "widgets"
 required-features = ["ui-color", "widgets"]
 
 [[example]]
+name = "drag_rows"
+required-features = ["ui-core"]
+
+[[example]]
 name = "variable_list"
 required-features = ["ui", "widgets"]
 

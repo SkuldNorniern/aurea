@@ -800,6 +800,7 @@ fn the_input_method_composes_only_in_a_focused_field_that_is_no_password() {
     assert!(!rig.state.ime_allowed(), "a password does not");
 }
 
+#[cfg(feature = "ui-text-edit")]
 #[test]
 fn a_focused_read_only_field_neither_composes_nor_asks_for_the_keyboard() {
     let mut rig = rig();
