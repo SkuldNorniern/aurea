@@ -6,6 +6,7 @@
 #import "ios/text.h"
 #import "../common/errors.h"
 #import "../common/clipboard.h"
+#import "../common/clipboard_type.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 void ng_ios_notify_destroyed(UIView* view);
@@ -719,11 +720,10 @@ int ng_platform_set_clipboard_text(const char* text) {
     return NG_SUCCESS;
 }
 
-/* Clipboard formats are MIME-style names for images and the app's own type names otherwise; iOS
-   calls a PNG `public.png`. */
+/* Clipboard formats are MIME-style names mapped to UTIs (see clipboard_type.h), or the app's own
+   type names. */
 static NSString* ng_ios_pasteboard_type(const char* format) {
-    if (!strcmp(format, "image/png")) return @"public.png";
-    return [NSString stringWithUTF8String:format];
+    return ng_clipboard_type(format, @"public.png");
 }
 
 int ng_platform_clipboard_formats(size_t max_bytes, unsigned char** data, size_t* len) {

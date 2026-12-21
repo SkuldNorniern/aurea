@@ -2,10 +2,10 @@
 #import <ImageIO/ImageIO.h>
 #include "common/clipboard.h"
 #include "clipboard.h"
+#include "common/clipboard_type.h"
 
 static NSString* pasteboard_type(const char* format) {
-    if (!strcmp(format, "image/png")) return NSPasteboardTypePNG;
-    return [NSString stringWithUTF8String:format];
+    return ng_clipboard_type(format, NSPasteboardTypePNG);
 }
 int ng_macos_clipboard_write(const NGClipboardEntry* entries, size_t count) {
     @autoreleasepool {

@@ -31,7 +31,16 @@ void ng_windows_clipboard_cleanup(void* owner) {
     if (owner) DestroyWindow((HWND)owner);
 }
 
+/* `text/plain` is CF_UNICODETEXT, converted between UTF-8 with LF and UTF-16 with CRLF. Any other
+   name with a '/' is registered under that name. */
+static int is_text_plain(const char* name) {
+    return name && !strcmp(name, "text/plain");
+}
+
+static HGLOBAL text_handle(const char* text);
+
 static UINT format_id(const char* name) {
+    if (is_text_plain(name)) return CF_UNICODETEXT;
     if (!strcmp(name, "CF_DIB")) return CF_DIB;
     if (!strcmp(name, "CF_DIBV5")) return CF_DIBV5;
     if (!strcmp(name, "CF_UNICODETEXT")) return CF_UNICODETEXT;
@@ -116,6 +125,15 @@ static int is_empty_representation(UINT id) {
 int ng_windows_clipboard_read(const char* format, size_t max_bytes, unsigned char** data, size_t* len) {
     UINT id = format_id(format);
     if (!id) return NG_ERROR_UNSUPPORTED;
+    if (is_text_plain(format)) {
+        char* text = NULL;
+        int result = ng_windows_get_clipboard_text(&text);
+        if (result || !text) { free(text); return result; }
+        size_t size = strlen(text);
+        if (size > max_bytes) { free(text); return NG_ERROR_LIMIT_EXCEEDED; }
+        *data = (unsigned char*)text; *len = size;
+        return NG_SUCCESS;
+    }
     if (!open_clipboard(NULL)) return clipboard_open_error();
     HANDLE handle = GetClipboardData(id);
     if (!handle) { CloseClipboard(); return NG_SUCCESS; }
@@ -159,6 +177,16 @@ int ng_windows_clipboard_write(const NGClipboardEntry* entries, size_t count) {
         }
         for (size_t k = 0; k < i; ++k) if (formats[k] == formats[i]) result = NG_ERROR_INVALID_PARAMETER;
         if (result) break;
+        if (is_text_plain(entries[i].format)) {
+            char* text = (char*)malloc(entries[i].len + 1);
+            if (!text) { result = NG_ERROR_PLATFORM_SPECIFIC; break; }
+            if (entries[i].len) memcpy(text, entries[i].data, entries[i].len);
+            text[entries[i].len] = 0;
+            handles[i] = strlen(text) == entries[i].len ? text_handle(text) : NULL;
+            free(text);
+            if (!handles[i]) { result = NG_ERROR_INVALID_PARAMETER; break; }
+            continue;
+        }
         if (!entries[i].len) ++empty_count;
         handles[i] = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, entries[i].len ? entries[i].len : 1);
         if (!handles[i]) { result = NG_ERROR_PLATFORM_SPECIFIC; break; }
@@ -245,17 +273,17 @@ void ng_windows_free_clipboard_text(char* text) {
     free(text);
 }
 
-int ng_windows_set_clipboard_text(const char* text) {
-    if (!text) return NG_ERROR_INVALID_PARAMETER;
-    int wlen = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
-    if (wlen <= 0) return NG_ERROR_PLATFORM_SPECIFIC;
+/* The UTF-16 CRLF global memory for UTF-8 text with LF; NULL when the text is not UTF-8. */
+static HGLOBAL text_handle(const char* text) {
+    int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
+    if (wlen <= 0) return NULL;
     int breaks = 0;
     for (const char* c = text; *c; c++) breaks += *c == '\n' && (c == text || c[-1] != '\r');
     HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, ((SIZE_T)wlen + (SIZE_T)breaks) * sizeof(WCHAR));
-    if (!h) return NG_ERROR_PLATFORM_SPECIFIC;
+    if (!h) return NULL;
     WCHAR* dst = (WCHAR*)GlobalLock(h);
-    if (!dst) { GlobalFree(h); return NG_ERROR_PLATFORM_SPECIFIC; }
-    MultiByteToWideChar(CP_UTF8, 0, text, -1, dst + breaks, wlen);
+    if (!dst) { GlobalFree(h); return NULL; }
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, dst + breaks, wlen);
     WCHAR* at = dst;
     for (WCHAR* from = dst + breaks; ; from++) {
         if (*from == L'\n' && (at == dst || at[-1] != L'\r')) *at++ = L'\r';
@@ -263,6 +291,13 @@ int ng_windows_set_clipboard_text(const char* text) {
         if (!*from) break;
     }
     GlobalUnlock(h);
+    return h;
+}
+
+int ng_windows_set_clipboard_text(const char* text) {
+    if (!text) return NG_ERROR_INVALID_PARAMETER;
+    HGLOBAL h = text_handle(text);
+    if (!h) return NG_ERROR_PLATFORM_SPECIFIC;
     HWND owner = (HWND)ng_windows_clipboard_owner();
     if (!owner) { GlobalFree(h); return NG_ERROR_PLATFORM_SPECIFIC; }
     if (!open_clipboard(owner)) {

@@ -517,6 +517,7 @@ fn link_macos_frameworks() {
         "QuartzCore",
         "UserNotifications",
         "ImageIO",
+        "CoreServices",
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
@@ -530,6 +531,7 @@ fn link_macos_frameworks() {
 fn link_ios(simulator: bool) {
     println!("cargo:rustc-link-lib=framework=UIKit");
     println!("cargo:rustc-link-lib=framework=Foundation");
+    println!("cargo:rustc-link-lib=framework=MobileCoreServices");
     link_clang_runtime(if simulator {
         "clang_rt.iossim"
     } else {
