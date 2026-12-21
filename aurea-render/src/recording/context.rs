@@ -1623,41 +1623,93 @@ mod tests {
         assert!(spaced[2] - spaced[0] > near_box[2] - near_box[0] + 15.0);
     }
 
+    /// The unnamed font and every installed one of the usual Latin faces.
+    fn latin_fonts(size: f32) -> Vec<Font> {
+        let installed = fonts::system_families();
+        let mut out = vec![Font::new("", size)];
+        for name in [
+            "Segoe UI",
+            "Arial",
+            "Helvetica",
+            "DejaVu Sans",
+            "Liberation Sans",
+        ] {
+            if installed.iter().any(|family| family == name) {
+                out.push(Font::new(name, size));
+            }
+        }
+        out
+    }
+
     #[test]
     fn plain_text_falls_back_like_a_layout() {
         let _still = fonts::TEST_GUARD.read();
-        let font = Font::new("", 16.0);
-        let text = "A한글";
-        let shaped = shape_text(text, &font).expect("shape");
-        if shaped.glyphs.iter().any(|g| g.id == 0) {
-            eprintln!("no font with hangul here; skipped");
-            return;
+        for font in latin_fonts(16.0) {
+            let text = "A한글";
+            let shaped = shape_text(text, &font).expect("shape");
+            if shaped.glyphs.iter().any(|g| g.id == 0) {
+                eprintln!("no font with hangul behind {:?}; skipped", font.family);
+                continue;
+            }
+            let ink = |draw: &dyn Fn(&mut RecordingContext)| {
+                let mut list = DisplayList::new();
+                draw(&mut ctx_with(&mut list, 1.0));
+                let DrawCommand::DrawGlyphMask(mask, ..) = &list.items()[0].command else {
+                    panic!("glyph mask")
+                };
+                (mask.width, mask.coverage.iter().filter(|&&c| c > 0).count())
+            };
+            let layout = layout_text(text, &font, LayoutOptions::default()).expect("layout");
+            let paint = Paint::default();
+            let plain = ink(&|ctx| {
+                ctx.draw_text_with_font(text, Point::new(0.0, 20.0), &font, &paint)
+                    .expect("text");
+            });
+            let laid = ink(&|ctx| {
+                ctx.draw_text_layout(&layout, Point::new(0.0, 0.0), &font, &paint)
+                    .expect("text");
+            });
+            assert_eq!(plain, laid, "{:?}", font.family);
+            let width = measure_text(text, &font).expect("measure").width;
+            assert!(
+                (width - layout.width).abs() < 0.5,
+                "{:?}: {width} vs {}",
+                font.family,
+                layout.width
+            );
         }
-        let ink = |draw: &dyn Fn(&mut RecordingContext)| {
+    }
+
+    #[test]
+    fn a_fallback_face_draws_at_its_own_weight_and_the_scaled_size() {
+        let _still = fonts::TEST_GUARD.read();
+        let text = "붙여넣기";
+        let mask = |font: &Font, scale: f32| {
             let mut list = DisplayList::new();
-            draw(&mut ctx_with(&mut list, 1.0));
+            ctx_with(&mut list, scale)
+                .draw_text_with_font(text, Point::new(0.0, 20.0), font, &Paint::default())
+                .expect("text");
             let DrawCommand::DrawGlyphMask(mask, ..) = &list.items()[0].command else {
                 panic!("glyph mask")
             };
-            (mask.width, mask.coverage.iter().filter(|&&c| c > 0).count())
+            mask.height
         };
-        let layout = layout_text(text, &font, LayoutOptions::default()).expect("layout");
-        let paint = Paint::default();
-        let plain = ink(&|ctx| {
-            ctx.draw_text_with_font(text, Point::new(0.0, 20.0), &font, &paint)
-                .expect("text");
-        });
-        let laid = ink(&|ctx| {
-            ctx.draw_text_layout(&layout, Point::new(0.0, 0.0), &font, &paint)
-                .expect("text");
-        });
-        assert_eq!(plain, laid);
-        let width = measure_text(text, &font).expect("measure").width;
-        assert!(
-            (width - layout.width).abs() < 0.5,
-            "{width} vs {}",
-            layout.width
-        );
+        for font in latin_fonts(13.0) {
+            let shaped = shape_text(text, &font).expect("shape");
+            if shaped.glyphs.iter().any(|g| g.id == 0) {
+                eprintln!("no font with hangul behind {:?}; skipped", font.family);
+                continue;
+            }
+            for glyph in &shaped.glyphs {
+                let made = face_synthetic(glyph.face).expect("face");
+                assert!(
+                    made.is_none(),
+                    "{:?} at regular weight: {made:?}",
+                    font.family
+                );
+            }
+            assert!(mask(&font, 1.5) > mask(&font, 1.0), "{:?}", font.family);
+        }
     }
 
     #[test]
