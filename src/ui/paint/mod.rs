@@ -696,6 +696,22 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_label_with_letter_spacing_breaks_when_the_run_is_too_wide() {
+        let c = Color::rgb(200, 200, 200);
+        let mut rig = Rig::<u8>::new(200, 100).still();
+        rig.frame(|ui| {
+            for spacing in [0.0, 2.0, 6.0] {
+                let label = Label::new("aa bb cc dd ee ff", c)
+                    .letter_spacing(spacing)
+                    .overflow(Overflow::Wrap(20.0));
+                let width = label.width(ui);
+                assert_eq!(label.lines(ui, width + 0.5), 1, "{spacing}");
+                assert!(label.lines(ui, width - 1.0) > 1, "{spacing}");
+            }
+        });
+    }
+
+    #[test]
     fn a_line_break_is_a_line_and_measures_as_one() {
         let c = Color::rgb(200, 200, 200);
         let mut rig = Rig::<u8>::new(200, 100).still();

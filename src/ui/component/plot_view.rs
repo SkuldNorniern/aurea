@@ -2,7 +2,7 @@
 
 use crate::render::Point;
 use crate::ui::frame::Ui;
-use crate::ui::graph::{Mapping, Range};
+use crate::ui::graph::{Mapping, Range, Scale};
 use crate::ui::state::{Interaction, WidgetId};
 use crate::ui::widget::scroll::wheel_steps;
 use crate::window::KeyCode;
@@ -75,6 +75,9 @@ impl PlotView {
 
     /// Zooming in stops when x shows `span` data units, keeping the value under the pointer. A
     /// range given to [`Self::set_x`] is widened to it, too. Zero or less lifts the limit.
+    ///
+    /// On a logarithmic axis the span counts in decades when zooming, so the range stays above
+    /// zero. `set_x` knows no axis and widens linearly: leave the limit off for log axes there.
     pub fn min_span_x(mut self, span: f64) -> Self {
         self.min_x = Some(span).filter(|span| *span > 0.0);
         self
@@ -264,16 +267,36 @@ fn zoomed(map: Mapping, at: f32, factor: f32, least: Option<f64>) -> Option<Rang
     };
     let (old, value) = (span(map, lo, hi)?, map.value_at(at)?);
     let held = f64::from((at - lo) / (hi - lo));
+    // A logarithmic axis counts the limit in decades and widens in them, so the ends stay above zero.
+    let log = map.scale() == Scale::Log10;
+    let (old, value, narrow) = if log {
+        let narrow = range.map(|r| (r.min, r.max));
+        let decades =
+            |a: f64, b: f64| (a > 0.0 && b > 0.0).then(|| Range::new(a.log10(), b.log10()));
+        let narrow = narrow.and_then(|(a, b)| decades(a, b));
+        (
+            decades(old.min, old.max)?,
+            (value > 0.0).then(|| value.log10())?,
+            narrow,
+        )
+    } else {
+        (old, value, range)
+    };
     if old.span().abs() <= least {
         return None;
     }
-    let narrow = range.unwrap_or(Range::new(value, value));
+    let narrow = narrow.unwrap_or(Range::new(value, value));
     if narrow.span().abs() >= least {
         return range;
     }
     let by = old.span().signum() * least;
     let wide = Range::new(value - by * held, value + by * (1.0 - held));
-    (wide.min.is_finite() && wide.max.is_finite()).then_some(wide)
+    let wide = if log {
+        Range::new(10f64.powf(wide.min), 10f64.powf(wide.max))
+    } else {
+        wide
+    };
+    (wide.min.is_finite() && wide.max.is_finite() && (!log || wide.min > 0.0)).then_some(wide)
 }
 
 /// `range` widened about its middle to `least` data units, if it is narrower.
@@ -344,6 +367,29 @@ mod tests {
         assert!(
             close(reversed, Range::new(76.25, 71.25)),
             "got {reversed:?}"
+        );
+    }
+
+    #[test]
+    fn a_log_axis_zooms_in_decades_and_stays_above_zero() {
+        let map = Mapping::new(Range::new(1.0, 1000.0), Scale::Log10, 0.0, 300.0);
+        for least in [0.5, 500.0] {
+            if let Some(range) = zoomed(map, 90.0, 0.01, Some(least)) {
+                assert!(
+                    range.min > 0.0 && range.max > range.min,
+                    "{least}: {range:?}"
+                );
+            }
+        }
+        let range = zoomed(map, 90.0, 0.01, Some(0.5)).expect("zoomed");
+        assert!(
+            (range.max.log10() - range.min.log10() - 0.5).abs() < 1e-9,
+            "{range:?}"
+        );
+        let value = map.value_at(90.0).expect("value");
+        assert!(
+            range.min < value && value < range.max,
+            "the pointer's value stays"
         );
     }
 

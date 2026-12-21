@@ -90,6 +90,8 @@ pub struct Response {
     pub row_clicked: Option<usize>,
     /// A text field's suggestion was picked, by Enter or a click: its index.
     pub suggestion_picked: Option<usize>,
+    /// Characters a text field's `max_chars` turned away this frame.
+    pub refused: usize,
 }
 
 impl Response {
@@ -112,6 +114,7 @@ impl Response {
             committed: false,
             row_clicked: None,
             suggestion_picked: None,
+            refused: 0,
         }
     }
 }
@@ -1193,16 +1196,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
                     let piece_w = self.text_width(piece, font);
                     // a piece after a space gets one; one after a hyphen or slash joins it
                     let spaced = i == 0 && !empty;
-                    let gap = if spaced { space } else { 0.0 };
-                    if !empty && line_w + gap + piece_w <= width {
-                        if spaced {
-                            out.push(' ');
-                        }
-                        out.push_str(piece);
-                        line_w += gap + piece_w;
-                        continue;
-                    }
                     if !empty {
+                        let at = (line_w, piece_w, space);
+                        let joined = self.joined_width(out, (piece, spaced), at, font);
+                        if joined <= width {
+                            if spaced {
+                                out.push(' ');
+                            }
+                            out.push_str(piece);
+                            line_w = joined;
+                            continue;
+                        }
                         out.push('\n');
                     }
                     let mut rest = piece;
@@ -1219,6 +1223,29 @@ impl<Id: WidgetId> Ui<'_, Id> {
                 }
             }
         }
+    }
+
+    /// The width of the line `out` ends with once `piece` joins it, after a space if `spaced`.
+    /// `(line, piece, space)` are the widths measured alone. With letter spacing each join adds
+    /// some, so the whole line is measured, as it is drawn.
+    fn joined_width(
+        &mut self,
+        out: &str,
+        (piece, spaced): (&str, bool),
+        (line_w, piece_w, space): (f32, f32, f32),
+        font: &Font,
+    ) -> f32 {
+        let gap = if spaced { space } else { 0.0 };
+        if self.state.tracking == 0.0 {
+            return line_w + gap + piece_w;
+        }
+        let start = out.rfind('\n').map_or(0, |n| n + 1);
+        let mut line = String::from(&out[start..]);
+        if spaced {
+            line.push(' ');
+        }
+        line.push_str(piece);
+        self.text_width(&line, font)
     }
 
     /// The longest prefix of `word` ending at a cluster boundary that is no wider than `width`,
