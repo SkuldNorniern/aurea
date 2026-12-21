@@ -20,9 +20,13 @@ mod folder;
 #[cfg(feature = "system-fonts")]
 mod locale;
 #[cfg(feature = "std")]
+mod source;
+#[cfg(feature = "std")]
 pub use files::register_file;
 #[cfg(feature = "std")]
 pub use folder::add_folder;
+#[cfg(feature = "std")]
+pub use source::{fallback_file, file_of};
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::string::{String, ToString};
@@ -45,7 +49,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use crate::text::color::colored;
 use crate::text::glyph::{FaceData, FontBytes};
 use crate::text::platform::{FontRef, get_platform_rasterizer};
-use crate::text::system::Installed;
+use crate::text::system::{Installed, PathBuf};
 use crate::types::{FontStyle, FontVariation};
 
 const WGHT: [u8; 4] = *b"wght";
@@ -317,6 +321,9 @@ pub(crate) struct Face {
     pub(crate) bytes: FontBytes,
     pub(crate) index: u32,
     pub(crate) info: FaceInfo,
+    /// The file it was read from, when it came from one.
+    #[cfg_attr(not(feature = "std"), allow(dead_code))]
+    pub(crate) path: Option<PathBuf>,
     data: FaceData,
     /// Whether it keeps color pictures.
     color: bool,
@@ -331,6 +338,7 @@ impl Face {
             bytes: bytes.clone(),
             index,
             info: FaceInfo::read(contents, index)?,
+            path: None,
             color: colored(&data),
             data,
         })
@@ -344,7 +352,7 @@ struct Registry {
 }
 
 impl Registry {
-    fn add(&mut self, bytes: &FontBytes) -> AureaResult<Vec<String>> {
+    fn add(&mut self, bytes: &FontBytes, path: Option<&PathBuf>) -> AureaResult<Vec<String>> {
         let contents: &[u8] = (**bytes).as_ref();
         let unpacked: FontBytes;
         let bytes = if woff::is_woff(contents) {
@@ -358,9 +366,10 @@ impl Registry {
         for index in 0.. {
             let id = u32::try_from(self.faces.len() + added.len())
                 .map_err(|_| AureaError::InvalidFont)?;
-            let Some(face) = Face::read(id, bytes, index) else {
+            let Some(mut face) = Face::read(id, bytes, index) else {
                 break;
             };
+            face.path = path.cloned();
             for name in [Some(&face.info.family), face.info.legacy.as_ref()]
                 .into_iter()
                 .flatten()
@@ -466,14 +475,14 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 ///
 /// [`AureaError::InvalidFont`] when the bytes hold no font.
 pub fn register(data: impl Into<Cow<'static, [u8]>>) -> AureaResult<Vec<String>> {
-    add(&(Arc::new(data.into()) as FontBytes))
+    add(&(Arc::new(data.into()) as FontBytes), None)
 }
 
-fn add(bytes: &FontBytes) -> AureaResult<Vec<String>> {
+fn add(bytes: &FontBytes, path: Option<&PathBuf>) -> AureaResult<Vec<String>> {
     let families = REGISTRY
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .add(bytes)?;
+        .add(bytes, path)?;
     GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(families)
 }
@@ -693,8 +702,8 @@ pub(crate) mod tests {
     #[test]
     fn a_font_registered_later_stands_in_for_one_named_the_same() {
         let mut registry = Registry::default();
-        registry.add(&tuffy()).expect("first");
-        registry.add(&tuffy()).expect("second");
+        registry.add(&tuffy(), None).expect("first");
+        registry.add(&tuffy(), None).expect("second");
         let found = registry
             .find((&Font::new("Tuffy", 14.0)).into())
             .expect("Tuffy");
@@ -705,7 +714,10 @@ pub(crate) mod tests {
     fn a_woff_font_registers_like_its_truetype() {
         let mut registry = Registry::default();
         let woff: FontBytes = Arc::new(include_bytes!("../../fonts/Tuffy.woff").as_slice());
-        assert_eq!(registry.add(&woff).expect("WOFF registers"), ["Tuffy"]);
+        assert_eq!(
+            registry.add(&woff, None).expect("WOFF registers"),
+            ["Tuffy"]
+        );
         let face = registry
             .find((&Font::new("Tuffy", 14.0)).into())
             .expect("Tuffy");
@@ -716,7 +728,7 @@ pub(crate) mod tests {
     fn rejects_what_is_not_a_font() {
         let mut registry = Registry::default();
         assert!(matches!(
-            registry.add(&(Arc::new(b"nope".as_slice()) as FontBytes)),
+            registry.add(&(Arc::new(b"nope".as_slice()) as FontBytes), None),
             Err(AureaError::InvalidFont)
         ));
         assert!(registry.faces.is_empty());
@@ -725,7 +737,7 @@ pub(crate) mod tests {
     #[test]
     fn finds_by_family_ignoring_case_and_spaces() {
         let mut registry = Registry::default();
-        let families = registry.add(&tuffy()).expect("a font");
+        let families = registry.add(&tuffy(), None).expect("a font");
         assert_eq!(families, ["Tuffy"]);
         let find = |name: &str| registry.find((&Font::new(name, 14.0)).into()).is_some();
         assert!(find("tuffy") && find(" T U F F Y "));
@@ -736,7 +748,7 @@ pub(crate) mod tests {
     #[test]
     fn the_default_family_takes_generic_names_only() {
         let mut registry = Registry::default();
-        registry.add(&tuffy()).expect("a font");
+        registry.add(&tuffy(), None).expect("a font");
         registry.default = Some("Tuffy".to_owned());
         let find = |name: &str| registry.find((&Font::new(name, 14.0)).into()).is_some();
         assert!(find("") && find("Sans") && find("system-ui"));
@@ -746,7 +758,7 @@ pub(crate) mod tests {
     #[test]
     fn covering_finds_only_a_face_with_the_glyph() {
         let mut registry = Registry::default();
-        registry.add(&tuffy()).expect("a font");
+        registry.add(&tuffy(), None).expect("a font");
         let font = Font::new("", 14.0);
         assert!(registry.covering((&font).into(), 'A').is_some());
         assert!(registry.covering((&font).into(), '가').is_none());
@@ -844,7 +856,7 @@ pub(crate) mod tests {
     #[test]
     fn closest_face_wins_on_style_then_width_then_weight() {
         let mut registry = Registry::default();
-        registry.add(&tuffy()).expect("a font");
+        registry.add(&tuffy(), None).expect("a font");
         let mut bold = Face::read(1, &registry.faces[0].bytes, 0).expect("face");
         bold.info.weight = 700.0;
         let mut italic = Face::read(2, &registry.faces[0].bytes, 0).expect("face");
@@ -866,7 +878,7 @@ pub(crate) mod tests {
     fn a_weight_axis_takes_the_weight_unless_one_was_picked() {
         let registry = {
             let mut r = Registry::default();
-            r.add(&tuffy()).expect("a font");
+            r.add(&tuffy(), None).expect("a font");
             r
         };
         let mut face = Face::read(0, &registry.faces[0].bytes, 0).expect("face");

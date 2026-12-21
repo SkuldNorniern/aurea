@@ -20,7 +20,11 @@ use std::path::Path;
 ///
 /// [`AureaError::InvalidFont`] when the file cannot be read or holds no font.
 pub fn register_file(path: impl AsRef<Path>) -> AureaResult<Vec<String>> {
-    add(&file_bytes(path.as_ref()).ok_or(AureaError::InvalidFont)?)
+    let path = path.as_ref();
+    add(
+        &file_bytes(path).ok_or(AureaError::InvalidFont)?,
+        Some(&path.to_path_buf()),
+    )
 }
 
 #[cfg(test)]

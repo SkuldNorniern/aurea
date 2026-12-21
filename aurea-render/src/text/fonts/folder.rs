@@ -61,7 +61,7 @@ pub(super) fn load(want: &str) -> bool {
     let mut folders = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut any = false;
     for path in folders.iter_mut().flat_map(|folder| folder.claim(want)) {
-        any |= file_bytes(&path).is_some_and(|bytes| add(&bytes).is_ok());
+        any |= file_bytes(&path).is_some_and(|bytes| add(&bytes, Some(&path)).is_ok());
     }
     any
 }

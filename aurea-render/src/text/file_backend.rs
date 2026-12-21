@@ -374,6 +374,18 @@ impl PlatformTextRasterizer for FontFileRasterizer {
         Ok(id)
     }
 
+    #[cfg(feature = "std")]
+    fn face_file(&self, face: FaceId) -> Option<(PathBuf, u32)> {
+        match self.recipe(face).ok()?.0 {
+            FaceSource::File(path, index) => Some((path, index)),
+            FaceSource::Registered(id) => {
+                let face = fonts::get(id)?;
+                Some((face.path.clone()?, face.index))
+            }
+            FaceSource::Embedded => None,
+        }
+    }
+
     fn face_for_char(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
         if ch.is_whitespace() || ch.is_control() {
             return primary;

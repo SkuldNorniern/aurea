@@ -51,6 +51,8 @@ struct FaceEntry {
     registered: Option<FontBytes>,
     /// What the request asked of the face, to find what it lacks.
     want: Want,
+    /// The file a registered font was read from, when it was read from one.
+    registered_file: Option<(PathBuf, u32)>,
 }
 
 const FALLBACK_FAMILIES: &[&str] = &[
@@ -158,12 +160,14 @@ impl DirectWriteRasterizer {
 
     fn registered(face: &fonts::Face, font: FontRef) -> Option<FaceEntry> {
         let native = FontFace::from_bytes(face.bytes.clone(), face.index)?;
-        Some(entry(
+        let mut entry = entry(
             native,
             face.info.variations(font),
             Some(face.bytes.clone()),
             Want::of(font),
-        ))
+        );
+        entry.registered_file = face.path.clone().map(|path| (path, face.index));
+        Some(entry)
     }
 
     fn has_glyph(&self, face: FaceId, ch: char) -> bool {
@@ -193,6 +197,7 @@ fn entry(
         data: OnceLock::new(),
         registered,
         want,
+        registered_file: None,
     }
 }
 
@@ -301,6 +306,14 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
             return self.face_for_emoji(font, primary, ch);
         }
         self.face_with_glyph(font, primary, ch)
+    }
+
+    fn face_file(&self, face: FaceId) -> Option<(PathBuf, u32)> {
+        let entry = self.get(face).ok()?;
+        if entry.registered.is_some() {
+            return entry.registered_file.clone();
+        }
+        Some((entry.face.file()?.path()?, entry.face.index()))
     }
 
     fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {

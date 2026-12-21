@@ -32,6 +32,8 @@ use cache::{Ident, Memo, Mode};
 use core::hash::{Hash, Hasher};
 use core::mem::size_of;
 use core::ops::Range;
+#[cfg(feature = "std")]
+use std::path::PathBuf;
 
 /// A [`Font`] borrowed for one text call, so the call copies nothing. Make one with
 /// `(&font).into()`, or [`FontRef::with_size`] for another size.
@@ -148,6 +150,14 @@ pub trait PlatformTextRasterizer: Send + Sync {
     /// when there is one. By default [`Self::face_for_char`].
     fn face_for_text(&self, font: FontRef, primary: FaceId, ch: char) -> FaceId {
         self.face_for_char(font, primary, ch)
+    }
+
+    /// The font file `face` is read from and which of its faces it is, or `None` for a font
+    /// registered from bytes or the built-in one. By default `None`.
+    #[cfg(feature = "std")]
+    fn face_file(&self, face: FaceId) -> Option<(PathBuf, u32)> {
+        let _ = face;
+        None
     }
 
     /// The face's font file, for shaping and outlines.
