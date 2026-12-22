@@ -99,6 +99,7 @@ fn main() {
         "native/platform/windows/clipboard.c",
         "native/platform/windows/menu.c",
         "native/platform/windows/dialog.c",
+        "native/platform/windows/print.c",
         "native/platform/windows/drop.c",
         "native/platform/windows/tray.c",
         "native/platform/windows/ime.c",
@@ -211,6 +212,8 @@ fn main() {
         "native/platform/macos/menu_off.m",
         "native/platform/macos/tray.m",
         "native/platform/macos/dialog.m",
+        "native/platform/macos/print.m",
+        "native/common/print_cups.c",
         "native/platform/macos/utils.m",
         "native/platform/macos/elements/button.m",
         "native/platform/macos/elements/label.m",
@@ -247,6 +250,8 @@ fn main() {
         "native/platform/linux/ime.c",
         "native/platform/linux/menu.c",
         "native/platform/linux/dialog.c",
+        "native/platform/linux/print.c",
+        "native/common/print_cups.c",
         "native/platform/linux/control.c",
         "native/platform/linux/pen.c",
         "native/platform/linux/pen_off.c",
@@ -481,8 +486,11 @@ fn link_windows_libs() {
     if feature_on("CARGO_FEATURE_IME") {
         println!("cargo:rustc-link-lib=imm32");
     }
-    if feature_on("CARGO_FEATURE_DIALOG") {
+    if feature_on("CARGO_FEATURE_DIALOG") || feature_on("CARGO_FEATURE_PRINT") {
         println!("cargo:rustc-link-lib=comdlg32");
+    }
+    if feature_on("CARGO_FEATURE_PRINT") {
+        println!("cargo:rustc-link-lib=winspool");
     }
 }
 
@@ -627,6 +635,10 @@ fn source_enabled(source: &str) -> bool {
         "native/platform/windows/dialog.c"
         | "native/platform/linux/dialog.c"
         | "native/platform/macos/dialog.m" => "CARGO_FEATURE_DIALOG",
+        "native/platform/windows/print.c"
+        | "native/platform/linux/print.c"
+        | "native/platform/macos/print.m"
+        | "native/common/print_cups.c" => "CARGO_FEATURE_PRINT",
         "native/platform/macos/swiftui_host.m" | "native/platform/ios/embed.m" => {
             "CARGO_FEATURE_EMBED"
         }
@@ -728,6 +740,22 @@ fn configure_linux_build(build: &mut Build) {
             println!("cargo:warning=On Arch Linux:");
             println!("cargo:warning=    sudo pacman -S gtk3");
             process::exit(1);
+        }
+    }
+
+    // GtkPrintUnixDialog's header lives in its own pkg-config package.
+    if feature_on("CARGO_FEATURE_PRINT") {
+        match PkgConfig::new().probe("gtk+-unix-print-3.0") {
+            Ok(print) => {
+                for include in print.include_paths {
+                    build.include(include);
+                }
+            }
+            Err(error) => {
+                println!("cargo:warning=GTK unix print development files not found: {error}");
+                println!("cargo:warning=They come with libgtk-3-dev (apt) and gtk3-devel (dnf).");
+                process::exit(1);
+            }
         }
     }
 

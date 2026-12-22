@@ -138,6 +138,83 @@ unsafe extern "C" {
     pub fn ng_ios_ax_update(elements: *const NGAxElement, count: usize, focus: u64);
 }
 
+/// What the print dialog reads out; see `native/common/print.h`.
+#[cfg(all(feature = "print", not(any(target_os = "ios", target_os = "android"))))]
+#[repr(C)]
+#[derive(Clone)]
+#[allow(missing_docs)]
+pub struct NGPrintInfo {
+    pub printer: [u8; 256],
+    pub copies: c_int,
+    pub from_page: c_int,
+    pub to_page: c_int,
+    pub landscape: c_int,
+    pub dpi: c_int,
+    pub width_mm: f64,
+    pub height_mm: f64,
+}
+
+/// Where a page can be drawn, in the job's device units.
+#[cfg(all(feature = "print", not(any(target_os = "ios", target_os = "android"))))]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+#[allow(missing_docs)]
+pub struct NGPrintArea {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[cfg(all(feature = "print", not(any(target_os = "ios", target_os = "android"))))]
+#[allow(missing_docs, clippy::missing_safety_doc)]
+unsafe extern "C" {
+    /// The system print dialog; 1 printed, 0 cancelled, negative an error. Free `blob` with
+    /// `ng_print_free`.
+    pub fn ng_print_dialog(
+        window: *mut c_void,
+        pages: c_int,
+        info: *mut NGPrintInfo,
+        blob: *mut *mut u8,
+        len: *mut usize,
+        os_error: *mut c_int,
+    ) -> c_int;
+    /// The named printer's defaults.
+    pub fn ng_print_printer(
+        info: *mut NGPrintInfo,
+        blob: *mut *mut u8,
+        len: *mut usize,
+        os_error: *mut c_int,
+    ) -> c_int;
+    pub fn ng_print_free(blob: *mut u8);
+    /// Starts a document; call every job function from the same thread.
+    pub fn ng_print_job_start(
+        info: *const NGPrintInfo,
+        blob: *const u8,
+        len: usize,
+        title: *const c_char,
+        output: *const c_char,
+        status: *mut c_int,
+        os_error: *mut c_int,
+    ) -> *mut c_void;
+    pub fn ng_print_job_area(job: *mut c_void, area: *mut NGPrintArea) -> c_int;
+    /// Draws one straight-alpha RGBA page into the rectangle.
+    pub fn ng_print_job_page(
+        job: *mut c_void,
+        rgba: *const u8,
+        width: c_int,
+        height: c_int,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        os_error: *mut c_int,
+    ) -> c_int;
+    /// Ends and frees the job; `cancel` throws it away.
+    pub fn ng_print_job_end(job: *mut c_void, cancel: c_int, os_error: *mut c_int) -> c_int;
+    pub fn ng_print_pdf(path: *const c_char, os_error: *mut c_int) -> c_int;
+}
+
 #[cfg(target_os = "android")]
 #[allow(missing_docs, clippy::missing_safety_doc, dead_code)]
 unsafe extern "C" {

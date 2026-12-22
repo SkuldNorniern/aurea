@@ -36,6 +36,7 @@ files = []
 menu = []
 tray = []
 dialog = []
+print = []
 embed = []
 widgets = []
 # VoiceOver elements for the drawn UI on iOS.
