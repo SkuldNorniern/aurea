@@ -1,12 +1,12 @@
 //! [`ask`]: a message box that does not hold the caller. The answer comes to a callback on the UI
 //! thread, and the loop wakes itself for it.
 
-use super::{MessageButtons, MessageChoice};
+use super::{MessageButtons, MessageChoice, MessageDialog};
 use crate::{AureaError, AureaResult};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-type Answered = Box<dyn FnOnce(Option<MessageChoice>)>;
+type Answered = Box<dyn FnOnce(AureaResult<MessageChoice>)>;
 
 thread_local! {
     static WAITING: RefCell<(u64, HashMap<u64, Answered>)> = RefCell::new((0, HashMap::new()));
@@ -22,7 +22,7 @@ fn stash(answered: Answered) -> u64 {
 }
 
 /// Hands `answer` to the callback kept as `id`, once. Call on the thread that stashed it.
-fn deliver(id: u64, answer: Option<MessageChoice>) {
+fn deliver(id: u64, answer: AureaResult<MessageChoice>) {
     let answered = WAITING.with_borrow_mut(|(_, waiting)| waiting.remove(&id));
     if let Some(answered) = answered {
         answered(answer);
@@ -35,27 +35,15 @@ fn forget(id: u64) {
     WAITING.with_borrow_mut(|(_, waiting)| waiting.remove(&id));
 }
 
-/// Asks `title` and `message` with `buttons` and returns at once. `answered` runs later on the UI
-/// thread with the button picked, or `None` when the box could not show or ended without one.
-/// Needs the `dialog` feature on a desktop; on iOS and Android it is the system alert. Call on the
-/// UI thread.
-///
-/// Where the platform allows, the box runs beside the loop, which keeps drawing. On macOS and
-/// Linux it runs on the loop's next turn and holds the loop while it is up, as the blocking
-/// [`MessageDialog`](super::MessageDialog) does.
-///
-/// # Errors
-///
-/// [`AureaError::InvalidTitle`](AureaError::InvalidTitle) or
-/// [`AureaError::InvalidText`](AureaError::InvalidText) for a NUL in the text, and an
-/// unsupported or platform error when it cannot show; `answered` is then not called.
+/// Asks `title` and `message` with `buttons` and returns at once: the short form of
+/// [`MessageDialog::ask`], for a box with no other setting.
 ///
 /// ```rust,no_run
 /// use aurea::dialog::{MessageButtons, MessageChoice, ask};
 ///
 /// # fn main() -> aurea::AureaResult<()> {
 /// ask("Quit", "Save changes first?", MessageButtons::SaveDiscardCancel, |answer| {
-///     if answer == Some(MessageChoice::Save) {
+///     if let Ok(MessageChoice::Save) = answer {
 ///         println!("saving");
 ///     }
 /// })
@@ -65,39 +53,69 @@ pub fn ask(
     title: &str,
     message: &str,
     buttons: MessageButtons,
-    answered: impl FnOnce(Option<MessageChoice>) + 'static,
+    answered: impl FnOnce(AureaResult<MessageChoice>) + 'static,
 ) -> AureaResult<()> {
-    show(title, message, buttons, Box::new(answered))
+    MessageDialog::new(title)
+        .message(message)
+        .buttons(buttons)
+        .ask(answered)
+}
+
+impl MessageDialog {
+    /// Shows the box and returns at once. `answered` runs later on the UI thread with the button
+    /// picked, or the error when the box could not show or ended without an answer. Needs the
+    /// `dialog` feature on a desktop; on iOS and Android it is the system alert, which takes the
+    /// buttons but not the icon. Call on the UI thread.
+    ///
+    /// Where the platform allows, the box runs beside the loop, which keeps drawing. On macOS and
+    /// Linux it runs on the loop's next turn and holds the loop while it is up, as
+    /// [`show`](Self::show) does.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::InvalidTitle`] or [`AureaError::InvalidText`] for a NUL in the text, and an
+    /// unsupported or platform error when it cannot start; `answered` is then not called.
+    ///
+    /// ```rust,no_run
+    /// use aurea::dialog::{MessageButtons, MessageChoice, MessageDialog, MessageKind};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// MessageDialog::new("Quit")
+    ///     .message("Save changes first?")
+    ///     .kind(MessageKind::Warning)
+    ///     .buttons(MessageButtons::SaveDiscardCancel)
+    ///     .ask(|answer| {
+    ///         if let Ok(MessageChoice::Save) = answer {
+    ///             println!("saving");
+    ///         }
+    ///     })
+    /// # }
+    /// ```
+    pub fn ask(
+        self,
+        answered: impl FnOnce(AureaResult<MessageChoice>) + 'static,
+    ) -> AureaResult<()> {
+        show(self, Box::new(answered))
+    }
 }
 
 #[cfg(target_os = "ios")]
-fn show(
-    title: &str,
-    message: &str,
-    buttons: MessageButtons,
-    answered: Answered,
-) -> AureaResult<()> {
-    crate::ios::alert(title, message, buttons, move |c| answered(Some(c)))
+fn show(dialog: MessageDialog, answered: Answered) -> AureaResult<()> {
+    crate::ios::alert(&dialog.title, &dialog.message, dialog.buttons, move |c| {
+        answered(Ok(c))
+    })
 }
 
 #[cfg(target_os = "android")]
-fn show(
-    title: &str,
-    message: &str,
-    buttons: MessageButtons,
-    answered: Answered,
-) -> AureaResult<()> {
-    crate::android::alert(title, message, buttons, move |c| answered(Some(c)))
+fn show(dialog: MessageDialog, answered: Answered) -> AureaResult<()> {
+    crate::android::alert(&dialog.title, &dialog.message, dialog.buttons, move |c| {
+        answered(Ok(c))
+    })
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn show(
-    title: &str,
-    message: &str,
-    buttons: MessageButtons,
-    answered: Answered,
-) -> AureaResult<()> {
-    use super::{MessageDialog, built};
+fn show(dialog: MessageDialog, answered: Answered) -> AureaResult<()> {
+    use super::built;
     #[cfg(not(windows))]
     use crate::after_frame;
     use crate::ffi::{c_text, c_title};
@@ -111,9 +129,8 @@ fn show(
     if !built() {
         return Err(AureaError::unsupported("ask"));
     }
-    c_title(title)?;
-    c_text(message)?;
-    let dialog = MessageDialog::new(title).message(message).buttons(buttons);
+    c_title(dialog.title.as_str())?;
+    c_text(dialog.message.as_str())?;
     // also checks that this is the UI thread
     acquire_platform()?;
     let id = stash(answered);
@@ -123,7 +140,7 @@ fn show(
         let shown = thread::Builder::new()
             .name("aurea-ask".into())
             .spawn(move || {
-                let answer = dialog.ask(null_mut()).ok();
+                let answer = dialog.run(null_mut());
                 on_ui_thread(move || {
                     release_platform();
                     deliver(id, answer);
@@ -137,7 +154,7 @@ fn show(
     }
     #[cfg(not(windows))]
     after_frame(move || {
-        let answer = dialog.ask(null_mut()).ok();
+        let answer = dialog.run(null_mut());
         release_platform();
         deliver(id, answer);
     });
@@ -155,11 +172,11 @@ mod tests {
         let heard = Rc::new(Cell::new(0));
         let seen = Rc::clone(&heard);
         let id = stash(Box::new(move |answer| {
-            assert_eq!(answer, Some(MessageChoice::Yes));
+            assert_eq!(answer.ok(), Some(MessageChoice::Yes));
             seen.set(seen.get() + 1);
         }));
-        deliver(id, Some(MessageChoice::Yes));
-        deliver(id, Some(MessageChoice::No));
+        deliver(id, Ok(MessageChoice::Yes));
+        deliver(id, Ok(MessageChoice::No));
         assert_eq!(heard.get(), 1);
     }
 
@@ -169,14 +186,16 @@ mod tests {
         let ids: Vec<u64> = (0..3)
             .map(|n| {
                 let heard = Rc::clone(&heard);
-                stash(Box::new(move |answer| heard.borrow_mut().push((n, answer))))
+                stash(Box::new(move |answer| {
+                    heard.borrow_mut().push((n, answer.ok()));
+                }))
             })
             .collect();
-        deliver(ids[2], None);
-        deliver(ids[0], Some(MessageChoice::Ok));
+        deliver(ids[2], Err(AureaError::ElementOperationFailed));
+        deliver(ids[0], Ok(MessageChoice::Ok));
         assert_eq!(*heard.borrow(), [(2, None), (0, Some(MessageChoice::Ok))]);
         forget(ids[1]);
-        deliver(ids[1], None);
+        deliver(ids[1], Err(AureaError::ElementOperationFailed));
         assert_eq!(heard.borrow().len(), 2);
     }
 
@@ -200,7 +219,7 @@ mod tests {
         let heard = Rc::new(Cell::new(None));
         let seen = Rc::clone(&heard);
         ask(title, "closing", MessageButtons::OkCancel, move |answer| {
-            seen.set(Some(answer));
+            seen.set(Some(answer.ok()));
         })
         .expect("ask");
         let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
