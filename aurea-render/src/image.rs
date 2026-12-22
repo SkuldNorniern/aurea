@@ -38,12 +38,10 @@ impl ImageSet {
     /// [`AureaError::ElementOperationFailed`] when a file is not a PNG, is damaged or is over the
     /// limit.
     pub fn from_pngs(pngs: &[&[u8]], max_bytes: usize) -> AureaResult<Self> {
-        let limits = Limits {
-            max_bytes,
-            max_side: u32::MAX,
-            max_pixels: u64::try_from(max_bytes / 4).unwrap_or(u64::MAX),
-            ..Limits::default()
-        };
+        let limits = Limits::default()
+            .max_bytes(max_bytes)
+            .max_side(u32::MAX)
+            .max_pixels(u64::try_from(max_bytes / 4).unwrap_or(u64::MAX));
         let mut images = Vec::with_capacity(pngs.len());
         for bytes in pngs {
             if sniff(bytes) != Some(Format::Png) {

@@ -41,10 +41,7 @@ pub(crate) fn draw_alpha(
             PathCommand::Close => PathCommand::Close,
         });
     }
-    let white = Paint {
-        color: Color::rgb(255, 255, 255),
-        ..paint.clone()
-    };
+    let white = paint.clone().color(Color::rgb(255, 255, 255));
     let drawn = item::draw_path(
         &moved,
         &white,

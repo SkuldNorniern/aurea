@@ -348,10 +348,10 @@ impl MetaTarget for Canvas<'_> {
 
     fn draw_text(&mut self, run: &TextRun<'_>) {
         let spec = run.font;
-        let mut font = Font::new(&spec.face, spec.size.max(1.0))
-            .with_weight(FontWeight::from_number(spec.weight));
+        let mut font =
+            Font::new(&spec.face, spec.size.max(1.0)).weight(FontWeight::from_number(spec.weight));
         if spec.italic {
-            font = font.with_style(FontStyle::Italic);
+            font = font.style(FontStyle::Italic);
         }
         let text = run.text.to_string();
         let (origin, angle) = (run.origin, spec.angle.to_radians());

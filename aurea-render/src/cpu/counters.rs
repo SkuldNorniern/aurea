@@ -7,6 +7,7 @@ use crate::scene::command::DrawCommand;
 
 /// Command kinds that [`FrameCounters::kinds`] times apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CommandKind {
     /// Clears.
     Clear,
@@ -56,6 +57,7 @@ impl CommandKind {
 }
 
 /// Runs and time of one [`CommandKind`] in a frame.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KindTiming {
     /// Commands of this kind run.
@@ -90,6 +92,7 @@ pub struct KindTiming {
 /// assert_eq!(counters.drawn + counters.hidden + counters.skipped_clean, counters.items);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameCounters {
     /// Items in the display list.

@@ -18,6 +18,7 @@ const MAX_PIXELS: u64 = 1 << 22;
 
 /// A glyph's picture at the size asked for.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ColorGlyph {
     /// The picture, as near the size it is drawn at as the font allows.
     pub image: Image,
@@ -38,10 +39,7 @@ pub(crate) fn color_glyph(face: &FaceData, glyph: u16, size: f32) -> Option<Colo
     let Some(bitmap) = font.color_bitmap(glyph, ppem) else {
         return layered(face, &font, glyph, size);
     };
-    let limits = Limits {
-        max_pixels: MAX_PIXELS,
-        ..Limits::default()
-    };
+    let limits = Limits::default().max_pixels(MAX_PIXELS);
     let decoded = decode(bitmap.png, &limits).ok()?;
     let scale = size / f32::from(bitmap.ppem);
     let width = decoded.width as f32 * scale;

@@ -371,6 +371,7 @@ fn mode_index(mode: BlendMode) -> u32 {
         BlendMode::SoftLight => 9,
         BlendMode::Difference => 10,
         BlendMode::Exclusion => 11,
+        _ => 1,
     }
 }
 

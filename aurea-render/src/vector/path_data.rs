@@ -19,6 +19,7 @@ use aurea_raster::geometry::point::Point;
 /// assert_eq!(error.to_string(), "svg: expected a number at byte 8");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SvgError {
     /// Byte offset where parsing stopped.
     pub at: usize,

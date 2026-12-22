@@ -67,10 +67,7 @@ pub struct GpuFrameTimings {
 /// // fewer textures cached.
 /// fn tune<B: Gpu2dBackend>(renderer: &mut Gpu2dRenderer<B>) {
 ///     renderer.set_fallback(Fallback::Partial);
-///     renderer.set_gpu_cache_limits(GpuCacheLimits {
-///         max_textures: 32,
-///         max_bytes: 64 << 20,
-///     });
+///     renderer.set_gpu_cache_limits(GpuCacheLimits::new(32, 64 << 20));
 /// }
 /// ```
 pub struct Gpu2dRenderer<B: Gpu2dBackend> {
@@ -645,10 +642,10 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
 
     /// Frees what memory pressure can take back, between frames: the textures the last presented
     /// frame did not draw, the batch caches, and the CPU fallback's scratch. The next frame
-        release_baked();
     /// uploads and rebuilds what it draws.
     pub fn trim_memory(&mut self) {
         self.display_list.trim_memory();
+        release_baked();
         self.layers.release();
         self.cpu_rgba = Vec::new();
         self.frame_plan = FramePlan::new();

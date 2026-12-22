@@ -29,7 +29,7 @@ mod tests {
                 Color::rgba(255, 255, 255, 128),
             ),
         )
-        .with_opacity(0.5);
+        .opacity(0.5);
         let mut pixels = [0];
         item::render(
             &item,

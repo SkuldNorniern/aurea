@@ -315,7 +315,7 @@ fn shape_stroke(paint: &Paint) -> Option<f32> {
     match paint.style {
         PaintStyle::Fill => Some(0.0),
         PaintStyle::Stroke if paint.stroke_width > 0.0 => Some(paint.stroke_width),
-        PaintStyle::Stroke => None,
+        _ => None,
     }
 }
 
@@ -679,6 +679,7 @@ impl RenderBatches {
                     self.push_shape(stroke);
                 }
             }
+            _ => {}
         }
     }
 
@@ -1365,7 +1366,7 @@ mod tests {
 
         let mut list = DisplayList::new();
         list.push(placed(red_rect(bounds), bounds));
-        list.push(placed(red_rect(bounds), bounds).with_clip(Some(clip)));
+        list.push(placed(red_rect(bounds), bounds).clip(Some(clip)));
         list.push(placed(red_rect(bounds), bounds));
 
         let b = RenderBatches::lower(&list);

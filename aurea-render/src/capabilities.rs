@@ -7,10 +7,11 @@
 /// ```
 /// use aurea_render::GpuFeatures;
 ///
-/// let mine = GpuFeatures { images: true, clips: true, ..GpuFeatures::NONE };
+/// let mine = GpuFeatures::NONE.images(true).clips(true);
 /// assert!(mine.images && !mine.textures);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuFeatures {
     /// Gradient fills.
     pub gradients: bool,
@@ -38,6 +39,37 @@ pub struct GpuFeatures {
     /// Backdrops with an app's own filter, which runs over CPU pixels.
     pub custom_backdrops: bool,
 }
+
+/// Adds a setter named after each listed field.
+macro_rules! setters {
+    ($($field:ident),+) => {
+        impl GpuFeatures {
+            $(
+                #[doc = concat!("Sets `", stringify!($field), "`.")]
+                #[must_use]
+                pub const fn $field(mut self, on: bool) -> Self {
+                    self.$field = on;
+                    self
+                }
+            )+
+        }
+    };
+}
+
+setters!(
+    gradients,
+    images,
+    text,
+    clips,
+    path_clips,
+    rounded_rects,
+    paths,
+    blend_modes,
+    stroked_circles,
+    textures,
+    backdrops,
+    custom_backdrops
+);
 
 impl GpuFeatures {
     /// Nothing at all.
@@ -127,6 +159,7 @@ impl GpuFeatures {
 
 /// What a GPU renderer does with a frame its backend cannot draw all of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Fallback {
     /// Rasterize the whole frame on the CPU and present the pixels through the GPU surface.
     #[default]

@@ -24,6 +24,7 @@ use aurea_raster::paint::color::Color;
 /// assert_eq!((pixels.width, pixels.height), (24, 24));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Icon {
     /// The selection pointer.
     Arrow,

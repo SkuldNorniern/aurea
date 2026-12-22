@@ -529,7 +529,7 @@ pub fn set_default_family(family: &str) {
 /// Sets whether bold text in `family` may be made by widening its outlines, as it is by default
 /// where the family has no bold face. Off, the regular face draws at bold weight, as a pixel font
 /// wants. It holds for every [`Font`](crate::types::Font) of the family, widgets' and the theme's
-/// included; [`Font::without_synthetic_bold`](crate::types::Font::without_synthetic_bold) does it
+/// included; [`Font::synthetic_bold`](crate::types::Font::synthetic_bold) does it
 /// for one font. The name is matched as [`Font::new`](crate::types::Font::new) matches it. Changes
 /// [`generation`].
 ///
@@ -989,8 +989,8 @@ pub(crate) mod tests {
         let pick = |font: Font| registry.find((&font).into()).expect("a face").id;
         let tuffy = Font::new("Tuffy", 14.0);
         assert_eq!(pick(tuffy.clone()), 0);
-        assert_eq!(pick(tuffy.clone().with_weight(FontWeight::Bold)), 1);
-        assert_eq!(pick(tuffy.with_style(FontStyle::Italic)), 2);
+        assert_eq!(pick(tuffy.clone().weight(FontWeight::Bold)), 1);
+        assert_eq!(pick(tuffy.style(FontStyle::Italic)), 2);
     }
 
     #[test]
@@ -1002,10 +1002,10 @@ pub(crate) mod tests {
         };
         let mut face = Face::read(0, &registry.faces[0].bytes, 0).expect("face");
         face.info.weights = Some((100.0, 800.0));
-        let bold = Font::new("Tuffy", 14.0).with_weight(FontWeight::Number(900));
+        let bold = Font::new("Tuffy", 14.0).weight(FontWeight::Number(900));
         assert_eq!(face.info.variations((&bold).into())[0].value, 800.0);
         assert_eq!(face.info.distance((&bold).into()), 100.0);
-        let picked = bold.with_variation("wght", 300.0);
+        let picked = bold.variation("wght", 300.0);
         let variations = face.info.variations((&picked).into());
         assert_eq!(variations.len(), 1);
         assert_eq!(variations[0].value, 300.0);
@@ -1121,7 +1121,7 @@ pub(crate) mod tests {
             ..Registry::default()
         };
         let pick = |name: &str, weight: u16| {
-            let font = Font::new(name, 14.0).with_weight(FontWeight::Number(weight));
+            let font = Font::new(name, 14.0).weight(FontWeight::Number(weight));
             registry.find((&font).into()).map(|face| face.id)
         };
         assert_eq!(pick("Aptos Display", 400), Some(2));
@@ -1152,7 +1152,7 @@ pub(crate) mod tests {
             ],
             ..Registry::default()
         };
-        let bold = Font::new("X Display", 14.0).with_weight(FontWeight::Bold);
+        let bold = Font::new("X Display", 14.0).weight(FontWeight::Bold);
         assert_eq!(registry.find((&bold).into()).map(|f| f.id), Some(1));
         let regular = Font::new("X", 14.0);
         assert_eq!(registry.find((&regular).into()).map(|f| f.id), Some(0));
@@ -1198,7 +1198,7 @@ pub(crate) mod tests {
         assert!(drawn.coverage.iter().any(|&c| c > 200));
         let (ascent, descent) = raster.face_metrics(face, 24.0);
         assert!(ascent > 0.0 && descent > 0.0);
-        let bold = font.clone().with_weight(FontWeight::Bold);
+        let bold = font.clone().weight(FontWeight::Bold);
         assert_eq!(
             raster.face_for_char((&bold).into(), face, 'H'),
             face,

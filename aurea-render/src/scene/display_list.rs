@@ -81,10 +81,11 @@ impl CacheKey {
 /// let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
 /// let index = DisplayIndex(1);
 /// let item = DisplayItem::new(index, CacheKey(2), bounds, true, BlendMode::Normal, command)
-///     .with_opacity(1.5);
+///     .opacity(1.5);
 /// assert_eq!(item.opacity, 1.0, "opacity stays within 0 to 1");
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DisplayItem {
     /// Stable identity for this item.
     pub index: DisplayIndex,
@@ -111,7 +112,7 @@ pub struct DisplayItem {
 
 impl DisplayItem {
     /// An item with full opacity, no clip and no interactive ID. Set the clip and opacity with
-    /// [`with_clip`](Self::with_clip) and [`with_opacity`](Self::with_opacity).
+    /// [`clip`](Self::clip) and [`opacity`](Self::opacity).
     pub fn new(
         index: DisplayIndex,
         cache_key: CacheKey,
@@ -136,23 +137,44 @@ impl DisplayItem {
 
     /// Sets the clip this item was recorded under.
     #[must_use]
-    pub fn with_clip(mut self, clip: Option<Rect>) -> Self {
+    pub fn clip(mut self, clip: Option<Rect>) -> Self {
         self.clip = clip;
         self
     }
 
+    /// Old name of [`clip`](Self::clip).
+    #[deprecated(note = "use `clip`")]
+    #[must_use]
+    pub fn with_clip(self, clip: Option<Rect>) -> Self {
+        self.clip(clip)
+    }
+
     /// Sets the non-rectangular clips this item was recorded under.
     #[must_use]
-    pub fn with_clip_paths(mut self, paths: Option<Arc<[Path]>>) -> Self {
+    pub fn clip_paths(mut self, paths: Option<Arc<[Path]>>) -> Self {
         self.clip_paths = paths;
         self
     }
 
+    /// Old name of [`clip_paths`](Self::clip_paths).
+    #[deprecated(note = "use `clip_paths`")]
+    #[must_use]
+    pub fn with_clip_paths(self, paths: Option<Arc<[Path]>>) -> Self {
+        self.clip_paths(paths)
+    }
+
     /// Sets the opacity this item was recorded under.
     #[must_use]
-    pub fn with_opacity(mut self, opacity: f32) -> Self {
+    pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity.clamp(0.0, 1.0);
         self
+    }
+
+    /// Old name of [`opacity`](Self::opacity).
+    #[deprecated(note = "use `opacity`")]
+    #[must_use]
+    pub fn with_opacity(self, opacity: f32) -> Self {
+        self.opacity(opacity)
     }
 
     /// Create a new interactive display item.

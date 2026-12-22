@@ -426,8 +426,8 @@ mod tests {
     fn numeric_face_selection_distinguishes_light_regular_and_semibold() {
         let raster = DirectWriteRasterizer::new().expect("directwrite");
         let font = Font::new("Segoe UI", 18.0);
-        let light = font.clone().with_weight(FontWeight::from_number(300));
-        let semibold = font.clone().with_weight(FontWeight::from_number(600));
+        let light = font.clone().weight(FontWeight::from_number(300));
+        let semibold = font.clone().weight(FontWeight::from_number(600));
         let regular_face = raster.face((&font).into()).expect("regular");
         let light_face = raster.face((&light).into()).expect("light");
         let semibold_face = raster.face((&semibold).into()).expect("semibold");

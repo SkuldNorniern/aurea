@@ -19,6 +19,7 @@ use aurea_raster::paint::color::Color;
 /// # }
 /// ```
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Effect {
     /// A blur reaching about this many pixels.
     Blur(f32),

@@ -297,6 +297,7 @@ impl FaceData {
 /// [`TextRenderer::glyph_coverage`](crate::text::TextRenderer::glyph_coverage).
 /// No subpixel colour fringes, so it suits any background, scale or rotation.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct GlyphCoverage {
     /// Width in device pixels.
     pub width: u32,
@@ -327,10 +328,10 @@ mod tests {
     fn a_want_knows_the_fonts_flag_and_the_familys_setting() {
         use crate::types::{Font, FontWeight};
         let _alone = fonts::TEST_GUARD.write();
-        let font = Font::new("Zz Plain Family", 16.0).with_weight(FontWeight::Bold);
+        let font = Font::new("Zz Plain Family", 16.0).weight(FontWeight::Bold);
         let no_bold = |font: &Font| Want::of(font.into()).no_bold;
         assert!(!no_bold(&font));
-        assert!(no_bold(&font.clone().without_synthetic_bold()));
+        assert!(no_bold(&font.clone().synthetic_bold(false)));
         fonts::set_synthetic_bold("zz plain family", false);
         assert!(no_bold(&font));
         fonts::set_synthetic_bold("Zz Plain Family", true);

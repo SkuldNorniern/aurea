@@ -4,6 +4,7 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 
 use aurea_math::round;
+use aurea_raster::geometry::size::Size;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// Platform-specific surface types.
@@ -15,6 +16,7 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 /// assert!(matches!(target, Surface::Cpu));
 /// ```
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Surface {
     /// CPU rasterizer target, with no native surface object.
     Cpu,
@@ -52,9 +54,10 @@ impl Surface {
 /// ```
 /// use aurea_render::SurfaceInfo;
 ///
-/// let info = SurfaceInfo::new(800, 600, 2.0).with_pixels(1600, 1200);
+/// let info = SurfaceInfo::new(800, 600, 2.0).pixels((1600, 1200));
 /// assert_eq!(info.pixel_size(), (1600, 1200));
 /// ```
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct SurfaceInfo {
     /// Logical size.
@@ -80,9 +83,17 @@ impl SurfaceInfo {
 
     /// The same surface, known to be `width` by `height` device pixels.
     #[must_use]
-    pub fn with_pixels(mut self, width: u32, height: u32) -> Self {
+    pub fn pixels(mut self, size: impl Into<Size<u32>>) -> Self {
+        let Size { width, height } = size.into();
         self.pixels = Some((width, height));
         self
+    }
+
+    /// Old name of [`pixels`](Self::pixels).
+    #[deprecated(note = "use `pixels`")]
+    #[must_use]
+    pub fn with_pixels(self, width: u32, height: u32) -> Self {
+        self.pixels((width, height))
     }
 
     /// The size in device pixels: [`Self::pixels`] when it fits the logical size (within a logical
@@ -120,10 +131,10 @@ mod tests {
 
     #[test]
     fn device_pixels_win_when_they_fit() {
-        let info = SurfaceInfo::new(668, 400, 1.5).with_pixels(1001, 600);
+        let info = SurfaceInfo::new(668, 400, 1.5).pixels((1001, 600));
         assert_eq!(info.pixel_size(), (1001, 600));
         assert_eq!(SurfaceInfo::new(668, 400, 1.5).pixel_size(), (1002, 600));
-        let stale = SurfaceInfo::new(668, 400, 1.5).with_pixels(500, 600);
+        let stale = SurfaceInfo::new(668, 400, 1.5).pixels((500, 600));
         assert_eq!(stale.pixel_size(), (1002, 600));
         assert_eq!(SurfaceInfo::new(0, 0, 2.0).pixel_size(), (1, 1));
     }

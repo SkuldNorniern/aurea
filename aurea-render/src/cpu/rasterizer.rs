@@ -53,6 +53,7 @@ fn item_hash(item: &DisplayItem) -> u64 {
 /// An offscreen frame from [`CpuRasterizer::draw_offscreen`]: RGBA8 bytes, rows top to bottom,
 /// in physical pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RgbaPixels {
     /// Width in physical pixels.
     pub width: u32,
@@ -168,8 +169,8 @@ impl CpuRasterizer {
     /// the next frame that wants them starts them again.
     pub fn trim_memory(&mut self) {
         self.display_list.trim_memory();
-        self.scratch = Scratch::default();
         release_baked();
+        self.scratch = Scratch::default();
         pool::release();
     }
 

@@ -18,6 +18,7 @@ use aurea_raster::geometry::rect::Rect;
 
 /// Where lines may break inside a run of letters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum WordBreak {
     /// Wherever Unicode allows: between words, and between CJK characters and Hangul syllables.
     #[default]
@@ -30,6 +31,7 @@ pub enum WordBreak {
 /// Where lines sit across the layout's width (down a column, for vertical text, where `Left` is the
 /// top and `Right` the bottom).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum TextAlign {
     /// Where the paragraph starts reading: left, or right for right-to-left text.
     #[default]
@@ -937,7 +939,7 @@ mod tests {
     #[test]
     fn vertical_text_lays_out_in_columns_from_the_right() {
         let r = TextRenderer::new();
-        let font = Font::new("", 16.0).with_vertical(true);
+        let font = Font::new("", 16.0).vertical(true);
         let l = layout_text(
             "縦書き\n二行目",
             (&font).into(),
@@ -964,7 +966,7 @@ mod tests {
     #[test]
     fn vertical_columns_wrap() {
         let r = TextRenderer::new();
-        let font = Font::new("", 16.0).with_vertical(true);
+        let font = Font::new("", 16.0).vertical(true);
         let options = LayoutOptions {
             max_width: Some(40.0),
             ..LayoutOptions::default()
@@ -1053,7 +1055,7 @@ mod tests {
             ("\u{05D0}\u{05D1}\u{05D2}", false),
             ("縦書き", true),
         ] {
-            let font = Font::new("", 16.0).with_vertical(vertical);
+            let font = Font::new("", 16.0).vertical(vertical);
             let layout = layout_text(text, (&font).into(), options, &r).expect("layout");
             assert_eq!(layout.letter_spacing, spacing);
             for line in &layout.lines {

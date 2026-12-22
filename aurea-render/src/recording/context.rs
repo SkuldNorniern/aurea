@@ -881,9 +881,9 @@ impl<'list> RecordingContext<'list> {
             }
             None => DisplayItem::new(index, cache_key, bounds, opaque, blend, command),
         }
-        .with_clip(self.state.clip_rect)
-        .with_opacity(self.state.opacity)
-        .with_clip_paths(self.clips.shared.clone());
+        .clip(self.state.clip_rect)
+        .opacity(self.state.opacity)
+        .clip_paths(self.clips.shared.clone());
 
         self.display_list.push(item);
     }

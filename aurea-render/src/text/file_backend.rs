@@ -802,7 +802,7 @@ mod tests {
     fn a_varied_face_is_drawn_from_its_outlines() {
         let r = FontFileRasterizer::new();
         let at = |weight: f32| {
-            let font = Font::new("Bahnschrift", 24.0).with_variation("wght", weight);
+            let font = Font::new("Bahnschrift", 24.0).variation("wght", weight);
             let face = r.face((&font).into()).expect("some face");
             let f = r.get(face).expect("loaded");
             (face, !f.coords().is_empty(), f.glyph_index('H'))
@@ -857,7 +857,7 @@ mod tests {
 
         let r = FontFileRasterizer::new();
         let weight_of = |weight| {
-            let font = Font::new("Segoe UI", 14.0).with_weight(weight);
+            let font = Font::new("Segoe UI", 14.0).weight(weight);
             let face = r.load_installed((&font).into()).expect("segoe ui");
             let data = r.get(face).expect("data");
             let parsed = skrifa::FontRef::from_index(data.bytes(), data.index()).expect("font");

@@ -13,6 +13,7 @@ use aurea_foundation::{AureaError, AureaResult};
 
 /// One positioned glyph of [`ShapedText`], in pixels at the text's size.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ShapedGlyph {
     /// The face that draws it.
     pub face: FaceId,
@@ -46,6 +47,7 @@ pub struct ShapedGlyph {
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct ShapedText {
     /// Glyphs in visual order.
     pub glyphs: Vec<ShapedGlyph>,

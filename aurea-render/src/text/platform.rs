@@ -40,6 +40,7 @@ use std::path::PathBuf;
 /// A [`Font`] borrowed for one text call, so the call copies nothing. Make one with
 /// `(&font).into()`, or [`FontRef::with_size`] for another size.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct FontRef<'a> {
     /// Font family name.
     pub family: &'a str,
@@ -104,6 +105,7 @@ pub(crate) fn variation_hash(variations: &[FontVariation]) -> u64 {
 
 /// A single glyph rasterized to device-resolution RGB subpixel coverage.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct SubpixelGlyph {
     /// Bitmap width in device pixels.
     pub width: u32,
@@ -119,6 +121,7 @@ pub struct SubpixelGlyph {
 
 /// A glyph of a run drawn from a picture, such as an emoji.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PlacedColorGlyph {
     /// The picture.
     pub image: Image,
@@ -1010,7 +1013,7 @@ mod tests {
     fn features_switch_ligatures() {
         let r = TextRenderer::new();
         let on = Font::new("Calibri", 24.0);
-        let off = on.clone().with_feature("liga", 0);
+        let off = on.clone().feature("liga", 0);
         let ligated = r.shape("fi", (&on).into()).expect("shape").glyphs.len();
         let apart = r.shape("fi", (&off).into()).expect("shape").glyphs.len();
         assert_eq!((ligated, apart), (1, 2));
@@ -1020,8 +1023,8 @@ mod tests {
     #[test]
     fn variations_move_a_variable_font() {
         let r = TextRenderer::new();
-        let light = Font::new("Bahnschrift", 24.0).with_variation("wght", 300.0);
-        let heavy = light.clone().with_variation("wght", 700.0);
+        let light = Font::new("Bahnschrift", 24.0).variation("wght", 300.0);
+        let heavy = light.clone().variation("wght", 700.0);
         let ink = |font: &Font| {
             let shaped = r.shape("H", font.into()).expect("shape");
             let g = shaped.glyphs[0];
@@ -1035,7 +1038,7 @@ mod tests {
     #[test]
     fn vertical_text_runs_down_a_column() {
         let r = TextRenderer::new();
-        let f = Font::new("", 24.0).with_vertical(true);
+        let f = Font::new("", 24.0).vertical(true);
         let shaped = r.shape("日本", (&f).into()).expect("shape");
         assert!(shaped.vertical);
         assert!(shaped.glyphs.iter().all(|g| g.advance > 0.0));

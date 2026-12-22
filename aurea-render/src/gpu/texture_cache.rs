@@ -29,13 +29,11 @@ const BOUND_CAP: usize = 1024;
 /// ```
 /// use aurea_render::GpuCacheLimits;
 ///
-/// let small = GpuCacheLimits {
-///     max_textures: 16,
-///     max_bytes: 32 << 20,
-/// };
+/// let small = GpuCacheLimits::new(16, 32 << 20);
 /// assert!(small.max_textures < GpuCacheLimits::default().max_textures);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuCacheLimits {
     /// Most cached textures.
     pub max_textures: usize,
@@ -53,9 +51,20 @@ impl Default for GpuCacheLimits {
     }
 }
 
+impl GpuCacheLimits {
+    /// Limits of `max_textures` cached textures and `max_bytes` of them.
+    pub const fn new(max_textures: usize, max_bytes: usize) -> Self {
+        Self {
+            max_textures,
+            max_bytes,
+        }
+    }
+}
+
 /// The image textures a renderer holds, as estimated bytes. Driver allocation sizes and resources
 /// already handed back to the backend are not counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuCacheStats {
     /// Cached textures.
     pub textures: usize,

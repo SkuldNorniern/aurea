@@ -31,6 +31,7 @@ pub(crate) const LAYOUT_BYTES: usize = 8 << 20;
 /// [`set_text_cache_limits`]. The defaults are 8 MiB for shaped runs, 8 MiB for masks, 4 MiB for
 /// glyph bitmaps and 8 MiB for layouts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextCacheLimits {
     /// Bytes of shaped runs.
     pub shape: usize,
@@ -54,6 +55,34 @@ impl Default for TextCacheLimits {
 }
 
 impl TextCacheLimits {
+    /// Sets the bytes of shaped runs.
+    #[must_use]
+    pub const fn shape(mut self, bytes: usize) -> Self {
+        self.shape = bytes;
+        self
+    }
+
+    /// Sets the bytes of coverage masks.
+    #[must_use]
+    pub const fn mask(mut self, bytes: usize) -> Self {
+        self.mask = bytes;
+        self
+    }
+
+    /// Sets the bytes of glyph bitmaps.
+    #[must_use]
+    pub const fn glyph(mut self, bytes: usize) -> Self {
+        self.glyph = bytes;
+        self
+    }
+
+    /// Sets the bytes of laid-out paragraphs.
+    #[must_use]
+    pub const fn layout(mut self, bytes: usize) -> Self {
+        self.layout = bytes;
+        self
+    }
+
     fn of(&self, kind: CacheKind) -> Option<usize> {
         match kind {
             CacheKind::Shape => Some(self.shape),
@@ -87,12 +116,13 @@ pub fn text_cache_limits() -> TextCacheLimits {
 /// ```
 /// use aurea_render::text::{TextCacheLimits, set_text_cache_limits};
 ///
-/// set_text_cache_limits(TextCacheLimits {
-///     shape: 1 << 20,
-///     mask: 2 << 20,
-///     glyph: 1 << 20,
-///     layout: 1 << 20,
-/// });
+/// set_text_cache_limits(
+///     TextCacheLimits::default()
+///         .shape(1 << 20)
+///         .mask(2 << 20)
+///         .glyph(1 << 20)
+///         .layout(1 << 20),
+/// );
 /// ```
 pub fn set_text_cache_limits(limits: TextCacheLimits) {
     *LIMITS.lock().unwrap_or_else(PoisonError::into_inner) = Some(limits);
@@ -127,6 +157,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// Hits, misses and what a text cache holds now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextCacheStats {
     /// Lookups answered from the cache.
     pub hits: u64,
@@ -141,6 +172,7 @@ pub struct TextCacheStats {
 /// The stats of each text cache, from [`cache_stats`]. Counts cover every text renderer alive or
 /// dropped in this process, so the hit and miss counts only grow.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextCacheStatsSet {
     /// Shaped runs, keyed by text, font and direction.
     pub shape: TextCacheStats,

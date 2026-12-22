@@ -168,6 +168,7 @@ impl GpuSubmission for SharedWork {
 
 /// A GPU a context can open, for a GPU setting. See [`ZenGpuContext::adapters`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GpuChoice {
     /// Display name.
     pub name: String,

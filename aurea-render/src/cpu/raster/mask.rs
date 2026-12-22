@@ -419,8 +419,8 @@ mod tests {
             mode,
             DrawCommand::DrawRect(rect, Paint::new().color(Color::rgba(80, 170, 210, 143))),
         )
-        .with_clip_paths(Some(paths.into()))
-        .with_opacity(0.7)
+        .clip_paths(Some(paths.into()))
+        .opacity(0.7)
     }
 
     fn inset(width: u32) -> ClipBox {
@@ -563,7 +563,7 @@ mod tests {
             BlendMode::Normal,
             DrawCommand::DrawRect(rect, Paint::new().color(Color::rgba(80, 170, 210, 143))),
         )
-        .with_clip_paths(item.clip_paths.clone())
+        .clip_paths(item.clip_paths.clone())
     }
 
     fn mask_of(row: Vec<u8>) -> Mask {
@@ -640,7 +640,7 @@ mod tests {
                     BlendMode::Normal,
                     DrawCommand::DrawRect(rect, Paint::new().color(Color::rgba(200, 90, 40, 90))),
                 )
-                .with_clip_paths(Some(Arc::clone(&clips[i % clips.len()])))
+                .clip_paths(Some(Arc::clone(&clips[i % clips.len()])))
             })
             .collect();
         let start: Vec<u32> = (0..SIZE * SIZE)
@@ -675,7 +675,7 @@ mod tests {
                     BlendMode::Normal,
                     DrawCommand::DrawRect(at, Paint::new().color(Color::rgba(200, 90, 40, 180))),
                 )
-                .with_clip_paths(Some(Arc::clone(&clip)))
+                .clip_paths(Some(Arc::clone(&clip)))
             })
             .collect();
         let start: Vec<u32> = (0..SIZE * SIZE)

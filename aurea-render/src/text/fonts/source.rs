@@ -25,16 +25,14 @@ pub struct FontFile {
 ///
 /// ```
 /// use aurea_render::text::fonts;
-/// use aurea_render::types::{FontStyle, FontWeight};
+/// use aurea_render::{FontStyle, FontWeight};
 ///
 /// if let Some(file) = fonts::file_of("", FontWeight::Normal, FontStyle::Normal) {
 ///     assert!(file.path.is_file());
 /// }
 /// ```
 pub fn file_of(family: &str, weight: FontWeight, style: FontStyle) -> Option<FontFile> {
-    let font = Font::new(family, 16.0)
-        .with_weight(weight)
-        .with_style(style);
+    let font = Font::new(family, 16.0).weight(weight).style(style);
     let rasterizer = RASTERIZER.as_ref();
     rasterizer
         .face_file(rasterizer.face(FontRef::from(&font)).ok()?)

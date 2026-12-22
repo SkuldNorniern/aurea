@@ -15,6 +15,7 @@ use aurea_raster::paint::gradient::RadialGradient;
 
 /// A single drawing operation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum DrawCommand {
     /// Fills the surface with a color.
     Clear(Color),
