@@ -1,6 +1,7 @@
 //! The platform's dialogs: open, save and pick a folder, message boxes, and the colour chooser.
 //! Each one blocks until the person answers. Needs the `dialog` feature. On iOS and Android they
-//! return an unsupported error; use `files` there.
+//! return an unsupported error; use `files` there. [`ask`] does not block and works on every
+//! platform, with the system alert on phones.
 //!
 //! ```rust,no_run
 //! use aurea::dialog::{FileDialog, MessageButtons, MessageDialog};
@@ -30,7 +31,9 @@ use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
 use crate::ffi::NG_ERROR_UNSUPPORTED;
+pub use ask::ask;
 
+mod ask;
 #[cfg(not(feature = "dialog"))]
 mod off;
 #[cfg(feature = "dialog")]
