@@ -210,7 +210,7 @@ impl Driver<'_> {
         unsafe {
             publish_cpu_buffer(
                 self.handle,
-                frame.pixels(),
+                frame.bytes().as_ptr(),
                 frame.size(),
                 frame.width,
                 frame.height,

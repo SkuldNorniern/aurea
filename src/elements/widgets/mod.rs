@@ -478,7 +478,6 @@ pub(in crate::elements::widgets) mod tests {
     pub(in crate::elements::widgets) mod win32 {
         use super::{TEXT, recorder};
         use crate::elements::*;
-        use crate::render::Rect as AreaRect;
         use crate::{AureaError, AureaResult, Window};
         use std::os::raw::c_void;
         use std::ptr::null_mut;
@@ -752,14 +751,12 @@ pub(in crate::elements::widgets) mod tests {
             Ok(())
         }
 
-        struct Custom(*mut c_void);
+        struct Custom(NativeElement);
 
         impl Element for Custom {
-            fn handle(&self) -> *mut c_void {
-                self.0
+            fn native(&self) -> &NativeElement {
+                &self.0
             }
-            fn released_to_parent(&self) {}
-            unsafe fn invalidate_platform(&self, _rect: Option<AreaRect>) {}
         }
 
         #[test]
@@ -785,7 +782,8 @@ pub(in crate::elements::widgets) mod tests {
             let mut root = Stack::new(Orientation::Vertical)?;
             let root_handle = root.handle();
             root.add(Label::new("title")?)?;
-            root.add_weighted(Custom(custom), 1.0)?;
+            // SAFETY: a control just made, owned by nothing else
+            root.add_weighted(Custom(unsafe { NativeElement::from_raw(custom) }), 1.0)?;
             window.set_content(root)?;
             let (outer, inner) = (rect(root_handle), rect(custom));
             assert!(inner.right - inner.left > (outer.right - outer.left) / 2);

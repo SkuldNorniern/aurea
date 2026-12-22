@@ -4,6 +4,7 @@ use super::base::TextBase;
 use super::{TextControl, TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_editor;
+use crate::window::require_ui;
 
 /// Source text: a fixed-width face, lines running on, undo.
 ///
@@ -30,6 +31,7 @@ impl TextEditor {
 
     /// Creates a text editor with the given features.
     pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_text_editor() };
         Ok(Self {
             base: TextBase::new(handle, true, features)?,

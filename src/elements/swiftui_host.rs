@@ -4,12 +4,12 @@ use super::native::NativeElement;
 use super::traits::Element;
 #[cfg(target_os = "macos")]
 use crate::ffi::*;
-use crate::render::Rect;
+#[cfg(target_os = "macos")]
+use crate::window::require_ui;
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 #[cfg(target_os = "macos")]
 use std::os::raw::c_int;
-use std::os::raw::c_void;
 
 /// Error when SwiftUI host is not available (non-macOS or Swift library not linked).
 #[derive(Debug, Clone)]
@@ -33,13 +33,13 @@ pub struct SwiftUIHost {
 
 impl SwiftUIHost {
     /// Create a SwiftUI host of the given size.
-    /// Errors on a zero size or when no host can be created.
+    /// Errors on a zero size, off the main thread, or when no host can be created.
     pub fn new(width: u32, height: u32) -> Result<Self, SwiftUIHostNotAvailable> {
         #[cfg(target_os = "macos")]
         {
             let w = width as c_int;
             let h = height as c_int;
-            if w <= 0 || h <= 0 {
+            if w <= 0 || h <= 0 || require_ui().is_err() {
                 return Err(SwiftUIHostNotAvailable);
             }
             let handle = unsafe { ng_platform_create_swiftui_host(w, h) };
@@ -60,13 +60,7 @@ impl SwiftUIHost {
 }
 
 impl Element for SwiftUIHost {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }

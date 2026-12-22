@@ -19,6 +19,7 @@ use std::ptr;
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::registry::menu::{next_menu_item_id, register_menu_callback, unregister_menu_callback};
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult};
 
 /// A notification area icon with a tooltip and a menu.
@@ -36,7 +37,7 @@ impl TrayIcon {
     /// [`AureaError::Unsupported`] where there is no tray, and on Linux when no session bus host
     /// shows icons.
     pub fn new(tooltip: &str, on_click: impl Fn() + 'static) -> AureaResult<Self> {
-        ui_thread::check("TrayIcon::new");
+        require_ui()?;
         if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
             return Err(AureaError::unsupported("tray_icon"));
         }

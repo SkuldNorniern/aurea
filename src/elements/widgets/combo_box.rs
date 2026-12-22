@@ -1,9 +1,8 @@
 use crate::elements::native::{CallbackWatch, NativeElement};
 use crate::elements::traits::Element;
 use crate::ffi::c_text;
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::os::raw::c_void;
 
 /// A drop-down list of text items with one selectable index.
 ///
@@ -25,6 +24,7 @@ pub struct ComboBox {
 impl ComboBox {
     /// Create an empty combo box.
     pub fn new() -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_combo_box() };
 
         if handle.is_null() {
@@ -32,7 +32,8 @@ impl ComboBox {
         }
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_combo_box_invalidate(h) }),
             change: None,
         })
     }
@@ -142,17 +143,7 @@ impl ComboBox {
 }
 
 impl Element for ComboBox {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_combo_box_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }

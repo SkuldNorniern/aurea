@@ -2,6 +2,7 @@
 
 use super::{built, ng_platform_file_dialog, ng_platform_free_dialog_paths};
 use crate::ffi::{c_text, c_title};
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, Window};
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::{Path, PathBuf};
@@ -143,6 +144,8 @@ impl FileDialog {
         if !built() || cfg!(any(target_os = "ios", target_os = "android")) {
             return Err(AureaError::unsupported("file_dialog"));
         }
+        // a window cannot leave the UI thread, but `files::open` may name none
+        require_ui()?;
         let text = |s: &str| c_text(s);
         let title = c_title(self.title.as_str())?;
         let filters = text(&self.filters)?;

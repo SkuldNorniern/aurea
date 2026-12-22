@@ -25,7 +25,13 @@ impl WindowManager {
         self.windows.borrow_mut().push(window);
     }
 
+    /// Removes the window with `id`.
+    pub fn remove(&self, id: WindowId) {
+        self.windows.borrow_mut().retain(|w| w.id() != id);
+    }
+
     /// Removes the window whose [`Window::handle`] is `window_handle`.
+    #[deprecated(note = "use `remove` with `Window::id`")]
     pub fn unregister(&self, window_handle: *mut c_void) {
         self.windows
             .borrow_mut()
@@ -42,7 +48,13 @@ impl WindowManager {
         self.windows.borrow().len()
     }
 
+    /// The listed window with `id`, if any.
+    pub fn get(&self, id: WindowId) -> Option<Rc<Window>> {
+        self.windows.borrow().iter().find(|w| w.id() == id).cloned()
+    }
+
     /// The listed window whose [`Window::handle`] is `handle`, if any.
+    #[deprecated(note = "use `get` with `Window::id`")]
     pub fn find(&self, handle: *mut c_void) -> Option<Rc<Window>> {
         self.windows
             .borrow()

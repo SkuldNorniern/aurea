@@ -15,9 +15,9 @@ use crate::ffi::{
 use crate::ffi::{
     ng_platform_free_clipboard_text, ng_platform_get_clipboard_text, ng_platform_set_clipboard_text,
 };
-use crate::platform::ui_thread;
 #[cfg(feature = "test-harness")]
 use crate::ui::clipboard::{held_text, set_held};
+use crate::window::require_ui_for_clipboard as require_ui;
 use crate::{AureaError, AureaResult};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
@@ -100,7 +100,7 @@ fn format_name(format: &str) -> AureaResult<CString> {
 
 /// Clears every representation on the clipboard. UI thread only.
 pub fn clear() -> AureaResult<()> {
-    ui_thread::check("clipboard::clear");
+    require_ui()?;
     #[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
     {
         status(unsafe { ng_platform_clipboard_write(ptr::null(), 0) })
@@ -114,7 +114,7 @@ pub fn clear() -> AureaResult<()> {
 /// Lists the clipboard's format names. Fails when they need more than `max_bytes`, or a name is
 /// not UTF-8.
 pub fn formats(max_bytes: usize) -> AureaResult<Vec<String>> {
-    ui_thread::check("clipboard::formats");
+    require_ui()?;
     let bytes = native_bytes(None, max_bytes)?.unwrap_or_default();
     bytes
         .split(|&b| b == 0)
@@ -142,7 +142,7 @@ pub fn formats(max_bytes: usize) -> AureaResult<Vec<String>> {
 /// - a name without `/` is an operating system name, such as `CF_DIB` or `public.png`, and goes
 ///   through as it is.
 pub fn data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
-    ui_thread::check("clipboard::data");
+    require_ui()?;
     #[cfg(target_os = "android")]
     if format == TEXT_PLAIN {
         let text = android::clipboard_text();
@@ -163,8 +163,8 @@ pub fn data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
 /// names that map to the same system format, such as `text/plain` and `CF_UNICODETEXT`, repeat.
 /// Android takes `text/plain` alone.
 pub fn set_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
-    ui_thread::check("clipboard::set_data");
     let names = validated_names(items)?;
+    require_ui()?;
     #[cfg(target_os = "android")]
     if let [item] = items
         && item.format == TEXT_PLAIN
@@ -268,7 +268,7 @@ fn decode_format(format: &str, bytes: &[u8], max_bytes: usize) -> AureaResult<Cl
 /// Publishes a PNG; Android takes no application payloads, so `extra` is dropped.
 #[cfg(target_os = "android")]
 pub fn set_image(image: &ClipboardImage, _extra: &[ClipboardData<'_>]) -> AureaResult<()> {
-    ui_thread::check("clipboard::set_image");
+    require_ui()?;
     let png = image::encode_png(image)?;
     written(android::set_clipboard_png(&png))
 }
@@ -286,7 +286,6 @@ fn written(done: bool) -> AureaResult<()> {
 /// [`set_data`] does.
 #[cfg(not(target_os = "android"))]
 pub fn set_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) -> AureaResult<()> {
-    ui_thread::check("clipboard::set_image");
     let png = image::encode_png(image)?;
     let mut items = Vec::with_capacity(extra.len().saturating_add(2));
     items.push(ClipboardData {
@@ -307,7 +306,7 @@ pub fn set_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) -> AureaRe
 /// Reads the clipboard text. `Ok(None)` when there is none or it is empty.
 #[cfg(target_os = "android")]
 pub fn text() -> AureaResult<Option<String>> {
-    ui_thread::check("clipboard::text");
+    require_ui()?;
     Ok(android::clipboard_text().filter(|text| !text.is_empty()))
 }
 
@@ -319,7 +318,7 @@ pub fn text() -> AureaResult<Option<String>> {
     if let Some(held) = held_text() {
         return Ok(held);
     }
-    ui_thread::check("clipboard::text");
+    require_ui()?;
     let mut out = ptr::null_mut();
     status(unsafe { ng_platform_get_clipboard_text(&mut out) })?;
     if out.is_null() {
@@ -336,7 +335,7 @@ pub fn text() -> AureaResult<Option<String>> {
 /// Replaces the clipboard text with `text`.
 #[cfg(target_os = "android")]
 pub fn set_text(text: &str) -> AureaResult<()> {
-    ui_thread::check("clipboard::set_text");
+    require_ui()?;
     written(android::set_clipboard_text(text))
 }
 
@@ -348,7 +347,7 @@ pub fn set_text(text: &str) -> AureaResult<()> {
     if set_held(text) {
         return Ok(());
     }
-    ui_thread::check("clipboard::set_text");
+    require_ui()?;
     let cstr = c_text(text)?;
     match unsafe { ng_platform_set_clipboard_text(cstr.as_ptr()) } {
         0 => Ok(()),

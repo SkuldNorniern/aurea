@@ -6,7 +6,6 @@ use aurea::logger;
 use aurea::{AureaResult, Window, WindowEvent, WindowManager, WindowType};
 use log::LevelFilter;
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::rc::Rc;
 use std::thread::sleep;
 use std::time::Duration;
@@ -62,11 +61,11 @@ fn main() -> AureaResult<()> {
             } else if id == popup_id {
                 println!("Popup closed");
                 popup_alive.set(false);
-                manager.unregister(popup_arc.handle());
+                manager.remove(id);
             } else if id == tool_id {
                 println!("Tool window closed");
                 tool_alive.set(false);
-                manager.unregister(tool_arc.handle());
+                manager.remove(id);
             }
         }
 
@@ -132,17 +131,12 @@ fn setup_popup(window: &mut Window) -> AureaResult<()> {
     popup_box.add(Label::new("This is a popup window.")?)?;
     popup_box.add(Label::new("It stays on top and has minimal decorations.")?)?;
 
-    let handle = window.handle() as usize;
+    let proxy = window.proxy();
 
     popup_box.add(Button::with_callback("Close", move || {
         println!("Close popup clicked");
-        unsafe extern "C" {
-            fn ng_platform_window_request_close(handle: *mut c_void);
-        }
-        unsafe {
-            let h = handle as *mut c_void;
-            ng_platform_window_request_close(h);
-        }
+        // fails only once the popup is gone
+        let _ = proxy.dispatch(Window::request_close);
     })?)?;
 
     window.set_content(popup_box)?;

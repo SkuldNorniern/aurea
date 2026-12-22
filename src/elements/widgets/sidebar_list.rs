@@ -6,9 +6,8 @@ use crate::ffi::c_title;
 use crate::registry::elements::{
     next_sidebar_id, register_sidebar_callback, unregister_sidebar_callback,
 };
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::os::raw::c_void;
 
 /// A sidebar list of sections and indented items with a selection.
 ///
@@ -39,6 +38,7 @@ impl SidebarList {
     where
         F: Fn(i32) + 'static,
     {
+        require_ui()?;
         let id = next_sidebar_id();
 
         let handle = unsafe { ng_platform_create_sidebar_list(id) };
@@ -50,7 +50,8 @@ impl SidebarList {
         register_sidebar_callback(id, on_selected);
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_sidebar_list_invalidate(h) }),
             _id: id,
         })
     }
@@ -132,18 +133,8 @@ impl SidebarList {
 }
 
 impl Element for SidebarList {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_sidebar_list_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 

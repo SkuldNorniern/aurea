@@ -2,9 +2,8 @@
 
 use super::Label;
 use crate::AureaResult;
+use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
-use crate::render::Rect;
-use std::os::raw::c_void;
 
 /// An empty label that takes the free space in a stack, by its weight.
 ///
@@ -33,18 +32,7 @@ impl Spacer {
 }
 
 impl Element for Spacer {
-    fn handle(&self) -> *mut c_void {
-        self.inner.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.inner.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        use crate::elements::traits::Element;
-        unsafe {
-            <Label as Element>::invalidate_platform(&self.inner, rect);
-        }
+    fn native(&self) -> &NativeElement {
+        self.inner.native()
     }
 }

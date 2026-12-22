@@ -1,9 +1,9 @@
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::c_text;
-use crate::render::{Rect, Size};
+use crate::render::Size;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::os::raw::c_void;
 
 /// How an image is scaled to fit its view.
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +37,7 @@ pub struct ImageView {
 impl ImageView {
     /// Create an empty image view.
     pub fn new() -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_image_view() };
 
         if handle.is_null() {
@@ -44,7 +45,8 @@ impl ImageView {
         }
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_image_view_invalidate(h) }),
         })
     }
 
@@ -118,18 +120,8 @@ impl ImageView {
 }
 
 impl Element for ImageView {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_image_view_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 

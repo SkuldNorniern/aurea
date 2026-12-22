@@ -44,20 +44,51 @@ static PLATFORM: LazyLock<Mutex<PlatformState>> = LazyLock::new(|| {
 
 pub(crate) fn acquire_platform() -> AureaResult<()> {
     let mut state = PLATFORM.lock().unwrap_or_else(PoisonError::into_inner);
-    if !state.ready {
-        // claim first, AppKit throws if init runs off the main thread
-        ui_thread::claim()?;
-        if unsafe { ng_platform_init() } != 0 {
-            ui_thread::release();
-            return Err(AureaError::PlatformError(1));
-        }
-        FrameScheduler::set_request_frame_hook(|| {
-            unsafe { ng_platform_request_frame() };
-        });
-        state.ready = true;
+    if state.ready {
+        ui_thread::require()?;
+    } else {
+        init_platform(&mut state)?;
     }
     state.windows += 1;
     Ok(())
+}
+
+fn init_platform(state: &mut PlatformState) -> AureaResult<()> {
+    // claim first, AppKit throws if init runs off the main thread
+    ui_thread::claim()?;
+    if unsafe { ng_platform_init() } != 0 {
+        ui_thread::release();
+        return Err(AureaError::PlatformError(1));
+    }
+    FrameScheduler::set_request_frame_hook(|| {
+        unsafe { ng_platform_request_frame() };
+    });
+    state.ready = true;
+    Ok(())
+}
+
+/// What every call that makes or reaches native UI needs first: the UI thread, and on Linux an
+/// initialised GTK, which must not be used before it.
+pub(crate) fn require_ui() -> AureaResult<()> {
+    if cfg!(target_os = "linux") {
+        let mut state = PLATFORM.lock().unwrap_or_else(PoisonError::into_inner);
+        if !state.ready {
+            return init_platform(&mut state);
+        }
+    }
+    ui_thread::require()
+}
+
+/// [`require_ui`] for the clipboard, which a worker reaching for it first must not take the UI
+/// with: while nothing is claimed on Linux, only the process's main thread may. Apple asks that of
+/// every claim, and elsewhere the clipboard claims nothing.
+#[cfg(feature = "clipboard")]
+pub(crate) fn require_ui_for_clipboard() -> AureaResult<()> {
+    #[cfg(target_os = "linux")]
+    if !ui_thread::is_claimed() && !ui_thread::is_linux_main_thread() {
+        return Err(AureaError::NotMainThread);
+    }
+    require_ui()
 }
 
 pub(crate) fn release_platform() {
@@ -83,6 +114,7 @@ impl Window {
     /// # Errors
     ///
     /// [`AureaError::InvalidTitle`] for a title with a NUL byte,
+    /// [`AureaError::NotMainThread`] off the UI thread,
     /// [`AureaError::WindowCreationFailed`] when the platform refuses, and
     /// [`AureaError::AbiVersionMismatch`] when the native library is not this crate's.
     pub fn new(title: &str, size: impl Into<Size<u32>>) -> AureaResult<Self> {
@@ -330,6 +362,38 @@ impl Drop for Window {
 #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn native_ui_is_refused_off_the_ui_thread() -> AureaResult<()> {
+        #[cfg(feature = "clipboard")]
+        use crate::clipboard;
+        use crate::render::{Canvas, RendererBackend};
+        use crate::set_native_font;
+        use std::thread;
+
+        fn refused<T>(made: AureaResult<T>) -> bool {
+            matches!(made, Err(AureaError::NotMainThread))
+        }
+
+        let _window = Window::new("owner", (200, 150))?;
+        thread::spawn(|| {
+            assert!(refused(Window::new("other", (200, 150))));
+            assert!(refused(Canvas::new(16, 16, RendererBackend::Cpu)));
+            #[cfg(feature = "widgets")]
+            {
+                use crate::elements::{Button, Orientation, Stack};
+                assert!(refused(Stack::new(Orientation::Vertical)));
+                assert!(refused(Button::new("no")));
+            }
+            #[cfg(feature = "clipboard")]
+            assert!(refused(clipboard::set_text("no")));
+            assert!(refused(set_native_font(None)));
+        })
+        .join()
+        .expect("every call answers with an error");
+        Ok(())
+    }
 
     #[cfg(all(test, target_os = "linux"))]
     mod gtk {

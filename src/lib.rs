@@ -30,9 +30,11 @@
 //!
 //! # Threads
 //!
-//! Windows, widgets and canvases stay on the UI thread, the one that made the first window; on
-//! macOS and iOS that has to be the main thread. From other threads, [`on_ui_thread`] queues a
-//! closure and [`Window::proxy`] gives a [`WindowProxy`].
+//! Windows, widgets and canvases stay on the UI thread, the one that made the first window (on
+//! Linux the first widget or canvas counts too); on macOS and iOS that has to be the main thread.
+//! Elsewhere, making one answers [`AureaError::NotMainThread`], and a call with no result does
+//! nothing. From other threads, [`on_ui_thread`] queues a closure and [`Window::proxy`] gives a
+//! [`WindowProxy`].
 //! In a draw callback, [`after_frame`] holds work that needs nothing borrowed, such as opening a
 //! file dialog.
 //!
@@ -121,8 +123,7 @@ mod dispatch;
 pub mod elements;
 #[cfg(feature = "embed")]
 pub mod embed;
-/// C ABI entry points for the native layers.
-pub mod ffi;
+pub(crate) mod ffi;
 #[cfg(feature = "files")]
 pub mod files;
 mod image;
@@ -141,8 +142,7 @@ mod native_font;
 pub mod platform;
 pub mod prelude;
 pub mod print;
-/// Callback registries that native code calls back into.
-pub mod registry;
+pub(crate) mod registry;
 pub mod render;
 mod screen;
 #[cfg(feature = "files")]
@@ -304,7 +304,9 @@ pub fn touch_active() -> bool {
 /// aurea::beep();
 /// ```
 pub fn beep() {
-    unsafe { ng_platform_beep() }
+    if platform::ui_thread::allowed("beep") {
+        unsafe { ng_platform_beep() }
+    }
 }
 
 /// Frees the caches that can be rebuilt, for when the system reports memory running low. Call it

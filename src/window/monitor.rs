@@ -58,8 +58,11 @@ impl Monitor {
     }
 
     /// The connected monitors, in the system's order. Empty where the platform can not list them
-    /// (mobile) or before there is a display.
+    /// (mobile), before there is a display, or off the UI thread.
     pub fn all() -> Vec<Monitor> {
+        if !ui_thread::allowed("Monitor::all") {
+            return Vec::new();
+        }
         let count = unsafe { ng_platform_monitor_count() };
         (0..count.max(0)).filter_map(Self::get).collect()
     }

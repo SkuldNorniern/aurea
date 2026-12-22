@@ -40,7 +40,8 @@ fn test_image() -> Image {
 fn main() -> Result<(), Box<dyn Error>> {
     let window = Window::new("ZenGPU: DisplayList 2D", (W, H))?;
 
-    let mut renderer = window.create_zengpu_2d()?;
+    // SAFETY: declared after `window`, so dropped before it
+    let mut renderer = unsafe { window.create_zengpu_2d()? };
     eprintln!(
         "ZenGPU 2D surface: {}×{}",
         renderer.size().0,

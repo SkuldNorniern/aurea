@@ -74,7 +74,7 @@ static LIFECYCLE_CALLBACKS: LazyLock<Mutex<HashMap<usize, WindowLifecycle>>> =
 
 /// Sets the bridge that runs first for a window, replacing the one before. Aurea uses it for its
 /// own work; apps use [`crate::Window::on_lifecycle_event`].
-pub fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
+pub(crate) fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
     // dropped after the lock: a listener's drop may reach back into lifecycle
     let replaced = LIFECYCLE_CALLBACKS
         .lock()
@@ -88,7 +88,7 @@ pub fn register_lifecycle_callback(window: *mut c_void, callback: LifecycleCallb
 
 /// Adds a listener for a window's lifecycle events. Listeners run in the order added, after the
 /// bridge.
-pub fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
+pub(crate) fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCallback) {
     let mut callbacks = LIFECYCLE_CALLBACKS
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
@@ -100,7 +100,7 @@ pub fn subscribe_lifecycle_callback(window: *mut c_void, callback: LifecycleCall
 }
 
 /// Removes a window's bridge and all its listeners.
-pub fn unregister_lifecycle_callback(window: *mut c_void) {
+pub(crate) fn unregister_lifecycle_callback(window: *mut c_void) {
     // dropped after the lock: a listener's drop may reach back into lifecycle
     let removed = LIFECYCLE_CALLBACKS
         .lock()
@@ -110,7 +110,7 @@ pub fn unregister_lifecycle_callback(window: *mut c_void) {
 }
 
 /// Runs a window's bridge and listeners for `event`.
-pub fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEvent) {
+pub(crate) fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEvent) {
     let listeners = LIFECYCLE_CALLBACKS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

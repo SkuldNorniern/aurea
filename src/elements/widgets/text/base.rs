@@ -81,7 +81,8 @@ impl TextBase {
         if handle.is_null() {
             return Err(AureaError::ElementOperationFailed);
         }
-        let native = NativeElement::new(handle);
+        let native = NativeElement::new(handle)
+            .redraws(|h, _| unsafe { ng_platform_text_view_invalidate(h) });
         let changes = Rc::new(Changes::default());
         let heard = Rc::clone(&changes);
         let watch = native.watch_change(move || heard.user_edit(handle)).ok();
@@ -105,10 +106,6 @@ impl TextBase {
 
     fn handle(&self) -> *mut c_void {
         self.native.handle()
-    }
-
-    pub(crate) fn invalidate(&self) {
-        unsafe { ng_platform_text_view_invalidate(self.handle()) };
     }
 
     pub(crate) fn text(&self) -> AureaResult<String> {

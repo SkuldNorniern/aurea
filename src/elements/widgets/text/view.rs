@@ -4,6 +4,7 @@ use super::base::TextBase;
 use super::{TextControl, TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_view;
+use crate::window::require_ui;
 use std::os::raw::c_int;
 
 /// Several lines of text, wrapped at the edge: for prose, notes and logs.
@@ -32,6 +33,7 @@ impl TextView {
 
     /// Creates a text view with the given features.
     pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_text_view(c_int::from(!features.read_only)) };
         Ok(Self {
             base: TextBase::new(handle, true, features)?,

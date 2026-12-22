@@ -4,7 +4,6 @@
 use std::os::raw::c_void;
 
 use aurea::elements::{Container, Element, Label, NativeElement, Orientation, Shared, Stack};
-use aurea::render::Rect;
 use aurea::{AureaError, AureaResult, Window};
 
 struct Calendar(NativeElement);
@@ -15,20 +14,15 @@ impl Calendar {
         if handle.is_null() {
             return Err(AureaError::ElementOperationFailed);
         }
-        Ok(Self(NativeElement::new(handle)))
+        // SAFETY: a control just made on the UI thread, owned by nothing else
+        Ok(Self(unsafe { NativeElement::from_raw(handle) }))
     }
 }
 
 impl Element for Calendar {
-    fn handle(&self) -> *mut c_void {
-        self.0.handle()
+    fn native(&self) -> &NativeElement {
+        &self.0
     }
-
-    fn released_to_parent(&self) {
-        self.0.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 #[cfg(target_os = "windows")]

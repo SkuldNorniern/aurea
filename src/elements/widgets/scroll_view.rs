@@ -1,10 +1,9 @@
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
 use std::boxed::Box as StdBox;
-use std::os::raw::c_void;
 
 /// When a [`ScrollView`] shows its scroll bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -36,6 +35,7 @@ pub struct ScrollView {
 impl ScrollView {
     /// An empty scroll view.
     pub fn new() -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_scroll_view() };
         if handle.is_null() {
             return Err(AureaError::ElementOperationFailed);
@@ -55,12 +55,13 @@ impl ScrollView {
 
     /// Replaces the content; the old content is destroyed.
     pub fn set_content<E: Element + 'static>(&mut self, content: E) -> AureaResult<()> {
-        let result =
-            unsafe { ng_platform_scroll_view_set_content(self.handle.handle(), content.handle()) };
+        let native = content.native();
+        let child = native.live()?;
+        let result = unsafe { ng_platform_scroll_view_set_content(self.handle.handle(), child) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
-        content.released_to_parent();
+        native.released_to_parent();
         self.content = Some(StdBox::new(content));
         Ok(())
     }
@@ -77,15 +78,9 @@ impl ScrollView {
 }
 
 impl Element for ScrollView {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 #[cfg(test)]

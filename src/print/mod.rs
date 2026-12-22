@@ -63,6 +63,7 @@
 )]
 
 use crate::render::{DrawingContext, Size};
+use crate::window::WindowId;
 use crate::{AureaError, AureaResult, Window};
 use std::ffi::c_void;
 use std::ops::RangeInclusive;
@@ -186,6 +187,7 @@ impl Settings {
 #[non_exhaustive]
 pub struct Dialog {
     window: *mut c_void,
+    id: WindowId,
     pages: u32,
 }
 
@@ -194,6 +196,7 @@ impl Dialog {
     pub fn new(window: &Window) -> Self {
         Self {
             window: window.handle(),
+            id: window.id(),
             pages: 0,
         }
     }
@@ -207,7 +210,15 @@ impl Dialog {
 
     /// Shows the dialog and waits. `None` when the person cancels. Call it from the thread that
     /// runs the window: macOS and Linux only allow that one.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementDestroyed`] when the window is gone.
     pub fn show(self) -> AureaResult<Option<Settings>> {
+        // the window may have been dropped since `new`
+        if WindowId::of_handle(self.window) != Some(self.id) {
+            return Err(AureaError::ElementDestroyed);
+        }
         dialog(self.window, self.pages)
     }
 

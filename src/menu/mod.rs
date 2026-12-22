@@ -371,14 +371,14 @@ impl Branch {
 /// A native menu bar attached to a window.
 pub struct MenuBar {
     /// The native menu bar handle.
-    pub handle: *mut c_void,
+    handle: *mut c_void,
     item_ids: ItemIds,
 }
 
 /// A submenu inside a menu bar.
 pub struct SubMenu {
     /// The native submenu handle.
-    pub handle: *mut c_void,
+    handle: *mut c_void,
     /// The menu this one hangs in, and whether that is the bar.
     parent: *mut c_void,
     top: bool,
@@ -415,8 +415,8 @@ impl Text {
 }
 
 impl MenuBar {
-    /// Creates a menu bar from a native handle.
-    pub fn new(handle: *mut c_void) -> Self {
+    /// Takes a native menu bar the caller made.
+    pub(crate) fn new(handle: *mut c_void) -> Self {
         Self {
             handle,
             item_ids: Rc::new(RefCell::new(Vec::new())),

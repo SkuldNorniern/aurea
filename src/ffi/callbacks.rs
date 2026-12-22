@@ -156,7 +156,6 @@ pub extern "C" fn ng_invoke_key_event(
 
 /// Queues a mouse button press or release for `window`.
 #[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn ng_invoke_mouse_button(
     window: *mut c_void,
     button: c_int,
@@ -197,7 +196,6 @@ fn push_mouse(window: *mut c_void, event: WindowEvent) {
 
 /// Queues a mouse move for `window`.
 #[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn ng_invoke_mouse_move(
     window: *mut c_void,
     x: f64,

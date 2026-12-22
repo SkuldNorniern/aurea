@@ -4,9 +4,8 @@ use crate::ffi::{
     ng_platform_create_spin_box, ng_platform_spin_box_get_value, ng_platform_spin_box_set_value,
     status,
 };
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult};
-use std::os::raw::c_void;
 
 /// A number the user types or steps with arrows. On iOS it is a stepper with no text, so show the
 /// value beside it; Android has none, and creating one is an error there.
@@ -29,6 +28,7 @@ pub struct SpinBox {
 impl SpinBox {
     /// Over `min..=max`, moved `step` at a press, starting at `min`.
     pub fn new(min: f64, max: f64, step: f64) -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_spin_box(min, max, step, min) };
         if handle.is_null() {
             return Err(AureaError::ElementOperationFailed);
@@ -63,15 +63,9 @@ impl SpinBox {
 }
 
 impl Element for SpinBox {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 #[cfg(all(test, not(target_os = "android")))]

@@ -1,9 +1,8 @@
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::c_text;
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::os::raw::c_void;
 
 /// Font style for a label. Sizes come from the platform's UI font.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +38,7 @@ pub struct Label {
 impl Label {
     /// Create a label with the given text.
     pub fn new(text: &str) -> AureaResult<Self> {
+        require_ui()?;
         let text = c_text(text)?;
         let handle = unsafe { ng_platform_create_label(text.as_ptr()) };
 
@@ -47,7 +47,8 @@ impl Label {
         }
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_label_invalidate(h) }),
         })
     }
 
@@ -85,18 +86,8 @@ impl Label {
 }
 
 impl Element for Label {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_label_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 

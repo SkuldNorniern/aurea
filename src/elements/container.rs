@@ -1,9 +1,9 @@
 use super::native::NativeElement;
 use super::traits::{Container, Element};
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
-use std::os::raw::{c_int, c_void};
+use std::os::raw::c_int;
 
 /// Layout orientation for a Stack container.
 #[derive(Debug, Clone, Copy)]
@@ -45,6 +45,7 @@ impl Stack {
             Orientation::Horizontal => 0,
         };
 
+        require_ui()?;
         let handle = unsafe { ng_platform_create_box(is_vertical) };
 
         if handle.is_null() {
@@ -52,7 +53,8 @@ impl Stack {
         }
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_box_invalidate(h) }),
             _orientation: orientation,
             _children: Vec::new(),
         })
@@ -80,18 +82,8 @@ impl Stack {
 }
 
 impl Element for Stack {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_box_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 
@@ -120,13 +112,15 @@ impl Stack {
 
 impl Container for Stack {
     fn add_weighted<E: Element + 'static>(&mut self, element: E, weight: f32) -> AureaResult<()> {
-        let result = unsafe { ng_platform_box_add(self.handle.handle(), element.handle(), weight) };
+        // one reference, so what is attached is what is released
+        let native = element.native();
+        let result = unsafe { ng_platform_box_add(self.handle.handle(), native.live()?, weight) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
 
-        element.released_to_parent();
+        native.released_to_parent();
 
         self._children.push(Box::new(element));
         Ok(())
@@ -172,6 +166,88 @@ mod tests {
             }
 
             window.set_title("done")?;
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates native widgets; run with --ignored"]
+        fn a_container_asks_for_the_control_once() -> AureaResult<()> {
+            use crate::elements::{Element, Label, NativeElement};
+            use std::cell::Cell;
+            use std::rc::Rc;
+
+            /// Answers with another control every time after the first.
+            struct Flips {
+                first: Label,
+                then: Label,
+                asked: Rc<Cell<u32>>,
+            }
+
+            impl Element for Flips {
+                fn native(&self) -> &NativeElement {
+                    let asked = self.asked.replace(self.asked.get() + 1);
+                    if asked == 0 {
+                        self.first.native()
+                    } else {
+                        self.then.native()
+                    }
+                }
+            }
+
+            let _window = Window::new("once", (200, 100))?;
+            let asked = Rc::new(Cell::new(0));
+            let flips = Flips {
+                first: Label::new("first")?,
+                then: Label::new("then")?,
+                asked: Rc::clone(&asked),
+            };
+            let (first, then) = (flips.first.native().share(), flips.then.native().share());
+            let mut stack = Stack::new(Orientation::Vertical)?;
+            stack.add(flips)?;
+            assert_eq!(asked.get(), 1);
+            assert!(!first.owns(), "the attached control is the parent's now");
+            assert!(then.owns(), "the other one still frees itself");
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates native widgets; run with --ignored"]
+        fn a_control_shared_past_its_window_is_still_safe_to_use() -> AureaResult<()> {
+            use crate::AureaError;
+            use crate::elements::{Element, Label, NativeElement, Shared};
+            use std::rc::Rc;
+
+            struct Again(Rc<Label>);
+
+            impl Element for Again {
+                fn native(&self) -> &NativeElement {
+                    self.0.native()
+                }
+            }
+
+            let label = Rc::new(Label::new("kept")?);
+            let shared = Shared::new(Label::new("shared")?);
+            let mut window = Window::new("gone", (200, 100))?;
+            let mut stack = Stack::new(Orientation::Vertical)?;
+            stack.add(Again(Rc::clone(&label)))?;
+            stack.add(shared.clone())?;
+            window.set_content(stack)?;
+            drop(window);
+
+            assert!(!shared.is_alive());
+            let _later = Window::new("later", (200, 100))?;
+            let mut other = Stack::new(Orientation::Vertical)?;
+            assert!(matches!(
+                other.add(shared.clone()),
+                Err(AureaError::ElementDestroyed)
+            ));
+            assert!(matches!(
+                shared.set_enabled(false),
+                Err(AureaError::ElementDestroyed)
+            ));
+            // whatever these answer, they reach a handle still held
+            let _ = label.set_enabled(false);
+            let _ = other.add(Again(label));
             Ok(())
         }
     }

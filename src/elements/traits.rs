@@ -1,3 +1,4 @@
+use super::native::NativeElement;
 use crate::ffi::{
     c_text, ng_platform_element_set_accessible_name, ng_platform_element_set_enabled,
     ng_platform_element_set_min_size, ng_platform_element_set_tooltip,
@@ -8,12 +9,37 @@ use crate::{AureaError, AureaResult};
 use std::os::raw::{c_int, c_void};
 
 /// Base trait for all native GUI elements.
+///
+/// An element is the [`NativeElement`] it answers with. A type made of other elements hands on
+/// the one it is built from; everything else here is provided.
+///
+/// ```rust,no_run
+/// use aurea::Label;
+/// use aurea::elements::{Element, NativeElement};
+///
+/// struct Status {
+///     label: Label,
+/// }
+///
+/// impl Element for Status {
+///     fn native(&self) -> &NativeElement {
+///         self.label.native()
+///     }
+/// }
+/// ```
 pub trait Element {
-    /// Return the native handle for this element.
-    fn handle(&self) -> *mut c_void;
+    /// The control this element is.
+    fn native(&self) -> &NativeElement;
+
+    /// The native handle, for FFI calls.
+    fn handle(&self) -> *mut c_void {
+        self.native().handle()
+    }
 
     /// Tells the element that a container has taken it into its native hierarchy and will free it.
-    fn released_to_parent(&self);
+    fn released_to_parent(&self) {
+        self.native().released_to_parent();
+    }
 
     /// Invalidates the whole element, or only `rect` when given.
     fn invalidate(&self, rect: Option<Rect>) {
@@ -26,34 +52,21 @@ pub trait Element {
 
     /// Invalidates the whole element.
     fn invalidate_all(&self) {
-        unsafe {
-            self.invalidate_platform(None);
-        }
+        self.native().redraw(None);
     }
 
     /// Invalidates `rect` of the element.
     fn invalidate_rect(&self, rect: Rect) {
-        unsafe {
-            self.invalidate_platform(Some(rect));
-        }
+        self.native().redraw(Some(rect));
     }
-
-    /// Invalidate the backing platform view for this element.
-    ///
-    /// # Safety
-    ///
-    /// Implementations call into native UI handles. The handle returned by
-    /// [`Element::handle`] must still be valid, and callers must uphold any
-    /// platform main-thread requirements for the underlying toolkit.
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>);
 
     /// Asks for a new layout pass. Does nothing by default.
     fn request_layout(&self) {}
 
     /// Greys the element out and stops its input.
     fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
-        let result =
-            unsafe { ng_platform_element_set_enabled(self.handle(), c_int::from(enabled)) };
+        let handle = self.native().live()?;
+        let result = unsafe { ng_platform_element_set_enabled(handle, c_int::from(enabled)) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -62,8 +75,8 @@ pub trait Element {
 
     /// Shows or hides the element; its container closes the gap.
     fn set_visible(&self, visible: bool) -> AureaResult<()> {
-        let result =
-            unsafe { ng_platform_element_set_visible(self.handle(), c_int::from(visible)) };
+        let handle = self.native().live()?;
+        let result = unsafe { ng_platform_element_set_visible(handle, c_int::from(visible)) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -72,8 +85,9 @@ pub trait Element {
 
     /// The smallest size layout gives it, in logical pixels.
     fn set_min_size(&self, width: u16, height: u16) -> AureaResult<()> {
+        let handle = self.native().live()?;
         let result = unsafe {
-            ng_platform_element_set_min_size(self.handle(), c_int::from(width), c_int::from(height))
+            ng_platform_element_set_min_size(handle, c_int::from(width), c_int::from(height))
         };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -85,8 +99,9 @@ pub trait Element {
     /// where no pointer rests.
     fn set_tooltip(&self, text: &str) -> AureaResult<()> {
         let text = c_text(text)?;
+        let handle = self.native().live()?;
         status("Element::set_tooltip", unsafe {
-            ng_platform_element_set_tooltip(self.handle(), text.as_ptr())
+            ng_platform_element_set_tooltip(handle, text.as_ptr())
         })
     }
 
@@ -94,7 +109,8 @@ pub trait Element {
     /// or an editor; empty clears it.
     fn set_accessible_name(&self, name: &str) -> AureaResult<()> {
         let name = c_text(name)?;
-        let code = unsafe { ng_platform_element_set_accessible_name(self.handle(), name.as_ptr()) };
+        let handle = self.native().live()?;
+        let code = unsafe { ng_platform_element_set_accessible_name(handle, name.as_ptr()) };
         status("Element::set_accessible_name", code)
     }
 }

@@ -143,8 +143,8 @@ fn run() -> Result<()> {
     eprintln!("ZenGPU: {}", adapter.info().name);
     let device = adapter.open_graphics(DeviceRequest::default())?;
 
-    let handles = window
-        .zengpu_handles()
+    // SAFETY: what is made from them is dropped before `window`
+    let handles = unsafe { window.zengpu_handles() }
         .map_err(|e| GpuError::Backend(format!("window handle: {e:?}")))?;
     // the surface is in physical pixels, as the canvas draws
     let (w, h): (u32, u32) = window.canvas_size().into();

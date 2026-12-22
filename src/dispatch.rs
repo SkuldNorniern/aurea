@@ -74,7 +74,9 @@ pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
 /// });
 /// ```
 pub fn after_frame(call: impl FnOnce() + 'static) {
-    ui_thread::check("after_frame");
+    if !ui_thread::allowed("after_frame") {
+        return;
+    }
     LATER.with(|later| later.borrow_mut().push_back(Box::new(call)));
     wake_host();
 }

@@ -6,7 +6,7 @@ use crate::ffi::{c_text, c_title, status};
 use crate::registry::elements::{
     next_table_id, register_table_callbacks, unregister_table_callbacks,
 };
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -53,6 +53,7 @@ impl Table {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
+        require_ui()?;
         let id = next_table_id();
         let handle = unsafe { ng_platform_create_table(id) };
         if handle.is_null() {
@@ -219,15 +220,9 @@ impl Table {
 }
 
 impl Element for Table {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 impl Drop for Table {

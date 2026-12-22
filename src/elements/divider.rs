@@ -1,9 +1,9 @@
 //! Visual separator line (horizontal or vertical).
 
+use super::native::NativeElement;
 use super::traits::Element;
 use crate::AureaResult;
 use crate::render::{Canvas, Color, Paint, PaintStyle, Rect, RendererBackend};
-use std::os::raw::c_void;
 
 /// Orientation of the divider line.
 #[derive(Debug, Clone, Copy)]
@@ -72,18 +72,7 @@ fn line_rect(orientation: DividerOrientation, w: f32, h: f32) -> Rect {
 }
 
 impl Element for Divider {
-    fn handle(&self) -> *mut c_void {
-        self.canvas.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.canvas.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        use super::traits::Element;
-        unsafe {
-            <Canvas as Element>::invalidate_platform(&self.canvas, rect);
-        }
+    fn native(&self) -> &NativeElement {
+        self.canvas.native()
     }
 }

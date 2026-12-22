@@ -2,17 +2,14 @@
 //! current file into its own window. Run with `cargo run --example ide_like`.
 
 use aurea::elements::{
-    Button, Container, Element, Label, Orientation, SidebarList, SplitOrientation, SplitView,
-    Stack, TabBar, TextEditor, TextView,
+    Button, Container, Element, Label, NativeElement, Orientation, Shared, SidebarList,
+    SplitOrientation, SplitView, Stack, TabBar, TextEditor, TextView,
 };
-use aurea::ffi::{ng_platform_poll_events, ng_platform_window_request_close};
 use aurea::logger;
-use aurea::render::Rect;
 use aurea::{AureaResult, Window, WindowEvent, WindowManager, WindowType};
 use log::LevelFilter;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::process::exit;
 use std::rc::Rc;
 use std::thread::sleep;
@@ -76,7 +73,7 @@ const FILES: &[(&str, &str)] = &[
 struct DetachedPopup {
     window: Rc<Window>,
     filename: String,
-    editor: Rc<RefCell<TextEditor>>,
+    editor: Shared<TextEditor>,
 }
 
 /// One buffer per document in `file_contents`; the main editor shows `current_file` and is
@@ -167,53 +164,12 @@ impl AppState {
     }
 }
 
-struct SharedSidebarList(Rc<RefCell<SidebarList>>);
-
-impl Element for SharedSidebarList {
-    fn handle(&self) -> *mut c_void {
-        self.0.borrow().handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.0.borrow().released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        let guard = self.0.borrow();
-        unsafe { Element::invalidate_platform(&*guard, rect) }
-    }
-}
-
+/// A split the app keeps for itself while another one holds it: the element of what it wraps.
 struct SharedSplit(Rc<SplitView>);
 
 impl Element for SharedSplit {
-    fn handle(&self) -> *mut c_void {
-        self.0.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.0.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        unsafe { Element::invalidate_platform(&*self.0, rect) }
-    }
-}
-
-struct SharedEditor(Rc<RefCell<TextEditor>>);
-
-impl Element for SharedEditor {
-    fn handle(&self) -> *mut c_void {
-        self.0.borrow().handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.0.borrow().released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        let guard = self.0.borrow();
-        unsafe { Element::invalidate_platform(&*guard, rect) }
+    fn native(&self) -> &NativeElement {
+        self.0.native()
     }
 }
 
@@ -271,7 +227,6 @@ fn main() -> AureaResult<()> {
             last_title = title;
         }
 
-        unsafe { ng_platform_poll_events() };
         manager.process_all_frames()?;
         sleep(Duration::from_millis(16));
     }
@@ -328,7 +283,7 @@ fn handle_detached_window(
 ) {
     for event in dp.window.poll_events() {
         if let WindowEvent::CloseRequested = event {
-            let handle = dp.window.handle();
+            let id = dp.window.id();
             {
                 let ed = dp.editor.borrow_mut();
                 let mut s = state.borrow_mut();
@@ -348,10 +303,10 @@ fn handle_detached_window(
                     }
                 }
             }
-            manager.unregister(handle);
+            manager.remove(id);
             {
                 let mut s = state.borrow_mut();
-                s.detached.retain(|d| d.window.handle() != handle);
+                s.detached.retain(|d| d.window.id() != id);
             }
         }
     }
@@ -379,7 +334,7 @@ fn setup_main_menu(
     }
     file.add_separator()?;
     let st = Rc::clone(&state);
-    let ed = Rc::clone(&ui.editor);
+    let ed = ui.editor.clone();
     file.add_item("Save\tCtrl+S", move || {
         let mut s = st.borrow_mut();
         s.stash(&ed.borrow());
@@ -412,7 +367,7 @@ fn setup_main_menu(
     })?;
 
     let state_clone = Rc::clone(&state);
-    let editor_clone = Rc::clone(&ui.editor);
+    let editor_clone = ui.editor.clone();
     let manager_clone = Rc::clone(&manager);
     view.add_item("Move to New Window\tCtrl+Shift+W", move || {
         let mut s = state_clone.borrow_mut();
@@ -453,29 +408,29 @@ fn create_editor_popup(
     filename: &str,
     content: String,
     state: Rc<RefCell<AppState>>,
-) -> AureaResult<(Window, Rc<RefCell<TextEditor>>)> {
+) -> AureaResult<(Window, Shared<TextEditor>)> {
     let mut popup = Window::with_type(
         &format!("{filename} (detached)"),
         (POPUP_WIDTH, POPUP_HEIGHT),
         WindowType::Utility,
     )?;
 
-    let popup_handle = popup.handle() as usize;
+    let proxy = popup.proxy();
 
     let mut editor = TextEditor::new()?;
     editor.set_content(&content)?;
-    let popup_editor = Rc::new(RefCell::new(editor));
+    let popup_editor = Shared::new(editor);
 
     let mut box_ = Stack::new(Orientation::Vertical)?;
 
     let name = filename.to_string();
-    let pe = Rc::clone(&popup_editor);
+    let pe = popup_editor.clone();
     let st = Rc::clone(&state);
 
-    box_.add_weighted(SharedEditor(Rc::clone(&popup_editor)), 1.0)?;
+    box_.add_weighted(popup_editor.clone(), 1.0)?;
 
     let name2 = name.clone();
-    let pe2 = Rc::clone(&pe);
+    let pe2 = pe.clone();
     let st2 = Rc::clone(&st);
     let idx = FILES
         .iter()
@@ -491,9 +446,8 @@ fn create_editor_popup(
             s.reload = s.current_file.as_deref() == Some(name2.as_str());
             s.pending_file_index = Some(idx);
         }
-        unsafe {
-            ng_platform_window_request_close(popup_handle as *mut c_void);
-        }
+        // fails only once the popup is gone
+        let _ = proxy.dispatch(Window::request_close);
     })?)?;
 
     popup.set_content(box_)?;
@@ -501,27 +455,10 @@ fn create_editor_popup(
     Ok((popup, popup_editor))
 }
 
-struct SharedTabBar(Rc<RefCell<TabBar>>);
-
-impl Element for SharedTabBar {
-    fn handle(&self) -> *mut c_void {
-        self.0.borrow_mut().handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.0.borrow().released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        let guard = self.0.borrow_mut();
-        unsafe { Element::invalidate_platform(&*guard, rect) }
-    }
-}
-
 struct UiRefs {
-    editor: Rc<RefCell<TextEditor>>,
-    tab_bar: Rc<RefCell<TabBar>>,
-    sidebar_list: Rc<RefCell<SidebarList>>,
+    editor: Shared<TextEditor>,
+    tab_bar: Shared<TabBar>,
+    sidebar_list: Shared<SidebarList>,
     editor_area: Rc<SplitView>,
 }
 
@@ -533,21 +470,17 @@ fn setup_main_ui(
     let mut editor = TextEditor::new()?;
     editor.set_content(FILE_WELCOME)?;
 
-    let editor_arc = Rc::new(RefCell::new(editor));
-    let shared_editor = SharedEditor(Rc::clone(&editor_arc));
+    let editor_arc = Shared::new(editor);
 
-    let (tab_bar, tab_bar_arc) = build_tab_bar(
-        Rc::clone(&state),
-        Rc::clone(&editor_arc),
-        Rc::clone(&manager),
-    )?;
+    let (tab_bar, tab_bar_arc) =
+        build_tab_bar(Rc::clone(&state), editor_arc.clone(), Rc::clone(&manager))?;
     let (sidebar, sidebar_list) = build_sidebar(Rc::clone(&state))?;
     let panel = build_panel()?;
     let status_bar = build_status_bar()?;
 
     let mut editor_with_tabs = Stack::new(Orientation::Vertical)?;
     editor_with_tabs.add(tab_bar)?;
-    editor_with_tabs.add_weighted(shared_editor, 1.0)?;
+    editor_with_tabs.add_weighted(editor_arc.clone(), 1.0)?;
 
     let mut editor_area = SplitView::new(SplitOrientation::Horizontal)?;
     editor_area.add(sidebar)?;
@@ -576,14 +509,14 @@ fn setup_main_ui(
 
 fn build_tab_bar(
     state: Rc<RefCell<AppState>>,
-    editor_arc: Rc<RefCell<TextEditor>>,
+    editor_arc: Shared<TextEditor>,
     manager: Rc<WindowManager>,
-) -> AureaResult<(Stack, Rc<RefCell<TabBar>>)> {
+) -> AureaResult<(Stack, Shared<TabBar>)> {
     let mut tab_bar_box = Stack::new(Orientation::Horizontal)?;
 
     let state_sel = Rc::clone(&state);
     let state_det = Rc::clone(&state);
-    let editor_det = Rc::clone(&editor_arc);
+    let editor_det = editor_arc.clone();
     let mut tab_bar = TabBar::with_callbacks(
         move |idx| {
             if FILES.get(idx.cast_unsigned() as usize).is_some() {
@@ -622,8 +555,8 @@ fn build_tab_bar(
     }
     tab_bar.set_selected(0)?;
 
-    let tab_bar_arc = Rc::new(RefCell::new(tab_bar));
-    tab_bar_box.add_weighted(SharedTabBar(Rc::clone(&tab_bar_arc)), 1.0)?;
+    let tab_bar_arc = Shared::new(tab_bar);
+    tab_bar_box.add_weighted(tab_bar_arc.clone(), 1.0)?;
     tab_bar_box.add(Button::with_callback("+", || println!("New file"))?)?;
 
     Ok((tab_bar_box, tab_bar_arc))
@@ -646,7 +579,7 @@ fn sidebar_idx_to_file_idx(idx: i32) -> Option<i32> {
     }
 }
 
-fn build_sidebar(state: Rc<RefCell<AppState>>) -> AureaResult<(Stack, Rc<RefCell<SidebarList>>)> {
+fn build_sidebar(state: Rc<RefCell<AppState>>) -> AureaResult<(Stack, Shared<SidebarList>)> {
     let st = Rc::clone(&state);
     let mut list = SidebarList::with_callback(move |idx| {
         if let Some(file_idx) = sidebar_idx_to_file_idx(idx) {
@@ -680,12 +613,12 @@ fn build_sidebar(state: Rc<RefCell<AppState>>) -> AureaResult<(Stack, Rc<RefCell
 
     list.set_selected(0)?;
 
-    let list_arc = Rc::new(RefCell::new(list));
+    let list_arc = Shared::new(list);
 
     let activity_bar = build_activity_bar()?;
     let mut sidebar = Stack::new(Orientation::Horizontal)?;
     sidebar.add_weighted(activity_bar, 0.0)?;
-    sidebar.add_weighted(SharedSidebarList(Rc::clone(&list_arc)), 1.0)?;
+    sidebar.add_weighted(list_arc.clone(), 1.0)?;
 
     Ok((sidebar, list_arc))
 }

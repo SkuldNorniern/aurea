@@ -4,9 +4,9 @@ use crate::ffi::c_title;
 use crate::registry::elements::{
     next_button_id, register_button_callback, unregister_button_callback,
 };
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::{ffi::CString, os::raw::c_void};
+use std::ffi::CString;
 
 /// A push button that runs a callback when clicked.
 ///
@@ -37,6 +37,7 @@ impl Button {
     where
         F: Fn() + 'static,
     {
+        require_ui()?;
         let id = next_button_id();
 
         let title = c_title(title)?;
@@ -49,7 +50,8 @@ impl Button {
         register_button_callback(id, callback);
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_button_invalidate(h) }),
             _title: title,
             _id: id,
         })
@@ -65,18 +67,8 @@ impl Button {
 }
 
 impl Element for Button {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_button_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 

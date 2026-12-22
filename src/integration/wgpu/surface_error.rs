@@ -21,7 +21,7 @@ pub enum SurfaceErrorAction {
 
 /// Classify a `CurrentSurfaceTexture` result for the given handle. `Lost` and `Outdated` queue
 /// `WindowEvent::SurfaceLost` and schedule a frame, when the handle is not null.
-pub fn handle_surface_result_for_handle(
+fn handle_surface_result_for_handle(
     handle: *mut c_void,
     result: &CurrentSurfaceTexture,
 ) -> SurfaceErrorAction {
@@ -78,15 +78,6 @@ pub fn handle_surface_result_for_canvas(
 /// scheduled.
 pub fn notify_surface_recreated_for_window(window: &Window) {
     push_window_event(window.handle(), WindowEvent::SurfaceRecreated);
-    FrameScheduler::schedule();
-}
-
-/// Emits `SurfaceRecreated` for a raw handle and schedules a redraw.
-pub fn notify_surface_recreated_for_handle(handle: *mut c_void) {
-    if handle.is_null() {
-        return;
-    }
-    push_window_event(handle, WindowEvent::SurfaceRecreated);
     FrameScheduler::schedule();
 }
 

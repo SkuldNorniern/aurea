@@ -8,6 +8,7 @@ use crate::ffi::{
     c_text, ng_platform_create_search_field, ng_platform_create_text_field,
     ng_platform_text_set_placeholder, status,
 };
+use crate::window::require_ui;
 
 /// One line of editable text: a native EDIT, GtkEntry, NSTextField or UITextField.
 ///
@@ -36,6 +37,7 @@ impl TextField {
 
     /// Creates a text field with the given features.
     pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_text_field() };
         Ok(Self {
             base: TextBase::new(handle, false, features)?,
@@ -45,6 +47,7 @@ impl TextField {
     /// A field for searching: the platform's search box on macOS, Linux and iOS, with its own icon
     /// and clear button; a plain field on Windows.
     pub fn search() -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_search_field() };
         Ok(Self {
             base: TextBase::new(handle, false, TextFeatures::FIELD)?,

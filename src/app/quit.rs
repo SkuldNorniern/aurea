@@ -2,6 +2,7 @@
 //! ending the session. Heard on macOS, Windows and Linux.
 
 use crate::CloseAnswer;
+use crate::platform::ui_thread;
 use crate::window::close_all;
 use log::error;
 use std::cell::{Cell, RefCell};
@@ -80,6 +81,9 @@ thread_local! {
 /// });
 /// ```
 pub fn on_quit_request<A: Into<CloseAnswer>>(mut answer: impl FnMut(QuitReason) -> A + 'static) {
+    if !ui_thread::allowed("on_quit_request") {
+        return;
+    }
     let hook: Hook = Box::new(move |reason| answer(reason).into());
     // the old hook drops here, while the thread still runs
     HOOK.with_borrow_mut(|kept| kept.0 = Some(hook));
@@ -89,14 +93,16 @@ pub fn on_quit_request<A: Into<CloseAnswer>>(mut answer: impl FnMut(QuitReason) 
 /// [`CloseAnswer::Wait`] or a window's close guard. "Saving your work" until set. Elsewhere it does
 /// nothing.
 pub fn set_quit_hold_text(text: &str) {
-    native::hold_text(text);
+    if ui_thread::allowed("set_quit_hold_text") {
+        native::hold_text(text);
+    }
 }
 
 /// Ends a [`CloseAnswer::Wait`]: true closes every window and quits, false goes on and the next
 /// quit asks again. On Windows a held log-off or shutdown does not go on by itself after true:
 /// the person starts it again. Call on the UI thread.
 pub fn answer_quit(quit: bool) {
-    if !WAITING.replace(false) {
+    if !ui_thread::allowed("answer_quit") || !WAITING.replace(false) {
         return;
     }
     if quit {

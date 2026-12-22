@@ -3,6 +3,8 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use crate::platform::ui_thread;
+
 #[cfg(not(feature = "pen"))]
 mod off;
 #[cfg(feature = "pen")]
@@ -57,7 +59,9 @@ static SOURCE: AtomicU8 = AtomicU8::new(0);
 /// Chooses the source pens use, for the whole app; Windows only, others have one. A stroke being
 /// drawn by the source that stops is cancelled. Call on the UI thread.
 pub fn set_pen_mode(mode: PenMode) {
-    set_mode(mode);
+    if ui_thread::allowed("set_pen_mode") {
+        set_mode(mode);
+    }
 }
 
 /// Turns on or off the `WindowEvent::PenPredicted` points the desktop and Android make from a
@@ -136,6 +140,9 @@ impl PenStatus {
 /// Whether Wintab is open and sending, and the last failure to open it. Everything is off or
 /// `None` where there is no Wintab. Call on the UI thread.
 pub fn pen_status() -> PenStatus {
+    if !ui_thread::allowed("pen_status") {
+        return PenStatus::default();
+    }
     status()
 }
 

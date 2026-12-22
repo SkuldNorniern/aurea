@@ -1,5 +1,8 @@
 //! Callbacks for buttons, tabs, sidebar lists, tables and row lists, by id.
 
+// without `widgets` nothing registers, and the native entry points still call in
+#![cfg_attr(not(feature = "widgets"), allow(dead_code))]
+
 use super::callback::{CallbackRegistry, IdAllocator};
 
 static BUTTON_ID: IdAllocator = IdAllocator::new();

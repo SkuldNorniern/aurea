@@ -1,10 +1,9 @@
 use crate::elements::native::NativeElement;
 use crate::elements::traits::{Container, Element};
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
 use std::boxed::Box as StdBox;
-use std::os::raw::c_void;
 
 /// Layout orientation for a split view divider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +43,7 @@ impl SplitView {
             SplitOrientation::Horizontal => 0,
         };
 
+        require_ui()?;
         let handle = unsafe { ng_platform_create_split_view(is_vertical) };
 
         if handle.is_null() {
@@ -87,26 +87,21 @@ impl SplitView {
 }
 
 impl Element for SplitView {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 impl Container for SplitView {
     fn add_weighted<E: Element + 'static>(&mut self, element: E, _weight: f32) -> AureaResult<()> {
-        let result = unsafe { ng_platform_split_view_add(self.handle.handle(), element.handle()) };
+        let native = element.native();
+        let result = unsafe { ng_platform_split_view_add(self.handle.handle(), native.live()?) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
 
-        element.released_to_parent();
+        native.released_to_parent();
 
         self._children.push(StdBox::new(element));
         Ok(())

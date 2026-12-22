@@ -5,7 +5,6 @@ use crate::ffi::{
     c_title, ng_platform_checkbox_get_checked, ng_platform_checkbox_set_checked,
     ng_platform_create_radio,
 };
-use crate::render::Rect;
 use crate::{AureaError, AureaResult};
 use std::cell::Cell;
 use std::os::raw::c_void;
@@ -35,15 +34,9 @@ pub struct RadioGroup {
 struct Radio(NativeElement);
 
 impl Element for Radio {
-    fn handle(&self) -> *mut c_void {
-        self.0.handle()
+    fn native(&self) -> &NativeElement {
+        &self.0
     }
-
-    fn released_to_parent(&self) {
-        self.0.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 impl RadioGroup {
@@ -59,6 +52,7 @@ impl RadioGroup {
                 return Err(AureaError::ElementOperationFailed);
             }
             stack.add(Radio(NativeElement::new(handle)))?;
+            // the stack's `Radio` keeps it alive as long as the group
             radios.push(handle);
             previous = handle;
         }
@@ -124,16 +118,8 @@ impl RadioGroup {
 }
 
 impl Element for RadioGroup {
-    fn handle(&self) -> *mut c_void {
-        self.stack.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.stack.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<Rect>) {
-        unsafe { self.stack.invalidate_platform(rect) };
+    fn native(&self) -> &NativeElement {
+        self.stack.native()
     }
 }
 

@@ -17,6 +17,7 @@ use aurea_render::Renderer;
 use aurea_runtime::{FrameInfo, FrameScheduler};
 
 use super::state::CanvasId;
+use crate::elements::NativeElement;
 use crate::ffi::*;
 
 static NEXT_CANVAS_ID: AtomicU64 = AtomicU64::new(1);
@@ -111,7 +112,7 @@ pub(crate) fn notify_canvas_destroyed(handle: *mut c_void) {
     });
     if let Some(cleanup) = cleanup {
         cleanup.live.store(false, Ordering::Release);
-        cleanup.owns_native.store(false, Ordering::Release);
+        cleanup.native.gone();
         FrameScheduler::unregister_canvas(handle);
         unregister_canvas_state(cleanup.id);
         if let Ok(mut renderer) = cleanup.renderer.try_borrow_mut() {
@@ -381,9 +382,10 @@ pub(super) struct CanvasCleanup {
     pub(super) handle: usize,
     pub(super) id: CanvasId,
     pub(super) renderer: Rc<RefCell<Option<Box<dyn Renderer>>>>,
-    pub(super) owns_native: AtomicBool,
     pub(super) live: AtomicBool,
     pub(super) warned_about_mixed_drawing: AtomicBool,
+    /// Destroys the view, unless a parent has it. A field, so it goes after `drop` below.
+    pub(super) native: NativeElement,
 }
 
 impl Drop for CanvasCleanup {
@@ -410,9 +412,6 @@ impl Drop for CanvasCleanup {
                 renderer.cleanup();
             }
         }
-        if self.owns_native.load(Ordering::Acquire) {
-            unsafe { ng_platform_destroy_element(self.handle as *mut c_void) };
-        }
     }
 }
 
@@ -424,13 +423,16 @@ mod tests {
     use std::cell::Cell;
 
     fn fake_canvas(id: CanvasId, handle: *mut c_void) -> Rc<CanvasCleanup> {
+        // not a view: nothing may destroy it
+        let native = NativeElement::canvas(handle);
+        native.leak();
         let cleanup = Rc::new(CanvasCleanup {
             handle: handle as usize,
             id,
             renderer: Rc::default(),
-            owns_native: AtomicBool::new(false),
             live: AtomicBool::new(true),
             warned_about_mixed_drawing: AtomicBool::new(false),
+            native,
         });
         register_native_canvas(&cleanup);
         register_canvas_state(id, handle as usize);
@@ -589,6 +591,7 @@ mod tests {
         use std::rc::Rc;
 
         #[test]
+        #[ignore = "creates native windows; run with --ignored"]
         fn native_destruction_invalidates_all_canvas_handles() {
             let mut window = Window::new("canvas lifetime test", (160, 100)).expect("window");
             let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
@@ -676,8 +679,12 @@ mod tests {
     ))]
     mod minimize {
         use crate::Window;
+        use crate::elements::Element;
+        use crate::ffi::ng_platform_canvas_get_size;
         use crate::lifecycle::{LifecycleEvent, invoke_lifecycle_callback};
         use crate::render::{Canvas, Color, RendererBackend};
+        use std::thread::sleep;
+        use std::time::Duration;
 
         #[cfg(target_os = "linux")]
         #[test]
@@ -693,6 +700,19 @@ mod tests {
             canvas
                 .set_draw_callback(|ctx| ctx.clear(Color::rgb(255, 0, 0)))
                 .expect("callback");
+            // GTK gives the canvas its size once the window is up, and nothing draws before
+            window.show();
+            for _ in 0..100 {
+                window.poll_events();
+                let (mut width, mut height) = (0, 0);
+                unsafe {
+                    ng_platform_canvas_get_size(canvas.handle(), &mut width, &mut height);
+                }
+                if width > 0 && height > 0 {
+                    break;
+                }
+                sleep(Duration::from_millis(10));
+            }
             canvas.redraw_if_needed().expect("draw");
             let len = |c: &Canvas| c.with_frame_pixels(|p, _, _| p.len()).unwrap_or(0);
             assert!(len(&canvas) > 0);

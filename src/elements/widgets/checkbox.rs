@@ -1,9 +1,8 @@
 use crate::elements::native::{CallbackWatch, NativeElement};
 use crate::elements::traits::Element;
 use crate::ffi::c_title;
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::os::raw::c_void;
 
 /// A checkbox with a text label and a checked state.
 ///
@@ -30,6 +29,7 @@ impl Checkbox {
 
     /// Create a checkbox with initial checked state.
     pub fn with_checked(label: &str, checked: bool) -> AureaResult<Self> {
+        require_ui()?;
         let label = c_title(label)?;
         let handle = unsafe { ng_platform_create_checkbox(label.as_ptr()) };
 
@@ -38,7 +38,8 @@ impl Checkbox {
         }
 
         let mut checkbox = Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_checkbox_invalidate(h) }),
             change: None,
         };
         checkbox.set_checked(checked)?;
@@ -102,17 +103,7 @@ impl Checkbox {
 }
 
 impl Element for Checkbox {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_checkbox_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }

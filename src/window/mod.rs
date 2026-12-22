@@ -55,13 +55,15 @@ pub use clipboard::{clipboard_text, set_clipboard_text};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) use close::close_all;
 pub(crate) use close::mark_closed;
-pub(crate) use create::{acquire_platform, forget_handle, release_platform};
+#[cfg(feature = "clipboard")]
+pub(crate) use create::require_ui_for_clipboard;
+pub(crate) use create::{acquire_platform, forget_handle, release_platform, require_ui};
 pub use manager::WindowManager;
 pub use monitor::{Monitor, ScreenRect};
 pub use proxy::{WindowClosed, WindowProxy};
 pub use types::{CursorGrabMode, CursorIcon, WindowId, WindowType};
 
-use crate::elements::Element;
+use crate::elements::{Element, NativeElement};
 #[cfg(feature = "wgpu")]
 use crate::integration::NativeWindowHandle;
 use crate::menu::MenuBar;
@@ -132,11 +134,14 @@ impl WindowPlacement {
     }
 }
 
+/// What a window shows: the control attached, and the element that brought it.
+type Content = (NativeElement, Box<dyn Element>);
+
 /// A native platform window with menu, content, and event handling.
 pub struct Window {
     handle: *mut c_void,
     menu_bar: Option<MenuBar>,
-    content: Option<Box<dyn Element>>,
+    content: Option<Content>,
     platform: Platform,
     capabilities: CapabilityChecker,
     damage: Mutex<DamageRegion>,

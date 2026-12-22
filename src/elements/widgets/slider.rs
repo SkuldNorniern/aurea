@@ -1,9 +1,8 @@
 use crate::elements::native::{CallbackWatch, NativeElement};
 use crate::elements::traits::Element;
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::cmp::Ordering;
-use std::os::raw::c_void;
 
 /// A native slider over a numeric range.
 ///
@@ -35,6 +34,7 @@ impl Slider {
             return Err(AureaError::ElementOperationFailed);
         }
 
+        require_ui()?;
         let handle = unsafe { ng_platform_create_slider(min, max) };
 
         if handle.is_null() {
@@ -42,7 +42,8 @@ impl Slider {
         }
 
         let mut slider = Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_slider_invalidate(h) }),
             change: None,
         };
         let clamped = if value.is_nan() {
@@ -104,18 +105,8 @@ impl Slider {
 }
 
 impl Element for Slider {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_slider_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 
@@ -123,6 +114,8 @@ impl Element for Slider {
 mod tests {
     use super::*;
     use crate::Window;
+    #[cfg(windows)]
+    use std::os::raw::c_void;
     #[cfg(windows)]
     use std::ptr::null_mut;
 

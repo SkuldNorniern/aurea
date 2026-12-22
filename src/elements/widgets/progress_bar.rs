@@ -1,6 +1,6 @@
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use aurea_runtime::{FrameInfo, FrameScheduler, TickerId};
 use std::sync::PoisonError;
@@ -79,6 +79,7 @@ pub struct ProgressBar {
 impl ProgressBar {
     /// Creates a progress bar at zero.
     pub fn new() -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_progress_bar() };
 
         if handle.is_null() {
@@ -86,7 +87,8 @@ impl ProgressBar {
         }
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_progress_bar_invalidate(h) }),
             animation_state: Arc::new(Mutex::new(AnimationState::new())),
             ticker: Arc::new(Mutex::new(None)),
         })
@@ -193,9 +195,7 @@ impl ProgressBar {
 
         self.start_ticker();
 
-        unsafe {
-            self.invalidate_platform(None);
-        }
+        self.invalidate_all();
 
         Ok(())
     }
@@ -259,18 +259,8 @@ impl ProgressBar {
 }
 
 impl Element for ProgressBar {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_progress_bar_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 

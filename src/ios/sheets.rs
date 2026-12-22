@@ -19,6 +19,7 @@ use aurea_ffi::{
 use super::documents::nul_list;
 use crate::dialog::{MessageButtons, MessageChoice};
 use crate::ffi::c_text;
+use crate::platform::ui_thread;
 use crate::render::Color;
 use crate::{AureaError, AureaResult, Rect};
 
@@ -38,6 +39,7 @@ pub fn alert(
     buttons: MessageButtons,
     done: impl FnOnce(MessageChoice) + 'static,
 ) -> AureaResult<()> {
+    ui_thread::require()?;
     let (title, message) = (c_text(title)?, c_text(message)?);
     in_turn(MessageChoice::Cancel, done, move |done| {
         show_alert(&title, &message, buttons, done)
@@ -79,6 +81,7 @@ pub fn share_files(
     from: Option<Rect>,
     done: impl FnOnce(bool) + 'static,
 ) -> AureaResult<()> {
+    ui_thread::require()?;
     let paths = paths.to_vec();
     in_turn(false, done, move |done| {
         show_share_files(&paths, from, done)
@@ -120,6 +123,7 @@ pub fn pick_color(
     alpha: bool,
     done: impl FnOnce(Color) + 'static,
 ) -> AureaResult<()> {
+    ui_thread::require()?;
     in_turn(start, done, move |done| show_pick_color(start, alpha, done))
 }
 
@@ -165,6 +169,7 @@ unsafe extern "C" fn answered(ctx: *mut c_void, answer: c_int) {
 /// [`AureaError::InvalidText`] when it holds a NUL, and [`AureaError::ElementOperationFailed`]
 /// when it is not a URL.
 pub fn open_url(url: &str) -> AureaResult<()> {
+    ui_thread::require()?;
     let url = c_text(url)?;
     // SAFETY: the string lives for the call.
     ok_or_failed(unsafe { ng_ios_open_url(url.as_ptr()) })

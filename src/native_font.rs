@@ -32,10 +32,11 @@ use crate::render::{Font, FontStyle};
 ///
 /// # Errors
 ///
-/// [`AureaError::Unsupported`](crate::AureaError::Unsupported) where the platform has no such call, and [`AureaError::InvalidText`](crate::AureaError::InvalidText)
-/// when the family holds a NUL byte.
+/// [`AureaError::Unsupported`](crate::AureaError::Unsupported) where the platform has no such call, [`AureaError::InvalidText`](crate::AureaError::InvalidText)
+/// when the family holds a NUL byte, and [`AureaError::NotMainThread`](crate::AureaError::NotMainThread)
+/// off the UI thread.
 pub fn set_native_font(font: Option<&Font>) -> AureaResult<()> {
-    ui_thread::check("set_native_font");
+    ui_thread::require()?;
     let spec = font.map(Spec::of).transpose()?;
     let code = unsafe {
         match &spec {

@@ -13,7 +13,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let window = Window::new("Aurea - shared ZenGPU context", (1280, 720))?;
     let context = Arc::new(ZenGpuContext::new()?);
 
-    let mut host_renderer = window.create_zengpu_2d_with_context(Arc::clone(&context))?;
+    // SAFETY: declared after `window`, so dropped before it
+    let mut host_renderer = unsafe { window.create_zengpu_2d_with_context(Arc::clone(&context))? };
     let game_view = OffscreenTarget::new(context.device(), Format::Rgba8Unorm, 960, 540)?;
     let (gw, gh) = game_view.extent();
     let texture = GpuTexture::from_zengpu(game_view.texture_handle(), gw, gh);

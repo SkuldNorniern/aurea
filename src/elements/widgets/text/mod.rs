@@ -116,16 +116,8 @@ macro_rules! text_widget {
         impl crate::elements::widgets::text::TextControl for $widget {}
 
         impl crate::elements::Element for $widget {
-            fn handle(&self) -> *mut std::os::raw::c_void {
-                self.base.native().handle()
-            }
-
-            fn released_to_parent(&self) {
-                self.base.native().released_to_parent();
-            }
-
-            unsafe fn invalidate_platform(&self, _rect: Option<crate::render::Rect>) {
-                self.base.invalidate();
+            fn native(&self) -> &crate::elements::NativeElement {
+                self.base.native()
             }
         }
 

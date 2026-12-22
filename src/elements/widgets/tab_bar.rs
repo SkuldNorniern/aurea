@@ -4,9 +4,8 @@ use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::c_title;
 use crate::registry::elements::{next_tab_id, register_tab_callbacks, unregister_tab_callbacks};
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::os::raw::c_void;
 
 /// A row of selectable tabs.
 ///
@@ -38,6 +37,7 @@ impl TabBar {
         F: Fn(i32) + 'static,
         G: Fn(i32) + 'static,
     {
+        require_ui()?;
         let id = next_tab_id();
 
         let handle = unsafe { ng_platform_create_tab_bar(id) };
@@ -49,7 +49,8 @@ impl TabBar {
         register_tab_callbacks(id, on_selected, on_detach);
 
         Ok(Self {
-            handle: NativeElement::new(handle),
+            handle: NativeElement::new(handle)
+                .redraws(|h, _| unsafe { ng_platform_tab_bar_invalidate(h) }),
             _id: id,
         })
     }
@@ -135,18 +136,8 @@ impl TabBar {
 }
 
 impl Element for TabBar {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
-    }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {
-        unsafe {
-            ng_platform_tab_bar_invalidate(self.handle.handle());
-        }
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
 }
 

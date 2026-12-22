@@ -1,9 +1,12 @@
 use crate::Window;
-use crate::elements::Element;
+use crate::elements::{Element, NativeElement};
 use crate::ffi::*;
+#[cfg(feature = "wgpu")]
+use crate::integration::wgpu::Target;
 #[cfg(feature = "wgpu")]
 use crate::platform::handles::{NativeWindowHandle, native_handle_from_canvas_ptr};
 use crate::registry::handle_key;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult};
 use aurea_render::{
     BlendSpace, ClickCallback, Color, CpuRasterizer, DisplayItem, DrawingContext, GpuCacheLimits,
@@ -337,7 +340,7 @@ impl Canvas {
             "a wgpu surface on this canvas: no handle (under X11, build with the X11-XCB development files)",
         ))?;
         instance
-            .create_surface(SurfaceTarget::from(target))
+            .create_surface(SurfaceTarget::from(Target(target)))
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
@@ -391,6 +394,7 @@ impl Canvas {
     /// Create a new canvas with the given size and renderer backend. It fails when the native view
     /// or the renderer cannot be made. `RendererBackend::ZenGpu` needs the `zengpu` feature.
     pub fn new(width: u32, height: u32, backend: RendererBackend) -> AureaResult<Self> {
+        require_ui()?;
         let handle = unsafe { ng_platform_create_canvas(width as i32, height as i32) };
         if handle.is_null() {
             return Err(AureaError::ElementOperationFailed);
@@ -435,6 +439,27 @@ impl Canvas {
             ng_platform_canvas_get_native_handle(handle)
         }));
 
+        let drawn = Rc::downgrade(&state);
+        let native = NativeElement::canvas(handle).redraws(move |view, rect| {
+            let Some(r) = rect else {
+                unsafe { ng_platform_canvas_invalidate(view) };
+                return;
+            };
+            let s = drawn
+                .upgrade()
+                .and_then(|state| state.try_borrow().ok().map(|st| st.scale_factor))
+                .unwrap_or(1.0);
+            unsafe {
+                ng_platform_canvas_invalidate_rect(
+                    view,
+                    r.x * s,
+                    r.y * s,
+                    r.width * s,
+                    r.height * s,
+                );
+            }
+        });
+
         let canvas = Self {
             handle,
             state,
@@ -447,7 +472,7 @@ impl Canvas {
                 handle: handle_key(handle),
                 id,
                 renderer,
-                owns_native: AtomicBool::new(true),
+                native,
                 live: AtomicBool::new(true),
                 warned_about_mixed_drawing: AtomicBool::new(false),
             }),
@@ -773,43 +798,8 @@ impl Canvas {
 }
 
 impl Element for Canvas {
-    fn released_to_parent(&self) {
-        if self.ensure_live().is_err() {
-            return;
-        }
-        if self._cleanup.owns_native.swap(false, Ordering::AcqRel) {
-            unsafe { ng_platform_element_released_to_parent(self.handle) };
-        }
-    }
-
-    fn handle(&self) -> *mut c_void {
-        if self.ensure_live().is_ok() {
-            self.handle
-        } else {
-            null_mut()
-        }
-    }
-
-    unsafe fn invalidate_platform(&self, rect: Option<super::Rect>) {
-        if self.ensure_live().is_err() {
-            return;
-        }
-        if let Some(r) = rect {
-            let s = self.state.try_borrow().map_or(1.0, |st| st.scale_factor);
-            unsafe {
-                ng_platform_canvas_invalidate_rect(
-                    self.handle,
-                    r.x * s,
-                    r.y * s,
-                    r.width * s,
-                    r.height * s,
-                );
-            }
-        } else {
-            unsafe {
-                ng_platform_canvas_invalidate(self.handle);
-            }
-        }
+    fn native(&self) -> &NativeElement {
+        &self._cleanup.native
     }
 }
 

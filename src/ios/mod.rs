@@ -38,6 +38,7 @@ use crate::input::keyboard::{KeyboardFocus, set_keyboard_connected};
 use crate::input::touch::Touches;
 use crate::input::{drop, gamepad, ime, pen, text};
 use crate::locale;
+use crate::platform::ui_thread;
 use crate::render::{CanvasId, CpuRasterizer, Renderer, SurfaceInfo, register_host_canvas};
 use crate::screen::{self, Screen};
 use crate::trim_memory;
@@ -162,11 +163,16 @@ thread_local! {
 }
 
 /// Runs `app` as the whole iOS app: it draws the UI each frame, given the safe area's logical width
-/// and height. UIKit owns the main thread from here, so this never returns.
+/// and height. UIKit owns the main thread from here, so this never returns. Panics off the main
+/// thread.
 pub fn run<R: Into<FrameAsk>>(
     theme: Theme,
     mut app: impl FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<R> + 'static,
 ) -> ! {
+    assert!(
+        ui_thread::require().is_ok(),
+        "ios::run must be called on the main thread"
+    );
     let app = move |ui: &mut Ui<'_, u64>, width: f32, height: f32| {
         let ask = app(ui, width, height)?.into();
         ui.ask(ask);
@@ -230,6 +236,7 @@ fn hear(events: &[WindowEvent]) {
 /// as the menus
 /// should stay. Call [`request_frame`] from an item whose callback changes what is drawn.
 pub fn create_menu_bar() -> AureaResult<MenuBar> {
+    ui_thread::require()?;
     let handle = unsafe { ng_platform_create_menu() };
     if handle.is_null() {
         return Err(AureaError::MenuCreationFailed);
@@ -246,16 +253,28 @@ pub fn create_menu_bar() -> AureaResult<MenuBar> {
 /// Keep the element for as long as it should show.
 /// Call on the UI thread.
 pub fn show_native(element: &impl Element, area: Rect) {
+    if !ui_thread::allowed("ios::show_native") {
+        return;
+    }
+    // from `native`, not `handle`, which an element may override
+    let Ok(view) = element.native().live() else {
+        return;
+    };
     // SAFETY: the handle is the element's own view, kept alive by `element` and the host.
     unsafe {
-        ng_ios_show_native(element.handle(), area.x, area.y, area.width, area.height);
+        ng_ios_show_native(view, area.x, area.y, area.width, area.height);
     }
 }
 
 /// Takes native `element` off the canvas again. Call on the UI thread.
 pub fn hide_native(element: &impl Element) {
-    // SAFETY: as in `show_native`.
-    unsafe { ng_ios_hide_native(element.handle()) };
+    if !ui_thread::allowed("ios::hide_native") {
+        return;
+    }
+    if let Ok(view) = element.native().live() {
+        // SAFETY: as in `show_native`.
+        unsafe { ng_ios_hide_native(view) };
+    }
 }
 
 unsafe extern "C" fn dropped(paths: *const c_char, x: f32, y: f32) {
@@ -348,20 +367,27 @@ fn gpu_renderer(_: &SurfaceInfo) -> AureaResult<Box<dyn Renderer>> {
 /// return as [`KeyCode::Backspace`] and [`KeyCode::Enter`] presses, and what an input method such
 /// as Korean or Japanese is still composing as [`WindowEvent::ImePreedit`].
 pub fn show_keyboard(show: bool) {
-    // SAFETY: on the main thread, as documented.
-    unsafe { ng_ios_show_keyboard(c_int::from(show)) };
+    if ui_thread::allowed("ios::show_keyboard") {
+        // SAFETY: on the main thread, checked above.
+        unsafe { ng_ios_show_keyboard(c_int::from(show)) };
+    }
 }
 
 /// Where text is being typed, in points from the safe area's top left, so input methods show
 /// their candidates beside it; call on the main thread when the caret moves.
 pub fn set_text_area(area: Rect) {
-    // SAFETY: on the main thread, as documented.
-    unsafe { ng_ios_set_text_area(area.x, area.y, area.width, area.height) };
+    if ui_thread::allowed("ios::set_text_area") {
+        // SAFETY: on the main thread, checked above.
+        unsafe { ng_ios_set_text_area(area.x, area.y, area.width, area.height) };
+    }
 }
 
 /// How much of the safe area the on-screen keyboard covers from the bottom, in points; 0 when it
 /// is down. Keep what is being typed into above it.
 pub fn keyboard_height() -> f32 {
+    if !ui_thread::allowed("ios::keyboard_height") {
+        return 0.0;
+    }
     // SAFETY: reads host state on the main thread, where the app draws.
     let covered = unsafe { ng_ios_keyboard_height() };
     (covered - safe_area().bottom).max(0.0)
@@ -369,6 +395,9 @@ pub fn keyboard_height() -> f32 {
 
 /// The screen's top refresh rate in hertz: 120 on ProMotion screens, else 60.
 pub fn refresh_rate() -> f32 {
+    if !ui_thread::allowed("ios::refresh_rate") {
+        return 0.0;
+    }
     // SAFETY: reads UIKit state on the main thread, where the app draws.
     unsafe { ng_ios_refresh_rate() }
 }
@@ -378,8 +407,9 @@ pub fn refresh_rate() -> f32 {
 /// `CADisableMinimumFrameDurationOnPhone` in the app's Info.plist to go past 60. Call on the main
 /// thread. False before iOS 15 or with no host view yet, where nothing changes.
 pub fn set_high_frame_rate(high: bool) -> bool {
-    // SAFETY: on the main thread, as documented.
-    unsafe { ng_ios_set_high_frame_rate(c_int::from(high)) != 0 }
+    // SAFETY: on the main thread, checked first.
+    ui_thread::allowed("ios::set_high_frame_rate")
+        && unsafe { ng_ios_set_high_frame_rate(c_int::from(high)) != 0 }
 }
 
 /// Switches the theme from the next frame.

@@ -6,12 +6,12 @@ use crate::elements::traits::Element;
 use crate::registry::elements::{
     next_row_list_id, register_row_list_callbacks, unregister_row_list_callbacks,
 };
-use crate::render::Rect;
+use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
 use std::boxed::Box as StdBox;
 use std::cell::RefCell;
-use std::os::raw::{c_int, c_void};
+use std::os::raw::c_int;
 use std::rc::Rc;
 
 /// A scrolling list of rows, one selected at a time. Each row is an element, such as a stack of
@@ -45,6 +45,7 @@ fn index(at: usize) -> AureaResult<c_int> {
 impl RowList {
     /// An empty list.
     pub fn new() -> AureaResult<Self> {
+        require_ui()?;
         let id = next_row_list_id();
         let handle = unsafe { ng_platform_create_row_list(id) };
         if handle.is_null() {
@@ -119,10 +120,12 @@ impl RowList {
         if self.rows.borrow().contains(&row) || at > self.rows.borrow().len() {
             return Err(AureaError::ElementOperationFailed);
         }
+        let native = element.native();
+        let child = native.live()?;
         status("RowList", unsafe {
-            ng_platform_row_list_insert(self.handle.handle(), index(at)?, element.handle())
+            ng_platform_row_list_insert(self.handle.handle(), index(at)?, child)
         })?;
-        element.released_to_parent();
+        native.released_to_parent();
         self.rows.borrow_mut().insert(at, row);
         self.elements.insert(at, StdBox::new(element));
         Ok(())
@@ -175,15 +178,9 @@ impl RowList {
 }
 
 impl Element for RowList {
-    fn handle(&self) -> *mut c_void {
-        self.handle.handle()
+    fn native(&self) -> &NativeElement {
+        &self.handle
     }
-
-    fn released_to_parent(&self) {
-        self.handle.released_to_parent();
-    }
-
-    unsafe fn invalidate_platform(&self, _rect: Option<Rect>) {}
 }
 
 impl Drop for RowList {

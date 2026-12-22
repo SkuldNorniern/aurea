@@ -12,6 +12,7 @@ use aurea_ffi::{ng_ios_export_files, ng_ios_pick_files};
 
 use super::request_frame;
 use crate::dialog::path_list;
+use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 
 type Done = Box<dyn FnOnce(Vec<PathBuf>)>;
@@ -28,6 +29,7 @@ pub fn pick_files(
     multiple: bool,
     done: impl FnOnce(Vec<PathBuf>) + 'static,
 ) -> AureaResult<()> {
+    ui_thread::require()?;
     let extensions: Vec<String> = extensions.iter().map(ToString::to_string).collect();
     in_turn(Vec::new(), done, move |done| {
         let extensions: Vec<&str> = extensions.iter().map(String::as_str).collect();
@@ -62,6 +64,7 @@ pub fn export_files(
     paths: &[PathBuf],
     done: impl FnOnce(Vec<PathBuf>) + 'static,
 ) -> AureaResult<()> {
+    ui_thread::require()?;
     let paths = paths.to_vec();
     in_turn(Vec::new(), done, move |done| {
         show_export_files(&paths, done)

@@ -3,9 +3,8 @@
 mod surface_error;
 
 pub use surface_error::{
-    SurfaceErrorAction, handle_surface_result_for_canvas, handle_surface_result_for_handle,
-    handle_surface_result_for_window, notify_surface_recreated_for_canvas,
-    notify_surface_recreated_for_handle, notify_surface_recreated_for_window,
+    SurfaceErrorAction, handle_surface_result_for_canvas, handle_surface_result_for_window,
+    notify_surface_recreated_for_canvas, notify_surface_recreated_for_window,
 };
 
 #[cfg(all(feature = "wgpu", target_os = "linux"))]
@@ -27,20 +26,25 @@ use raw_window_handle::{
 #[cfg(feature = "wgpu")]
 use wgpu::{Instance, Surface, SurfaceTarget};
 
+/// A window's or canvas's own handle as wgpu takes it. Private: a [`NativeWindowHandle`] on its
+/// own says nothing about whether its window still lives.
 #[cfg(feature = "wgpu")]
-impl HasWindowHandle for NativeWindowHandle {
+pub(crate) struct Target<'a>(pub(crate) &'a NativeWindowHandle);
+
+#[cfg(feature = "wgpu")]
+impl HasWindowHandle for Target<'_> {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        let (window, _display) = raw_handles(self)?;
-        // SAFETY: the native pointer is valid for the life of `self`.
+        let (window, _display) = raw_handles(self.0)?;
+        // SAFETY: the borrow of the window or canvas keeps the native pointer valid.
         unsafe { Ok(WindowHandle::borrow_raw(window)) }
     }
 }
 
 #[cfg(feature = "wgpu")]
-impl HasDisplayHandle for NativeWindowHandle {
+impl HasDisplayHandle for Target<'_> {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-        let (_window, display) = raw_handles(self)?;
-        // SAFETY: the native pointer is valid for the life of `self`.
+        let (_window, display) = raw_handles(self.0)?;
+        // SAFETY: as above.
         unsafe { Ok(DisplayHandle::borrow_raw(display)) }
     }
 }
@@ -134,7 +138,7 @@ impl Window {
             ng_platform_window_await_configure(self.handle(), 1000);
         }
         instance
-            .create_surface(SurfaceTarget::from(target))
+            .create_surface(SurfaceTarget::from(Target(target)))
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 }
