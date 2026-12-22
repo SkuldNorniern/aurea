@@ -8,12 +8,15 @@ static char kPadKey;
 
 static uintptr_t pad_key(GCController* pad) {
     static uintptr_t next = 1;
-    NSNumber* key = objc_getAssociatedObject(pad, &kPadKey);
-    if (!key) {
-        key = @(next++);
-        objc_setAssociatedObject(pad, &kPadKey, key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    /* Pads may be polled from any thread, two at once. */
+    @synchronized([GCController class]) {
+        NSNumber* key = objc_getAssociatedObject(pad, &kPadKey);
+        if (!key) {
+            key = @(next++);
+            objc_setAssociatedObject(pad, &kPadKey, key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return (uintptr_t)key.unsignedLongValue;
     }
-    return (uintptr_t)key.unsignedLongValue;
 }
 
 static void press(uint32_t* bits, int place, GCControllerButtonInput* button) {
