@@ -60,6 +60,15 @@ pub enum AureaError {
     /// The native UI has to be brought up on the process main thread, and the thread asking for it
     /// is not that one.
     NotMainThread,
+    /// The named printer is not installed, or no printer is.
+    PrinterNotFound(String),
+    /// The system's print path failed at `stage`, with its own error `code`.
+    PrintFailed {
+        /// The step that failed, such as `"start_page"`.
+        stage: &'static str,
+        /// The system's error code, 0 when it gave none.
+        code: i32,
+    },
     /// The GPU device is gone: reset by the driver, removed, or hung.
     DeviceLost,
     /// No GPU device opened, with the driver's or the GPU backend's reason: none there, or a driver
@@ -146,6 +155,13 @@ impl Display for AureaError {
             }
             AureaError::RenderingFailed => write!(f, "Rendering operation failed"),
             AureaError::InvalidFont => write!(f, "Not a usable font"),
+            AureaError::PrinterNotFound(name) if name.is_empty() => {
+                write!(f, "No printer is installed")
+            }
+            AureaError::PrinterNotFound(name) => write!(f, "No printer called {name}"),
+            AureaError::PrintFailed { stage, code } => {
+                write!(f, "Printing failed at {stage} (code {code})")
+            }
             AureaError::DeviceLost => write!(f, "The GPU device was lost"),
             AureaError::GpuUnavailable(reason) => write!(f, "No GPU device opened: {reason}"),
             AureaError::Unsupported {
