@@ -142,6 +142,7 @@ impl ZenGpuRenderer {
             cpu_frame: None,
             backdrop_targets: None,
             kept: None,
+            kept_size: (0, 0),
             kept_valid: false,
             wait: Default::default(),
             backdrop_slots: Vec::new(),

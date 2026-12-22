@@ -73,6 +73,8 @@ pub struct ZenGpuBackend {
     backdrop_base: u32,
     /// A window's last frame, kept for the next to redraw only its damage, then copied out.
     kept: Option<(NativeOffscreenTarget, u32)>,
+    /// The frame size the kept texture holds, which is smaller than the texture, padded to blocks.
+    kept_size: (u32, u32),
     /// Whether the kept frame, or an offscreen target, holds the last frame drawn.
     kept_valid: bool,
     /// How the window waits for the display, kept for remaking its swap chain.
@@ -173,10 +175,7 @@ impl Gpu2dBackend for ZenGpuBackend {
     fn kept_frame(&self, width: u32, height: u32) -> bool {
         self.kept_valid
             && match &self.target {
-                Target::Window(_) => self
-                    .kept
-                    .as_ref()
-                    .is_some_and(|(t, _)| t.extent() == (width, height)),
+                Target::Window(_) => self.kept.is_some() && self.kept_size == (width, height),
                 Target::Offscreen(offscreen) => offscreen.target.extent() == (width, height),
             }
     }

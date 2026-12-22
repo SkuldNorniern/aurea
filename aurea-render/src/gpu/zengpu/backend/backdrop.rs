@@ -1,6 +1,7 @@
 //! Backdrops: the scratch targets, and the region and passes that frost what is under a shape.
 
 use super::gpu_err;
+use super::present::padded;
 use zengpu::TargetHandle;
 
 use aurea_foundation::{AureaError, AureaResult};
@@ -25,9 +26,10 @@ impl BackdropTargets {
         device: &NativeDevice,
         sampler: SamplerHandle,
         format: Format,
-        (w, h): (u32, u32),
+        size: (u32, u32),
         window: bool,
     ) -> AureaResult<Self> {
+        let (w, h) = Self::alloc(size, window);
         let make = || -> AureaResult<(NativeOffscreenTarget, u32)> {
             let target = NativeOffscreenTarget::new(device, format, w, h).map_err(gpu_err)?;
             let slot = device
@@ -43,7 +45,20 @@ impl BackdropTargets {
 
     pub(super) fn fits(&self, format: Format, size: (u32, u32), window: bool) -> bool {
         let (target, _) = &self.ping[0];
-        target.format() == format && target.extent() == size && self.scene.is_some() == window
+        target.format() == format
+            && target.extent() == Self::alloc(size, window)
+            && self.scene.is_some() == window
+    }
+
+    /// The texture size for a frame of `size`: a window's is padded to blocks, so a live resize
+    /// keeps its textures. An offscreen target's scene is its own texture, which is exact.
+    fn alloc(size: (u32, u32), window: bool) -> (u32, u32) {
+        if window { padded(size) } else { size }
+    }
+
+    /// The size of the textures, which a draw divides pixel positions by to sample them.
+    pub(super) fn extent(&self) -> (u32, u32) {
+        self.ping[0].0.extent()
     }
 
     pub(super) fn ping(&self) -> [(TargetHandle, u32); 2] {

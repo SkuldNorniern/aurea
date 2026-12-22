@@ -28,6 +28,18 @@ pub(super) struct CpuFrame {
     pub(super) format: PixelFormat,
 }
 
+/// Texture sizes are rounded up to this many pixels, so a live resize reallocates once per block
+/// and not once per frame. Draws keep the real size: viewport, scissor and the copy's uv.
+const BLOCK: u32 = 64;
+
+/// `size` rounded up to whole blocks.
+pub(super) fn padded((w, h): (u32, u32)) -> (u32, u32) {
+    (
+        w.max(1).next_multiple_of(BLOCK),
+        h.max(1).next_multiple_of(BLOCK),
+    )
+}
+
 impl ZenGpuBackend {
     /// The pipelines `plan` draws with, made as needed: also the box pipeline when the frame is
     /// kept and copied out, and the clip mask one for path clips.
@@ -82,15 +94,21 @@ impl ZenGpuBackend {
         }
         let device = self.context.device();
         let format = self.pipelines.format;
+        // padded, so a live resize keeps the texture inside a block
+        let alloc = padded(size);
         let fits = self
             .kept
             .as_ref()
-            .is_some_and(|(t, _)| t.extent() == size && t.format() == format);
+            .is_some_and(|(t, _)| t.extent() == alloc && t.format() == format);
+        if self.kept_size != size {
+            self.kept_valid = false;
+            self.kept_size = size;
+        }
         if !fits {
             self.kept = None;
             self.kept_valid = false;
             let kept =
-                NativeOffscreenTarget::new(device, format, size.0, size.1).map_err(gpu_err)?;
+                NativeOffscreenTarget::new(device, format, alloc.0, alloc.1).map_err(gpu_err)?;
             let slot = device
                 .bind_texture(kept.texture_handle(), self.sampler)
                 .ok_or(AureaError::RenderingFailed)?;
@@ -100,6 +118,42 @@ impl ZenGpuBackend {
             .kept
             .as_ref()
             .map(|(kept, slot)| (kept.target_handle(), true, Some(*slot))))
+    }
+
+    /// Makes the backdrop targets a frame needs, and returns the size of the texture its scene is
+    /// in, which sampling divides pixel positions by: the kept frame's or the targets', padded for
+    /// a window. Else the viewport's.
+    fn scene_extent(
+        &mut self,
+        plan: &FramePlan,
+        window: bool,
+        keep_scene: bool,
+    ) -> AureaResult<(f32, f32)> {
+        let size = (plan.viewport_width, plan.viewport_height);
+        let layers = !plan.backdrops.is_empty() || !plan.blends.is_empty();
+        if layers {
+            let format = self.pipelines.format;
+            if !self
+                .backdrop_targets
+                .as_ref()
+                .is_some_and(|t| t.fits(format, size, window))
+            {
+                self.backdrop_targets = None;
+                self.backdrop_targets = Some(BackdropTargets::new(
+                    self.context.device(),
+                    self.sampler,
+                    format,
+                    size,
+                    window,
+                )?);
+            }
+        }
+        let (tw, th) = match (&self.kept, &self.backdrop_targets) {
+            (Some((kept, _)), _) if keep_scene => kept.extent(),
+            (_, Some(targets)) if layers => targets.extent(),
+            _ => size,
+        };
+        Ok((tw as f32, th as f32))
     }
 
     pub(super) fn draw_frame(
@@ -126,6 +180,7 @@ impl ZenGpuBackend {
 
         let vw = plan.viewport_width as f32;
         let vh = plan.viewport_height as f32;
+        let (tw, th) = self.scene_extent(plan, window, keep_scene)?;
         let device = self.context.device();
         self.clip_masks
             .prepare(device, plan, pipelines.clip_mask)
@@ -166,13 +221,13 @@ impl ZenGpuBackend {
             ImageInstance {
                 rect: [r.x, r.y, r.width, r.height],
                 uv: [
-                    r.x / vw,
-                    r.y / vh,
-                    (r.x + r.width) / vw,
-                    (r.y + r.height) / vh,
+                    r.x / tw,
+                    r.y / th,
+                    (r.x + r.width) / tw,
+                    (r.y + r.height) / th,
                 ],
                 tint: [1.0; 4],
-                sampling: [vw, vh, 1.0, 0.0],
+                sampling: [tw, th, 1.0, 0.0],
                 // the blur's result is on the target's format, so sampling it already decodes
                 affine: [0.0, 0.0, 1.0, 0.0],
                 slot: 0,
@@ -273,22 +328,6 @@ impl ZenGpuBackend {
         // all that can fail runs before the swap image is taken
         let mut scene = kept_scene;
         if !plan.backdrops.is_empty() || !plan.blends.is_empty() {
-            let size = (plan.viewport_width, plan.viewport_height);
-            let format = self.pipelines.format;
-            if !self
-                .backdrop_targets
-                .as_ref()
-                .is_some_and(|t| t.fits(format, size, window))
-            {
-                self.backdrop_targets = None;
-                self.backdrop_targets = Some(BackdropTargets::new(
-                    device,
-                    self.sampler,
-                    format,
-                    size,
-                    window,
-                )?);
-            }
             let targets = self
                 .backdrop_targets
                 .as_ref()
@@ -394,6 +433,7 @@ impl ZenGpuBackend {
                     (copy, composite),
                     &buffers,
                     pipelines,
+                    (tw, th),
                     linear,
                 )?;
                 start = start.max(run.end as usize);
@@ -414,6 +454,7 @@ impl ZenGpuBackend {
                     src,
                     ping,
                     (vw, vh),
+                    (tw, th),
                     linear,
                 );
                 self.backdrop_slots.push(slot);
@@ -423,17 +464,18 @@ impl ZenGpuBackend {
         if let (Some(frame), Some(slot), Some(pipeline)) = (&frame, scene_slot, box_blur)
             && scene_target != frame.target()
         {
+            // covers the whole frame, so nothing of the drawable is read
             cmd.begin_render_pass(&RenderPassDesc {
                 color: &[ColorAttachment {
                     target: frame.target(),
-                    load: LoadOp::Load,
+                    load: LoadOp::DontCare,
                     store: true,
                     sample_after: false,
                 }],
                 depth: None,
             });
             cmd.set_viewport_scissor(viewport);
-            let scalars: Vec<Scalar> = [vw, vh, 0.0, 0.0, vw, vh, 1.0, 0.0]
+            let scalars: Vec<Scalar> = [tw, th, 0.0, 0.0, vw, vh, 1.0, 0.0]
                 .into_iter()
                 .map(Scalar::F32)
                 .chain([Scalar::U32(0), Scalar::U32(0)])
@@ -445,7 +487,11 @@ impl ZenGpuBackend {
         }
         match (&mut self.target, frame) {
             (Target::Window(surface), Some(frame)) => {
-                surface.present(frame, cmd).map_err(gpu_err)?;
+                if let Err(e) = surface.present(frame, cmd) {
+                    // the scene texture may hold a half-drawn frame
+                    self.kept_valid = false;
+                    return Err(gpu_err(e));
+                }
             }
             (Target::Offscreen(offscreen), _) => {
                 let device = self.context.device();
@@ -461,6 +507,20 @@ impl ZenGpuBackend {
 
 #[cfg(test)]
 mod tests {
+    use super::{BLOCK, padded};
+
+    /// A resize inside a block keeps the texture size; crossing the block grows it by one.
+    #[test]
+    fn padding_holds_inside_a_block() {
+        assert_eq!(padded((1, 1)), (BLOCK, BLOCK));
+        assert_eq!(padded((BLOCK, BLOCK)), (BLOCK, BLOCK));
+        assert_eq!(padded((BLOCK + 1, 3)), (2 * BLOCK, BLOCK));
+        assert_eq!(padded((0, 0)), (BLOCK, BLOCK));
+        for w in 2 * BLOCK - 5..=2 * BLOCK {
+            assert_eq!(padded((w, 100)), (2 * BLOCK, 2 * BLOCK));
+        }
+    }
+
     use super::super::{ZenGpuContext, ZenGpuRenderer};
     use crate::cpu::CpuRasterizer;
     use crate::effect::{BackdropFilter, BackdropPixels, Effect};

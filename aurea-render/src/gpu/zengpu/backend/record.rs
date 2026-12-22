@@ -224,6 +224,7 @@ impl ZenGpuBackend {
         src: u32,
         ping: [(TargetHandle, u32); 2],
         (vw, vh): (f32, f32),
+        (tw, th): (f32, f32),
         srgb: bool,
     ) -> u32 {
         let Some([x0, y0, x1, y1]) = backdrop_region(draw, clip, (vw, vh)) else {
@@ -247,7 +248,7 @@ impl ZenGpuBackend {
             });
             Self::set_scissor(cmd, (vw, vh), Some(Rect::new(x0, y0, x1 - x0, y1 - y0)));
             let m = colour.unwrap_or([0.0; 12]);
-            let scalars: Vec<Scalar> = [vw, vh, x0, y0, x1, y1, dir[0], dir[1]]
+            let scalars: Vec<Scalar> = [tw, th, x0, y0, x1, y1, dir[0], dir[1]]
                 .into_iter()
                 .map(Scalar::F32)
                 .chain([Scalar::U32(half), Scalar::U32(u32::from(colour.is_some()))])
@@ -276,6 +277,7 @@ impl ZenGpuBackend {
         (copy, composite): (PipelineHandle, PipelineHandle),
         buffers: &FrameBuffers,
         pipelines: Pipelines,
+        (tw, th): (f32, f32),
         srgb: bool,
     ) -> AureaResult<()> {
         let (vw, vh) = (plan.viewport_width as f32, plan.viewport_height as f32);
@@ -324,7 +326,7 @@ impl ZenGpuBackend {
         // what the item covers, copied, since the scene cannot be read while drawn to
         pass(cmd, under, LoadOp::Load, true);
         Self::set_scissor(cmd, (vw, vh), Some(region));
-        let scalars: Vec<Scalar> = [vw, vh, 0.0, 0.0, vw, vh, 1.0, 0.0]
+        let scalars: Vec<Scalar> = [tw, th, 0.0, 0.0, vw, vh, 1.0, 0.0]
             .into_iter()
             .map(Scalar::F32)
             .chain([Scalar::U32(0), Scalar::U32(0)])
@@ -336,8 +338,8 @@ impl ZenGpuBackend {
         pass(cmd, scene, LoadOp::Load, scene_after);
         Self::set_scissor(cmd, (vw, vh), Some(region));
         let scalars = [
-            Scalar::F32(vw),
-            Scalar::F32(vh),
+            Scalar::F32(tw),
+            Scalar::F32(th),
             Scalar::U32(mode_index(run.mode)),
             Scalar::U32(u32::from(srgb)),
         ];
