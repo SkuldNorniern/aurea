@@ -1,20 +1,19 @@
 //! Reaching the UI thread from somewhere else.
 
 use super::{Window, WindowId};
-use crate::dispatch::{put_front, run_each};
+use crate::dispatch::run_queued;
 use aurea_runtime::FrameScheduler;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::mem::take;
 use std::ptr;
 use std::sync::PoisonError;
 use std::sync::{LazyLock, Mutex};
 
 type QueuedCall = Box<dyn FnOnce(&Window) + Send>;
 
-static PENDING: LazyLock<Mutex<HashMap<WindowId, Vec<QueuedCall>>>> =
+static PENDING: LazyLock<Mutex<HashMap<WindowId, VecDeque<QueuedCall>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 thread_local! {
@@ -90,7 +89,7 @@ impl WindowProxy {
             let Some(queue) = pending.get_mut(&self.id) else {
                 return Err(WindowClosed);
             };
-            queue.push(Box::new(call));
+            queue.push_back(Box::new(call));
         }
 
         FrameScheduler::wake();
@@ -108,26 +107,18 @@ impl WindowProxy {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&self.id)
-            .map_or(0, Vec::len)
+            .map_or(0, VecDeque::len)
     }
 }
 
 pub(super) fn drain_for(window: &Window) {
-    let calls = {
-        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-        match pending.get_mut(&window.proxy_id()) {
-            Some(queue) if !queue.is_empty() => take(queue),
-            _ => return,
-        }
-    };
-
-    run_each(
-        calls,
+    let pending = || PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    let id = window.proxy_id();
+    let count = pending().get(&id).map_or(0, VecDeque::len);
+    run_queued(
+        count,
+        || pending().get_mut(&id)?.pop_front(),
         |call| call(window),
-        |rest| {
-            let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
-            put_front(pending.entry(window.proxy_id()).or_default(), rest);
-        },
     );
 }
 

@@ -33,7 +33,8 @@ fn limit() -> usize {
         .clamp(2, 4)
 }
 
-/// Runs `job` on a worker, starting one when none is idle and the pool is under its limit.
+/// Runs `job` on a worker, starting one when none is idle and the pool is under its limit. Runs
+/// it here when no worker can start.
 pub(super) fn run(job: Job) {
     let mut pool = lock();
     pool.jobs.push_back(job);
@@ -44,6 +45,13 @@ pub(super) fn run(job: Job) {
             .is_ok();
         if started {
             pool.threads += 1;
+        } else if pool.threads == 0 {
+            let job = pool.jobs.pop_back();
+            drop(pool);
+            if let Some(job) = job {
+                job();
+            }
+            return;
         }
     }
     drop(pool);

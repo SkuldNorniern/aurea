@@ -205,6 +205,7 @@ pub fn sleep(delay: Duration) -> Sleep {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::poll_fn;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::thread;
     use std::time::Instant;
@@ -393,5 +394,42 @@ mod tests {
             .collect();
         pump(|| tasks.iter().all(Task::is_finished));
         assert_eq!(*order.borrow(), [10, 35, 60]);
+    }
+
+    #[test]
+    fn a_task_woken_or_cancelled_in_a_loop_of_its_own_poll_hears_it() {
+        let polls = Rc::new(RefCell::new(0));
+        let count = Rc::clone(&polls);
+        let task = spawn(poll_fn(move |cx| {
+            *count.borrow_mut() += 1;
+            if *count.borrow() > 1 {
+                return Poll::Ready(());
+            }
+            // as a dialog opened in the task does
+            cx.waker().wake_by_ref();
+            run_ready();
+            Poll::Pending
+        }));
+        run_ready();
+        run_ready();
+        assert!(task.is_finished(), "polled again after the loop");
+        assert_eq!(*polls.borrow(), 2);
+    }
+
+    #[test]
+    fn a_task_that_panics_leaves_the_others_queued() {
+        let _bad = spawn(async { panic!("the one that panics") });
+        let good = spawn(async { 7 });
+        assert!(catch_unwind(run_ready).is_err());
+        run_ready();
+        assert_eq!(good.try_take(), Some(7));
+    }
+
+    #[test]
+    fn a_delay_past_the_clock_does_not_panic() {
+        let task = spawn(sleep(Duration::MAX));
+        run_ready();
+        assert!(!task.is_finished());
+        task.cancel();
     }
 }

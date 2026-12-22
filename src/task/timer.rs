@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 /// How long the thread waits with nothing to time before it retires.
 const IDLE: Duration = Duration::from_secs(5);
 
+/// Stands in for a delay past what the clock can count: thirty years.
+const FAR: Duration = Duration::from_secs(30 * 365 * 24 * 60 * 60);
+
 #[derive(Debug)]
 struct Fire {
     done: bool,
@@ -129,7 +132,9 @@ pub struct Sleep {
 impl Sleep {
     pub(super) fn new(delay: Duration) -> Self {
         Self {
-            at: Instant::now() + delay,
+            at: Instant::now()
+                .checked_add(delay)
+                .unwrap_or_else(|| Instant::now() + FAR),
             fire: None,
         }
     }

@@ -2,12 +2,12 @@
 //! puts off until the frame it is in has finished.
 
 use std::cell::RefCell;
-use std::mem::take;
+use std::collections::VecDeque;
+use std::mem::forget;
 use std::sync::PoisonError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
-use std::vec::IntoIter;
 
 use aurea_runtime::FrameScheduler;
 
@@ -22,10 +22,10 @@ use crate::task;
 type Call = Box<dyn FnOnce() + Send>;
 type LocalCall = Box<dyn FnOnce()>;
 
-static QUEUE: Mutex<Vec<Call>> = Mutex::new(Vec::new());
+static QUEUE: Mutex<VecDeque<Call>> = Mutex::new(VecDeque::new());
 
 thread_local! {
-    static LATER: RefCell<Vec<LocalCall>> = const { RefCell::new(Vec::new()) };
+    static LATER: RefCell<VecDeque<LocalCall>> = const { RefCell::new(VecDeque::new()) };
 }
 
 /// Queues `call` to run on the UI thread, soon, whether a window is shown or not.
@@ -39,7 +39,7 @@ pub fn on_ui_thread(call: impl FnOnce() + Send + 'static) {
     QUEUE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(Box::new(call));
+        .push_back(Box::new(call));
     wake_host();
 }
 
@@ -75,7 +75,7 @@ pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
 /// ```
 pub fn after_frame(call: impl FnOnce() + 'static) {
     ui_thread::check("after_frame");
-    LATER.with(|later| later.borrow_mut().push(Box::new(call)));
+    LATER.with(|later| later.borrow_mut().push_back(Box::new(call)));
     wake_host();
 }
 
@@ -156,23 +156,12 @@ pub(crate) fn wake_host() {
 }
 
 pub(crate) fn drain() {
-    let calls = take(&mut *QUEUE.lock().unwrap_or_else(PoisonError::into_inner));
-    run_each(
-        calls,
-        |call| call(),
-        |rest| {
-            put_front(
-                &mut QUEUE.lock().unwrap_or_else(PoisonError::into_inner),
-                rest,
-            )
-        },
-    );
-    let later = LATER.with(|later| take(&mut *later.borrow_mut()));
-    run_each(
-        later,
-        |call| call(),
-        |rest| LATER.with(|later| put_front(&mut later.borrow_mut(), rest)),
-    );
+    let queue = || QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
+    let count = queue().len();
+    run_queued(count, || queue().pop_front(), |call| call());
+    let count = LATER.with(|later| later.borrow().len());
+    let next = || LATER.with(|later| later.borrow_mut().pop_front());
+    run_queued(count, next, |call| call());
     task::run_ready();
 }
 
@@ -186,37 +175,26 @@ pub(crate) fn queued() -> bool {
         || task::ready()
 }
 
-/// Runs `calls` in order. When one panics, the ones after it go to `put_back` and a frame is
-/// asked for, so only the one that panicked is lost; the panic goes on.
-pub(crate) fn run_each<C>(calls: Vec<C>, mut run: impl FnMut(C), put_back: impl FnOnce(Vec<C>)) {
-    struct Rest<C, P: FnOnce(Vec<C>)> {
-        calls: IntoIter<C>,
-        put_back: Option<P>,
-    }
-    impl<C, P: FnOnce(Vec<C>)> Drop for Rest<C, P> {
+/// Runs the calls `next` gives, `count` at most, so one queued meanwhile waits a turn. Each is
+/// taken only when its turn comes: a call may run a loop of its own, as a dialog does, and that
+/// loop gets on with the rest. When one panics the rest stay queued and a frame is asked for.
+pub(crate) fn run_queued<C>(
+    count: usize,
+    mut next: impl FnMut() -> Option<C>,
+    mut run: impl FnMut(C),
+) {
+    struct WakeOnPanic;
+    impl Drop for WakeOnPanic {
         fn drop(&mut self) {
-            if self.calls.len() == 0 {
-                return;
-            }
-            if let Some(put_back) = self.put_back.take() {
-                put_back(self.calls.by_ref().collect());
-                wake_host();
-            }
+            wake_host();
         }
     }
-    let mut rest = Rest {
-        calls: calls.into_iter(),
-        put_back: Some(put_back),
-    };
-    for call in rest.calls.by_ref() {
+    let wake = WakeOnPanic;
+    for _ in 0..count {
+        let Some(call) = next() else { break };
         run(call);
     }
-}
-
-/// Puts `rest` ahead of what was queued since it was taken.
-pub(crate) fn put_front<C>(queue: &mut Vec<C>, mut rest: Vec<C>) {
-    rest.append(queue);
-    *queue = rest;
+    forget(wake);
 }
 
 #[cfg(test)]
@@ -274,7 +252,7 @@ mod tests {
         }
         let later = Arc::clone(&seen);
         LATER.with(|queue| {
-            queue.borrow_mut().push(Box::new(move || {
+            queue.borrow_mut().push_back(Box::new(move || {
                 later.lock().unwrap_or_else(PoisonError::into_inner).push(7)
             }))
         });
@@ -295,13 +273,13 @@ mod tests {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let held = Rc::clone(&seen);
         LATER.with(|later| {
-            later.borrow_mut().push(Box::new(move || {
+            later.borrow_mut().push_back(Box::new(move || {
                 held.borrow_mut().push(1);
                 let again = Rc::clone(&held);
                 LATER.with(|later| {
                     later
                         .borrow_mut()
-                        .push(Box::new(move || again.borrow_mut().push(2)))
+                        .push_back(Box::new(move || again.borrow_mut().push(2)))
                 });
             }));
         });
@@ -314,5 +292,23 @@ mod tests {
             [1, 2],
             "one queued while running waits a turn"
         );
+    }
+
+    #[test]
+    fn a_call_that_runs_a_loop_of_its_own_lets_the_rest_go_on() {
+        let _serial = TEST_QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
+        let runs = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&runs);
+        on_ui_thread(move || {
+            drain();
+            assert_eq!(seen.load(Ordering::SeqCst), 1, "the next call ran in here");
+        });
+        let next = Arc::clone(&runs);
+        on_ui_thread(move || {
+            next.fetch_add(1, Ordering::SeqCst);
+        });
+        drain();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert!(!queued());
     }
 }
