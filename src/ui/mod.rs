@@ -2,6 +2,7 @@
 
 pub mod accessibility;
 mod builders;
+mod clip;
 pub(crate) mod clipboard;
 // Everything in `component`, `paint` and `widget` is exported here. The module paths stay for
 // code that used them, out of the docs so each item has one path.
@@ -24,6 +25,7 @@ mod tokens;
 pub mod widget;
 
 // The frame, what it keeps and what it answers.
+pub use clip::Clip;
 pub use frame::{Align, Eased, FrameAsk, PressAt, PressDrag, Response, TypedInput, Ui};
 pub use state::{Channel, Fonts, InputResponse, Interaction, ScopedId, Sense, UiState, WidgetId};
 pub use widget::Widget;
@@ -55,34 +57,34 @@ pub use widget::async_image::{AsyncImage, ImageState};
 pub use widget::button::{Button, ButtonParts, ButtonStyle, Tone};
 pub use widget::chip::{Chip, ChipParts, ChipStyle};
 pub use widget::dial::{Dial, DialParts, DialStyle};
-pub use widget::dialog::{Dialog, DialogAnswer, DialogKind, DialogParts};
+pub use widget::dialog::{Dialog, DialogAnswer, DialogBody, DialogKind, DialogParts};
 pub use widget::disclosure::{Disclosure, DisclosureParts, DisclosureStyle};
 #[cfg(feature = "ui-dock")]
 #[allow(deprecated)]
 pub use widget::dock::DockAxis;
 #[cfg(feature = "ui-dock")]
 pub use widget::dock::{
-    CloseButtons, Dock, DockBar, DockGroup, DockLayout, DockMetrics, DockPlan, DockSide, DockStyle,
-    DockTabEvent, DockTree, DockView, FloatingPanel,
+    CloseButtons, Dock, DockBar, DockGroup, DockLayout, DockMetrics, DockPanel, DockPanels,
+    DockPlan, DockSide, DockStyle, DockTab, DockTabEvent, DockTree, DockView, FloatingPanel,
 };
 pub use widget::dropdown::{Dropdown, DropdownOption, DropdownParts, DropdownStyle};
 pub use widget::empty::{EmptyParts, EmptyState};
 pub use widget::link::{Link, LinkParts, LinkStyle};
 pub use widget::pager::{Pager, PagerDot, PagerParts, PagerStyle};
-pub use widget::popup::{MenuItem, MenuOptions, OwnedMenuItem, PopupStyle};
+pub use widget::popup::{MenuItem, MenuOptions, OwnedMenuItem, PopupCard, PopupStyle};
 pub use widget::progress::{ProgressBar, ProgressParts, ProgressStyle};
 pub use widget::radio::{RadioGroup, RadioOption, RadioParts, RadioStyle};
 pub use widget::ruler::{Ruler, RulerNumbers, RulerParts};
 #[allow(deprecated)]
 pub use widget::scroll::wheel_axis;
 pub use widget::scroll::{
-    ListRow, ListView, Picks, RowHeights, ScrollArea, ScrollStyle, VariableList, dominant_axis,
-    scroll_into_view, visible_rows, wheel_steps,
+    ListRow, ListRows, ListView, Picks, RowHeights, Scroll, ScrollArea, ScrollMeasure, ScrollStyle,
+    VariableList, VariableRows, dominant_axis, scroll_into_view, visible_rows, wheel_steps,
 };
 pub use widget::segmented::{Segment, Segmented, SegmentedParts, SegmentedStyle};
-pub use widget::sheet::{BottomSheet, SheetParts, SheetState};
+pub use widget::sheet::{BottomSheet, SheetBody, SheetParts, SheetState};
 pub use widget::slider::{Slider, SliderParts, SliderStyle, SliderTrack};
-pub use widget::splitter::{Splitter, SplitterHandle, SplitterParts, SplitterStyle};
+pub use widget::splitter::{Split, Splitter, SplitterHandle, SplitterParts, SplitterStyle};
 pub use widget::stepper::{Stepper, StepperParts, StepperStyle};
 pub use widget::tabs::{Tab, TabBar, TabBarParts, TabOverflow, TabStyle};
 #[cfg(feature = "ui-text-edit")]
@@ -93,7 +95,7 @@ pub use widget::toggle::{
     Checkbox, CheckboxParts, CheckboxStyle, Toggle, ToggleParts, ToggleStyle,
 };
 pub use widget::tooltip::TooltipOptions;
-pub use widget::tree::{TreeRow, TreeRowParts, TreeStyle, TreeView, tree_rows};
+pub use widget::tree::{TreeRow, TreeRowParts, TreeRows, TreeStyle, TreeView, tree_rows};
 #[cfg(feature = "ui-color")]
 pub use widget::{
     color::{ColorPicker, PickerParts, PickerStyle},

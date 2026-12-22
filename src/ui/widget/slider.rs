@@ -366,23 +366,27 @@ impl<'v> Slider<'v> {
         }
     }
 
-    /// Replaces only the track drawing, retaining native input, knob and focus.
+    /// Replaces only the track drawing, retaining native input, knob and focus. The same without a
+    /// closure is [`Self::look`]:
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Slider, Ui};
     /// # use aurea::render::{Color, LinearGradient, Point, Rect};
-    /// # fn hue(ui: &mut Ui<'_, u8>, value: &mut f32) -> aurea::AureaResult<()> {
-    /// Slider::new(value, 0.0..=1.0).show_with_track(
-    ///     ui, 1, Rect::new(0.0, 0.0, 200.0, 24.0), |ui, track| {
-    ///         let bar = track.rect;
-    ///         ui.ctx.fill_linear_gradient(
-    ///             &LinearGradient::new(Point::new(bar.x, bar.y), Point::new(bar.right(), bar.y))
-    ///                 .stop(0.0, Color::rgb(255, 0, 0))
-    ///                 .stop(1.0, Color::rgb(0, 0, 255)),
-    ///             bar,
-    ///         )
-    ///     },
+    /// # fn hue(ui: &mut Ui<'_>, value: &mut f32) -> aurea::AureaResult<()> {
+    /// let at = Rect::new(0.0, 0.0, 200.0, 24.0);
+    /// let look = Slider::new(value, 0.0..=1.0).look(ui, 1, at);
+    /// let bar = look.parts.bar;
+    /// let mut clip = ui.begin_clip(bar)?;
+    /// clip.ui().ctx.set_alpha(look.state.enabled)?;
+    /// clip.ui().ctx.fill_linear_gradient(
+    ///     &LinearGradient::new(Point::new(bar.x, bar.y), Point::new(bar.right(), bar.y))
+    ///         .stop(0.0, Color::rgb(255, 0, 0))
+    ///         .stop(1.0, Color::rgb(0, 0, 255)),
+    ///     bar,
     /// )?;
+    /// clip.end()?;
+    /// look.paint_knob(ui)?;
+    /// look.paint_readout(ui)?;
     /// # Ok(()) }
     /// ```
     pub fn show_with_track<Id: WidgetId>(

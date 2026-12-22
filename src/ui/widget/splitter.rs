@@ -76,16 +76,28 @@ impl SplitterStyle {
 const GRIP_LEN: f32 = 28.0;
 const GRIP_WIDTH: f32 = 4.0;
 
+/// The two panes of a [`Splitter`], from [`Splitter::split`].
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct Split {
+    /// Left of or above the line.
+    pub first: Rect,
+    /// Right of or below the line.
+    pub second: Rect,
+    /// What the line got; `changed` when it moved.
+    pub response: Response,
+}
+
 /// Two panes side by side, or stacked. `at` is the first pane's size in pixels, and drags and keys
 /// update it.
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{Splitter, Ui};
-/// # fn f(ui: &mut Ui<'_, u8>, left_width: &mut f32) -> aurea::AureaResult<()> {
+/// # fn f(ui: &mut Ui<'_>, left_width: &mut f32) -> aurea::AureaResult<()> {
 /// let at = aurea::Rect::new(0.0, 0.0, 800.0, 600.0);
-/// let (left, right, _) = Splitter::new(left_width).min(120.0, 200.0).show(ui, 1, at)?;
-/// ui.fill(left, ui.theme.palette.surface)?;
-/// ui.fill(right, ui.theme.palette.surface)?;
+/// let split = Splitter::new(left_width).min(120.0, 200.0).split(ui, 1, at)?;
+/// ui.fill(split.first, ui.theme.palette.surface)?;
+/// ui.fill(split.second, ui.theme.palette.surface)?;
 /// # Ok(())
 /// # }
 /// ```
@@ -181,16 +193,31 @@ impl<'v> Splitter<'v> {
         self
     }
 
-    /// Draws the line in `rect` and gives the two panes' rects and the input.
+    /// Draws the line in `rect` and gives the two panes and the input.
+    pub fn split<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<Split> {
+        let look = self.look(ui, id, rect);
+        look.paint_default(ui)?;
+        Ok(Split {
+            first: look.parts.first,
+            second: look.parts.second,
+            response: look.response,
+        })
+    }
+
+    /// [`Self::split`] as a tuple.
     pub fn show<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
         id: Id,
         rect: Rect,
     ) -> AureaResult<(Rect, Rect, Response)> {
-        let look = self.look(ui, id, rect);
-        look.paint_default(ui)?;
-        Ok((look.parts.first, look.parts.second, look.response))
+        let split = self.split(ui, id, rect)?;
+        Ok((split.first, split.second, split.response))
     }
 
     /// Takes the input as [`Splitter::show`] does and works out what it would draw, without

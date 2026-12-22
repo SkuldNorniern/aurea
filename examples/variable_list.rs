@@ -31,7 +31,7 @@ fn main() -> AureaResult<()> {
     let mut window = Window::new("Variable list", (520, 420))?;
     let canvas = Canvas::new((520, 420), RendererBackend::Cpu)?;
     let id = canvas.id();
-    let state = Rc::new(RefCell::new(UiState::<u8>::new()));
+    let state = Rc::new(RefCell::new(UiState::<u32>::new()));
     state.borrow_mut().set_reduced_motion(reduced_motion());
     let results = Rc::new(RefCell::new(Results {
         offset: 0.0,
@@ -71,31 +71,31 @@ fn main() -> AureaResult<()> {
                 heights.insert(0, 20);
                 lens.splice(0..0, (0..20).map(|i| 5 + i * 3));
             }
-            VariableList::new(offset, heights).selected(picked).show(
-                &mut ui,
-                3,
-                Rect::new(8.0, 44.0, w - 16.0, h - 52.0),
-                |ui, row| {
-                    let p = ui.theme.palette;
-                    if row.picked || row.hovered {
-                        ui.fill(row.rect, p.hover)?;
-                    }
-                    let fonts = ui.fonts();
-                    let text = format!("{}: {}", row.index, words(lens[row.index]));
-                    let inner = Rect::new(
-                        row.rect.x + PAD,
-                        row.rect.y + PAD,
-                        row.rect.width - 2.0 * PAD,
-                        LINE * 1000.0,
-                    );
-                    let lines = ui.wrapped_lines(&text, &fonts.text, inner.width);
-                    #[allow(clippy::cast_precision_loss)]
-                    let height = lines as f32 * LINE;
-                    let at = Rect::new(inner.x, inner.y, inner.width, height);
-                    ui.text_wrapped(&text, at, &fonts.text, p.text, LINE)?;
-                    Ok(height + 2.0 * PAD)
-                },
-            )?;
+            let view = Rect::new(8.0, 44.0, w - 16.0, h - 52.0);
+            let mut rows = VariableList::new(offset, heights)
+                .selected(picked)
+                .begin(&mut ui, 3, view)?;
+            while let Some((ui, row)) = rows.next_row() {
+                let p = ui.theme.palette;
+                if row.picked || row.hovered {
+                    ui.fill(row.rect, p.hover)?;
+                }
+                let fonts = ui.fonts();
+                let text = format!("{}: {}", row.index, words(lens[row.index]));
+                let inner = Rect::new(
+                    row.rect.x + PAD,
+                    row.rect.y + PAD,
+                    row.rect.width - 2.0 * PAD,
+                    LINE * 1000.0,
+                );
+                let lines = ui.wrapped_lines(&text, &fonts.text, inner.width);
+                #[allow(clippy::cast_precision_loss)]
+                let height = lines as f32 * LINE;
+                let at = Rect::new(inner.x, inner.y, inner.width, height);
+                ui.text_wrapped(&text, at, &fonts.text, p.text, LINE)?;
+                rows.set_height(height + 2.0 * PAD);
+            }
+            rows.end()?;
         }
         if let Some(window) = seen.borrow().upgrade() {
             state.sync_window(&window);

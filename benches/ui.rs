@@ -73,43 +73,47 @@ fn panel(ui: &mut Ui<'_, Id>, app: &mut App) -> AureaResult<()> {
     }
     let list = Rect::new(870.0, 16.0, 390.0, 760.0);
     if let Some(heights) = &mut app.variable {
-        VariableList::new(&mut app.scroll, heights)
+        let mut rows = VariableList::new(&mut app.scroll, heights)
             .selected(&mut app.picked)
-            .show(ui, Id::List, list, |ui, row| {
-                let fonts = ui.fonts();
-                let text = Rect::new(row.rect.x + 10.0, row.rect.y, row.rect.width - 20.0, 26.0);
-                ui.text(
-                    "A row in a long list",
-                    text,
-                    &fonts.text,
-                    ui.theme.palette.text,
-                    Align::Start,
-                )?;
-                Ok(26.0 + (row.index % 5) as f32 * 8.0)
-            })?;
-        return Ok(());
-    }
-    ListView::new(&mut app.scroll, 2000, 26.0)
-        .selected(&mut app.picked)
-        .show(ui, Id::List, list, |ui, row| {
-            if row.picked || row.hovered {
-                ui.fill(row.rect, ui.theme.palette.hover)?;
-            }
+            .begin(ui, Id::List, list)?;
+        while let Some((ui, row)) = rows.next_row() {
             let fonts = ui.fonts();
-            let text = Rect::new(
-                row.rect.x + 10.0,
-                row.rect.y,
-                row.rect.width - 20.0,
-                row.rect.height,
-            );
+            let text = Rect::new(row.rect.x + 10.0, row.rect.y, row.rect.width - 20.0, 26.0);
             ui.text(
                 "A row in a long list",
                 text,
                 &fonts.text,
                 ui.theme.palette.text,
                 Align::Start,
-            )
-        })?;
+            )?;
+            rows.set_height(26.0 + (row.index % 5) as f32 * 8.0);
+        }
+        rows.end()?;
+        return Ok(());
+    }
+    let mut rows = ListView::new(&mut app.scroll, 2000, 26.0)
+        .selected(&mut app.picked)
+        .begin(ui, Id::List, list)?;
+    while let Some((ui, row)) = rows.next_row() {
+        if row.picked || row.hovered {
+            ui.fill(row.rect, ui.theme.palette.hover)?;
+        }
+        let fonts = ui.fonts();
+        let text = Rect::new(
+            row.rect.x + 10.0,
+            row.rect.y,
+            row.rect.width - 20.0,
+            row.rect.height,
+        );
+        ui.text(
+            "A row in a long list",
+            text,
+            &fonts.text,
+            ui.theme.palette.text,
+            Align::Start,
+        )?;
+    }
+    rows.end()?;
     Ok(())
 }
 

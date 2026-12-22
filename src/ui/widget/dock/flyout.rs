@@ -1,25 +1,22 @@
 //! The flyout a collapsed group opens over its column.
 
 use super::{Dock, DockStyle};
-use crate::AureaResult;
 use crate::render::Rect;
 use crate::ui::frame::{Response, Ui};
 use crate::ui::state::WidgetId;
 
-/// Opens the flyout of the icon pressed this frame, and draws the one that is open, as a popup
-/// card beside its group's column. The card closes on Escape, a press outside, or another popup
-/// taking over, and the flyout with it.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn flyout<Id: WidgetId, P: Copy + PartialEq>(
+/// Opens the flyout of the icon pressed this frame, and says which panel the open one shows, in
+/// a popup card beside its group's column. The card closes on Escape, a press outside, or another
+/// popup taking over, and the flyout with it.
+pub(super) fn open<Id: WidgetId, P: Copy + PartialEq>(
     ui: &mut Ui<'_, Id>,
     id: Id,
     dock: &mut Dock<P>,
     area: Rect,
     opened: Option<(P, Rect)>,
     style: &DockStyle,
-    content: &mut impl FnMut(&mut Ui<'_, Id>, P, Rect) -> AureaResult<()>,
     response: &mut Response,
-) -> AureaResult<()> {
+) -> Option<P> {
     if let Some((panel, group)) = opened {
         if !dock.tree.is_active(panel) && dock.tree.activate(panel) {
             response.changed = true;
@@ -34,21 +31,15 @@ pub(super) fn flyout<Id: WidgetId, P: Copy + PartialEq>(
         ui.open_popup_card(id, flyout_rect(group, area, width));
         dock.flyout = Some(panel);
     }
-    let Some(panel) = dock.flyout else {
-        return Ok(());
-    };
+    let panel = dock.flyout?;
     if !dock.tree.is_collapsed(panel) {
         if ui.is_menu_open(id) {
             ui.close_popup();
         }
         dock.flyout = None;
-        return Ok(());
+        return None;
     }
-    ui.popup_card(id, |ui, inner| content(ui, panel, inner))?;
-    if !ui.is_menu_open(id) {
-        dock.flyout = None;
-    }
-    Ok(())
+    Some(panel)
 }
 
 /// The flyout of the column `group`: beside it, on the side with room, as wide as the group was.

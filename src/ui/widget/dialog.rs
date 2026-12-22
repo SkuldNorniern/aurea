@@ -1,8 +1,9 @@
 //! A message drawn on the canvas, over everything, until a button answers it.
 
+use std::fmt;
 use std::sync::LazyLock;
+use std::thread;
 
-use crate::AureaResult;
 use crate::dialog::MessageKind;
 use crate::render::{Color, Rect, VectorImage};
 use crate::ui::Palette;
@@ -14,6 +15,7 @@ use crate::ui::state::{Channel, Key, Sense, WidgetId};
 use crate::ui::widget::button::{Button, ButtonParts};
 use crate::ui::widget::look::Look;
 use crate::ui::widget::scroll::ScrollArea;
+use crate::{AureaError, AureaResult};
 
 const BACKDROP: u16 = 0xEF00;
 const CARD: u16 = 0xEF01;
@@ -118,7 +120,7 @@ pub enum DialogAnswer {
 ///     let answer = Dialog::new("Save changes?")
 ///         .message("Your edits go away otherwise.")
 ///         .buttons(&["Discard", "Save"])
-///         .show(ui, |button| 9 + button as u8)?;
+///         .ask(ui, &[9, 10, 11])?;
 ///     if answer != DialogAnswer::Open {
 ///         *asking = false;
 ///     }
@@ -181,12 +183,89 @@ impl<'t> Dialog<'t> {
         self
     }
 
-    /// Shows it centred on the canvas. `id_of` names each button, and once more, past the last,
-    /// the message when it scrolls.
+    /// Shows it centred on the canvas. `ids` names the buttons, left to right, and the first also
+    /// names the dialog. One id past the buttons names the message, which scrolls only with it.
+    /// A button with no id is left out.
+    ///
+    /// # Errors
+    ///
+    /// Also [`AureaError::ElementOperationFailed`](crate::AureaError) with no ids at all.
+    pub fn ask<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, ids: &[Id]) -> AureaResult<DialogAnswer> {
+        let dialog = self.named(ids)?;
+        let id_of = |i: usize| ids[i.min(ids.len() - 1)];
+        dialog.say(ui, id_of, ids.get(dialog.buttons.len()).copied())
+    }
+
+    /// Begins it with a body where the message goes, in a strip `body_height` tall, cut short
+    /// when the card would not fit the screen. Draw the body through [`DialogBody::ui`];
+    /// [`DialogBody::end`] draws the buttons and answers. `ids` is as for [`Self::ask`].
+    ///
+    /// The keyboard stays among the body and the buttons, so a field in the body keeps it. Enter
+    /// in a field takes the last button, and Escape dismisses.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Dialog, DialogAnswer, TextField, Ui};
+    /// # fn f(ui: &mut Ui<'_>, name: &mut String) -> aurea::AureaResult<DialogAnswer> {
+    /// let mut body = Dialog::new("Name?")
+    ///     .buttons(&["Cancel", "Save"])
+    ///     .begin(ui, &[1, 2], 40.0)?;
+    /// let at = body.content();
+    /// TextField::new(name).show(body.ui(), 3, at)?;
+    /// body.end()
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Also [`AureaError::ElementOperationFailed`](crate::AureaError) with no ids at all.
+    pub fn begin<'u, 'a, 'i, Id: WidgetId>(
+        self,
+        ui: &'u mut Ui<'a, Id>,
+        ids: &'i [Id],
+        body_height: f32,
+    ) -> AureaResult<DialogBody<'u, 'a, 't, 'i, Id>> {
+        let dialog = self.named(ids)?;
+        let foot = Foot::new(ui, dialog.buttons);
+        let opened = dialog.open(ui, ids[0], &foot, body_height)?;
+        Ok(DialogBody {
+            ui,
+            dialog,
+            ids,
+            foot: Some(foot),
+            opened,
+        })
+    }
+
+    /// The dialog with only the buttons `ids` has names for.
+    fn named<Id>(mut self, ids: &[Id]) -> AureaResult<Self> {
+        if ids.is_empty() {
+            log::warn!("dialog {:?} has no ids", self.title);
+            return Err(AureaError::ElementOperationFailed);
+        }
+        if ids.len() < self.buttons.len() {
+            log::debug!("dialog {:?} has more buttons than ids", self.title);
+            self.buttons = &self.buttons[..ids.len()];
+        }
+        Ok(self)
+    }
+
+    /// [`Self::ask`] with the buttons named by a closure, which also names the message once past
+    /// the last.
     pub fn show<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
         id_of: impl Fn(usize) -> Id,
+    ) -> AureaResult<DialogAnswer> {
+        let scroll = id_of(self.buttons.len());
+        self.say(ui, id_of, Some(scroll))
+    }
+
+    /// The message dialog; `scroll` names the message's scroll area, if it may have one.
+    fn say<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        id_of: impl Fn(usize) -> Id,
+        scroll: Option<Id>,
     ) -> AureaResult<DialogAnswer> {
         let message = self.message;
         let text = Label::new(message, ui.theme.palette.dim)
@@ -199,27 +278,27 @@ impl<'t> Dialog<'t> {
             text.height(ui, width)
         };
         let id = id_of(0);
-        let scroll = id_of(self.buttons.len());
-        self.draw(ui, &id_of, foot, full, |ui, rect| {
+        self.around(ui, &id_of, foot, full, |ui, rect| {
             if message.is_empty() {
                 return Ok(());
             }
             ui.accessible_text(id, MESSAGE, rect, message);
-            if full <= rect.height {
-                return text.paint(ui, rect);
-            }
+            let Some(scroll) = scroll.filter(|_| full > rect.height) else {
+                let mut clip = ui.begin_clip(rect)?;
+                text.paint(clip.ui(), rect)?;
+                return clip.end();
+            };
             let mut offset = ui.animated(scroll, MESSAGE, SCROLL).unwrap_or(0.0);
-            ScrollArea::new(&mut offset, full)
-                .show(ui, scroll, rect, |ui, content, _| text.paint(ui, content))?;
+            let mut area = ScrollArea::new(&mut offset, full).begin(ui, scroll, rect)?;
+            let content = area.content();
+            text.paint(area.ui(), content)?;
+            area.end()?;
             ui.set_animated(scroll, MESSAGE, SCROLL, offset);
             Ok(())
         })
     }
 
-    /// Shows it centred on the canvas, with `body` drawn where the message goes, in a strip
-    /// `body_height` tall. The strip is cut short when the card would not fit the screen. The
-    /// keyboard stays among `body` and the buttons, so a field in `body` keeps it. Enter in a
-    /// field takes the last button, and Escape dismisses. `id_of` names each button.
+    /// [`Self::begin`] around `body`, with the buttons named by a closure.
     pub fn show_with<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -228,7 +307,7 @@ impl<'t> Dialog<'t> {
         body: impl FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<()>,
     ) -> AureaResult<DialogAnswer> {
         let foot = Foot::new(ui, self.buttons);
-        self.draw(ui, &id_of, foot, body_height, body)
+        self.around(ui, &id_of, foot, body_height, body)
     }
 
     /// The icon this dialog draws: the one given, else the kind's built-in one.
@@ -237,23 +316,36 @@ impl<'t> Dialog<'t> {
         Some(IconMark::new(image, self.kind.tone(palette)))
     }
 
-    fn draw<Id: WidgetId, B>(
+    /// The card with `body` in it. The buttons come and the keyboard stays even when `body`
+    /// fails, as when a [`DialogBody`] is dropped.
+    fn around<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
         id_of: &impl Fn(usize) -> Id,
         foot: Foot,
         body_height: f32,
-        body: B,
-    ) -> AureaResult<DialogAnswer>
-    where
-        B: FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<()>,
-    {
-        let id = id_of(0);
+        body: impl FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<()>,
+    ) -> AureaResult<DialogAnswer> {
+        let opened = self.open(ui, id_of(0), &foot, body_height)?;
+        let drawn = body(ui, opened.at.body);
+        let answer = self.close(ui, id_of, &foot, &opened);
+        drawn?;
+        answer
+    }
+
+    /// Everything before the body.
+    fn open<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        foot: &Foot,
+        body_height: f32,
+    ) -> AureaResult<Opened> {
         let first = ui.state.order.len();
         ui.state.text_submitted = false;
         ui.state.text_cancelled = false;
         let mark = self.mark(&ui.theme.palette);
-        let at = layout(ui, &foot, body_height, mark.is_some());
+        let at = layout(ui, foot, body_height, mark.is_some());
         let outside = ui
             .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
             .clicked;
@@ -271,8 +363,18 @@ impl<'t> Dialog<'t> {
         Label::new(self.title, ui.theme.palette.text)
             .strong()
             .paint(ui, at.title)?;
-        body(ui, at.body)?;
+        Ok(Opened { at, first, outside })
+    }
 
+    /// The buttons and the answer, after the body.
+    fn close<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        id_of: &impl Fn(usize) -> Id,
+        foot: &Foot,
+        opened: &Opened,
+    ) -> AureaResult<DialogAnswer> {
+        let Opened { at, first, outside } = opened;
         let mut answer = DialogAnswer::Open;
         let last = self.buttons.len().saturating_sub(1);
         let cells = foot.cells(ui, at.foot);
@@ -284,16 +386,79 @@ impl<'t> Dialog<'t> {
         if ui.state.text_submitted && !self.buttons.is_empty() {
             answer = DialogAnswer::Button(last);
         }
-        if ui.state.escaped || ui.state.text_cancelled || (self.dismiss_outside && outside) {
+        if ui.state.escaped || ui.state.text_cancelled || (self.dismiss_outside && *outside) {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
         let keyboard = (!self.buttons.is_empty()).then(|| Key::new(id_of(last), 0));
-        ui.state.trap(first, keyboard);
+        ui.state.trap(*first, keyboard);
         if answer != DialogAnswer::Open {
             ui.mark_changed();
         }
         Ok(answer)
+    }
+}
+
+/// What [`Dialog::open`] leaves for [`Dialog::close`].
+struct Opened {
+    at: Layout,
+    /// Where the dialog's keys begin in the keyboard order.
+    first: usize,
+    outside: bool,
+}
+
+/// A [`Dialog`] with a body being drawn, from [`Dialog::begin`]. Draw the body through
+/// [`Self::ui`]. [`Self::end`] draws the buttons and answers. Dropping it draws the buttons too and
+/// loses the answer.
+#[must_use = "the dialog ends as soon as this is dropped"]
+pub struct DialogBody<'u, 'a, 't, 'i, Id: WidgetId = u32> {
+    ui: &'u mut Ui<'a, Id>,
+    dialog: Dialog<'t>,
+    ids: &'i [Id],
+    /// `None` once ended.
+    foot: Option<Foot>,
+    opened: Opened,
+}
+
+impl<'a, Id: WidgetId> DialogBody<'_, 'a, '_, '_, Id> {
+    /// The [`Ui`].
+    pub fn ui(&mut self) -> &mut Ui<'a, Id> {
+        self.ui
+    }
+
+    /// The strip the body goes in.
+    pub fn content(&self) -> Rect {
+        self.opened.at.body
+    }
+
+    /// Draws the buttons and answers.
+    pub fn end(mut self) -> AureaResult<DialogAnswer> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> AureaResult<DialogAnswer> {
+        let Some(foot) = self.foot.take() else {
+            return Ok(DialogAnswer::Open);
+        };
+        let ids = self.ids;
+        let id_of = |i: usize| ids[i.min(ids.len() - 1)];
+        self.dialog.close(self.ui, &id_of, &foot, &self.opened)
+    }
+}
+
+impl<Id: WidgetId> fmt::Debug for DialogBody<'_, '_, '_, '_, Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DialogBody").finish_non_exhaustive()
+    }
+}
+
+impl<Id: WidgetId> Drop for DialogBody<'_, '_, '_, '_, Id> {
+    fn drop(&mut self) {
+        if !thread::panicking()
+            && let Err(e) = self.finish()
+        {
+            log::warn!("dialog: {e}");
+        }
     }
 }
 
@@ -481,7 +646,22 @@ pub struct DialogParts<'t, Id: WidgetId> {
 }
 
 impl<'t> Dialog<'t> {
-    /// Takes the input as [`Dialog::show_with`] does and works out what it would draw, without
+    /// [`Self::look`] with the buttons named by a slice, as for [`Self::ask`].
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`](crate::AureaError) with no ids.
+    pub fn look_ids<Id: WidgetId>(
+        self,
+        ui: &mut Ui<'_, Id>,
+        ids: &[Id],
+        body_height: f32,
+    ) -> AureaResult<Look<DialogParts<'t, Id>>> {
+        let dialog = self.named(ids)?;
+        Ok(dialog.look(ui, |i| ids[i.min(ids.len() - 1)], body_height))
+    }
+
+    /// Takes the input as [`Dialog::begin`] does and works out what it would draw, without
     /// drawing. `body_height` is the strip under the title that `parts.body` is: draw the body
     /// in it after this call, then [`Look::answer`] last, once the body has taken its input.
     ///
@@ -490,10 +670,10 @@ impl<'t> Dialog<'t> {
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Dialog, DialogAnswer, TextField, Ui};
-    /// # fn f(ui: &mut Ui<'_, u8>, name: &mut String) -> aurea::AureaResult<DialogAnswer> {
+    /// # fn f(ui: &mut Ui<'_>, name: &mut String) -> aurea::AureaResult<DialogAnswer> {
     /// let dialog = Dialog::new("Name?")
     ///     .buttons(&["Cancel", "Save"])
-    ///     .look(ui, |i| u8::try_from(i).unwrap_or(0), 40.0);
+    ///     .look_ids(ui, &[1, 2], 40.0)?;
     /// dialog.paint_default(ui)?;
     /// TextField::new(name).show(ui, 9, dialog.parts.body)?;
     /// Ok(dialog.answer(ui))

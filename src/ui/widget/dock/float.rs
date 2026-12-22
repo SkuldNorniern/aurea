@@ -2,6 +2,7 @@
 //! group's tab strip. An app wanting one in a window or a sheet of its own reads
 //! [`Dock::floating`] and takes it out with [`Dock::remove`].
 
+use super::data::TabSource;
 use super::{DockStyle, DockTabEvent};
 use crate::AureaResult;
 use crate::render::{Icon, Point, Rect};
@@ -82,72 +83,61 @@ impl<P: Copy + PartialEq> Dock<P> {
     }
 }
 
-/// Draws the floating panels over the dock in `area`.
+/// Draws floating panel `i`'s frame and title bar; the panel and the rect for its body. A press
+/// on the bar puts `i` in `raise`, and `held` is set while its bar moves it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn show<'t, Id: WidgetId, P: Copy + PartialEq>(
+pub(super) fn chrome<Id: WidgetId, P: Copy + PartialEq>(
     ui: &mut Ui<'_, Id>,
     id: Id,
     dock: &mut Dock<P>,
-    area: Rect,
-    title: &impl Fn(P) -> &'t str,
+    i: usize,
+    source: &TabSource<'_, '_, '_, P>,
     style: &DockStyle,
     close_buttons: bool,
-    content: &mut impl FnMut(&mut Ui<'_, Id>, P, Rect) -> AureaResult<()>,
     response: &mut Response,
-) -> AureaResult<()> {
+    raise: &mut Option<usize>,
+    held: &mut bool,
+) -> AureaResult<(P, Rect)> {
     let strip = style.metrics.strip;
-    let mut raise = None;
-    let mut held = false;
-    for i in 0..dock.floating.len() {
-        let FloatingPanel { panel, rect, slot } = dock.floating[i];
-        let part = FLOAT_PART + slot * PARTS;
-        ui.interact(id, part, rect, Sense::Hover, true);
-        let bar = Rect::new(rect.x, rect.y, rect.width, strip.min(rect.height));
-        let head = ui.interact(id, part + 1, bar, Sense::Click, true);
-        let shut = Rect::new(bar.right() - strip, bar.y, strip, bar.height);
-        let close = close_buttons.then(|| ui.interact(id, part + 2, shut, Sense::Click, true));
-        response.hovered |= head.hovered;
-        if let Some(press) = ui.press(id, part + 1) {
-            dock.moving = Some((panel, Point::new(press.at.x - rect.x, press.at.y - rect.y)));
-            raise = Some(i);
-        }
-        held |= head.held && dock.moving.is_some_and(|(moving, _)| moving == panel);
+    let FloatingPanel { panel, rect, slot } = dock.floating[i];
+    let part = FLOAT_PART + slot * PARTS;
+    ui.interact(id, part, rect, Sense::Hover, true);
+    let bar = Rect::new(rect.x, rect.y, rect.width, strip.min(rect.height));
+    let head = ui.interact(id, part + 1, bar, Sense::Click, true);
+    let shut = Rect::new(bar.right() - strip, bar.y, strip, bar.height);
+    let close = close_buttons.then(|| ui.interact(id, part + 2, shut, Sense::Click, true));
+    response.hovered |= head.hovered;
+    if let Some(press) = ui.press(id, part + 1) {
+        dock.moving = Some((panel, Point::new(press.at.x - rect.x, press.at.y - rect.y)));
+        *raise = Some(i);
+    }
+    *held |= head.held && dock.moving.is_some_and(|(moving, _)| moving == panel);
 
-        Surface::new(style.active_tab)
-            .radius(style.radius)
-            .border(1.0, style.strip)
-            .paint(ui, rect)?;
-        ui.fill(bar, style.strip)?;
-        Label::new(title(panel), style.active_text)
-            .size(style.text_size)
-            .paint(ui, bar.inset_xy(style.tab_padding, 0.0))?;
-        if let Some(close) = close {
-            let size = match style.text_size {
-                TextSize::Small => ui.theme.small_size,
-                _ => ui.theme.text_size,
-            };
-            IconMark::new(Icon::Close, style.text).paint(ui, shut.centered(size, size))?;
-            if close.clicked {
-                dock.tab_events.push(DockTabEvent::CloseRequested(panel));
-            }
+    Surface::new(style.active_tab)
+        .radius(style.radius)
+        .border(1.0, style.strip)
+        .paint(ui, rect)?;
+    ui.fill(bar, style.strip)?;
+    Label::new(source.title(panel), style.active_text)
+        .size(style.text_size)
+        .paint(ui, bar.inset_xy(style.tab_padding, 0.0))?;
+    if let Some(close) = close {
+        let size = match style.text_size {
+            TextSize::Small => ui.theme.small_size,
+            _ => ui.theme.text_size,
+        };
+        IconMark::new(Icon::Close, style.text).paint(ui, shut.centered(size, size))?;
+        if close.clicked {
+            dock.tab_events.push(DockTabEvent::CloseRequested(panel));
         }
-        let body = Rect::new(
-            rect.x,
-            bar.bottom(),
-            rect.width,
-            (rect.height - bar.height).max(0.0),
-        );
-        ui.ctx.save()?;
-        ui.ctx.clip_rect(body)?;
-        let drawn = content(ui, panel, body);
-        ui.ctx.restore()?;
-        drawn?;
     }
-    if let Some(i) = raise {
-        let top = dock.floating.remove(i);
-        dock.floating.push(top);
-    }
-    follow_move(ui, dock, area, held, style, response)
+    let body = Rect::new(
+        rect.x,
+        bar.bottom(),
+        rect.width,
+        (rect.height - bar.height).max(0.0),
+    );
+    Ok((panel, body))
 }
 
 /// The group whose tab strip holds `at`, as a panel to dock beside.
@@ -162,7 +152,8 @@ fn strip_under<P: Copy>(dock: &Dock<P>, at: Point) -> Option<(P, Rect)> {
         })
 }
 
-fn follow_move<Id: WidgetId, P: Copy + PartialEq>(
+/// Moves the floating panel whose bar is held, and docks one let go over a strip.
+pub(super) fn follow_move<Id: WidgetId, P: Copy + PartialEq>(
     ui: &mut Ui<'_, Id>,
     dock: &mut Dock<P>,
     area: Rect,

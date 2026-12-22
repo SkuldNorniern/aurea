@@ -1,16 +1,18 @@
 //! The view: the builder an app draws a [`Dock`] with, and the frame it runs.
 
+use super::data::{DockTab, TabSource};
 use super::drag::{bar_part, follow_drag};
-use super::flyout::flyout;
 use super::strip::icon_column;
 use super::tabs::tabs;
-use super::{Dock, DockLayout, DockStyle, Feel, float};
-use crate::AureaResult;
-use crate::render::Rect;
+use super::{Dock, DockLayout, DockStyle, Feel, float, flyout};
+use crate::render::{Rect, Size};
 use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::IconSource;
 use crate::ui::state::WidgetId;
 use crate::ui::widget::Widget;
+use crate::ui::widget::popup::OpenCard;
+use crate::{AureaError, AureaResult};
+use std::{fmt, mem, thread};
 
 pub(super) enum Change<P> {
     Activate(P),
@@ -33,25 +35,24 @@ impl<P: Copy> TabMarks<'_, P> {
     }
 }
 
-/// Shows a [`Dock`]: `title` names each panel, `content` draws the panel each group shows, clipped
-/// to its rect.
+/// Shows a [`Dock`]: a [`DockTab`] names each panel, and the app draws the panel each group
+/// shows as [`DockPanels::next_panel`] hands them out, clipped to its rect.
 ///
 /// ```rust,no_run
-/// # use aurea::ui::{Dock, DockView, Ui};
-/// # fn f(ui: &mut Ui<'_, u8>, dock: &mut Dock<u8>) -> aurea::AureaResult<()> {
+/// # use aurea::ui::{Dock, DockTab, DockView, Ui};
+/// # fn f(ui: &mut Ui<'_>, dock: &mut Dock<u8>) -> aurea::AureaResult<()> {
 /// let at = aurea::Rect::new(0.0, 0.0, 800.0, 600.0);
-/// DockView::new(
-///     dock,
-///     |panel| if panel == 1 { "Layers" } else { "Brushes" },
-///     |ui: &mut Ui<'_, u8>, _panel, rect| {
-///         let back = ui.theme.palette.surface;
-///         ui.fill(rect, back)
-///     },
-/// )
-/// .show(ui, 1, at)?;
+/// let tabs = [DockTab::new(1, "Layers"), DockTab::new(2, "Brushes")];
+/// let mut view = DockView::tabs(dock, &tabs).begin(ui, 1, at)?;
+/// while let Some((ui, panel)) = view.next_panel() {
+///     ui.fill(panel.rect, ui.theme.palette.surface)?;
+/// }
+/// view.end()?;
 /// # Ok(())
 /// # }
 /// ```
+///
+/// [`Self::new`] takes a closure for the titles and one that draws a panel instead.
 #[must_use = "a widget does nothing until it is shown"]
 pub struct DockView<'d, P, T, C> {
     tear_off: bool,
@@ -117,18 +118,26 @@ impl<'d, P, T, C> DockView<'d, P, T, C> {
     }
 
     /// Marks each tab `dirty` says has unsaved changes: it shows a dot where its close button is.
-    pub fn dirty(mut self, dirty: impl Fn(P) -> bool + 'd) -> Self {
+    /// With [`Self::tabs`] use [`DockTab::dirty`].
+    pub fn dirty<'t>(mut self, dirty: impl Fn(P) -> bool + 'd) -> Self
+    where
+        T: Fn(P) -> &'t str,
+    {
         self.marks.dirty = Some(Box::new(dirty));
         self
     }
 
-    /// Draws the icon `icon` gives before each tab's title.
-    pub fn icon(mut self, icon: impl Fn(P) -> Option<IconSource<'d>> + 'd) -> Self {
+    /// Draws the icon `icon` gives before each tab's title. With [`Self::tabs`] use
+    /// [`DockTab::icon`].
+    pub fn icon<'t>(mut self, icon: impl Fn(P) -> Option<IconSource<'d>> + 'd) -> Self
+    where
+        T: Fn(P) -> &'t str,
+    {
         self.marks.icon = Some(Box::new(icon));
         self
     }
 
-    /// Draws the dock in `rect`.
+    /// Draws the dock in `rect`, with the closures of [`Self::new`].
     pub fn show<'t, Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -162,13 +171,196 @@ where
             tear_off,
             feel,
         } = self;
+        let source = TabSource::Calls {
+            title: &title,
+            marks: &marks,
+        };
+        let view = Setup {
+            dock,
+            source,
+            style,
+            close_buttons,
+            tear_off,
+            feel,
+        };
+        let mut frame = Frame::start(view, ui, id, rect)?;
+        while let Some(at) = frame.next(ui)? {
+            if let Err(e) = content(ui, at.panel, at.rect) {
+                frame.finish(ui)?;
+                return Err(e);
+            }
+        }
+        Ok(frame.response)
+    }
+}
+
+impl<'d, P: Copy + PartialEq> DockView<'d, P, &'d [DockTab<'d, P>], ()> {
+    /// A view of `dock` with its tabs as data. Draw it with [`Self::begin`].
+    pub fn tabs(dock: &'d mut Dock<P>, tabs: &'d [DockTab<'d, P>]) -> Self {
+        Self::new(dock, tabs, ())
+    }
+
+    /// Draws the strips; [`DockPanels::next_panel`] then hands out the panels to draw.
+    pub fn begin<'u, 'a, Id: WidgetId>(
+        self,
+        ui: &'u mut Ui<'a, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<DockPanels<'u, 'a, 'd, P, Id>> {
+        let view = Setup {
+            dock: self.dock,
+            source: TabSource::Data(self.title),
+            style: self.style,
+            close_buttons: self.close_buttons,
+            tear_off: self.tear_off,
+            feel: self.feel,
+        };
+        let frame = Frame::start(view, ui, id, rect)?;
+        Ok(DockPanels {
+            ui,
+            frame,
+            failed: None,
+        })
+    }
+}
+
+/// A panel to draw, from [`DockPanels::next_panel`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DockPanel<P> {
+    /// Which panel.
+    pub panel: P,
+    /// Where it goes; drawing is clipped to it.
+    pub rect: Rect,
+}
+
+/// A [`DockView`] being drawn, from [`DockView::begin`].
+///
+/// [`Self::end`] draws what is left of the dock and answers. Panels not yet handed out stay empty.
+/// Dropping it, as an early `?` does, does the same and only loses the [`Response`].
+#[must_use = "the dock ends as soon as this is dropped"]
+pub struct DockPanels<'u, 'a, 'd, P: Copy + PartialEq, Id: WidgetId = u32> {
+    ui: &'u mut Ui<'a, Id>,
+    frame: Frame<'d, 'd, 'd, 'd, P, Id>,
+    /// What went wrong while drawing, for [`Self::end`].
+    failed: Option<AureaError>,
+}
+
+impl<'a, P: Copy + PartialEq, Id: WidgetId> DockPanels<'_, 'a, '_, P, Id> {
+    /// The next panel to draw, and the [`Ui`] to draw it with; `None` after the last, and when
+    /// drawing the dock failed, which [`Self::end`] then returns.
+    pub fn next_panel(&mut self) -> Option<(&mut Ui<'a, Id>, DockPanel<P>)> {
+        match self.frame.next(self.ui) {
+            Ok(Some(panel)) => Some((self.ui, panel)),
+            Ok(None) => None,
+            Err(e) => {
+                self.failed = Some(e);
+                None
+            }
+        }
+    }
+
+    /// Ends the view.
+    pub fn end(mut self) -> AureaResult<Response> {
+        match self.failed.take() {
+            Some(e) => Err(e),
+            None => {
+                self.frame.finish(self.ui)?;
+                Ok(self.frame.response)
+            }
+        }
+    }
+}
+
+impl<P: Copy + PartialEq, Id: WidgetId> fmt::Debug for DockPanels<'_, '_, '_, P, Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DockPanels").finish_non_exhaustive()
+    }
+}
+
+impl<P: Copy + PartialEq, Id: WidgetId> Drop for DockPanels<'_, '_, '_, P, Id> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.frame.abandon(self.ui);
+        } else if let Err(e) = self.frame.finish(self.ui) {
+            log::warn!("dock: {e}");
+        }
+    }
+}
+
+/// What a view was built with, either way.
+struct Setup<'s, 't: 's, 'd, 'k, P> {
+    dock: &'k mut Dock<P>,
+    source: TabSource<'s, 't, 'd, P>,
+    style: Option<DockStyle>,
+    close_buttons: bool,
+    tear_off: bool,
+    feel: Feel,
+}
+
+/// What the next step draws.
+#[derive(Clone, Copy)]
+enum Step {
+    Docked(usize),
+    Floating(usize),
+    Flyout,
+    Tail,
+    Done,
+}
+
+/// The clip the panel handed out is drawn in.
+enum Clipped<Id> {
+    Not,
+    Canvas,
+    Card(OpenCard<Id>),
+}
+
+/// One frame of a view, a panel at a time.
+struct Frame<'s, 't: 's, 'd, 'k, P, Id> {
+    id: Id,
+    dock: &'k mut Dock<P>,
+    source: TabSource<'s, 't, 'd, P>,
+    style: DockStyle,
+    close_buttons: bool,
+    tear: Option<Size>,
+    /// The dock's rect, clear of the swipe zones.
+    area: Rect,
+    response: Response,
+    change: Option<Change<P>>,
+    /// A dragged tab is held.
+    held: bool,
+    /// A floating panel's title bar is held.
+    moving: bool,
+    raise: Option<usize>,
+    /// The collapsed group's icon pressed this frame.
+    opened: Option<(P, Rect)>,
+    step: Step,
+    clip: Clipped<Id>,
+}
+
+impl<'s, 't: 's, 'd, 'k, P: Copy + PartialEq, Id: WidgetId> Frame<'s, 't, 'd, 'k, P, Id> {
+    /// Lays the dock out and draws its strips.
+    fn start(
+        view: Setup<'s, 't, 'd, 'k, P>,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<Self> {
+        let Setup {
+            dock,
+            source,
+            style,
+            close_buttons,
+            tear_off,
+            feel,
+        } = view;
         dock.feel = feel;
         dock.tab_events.clear();
         let style = style.unwrap_or_else(|| DockStyle::new(ui.theme));
         let whole = rect;
         // Strips stay out of the zones where the system takes swipes, on the edges they share.
-        let rect = clear_of_swipes(rect, canvas(ui), ui.screen().gestures.into());
-        dock.tree.layout(rect, style.metrics, &mut dock.layout);
+        let area = clear_of_swipes(rect, canvas(ui), ui.screen().gestures.into());
+        dock.tree.layout(area, style.metrics, &mut dock.layout);
         note_widths(&dock.layout, &mut dock.widths);
         let mut response = Response {
             rect: whole,
@@ -180,17 +372,7 @@ where
         let mut opened = None;
         for g in 0..dock.layout.groups.len() {
             if dock.layout.groups[g].collapsed {
-                icon_column(
-                    ui,
-                    id,
-                    dock,
-                    g,
-                    &title,
-                    &marks,
-                    &style,
-                    &mut opened,
-                    &mut response,
-                )?;
+                icon_column(ui, id, dock, g, &source, &style, &mut opened, &mut response)?;
                 continue;
             }
             held |= tabs(
@@ -198,59 +380,175 @@ where
                 id,
                 dock,
                 g,
-                &title,
-                &marks,
+                &source,
                 &style,
                 close_buttons,
                 &mut change,
                 &mut response,
             )?;
         }
-        for (panel, at) in dock.layout.visible() {
-            ui.ctx.save()?;
-            ui.ctx.clip_rect(at)?;
-            let drawn = content(ui, panel, at);
-            ui.ctx.restore()?;
-            drawn?;
-        }
-        for &bar in &dock.layout.bars {
-            bar_part(ui, id, bar, &style, &mut change)?;
-        }
-        float::show(
-            ui,
-            id,
-            dock,
-            rect,
-            &title,
-            &style,
-            close_buttons,
-            &mut content,
-            &mut response,
-        )?;
-        flyout(
-            ui,
-            id,
-            dock,
-            rect,
-            opened,
-            &style,
-            &mut content,
-            &mut response,
-        )?;
         let tear = tear_off.then_some(style.tear_size);
-        follow_drag(ui, dock, held, &title, &marks, &style, tear, &mut response)?;
-        let changed = match change {
-            Some(Change::Activate(panel)) => {
-                !dock.tree.is_active(panel) && dock.tree.activate(panel)
+        Ok(Self {
+            id,
+            dock,
+            source,
+            style,
+            close_buttons,
+            tear,
+            area,
+            response,
+            change,
+            held,
+            moving: false,
+            raise: None,
+            opened,
+            step: Step::Docked(0),
+            clip: Clipped::Not,
+        })
+    }
+
+    /// Lifts the clip of the panel before and draws up to the next one.
+    fn next(&mut self, ui: &mut Ui<'_, Id>) -> AureaResult<Option<DockPanel<P>>> {
+        let found = self.unclip(ui).and_then(|()| self.advance(ui));
+        if found.is_err() {
+            self.step = Step::Done;
+            self.abandon(ui);
+        }
+        found
+    }
+
+    /// Draws the rest, with the panels left empty.
+    fn finish(&mut self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
+        while self.next(ui)?.is_some() {}
+        Ok(())
+    }
+
+    /// Lifts the clip and nothing more, after a failure.
+    fn abandon(&mut self, ui: &mut Ui<'_, Id>) {
+        match mem::replace(&mut self.clip, Clipped::Not) {
+            Clipped::Not => {}
+            Clipped::Canvas => {
+                let _ = ui.ctx.restore();
             }
-            Some(Change::Ratio(index, ratio)) => dock.tree.set_ratio(index, ratio),
+            Clipped::Card(card) => card.unclip(ui),
+        }
+    }
+
+    fn unclip(&mut self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
+        match mem::replace(&mut self.clip, Clipped::Not) {
+            Clipped::Not => Ok(()),
+            Clipped::Canvas => ui.ctx.restore(),
+            Clipped::Card(card) => card.close(ui),
+        }
+    }
+
+    fn clip_to(&mut self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
+        ui.ctx.save()?;
+        self.clip = Clipped::Canvas;
+        ui.ctx.clip_rect(rect)
+    }
+
+    fn advance(&mut self, ui: &mut Ui<'_, Id>) -> AureaResult<Option<DockPanel<P>>> {
+        loop {
+            match self.step {
+                Step::Docked(i) => {
+                    let shown = self.dock.layout.visible().nth(i);
+                    if let Some((panel, rect)) = shown {
+                        self.step = Step::Docked(i + 1);
+                        self.clip_to(ui, rect)?;
+                        return Ok(Some(DockPanel { panel, rect }));
+                    }
+                    for &bar in &self.dock.layout.bars {
+                        bar_part(ui, self.id, bar, &self.style, &mut self.change)?;
+                    }
+                    self.step = Step::Floating(0);
+                }
+                Step::Floating(i) => {
+                    if i < self.dock.floating.len() {
+                        self.step = Step::Floating(i + 1);
+                        let (panel, rect) = float::chrome(
+                            ui,
+                            self.id,
+                            self.dock,
+                            i,
+                            &self.source,
+                            &self.style,
+                            self.close_buttons,
+                            &mut self.response,
+                            &mut self.raise,
+                            &mut self.moving,
+                        )?;
+                        self.clip_to(ui, rect)?;
+                        return Ok(Some(DockPanel { panel, rect }));
+                    }
+                    if let Some(i) = self.raise {
+                        let top = self.dock.floating.remove(i);
+                        self.dock.floating.push(top);
+                    }
+                    float::follow_move(
+                        ui,
+                        self.dock,
+                        self.area,
+                        self.moving,
+                        &self.style,
+                        &mut self.response,
+                    )?;
+                    self.step = Step::Flyout;
+                }
+                Step::Flyout => {
+                    self.step = Step::Tail;
+                    let open = flyout::open(
+                        ui,
+                        self.id,
+                        self.dock,
+                        self.area,
+                        self.opened,
+                        &self.style,
+                        &mut self.response,
+                    );
+                    if let Some(panel) = open
+                        && let Some(card) = ui.open_card_body(self.id)?
+                    {
+                        let rect = card.rect.inset(ui.theme.padding);
+                        self.clip = Clipped::Card(card);
+                        return Ok(Some(DockPanel { panel, rect }));
+                    }
+                }
+                Step::Tail => {
+                    self.step = Step::Done;
+                    self.tail(ui)?;
+                }
+                Step::Done => return Ok(None),
+            }
+        }
+    }
+
+    /// The flyout's end, the dragged tab, and what this frame changed in the tree.
+    fn tail(&mut self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
+        if self.dock.flyout.is_some() && !ui.is_menu_open(self.id) {
+            self.dock.flyout = None;
+        }
+        follow_drag(
+            ui,
+            self.dock,
+            self.held,
+            &self.source,
+            &self.style,
+            self.tear,
+            &mut self.response,
+        )?;
+        let changed = match self.change.take() {
+            Some(Change::Activate(panel)) => {
+                !self.dock.tree.is_active(panel) && self.dock.tree.activate(panel)
+            }
+            Some(Change::Ratio(index, ratio)) => self.dock.tree.set_ratio(index, ratio),
             None => false,
         };
         if changed {
-            response.changed = true;
+            self.response.changed = true;
             ui.mark_changed();
         }
-        Ok(response)
+        Ok(())
     }
 }
 

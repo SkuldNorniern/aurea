@@ -1,19 +1,19 @@
 //! A list whose rows differ in height: [`RowHeights`] keeps what is known of them and
 //! [`VariableList`] draws the rows in sight.
 
+use std::fmt;
 use std::iter::repeat_n;
 use std::ops::Range;
+use std::thread;
 use std::time::Duration;
 
-use super::{Layout, ListRow, Pick, Reveal, ScrollArea, ScrollStyle, scroll_into_view};
+use super::{Layout, ListRow, Pick, Reveal, RowList, ScrollArea, ScrollStyle, scroll_into_view};
 use crate::AureaResult;
 use crate::render::Rect;
-use crate::ui::component::FocusRing;
 use crate::ui::frame::{Response, Ui};
-use crate::ui::paint::Component;
 use crate::ui::state::{Key, Sense, WidgetId};
 use crate::ui::widget::scroll::Picks;
-use crate::window::{KeyCode, Modifiers};
+use crate::window::KeyCode;
 
 /// Height changes smaller than this are not changes.
 const SAME: f32 = 0.01;
@@ -386,18 +386,19 @@ fn steer<Id: WidgetId>(
     }
 }
 
-/// A long list of rows of differing heights, only those in sight drawn. The row callback returns
-/// the height its row came to, which [`RowHeights`] keeps.
+/// A long list of rows of differing heights, only those in sight drawn. [`RowHeights`] keeps the
+/// height each row is given with [`VariableRows::set_height`].
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{RowHeights, Ui, VariableList};
-/// # fn f(ui: &mut Ui<'_, u8>, offset: &mut f32, heights: &mut RowHeights) -> aurea::AureaResult<()> {
+/// # fn f(ui: &mut Ui<'_>, offset: &mut f32, heights: &mut RowHeights) -> aurea::AureaResult<()> {
 /// let view = aurea::Rect::new(0.0, 0.0, 200.0, 300.0);
-/// let ink = ui.theme.palette.raised;
-/// VariableList::new(offset, heights).show(ui, 1, view, |ui, row| {
-///     ui.fill(row.rect.inset(2.0), ink)?;
-///     Ok(if row.index % 3 == 0 { 48.0 } else { 24.0 })
-/// })?;
+/// let mut rows = VariableList::new(offset, heights).begin(ui, 1, view)?;
+/// while let Some((ui, row)) = rows.next_row() {
+///     ui.fill(row.rect.inset(2.0), ui.theme.palette.raised)?;
+///     rows.set_height(if row.index % 3 == 0 { 48.0 } else { 24.0 });
+/// }
+/// rows.end()?;
 /// # Ok(())
 /// # }
 /// ```
@@ -452,9 +453,7 @@ impl<'v> VariableList<'v> {
         self
     }
 
-    /// Draws each row in sight with `row`, which returns the height the row came to; a height that
-    /// is not positive leaves the row as it was counted. Rows below a remeasured one move with it
-    /// in the same frame.
+    /// [`Self::begin`] with `row` drawing each row and returning the height it came to.
     pub fn show<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -462,6 +461,21 @@ impl<'v> VariableList<'v> {
         rect: Rect,
         mut row: impl FnMut(&mut Ui<'_, Id>, ListRow) -> AureaResult<f32>,
     ) -> AureaResult<Response> {
+        let mut rows = self.begin(ui, id, rect)?;
+        while let Some((ui, at)) = rows.next_row() {
+            let height = row(ui, at)?;
+            rows.set_height(height);
+        }
+        rows.end()
+    }
+
+    /// Begins the list; [`VariableRows::next_row`] hands out the rows in sight to draw.
+    pub fn begin<'u, 'a, Id: WidgetId>(
+        self,
+        ui: &'u mut Ui<'a, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<VariableRows<'u, 'a, 'v, Id>> {
         let Self {
             offset,
             heights,
@@ -482,7 +496,6 @@ impl<'v> VariableList<'v> {
         } else {
             Steered::default()
         };
-        let (mut changed, mut activated) = (keyed.changed, keyed.activated);
         let wanted = heights.reveal.filter(|r| *r < count);
         if let Some(at) = wanted {
             let top = heights.offset_of(at);
@@ -498,81 +511,160 @@ impl<'v> VariableList<'v> {
         let pointer = ui
             .pointer()
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
-        let mut under = None;
-        let mut wanted_drawn = false;
-        let mut wanted_moved = false;
-        let mut measured = false;
-        let (mut response, clicked) = area.show(ui, id, rect, |ui, content, view| {
-            let mut clicked = None;
-            let press = if ui.state.touch_scrolling {
-                ui.state
-                    .clicked
-                    .contains(&Key::new(id, 0))
-                    .then_some(ui.state.click_at)
-                    .flatten()
-                    .map(|at| (at, 1, Modifiers::default()))
-            } else {
-                press.map(|p| (p.at, p.clicks, p.modifiers))
-            };
-            let first = heights.index_at((view.y - content.y).max(0.0));
-            let mut y = content.y + heights.offset_of(first);
-            for i in first..count {
-                if y >= view.bottom() {
-                    break;
-                }
-                let at = Rect::new(content.x, y, content.width, heights.height(i));
-                let state = ListRow {
-                    index: i,
-                    rect: at,
-                    picked: selected.contains(i),
-                    hovered: pointer.is_some_and(|p| rect.contains(p) && at.contains(p)),
-                };
-                let hovered = state.hovered;
-                let got = row(ui, state)?;
-                let moved = got > 0.0 && heights.set(i, got);
-                measured |= moved;
-                let at = Rect::new(at.x, at.y, at.width, heights.height(i));
-                if hovered {
-                    under = Some(at);
-                }
-                if wanted == Some(i) {
-                    wanted_drawn = true;
-                    wanted_moved = moved;
-                }
-                if let Some((point, clicks, modifiers)) = press
-                    && at.contains(point)
-                {
-                    clicked = Some((i, clicks, modifiers));
-                }
-                y += at.height;
-            }
-            Ok(clicked)
-        })?;
-        ui.state.track_rows(Key::new(id, 0), under);
+        let area = area.begin(ui, id, rect)?;
+        let first = heights.index_at((rect.y - area.content.y).max(0.0));
+        let y = area.content.y + heights.offset_of(first);
+        let mut list = RowList::new(area, selected, press, pointer, ring, input);
+        (list.changed, list.activated) = (keyed.changed, keyed.activated);
+        Ok(VariableRows {
+            list,
+            heights,
+            id,
+            held,
+            started,
+            next: first,
+            y,
+            drawing: None,
+            wanted,
+            wanted_drawn: false,
+            wanted_moved: false,
+            measured: false,
+        })
+    }
+}
+
+/// A [`VariableList`] being drawn, from [`VariableList::begin`].
+///
+/// ```rust,no_run
+/// # use aurea::ui::{RowHeights, Ui, VariableList};
+/// # fn f(ui: &mut Ui<'_>, offset: &mut f32, heights: &mut RowHeights) -> aurea::AureaResult<()> {
+/// let view = aurea::Rect::new(0.0, 0.0, 200.0, 300.0);
+/// let mut rows = VariableList::new(offset, heights).begin(ui, 1, view)?;
+/// while let Some((ui, row)) = rows.next_row() {
+///     ui.fill(row.rect.inset(2.0), ui.theme.palette.raised)?;
+///     rows.set_height(if row.index % 3 == 0 { 48.0 } else { 24.0 });
+/// }
+/// rows.end()?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A row drawn without [`Self::set_height`] keeps the height it was counted as, so
+/// [`ListRow::rect`] is right for it next frame too. Dropping the guard, as an early `?` does, ends
+/// the list as [`Self::end`] does and only loses the [`Response`].
+#[must_use = "the list ends as soon as this is dropped"]
+pub struct VariableRows<'u, 'a, 'v, Id: WidgetId = u32> {
+    list: RowList<'u, 'a, 'v, Id>,
+    heights: &'v mut RowHeights,
+    id: Id,
+    held: Option<Anchor>,
+    started: f32,
+    next: usize,
+    /// Where the next row starts.
+    y: f32,
+    /// The row handed out and not yet placed.
+    drawing: Option<(ListRow, Option<f32>)>,
+    wanted: Option<usize>,
+    wanted_drawn: bool,
+    wanted_moved: bool,
+    measured: bool,
+}
+
+impl<'a, Id: WidgetId> VariableRows<'_, 'a, '_, Id> {
+    /// The next row in sight, and the [`Ui`] to draw it with; `None` after the last.
+    pub fn next_row(&mut self) -> Option<(&mut Ui<'a, Id>, ListRow)> {
+        self.place();
+        let area = &self.list.area;
+        if self.next >= self.heights.len() || self.y >= area.rect.bottom() {
+            return None;
+        }
+        let index = self.next;
+        self.next += 1;
+        let at = Rect::new(
+            area.content.x,
+            self.y,
+            area.content.width,
+            self.heights.height(index),
+        );
+        let row = self.list.row(index, at);
+        self.drawing = Some((row, None));
+        Some((self.list.area.ui, row))
+    }
+
+    /// The height the row just handed out came to. The next row starts under it. One that is not
+    /// positive is ignored, as is a call with no row out.
+    pub fn set_height(&mut self, height: f32) {
+        if let Some((_, got)) = &mut self.drawing {
+            *got = Some(height);
+        }
+    }
+
+    /// Takes in the row handed out: its height, and where it landed.
+    fn place(&mut self) {
+        let Some((row, got)) = self.drawing.take() else {
+            return;
+        };
+        let i = row.index;
+        let moved = got.is_some_and(|got| got > 0.0 && self.heights.set(i, got));
+        self.measured |= moved;
+        let at = Rect::new(
+            row.rect.x,
+            row.rect.y,
+            row.rect.width,
+            self.heights.height(i),
+        );
+        self.list.drawn(i, at, row.hovered);
+        if self.wanted == Some(i) {
+            self.wanted_drawn = true;
+            self.wanted_moved = moved;
+        }
+        self.y += at.height;
+    }
+
+    /// Ends the list. A click on a row is taken for the rows handed out so far.
+    pub fn end(mut self) -> AureaResult<Response> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> AureaResult<Response> {
+        self.place();
+        let response = self.list.area.finish()?;
+        let area = &mut self.list.area;
+        let height = area.rect.height;
         // Rows measured above the one in view move it; the offset follows, by the scroll only.
-        measured |= keep_place(ui, id, heights, held, (offset, started), rect.height);
-        let unsettled = wanted.is_some() && !heights.settle(wanted_drawn && !wanted_moved);
+        self.measured |= keep_place(
+            area.ui,
+            self.id,
+            self.heights,
+            self.held,
+            (area.offset, self.started),
+            height,
+        );
+        let unsettled =
+            self.wanted.is_some() && !self.heights.settle(self.wanted_drawn && !self.wanted_moved);
         // The scroll room came from the heights before this frame; another frame uses the new ones.
-        if measured || unsettled {
-            ui.mark_changed();
+        if self.measured || unsettled {
+            area.ui.mark_changed();
         }
-        FocusRing::new(ui.theme, ui.theme.radius, ring).paint(ui, rect)?;
-        let row_clicked = clicked.map(|(i, ..)| i);
-        if let Some((i, clicks, modifiers)) = clicked
-            && !matches!(selected, Pick::None)
+        self.list.pick(response)
+    }
+}
+
+impl<Id: WidgetId> fmt::Debug for VariableRows<'_, '_, '_, Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VariableRows").finish_non_exhaustive()
+    }
+}
+
+impl<Id: WidgetId> Drop for VariableRows<'_, '_, '_, Id> {
+    fn drop(&mut self) {
+        // the area lifts its own clip in a panic
+        if self.list.is_open()
+            && !thread::panicking()
+            && let Err(e) = self.finish()
         {
-            changed |= selected.click(i, modifiers);
-            activated |= clicks >= 2;
-            ui.state.give_focus(Some(Key::new(id, 1)));
+            log::warn!("list: {e}");
         }
-        response.row_clicked = row_clicked;
-        if changed {
-            ui.mark_changed();
-        }
-        response.changed |= changed;
-        response.activated = activated;
-        response.focused = input.focused;
-        Ok(response)
     }
 }
 

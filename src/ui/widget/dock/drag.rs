@@ -1,7 +1,8 @@
 //! Dragging: the bars that resize splits, and tabs that move to another group or float.
 
+use super::data::TabSource;
 use super::strip::{icon_rect, icon_room};
-use super::view::{Change, TabMarks};
+use super::view::Change;
 use super::{BAR_GRAB, BAR_PART, Dock, DockBar, DockLayout, DockSide, DockStyle};
 use crate::AureaResult;
 use crate::render::{Point, Rect, Size};
@@ -79,12 +80,11 @@ pub(super) fn ratio_at(bar: DockBar, at: Point, gap: f32) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn follow_drag<'t, Id: WidgetId, P: Copy + PartialEq>(
+pub(super) fn follow_drag<Id: WidgetId, P: Copy + PartialEq>(
     ui: &mut Ui<'_, Id>,
     dock: &mut Dock<P>,
     held: bool,
-    title: &impl Fn(P) -> &'t str,
-    marks: &TabMarks<'_, P>,
+    source: &TabSource<'_, '_, '_, P>,
     style: &DockStyle,
     tear: Option<Size>,
     response: &mut Response,
@@ -133,8 +133,8 @@ pub(super) fn follow_drag<'t, Id: WidgetId, P: Copy + PartialEq>(
             .border(1.0, style.accent)
             .paint(ui, shown)?;
     }
-    let label = Label::new(title(panel), style.active_text).size(style.text_size);
-    let icon = marks.icon(panel);
+    let label = Label::new(source.title(panel), style.active_text).size(style.text_size);
+    let icon = source.icon(panel);
     let room = icon_room(style, icon);
     let width = (label.width(ui) + style.tab_padding * 2.0 + room).min(style.max_tab);
     let chip = Rect::new(at.x + 12.0, at.y + 8.0, width, style.metrics.strip);

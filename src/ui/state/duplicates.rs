@@ -31,6 +31,7 @@ pub(super) struct Duplicates<Id> {
     /// Where each key was taken this frame. Keeps its capacity between frames.
     #[cfg(debug_assertions)]
     taken: HashMap<Key<Id>, Rect, FastBuild>,
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub(super) found: Vec<DuplicateId<Id>>,
 }
 

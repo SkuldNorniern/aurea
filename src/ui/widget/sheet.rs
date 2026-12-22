@@ -2,6 +2,7 @@
 
 use crate::AureaResult;
 use crate::render::{Color, Rect};
+use crate::ui::clip::Clip;
 use crate::ui::component::card;
 use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::Component;
@@ -47,15 +48,44 @@ impl SheetState {
     }
 }
 
+/// A [`BottomSheet`] being drawn, from [`BottomSheet::begin`]. [`Self::end`] or dropping it
+/// lifts the clip.
+#[must_use = "the sheet ends as soon as this is dropped"]
+#[derive(Debug)]
+pub struct SheetBody<'u, 'a, Id: WidgetId = u32> {
+    clip: Clip<'u, 'a, Id>,
+    content: Rect,
+}
+
+impl<'a, Id: WidgetId> SheetBody<'_, 'a, Id> {
+    /// The [`Ui`], clipped to [`Self::content`].
+    pub fn ui(&mut self) -> &mut Ui<'a, Id> {
+        self.clip.ui()
+    }
+
+    /// The area under the grip.
+    pub fn content(&self) -> Rect {
+        self.content
+    }
+
+    /// Ends the sheet.
+    pub fn end(self) -> AureaResult<()> {
+        self.clip.end()
+    }
+}
+
 /// A panel rising from the bottom edge of the draw context. While it shows it takes clicks and the
 /// wheel from what is under it; a click above it closes it.
 ///
 /// ```no_run
 /// # use aurea::ui::{BottomSheet, SheetState, Ui};
-/// # fn f(ui: &mut Ui<'_, u8>, state: &mut SheetState) -> aurea::AureaResult<()> {
-/// BottomSheet::new(320.0).show(ui, state, 1, |ui, content| {
-///     ui.fill(content, ui.theme.palette.surface)
-/// })?;
+/// # fn f(ui: &mut Ui<'_>, state: &mut SheetState) -> aurea::AureaResult<()> {
+/// if let Some(mut sheet) = BottomSheet::new(320.0).begin(ui, state, 1)? {
+///     let content = sheet.content();
+///     let ui = sheet.ui();
+///     ui.fill(content, ui.theme.palette.surface)?;
+///     sheet.end()?;
+/// }
 /// # Ok(())
 /// # }
 /// ```
@@ -110,8 +140,7 @@ impl BottomSheet {
         self
     }
 
-    /// Draws the sheet while it shows, with `content` given the area under its grip. `None` when
-    /// it isn't showing. Dismissing sets `state.open` to false.
+    /// [`Self::begin`] around `content`, which gets the area under the grip.
     pub fn show<Id: WidgetId, R>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -119,13 +148,32 @@ impl BottomSheet {
         id: Id,
         content: impl FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<R>,
     ) -> AureaResult<Option<R>> {
+        let Some(mut sheet) = self.begin(ui, state, id)? else {
+            return Ok(None);
+        };
+        let inner = sheet.content();
+        let value = content(sheet.ui(), inner);
+        sheet.end()?;
+        value.map(Some)
+    }
+
+    /// Draws the sheet and clips to the area under its grip; `None` when it isn't showing.
+    /// Dismissing sets `state.open` to false.
+    pub fn begin<'u, 'a, Id: WidgetId>(
+        self,
+        ui: &'u mut Ui<'a, Id>,
+        state: &mut SheetState,
+        id: Id,
+    ) -> AureaResult<Option<SheetBody<'u, 'a, Id>>> {
         let Some(look) = self.look(ui, state, id) else {
             return Ok(None);
         };
         look.paint_default(ui)?;
-        // content runs clipped to the area under the grip
-        let inner = look.parts.content;
-        ui.clipped(inner, |ui| content(ui, inner)).map(Some)
+        let content = look.parts.content;
+        Ok(Some(SheetBody {
+            clip: ui.begin_clip(content)?,
+            content,
+        }))
     }
 
     /// Takes the input for the sheet and works out its chrome, without drawing: the backdrop

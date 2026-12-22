@@ -1,6 +1,7 @@
 //! Docked panels: groups of tabs split across a rect, bars between them that drag to resize, and
 //! tabs that drag into another group or to one of its sides.
 
+mod data;
 mod drag;
 mod float;
 mod flyout;
@@ -11,13 +12,14 @@ mod tabs;
 mod tree;
 mod view;
 
+pub use data::DockTab;
 pub use float::FloatingPanel;
 pub use plan::DockPlan;
 pub use style::{CloseButtons, DockStyle};
 #[allow(deprecated)]
 pub use tree::DockAxis;
 pub use tree::{DockBar, DockGroup, DockLayout, DockMetrics, DockSide, DockTree};
-pub use view::DockView;
+pub use view::{DockPanel, DockPanels, DockView};
 
 use crate::render::Point;
 use crate::ui::state::Channel;
@@ -190,7 +192,7 @@ impl<P: Copy + PartialEq> Dock<P> {
 mod tests {
     use super::view::clear_of_swipes;
     use super::*;
-    use crate::render::Rect;
+    use crate::render::{Color, Rect};
     use crate::ui::frame::Ui;
     use crate::ui::rig::Rig;
     use crate::window::{KeyCode, Modifiers, MouseButton, PointerKind, WindowEvent};
@@ -278,6 +280,69 @@ mod tests {
 
         fn shown(&self) -> Vec<u8> {
             self.drawn.iter().map(|(p, _)| *p).collect()
+        }
+    }
+
+    #[test]
+    fn panel_by_panel_draws_and_answers_as_the_closures_do() {
+        fn title(panel: u8) -> &'static str {
+            ["", "One", "Two", "Three"][usize::from(panel)]
+        }
+        fn frame(rig: &mut Rig, dock: &mut Dock<u8>, plain: bool) -> (String, Vec<u32>) {
+            let ink = Color::rgb(0, 200, 0);
+            let said = rig.frame(|ui| {
+                if plain {
+                    let tabs = [
+                        DockTab::new(1, title(1)),
+                        DockTab::new(2, title(2)).dirty(true),
+                        DockTab::new(3, title(3)),
+                    ];
+                    let view = DockView::tabs(dock, &tabs).close_buttons(true);
+                    let mut view = view.begin(ui, 0, AREA).expect("begin");
+                    while let Some((ui, panel)) = view.next_panel() {
+                        ui.fill(panel.rect.inset(8.0), ink).expect("fill");
+                    }
+                    view.end().expect("end")
+                } else {
+                    DockView::new(dock, title, |ui: &mut Ui<'_, u8>, _, rect: Rect| {
+                        ui.fill(rect.inset(8.0), ink)
+                    })
+                    .close_buttons(true)
+                    .dirty(|panel| panel == 2)
+                    .show(ui, 0, AREA)
+                    .expect("show")
+                }
+            });
+            let answers = format!("{said:?} {:?}", dock.take_tab_events());
+            (answers, rig.pixels().expect("pixels").0.to_vec())
+        }
+        let new = || {
+            let mut tree = DockTree::new(1);
+            tree.insert(2, 1, DockSide::Right);
+            tree.insert(3, 2, DockSide::Center);
+            (Rig::new(404, 300).still(), Dock::new(tree))
+        };
+        let (mut plain, mut closure) = (new(), new());
+        // switch tabs, then drag one to the other group's bottom edge
+        let steps: [Option<(f32, f32, bool)>; 6] = [
+            None,
+            Some((220.0, 14.0, true)),
+            Some((220.0, 14.0, false)),
+            Some((220.0, 14.0, true)),
+            Some((100.0, 280.0, true)),
+            Some((100.0, 280.0, false)),
+        ];
+        for step in steps {
+            if let Some((x, y, down)) = step {
+                for rig in [&mut plain.0, &mut closure.0] {
+                    rig.at(x, y);
+                    rig.button(x, y, down);
+                }
+            }
+            let ours = frame(&mut plain.0, &mut plain.1, true);
+            let theirs = frame(&mut closure.0, &mut closure.1, false);
+            assert_eq!(ours.0, theirs.0);
+            assert!(ours.1 == theirs.1, "pictures differ at {step:?}");
         }
     }
 

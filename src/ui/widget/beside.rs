@@ -3,7 +3,7 @@
 
 use std::mem;
 
-use super::popup::{FADE, Metrics, PopupStyle, place_beside};
+use super::popup::{FADE, Metrics, OpenCard, PopupCard, PopupStyle, place_beside};
 use crate::AureaResult;
 use crate::render::{Point, Rect};
 use crate::ui::accessibility::Role;
@@ -213,12 +213,12 @@ impl<Id: WidgetId> Beside<Id> {
     }
 }
 
-impl<Id: WidgetId> Ui<'_, Id> {
+impl<'a, Id: WidgetId> Ui<'a, Id> {
     /// Opens card `id` at `rect` beside `owner`, a widget that keeps the keyboard: typing and keys
     /// go on reaching it, and the app routes them to the card itself. A press outside the card and
     /// `owner` closes it, and so does the keyboard leaving `owner` if `owner` had it now. Escape
     /// is the app's: [`Self::close_popup_card_beside`]. Draw it each frame with
-    /// [`Self::popup_card_beside`], or it closes.
+    /// [`Self::begin_popup_card_beside`], or it closes.
     pub fn open_popup_card_beside(&mut self, id: Id, rect: Rect, owner: Id) {
         let follows = self.state.focus.is_some_and(|key| key.id == owner);
         self.state.beside.open = Some(Open {
@@ -232,29 +232,45 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.mark_changed();
     }
 
-    /// Draws open card `id` with `content` in its rect inset by the theme's padding. Call it last
-    /// in the frame, so it is over everything. `None` while it is closed.
-    ///
-    /// ```rust,no_run
-    /// # use aurea::{AureaResult, Rect};
-    /// # use aurea::ui::{Label, TextField, Ui};
-    /// # fn f(ui: &mut Ui<'_, u8>, host: &mut String) -> AureaResult<()> {
-    /// let field = Rect::new(20.0, 20.0, 240.0, 30.0);
-    /// if TextField::new(host).show(ui, 1, field)?.changed {
-    ///     ui.open_popup_card_beside(2, Rect::new(20.0, 54.0, 240.0, 90.0), 1);
-    /// }
-    /// ui.popup_card_beside(2, |ui, content| {
-    ///     let ink = ui.theme.palette.text;
-    ///     Label::new("known machines", ink).paint(ui, content)
-    /// })?;
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// [`Self::begin_popup_card_beside`] around `content`, which gets [`PopupCard::content`].
     pub fn popup_card_beside<R>(
         &mut self,
         id: Id,
         content: impl FnOnce(&mut Self, Rect) -> AureaResult<R>,
     ) -> AureaResult<Option<R>> {
+        let Some(mut card) = self.begin_popup_card_beside(id)? else {
+            return Ok(None);
+        };
+        let inner = card.content();
+        let value = content(card.ui(), inner)?;
+        card.end()?;
+        Ok(Some(value))
+    }
+
+    /// Begins open card `id` beside its owner; `None` while it is closed. Call it last in the
+    /// frame, so it is over everything.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::{AureaResult, Rect};
+    /// # use aurea::ui::{Label, TextField, Ui};
+    /// # fn f(ui: &mut Ui<'_>, host: &mut String) -> AureaResult<()> {
+    /// let field = Rect::new(20.0, 20.0, 240.0, 30.0);
+    /// if TextField::new(host).show(ui, 1, field)?.changed {
+    ///     ui.open_popup_card_beside(2, Rect::new(20.0, 54.0, 240.0, 90.0), 1);
+    /// }
+    /// if let Some(mut card) = ui.begin_popup_card_beside(2)? {
+    ///     let content = card.content();
+    ///     let ui = card.ui();
+    ///     Label::new("known machines", ui.theme.palette.text).paint(ui, content)?;
+    ///     card.end()?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn begin_popup_card_beside(
+        &mut self,
+        id: Id,
+    ) -> AureaResult<Option<PopupCard<'_, 'a, Id>>> {
         if !self.state.beside.is_card(id) {
             return Ok(None);
         }
@@ -275,8 +291,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
         open.drawn = true;
         card(self.theme).paint(self, rect)?;
         self.interact_without_focus(id, CARD_PART, rect, Sense::Hover, true);
-        let value = self.clipped(rect, |ui| content(ui, rect.inset(ui.theme.padding)))?;
-        Ok(Some(value))
+        let open = OpenCard::clip(self, rect, None)?;
+        Ok(Some(PopupCard::over(self, open)))
     }
 
     /// Closes card `id` beside its owner.

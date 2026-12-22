@@ -1,5 +1,6 @@
 //! One frame of canvas widgets: [`Ui`] draws them and answers what the input did to each.
 
+use crate::ui::clip::Clip;
 use crate::ui::paint::Label;
 use crate::ui::text_edit::TextEdit;
 use aurea_unicode::grapheme;
@@ -291,7 +292,7 @@ impl<Id: WidgetId> Drop for Ui<'_, Id> {
     }
 }
 
-impl<Id: WidgetId> Ui<'_, Id> {
+impl<'a, Id: WidgetId> Ui<'a, Id> {
     /// Puts part `part` of widget `id` on this frame's hit list at `rect`, and says how the input
     /// meets it. Where rects overlap, the one registered last gets the pointer. Asking again for
     /// the same part is fine at the same rect. At another rect in one frame it counts as two
@@ -592,7 +593,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Draws a [`Label`] of `args`, formatted into the same buffer as [`Self::text_fmt`]. `style`
-    /// builds the label from the text.
+    /// builds the label from the text. `Label::fmt(format_args!(..), color).small().paint(ui,
+    /// rect)` does the same without a closure.
     pub fn label_fmt(
         &mut self,
         args: fmt::Arguments<'_>,
@@ -899,13 +901,36 @@ impl<Id: WidgetId> Ui<'_, Id> {
         fits_steps(fits) * steps.signum()
     }
 
-    /// Runs `f` with drawing and the pointer both clipped to `rect`, inside any clip already in
-    /// force: what scrolls out of a list is neither seen nor clicked.
+    /// Clips drawing and the pointer to `rect`, inside any clip already in force, until the
+    /// [`Clip`] ends: what scrolls out of a list is neither seen nor clicked.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Button, Ui};
+    /// # fn f(ui: &mut Ui<'_>) -> aurea::AureaResult<()> {
+    /// let view = aurea::Rect::new(0.0, 0.0, 120.0, 40.0);
+    /// let mut clip = ui.begin_clip(view)?;
+    /// Button::new("Save").show(clip.ui(), 1, view.inset(4.0))?;
+    /// clip.end()
+    /// # }
+    /// ```
+    pub fn begin_clip(&mut self, rect: Rect) -> AureaResult<Clip<'_, 'a, Id>> {
+        Clip::begin(self, rect)
+    }
+
+    /// [`Self::begin_clip`] around `f`.
     pub fn clipped<R>(
         &mut self,
         rect: Rect,
         f: impl FnOnce(&mut Self) -> AureaResult<R>,
     ) -> AureaResult<R> {
+        let mut clip = self.begin_clip(rect)?;
+        let result = f(clip.ui());
+        clip.end()?;
+        result
+    }
+
+    /// Puts the clip on; what was in force before, for [`Self::pop_clip`].
+    pub(crate) fn push_clip(&mut self, rect: Rect) -> AureaResult<Option<Rect>> {
         let outer = self.state.clip;
         let inner = match outer {
             Some(clip) => rect
@@ -914,12 +939,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
             None => rect,
         };
         self.ctx.save()?;
-        self.ctx.clip_rect(inner)?;
+        if let Err(e) = self.ctx.clip_rect(inner) {
+            self.ctx.restore()?;
+            return Err(e);
+        }
         self.state.clip = Some(inner);
-        let result = f(self);
+        Ok(outer)
+    }
+
+    pub(crate) fn pop_clip(&mut self, outer: Option<Rect>) -> AureaResult<()> {
         self.state.clip = outer;
-        self.ctx.restore()?;
-        result
+        self.ctx.restore()
     }
 
     /// Where the secondary button went down on that part this frame.

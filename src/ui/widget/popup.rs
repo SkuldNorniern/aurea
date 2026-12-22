@@ -1,7 +1,9 @@
 //! A list that opens over everything: a dropdown's options or a context menu.
 
+use std::fmt;
 use std::iter;
 use std::mem;
+use std::thread;
 #[cfg(test)]
 use std::time::Duration;
 
@@ -1333,6 +1335,128 @@ fn row_action<Id: WidgetId>(
                 && (ui.state.popup.highlight != Some(i)
                     || (row.has_children && !row.children.is_empty()))))
 }
+/// An open card being drawn, from [`Ui::begin_popup_card`] or
+/// [`Ui::begin_popup_card_beside`]. [`Self::end`] or dropping it lifts the clip.
+#[must_use = "the card ends as soon as this is dropped"]
+pub struct PopupCard<'u, 'a, Id: WidgetId = u32> {
+    ui: &'u mut Ui<'a, Id>,
+    /// `None` once ended.
+    open: Option<OpenCard<Id>>,
+    rect: Rect,
+}
+
+impl<'u, 'a, Id: WidgetId> PopupCard<'u, 'a, Id> {
+    pub(super) fn over(ui: &'u mut Ui<'a, Id>, open: OpenCard<Id>) -> Self {
+        let rect = open.rect;
+        Self {
+            ui,
+            open: Some(open),
+            rect,
+        }
+    }
+
+    /// The [`Ui`], clipped to the card.
+    pub fn ui(&mut self) -> &mut Ui<'a, Id> {
+        self.ui
+    }
+
+    /// The whole card.
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    /// The card inset by the theme's padding.
+    pub fn content(&self) -> Rect {
+        self.rect.inset(self.ui.theme.padding)
+    }
+
+    /// Ends the card.
+    pub fn end(mut self) -> AureaResult<()> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> AureaResult<()> {
+        match self.open.take() {
+            Some(open) => open.close(self.ui),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A card's clip in force, apart from the [`Ui`] so that a guard can hold both.
+pub(super) struct OpenCard<Id> {
+    outer: Option<Rect>,
+    pub(super) rect: Rect,
+    /// The card that keeps what is drawn here in its Tab order, and where that starts; `None`
+    /// for a card beside a widget, which takes no focus.
+    focus: Option<(Key<Id>, usize)>,
+}
+
+impl<Id: WidgetId> OpenCard<Id> {
+    /// Clips to the card at `rect`, not its content, so a button at the edge keeps its ring.
+    pub(super) fn clip(
+        ui: &mut Ui<'_, Id>,
+        rect: Rect,
+        owner: Option<Key<Id>>,
+    ) -> AureaResult<Self> {
+        let focus = owner.map(|owner| (owner, ui.state.order.len()));
+        Ok(Self {
+            outer: ui.push_clip(rect)?,
+            rect,
+            focus,
+        })
+    }
+
+    /// Lifts the clip in a panic, with nothing else.
+    pub(super) fn unclip(self, ui: &mut Ui<'_, Id>) {
+        let _ = ui.pop_clip(self.outer);
+    }
+
+    pub(super) fn close(self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
+        let restored = ui.pop_clip(self.outer);
+        let Some((owner, start)) = self.focus else {
+            return restored;
+        };
+        let state = &mut *ui.state;
+        let order = match state.popup.under_card(owner) {
+            Some((_, order)) => order,
+            None => &mut state.popup.focus_order,
+        };
+        order.clear();
+        order.extend_from_slice(&state.order[start..]);
+        if state.popup.is_card()
+            && state.popup.is_open_for(owner)
+            && !state.popup.owns_focus(state.focus)
+        {
+            let focus = state.popup.next_focus(None, false);
+            if state.focus != focus {
+                state.give_focus(focus);
+                state.focus_visible = true;
+                state.changed = true;
+            }
+        }
+        restored
+    }
+}
+
+impl<Id: WidgetId> fmt::Debug for PopupCard<'_, '_, Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PopupCard").finish_non_exhaustive()
+    }
+}
+
+impl<Id: WidgetId> Drop for PopupCard<'_, '_, Id> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            if let Some(open) = self.open.take() {
+                open.unclip(self.ui);
+            }
+        } else if let Err(e) = self.finish() {
+            log::warn!("popup card: {e}");
+        }
+    }
+}
+
 impl<Id: WidgetId> Ui<'_, Id> {
     /// Opens a card at logical canvas coordinates.
     pub fn open_popup_card(&mut self, id: Id, rect: Rect) {
@@ -1344,28 +1468,48 @@ impl<Id: WidgetId> Ui<'_, Id> {
         self.mark_changed();
     }
 
-    /// Draws an open card last. Its content gets the card's rect inset by the theme's padding,
-    /// and the clip is the whole card.
-    ///
-    /// ```rust,no_run
-    /// use aurea::{AureaResult, Rect};
-    /// use aurea::ui::{Slider, Ui};
-    /// fn brush_card(ui: &mut Ui<'_, u32>, radius: &mut f32, open: bool) -> AureaResult<()> {
-    ///     if open {
-    ///         ui.open_popup_card(10, Rect::new(100.0, 80.0, 240.0, 80.0));
-    ///     }
-    ///     ui.popup_card(10, |ui, content| {
-    ///         Slider::new(radius, 1.0..=200.0).show(ui, 11, content)?;
-    ///         Ok(())
-    ///     })?;
-    ///     Ok(())
-    /// }
-    /// ```
+    /// [`Self::begin_popup_card`] around `content`, which gets [`PopupCard::content`].
     pub fn popup_card<R>(
         &mut self,
         id: Id,
         content: impl FnOnce(&mut Self, Rect) -> AureaResult<R>,
     ) -> AureaResult<Option<R>> {
+        let Some(mut card) = self.begin_popup_card(id)? else {
+            return Ok(None);
+        };
+        let inner = card.content();
+        let value = content(card.ui(), inner);
+        card.end()?;
+        value.map(Some)
+    }
+}
+
+impl<'a, Id: WidgetId> Ui<'a, Id> {
+    /// Begins open card `id`; `None` while it is closed. Call it last in the frame, so the card
+    /// is over everything.
+    ///
+    /// ```rust,no_run
+    /// use aurea::{AureaResult, Rect};
+    /// use aurea::ui::{Slider, Ui};
+    /// fn brush_card(ui: &mut Ui<'_>, radius: &mut f32, open: bool) -> AureaResult<()> {
+    ///     if open {
+    ///         ui.open_popup_card(10, Rect::new(100.0, 80.0, 240.0, 80.0));
+    ///     }
+    ///     if let Some(mut card) = ui.begin_popup_card(10)? {
+    ///         let content = card.content();
+    ///         Slider::new(radius, 1.0..=200.0).show(card.ui(), 11, content)?;
+    ///         card.end()?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn begin_popup_card(&mut self, id: Id) -> AureaResult<Option<PopupCard<'_, 'a, Id>>> {
+        let open = self.open_card_body(id)?;
+        Ok(open.map(|open| PopupCard::over(self, open)))
+    }
+
+    /// [`Self::begin_popup_card`] without the guard.
+    pub(super) fn open_card_body(&mut self, id: Id) -> AureaResult<Option<OpenCard<Id>>> {
         let owner = Key::new(id, MENU_PART);
         if !self.state.popup.has_card(owner) {
             return Ok(None);
@@ -1407,29 +1551,11 @@ impl<Id: WidgetId> Ui<'_, Id> {
         );
         card(self.theme).paint(self, rect)?;
         self.interact(id, CARD_PART, rect, Sense::Hover, true);
-        let start = self.state.order.len();
-        // Clipped to the card, not its content, so a button at the edge keeps its focus ring.
-        let value = self.clipped(rect, |ui| content(ui, rect.inset(ui.theme.padding)));
-        let state = &mut *self.state;
-        let order = match state.popup.under_card(owner) {
-            Some((_, order)) => order,
-            None => &mut state.popup.focus_order,
-        };
-        order.clear();
-        order.extend_from_slice(&state.order[start..]);
-        if state.popup.is_card()
-            && state.popup.is_open_for(owner)
-            && !state.popup.owns_focus(state.focus)
-        {
-            let focus = state.popup.next_focus(None, false);
-            if state.focus != focus {
-                state.give_focus(focus);
-                state.focus_visible = true;
-                state.changed = true;
-            }
-        }
-        value.map(Some)
+        OpenCard::clip(self, rect, Some(owner)).map(Some)
     }
+}
+
+impl<Id: WidgetId> Ui<'_, Id> {
     /// Leaves closing the open card to the app: Escape and a press outside only ask, read with
     /// [`Self::popup_card_close_asked`], and [`Self::close_popup`] closes it. Tab still stays in it.
     /// A list or menu opened from the card opens over it and gives it back when it closes, and

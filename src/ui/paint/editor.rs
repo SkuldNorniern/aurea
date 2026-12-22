@@ -116,15 +116,16 @@ impl Component for PromptLine<'_> {
 ///
 /// ```rust,no_run
 /// use aurea::ui::{Component, DetailRow, ListView, Ui};
-/// # fn draw(ui: &mut Ui<'_, u8>, offset: &mut f32) -> aurea::AureaResult<()> {
+/// # fn draw(ui: &mut Ui<'_>, offset: &mut f32) -> aurea::AureaResult<()> {
 /// let names = [("main.rs", "src"), ("Cargo.toml", "workspace")];
-/// let colors = ui.theme.palette;
-/// ListView::new(offset, names.len(), 28.0).show(
-///     ui, 1, aurea::Rect::new(0.0, 0.0, 300.0, 200.0), |ui, row| {
-///         let (name, detail) = names[row.index];
-///         DetailRow::new(name, detail, colors.text, colors.dim).paint(ui, row.rect)
-///     },
-/// )?;
+/// let view = aurea::Rect::new(0.0, 0.0, 300.0, 200.0);
+/// let mut rows = ListView::new(offset, names.len(), 28.0).begin(ui, 1, view)?;
+/// while let Some((ui, row)) = rows.next_row() {
+///     let (name, detail) = names[row.index];
+///     let colors = ui.theme.palette;
+///     DetailRow::new(name, detail, colors.text, colors.dim).paint(ui, row.rect)?;
+/// }
+/// rows.end()?;
 /// # Ok(())
 /// # }
 /// ```

@@ -1,6 +1,6 @@
 //! A collapsed group: its column of icons.
 
-use super::view::TabMarks;
+use super::data::TabSource;
 use super::{Dock, DockStyle, ICON_GAP, ICON_LAST, ICON_PART};
 use crate::AureaResult;
 use crate::render::Rect;
@@ -13,13 +13,12 @@ use crate::ui::state::{Sense, WidgetId};
 /// A collapsed group: a button of each tab's icon, or its title's first letter without one. A
 /// press opens that panel's flyout.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn icon_column<'t, Id: WidgetId, P: Copy + PartialEq>(
+pub(super) fn icon_column<Id: WidgetId, P: Copy + PartialEq>(
     ui: &mut Ui<'_, Id>,
     id: Id,
     dock: &Dock<P>,
     g: usize,
-    title: &impl Fn(P) -> &'t str,
-    marks: &TabMarks<'_, P>,
+    source: &TabSource<'_, '_, '_, P>,
     style: &DockStyle,
     opened: &mut Option<(P, Rect)>,
     response: &mut Response,
@@ -39,7 +38,7 @@ pub(super) fn icon_column<'t, Id: WidgetId, P: Copy + PartialEq>(
         let state = ui.eased(id, part, input);
         response.hovered |= input.hovered;
         response.focused |= input.focused;
-        let name = title(panel);
+        let name = source.title(panel);
         ui.accessible_description(id, part, Role::Button, name, None);
         if input.clicked {
             *opened = Some((panel, group.rect));
@@ -57,7 +56,7 @@ pub(super) fn icon_column<'t, Id: WidgetId, P: Copy + PartialEq>(
         } else {
             style.text
         };
-        if let Some(icon) = marks.icon(panel) {
+        if let Some(icon) = source.icon(panel) {
             let side = size * 0.5;
             let at = cell.center();
             IconMark::new(icon, color).paint(

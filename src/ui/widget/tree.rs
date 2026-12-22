@@ -3,15 +3,17 @@
 //! `expanded`.
 
 use std::collections::HashSet;
+use std::fmt;
+use std::thread;
 
 use super::look::Look;
 use crate::AureaResult;
-use crate::render::{Color, Rect};
+use crate::render::{Color, Point, Rect};
 use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::{Component, Label, Mark, MarkShape};
 use crate::ui::state::WidgetId;
 use crate::ui::theme::Theme;
-use crate::ui::widget::scroll::{ListRow, ListView};
+use crate::ui::widget::scroll::{ListRows, ListView};
 use crate::window::KeyCode;
 
 /// How a tree looks.
@@ -66,7 +68,7 @@ pub struct TreeRow<'t> {
     pub depth: u16,
     /// What it says.
     pub label: &'t str,
-    /// It can open. [`tree_rows`] sets it when the node has children.
+    /// It can open: the node has children.
     pub branch: bool,
 }
 
@@ -82,7 +84,7 @@ impl<'t> TreeRow<'t> {
     }
 }
 
-/// What a [`TreeView`] row draws, for a painter given to [`TreeView::show_painted`]. The row's
+/// What a [`TreeView`] row draws, from [`TreeRows::next_row`]. The row's
 /// [`Look::rect`] is the whole row; [`Look::chevron`] and [`Look::body`] split it.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
@@ -99,8 +101,8 @@ pub struct TreeRowParts<'t> {
     pub style: TreeStyle,
 }
 
-/// The rows of a tree with `expanded` open. `row` gives a node's key and label, `children` its
-/// children.
+/// The rows of a tree with `expanded` open, from closures: `row` gives a node's key and label,
+/// `children` its children. Or push [`TreeRow::new`]s yourself, as [`TreeView`] shows.
 ///
 /// ```
 /// use std::collections::HashSet;
@@ -132,12 +134,7 @@ pub fn tree_rows<'t, N>(
     while let Some((node, depth)) = stack.pop() {
         let (key, label) = row(node);
         let kids = children(node);
-        out.push(TreeRow {
-            key,
-            depth,
-            label,
-            branch: !kids.is_empty(),
-        });
+        out.push(TreeRow::new(key, depth, label, !kids.is_empty()));
         if expanded.contains(&key) {
             stack.extend(kids.iter().rev().map(|n| (n, depth + 1)));
         }
@@ -148,17 +145,32 @@ pub fn tree_rows<'t, N>(
 /// A list of [`TreeRow`]s: a click on a chevron, a double click, or the left and right arrows open
 /// and close them. [`Response::activated`] is a leaf being opened.
 ///
+/// The rows are the open part of the tree, in order:
+///
 /// ```rust,no_run
 /// # use std::collections::HashSet;
-/// # use aurea::ui::{tree_rows, TreeView, Ui};
-/// # struct Node { id: u64, name: &'static str, kids: Vec<Node> }
-/// # fn f(ui: &mut Ui<'_, u8>, roots: &[Node], offset: &mut f32, open: &mut HashSet<u64>, pick: &mut Option<u64>) -> aurea::AureaResult<()> {
-/// let rows = tree_rows(roots, open, |n| (n.id, n.name), |n| n.kids.as_slice());
+/// # use aurea::ui::{TreeRow, TreeView, Ui};
+/// struct Node { id: u64, name: &'static str, kids: Vec<Node> }
+///
+/// fn push<'t>(rows: &mut Vec<TreeRow<'t>>, nodes: &'t [Node], depth: u16, open: &HashSet<u64>) {
+///     for node in nodes {
+///         rows.push(TreeRow::new(node.id, depth, node.name, !node.kids.is_empty()));
+///         if open.contains(&node.id) {
+///             push(rows, &node.kids, depth + 1, open);
+///         }
+///     }
+/// }
+///
+/// # fn f(ui: &mut Ui<'_>, roots: &[Node], offset: &mut f32, open: &mut HashSet<u64>, pick: &mut Option<u64>) -> aurea::AureaResult<()> {
+/// let mut rows = Vec::new();
+/// push(&mut rows, roots, 0, open);
 /// let at = aurea::Rect::new(0.0, 0.0, 240.0, 400.0);
 /// TreeView::new(offset, &rows, open).selected(pick).show(ui, 1, at)?;
 /// # Ok(())
 /// # }
 /// ```
+///
+/// [`Self::begin`] hands out the rows, to draw them yourself.
 #[derive(Debug)]
 #[must_use = "a widget does nothing until it is shown"]
 pub struct TreeView<'v, 't> {
@@ -197,7 +209,45 @@ impl<'v, 't> TreeView<'v, 't> {
         self
     }
 
-    /// Draws it with plain labels.
+    /// Begins the tree; [`TreeRows::next_row`] hands out the rows in sight to draw, and
+    /// [`TreeRows::end`] opens, closes and picks.
+    pub fn begin<'u, 'a, Id: WidgetId>(
+        self,
+        ui: &'u mut Ui<'a, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<TreeRows<'u, 'a, 'v, 't, Id>> {
+        let Self {
+            offset,
+            rows,
+            expanded,
+            selected,
+            style,
+        } = self;
+        let style = style.unwrap_or_else(|| TreeStyle::new(ui.theme));
+        let picked = selected
+            .as_deref()
+            .copied()
+            .flatten()
+            .and_then(|key| rows.iter().position(|r| r.key == key));
+        // The press's place decides chevron or row. Read it before the list takes it.
+        let press = ui.press(id, 0).map(|p| p.at).or(ui.state.click_at);
+        let list = ListView::new(offset, rows.len(), style.row)
+            .own_pick(picked)
+            .begin(ui, id, rect)?;
+        Ok(TreeRows {
+            list,
+            rows,
+            expanded,
+            selected,
+            style,
+            press,
+            chevron_hit: false,
+            done: false,
+        })
+    }
+
+    /// [`Self::begin`] with plain labels.
     pub fn show<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -210,7 +260,7 @@ impl<'v, 't> TreeView<'v, 't> {
         })
     }
 
-    /// Draws it, with `content` drawing each row's icon and text in the rect past its chevron.
+    /// [`Self::begin`] with `content` drawing each row's icon and text in the rect past its chevron.
     pub fn show_with<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -224,9 +274,7 @@ impl<'v, 't> TreeView<'v, 't> {
         })
     }
 
-    /// Takes the input as [`TreeView::show`] does, then has `paint` draw each row in sight instead
-    /// of its own look. [`Look::paint_default`] draws the row's fill and chevron, and
-    /// [`Look::body`] is the rect past the chevron for its content.
+    /// [`Self::begin`] with `paint` drawing each whole row.
     pub fn show_painted<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
@@ -234,70 +282,129 @@ impl<'v, 't> TreeView<'v, 't> {
         rect: Rect,
         mut paint: impl FnMut(&mut Ui<'_, Id>, &Look<TreeRowParts<'t>>) -> AureaResult<()>,
     ) -> AureaResult<Response> {
-        let Self {
-            offset,
-            rows,
-            expanded,
-            selected,
-            style,
-        } = self;
-        let style = style.unwrap_or_else(|| TreeStyle::new(ui.theme));
-        let mut own = None;
-        let selected = selected.unwrap_or(&mut own);
-        let mut picked = selected.and_then(|key| rows.iter().position(|r| r.key == key));
+        let mut tree = self.begin(ui, id, rect)?;
+        while let Some((ui, look)) = tree.next_row() {
+            paint(ui, &look)?;
+        }
+        tree.end()
+    }
+}
 
-        // The press's place decides chevron or row. Read it before the list takes it.
-        let press = ui.press(id, 0).map(|p| p.at).or(ui.state.click_at);
-        let mut chevron_hit = false;
-        let list = ListView::new(offset, rows.len(), style.row).selected(&mut picked);
-        let mut response = list.show(ui, id, rect, |ui, state: ListRow| {
-            let row = &rows[state.index];
-            if row.branch {
-                let (chevron, _) = parts(state.rect, row.depth, style);
-                chevron_hit |= press.is_some_and(|at| chevron.contains(at));
-            }
-            let look = Look {
+/// A begun [`TreeView`]. Dropping it does what [`Self::end`] does.
+///
+/// ```rust,no_run
+/// # use std::collections::HashSet;
+/// # use aurea::ui::{Label, TreeRow, TreeView, Ui};
+/// # fn f(ui: &mut Ui<'_>, rows: &[TreeRow<'_>], offset: &mut f32, open: &mut HashSet<u64>) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 240.0, 400.0);
+/// let mut tree = TreeView::new(offset, rows, open).begin(ui, 1, at)?;
+/// while let Some((ui, look)) = tree.next_row() {
+///     look.paint_default(ui)?;
+///     Label::new(look.parts.row.label, ui.theme.palette.text).paint(ui, look.body())?;
+/// }
+/// tree.end()?;
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "dropping it ends the tree before a row is drawn"]
+pub struct TreeRows<'u, 'a, 'v, 't, Id: WidgetId = u32> {
+    list: ListRows<'u, 'a, 'v, Id>,
+    rows: &'v [TreeRow<'t>],
+    expanded: &'v mut HashSet<u64>,
+    selected: Option<&'v mut Option<u64>>,
+    style: TreeStyle,
+    press: Option<Point>,
+    chevron_hit: bool,
+    done: bool,
+}
+
+impl<'a, 't, Id: WidgetId> TreeRows<'_, 'a, '_, 't, Id> {
+    /// The next row in sight, or `None` after the last. [`Look::paint_default`] draws its fill and
+    /// chevron; [`Look::body`] is where its content goes.
+    pub fn next_row(&mut self) -> Option<(&mut Ui<'a, Id>, Look<TreeRowParts<'t>>)> {
+        let (ui, state) = self.list.next_row()?;
+        let row = self.rows[state.index];
+        if row.branch {
+            let (chevron, _) = parts(state.rect, row.depth, self.style);
+            self.chevron_hit |= self.press.is_some_and(|at| chevron.contains(at));
+        }
+        let look = Look {
+            rect: state.rect,
+            state: Eased {
+                hover: f32::from(u8::from(state.hovered)),
+                enabled: 1.0,
+                ..Eased::default()
+            },
+            held_at: None,
+            response: Response {
                 rect: state.rect,
-                state: Eased {
-                    hover: f32::from(u8::from(state.hovered)),
-                    enabled: 1.0,
-                    ..Eased::default()
-                },
-                held_at: None,
-                response: Response {
-                    rect: state.rect,
-                    ..Response::default()
-                },
-                parts: TreeRowParts {
-                    row: *row,
-                    picked: state.picked,
-                    hovered: state.hovered,
-                    expanded: expanded.contains(&row.key),
-                    style,
-                },
-            };
-            paint(ui, &look)
-        })?;
+                ..Response::default()
+            },
+            parts: TreeRowParts {
+                row,
+                picked: state.picked,
+                hovered: state.hovered,
+                expanded: self.expanded.contains(&row.key),
+                style: self.style,
+            },
+        };
+        Some((ui, look))
+    }
 
+    /// Ends the tree. A click is taken for the rows handed out so far.
+    pub fn end(mut self) -> AureaResult<Response> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> AureaResult<Response> {
+        self.done = true;
+        let mut response = self.list.finish()?;
+        let mut picked = self.list.picked_index();
+        let rows = self.rows;
         let mut toggled = false;
         if let Some(i) = response.row_clicked
             && let Some(row) = rows.get(i)
             && row.branch
-            && (chevron_hit || response.activated)
+            && (self.chevron_hit || response.activated)
         {
-            toggled |= flip(expanded, row.key);
+            toggled |= flip(self.expanded, row.key);
         }
         if response.focused {
-            toggled |= tree_keys(ui, rows, expanded, &mut picked, &mut response);
+            toggled |= tree_keys(
+                self.list.ui(),
+                rows,
+                self.expanded,
+                &mut picked,
+                &mut response,
+            );
         }
         response.activated &= picked.and_then(|i| rows.get(i)).is_some_and(|r| !r.branch);
-        let key = picked.and_then(|i| rows.get(i)).map(|r| r.key);
         response.changed |= toggled;
         if toggled {
-            ui.mark_changed();
+            self.list.ui().mark_changed();
         }
-        *selected = key;
+        if let Some(selected) = self.selected.as_deref_mut() {
+            *selected = picked.and_then(|i| rows.get(i)).map(|r| r.key);
+        }
         Ok(response)
+    }
+}
+
+impl<Id: WidgetId> fmt::Debug for TreeRows<'_, '_, '_, '_, Id> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TreeRows").finish_non_exhaustive()
+    }
+}
+
+impl<Id: WidgetId> Drop for TreeRows<'_, '_, '_, '_, Id> {
+    fn drop(&mut self) {
+        // the list closes itself in a panic
+        if !self.done
+            && !thread::panicking()
+            && let Err(e) = self.finish()
+        {
+            log::warn!("tree: {e}");
+        }
     }
 }
 

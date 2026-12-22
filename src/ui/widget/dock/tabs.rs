@@ -1,7 +1,8 @@
 //! A group's tab strip: drawing, pressing and closing tabs.
 
+use super::data::TabSource;
 use super::strip::{icon_rect, icon_room};
-use super::view::{Change, TabMarks};
+use super::view::Change;
 use super::{BAR_PART, CLOSE_PART, CloseButtons, DIRTY_DOT, Dock, DockStyle, DockTabEvent};
 use crate::AureaResult;
 use crate::render::{Icon, Rect};
@@ -11,13 +12,12 @@ use crate::ui::paint::{Component, IconMark, IconSource, Label, Surface};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn tabs<'t, Id: WidgetId, P: Copy + PartialEq>(
+pub(super) fn tabs<Id: WidgetId, P: Copy + PartialEq>(
     ui: &mut Ui<'_, Id>,
     id: Id,
     dock: &mut Dock<P>,
     g: usize,
-    title: &impl Fn(P) -> &'t str,
-    marks: &TabMarks<'_, P>,
+    source: &TabSource<'_, '_, '_, P>,
     style: &DockStyle,
     close_buttons: bool,
     change: &mut Option<Change<P>>,
@@ -32,9 +32,9 @@ pub(super) fn tabs<'t, Id: WidgetId, P: Copy + PartialEq>(
     let mut target_width = 0.0;
     for (i, at) in group.tabs.clone().enumerate() {
         let panel = dock.layout.panels[at];
-        let label = Label::new(title(panel), style.text).size(style.text_size);
-        let dirty = marks.dirty(panel);
-        let icon = marks.icon(panel);
+        let label = Label::new(source.title(panel), style.text).size(style.text_size);
+        let dirty = source.dirty(panel);
+        let icon = source.icon(panel);
         let close_width = if close_buttons || dirty {
             group.strip.height * 0.75
         } else {
