@@ -51,7 +51,7 @@ impl HasDisplayHandle for Target<'_> {
 
 /// Trait for Window to provide native handle implementation.
 #[cfg(feature = "wgpu")]
-pub trait WindowNativeHandle {
+pub(crate) trait WindowNativeHandle {
     /// `None` when the platform will not give one up: a window that is not realised yet, or a
     /// display server this build cannot read a surface from.
     fn native_handle_impl(&self) -> Option<NativeWindowHandle>;

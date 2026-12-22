@@ -4,7 +4,7 @@
 pub mod handles;
 pub(crate) mod presentation;
 #[cfg(feature = "wgpu")]
-pub mod rwh;
+mod rwh;
 pub mod ui_thread;
 #[cfg(feature = "zengpu")]
 pub(crate) mod zengpu;

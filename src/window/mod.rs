@@ -41,15 +41,12 @@ mod surface;
 mod types;
 mod visibility;
 
-pub use crate::registry::window::{
-    process_all_window_events, process_all_window_updates, push_window_event,
-};
+pub(crate) use crate::registry::window::push_window_event;
 pub use aurea_foundation::{
     EventCallback, GesturePhase, KeyCode, Modifiers, MouseButton, MouseButtons, Occlusion,
     PenPhase, PenSample, PenSampler, PenSampling, PenTapAction, PenTool, PointerKind, ScrollEvent,
     ScrollPhase, ScrollSource, WindowEvent,
 };
-pub use aurea_runtime::EventQueue;
 #[allow(deprecated)]
 pub use clipboard::{clipboard_text, set_clipboard_text};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -69,7 +66,7 @@ use crate::integration::NativeWindowHandle;
 use crate::menu::MenuBar;
 use crate::render::{Point, Size};
 use aurea_foundation::{CapabilityChecker, Platform};
-use aurea_runtime::DamageRegion;
+use aurea_runtime::{DamageRegion, EventQueue};
 use close::CloseFlags;
 use events::pump_platform_events;
 use shared::Shared;

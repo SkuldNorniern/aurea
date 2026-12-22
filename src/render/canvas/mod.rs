@@ -64,7 +64,7 @@ fn is_small(width: u32, height: u32) -> bool {
 }
 
 /// What a canvas draws, held by the UI thread that runs it.
-pub type DrawCallback = Rc<RefCell<dyn FnMut(&mut dyn DrawingContext) -> AureaResult<()>>>;
+pub(crate) type DrawCallback = Rc<RefCell<dyn FnMut(&mut dyn DrawingContext) -> AureaResult<()>>>;
 
 /// A native view that an app draws on, with a [`DrawingContext`]. Clones are the same canvas.
 ///
@@ -748,21 +748,19 @@ impl Canvas {
         self.state.borrow().scale_factor
     }
 
-    /// Register a click callback for an interactive shape.
+    /// Sets the click callback for `id`.
     ///
-    /// Nothing calls it on its own yet: pointer input is not routed to
-    /// canvases, so feed clicks in through [`Self::handle_click`] from a
-    /// window's [`WindowEvent::MouseButton`](crate::WindowEvent::MouseButton),
-    /// in the canvas's own coordinates.
+    /// Pointer input is not routed to canvases: feed clicks in through [`Self::handle_click`] from
+    /// a window's [`WindowEvent::MouseButton`](crate::WindowEvent::MouseButton), in the canvas's
+    /// own coordinates. No [`DrawingContext`] call marks a shape with an id yet, so shapes drawn
+    /// on a canvas are not hit.
     pub fn on_click(&self, id: InteractiveId, callback: ClickCallback) -> AureaResult<()> {
         self.interaction_registry.register_click(id, callback);
         Ok(())
     }
 
-    /// Register a hover callback for an interactive shape.
-    ///
-    /// Like [`Self::on_click`], it runs from [`Self::handle_hover`], which the
-    /// application calls.
+    /// Sets the hover callback for `id`. It runs from [`Self::handle_hover`], and has the same
+    /// limit as [`Self::on_click`].
     pub fn on_hover(&self, id: InteractiveId, callback: HoverCallback) -> AureaResult<()> {
         self.interaction_registry.register_hover(id, callback);
         Ok(())

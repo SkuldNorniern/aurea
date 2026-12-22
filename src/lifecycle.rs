@@ -9,8 +9,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 /// What the platform reports about the app or a window.
 ///
-/// The `Application*` events come from the app as a whole and reach every window's listeners.
-/// The others are about one window.
+/// The `Application*` events are about the whole app, the others about one window. Android sends
+/// the `Application*` ones to the main window's listeners only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum LifecycleEvent {
@@ -51,7 +51,7 @@ pub enum LifecycleEvent {
 }
 
 /// Callback function type for lifecycle events.
-pub type LifecycleCallback = Arc<dyn Fn(LifecycleEvent) + Send + Sync>;
+pub(crate) type LifecycleCallback = Arc<dyn Fn(LifecycleEvent) + Send + Sync>;
 
 #[derive(Default)]
 struct WindowLifecycle {
@@ -122,22 +122,9 @@ pub(crate) fn invoke_lifecycle_callback(window: *mut c_void, event: LifecycleEve
     }
 }
 
-/// Runs `event` for every window's bridge and listeners.
-pub fn invoke_global_lifecycle_callback(event: LifecycleEvent) {
-    let listeners: Vec<LifecycleCallback> = LIFECYCLE_CALLBACKS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .values()
-        .flat_map(WindowLifecycle::listeners)
-        .collect();
-    for listener in listeners {
-        listener(event);
-    }
-}
-
 /// Maps an id from the native host to a [`LifecycleEvent`]; `None` for an unknown id. Ids 13 to 15
 /// are [`LifecycleEvent::Occlusion`], counting from 13.
-pub fn event_from_id(event_id: u32) -> Option<LifecycleEvent> {
+pub(crate) fn event_from_id(event_id: u32) -> Option<LifecycleEvent> {
     let event = match event_id {
         0 => LifecycleEvent::ApplicationDidEnterBackground,
         1 => LifecycleEvent::ApplicationWillEnterForeground,

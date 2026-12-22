@@ -14,13 +14,9 @@ use crate::ffi::{ng_platform_canvas_get_wayland_handle, ng_platform_canvas_get_x
 #[cfg(all(target_os = "linux", any(feature = "wgpu", feature = "zengpu")))]
 use crate::ffi::{ng_platform_window_get_wayland_handle, ng_platform_window_get_xcb_handle};
 
-/// Platform-specific native window handle.
-///
-/// # Safety
-///
-/// This type is safe to send between threads because window handles are opaque
-/// pointers that are only used for surface creation, not for actual window
-/// manipulation across threads.
+/// A window's or view's native pointers, as they were when asked. It does not keep the window
+/// alive: the pointers dangle once it is gone. `Send` and `Sync` because Aurea never reads through
+/// them; what you do with them follows the platform's thread rules.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum NativeWindowHandle {
@@ -263,7 +259,7 @@ unsafe impl Sync for NativeWindowHandle {}
 /// Convert a [`NativeWindowHandle`] to the `raw-window-handle` pair a `wgpu` surface (or any other
 /// `raw-window-handle` consumer) needs.
 #[cfg(feature = "wgpu")]
-pub fn raw_handles(
+pub(crate) fn raw_handles(
     native: &NativeWindowHandle,
 ) -> Result<(RawWindowHandle, RawDisplayHandle), HandleError> {
     match native {

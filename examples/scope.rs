@@ -1,12 +1,12 @@
 //! Oscilloscope view: a sine and a square wave on two channels, with a rising-edge trigger.
 //! Run with `cargo run --example scope`.
 
+use aurea::FrameScheduler;
 use aurea::elements::{Orientation, Stack};
 use aurea::render::{Canvas, Color, Rect, RendererBackend};
 use aurea::ui::graph::{Channel, Scope, Timebase, Trigger};
 use aurea::ui::{ScopeStyle, ScopeView, Stroke, Theme, UiState};
 use aurea::{AureaResult, Container, Window};
-use aurea_runtime::FrameScheduler;
 use std::cell::RefCell;
 use std::f64::consts::TAU;
 use std::rc::Rc;

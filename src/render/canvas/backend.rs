@@ -18,8 +18,8 @@ use crate::platform::zengpu::window_handles;
 use aurea_render::RendererBackend;
 #[cfg(feature = "zengpu")]
 use aurea_render::{
-    BlendSpace, CpuRasterizer, PreparedPipelines, PresentMode, Renderer, Surface, ZenGpuContext,
-    ZenGpuRenderer,
+    BlendSpace, CpuRasterizer, PresentMode, Renderer, Surface, ZenGpuContext, ZenGpuRenderer,
+    internal::PreparedPipelines,
 };
 #[cfg(feature = "zengpu")]
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};

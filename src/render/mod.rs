@@ -10,37 +10,38 @@ pub(crate) use canvas::{
 };
 
 pub use aurea_foundation::{AureaError, AureaResult};
-pub use aurea_render::Picture;
-pub use aurea_render::cpu::RgbaPixels;
-pub use aurea_render::cpu::warm_text;
-pub use aurea_render::cpu::{
-    face_data, face_synthetic, font_covers, font_metrics, font_synthetic, glyph_coverage,
-    glyph_ink_rows, glyph_outline, layout_runs, layout_text, measure_text, shape_text,
-};
 pub use aurea_render::text::{
-    FaceData, FaceId, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph, ShapedText,
-    Synthetic, TextAlign, TextCacheLimits, TextCacheStats, TextCacheStatsSet, TextLayout,
-    WordBreak, cache_stats, set_text_cache_limits, text_cache_limits,
+    FaceData, FaceId, FontBytes, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph,
+    ShapedText, Synthetic, TextAlign, TextCacheLimits, TextCacheStats, TextCacheStatsSet,
+    TextLayout, WordBreak, cache_stats, set_text_cache_limits, text_cache_limits,
 };
 pub use aurea_render::vector::{Icon, SvgError, VectorImage, parse_path_data};
 pub use aurea_render::{
-    BackdropFilter, BackdropPixels, BlendMode, BlendSpace, ClickCallback, Color, CommandKind,
-    Corners, CpuRasterizer, Dash, DisplayIndex, DisplayItem, DisplayList, DrawCommand,
-    DrawingContext, Effect, Fallback, Font, FontFeature, FontMetrics, FontStyle, FontVariation,
-    FontWeight, FrameCounters, GpuCacheLimits, GpuCacheStats, GpuFeatures, GpuFrameTimings,
-    GpuTexture, GradientStop, Hex, HoverCallback, Hsv, Image, ImageSet, Insets,
-    InteractionRegistry, InteractiveId, KindTiming, LineCap, LineJoin, LinearGradient, NullContext,
-    Paint, PaintStyle, Path, PathCommand, Point, PresentMode, RadialGradient, Rect, Renderer,
-    RendererBackend, Sampling, Size, Surface, SurfaceInfo, TextMetrics, Transform, Viewport,
+    BackdropFilter, BackdropPixels, BlendMode, BlendSpace, CacheKey, ClickCallback, Color,
+    CommandKind, Corners, CpuRasterizer, Dash, DisplayIndex, DisplayItem, DisplayList, DrawCommand,
+    DrawingContext, Effect, Fallback, FillRule, Font, FontFeature, FontMetrics, FontStyle,
+    FontVariation, FontWeight, FrameCounters, FrameOutcome, FrameOutput, FrameWaker, GlyphMask,
+    GpuCacheLimits, GpuCacheStats, GpuFeatures, GpuFrameTimings, GpuTexture, GradientStop, Hex,
+    HoverCallback, Hsv, Image, ImageSet, Insets, InteractionRegistry, InteractiveId, KindTiming,
+    LineCap, LineJoin, LinearGradient, NullContext, Paint, PaintStyle, Path, PathCommand, Point,
+    PresentMode, RadialGradient, Rect, Renderer, RendererBackend, Sampling, Size, Surface,
+    SurfaceInfo, TextMetrics, Transform, Viewport,
 };
-pub use canvas::*;
+pub use aurea_render::{Picture, RgbaPixels};
+pub use aurea_render::{
+    face_data, face_synthetic, font_covers, font_metrics, font_synthetic, glyph_coverage,
+    glyph_ink_rows, glyph_outline, layout_runs, layout_text, measure_text, shape_text, warm_text,
+};
+#[cfg(feature = "zengpu")]
+pub use canvas::GpuFallback;
+pub use canvas::{Canvas, CanvasId, WeakCanvas, request_canvas_redraw, request_canvas_redraw_at};
 
 /// Plays Windows metafiles (WMF, EMF) as vector shapes and text.
 pub mod metafile {
     pub use aurea_render::metafile::{draw, natural_size, rasterize};
 }
 
+#[cfg(feature = "wgpu")]
+pub use aurea_render::WgpuRenderer;
 #[cfg(feature = "zengpu")]
 pub use aurea_render::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
-#[cfg(feature = "wgpu")]
-pub use aurea_render::{WgpuRenderer, wgpu_backend};

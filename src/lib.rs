@@ -87,6 +87,11 @@
 //!
 //! An app's name, id and icon live in its `Cargo.toml`. The `aurea-build` crate reads them in the
 //! app's `build.rs`, and [`identity!`] picks them up.
+//!
+//! # Stability
+//!
+//! The promise covers what `aurea` exports and documents. Anything `#[doc(hidden)]`, here or in an
+//! `aurea-*` crate (such as `aurea_render::internal`), is plumbing that may change in any release.
 
 // Clippy flags const thread_locals on Android too.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
@@ -121,8 +126,9 @@ mod device;
 pub mod dialog;
 mod dispatch;
 pub mod elements;
+// C entry points for a host; the symbols are exported whatever the Rust path is
 #[cfg(feature = "embed")]
-pub mod embed;
+mod embed;
 pub(crate) mod ffi;
 #[cfg(feature = "files")]
 pub mod files;
@@ -154,7 +160,7 @@ pub mod tray;
 pub mod ui;
 pub mod window;
 
-pub use aurea_runtime::{DamageRegion, FrameInfo, FrameScheduler};
+pub use aurea_runtime::{FrameCallbackId, FrameInfo, FrameScheduler, TickerId};
 
 pub use crate::appearance::{double_click, prefers_dark, reduced_motion};
 pub use crate::dispatch::{
@@ -191,8 +197,8 @@ use crate::render::trim_renderers;
 pub use crate::render::{
     Canvas, Color, DrawingContext, Insets, Point, Rect, RendererBackend, Size,
 };
+use aurea_render::internal::trim_caches;
 pub use aurea_render::text::fonts;
-use aurea_render::text::trim_caches;
 
 #[cfg(feature = "files")]
 pub use crate::files::{
