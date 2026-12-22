@@ -21,6 +21,7 @@ pub struct DownsampleError;
 
 /// How an image is filtered when drawn at a size other than its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum Sampling {
     /// Blends the nearest four pixels: smooth when enlarged, but shrinking far below the image's
     /// size skips pixels.
@@ -175,17 +176,24 @@ impl Image {
     /// ```
     /// use aurea_raster::image::Image;
     ///
-    /// let image = Image::new(1, 1, vec![10, 20, 30, 255]).with_opaque(true);
+    /// let image = Image::new(1, 1, vec![10, 20, 30, 255]).opaque(true);
     /// assert!(image.is_opaque());
     /// ```
     #[must_use]
-    pub fn with_opaque(self, opaque: bool) -> Self {
+    pub fn opaque(self, opaque: bool) -> Self {
         self.data.record(opaque);
         self
     }
 
+    /// Old name of [`opaque`](Self::opaque).
+    #[deprecated(note = "use `opaque`")]
+    #[must_use]
+    pub fn with_opaque(self, opaque: bool) -> Self {
+        self.opaque(opaque)
+    }
+
     /// Whether the data covers every pixel at full alpha. Read once per pixel buffer and kept,
-    /// or taken from [`with_opaque`](Self::with_opaque), so renderers can skip what an opaque
+    /// or taken from [`opaque`](Self::opaque), so renderers can skip what an opaque
     /// image hides.
     pub fn is_opaque(&self) -> bool {
         let fits = (self.width as usize)
@@ -308,16 +316,16 @@ mod tests {
     fn a_hint_replaces_the_scan_but_not_the_size_check() {
         let see_through = Image::new(1, 1, vec![0, 0, 0, 0]);
         assert!(
-            see_through.clone().with_opaque(true).is_opaque(),
+            see_through.clone().opaque(true).is_opaque(),
             "taken on trust"
         );
         let solid = Image::new(1, 1, vec![0, 0, 0, 255]);
-        assert!(!solid.with_opaque(false).is_opaque());
+        assert!(!solid.opaque(false).is_opaque());
         assert!(
-            !Image::new(2, 2, vec![255; 4]).with_opaque(true).is_opaque(),
+            !Image::new(2, 2, vec![255; 4]).opaque(true).is_opaque(),
             "short data"
         );
-        let mut hinted = Image::new(1, 1, vec![0, 0, 0, 255]).with_opaque(true);
+        let mut hinted = Image::new(1, 1, vec![0, 0, 0, 255]).opaque(true);
         hinted.data = Arc::new(vec![0, 0, 0, 7].into());
         assert!(!hinted.is_opaque(), "new data is read again");
     }

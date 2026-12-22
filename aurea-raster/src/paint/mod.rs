@@ -11,6 +11,7 @@ use self::color::Color;
 
 /// Paint style for drawing operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PaintStyle {
     /// Fills the shape.
     Fill,
@@ -149,6 +150,7 @@ impl Dash {
 /// assert_eq!((paint.style, paint.stroke_width), (PaintStyle::Stroke, 3.0));
 /// assert!(paint.dash.is_some());
 /// ```
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Paint {
     /// Fill or stroke colour.
@@ -249,6 +251,7 @@ impl Default for Paint {
 
 /// Blend mode for compositing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum BlendMode {
     /// Source over destination.
     Normal,

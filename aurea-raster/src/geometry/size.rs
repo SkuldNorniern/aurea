@@ -5,7 +5,7 @@
 /// use aurea_raster::geometry::size::Size;
 ///
 /// let page: Size<f64> = Size::new(210.0, 297.0);
-/// assert_eq!(page, (210.0, 297.0).into());
+/// assert_eq!(page, (210.0, 297.0));
 /// assert!(Size::<u32>::default().is_empty());
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
