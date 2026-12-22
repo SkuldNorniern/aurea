@@ -16,6 +16,7 @@ use crate::ui::widget::popup::PopupStyle;
 
 /// How a text field looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct FieldStyle {
     /// Fill colours by state.
     pub face: StateColors,
@@ -28,6 +29,14 @@ pub struct FieldStyle {
     /// Space between the box and the text.
     pub padding: f32,
 }
+
+crate::ui::builders::builders!(FieldStyle {
+    face: StateColors,
+    border: Color,
+    active_border: Color,
+    radius: f32,
+    padding: f32,
+});
 
 impl FieldStyle {
     /// A field style from the theme.

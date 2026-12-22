@@ -64,7 +64,7 @@ pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
 /// ```rust,no_run
 /// # use std::{cell::RefCell, rc::Rc};
 /// # let app = Rc::new(RefCell::new(Vec::<std::path::PathBuf>::new()));
-/// # let window = Rc::new(aurea::Window::new("App", 400, 300).unwrap());
+/// # let window = Rc::new(aurea::Window::new("App", (400, 300)).unwrap());
 /// // In a draw callback, when an "Open" button was clicked:
 /// let (app, window) = (Rc::clone(&app), Rc::clone(&window));
 /// aurea::after_frame(move || {

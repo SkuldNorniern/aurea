@@ -11,6 +11,7 @@ use crate::render::{Color, Font, FontWeight};
 /// assert_ne!(palette.background, Palette::light().background);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Palette {
     /// Behind everything.
     pub background: Color,
@@ -50,8 +51,30 @@ pub struct Palette {
     pub shadow: Color,
 }
 
+crate::ui::builders::builders!(Palette {
+    background: Color,
+    surface: Color,
+    raised: Color,
+    hover: Color,
+    pressed: Color,
+    border: Color,
+    text: Color,
+    dim: Color,
+    faint: Color,
+    accent: Color,
+    on_accent: Color,
+    danger: Color,
+    success: Color,
+    warning: Color,
+    focus: Color,
+    selection: Color,
+    knob: Color,
+    shadow: Color,
+});
+
 /// How fast eased values move, per second.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Motion {
     /// Speed of the hover highlight.
     pub hover: f32,
@@ -65,8 +88,17 @@ pub struct Motion {
     pub focus: f32,
 }
 
+crate::ui::builders::builders!(Motion {
+    hover: f32,
+    press: f32,
+    release: f32,
+    slide: f32,
+    focus: f32,
+});
+
 /// The heights a layout reads from the theme, so they grow together for fingers.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Sizes {
     /// A row in a list or panel.
     pub row: f32,
@@ -77,6 +109,13 @@ pub struct Sizes {
     /// A thin strip of controls, such as a modifier row.
     pub strip: f32,
 }
+
+crate::ui::builders::builders!(Sizes {
+    row: f32,
+    tab: f32,
+    toolbar: f32,
+    strip: f32,
+});
 
 impl Default for Sizes {
     fn default() -> Self {
@@ -98,6 +137,7 @@ impl Default for Sizes {
 /// let body = theme.font(theme.text_size);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Theme {
     /// Colours.
     pub palette: Palette,
@@ -135,6 +175,37 @@ pub struct Theme {
     pub motion: Motion,
     /// Whether a text field's caret blinks.
     pub caret_blink: bool,
+}
+
+crate::ui::builders::builders!(Theme {
+    palette: Palette,
+    text_size: f32,
+    small_size: f32,
+    control_height: f32,
+    sizes: Sizes,
+    radius: f32,
+    padding: f32,
+    border_width: f32,
+    focus_width: f32,
+    disabled_alpha: f32,
+    motion: Motion,
+    caret_blink: bool,
+});
+
+impl Theme {
+    /// Sets the font family; empty for the default.
+    ///
+    /// ```
+    /// use aurea::ui::Theme;
+    ///
+    /// let theme = Theme::dark().font_family("Inter").radius(2.0);
+    /// assert_eq!((theme.font_family.as_str(), theme.radius), ("Inter", 2.0));
+    /// ```
+    #[must_use]
+    pub fn font_family(mut self, family: impl Into<String>) -> Self {
+        self.font_family = family.into();
+        self
+    }
 }
 
 impl Palette {
@@ -258,16 +329,22 @@ impl Theme {
     /// use aurea::ui::Theme;
     ///
     /// let accent = Color::rgb(200, 80, 160);
-    /// let theme = Theme::dark().with_accent(accent, Color::rgb(0, 0, 0));
+    /// let theme = Theme::dark().accent(accent, Color::rgb(0, 0, 0));
     /// assert_eq!(theme.palette.accent, accent);
     /// assert_eq!(theme.palette.focus.with_alpha(255), accent);
     /// ```
-    pub fn with_accent(mut self, accent: Color, on_accent: Color) -> Self {
+    pub fn accent(mut self, accent: Color, on_accent: Color) -> Self {
         self.palette.accent = accent;
         self.palette.on_accent = on_accent;
         self.palette.focus = accent.with_alpha(self.palette.focus.a);
         self.palette.selection = accent.with_alpha(self.palette.selection.a);
         self
+    }
+
+    /// Old name of [`accent`](Self::accent).
+    #[deprecated(note = "use `accent`")]
+    pub fn with_accent(self, accent: Color, on_accent: Color) -> Self {
+        self.accent(accent, on_accent)
     }
 
     /// The system's monospace font at `size`.
@@ -291,7 +368,7 @@ impl Theme {
     /// its outlines; `fonts::set_synthetic_bold(family, false)` turns that off for every widget
     /// that uses this font.
     pub fn bold(&self, size: f32) -> Font {
-        Font::new(self.family(), size).with_weight(FontWeight::Bold)
+        Font::new(self.family(), size).weight(FontWeight::Bold)
     }
 
     fn family(&self) -> &str {

@@ -29,7 +29,7 @@ const FRAG_ZSL: ZslShader = zsl!(
 );
 
 fn run() -> Result<()> {
-    let window = Window::new("ZenGPU: Triangle", 800, 600)
+    let window = Window::new("ZenGPU: Triangle", (800, 600))
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
 
     let inst = NativeInstance::new_with_surface()?;

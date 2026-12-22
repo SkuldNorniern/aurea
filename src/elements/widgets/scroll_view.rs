@@ -8,6 +8,7 @@ use std::os::raw::c_void;
 
 /// When a [`ScrollView`] shows its scroll bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum ScrollbarPolicy {
     /// Only while the content overflows.
     #[default]
@@ -108,7 +109,7 @@ mod tests {
                 fn gtk_adjustment_get_upper(adjustment: *mut c_void) -> f64;
                 fn gtk_adjustment_get_page_size(adjustment: *mut c_void) -> f64;
             }
-            let mut window = Window::new("scroll", 300, 200)?;
+            let mut window = Window::new("scroll", (300, 200))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             for i in 0..40 {
                 stack.add(Label::new(&format!("row {i}"))?)?;
@@ -135,7 +136,7 @@ mod tests {
                 fn gtk_adjustment_get_value(adjustment: *mut c_void) -> f64;
                 fn gtk_widget_grab_focus(widget: *mut c_void);
             }
-            let mut window = Window::new("scroll focus", 300, 200)?;
+            let mut window = Window::new("scroll focus", (300, 200))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             for i in 0..20 {
                 stack.add(Button::new(&format!("button {i}"))?)?;
@@ -216,7 +217,7 @@ mod tests {
             const WM_VSCROLL: u32 = 0x0115;
             const SB_PAGEDOWN: usize = 3;
             const SB_BOTTOM: usize = 7;
-            let mut window = Window::new("scroll", 300, 200)?;
+            let mut window = Window::new("scroll", (300, 200))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             for i in 0..40 {
                 stack.add(Label::new(&format!("row {i}"))?)?;
@@ -258,7 +259,7 @@ mod tests {
                     face: *const u16,
                 ) -> *mut c_void;
             }
-            let mut window = Window::new("dpi scroll", 300, 200)?;
+            let mut window = Window::new("dpi scroll", (300, 200))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             let mut labels = Vec::new();
             for i in 0..10 {
@@ -308,7 +309,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_scroll_view_reveals_the_focused_control() -> AureaResult<()> {
-            let mut window = Window::new("scroll focus", 300, 200)?;
+            let mut window = Window::new("scroll focus", (300, 200))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             for i in 0..20 {
                 stack.add(Button::new(&format!("button {i}"))?)?;
@@ -334,7 +335,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn a_scroll_bar_shows_by_policy() -> AureaResult<()> {
             const WS_VSCROLL: isize = 0x0020_0000;
-            let mut window = Window::new("scroll policy", 300, 400)?;
+            let mut window = Window::new("scroll policy", (300, 400))?;
             let scroll = Shared::new(ScrollView::with_content(Label::new("short")?)?);
             window.set_content(scroll.clone())?;
             let s = scroll.handle();

@@ -3,22 +3,24 @@
 use super::{Window, native};
 use crate::ffi::*;
 use crate::platform::ui_thread;
-use crate::{AureaError, AureaResult, Size};
+use crate::{AureaError, AureaResult, Point, Size};
 use std::sync::PoisonError;
 
 impl Window {
-    /// Moves the window to `x` and `y`, in the units
-    /// [`WindowPlacement`](crate::window::WindowPlacement) uses.
-    pub fn set_position(&self, x: i32, y: i32) {
+    /// Moves the window to `position`, in the units
+    /// [`WindowPlacement`](crate::window::WindowPlacement) uses. Negative on a screen left of or
+    /// above the primary one.
+    pub fn set_position(&self, position: impl Into<Point<i32>>) {
         ui_thread::check("Window::set_position");
+        let Point { x, y } = position.into();
         unsafe {
             ng_platform_window_set_position(self.handle, x, y);
         }
     }
 
     /// Where the window is, in the units [`Self::set_position`] takes.
-    pub fn position(&self) -> (i32, i32) {
-        native::position(self.handle)
+    pub fn position(&self) -> Point<i32> {
+        native::position(self.handle).into()
     }
 
     /// The scale factor last reported for this window: physical pixels per logical pixel. Updated
@@ -47,13 +49,14 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
-    /// window.set_size(1024, 768);
+    /// let window = Window::new("App", (800, 600))?;
+    /// window.set_size((1024, 768));
     /// # Ok(())
     /// # }
     /// ```
-    pub fn set_size(&self, width: u32, height: u32) {
+    pub fn set_size(&self, size: impl Into<Size<u32>>) {
         ui_thread::check("Window::set_size");
+        let Size { width, height } = size.into();
         unsafe {
             ng_platform_window_set_size(
                 self.handle,
@@ -65,8 +68,9 @@ impl Window {
 
     /// Sets the smallest content size, in logical pixels, the user can resize the window to; 0
     /// leaves that axis free. A window already smaller grows to it. Unsupported on iOS and Android.
-    pub fn set_min_size(&self, width: u32, height: u32) -> AureaResult<()> {
+    pub fn set_min_size(&self, size: impl Into<Size<u32>>) -> AureaResult<()> {
         ui_thread::check("Window::set_min_size");
+        let Size { width, height } = size.into();
         let (Ok(width), Ok(height)) = (i32::try_from(width), i32::try_from(height)) else {
             return Err(AureaError::ElementOperationFailed);
         };
@@ -81,7 +85,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
+    /// let window = Window::new("App", (800, 600))?;
     /// let size = window.size();
     /// println!("Window size: {}x{}", size.width, size.height);
     /// # Ok(())
@@ -130,7 +134,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_closed_window_has_a_fixed_size() -> AureaResult<()> {
-            let window = Window::new("closed size", 420, 300)?;
+            let window = Window::new("closed size", (420, 300))?;
             window.show();
             window.close();
             for _ in 0..30 {
@@ -163,7 +167,7 @@ mod tests {
                 fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
             }
             const MONITOR_DEFAULTTONEAREST: u32 = 2;
-            let window = Window::new("oversized", 20_000, 20_000)?;
+            let window = Window::new("oversized", (20_000, 20_000))?;
             let mut info = MonitorInfo {
                 size: u32::try_from(size_of::<MonitorInfo>()).unwrap_or(0),
                 monitor: Rect::default(),
@@ -210,7 +214,7 @@ mod tests {
                 fn GetWindow(hwnd: *mut c_void, cmd: u32) -> *mut c_void;
             }
             const GW_CHILD: u32 = 5;
-            let mut window = Window::new("menu content", 300, 200)?;
+            let mut window = Window::new("menu content", (300, 200))?;
             window
                 .create_menu_bar()?
                 .add_submenu("File")?
@@ -254,14 +258,14 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_window_with_a_canvas_shrinks_below_the_canvas() -> AureaResult<()> {
-            let mut window = Window::new("canvas shrink", 800, 600)?;
+            let mut window = Window::new("canvas shrink", (800, 600))?;
             window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
             window.show();
             for _ in 0..60 {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
             }
-            window.set_size(300, 200);
+            window.set_size((300, 200));
             for _ in 0..60 {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
@@ -284,7 +288,7 @@ mod tests {
             };
             // the canvas put in before the placement, then after it
             for canvas_first in [true, false] {
-                let mut window = Window::new("placed under a canvas", 1000, 700)?;
+                let mut window = Window::new("placed under a canvas", (1000, 700))?;
                 if canvas_first {
                     window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
                 }
@@ -306,9 +310,9 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn placement_follows_a_size_set_after_a_canvas_opened_larger() -> AureaResult<()> {
             use crate::WindowPlacement;
-            let window = Window::new("placed small", 800, 560)?;
+            let window = Window::new("placed small", (800, 560))?;
             // a minimum holds the window: it opens there, not at the size placed
-            window.set_min_size(920, 620)?;
+            window.set_min_size((920, 620))?;
             window.set_placement(&WindowPlacement {
                 x: 40,
                 y: 40,
@@ -323,7 +327,7 @@ mod tests {
                 sleep(Duration::from_millis(5));
             }
             assert_eq!(window.size(), (920, 620), "opens at the minimum");
-            window.set_size(1000, 700);
+            window.set_size((1000, 700));
             for _ in 0..60 {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
@@ -338,8 +342,8 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn placement_after_show_follows_moves_when_the_size_was_clamped() -> AureaResult<()> {
             use crate::WindowPlacement;
-            let window = Window::new("placed clamped", 800, 560)?;
-            window.set_min_size(400, 300)?;
+            let window = Window::new("placed clamped", (800, 560))?;
+            window.set_min_size((400, 300))?;
             window.show();
             for _ in 0..60 {
                 let _ = window.poll_events();
@@ -359,15 +363,15 @@ mod tests {
                 sleep(Duration::from_millis(5));
             }
             assert_eq!(window.size(), (400, 300), "the minimum wins");
-            window.set_size(700, 500);
-            window.set_position(60, 80);
+            window.set_size((700, 500));
+            window.set_position((60, 80));
             for _ in 0..60 {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
             }
             let placed = window.placement()?;
             assert_eq!((placed.width, placed.height), (700, 500), "{placed:?}");
-            assert_eq!((placed.x, placed.y), window.position(), "{placed:?}");
+            assert_eq!(window.position(), (placed.x, placed.y), "{placed:?}");
             Ok(())
         }
 
@@ -376,7 +380,7 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn a_window_with_an_image_view_shrinks_below_its_start() -> AureaResult<()> {
             use crate::elements::ImageView;
-            let mut window = Window::new("image shrink", 400, 300)?;
+            let mut window = Window::new("image shrink", (400, 300))?;
             window.set_content(ImageView::new()?)?;
             window.show();
             for _ in 0..60 {
@@ -384,7 +388,7 @@ mod tests {
                 sleep(Duration::from_millis(5));
             }
             // below the 200x150 start, above GTK's own floor (122 wide on Ubuntu 26.04)
-            window.set_size(160, 120);
+            window.set_size((160, 120));
             for _ in 0..60 {
                 let _ = window.poll_events();
                 sleep(Duration::from_millis(5));
@@ -406,7 +410,7 @@ mod tests {
             #[test]
             #[ignore = "creates a native window; run with --ignored"]
             fn a_text_field_in_an_unweighted_stack_leaves_the_canvas_the_room() -> AureaResult<()> {
-                let mut window = Window::new("stack growth", 900, 400)?;
+                let mut window = Window::new("stack growth", (900, 400))?;
                 let canvas = Canvas::new(100, 100, RendererBackend::Cpu)?;
                 let mut row = Stack::new(Orientation::Horizontal)?;
                 row.add_weighted(canvas.clone(), 1.0)?;
@@ -419,7 +423,7 @@ mod tests {
                     let _ = window.poll_events();
                     sleep(Duration::from_millis(5));
                 }
-                window.set_size(1000, 400);
+                window.set_size((1000, 400));
                 for _ in 0..60 {
                     let _ = window.poll_events();
                     sleep(Duration::from_millis(5));
@@ -507,15 +511,15 @@ mod tests {
         }
 
         /// A shown window; the launcher floats every window.
-        fn shown(title: &str, width: i32, height: i32) -> AureaResult<Window> {
-            let window = Window::new(title, width, height)?;
+        fn shown(title: &str, width: u32, height: u32) -> AureaResult<Window> {
+            let window = Window::new(title, (width, height))?;
             window.show();
             settle(&window);
             Ok(window)
         }
 
         /// A shown window put into the tiling layout.
-        fn tiled(title: &str, width: i32, height: i32) -> AureaResult<Window> {
+        fn tiled(title: &str, width: u32, height: u32) -> AureaResult<Window> {
             let window = shown(title, width, height)?;
             tile(&window, title);
             Ok(window)
@@ -590,7 +594,7 @@ mod tests {
             }
             let a = tiled("refused-a", 600, 400)?;
             let _b = tiled("refused-b", 600, 400)?;
-            a.set_size(900, 700);
+            a.set_size((900, 700));
             settle(&a);
             assert_eq!(sway_size("refused-a"), Some(a.size().into()));
             assert_ne!(a.size(), (900, 700));
@@ -605,7 +609,7 @@ mod tests {
             }
             let a = tiled("min-a", 600, 400)?;
             let _b = tiled("min-b", 600, 400)?;
-            a.set_min_size(800, 300)?;
+            a.set_min_size((800, 300))?;
             settle(&a);
             assert_eq!(sway_size("min-a"), Some(a.size().into()));
             Ok(())
@@ -676,7 +680,7 @@ mod tests {
             }
             let a = tiled("held-a", 600, 400)?;
             let _b = tiled("held-b", 600, 400)?;
-            a.set_size(900, 700);
+            a.set_size((900, 700));
             settle(&a);
             sway("[title=\"held-a\"] floating enable");
             settle(&a);
@@ -693,7 +697,7 @@ mod tests {
             if !sway_up() {
                 return Ok(());
             }
-            let mut window = Window::new("canvas-tile", 800, 600)?;
+            let mut window = Window::new("canvas-tile", (800, 600))?;
             window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
@@ -718,7 +722,7 @@ mod tests {
             if !sway_up() {
                 return Ok(());
             }
-            let mut window = Window::new("canvas-float", 800, 600)?;
+            let mut window = Window::new("canvas-float", (800, 600))?;
             window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
@@ -768,7 +772,7 @@ mod tests {
             if !sway_up() {
                 return Ok(());
             }
-            let mut window = Window::new("canvas-a", 600, 400)?;
+            let mut window = Window::new("canvas-a", (600, 400))?;
             window.set_content(Canvas::new(200, 100, RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);

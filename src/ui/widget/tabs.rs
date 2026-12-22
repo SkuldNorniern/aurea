@@ -55,6 +55,7 @@ pub enum TabOverflow {
 
 /// How a tab bar looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TabStyle {
     /// Tab fill by state.
     pub tab: StateColors,
@@ -80,6 +81,20 @@ pub struct TabStyle {
     pub min_width: f32,
 }
 
+crate::ui::builders::builders!(TabStyle {
+    tab: StateColors,
+    text: Color,
+    picked_text: Color,
+    line: Color,
+    rule: Color,
+    line_width: f32,
+    padding: f32,
+    gap: f32,
+    radius: f32,
+    text_size: TextSize,
+    min_width: f32,
+});
+
 impl TabStyle {
     /// Default style from the theme.
     pub fn new(theme: &Theme) -> Self {
@@ -102,6 +117,7 @@ impl TabStyle {
 
 /// One tab of a [`TabBar`], for its painter.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Tab<'v> {
     /// The tab's text.
     pub label: &'v str,
@@ -119,6 +135,7 @@ pub struct Tab<'v> {
 /// The tabs are one [`Look`] between them: the line under the picked tab slides across the bar,
 /// so it is shared, and each tab is a [`Tab`] in `tabs`, from the left.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct TabBarParts<'v> {
     /// The tabs, from the left, shown or not.
     pub tabs: Vec<Tab<'v>>,

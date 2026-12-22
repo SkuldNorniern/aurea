@@ -9,6 +9,7 @@ use std::fs;
 
 /// How hot the device says it is running.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Thermal {
     /// No limits, or the platform doesn't say.
     #[default]
@@ -23,6 +24,7 @@ pub enum Thermal {
 
 /// What the device has and what it can spare, from [`device`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Device {
     /// All the memory in the device, in bytes; 0 if unknown.
     pub total_memory: u64,

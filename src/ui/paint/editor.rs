@@ -7,6 +7,7 @@ use crate::ui::{Align, Ui, WidgetId};
 
 /// A prompt followed by text and an optional caret at its end.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct PromptLine<'t> {
     /// Text before the editable text.
     pub prompt: &'t str,
@@ -127,6 +128,7 @@ impl Component for PromptLine<'_> {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct DetailRow<'t> {
     /// Main label, on the left.
     pub primary: &'t str,

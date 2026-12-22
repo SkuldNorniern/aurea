@@ -12,7 +12,7 @@ const W: u32 = 800;
 const H: u32 = 560;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Canvas Showcase", W as i32, H as i32)?;
+    let mut window = Window::new("Canvas Showcase", (W, H))?;
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(250, 248, 245));
 

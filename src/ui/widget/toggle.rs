@@ -13,6 +13,7 @@ use crate::ui::theme::Theme;
 
 /// How a switch looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ToggleStyle {
     /// The track when off; on, it turns to `on`.
     pub off: StateColors,
@@ -29,6 +30,16 @@ pub struct ToggleStyle {
     /// The switch's height; it is 1.7 times as wide.
     pub height: f32,
 }
+
+crate::ui::builders::builders!(ToggleStyle {
+    off: StateColors,
+    on: Color,
+    knob: Color,
+    knob_shadow: Option<Shadow>,
+    border: Color,
+    label: Color,
+    height: f32,
+});
 
 impl ToggleStyle {
     /// Default style from the theme.
@@ -108,6 +119,7 @@ impl<'v> Toggle<'v> {
 
 /// What a [`Toggle`] draws, from [`Toggle::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ToggleParts<'v> {
     /// Whether it is on, after this frame's click.
     pub on: bool,
@@ -224,6 +236,7 @@ impl<Id: WidgetId> Widget<Id> for Toggle<'_> {
 
 /// How a checkbox looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct CheckboxStyle {
     /// Box fill by state.
     pub empty: StateColors,
@@ -240,6 +253,16 @@ pub struct CheckboxStyle {
     /// Corner radius of the box.
     pub radius: f32,
 }
+
+crate::ui::builders::builders!(CheckboxStyle {
+    empty: StateColors,
+    checked: Color,
+    mark: Color,
+    border: Color,
+    label: Color,
+    size: f32,
+    radius: f32,
+});
 
 impl CheckboxStyle {
     /// Default style from the theme.
@@ -308,6 +331,7 @@ impl<'v> Checkbox<'v> {
 
 /// What a [`Checkbox`] draws, from [`Checkbox::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct CheckboxParts<'v> {
     /// Whether it is ticked, after this frame's click.
     pub checked: bool,

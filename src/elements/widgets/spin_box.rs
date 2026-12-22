@@ -82,7 +82,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]
     fn the_value_stays_in_range() -> AureaResult<()> {
-        let _window = Window::new("test", 200, 100)?;
+        let _window = Window::new("test", (200, 100))?;
         let mut spin = SpinBox::new(0.0, 10.0, 0.5)?;
         assert_eq!(spin.value(), 0.0);
         spin.set_value(2.5)?;
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]
     fn set_value_stays_quiet() -> AureaResult<()> {
-        let _window = Window::new("test", 200, 100)?;
+        let _window = Window::new("test", (200, 100))?;
         use std::cell::Cell;
         use std::rc::Rc;
 

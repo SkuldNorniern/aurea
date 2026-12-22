@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn weight_and_style_pass_as_css() {
-        let mut font = Font::new("", 12.0).with_weight(FontWeight::Bold);
+        let mut font = Font::new("", 12.0).weight(FontWeight::Bold);
         font.style = FontStyle::Italic;
         let spec = Spec::of(&font).unwrap();
         assert_eq!((spec.weight, spec.italic), (700, 1));
@@ -131,7 +131,7 @@ mod tests {
             }
         }
 
-        let mut window = Window::new("native font", 400, 300)?;
+        let mut window = Window::new("native font", (400, 300))?;
         let mut stack = Stack::new(Orientation::Vertical)?;
         let button = Button::new("Save")?;
         let editor = TextEditor::with_content("iiiiii\nMMMMMM")?;

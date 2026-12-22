@@ -29,7 +29,7 @@ impl Window {
     ///
     /// ```rust,no_run
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("App", 800, 600)?;
+    /// let window = aurea::Window::new("App", (800, 600))?;
     /// window.show();
     /// window.run()
     /// # }
@@ -72,7 +72,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut window = Window::new("App", 800, 600)?;
+    /// let mut window = Window::new("App", (800, 600))?;
     ///
     /// // Register callbacks
     /// window.on_event(|event| {
@@ -111,7 +111,7 @@ impl Window {
     ///
     /// ```rust,no_run
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("App", 800, 600)?;
+    /// let window = aurea::Window::new("App", (800, 600))?;
     /// window.show();
     /// loop {
     ///     for event in window.wait_events(None) {
@@ -144,7 +144,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
+    /// let window = Window::new("App", (800, 600))?;
     ///
     /// window.on_event(|event| {
     ///     match event {
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_waiting_close_is_not_asked_again_until_it_is_answered() -> AureaResult<()> {
-        let window = Window::new("test", 200, 100)?;
+        let window = Window::new("test", (200, 100))?;
         let asked = Rc::new(RefCell::new(0));
         let count = Rc::clone(&asked);
         window.on_close_request(move || {
@@ -286,7 +286,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn shift_turns_the_wheel_sideways() -> AureaResult<()> {
-            let window = Window::new("wheel", 300, 200)?;
+            let window = Window::new("wheel", (300, 200))?;
             window.show();
             let _ = window.poll_events();
             assert_eq!(wheel_down(&window, 0), [(0.0, -1.0)]);

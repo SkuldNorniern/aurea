@@ -497,7 +497,7 @@ mod tests {
     #[ignore = "uses a native desktop clipboard; run serially with --ignored"]
     fn native_clipboard_round_trips_images_formats_and_empty_payloads() {
         use crate::Window;
-        let _window = Window::new("Clipboard test", 32, 32).expect("window");
+        let _window = Window::new("Clipboard test", (32, 32)).expect("window");
         let _restore = saved();
         exercise_native_round_trip();
         exercise_text();
@@ -523,7 +523,7 @@ mod tests {
     #[ignore = "uses a native desktop clipboard; run serially with --ignored"]
     fn text_plain_and_app_formats_map_on_every_system() {
         use crate::Window;
-        let _window = Window::new("Clipboard test", 32, 32).expect("window");
+        let _window = Window::new("Clipboard test", (32, 32)).expect("window");
         let _restore = saved();
         retry(|| {
             set_data(&[ClipboardData {

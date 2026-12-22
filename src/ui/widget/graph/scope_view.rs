@@ -15,6 +15,7 @@ use crate::ui::widget::Widget;
 
 /// How a scope looks: a graph's furniture, plus its traces and readout.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ScopeStyle {
     /// Graph furniture.
     pub graph: GraphStyle,
@@ -25,6 +26,13 @@ pub struct ScopeStyle {
     /// The timebase and each channel's scale, in the top margin.
     pub readout: Option<Color>,
 }
+
+crate::ui::builders::builders!(ScopeStyle {
+    graph: GraphStyle,
+    trace_width: f32,
+    trigger_alpha: f32,
+    readout: Option<Color>,
+});
 
 impl ScopeStyle {
     /// A scope style from the theme.

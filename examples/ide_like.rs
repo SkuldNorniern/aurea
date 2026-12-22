@@ -18,12 +18,12 @@ use std::rc::Rc;
 use std::thread::sleep;
 use std::time::Duration;
 
-const WINDOW_WIDTH: i32 = 1280;
-const WINDOW_HEIGHT: i32 = 800;
+const WINDOW_WIDTH: u32 = 1280;
+const WINDOW_HEIGHT: u32 = 800;
 const SIDEBAR_WIDTH: i32 = 260;
 const PANEL_HEIGHT: i32 = 200;
-const POPUP_WIDTH: i32 = 640;
-const POPUP_HEIGHT: i32 = 480;
+const POPUP_WIDTH: u32 = 640;
+const POPUP_HEIGHT: u32 = 480;
 
 const FILE_WELCOME: &str = r#"// Welcome to Aurea Editor
 // Try: View > Move to New Window (detach tab)
@@ -225,7 +225,7 @@ fn main() -> AureaResult<()> {
     let state = Rc::new(RefCell::new(AppState::new()));
     let manager = Rc::new(WindowManager::new());
 
-    let mut main_win = Window::new("Aurea Editor - VS Code-like", WINDOW_WIDTH, WINDOW_HEIGHT)?;
+    let mut main_win = Window::new("Aurea Editor - VS Code-like", (WINDOW_WIDTH, WINDOW_HEIGHT))?;
     let ui = setup_main_ui(&mut main_win, Rc::clone(&state), Rc::clone(&manager))?;
     setup_main_menu(&mut main_win, Rc::clone(&state), &ui, Rc::clone(&manager))?;
 
@@ -456,8 +456,7 @@ fn create_editor_popup(
 ) -> AureaResult<(Window, Rc<RefCell<TextEditor>>)> {
     let mut popup = Window::with_type(
         &format!("{filename} (detached)"),
-        POPUP_WIDTH,
-        POPUP_HEIGHT,
+        (POPUP_WIDTH, POPUP_HEIGHT),
         WindowType::Utility,
     )?;
 
@@ -559,7 +558,7 @@ fn setup_main_ui(
     let mut main_split = SplitView::new(SplitOrientation::Vertical)?;
     main_split.add(SharedSplit(Rc::clone(&editor_area)))?;
     main_split.add(panel)?;
-    main_split.set_divider_position(0, (WINDOW_HEIGHT - PANEL_HEIGHT) as f32)?;
+    main_split.set_divider_position(0, (WINDOW_HEIGHT.cast_signed() - PANEL_HEIGHT) as f32)?;
 
     let mut content_box = Stack::new(Orientation::Vertical)?;
     content_box.add_weighted(main_split, 1.0)?;

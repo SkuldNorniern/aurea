@@ -8,7 +8,7 @@ use aurea::{
 };
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Aurea - hosted ZenGPU canvas", 800, 600)?;
+    let mut window = Window::new("Aurea - hosted ZenGPU canvas", (800, 600))?;
     let canvas = Canvas::new(800, 600, RendererBackend::ZenGpu)?;
 
     canvas.set_draw_callback(|ctx| {

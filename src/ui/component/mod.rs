@@ -30,10 +30,11 @@ use crate::render::{Color, Rect};
 ///     Color::rgb(100, 100, 100),
 ///     Color::rgb(200, 200, 200),
 /// );
-/// let hovered = Eased { hover: 1.0, press: 0.0, focus: 0.0, enabled: 1.0 };
+/// let hovered = Eased::new(1.0, 0.0, 0.0, 1.0);
 /// assert_eq!(colors.at(hovered), Color::rgb(100, 100, 100));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct StateColors {
     /// Colour at rest.
     pub rest: Color,
@@ -42,6 +43,12 @@ pub struct StateColors {
     /// Colour while pressed.
     pub pressed: Color,
 }
+
+crate::ui::builders::builders!(StateColors {
+    rest: Color,
+    hover: Color,
+    pressed: Color,
+});
 
 impl StateColors {
     /// Creates colours for rest, hover and press.
@@ -77,6 +84,7 @@ impl StateColors {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct FocusRing {
     /// Ring colour.
     pub color: Color,
@@ -89,6 +97,14 @@ pub struct FocusRing {
     /// How far in the ring is, from 0 to 1.
     pub amount: f32,
 }
+
+crate::ui::builders::builders!(FocusRing {
+    color: Color,
+    width: f32,
+    gap: f32,
+    radius: f32,
+    amount: f32,
+});
 
 impl FocusRing {
     /// Ring in the theme's focus colour and width.
@@ -132,6 +148,7 @@ impl Component for FocusRing {
 /// assert_eq!((bar.y, bar.height), (8.0, 4.0));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Track {
     /// Where the filled part starts and ends, as shares of the length.
     pub from: f32,
@@ -146,6 +163,11 @@ pub struct Track {
     /// Colour of the filled part.
     pub filled: Color,
 }
+
+crate::ui::builders::builders!(Track {
+    empty: Color,
+    filled: Color,
+});
 
 impl Track {
     /// Filled from the start to `value` of the way.
@@ -229,6 +251,7 @@ impl Component for Track {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Knob {
     /// Radius in logical pixels.
     pub radius: f32,
@@ -239,6 +262,11 @@ pub struct Knob {
     /// A dot in the middle: its share of the radius, and its colour.
     pub dot: Option<(f32, Color)>,
 }
+
+crate::ui::builders::builders!(Knob {
+    radius: f32,
+    color: Color,
+});
 
 impl Knob {
     /// Knob with no shadow or dot.

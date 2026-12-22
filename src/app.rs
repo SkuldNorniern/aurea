@@ -55,6 +55,7 @@ use crate::{WindowEvent, registry::window::push_event_to_all_windows};
 /// Who the app is, on every platform: the same name, id and version the iOS and Android
 /// projects are built with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Identity {
     /// Display name, such as "Lunia Paint".
     pub name: &'static str,
@@ -65,6 +66,23 @@ pub struct Identity {
     pub organization: Option<&'static str>,
     /// Version shown to people, such as "0.1.0"; empty when unknown.
     pub version: &'static str,
+}
+
+impl Identity {
+    /// An identity from its parts; [`identity!`](crate::identity) reads them from the build.
+    pub const fn new(
+        name: &'static str,
+        id: &'static str,
+        organization: Option<&'static str>,
+        version: &'static str,
+    ) -> Self {
+        Self {
+            name,
+            id,
+            organization,
+            version,
+        }
+    }
 }
 
 /// Tells the system the work for [`crate::WindowEvent::Suspending`] is done, so an iOS app does not
@@ -79,21 +97,21 @@ pub fn suspend_done() {
 #[macro_export]
 macro_rules! identity {
     () => {
-        $crate::app::Identity {
-            name: match option_env!("AUREA_APP_NAME") {
+        $crate::app::Identity::new(
+            match option_env!("AUREA_APP_NAME") {
                 Some(name) => name,
                 None => env!("CARGO_PKG_NAME"),
             },
-            id: match option_env!("AUREA_APP_ID") {
+            match option_env!("AUREA_APP_ID") {
                 Some(id) => id,
                 None => env!("CARGO_PKG_NAME"),
             },
-            organization: option_env!("AUREA_APP_ORGANIZATION"),
-            version: match option_env!("AUREA_APP_VERSION") {
+            option_env!("AUREA_APP_ORGANIZATION"),
+            match option_env!("AUREA_APP_VERSION") {
                 Some(version) => version,
                 None => env!("CARGO_PKG_VERSION"),
             },
-        }
+        )
     };
 }
 

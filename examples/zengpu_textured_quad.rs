@@ -51,7 +51,7 @@ fn checkerboard() -> Vec<u8> {
 }
 
 fn run() -> Result<()> {
-    let window = Window::new("ZenGPU: Textured Quad", 800, 600)
+    let window = Window::new("ZenGPU: Textured Quad", (800, 600))
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
 
     let inst = NativeInstance::new_with_surface()?;

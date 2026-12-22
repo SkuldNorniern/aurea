@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let window = Rc::new(Window::new("Cursor Lock Demo", 800, 600)?);
+    let window = Rc::new(Window::new("Cursor Lock Demo", (800, 600))?);
     window.show();
 
     let locked = Rc::new(Cell::new(false));

@@ -1,9 +1,9 @@
 //! Sheets: a window attached to a parent and shown over it.
 
-use super::{Window, WindowType};
-use crate::AureaResult;
+use super::{Window, WindowType, native};
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use crate::ffi::ng_platform_create_sheet;
+use crate::{AureaResult, Size};
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use std::ptr::null_mut;
 use std::{ffi::CString, os::raw::c_void};
@@ -18,7 +18,9 @@ impl Window {
     /// On macOS it is a document-modal sheet that slides from the parent's title bar. Windows,
     /// macOS and Linux only; other platforms return
     /// [`AureaError::Unsupported`](crate::AureaError::Unsupported).
-    pub fn sheet(parent: &Self, title: &str, width: i32, height: i32) -> AureaResult<Self> {
+    pub fn sheet(parent: &Self, title: &str, size: impl Into<Size<u32>>) -> AureaResult<Self> {
+        let Size { width, height } = size.into();
+        let (width, height) = (native::to_native_dim(width), native::to_native_dim(height));
         Self::create(title, width, height, WindowType::Sheet, Some(parent))
     }
 }
@@ -89,12 +91,12 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_sheet_belongs_to_its_parent_and_blocks_only_it() -> AureaResult<()> {
-            let parent = Window::new("parent", 400, 300)?;
+            let parent = Window::new("parent", (400, 300))?;
             parent.show();
-            let other = Window::new("other", 200, 150)?;
+            let other = Window::new("other", (200, 150))?;
             other.show();
 
-            let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
+            let sheet = Window::sheet(&parent, "sheet", (200, 120))?;
             assert_eq!(
                 unsafe { GetWindow(sheet.handle(), GW_OWNER) },
                 parent.handle(),
@@ -138,10 +140,10 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn the_parent_stays_blocked_while_another_sheet_is_shown() -> AureaResult<()> {
-            let parent = Window::new("parent", 400, 300)?;
+            let parent = Window::new("parent", (400, 300))?;
             parent.show();
-            let first = Window::sheet(&parent, "first", 200, 120)?;
-            let second = Window::sheet(&parent, "second", 200, 120)?;
+            let first = Window::sheet(&parent, "first", (200, 120))?;
+            let second = Window::sheet(&parent, "second", (200, 120))?;
 
             first.hide();
             assert!(
@@ -156,10 +158,10 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_sheet_can_be_dropped_after_its_parent() -> AureaResult<()> {
-            let parent = Window::new("parent", 400, 300)?;
+            let parent = Window::new("parent", (400, 300))?;
             parent.show();
-            let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
-            let blocked = Window::sheet(&parent, "blocked", 200, 120)?;
+            let sheet = Window::sheet(&parent, "sheet", (200, 120))?;
+            let blocked = Window::sheet(&parent, "blocked", (200, 120))?;
             drop(parent);
             drop(blocked);
             drop(sheet);
@@ -269,13 +271,13 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_sheet_is_a_modal_dialog_over_its_parent() -> AureaResult<()> {
-            let parent = Window::new("parent", 400, 300)?;
+            let parent = Window::new("parent", (400, 300))?;
             parent.show();
-            let other = Window::new("other", 200, 150)?;
+            let other = Window::new("other", (200, 150))?;
             other.show();
 
             place_parent(&parent);
-            let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
+            let sheet = Window::sheet(&parent, "sheet", (200, 120))?;
             let _ = parent.poll_events();
 
             let (p, s, o) = (parent.handle(), sheet.handle(), other.handle());
@@ -330,9 +332,9 @@ mod tests {
             if !on_x11() || env::var_os("SWAYSOCK").is_some() {
                 return Ok(());
             }
-            let parent = Window::new("parent", 400, 300)?;
+            let parent = Window::new("parent", (400, 300))?;
             parent.show();
-            let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
+            let sheet = Window::sheet(&parent, "sheet", (200, 120))?;
             settle(&[&parent, &sheet], parent.handle());
             assert_centred(&parent, &sheet, parent.handle(), sheet.handle());
             Ok(())
@@ -341,9 +343,9 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_sheet_outlives_its_parent_until_dropped() -> AureaResult<()> {
-            let parent = Window::new("parent", 400, 300)?;
+            let parent = Window::new("parent", (400, 300))?;
             parent.show();
-            let sheet = Window::sheet(&parent, "sheet", 200, 120)?;
+            let sheet = Window::sheet(&parent, "sheet", (200, 120))?;
             let _ = parent.poll_events();
             let s = sheet.handle();
 

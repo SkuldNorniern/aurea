@@ -33,7 +33,7 @@ use on::Input;
 /// let ipad = TouchMode::default();
 /// assert_eq!(ipad.scale, 2.0);
 /// assert_eq!(ipad.safe_area, [0.0, 24.0, 0.0, 20.0]);
-/// let phone = TouchMode::default().with_scale(3.0).with_safe_area(Insets::new(0.0, 47.0, 0.0, 34.0));
+/// let phone = TouchMode::default().scale(3.0).safe_area(Insets::new(0.0, 47.0, 0.0, 34.0));
 /// assert_eq!(phone.scale, 3.0);
 /// ```
 #[non_exhaustive]
@@ -63,15 +63,27 @@ impl TouchMode {
     }
 
     /// With the scale factor the window reports.
-    pub fn with_scale(mut self, scale: f32) -> Self {
+    pub fn scale(mut self, scale: f32) -> Self {
         self.scale = scale;
         self
     }
 
+    /// Old name of [`scale`](Self::scale).
+    #[deprecated(note = "use `scale`")]
+    pub fn with_scale(self, scale: f32) -> Self {
+        self.scale(scale)
+    }
+
     /// With the safe-area insets. `[left, top, right, bottom]` works too.
-    pub fn with_safe_area(mut self, safe_area: impl Into<Insets>) -> Self {
+    pub fn safe_area(mut self, safe_area: impl Into<Insets>) -> Self {
         self.safe_area = safe_area.into();
         self
+    }
+
+    /// Old name of [`safe_area`](Self::safe_area).
+    #[deprecated(note = "use `safe_area`")]
+    pub fn with_safe_area(self, safe_area: impl Into<Insets>) -> Self {
+        self.safe_area(safe_area)
     }
 
     /// The scale kept to what a window can show.
@@ -236,7 +248,7 @@ mod tests {
     #[test]
     fn a_mode_is_kept_per_window_and_forgotten_with_it() {
         let (a, b) = (0x7A01 as *mut c_void, 0x7A02 as *mut c_void);
-        let phone = TouchMode::new().with_scale(3.0);
+        let phone = TouchMode::new().scale(3.0);
         store(a, Some(phone));
         assert_eq!(get(a), Some(phone));
         assert_eq!(get(b), None);
@@ -247,12 +259,12 @@ mod tests {
     #[test]
     fn a_scale_and_insets_a_window_cannot_show_are_kept_to_what_it_can() {
         let mode = TouchMode::new()
-            .with_scale(f32::NAN)
-            .with_safe_area([-4.0, f32::INFINITY, 1.0, 2.0])
+            .scale(f32::NAN)
+            .safe_area([-4.0, f32::INFINITY, 1.0, 2.0])
             .clamped();
         assert_eq!(mode.scale, 2.0);
         assert_eq!(mode.safe_area, [0.0, 0.0, 1.0, 2.0]);
-        assert_eq!(TouchMode::new().with_scale(0.2).clamped().scale, 1.0);
+        assert_eq!(TouchMode::new().scale(0.2).clamped().scale, 1.0);
     }
 
     #[cfg(windows)]
@@ -270,9 +282,9 @@ mod tests {
         }
         const WM_DPICHANGED: u32 = 0x02E0;
 
-        let window = Window::new("dpi change", 420, 300).expect("window");
+        let window = Window::new("dpi change", (420, 300)).expect("window");
         window.show();
-        window.set_touch_mode(Some(TouchMode::new().with_scale(2.0)));
+        window.set_touch_mode(Some(TouchMode::new().scale(2.0)));
         window.poll_events();
         // the rect Windows suggests for the new dpi
         let mut rect = [100i32, 100, 620, 460];

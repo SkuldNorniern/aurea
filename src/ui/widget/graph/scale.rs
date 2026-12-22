@@ -4,6 +4,7 @@ use super::numeric::narrow;
 
 /// How values are spaced along an axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Scale {
     /// Even spacing.
     #[default]
@@ -81,6 +82,7 @@ impl Range {
 
 /// Where a value ended up relative to the drawn area.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum Placed {
     /// Inside the axis, at this pixel.
     At(f32),

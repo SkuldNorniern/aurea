@@ -10,7 +10,7 @@ use aurea::input::gamepad::Pads;
 use aurea::{AureaResult, Window, WindowEvent};
 
 fn main() -> AureaResult<()> {
-    let window = Window::new("Gamepad", 320, 200)?;
+    let window = Window::new("Gamepad", (320, 200))?;
     let mut pads = Pads::new();
     let mut events = Vec::new();
     loop {

@@ -319,6 +319,7 @@ impl Toasts {
 
 /// One live toast as [`Toasts::look`] works it out: where it is drawn, its tone and text, and
 /// its action button's look while it is up enough to take a press.
+#[non_exhaustive]
 pub struct ToastLook<'t> {
     /// The toast's handle, as [`Toasts::add`] gave it.
     pub handle: u64,
@@ -339,8 +340,20 @@ pub struct ToastLook<'t> {
     pub action: Option<Look<ButtonParts<'t>>>,
 }
 
+crate::ui::builders::builders!(ToastLook<'t> {
+    handle: u64,
+    rect: Rect,
+    shown: f32,
+    tone: ToastTone,
+    text: &'t str,
+    text_at: Rect,
+    lines: f32,
+    action: Option<Look<ButtonParts<'t>>>,
+});
+
 /// What [`Toasts::look`] works out for the frame, one [`ToastLook`] for each live toast, newest
 /// first.
+#[non_exhaustive]
 pub struct ToastsParts<'t> {
     /// The live toasts, the newest first; each is drawn in turn.
     pub toasts: Vec<ToastLook<'t>>,

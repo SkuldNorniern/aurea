@@ -166,14 +166,7 @@ mod tests {
     use crate::window::Modifiers;
 
     fn trackpad(phase: ScrollPhase, dx: f64, dy: f64) -> ScrollEvent {
-        ScrollEvent {
-            delta_x: dx,
-            delta_y: dy,
-            clicks: None,
-            source: ScrollSource::Trackpad,
-            phase,
-            ..ScrollEvent::wheel(0.0, 0.0, 0.0, Modifiers::default())
-        }
+        ScrollEvent::new(dx, dy, ScrollSource::Trackpad, phase)
     }
 
     #[test]

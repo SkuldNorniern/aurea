@@ -54,7 +54,7 @@ pub fn handle_surface_result_for_handle(
 ///     other => match handle_surface_result_for_window(window, &other) {
 ///         // Configure the surface again, then call `notify_surface_recreated_for_window`.
 ///         SurfaceErrorAction::Recreate => { /* surface.configure(...) */ }
-///         SurfaceErrorAction::Skip | SurfaceErrorAction::Fatal => {}
+///         _ => {}
 ///     },
 /// }
 /// # }

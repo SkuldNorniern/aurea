@@ -67,6 +67,7 @@ mod app {
                     GesturePhase::Moved => "moved",
                     GesturePhase::Ended => "ended",
                     GesturePhase::Cancelled => "cancelled",
+                    _ => "",
                 };
                 format!("gesture {name} {dx:.0},{dy:.0} x{scale:.2} {turn:.2} rad")
             }

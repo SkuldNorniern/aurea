@@ -55,7 +55,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn placement_comes_back_and_a_hidden_window_maximizes_when_shown() -> AureaResult<()> {
             const SW_RESTORE: i32 = 9;
-            let window = Window::new("placed", 300, 200)?;
+            let window = Window::new("placed", (300, 200))?;
             window.hide();
             let want = WindowPlacement {
                 x: 120,

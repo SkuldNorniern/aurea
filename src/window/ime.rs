@@ -65,7 +65,7 @@ mod tests {
             }
 
             fn opened() -> AureaResult<Window> {
-                let window = Window::new("ime", 300, 200)?;
+                let window = Window::new("ime", (300, 200))?;
                 window.show();
                 let _ = window.poll_events();
                 Ok(window)
@@ -191,7 +191,7 @@ mod tests {
             #[test]
             #[ignore = "creates a native window; run with --ignored"]
             fn text_outside_the_ansi_codepage_arrives_intact() -> AureaResult<()> {
-                let window = Window::new("text", 300, 200)?;
+                let window = Window::new("text", (300, 200))?;
                 window.show();
                 let _ = window.poll_events();
 
@@ -209,7 +209,7 @@ mod tests {
                 use crate::elements::Element;
                 use crate::render::{Canvas, RendererBackend};
 
-                let mut window = Window::new("canvas text", 300, 200)?;
+                let mut window = Window::new("canvas text", (300, 200))?;
                 let canvas = Canvas::new(200, 100, RendererBackend::Cpu)?;
                 let handle = canvas.handle();
                 window.set_content(canvas)?;
@@ -228,7 +228,7 @@ mod tests {
             #[test]
             #[ignore = "creates a native window; run with --ignored"]
             fn a_surrogate_pair_arrives_as_one_character() -> AureaResult<()> {
-                let window = Window::new("text", 300, 200)?;
+                let window = Window::new("text", (300, 200))?;
                 window.show();
                 let _ = window.poll_events();
 
@@ -245,7 +245,7 @@ mod tests {
             fn a_window_title_keeps_its_script() -> AureaResult<()> {
                 const WM_GETTEXT: u32 = 0x000D;
 
-                let window = Window::new("한글 제목", 300, 200)?;
+                let window = Window::new("한글 제목", (300, 200))?;
                 window.set_title("Ω 제목 テスト")?;
 
                 let mut buf = [0u16; 64];
@@ -309,7 +309,7 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn the_caret_area_counts_from_below_the_menu_bar() -> AureaResult<()> {
             let origin = |menu: bool| -> AureaResult<(c_int, c_int)> {
-                let mut window = Window::new("ime menu", 300, 200)?;
+                let mut window = Window::new("ime menu", (300, 200))?;
                 if menu {
                     window
                         .create_menu_bar()?
@@ -337,7 +337,7 @@ mod tests {
         }
 
         fn opened() -> AureaResult<Window> {
-            let window = Window::new("ime keys", 300, 200)?;
+            let window = Window::new("ime keys", (300, 200))?;
             window.show();
             for _ in 0..100 {
                 let _ = window.poll_events();

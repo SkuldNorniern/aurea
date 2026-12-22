@@ -140,7 +140,7 @@ impl MessageDialog {
     /// use aurea::dialog::{MessageButtons, MessageChoice, MessageDialog, MessageKind};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let window = aurea::Window::new("Notes", (640, 480))?;
     /// let answer = MessageDialog::new("Save")
     ///     .message("Save changes before closing?")
     ///     .kind(MessageKind::Warning)
@@ -162,7 +162,7 @@ impl MessageDialog {
     /// use aurea::dialog::MessageDialog;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let window = aurea::Window::new("Notes", (640, 480))?;
     /// MessageDialog::alert(&window, "Notes", "Saved.")?;
     /// # Ok(())
     /// # }

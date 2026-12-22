@@ -139,7 +139,7 @@ impl Window {
     /// use aurea::{Monitor, Window};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = Window::new("Slides", 800, 600)?;
+    /// let window = Window::new("Slides", (800, 600))?;
     /// if let Some(projector) = Monitor::all().get(1) {
     ///     window.set_fullscreen_on(projector)?;
     /// }
@@ -165,7 +165,7 @@ impl Window {
     /// use aurea::{Monitor, Window};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = Window::new("Tools", 400, 300)?;
+    /// let window = Window::new("Tools", (400, 300))?;
     /// if let Some(other) = Monitor::all().get(1) {
     ///     window.move_to_monitor(other)?;
     /// }
@@ -234,7 +234,7 @@ mod tests {
             eprintln!("skipped: macOS runs it in tests/macos_native.rs");
             return Ok(());
         }
-        let window = Window::new("fullscreen", 420, 300)?;
+        let window = Window::new("fullscreen", (420, 300))?;
         window.show();
         settle(&window, |w| w.size().width > 0);
         let before = window.size();
@@ -307,7 +307,7 @@ mod tests {
         }
 
         fn shown(title: &str) -> AureaResult<Window> {
-            let window = Window::new(title, 420, 300)?;
+            let window = Window::new(title, (420, 300))?;
             window.show();
             pump(&window, 800);
             Ok(window)
@@ -380,7 +380,7 @@ mod tests {
             assert!(!window.placement()?.maximized);
             assert_eq!(window.size(), (420, 300));
             assert!(
-                near(window.position(), want),
+                near(window.position().into(), want),
                 "{:?} not {want:?}",
                 window.position()
             );
@@ -412,7 +412,7 @@ mod tests {
             let window = shown("fullscreen on")?;
             window.set_placement(&place(200, 150, 420, 300, false))?;
             pump(&window, 800);
-            let before = window.position();
+            let before: (i32, i32) = window.position().into();
             let monitor = window.monitor().expect("the window is on a monitor");
             match window.set_fullscreen_on(&monitor) {
                 Err(error) if error.is_unsupported() => return Ok(()),
@@ -423,7 +423,7 @@ mod tests {
             settle(&window, |w| !w.is_fullscreen());
             pump(&window, 500);
             assert!(
-                near(window.position(), before),
+                near(window.position().into(), before),
                 "{:?} not {before:?}",
                 window.position()
             );
@@ -487,7 +487,7 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn a_window_hidden_on_entering_is_shown_when_shown_and_stays_after_leaving()
         -> AureaResult<()> {
-            let window = Window::new("fullscreen hidden", 420, 300)?;
+            let window = Window::new("fullscreen hidden", (420, 300))?;
             window.hide();
             settle(&window, |_| false);
             window.set_fullscreen(true)?;
@@ -504,7 +504,7 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn a_placement_set_while_hidden_and_fullscreen_does_not_show_the_window() -> AureaResult<()>
         {
-            let window = Window::new("fullscreen placed", 420, 300)?;
+            let window = Window::new("fullscreen placed", (420, 300))?;
             let placement = window.placement()?;
             window.hide();
             settle(&window, |_| false);
@@ -519,7 +519,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_minimized_window_comes_up_fullscreen() -> AureaResult<()> {
-            let window = Window::new("fullscreen minimized", 420, 300)?;
+            let window = Window::new("fullscreen minimized", (420, 300))?;
             window.show();
             settle(&window, |_| false);
             unsafe { ShowWindow(window.handle(), 6) };
@@ -535,7 +535,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_maximized_window_is_maximized_again_after_fullscreen() -> AureaResult<()> {
-            let window = Window::new("fullscreen maximized", 420, 300)?;
+            let window = Window::new("fullscreen maximized", (420, 300))?;
             window.show();
             settle(&window, |_| false);
             unsafe { ShowWindow(window.handle(), 3) };

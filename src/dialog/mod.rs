@@ -7,7 +7,7 @@
 //! use aurea::dialog::{FileDialog, MessageButtons, MessageDialog};
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! let window = aurea::Window::new("Notes", 640, 480)?;
+//! let window = aurea::Window::new("Notes", (640, 480))?;
 //! let picked = FileDialog::new()
 //!     .title("Open note")
 //!     .filter("Text", &["txt", "md"])

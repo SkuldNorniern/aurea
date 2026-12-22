@@ -4,6 +4,7 @@ use std::ops::Range;
 
 /// An edit by the user: `range` of the text before it, in UTF-8 bytes, became `inserted`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextChange {
     /// The replaced range, in UTF-8 bytes, of the text before the edit.
     pub range: Range<usize>,

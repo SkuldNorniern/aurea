@@ -17,6 +17,7 @@ use crate::window::KeyCode;
 
 /// How a dropdown looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DropdownStyle {
     /// Style of the popup list.
     pub popup: PopupStyle,
@@ -38,6 +39,18 @@ pub struct DropdownStyle {
     pub padding: f32,
 }
 
+crate::ui::builders::builders!(DropdownStyle {
+    popup: PopupStyle,
+    face: StateColors,
+    border: Color,
+    open_border: Color,
+    text: Color,
+    placeholder: Color,
+    chevron: Color,
+    radius: f32,
+    padding: f32,
+});
+
 impl DropdownStyle {
     /// A dropdown style from the theme.
     pub fn new(theme: &Theme) -> Self {
@@ -58,6 +71,7 @@ impl DropdownStyle {
 
 /// One option of a [`Dropdown`] that has a mark, a badge, or can't be picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DropdownOption<'a> {
     /// The option's text.
     pub label: &'a str,
@@ -273,6 +287,7 @@ impl<'v> Dropdown<'v> {
 
 /// What a [`Dropdown`] draws, from [`Dropdown::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct DropdownParts<'v> {
     /// The picked option's text, after this frame's keys and pick; `None` past the options.
     pub value: Option<&'v str>,

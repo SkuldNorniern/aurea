@@ -20,6 +20,7 @@ use crate::ui::theme::Theme;
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Separator {
     /// Line colour.
     pub color: Color,
@@ -96,6 +97,7 @@ pub enum BadgeTone {
 /// assert!(beta.solid);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Badge<'t> {
     /// The text shown.
     pub text: &'t str,
@@ -182,6 +184,7 @@ impl Component for Badge<'_> {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Spinner {
     /// Dot colour.
     pub color: Color,

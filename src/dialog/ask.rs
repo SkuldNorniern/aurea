@@ -2,17 +2,23 @@
 //! thread, and the loop wakes itself for it.
 
 use super::{MessageButtons, MessageChoice, MessageDialog};
-use crate::{AureaError, AureaResult};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::AureaError;
+use crate::AureaResult;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::cell::RefCell;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::collections::HashMap;
 
 type Answered = Box<dyn FnOnce(AureaResult<MessageChoice>)>;
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 thread_local! {
     static WAITING: RefCell<(u64, HashMap<u64, Answered>)> = RefCell::new((0, HashMap::new()));
 }
 
 /// Keeps `answered` until [`deliver`] is given the id it returns.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn stash(answered: Answered) -> u64 {
     WAITING.with_borrow_mut(|(next, waiting)| {
         *next += 1;
@@ -22,6 +28,7 @@ fn stash(answered: Answered) -> u64 {
 }
 
 /// Hands `answer` to the callback kept as `id`, once. Call on the thread that stashed it.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn deliver(id: u64, answer: AureaResult<MessageChoice>) {
     let answered = WAITING.with_borrow_mut(|(_, waiting)| waiting.remove(&id));
     if let Some(answered) = answered {

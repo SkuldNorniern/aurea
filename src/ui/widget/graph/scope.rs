@@ -23,6 +23,7 @@ pub enum TriggerEdge {
 
 /// What to draw when the trigger does not fire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum TriggerMode {
     /// Draw the newest samples anyway, so a dead input still shows a trace.
     #[default]
@@ -35,6 +36,7 @@ pub enum TriggerMode {
 
 /// When to start the drawn window.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Trigger {
     /// Whether the trigger is used at all.
     pub enabled: bool,
@@ -85,21 +87,39 @@ impl Trigger {
     }
 
     /// Sets what is drawn when the trigger does not fire.
-    pub fn with_mode(mut self, mode: TriggerMode) -> Self {
+    pub fn mode(mut self, mode: TriggerMode) -> Self {
         self.mode = mode;
         self
     }
 
+    /// Old name of [`mode`](Self::mode).
+    #[deprecated(note = "use `mode`")]
+    pub fn with_mode(self, mode: TriggerMode) -> Self {
+        self.mode(mode)
+    }
+
     /// Sets the channel watched, by index.
-    pub fn with_source(mut self, source: usize) -> Self {
+    pub fn source(mut self, source: usize) -> Self {
         self.source = source;
         self
     }
 
+    /// Old name of [`source`](Self::source).
+    #[deprecated(note = "use `source`")]
+    pub fn with_source(self, source: usize) -> Self {
+        self.source(source)
+    }
+
     /// Where the trigger point sits across the window, 0 to 1.
-    pub fn with_position(mut self, position: f64) -> Self {
+    pub fn position(mut self, position: f64) -> Self {
         self.position = position.clamp(0.0, 1.0);
         self
+    }
+
+    /// Old name of [`position`](Self::position).
+    #[deprecated(note = "use `position`")]
+    pub fn with_position(self, position: f64) -> Self {
+        self.position(position)
     }
 
     fn fires(&self, previous: f64, current: f64) -> bool {
@@ -115,6 +135,7 @@ impl Trigger {
 
 /// How much time the screen covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Timebase {
     /// Seconds across one horizontal division.
     pub seconds_per_division: f64,
@@ -169,6 +190,7 @@ impl Timebase {
 
 /// One input.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Channel {
     /// Channel name.
     pub name: String,
@@ -203,27 +225,51 @@ impl Channel {
     }
 
     /// Sets the volts per vertical division.
-    pub fn with_volts_per_division(mut self, volts: f64) -> Self {
+    pub fn volts_per_division(mut self, volts: f64) -> Self {
         self.volts_per_division = volts;
         self
     }
 
+    /// Old name of [`volts_per_division`](Self::volts_per_division).
+    #[deprecated(note = "use `volts_per_division`")]
+    pub fn with_volts_per_division(self, volts: f64) -> Self {
+        self.volts_per_division(volts)
+    }
+
     /// Sets the vertical offset, in volts.
-    pub fn with_offset(mut self, offset: f64) -> Self {
+    pub fn offset(mut self, offset: f64) -> Self {
         self.offset = offset;
         self
     }
 
+    /// Old name of [`offset`](Self::offset).
+    #[deprecated(note = "use `offset`")]
+    pub fn with_offset(self, offset: f64) -> Self {
+        self.offset(offset)
+    }
+
     /// Sets an explicit colour.
-    pub fn with_color(mut self, color: Color) -> Self {
+    pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// Old name of [`color`](Self::color).
+    #[deprecated(note = "use `color`")]
+    pub fn with_color(self, color: Color) -> Self {
+        self.color(color)
+    }
+
     /// Sets whether the channel is drawn.
-    pub fn with_visible(mut self, visible: bool) -> Self {
+    pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
+    }
+
+    /// Old name of [`visible`](Self::visible).
+    #[deprecated(note = "use `visible`")]
+    pub fn with_visible(self, visible: bool) -> Self {
+        self.visible(visible)
     }
 
     /// Adds one sample.
@@ -269,8 +315,8 @@ impl Scope {
             frozen: None,
             single_done: false,
             default_capacity: capacity,
-            x: Axis::default().with_ticks(graticule("s")),
-            y: Axis::default().with_ticks(graticule("V")),
+            x: Axis::default().ticks(graticule("s")),
+            y: Axis::default().ticks(graticule("V")),
             projection: Projection::default(),
         }
     }
@@ -453,7 +499,7 @@ impl Scope {
 }
 
 fn graticule(unit: &str) -> TickPlan {
-    TickPlan::default().with_engineering(true).with_suffix(unit)
+    TickPlan::default().engineering(true).suffix(unit)
 }
 
 #[cfg(test)]
@@ -507,8 +553,8 @@ mod tests {
     fn the_vertical_range_holds_the_widest_channel() {
         let mut scope = Scope::new(64);
         scope.vertical_divisions = 4;
-        scope.add_channel(Channel::new("a").with_volts_per_division(1.0));
-        scope.add_channel(Channel::new("b").with_volts_per_division(2.0));
+        scope.add_channel(Channel::new("a").volts_per_division(1.0));
+        scope.add_channel(Channel::new("b").volts_per_division(2.0));
 
         assert_eq!(scope.vertical_range(), Range::new(-8.0, 8.0));
     }
@@ -523,12 +569,8 @@ mod tests {
     fn a_hidden_channel_does_not_widen_the_range() {
         let mut scope = Scope::new(64);
         scope.vertical_divisions = 1;
-        scope.add_channel(Channel::new("a").with_volts_per_division(1.0));
-        scope.add_channel(
-            Channel::new("b")
-                .with_volts_per_division(100.0)
-                .with_visible(false),
-        );
+        scope.add_channel(Channel::new("a").volts_per_division(1.0));
+        scope.add_channel(Channel::new("b").volts_per_division(100.0).visible(false));
 
         assert_eq!(scope.vertical_range(), Range::new(-1.0, 1.0));
     }
@@ -539,7 +581,7 @@ mod tests {
             .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
             .collect();
         let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(0.0).with_position(0.0);
+        scope.trigger = Trigger::rising(0.0).position(0.0);
 
         let start = scope
             .find_trigger(&scope.channels[0], 8)
@@ -561,7 +603,7 @@ mod tests {
         for tenth in 0..=10 {
             let mut scope = scope_with(&samples);
             let position = f64::from(tenth) / 10.0;
-            scope.trigger = Trigger::rising(0.0).with_position(position);
+            scope.trigger = Trigger::rising(0.0).position(position);
 
             assert!(
                 scope.find_trigger(&scope.channels[0], 8).is_some(),
@@ -576,7 +618,7 @@ mod tests {
             .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
             .collect();
         let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(0.0).with_mode(TriggerMode::Single);
+        scope.trigger = Trigger::rising(0.0).mode(TriggerMode::Single);
 
         scope.last_trigger = Some(12);
         scope.single_done = true;
@@ -598,7 +640,7 @@ mod tests {
         let mut channel = Channel::with_capacity("CH1", 64);
         channel.extend((0..64).map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 }));
         scope.add_channel(channel);
-        scope.trigger = Trigger::rising(0.0).with_mode(TriggerMode::Single);
+        scope.trigger = Trigger::rising(0.0).mode(TriggerMode::Single);
         scope.last_trigger = Some(12);
         scope.freeze_sweep(8);
 
@@ -622,7 +664,7 @@ mod tests {
             .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
             .collect();
         let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(0.0).with_mode(TriggerMode::Single);
+        scope.trigger = Trigger::rising(0.0).mode(TriggerMode::Single);
         scope.last_trigger = Some(12);
         scope.single_done = true;
 
@@ -647,7 +689,7 @@ mod tests {
     fn auto_mode_shows_the_newest_samples_when_nothing_triggers() {
         let samples: Vec<f64> = (0..64).map(f64::from).collect();
         let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(1000.0).with_mode(TriggerMode::Auto);
+        scope.trigger = Trigger::rising(1000.0).mode(TriggerMode::Auto);
 
         let (start, take) = scope.window_for(&scope.channels[0], 8);
         assert_eq!(take, 8);

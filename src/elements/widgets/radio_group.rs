@@ -146,7 +146,7 @@ mod tests {
     #[test]
     #[ignore = "creates native widgets; run with --ignored"]
     fn one_is_picked_at_a_time() -> AureaResult<()> {
-        let _window = Window::new("test", 200, 100)?;
+        let _window = Window::new("test", (200, 100))?;
         let mut group = RadioGroup::new(&["Low", "Mid", "High"])?;
         assert_eq!(group.selected(), Some(0));
         group.select(1)?;
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     #[ignore = "creates native widgets; run with --ignored"]
     fn select_stays_quiet() -> AureaResult<()> {
-        let _window = Window::new("test", 200, 100)?;
+        let _window = Window::new("test", (200, 100))?;
         let heard = Rc::new(RefCell::new(Vec::new()));
         let mut group = RadioGroup::new(&["Low", "Mid"])?;
         let sink = Rc::clone(&heard);

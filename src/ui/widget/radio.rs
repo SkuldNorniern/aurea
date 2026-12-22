@@ -14,6 +14,7 @@ use crate::window::KeyCode;
 
 /// How radio buttons look.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct RadioStyle {
     /// Ring fill by state.
     pub ring: StateColors,
@@ -30,6 +31,16 @@ pub struct RadioStyle {
     /// Height of one option's row.
     pub row: f32,
 }
+
+crate::ui::builders::builders!(RadioStyle {
+    ring: StateColors,
+    border: Color,
+    picked: Color,
+    dot: Color,
+    label: Color,
+    size: f32,
+    row: f32,
+});
 
 impl RadioStyle {
     /// Default style from the theme.
@@ -195,6 +206,7 @@ impl<'v> RadioGroup<'v> {
 ///
 /// The options are one [`Look`] between them, each a [`RadioOption`] in `options`, from the top.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RadioParts<'v> {
     /// The options, from the top.
     pub options: Vec<RadioOption<'v>>,
@@ -206,6 +218,7 @@ pub struct RadioParts<'v> {
 
 /// One option of a [`RadioGroup`], for its painter.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct RadioOption<'v> {
     /// Which option this is, from the top.
     pub index: usize,

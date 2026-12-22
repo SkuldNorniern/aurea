@@ -15,15 +15,15 @@ use super::Component;
 /// # use aurea::ui::Ui;
 /// # use aurea::render::Color;
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
-/// let checker = Checker {
-///     light: Color::rgb(40, 40, 40),
-///     dark: Color::rgb(30, 30, 30),
-///     cell: 8.0,
-/// };
+/// let checker = Checker::new()
+///     .light(Color::rgb(40, 40, 40))
+///     .dark(Color::rgb(30, 30, 30))
+///     .cell(8.0);
 /// checker.paint(ui, aurea::Rect::new(0.0, 0.0, 128.0, 64.0))
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Checker {
     /// Light square colour.
     pub light: Color,
@@ -32,6 +32,12 @@ pub struct Checker {
     /// One square's side.
     pub cell: f32,
 }
+
+crate::ui::builders::builders!(Checker {
+    light: Color,
+    dark: Color,
+    cell: f32,
+});
 
 impl Checker {
     /// The default checkerboard.
@@ -75,14 +81,22 @@ impl Component for Checker {
 /// # use aurea::ui::paint::{Component, SvField};
 /// # use aurea::ui::Ui;
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
-/// let field = SvField { hue: 210.0 };
+/// let field = SvField::new(210.0);
 /// field.paint(ui, aurea::Rect::new(0.0, 0.0, 200.0, 200.0))
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SvField {
     /// In degrees.
     pub hue: f32,
+}
+
+impl SvField {
+    /// The field of `hue`, in degrees.
+    pub const fn new(hue: f32) -> Self {
+        Self { hue }
+    }
 }
 
 impl Component for SvField {
@@ -107,14 +121,22 @@ impl Component for SvField {
 /// # use aurea::ui::paint::{Component, HueStrip};
 /// # use aurea::ui::Ui;
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
-/// let strip = HueStrip { vertical: true };
+/// let strip = HueStrip::new(true);
 /// strip.paint(ui, aurea::Rect::new(0.0, 0.0, 16.0, 200.0))
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HueStrip {
     /// Hue runs top to bottom, else left to right.
     pub vertical: bool,
+}
+
+impl HueStrip {
+    /// A strip running top to bottom if `vertical`, else left to right.
+    pub const fn new(vertical: bool) -> Self {
+        Self { vertical }
+    }
 }
 
 impl Component for HueStrip {
@@ -132,15 +154,12 @@ impl Component for HueStrip {
 /// # use aurea::ui::paint::{AlphaStrip, Checker, Component};
 /// # use aurea::ui::Ui;
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
-/// let strip = AlphaStrip {
-///     color: Color::rgb(56, 92, 230),
-///     checker: Checker::new(),
-///     vertical: false,
-/// };
+/// let strip = AlphaStrip::new(Color::rgb(56, 92, 230)).vertical(false);
 /// strip.paint(ui, aurea::Rect::new(0.0, 0.0, 200.0, 16.0))
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AlphaStrip {
     /// The colour to fade.
     pub color: Color,
@@ -149,6 +168,23 @@ pub struct AlphaStrip {
     /// Opaque at the top and clear at the bottom, else clear on the left.
     pub vertical: bool,
 }
+
+impl AlphaStrip {
+    /// A strip fading `color` left to right over the default checkerboard.
+    pub const fn new(color: Color) -> Self {
+        Self {
+            color,
+            checker: Checker::new(),
+            vertical: false,
+        }
+    }
+}
+
+crate::ui::builders::builders!(AlphaStrip {
+    color: Color,
+    checker: Checker,
+    vertical: bool,
+});
 
 impl Component for AlphaStrip {
     fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
@@ -169,19 +205,24 @@ impl Component for AlphaStrip {
 /// # use aurea::ui::paint::{Component, PickRing};
 /// # use aurea::ui::Ui;
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
-/// let ring = PickRing {
-///     at: aurea::Point::new(60.0, 40.0),
-///     radius: 6.0,
-/// };
+/// let ring = PickRing::new(aurea::Point::new(60.0, 40.0), 6.0);
 /// ring.paint(ui, aurea::Rect::new(0.0, 0.0, 120.0, 80.0))
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PickRing {
     /// Centre of the ring.
     pub at: Point,
     /// Radius of the ring.
     pub radius: f32,
+}
+
+impl PickRing {
+    /// A ring of `radius` round `at`.
+    pub const fn new(at: Point, radius: f32) -> Self {
+        Self { at, radius }
+    }
 }
 
 impl Component for PickRing {

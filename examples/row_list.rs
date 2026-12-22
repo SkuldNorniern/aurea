@@ -25,7 +25,7 @@ fn adapter(name: &str, buses: &str) -> AureaResult<Stack> {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Aurea row list", 620, 380)?;
+    let mut window = Window::new("Aurea row list", (620, 380))?;
     window.show();
     let status = Shared::new(Label::new("Select an adapter.")?);
     let list = Shared::new(RowList::new()?);

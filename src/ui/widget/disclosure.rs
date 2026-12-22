@@ -16,6 +16,7 @@ use crate::ui::theme::Theme;
 
 /// How a disclosure header looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DisclosureStyle {
     /// Fill of the header, by state.
     pub face: StateColors,
@@ -28,6 +29,14 @@ pub struct DisclosureStyle {
     /// Size of the title text.
     pub text_size: TextSize,
 }
+
+crate::ui::builders::builders!(DisclosureStyle {
+    face: StateColors,
+    text: Color,
+    chevron: Color,
+    radius: f32,
+    text_size: TextSize,
+});
 
 impl DisclosureStyle {
     /// Creates the default style from `theme`.
@@ -98,6 +107,7 @@ impl<'v> Disclosure<'v> {
 
 /// What a [`Disclosure`] draws, from [`Disclosure::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct DisclosureParts<'v> {
     /// The header's title.
     pub title: &'v str,

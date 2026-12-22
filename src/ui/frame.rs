@@ -78,6 +78,7 @@ impl Align {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Response {
     /// Where the widget was drawn.
     pub rect: Rect,
@@ -143,6 +144,7 @@ impl Response {
 /// How far along hover, press and focus are for a widget, each `0..=1`, eased by the theme's
 /// motion.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Eased {
     /// Hover amount.
     pub hover: f32,
@@ -154,8 +156,21 @@ pub struct Eased {
     pub enabled: f32,
 }
 
+impl Eased {
+    /// The amounts, for drawing a widget in a state of the app's choosing.
+    pub const fn new(hover: f32, press: f32, focus: f32, enabled: f32) -> Self {
+        Self {
+            hover,
+            press,
+            focus,
+            enabled,
+        }
+    }
+}
+
 /// One thing typed for the widget that has the keyboard; see [`Ui::typed`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TypedInput<'a> {
     /// A key pressed, with the modifiers held.
     Key(KeyCode, Modifiers),
@@ -167,6 +182,7 @@ pub enum TypedInput<'a> {
 
 /// A press that landed on a widget this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PressAt {
     /// Where the press landed.
     pub at: Point,
@@ -240,6 +256,7 @@ impl<Id: WidgetId> UiState<Id> {
 /// What a frame asks of its host when it is done. A draw closure may end with this, or with
 /// `Ok(())` for neither.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FrameAsk {
     /// Something moves: draw again right away.
     pub animate: bool,
@@ -607,7 +624,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
             PointerKind::Touch => FINGER_REACH,
             PointerKind::Pen => PEN_REACH,
             PointerKind::Mouse if self.state.touch_scrolling => FINGER_REACH,
-            PointerKind::Mouse => 0.0,
+            _ => 0.0,
         };
         rect.inset(-by)
     }
@@ -940,7 +957,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// ```rust,no_run
     /// # use aurea::ui::{Shape, Tokens, Ui};
     /// # fn f(ui: &mut Ui<'_, u8>) {
-    /// ui.set_tokens(Tokens::new().with_shapes(2.0, 6.0, 12.0));
+    /// ui.set_tokens(Tokens::new().shapes(2.0, 6.0, 12.0));
     /// let medium = ui.tokens().shape(Shape::Medium);
     /// assert_eq!(medium, 6.0);
     /// # }
@@ -980,10 +997,8 @@ impl<Id: WidgetId> Ui<'_, Id> {
             let mut total: Option<TextMetrics> = None;
             for line in hard_lines(text) {
                 let m = self.measure(&line, font);
-                total = Some(total.map_or(m, |t| TextMetrics {
-                    width: t.width.max(m.width),
-                    height: t.height + m.height,
-                    ..t
+                total = Some(total.map_or(m, |t| {
+                    t.width(t.width.max(m.width)).height(t.height + m.height)
                 }));
             }
             if let Some(total) = total {
@@ -1481,11 +1496,7 @@ fn spaced(plain: TextMetrics, text: &str, font: &Font, spacing: f32) -> TextMetr
     }
     let options = LayoutOptions::default().letter_spacing(spacing);
     match layout_text(text, font, options) {
-        Ok(layout) => TextMetrics {
-            width: layout.width,
-            advance: layout.width,
-            ..plain
-        },
+        Ok(layout) => plain.width(layout.width).advance(layout.width),
         Err(_) => plain,
     }
 }
@@ -1494,13 +1505,7 @@ fn estimate(text: &str, font: &Font) -> TextMetrics {
     #[allow(clippy::cast_precision_loss)]
     let chars = text.chars().count() as f32;
     let width = chars * font.size * 0.55;
-    TextMetrics {
-        width,
-        height: font.size,
-        ascent: font.size * 0.8,
-        descent: font.size * 0.2,
-        advance: width,
-    }
+    TextMetrics::new(width, font.size, font.size * 0.8, font.size * 0.2)
 }
 
 // `fits` is a floored count of steps inside a control's range.

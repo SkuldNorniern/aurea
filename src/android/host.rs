@@ -345,7 +345,7 @@ pub(super) fn surface_changed(
         host.logical = (logical(width).max(1), logical(height).max(1));
         host.publish();
         let info =
-            SurfaceInfo::new(host.logical.0, host.logical.1, host.scale).with_pixels(width, height);
+            SurfaceInfo::new(host.logical.0, host.logical.1, host.scale).pixels((width, height));
         #[cfg(feature = "zengpu")]
         if let Some(window) = &host.window {
             host.gpu.renderer = host.gpu.attach(window, &info);
@@ -617,11 +617,8 @@ pub(super) fn mouse(action: i32, (x, y): (f32, f32), button: i32, held: i32, met
 pub(super) fn wheel(h: f32, v: f32, (x, y): (f32, f32), meta: i32) {
     let at = HOST.with_borrow_mut(|host| host.logical(x, y));
     let line = f64::from(wheel_line_pixels());
-    let scroll = ScrollEvent {
-        x: f64::from(at.x),
-        y: f64::from(at.y),
-        ..ScrollEvent::wheel(f64::from(h), f64::from(v), line, modifiers(meta))
-    };
+    let scroll = ScrollEvent::wheel(f64::from(h), f64::from(v), line, modifiers(meta))
+        .at(f64::from(at.x), f64::from(at.y));
     feed(&[WindowEvent::Scroll(scroll)]);
 }
 
@@ -662,33 +659,30 @@ fn pen_sample(
     age: f64,
 ) -> PenSample {
     let lean = tilt.clamp(0.0, 1.5).tan();
-    PenSample {
-        x: f64::from(at.x),
-        y: f64::from(at.y),
-        pressure: if phase >= HOVER {
+    PenSample::at(f64::from(at.x), f64::from(at.y))
+        .pressure(if phase >= HOVER {
             0.0
         } else {
             pressure.clamp(0.0, 1.0)
-        },
-        tilt_x: (lean * orientation.sin()).atan().to_degrees(),
-        tilt_y: (-lean * orientation.cos()).atan().to_degrees(),
-        twist: 0.0,
-        phase: match phase {
+        })
+        .tilt(
+            (lean * orientation.sin()).atan().to_degrees(),
+            (-lean * orientation.cos()).atan().to_degrees(),
+        )
+        .phase(match phase {
             0 => PenPhase::Down,
             1 => PenPhase::Up,
             3 => PenPhase::Cancel,
             2 => PenPhase::Move,
             _ => PenPhase::Hover,
-        },
-        tool: if tool == TOOL_ERASER {
+        })
+        .tool(if tool == TOOL_ERASER {
             PenTool::Eraser
         } else {
             PenTool::Tip
-        },
-        barrel,
-        modifiers: Modifiers::default(),
-        time: event_time(age),
-    }
+        })
+        .barrel(barrel)
+        .time(event_time(age))
 }
 
 pub(super) fn frame() -> bool {

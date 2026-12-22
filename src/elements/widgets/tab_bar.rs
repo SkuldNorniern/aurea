@@ -187,7 +187,7 @@ mod tests {
         fn tab_bar_tracks_its_selection() -> AureaResult<()> {
             let picked = Rc::new(RefCell::new(Vec::new()));
             let seen = Rc::clone(&picked);
-            let mut window = Window::new("tabs", 600, 300)?;
+            let mut window = Window::new("tabs", (600, 300))?;
             let bar = Shared::new(TabBar::with_callbacks_and_tabs(
                 move |i| seen.borrow_mut().push(i),
                 |_| {},
@@ -267,7 +267,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn tab_bar_shows_its_selection() -> AureaResult<()> {
-            let mut window = Window::new("tabs", 600, 300)?;
+            let mut window = Window::new("tabs", (600, 300))?;
             let (tabs, picked) = tabs_in(&mut window)?;
             assert_eq!(tabs.borrow().selected(), 0);
             tabs.borrow_mut().set_selected(2)?;
@@ -292,7 +292,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn tab_bar_removes_tabs() -> AureaResult<()> {
-            let mut window = Window::new("tabs", 600, 300)?;
+            let mut window = Window::new("tabs", (600, 300))?;
             let (tabs, _) = tabs_in(&mut window)?;
             tabs.borrow_mut().set_selected(1)?;
             tabs.borrow_mut().remove_tab(0)?;
@@ -311,7 +311,7 @@ mod tests {
             const ROLE_SYSTEM_PAGETABLIST: i32 = 0x3C;
             const STATE_SYSTEM_SELECTED: i32 = 0x2;
             const STATE_SYSTEM_CHECKED: i32 = 0x10;
-            let mut window = Window::new("tabs", 400, 300)?;
+            let mut window = Window::new("tabs", (400, 300))?;
             let mut tabs = TabBar::new()?;
             tabs.add_tab("One")?;
             tabs.add_tab("Two")?;

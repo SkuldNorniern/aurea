@@ -405,7 +405,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn rows_keep_their_ids_and_cells() -> AureaResult<()> {
-        let mut window = Window::new("table", 500, 300)?;
+        let mut window = Window::new("table", (500, 300))?;
         let table = table_in(&mut window)?;
         let h = table.handle();
         {
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn bad_rows_are_refused() -> AureaResult<()> {
-        let mut window = Window::new("table refuse", 500, 300)?;
+        let mut window = Window::new("table refuse", (500, 300))?;
         let table = table_in(&mut window)?;
         let mut t = table.borrow_mut();
         t.add_row(5, &["one"])?;
@@ -451,7 +451,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn only_the_users_selection_is_reported() -> AureaResult<()> {
-        let mut window = Window::new("table select", 500, 300)?;
+        let mut window = Window::new("table select", (500, 300))?;
         let table = table_in(&mut window)?;
         let seen = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&seen);
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn activating_a_row_reports_its_id() -> AureaResult<()> {
-        let mut window = Window::new("table activate", 500, 300)?;
+        let mut window = Window::new("table activate", (500, 300))?;
         let table = table_in(&mut window)?;
         let opened = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&opened);

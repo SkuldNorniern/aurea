@@ -14,6 +14,7 @@ use crate::ui::theme::Theme;
 
 /// How a link looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LinkStyle {
     /// Text colour.
     pub text: Color,
@@ -22,6 +23,12 @@ pub struct LinkStyle {
     /// Text size.
     pub text_size: TextSize,
 }
+
+crate::ui::builders::builders!(LinkStyle {
+    text: Color,
+    hover: Color,
+    text_size: TextSize,
+});
 
 impl LinkStyle {
     /// Default style from the theme.
@@ -87,6 +94,7 @@ impl<'t> Link<'t> {
 
 /// What a [`Link`] draws, from [`Link::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct LinkParts<'t> {
     /// The text.
     pub label: &'t str,

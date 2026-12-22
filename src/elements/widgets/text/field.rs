@@ -87,7 +87,7 @@ mod tests {
     fn a_password_field_hides_its_text_but_keeps_it() -> AureaResult<()> {
         use crate::elements::{Element, TextField, TextView};
 
-        let _window = Window::new("password", 200, 100)?;
+        let _window = Window::new("password", (200, 100))?;
         let field = TextField::with_content("hunter2")?;
         field.set_password(true)?;
         assert!(hidden(field.handle()));
@@ -153,7 +153,7 @@ mod tests {
             #[test]
             #[ignore = "creates native windows; run with --ignored"]
             fn text_field_rejects_bad_initial_text() -> AureaResult<()> {
-                let _window = Window::new("field", 400, 300)?;
+                let _window = Window::new("field", (400, 300))?;
                 assert!(TextField::with_content("left\0right").is_err());
                 assert_eq!(TextField::with_content("")?.content()?, "");
                 Ok(())
@@ -200,7 +200,7 @@ mod tests {
                         face: *const u16,
                     ) -> *mut c_void;
                 }
-                let mut window = Window::new("field height", 400, 300)?;
+                let mut window = Window::new("field height", (400, 300))?;
                 let mut stack = Stack::new(Orientation::Vertical)?;
                 let field = TextField::with_content("Agjpqy 한글 日本語")?;
                 let f = field.handle();
@@ -223,7 +223,7 @@ mod tests {
             #[test]
             #[ignore = "creates native windows; run with --ignored"]
             fn a_weighted_field_keeps_its_height_in_a_row() -> AureaResult<()> {
-                let mut window = Window::new("field row", 400, 300)?;
+                let mut window = Window::new("field row", (400, 300))?;
                 let mut row = Stack::new(Orientation::Horizontal)?;
                 let field = TextField::with_content("Agjpqy")?;
                 let button = Button::new("Go")?;

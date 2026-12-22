@@ -447,11 +447,7 @@ mod tests {
             counted.set(counted.get() + 1);
             true
         });
-        let info = FrameInfo {
-            time: Instant::now(),
-            delta: Duration::ZERO,
-            frame: 0,
-        };
+        let info = FrameInfo::new(Instant::now(), Duration::ZERO, 0);
         assert!(ticker(info));
         drop(old);
         let _next = fake_canvas(next_canvas_id(), handle);
@@ -594,7 +590,7 @@ mod tests {
 
         #[test]
         fn native_destruction_invalidates_all_canvas_handles() {
-            let mut window = Window::new("canvas lifetime test", 160, 100).expect("window");
+            let mut window = Window::new("canvas lifetime test", (160, 100)).expect("window");
             let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
             let weak = canvas.downgrade();
             window.set_content(canvas.clone()).expect("content");
@@ -616,7 +612,7 @@ mod tests {
             assert!(weak.upgrade().is_none());
             assert!(nested.draw(|_| Ok(())).is_err());
 
-            let mut window = Window::new("canvas draw teardown test", 160, 100).expect("window");
+            let mut window = Window::new("canvas draw teardown test", (160, 100)).expect("window");
             let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             let weak = canvas.downgrade();
@@ -691,7 +687,7 @@ mod tests {
         }
 
         pub(super) fn a_minimized_window_lets_go_of_its_frames_and_draws_them_again() {
-            let mut window = Window::new("canvas minimize test", 160, 100).expect("window");
+            let mut window = Window::new("canvas minimize test", (160, 100)).expect("window");
             let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             canvas

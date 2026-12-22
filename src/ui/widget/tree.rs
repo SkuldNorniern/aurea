@@ -16,6 +16,7 @@ use crate::window::KeyCode;
 
 /// How a tree looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TreeStyle {
     /// Fill of the pick.
     pub picked: Color,
@@ -30,6 +31,15 @@ pub struct TreeStyle {
     /// Row height.
     pub row: f32,
 }
+
+crate::ui::builders::builders!(TreeStyle {
+    picked: Color,
+    hover: Color,
+    text: Color,
+    chevron: Color,
+    indent: f32,
+    row: f32,
+});
 
 impl TreeStyle {
     /// Creates the default style from `theme`.
@@ -48,6 +58,7 @@ impl TreeStyle {
 
 /// One row in sight of a [`TreeView`]: the node, how deep, and whether it can open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TreeRow<'t> {
     /// The node's key, the same every frame.
     pub key: u64,
@@ -59,9 +70,22 @@ pub struct TreeRow<'t> {
     pub branch: bool,
 }
 
+impl<'t> TreeRow<'t> {
+    /// A row for node `key` at `depth`, saying `label`.
+    pub const fn new(key: u64, depth: u16, label: &'t str, branch: bool) -> Self {
+        Self {
+            key,
+            depth,
+            label,
+            branch,
+        }
+    }
+}
+
 /// What a [`TreeView`] row draws, for a painter given to [`TreeView::show_painted`]. The row's
 /// [`Look::rect`] is the whole row; [`Look::chevron`] and [`Look::body`] split it.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct TreeRowParts<'t> {
     /// The node in this row.
     pub row: TreeRow<'t>,

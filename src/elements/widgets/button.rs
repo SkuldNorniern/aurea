@@ -99,7 +99,7 @@ mod tests {
         use std::cell::Cell;
         use std::rc::Rc;
 
-        let _window = Window::new("callback lifetime", 200, 100)?;
+        let _window = Window::new("callback lifetime", (200, 100))?;
 
         let fired = Rc::new(Cell::new(0));
         let f = Rc::clone(&fired);
@@ -145,7 +145,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn clicking_a_button_runs_its_callback() -> AureaResult<()> {
-            let mut window = Window::new("click", 400, 200)?;
+            let mut window = Window::new("click", (400, 200))?;
 
             let fired = Rc::new(Cell::new(0));
             let counter = Rc::clone(&fired);
@@ -166,7 +166,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_click_survives_nested_containers() -> AureaResult<()> {
-            let mut window = Window::new("nested click", 400, 200)?;
+            let mut window = Window::new("nested click", (400, 200))?;
 
             let fired = Rc::new(Cell::new(false));
             let flag = Rc::clone(&fired);
@@ -189,7 +189,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn each_button_runs_its_own_callback() -> AureaResult<()> {
-            let mut window = Window::new("many buttons", 400, 200)?;
+            let mut window = Window::new("many buttons", (400, 200))?;
 
             let hits = Rc::new(Cell::new(0usize));
             let mut stack = Stack::new(Orientation::Vertical)?;
@@ -236,7 +236,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn clicking_a_button_runs_its_callback() -> AureaResult<()> {
-            let mut window = Window::new("click", 400, 200)?;
+            let mut window = Window::new("click", (400, 200))?;
 
             let fired = Rc::new(Cell::new(0));
             let counter = Rc::clone(&fired);
@@ -257,7 +257,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_click_survives_nested_containers() -> AureaResult<()> {
-            let mut window = Window::new("nested click", 400, 200)?;
+            let mut window = Window::new("nested click", (400, 200))?;
 
             let fired = Rc::new(Cell::new(false));
             let flag = Rc::clone(&fired);
@@ -280,7 +280,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn each_button_runs_its_own_callback() -> AureaResult<()> {
-            let mut window = Window::new("many buttons", 400, 200)?;
+            let mut window = Window::new("many buttons", (400, 200))?;
 
             let hits = Rc::new(Cell::new(0usize));
             let mut stack = Stack::new(Orientation::Vertical)?;
@@ -330,7 +330,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn enter_clicks_the_focused_button() -> AureaResult<()> {
             const VK_RETURN: usize = 0x0D;
-            let mut window = Window::new("enter", 300, 200)?;
+            let mut window = Window::new("enter", (300, 200))?;
             let clicks = Rc::new(RefCell::new(0));
             let counted = clicks.clone();
             let button = Button::with_callback("Go", move || *counted.borrow_mut() += 1)?;

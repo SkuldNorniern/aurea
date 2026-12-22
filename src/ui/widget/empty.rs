@@ -36,6 +36,7 @@ pub struct EmptyState<'t> {
 
 /// What an [`EmptyState`] draws, from [`EmptyState::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct EmptyParts<'t> {
     /// The title.
     pub title: &'t str,

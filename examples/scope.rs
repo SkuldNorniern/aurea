@@ -24,7 +24,7 @@ fn samples_for(seconds: f64) -> usize {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Scope", W as i32, H as i32)?;
+    let mut window = Window::new("Scope", (W, H))?;
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     let theme = Theme::dark();
     canvas.set_background_color(theme.palette.background);
@@ -39,19 +39,19 @@ fn main() -> AureaResult<()> {
     let mut scope = Scope::new(CAPTURE);
     scope.timebase = Timebase::new(0.0005, SAMPLE_RATE);
     scope.vertical_divisions = 4;
-    scope.trigger = Trigger::rising(0.0).with_position(0.1);
+    scope.trigger = Trigger::rising(0.0).position(0.1);
 
     scope.add_channel(
         Channel::with_capacity("CH1", CAPTURE)
-            .with_color(Color::rgb(140, 225, 255))
-            .with_volts_per_division(0.5)
-            .with_offset(0.9),
+            .color(Color::rgb(140, 225, 255))
+            .volts_per_division(0.5)
+            .offset(0.9),
     );
     scope.add_channel(
         Channel::with_capacity("CH2", CAPTURE)
-            .with_color(Color::rgb(255, 200, 120))
-            .with_volts_per_division(0.5)
-            .with_offset(-0.9),
+            .color(Color::rgb(255, 200, 120))
+            .volts_per_division(0.5)
+            .offset(-0.9),
     );
 
     let scope = Arc::new(Mutex::new(scope));

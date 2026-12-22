@@ -124,7 +124,7 @@ mod tests {
         fn wrapped_labels_keep_the_window_height() -> AureaResult<()> {
             const LONG: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy \
                                 of this software and its documentation files.";
-            let mut window = Window::new("labels", 600, 300)?;
+            let mut window = Window::new("labels", (600, 300))?;
             let mut root = Stack::new(Orientation::Vertical)?;
             let mut later = Label::new("short")?;
             later.set_text(LONG)?;
@@ -142,7 +142,7 @@ mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn a_shared_label_outlives_its_window() -> AureaResult<()> {
-            let mut window = Window::new("label", 400, 300)?;
+            let mut window = Window::new("label", (400, 300))?;
             let label = Shared::new(Label::new("Ready")?);
             let mut root = Stack::new(Orientation::Vertical)?;
             root.add(label.clone())?;
@@ -181,7 +181,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_shared_label_changes_after_adding() -> AureaResult<()> {
-            let mut window = Window::new("label", 400, 300)?;
+            let mut window = Window::new("label", (400, 300))?;
             let label = Shared::new(Label::new("Ready")?);
             let mut root = Stack::new(Orientation::Vertical)?;
             root.add(label.clone())?;
@@ -201,7 +201,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_heading_label_is_larger_and_bold() -> AureaResult<()> {
-            let _window = Window::new("styles", 400, 300)?;
+            let _window = Window::new("styles", (400, 300))?;
             let font = |label: &Label| {
                 let mut logfont = [0i32; 23];
                 unsafe {

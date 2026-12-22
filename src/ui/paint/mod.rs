@@ -43,6 +43,7 @@ pub trait Component {
 /// assert_eq!((shadow.dx, shadow.dy, shadow.blur), (0.0, 8.0, 18.0));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Shadow {
     /// Shadow colour.
     pub color: Color,
@@ -90,11 +91,19 @@ impl Shadow {
 
 /// A line just inside a surface's edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Border {
     /// Border line width.
     pub width: f32,
     /// Border colour.
     pub color: Color,
+}
+
+impl Border {
+    /// A `width` wide line of `color`.
+    pub const fn new(width: f32, color: Color) -> Self {
+        Self { width, color }
+    }
 }
 
 /// A rounded box: shadow, fill and border, drawn in that order.
@@ -111,6 +120,7 @@ pub struct Border {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Surface {
     /// Fill colour.
     pub fill: Color,
@@ -199,6 +209,7 @@ pub enum TextSize {
 
 /// What a label does with text wider than its rect.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub enum Overflow {
     /// Cut short with an ellipsis: the lines that fit the rect's height, the first always, and
     /// the last one shown ends with an ellipsis when lines are left out.
@@ -223,6 +234,7 @@ pub enum Overflow {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Label<'t> {
     /// The text to draw.
     pub text: &'t str,
@@ -495,6 +507,7 @@ impl<'t> From<&'t Image> for IconSource<'t> {
 
 /// An icon, fitted and centred in its rect, keeping its shape.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct IconMark<'t> {
     /// What to draw.
     pub source: IconSource<'t>,
@@ -560,6 +573,7 @@ pub enum MarkShape {
 
 /// A small line glyph, drawn in a square centred in its rect.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Mark {
     /// Which glyph to draw.
     pub shape: MarkShape,

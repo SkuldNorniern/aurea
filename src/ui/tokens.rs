@@ -102,11 +102,18 @@ impl Tokens {
 
     /// Opacities of the hover, focus and pressed state layers.
     #[must_use]
-    pub const fn with_state_layers(mut self, hover: f32, focus: f32, pressed: f32) -> Self {
+    pub const fn state_layers(mut self, hover: f32, focus: f32, pressed: f32) -> Self {
         self.hover = hover;
         self.focus = focus;
         self.pressed = pressed;
         self
+    }
+
+    /// Old name of [`state_layers`](Self::state_layers).
+    #[deprecated(note = "use `state_layers`")]
+    #[must_use]
+    pub const fn with_state_layers(self, hover: f32, focus: f32, pressed: f32) -> Self {
+        self.state_layers(hover, focus, pressed)
     }
 
     /// Opacity of the dragged state layer.
@@ -118,11 +125,18 @@ impl Tokens {
 
     /// Radii of the small, medium and large shapes.
     #[must_use]
-    pub const fn with_shapes(mut self, small: f32, medium: f32, large: f32) -> Self {
+    pub const fn shapes(mut self, small: f32, medium: f32, large: f32) -> Self {
         self.small = small;
         self.medium = medium;
         self.large = large;
         self
+    }
+
+    /// Old name of [`shapes`](Self::shapes).
+    #[deprecated(note = "use `shapes`")]
+    #[must_use]
+    pub const fn with_shapes(self, small: f32, medium: f32, large: f32) -> Self {
+        self.shapes(small, medium, large)
     }
 
     /// Sets the shadow for `level`. Levels above 5 are ignored.
@@ -166,7 +180,7 @@ impl Tokens {
     /// ```
     /// use aurea::ui::{Shape, Tokens};
     ///
-    /// let tokens = Tokens::new().with_shapes(2.0, 6.0, 12.0);
+    /// let tokens = Tokens::new().shapes(2.0, 6.0, 12.0);
     /// assert_eq!(tokens.shape(Shape::Medium), 6.0);
     /// assert!(tokens.shape(Shape::Full).is_infinite());
     /// ```
@@ -234,7 +248,7 @@ mod tests {
 
     #[test]
     fn state_layer_prefers_pressed_then_focus_then_hover() {
-        let t = Tokens::new().with_state_layers(0.08, 0.12, 0.2);
+        let t = Tokens::new().state_layers(0.08, 0.12, 0.2);
         assert_eq!(t.state_layer(eased(1.0, 0.0, 0.0)), t.hover());
         assert_eq!(t.state_layer(eased(1.0, 0.0, 1.0)), t.focus());
         assert_eq!(t.state_layer(eased(1.0, 1.0, 1.0)), t.pressed());

@@ -140,7 +140,7 @@ fn native_calendar(_parent: *mut c_void) -> *mut c_void {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Custom control", 420, 320)?;
+    let mut window = Window::new("Custom control", (420, 320))?;
     let calendar = Shared::new(Calendar::new()?);
     calendar.on_destroyed(|| println!("calendar went with its window"));
 

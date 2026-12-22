@@ -286,7 +286,7 @@ line"
         fn switches_features(editor: &TextEditor) -> AureaResult<()> {
             assert_eq!(editor.features(), TextFeatures::EDITOR);
             editor.set_text("fixed")?;
-            editor.set_features(TextFeatures::EDITOR.with_read_only(true))?;
+            editor.set_features(TextFeatures::EDITOR.read_only(true))?;
             editor.set_selection(5..5)?;
             type_text(editor, "!");
             assert_eq!(editor.text()?, "fixed", "typed into a read-only editor");
@@ -300,28 +300,28 @@ line"
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn selection_and_replace_work_in_bytes() -> AureaResult<()> {
-            let mut window = Window::new("select", 400, 300)?;
+            let mut window = Window::new("select", (400, 300))?;
             selects_and_replaces_in_bytes(&editor_in(&mut window)?.borrow())
         }
 
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn edits_undo_and_redo() -> AureaResult<()> {
-            let mut window = Window::new("undo", 400, 300)?;
+            let mut window = Window::new("undo", (400, 300))?;
             undoes_and_redoes(&editor_in(&mut window)?.borrow())
         }
 
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn only_the_users_edits_are_reported() -> AureaResult<()> {
-            let mut window = Window::new("changes", 400, 300)?;
+            let mut window = Window::new("changes", (400, 300))?;
             reports_only_the_users_edits(&editor_in(&mut window)?)
         }
 
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn features_switch_at_runtime() -> AureaResult<()> {
-            let mut window = Window::new("features", 400, 300)?;
+            let mut window = Window::new("features", (400, 300))?;
             switches_features(&editor_in(&mut window)?.borrow())
         }
 
@@ -339,7 +339,7 @@ line"
                 fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, len: i32) -> i32;
             }
             let old = || -> AureaResult<(Window, Shared<TextEditor>)> {
-                let mut window = Window::new("richedit 2", 400, 300)?;
+                let mut window = Window::new("richedit 2", (400, 300))?;
                 unsafe { ng_windows_force_old_rich_edit(1) };
                 let editor = editor_in(&mut window);
                 unsafe { ng_windows_force_old_rich_edit(0) };
@@ -366,7 +366,7 @@ line"
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn typed_words_undo_together() -> AureaResult<()> {
-            let mut window = Window::new("words", 400, 300)?;
+            let mut window = Window::new("words", (400, 300))?;
             let editor = editor_in(&mut window)?;
             let editor = editor.borrow();
             for key in ["h", "e", "y", " ", "x"] {
@@ -384,13 +384,13 @@ line"
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_field_shares_the_api() -> AureaResult<()> {
-            let _window = Window::new("field", 400, 300)?;
+            let _window = Window::new("field", (400, 300))?;
             let field = TextField::with_content("hello")?;
             field.set_selection(1..3)?;
             assert_eq!(field.selection()?, 1..3);
             field.replace_selection("EE")?;
             assert_eq!(field.text()?, "hEElo");
-            field.set_features(TextFeatures::FIELD.with_read_only(true))?;
+            field.set_features(TextFeatures::FIELD.read_only(true))?;
             assert!(field.features().read_only);
             Ok(())
         }
@@ -413,7 +413,7 @@ line"
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn line_breaks_round_trip() -> AureaResult<()> {
-            let _window = Window::new("lines", 400, 300)?;
+            let _window = Window::new("lines", (400, 300))?;
             let mut view = TextView::new(true)?;
             view.set_content(
                 "one
@@ -442,7 +442,7 @@ line"
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn long_text_is_kept_whole() -> AureaResult<()> {
-            let _window = Window::new("long", 400, 300)?;
+            let _window = Window::new("long", (400, 300))?;
             let text = "0123456789".repeat(10_000);
             let mut view = TextView::new(true)?;
             view.set_content(&text)?;

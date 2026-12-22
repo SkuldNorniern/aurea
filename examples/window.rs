@@ -12,7 +12,7 @@ fn main() -> AureaResult<()> {
         eprintln!("Failed to initialize logger: {}", e);
     });
 
-    let mut window = Window::new("Aurea Example", 800, 600)?;
+    let mut window = Window::new("Aurea Example", (800, 600))?;
     setup_menu_bar(&mut window)?;
     setup_ui(&mut window)?;
     window.run()?;

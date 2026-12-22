@@ -21,7 +21,7 @@ pub enum Orientation {
 /// use aurea::elements::{Container, Orientation, Stack};
 /// use aurea::{Button, Label, Window};
 ///
-/// let mut window = Window::new("Form", 320, 200)?;
+/// let mut window = Window::new("Form", (320, 200))?;
 /// let mut column = Stack::new(Orientation::Vertical)?;
 /// column.set_padding(12)?;
 /// column.set_spacing(8)?;
@@ -150,7 +150,7 @@ mod tests {
         fn ownership_survives_repetition() -> AureaResult<()> {
             use crate::elements::{Button, Label};
 
-            let mut window = Window::new("stress", 300, 200)?;
+            let mut window = Window::new("stress", (300, 200))?;
 
             for round in 0..200 {
                 drop(Label::new("loose")?);
@@ -226,7 +226,7 @@ mod tests {
         fn gtk_draws_a_stack_without_a_warning() -> AureaResult<()> {
             // GLib takes a writer once per process
             unsafe { g_log_set_writer_func(count, null_mut(), null_mut()) };
-            let mut window = Window::new("stack", 300, 200)?;
+            let mut window = Window::new("stack", (300, 200))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             stack.add_weighted(Canvas::new(100, 100, RendererBackend::Cpu)?, 1.0)?;
             window.set_content(stack)?;

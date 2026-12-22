@@ -502,11 +502,7 @@ fn snapshot(path: &str) -> Result<(), Box<dyn Error>> {
     for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    let image = ClipboardImage {
-        width: WIDTH,
-        height: HEIGHT,
-        rgba,
-    };
+    let image = ClipboardImage::new(WIDTH, HEIGHT, rgba);
     fs::write(path, image.to_png()?)?;
     Ok(())
 }
@@ -516,7 +512,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return snapshot(&path);
     }
     #[allow(clippy::cast_possible_wrap)]
-    let mut window = Window::new("Custom looks", WIDTH as i32, HEIGHT as i32)?;
+    let mut window = Window::new("Custom looks", (WIDTH, HEIGHT))?;
     let canvas = Canvas::new(WIDTH, HEIGHT, RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<Id>::new()));

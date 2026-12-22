@@ -13,8 +13,7 @@ const CANVAS_HEIGHT: u32 = 600;
 fn main() -> AureaResult<()> {
     let mut window = Window::new(
         "Canvas Demo - CPU Rasterizer",
-        CANVAS_WIDTH as i32,
-        CANVAS_HEIGHT as i32,
+        (CANVAS_WIDTH, CANVAS_HEIGHT),
     )?;
 
     let canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT, RendererBackend::Cpu)?;

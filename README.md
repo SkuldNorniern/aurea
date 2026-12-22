@@ -17,7 +17,7 @@ use aurea::elements::Label;
 use aurea::{AureaResult, Window};
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Hello", 400, 300)?;
+    let mut window = Window::new("Hello", (400, 300))?;
     window.set_content(Label::new("Hello, Aurea!")?)?;
     window.run()
 }
@@ -38,7 +38,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Counter", 320, 200)?;
+    let mut window = Window::new("Counter", (320, 200))?;
     let canvas = Canvas::new(320, 200, RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<u8>::new()));

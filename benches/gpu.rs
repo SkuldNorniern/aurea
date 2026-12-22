@@ -201,15 +201,7 @@ small canvas, ms and MiB
     );
     for side in [32_u32, 64, 128, 256, 512] {
         let mut cpu = CpuRasterizer::new(side, side);
-        cpu.init(
-            Surface::Cpu,
-            SurfaceInfo {
-                width: side,
-                height: side,
-                scale_factor: 1.0,
-                pixels: None,
-            },
-        )?;
+        cpu.init(Surface::Cpu, SurfaceInfo::new(side, side, 1.0))?;
         let mut cpu_times = Vec::new();
         for frame in 0..330_u32 {
             let start = Instant::now();

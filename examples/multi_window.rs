@@ -21,17 +21,17 @@ fn main() -> AureaResult<()> {
     let popup_alive = Rc::new(Cell::new(true));
     let tool_alive = Rc::new(Cell::new(true));
 
-    let mut popup = Window::with_type("Popup", 300, 200, WindowType::Popup)?;
+    let mut popup = Window::with_type("Popup", (300, 200), WindowType::Popup)?;
     setup_popup(&mut popup)?;
     popup.hide();
     let popup_arc = Rc::new(popup);
 
-    let mut tool = Window::with_type("Tool Palette", 200, 400, WindowType::Tool)?;
+    let mut tool = Window::with_type("Tool Palette", (200, 400), WindowType::Tool)?;
     setup_tool_window(&mut tool)?;
     tool.hide();
     let tool_arc = Rc::new(tool);
 
-    let mut main_window = Window::new("Main Window", 800, 600)?;
+    let mut main_window = Window::new("Main Window", (800, 600))?;
     setup_main_window(
         &mut main_window,
         popup_arc.clone(),

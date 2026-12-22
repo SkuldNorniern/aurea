@@ -80,6 +80,7 @@ impl Margin {
 
 /// How a graph looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GraphStyle {
     /// Behind everything, margins included.
     pub background: Option<Color>,
@@ -108,6 +109,22 @@ pub struct GraphStyle {
     /// The legend's text; the graph's [`LegendPlacement`] places it, and `None` hides it.
     pub legend: Option<Color>,
 }
+
+crate::ui::builders::builders!(GraphStyle {
+    background: Option<Color>,
+    plot_background: Option<Color>,
+    border: Option<Stroke>,
+    grid: GridStyle,
+    x_axis: AxisStyle,
+    y_axis: AxisStyle,
+    margin: Margin,
+    radius: f32,
+    palette: [Color; 6],
+    marker: Color,
+    crosshair: Option<Stroke>,
+    readout: Option<Color>,
+    legend: Option<Color>,
+});
 
 impl GraphStyle {
     /// Default style from the theme.
@@ -610,7 +627,7 @@ mod tests {
     }
 
     fn traced(count: usize, y: impl Fn(f64) -> f64) -> Graph {
-        let mut graph = Graph::new().with_y(Axis::fixed(0.0, 1.0));
+        let mut graph = Graph::new().y(Axis::fixed(0.0, 1.0));
         let points = (0..count)
             .map(|i| {
                 let x = i as f64 / count as f64 * 100.0;
@@ -619,8 +636,8 @@ mod tests {
             .collect();
         graph.add_series(
             Series::xy("", points)
-                .with_color(Color::rgb(255, 0, 255))
-                .with_width(3.0),
+                .color(Color::rgb(255, 0, 255))
+                .width(3.0),
         );
         graph
     }
@@ -649,7 +666,7 @@ mod tests {
         for count in [50usize, 5000, 100_000] {
             // the older half sits high and the newest half low
             let mut graph =
-                traced(count, |x| if x < 50.0 { 0.9 } else { 0.1 }).with_x(Axis::window(50.0));
+                traced(count, |x| if x < 50.0 { 0.9 } else { 0.1 }).x(Axis::window(50.0));
             let buf = paint(&mut rig, &mut graph, None);
             let area = graph.plot_area();
             let pixels = trace_pixels(&buf, area);
@@ -690,12 +707,12 @@ mod tests {
             ..GraphStyle::bare(&rig.theme)
         };
         let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 1.0))
-            .with_y(Axis::fixed(0.0, 1.0));
+            .x(Axis::fixed(0.0, 1.0))
+            .y(Axis::fixed(0.0, 1.0));
         graph.add_series(
             Series::xy("", vec![(-50.0, -50.0), (50.0, 50.0)])
-                .with_color(Color::rgb(255, 0, 255))
-                .with_width(3.0),
+                .color(Color::rgb(255, 0, 255))
+                .width(3.0),
         );
         let buf = paint(&mut rig, &mut graph, Some(style));
         assert!(
@@ -726,8 +743,8 @@ mod tests {
     fn the_wheel_zooms_where_the_pointer_is_and_a_double_click_resets() {
         let mut rig = Rig::new(W, H).still();
         let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 100.0))
-            .with_y(Axis::fixed(0.0, 1.0));
+            .x(Axis::fixed(0.0, 100.0))
+            .y(Axis::fixed(0.0, 1.0));
         paint(&mut rig, &mut graph, None);
         let area = graph.plot_area();
         let (x, y) = (area.x + area.width / 4.0, area.y + area.height / 2.0);
@@ -757,12 +774,12 @@ mod tests {
     fn a_named_series_gets_a_legend_swatch_unless_the_legend_is_off() {
         let mut rig = Rig::new(W, H).still();
         let mut graph = Graph::new();
-        graph.add_series(Series::xy("named", Vec::new()).with_color(Color::rgb(255, 0, 255)));
-        graph.add_series(Series::xy("", Vec::new()).with_color(Color::rgb(0, 255, 0)));
+        graph.add_series(Series::xy("named", Vec::new()).color(Color::rgb(255, 0, 255)));
+        graph.add_series(Series::xy("", Vec::new()).color(Color::rgb(0, 255, 0)));
         let buf = paint(&mut rig, &mut graph, None);
         assert!(buf.contains(&0xFFFF_00FF), "the named series' swatch");
         assert!(!buf.contains(&0xFF00_FF00), "unnamed series skipped");
-        let mut off = graph.clone().with_legend(LegendPlacement::Off);
+        let mut off = graph.clone().legend(LegendPlacement::Off);
         let buf = paint(&mut rig, &mut off, None);
         assert!(!buf.contains(&0xFFFF_00FF), "no legend when off");
     }
@@ -773,8 +790,8 @@ mod tests {
         let mut plain = line(10);
         paint(&mut rig, &mut plain, None);
         let mut titled = line(10)
-            .with_x(Axis::auto().with_label("Time"))
-            .with_y(Axis::auto().with_label("Level"));
+            .x(Axis::auto().label("Time"))
+            .y(Axis::auto().label("Level"));
         paint(&mut rig, &mut titled, None);
         assert!(titled.plot_area().bottom() < plain.plot_area().bottom());
         assert!(titled.plot_area().y > plain.plot_area().y);
@@ -783,8 +800,8 @@ mod tests {
     #[test]
     fn the_readout_names_the_series_nearest_the_pointer() {
         let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 100.0))
-            .with_y(Axis::fixed(0.0, 100.0));
+            .x(Axis::fixed(0.0, 100.0))
+            .y(Axis::fixed(0.0, 100.0));
         graph.add_series(Series::xy("temp", vec![(50.0, 50.0)]));
         graph.resolve(Rect::new(0.0, 0.0, 100.0, 100.0));
         let near = readout_label(&graph, Point::new(51.0, 49.0), (51.0, 51.0));
@@ -802,11 +819,10 @@ mod tests {
 
     #[test]
     fn readouts_take_the_axis_unit_and_fixed_digits() {
-        let ms = Axis::fixed(0.0, 100.0).with_ticks(TickPlan::default().with_suffix(" ms"));
+        let ms = Axis::fixed(0.0, 100.0).ticks(TickPlan::default().suffix(" ms"));
         assert_eq!(readout(19.873, &ms), "19.9 ms");
-        assert_eq!(readout(19.873, &ms.with_readout_decimals(2)), "19.87 ms");
-        let volts = Axis::fixed(0.0, 0.1)
-            .with_ticks(TickPlan::default().with_engineering(true).with_suffix("V"));
+        assert_eq!(readout(19.873, &ms.readout_decimals(2)), "19.87 ms");
+        let volts = Axis::fixed(0.0, 0.1).ticks(TickPlan::default().engineering(true).suffix("V"));
         assert_eq!(readout(0.0198, &volts), "19.8mV");
     }
 

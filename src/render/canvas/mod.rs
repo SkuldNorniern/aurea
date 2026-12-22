@@ -8,7 +8,7 @@ use crate::{AureaError, AureaResult};
 use aurea_render::{
     BlendSpace, ClickCallback, Color, CpuRasterizer, DisplayItem, DrawingContext, GpuCacheLimits,
     GpuCacheStats, GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId,
-    Point, PresentMode, Renderer, RendererBackend, Size, Surface, SurfaceInfo,
+    Point, PresentMode, Renderer, RendererBackend, Size, Surface,
 };
 use aurea_runtime::FrameScheduler;
 use aurea_runtime::{FrameInfo, TickerId};
@@ -44,7 +44,7 @@ pub use fallback::GpuFallback;
 use lifecycle::{CanvasCleanup, frame_ticker, next_canvas_id, register_canvas_state};
 pub use lifecycle::{request_canvas_redraw, request_canvas_redraw_at};
 pub use state::CanvasId;
-use state::{CanvasState, MaybeRenderer, RendererSlot};
+use state::{CanvasState, MaybeRenderer, RendererSlot, surface_info};
 pub use weak::WeakCanvas;
 
 /// The largest side, in logical pixels, of a canvas that [`Canvas::new_preferring_gpu`] draws on
@@ -70,7 +70,7 @@ pub type DrawCallback = Rc<RefCell<dyn FnMut(&mut dyn DrawingContext) -> AureaRe
 /// use aurea::{AureaResult, Window};
 ///
 /// fn main() -> AureaResult<()> {
-///     let mut window = Window::new("Canvas", 400, 300)?;
+///     let mut window = Window::new("Canvas", (400, 300))?;
 ///     let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
 ///     canvas.set_background_color(Color::rgb(20, 20, 35));
 ///     canvas.set_draw_callback(|ctx| {
@@ -405,15 +405,7 @@ impl Canvas {
         let renderer = match backend {
             RendererBackend::Cpu => {
                 let mut renderer: Box<dyn Renderer> = Box::new(CpuRasterizer::new(width, height));
-                renderer.init(
-                    Surface::Cpu,
-                    SurfaceInfo {
-                        width,
-                        height,
-                        scale_factor: 1.0,
-                        pixels: None,
-                    },
-                )?;
+                renderer.init(Surface::Cpu, surface_info(width, height, 1.0, None))?;
                 Some(renderer)
             }
             #[cfg(feature = "zengpu")]
@@ -647,7 +639,7 @@ impl Canvas {
     /// # use aurea::render::{Canvas, RendererBackend};
     /// # use std::time::Duration;
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let mut window = aurea::Window::new("Fade", 400, 300)?;
+    /// let mut window = aurea::Window::new("Fade", (400, 300))?;
     /// let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
     /// // Draw the frame here; it runs again after each `on_frame` tick.
     /// canvas.set_draw_callback(|_ctx| Ok(()))?;
@@ -834,7 +826,7 @@ mod tests {
         #[test]
         #[ignore = "creates native elements; run with --ignored"]
         fn zengpu_renderer_waits_for_canvas_attachment() {
-            let _window = Window::new("deferred GPU canvas", 100, 100).unwrap();
+            let _window = Window::new("deferred GPU canvas", (100, 100)).unwrap();
             let canvas = Canvas::new(64, 64, RendererBackend::ZenGpu).unwrap();
 
             assert!(canvas.renderer.borrow().is_none());
@@ -845,7 +837,7 @@ mod tests {
         #[test]
         #[ignore = "creates native elements; run with --ignored"]
         fn an_explicit_cpu_canvas_has_no_fallback() {
-            let _window = Window::new("cpu canvas", 100, 100).unwrap();
+            let _window = Window::new("cpu canvas", (100, 100)).unwrap();
             let canvas = Canvas::new(64, 64, RendererBackend::Cpu).unwrap();
             assert_eq!(canvas.gpu_fallback(), None);
         }
@@ -853,7 +845,7 @@ mod tests {
         #[test]
         #[ignore = "creates native elements; run with --ignored"]
         fn a_canvas_waiting_for_its_device_says_the_cpu_draws() {
-            let _window = Window::new("warming GPU canvas", 100, 100).unwrap();
+            let _window = Window::new("warming GPU canvas", (100, 100)).unwrap();
             let canvas = Canvas::new_preferring_gpu(300, 300).unwrap();
             assert!(
                 canvas.state.borrow().gpu_warmup.is_some(),
@@ -866,7 +858,7 @@ mod tests {
         #[ignore = "creates native elements; run with --ignored"]
         fn cpu_settings_reach_the_cpu_renderer_a_gpu_canvas_makes_later() {
             use aurea_render::{Paint, Rect};
-            let _window = Window::new("warming GPU canvas", 100, 100).unwrap();
+            let _window = Window::new("warming GPU canvas", (100, 100)).unwrap();
             let canvas = Canvas::new_preferring_gpu(300, 300).unwrap();
             canvas.set_blend_space(BlendSpace::Srgb).unwrap();
             canvas.set_cpu_threads(Some(1)).unwrap();
@@ -891,7 +883,7 @@ mod tests {
                 eprintln!("skipping GPU context replacement: no compatible adapter");
                 return;
             };
-            let _window = Window::new("GPU context replacement", 100, 100).unwrap();
+            let _window = Window::new("GPU context replacement", (100, 100)).unwrap();
             let lost = Arc::new(lost);
             let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&lost)).unwrap();
             lost.device().simulate_loss();
@@ -934,7 +926,7 @@ mod tests {
             let Ok(context) = backend::default_gpu_context(None) else {
                 return;
             };
-            let _window = Window::new("shared default GPU recovery", 100, 100).unwrap();
+            let _window = Window::new("shared default GPU recovery", (100, 100)).unwrap();
             let first = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
             let second = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
             first.state.borrow_mut().gpu_context_default = true;
@@ -1007,7 +999,7 @@ mod tests {
     }
 
     fn window_with_canvas(title: &str) -> AureaResult<(Window, Canvas)> {
-        let mut window = Window::new(title, 400, 300)?;
+        let mut window = Window::new(title, (400, 300))?;
         let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
         let mut layout = Stack::new(Orientation::Vertical)?;
@@ -1021,7 +1013,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn retained_draw_survives_the_layout_resize() -> AureaResult<()> {
-        let mut window = Window::new("retained", 400, 300)?;
+        let mut window = Window::new("retained", (400, 300))?;
         let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
         canvas.set_draw_callback(paint_a_square)?;
@@ -1048,7 +1040,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn no_frame_is_drawn_before_the_canvas_has_its_size() -> AureaResult<()> {
-        let mut window = Window::new("first frame", 600, 400)?;
+        let mut window = Window::new("first frame", (600, 400))?;
         let canvas = Canvas::new(600, 400, RendererBackend::Cpu)?;
         use std::{cell::RefCell, rc::Rc};
         let sizes = Rc::new(RefCell::new(Vec::new()));
@@ -1164,7 +1156,7 @@ mod tests {
     #[test]
     #[ignore = "creates native widgets; run with --ignored"]
     fn canvas_clones_free_once() -> AureaResult<()> {
-        let _window = Window::new("canvas clones", 300, 200)?;
+        let _window = Window::new("canvas clones", (300, 200))?;
 
         for _ in 0..100 {
             let canvas = Canvas::new(64, 64, RendererBackend::Cpu)?;
@@ -1183,7 +1175,7 @@ mod tests {
         use std::cell::Cell;
         use std::rc::Rc;
 
-        let mut window = Window::new("capture", 300, 200)?;
+        let mut window = Window::new("capture", (300, 200))?;
         let canvas = Canvas::new(300, 200, RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
 

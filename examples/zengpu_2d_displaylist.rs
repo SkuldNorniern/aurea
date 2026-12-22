@@ -12,8 +12,8 @@ use std::error::Error;
 use zengpu::hal::TexDim;
 use zengpu::{Format, GpuDevice, TextureDesc, TextureUsage};
 
-const W: i32 = 800;
-const H: i32 = 600;
+const W: u32 = 800;
+const H: u32 = 600;
 
 fn paint(r: u8, g: u8, b: u8, a: u8) -> Paint {
     Paint::new().color(Color::rgba(r, g, b, a))
@@ -38,7 +38,7 @@ fn test_image() -> Image {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let window = Window::new("ZenGPU: DisplayList 2D", W, H)?;
+    let window = Window::new("ZenGPU: DisplayList 2D", (W, H))?;
 
     let mut renderer = window.create_zengpu_2d()?;
     eprintln!(
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         frame += 1;
         if frame == 120 {
-            window.set_size(1000, 700);
+            window.set_size((1000, 700));
         }
 
         let mut ctx = renderer.begin_frame()?;

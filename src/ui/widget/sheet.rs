@@ -241,6 +241,7 @@ impl BottomSheet {
 /// What a [`BottomSheet`] draws, from [`BottomSheet::look`]: the shade over the canvas, the panel
 /// with its grip, and the content area under the grip.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SheetParts {
     /// The whole canvas, which the shade covers.
     pub backdrop: Rect,

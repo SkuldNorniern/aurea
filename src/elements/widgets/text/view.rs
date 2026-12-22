@@ -27,7 +27,7 @@ text_widget!(TextView);
 impl TextView {
     /// Creates a text view that is editable if `editable` is true.
     pub fn new(editable: bool) -> AureaResult<Self> {
-        Self::with_features(TextFeatures::VIEW.with_read_only(!editable))
+        Self::with_features(TextFeatures::VIEW.read_only(!editable))
     }
 
     /// Creates a text view with the given features.
@@ -70,7 +70,7 @@ mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn a_text_view_ignores_its_own_set() -> AureaResult<()> {
-            let _window = Window::new("text", 400, 300)?;
+            let _window = Window::new("text", (400, 300))?;
             let (got, on_text) = recorder();
             let mut view = TextView::with_callback(true, on_text)?;
             view.set_content("from code")?;
@@ -102,7 +102,7 @@ mod tests {
         fn a_text_view_reports_changes() -> AureaResult<()> {
             let got = Rc::new(RefCell::new(Vec::new()));
             let seen = Rc::clone(&got);
-            let mut window = Window::new("changes", 400, 300)?;
+            let mut window = Window::new("changes", (400, 300))?;
             let view = Shared::new(TextView::with_callback(true, move |s| {
                 seen.borrow_mut().push(s);
             })?);
@@ -164,7 +164,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn a_styled_text_view_keeps_its_look_when_attached() -> AureaResult<()> {
             const CFM_COLOR_SIZE_FACE: u32 = 0x4000_0000 | 0x8000_0000 | 0x2000_0000;
-            let mut window = Window::new("text look", 400, 300)?;
+            let mut window = Window::new("text look", (400, 300))?;
             let view = TextView::with_content(false, "light on dark")?;
             let v = view.handle();
             let mut f = CharFormat::new();

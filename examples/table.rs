@@ -12,7 +12,7 @@ const ADAPTERS: [(u64, [&str; 3]); 4] = [
 ];
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Aurea table", 560, 360)?;
+    let mut window = Window::new("Aurea table", (560, 360))?;
     window.show();
     let status = Shared::new(Label::new("Select an adapter.")?);
     let table = Shared::new(Table::new(["Adapter", "Buses", "State"])?);

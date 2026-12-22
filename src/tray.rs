@@ -7,7 +7,7 @@
 //! fn main() -> AureaResult<()> {
 //!     let mut tray = TrayIcon::new("My app", || println!("clicked"))?;
 //!     tray.add_item("Quit", || std::process::exit(0))?;
-//!     let window = Window::new("My app", 400, 300)?;
+//!     let window = Window::new("My app", (400, 300))?;
 //!     window.run()
 //! }
 //! ```
@@ -503,7 +503,7 @@ mod tests {
             ) {
                 return Ok(());
             }
-            let _window = Window::new("tray", 100, 100)?;
+            let _window = Window::new("tray", (100, 100))?;
             let registered = start_watcher();
 
             let clicks = Rc::new(Cell::new(0));
@@ -540,7 +540,7 @@ mod tests {
             if on_private_bus("tray::tests::linux::without_a_watcher_the_icon_is_unsupported") {
                 return Ok(());
             }
-            let _window = Window::new("tray", 100, 100)?;
+            let _window = Window::new("tray", (100, 100))?;
 
             let result = TrayIcon::new("no host", || {});
             assert!(

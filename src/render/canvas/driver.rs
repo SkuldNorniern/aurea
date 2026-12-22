@@ -4,7 +4,7 @@ use super::backend::ensure_canvas_renderer;
 use super::lifecycle::{
     canvas_id_is_live, request_canvas_redraw_at, take_frame_request, take_full_redraw_request,
 };
-use super::state::{CanvasId, CanvasState, MaybeRenderer, RendererSlot};
+use super::state::{CanvasId, CanvasState, MaybeRenderer, RendererSlot, surface_info};
 use crate::ffi::*;
 use crate::platform::presentation::cpu::publish_cpu_buffer;
 use crate::render::SurfaceInfo;
@@ -86,12 +86,12 @@ impl Driver<'_> {
         } else {
             unsafe { ng_platform_get_scale_factor(window) }
         };
-        let info = SurfaceInfo {
+        let info = surface_info(
             width,
             height,
             scale_factor,
-            pixels: (pixel_width > 0 && pixel_height > 0).then_some((pixel_width, pixel_height)),
-        };
+            (pixel_width > 0 && pixel_height > 0).then_some((pixel_width, pixel_height)),
+        );
         if self.retrying(configure_surface(self.state, self.renderer, info))? {
             // SAFETY: a null buffer tells the canvas to drop its pointer into the old frame
             // buffer, which configuring may have freed.
@@ -235,6 +235,7 @@ impl Driver<'_> {
                 self.state.borrow_mut().redraw_all();
                 FrameScheduler::schedule_canvas(self.handle);
             }
+            _ => {}
         }
     }
 
@@ -458,12 +459,7 @@ mod tests {
             raster: CpuRasterizer::new(16, 16),
             attempts: Rc::clone(&attempts),
         }))));
-        let info = SurfaceInfo {
-            width: 32,
-            height: 24,
-            scale_factor: 2.0,
-            pixels: None,
-        };
+        let info = SurfaceInfo::new(32, 24, 2.0);
         let extent = |state: &RefCell<CanvasState>| {
             let st = state.borrow();
             (st.width, st.height, st.scale_factor)

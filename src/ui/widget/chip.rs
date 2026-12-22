@@ -13,6 +13,7 @@ use crate::ui::theme::Theme;
 
 /// How a chip looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ChipStyle {
     /// Fill colours when off, by state.
     pub off: StateColors,
@@ -31,6 +32,17 @@ pub struct ChipStyle {
     /// Size of the label text.
     pub text_size: TextSize,
 }
+
+crate::ui::builders::builders!(ChipStyle {
+    off: StateColors,
+    on: Color,
+    border: Color,
+    on_border: Color,
+    text: Color,
+    on_text: Color,
+    padding: f32,
+    text_size: TextSize,
+});
 
 impl ChipStyle {
     /// Creates the default style from `theme`.
@@ -114,6 +126,7 @@ impl<'v> Chip<'v> {
 
 /// What a [`Chip`] draws, from [`Chip::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ChipParts<'v> {
     /// Whether it is on, after this frame's click.
     pub on: bool,

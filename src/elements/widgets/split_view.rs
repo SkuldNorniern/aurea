@@ -123,7 +123,7 @@ mod tests {
     fn a_split_view_takes_ownership_of_what_it_is_given() -> AureaResult<()> {
         use crate::elements::{Label, SplitOrientation, SplitView};
 
-        let _window = Window::new("split ownership", 300, 200)?;
+        let _window = Window::new("split ownership", (300, 200))?;
 
         let mut split = SplitView::new(SplitOrientation::Horizontal)?;
         split.add(Label::new("left")?)?;
@@ -159,7 +159,7 @@ mod tests {
             const WM_MOUSEMOVE: u32 = 0x0200;
             const WM_LBUTTONDOWN: u32 = 0x0201;
             const WM_LBUTTONUP: u32 = 0x0202;
-            let mut window = Window::new("drag", 800, 400)?;
+            let mut window = Window::new("drag", (800, 400))?;
             let left = Label::new("left")?;
             let l = left.handle();
             let split = Shared::new(SplitView::with_children(
@@ -185,7 +185,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn split_panes_lay_out_their_stacks() -> AureaResult<()> {
-            let mut window = Window::new("split", 800, 400)?;
+            let mut window = Window::new("split", (800, 400))?;
             let view = TextView::new(true)?;
             let inner = view.handle();
             let mut pane = Stack::new(Orientation::Vertical)?;

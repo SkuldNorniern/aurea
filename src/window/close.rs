@@ -134,7 +134,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
+    /// let window = Window::new("App", (800, 600))?;
     /// window.request_close();
     /// # Ok(())
     /// # }
@@ -174,7 +174,7 @@ impl Window {
     /// ```no_run
     /// # fn main() -> aurea::AureaResult<()> {
     /// use aurea::{CloseAnswer, Window};
-    /// let window = Window::new("Editor", 800, 600)?;
+    /// let window = Window::new("Editor", (800, 600))?;
     /// window.on_close_request(|| {
     ///     // start the save here; when it is done, call answer_close(saved)
     ///     CloseAnswer::Wait
@@ -248,7 +248,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn closing_a_hide_on_close_window_hides_it_and_keeps_it() -> AureaResult<()> {
-            let window = Window::new("hide", 200, 150)?;
+            let window = Window::new("hide", (200, 150))?;
             let will_close = Arc::new(AtomicUsize::new(0));
             let seen = Arc::clone(&will_close);
             window.on_lifecycle_event(move |event| {
@@ -282,7 +282,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn closing_a_window_without_hide_on_close_destroys_it() -> AureaResult<()> {
-            let window = Window::new("close", 200, 150)?;
+            let window = Window::new("close", (200, 150))?;
             let will_close = Arc::new(AtomicUsize::new(0));
             let seen = Arc::clone(&will_close);
             window.on_lifecycle_event(move |event| {
@@ -317,7 +317,7 @@ mod tests {
                     destroy: unsafe extern "C" fn(*mut c_void),
                 );
             }
-            let window = Window::new("closed", 200, 150)?;
+            let window = Window::new("closed", (200, 150))?;
             // runs when the GObject is finalized, not merely destroyed
             unsafe {
                 g_object_set_data_full(

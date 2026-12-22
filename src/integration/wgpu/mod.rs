@@ -114,7 +114,7 @@ impl Window {
     /// use wgpu::Instance;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
+    /// let window = Window::new("App", (800, 600))?;
     /// let instance = Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     /// let surface = window.create_wgpu_surface(&instance)?;
     /// # Ok(())

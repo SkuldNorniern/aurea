@@ -21,6 +21,7 @@ use crate::window::{KeyCode, Modifiers};
 
 /// How a colour picker looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PickerStyle {
     /// Between the square, the strips and the hex row.
     pub gap: f32,
@@ -39,6 +40,17 @@ pub struct PickerStyle {
     /// Hex text colour.
     pub text: Color,
 }
+
+crate::ui::builders::builders!(PickerStyle {
+    gap: f32,
+    strip: f32,
+    radius: f32,
+    border: Color,
+    checker: Checker,
+    ring: f32,
+    field: Color,
+    text: Color,
+});
 
 impl PickerStyle {
     /// Default style from the theme.

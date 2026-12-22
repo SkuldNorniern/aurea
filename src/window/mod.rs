@@ -6,7 +6,7 @@
 //! use aurea::{Label, Window};
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! let mut window = Window::new("Notes", 640, 480)?;
+//! let mut window = Window::new("Notes", (640, 480))?;
 //! window.set_content(Label::new("Hello")?)?;
 //! window.show();
 //! window.run()
@@ -66,6 +66,7 @@ use crate::integration::NativeWindowHandle;
 use crate::menu::MenuBar;
 #[cfg(windows)]
 use crate::render::ImageSet;
+use crate::render::{Point, Size};
 use aurea_foundation::{CapabilityChecker, Platform};
 use aurea_runtime::DamageRegion;
 use close::CloseFlags;
@@ -77,6 +78,7 @@ use std::sync::{Arc, Mutex};
 /// maximized, kept while it is, in the platform's screen units (pixels on Windows, points on
 /// macOS, GTK's logical pixels on Linux), not [`Window::size`]'s content size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct WindowPlacement {
     /// The frame's left edge.
     pub x: i32,
@@ -90,6 +92,43 @@ pub struct WindowPlacement {
     pub maximized: bool,
     /// Whether it is minimized; [`Window::set_placement`] does not minimize.
     pub minimized: bool,
+}
+
+impl WindowPlacement {
+    /// A frame at `position` of `size`, in the platform's screen units, neither maximized nor
+    /// minimized: for putting back a placement the app saved.
+    ///
+    /// ```
+    /// use aurea::window::WindowPlacement;
+    ///
+    /// let placement = WindowPlacement::new((-1200, 40), (800, 600)).maximized(true);
+    /// assert_eq!((placement.x, placement.width, placement.maximized), (-1200, 800, true));
+    /// ```
+    pub fn new(position: impl Into<Point<i32>>, size: impl Into<Size<i32>>) -> Self {
+        let (position, size) = (position.into(), size.into());
+        Self {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+            maximized: false,
+            minimized: false,
+        }
+    }
+
+    /// Sets whether it fills the screen's work area.
+    #[must_use]
+    pub const fn maximized(mut self, maximized: bool) -> Self {
+        self.maximized = maximized;
+        self
+    }
+
+    /// Sets whether it is minimized.
+    #[must_use]
+    pub const fn minimized(mut self, minimized: bool) -> Self {
+        self.minimized = minimized;
+        self
+    }
 }
 
 /// A native platform window with menu, content, and event handling.
@@ -118,6 +157,7 @@ pub struct Window {
 
 /// What [`Window::on_close_request`] does when the person closes the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum CloseAnswer {
     /// Close it now.
     Close,

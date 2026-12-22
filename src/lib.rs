@@ -4,7 +4,7 @@
 //! use aurea::prelude::*;
 //!
 //! fn main() -> AureaResult<()> {
-//!     let mut window = Window::new("Hello", 400, 300)?;
+//!     let mut window = Window::new("Hello", (400, 300))?;
 //!     window.set_content(Label::new("Hello, Aurea!")?)?;
 //!     window.run()?;
 //!     Ok(())
@@ -321,6 +321,7 @@ pub fn trim_memory() {
 
 /// How far one wheel notch should scroll, from Windows' mouse settings; three lines elsewhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WheelScroll {
     /// This many lines; 0 turns wheel scrolling off.
     Lines(u32),

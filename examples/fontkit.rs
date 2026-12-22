@@ -13,7 +13,7 @@ const H: u32 = 560;
 const TOP_MARGIN: f32 = 0.0;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Font Kit", W as i32, H as i32)?;
+    let mut window = Window::new("Font Kit", (W, H))?;
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(252, 250, 248));
     canvas.set_draw_callback(draw_fontkit)?;
@@ -60,7 +60,7 @@ fn draw_fontkit(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
         &blue,
     )?;
 
-    let font_bold = Font::new("", 16.0).with_weight(FontWeight::Bold);
+    let font_bold = Font::new("", 16.0).weight(FontWeight::Bold);
     ctx.draw_text_with_font(
         "Bold weight",
         Point::new(24.0, TOP_MARGIN + 120.0),
@@ -68,7 +68,7 @@ fn draw_fontkit(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
         &black,
     )?;
 
-    let font_italic = Font::new("", 16.0).with_style(FontStyle::Italic);
+    let font_italic = Font::new("", 16.0).style(FontStyle::Italic);
     ctx.draw_text_with_font(
         "Italic style",
         Point::new(24.0, TOP_MARGIN + 144.0),

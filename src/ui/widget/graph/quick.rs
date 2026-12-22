@@ -27,8 +27,8 @@ pub fn scatter(name: impl Into<String>, points: Vec<(f64, f64)>) -> Graph {
     let mut graph = Graph::new();
     graph.add_series(
         Series::xy(name, points)
-            .with_plot(Plot::Points)
-            .with_points_shown(true),
+            .plot(Plot::Points)
+            .points_shown(true),
     );
     graph
 }
@@ -36,14 +36,14 @@ pub fn scatter(name: impl Into<String>, points: Vec<(f64, f64)>) -> Graph {
 /// A filled area chart down to zero.
 pub fn area(name: impl Into<String>, points: Vec<(f64, f64)>) -> Graph {
     let mut graph = Graph::new();
-    graph.add_series(Series::xy(name, points).with_plot(Plot::Area));
+    graph.add_series(Series::xy(name, points).plot(Plot::Area));
     graph
 }
 
 /// Bars from zero to each point.
 pub fn bars(name: impl Into<String>, points: Vec<(f64, f64)>) -> Graph {
     let mut graph = Graph::new();
-    graph.add_series(Series::xy(name, points).with_plot(Plot::Bars));
+    graph.add_series(Series::xy(name, points).plot(Plot::Bars));
     graph
 }
 
@@ -83,7 +83,7 @@ pub fn sparkline(values: &[f64]) -> Graph {
         .map(|(i, v)| (super::numeric::count_to_f64(i), *v))
         .collect();
     let mut graph = Graph::new();
-    graph.add_series(Series::xy("", points).with_width(1.0));
+    graph.add_series(Series::xy("", points).width(1.0));
     graph
 }
 
@@ -114,7 +114,7 @@ pub fn scope_single(name: impl Into<String>, sample_rate: f64, color: Color) -> 
     let mut scope = Scope::new(capacity);
     scope.timebase = Timebase::new(0.001, sample_rate);
     scope.trigger = Trigger::rising(0.0);
-    scope.add_channel(Channel::with_capacity(name, capacity).with_color(color));
+    scope.add_channel(Channel::with_capacity(name, capacity).color(color));
     scope
 }
 

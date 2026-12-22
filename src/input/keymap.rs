@@ -6,7 +6,7 @@
 //! use aurea::{KeyCode, Window};
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! let window = Window::new("Notes", 640, 480)?;
+//! let window = Window::new("Notes", (640, 480))?;
 //! let mut keys = Keymap::new();
 //! keys.bind(Chord::key(KeyCode::F5), "reload");
 //! keys.bind(Chord::DELETE, "delete");

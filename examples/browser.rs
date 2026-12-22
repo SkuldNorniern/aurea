@@ -16,7 +16,7 @@ fn main() -> AureaResult<()> {
 
     info!("Starting browser example");
 
-    let mut window = Window::new("Aurea Browser", 1200, 800)?;
+    let mut window = Window::new("Aurea Browser", (1200, 800))?;
 
     let mut main_layout = Stack::new(Orientation::Vertical)?;
 

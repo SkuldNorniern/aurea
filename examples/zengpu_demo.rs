@@ -11,7 +11,7 @@ fn main() -> AureaResult<()> {
     const W: u32 = 800;
     const H: u32 = 600;
 
-    let mut window = Window::new("Canvas Demo - ZenGPU", W as i32, H as i32)?;
+    let mut window = Window::new("Canvas Demo - ZenGPU", (W, H))?;
     let canvas = Canvas::new(W, H, RendererBackend::ZenGpu)?;
 
     canvas.set_draw_callback(|ctx| {

@@ -16,6 +16,7 @@ use crate::window::KeyCode;
 
 /// How a slider looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SliderStyle {
     /// Fill colours of the track, by state.
     pub track: StateColors,
@@ -32,6 +33,16 @@ pub struct SliderStyle {
     /// The dot in the knob, brighter while held.
     pub dot: Color,
 }
+
+crate::ui::builders::builders!(SliderStyle {
+    track: StateColors,
+    filled: Color,
+    thickness: f32,
+    knob: Color,
+    knob_radius: f32,
+    knob_shadow: Option<Shadow>,
+    dot: Color,
+});
 
 impl SliderStyle {
     /// Creates the default style from `theme`.
@@ -81,6 +92,7 @@ const READOUT_WIDTH: f32 = 44.0;
 
 /// Geometry and native colors supplied to a custom slider track painter.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SliderTrack {
     /// The bar along the groove, where the track is drawn.
     pub rect: Rect,
@@ -97,6 +109,7 @@ pub struct SliderTrack {
 
 /// What a [`Slider`] draws, from [`Slider::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SliderParts<'v> {
     /// Where the value sits along the groove, 0 at the start to 1 at the end, eased as it moves.
     pub position: f32,

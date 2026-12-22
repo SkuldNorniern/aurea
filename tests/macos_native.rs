@@ -237,7 +237,7 @@ mod checks {
     }
 
     pub fn rows_keep_their_ids_and_elements() -> AureaResult<()> {
-        let mut window = Window::new("rows", 500, 300)?;
+        let mut window = Window::new("rows", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let (a, _) = row("ft4232h", "USB")?;
         let (b, b_label) = row("mcp2221a", "I2C")?;
@@ -263,7 +263,7 @@ mod checks {
     }
 
     pub fn bad_rows_are_refused() -> AureaResult<()> {
-        let mut window = Window::new("rows refuse", 500, 300)?;
+        let mut window = Window::new("rows refuse", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let mut l = list.borrow_mut();
         l.add_row(5, row("one", "")?.0)?;
@@ -276,7 +276,7 @@ mod checks {
     }
 
     pub fn only_the_users_row_selection_is_reported() -> AureaResult<()> {
-        let mut window = Window::new("rows select", 500, 300)?;
+        let mut window = Window::new("rows select", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let (seen, log) = recorder();
         list.borrow().on_select(log);
@@ -306,7 +306,7 @@ mod checks {
     }
 
     pub fn enter_activates_the_selected_row() -> AureaResult<()> {
-        let mut window = Window::new("rows activate", 500, 300)?;
+        let mut window = Window::new("rows activate", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let (opened, log) = recorder();
         list.borrow().on_activate(log);
@@ -321,7 +321,7 @@ mod checks {
     }
 
     pub fn voiceover_reads_a_row_as_its_labels() -> AureaResult<()> {
-        let mut window = Window::new("rows voiceover", 500, 300)?;
+        let mut window = Window::new("rows voiceover", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let mut stack = Stack::new(Orientation::Horizontal)?;
         stack.add(Label::new("ft4232h")?)?;
@@ -352,7 +352,7 @@ mod checks {
     }
 
     pub fn table_rows_keep_their_ids_and_cells() -> AureaResult<()> {
-        let mut window = Window::new("table", 500, 300)?;
+        let mut window = Window::new("table", (500, 300))?;
         let table = rooted(&mut window, Table::new(["Name", "Bus", "State"])?)?;
         {
             let mut t = table.borrow_mut();
@@ -376,7 +376,7 @@ mod checks {
     }
 
     pub fn only_the_users_table_selection_is_reported() -> AureaResult<()> {
-        let mut window = Window::new("table select", 500, 300)?;
+        let mut window = Window::new("table select", (500, 300))?;
         let table = rooted(&mut window, Table::new(["Name"])?)?;
         let (seen, log) = recorder();
         table.borrow().on_select(log);
@@ -410,7 +410,7 @@ mod checks {
     }
 
     pub fn text_selection_and_replace_work_in_bytes() -> AureaResult<()> {
-        let mut window = Window::new("select", 400, 300)?;
+        let mut window = Window::new("select", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let editor = editor.borrow();
         editor.set_text("a한🙂b\nc")?;
@@ -433,7 +433,7 @@ mod checks {
     }
 
     pub fn text_edits_undo_and_redo() -> AureaResult<()> {
-        let mut window = Window::new("undo", 400, 300)?;
+        let mut window = Window::new("undo", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let editor = editor.borrow();
         editor.set_text("one")?;
@@ -449,7 +449,7 @@ mod checks {
     }
 
     pub fn only_the_users_edits_are_reported() -> AureaResult<()> {
-        let mut window = Window::new("changes", 400, 300)?;
+        let mut window = Window::new("changes", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let (seen, log) = recorder();
         editor.borrow().on_change(move |c| log(c.clone()))?;
@@ -470,12 +470,12 @@ mod checks {
     }
 
     pub fn text_features_switch_at_runtime() -> AureaResult<()> {
-        let mut window = Window::new("features", 400, 300)?;
+        let mut window = Window::new("features", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let editor = editor.borrow();
         assert_eq!(editor.features(), TextFeatures::EDITOR);
         editor.set_text("fixed")?;
-        editor.set_features(TextFeatures::EDITOR.with_read_only(true))?;
+        editor.set_features(TextFeatures::EDITOR.read_only(true))?;
         editor.set_selection(5..5)?;
         type_text(&*editor, "!");
         assert_eq!(editor.text()?, "fixed", "typed into a read-only editor");
@@ -487,7 +487,7 @@ mod checks {
     }
 
     pub fn a_scroll_bar_follows_its_policy() -> AureaResult<()> {
-        let _window = Window::new("scroll policy", 300, 200)?;
+        let _window = Window::new("scroll policy", (300, 200))?;
         let mut scroll = ScrollView::with_content(Label::new("short")?)?;
         let autohides =
             |scroll: &ScrollView| appkit::boolean(scroll.handle(), c"autohidesScrollers");
@@ -505,7 +505,7 @@ mod checks {
     }
 
     pub fn an_element_takes_an_accessible_name() -> AureaResult<()> {
-        let _window = Window::new("names", 300, 200)?;
+        let _window = Window::new("names", (300, 200))?;
         let button = Button::new("+")?;
         button.set_accessible_name("New tab")?;
         assert_eq!(appkit::accessibility_label(button.handle()), "New tab");
@@ -534,7 +534,7 @@ mod checks {
     }
 
     pub fn voiceover_skips_empty_labels() -> AureaResult<()> {
-        let _window = Window::new("spacers", 300, 200)?;
+        let _window = Window::new("spacers", (300, 200))?;
         let element = |view: Id| appkit::boolean(view, c"isAccessibilityElement");
         let spacer = Spacer::new()?;
         assert!(!element(spacer.handle()));
@@ -547,7 +547,7 @@ mod checks {
     }
 
     pub fn a_slider_reads_its_value() -> AureaResult<()> {
-        let mut window = Window::new("slider", 300, 200)?;
+        let mut window = Window::new("slider", (300, 200))?;
         let slider = rooted(&mut window, Slider::new(512.0, 16384.0)?)?;
         slider.borrow_mut().set_value(4096.0)?;
         // AppKit exposes a slider to VoiceOver through its cell.
@@ -558,7 +558,7 @@ mod checks {
     }
 
     pub fn an_oversized_window_fits_the_screen() -> AureaResult<()> {
-        let window = Window::new("oversized", 20_000, 20_000)?;
+        let window = Window::new("oversized", (20_000, 20_000))?;
         settle(&window);
         let (w, h): (u32, u32) = window.size().into();
         let (sw, sh) = appkit::visible_size();
@@ -572,7 +572,7 @@ mod checks {
     pub fn wrapped_labels_keep_the_window_height() -> AureaResult<()> {
         const LONG: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy \
                             of this software and its documentation files.";
-        let mut window = Window::new("labels", 600, 300)?;
+        let mut window = Window::new("labels", (600, 300))?;
         let mut root = Stack::new(Orientation::Vertical)?;
         let mut later = Label::new("short")?;
         later.set_text(LONG)?;
@@ -587,7 +587,7 @@ mod checks {
     }
 
     pub fn a_styled_text_view_keeps_its_look_when_attached() -> AureaResult<()> {
-        let mut window = Window::new("text look", 400, 300)?;
+        let mut window = Window::new("text look", (400, 300))?;
         let view = TextView::with_content(false, "light on dark")?;
         let text = appkit::document(view.handle());
         let font = appkit::id_id_float(
@@ -623,16 +623,16 @@ mod checks {
 
     pub fn a_window_with_a_filling_canvas_shrinks_both_ways() -> AureaResult<()> {
         use aurea::render::{Canvas, RendererBackend};
-        let mut window = Window::new("shrink", 760, 370)?;
+        let mut window = Window::new("shrink", (760, 370))?;
         let mut root = Stack::new(Orientation::Vertical)?;
         root.set_padding(0)?;
         root.add(Canvas::new(760, 370, RendererBackend::Cpu)?)?;
         window.set_content(root)?;
         settle(&window);
-        window.set_size(400, 200);
+        window.set_size((400, 200));
         settle(&window);
         assert_eq!(window.size(), (400, 200), "its first size is no floor");
-        window.set_size(900, 500);
+        window.set_size((900, 500));
         settle(&window);
         assert_eq!(window.size(), (900, 500));
         Ok(())
@@ -645,7 +645,7 @@ mod checks {
             (w, h)
         };
         // a lone weighted canvas takes the whole window, no band around it
-        let mut window = Window::new("weights", 600, 400)?;
+        let mut window = Window::new("weights", (600, 400))?;
         let mut root = Stack::new(Orientation::Vertical)?;
         let canvas = Canvas::new(10, 10, RendererBackend::Cpu)?;
         let lone = canvas.handle();
@@ -700,7 +700,7 @@ mod checks {
     }
 
     pub fn the_input_method_can_be_kept_out_and_let_back() -> AureaResult<()> {
-        let window = Window::new("ime", 300, 200)?;
+        let window = Window::new("ime", (300, 200))?;
         settle(&window);
         let content = appkit::id(window.handle() as appkit::Id, c"contentView");
         let has = || !appkit::id(content, c"inputContext").is_null();
@@ -716,7 +716,7 @@ mod checks {
 
     pub fn typing_reaches_a_window_without_an_input_method() -> AureaResult<()> {
         use aurea::WindowEvent;
-        let window = Window::new("typing", 300, 200)?;
+        let window = Window::new("typing", (300, 200))?;
         window.show();
         let heard = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&heard);
@@ -777,7 +777,7 @@ mod checks {
         {
             use aurea::render::{Canvas, DrawingContext, Rect, RendererBackend};
             use aurea::ui::{Button, Dialog, Theme, UiState};
-            let mut window = Window::new("dialog", 500, 360)?;
+            let mut window = Window::new("dialog", (500, 360))?;
             let canvas = Canvas::new(500, 360, RendererBackend::Cpu)?;
             let state = Rc::new(RefCell::new(UiState::<u32>::new()));
             state
@@ -842,11 +842,7 @@ mod checks {
                 assert_eq!(clipboard::text()?.as_deref(), Some("aurea 클립보드 ✓"));
                 clipboard::clear()?;
                 assert_eq!(clipboard::text()?, None);
-                let image = ClipboardImage {
-                    width: 2,
-                    height: 1,
-                    rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
-                };
+                let image = ClipboardImage::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]);
                 clipboard::set_image(&image, &[])?;
                 let back = clipboard::image(1 << 20)?.expect("an image");
                 assert_eq!((back.width, back.height, back.rgba), (2, 1, image.rgba));
@@ -863,10 +859,10 @@ mod checks {
     }
 
     pub fn a_sheet_attaches_to_its_parent_until_it_goes() -> AureaResult<()> {
-        let parent = Window::new("parent", 500, 400)?;
+        let parent = Window::new("parent", (500, 400))?;
         parent.show();
         settle(&parent);
-        let sheet = Window::sheet(&parent, "sheet", 300, 160)?;
+        let sheet = Window::sheet(&parent, "sheet", (300, 160))?;
         animate(&parent, 600);
         let owner = parent.handle();
         let attached = || appkit::id(owner, c"attachedSheet");
@@ -886,8 +882,8 @@ mod checks {
 
     pub fn focus_brings_a_minimized_window_back_in_front() -> AureaResult<()> {
         use std::ptr::null_mut;
-        let behind = Window::new("behind", 300, 200)?;
-        let front = Window::new("front", 300, 200)?;
+        let behind = Window::new("behind", (300, 200))?;
+        let front = Window::new("front", (300, 200))?;
         front.show();
         behind.show();
         settle(&behind);
@@ -907,7 +903,7 @@ mod checks {
     }
 
     pub fn an_inserted_menu_row_lands_at_its_index() -> AureaResult<()> {
-        let mut window = Window::new("insert", 300, 200)?;
+        let mut window = Window::new("insert", (300, 200))?;
         let bar = window.create_menu_bar()?;
         let mut recent = bar.add_submenu("Recent")?;
         recent.add_item("first", || {})?;
@@ -958,7 +954,7 @@ mod checks {
                 (appkit::LEFT_DOWN, c"mouseDown:"),
                 (appkit::RIGHT_DOWN, c"rightMouseDown:"),
             ] {
-                let window = Window::new("compose", 300, 200)?;
+                let window = Window::new("compose", (300, 200))?;
                 window.show();
                 let heard = Rc::new(RefCell::new(Vec::new()));
                 let sink = Rc::clone(&heard);
@@ -1009,7 +1005,7 @@ mod checks {
             use appkit::Range;
             use aurea::WindowEvent;
             const NOT_FOUND: usize = isize::MAX as usize;
-            let window = Window::new("retype", 300, 200)?;
+            let window = Window::new("retype", (300, 200))?;
             window.show();
             let heard = Rc::new(RefCell::new(Vec::new()));
             let sink = Rc::clone(&heard);
@@ -1079,7 +1075,7 @@ mod checks {
     }
 
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
-        let mut window = Window::new("radios", 420, 340)?;
+        let mut window = Window::new("radios", (420, 340))?;
         let mut root = Stack::new(Orientation::Vertical)?;
         let group = RadioGroup::new(&["Low", "Medium", "High"])?;
         let radios = appkit::id(group.handle(), c"arrangedSubviews");
@@ -1107,7 +1103,7 @@ mod checks {
     // The window checks the Windows and Linux unit tests make, under the same names.
 
     pub fn ownership_survives_repetition() -> AureaResult<()> {
-        let mut window = Window::new("stress", 300, 200)?;
+        let mut window = Window::new("stress", (300, 200))?;
         for round in 0..200 {
             drop(Label::new("loose")?);
             let mut stack = Stack::new(Orientation::Vertical)?;
@@ -1150,7 +1146,7 @@ mod checks {
             0, 4, 6, 255, 196, 0, 20, 17, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255,
             218, 0, 12, 3, 1, 0, 2, 17, 3, 17, 0, 63, 0, 142, 0, 42, 135, 255, 217,
         ];
-        let _window = Window::new("image", 200, 100)?;
+        let _window = Window::new("image", (200, 100))?;
         let mut view = ImageView::new()?;
         assert_eq!(view.image_size(), None);
         view.load_from_data(PNG_3X2)?;
@@ -1163,7 +1159,7 @@ mod checks {
     }
 
     pub fn one_radio_is_picked_at_a_time() -> AureaResult<()> {
-        let _window = Window::new("radios", 200, 100)?;
+        let _window = Window::new("radios", (200, 100))?;
         let mut group = RadioGroup::new(&["Low", "Mid", "High"])?;
         assert_eq!(group.selected(), Some(0));
         group.select(1)?;
@@ -1176,7 +1172,7 @@ mod checks {
     }
 
     pub fn selecting_a_radio_stays_quiet() -> AureaResult<()> {
-        let _window = Window::new("radios", 200, 100)?;
+        let _window = Window::new("radios", (200, 100))?;
         let heard = Rc::new(RefCell::new(Vec::new()));
         let mut group = RadioGroup::new(&["Low", "Mid"])?;
         let sink = Rc::clone(&heard);
@@ -1187,7 +1183,7 @@ mod checks {
     }
 
     pub fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {
-        let _window = Window::new("slider", 200, 100)?;
+        let _window = Window::new("slider", (200, 100))?;
         let mut slider = Slider::with_value(0.0, 10.0, f64::NAN)?;
         assert_eq!(slider.value(), 0.0);
         slider.set_value(4.0)?;
@@ -1200,7 +1196,7 @@ mod checks {
 
     pub fn a_spin_box_stays_in_range_and_quiet() -> AureaResult<()> {
         use aurea::elements::SpinBox;
-        let _window = Window::new("spin", 200, 100)?;
+        let _window = Window::new("spin", (200, 100))?;
         let mut spin = SpinBox::new(0.0, 10.0, 0.5)?;
         let heard = Rc::new(RefCell::new(0));
         let sink = Rc::clone(&heard);
@@ -1218,7 +1214,7 @@ mod checks {
 
     pub fn a_split_view_takes_ownership_of_what_it_is_given() -> AureaResult<()> {
         use aurea::elements::{SplitOrientation, SplitView};
-        let _window = Window::new("split ownership", 300, 200)?;
+        let _window = Window::new("split ownership", (300, 200))?;
         let mut split = SplitView::new(SplitOrientation::Horizontal)?;
         split.add(Label::new("left")?)?;
         split.add(Label::new("right")?)?;
@@ -1245,7 +1241,7 @@ mod checks {
                 appkit::class(c"NSSecureTextFieldCell"),
             )
         };
-        let _window = Window::new("text fields", 200, 100)?;
+        let _window = Window::new("text fields", (200, 100))?;
         let field = TextField::new()?;
         assert_eq!(field.content()?, "");
         field.set_tooltip("What goes here")?;
@@ -1267,7 +1263,7 @@ mod checks {
 
     pub fn clearing_a_parent_invalidates_descendants_and_releases_callbacks() -> AureaResult<()> {
         use aurea::{MenuShortcut, ShortcutKey};
-        let mut window = Window::new("nested menus", 300, 200)?;
+        let mut window = Window::new("nested menus", (300, 200))?;
         let bar = window.create_menu_bar()?;
         let mut root = bar.add_submenu("Layers")?;
         for _ in 0..300 {
@@ -1320,7 +1316,7 @@ mod checks {
                 .unwrap_or(0)
         };
         let shown = |title: &str| -> AureaResult<(Window, Canvas)> {
-            let mut window = Window::new(title, 400, 300)?;
+            let mut window = Window::new(title, (400, 300))?;
             let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
             canvas.set_background_color(BG);
             let mut layout = Stack::new(Orientation::Vertical)?;
@@ -1424,7 +1420,7 @@ mod checks {
     }
 
     pub fn custom_cursors_replace_and_validate_pixels() -> AureaResult<()> {
-        let window = Window::new("cursor lifecycle", 80, 80)?;
+        let window = Window::new("cursor lifecycle", (80, 80))?;
         let image = Image::new(16, 16, [255, 0, 0, 128].repeat(256));
         assert!(window.set_cursor_image(&image, (16, 0)).is_err());
         assert!(
@@ -1444,7 +1440,7 @@ mod checks {
     }
 
     pub fn replacing_window_content_destroys_the_old_content() -> AureaResult<()> {
-        let mut window = Window::new("replace", 300, 200)?;
+        let mut window = Window::new("replace", (300, 200))?;
         let first = Label::new("first")?;
         let first_handle = first.handle();
         window.set_content(first)?;
@@ -1466,19 +1462,12 @@ mod checks {
     }
 
     fn placed(width: i32, height: i32) -> WindowPlacement {
-        WindowPlacement {
-            x: 120,
-            y: 120,
-            width,
-            height,
-            maximized: false,
-            minimized: false,
-        }
+        WindowPlacement::new((120, 120), (width, height))
     }
 
     pub fn zooming_keeps_the_placed_rect() -> AureaResult<()> {
         use std::ptr::null_mut;
-        let window = Window::new("zoom", 700, 500)?;
+        let window = Window::new("zoom", (700, 500))?;
         window.show();
         let ns_window = window.handle();
         assert!(appkit::boolean_id(
@@ -1509,12 +1498,9 @@ mod checks {
     }
 
     pub fn a_zoomed_placement_reopens_zoomed() -> AureaResult<()> {
-        let window = Window::new("zoom again", 300, 200)?;
+        let window = Window::new("zoom again", (300, 200))?;
         window.show();
-        window.set_placement(&WindowPlacement {
-            maximized: true,
-            ..placed(700, 500)
-        })?;
+        window.set_placement(&placed(700, 500).maximized(true))?;
         animate(&window, 500);
         let reopened = window.placement()?;
         assert!(reopened.maximized, "opens zoomed");
@@ -1531,7 +1517,7 @@ mod checks {
     pub fn full_screen_keeps_the_placed_rect() -> AureaResult<()> {
         use std::ptr::null_mut;
         const FULL_SCREEN: isize = 1 << 14;
-        let window = Window::new("full screen", 300, 200)?;
+        let window = Window::new("full screen", (300, 200))?;
         window.show();
         window.set_placement(&placed(640, 420))?;
         settle(&window);
@@ -1568,7 +1554,7 @@ mod checks {
         use aurea::WindowEvent;
         use std::thread::sleep;
         use std::time::Duration;
-        let window = Window::new("fullscreen", 420, 300)?;
+        let window = Window::new("fullscreen", (420, 300))?;
         window.show();
         settle(&window);
         let before = window.size();
@@ -1617,11 +1603,11 @@ mod checks {
     }
 
     pub fn a_window_keeps_its_minimum_size() -> AureaResult<()> {
-        let window = Window::new("min size", 400, 300)?;
-        window.set_min_size(501, 351)?;
+        let window = Window::new("min size", (400, 300))?;
+        window.set_min_size((501, 351))?;
         settle(&window);
         assert_eq!(window.size(), (501, 351));
-        window.set_size(100, 100);
+        window.set_size((100, 100));
         settle(&window);
         assert_eq!(window.size(), (501, 351));
         Ok(())

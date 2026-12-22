@@ -312,7 +312,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn rows_keep_their_ids_and_elements() -> AureaResult<()> {
-        let mut window = Window::new("rows", 500, 300)?;
+        let mut window = Window::new("rows", (500, 300))?;
         let list = list_in(&mut window)?;
         let (a, _) = row("ft4232h", "USB")?;
         let (b, b_label) = row("mcp2221a", "I2C")?;
@@ -336,7 +336,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn bad_rows_are_refused() -> AureaResult<()> {
-        let mut window = Window::new("rows refuse", 500, 300)?;
+        let mut window = Window::new("rows refuse", (500, 300))?;
         let list = list_in(&mut window)?;
         let mut l = list.borrow_mut();
         l.add_row(5, row("one", "")?.0)?;
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn only_the_users_selection_is_reported() -> AureaResult<()> {
-        let mut window = Window::new("rows select", 500, 300)?;
+        let mut window = Window::new("rows select", (500, 300))?;
         let list = list_in(&mut window)?;
         let seen = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&seen);
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn enter_activates_the_selected_row() -> AureaResult<()> {
-        let mut window = Window::new("rows activate", 500, 300)?;
+        let mut window = Window::new("rows activate", (500, 300))?;
         let list = list_in(&mut window)?;
         let opened = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&opened);
@@ -421,7 +421,7 @@ mod tests {
             const ROLE_SYSTEM_LIST: i32 = 0x21;
             const ROLE_SYSTEM_LISTITEM: i32 = 0x22;
             const STATE_SYSTEM_SELECTED: i32 = 0x2;
-            let mut window = Window::new("row list names", 400, 300)?;
+            let mut window = Window::new("row list names", (400, 300))?;
             let list = Shared::new(RowList::new()?);
             let mut inner = Vec::new();
             for (id, name, detail) in [(1, "FT4232H", "UART"), (2, "CP2112", "I2C")] {

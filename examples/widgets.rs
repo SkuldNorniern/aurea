@@ -152,7 +152,7 @@ fn panel(ui: &mut Ui<'_, Id>, s: &mut Settings, width: f32) -> AureaResult<()> {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Widgets", 760, 370)?;
+    let mut window = Window::new("Widgets", (760, 370))?;
     let canvas = Canvas::new(760, 370, RendererBackend::Cpu)?;
     let id = canvas.id();
 

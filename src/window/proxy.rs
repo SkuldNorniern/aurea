@@ -51,7 +51,7 @@ pub(crate) fn drain_running() {
 /// use aurea::Window;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let window = Window::new("App", 800, 600)?;
+/// let window = Window::new("App", (800, 600))?;
 /// let proxy = window.proxy();
 ///
 /// std::thread::spawn(move || {
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_call_dispatched_under_run_runs() -> AureaResult<()> {
-        let window = Window::new("dispatch under run", 200, 100)?;
+        let window = Window::new("dispatch under run", (200, 100))?;
         let ran = Arc::new(AtomicUsize::new(0));
         let seen = Arc::clone(&ran);
         window

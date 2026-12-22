@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 use std::os::raw::c_void;
 
 use crate::window::push_window_event;
-use crate::{GesturePhase, Modifiers, Point, ScrollEvent, ScrollPhase, ScrollSource, WindowEvent};
+use crate::{GesturePhase, Point, ScrollEvent, ScrollPhase, ScrollSource, WindowEvent};
 
 /// How far two fingers must turn, in radians, before it is a twist: a pinch's jitter stays under
 /// this.
@@ -55,17 +55,11 @@ pub(crate) fn totals(phase: GesturePhase, start: Pose, now: Pose, turn: f32) -> 
 
 /// A finger scroll at `at`: content follows the fingers, so a move right scrolls left.
 fn touch_scroll(phase: ScrollPhase, (dx, dy): (f32, f32), at: Point) -> WindowEvent {
-    WindowEvent::Scroll(ScrollEvent {
-        delta_x: f64::from(-dx),
-        delta_y: f64::from(dy),
-        clicks: None,
-        source: ScrollSource::Touch,
-        phase,
-        inverted: true,
-        x: f64::from(at.x),
-        y: f64::from(at.y),
-        modifiers: Modifiers::default(),
-    })
+    WindowEvent::Scroll(
+        ScrollEvent::new(f64::from(-dx), f64::from(dy), ScrollSource::Touch, phase)
+            .inverted(true)
+            .at(f64::from(at.x), f64::from(at.y)),
+    )
 }
 
 /// Scrolls by a move from `was` to `now`, if it went anywhere.

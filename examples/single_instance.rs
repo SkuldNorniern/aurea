@@ -20,7 +20,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         identity().id,
         take_opened()
     );
-    let window = Window::new("Single instance", 400, 200)?;
+    let window = Window::new("Single instance", (400, 200))?;
     loop {
         for event in window.poll_events() {
             match event {

@@ -9,6 +9,7 @@ use std::ops::Range;
 
 /// How far a caret motion or a deletion goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Step {
     /// One character.
     Char,
@@ -29,6 +30,7 @@ pub enum Direction {
 
 /// What a field takes.
 #[derive(Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct Rules<'a> {
     /// Most characters the text may hold.
     pub max_chars: Option<usize>,
@@ -39,6 +41,13 @@ pub struct Rules<'a> {
     /// Selectable and copyable, never edited.
     pub read_only: bool,
 }
+
+crate::ui::builders::builders!(Rules<'a> {
+    max_chars: Option<usize>,
+    accept: Option<&'a dyn Fn(char) -> bool>,
+    multiline: bool,
+    read_only: bool,
+});
 
 /// Most steps kept for undo, and most bytes of their removed and inserted text.
 const HISTORY: usize = 64;
@@ -245,10 +254,7 @@ impl TextEdit {
     ///
     /// let mut edit = TextEdit::new();
     /// let mut text = String::new();
-    /// let rules = Rules {
-    ///     max_chars: Some(4),
-    ///     ..Rules::default()
-    /// };
+    /// let rules = Rules::default().max_chars(Some(4));
     /// assert!(edit.insert(&mut text, "abcdef", rules));
     /// assert_eq!(text, "abcd");
     /// assert!(!edit.insert(&mut text, "x", rules));

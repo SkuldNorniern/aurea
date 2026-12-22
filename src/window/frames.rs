@@ -37,7 +37,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut window = Window::new("App", 800, 600)?;
+    /// let mut window = Window::new("App", (800, 600))?;
     ///
     /// // In your event loop:
     /// loop {

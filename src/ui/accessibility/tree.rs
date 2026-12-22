@@ -1450,7 +1450,7 @@ mod tests {
         #[ignore = "native UI Automation; run serially on the UI thread"]
         fn native_menu_invocation_opens_submenus_and_selects_leaf_paths() {
             let mut window =
-                Window::new("Aurea menu accessibility test", 320, 240).expect("window");
+                Window::new("Aurea menu accessibility test", (320, 240)).expect("window");
             let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
@@ -1484,7 +1484,7 @@ mod tests {
         #[test]
         #[ignore = "native UI Automation; run serially on the UI thread"]
         fn native_canvas_exposes_names_values_and_routes_invoke_without_stale_targets() {
-            let mut window = Window::new("Aurea accessibility test", 320, 240).expect("window");
+            let mut window = Window::new("Aurea accessibility test", (320, 240)).expect("window");
             let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
@@ -1553,7 +1553,8 @@ mod tests {
         #[test]
         #[ignore = "native UI Automation; run serially on the UI thread"]
         fn native_tab_bar_lists_tabs_out_of_view_and_names_its_edge_zones() {
-            let mut window = Window::new("Aurea tab accessibility test", 320, 120).expect("window");
+            let mut window =
+                Window::new("Aurea tab accessibility test", (320, 120)).expect("window");
             let canvas = Canvas::new(320, 120, RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");

@@ -77,7 +77,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run on the platform UI thread"]
     fn custom_cursors_replace_release_and_validate_pixels() -> AureaResult<()> {
-        let window = Window::new("cursor lifecycle", 80, 80)?;
+        let window = Window::new("cursor lifecycle", (80, 80))?;
         let image = Image::new(16, 16, [255, 0, 0, 128].repeat(256));
         assert!(window.set_cursor_image(&image, (16, 0)).is_err());
         assert!(

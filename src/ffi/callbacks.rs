@@ -236,18 +236,12 @@ pub extern "C" fn ng_invoke_scroll(
             }
             _ => (delta_x, delta_y),
         };
-        let event = WindowEvent::Scroll(ScrollEvent {
-            delta_x,
-            delta_y,
-            clicks,
-            source,
-            phase: scroll_phase(phase),
-            inverted: inverted != 0,
-            // queue fills these.
-            x: 0.0,
-            y: 0.0,
-            modifiers: Modifiers::from_bits(modifiers),
-        });
+        let event = WindowEvent::Scroll(
+            ScrollEvent::new(delta_x, delta_y, source, scroll_phase(phase))
+                .clicks(clicks)
+                .inverted(inverted != 0)
+                .modifiers(Modifiers::from_bits(modifiers)),
+        );
         push_window_event(window, event);
     });
 }

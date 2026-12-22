@@ -13,6 +13,7 @@ use crate::window::{CursorIcon, KeyCode};
 
 /// How a pager looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PagerStyle {
     /// Dot colour.
     pub dot: Color,
@@ -27,6 +28,15 @@ pub struct PagerStyle {
     /// Space between dots.
     pub gap: f32,
 }
+
+crate::ui::builders::builders!(PagerStyle {
+    dot: Color,
+    hover: Color,
+    current: Color,
+    size: f32,
+    stretch: f32,
+    gap: f32,
+});
 
 impl PagerStyle {
     /// Default style from the theme.
@@ -90,6 +100,7 @@ impl<'v> Pager<'v> {
 
 /// One dot of a [`Pager`], for its painter.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct PagerDot {
     /// Its rect, longer as it takes the current page.
     pub rect: Rect,
@@ -103,6 +114,7 @@ pub struct PagerDot {
 ///
 /// The dots are one [`Look`] between them, each a [`PagerDot`] in `dots`, from the left.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PagerParts {
     /// The dots, from the left.
     pub dots: Vec<PagerDot>,

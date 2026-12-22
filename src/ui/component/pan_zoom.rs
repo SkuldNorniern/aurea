@@ -74,17 +74,24 @@ impl PanZoom {
     /// use aurea::ui::PanZoom;
     /// use aurea::Point;
     ///
-    /// let mut view = PanZoom::new().with_limits(0.5, 2.0);
+    /// let mut view = PanZoom::new().limits(0.5, 2.0);
     /// view.zoom_at(Point::new(0.0, 0.0), 10.0);
     /// assert_eq!(view.zoom(), 2.0);
     /// ```
     #[must_use]
-    pub fn with_limits(mut self, min: f32, max: f32) -> Self {
+    pub fn limits(mut self, min: f32, max: f32) -> Self {
         self.set_limits(min, max);
         self
     }
 
-    /// Changes the zoom limits set by `with_limits`, and clamps the zoom into them.
+    /// Old name of [`limits`](Self::limits).
+    #[deprecated(note = "use `limits`")]
+    #[must_use]
+    pub fn with_limits(self, min: f32, max: f32) -> Self {
+        self.limits(min, max)
+    }
+
+    /// Changes the zoom limits set by `limits`, and clamps the zoom into them.
     pub fn set_limits(&mut self, min: f32, max: f32) {
         self.min_zoom = min.max(f32::EPSILON);
         self.max_zoom = max.max(self.min_zoom);

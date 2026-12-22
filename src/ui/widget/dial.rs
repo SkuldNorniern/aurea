@@ -23,6 +23,7 @@ const LAST_Y: Channel = Channel::Custom(1);
 
 /// How a dial looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DialStyle {
     /// Empty ring.
     pub ring: Color,
@@ -37,6 +38,15 @@ pub struct DialStyle {
     /// Drag pixels for the whole range.
     pub travel: f32,
 }
+
+crate::ui::builders::builders!(DialStyle {
+    ring: Color,
+    filled: Color,
+    thickness: f32,
+    face: Color,
+    mark: Color,
+    travel: f32,
+});
 
 impl DialStyle {
     /// Default style from `theme`.
@@ -55,6 +65,7 @@ impl DialStyle {
 
 /// What a [`Dial`] draws, from [`Dial::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct DialParts<'v> {
     /// Where the value sits over the range, 0 at the start to 1 at the end, eased as it turns.
     pub position: f32,
@@ -570,11 +581,9 @@ mod tests {
         let (mut raster, mut state, mut value) = rig();
         frame(&mut raster, &mut state, &mut value);
         moved(&mut state, 20.0, false);
-        state.handle(&WindowEvent::Scroll(ScrollEvent {
-            x: 20.0,
-            y: 20.0,
-            ..ScrollEvent::wheel(0.0, 500.0, 16.0, Modifiers::default())
-        }));
+        state.handle(&WindowEvent::Scroll(
+            ScrollEvent::wheel(0.0, 500.0, 16.0, Modifiers::default()).at(20.0, 20.0),
+        ));
         frame(&mut raster, &mut state, &mut value);
         assert_eq!(value, 100.0);
     }

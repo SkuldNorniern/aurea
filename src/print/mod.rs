@@ -21,7 +21,7 @@
 //! use aurea::{Color, Rect};
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! let window = aurea::Window::new("Report", 640, 480)?;
+//! let window = aurea::Window::new("Report", (640, 480))?;
 //! // Asks the person, then draws and prints pages 1 to 3 (or the range they chose).
 //! let printed = Dialog::new(&window).pages(3).run("Report", |page, ctx| {
 //!     let ink = Paint::new().color(Color::rgb(0, 0, 0));
@@ -40,7 +40,7 @@
 //! use aurea::render::Image;
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! # let window = aurea::Window::new("Report", 640, 480)?;
+//! # let window = aurea::Window::new("Report", (640, 480))?;
 //! if let Some(settings) = Dialog::new(&window).pages(3).show()? {
 //!     let size = settings.page_pixels();
 //!     let mut job = Job::start(&settings, "Report")?;

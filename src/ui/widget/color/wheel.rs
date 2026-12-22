@@ -74,6 +74,7 @@ impl Layout {
 
 /// What a [`ColorWheel`] draws, from [`ColorWheel::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct WheelParts<'v> {
     /// The colour, after this frame's input.
     pub value: Hsv,

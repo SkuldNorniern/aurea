@@ -19,12 +19,18 @@ use super::{Component, Label};
 /// assert_eq!(line.width, 2.0);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Stroke {
     /// Colour of the line.
     pub color: Color,
     /// Width in pixels.
     pub width: f32,
 }
+
+crate::ui::builders::builders!(Stroke {
+    color: Color,
+    width: f32,
+});
 
 impl Stroke {
     /// Creates a stroke of the given colour and width.
@@ -35,6 +41,7 @@ impl Stroke {
 
 /// The lines behind a trace.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GridStyle {
     /// Lines at labelled ticks.
     pub major: Stroke,
@@ -48,8 +55,30 @@ pub struct GridStyle {
     pub horizontal: bool,
 }
 
+crate::ui::builders::builders!(GridStyle {
+    major: Stroke,
+    minor: Stroke,
+    zero: Option<Stroke>,
+    vertical: bool,
+    horizontal: bool,
+});
+
+impl GridStyle {
+    /// Both directions drawn with `major` and `minor` lines, and no line at zero.
+    pub const fn new(major: Stroke, minor: Stroke) -> Self {
+        Self {
+            major,
+            minor,
+            zero: None,
+            vertical: true,
+            horizontal: true,
+        }
+    }
+}
+
 /// One axis: its line, ticks and labels.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AxisStyle {
     /// The axis line itself.
     pub line: Option<Stroke>,
@@ -65,8 +94,39 @@ pub struct AxisStyle {
     pub label_gap: f32,
 }
 
+crate::ui::builders::builders!(AxisStyle {
+    line: Option<Stroke>,
+    tick: Option<Stroke>,
+    tick_length: f32,
+    minor_tick_length: f32,
+    label: Option<Color>,
+    label_gap: f32,
+});
+
+impl AxisStyle {
+    /// Ticks 4 pixels long (2 for minor ones) and labels 4 pixels off them, with no line, tick or
+    /// label colour set.
+    pub const fn new() -> Self {
+        Self {
+            line: None,
+            tick: None,
+            tick_length: 4.0,
+            minor_tick_length: 2.0,
+            label: None,
+            label_gap: 4.0,
+        }
+    }
+}
+
+impl Default for AxisStyle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The grid over a plotting area, at the axes' ticks.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct GridLines<'t> {
     /// X-axis ticks, each a vertical line.
     pub x: &'t [Tick],
@@ -76,6 +136,18 @@ pub struct GridLines<'t> {
     pub maps: (Mapping, Mapping),
     /// Line styles.
     pub style: GridStyle,
+}
+
+impl<'t> GridLines<'t> {
+    /// A grid at the `x` and `y` ticks, placed by `maps`.
+    pub const fn new(
+        x: &'t [Tick],
+        y: &'t [Tick],
+        maps: (Mapping, Mapping),
+        style: GridStyle,
+    ) -> Self {
+        Self { x, y, maps, style }
+    }
 }
 
 impl Component for GridLines<'_> {
@@ -140,6 +212,7 @@ pub enum AxisSide {
 
 /// An axis line, its ticks and their labels, along one side of a plotting area.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct AxisMarks<'t> {
     /// Ticks to mark and label.
     pub ticks: &'t [Tick],
@@ -149,6 +222,18 @@ pub struct AxisMarks<'t> {
     pub side: AxisSide,
     /// Line, tick and label styles.
     pub style: AxisStyle,
+}
+
+impl<'t> AxisMarks<'t> {
+    /// Marks for `ticks` along `side`, placed by `map`.
+    pub const fn new(ticks: &'t [Tick], map: Mapping, side: AxisSide, style: AxisStyle) -> Self {
+        Self {
+            ticks,
+            map,
+            side,
+            style,
+        }
+    }
 }
 
 impl Component for AxisMarks<'_> {
@@ -194,6 +279,7 @@ impl Component for AxisMarks<'_> {
 
 /// One series, already projected to the screen.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Trace<'p> {
     /// Points in pixels.
     pub points: &'p [Point],
@@ -212,6 +298,30 @@ pub struct Trace<'p> {
     /// An area's fill opacity, 0 to 1.
     pub fill_alpha: f32,
 }
+
+impl<'p> Trace<'p> {
+    /// `points` drawn as `plot` in `color`: 1 pixel wide, no marks, filling down to 0.
+    pub const fn new(points: &'p [Point], plot: Plot, color: Color) -> Self {
+        Self {
+            points,
+            envelope: false,
+            plot,
+            color,
+            width: 1.0,
+            marks: None,
+            base: 0.0,
+            fill_alpha: 0.25,
+        }
+    }
+}
+
+crate::ui::builders::builders!(Trace<'p> {
+    envelope: bool,
+    width: f32,
+    marks: Option<f32>,
+    base: f32,
+    fill_alpha: f32,
+});
 
 impl Component for Trace<'_> {
     fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, _area: Rect) -> AureaResult<()> {
@@ -299,16 +409,13 @@ fn steps(points: &[Point]) -> impl Iterator<Item = Point> + '_ {
 /// # use aurea::render::Color;
 /// # use aurea::ui::{Component, Marker, Stroke, Ui};
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
-/// let limit = Marker {
-///     at: 120.0,
-///     vertical: false,
-///     stroke: Stroke::new(Color::rgb(240, 190, 90), 1.0),
-///     label: "limit",
-/// };
+/// let stroke = Stroke::new(Color::rgb(240, 190, 90), 1.0);
+/// let limit = Marker::new(120.0, stroke).label("limit");
 /// limit.paint(ui, aurea::Rect::new(0.0, 0.0, 300.0, 200.0))
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Marker<'l> {
     /// The pixel it sits at: x for a vertical marker, y for a horizontal.
     pub at: f32,
@@ -319,6 +426,25 @@ pub struct Marker<'l> {
     /// Written beside it in the small font.
     pub label: &'l str,
 }
+
+impl<'l> Marker<'l> {
+    /// A horizontal marker at pixel `at` with no label.
+    pub const fn new(at: f32, stroke: Stroke) -> Self {
+        Self {
+            at,
+            vertical: false,
+            stroke,
+            label: "",
+        }
+    }
+}
+
+crate::ui::builders::builders!(Marker<'l> {
+    at: f32,
+    vertical: bool,
+    stroke: Stroke,
+    label: &'l str,
+});
 
 impl Component for Marker<'_> {
     #[allow(clippy::cast_precision_loss)]
@@ -346,11 +472,19 @@ impl Component for Marker<'_> {
 
 /// One series in a legend: a swatch and its name.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct LegendEntry<'t> {
     /// Written beside the swatch.
     pub name: &'t str,
     /// Colour of the swatch.
     pub color: Color,
+}
+
+impl<'t> LegendEntry<'t> {
+    /// A row named `name` with a `color` swatch.
+    pub const fn new(name: &'t str, color: Color) -> Self {
+        Self { name, color }
+    }
 }
 
 const SWATCH: f32 = 8.0;
@@ -359,6 +493,7 @@ const LEGEND_EDGE: f32 = 6.0;
 
 /// The names of the series in a plotting area, one row each, in a corner of it.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Legend<'t> {
     /// The rows, top to bottom.
     pub entries: &'t [LegendEntry<'t>],
@@ -371,6 +506,24 @@ pub struct Legend<'t> {
     /// Whether a top corner clears a readout line above it.
     pub clear_readout: bool,
 }
+
+impl<'t> Legend<'t> {
+    /// `entries` in `corner`, written in `text`, with nothing behind them.
+    pub const fn new(entries: &'t [LegendEntry<'t>], corner: LegendPlacement, text: Color) -> Self {
+        Self {
+            entries,
+            corner,
+            text,
+            background: None,
+            clear_readout: false,
+        }
+    }
+}
+
+crate::ui::builders::builders!(Legend<'t> {
+    background: Option<Color>,
+    clear_readout: bool,
+});
 
 impl Component for Legend<'_> {
     #[allow(clippy::cast_precision_loss)]

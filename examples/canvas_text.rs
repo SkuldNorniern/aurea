@@ -12,7 +12,7 @@ const W: u32 = 720;
 const H: u32 = 480;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Canvas Text", W as i32, H as i32)?;
+    let mut window = Window::new("Canvas Text", (W, H))?;
     let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(252, 250, 248));
     canvas.set_draw_callback(draw_text_showcase)?;
@@ -50,10 +50,10 @@ fn draw_text_showcase(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
     let font_large = Font::new("", 36.0);
     ctx.draw_text_with_font("Large 36px", Point::new(24.0, 130.0), &font_large, &blue)?;
 
-    let font_bold = Font::new("", 20.0).with_weight(FontWeight::Bold);
+    let font_bold = Font::new("", 20.0).weight(FontWeight::Bold);
     ctx.draw_text_with_font("Bold weight", Point::new(24.0, 180.0), &font_bold, &black)?;
 
-    let font_italic = Font::new("", 20.0).with_style(FontStyle::Italic);
+    let font_italic = Font::new("", 20.0).style(FontStyle::Italic);
     ctx.draw_text_with_font(
         "Italic style",
         Point::new(24.0, 210.0),
@@ -109,7 +109,7 @@ fn draw_text_showcase(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
         &ligatures,
         &black,
     )?;
-    let apart = ligatures.clone().with_feature("liga", 0);
+    let apart = ligatures.clone().feature("liga", 0);
     ctx.draw_text_with_font("office (liga off)", Point::new(420.0, 258.0), &apart, &gray)?;
 
     let body = Font::new("", 14.0);
@@ -125,14 +125,14 @@ fn draw_text_showcase(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
     ctx.draw_rect(frame, &stroke)?;
     ctx.draw_text_layout(&layout, Point::new(440.0, 284.0), &body, &black)?;
 
-    let column = Font::new("", 20.0).with_vertical(true);
+    let column = Font::new("", 20.0).vertical(true);
     let columns = LayoutOptions::default().max_width(Some(180.0));
     let vertical = layout_text("縦書きの文字は右から左へ並びます", &column, columns)?;
     let at = Point::new(704.0 - vertical.width, 40.0);
     ctx.draw_text_layout(&vertical, at, &column, &blue)?;
 
     for (i, weight) in [300.0, 500.0, 700.0].into_iter().enumerate() {
-        let face = Font::new("Bahnschrift", 20.0).with_variation("wght", weight);
+        let face = Font::new("Bahnschrift", 20.0).variation("wght", weight);
         let x = 24.0 + i as f32 * 130.0;
         ctx.draw_text_with_font("Variable", Point::new(x, 450.0), &face, &black)?;
     }

@@ -99,7 +99,7 @@ impl Host {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let logical = |px: u32| (f64::from(px) / f64::from(scale)).ceil() as u32;
         let info = SurfaceInfo::new(logical(pixels.0).max(1), logical(pixels.1).max(1), scale)
-            .with_pixels(pixels.0, pixels.1);
+            .pixels(pixels);
         if !self.gpu_tried {
             self.gpu_tried = true;
             self.try_gpu(&info);
@@ -566,17 +566,16 @@ unsafe extern "C" fn mouse(action: i32, x: f32, y: f32, button: i32) {
 unsafe extern "C" fn scroll(dx: f32, dy: f32, x: f32, y: f32, source: i32, phase: i32) {
     let event = HOST.with_borrow_mut(|host| {
         let [left, top, ..] = host.insets;
-        let event = WindowEvent::Scroll(ScrollEvent {
-            delta_x: f64::from(dx),
-            delta_y: f64::from(dy),
-            clicks: None,
-            source: scroll_source(source),
-            phase: scroll_phase(phase),
-            inverted: true,
-            x: f64::from(x - left),
-            y: f64::from(y - top),
-            modifiers: Modifiers::default(),
-        });
+        let event = WindowEvent::Scroll(
+            ScrollEvent::new(
+                f64::from(dx),
+                f64::from(dy),
+                scroll_source(source),
+                scroll_phase(phase),
+            )
+            .inverted(true)
+            .at(f64::from(x - left), f64::from(y - top)),
+        );
         host.state.handle(&event);
         event
     });
@@ -656,25 +655,16 @@ unsafe extern "C" fn pen(
 ) {
     let event = HOST.with_borrow_mut(|host| {
         let [left, top, ..] = host.insets;
-        let sample = PenSample {
-            x: x - f64::from(left),
-            y: y - f64::from(top),
-            pressure: pressure.clamp(0.0, 1.0),
-            tilt_x: tilt_x.clamp(-90.0, 90.0),
-            tilt_y: tilt_y.clamp(-90.0, 90.0),
-            twist: twist.rem_euclid(360.0),
-            phase: PenPhase::from_raw(u32::try_from(phase).unwrap_or(0)),
-            tool: PenTool::Tip,
-            barrel: false,
-            modifiers: Modifiers::default(),
-            time: event_time(age),
-        };
+        let sample = PenSample::at(x - f64::from(left), y - f64::from(top))
+            .pressure(pressure.clamp(0.0, 1.0))
+            .tilt(tilt_x.clamp(-90.0, 90.0), tilt_y.clamp(-90.0, 90.0))
+            .twist(twist.rem_euclid(360.0))
+            .phase(PenPhase::from_raw(u32::try_from(phase).unwrap_or(0)))
+            .tool(PenTool::Tip)
+            .time(event_time(age));
         // a predicted sample is ahead of the pen; the UI waits for the real one.
         if phase == NG_IOS_PEN_PREDICTED {
-            return pen::predicted(PenSample {
-                phase: PenPhase::Move,
-                ..sample
-            });
+            return pen::predicted(sample.phase(PenPhase::Move));
         }
         let event = pen::sample(sample)?;
         host.state.handle(&event);
@@ -713,7 +703,7 @@ unsafe extern "C" fn frame(
             return 0;
         }
         SCREEN.set((host.scale, host.insets));
-        screen::set(Screen::safe(host.insets));
+        screen::set(Screen::safe(host.insets.into()));
         let Host {
             app: Some(app),
             theme,

@@ -19,6 +19,7 @@ use crate::window::{CursorIcon, KeyCode};
 
 /// How a stepper looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct StepperStyle {
     /// Fill colour.
     pub face: Color,
@@ -33,6 +34,15 @@ pub struct StepperStyle {
     /// Corner radius.
     pub radius: f32,
 }
+
+crate::ui::builders::builders!(StepperStyle {
+    face: Color,
+    button: StateColors,
+    border: Color,
+    text: Color,
+    mark: Color,
+    radius: f32,
+});
 
 impl StepperStyle {
     /// A stepper style from the theme.
@@ -54,6 +64,7 @@ impl StepperStyle {
 /// The whole stepper is one [`Look`]: the minus and plus parts have their own rects and eased
 /// states here, and the value sits between them.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct StepperParts<'v> {
     /// The value after this frame's steps.
     pub value: f32,

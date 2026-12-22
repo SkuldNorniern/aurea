@@ -42,6 +42,7 @@ use log::debug;
 
 /// A keyboard shortcut key for menu items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ShortcutKey {
     /// A character key.
     Char(char),
@@ -509,7 +510,7 @@ impl SubMenu {
     ///
     /// ```rust,no_run
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let mut window = aurea::Window::new("Notes", 640, 480)?;
+    /// let mut window = aurea::Window::new("Notes", (640, 480))?;
     /// let bar = window.create_menu_bar()?;
     /// let mut file = bar.add_submenu("File")?;
     /// file.add_item("Save", || println!("save"))?;
@@ -1214,7 +1215,7 @@ mod tests {
         #[ignore = "creates a native window; run on the platform UI thread"]
         fn clearing_a_parent_invalidates_descendants_and_releases_callbacks() -> AureaResult<()> {
             use std::rc::Rc;
-            let mut window = Window::new("nested menus", 300, 200)?;
+            let mut window = Window::new("nested menus", (300, 200))?;
             let bar = window.create_menu_bar()?;
             let mut root = bar.add_submenu("Layers")?;
             for _ in 0..300 {
@@ -1246,7 +1247,7 @@ mod tests {
         fn setting_a_check_does_not_run_its_callback() -> AureaResult<()> {
             use std::cell::Cell;
             use std::rc::Rc;
-            let mut window = Window::new("checks", 300, 200)?;
+            let mut window = Window::new("checks", (300, 200))?;
             let bar = window.create_menu_bar()?;
             let mut view = bar.add_submenu("View")?;
             let calls = Rc::new(Cell::new(0));
@@ -1273,7 +1274,7 @@ mod tests {
                     flags: u32,
                 ) -> i32;
             }
-            let mut window = Window::new("bar", 300, 200)?;
+            let mut window = Window::new("bar", (300, 200))?;
             let bar = window.create_menu_bar()?;
             let handle = bar.handle();
             let file = bar.add_submenu("File")?;
@@ -1384,7 +1385,7 @@ mod tests {
             use super::MenuAdornment;
             use crate::render::Image;
 
-            let mut window = Window::new("adorned row", 200, 100)?;
+            let mut window = Window::new("adorned row", (200, 100))?;
             let bar = window.create_menu_bar()?;
             let mut file = bar.add_submenu("File")?;
             let image = Image::new(1, 1, vec![255, 0, 0, 255]);
@@ -1493,7 +1494,7 @@ mod tests {
                 }
                 pads
             };
-            let mut window = Window::new("aligned", 200, 100)?;
+            let mut window = Window::new("aligned", (200, 100))?;
             let bar = window.create_menu_bar()?;
             let mut menu = bar.add_submenu("File")?;
             menu.add_item("Plain", || {})?;
@@ -1531,7 +1532,7 @@ mod tests {
                         .into_owned()
                 })
             };
-            let mut window = Window::new("shortcuts", 200, 100)?;
+            let mut window = Window::new("shortcuts", (200, 100))?;
             let bar = window.create_menu_bar()?;
             let mut menu = bar.add_submenu("File")?;
             let print = MenuShortcut::new(ShortcutKey::Char('P')).primary();
@@ -1556,7 +1557,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_row_goes_in_where_it_is_asked() -> AureaResult<()> {
-            let mut window = Window::new("rows", 200, 100)?;
+            let mut window = Window::new("rows", (200, 100))?;
             let bar = window.create_menu_bar()?;
             let mut menu = bar.add_submenu("File")?;
             let first = menu.add_item("First", || {})?;
@@ -1582,7 +1583,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_row_the_platform_refuses_to_move_is_taken_back_out() -> AureaResult<()> {
-            let mut window = Window::new("refused row", 200, 100)?;
+            let mut window = Window::new("refused row", (200, 100))?;
             let bar = window.create_menu_bar()?;
             let mut menu = bar.add_submenu("File")?;
             let first = menu.add_item("First", || {})?;

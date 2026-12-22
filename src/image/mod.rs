@@ -19,11 +19,7 @@ pub(crate) use png::{decode_png, encode_png};
 /// use aurea::clipboard::ClipboardImage;
 ///
 /// # fn main() -> aurea::AureaResult<()> {
-/// let image = ClipboardImage {
-///     width: 2,
-///     height: 1,
-///     rgba: vec![255, 0, 0, 255, 0, 0, 255, 128],
-/// };
+/// let image = ClipboardImage::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
 /// let png = image.to_png()?;
 /// assert_eq!(ClipboardImage::from_png(&png, 1 << 20)?, image);
 /// assert_eq!(ClipboardImage::decode(&png, 1 << 20)?, image);
@@ -31,6 +27,7 @@ pub(crate) use png::{decode_png, encode_png};
 /// # }
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ClipboardImage {
     /// Width in pixels.
     pub width: u32,
@@ -41,6 +38,16 @@ pub struct ClipboardImage {
 }
 
 impl ClipboardImage {
+    /// An image of `width` by `height` pixels from straight RGBA8 bytes, `width * height * 4` of
+    /// them.
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            rgba,
+        }
+    }
+
     /// Encodes straight RGBA8 as PNG.
     pub fn to_png(&self) -> AureaResult<Vec<u8>> {
         encode_png(self)
@@ -88,12 +95,10 @@ impl ClipboardImage {
 /// Decodes any format `aurea_image` reads into `rgba`. `max_bytes` caps the file and the RGBA
 /// output alike, so the output is at most `max_bytes` long.
 fn decode_pixels(bytes: &[u8], max_bytes: usize, rgba: &mut Vec<u8>) -> AureaResult<(u32, u32)> {
-    let limits = Limits {
-        max_bytes,
-        max_side: u32::MAX,
-        max_pixels: u64::try_from(max_bytes / 4).unwrap_or(u64::MAX),
-        ..Limits::default()
-    };
+    let limits = Limits::default()
+        .max_bytes(max_bytes)
+        .max_side(u32::MAX)
+        .max_pixels(u64::try_from(max_bytes / 4).unwrap_or(u64::MAX));
     decode_into(bytes, &limits, rgba).map_err(image_error)
 }
 

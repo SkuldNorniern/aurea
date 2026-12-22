@@ -12,7 +12,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
+    /// let window = Window::new("App", (800, 600))?;
     /// if window.is_focused() {
     ///     println!("Window is focused");
     /// }
@@ -368,7 +368,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows and a powershell window; run with --ignored"]
         fn another_apps_window_covers_part_then_all() -> AureaResult<()> {
-            let window = Window::new("covered", 300, 200)?;
+            let window = Window::new("covered", (300, 200))?;
             window.show();
             let _ = window.poll_events();
             on_top(&window);
@@ -433,7 +433,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn minimized_and_off_screen_windows_are_covered() -> AureaResult<()> {
-            let window = Window::new("occlusion", 300, 200)?;
+            let window = Window::new("occlusion", (300, 200))?;
             window.show();
             let _ = window.poll_events();
             on_top(&window);

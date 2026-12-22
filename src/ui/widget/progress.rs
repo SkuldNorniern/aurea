@@ -13,6 +13,7 @@ use crate::ui::theme::Theme;
 
 /// How a progress bar looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ProgressStyle {
     /// Colour of the empty track.
     pub track: Color,
@@ -21,6 +22,12 @@ pub struct ProgressStyle {
     /// How many times a second an unknown amount sweeps across.
     pub sweep: f32,
 }
+
+crate::ui::builders::builders!(ProgressStyle {
+    track: Color,
+    filled: Color,
+    sweep: f32,
+});
 
 impl ProgressStyle {
     /// Creates the default style from `theme`.
@@ -86,6 +93,7 @@ impl<'v> ProgressBar<'v> {
 
 /// What a [`ProgressBar`] draws, from [`ProgressBar::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ProgressParts {
     /// The amount done, clamped to `0..=1`; `None` while it cannot be told.
     pub amount: Option<f32>,

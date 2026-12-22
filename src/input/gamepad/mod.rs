@@ -112,6 +112,7 @@ pub struct PadId(u32);
 
 /// A connected pad, as [`Pads::list`] gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PadInfo {
     /// The pad's id, the same in its events.
     pub id: PadId,

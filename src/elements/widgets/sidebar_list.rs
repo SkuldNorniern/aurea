@@ -174,7 +174,7 @@ mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn a_sidebar_shows_rows_and_reports_the_user() -> AureaResult<()> {
-            let mut window = Window::new("sidebar", 400, 300)?;
+            let mut window = Window::new("sidebar", (400, 300))?;
             let (picked, on_pick) = recorder();
             let list = Shared::new(SidebarList::with_callback(on_pick)?);
             list.borrow_mut().add_section("Machines")?;
@@ -220,7 +220,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_sidebar_shows_its_selection() -> AureaResult<()> {
-            let mut window = Window::new("sidebar", 400, 300)?;
+            let mut window = Window::new("sidebar", (400, 300))?;
             let (picked, on_pick) = recorder();
             let list = Shared::new(SidebarList::with_callback(on_pick)?);
             list.borrow_mut().add_section("Machines")?;

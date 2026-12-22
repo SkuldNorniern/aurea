@@ -217,7 +217,7 @@ mod tests {
         use std::thread::sleep;
         use std::time::Duration;
 
-        let window = Window::new("asked", 200, 100)?;
+        let window = Window::new("asked", (200, 100))?;
         let asked = Rc::new(RefCell::new(Vec::new()));
         let heard = Rc::clone(&asked);
         on_quit_request(move |reason| {
@@ -255,9 +255,9 @@ mod tests {
         use std::time::Duration;
 
         HOOK.with_borrow_mut(|kept| kept.0 = None);
-        let window = Window::new("owner", 300, 200)?;
+        let window = Window::new("owner", (300, 200))?;
         window.show();
-        let sheet = Window::sheet(&window, "sheet", 200, 120)?;
+        let sheet = Window::sheet(&window, "sheet", (200, 120))?;
         for _ in 0..50 {
             window.poll_events();
             sleep(Duration::from_millis(10));
@@ -295,8 +295,8 @@ mod tests {
             SendMessageW(window.handle(), WM_QUERYENDSESSION, 0, lparam)
         };
 
-        let first = Window::new("asked", 200, 100)?;
-        let second = Window::new("also asked", 200, 100)?;
+        let first = Window::new("asked", (200, 100))?;
+        let second = Window::new("also asked", (200, 100))?;
         let asked = Rc::new(RefCell::new(Vec::new()));
         let heard = Rc::clone(&asked);
         on_quit_request(move |reason| {

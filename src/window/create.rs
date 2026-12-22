@@ -16,7 +16,7 @@ use crate::registry::window::{
     register_event_queue, register_update_callbacks, scale_factor_changed,
     unregister_event_callbacks, unregister_event_queue, unregister_update_callbacks,
 };
-use crate::{AureaError, AureaResult};
+use crate::{AureaError, AureaResult, Size};
 use aurea_foundation::CapabilityChecker;
 use aurea_foundation::{DesktopPlatform, Platform};
 use aurea_runtime::EventQueue;
@@ -69,25 +69,32 @@ pub(crate) fn release_platform() {
 }
 
 impl Window {
-    /// Creates a normal window, `width` by `height` logical pixels, titled `title`. The first
-    /// window made sets the UI thread.
+    /// Creates a normal window of `size` logical pixels, titled `title`. The first window made
+    /// sets the UI thread.
+    ///
+    /// ```rust,no_run
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("App", (800, 600))?;
+    /// # Ok(()) }
+    /// ```
     ///
     /// # Errors
     ///
     /// [`AureaError::InvalidTitle`] for a title with a NUL byte,
     /// [`AureaError::WindowCreationFailed`] when the platform refuses, and
     /// [`AureaError::AbiVersionMismatch`] when the native library is not this crate's.
-    pub fn new(title: &str, width: i32, height: i32) -> AureaResult<Self> {
-        Self::with_type(title, width, height, WindowType::Normal)
+    pub fn new(title: &str, size: impl Into<Size<u32>>) -> AureaResult<Self> {
+        Self::with_type(title, size, WindowType::Normal)
     }
 
     /// Creates a window of `window_type`. Otherwise the same as [`Self::new`].
     pub fn with_type(
         title: &str,
-        width: i32,
-        height: i32,
+        size: impl Into<Size<u32>>,
         window_type: WindowType,
     ) -> AureaResult<Self> {
+        let Size { width, height } = size.into();
+        let (width, height) = (native::to_native_dim(width), native::to_native_dim(height));
         Self::create(title, width, height, window_type, None)
     }
 
@@ -341,7 +348,7 @@ mod tests {
         fn dropping_a_window_the_platform_already_closed_is_harmless() -> AureaResult<()> {
             unsafe { g_log_set_always_fatal(G_LOG_LEVEL_CRITICAL) };
 
-            let window = Window::new("already closed", 200, 150)?;
+            let window = Window::new("already closed", (200, 150))?;
             window.show();
 
             unsafe { gtk_widget_destroy(window.handle()) };
@@ -405,8 +412,8 @@ mod tests {
         #[test]
         #[ignore = "runs a real GTK main loop; run with --ignored"]
         fn closing_one_window_leaves_the_others_running() -> AureaResult<()> {
-            let first = Window::new("first", 200, 150)?;
-            let second = Window::new("second", 200, 150)?;
+            let first = Window::new("first", (200, 150))?;
+            let second = Window::new("second", (200, 150))?;
             first.show();
             second.show();
 
@@ -499,7 +506,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_drop_does_not_claim_a_window_that_is_not_its_own() -> AureaResult<()> {
-            let window = Window::new("closed", 200, 150)?;
+            let window = Window::new("closed", (200, 150))?;
             window.show();
             let closed = window.handle();
             let closed_id = WindowId::of_handle(closed).expect("registered");
@@ -522,7 +529,7 @@ mod tests {
             );
             unsafe { DestroyWindow(other) };
 
-            let live = Window::new("live", 200, 150)?;
+            let live = Window::new("live", (200, 150))?;
             let live_id = WindowId::of_handle(live.handle()).expect("registered");
             assert!(native::still_ours(live.handle(), live_id));
             Ok(())
@@ -537,7 +544,7 @@ mod tests {
                 env::var_os("AUREA_SLOW_TESTS").is_some(),
                 "slow: set AUREA_SLOW_TESTS=1 to wait for a reused window handle; CI skips it"
             );
-            let closed = Window::new("closed", 200, 150)?;
+            let closed = Window::new("closed", (200, 150))?;
             let closed_handle = closed.handle();
             closed.request_close();
             let start = Instant::now();
@@ -558,7 +565,7 @@ mod tests {
                 let other = plain_window();
                 unsafe { DestroyWindow(other) };
                 if other as usize + 0x10000 == closed_handle as usize {
-                    reused = Some(Window::new("live", 200, 150)?);
+                    reused = Some(Window::new("live", (200, 150))?);
                     break;
                 }
             }
@@ -574,13 +581,13 @@ mod tests {
                     .iter()
                     .any(|event| matches!(event, WindowEvent::Resized { .. }))
             };
-            live.set_size(250, 150);
+            live.set_size((250, 150));
             assert!(
                 resized(&live.poll_events()),
                 "the new window gets its events"
             );
             drop(closed);
-            live.set_size(300, 150);
+            live.set_size((300, 150));
             assert!(
                 resized(&live.poll_events()),
                 "the new window still gets its events once the closed one is dropped"
@@ -591,7 +598,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_closed_windows_menu_bar_is_destroyed_by_its_drop_alone() -> AureaResult<()> {
-            let mut window = Window::new("menu", 200, 150)?;
+            let mut window = Window::new("menu", (200, 150))?;
             let menu = window.create_menu_bar()?.handle();
             let hwnd = window.handle();
             window.request_close();
@@ -658,8 +665,8 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn closing_one_window_leaves_the_others_running() -> AureaResult<()> {
-            let first = Window::new("first", 200, 150)?;
-            let second = Window::new("second", 200, 150)?;
+            let first = Window::new("first", (200, 150))?;
+            let second = Window::new("second", (200, 150))?;
             first.show();
             second.show();
 

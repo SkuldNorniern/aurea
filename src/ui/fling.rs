@@ -98,9 +98,16 @@ impl Fling {
 
     /// The same fling losing `decay` of its speed a second instead of [`FLING_DECAY`].
     #[must_use]
-    pub fn with_decay(mut self, decay: f32) -> Self {
+    pub fn decay(mut self, decay: f32) -> Self {
         self.decay = decay;
         self
+    }
+
+    /// Old name of [`decay`](Self::decay).
+    #[deprecated(note = "use `decay`")]
+    #[must_use]
+    pub fn with_decay(self, decay: f32) -> Self {
+        self.decay(decay)
     }
 
     /// Moves on to `now`: how far the offset goes, and whether it still moves after. The
@@ -128,7 +135,7 @@ mod tests {
     fn a_fling_goes_as_far_whatever_the_frame_rate() {
         let start = Instant::now();
         let run = |frames: u32| {
-            let mut fling = Fling::new(1000.0, start).with_decay(2.0);
+            let mut fling = Fling::new(1000.0, start).decay(2.0);
             (1..=frames)
                 .map(|i| fling.step(start + Duration::from_secs(1) * i / frames).0)
                 .sum::<f32>()

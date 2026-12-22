@@ -60,7 +60,7 @@ impl WindowManager {
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let manager = WindowManager::new();
-    /// manager.register(Rc::new(Window::new("Main", 800, 600)?));
+    /// manager.register(Rc::new(Window::new("Main", (800, 600))?));
     /// for (id, event) in manager.poll_all_events() {
     ///     if matches!(event, WindowEvent::CloseRequested) {
     ///         println!("window {} asked to close", id.get());

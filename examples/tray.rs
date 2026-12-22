@@ -32,7 +32,7 @@ fn mark() -> Vec<u8> {
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Tray", 420, 200)?;
+    let mut window = Window::new("Tray", (420, 200))?;
     let mut content = Stack::new(Orientation::Vertical)?;
     content.add(Label::new(
         "Close this window: it waits in the notification area.",

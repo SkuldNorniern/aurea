@@ -25,6 +25,7 @@ use crate::ui::frame::{Eased, Response};
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Look<P> {
     /// Where to draw.
     pub rect: Rect,

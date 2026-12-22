@@ -16,6 +16,7 @@ const MARK_INSET: f32 = 4.0;
 
 /// The mark in front of a row's text.
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub enum Leading<'a> {
     /// Nothing.
     #[default]
@@ -51,6 +52,7 @@ fn same_icon(a: &IconSource<'_>, b: &IconSource<'_>) -> bool {
 
 /// What a row adds to its text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Adornment<'a> {
     /// The mark in front of the text.
     pub leading: Leading<'a>,
@@ -90,6 +92,7 @@ impl<'a> Adornment<'a> {
 /// An icon a row owns, for a menu built from data. Vector images are shared between copies of the
 /// row, not copied again.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum OwnedIcon {
     /// One of the built-in line icons.
     Builtin(Icon),
@@ -150,6 +153,7 @@ impl OwnedIcon {
 
 /// The mark in front of an owned row's text.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub enum OwnedLeading {
     /// Nothing.
     #[default]
@@ -180,6 +184,7 @@ impl OwnedLeading {
 
 /// What an owned row adds to its text: the mark in front and the badge after.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct OwnedAdornment {
     /// The mark in front of the text.
     pub leading: OwnedLeading,
@@ -189,6 +194,7 @@ pub struct OwnedAdornment {
 
 /// A badge an owned row keeps its text in.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OwnedBadge {
     /// The text shown and read out.
     pub text: String,

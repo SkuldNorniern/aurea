@@ -20,6 +20,7 @@ const MASK: char = '\u{2022}';
 
 /// What editing did this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextOutcome {
     /// Text changed this frame.
     pub changed: bool,

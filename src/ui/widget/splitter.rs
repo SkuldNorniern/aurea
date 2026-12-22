@@ -15,6 +15,7 @@ const GRAB: Channel = Channel::Custom(0xED00);
 
 /// What a splitter draws in its gap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SplitterHandle {
     /// Nothing; the app draws it, or the gap stays empty.
     None,
@@ -27,6 +28,7 @@ pub enum SplitterHandle {
 
 /// How a splitter looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SplitterStyle {
     /// The handle at rest.
     pub line: Color,
@@ -43,6 +45,16 @@ pub struct SplitterStyle {
     /// How wide a finger can catch it.
     pub touch_grab: f32,
 }
+
+crate::ui::builders::builders!(SplitterStyle {
+    line: Color,
+    hover: Color,
+    active: Color,
+    handle: SplitterHandle,
+    thickness: f32,
+    grab: f32,
+    touch_grab: f32,
+});
 
 impl SplitterStyle {
     /// Creates the default style from `theme`: a line that warms to the accent as it is hovered
@@ -259,6 +271,7 @@ impl<'v> Splitter<'v> {
 
 /// What a [`Splitter`] draws, from [`Splitter::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SplitterParts {
     /// The gap between the panes, where the handle is drawn, after this frame's drag or keys.
     pub line: Rect,

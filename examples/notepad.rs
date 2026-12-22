@@ -4,7 +4,7 @@
 use aurea::prelude::*;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Notepad", 800, 600)?;
+    let mut window = Window::new("Notepad", (800, 600))?;
 
     let menu_bar = window.create_menu_bar()?;
 

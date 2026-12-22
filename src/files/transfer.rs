@@ -99,7 +99,7 @@ fn failed(_: io::Error) -> AureaError {
 /// use aurea::{AureaResult, Window};
 ///
 /// fn main() -> AureaResult<()> {
-///     let window = Window::new("App", 400, 300)?;
+///     let window = Window::new("App", (400, 300))?;
 ///     aurea::files::open(&["png", "jpg"], true, Some(&window), |paths| {
 ///         for path in paths {
 ///             println!("{}", path.display());
@@ -142,7 +142,7 @@ pub fn open(
 /// use aurea::{AureaResult, Window};
 ///
 /// fn main() -> AureaResult<()> {
-///     let window = Window::new("App", 400, 300)?;
+///     let window = Window::new("App", (400, 300))?;
 ///     aurea::files::save("notes.txt", b"hello", Some(&window), |path| {
 ///         if let Some(path) = path {
 ///             println!("saved to {}", path.display());

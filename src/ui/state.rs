@@ -103,6 +103,7 @@ impl ScopedId {
 /// Event routing and repaint decisions are independent: a UI-owned event need not change any
 /// pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct InputResponse {
     /// The widgets or popup own this event; do not forward it to app tools.
     pub consumed: bool,
@@ -126,6 +127,7 @@ impl<Id> Key<Id> {
 
 /// Which eased value of a widget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Channel {
     /// Pointer hover.
     Hover,
@@ -142,6 +144,7 @@ pub enum Channel {
 /// What a widget does with input, which decides how the keyboard works it once it has focus, and
 /// the pointer shape over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Sense {
     /// Clicked: Enter and Space press it.
     Click,
@@ -171,11 +174,11 @@ struct Hit<Id> {
     keeps_tab: bool,
     /// Asks for a frame on every pointer move over it.
     tracks_pointer: bool,
+    /// With `tracks_pointer`, the part of it the pointer moves in without a frame.
+    rests_in: Option<Rect>,
     /// From [`Ui::hover_test`]: never the press target, and hides nothing under it.
     passive: bool,
 }
-    /// With `tracks_pointer`, the part of it the pointer moves in without a frame.
-    rests_in: Option<Rect>,
 
 /// The keyboard focus after a press on `hit`, the topmost enabled hit under the pointer.
 fn press_focus<Id: WidgetId>(focus: Option<Key<Id>>, hit: Option<&Hit<Id>>) -> Option<Key<Id>> {
@@ -1058,9 +1061,6 @@ impl<Id: WidgetId> UiState<Id> {
         }
     }
 
-    /// Adds a passive hit `key` at `rect`, and says whether the pointer rests on it last frame,
-    /// with no hit drawn over it since.
-    pub(crate) fn hover_test(&mut self, key: Key<Id>, rect: Rect) -> bool {
     /// Marks the widget `key` drawn this frame as made of rows without hits of their own: a move
     /// over it asks for a frame unless it stays in `row`, the one the pointer is on.
     pub(crate) fn track_rows(&mut self, key: Key<Id>, row: Option<Rect>) {
@@ -1070,6 +1070,9 @@ impl<Id: WidgetId> UiState<Id> {
         }
     }
 
+    /// Adds a passive hit `key` at `rect`, and says whether the pointer rests on it last frame,
+    /// with no hit drawn over it since.
+    pub(crate) fn hover_test(&mut self, key: Key<Id>, rect: Rect) -> bool {
         let rect = self.clipped(rect);
         self.hits.push(Hit {
             rect,
@@ -1080,10 +1083,10 @@ impl<Id: WidgetId> UiState<Id> {
             keeps_focus: false,
             keeps_tab: false,
             tracks_pointer: false,
+            rests_in: None,
             passive: true,
         });
         self.rests_on(key)
-            rests_in: None,
     }
 
     /// Whether the pointer is on the passive hit `key` of the last frame, with no hit drawn over it
@@ -1828,10 +1831,10 @@ impl<Id: WidgetId> UiState<Id> {
             keeps_focus,
             keeps_tab: false,
             tracks_pointer: false,
+            rests_in: None,
             passive: false,
         });
         if enabled && focusable {
-            rests_in: None,
             self.order.push(key);
         }
         if self.focus == Some(key) {
@@ -1909,6 +1912,7 @@ impl<Id: WidgetId> UiState<Id> {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Interaction {
     /// The pointer is over it.
     pub hovered: bool,
@@ -2645,23 +2649,17 @@ mod tests {
         let base = Font::new("Sans", 16.0);
         let fonts = [
             base.clone(),
-            base.clone().with_feature("liga", 0),
-            base.clone().with_variation("wdth", 75.0),
-            base.clone().with_variation("wdth", 125.0),
-            base.with_vertical(true),
+            base.clone().feature("liga", 0),
+            base.clone().variation("wdth", 75.0),
+            base.clone().variation("wdth", 125.0),
+            base.vertical(true),
         ];
         let calls = Cell::new(0u8);
         for (index, font) in (1u8..).zip(&fonts) {
             for _ in 0..2 {
                 let measured = state.measure("office", font, || {
                     calls.set(calls.get() + 1);
-                    TextMetrics {
-                        width: f32::from(index),
-                        height: 16.0,
-                        ascent: 12.0,
-                        descent: 4.0,
-                        advance: f32::from(index),
-                    }
+                    TextMetrics::new(f32::from(index), 16.0, 12.0, 4.0)
                 });
                 assert_eq!(measured.width, f32::from(index));
             }

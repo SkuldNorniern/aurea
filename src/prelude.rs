@@ -71,7 +71,7 @@ pub mod canvas {
 /// ```rust,no_run
 /// use aurea::prelude::native::*;
 /// # fn f() -> AureaResult<()> {
-/// let mut window = Window::new("Notes", 640, 480)?;
+/// let mut window = Window::new("Notes", (640, 480))?;
 /// let mut stack = Stack::new(Orientation::Vertical)?;
 /// stack.add(TextField::new()?)?;
 /// window.set_content(stack)?;

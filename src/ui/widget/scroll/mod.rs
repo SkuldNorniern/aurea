@@ -61,6 +61,7 @@ impl Default for Reveal {
 
 /// How an area's bar looks and how far the wheel moves it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ScrollStyle {
     /// Bar colour.
     pub thumb: Color,
@@ -73,6 +74,14 @@ pub struct ScrollStyle {
     /// Scrolling eases instead of jumping.
     pub smooth: bool,
 }
+
+crate::ui::builders::builders!(ScrollStyle {
+    thumb: Color,
+    thumb_hover: Color,
+    width: f32,
+    step: f32,
+    smooth: bool,
+});
 
 impl ScrollStyle {
     /// Default style from the theme.
@@ -204,7 +213,7 @@ impl<'v> ScrollArea<'v> {
     ///         Ok((layout.height, layout))
     ///     },
     ///     |ui, content, _, layout| ui.ctx.draw_text_layout(
-    ///         &layout, Point::new(content.x, content.y), &font, &Paint { color, ..Paint::new() },
+    ///         &layout, Point::new(content.x, content.y), &font, &Paint::new().color(color),
     ///     ),
     /// )?;
     /// # Ok(()) }
@@ -674,6 +683,7 @@ pub fn scroll_into_view(offset: &mut f32, top: f32, bottom: f32, height: f32) {
 
 /// One row of a [`ListView`], as it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ListRow {
     /// Index of the item.
     pub index: usize,
@@ -871,6 +881,7 @@ impl<'v> ListView<'v> {
         let pointer = ui
             .pointer()
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
+        let mut under = None;
         let (mut response, clicked) = area.show(ui, id, rect, |ui, content, view| {
             let mut clicked = None;
             let press = if ui.state.touch_scrolling {
@@ -881,7 +892,6 @@ impl<'v> ListView<'v> {
                     .flatten()
                     .map(|at| (at, 1, Modifiers::default()))
             } else {
-        let mut under = None;
                 press.map(|p| (p.at, p.clicks, p.modifiers))
             };
             #[allow(clippy::cast_precision_loss)]
@@ -910,25 +920,25 @@ impl<'v> ListView<'v> {
                         picked: selected.contains(i),
                         hovered: pointer.is_some_and(|p| rect.contains(p) && at.contains(p)),
                     };
+                    if state.hovered {
+                        under = Some(at);
+                    }
                     row(ui, state)?;
                 }
             }
             Ok(clicked)
         })?;
+        ui.state.track_rows(Key::new(id, 0), under);
         FocusRing::new(ui.theme, ui.theme.radius, ring).paint(ui, rect)?;
         let row_clicked = clicked.map(|(i, ..)| i);
         if let Some((i, clicks, modifiers)) = clicked
             && !matches!(selected, Pick::None)
         {
-                    if state.hovered {
-                        under = Some(at);
-                    }
             changed |= selected.click(i, modifiers);
             activated |= clicks >= 2;
             ui.state.give_focus(Some(Key::new(id, 1)));
         }
         response.row_clicked = row_clicked;
-        ui.state.track_rows(Key::new(id, 0), under);
         if changed {
             ui.mark_changed();
         }
@@ -1718,16 +1728,6 @@ mod tests {
         }
     }
 
-    /// Whether row 0 is hovered with the pointer at `(x, y)` over a list, after two frames.
-    fn row_hovered(rig: &mut Rig, modal: bool, x: f32, y: f32) -> bool {
-        let hovered = Cell::new(false);
-        rig.at(x, y);
-        for _ in 0..2 {
-            rig.frame(|ui| draw_list(ui, &hovered, modal));
-        }
-        hovered.get()
-    }
-
     #[test]
     fn a_move_to_another_row_asks_for_a_frame_and_one_within_a_row_does_not() {
         let hovered = Cell::new(false);
@@ -1740,6 +1740,16 @@ mod tests {
             assert_eq!(hovered.get(), on_first);
             assert!(!rig.send(mouse_move(24.0, y + 5.0, 0)));
         }
+    }
+
+    /// Whether row 0 is hovered with the pointer at `(x, y)` over a list, after two frames.
+    fn row_hovered(rig: &mut Rig, modal: bool, x: f32, y: f32) -> bool {
+        let hovered = Cell::new(false);
+        rig.at(x, y);
+        for _ in 0..2 {
+            rig.frame(|ui| draw_list(ui, &hovered, modal));
+        }
+        hovered.get()
     }
 
     /// Whether a plain button at the corner is hovered with the pointer there, after two frames.

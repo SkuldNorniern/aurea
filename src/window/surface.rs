@@ -10,7 +10,7 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let window = Window::new("App", 800, 600)?;
+    /// let window = Window::new("App", (800, 600))?;
     /// let native_handle = window.native_handle();
     /// // Use native_handle with external rendering APIs
     /// # Ok(())

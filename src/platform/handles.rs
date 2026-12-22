@@ -22,6 +22,7 @@ use crate::ffi::{ng_platform_window_get_wayland_handle, ng_platform_window_get_x
 /// pointers that are only used for surface creation, not for actual window
 /// manipulation across threads.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub enum NativeWindowHandle {
     /// AppKit view.
     #[cfg(target_os = "macos")]
@@ -55,6 +56,7 @@ pub enum NativeWindowHandle {
 /// A Linux window under X11 or Wayland.
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub enum LinuxWindowHandle {
     /// X11 window, through XCB.
     Xcb {

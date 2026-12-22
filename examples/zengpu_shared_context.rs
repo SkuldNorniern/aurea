@@ -10,7 +10,7 @@ use std::{error::Error, sync::Arc};
 use zengpu::{Format, native::NativeOffscreenTarget as OffscreenTarget};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let window = Window::new("Aurea - shared ZenGPU context", 1280, 720)?;
+    let window = Window::new("Aurea - shared ZenGPU context", (1280, 720))?;
     let context = Arc::new(ZenGpuContext::new()?);
 
     let mut host_renderer = window.create_zengpu_2d_with_context(Arc::clone(&context))?;

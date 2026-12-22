@@ -9,6 +9,7 @@ use std::os::raw::c_int;
 /// The switches for a text control. Set them with
 /// [`TextControl::set_features`](super::TextControl::set_features).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextFeatures {
     /// The text cannot be changed by the user.
     pub read_only: bool,
@@ -47,30 +48,58 @@ impl TextFeatures {
 
     /// Returns these features with `read_only` set to `on`.
     #[must_use]
-    pub const fn with_read_only(mut self, on: bool) -> Self {
+    pub const fn read_only(mut self, on: bool) -> Self {
         self.read_only = on;
         self
     }
 
+    /// Old name of [`read_only`](Self::read_only).
+    #[deprecated(note = "use `read_only`")]
+    #[must_use]
+    pub const fn with_read_only(self, on: bool) -> Self {
+        self.read_only(on)
+    }
+
     /// Returns these features with `wrap` set to `on`.
     #[must_use]
-    pub const fn with_wrap(mut self, on: bool) -> Self {
+    pub const fn wrap(mut self, on: bool) -> Self {
         self.wrap = on;
         self
     }
 
+    /// Old name of [`wrap`](Self::wrap).
+    #[deprecated(note = "use `wrap`")]
+    #[must_use]
+    pub const fn with_wrap(self, on: bool) -> Self {
+        self.wrap(on)
+    }
+
     /// Returns these features with `monospace` set to `on`.
     #[must_use]
-    pub const fn with_monospace(mut self, on: bool) -> Self {
+    pub const fn monospace(mut self, on: bool) -> Self {
         self.monospace = on;
         self
     }
 
+    /// Old name of [`monospace`](Self::monospace).
+    #[deprecated(note = "use `monospace`")]
+    #[must_use]
+    pub const fn with_monospace(self, on: bool) -> Self {
+        self.monospace(on)
+    }
+
     /// Returns these features with `undo` set to `on`.
     #[must_use]
-    pub const fn with_undo(mut self, on: bool) -> Self {
+    pub const fn undo(mut self, on: bool) -> Self {
         self.undo = on;
         self
+    }
+
+    /// Old name of [`undo`](Self::undo).
+    #[deprecated(note = "use `undo`")]
+    #[must_use]
+    pub const fn with_undo(self, on: bool) -> Self {
+        self.undo(on)
     }
 
     /// The native switches to send. Wrap and undo go only to multiline controls.

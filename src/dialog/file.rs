@@ -80,7 +80,7 @@ impl FileDialog {
     /// use aurea::dialog::FileDialog;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let window = aurea::Window::new("Notes", (640, 480))?;
     /// let files = FileDialog::new()
     ///     .title("Open")
     ///     .filter("Images", &["png", "jpg"])
@@ -107,7 +107,7 @@ impl FileDialog {
     /// use aurea::dialog::FileDialog;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let window = aurea::Window::new("Notes", (640, 480))?;
     /// let target = FileDialog::new()
     ///     .file_name("untitled.txt")
     ///     .save(&window)?;
@@ -127,7 +127,7 @@ impl FileDialog {
     /// use aurea::dialog::FileDialog;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("Notes", 640, 480)?;
+    /// let window = aurea::Window::new("Notes", (640, 480))?;
     /// let folder = FileDialog::new().title("Pick a folder").pick_folder(&window)?;
     /// # let _ = folder;
     /// # Ok(())

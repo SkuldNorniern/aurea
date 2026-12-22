@@ -75,19 +75,15 @@ pub(crate) fn deliver(
     age: f64,
 ) {
     note_source(flags & PEN_WINTAB != 0);
-    let sample = PenSample {
-        time: event_time(age),
-        x,
-        y,
-        pressure: pressure.clamp(0.0, 1.0),
-        tilt_x: tilt_x.clamp(-90.0, 90.0),
-        tilt_y: tilt_y.clamp(-90.0, 90.0),
-        twist: twist.rem_euclid(360.0),
-        phase: PenPhase::from_raw(phase),
-        tool: pen_tool(flags),
-        barrel: flags & PEN_BARREL != 0,
-        modifiers: Modifiers::from_bits(modifiers),
-    };
+    let sample = PenSample::at(x, y)
+        .time(event_time(age))
+        .pressure(pressure.clamp(0.0, 1.0))
+        .tilt(tilt_x.clamp(-90.0, 90.0), tilt_y.clamp(-90.0, 90.0))
+        .twist(twist.rem_euclid(360.0))
+        .phase(PenPhase::from_raw(phase))
+        .tool(pen_tool(flags))
+        .barrel(flags & PEN_BARREL != 0)
+        .modifiers(Modifiers::from_bits(modifiers));
     let tapped = barrel_tapped(&LAST_BARREL, sample.barrel, sample.phase);
     push_window_event(window, WindowEvent::Pen(sample));
     if tapped {

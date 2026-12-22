@@ -85,11 +85,19 @@ pub fn clear_clipboard() -> AureaResult<()> {
 
 /// Borrowed custom-format data to publish alongside other representations.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ClipboardData<'a> {
     /// Format name of the custom data.
     pub format: &'a str,
     /// The data bytes.
     pub bytes: &'a [u8],
+}
+
+impl<'a> ClipboardData<'a> {
+    /// `bytes` under the custom format `format`.
+    pub const fn new(format: &'a str, bytes: &'a [u8]) -> Self {
+        Self { format, bytes }
+    }
 }
 
 /// Native error code when a read exceeds the caller's byte budget.

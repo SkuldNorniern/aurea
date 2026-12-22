@@ -163,7 +163,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]
     fn images_report_their_upright_size() -> AureaResult<()> {
-        let _window = Window::new("image", 200, 100)?;
+        let _window = Window::new("image", (200, 100))?;
         let mut view = ImageView::new()?;
         assert_eq!(view.image_size(), None);
         view.load_from_data(PNG_3X2)?;
@@ -224,7 +224,7 @@ mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn an_image_keeps_its_aspect() -> AureaResult<()> {
-            let mut window = Window::new("image", 400, 300)?;
+            let mut window = Window::new("image", (400, 300))?;
             let view = ImageView::with_data(&bmp(40, 20, [0, 0, 255]))?;
             let v = view.handle();
             let mut root = Stack::new(Orientation::Vertical)?;
@@ -280,7 +280,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn an_image_keeps_its_aspect() -> AureaResult<()> {
-            let _window = Window::new("image", 400, 300)?;
+            let _window = Window::new("image", (400, 300))?;
             let view = ImageView::with_data(&bmp(40, 20, [0, 0, 255]))?;
             let pixel = |x, y| unsafe {
                 let dc = CreateCompatibleDC(null_mut());

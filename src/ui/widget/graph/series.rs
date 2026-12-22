@@ -9,6 +9,7 @@ use super::buffer::SampleBuffer;
 
 /// How the points are joined up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Plot {
     /// Straight lines between points.
     #[default]
@@ -26,6 +27,7 @@ pub enum Plot {
 /// Where the points come from. A point with no place, such as NaN or zero on a log axis, breaks a
 /// line there.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum Points {
     /// Evenly spaced y values.
     Rolling {
@@ -156,6 +158,7 @@ impl Iterator for PointIter<'_> {
 /// assert_eq!(y, Range::new(20.0, 22.5));
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Series {
     /// Shown in a legend and in cursor readouts.
     pub name: String,
@@ -208,45 +211,87 @@ impl Series {
     }
 
     /// Sets how the points are drawn.
-    pub fn with_plot(mut self, plot: Plot) -> Self {
+    pub fn plot(mut self, plot: Plot) -> Self {
         self.plot = plot;
         self
     }
 
+    /// Old name of [`plot`](Self::plot).
+    #[deprecated(note = "use `plot`")]
+    pub fn with_plot(self, plot: Plot) -> Self {
+        self.plot(plot)
+    }
+
     /// Sets an explicit colour instead of the palette's next one.
-    pub fn with_color(mut self, color: Color) -> Self {
+    pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// Old name of [`color`](Self::color).
+    #[deprecated(note = "use `color`")]
+    pub fn with_color(self, color: Color) -> Self {
+        self.color(color)
+    }
+
     /// Sets the line width in pixels.
-    pub fn with_width(mut self, width: f32) -> Self {
+    pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
 
+    /// Old name of [`width`](Self::width).
+    #[deprecated(note = "use `width`")]
+    pub fn with_width(self, width: f32) -> Self {
+        self.width(width)
+    }
+
     /// Sets whether a mark is drawn at each point.
-    pub fn with_points_shown(mut self, shown: bool) -> Self {
+    pub fn points_shown(mut self, shown: bool) -> Self {
         self.show_points = shown;
         self
     }
 
+    /// Old name of [`points_shown`](Self::points_shown).
+    #[deprecated(note = "use `points_shown`")]
+    pub fn with_points_shown(self, shown: bool) -> Self {
+        self.points_shown(shown)
+    }
+
     /// Sets the level that areas and bars fill down to.
-    pub fn with_baseline(mut self, baseline: f64) -> Self {
+    pub fn baseline(mut self, baseline: f64) -> Self {
         self.baseline = baseline;
         self
     }
 
+    /// Old name of [`baseline`](Self::baseline).
+    #[deprecated(note = "use `baseline`")]
+    pub fn with_baseline(self, baseline: f64) -> Self {
+        self.baseline(baseline)
+    }
+
     /// Sets the area's fill opacity, clamped to 0 to 1.
-    pub fn with_fill_alpha(mut self, alpha: f32) -> Self {
+    pub fn fill_alpha(mut self, alpha: f32) -> Self {
         self.fill_alpha = alpha.clamp(0.0, 1.0);
         self
     }
 
+    /// Old name of [`fill_alpha`](Self::fill_alpha).
+    #[deprecated(note = "use `fill_alpha`")]
+    pub fn with_fill_alpha(self, alpha: f32) -> Self {
+        self.fill_alpha(alpha)
+    }
+
     /// Sets whether the series is drawn.
-    pub fn with_visible(mut self, visible: bool) -> Self {
+    pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
+    }
+
+    /// Old name of [`visible`](Self::visible).
+    #[deprecated(note = "use `visible`")]
+    pub fn with_visible(self, visible: bool) -> Self {
+        self.visible(visible)
     }
 
     /// Adds a sample to a rolling series.

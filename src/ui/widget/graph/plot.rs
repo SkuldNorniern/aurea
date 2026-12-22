@@ -66,21 +66,39 @@ impl Graph {
     }
 
     /// Sets the x axis.
-    pub fn with_x(mut self, axis: Axis) -> Self {
+    pub fn x(mut self, axis: Axis) -> Self {
         self.x = axis;
         self
     }
 
+    /// Old name of [`x`](Self::x).
+    #[deprecated(note = "use `x`")]
+    pub fn with_x(self, axis: Axis) -> Self {
+        self.x(axis)
+    }
+
     /// Sets the y axis.
-    pub fn with_y(mut self, axis: Axis) -> Self {
+    pub fn y(mut self, axis: Axis) -> Self {
         self.y = axis;
         self
     }
 
+    /// Old name of [`y`](Self::y).
+    #[deprecated(note = "use `y`")]
+    pub fn with_y(self, axis: Axis) -> Self {
+        self.y(axis)
+    }
+
     /// Sets where the legend sits; [`LegendPlacement::Off`] hides it.
-    pub fn with_legend(mut self, legend: LegendPlacement) -> Self {
+    pub fn legend(mut self, legend: LegendPlacement) -> Self {
         self.legend = legend;
         self
+    }
+
+    /// Old name of [`legend`](Self::legend).
+    #[deprecated(note = "use `legend`")]
+    pub fn with_legend(self, legend: LegendPlacement) -> Self {
+        self.legend(legend)
     }
 
     /// Adds a series and returns its index.
@@ -201,7 +219,7 @@ mod tests {
         let mut graph = Graph::new();
         graph.add_series(Series::xy("a", vec![(0.0, 0.0), (5.0, 5.0)]));
         graph.add_series(Series::xy("b", vec![(-2.0, 9.0)]));
-        graph.add_series(Series::xy("c", vec![(100.0, 100.0)]).with_visible(false));
+        graph.add_series(Series::xy("c", vec![(100.0, 100.0)]).visible(false));
         let (x, y) = graph.data_extent();
         assert_eq!(x, Some(Range::new(-2.0, 5.0)));
         assert_eq!(y, Some(Range::new(0.0, 9.0)));
@@ -210,8 +228,8 @@ mod tests {
     #[test]
     fn value_at_inverts_the_mapping() {
         let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 10.0))
-            .with_y(Axis::fixed(0.0, 100.0));
+            .x(Axis::fixed(0.0, 10.0))
+            .y(Axis::fixed(0.0, 100.0));
         assert_eq!(
             graph.value_at(Point::new(10.0, 10.0)),
             None,
@@ -229,8 +247,8 @@ mod tests {
     #[test]
     fn mappings_turn_values_into_pixels_and_back_under_the_plot_too() {
         let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 10.0))
-            .with_y(Axis::fixed(0.0, 100.0));
+            .x(Axis::fixed(0.0, 10.0))
+            .y(Axis::fixed(0.0, 100.0));
         graph.resolve(Rect::new(20.0, 10.0, 200.0, 100.0));
         let (x_map, y_map) = graph.mappings();
         assert_eq!(x_map.place(5.0).pixel(), Some(120.0));
@@ -244,8 +262,8 @@ mod tests {
     #[test]
     fn the_nearest_named_point_is_found_within_reach() {
         let mut graph = Graph::new()
-            .with_x(Axis::fixed(0.0, 100.0))
-            .with_y(Axis::fixed(0.0, 100.0));
+            .x(Axis::fixed(0.0, 100.0))
+            .y(Axis::fixed(0.0, 100.0));
         graph.add_series(Series::xy("near", vec![(50.0, 50.0)]));
         graph.add_series(Series::xy("", vec![(10.0, 10.0)]));
         graph.resolve(Rect::new(0.0, 0.0, 100.0, 100.0));

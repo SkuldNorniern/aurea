@@ -29,12 +29,18 @@ pub(super) const FADE: Channel = Channel::Custom(0xF0F0);
 
 /// Selection colors shared by a popup and its nested menus.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PopupStyle {
     /// Check mark colour.
     pub check: Color,
     /// Highlight colour of the selected row.
     pub highlight: Color,
 }
+
+crate::ui::builders::builders!(PopupStyle {
+    check: Color,
+    highlight: Color,
+});
 
 impl PopupStyle {
     /// Popup colours from the theme.
@@ -48,6 +54,7 @@ impl PopupStyle {
 
 /// One row of a menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MenuItem<'a> {
     /// Text of the row.
     pub label: &'a str,
@@ -184,6 +191,7 @@ impl<'a> From<&'a str> for MenuItem<'a> {
 /// A menu row that owns its text and children, for a menu built from data at any depth. Open it
 /// with [`Ui::open_owned_menu`].
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct OwnedMenuItem {
     /// The row's text.
     pub label: String,
@@ -924,14 +932,6 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
                 Ok(action)
             })
         })();
-        if level < depth {
-            ui.state.popup.swap_parent(level);
-        }
-        if let Some((row, clicked)) = drawn? {
-            action = Some((level, row, clicked));
-        }
-    }
-    apply_action(ui, action, depth);
         let popup = &ui.state.popup;
         let under = ui.pointer().and_then(|at| {
             let mut rows = popup.rows[..popup.len].iter().map(|row| row.rect);
@@ -943,6 +943,14 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         {
             ui.state.track_rows(Key::new(owner.id, part), under);
         }
+        if level < depth {
+            ui.state.popup.swap_parent(level);
+        }
+        if let Some((row, clicked)) = drawn? {
+            action = Some((level, row, clicked));
+        }
+    }
+    apply_action(ui, action, depth);
     Ok(())
 }
 
@@ -1101,7 +1109,7 @@ fn finger_drag<Id: WidgetId>(
     let fingers = match ui.pointer_kind() {
         PointerKind::Touch => true,
         PointerKind::Pen => false,
-        PointerKind::Mouse => ui.state.touch_scrolling,
+        _ => ui.state.touch_scrolling,
     };
     if !fingers || room <= 0.0 {
         return input;
@@ -1140,7 +1148,7 @@ fn finger_drag<Id: WidgetId>(
             let decay = ui.state.popup.options.fling_decay;
             ui.state.popup.fling = thrown.map(|fling| Thrown {
                 level,
-                fling: fling.with_decay(decay),
+                fling: fling.decay(decay),
             });
             ui.mark_changed();
         }
@@ -1615,14 +1623,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tap_within_the_slop_still_picks_a_row() {
-        let mut rig = long_menu();
-        let at = rig.state.popup.rows[2].rect.center();
-        rig.button(at.x, at.y, true);
-        menu_frame(&mut rig);
-        rig.drag_to(at.x, at.y + 3.0);
-        menu_frame(&mut rig);
-    #[test]
     fn a_move_from_one_row_to_the_next_asks_for_a_frame_and_lights_it() {
         let mut rig = long_menu();
         for row in [1, 2] {
@@ -1634,6 +1634,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_tap_within_the_slop_still_picks_a_row() {
+        let mut rig = long_menu();
+        let at = rig.state.popup.rows[2].rect.center();
+        rig.button(at.x, at.y, true);
+        menu_frame(&mut rig);
+        rig.drag_to(at.x, at.y + 3.0);
+        menu_frame(&mut rig);
         rig.button(at.x, at.y + 3.0, false);
         rig.send(WindowEvent::MouseExited);
         menu_frame(&mut rig);

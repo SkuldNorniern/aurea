@@ -1,6 +1,7 @@
 //! Widgets drawn on a canvas, styled by a [`Theme`] and the same on every platform.
 
 pub mod accessibility;
+mod builders;
 pub(crate) mod clipboard;
 pub mod component;
 mod drag;

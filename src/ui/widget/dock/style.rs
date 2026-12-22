@@ -83,3 +83,22 @@ impl DockStyle {
         }
     }
 }
+
+crate::ui::builders::builders!(DockStyle {
+    tear_size: Size,
+    background: Color,
+    strip: Color,
+    tab: StateColors,
+    active_tab: Color,
+    text: Color,
+    active_text: Color,
+    accent: Color,
+    bar: Color,
+    preview: Color,
+    radius: f32,
+    tab_padding: f32,
+    max_tab: f32,
+    text_size: TextSize,
+    metrics: DockMetrics,
+    close_on: CloseButtons,
+});

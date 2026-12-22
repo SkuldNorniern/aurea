@@ -29,6 +29,7 @@ pub enum Tone {
 
 /// How a button looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ButtonStyle {
     /// Fill colours by state.
     pub face: StateColors,
@@ -45,6 +46,16 @@ pub struct ButtonStyle {
     /// How far it sinks when pressed, in pixels.
     pub sink: f32,
 }
+
+crate::ui::builders::builders!(ButtonStyle {
+    face: StateColors,
+    text: StateColors,
+    border: Option<Color>,
+    radius: f32,
+    text_size: TextSize,
+    padding: f32,
+    sink: f32,
+});
 
 impl ButtonStyle {
     /// A button style for `tone` from the theme.
@@ -310,6 +321,7 @@ fn icon_size<Id: WidgetId>(ui: &Ui<'_, Id>) -> f32 {
 
 /// What a [`Button`] draws, from [`Button::look`].
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ButtonParts<'t> {
     /// The label; empty for an icon-only button.
     pub label: &'t str,

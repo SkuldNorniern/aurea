@@ -4,6 +4,7 @@ use super::scale::{Range, Scale};
 
 /// One gridline, with the text that goes beside it.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Tick {
     /// Where the tick sits, in data values.
     pub value: f64,
@@ -17,12 +18,13 @@ pub struct Tick {
 ///
 /// ```
 /// use aurea::ui::widget::graph::{Range, Scale, TickPlan};
-/// let plan = TickPlan::default().with_target(5).with_suffix(" V");
+/// let plan = TickPlan::default().target(5).suffix(" V");
 /// let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
 /// assert!(ticks.iter().any(|t| t.major && t.value == 0.0));
 /// assert!(ticks.iter().any(|t| t.major && t.value == 10.0));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct TickPlan {
     /// Roughly how many major ticks to aim for.
     pub target: usize,
@@ -54,39 +56,75 @@ impl Default for TickPlan {
 
 impl TickPlan {
     /// Aims for `target` major ticks.
-    pub fn with_target(mut self, target: usize) -> Self {
+    pub fn target(mut self, target: usize) -> Self {
         self.target = target;
         self
     }
 
+    /// Old name of [`target`](Self::target).
+    #[deprecated(note = "use `target`")]
+    pub fn with_target(self, target: usize) -> Self {
+        self.target(target)
+    }
+
     /// Puts `count` minor ticks between major ones.
-    pub fn with_minor(mut self, count: usize) -> Self {
+    pub fn minor(mut self, count: usize) -> Self {
         self.minor_per_major = count;
         self
     }
 
+    /// Old name of [`minor`](Self::minor).
+    #[deprecated(note = "use `minor`")]
+    pub fn with_minor(self, count: usize) -> Self {
+        self.minor(count)
+    }
+
     /// Fixes how many decimals every label carries.
-    pub fn with_decimals(mut self, decimals: usize) -> Self {
+    pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
     }
 
+    /// Old name of [`decimals`](Self::decimals).
+    #[deprecated(note = "use `decimals`")]
+    pub fn with_decimals(self, decimals: usize) -> Self {
+        self.decimals(decimals)
+    }
+
     /// Appends `suffix` to every label.
-    pub fn with_suffix(mut self, suffix: impl Into<String>) -> Self {
+    pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         self.suffix = suffix.into();
         self
     }
 
+    /// Old name of [`suffix`](Self::suffix).
+    #[deprecated(note = "use `suffix`")]
+    pub fn with_suffix(self, suffix: impl Into<String>) -> Self {
+        self.suffix(suffix)
+    }
+
     /// Divides the range into `count` even parts, the way a graticule is ruled.
-    pub fn with_even_divisions(mut self, count: usize) -> Self {
+    pub fn even_divisions(mut self, count: usize) -> Self {
         self.even_divisions = Some(count);
         self
     }
 
+    /// Old name of [`even_divisions`](Self::even_divisions).
+    #[deprecated(note = "use `even_divisions`")]
+    pub fn with_even_divisions(self, count: usize) -> Self {
+        self.even_divisions(count)
+    }
+
     /// Writes labels with an engineering prefix (n, µ, m, k, M, G).
-    pub fn with_engineering(mut self, engineering: bool) -> Self {
+    pub fn engineering(mut self, engineering: bool) -> Self {
         self.engineering = engineering;
         self
+    }
+
+    /// Old name of [`engineering`](Self::engineering).
+    #[deprecated(note = "use `engineering`")]
+    pub fn with_engineering(self, engineering: bool) -> Self {
+        self.engineering(engineering)
     }
 
     /// Works out the ticks for `range` under `scale`.
@@ -385,7 +423,7 @@ mod tests {
 
     #[test]
     fn ticks_land_on_round_numbers() {
-        let plan = TickPlan::default().with_target(5);
+        let plan = TickPlan::default().target(5);
         let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
 
         assert_eq!(values(&ticks), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
@@ -394,7 +432,7 @@ mod tests {
 
     #[test]
     fn ticks_stay_inside_an_awkward_range() {
-        let plan = TickPlan::default().with_target(4);
+        let plan = TickPlan::default().target(4);
         let ticks = plan.ticks(Range::new(-3.3, 7.1), Scale::Linear);
 
         for tick in &ticks {
@@ -419,13 +457,13 @@ mod tests {
 
     #[test]
     fn a_target_of_zero_has_no_ticks() {
-        let plan = TickPlan::default().with_target(0);
+        let plan = TickPlan::default().target(0);
         assert!(plan.ticks(Range::new(0.0, 10.0), Scale::Linear).is_empty());
     }
 
     #[test]
     fn minor_ticks_sit_between_the_major_ones_and_carry_no_label() {
-        let plan = TickPlan::default().with_target(5).with_minor(1);
+        let plan = TickPlan::default().target(5).minor(1);
         let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
 
         let minors: Vec<f64> = ticks.iter().filter(|t| !t.major).map(|t| t.value).collect();
@@ -440,7 +478,7 @@ mod tests {
 
     #[test]
     fn labels_get_enough_decimals_to_stay_apart() {
-        let plan = TickPlan::default().with_target(5);
+        let plan = TickPlan::default().target(5);
         let ticks = plan.ticks(Range::new(0.0, 1.0), Scale::Linear);
 
         let labels: Vec<&str> = ticks.iter().map(|t| t.label.as_str()).collect();
@@ -449,7 +487,7 @@ mod tests {
 
     #[test]
     fn negative_zero_is_written_as_zero() {
-        let plan = TickPlan::default().with_target(4);
+        let plan = TickPlan::default().target(4);
         let ticks = plan.ticks(Range::new(-1.0, 1.0), Scale::Linear);
         assert!(!ticks.iter().any(|t| t.label.starts_with("-0.0")));
         assert!(!ticks.iter().any(|t| t.label == "-0"));
@@ -457,7 +495,7 @@ mod tests {
 
     #[test]
     fn even_divisions_cut_the_range_into_equal_parts() {
-        let plan = TickPlan::default().with_even_divisions(4);
+        let plan = TickPlan::default().even_divisions(4);
         let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
 
         assert_eq!(values(&ticks), vec![0.0, 2.5, 5.0, 7.5, 10.0]);
@@ -465,7 +503,7 @@ mod tests {
 
     #[test]
     fn zero_even_divisions_gives_no_ticks() {
-        let plan = TickPlan::default().with_even_divisions(0);
+        let plan = TickPlan::default().even_divisions(0);
         assert!(plan.ticks(Range::new(0.0, 10.0), Scale::Linear).is_empty());
     }
 
@@ -499,7 +537,7 @@ mod tests {
 
     #[test]
     fn log_minor_ticks_fill_the_decade() {
-        let plan = TickPlan::default().with_minor(8);
+        let plan = TickPlan::default().minor(8);
         let ticks = plan.ticks(Range::new(1.0, 10.0), Scale::Log10);
 
         let minors: Vec<f64> = ticks.iter().filter(|t| !t.major).map(|t| t.value).collect();
@@ -518,16 +556,16 @@ mod tests {
 
     #[test]
     fn an_absurd_tick_count_is_refused() {
-        let plan = TickPlan::default().with_target(100_000_000);
+        let plan = TickPlan::default().target(100_000_000);
         assert!(plan.ticks(Range::new(0.0, 1e9), Scale::Linear).is_empty());
     }
 
     #[test]
     fn engineering_labels_keep_ticks_apart() {
         let plan = TickPlan::default()
-            .with_even_divisions(8)
-            .with_engineering(true)
-            .with_suffix("V");
+            .even_divisions(8)
+            .engineering(true)
+            .suffix("V");
         let labels: Vec<String> = plan
             .ticks(Range::new(-2.0, 2.0), Scale::Linear)
             .into_iter()

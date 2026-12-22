@@ -23,6 +23,7 @@ use crate::{AureaResult, Point};
 /// assert!(matches!(file.rows[1], MenuRow::Item { enabled: false, .. }));
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum MenuRow<C> {
     /// Something to run.
     Item {
@@ -122,6 +123,7 @@ impl<C> MenuRow<C> {
 
 /// A top-level menu: its title and rows.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MenuSpec<C> {
     /// Its title.
     pub title: String,
@@ -542,7 +544,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_native_bar_builds_updates_and_finds_what_the_app_fills() -> AureaResult<()> {
-        let mut window = Window::new("menus", 200, 100)?;
+        let mut window = Window::new("menus", (200, 100))?;
         let bar = window.create_menu_bar()?;
         let mut keys = Keymap::new();
         keys.bind(Chord::key(KeyCode::F2), 1_u8);

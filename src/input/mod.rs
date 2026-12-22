@@ -9,7 +9,7 @@
 //! use aurea::{Window, WindowEvent};
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! let window = Window::new("Paint", 640, 480)?;
+//! let window = Window::new("Paint", (640, 480))?;
 //! window.on_event(|event| {
 //!     if let WindowEvent::TextInput { text } = event {
 //!         println!("typed {text}");

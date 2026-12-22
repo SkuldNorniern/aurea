@@ -16,6 +16,7 @@ const MAX_DEPTH: usize = 64;
 /// assert_eq!(DockPlan::from_text(&text, |s| s.parse().ok()), Some(plan));
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum DockPlan<P> {
     /// One group: its panels in tab order, and which shows.
     Tabs {

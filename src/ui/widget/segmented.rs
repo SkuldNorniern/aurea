@@ -14,6 +14,7 @@ use crate::ui::theme::Theme;
 
 /// How a segmented control looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SegmentedStyle {
     /// Fill behind the options.
     pub background: Color,
@@ -30,6 +31,16 @@ pub struct SegmentedStyle {
     /// Size of the option text.
     pub text_size: TextSize,
 }
+
+crate::ui::builders::builders!(SegmentedStyle {
+    background: Color,
+    highlight: Color,
+    text: StateColors,
+    picked_text: Color,
+    radius: f32,
+    inset: f32,
+    text_size: TextSize,
+});
 
 impl SegmentedStyle {
     /// Creates the default style from `theme`.
@@ -102,6 +113,7 @@ impl<'v> Segmented<'v> {
 
 /// One option of a [`Segmented`], for its painter.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Segment<'v> {
     /// The option's text.
     pub label: &'v str,
@@ -118,6 +130,7 @@ pub struct Segment<'v> {
 /// Its options are one [`Look`] between them: the highlight is shared, so each option is a
 /// [`Segment`] in `segments`, from the left, and [`Look::paint_segment`] draws one.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SegmentedParts<'v> {
     /// Where the highlight is, in options: 0 over the first, one more for each option along.
     pub slide: f32,

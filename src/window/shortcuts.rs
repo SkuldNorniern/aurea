@@ -77,7 +77,7 @@ mod tests {
         }
 
         fn window_with_field() -> AureaResult<(Window, *mut c_void)> {
-            let mut window = Window::new("shortcuts", 300, 200)?;
+            let mut window = Window::new("shortcuts", (300, 200))?;
             let field = TextField::new()?;
             let entry = field.handle();
             let mut stack = Stack::new(Orientation::Vertical)?;
@@ -217,7 +217,7 @@ mod tests {
         }
 
         fn window_with_field() -> AureaResult<(Window, *mut c_void)> {
-            let mut window = Window::new("shortcuts", 300, 200)?;
+            let mut window = Window::new("shortcuts", (300, 200))?;
             let field = TextField::new()?;
             let child = field.handle();
             let mut stack = Stack::new(Orientation::Vertical)?;

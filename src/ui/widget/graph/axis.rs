@@ -91,28 +91,52 @@ impl Axis {
     }
 
     /// Sets the scale.
-    pub fn with_scale(mut self, scale: Scale) -> Self {
+    pub fn scale(mut self, scale: Scale) -> Self {
         self.scale = scale;
         self
     }
 
+    /// Old name of [`scale`](Self::scale).
+    #[deprecated(note = "use `scale`")]
+    pub fn with_scale(self, scale: Scale) -> Self {
+        self.scale(scale)
+    }
+
     /// Sets the tick plan.
-    pub fn with_ticks(mut self, ticks: TickPlan) -> Self {
+    pub fn ticks(mut self, ticks: TickPlan) -> Self {
         self.ticks = ticks;
         self
     }
 
+    /// Old name of [`ticks`](Self::ticks).
+    #[deprecated(note = "use `ticks`")]
+    pub fn with_ticks(self, ticks: TickPlan) -> Self {
+        self.ticks(ticks)
+    }
+
     /// Sets the label.
-    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+    pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
+    /// Old name of [`label`](Self::label).
+    #[deprecated(note = "use `label`")]
+    pub fn with_label(self, label: impl Into<String>) -> Self {
+        self.label(label)
+    }
+
     /// Fixes the decimal places of the value under the pointer. The readout also takes the tick
     /// labels' suffix and engineering prefix.
-    pub fn with_readout_decimals(mut self, decimals: usize) -> Self {
+    pub fn readout_decimals(mut self, decimals: usize) -> Self {
         self.readout_decimals = Some(decimals);
         self
+    }
+
+    /// Old name of [`readout_decimals`](Self::readout_decimals).
+    #[deprecated(note = "use `readout_decimals`")]
+    pub fn with_readout_decimals(self, decimals: usize) -> Self {
+        self.readout_decimals(decimals)
     }
 
     /// The range currently drawn.
@@ -170,6 +194,7 @@ impl Axis {
 
 /// A vertical or horizontal line at a value, with a label.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Cursor {
     /// Where it sits, in data values on its own axis.
     pub value: f64,
@@ -201,15 +226,27 @@ impl Cursor {
     }
 
     /// Sets the colour.
-    pub fn with_color(mut self, color: Color) -> Self {
+    pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
+    /// Old name of [`color`](Self::color).
+    #[deprecated(note = "use `color`")]
+    pub fn with_color(self, color: Color) -> Self {
+        self.color(color)
+    }
+
     /// Sets the label.
-    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+    pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
+    }
+
+    /// Old name of [`label`](Self::label).
+    #[deprecated(note = "use `label`")]
+    pub fn with_label(self, label: impl Into<String>) -> Self {
+        self.label(label)
     }
 }
 
@@ -315,7 +352,7 @@ mod tests {
     #[test]
     fn a_log_axis_is_lifted_off_zero() {
         let axis = resolved(
-            Axis::auto().with_scale(Scale::Log10),
+            Axis::auto().scale(Scale::Log10),
             Some(Range::new(0.0, 100.0)),
         );
         assert!(axis.range().min > 0.0, "got {:?}", axis.range());

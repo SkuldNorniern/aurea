@@ -14,6 +14,7 @@ use crate::window::KeyCode;
 
 /// How swatches look.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SwatchStyle {
     /// Side of each square, in pixels.
     pub size: f32,
@@ -28,6 +29,15 @@ pub struct SwatchStyle {
     /// Colours of the checkerboard behind transparent colours.
     pub checker: (Color, Color),
 }
+
+crate::ui::builders::builders!(SwatchStyle {
+    size: f32,
+    gap: f32,
+    radius: f32,
+    border: Color,
+    ring: Color,
+    checker: (Color, Color),
+});
 
 impl SwatchStyle {
     /// Creates the default style from `theme`.
@@ -93,6 +103,7 @@ impl<'v> Swatches<'v> {
 
 /// One swatch of [`Swatches`], for its painter.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Swatch {
     /// The colour it shows.
     pub color: Color,
@@ -109,6 +120,7 @@ pub struct Swatch {
 /// The swatches are one [`Look`] between them, each a [`Swatch`] in `swatches`, row by row from
 /// the top left; [`Look::paint_swatch`] draws one.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SwatchParts {
     /// The swatches, row by row from the top left.
     pub swatches: Vec<Swatch>,

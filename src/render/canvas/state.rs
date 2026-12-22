@@ -11,7 +11,9 @@ use aurea_render::ZenGpuContext;
 
 #[cfg(feature = "zengpu")]
 use super::backend::{GpuBuild, GpuWarmup};
-use aurea_render::{BlendSpace, Color, DisplayItem, GpuCacheLimits, PresentMode, Rect, Renderer};
+use aurea_render::{
+    BlendSpace, Color, DisplayItem, GpuCacheLimits, PresentMode, Rect, Renderer, SurfaceInfo,
+};
 use aurea_runtime::DamageRegion;
 
 use super::DrawCallback;
@@ -155,5 +157,19 @@ impl CanvasId {
     /// The raw value, for logging or as a key of the caller's own.
     pub fn get(self) -> u64 {
         self.0
+    }
+}
+
+/// A surface `width` by `height` logical pixels at `scale_factor`, with its device size when known.
+pub(super) fn surface_info(
+    width: u32,
+    height: u32,
+    scale_factor: f32,
+    pixels: Option<(u32, u32)>,
+) -> SurfaceInfo {
+    let info = SurfaceInfo::new(width, height, scale_factor);
+    match pixels {
+        Some(size) => info.pixels(size),
+        None => info,
     }
 }

@@ -21,7 +21,7 @@ impl Window {
     /// # #[cfg(feature = "zengpu")]
     /// # fn demo() -> Result<(), Box<dyn std::error::Error>> {
     /// use aurea::Window;
-    /// let window = Window::new("GPU", 800, 600)?;
+    /// let window = Window::new("GPU", (800, 600))?;
     /// let mut renderer = window.create_zengpu_2d()?;
     /// # let _ = &mut renderer;
     /// # Ok(())

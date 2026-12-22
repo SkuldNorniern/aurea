@@ -90,13 +90,10 @@ impl Predictor {
             let h = step.as_secs_f64();
             // distance travelled while the speed decays exponentially
             let reach = DECAY * (1.0 - (-h / DECAY).exp());
-            PenSample {
-                x: last.x + vx * reach,
-                y: last.y + vy * reach,
-                phase: PenPhase::Move,
-                time: last.time + step,
-                ..last
-            }
+            let mut next = last.phase(PenPhase::Move).time(last.time + step);
+            next.x = last.x + vx * reach;
+            next.y = last.y + vy * reach;
+            next
         }))
     }
 
@@ -125,14 +122,12 @@ mod tests {
     use super::*;
 
     fn at(x: f64, y: f64, ms: u64, phase: PenPhase) -> WindowEvent {
-        WindowEvent::Pen(PenSample {
-            x,
-            y,
-            pressure: 0.5,
-            phase,
-            time: Duration::from_millis(ms),
-            ..PenSample::default()
-        })
+        WindowEvent::Pen(
+            PenSample::at(x, y)
+                .pressure(0.5)
+                .phase(phase)
+                .time(Duration::from_millis(ms)),
+        )
     }
 
     fn line(phase_last: PenPhase, speed: f64) -> Vec<WindowEvent> {

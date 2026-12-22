@@ -5,7 +5,7 @@ use aurea::elements::{Container, Element, Orientation, Stack};
 use aurea::{AureaResult, RadioGroup, SpinBox, TextField, Window};
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Native inputs", 420, 340)?;
+    let mut window = Window::new("Native inputs", (420, 340))?;
     let mut stack = Stack::new(Orientation::Vertical)?;
     stack.set_padding(12)?;
     stack.set_spacing(8)?;

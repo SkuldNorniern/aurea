@@ -136,7 +136,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]
     fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {
-        let _window = Window::new("slider", 200, 100)?;
+        let _window = Window::new("slider", (200, 100))?;
         let mut slider = Slider::with_value(0.0, 10.0, f64::NAN)?;
         assert_eq!(slider.value(), 0.0);
         slider.set_value(4.0)?;
@@ -155,7 +155,7 @@ mod tests {
             fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
         }
         const CCM_GETVERSION: u32 = 0x2008;
-        let _window = Window::new("v6", 200, 100)?;
+        let _window = Window::new("v6", (200, 100))?;
         let slider = Slider::new(0.0, 1.0)?;
         let version = unsafe { SendMessageW(slider.handle(), CCM_GETVERSION, 0, 0) };
         assert_eq!(version, 6);
@@ -180,7 +180,7 @@ mod tests {
         let text = |buffer: &[u16], len: u32| {
             String::from_utf16_lossy(&buffer[..len as usize]).to_lowercase()
         };
-        let _window = Window::new("v5", 200, 100)?;
+        let _window = Window::new("v5", (200, 100))?;
         let mut slider = Slider::new(0.0, 1.0)?;
         slider.on_change(|_| {})?;
         let mut system = [0u16; 260];
@@ -238,7 +238,7 @@ mod tests {
             }
             const TBM_GETTHUMBRECT: u32 = 0x0419;
             const SWP_NOMOVE_NOZORDER: u32 = 0x0006;
-            let mut window = Window::new("slider height", 400, 300)?;
+            let mut window = Window::new("slider height", (400, 300))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             let slider = Slider::new(0.0, 1.0)?;
             let s = slider.handle();
@@ -268,7 +268,7 @@ mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_slider_keeps_fractions() -> AureaResult<()> {
-            let _window = Window::new("slider", 400, 300)?;
+            let _window = Window::new("slider", (400, 300))?;
             let mut slider = Slider::with_value(0.0, 1.0, 0.37)?;
             assert!((slider.value() - 0.37).abs() < 1e-3, "{}", slider.value());
             slider.set_value(2.0)?;

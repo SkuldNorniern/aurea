@@ -56,7 +56,7 @@ impl ColorDialog {
     /// use aurea::{Color, dialog::ColorDialog};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = aurea::Window::new("Paint", 640, 480)?;
+    /// let window = aurea::Window::new("Paint", (640, 480))?;
     /// if let Some(color) = ColorDialog::new()
     ///     .title("Brush colour")
     ///     .color(Color::rgb(255, 0, 0))

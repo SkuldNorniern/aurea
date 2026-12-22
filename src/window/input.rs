@@ -28,14 +28,14 @@ impl Window {
     /// use aurea::{PenSampler, PenSampling, Window, WindowEvent};
     /// use std::time::Duration;
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = Window::new("Brush input", 800, 600)?;
+    /// let window = Window::new("Brush input", (800, 600))?;
     /// window.set_pen_batch_size(64);
-    /// let mut brush = PenSampler::new(PenSampling {
-    ///     position_smoothing: Duration::from_millis(20),
-    ///     pressure_smoothing: Duration::from_millis(8),
-    ///     reset_after: Duration::from_millis(250),
-    ///     ..PenSampling::at_hz(240)
-    /// });
+    /// let mut brush = PenSampler::new(
+    ///     PenSampling::at_hz(240)
+    ///         .position_smoothing(Duration::from_millis(20))
+    ///         .pressure_smoothing(Duration::from_millis(8))
+    ///         .reset_after(Duration::from_millis(250)),
+    /// );
     /// for event in window.poll_events() {
     ///     if matches!(event, WindowEvent::Unfocused) {
     ///         brush.reset();
@@ -95,7 +95,7 @@ impl Window {
     /// use aurea::{TouchMode, Window};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let window = Window::new("Tablet", 1024, 768)?;
+    /// let window = Window::new("Tablet", (1024, 768))?;
     /// window.set_touch_mode(TouchMode::default());
     /// assert_eq!(window.safe_area(), [0.0, 24.0, 0.0, 20.0]);
     /// window.set_touch_mode(None);

@@ -200,7 +200,7 @@ pub(in crate::elements::widgets) mod tests {
                 unsafe { g_object_unref(object) };
                 count == 1
             }
-            let mut window = Window::new("freed elements", 200, 100)?;
+            let mut window = Window::new("freed elements", (200, 100))?;
 
             let label = Label::new("alone")?;
             let alone = unsafe { g_object_ref(label.handle()) };
@@ -247,7 +247,7 @@ pub(in crate::elements::widgets) mod tests {
                 fn gdk_display_get_monitor(display: *mut c_void, n: c_int) -> *mut c_void;
                 fn gdk_monitor_get_workarea(monitor: *mut c_void, area: *mut Area);
             }
-            let mut window = Window::new("oversized", 20_000, 20_000)?;
+            let mut window = Window::new("oversized", (20_000, 20_000))?;
             let root = Stack::new(Orientation::Vertical)?;
             let r = root.handle();
             window.set_content(root)?;
@@ -287,7 +287,7 @@ pub(in crate::elements::widgets) mod tests {
                     .to_string_lossy()
                     .into_owned()
             };
-            let _window = Window::new("names", 300, 200)?;
+            let _window = Window::new("names", (300, 200))?;
             let button = Button::new("+")?;
             button.set_accessible_name("New tab")?;
             assert_eq!(name(button.handle()), "New tab");
@@ -322,7 +322,7 @@ pub(in crate::elements::widgets) mod tests {
             let role = |widget: *mut c_void| unsafe {
                 atk_object_get_role(gtk_widget_get_accessible(widget))
             };
-            let _window = Window::new("spacers", 300, 200)?;
+            let _window = Window::new("spacers", (300, 200))?;
             let spacer = Spacer::new()?;
             assert_eq!(role(spacer.handle()), ATK_ROLE_FILLER);
             let mut label = Label::new("")?;
@@ -334,11 +334,11 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_window_keeps_its_minimum_size() -> AureaResult<()> {
-            let window = Window::new("min size", 400, 300)?;
-            window.set_min_size(500, 350)?;
+            let window = Window::new("min size", (400, 300))?;
+            window.set_min_size((500, 350))?;
             settle_at(&window, (500, 350));
             assert_eq!(window.size(), (500, 350));
-            window.set_size(100, 100);
+            window.set_size((100, 100));
             settle(&window);
             settle(&window);
             assert_eq!(window.size(), (500, 350));
@@ -348,7 +348,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn weighted_views_share_the_height() -> AureaResult<()> {
-            let mut window = Window::new("weights", 820, 620)?;
+            let mut window = Window::new("weights", (820, 620))?;
             let profile = TextView::with_content(false, "1\n2\n3\n4\n5\n6")?;
             let log = TextView::with_content(false, "log")?;
             let (a, b) = (profile.handle(), log.handle());
@@ -372,7 +372,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn value_controls_report_only_the_user() -> AureaResult<()> {
-            let _window = Window::new("changes", 400, 300)?;
+            let _window = Window::new("changes", (400, 300))?;
             let (checks, on_check) = recorder();
             let (picks, on_pick) = recorder();
             let (moves, on_move) = recorder();
@@ -420,7 +420,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn a_disabled_stack_greys_its_children() -> AureaResult<()> {
-            let mut window = Window::new("enabled", 400, 300)?;
+            let mut window = Window::new("enabled", (400, 300))?;
             let button = Button::new("Go")?;
             let b = button.handle();
             let mut root = Stack::new(Orientation::Vertical)?;
@@ -437,7 +437,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn a_shared_element_hears_its_window_close() -> AureaResult<()> {
-            let mut window = Window::new("destroy", 400, 300)?;
+            let mut window = Window::new("destroy", (400, 300))?;
             let label = Shared::new(Label::new("Ready")?);
             let (heard, on_heard) = recorder();
             label.on_destroyed(move || on_heard(()));
@@ -456,7 +456,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "needs a display; run with --ignored"]
         fn hidden_and_sized_children_lay_out() -> AureaResult<()> {
-            let mut window = Window::new("layout", 400, 300)?;
+            let mut window = Window::new("layout", (400, 300))?;
             let first = Shared::new(Label::new("first")?);
             let button = Button::new("Go")?;
             let b = button.handle();
@@ -642,13 +642,13 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_window_keeps_its_minimum_size() -> AureaResult<()> {
-            let window = Window::new("min size", 400, 300)?;
-            window.set_min_size(500, 350)?;
+            let window = Window::new("min size", (400, 300))?;
+            window.set_min_size((500, 350))?;
             assert_eq!(window.size(), (500, 350));
-            window.set_size(100, 100);
+            window.set_size((100, 100));
             assert_eq!(window.size(), (500, 350));
-            window.set_min_size(0, 0)?;
-            window.set_size(300, 200);
+            window.set_min_size((0, 0))?;
+            window.set_size((300, 200));
             assert_eq!(window.size(), (300, 200));
             Ok(())
         }
@@ -658,7 +658,7 @@ pub(in crate::elements::widgets) mod tests {
         fn tab_moves_focus_between_controls() -> AureaResult<()> {
             const VK_TAB: usize = 0x09;
             const VK_SHIFT: usize = 0x10;
-            let mut window = Window::new("tab order", 400, 300)?;
+            let mut window = Window::new("tab order", (400, 300))?;
             let field = TextField::new()?;
             let button = Button::new("Go")?;
             let checkbox = Checkbox::new("Check")?;
@@ -716,7 +716,7 @@ pub(in crate::elements::widgets) mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn ampersands_show_as_typed() -> AureaResult<()> {
             const SS_NOPREFIX: isize = 0x80;
-            let _window = Window::new("ampersand", 400, 300)?;
+            let _window = Window::new("ampersand", (400, 300))?;
             let label = Label::new("Save & Load")?;
             let button = Button::new("Save & Load")?;
             let checkbox = Checkbox::new("Save & Load")?;
@@ -731,7 +731,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn controls_keep_unicode() -> AureaResult<()> {
-            let _window = Window::new("unicode", 400, 300)?;
+            let _window = Window::new("unicode", (400, 300))?;
             let button = Button::new(TEXT)?;
             let label = Label::new(TEXT)?;
             let checkbox = Checkbox::new(TEXT)?;
@@ -765,7 +765,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn weighted_children_fill_across() -> AureaResult<()> {
-            let mut window = Window::new("fill", 600, 400)?;
+            let mut window = Window::new("fill", (600, 400))?;
             let custom = unsafe {
                 CreateWindowExW(
                     0,
@@ -815,7 +815,7 @@ pub(in crate::elements::widgets) mod tests {
             unsafe extern "system" {
                 fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
             }
-            let mut window = Window::new("canvas size", 400, 400)?;
+            let mut window = Window::new("canvas size", (400, 400))?;
             let mut stack = Stack::new(Orientation::Horizontal)?;
             let canvas = Canvas::new(120, 80, RendererBackend::Cpu)?;
             let c = canvas.handle();
@@ -834,7 +834,7 @@ pub(in crate::elements::widgets) mod tests {
         fn screen_readers_skip_stacks_and_read_slider_values() -> AureaResult<()> {
             const ROLE_SYSTEM_PANE: i32 = 0x10;
             const ROLE_SYSTEM_SLIDER: i32 = 0x33;
-            let mut window = Window::new("accessible", 400, 300)?;
+            let mut window = Window::new("accessible", (400, 300))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             let slider = Slider::with_value(512.0, 16384.0, 4096.0)?;
             let (st, s) = (stack.handle(), slider.handle());
@@ -854,7 +854,7 @@ pub(in crate::elements::widgets) mod tests {
         fn screen_readers_skip_empty_labels() -> AureaResult<()> {
             const ROLE_SYSTEM_PANE: i32 = 0x10;
             const ROLE_SYSTEM_STATICTEXT: i32 = 0x29;
-            let mut window = Window::new("spacers", 400, 300)?;
+            let mut window = Window::new("spacers", (400, 300))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             let spacer = Spacer::new()?;
             let label = Shared::new(Label::new("shown")?);
@@ -874,7 +874,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn an_element_takes_an_accessible_name() -> AureaResult<()> {
-            let mut window = Window::new("names", 400, 300)?;
+            let mut window = Window::new("names", (400, 300))?;
             let mut stack = Stack::new(Orientation::Vertical)?;
             let editor = TextEditor::new()?;
             let button = Button::new("+")?;
@@ -900,7 +900,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_disabled_stack_greys_its_children() -> AureaResult<()> {
-            let mut window = Window::new("enabled", 400, 300)?;
+            let mut window = Window::new("enabled", (400, 300))?;
             let button = Button::new("Go")?;
             let field = TextField::new()?;
             let (b, f) = (button.handle(), field.handle());
@@ -919,7 +919,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_shared_element_hears_its_window_close() -> AureaResult<()> {
-            let mut window = Window::new("destroy", 400, 300)?;
+            let mut window = Window::new("destroy", (400, 300))?;
             let label = Shared::new(Label::new("Ready")?);
             let (heard, on_heard) = recorder();
             label.on_destroyed(move || on_heard(()));
@@ -941,7 +941,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn value_controls_report_the_user() -> AureaResult<()> {
-            let mut window = Window::new("changes", 400, 300)?;
+            let mut window = Window::new("changes", (400, 300))?;
             let (checks, on_check) = recorder();
             let (picks, on_pick) = recorder();
             let (moves, on_move) = recorder();
@@ -973,7 +973,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_hidden_child_leaves_no_gap() -> AureaResult<()> {
-            let mut window = Window::new("hidden", 400, 300)?;
+            let mut window = Window::new("hidden", (400, 300))?;
             let first = Shared::new(Label::new("first")?);
             let second = Label::new("second")?;
             let s = second.handle();
@@ -993,7 +993,7 @@ pub(in crate::elements::widgets) mod tests {
         #[test]
         #[ignore = "creates native windows; run with --ignored"]
         fn a_min_size_holds() -> AureaResult<()> {
-            let mut window = Window::new("min", 400, 300)?;
+            let mut window = Window::new("min", (400, 300))?;
             let button = Button::new("Go")?;
             let b = button.handle();
             button.set_min_size(0, 90)?;

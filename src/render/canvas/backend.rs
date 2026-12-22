@@ -18,8 +18,8 @@ use crate::platform::zengpu::window_handles;
 use aurea_render::RendererBackend;
 #[cfg(feature = "zengpu")]
 use aurea_render::{
-    BlendSpace, CpuRasterizer, PreparedPipelines, PresentMode, Renderer, Surface, SurfaceInfo,
-    ZenGpuContext, ZenGpuRenderer,
+    BlendSpace, CpuRasterizer, PreparedPipelines, PresentMode, Renderer, Surface, ZenGpuContext,
+    ZenGpuRenderer,
 };
 #[cfg(feature = "zengpu")]
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -35,6 +35,8 @@ use super::state::CanvasId;
 #[cfg(feature = "zengpu")]
 use zengpu::WindowHandles;
 
+#[cfg(feature = "zengpu")]
+use super::state::surface_info;
 use super::state::{CanvasState, RendererSlot};
 
 #[cfg(feature = "zengpu")]
@@ -309,12 +311,12 @@ fn cpu_renderer(
     cpu.set_blend_space(st.blend_space);
     cpu.init(
         Surface::Cpu,
-        SurfaceInfo {
-            width: st.width.max(1),
-            height: st.height.max(1),
-            scale_factor: st.scale_factor,
-            pixels: st.pixels,
-        },
+        surface_info(
+            st.width.max(1),
+            st.height.max(1),
+            st.scale_factor,
+            st.pixels,
+        ),
     )?;
     // SAFETY: the canvas is live; its view shows the CPU buffer again from the next publish.
     unsafe { ng_platform_canvas_set_gpu_owned(handle, 0) };
@@ -398,12 +400,12 @@ fn tune(gpu: &mut ZenGpuRenderer, state: &RefCell<CanvasState>) -> AureaResult<(
     if st.blend_space != BlendSpace::default() {
         gpu.set_blend_space(st.blend_space);
     }
-    gpu.configure(SurfaceInfo {
-        width: st.width.max(1),
-        height: st.height.max(1),
-        scale_factor: st.scale_factor.max(1.0),
-        pixels: st.pixels,
-    })
+    gpu.configure(surface_info(
+        st.width.max(1),
+        st.height.max(1),
+        st.scale_factor.max(1.0),
+        st.pixels,
+    ))
 }
 
 #[cfg(not(feature = "zengpu"))]

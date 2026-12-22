@@ -133,7 +133,7 @@ fn as_bytes<T: Copy>(slice: &[T]) -> &[u8] {
 }
 
 fn run() -> Result<()> {
-    let window = Window::new("ZenGPU: 3D Cube", 800, 600)
+    let window = Window::new("ZenGPU: 3D Cube", (800, 600))
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
 
     let inst = NativeInstance::new_with_surface()?;

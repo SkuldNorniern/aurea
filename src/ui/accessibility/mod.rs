@@ -27,6 +27,7 @@ use crate::ui::text_edit::{Direction, Rules, Step, TextEdit};
 
 /// An action requested by an assistive technology for a custom control.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct AccessibleAction {
     /// The action requested.
     pub action: Action,

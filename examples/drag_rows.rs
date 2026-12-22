@@ -47,7 +47,7 @@ fn draw_rows(ui: &mut Ui<'_, u32>, rows: &mut Vec<String>, width: f32) -> AureaR
 }
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Drag rows", 360, 300)?;
+    let mut window = Window::new("Drag rows", (360, 300))?;
     let canvas = Canvas::new(360, 300, RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<u32>::new()));

@@ -11,7 +11,7 @@ const BADGE: &str = r##"<svg viewBox="0 0 32 32">
 </svg>"##;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Icons", 800, 300)?;
+    let mut window = Window::new("Icons", (800, 300))?;
     let canvas = Canvas::new(800, 300, RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(250, 250, 252));
     let badge = VectorImage::parse(BADGE).expect("badge svg");

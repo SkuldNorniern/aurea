@@ -240,11 +240,10 @@ impl<Id: WidgetId> Harness<Id> {
     ) {
         self.at(x, y);
         let line = f64::from(wheel_line_pixels());
-        self.send(WindowEvent::Scroll(ScrollEvent {
-            x: x.into(),
-            y: y.into(),
-            ..ScrollEvent::wheel(dx.into(), dy.into(), line, Modifiers::default())
-        }));
+        self.send(WindowEvent::Scroll(
+            ScrollEvent::wheel(dx.into(), dy.into(), line, Modifiers::default())
+                .at(x.into(), y.into()),
+        ));
     }
 
     /// The pointer at `(x, y)` and a trackpad moving `(dx, dy)` pixels in `phase`.
@@ -257,17 +256,11 @@ impl<Id: WidgetId> Harness<Id> {
         phase: ScrollPhase,
     ) {
         self.at(x, y);
-        self.send(WindowEvent::Scroll(ScrollEvent {
-            delta_x: dx.into(),
-            delta_y: dy.into(),
-            clicks: None,
-            source: ScrollSource::Trackpad,
-            phase,
-            inverted: true,
-            x: x.into(),
-            y: y.into(),
-            modifiers: Modifiers::default(),
-        }));
+        self.send(WindowEvent::Scroll(
+            ScrollEvent::new(dx.into(), dy.into(), ScrollSource::Trackpad, phase)
+                .inverted(true)
+                .at(x.into(), y.into()),
+        ));
     }
 
     /// `key` going down, no modifiers.

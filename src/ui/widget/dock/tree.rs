@@ -87,6 +87,7 @@ impl<P> Node<P> {
 
 /// One group of tabs, as laid out.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DockGroup {
     /// The whole group: its tab strip and its content.
     pub rect: Rect,
@@ -104,6 +105,7 @@ pub struct DockGroup {
 
 /// The space between the two parts of a split, which drags to resize it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DockBar {
     /// Where the bar is drawn.
     pub rect: Rect,
@@ -117,6 +119,7 @@ pub struct DockBar {
 
 /// Where the groups and bars of a [`DockTree`] land in a rect.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct DockLayout<P> {
     /// Tab groups, in layout order.
     pub groups: Vec<DockGroup>,
@@ -155,6 +158,7 @@ impl<P: Copy> DockLayout<P> {
 
 /// Sizes a layout works with.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DockMetrics {
     /// Height of a group's tab strip.
     pub strip: f32,
@@ -162,6 +166,17 @@ pub struct DockMetrics {
     pub gap: f32,
     /// The least a part is squeezed to while there is room.
     pub min_part: f32,
+}
+
+impl DockMetrics {
+    /// Metrics with a `strip` high tab strip, `gap` wide bars and parts no smaller than `min_part`.
+    pub const fn new(strip: f32, gap: f32, min_part: f32) -> Self {
+        Self {
+            strip,
+            gap,
+            min_part,
+        }
+    }
 }
 
 /// Panels arranged in tabbed groups split across a rect.
