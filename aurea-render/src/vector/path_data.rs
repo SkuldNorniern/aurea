@@ -51,17 +51,6 @@ pub fn parse_path_data(d: &str) -> Result<Path, SvgError> {
 }
 
 /// Like [`parse_path_data`], adding to `path`.
-///
-/// ```
-/// use aurea_render::PathCommand;
-/// use aurea_render::vector::{append_path_data, parse_path_data};
-///
-/// let mut path = parse_path_data("M 0 0 L 10 0").expect("path data");
-/// let before = path.commands.len();
-/// append_path_data("L 10 10 Z", &mut path).expect("path data");
-/// assert!(path.commands.len() > before);
-/// assert!(matches!(path.commands.last(), Some(PathCommand::Close)));
-/// ```
 pub fn append_path_data(d: &str, path: &mut Path) -> Result<(), SvgError> {
     let mut r = Reader {
         s: d.as_bytes(),

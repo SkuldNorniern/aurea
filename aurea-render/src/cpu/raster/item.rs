@@ -247,7 +247,7 @@ mod tests {
     //! Pixel tests for display items: shapes, strokes, images, gradients and alpha.
 
     use crate::cpu::{H, RED, W, dump, px, render, render_scaled, stroke};
-    use crate::vector::append_path_data;
+    use crate::vector::path_data::append_path_data;
     use crate::{
         Color, DrawingContext, Image, LineCap, LinearGradient, Paint, Path, PathCommand, Point,
         RadialGradient, Rect, Sampling, Transform,

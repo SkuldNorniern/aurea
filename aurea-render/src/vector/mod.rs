@@ -5,5 +5,5 @@ pub(crate) mod path_data;
 mod svg;
 
 pub use icons::Icon;
-pub use path_data::{SvgError, append_path_data, parse_path_data};
+pub use path_data::{SvgError, parse_path_data};
 pub use svg::VectorImage;

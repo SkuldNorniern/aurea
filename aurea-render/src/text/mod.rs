@@ -1,23 +1,24 @@
-//! Text for canvas drawing: fonts, shaping, layout, and glyphs as masks or outlines.
-//!
-//! [`TextRenderer`] does the work. Its caches are bounded by [`TextCacheLimits`].
+//! Fonts, and what laying out and shaping text answers with. The caches behind it are bounded by
+//! [`TextCacheLimits`].
 
-pub mod color;
-pub mod font;
+pub(crate) mod color;
+pub(crate) mod font;
 pub mod fonts;
-pub mod glyph;
-pub mod layout;
-pub mod outline;
-pub mod platform;
-pub mod shape;
+pub(crate) mod glyph;
+pub(crate) mod layout;
+pub(crate) mod outline;
+pub(crate) mod platform;
+pub(crate) mod shape;
 
 mod file_backend;
 pub(crate) mod system;
 
-pub use glyph::*;
-pub use layout::*;
-pub use platform::*;
-pub use shape::*;
+// the rasterizer's own side of text is only the crate's
+pub use glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, Synthetic};
+pub(crate) use layout::layout_bytes;
+pub use layout::{LayoutLine, LayoutOptions, LinePiece, TextAlign, TextLayout, WordBreak};
+pub(crate) use platform::{FontRef, TextRenderer};
+pub use shape::{ShapedGlyph, ShapedText};
 
 // Several font sizes and display scales should coexist without cycling.
 // The byte budget bounds bitmap payloads, including large glyphs; the cap only bounds bookkeeping.
@@ -311,17 +312,16 @@ where
     cache
 }
 
-/// Hits, misses, entries and bytes of each text cache, summed over every text renderer in the
-/// process (the shared one that drawing uses, and any others).
+/// Hits, misses, entries and bytes of each text cache, for the whole process.
 ///
 /// ```
-/// use aurea_render::text::{TextRenderer, cache_stats, font::Font};
+/// use aurea_render::text::cache_stats;
+/// use aurea_render::{Font, measure_text};
 ///
-/// let renderer = TextRenderer::new();
 /// let font = Font::new("", 16.0);
-/// renderer.render_text_subpixel("Hi", (&font).into())?;
-/// renderer.render_text_subpixel("Hi", (&font).into())?;
-/// assert!(cache_stats().mask.hits >= 1);
+/// measure_text("Hi", &font)?;
+/// measure_text("Hi", &font)?;
+/// assert!(cache_stats().shape.hits >= 1);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 pub fn cache_stats() -> TextCacheStatsSet {
@@ -355,18 +355,7 @@ pub fn cache_stats() -> TextCacheStatsSet {
 
 /// Empties every text cache, for when the system reports memory running low. Hit and miss counts
 /// are kept.
-///
-/// ```
-/// use aurea_render::text::{TextRenderer, cache_stats, font::Font, trim_caches};
-///
-/// let renderer = TextRenderer::new();
-/// let font = Font::new("", 16.0);
-/// renderer.render_text_subpixel("Hi", (&font).into())?;
-/// trim_caches();
-/// assert_eq!(cache_stats().mask.entries, 0);
-/// # Ok::<(), aurea_foundation::AureaError>(())
-/// ```
-pub fn trim_caches() {
+pub(crate) fn trim_caches() {
     trim_registry(&registry());
 }
 

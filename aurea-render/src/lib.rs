@@ -32,11 +32,15 @@
 #![cfg_attr(not(any(feature = "std", test)), no_std)]
 // Clippy flags const thread_locals on Android too.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+// the GPU renderer's shared half is crate-private, and idle with no backend built
+#![cfg_attr(not(any(feature = "wgpu", feature = "zengpu")), allow(dead_code))]
 
 extern crate alloc;
 
+mod capabilities;
 mod clock;
 mod collections;
+mod cpu;
 mod drawing;
 mod effect;
 mod frame;
@@ -47,44 +51,48 @@ mod interaction;
 mod memory;
 pub mod metafile;
 mod picture;
+mod recording;
 mod renderer;
 mod scene;
 mod surface;
+pub mod text;
 mod types;
+pub mod vector;
 mod viewport;
 
-pub mod capabilities;
-pub mod cpu;
-pub mod recording;
-pub mod text;
-pub mod vector;
+/// What the `aurea` crate needs from this one. No stability promise: it may change in any release.
+#[doc(hidden)]
+pub mod internal;
 
 pub use aurea_raster::raster::blend::BlendSpace;
 pub use capabilities::{Fallback, GpuFeatures};
 pub use cpu::{CommandKind, CpuRasterizer, FrameCounters, KindTiming, RgbaPixels};
 pub use effect::{BackdropFilter, BackdropPixels, Effect};
-pub use gpu::batch::{
-    BackdropDraw, BackdropStep, BlendRun, DrawRef, GradientInstance, ImageDraw, ImageSource,
-    RectInstance, RenderBatches, ShapeInstance, TextDraw,
-};
-pub use gpu::{
-    FramePlan, Gpu2dBackend, Gpu2dRenderer, GpuCacheLimits, GpuCacheStats, GpuFrameTimings,
-    GradientPlanEntry, ImagePlanEntry, PixelFormat, TextPlanEntry,
-};
-pub use interaction::*;
+pub use gpu::{GpuCacheLimits, GpuCacheStats, GpuFrameTimings};
+pub use interaction::{ClickCallback, HoverCallback, InteractionRegistry};
 pub use picture::Picture;
-pub use recording::NullContext;
-pub use renderer::*;
+#[cfg(feature = "std")]
+pub use recording::warm_text;
+pub use recording::{
+    NullContext, face_data, face_synthetic, font_covers, font_metrics, font_synthetic,
+    glyph_coverage, glyph_ink_rows, glyph_outline, layout_runs, layout_text, measure_text,
+    shape_text,
+};
+pub use renderer::{DrawingContext, FrameOutcome, FrameOutput, FrameWaker, Renderer};
 pub use scene::command::DrawCommand;
-pub use scene::display_list::*;
-pub use surface::*;
-pub use types::*;
-pub use viewport::*;
+pub use scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
+pub use surface::{Surface, SurfaceInfo};
+pub use types::{
+    BlendMode, Color, Corners, Dash, FillRule, Font, FontFeature, FontMetrics, FontStyle,
+    FontVariation, FontWeight, GlyphMask, GpuTexture, GradientStop, Hex, Hsv, Image, ImageSet,
+    Insets, InteractiveId, LineCap, LineJoin, LinearGradient, Paint, PaintStyle, Path, PathCommand,
+    Point, PresentMode, RadialGradient, Rect, RendererBackend, Sampling, Size, TextMetrics,
+    Transform,
+};
+pub use viewport::Viewport;
 
 #[cfg(feature = "zengpu")]
-pub use gpu::zengpu::{
-    self, GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext, ZenGpuImage, ZenGpuRenderer,
-};
+pub use gpu::zengpu::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
 
 #[cfg(feature = "wgpu")]
-pub use gpu::wgpu::{self as wgpu_backend, WgpuRenderer};
+pub use gpu::wgpu::WgpuRenderer;

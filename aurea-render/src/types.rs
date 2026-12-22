@@ -43,6 +43,6 @@ pub enum PresentMode {
     NoVsync,
 }
 
-/// An ID for an interactive shape, given to `draw_interactive_*` and looked up on click and hover.
+/// An ID for an interactive shape, looked up on click and hover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct InteractiveId(pub u64);

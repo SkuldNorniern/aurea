@@ -73,7 +73,7 @@ pub struct WgpuBackend<'w> {
     cpu_plan: FramePlan,
 }
 
-/// A [`Gpu2dRenderer`] on a wgpu surface. Use it through the `Renderer` trait.
+/// The GPU renderer on a wgpu surface. Use it through the `Renderer` trait.
 pub type WgpuRenderer<'w> = Gpu2dRenderer<WgpuBackend<'w>>;
 
 impl<'w> WgpuRenderer<'w> {

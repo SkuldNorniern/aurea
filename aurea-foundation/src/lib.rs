@@ -15,11 +15,14 @@ pub mod capability;
 /// Error type and result alias.
 pub mod error;
 pub mod events;
+// `hash` and `sync` are for the other aurea crates, no stability promise
+#[doc(hidden)]
 pub mod hash;
 #[cfg(feature = "std")]
 pub mod os_version;
 pub mod pen;
 pub mod platform;
+#[doc(hidden)]
 pub mod sync;
 
 pub use aurea_raster::geometry::insets::Insets;
@@ -33,6 +36,7 @@ pub use events::{
     PenPhase, PenSample, PenTapAction, PenTool, PointerKind, ScrollEvent, ScrollPhase,
     ScrollSource, WindowEvent,
 };
+#[doc(hidden)]
 pub use hash::{FastBuild, FastHasher};
 #[cfg(feature = "std")]
 pub use os_version::OsVersion;

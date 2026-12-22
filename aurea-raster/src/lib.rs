@@ -29,6 +29,8 @@
 extern crate alloc;
 
 /// Pixel-space clip box.
+// for the renderer, no stability promise
+#[doc(hidden)]
 pub mod clip;
 /// Points, rectangles and paths.
 pub mod geometry;
@@ -37,8 +39,12 @@ pub mod image;
 /// Float math, from `aurea-math`.
 pub use aurea_math as math;
 /// Clamped float-to-integer conversions.
+// for the renderer, no stability promise
+#[doc(hidden)]
 #[allow(unsafe_code)]
 pub mod numeric;
 /// Paint.
 pub mod paint;
+// for the renderer, no stability promise
+#[doc(hidden)]
 pub mod raster;

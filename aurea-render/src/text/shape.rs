@@ -32,14 +32,13 @@ pub struct ShapedGlyph {
 }
 
 /// A line of text as glyphs in visual order, left to right (top to bottom when vertical), with its
-/// metrics. Get one from [`TextRenderer::shape`](crate::text::TextRenderer::shape).
+/// metrics. Get one from [`shape_text`](crate::shape_text).
 ///
 /// ```
-/// use aurea_render::text::{TextRenderer, font::Font};
+/// use aurea_render::{Font, shape_text};
 ///
-/// let renderer = TextRenderer::new();
 /// let font = Font::new("", 16.0);
-/// let shaped = renderer.shape("abc", (&font).into())?;
+/// let shaped = shape_text("abc", &font)?;
 /// assert_eq!(shaped.pen_positions().count(), 3);
 /// assert_eq!(shaped.caret_x(0), 0.0);
 /// assert_eq!(shaped.hit(0.0), 0);
@@ -299,20 +298,9 @@ fn script(ch: char, buffer: &mut Buffer) -> Option<Tag> {
     Some(if kana { Tag::new(b"Hani") } else { tag })
 }
 
-/// Shape `text` in `font` as one line, in the direction its first strong character reads.
-/// [`TextRenderer::shape`](crate::text::TextRenderer::shape) does this and caches the result, so
-/// use this only with a backend of your own, such as the one from
-/// [`get_platform_rasterizer`](crate::text::get_platform_rasterizer).
-///
-/// ```no_run
-/// use aurea_render::text::{font::Font, get_platform_rasterizer, shape_text};
-///
-/// let font = Font::new("Sans", 16.0);
-/// let raster = get_platform_rasterizer();
-/// let shaped = shape_text("Hello", (&font).into(), raster.as_ref())?;
-/// assert!(!shaped.glyphs.is_empty());
-/// # Ok::<(), aurea_foundation::AureaError>(())
-/// ```
+/// Shapes `text` in `font` as one line, in the direction its first strong character reads,
+/// without the cache.
+#[cfg(test)]
 pub fn shape_text(
     text: &str,
     font: FontRef,

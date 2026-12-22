@@ -35,7 +35,7 @@ pub fn add_folder(path: impl AsRef<Path>) -> AureaResult<()> {
 /// first, then these, then the system's. From any thread; costs nothing until a family is missing.
 ///
 /// ```no_run
-/// use aurea_render::text::{font::Font, fonts};
+/// use aurea_render::{Font, text::fonts};
 ///
 /// fonts::register_folder("C:/Program Files (x86)/Hnc/Office 2018/HOffice100/Shared/TTF/Hwp")?;
 /// let font = Font::new("함초롬바탕", 14.0);

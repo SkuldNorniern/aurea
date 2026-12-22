@@ -72,7 +72,7 @@ const NO_TEXT: TextMetrics = TextMetrics {
 ///
 /// ```
 /// use aurea_render::Font;
-/// use aurea_render::recording::measure_text;
+/// use aurea_render::measure_text;
 ///
 /// let font = Font::new("Sans", 16.0);
 /// let size = measure_text("Hello", &font).expect("measure");
@@ -146,7 +146,7 @@ pub fn face_data(face: FaceId) -> AureaResult<Arc<FaceData>> {
 }
 
 /// What a shaped glyph's face is made of that its file lacks: bold or oblique, drawn by altering
-/// the outlines. See [`TextRenderer::synthetic`].
+/// the outlines.
 pub fn face_synthetic(face: FaceId) -> AureaResult<Synthetic> {
     TEXT_RENDERER.synthetic(face)
 }
@@ -377,11 +377,15 @@ impl<'list> RecordingContext<'list> {
     }
 
     /// The ID given to shapes drawn from now on, or `None` for none. Hit testing reads it.
+    // nothing public reaches a recording context
+    #[allow(dead_code)]
     pub fn set_interactive_id(&mut self, id: Option<InteractiveId>) {
         self.interactive = id;
     }
 
     /// Draws a rectangle and marks it as interactive with the given ID.
+    // nothing public reaches a recording context
+    #[allow(dead_code)]
     pub fn draw_interactive_rect(
         &mut self,
         id: InteractiveId,
@@ -395,6 +399,8 @@ impl<'list> RecordingContext<'list> {
     }
 
     /// Draws a circle and marks it as interactive with the given ID.
+    // nothing public reaches a recording context
+    #[allow(dead_code)]
     pub fn draw_interactive_circle(
         &mut self,
         id: InteractiveId,
@@ -409,6 +415,8 @@ impl<'list> RecordingContext<'list> {
     }
 
     /// Draws a path and marks it as interactive with the given ID.
+    // nothing public reaches a recording context
+    #[allow(dead_code)]
     pub fn draw_interactive_path(
         &mut self,
         id: InteractiveId,

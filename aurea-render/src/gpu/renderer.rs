@@ -57,19 +57,8 @@ pub struct GpuFrameTimings {
 }
 
 /// Draws frames on a [`Gpu2dBackend`]. Use it through the [`Renderer`](crate::Renderer) trait:
-/// each frame is recorded, lowered, resolved and presented. For a window, build a `WgpuRenderer`
-/// (feature `wgpu`) or a `ZenGpuRenderer` (feature `zengpu`) instead.
-///
-/// ```no_run
-/// use aurea_render::{Fallback, Gpu2dBackend, Gpu2dRenderer, GpuCacheLimits};
-///
-/// // Leave out what the backend lacks instead of drawing the frame on the CPU, and keep
-/// // fewer textures cached.
-/// fn tune<B: Gpu2dBackend>(renderer: &mut Gpu2dRenderer<B>) {
-///     renderer.set_fallback(Fallback::Partial);
-///     renderer.set_gpu_cache_limits(GpuCacheLimits::new(32, 64 << 20));
-/// }
-/// ```
+/// each frame is recorded, lowered, resolved and presented. Outside the crate it is named by its
+/// backend: `WgpuRenderer` (feature `wgpu`) or `ZenGpuRenderer` (feature `zengpu`).
 pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     backend: B,
     display_list: DisplayList,

@@ -563,18 +563,11 @@ fn batch_index(len: usize) -> u32 {
 
 impl RenderBatches {
     /// Lowers a display list into new batches.
+    #[cfg(test)]
     pub fn lower(list: &DisplayList) -> Self {
         let mut batches = RenderBatches::default();
         batches.lower_into(list);
         batches
-    }
-
-    /// Drops the gradient LUT, path mask and text mask caches. The next lowering rebuilds what
-    /// it draws; the batches already built keep their own references.
-    pub fn trim_caches(&mut self) {
-        self.gradient_lut_cache.clear();
-        self.path_masks.clear();
-        self.text_mask_cache.clear();
     }
 
     /// Frees the batch buffers and caches. Keeps only `needs`, and the next lowering rebuilds the
@@ -807,17 +800,6 @@ impl RenderBatches {
             rect: Rect::new(x0, y0, x1 - x0, y1 - y0),
             color: fade(paint.color, alpha),
         });
-    }
-
-    /// True when there's nothing to clear and nothing to draw.
-    pub fn is_empty(&self) -> bool {
-        self.clear.is_none()
-            && self.rects.is_empty()
-            && self.gradients.is_empty()
-            && self.images.is_empty()
-            && self.texts.is_empty()
-            && self.shapes.is_empty()
-            && self.order.is_empty()
     }
 
     /// The LUT for `stops` with `alpha` applied to each colour, built through a reused buffer.
@@ -1122,26 +1104,6 @@ mod tests {
         }
         assert!(first.upgrade().is_none());
         assert!(batches.text_mask_cache.is_empty());
-    }
-
-    #[test]
-    fn trim_caches_empties_the_lut_and_mask_caches() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::DrawGlyphMask(
-            GlyphMask::new(1, 1, vec![255, 255, 255].into()),
-            Point::new(0.0, 0.0),
-            Color::rgb(255, 255, 255),
-        )));
-        let mut batches = RenderBatches::default();
-        batches.lower_into(&list);
-        assert_eq!(batches.text_mask_cache.len(), 1);
-        batches.trim_caches();
-        assert!(batches.text_mask_cache.is_empty());
-        assert!(batches.gradient_lut_cache.is_empty());
-        assert!(batches.path_masks.is_empty());
-        batches.lower_into(&list);
-        assert_eq!(batches.texts.len(), 1, "the next frame rebuilds its masks");
-        assert_eq!(batches.text_mask_cache.len(), 1);
     }
 
     #[test]

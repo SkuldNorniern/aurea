@@ -8,6 +8,5 @@ mod shaders;
 mod surface;
 
 pub use backend::{
-    GpuChoice, GpuInfo, PreparedPipelines, ZenGpuBackend, ZenGpuContext, ZenGpuImage,
-    ZenGpuRenderer,
+    GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext, ZenGpuImage, ZenGpuRenderer,
 };

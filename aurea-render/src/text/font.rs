@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 /// settings.
 ///
 /// ```
-/// use aurea_render::text::font::{Font, FontWeight};
+/// use aurea_render::{Font, FontWeight};
 ///
 /// let font = Font::new("Sans", 16.0)
 ///     .weight(FontWeight::Bold)
@@ -83,7 +83,7 @@ impl Font {
     /// systems, Droid Sans Mono on Android, DejaVu Sans Mono elsewhere.
     ///
     /// ```
-    /// use aurea_render::text::font::{Font, FontWeight};
+    /// use aurea_render::{Font, FontWeight};
     ///
     /// let font = Font::monospace(13.0);
     /// assert_eq!(font.size, 13.0);
@@ -123,7 +123,7 @@ impl Font {
     /// [`synthetic_bold(false)`](Self::synthetic_bold).
     ///
     /// ```
-    /// use aurea_render::text::font::Font;
+    /// use aurea_render::Font;
     ///
     /// let font = Font::new("Tuffy", 14.0)
     ///     .variation("wght", 650.0)
@@ -149,7 +149,7 @@ impl Font {
     /// for the family at large, see [`fonts::set_synthetic_bold`](super::fonts::set_synthetic_bold).
     ///
     /// ```
-    /// use aurea_render::text::font::{Font, FontWeight};
+    /// use aurea_render::{Font, FontWeight};
     ///
     /// let font = Font::new("My Pixel Font", 16.0)
     ///     .weight(FontWeight::Bold)
@@ -238,7 +238,7 @@ impl Font {
 /// Font weight.
 ///
 /// ```
-/// use aurea_render::text::font::FontWeight;
+/// use aurea_render::FontWeight;
 ///
 /// assert_eq!(FontWeight::from_number(400), FontWeight::Normal);
 /// assert_eq!(FontWeight::from_number(600).number(), 600);
@@ -292,7 +292,7 @@ pub enum FontStyle {
 }
 
 /// Size of a run of text, from
-/// [`TextRenderer::measure_text`](crate::text::TextRenderer::measure_text).
+/// [`measure_text`](crate::measure_text).
 /// For vertical text, `width` is the column's width (the font size) and `height` its length.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]

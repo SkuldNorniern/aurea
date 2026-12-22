@@ -62,14 +62,6 @@ pub struct FontRef<'a> {
 
 impl<'a> FontRef<'a> {
     /// Borrows `font` with `size` in place of its own, e.g. scaled to the display.
-    ///
-    /// ```
-    /// use aurea_render::text::{FontRef, font::Font};
-    ///
-    /// let font = Font::new("", 16.0);
-    /// let scaled = FontRef::with_size(&font, 32.0);
-    /// assert_eq!(scaled.size, 32.0);
-    /// ```
     pub fn with_size(font: &'a Font, size: f32) -> Self {
         Self {
             family: font.family.trim(),
@@ -215,17 +207,6 @@ pub trait PlatformTextRasterizer: Send + Sync {
 
 /// The platform's text rasterizer: the native one where there is one (Windows, with the
 /// `system-fonts` feature), else one that reads font files. [`TextRenderer::new`] uses it.
-///
-/// ```
-/// use aurea_render::text::{PlatformTextRasterizer, font::Font, get_platform_rasterizer};
-///
-/// let raster = get_platform_rasterizer();
-/// let font = Font::new("", 16.0);
-/// let face = raster.face((&font).into())?;
-/// let (ascent, descent) = raster.face_metrics(face, 16.0);
-/// assert!(ascent > 0.0 && descent > 0.0);
-/// # Ok::<(), aurea_foundation::AureaError>(())
-/// ```
 pub fn get_platform_rasterizer() -> Box<dyn PlatformTextRasterizer> {
     if let Some(native) = native_rasterizer() {
         return native;
@@ -241,16 +222,6 @@ const RUN_CAP: usize = 512;
 /// Shapes, measures and lays out text, and makes glyph masks and outlines from a platform
 /// backend. Keeps caches of what it made, bounded by
 /// [`TextCacheLimits`](crate::text::TextCacheLimits).
-///
-/// ```no_run
-/// use aurea_render::text::{font::Font, TextRenderer};
-///
-/// let renderer = TextRenderer::new();
-/// let font = Font::new("Sans", 16.0);
-/// let metrics = renderer.measure_text("Hello", (&font).into())?;
-/// assert!(metrics.width >= 0.0);
-/// # Ok::<(), aurea_foundation::AureaError>(())
-/// ```
 pub struct TextRenderer {
     rasterizer: Box<dyn PlatformTextRasterizer>,
     shaped: Memo<Arc<ShapedText>>,
@@ -294,17 +265,6 @@ impl TextRenderer {
 
     /// `text` in `font` as one shaped line: glyph ids, the faces that draw them (fallbacks
     /// included), clusters and positions. Cached, so a repeat call is a lookup.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// let shaped = renderer.shape("abc", (&font).into())?;
-    /// let clusters: Vec<usize> = shaped.glyphs.iter().map(|g| g.cluster).collect();
-    /// assert_eq!(clusters, [0, 1, 2]);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn shape(&self, text: &str, font: FontRef) -> AureaResult<Arc<ShapedText>> {
         self.shape_directed(text, font, None)
     }
@@ -349,20 +309,8 @@ impl TextRenderer {
         Ok(shaped)
     }
 
-    /// `text` drawn into an RGB subpixel coverage mask. Returns the mask, the font's ascent (0
-    /// for vertical text) and the pad (3 pixels) left around the ink. The baseline sits the
-    /// ascent plus the pad below the mask's top edge.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// let (mask, ascent, _pad) = renderer.render_text_subpixel("Hi", (&font).into())?;
-    /// assert!(ascent > 0.0);
-    /// assert!(mask.coverage.iter().any(|&c| c > 0));
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
+    /// [`Self::render_text_directed`], reading the direction from the text.
+    #[cfg(test)]
     pub fn render_text_subpixel(
         &self,
         text: &str,
@@ -371,8 +319,10 @@ impl TextRenderer {
         self.render_text_directed(text, font, None)
     }
 
-    /// As [`Self::render_text_subpixel`], for a line of a paragraph read right to left when `rtl`,
-    /// or found from the text when `None`.
+    /// `text` drawn into an RGB subpixel coverage mask, read right to left when `rtl`, or as the
+    /// text says when `None`. Returns the mask, the font's ascent (0 for vertical text) and the
+    /// pad (3 pixels) left around the ink. The baseline sits the ascent plus the pad below the
+    /// mask's top edge.
     pub fn render_text_directed(
         &self,
         text: &str,
@@ -434,8 +384,8 @@ impl TextRenderer {
         Ok(run)
     }
 
-    /// The glyphs of `text` drawn from pictures, such as emoji, which its mask leaves out.
-    /// Cached like the mask.
+    /// [`Self::color_glyphs_tracked`] with no letter spacing.
+    #[cfg(test)]
     pub fn color_glyphs_directed(
         &self,
         text: &str,
@@ -445,7 +395,8 @@ impl TextRenderer {
         self.color_glyphs_tracked(text, font, rtl, 0.0)
     }
 
-    /// As [`Self::color_glyphs_directed`], with letter `spacing` as in [`Self::shape_tracked`].
+    /// The glyphs of `text` drawn from pictures, such as emoji, which its mask leaves out, with
+    /// letter `spacing` as in [`Self::shape_tracked`]. Cached like the mask.
     pub fn color_glyphs_tracked(
         &self,
         text: &str,
@@ -511,16 +462,6 @@ impl TextRenderer {
     }
 
     /// `font`'s own metrics at its size; ascent and descent are the ones text measures with.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// let metrics = renderer.font_metrics((&font).into())?;
-    /// assert!(metrics.ascent > 0.0 && metrics.descent > 0.0);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn font_metrics(&self, font: FontRef) -> AureaResult<FontMetrics> {
         let face = self.rasterizer.face(font)?;
         let (ascent, descent) = self.rasterizer.face_metrics(face, font.size);
@@ -533,33 +474,12 @@ impl TextRenderer {
     }
 
     /// Whether `font`'s own face draws `ch`; when not, text falls back to another face for it.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// assert!(renderer.font_covers((&font).into(), 'A')?);
-    /// assert!(!renderer.font_covers((&font).into(), '\u{10FFFD}')?);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn font_covers(&self, font: FontRef, ch: char) -> AureaResult<bool> {
         let face = self.rasterizer.face(font)?;
         Ok(self.rasterizer.face_data(face)?.has_char(ch))
     }
 
     /// Measure text dimensions, from the same shaping drawing uses. See [`TextMetrics`].
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// let metrics = renderer.measure_text("Hello", (&font).into())?;
-    /// assert!(metrics.width > 0.0);
-    /// assert_eq!(metrics.advance, metrics.width);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn measure_text(&self, text: &str, font: FontRef) -> AureaResult<TextMetrics> {
         let shaped = self.shape(text, font)?;
         if shaped.vertical {
@@ -582,20 +502,6 @@ impl TextRenderer {
 
     /// `text` laid out in lines by `options`: a newline always ends a line, and `max_width` wraps
     /// the rest. Cached.
-    ///
-    /// ```no_run
-    /// use aurea_render::Point;
-    /// use aurea_render::text::{font::Font, LayoutOptions, TextRenderer};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("Sans", 16.0);
-    /// let options = LayoutOptions::default().max_width(Some(200.0));
-    /// let layout = renderer.layout("Hello world", (&font).into(), options)?;
-    /// let caret = layout.caret(6);
-    /// let index = layout.hit(Point::new(caret.x, caret.y));
-    /// assert!(index <= 11);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn layout(
         &self,
         text: &str,
@@ -624,18 +530,6 @@ impl TextRenderer {
     /// its font, and together they cover the text in order, on character boundaries. Lines wrap
     /// across runs and each is as tall as its tallest run. A bad cover is an error. Cached by
     /// text, runs and options.
-    ///
-    /// ```
-    /// use aurea_render::text::{LayoutOptions, TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let (small, big) = (Font::new("", 12.0), Font::new("", 24.0));
-    /// let runs = [(0..3, (&small).into()), (3..5, (&big).into())];
-    /// let layout = renderer.layout_runs("abcde", &runs, LayoutOptions::default())?;
-    /// assert_eq!(layout.lines.len(), 1);
-    /// assert_eq!(layout.lines[0].pieces.len(), 2);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn layout_runs(
         &self,
         text: &str,
@@ -669,17 +563,6 @@ impl TextRenderer {
 
     /// A glyph's grayscale coverage at `size`, for apps that composite text themselves. `face`
     /// and `glyph` come from a [`ShapedGlyph`].
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 24.0);
-    /// let glyph = renderer.shape("A", (&font).into())?.glyphs[0];
-    /// let coverage = renderer.glyph_coverage(glyph.face, glyph.id, 24.0)?;
-    /// assert_eq!(coverage.coverage.len(), (coverage.width * coverage.height) as usize);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn glyph_coverage(
         &self,
         face: FaceId,
@@ -692,18 +575,6 @@ impl TextRenderer {
     /// The rows a glyph paints as visible ink at `size`: the first, down from the baseline, and how
     /// many. Text draws from subpixel coverage, whose rows can sit apart from
     /// [`Self::glyph_coverage`]'s. `None` for a glyph with no ink.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 24.0);
-    /// let shaped = renderer.shape("A ", (&font).into())?;
-    /// let (letter, space) = (shaped.glyphs[0], shaped.glyphs[1]);
-    /// assert!(renderer.glyph_ink_rows(letter.face, letter.id, 24.0)?.is_some());
-    /// assert!(renderer.glyph_ink_rows(space.face, space.id, 24.0)?.is_none());
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn glyph_ink_rows(
         &self,
         face: FaceId,
@@ -719,18 +590,6 @@ impl TextRenderer {
 
     /// A glyph's outline at `size` pixels, pen at the origin on the baseline with y down; `None`
     /// when it has none, as a space does.
-    ///
-    /// ```no_run
-    /// use aurea_render::text::{font::Font, TextRenderer};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("Sans", 48.0);
-    /// let shaped = renderer.shape("O", (&font).into())?;
-    /// let glyph = shaped.glyphs[0];
-    /// let outline = renderer.glyph_outline(glyph.face, glyph.id, font.size)?;
-    /// assert!(outline.is_some());
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn glyph_outline(&self, face: FaceId, glyph: u16, size: f32) -> AureaResult<Option<Path>> {
         Ok(glyph_outline(
             &*self.rasterizer.face_data(face)?,
@@ -740,16 +599,6 @@ impl TextRenderer {
     }
 
     /// The font file behind a face, for apps with their own shaping or outlines.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// let face = renderer.shape("A", (&font).into())?.glyphs[0].face;
-    /// assert!(renderer.face_data(face)?.has_char('A'));
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn face_data(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
         self.rasterizer.face_data(face)
     }
@@ -757,49 +606,15 @@ impl TextRenderer {
     /// What `face` is made of that its file lacks: set when text asked for a bold or italic the
     /// family has no face for, so it is drawn by emboldening or slanting the regular outlines.
     /// Glyph masks, outlines and advances already include it.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// let face = renderer.shape("A", (&font).into())?.glyphs[0].face;
-    /// assert!(renderer.synthetic(face)?.is_none());
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn synthetic(&self, face: FaceId) -> AureaResult<Synthetic> {
         Ok(self.rasterizer.face_data(face)?.synthetic())
     }
 
     /// What `font`'s own face is made of, without drawing: bold when it asks for a weight the
     /// family has no face near, oblique when it asks for italic and the family has none.
-    ///
-    /// ```
-    /// use aurea_render::text::{TextRenderer, font::Font};
-    ///
-    /// let renderer = TextRenderer::new();
-    /// let font = Font::new("", 16.0);
-    /// assert!(renderer.font_synthetic((&font).into())?.is_none());
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
     pub fn font_synthetic(&self, font: FontRef) -> AureaResult<Synthetic> {
         let face = self.rasterizer.face(font)?;
         self.synthetic(face)
-    }
-
-    /// What any face of `shaped` is made of: bold if some glyph is, oblique if some glyph is. A
-    /// run that falls back to other faces can mix; ask [`Self::synthetic`] per glyph then.
-    pub fn synthetic_of(&self, shaped: &ShapedText) -> AureaResult<Synthetic> {
-        let mut out = Synthetic::NONE;
-        let mut last = None;
-        for glyph in &shaped.glyphs {
-            if last.replace(glyph.face) == Some(glyph.face) {
-                continue;
-            }
-            let s = self.synthetic(glyph.face)?;
-            out = Synthetic::new(out.bold || s.bold, out.oblique || s.oblique);
-        }
-        Ok(out)
     }
 }
 

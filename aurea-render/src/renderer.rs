@@ -96,13 +96,13 @@ pub trait Renderer {
     /// Caps the threads a CPU frame draws on, as [`CpuRasterizer::set_threads`] does. GPU
     /// renderers ignore this.
     ///
-    /// [`CpuRasterizer::set_threads`]: crate::cpu::CpuRasterizer::set_threads
+    /// [`CpuRasterizer::set_threads`]: crate::CpuRasterizer::set_threads
     fn set_cpu_threads(&mut self, _threads: Option<usize>) {}
 
     /// The space a CPU frame mixes colours in, as [`CpuRasterizer::set_blend_space`] does. GPU
     /// renderers draw their CPU frames in it and tell the backend, which may follow its surface.
     ///
-    /// [`CpuRasterizer::set_blend_space`]: crate::cpu::CpuRasterizer::set_blend_space
+    /// [`CpuRasterizer::set_blend_space`]: crate::CpuRasterizer::set_blend_space
     fn set_blend_space(&mut self, _space: BlendSpace) {}
 
     /// How a GPU window waits for the display, [`PresentMode::Vsync`] by default. Others ignore it.

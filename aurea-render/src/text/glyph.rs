@@ -26,10 +26,10 @@ pub struct FaceId(pub u32);
 
 /// What a face is made to be that its file is not: bold or slanted by changing the outlines, as
 /// text does when a family has no bold or italic face. A face that has the bold or italic itself
-/// is not synthetic. Get one from [`TextRenderer::synthetic`](crate::text::TextRenderer::synthetic).
+/// is not synthetic. Get one from [`face_synthetic`](crate::face_synthetic).
 ///
 /// ```
-/// use aurea_render::text::glyph::Synthetic;
+/// use aurea_render::text::Synthetic;
 ///
 /// assert!(Synthetic::default().is_none());
 /// assert!(!Synthetic::new(true, false).is_none());
@@ -102,14 +102,6 @@ pub struct GlyphKey {
 
 impl GlyphKey {
     /// Key for `glyph` of `face` at `size`. Sizes that differ in any bit are different keys.
-    ///
-    /// ```
-    /// use aurea_render::text::glyph::{FaceId, GlyphKey};
-    ///
-    /// let key = GlyphKey::new(FaceId(0), 36, 16.0);
-    /// assert_eq!(key, GlyphKey::new(FaceId(0), 36, 16.0));
-    /// assert_ne!(key, GlyphKey::new(FaceId(0), 36, 16.5));
-    /// ```
     pub fn new(face: FaceId, glyph: u16, size: f32) -> Self {
         Self {
             face,
@@ -120,7 +112,7 @@ impl GlyphKey {
 }
 
 /// A face's font file, at one position on its variable axes, for shaping and glyph outlines.
-/// Get one from [`TextRenderer::face_data`](crate::text::TextRenderer::face_data).
+/// Get one from [`face_data`](crate::face_data).
 pub struct FaceData {
     bytes: FontBytes,
     index: u32,
@@ -139,7 +131,7 @@ impl FaceData {
     /// or `None` when it holds no font.
     ///
     /// ```
-    /// use aurea_render::text::glyph::FaceData;
+    /// use aurea_render::text::FaceData;
     /// use std::sync::Arc;
     ///
     /// let bytes = Arc::new(std::fs::read("fonts/Tuffy.ttf").expect("Tuffy"));
@@ -208,7 +200,7 @@ impl FaceData {
     }
 
     /// Where on its axes the face is, normalized; empty at the defaults.
-    pub fn coords(&self) -> &[NormalizedCoord] {
+    pub(crate) fn coords(&self) -> &[NormalizedCoord] {
         self.font.normalized_coords()
     }
 
@@ -294,7 +286,7 @@ impl FaceData {
 }
 
 /// One glyph's grayscale coverage, from
-/// [`TextRenderer::glyph_coverage`](crate::text::TextRenderer::glyph_coverage).
+/// [`glyph_coverage`](crate::glyph_coverage).
 /// No subpixel colour fringes, so it suits any background, scale or rotation.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]

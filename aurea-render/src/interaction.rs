@@ -19,25 +19,32 @@ pub type ClickCallback = Arc<dyn Fn(Point) -> AureaResult<()> + Send + Sync>;
 /// leaving it.
 pub type HoverCallback = Arc<dyn Fn(Point, bool) -> AureaResult<()> + Send + Sync>;
 
-/// Click and hover callbacks, keyed by [`InteractiveId`]. Shapes drawn with an ID (through
-/// `draw_interactive_*` on a recording context) are the ones hit. Hit tests read the display list
+/// Click and hover callbacks, keyed by [`InteractiveId`]. Items made with an ID, by
+/// [`DisplayItem::new_interactive`], are the ones hit. Hit tests read the display list
 /// of the last frame.
 ///
 /// ```
 /// use std::sync::{Arc, Mutex};
 ///
 /// use aurea_foundation::AureaResult;
-/// use aurea_render::recording::RecordingContext;
 /// use aurea_render::{
-///     Color, DisplayList, InteractionRegistry, InteractiveId, Paint, Point, Rect,
+///     BlendMode, CacheKey, Color, DisplayIndex, DisplayItem, DisplayList, DrawCommand,
+///     InteractionRegistry, InteractiveId, Paint, Point, Rect,
 /// };
 ///
 /// fn main() -> AureaResult<()> {
 ///     let mut list = DisplayList::new();
-///     let mut ctx = RecordingContext::new(&mut list, 100, 100);
+///     let area = Rect::new(10.0, 10.0, 40.0, 40.0);
 ///     let ink = Paint::new().color(Color::rgb(0, 0, 0));
-///     ctx.draw_interactive_rect(InteractiveId(7), Rect::new(10.0, 10.0, 40.0, 40.0), &ink)?;
-///     drop(ctx);
+///     list.push(DisplayItem::new_interactive(
+///         DisplayIndex(0),
+///         CacheKey::from_hash(1),
+///         area,
+///         true,
+///         InteractiveId(7),
+///         BlendMode::Normal,
+///         DrawCommand::DrawRect(area, ink),
+///     ));
 ///
 ///     let clicks = Arc::new(Mutex::new(0));
 ///     let seen = Arc::clone(&clicks);

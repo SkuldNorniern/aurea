@@ -130,6 +130,7 @@ impl FrameScheduler {
     /// FrameScheduler::wake();
     /// assert_eq!(requests.load(Ordering::Relaxed), 1);
     /// ```
+    #[doc(hidden)]
     pub fn set_request_frame_hook<F: Fn() + Send + Sync + 'static>(f: F) {
         *REQUEST_FRAME_HOOK
             .lock()
@@ -162,6 +163,7 @@ impl FrameScheduler {
 
     /// Asks for a frame that repaints the canvas `handle`, the key given to
     /// [`FrameScheduler::register_canvas`].
+    #[doc(hidden)]
     pub fn schedule_canvas(handle: *mut c_void) {
         let mut pending = PENDING_CANVASES
             .lock()
@@ -182,6 +184,7 @@ impl FrameScheduler {
     /// assert!(FrameScheduler::take());
     /// assert!(!FrameScheduler::is_scheduled());
     /// ```
+    #[doc(hidden)]
     pub fn take() -> bool {
         FRAME_SCHEDULED.swap(false, Ordering::Relaxed)
     }
@@ -214,11 +217,13 @@ impl FrameScheduler {
     /// assert_eq!(drawn.get(), 1);
     /// FrameScheduler::unregister_canvas(key);
     /// ```
+    #[doc(hidden)]
     pub fn register_canvas(handle: *mut c_void, callback: CanvasRedrawCallback) {
         CANVAS_REGISTRY.with(|r| r.borrow_mut().insert(handle as usize, callback));
     }
 
     /// Drops the redraw callback and any pending redraw for canvas `handle`.
+    #[doc(hidden)]
     pub fn unregister_canvas(handle: *mut c_void) {
         CANVAS_REGISTRY.with(|r| r.borrow_mut().remove(&(handle as usize)));
         PENDING_CANVASES
@@ -332,6 +337,7 @@ impl FrameScheduler {
     /// A frame advances the frame clock, runs the tickers, redraws the canvases that are due, runs
     /// the frame callbacks, and asks for another frame if tickers remain. Canvas redraw errors are
     /// logged, not returned.
+    #[doc(hidden)]
     pub fn process_frames() -> Result<(), AureaError> {
         if !Self::take() {
             return Ok(());

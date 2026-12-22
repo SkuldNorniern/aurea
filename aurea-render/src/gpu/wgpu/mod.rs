@@ -5,4 +5,4 @@ mod backend;
 mod buffer;
 mod shaders;
 
-pub use backend::{WgpuBackend, WgpuRenderer};
+pub use backend::WgpuRenderer;

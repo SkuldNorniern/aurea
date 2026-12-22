@@ -20,7 +20,7 @@ use crate::gpu::Gpu2dRenderer;
 use crate::surface::pixel_size;
 use aurea_raster::numeric::f32_to_u32_clamped;
 
-/// A [`Gpu2dRenderer`] on ZenGPU. Use it through the `Renderer` trait.
+/// The GPU renderer on ZenGPU. Use it through the `Renderer` trait.
 pub type ZenGpuRenderer = Gpu2dRenderer<ZenGpuBackend>;
 
 impl ZenGpuRenderer {

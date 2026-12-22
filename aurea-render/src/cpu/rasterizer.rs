@@ -2773,7 +2773,7 @@ mod tests {
 
         #[test]
         fn interactive_paths_hit_test_in_the_same_space_as_the_click() {
-            use crate::cpu::RecordingContext;
+            use crate::recording::RecordingContext;
             use crate::{DisplayList, InteractionRegistry, InteractiveId};
             use aurea_foundation::AureaResult;
 

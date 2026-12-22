@@ -4,21 +4,13 @@ mod bands;
 mod counters;
 pub(crate) mod damage;
 mod pool;
-pub mod raster;
-pub mod rasterizer;
+pub(crate) mod raster;
+pub(crate) mod rasterizer;
 mod tiles;
 
-#[cfg(feature = "std")]
-pub use crate::recording::warm_text;
-pub use crate::recording::{
-    RecordingContext, face_data, face_synthetic, font_covers, font_metrics, font_synthetic,
-    glyph_coverage, glyph_ink_rows, glyph_outline, layout_runs, layout_text, measure_text,
-    shape_text,
-};
-pub use crate::scene::hit_test::{self, *};
-pub use aurea_raster::clip::ClipBox;
+pub(crate) use crate::scene::hit_test;
 pub use counters::{CommandKind, FrameCounters, KindTiming};
-pub use rasterizer::*;
+pub use rasterizer::{CpuRasterizer, RgbaPixels};
 
 #[cfg(test)]
 use crate::{Color, DrawingContext, Paint, PaintStyle, Renderer, Surface, SurfaceInfo};

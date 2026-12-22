@@ -49,14 +49,14 @@ pub enum TextAlign {
 /// How [`TextLayout`] lays text out.
 ///
 /// ```
-/// use aurea_render::text::{LayoutOptions, TextAlign, TextRenderer, font::Font};
+/// use aurea_render::text::{LayoutOptions, TextAlign};
+/// use aurea_render::{Font, layout_text};
 ///
-/// let renderer = TextRenderer::new();
 /// let font = Font::new("", 16.0);
 /// let options = LayoutOptions::default()
 ///     .max_width(Some(60.0))
 ///     .align(TextAlign::Center);
-/// let layout = renderer.layout("one two three four", (&font).into(), options)?;
+/// let layout = layout_text("one two three four", &font, options)?;
 /// assert!(layout.lines.len() > 1);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
@@ -160,15 +160,14 @@ pub struct LinePiece {
 }
 
 /// Text laid out in lines, or in columns from the right for vertical text. Get one from
-/// [`TextRenderer::layout`](crate::text::TextRenderer::layout).
+/// [`layout_text`](crate::layout_text).
 ///
 /// ```
-/// use aurea_render::Point;
-/// use aurea_render::text::{LayoutOptions, TextRenderer, font::Font};
+/// use aurea_render::text::LayoutOptions;
+/// use aurea_render::{Font, Point, layout_text};
 ///
-/// let renderer = TextRenderer::new();
 /// let font = Font::new("", 16.0);
-/// let layout = renderer.layout("ab\ncd", (&font).into(), LayoutOptions::default())?;
+/// let layout = layout_text("ab\ncd", &font, LayoutOptions::default())?;
 /// assert_eq!(layout.lines.len(), 2);
 /// assert_eq!(layout.caret(3).x, 0.0);
 /// let second = layout.caret(3);

@@ -67,7 +67,7 @@ pub struct KindTiming {
 }
 
 /// What the last frame did, when counting is on. Get it from
-/// [`CpuRasterizer::frame_counters`](crate::cpu::CpuRasterizer::frame_counters).
+/// [`CpuRasterizer::frame_counters`](crate::CpuRasterizer::frame_counters).
 ///
 /// Every item is in exactly one of `drawn`, `hidden` or `skipped_clean`.
 ///

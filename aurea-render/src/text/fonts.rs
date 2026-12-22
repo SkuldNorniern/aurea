@@ -10,7 +10,7 @@
 //! A file or a folder of files works the same, and the names come back to build a font with:
 //!
 //! ```no_run
-//! # use aurea_render::text::{font::Font, fonts};
+//! # use aurea_render::{Font, text::fonts};
 //! let names = fonts::register_file("fonts/Tuffy.ttf")?;
 //! let font = Font::new(&names[0], 14.0);
 //! fonts::register_folder("fonts")?;
@@ -507,15 +507,15 @@ fn add(bytes: &FontBytes, path: Option<&PathBuf>) -> AureaResult<Vec<String>> {
 /// [`generation`].
 ///
 /// ```
-/// use aurea_render::text::{TextRenderer, font::Font, fonts};
+/// use aurea_render::text::fonts;
+/// use aurea_render::{Font, face_data, shape_text};
 ///
 /// let bytes = std::fs::read("fonts/Tuffy.ttf").expect("Tuffy");
 /// fonts::register(bytes.clone())?;
 /// fonts::set_default_family("Tuffy");
-/// let renderer = TextRenderer::new();
 /// let font = Font::new("", 16.0);
-/// let face = renderer.shape("A", (&font).into())?.glyphs[0].face;
-/// assert_eq!(renderer.face_data(face)?.bytes(), bytes.as_slice());
+/// let face = shape_text("A", &font)?.glyphs[0].face;
+/// assert_eq!(face_data(face)?.bytes(), bytes.as_slice());
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 pub fn set_default_family(family: &str) {
