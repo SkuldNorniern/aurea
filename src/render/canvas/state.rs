@@ -92,7 +92,7 @@ impl CanvasState {
             height,
             scale_factor,
             pixels: None,
-            damage: DamageRegion::new(16),
+            damage: DamageRegion::default(),
             background_color: Color::rgb(255, 255, 255),
             draw_callback: None,
             needs_redraw: false,

@@ -32,14 +32,6 @@ enum Damage {
 }
 
 impl DamageRegion {
-    /// An empty region, as [`DamageRegion::default`], which is the one to use: `_capacity` is
-    /// ignored, the region always holds one rectangle.
-    pub fn new(_capacity: usize) -> Self {
-        Self {
-            state: Damage::Empty,
-        }
-    }
-
     /// Grows the damaged area to include `rect`. Empty rects are ignored. A rect with a
     /// non-finite number marks everything damaged. Adding to a full region keeps it full.
     pub fn add(&mut self, rect: Rect) {

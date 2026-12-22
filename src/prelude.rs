@@ -33,7 +33,7 @@ pub use crate::ui::graph;
 
 pub use crate::{AureaError, AureaResult};
 
-pub use aurea_runtime::{DamageRegion, FrameInfo, FrameScheduler};
+pub use aurea_runtime::{FrameInfo, FrameScheduler, TickerId};
 
 /// What every app needs, whichever widgets it draws with.
 mod core {
@@ -49,7 +49,7 @@ mod core {
         WindowType,
     };
     pub use crate::{AureaError, AureaResult};
-    pub use aurea_runtime::{DamageRegion, FrameInfo, FrameScheduler};
+    pub use aurea_runtime::{FrameInfo, FrameScheduler, TickerId};
 }
 
 /// Windows and drawing, with the canvas UI: [`crate::ui`]'s widgets, [`Ui`](crate::ui::Ui),
