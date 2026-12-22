@@ -4,9 +4,9 @@
 
 use super::{DockStyle, DockTabEvent};
 use crate::AureaResult;
-use crate::render::{Point, Rect};
+use crate::render::{Icon, Point, Rect};
 use crate::ui::frame::{Response, Ui};
-use crate::ui::paint::{Component, Label, Surface};
+use crate::ui::paint::{Component, IconMark, Label, Surface, TextSize};
 use crate::ui::state::{Sense, WidgetId};
 use crate::window::CursorIcon;
 
@@ -118,8 +118,11 @@ pub(super) fn show<'t, Id: WidgetId, P: Copy + PartialEq>(
             .size(style.text_size)
             .paint(ui, bar.inset_xy(style.tab_padding, 0.0))?;
         if let Some(close) = close {
-            let word = Label::new("×", style.text).size(style.text_size).centered();
-            word.paint(ui, shut)?;
+            let size = match style.text_size {
+                TextSize::Small => ui.theme.small_size,
+                _ => ui.theme.text_size,
+            };
+            IconMark::new(Icon::Close, style.text).paint(ui, shut.centered(size, size))?;
             if close.clicked {
                 dock.tab_events.push(DockTabEvent::CloseRequested(panel));
             }

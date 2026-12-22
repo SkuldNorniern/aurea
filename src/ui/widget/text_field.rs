@@ -3,11 +3,11 @@
 use super::Widget;
 use super::look::Look;
 use crate::AureaResult;
-use crate::render::{Color, Font, Rect};
+use crate::render::{Color, Font, Icon, Rect};
 use crate::ui::accessibility::{Action, Role};
 use crate::ui::component::{EditRow, EditableText, FocusRing, StateColors};
 use crate::ui::frame::{Response, Ui};
-use crate::ui::paint::{Component, Mark, MarkShape, Surface};
+use crate::ui::paint::{Component, IconMark, Surface};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::text_edit::Rules;
 use crate::ui::theme::Theme;
@@ -492,8 +492,7 @@ impl Look<TextFieldParts<'_>> {
                 ui.theme.palette.hover.fade(hover),
             )?;
         }
-        Mark::new(MarkShape::Cross, ui.theme.palette.dim)
-            .paint(ui, button.inset(button.width * 0.3))
+        IconMark::new(Icon::Close, ui.theme.palette.dim).paint(ui, button.inset(button.width * 0.3))
     }
 }
 

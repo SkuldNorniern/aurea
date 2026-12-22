@@ -10,13 +10,11 @@ pub use tree::{DockAxis, DockBar, DockGroup, DockLayout, DockMetrics, DockSide, 
 
 use super::Widget;
 use crate::AureaResult;
-use crate::render::{Color, Point, Rect};
+use crate::render::{Color, Icon, Point, Rect};
 use crate::ui::accessibility::Role;
 use crate::ui::component::{FocusRing, StateColors};
 use crate::ui::frame::{Eased, Response, Ui};
-use crate::ui::paint::{
-    Component, IconMark, IconSource, Label, Mark, MarkShape, Surface, TextSize,
-};
+use crate::ui::paint::{Component, IconMark, IconSource, Label, Surface, TextSize};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
 use crate::window::CursorIcon;
@@ -744,7 +742,7 @@ fn tabs<'t, Id: WidgetId, P: Copy + PartialEq>(
                 );
                 ui.round(dot, DIRTY_DOT / 2.0, style.text)?;
             } else {
-                Mark::new(MarkShape::Cross, style.text).paint(ui, close.inset(5.0))?;
+                IconMark::new(Icon::Close, style.text).paint(ui, close.inset(5.0))?;
             }
         }
     }

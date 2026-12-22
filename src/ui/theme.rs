@@ -102,6 +102,16 @@ pub struct Theme {
     /// Colours.
     pub palette: Palette,
     /// The font family for every widget's text. Empty means `Sans`.
+    ///
+    /// The built-in Tuffy covers Latin, Greek, Cyrillic, general punctuation, currency, arrows
+    /// and a few maths signs (`≡` is there). It has no Miscellaneous Symbols (`☰`, `☷`),
+    /// dingbats (`✓`, `✕`), braille or geometric shapes (`▶`), so those draw as boxes where no
+    /// system font fills in, as on Android. For menu, grip and close marks use [`Icon::Menu`],
+    /// [`Icon::Grip`] and [`Icon::Close`], not font symbols.
+    ///
+    /// [`Icon::Menu`]: crate::render::Icon::Menu
+    /// [`Icon::Grip`]: crate::render::Icon::Grip
+    /// [`Icon::Close`]: crate::render::Icon::Close
     pub font_family: String,
     /// Body text, in logical pixels.
     pub text_size: f32,
