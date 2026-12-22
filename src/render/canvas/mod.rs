@@ -748,30 +748,38 @@ impl Canvas {
         self.state.borrow().scale_factor
     }
 
-    /// Sets the click callback for `id`.
-    ///
-    /// Pointer input is not routed to canvases: feed clicks in through [`Self::handle_click`] from
-    /// a window's [`WindowEvent::MouseButton`](crate::WindowEvent::MouseButton), in the canvas's
-    /// own coordinates. No [`DrawingContext`] call marks a shape with an id yet, so shapes drawn
-    /// on a canvas are not hit.
+    /// Sets the click callback for `id`. It never runs, because no drawing call marks a shape with
+    /// an id. For clicks use the widgets of [`crate::ui`], or
+    /// [`WindowEvent::MouseButton`](crate::WindowEvent::MouseButton).
+    #[deprecated(
+        note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
+    )]
     pub fn on_click(&self, id: InteractiveId, callback: ClickCallback) -> AureaResult<()> {
         self.interaction_registry.register_click(id, callback);
         Ok(())
     }
 
-    /// Sets the hover callback for `id`. It runs from [`Self::handle_hover`], and has the same
-    /// limit as [`Self::on_click`].
+    /// Sets the hover callback for `id`. It never runs, as [`on_click`](Self::on_click).
+    #[deprecated(
+        note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
+    )]
     pub fn on_hover(&self, id: InteractiveId, callback: HoverCallback) -> AureaResult<()> {
         self.interaction_registry.register_hover(id, callback);
         Ok(())
     }
 
-    /// Handle a mouse/touch click event at the given coordinates.
+    /// Looks for a click callback at `(x, y)`, for [`on_click`](Self::on_click).
+    #[deprecated(
+        note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
+    )]
     pub fn handle_click(&self, x: f32, y: f32) -> AureaResult<()> {
         self.route_pointer(x, y, false)
     }
 
-    /// Handle a mouse hover event at the given coordinates.
+    /// Looks for a hover callback at `(x, y)`, for [`on_hover`](Self::on_hover).
+    #[deprecated(
+        note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
+    )]
     pub fn handle_hover(&self, x: f32, y: f32) -> AureaResult<()> {
         self.route_pointer(x, y, true)
     }
