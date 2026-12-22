@@ -22,8 +22,10 @@ pub mod pen;
 pub mod platform;
 pub mod sync;
 
+pub use aurea_raster::geometry::insets::Insets;
 pub use aurea_raster::geometry::point::Point;
 pub use aurea_raster::geometry::rect::Rect;
+pub use aurea_raster::geometry::size::Size;
 pub use capability::{Capability, CapabilityChecker, Support};
 pub use error::{AureaError, AureaResult};
 pub use events::{

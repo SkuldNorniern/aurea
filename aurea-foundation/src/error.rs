@@ -4,6 +4,8 @@ use aurea_raster::image::DownsampleError;
 use core::error::Error;
 use core::fmt::{Display, Formatter, Result as FmtResult};
 use core::result::Result as StdResult;
+#[cfg(feature = "std")]
+use std::path::Path;
 
 /// Errors from native GUI and render operations. Print one with `Display` for a message.
 ///
@@ -50,7 +52,14 @@ pub enum AureaError {
         /// The version the native library reports.
         got: i32,
     },
-    /// The platform backend has no implementation for this operation.
+    /// A file or folder the call names is not there. Holds the path, lossy.
+    FileNotFound(String),
+    /// Another process holds the clipboard open. Try again shortly.
+    ClipboardBusy,
+    /// A read is bigger than the byte budget the caller gave.
+    ReadLimitExceeded,
+    /// The platform backend has no implementation for this operation. `operation` is the call's
+    /// snake_case name, such as `"message_box"`; build it with [`AureaError::unsupported`].
     Unsupported {
         /// The operation that has no implementation.
         operation: &'static str,
@@ -64,7 +73,7 @@ pub enum AureaError {
     PrinterNotFound(String),
     /// The system's print path failed at `stage`, with its own error `code`.
     PrintFailed {
-        /// The step that failed, such as `"start_page"`.
+        /// The step that failed: `"start_page"`, `"worker"`, or the name of the system call.
         stage: &'static str,
         /// The system's error code, 0 when it gave none.
         code: i32,
@@ -96,7 +105,14 @@ impl AureaError {
         matches!(self, Self::Unsupported { .. })
     }
 
+    /// An [`AureaError::FileNotFound`] for `path`.
+    #[cfg(feature = "std")]
+    pub fn file_not_found(path: impl AsRef<Path>) -> Self {
+        Self::FileNotFound(path.as_ref().to_string_lossy().into_owned())
+    }
+
     /// An [`AureaError::Unsupported`] for `operation`, on the platform this build runs on.
+    /// `operation` is the call's snake_case name, such as `"message_box"`.
     pub fn unsupported(operation: &'static str) -> Self {
         Self::Unsupported {
             operation,
@@ -162,6 +178,9 @@ impl Display for AureaError {
             AureaError::PrintFailed { stage, code } => {
                 write!(f, "Printing failed at {stage} (code {code})")
             }
+            AureaError::FileNotFound(path) => write!(f, "Nothing at {path}"),
+            AureaError::ClipboardBusy => write!(f, "The clipboard is in use by another process"),
+            AureaError::ReadLimitExceeded => write!(f, "The data is over the read limit"),
             AureaError::DeviceLost => write!(f, "The GPU device was lost"),
             AureaError::GpuUnavailable(reason) => write!(f, "No GPU device opened: {reason}"),
             AureaError::Unsupported {
