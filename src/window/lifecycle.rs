@@ -1,6 +1,6 @@
 //! Turns the platform's lifecycle notices into window events.
 
-use super::close::CloseFlags;
+use super::close::{self, CloseFlags};
 use super::{native, run_state};
 use crate::lifecycle::{LifecycleCallback, LifecycleEvent};
 use crate::render::{redraw_canvases_in, release_frames_in};
@@ -31,6 +31,7 @@ fn convert(handle: *mut c_void, close: &CloseFlags, event: LifecycleEvent) -> Op
     Some(match event {
         LifecycleEvent::WindowWillClose => {
             if close.take_forced() {
+                close::close_sheets(handle);
                 WindowEvent::Closed
             } else {
                 WindowEvent::CloseRequested

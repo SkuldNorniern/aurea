@@ -181,6 +181,9 @@ impl Window {
 
         let close_flags = CloseFlags::shared();
         close::opened(handle, &close_flags);
+        if let Some(parent) = parent {
+            close::sheet_over(parent.handle, &event_queue);
+        }
         register_lifecycle_callback(
             handle,
             lifecycle::listener(handle, Arc::clone(&event_queue), Arc::clone(&close_flags)),

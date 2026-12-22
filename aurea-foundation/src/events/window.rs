@@ -35,7 +35,8 @@ use std::path::PathBuf;
 pub enum WindowEvent {
     /// The user asked to close the window.
     CloseRequested,
-    /// The window is closing because the app called `Window::close`.
+    /// The window is closing because the app called `Window::close`. A sheet over a window closed
+    /// so is taken away with it, and hears `Closed` too.
     Closed,
     /// The window's content size changed.
     Resized {

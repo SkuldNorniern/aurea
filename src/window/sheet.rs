@@ -11,7 +11,9 @@ use std::{ffi::CString, os::raw::c_void};
 impl Window {
     /// A sheet over `parent`, shown centred on it. It stays above the parent, has no taskbar
     /// entry, and while it is shown the parent takes no input; closing the sheet gives the parent
-    /// its input back and brings it forward.
+    /// its input back and brings it forward. When the app closes the parent with
+    /// [`Window::close`], the sheet goes with it and gets
+    /// [`WindowEvent::Closed`](crate::WindowEvent::Closed), as the parent does.
     ///
     /// On macOS it is a document-modal sheet that slides from the parent's title bar. Windows,
     /// macOS and Linux only; other platforms return

@@ -5,6 +5,7 @@ use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 use aurea_foundation::Platform;
+use aurea_runtime::{EventQueue, FrameScheduler};
 use std::collections::HashMap;
 use std::os::raw::c_void;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -23,8 +24,45 @@ pub(super) fn opened(handle: *mut c_void, flags: &Arc<CloseFlags>) {
         .insert(handle as usize, Arc::downgrade(flags));
 }
 
+/// The event queues of the sheets over each window, by the owner's handle.
+static SHEETS: Mutex<Option<HashMap<usize, Vec<Weak<EventQueue>>>>> = Mutex::new(None);
+
+/// Notes that the sheet with `queue` is over `owner`, so it hears when the owner is closed.
+pub(super) fn sheet_over(owner: *mut c_void, queue: &Arc<EventQueue>) {
+    let mut sheets = SHEETS.lock().unwrap_or_else(PoisonError::into_inner);
+    let list = sheets
+        .get_or_insert_default()
+        .entry(owner as usize)
+        .or_default();
+    list.retain(|sheet| sheet.strong_count() > 0);
+    list.push(Arc::downgrade(queue));
+}
+
+/// Tells the sheets over `owner`, which the platform takes away with it, that they are closed.
+pub(super) fn close_sheets(owner: *mut c_void) {
+    let sheets = SHEETS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+        .and_then(|sheets| sheets.remove(&(owner as usize)))
+        .unwrap_or_default();
+    for queue in sheets.iter().filter_map(Weak::upgrade) {
+        queue.push(WindowEvent::Closed);
+    }
+    if !sheets.is_empty() {
+        FrameScheduler::wake();
+    }
+}
+
 /// Forgets a window the platform destroyed.
 pub(super) fn forgot(handle: *mut c_void) {
+    if let Some(sheets) = SHEETS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+    {
+        sheets.remove(&(handle as usize));
+    }
     if let Some(open) = OPEN.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
         open.remove(&(handle as usize));
     }
@@ -183,6 +221,21 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn sheets_over_a_closed_window_hear_closed_once() {
+        let (owner, other) = (0x51_0000 as *mut c_void, 0x52_0000 as *mut c_void);
+        let (sheet, stranger) = (Arc::new(EventQueue::new()), Arc::new(EventQueue::new()));
+        sheet_over(owner, &sheet);
+        sheet_over(other, &stranger);
+        close_sheets(owner);
+        close_sheets(owner);
+        let heard = sheet.pop_all();
+        assert!(matches!(heard[..], [WindowEvent::Closed]), "{heard:?}");
+        assert!(stranger.pop_all().is_empty());
+        close_sheets(other);
+    }
 
     #[cfg(all(test, target_os = "linux"))]
     mod gtk {
