@@ -21,7 +21,7 @@ use super::widget::tooltip::TooltipOptions;
 use crate::AureaResult;
 use crate::clock;
 use crate::render::{
-    Color, DrawingContext, Font, LayoutOptions, Paint, PaintStyle, Point, Rect, TextMetrics,
+    Color, DrawingContext, Font, LayoutOptions, Paint, PaintStyle, Path, Point, Rect, TextMetrics,
     layout_text,
 };
 use crate::screen::{Screen, screen};
@@ -1276,6 +1276,22 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
         self.ctx
             .draw_shadow(rect, radius, blur.max(0.0) / 2.0, color)
+    }
+
+    /// The shadow of any `path`, moved by `offset` and blurred by `blur` pixels as in CSS. The path
+    /// itself is not drawn.
+    pub fn shadow_path(
+        &mut self,
+        path: &Path,
+        offset: Point,
+        blur: f32,
+        color: Color,
+    ) -> AureaResult<()> {
+        if color.a == 0 {
+            return Ok(());
+        }
+        self.ctx
+            .draw_shadow_path(path, offset, blur.max(0.0) / 2.0, color)
     }
 
     /// `rect` filled with corners of `radius`.
