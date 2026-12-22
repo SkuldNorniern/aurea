@@ -1,0 +1,397 @@
+//! Futures run on the UI thread, and blocking work run beside it.
+//!
+//! A task is polled on the event loop's turns, so it may hold `Rc`s and touch UI state between
+//! awaits. Waking one, from any thread, queues a poll and wakes the loop the way
+//! [`on_ui_thread`](crate::on_ui_thread) does.
+//!
+//! ```rust,no_run
+//! use std::time::Duration;
+//!
+//! let task = aurea::task::spawn(async {
+//!     aurea::task::sleep(Duration::from_millis(200)).await;
+//!     let sum = aurea::task::spawn_blocking(|| (1..=1000u64).sum::<u64>()).await;
+//!     println!("{sum}, on the UI thread");
+//! });
+//! assert!(!task.is_finished());
+//! ```
+
+mod pool;
+mod run;
+mod timer;
+
+use std::cell::RefCell;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::thread::Result as ThreadResult;
+use std::time::Duration;
+
+pub(crate) use run::{ready, run_ready};
+pub use timer::Sleep;
+
+struct Shared<T> {
+    out: Option<T>,
+    waker: Option<Waker>,
+    done: bool,
+    cancelled: bool,
+}
+
+/// A running task, on the UI thread. Dropping the handle lets the task go on; [`Self::cancel`]
+/// stops it. Awaiting it gives what the task returns, and never ends for a cancelled one.
+#[must_use = "a task goes on without its handle, but its result is lost"]
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Task<T> {
+    id: u64,
+    shared: Rc<RefCell<Shared<T>>>,
+}
+
+impl<T> Debug for Shared<T> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Shared")
+            .field("done", &self.done)
+            .field("cancelled", &self.cancelled)
+            .finish()
+    }
+}
+
+impl<T> Task<T> {
+    /// Whether the task has returned, or was cancelled.
+    pub fn is_finished(&self) -> bool {
+        let shared = self.shared.borrow();
+        shared.done || shared.cancelled
+    }
+
+    /// Stops the task: its future is dropped, and it is not polled again. Nothing happens when
+    /// it already finished.
+    pub fn cancel(&self) {
+        if self.is_finished() {
+            return;
+        }
+        self.shared.borrow_mut().cancelled = true;
+        run::cancel(self.id);
+    }
+
+    /// What the task returned, once, or `None` while it runs, after it was taken, or when it was
+    /// cancelled.
+    pub fn try_take(&self) -> Option<T> {
+        self.shared.borrow_mut().out.take()
+    }
+}
+
+impl<T> Future for Task<T> {
+    type Output = T;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let mut shared = self.shared.borrow_mut();
+        match shared.out.take() {
+            Some(out) => Poll::Ready(out),
+            None => {
+                shared.waker = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+}
+
+/// Runs `future` on the UI thread, polled whenever it is woken, first on the loop's next turn.
+/// Call it on the UI thread.
+///
+/// ```rust,no_run
+/// let task = aurea::task::spawn(async { 40 + 2 });
+/// // later, on the UI thread:
+/// if let Some(answer) = task.try_take() {
+///     assert_eq!(answer, 42);
+/// }
+/// ```
+pub fn spawn<T: 'static>(future: impl Future<Output = T> + 'static) -> Task<T> {
+    let shared = Rc::new(RefCell::new(Shared {
+        out: None,
+        waker: None,
+        done: false,
+        cancelled: false,
+    }));
+    let sink = Rc::clone(&shared);
+    let id = run::insert(Box::pin(async move {
+        let out = future.await;
+        let waker = {
+            let mut sink = sink.borrow_mut();
+            sink.out = Some(out);
+            sink.done = true;
+            sink.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }));
+    Task { id, shared }
+}
+
+struct Slot<T> {
+    out: Option<ThreadResult<T>>,
+    waker: Option<Waker>,
+}
+
+/// The UI side of a blocking job.
+struct Wait<T>(Arc<Mutex<Slot<T>>>);
+
+impl<T> Future for Wait<T> {
+    type Output = T;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.out.take() {
+            Some(Ok(out)) => Poll::Ready(out),
+            Some(Err(panic)) => {
+                drop(slot);
+                resume_unwind(panic)
+            }
+            None => {
+                slot.waker = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+}
+
+/// Runs `job` on a worker thread and gives its result as a task that finishes on the UI thread.
+/// The workers are few, start when needed and retire when idle, so a job that waits long holds
+/// one up. A panic in `job` comes out again where the task is polled. Call it on the UI thread.
+///
+/// ```rust,no_run
+/// let size = aurea::task::spawn_blocking(|| std::fs::metadata("big.bin").map(|m| m.len()));
+/// aurea::task::spawn(async move {
+///     println!("{:?}", size.await);
+/// });
+/// ```
+pub fn spawn_blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+    let slot = Arc::new(Mutex::new(Slot {
+        out: None,
+        waker: None,
+    }));
+    let theirs = Arc::clone(&slot);
+    pool::run(Box::new(move || {
+        let out = catch_unwind(AssertUnwindSafe(job));
+        let waker = {
+            let mut slot = theirs.lock().unwrap_or_else(PoisonError::into_inner);
+            slot.out = Some(out);
+            slot.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }));
+    spawn(Wait(slot))
+}
+
+/// A future that is ready after `delay`, timed off the UI thread and woken like any other.
+///
+/// ```rust,no_run
+/// use std::time::Duration;
+///
+/// aurea::task::spawn(async {
+///     aurea::task::sleep(Duration::from_secs(1)).await;
+///     println!("a second later");
+/// });
+/// ```
+pub fn sleep(delay: Duration) -> Sleep {
+    Sleep::new(delay)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::thread;
+    use std::time::Instant;
+
+    /// Polls ready tasks until `done`, as the loop would between frames.
+    fn pump(done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            run_ready();
+            assert!(Instant::now() < end, "never finished");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_task_runs_on_the_next_turn_and_gives_its_result() {
+        let task = spawn(async { 40 + 2 });
+        assert!(!task.is_finished(), "not before the loop turns");
+        assert!(ready());
+        run_ready();
+        assert!(task.is_finished());
+        assert_eq!(task.try_take(), Some(42));
+        assert_eq!(task.try_take(), None);
+    }
+
+    #[test]
+    fn a_task_may_await_another_and_hold_rc() {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let inner = spawn(async { 7 });
+        let mine = Rc::clone(&seen);
+        let outer = spawn(async move {
+            let got = inner.await;
+            mine.borrow_mut().push(got);
+            mine.borrow_mut().len()
+        });
+        pump(|| outer.is_finished());
+        assert_eq!(*seen.borrow(), [7]);
+        assert_eq!(outer.try_take(), Some(1));
+    }
+
+    #[test]
+    fn a_blocking_job_resolves_on_this_thread() {
+        let me = thread::current().id();
+        let job = spawn_blocking(|| (thread::current().id(), 5));
+        let after = spawn(async move {
+            let (worker, five) = job.await;
+            (worker, five, thread::current().id())
+        });
+        pump(|| after.is_finished());
+        let (worker, five, here) = after.try_take().expect("result");
+        assert_ne!(worker, me, "ran on a worker");
+        assert_eq!(five, 5);
+        assert_eq!(here, me, "resumed on the UI thread");
+    }
+
+    #[test]
+    fn a_job_that_panics_panics_where_it_is_polled() {
+        let job = spawn_blocking(|| -> u8 { panic!("job") });
+        let end = Instant::now() + Duration::from_secs(10);
+        let caught = loop {
+            if let Err(panic) = catch_unwind(run_ready) {
+                break panic;
+            }
+            assert!(Instant::now() < end, "never panicked");
+            thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(caught.downcast_ref::<&str>(), Some(&"job"));
+        drop(job);
+    }
+
+    struct Dropped(Rc<AtomicBool>);
+
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn cancel_drops_the_future_and_it_is_not_polled_again() {
+        let dropped = Rc::new(AtomicBool::new(false));
+        let polls = Rc::new(AtomicUsize::new(0));
+        let (held, count) = (Dropped(Rc::clone(&dropped)), Rc::clone(&polls));
+        let task = spawn(async move {
+            let _held = held;
+            count.fetch_add(1, Ordering::SeqCst);
+            sleep(Duration::from_secs(60)).await;
+        });
+        run_ready();
+        assert_eq!(polls.load(Ordering::SeqCst), 1);
+        assert!(!dropped.load(Ordering::SeqCst));
+        task.cancel();
+        assert!(dropped.load(Ordering::SeqCst), "dropped at once");
+        assert!(task.is_finished());
+        run_ready();
+        assert_eq!(polls.load(Ordering::SeqCst), 1);
+        assert_eq!(task.try_take(), None);
+    }
+
+    #[test]
+    fn a_task_may_cancel_itself() {
+        let dropped = Rc::new(AtomicBool::new(false));
+        let me: Rc<RefCell<Option<Task<()>>>> = Rc::default();
+        let (held, mine) = (Dropped(Rc::clone(&dropped)), Rc::clone(&me));
+        let task: Task<()> = spawn(async move {
+            let _held = held;
+            if let Some(me) = mine.borrow().as_ref() {
+                me.cancel();
+            }
+            sleep(Duration::from_secs(60)).await;
+        });
+        // a second handle to the task itself
+        *me.borrow_mut() = Some(Task {
+            id: task.id,
+            shared: Rc::clone(&task.shared),
+        });
+        run_ready();
+        assert!(dropped.load(Ordering::SeqCst));
+        assert!(task.is_finished());
+        me.borrow_mut().take();
+    }
+
+    struct Gate {
+        open: Arc<AtomicBool>,
+        waker: Arc<Mutex<Option<Waker>>>,
+    }
+
+    impl Future for Gate {
+        type Output = ();
+
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+            if self.open.load(Ordering::SeqCst) {
+                return Poll::Ready(());
+            }
+            *self.waker.lock().unwrap() = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+
+    #[test]
+    fn a_wake_from_another_thread_queues_a_poll() {
+        let open = Arc::new(AtomicBool::new(false));
+        let waker = Arc::new(Mutex::new(None));
+        let task = spawn(Gate {
+            open: Arc::clone(&open),
+            waker: Arc::clone(&waker),
+        });
+        run_ready();
+        assert!(!task.is_finished());
+        assert!(!ready(), "nothing woke it");
+        let (open, waker) = (Arc::clone(&open), Arc::clone(&waker));
+        thread::spawn(move || {
+            open.store(true, Ordering::SeqCst);
+            waker.lock().unwrap().take().expect("polled").wake();
+        })
+        .join()
+        .expect("waker thread");
+        assert!(ready(), "the wake queued a poll for this thread");
+        run_ready();
+        assert!(task.is_finished());
+    }
+
+    #[test]
+    fn sleep_ends_after_its_time() {
+        let started = Instant::now();
+        let task = spawn(async {
+            sleep(Duration::from_millis(40)).await;
+            sleep(Duration::ZERO).await;
+        });
+        pump(|| task.is_finished());
+        assert!(started.elapsed() >= Duration::from_millis(40));
+    }
+
+    #[test]
+    fn sleeps_end_in_time_order() {
+        let order = Rc::new(RefCell::new(Vec::new()));
+        let tasks: Vec<_> = [60u64, 10, 35]
+            .into_iter()
+            .map(|ms| {
+                let order = Rc::clone(&order);
+                spawn(async move {
+                    sleep(Duration::from_millis(ms)).await;
+                    order.borrow_mut().push(ms);
+                })
+            })
+            .collect();
+        pump(|| tasks.iter().all(Task::is_finished));
+        assert_eq!(*order.borrow(), [10, 35, 60]);
+    }
+}

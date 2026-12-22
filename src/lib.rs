@@ -147,6 +147,7 @@ pub mod render;
 mod screen;
 #[cfg(feature = "files")]
 mod sheets;
+pub mod task;
 #[cfg(feature = "tray")]
 pub mod tray;
 #[cfg(feature = "ui-core")]

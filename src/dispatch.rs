@@ -17,6 +17,7 @@ use crate::android;
 use crate::ios;
 use crate::platform::ui_thread;
 use crate::render::{CanvasId, request_canvas_redraw};
+use crate::task;
 
 type Call = Box<dyn FnOnce() + Send>;
 type LocalCall = Box<dyn FnOnce()>;
@@ -146,7 +147,7 @@ pub fn wake_canvas(id: CanvasId) -> WakeHandle {
     WakeHandle { canvas: Some(id) }
 }
 
-fn wake_host() {
+pub(crate) fn wake_host() {
     FrameScheduler::wake();
     #[cfg(target_os = "ios")]
     ios::request_frame();
@@ -172,6 +173,7 @@ pub(crate) fn drain() {
         |call| call(),
         |rest| LATER.with(|later| put_front(&mut later.borrow_mut(), rest)),
     );
+    task::run_ready();
 }
 
 /// Whether calls wait for the next drain.
@@ -181,6 +183,7 @@ pub(crate) fn queued() -> bool {
         .unwrap_or_else(PoisonError::into_inner)
         .is_empty()
         || LATER.with(|later| !later.borrow().is_empty())
+        || task::ready()
 }
 
 /// Runs `calls` in order. When one panics, the ones after it go to `put_back` and a frame is
