@@ -5,23 +5,27 @@ use super::Settings;
 use super::fit::{Rect, fit};
 use crate::render::{CpuRasterizer, DrawingContext, Image, Size};
 use crate::{AureaError, AureaResult};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{Builder, JoinHandle};
 
 enum Message {
     Page(Image),
     Finish,
-    Cancel,
 }
+
+/// Pages that wait for the printer before [`Job::page`] waits too: one at 300 dpi is about 35 MB.
+const WAITING: usize = 2;
 
 type Failure = Arc<Mutex<Option<AureaError>>>;
 
 /// One document on its way to a printer. [`Job::start`] opens it, [`Job::page`] adds a page,
 /// [`Job::finish`] sends it and [`Job::cancel`] drops it. Dropping a job cancels it.
 ///
-/// A worker thread does all the printing, so none of these calls wait on the printer, and a page
-/// that fails to print shows up on the next [`Job::page`] or on [`Job::finish`].
+/// A worker thread does all the printing, and a page that fails to print shows up on the next
+/// [`Job::page`] or on [`Job::finish`]. With two pages waiting for the printer, [`Job::page`]
+/// waits as well, so send a long document from a thread of your own: the UI thread would stall.
 ///
 /// Pages print as sent, whatever [`Settings::page_range`] says: the app draws the pages that
 /// [`Settings::pages`] asks for and sends only those. Each page is drawn as large as the printable
@@ -62,7 +66,9 @@ type Failure = Arc<Mutex<Option<AureaError>>>;
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Job {
-    send: Sender<Message>,
+    // `None` once the document is finished or dropped, which ends the worker
+    send: Option<SyncSender<Message>>,
+    cancelled: Arc<AtomicBool>,
     worker: Option<JoinHandle<AureaResult<()>>>,
     failure: Failure,
     dpi: u32,
@@ -72,7 +78,9 @@ impl Job {
     /// Opens a document called `title` on the printer in `settings`. The printer is reached
     /// before this returns, so a missing printer fails here.
     pub fn start(settings: &Settings, title: &str) -> AureaResult<Self> {
-        let (send, receive) = channel();
+        let (send, receive) = sync_channel(WAITING);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&cancelled);
         let (ready_send, ready) = channel();
         let failure: Failure = Arc::default();
         let settings_copy = settings.clone();
@@ -90,9 +98,10 @@ impl Job {
                 };
                 let _ = ready_send.send(Ok(()));
                 let mut error = None;
-                let mut cancel = false;
-                loop {
+                // a dropped sender without a finish is a dropped document
+                let cancel = loop {
                     match receive.recv() {
+                        Ok(_) if stop.load(Ordering::Acquire) => break true,
                         Ok(Message::Page(image)) if error.is_none() => {
                             if let Err(e) = draw(&mut native, &image, area) {
                                 *seen.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -101,20 +110,18 @@ impl Job {
                             }
                         }
                         Ok(Message::Page(_)) => {}
-                        Ok(Message::Finish) => break,
-                        Ok(Message::Cancel) | Err(_) => {
-                            cancel = true;
-                            break;
-                        }
+                        Ok(Message::Finish) => break false,
+                        Err(_) => break true,
                     }
-                }
+                };
                 let ended = native.end(cancel || error.is_some());
                 error.map_or(ended, Err)
             })
             .map_err(|_| worker_lost())?;
         match ready.recv() {
             Ok(Ok(())) => Ok(Self {
-                send,
+                send: Some(send),
+                cancelled,
                 worker: Some(worker),
                 failure,
                 dpi: settings.dpi,
@@ -143,8 +150,8 @@ impl Job {
         self.page(&Image::new(pixels.width, pixels.height, pixels.rgba))
     }
 
-    /// Adds a page: straight-alpha RGBA, laid over white paper. It is queued and sent on to the
-    /// worker, so this does not wait for the printer. Fails when an earlier page already did.
+    /// Adds a page: straight-alpha RGBA, laid over white paper. It is queued for the
+    /// worker, and this waits while two pages are queued already. Fails when an earlier page did.
     pub fn page(&mut self, image: &Image) -> AureaResult<()> {
         if let Some(error) = self
             .failure
@@ -154,22 +161,30 @@ impl Job {
         {
             return Err(error);
         }
-        self.send
-            .send(Message::Page(image.clone()))
+        let send = self.send.as_ref().ok_or_else(worker_lost)?;
+        send.send(Message::Page(image.clone()))
             .map_err(|_| worker_lost())
     }
 
     /// Sends the document to the printer and waits for the worker to hand it over. The printer
     /// may still be printing when this returns.
     pub fn finish(mut self) -> AureaResult<()> {
-        let _ = self.send.send(Message::Finish);
+        if let Some(send) = self.send.take() {
+            let _ = send.send(Message::Finish);
+        }
         self.join()
     }
 
     /// Throws the document away.
     pub fn cancel(mut self) {
-        let _ = self.send.send(Message::Cancel);
+        self.stop();
         let _ = self.join();
+    }
+
+    /// Has the worker drop the document after the page it is on, without waiting for it.
+    fn stop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+        self.send = None;
     }
 
     fn join(&mut self) -> AureaResult<()> {
@@ -183,7 +198,7 @@ impl Job {
 impl Drop for Job {
     fn drop(&mut self) {
         if self.worker.is_some() {
-            let _ = self.send.send(Message::Cancel);
+            self.stop();
         }
     }
 }
