@@ -881,6 +881,7 @@ impl<'v> ListView<'v> {
                     .flatten()
                     .map(|at| (at, 1, Modifiers::default()))
             } else {
+        let mut under = None;
                 press.map(|p| (p.at, p.clicks, p.modifiers))
             };
             #[allow(clippy::cast_precision_loss)]
@@ -919,11 +920,15 @@ impl<'v> ListView<'v> {
         if let Some((i, clicks, modifiers)) = clicked
             && !matches!(selected, Pick::None)
         {
+                    if state.hovered {
+                        under = Some(at);
+                    }
             changed |= selected.click(i, modifiers);
             activated |= clicks >= 2;
             ui.state.give_focus(Some(Key::new(id, 1)));
         }
         response.row_clicked = row_clicked;
+        ui.state.track_rows(Key::new(id, 0), under);
         if changed {
             ui.mark_changed();
         }
@@ -1346,7 +1351,7 @@ mod tests {
     }
 
     use crate::Rect;
-    use crate::ui::rig::Rig;
+    use crate::ui::rig::{Rig, mouse_move};
     use crate::ui::{Button, ListView, ScrollArea, ScrollStyle};
     use crate::window::{KeyCode, Modifiers, MouseButton, PointerKind, WindowEvent};
 
@@ -1721,6 +1726,20 @@ mod tests {
             rig.frame(|ui| draw_list(ui, &hovered, modal));
         }
         hovered.get()
+    }
+
+    #[test]
+    fn a_move_to_another_row_asks_for_a_frame_and_one_within_a_row_does_not() {
+        let hovered = Cell::new(false);
+        let mut rig = Rig::new(600, 400).still();
+        rig.frame(|ui| draw_list(ui, &hovered, false));
+        for (y, on_first) in [(10.0, true), (40.0, false), (10.0, true)] {
+            assert!(rig.send(mouse_move(20.0, y, 0)));
+            rig.frame(|ui| draw_list(ui, &hovered, false));
+            rig.frame(|ui| draw_list(ui, &hovered, false));
+            assert_eq!(hovered.get(), on_first);
+            assert!(!rig.send(mouse_move(24.0, y + 5.0, 0)));
+        }
     }
 
     /// Whether a plain button at the corner is hovered with the pointer there, after two frames.

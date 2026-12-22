@@ -174,6 +174,8 @@ struct Hit<Id> {
     /// From [`Ui::hover_test`]: never the press target, and hides nothing under it.
     passive: bool,
 }
+    /// With `tracks_pointer`, the part of it the pointer moves in without a frame.
+    rests_in: Option<Rect>,
 
 /// The keyboard focus after a press on `hit`, the topmost enabled hit under the pointer.
 fn press_focus<Id: WidgetId>(focus: Option<Key<Id>>, hit: Option<&Hit<Id>>) -> Option<Key<Id>> {
@@ -934,7 +936,10 @@ impl<Id: WidgetId> UiState<Id> {
         {
             self.press_moved = true;
         }
-        let under = self.hit_at(at).map(|hit| (hit.key, hit.tracks_pointer));
+        let under = self.hit_at(at).map(|hit| {
+            let rests = hit.rests_in.is_some_and(|rect| rect.contains(at));
+            (hit.key, hit.tracks_pointer && !rests)
+        });
         let hot = under.map(|(key, _)| key);
         let tracks = under.is_some_and(|(_, tracks)| tracks);
         let changed = hot != self.hot;
@@ -1056,6 +1061,15 @@ impl<Id: WidgetId> UiState<Id> {
     /// Adds a passive hit `key` at `rect`, and says whether the pointer rests on it last frame,
     /// with no hit drawn over it since.
     pub(crate) fn hover_test(&mut self, key: Key<Id>, rect: Rect) -> bool {
+    /// Marks the widget `key` drawn this frame as made of rows without hits of their own: a move
+    /// over it asks for a frame unless it stays in `row`, the one the pointer is on.
+    pub(crate) fn track_rows(&mut self, key: Key<Id>, row: Option<Rect>) {
+        if let Some(hit) = self.hits.iter_mut().rev().find(|hit| hit.key == key) {
+            hit.tracks_pointer = true;
+            hit.rests_in = row;
+        }
+    }
+
         let rect = self.clipped(rect);
         self.hits.push(Hit {
             rect,
@@ -1069,6 +1083,7 @@ impl<Id: WidgetId> UiState<Id> {
             passive: true,
         });
         self.rests_on(key)
+            rests_in: None,
     }
 
     /// Whether the pointer is on the passive hit `key` of the last frame, with no hit drawn over it
@@ -1816,6 +1831,7 @@ impl<Id: WidgetId> UiState<Id> {
             passive: false,
         });
         if enabled && focusable {
+            rests_in: None,
             self.order.push(key);
         }
         if self.focus == Some(key) {

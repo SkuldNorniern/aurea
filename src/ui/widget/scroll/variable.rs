@@ -479,6 +479,7 @@ impl<'v> VariableList<'v> {
         let pointer = ui
             .pointer()
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
+        let mut under = None;
         let mut wanted_drawn = false;
         let mut wanted_moved = false;
         let mut measured = false;
@@ -507,10 +508,14 @@ impl<'v> VariableList<'v> {
                     picked: selected.contains(i),
                     hovered: pointer.is_some_and(|p| rect.contains(p) && at.contains(p)),
                 };
+                let hovered = state.hovered;
                 let got = row(ui, state)?;
                 let moved = got > 0.0 && heights.set(i, got);
                 measured |= moved;
                 let at = Rect::new(at.x, at.y, at.width, heights.height(i));
+                if hovered {
+                    under = Some(at);
+                }
                 if wanted == Some(i) {
                     wanted_drawn = true;
                     wanted_moved = moved;
@@ -524,6 +529,7 @@ impl<'v> VariableList<'v> {
             }
             Ok(clicked)
         })?;
+        ui.state.track_rows(Key::new(id, 0), under);
         // Rows measured above the one in view move it; the offset follows, by the scroll only.
         measured |= keep_place(ui, id, heights, held, (offset, started), rect.height);
         let unsettled = wanted.is_some() && !heights.settle(wanted_drawn && !wanted_moved);

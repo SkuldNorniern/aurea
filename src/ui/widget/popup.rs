@@ -932,6 +932,17 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         }
     }
     apply_action(ui, action, depth);
+        let popup = &ui.state.popup;
+        let under = ui.pointer().and_then(|at| {
+            let mut rows = popup.rows[..popup.len].iter().map(|row| row.rect);
+            rows.find(|row| row.contains(at))
+        });
+        if let Some(part) = u16::try_from(level)
+            .ok()
+            .and_then(|part| ROW_PART.checked_add(part))
+        {
+            ui.state.track_rows(Key::new(owner.id, part), under);
+        }
     Ok(())
 }
 
@@ -1531,7 +1542,7 @@ pub(crate) const MENU_PART: u16 = 0xFFFE;
 mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Icon};
-    use crate::ui::rig::{Rig, key_down, left_button};
+    use crate::ui::rig::{Rig, key_down, left_button, mouse_move};
     use crate::ui::{Button, TextField};
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
@@ -1611,6 +1622,18 @@ mod tests {
         menu_frame(&mut rig);
         rig.drag_to(at.x, at.y + 3.0);
         menu_frame(&mut rig);
+    #[test]
+    fn a_move_from_one_row_to_the_next_asks_for_a_frame_and_lights_it() {
+        let mut rig = long_menu();
+        for row in [1, 2] {
+            let at = rig.state.popup.rows[row].rect.center();
+            assert!(rig.send(mouse_move(at.x, at.y, 0)), "onto row {row}");
+            menu_frame(&mut rig);
+            assert_eq!(rig.state.popup.highlight, Some(row));
+            assert!(!rig.send(mouse_move(at.x + 2.0, at.y, 0)), "within it");
+        }
+    }
+
         rig.button(at.x, at.y + 3.0, false);
         rig.send(WindowEvent::MouseExited);
         menu_frame(&mut rig);
