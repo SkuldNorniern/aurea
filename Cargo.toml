@@ -117,6 +117,7 @@ default = [
     "menu",
     "tray",
     "dialog",
+    "print",
     "single-instance",
     "embed",
     "widgets",
@@ -153,6 +154,9 @@ menu = ["aurea-ffi/menu"]
 tray = ["aurea-ffi/tray"]
 # Native file, message and colour dialogs. `comdlg32` is linked only with this.
 dialog = ["aurea-ffi/dialog"]
+# The system print dialog, print jobs and `print::pdf`. Windows, macOS and Linux; phones report
+# unsupported. Linux needs GTK's unix print headers, which libgtk-3-dev brings.
+print = ["aurea-ffi/print"]
 # One running copy per user: `app::single_instance`. Its lock file lives in the app's local data
 # folder, which is `files`.
 single-instance = ["files"]

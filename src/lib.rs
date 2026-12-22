@@ -18,7 +18,7 @@
 //! - [`render`]: [`Canvas`] and what draws on it, [`DrawingContext`] and [`render::Paint`].
 //! - [`ui`]: widgets drawn on a canvas, the same on every platform, styled by a [`ui::Theme`].
 //! - [`animation`]: eased values, for use in a frame.
-//! - [`menu`], [`tray`], [`dialog`], [`clipboard`], [`files`]: the rest of the desktop.
+//! - [`menu`], [`tray`], [`dialog`], [`print`], [`clipboard`], [`files`]: the rest of the desktop.
 //! - [`prelude`]: the types most apps need, to glob-import. It holds the native widgets, so
 //!   [`ui`]'s widgets of the same name are imported by path.
 //!
@@ -54,6 +54,7 @@
 //!   [`menu::MenuSpec`] needs `ui-core`.
 //! - `tray`: icons in the notification area, [`TrayIcon`].
 //! - `dialog`: native file, message and colour dialogs.
+//! - `print`: the system print dialog, print jobs and `print::pdf`.
 //! - `single-instance`: [`app::single_instance`], which needs `files`.
 //! - `embed`: SwiftUI hosts on macOS and the C embedding API.
 //! - `widgets`: the native controls in [`elements`]. Layout and canvases stay without it.
@@ -139,6 +140,7 @@ pub mod menu;
 mod native_font;
 pub mod platform;
 pub mod prelude;
+pub mod print;
 /// Callback registries that native code calls back into.
 pub mod registry;
 pub mod render;
