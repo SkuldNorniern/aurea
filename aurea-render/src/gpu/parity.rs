@@ -37,13 +37,13 @@ fn frames_in(
         .and_then(|all| all.into_iter().find(|a| a.uuid == uuid))
         .map_or_else(|| "unknown".into(), |a| a.name);
     eprintln!("parity: backend zengpu, adapter {adapter}");
-    let mut cpu = CpuRasterizer::new(W, H);
+    let mut cpu = CpuRasterizer::with_size((W, H));
     cpu.set_blend_space(space);
-    cpu.init(RenderSurface::Cpu, SurfaceInfo::new(W, H, scale))
+    cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((W, H), scale))
         .unwrap();
     draw(&mut *cpu.begin_frame().unwrap());
     cpu.end_frame().unwrap();
-    let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), W, H, scale).unwrap();
+    let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (W, H), scale).unwrap();
     gpu.set_blend_space(space);
     draw(&mut *gpu.begin_frame().unwrap());
     assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);

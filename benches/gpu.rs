@@ -62,7 +62,7 @@ fn main() -> AureaResult<()> {
         println!("no GPU here");
         return Ok(());
     };
-    let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), WIDTH, HEIGHT, 1.0)?;
+    let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (WIDTH, HEIGHT), 1.0)?;
     let tiles: Vec<Image> = (0..72).map(tile).collect();
     let font = Font::new("", 14.0);
 
@@ -200,8 +200,8 @@ small canvas, ms and MiB
             .collect(),
     );
     for side in [32_u32, 64, 128, 256, 512] {
-        let mut cpu = CpuRasterizer::new(side, side);
-        cpu.init(Surface::Cpu, SurfaceInfo::new(side, side, 1.0))?;
+        let mut cpu = CpuRasterizer::with_size((side, side));
+        cpu.init(Surface::Cpu, SurfaceInfo::with_size((side, side), 1.0))?;
         let mut cpu_times = Vec::new();
         for frame in 0..330_u32 {
             let start = Instant::now();
@@ -217,18 +217,17 @@ small canvas, ms and MiB
         // the first creation builds pipelines for the format; it is not the per-canvas cost
         drop(ZenGpuRenderer::offscreen(
             Arc::clone(context),
-            side,
-            side,
+            (side, side),
             1.0,
         )?);
         let mut create = Vec::new();
         for _ in 0..30 {
             let start = Instant::now();
-            let gpu = ZenGpuRenderer::offscreen(Arc::clone(context), side, side, 1.0)?;
+            let gpu = ZenGpuRenderer::offscreen(Arc::clone(context), (side, side), 1.0)?;
             create.push(start.elapsed().as_secs_f64() * 1e3);
             drop(gpu);
         }
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(context), side, side, 1.0)?;
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(context), (side, side), 1.0)?;
         let mut gpu_times = Vec::new();
         for frame in 0..330_u32 {
             let start = Instant::now();
@@ -333,7 +332,7 @@ fn damage_median(
     rects: &[Rect],
     share: f32,
 ) -> AureaResult<(f64, usize)> {
-    let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(context), w, h, 1.0)?;
+    let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(context), (w, h), 1.0)?;
     gpu.set_damage_share_limit(share);
     let font = Font::new("", 12.0);
     let mut times = Vec::new();

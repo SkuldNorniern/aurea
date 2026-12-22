@@ -50,6 +50,9 @@ pub use state::CanvasId;
 use state::{CanvasState, MaybeRenderer, RendererSlot, surface_info};
 pub use weak::WeakCanvas;
 
+/// The longest side a canvas is made with, in logical pixels.
+const MAX_SIDE: u32 = 16_384;
+
 /// The largest side, in logical pixels, of a canvas that [`Canvas::new_preferring_gpu`] draws on
 /// the CPU, since the device costs more there than it saves: up to 512 the CPU frame was faster
 /// than the GPU one and the swap chain triples the memory (`cargo bench --bench gpu --features
@@ -74,7 +77,7 @@ pub(crate) type DrawCallback = Rc<RefCell<dyn FnMut(&mut dyn DrawingContext) -> 
 ///
 /// fn main() -> AureaResult<()> {
 ///     let mut window = Window::new("Canvas", (400, 300))?;
-///     let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+///     let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
 ///     canvas.set_background_color(Color::rgb(20, 20, 35));
 ///     canvas.set_draw_callback(|ctx| {
 ///         let paint = Paint::new().color(Color::rgb(100, 150, 200)).style(PaintStyle::Fill);
@@ -264,7 +267,7 @@ impl Canvas {
     /// use aurea::render::Canvas;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let canvas = Canvas::new_preferring_gpu(800, 600)?;
+    /// let canvas = Canvas::new_preferring_gpu((800, 600))?;
     /// // `Cpu` until the device is open: the first frames draw there
     /// println!("drawing with {:?}", canvas.backend());
     /// # Ok(())
@@ -289,7 +292,7 @@ impl Canvas {
     /// use aurea::render::Canvas;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// let canvas = Canvas::new_preferring_gpu(800, 600)?;
+    /// let canvas = Canvas::new_preferring_gpu((800, 600))?;
     /// if let Some(why) = canvas.gpu_fallback() {
     ///     println!("no GPU: {why:?}");
     /// }
@@ -324,7 +327,7 @@ impl Canvas {
     /// use wgpu::Instance;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let canvas = Canvas::new(800, 600, RendererBackend::Cpu)?;
+    /// let canvas = Canvas::new((800, 600), RendererBackend::Cpu)?;
     /// let instance = Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     /// let surface = canvas.create_wgpu_surface(&instance)?;
     /// # Ok(())
@@ -358,19 +361,20 @@ impl Canvas {
     ///
     /// A canvas small enough on both sides, in logical pixels, is a CPU canvas, since a device
     /// costs more there than it saves. That is a choice, not a fallback.
-    pub fn new_preferring_gpu(width: u32, height: u32) -> AureaResult<Self> {
+    pub fn new_preferring_gpu(size: impl Into<Size<u32>>) -> AureaResult<Self> {
+        let Size { width, height } = size.into();
         #[cfg(feature = "zengpu")]
         {
             let choice = fallback::renderer_choice();
             if choice == fallback::RendererChoice::Cpu {
-                let canvas = Self::new(width, height, RendererBackend::Cpu)?;
+                let canvas = Self::new((width, height), RendererBackend::Cpu)?;
                 canvas.state.borrow_mut().gpu_fallback = Some(GpuFallback::Disabled);
                 return Ok(canvas);
             }
             if choice != fallback::RendererChoice::Gpu && is_small(width, height) {
-                return Self::new(width, height, RendererBackend::Cpu);
+                return Self::new((width, height), RendererBackend::Cpu);
             }
-            let canvas = Self::new(width, height, RendererBackend::ZenGpu)?;
+            let canvas = Self::new((width, height), RendererBackend::ZenGpu)?;
             let mut st = canvas.state.borrow_mut();
             st.gpu_falls_back = true;
             match backend::gpu_warmup() {
@@ -388,12 +392,19 @@ impl Canvas {
             Ok(canvas)
         }
         #[cfg(not(feature = "zengpu"))]
-        Self::new(width, height, RendererBackend::Cpu)
+        Self::new((width, height), RendererBackend::Cpu)
     }
 
-    /// Create a new canvas with the given size and renderer backend. It fails when the native view
-    /// or the renderer cannot be made. `RendererBackend::ZenGpu` needs the `zengpu` feature.
-    pub fn new(width: u32, height: u32, backend: RendererBackend) -> AureaResult<Self> {
+    /// A canvas of `size` logical pixels drawn by `backend`. `RendererBackend::ZenGpu` needs the
+    /// `zengpu` feature.
+    ///
+    /// Fails when a side is past 16384, or the native view or the renderer cannot be made. A side
+    /// of 0 is allowed; layout may give it a size later.
+    pub fn new(size: impl Into<Size<u32>>, backend: RendererBackend) -> AureaResult<Self> {
+        let Size { width, height } = size.into();
+        if width > MAX_SIDE || height > MAX_SIDE {
+            return Err(AureaError::RenderingFailed);
+        }
         require_ui()?;
         let handle = unsafe { ng_platform_create_canvas(width as i32, height as i32) };
         if handle.is_null() {
@@ -408,7 +419,8 @@ impl Canvas {
 
         let renderer = match backend {
             RendererBackend::Cpu => {
-                let mut renderer: Box<dyn Renderer> = Box::new(CpuRasterizer::new(width, height));
+                let mut renderer: Box<dyn Renderer> =
+                    Box::new(CpuRasterizer::with_size((width, height)));
                 renderer.init(Surface::Cpu, surface_info(width, height, 1.0, None))?;
                 Some(renderer)
             }
@@ -489,11 +501,10 @@ impl Canvas {
     /// into it with [`DrawingContext::draw_texture`].
     #[cfg(feature = "zengpu")]
     pub fn with_gpu_context(
-        width: u32,
-        height: u32,
+        size: impl Into<Size<u32>>,
         context: Arc<ZenGpuContext>,
     ) -> AureaResult<Self> {
-        let canvas = Self::new(width, height, RendererBackend::ZenGpu)?;
+        let canvas = Self::new(size, RendererBackend::ZenGpu)?;
         canvas.state.borrow_mut().gpu_context = Some(context);
         Ok(canvas)
     }
@@ -665,7 +676,7 @@ impl Canvas {
     /// # use std::time::Duration;
     /// # fn main() -> aurea::AureaResult<()> {
     /// let mut window = aurea::Window::new("Fade", (400, 300))?;
-    /// let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+    /// let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
     /// // Draw the frame here; it runs again after each `on_frame` tick.
     /// canvas.set_draw_callback(|_ctx| Ok(()))?;
     /// let mut elapsed = Duration::ZERO;
@@ -810,6 +821,20 @@ impl Element for Canvas {
 }
 
 #[cfg(test)]
+mod size_limits {
+    use super::{Canvas, RendererBackend};
+    use crate::AureaError;
+
+    #[test]
+    fn a_side_past_the_limit_is_refused_before_any_view_is_made() {
+        for size in [(16_385, 1), (1, u32::MAX)] {
+            let made = Canvas::new(size, RendererBackend::Cpu);
+            assert!(matches!(made, Err(AureaError::RenderingFailed)));
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
 
     #[cfg(all(test, feature = "zengpu"))]
@@ -823,7 +848,7 @@ mod tests {
         #[ignore = "creates native elements; run with --ignored"]
         fn zengpu_renderer_waits_for_canvas_attachment() {
             let _window = Window::new("deferred GPU canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new(64, 64, RendererBackend::ZenGpu).unwrap();
+            let canvas = Canvas::new((64, 64), RendererBackend::ZenGpu).unwrap();
 
             assert!(canvas.renderer.borrow().is_none());
             assert!(!canvas.driver().ensure_renderer().unwrap());
@@ -834,7 +859,7 @@ mod tests {
         #[ignore = "creates native elements; run with --ignored"]
         fn an_explicit_cpu_canvas_has_no_fallback() {
             let _window = Window::new("cpu canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new(64, 64, RendererBackend::Cpu).unwrap();
+            let canvas = Canvas::new((64, 64), RendererBackend::Cpu).unwrap();
             assert_eq!(canvas.gpu_fallback(), None);
         }
 
@@ -842,7 +867,7 @@ mod tests {
         #[ignore = "creates native elements; run with --ignored"]
         fn a_canvas_waiting_for_its_device_says_the_cpu_draws() {
             let _window = Window::new("warming GPU canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new_preferring_gpu(300, 300).unwrap();
+            let canvas = Canvas::new_preferring_gpu((300, 300)).unwrap();
             assert!(
                 canvas.state.borrow().gpu_warmup.is_some(),
                 "a new thread opens its device"
@@ -855,7 +880,7 @@ mod tests {
         fn cpu_settings_reach_the_cpu_renderer_a_gpu_canvas_makes_later() {
             use aurea_render::{Paint, Rect};
             let _window = Window::new("warming GPU canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new_preferring_gpu(300, 300).unwrap();
+            let canvas = Canvas::new_preferring_gpu((300, 300)).unwrap();
             canvas.set_blend_space(BlendSpace::Srgb).unwrap();
             canvas.set_cpu_threads(Some(1)).unwrap();
             assert!(canvas.driver().ensure_renderer().unwrap());
@@ -881,7 +906,7 @@ mod tests {
             };
             let _window = Window::new("GPU context replacement", (100, 100)).unwrap();
             let lost = Arc::new(lost);
-            let canvas = Canvas::with_gpu_context(64, 64, Arc::clone(&lost)).unwrap();
+            let canvas = Canvas::with_gpu_context((64, 64), Arc::clone(&lost)).unwrap();
             lost.device().simulate_loss();
             driver::replace_lost_context(&canvas.state);
             let reopened = canvas.gpu_context().unwrap();
@@ -923,8 +948,8 @@ mod tests {
                 return;
             };
             let _window = Window::new("shared default GPU recovery", (100, 100)).unwrap();
-            let first = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
-            let second = Canvas::with_gpu_context(32, 32, Arc::clone(&context)).unwrap();
+            let first = Canvas::with_gpu_context((32, 32), Arc::clone(&context)).unwrap();
+            let second = Canvas::with_gpu_context((32, 32), Arc::clone(&context)).unwrap();
             first.state.borrow_mut().gpu_context_default = true;
             second.state.borrow_mut().gpu_context_default = true;
             context.device().simulate_loss();
@@ -996,7 +1021,7 @@ mod tests {
 
     fn window_with_canvas(title: &str) -> AureaResult<(Window, Canvas)> {
         let mut window = Window::new(title, (400, 300))?;
-        let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+        let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
         let mut layout = Stack::new(Axis::Column)?;
         layout.add(canvas.clone())?;
@@ -1010,7 +1035,7 @@ mod tests {
     #[ignore = "creates a native window; run with --ignored"]
     fn retained_draw_survives_the_layout_resize() -> AureaResult<()> {
         let mut window = Window::new("retained", (400, 300))?;
-        let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+        let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
         canvas.set_draw_callback(paint_a_square)?;
 
@@ -1037,7 +1062,7 @@ mod tests {
     #[ignore = "creates a native window; run with --ignored"]
     fn no_frame_is_drawn_before_the_canvas_has_its_size() -> AureaResult<()> {
         let mut window = Window::new("first frame", (600, 400))?;
-        let canvas = Canvas::new(600, 400, RendererBackend::Cpu)?;
+        let canvas = Canvas::new((600, 400), RendererBackend::Cpu)?;
         use std::{cell::RefCell, rc::Rc};
         let sizes = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&sizes);
@@ -1155,7 +1180,7 @@ mod tests {
         let _window = Window::new("canvas clones", (300, 200))?;
 
         for _ in 0..100 {
-            let canvas = Canvas::new(64, 64, RendererBackend::Cpu)?;
+            let canvas = Canvas::new((64, 64), RendererBackend::Cpu)?;
             let a = canvas.clone();
             let b = canvas.clone();
             drop(canvas);
@@ -1172,7 +1197,7 @@ mod tests {
         use std::rc::Rc;
 
         let mut window = Window::new("capture", (300, 200))?;
-        let canvas = Canvas::new(300, 200, RendererBackend::Cpu)?;
+        let canvas = Canvas::new((300, 200), RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
 
         let frames = Rc::new(Cell::new(0usize));

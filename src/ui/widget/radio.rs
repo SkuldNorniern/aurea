@@ -372,7 +372,8 @@ mod tests {
 
     #[test]
     fn a_click_picks_and_the_arrows_move_the_pick() {
-        let (mut raster, mut state, mut picked) = (CpuRasterizer::new(160, 90), UiState::new(), 0);
+        let (mut raster, mut state, mut picked) =
+            (CpuRasterizer::with_size((160, 90)), UiState::new(), 0);
         state.set_reduced_motion(true);
         frame(&mut raster, &mut state, &mut picked);
         for pressed in [true, false] {

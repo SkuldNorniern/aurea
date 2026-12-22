@@ -497,7 +497,7 @@ mod tests {
     }
 
     fn rig() -> (CpuRasterizer, UiState<u8>, f32) {
-        (CpuRasterizer::new(40, 40), UiState::new(), 20.0)
+        (CpuRasterizer::with_size((40, 40)), UiState::new(), 20.0)
     }
 
     #[test]
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn a_readout_takes_a_line_the_ring_does_not_reach() {
-        let mut raster = CpuRasterizer::new(40, 60);
+        let mut raster = CpuRasterizer::with_size((40, 60));
         let mut state = UiState::new();
         let mut value = 20.0;
         let mut draw = |state: &mut UiState<u8>, value: &mut f32| {

@@ -844,7 +844,7 @@ pub(in crate::elements::widgets) mod tests {
             }
             let mut window = Window::new("canvas size", (400, 400))?;
             let mut stack = Stack::new(Axis::Row)?;
-            let canvas = Canvas::new(120, 80, RendererBackend::Cpu)?;
+            let canvas = Canvas::new((120, 80), RendererBackend::Cpu)?;
             let c = canvas.handle();
             stack.add(canvas)?;
             stack.add(Label::new("after")?)?;

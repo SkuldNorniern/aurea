@@ -232,7 +232,7 @@ mod tests {
         use crate::render::{CpuRasterizer, Point, Renderer};
         let mut state = UiState::<u8>::new();
         let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(100, 100);
+        let mut raster = CpuRasterizer::with_size((100, 100));
         let edge = Rect::new(0.0, 0.0, 20.0, 100.0);
         let inside = Point::new(5.0, 50.0);
         {

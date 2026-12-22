@@ -11,8 +11,8 @@
 //!
 //! fn main() -> aurea_foundation::AureaResult<()> {
 //!     // 320 by 200 logical pixels at 2x: a 640 by 400 frame.
-//!     let mut renderer = CpuRasterizer::new(0, 0);
-//!     renderer.init(Surface::Cpu, SurfaceInfo::new(320, 200, 2.0))?;
+//!     let mut renderer = CpuRasterizer::with_size((0, 0));
+//!     renderer.init(Surface::Cpu, SurfaceInfo::with_size((320, 200), 2.0))?;
 //!
 //!     let mut ctx = renderer.begin_frame()?;
 //!     ctx.clear(Color::rgb(20, 20, 24))?;

@@ -393,7 +393,7 @@ impl ZenGpuContext {
         )?;
         let owned = ZenGpuImage {
             context: Arc::clone(self),
-            texture: GpuTexture::from_zengpu(handle, image.width, image.height),
+            texture: GpuTexture::from_zengpu(handle, (image.width, image.height)),
             levels,
             mips,
         };

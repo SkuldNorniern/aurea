@@ -29,8 +29,8 @@ use aurea_raster::raster::blend::BlendSpace;
 ///     Ok(())
 /// }
 ///
-/// let mut renderer = CpuRasterizer::new(0, 0);
-/// renderer.init(Surface::Cpu, SurfaceInfo::new(8, 8, 1.0))?;
+/// let mut renderer = CpuRasterizer::with_size((0, 0));
+/// renderer.init(Surface::Cpu, SurfaceInfo::with_size((8, 8), 1.0))?;
 /// draw_frame(&mut renderer)?;
 /// assert_eq!(renderer.frame_output().map(|frame| frame.width), Some(8));
 /// # Ok::<(), aurea_foundation::AureaError>(())

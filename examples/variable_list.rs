@@ -29,7 +29,7 @@ fn words(n: usize) -> String {
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Variable list", (520, 420))?;
-    let canvas = Canvas::new(520, 420, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((520, 420), RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<u8>::new()));
     state.borrow_mut().set_reduced_motion(reduced_motion());

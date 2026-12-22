@@ -1,6 +1,8 @@
 //! The wgpu device side of the GPU renderer.
 
+use crate::surface::scale_or_one;
 use aurea_math::round;
+use aurea_raster::geometry::size::Size;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use std::collections::HashMap;
 use std::mem::{self, size_of};
@@ -79,7 +81,7 @@ pub type WgpuRenderer<'w> = Gpu2dRenderer<WgpuBackend<'w>>;
 impl<'w> WgpuRenderer<'w> {
     /// Wraps `surface` and configures it with `config`. `config.width` and `config.height` are
     /// physical pixels. The logical size is those divided by `scale_factor`, which counts as at
-    /// least 1.0. An sRGB `config.format`, as `Surface::get_default_config` gives, is drawn as
+    /// least 1.0, and as 1.0 for NaN or infinity. An sRGB `config.format`, as `Surface::get_default_config` gives, is drawn as
     /// its plain twin: aurea's colours are stored sRGB values and mix as such.
     ///
     /// Ask for the device with the adapter's limits, not WebGPU's defaults, which some GPUs fall
@@ -102,7 +104,7 @@ impl<'w> WgpuRenderer<'w> {
         config: wgpu::SurfaceConfiguration,
         scale_factor: f32,
     ) -> Self {
-        let scale = scale_factor.max(1.0);
+        let scale = scale_or_one(scale_factor);
         let lw = f32_to_u32_clamped(round(config.width as f32 / scale).max(1.0));
         let lh = f32_to_u32_clamped(round(config.height as f32 / scale).max(1.0));
         let backend = WgpuBackend::new(device, queue, surface, config);
@@ -110,9 +112,9 @@ impl<'w> WgpuRenderer<'w> {
     }
 
     /// Surface extent in physical pixels.
-    pub fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> Size<u32> {
         let b = self.backend();
-        (b.config.width, b.config.height)
+        Size::new(b.config.width, b.config.height)
     }
 }
 

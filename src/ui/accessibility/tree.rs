@@ -564,7 +564,7 @@ impl<Id: WidgetId> UiState<Id> {
     /// use aurea::render::{Canvas, RendererBackend};
     /// use aurea::ui::UiState;
     /// # fn setup() -> aurea::AureaResult<()> {
-    /// let canvas = Canvas::new(320, 240, RendererBackend::Cpu)?;
+    /// let canvas = Canvas::new((320, 240), RendererBackend::Cpu)?;
     /// let mut state = UiState::<u8>::new();
     /// state.enable_accessibility(&canvas, "Brush settings")?;
     /// // Use this state for the canvas's draw callback and input events.
@@ -1195,7 +1195,7 @@ mod tests {
     fn a_frame_names_its_controls_and_drops_those_it_no_longer_draws() {
         let mut state = UiState::new();
         state.set_accessibility_snapshots(true);
-        let mut raster = CpuRasterizer::new(320, 240);
+        let mut raster = CpuRasterizer::with_size((320, 240));
         draw(&mut state, &mut raster, true);
         let tree = state.accessibility_snapshot();
         assert!(tree.find(Role::Button, "Save").is_some());
@@ -1221,7 +1221,7 @@ mod tests {
         use crate::render::Icon;
         let mut state = UiState::new();
         state.set_accessibility_snapshots(true);
-        let mut raster = CpuRasterizer::new(320, 120);
+        let mut raster = CpuRasterizer::with_size((320, 120));
         let theme = Theme::dark();
         let mut toolbar = |state: &mut UiState<u8>| {
             let mut ctx = raster.begin_frame().expect("begin");
@@ -1281,7 +1281,7 @@ mod tests {
     fn a_tab_bar_names_every_tab_and_its_edge_zone() {
         let mut state = UiState::new();
         state.set_accessibility_snapshots(true);
-        let mut raster = CpuRasterizer::new(320, 120);
+        let mut raster = CpuRasterizer::with_size((320, 120));
         let mut picked = 0;
         draw_tabs(&mut state, &mut raster, &mut picked);
         draw_tabs(&mut state, &mut raster, &mut picked);
@@ -1299,7 +1299,7 @@ mod tests {
         for overflow in [TabOverflow::Scroll, TabOverflow::Menu] {
             let mut state = UiState::new();
             state.set_accessibility_snapshots(true);
-            let mut raster = CpuRasterizer::new(320, 120);
+            let mut raster = CpuRasterizer::with_size((320, 120));
             let mut picked = 0;
             for _ in 0..2 {
                 let theme = Theme::dark();
@@ -1451,7 +1451,7 @@ mod tests {
         fn native_menu_invocation_opens_submenus_and_selects_leaf_paths() {
             let mut window =
                 Window::new("Aurea menu accessibility test", (320, 240)).expect("window");
-            let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
+            let canvas = Canvas::new((320, 240), RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
             let _com = ComGuard;
@@ -1461,7 +1461,7 @@ mod tests {
             let mut state = UiState::new();
             state.set_reduced_motion(true);
             state.enable_accessibility(&canvas, "Menu").expect("bridge");
-            let mut raster = CpuRasterizer::new(320, 240);
+            let mut raster = CpuRasterizer::with_size((320, 240));
             draw_menu(&mut state, &mut raster, true);
             let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
                 .expect("root");
@@ -1485,7 +1485,7 @@ mod tests {
         #[ignore = "native UI Automation; run serially on the UI thread"]
         fn native_canvas_exposes_names_values_and_routes_invoke_without_stale_targets() {
             let mut window = Window::new("Aurea accessibility test", (320, 240)).expect("window");
-            let canvas = Canvas::new(320, 240, RendererBackend::Cpu).expect("canvas");
+            let canvas = Canvas::new((320, 240), RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
             let _com = ComGuard;
@@ -1497,7 +1497,7 @@ mod tests {
             state
                 .enable_accessibility(&canvas, "Settings")
                 .expect("bridge");
-            let mut raster = CpuRasterizer::new(320, 240);
+            let mut raster = CpuRasterizer::with_size((320, 240));
             let mut text = "old".to_string();
             draw(&mut state, &mut raster, &mut text, true);
             let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }
@@ -1555,7 +1555,7 @@ mod tests {
         fn native_tab_bar_lists_tabs_out_of_view_and_names_its_edge_zones() {
             let mut window =
                 Window::new("Aurea tab accessibility test", (320, 120)).expect("window");
-            let canvas = Canvas::new(320, 120, RendererBackend::Cpu).expect("canvas");
+            let canvas = Canvas::new((320, 120), RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.expect("COM");
             let _com = ComGuard;
@@ -1565,7 +1565,7 @@ mod tests {
             let mut state = UiState::new();
             state.set_reduced_motion(true);
             state.enable_accessibility(&canvas, "Tabs").expect("bridge");
-            let mut raster = CpuRasterizer::new(320, 120);
+            let mut raster = CpuRasterizer::with_size((320, 120));
             let mut picked = 0;
             draw_tabs(&mut state, &mut raster, &mut picked);
             let root = unsafe { automation.ElementFromHandle(HWND(canvas.native_handle())) }

@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn a_click_opens_it_and_the_section_follows() {
         let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(200, 40);
+        let mut raster = CpuRasterizer::with_size((200, 40));
         let mut state = UiState::<u8>::new();
         state.set_reduced_motion(true);
         let mut open = false;

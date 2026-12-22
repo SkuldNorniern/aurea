@@ -594,7 +594,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn native_destruction_invalidates_all_canvas_handles() {
             let mut window = Window::new("canvas lifetime test", (160, 100)).expect("window");
-            let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+            let mut canvas = Canvas::new((32, 32), RendererBackend::Cpu).expect("canvas");
             let weak = canvas.downgrade();
             window.set_content(canvas.clone()).expect("content");
             pixel_reads_and_failed_frames_recover(&mut canvas);
@@ -606,7 +606,7 @@ mod tests {
             assert!(canvas.draw(|_| Ok(())).is_err());
             canvas.invalidate_all();
 
-            let mut nested = Canvas::new(32, 32, RendererBackend::Cpu).expect("nested");
+            let mut nested = Canvas::new((32, 32), RendererBackend::Cpu).expect("nested");
             let weak = nested.downgrade();
             let mut stack = Stack::new(Axis::Column).expect("stack");
             stack.add(nested.clone()).expect("add");
@@ -616,7 +616,7 @@ mod tests {
             assert!(nested.draw(|_| Ok(())).is_err());
 
             let mut window = Window::new("canvas draw teardown test", (160, 100)).expect("window");
-            let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+            let mut canvas = Canvas::new((32, 32), RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             let weak = canvas.downgrade();
             let result = canvas.draw(|_| window.set_content(Label::new("replacement")?));
@@ -695,7 +695,7 @@ mod tests {
 
         pub(super) fn a_minimized_window_lets_go_of_its_frames_and_draws_them_again() {
             let mut window = Window::new("canvas minimize test", (160, 100)).expect("window");
-            let mut canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+            let mut canvas = Canvas::new((32, 32), RendererBackend::Cpu).expect("canvas");
             window.set_content(canvas.clone()).expect("content");
             canvas
                 .set_draw_callback(|ctx| ctx.clear(Color::rgb(255, 0, 0)))

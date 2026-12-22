@@ -131,7 +131,7 @@ impl<Id: WidgetId> Harness<Id> {
         let mut state = UiState::new();
         state.set_accessibility_snapshots(true);
         Self {
-            raster: CpuRasterizer::new(width, height),
+            raster: CpuRasterizer::with_size((width, height)),
             state,
             theme: Theme::dark(),
             _held: held,
@@ -144,7 +144,7 @@ impl<Id: WidgetId> Harness<Id> {
         let mut harness = Self::new(width, height);
         harness
             .raster
-            .configure(SurfaceInfo::new(width, height, scale))
+            .configure(SurfaceInfo::with_size((width, height), scale))
             .expect("size");
         harness
     }

@@ -52,7 +52,7 @@ pub(super) fn draw_run(
     let dev_w = f32_to_u32_clamped(ceil(w + PAD * 2.0).max(1.0));
     let dev_h = f32_to_u32_clamped(ceil(h + PAD * 2.0).max(1.0));
     let Some(bytes) = mask_bytes(dev_w, dev_h) else {
-        return Ok((GlyphMask::new(0, 0, Vec::new().into()), ascent, PAD));
+        return Ok((GlyphMask::new((0, 0), Vec::new().into()), ascent, PAD));
     };
     let mut coverage = vec![0u8; bytes];
 
@@ -77,7 +77,7 @@ pub(super) fn draw_run(
         blit_max(&mut coverage, (dev_w, dev_h), &g, (left, top));
     }
 
-    Ok((GlyphMask::new(dev_w, dev_h, coverage.into()), ascent, PAD))
+    Ok((GlyphMask::new((dev_w, dev_h), coverage.into()), ascent, PAD))
 }
 
 /// Whether any face of `shaped` is drawn oblique. Asks once per face of a run, not per glyph.

@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn space_turns_a_focused_chip_on_and_off() {
         let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(120, 40);
+        let mut raster = CpuRasterizer::with_size((120, 40));
         let mut state = UiState::<u8>::new();
         let mut on = false;
         let mut width = 0.0;

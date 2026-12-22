@@ -210,7 +210,7 @@ mod tests {
                 use crate::render::{Canvas, RendererBackend};
 
                 let mut window = Window::new("canvas text", (300, 200))?;
-                let canvas = Canvas::new(200, 100, RendererBackend::Cpu)?;
+                let canvas = Canvas::new((200, 100), RendererBackend::Cpu)?;
                 let handle = canvas.handle();
                 window.set_content(canvas)?;
                 window.show();

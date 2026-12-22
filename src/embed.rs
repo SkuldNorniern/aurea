@@ -42,8 +42,7 @@ pub extern "C" fn aurea_embed_create_canvas(width: c_int, height: c_int) -> *mut
     }
 
     let mut canvas = match Canvas::new(
-        width.cast_unsigned(),
-        height.cast_unsigned(),
+        (width.cast_unsigned(), height.cast_unsigned()),
         RendererBackend::Cpu,
     ) {
         Ok(c) => c,

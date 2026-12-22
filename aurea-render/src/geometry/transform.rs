@@ -13,6 +13,7 @@ use aurea_raster::geometry::point::Point;
 /// assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[must_use]
 pub struct Transform {
     /// Row 1, column 1.
     pub m11: f32,

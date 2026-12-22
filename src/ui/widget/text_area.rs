@@ -959,7 +959,7 @@ mod tests {
     fn enter_and_multiline_input_edit_with_undo_and_command_enter_submits() {
         let mut state = UiState::new();
         state.set_reduced_motion(true);
-        let mut raster = CpuRasterizer::new(150, 80);
+        let mut raster = CpuRasterizer::with_size((150, 80));
         let mut text = "first".to_string();
         frame(&mut state, &mut raster, &mut text);
         state.focus(1, 0);
@@ -985,7 +985,7 @@ mod tests {
     fn shift_enter_makes_a_new_line_and_does_not_submit() {
         let mut state = UiState::new();
         state.set_reduced_motion(true);
-        let mut raster = CpuRasterizer::new(150, 80);
+        let mut raster = CpuRasterizer::with_size((150, 80));
         let mut text = "first".to_string();
         frame(&mut state, &mut raster, &mut text);
         state.focus(1, 0);
@@ -1120,7 +1120,7 @@ mod tests {
     fn composition_replaces_a_multiline_selection_only_when_committed() {
         let mut state = UiState::new();
         state.set_reduced_motion(true);
-        let mut raster = CpuRasterizer::new(150, 80);
+        let mut raster = CpuRasterizer::with_size((150, 80));
         let mut text = "first\nsecond".to_string();
         frame(&mut state, &mut raster, &mut text);
         state.focus(1, 0);

@@ -10,6 +10,7 @@ use aurea_foundation::AureaResult;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
@@ -21,7 +22,7 @@ use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient
 /// ```
 /// use aurea_render::{Color, DrawingContext, NullContext, Paint, Rect};
 ///
-/// let mut ctx = NullContext::new(320, 240);
+/// let mut ctx = NullContext::new((320, 240));
 /// ctx.draw_rect(Rect::new(0.0, 0.0, 10.0, 10.0), &Paint::new().color(Color::rgb(1, 2, 3)))?;
 /// assert_eq!(ctx.width(), 320);
 /// # Ok::<(), aurea_foundation::AureaError>(())
@@ -35,7 +36,8 @@ pub struct NullContext {
 
 impl NullContext {
     /// A context `width` by `height` logical pixels, at scale 1.
-    pub fn new(width: u32, height: u32) -> Self {
+    pub fn new(size: impl Into<Size<u32>>) -> Self {
+        let Size { width, height } = size.into();
         Self {
             width,
             height,

@@ -54,7 +54,7 @@ pub fn draw(
 /// use aurea_raster::raster::band::Band;
 /// use aurea_raster::raster::glyph::draw_blended;
 ///
-/// let mask = GlyphMask::new(1, 1, Arc::from(vec![255u8; 3]));
+/// let mask = GlyphMask::new((1, 1), Arc::from(vec![255u8; 3]));
 /// let mut buf = [0u32; 16];
 /// draw_blended(
 ///     &mask,
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn glyph_blends_respect_transparency_and_multiply() {
-        let mask = GlyphMask::new(1, 1, vec![128, 64, 32].into());
+        let mask = GlyphMask::new((1, 1), vec![128, 64, 32].into());
         let mut transparent = [0];
         super::draw(
             &mask,
@@ -193,7 +193,7 @@ mod tests {
             transparent[0], 0x80ff_0000,
             "straight RGB on a transparent layer"
         );
-        let mask = GlyphMask::new(1, 1, vec![255; 3].into());
+        let mask = GlyphMask::new((1, 1), vec![255; 3].into());
         let mut background = [0xff12_3456];
         super::draw_blended(
             &mask,
@@ -215,7 +215,7 @@ mod tests {
         let data: Vec<_> = (0..12 * 16 * 3)
             .map(|i| u8::try_from((i * 73) % 256).expect("byte"))
             .collect();
-        let mask = GlyphMask::new(12, 16, data.into());
+        let mask = GlyphMask::new((12, 16), data.into());
         for origin in [
             Point::new(0.0, 0.0),
             Point::new(-4.0, -7.0),
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn far_offscreen_glyphs_do_not_overflow_clip_arithmetic() {
-        let mask = GlyphMask::new(1, 1, vec![255; 3].into());
+        let mask = GlyphMask::new((1, 1), vec![255; 3].into());
         for origin in [
             Point::new(f32::MIN, 0.0),
             Point::new(0.0, f32::MIN),

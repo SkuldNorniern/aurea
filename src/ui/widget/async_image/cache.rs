@@ -214,7 +214,7 @@ fn decode(source: &Source, fit: Option<(u32, u32)>) -> Result<Image, AureaError>
         return Ok(image);
     };
     // shrunk here, off the UI thread, so the frames draw less
-    Ok(image.downsampled(target.0, target.1).unwrap_or(image))
+    Ok(image.downsampled_to((target.0, target.1)).unwrap_or(image))
 }
 
 /// The size to shrink `from` to so it fits in `fit`, keeping its shape; `None` when it already does.

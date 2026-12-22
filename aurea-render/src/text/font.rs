@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[must_use]
 pub struct Font {
     /// Family name. Empty for the default family.
     pub family: String,

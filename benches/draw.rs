@@ -33,7 +33,7 @@ struct Repaint {
 }
 
 fn repaint(threads: Option<usize>, draw: Draw<'_>) -> AureaResult<Repaint> {
-    let mut raster = CpuRasterizer::new(WIDTH, HEIGHT);
+    let mut raster = CpuRasterizer::with_size((WIDTH, HEIGHT));
     raster.set_threads(threads);
     let mut times = Vec::with_capacity(FRAMES as usize);
     let mut before = 0;

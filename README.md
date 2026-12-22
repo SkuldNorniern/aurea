@@ -39,7 +39,7 @@ use std::rc::Rc;
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Counter", (320, 200))?;
-    let canvas = Canvas::new(320, 200, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((320, 200), RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<u8>::new()));
     let theme = Theme::dark();

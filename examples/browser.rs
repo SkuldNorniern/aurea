@@ -29,10 +29,10 @@ fn main() -> AureaResult<()> {
     main_layout.add(tabs)?;
 
     info!("Creating content canvas");
-    let content_canvas = Canvas::new(1200, 600, RendererBackend::Cpu)?;
+    let content_canvas = Canvas::new((1200, 600), RendererBackend::Cpu)?;
 
-    let mut viewport = Viewport::new(1200.0, 600.0);
-    viewport.set_content_size(1200.0, 2000.0);
+    let mut viewport = Viewport::new((1200.0, 600.0));
+    viewport.set_content_size((1200.0, 2000.0));
 
     render_web_content(&content_canvas, &viewport)?;
 
@@ -144,7 +144,7 @@ fn render_scrollbar(ctx: &mut dyn DrawingContext, viewport: &Viewport) -> AureaR
         return Ok(());
     }
 
-    let (viewport_width, viewport_height) = viewport.viewport_size();
+    let (viewport_width, viewport_height) = viewport.viewport_size().into();
     let scrollbar_width = 15.0;
     let scrollbar_x = viewport_width - scrollbar_width;
     let scrollbar_rect = Rect::new(scrollbar_x, 0.0, scrollbar_width, viewport_height);
@@ -152,11 +152,11 @@ fn render_scrollbar(ctx: &mut dyn DrawingContext, viewport: &Viewport) -> AureaR
     let track_paint = Paint::new().color(Color::rgb(240, 240, 240));
     ctx.draw_rect(scrollbar_rect, &track_paint)?;
 
-    let (_, content_height) = viewport.content_size();
-    let (_, viewport_height) = viewport.viewport_size();
+    let content_height = viewport.content_size().height;
+    let viewport_height = viewport.viewport_size().height;
     let thumb_height = (viewport_height / content_height) * viewport_height;
-    let (_, scroll_y) = viewport.scroll_offset();
-    let (_, max_scroll_y) = viewport.max_scroll();
+    let scroll_y = viewport.scroll_offset().y;
+    let max_scroll_y = viewport.max_scroll().y;
     let thumb_y = if max_scroll_y > 0.0 {
         (scroll_y / max_scroll_y) * (viewport_height - thumb_height)
     } else {

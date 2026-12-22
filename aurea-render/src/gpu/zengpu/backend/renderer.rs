@@ -3,6 +3,8 @@
 use super::super::buffer::GrowableBuffer;
 use super::super::clips::ClipMasks;
 use super::super::surface::create_surface;
+use crate::surface::{frame_len, scale_or_one};
+use aurea_raster::geometry::size::Size;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -10,7 +12,6 @@ use zengpu::native::NativeOffscreenTarget;
 use zengpu::{GpuDevice, Surface};
 
 use aurea_foundation::AureaResult;
-use aurea_math::round;
 use zengpu::{FilterMode, SamplerDesc, WindowHandles};
 
 use super::context::ZenGpuContext;
@@ -18,27 +19,20 @@ use super::target::{OFFSCREEN_FORMAT, Offscreen, Target};
 use super::{ZenGpuBackend, gpu_err};
 use crate::gpu::Gpu2dRenderer;
 use crate::surface::pixel_size;
-use aurea_raster::numeric::f32_to_u32_clamped;
 
 /// The GPU renderer on ZenGPU. Use it through the `Renderer` trait.
 pub type ZenGpuRenderer = Gpu2dRenderer<ZenGpuBackend>;
 
 impl ZenGpuRenderer {
-    /// Creates a renderer for the window `handles` on a new context. `width` and `height` are
-    /// logical pixels. The surface is those times `scale_factor`, which counts as at least 1.0.
+    /// Creates a renderer for the window `handles` on a new context. `size` is in logical pixels
+    /// and the surface is that times `scale_factor`, which counts as at least 1.0, and as 1.0 for
+    /// NaN or infinity. Fails past 16384 by 16384 device pixels in all.
     pub fn new(
         handles: &WindowHandles,
-        width: u32,
-        height: u32,
+        size: impl Into<Size<u32>>,
         scale_factor: f32,
     ) -> AureaResult<Self> {
-        Self::with_context(
-            handles,
-            Arc::new(ZenGpuContext::new()?),
-            width,
-            height,
-            scale_factor,
-        )
+        Self::with_context(handles, Arc::new(ZenGpuContext::new()?), size, scale_factor)
     }
 
     /// Creates a renderer for the window `handles` on `context`, so it shares the GPU and its
@@ -46,13 +40,13 @@ impl ZenGpuRenderer {
     pub fn with_context(
         handles: &WindowHandles,
         context: Arc<ZenGpuContext>,
-        width: u32,
-        height: u32,
+        size: impl Into<Size<u32>>,
         scale_factor: f32,
     ) -> AureaResult<Self> {
-        let scale = scale_factor.max(1.0);
-        let pw = f32_to_u32_clamped(round(width as f32 * scale)).max(1);
-        let ph = f32_to_u32_clamped(round(height as f32 * scale)).max(1);
+        let Size { width, height } = size.into();
+        let scale = scale_or_one(scale_factor);
+        let (pw, ph) = pixel_size(width, height, scale, None);
+        frame_len((pw, ph))?;
 
         let surface = create_surface(context.device(), handles, pw, ph).map_err(gpu_err)?;
         Self::on_target(
@@ -64,8 +58,8 @@ impl ZenGpuRenderer {
         )
     }
 
-    /// A renderer drawing into a texture of its own instead of a window. `width` and `height` are
-    /// logical pixels at `scale_factor`, which counts as at least 1.0.
+    /// A renderer drawing into a texture of its own instead of a window. `size` is in logical
+    /// pixels at `scale_factor`; both as in [`new`](Self::new).
     ///
     /// Each present waits for the GPU and reads the frame back. The last frame is then there for
     /// `Renderer::frame_output`.
@@ -77,7 +71,7 @@ impl ZenGpuRenderer {
     ///
     /// fn render_once() -> aurea_foundation::AureaResult<()> {
     ///     let context = Arc::new(ZenGpuContext::new()?);
-    ///     let mut renderer = ZenGpuRenderer::offscreen(context, 640, 480, 2.0)?;
+    ///     let mut renderer = ZenGpuRenderer::offscreen(context, (640, 480), 2.0)?;
     ///     // Draw into the frame here, then drop it before ending the frame.
     ///     let frame = renderer.begin_frame()?;
     ///     drop(frame);
@@ -88,12 +82,13 @@ impl ZenGpuRenderer {
     /// ```
     pub fn offscreen(
         context: Arc<ZenGpuContext>,
-        width: u32,
-        height: u32,
+        size: impl Into<Size<u32>>,
         scale_factor: f32,
     ) -> AureaResult<Self> {
-        let scale = scale_factor.max(1.0);
+        let Size { width, height } = size.into();
+        let scale = scale_or_one(scale_factor);
         let (pw, ph) = pixel_size(width, height, scale, None);
+        frame_len((pw, ph))?;
         let target = NativeOffscreenTarget::new(context.device(), OFFSCREEN_FORMAT, pw, ph)
             .map_err(gpu_err)?;
         let offscreen = Offscreen::new(target);
@@ -156,11 +151,12 @@ impl ZenGpuRenderer {
     }
 
     /// The target's size in device pixels.
-    pub fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> Size<u32> {
         match &self.backend().target {
             Target::Window(surface) => surface.size(),
             Target::Offscreen(offscreen) => offscreen.target.extent(),
         }
+        .into()
     }
 
     /// The shared GPU context.

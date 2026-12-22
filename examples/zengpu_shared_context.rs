@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut host_renderer = unsafe { window.create_zengpu_2d_with_context(Arc::clone(&context))? };
     let game_view = OffscreenTarget::new(context.device(), Format::Rgba8Unorm, 960, 540)?;
     let (gw, gh) = game_view.extent();
-    let texture = GpuTexture::from_zengpu(game_view.texture_handle(), gw, gh);
+    let texture = GpuTexture::from_zengpu(game_view.texture_handle(), (gw, gh));
 
     let mut ctx = host_renderer.begin_frame()?;
     ctx.draw_texture(
@@ -30,8 +30,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!(
         "host={}x{}, embedded_view={gw}x{gh}, drawn on one GPU device without CPU readback",
-        host_renderer.size().0,
-        host_renderer.size().1,
+        host_renderer.size().width,
+        host_renderer.size().height,
     );
     Ok(())
 }

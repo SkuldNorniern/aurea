@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn it_draws_marks_in_its_rect_and_nothing_outside() {
-        let (mut raster, mut state) = (CpuRasterizer::new(200, 60), UiState::<u8>::new());
+        let (mut raster, mut state) = (CpuRasterizer::with_size((200, 60)), UiState::<u8>::new());
         let theme = Theme::dark();
         {
             let mut ctx = raster.begin_frame().expect("frame");
@@ -424,7 +424,7 @@ mod tests {
     #[cfg(feature = "system-fonts")]
     #[test]
     fn look_paints_the_apps_ground_and_keeps_the_marks() {
-        let (mut raster, mut state) = (CpuRasterizer::new(200, 60), UiState::<u8>::new());
+        let (mut raster, mut state) = (CpuRasterizer::with_size((200, 60)), UiState::<u8>::new());
         let theme = Theme::dark();
         {
             let mut ctx = raster.begin_frame().expect("frame");
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn a_bad_zoom_draws_only_its_ground() {
-        let (mut raster, mut state) = (CpuRasterizer::new(50, 20), UiState::<u8>::new());
+        let (mut raster, mut state) = (CpuRasterizer::with_size((50, 20)), UiState::<u8>::new());
         let theme = Theme::dark();
         let mut ctx = raster.begin_frame().expect("frame");
         let mut ui = state.frame(&mut *ctx, &theme);

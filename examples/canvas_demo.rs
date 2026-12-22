@@ -16,7 +16,7 @@ fn main() -> AureaResult<()> {
         (CANVAS_WIDTH, CANVAS_HEIGHT),
     )?;
 
-    let canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((CANVAS_WIDTH, CANVAS_HEIGHT), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(240, 240, 240));
 
     canvas.set_draw_callback(draw_scene)?;

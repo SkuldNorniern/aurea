@@ -66,7 +66,7 @@ fn label_on_a_canvas() -> AureaResult<()> {
     let font = Font::new("", 14.0);
     let panel = Paint::new().color(Color::rgb(36, 38, 44));
     let text = Paint::new().color(Color::rgb(230, 230, 230));
-    let mut r = CpuRasterizer::new(width, height);
+    let mut r = CpuRasterizer::with_size((width, height));
     r.set_counting(true);
     let (mut slowest, mut total) = (0.0_f64, 0.0_f64);
     let (mut dirty, mut drawn) = (0, 0);
@@ -104,11 +104,11 @@ fn label_on_a_canvas() -> AureaResult<()> {
 }
 
 fn main() -> AureaResult<()> {
-    let mut r = CpuRasterizer::new(WIDTH, HEIGHT);
+    let mut r = CpuRasterizer::with_size((WIDTH, HEIGHT));
     let ms_static = run_frames(&mut r, FRAMES, |ctx, _| draw_background(ctx))?;
     println!("unchanged scene:    {ms_static:.4} ms/frame ({FRAMES} frames, {GRID}x{GRID} grid)");
 
-    let mut r = CpuRasterizer::new(WIDTH, HEIGHT);
+    let mut r = CpuRasterizer::with_size((WIDTH, HEIGHT));
     let cursor = Paint::new().color(Color::rgb(255, 64, 64));
     let ms_moving = run_frames(&mut r, FRAMES, |ctx, frame| {
         draw_background(ctx)?;

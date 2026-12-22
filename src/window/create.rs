@@ -379,7 +379,7 @@ mod tests {
         let _window = Window::new("owner", (200, 150))?;
         thread::spawn(|| {
             assert!(refused(Window::new("other", (200, 150))));
-            assert!(refused(Canvas::new(16, 16, RendererBackend::Cpu)));
+            assert!(refused(Canvas::new((16, 16), RendererBackend::Cpu)));
             #[cfg(feature = "widgets")]
             {
                 use crate::elements::{Axis, Button, Stack};

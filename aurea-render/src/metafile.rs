@@ -63,12 +63,13 @@ pub fn draw(ctx: &mut dyn DrawingContext, bytes: &[u8], rect: Rect) -> AureaResu
     error.map_or(restored, Err)
 }
 
-/// A metafile drawn onto a transparent `width` by `height` image, text left out.
+/// A metafile drawn onto a transparent image of `size` pixels, text left out.
 ///
 /// # Errors
 ///
 /// [`AureaError::ElementOperationFailed`] when `bytes` is not a metafile or cannot be drawn.
-pub fn rasterize(bytes: &[u8], width: u32, height: u32) -> AureaResult<Image> {
+pub fn rasterize(bytes: &[u8], size: impl Into<Size<u32>>) -> AureaResult<Image> {
+    let Size { width, height } = size.into();
     let image = meta::decode_metafile(bytes, width, height, &Limits::default())
         .map_err(|_| AureaError::ElementOperationFailed)?;
     Ok(Image::new(image.width, image.height, image.pixels))
@@ -470,7 +471,7 @@ mod tests {
             record(0x041B, &[100, 100, 0, 0]),
         ]);
         assert_eq!(natural_size(&file), Some(Size::new(100, 100)));
-        let frame = CpuRasterizer::draw_offscreen(40, 20, 1.0, |ctx| {
+        let frame = CpuRasterizer::offscreen((40, 20), 1.0, |ctx| {
             draw(ctx, &file, Rect::new(10.0, 0.0, 20.0, 20.0))
         })
         .unwrap();
@@ -506,7 +507,7 @@ mod tests {
             record(0x012E, &[24]),
             raw(0x0521, &text),
         ]);
-        let frame = CpuRasterizer::draw_offscreen(100, 100, 1.0, |ctx| {
+        let frame = CpuRasterizer::offscreen((100, 100), 1.0, |ctx| {
             ctx.clear(Color::rgb(255, 255, 255))?;
             draw(ctx, &file, Rect::new(0.0, 0.0, 100.0, 100.0))
         })
@@ -572,7 +573,7 @@ mod tests {
         records.extend(plus_record(0x4008, 0x0100, &brush));
         records.extend(plus_record(0x400A, 0, &fill));
         let file = emf_plus(&records);
-        let frame = CpuRasterizer::draw_offscreen(100, 100, 1.0, |ctx| {
+        let frame = CpuRasterizer::offscreen((100, 100), 1.0, |ctx| {
             draw(ctx, &file, Rect::new(0.0, 0.0, 100.0, 100.0))
         })
         .unwrap();
@@ -604,7 +605,7 @@ mod tests {
         records.extend(plus_record(0x4008, 0x0100, &brush));
         records.extend(plus_record(0x400A, 0, &fill));
         let file = emf_plus(&records);
-        let frame = CpuRasterizer::draw_offscreen(100, 100, 1.0, |ctx| {
+        let frame = CpuRasterizer::offscreen((100, 100), 1.0, |ctx| {
             draw(ctx, &file, Rect::new(0.0, 0.0, 100.0, 100.0))
         })
         .unwrap();

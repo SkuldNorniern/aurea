@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn a_dot_click_goes_there_and_the_arrows_step() {
         let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(200, 30);
+        let mut raster = CpuRasterizer::with_size((200, 30));
         let mut state = UiState::<u8>::new();
         state.set_reduced_motion(true);
         let mut page = 0;

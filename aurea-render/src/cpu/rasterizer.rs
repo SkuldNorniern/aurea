@@ -16,6 +16,7 @@ use crate::recording::{RecordingContext, release_baked};
 use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
+use crate::surface::{frame_len, scale_or_one};
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -23,6 +24,7 @@ use aurea_foundation::FastHasher;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::color::Color;
 use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::BlendSpace;
@@ -133,17 +135,19 @@ impl CpuRasterizer {
     /// ```
     /// use aurea_render::{CpuRasterizer, Renderer, SurfaceInfo};
     ///
-    /// let mut renderer = CpuRasterizer::new(0, 0);
-    /// renderer.configure(SurfaceInfo::new(320, 200, 2.0))?;
+    /// let mut renderer = CpuRasterizer::with_size((0, 0));
+    /// renderer.configure(SurfaceInfo::with_size((320, 200), 2.0))?;
     /// assert_eq!(renderer.pixel_size(), (640, 400));
     /// # Ok::<(), aurea_foundation::AureaError>(())
     /// ```
-    pub fn new(width: u32, height: u32) -> Self {
+    ///
+    /// A size past 16384 by 16384 pixels in all gets no buffer, and drawing a frame fails.
+    pub fn with_size(size: impl Into<Size<u32>>) -> Self {
+        let Size { width, height } = size.into();
         Self {
-            // past u32 pixels there is no buffer until begin_frame sizes one through resize_buffer
-            frame_buffer: match width.checked_mul(height) {
-                Some(pixels) => vec![0u32; pixels as usize],
-                None => Vec::new(),
+            frame_buffer: match frame_len((width, height)) {
+                Ok(len) => vec![0u32; len],
+                Err(_) => Vec::new(),
             },
             width,
             height,
@@ -161,6 +165,12 @@ impl CpuRasterizer {
             band_min: BAND_MIN_PIXELS,
             blend_space: BlendSpace::default(),
         }
+    }
+
+    /// Old name of [`with_size`](Self::with_size).
+    #[deprecated(note = "use `with_size`")]
+    pub fn new(width: u32, height: u32) -> Self {
+        Self::with_size((width, height))
     }
 
     /// Frees scratch the next frame regrows: fill, image and clip buffers, the band buffers, and
@@ -181,8 +191,8 @@ impl CpuRasterizer {
     /// ```
     /// use aurea_render::{Color, CpuRasterizer, Renderer, Surface, SurfaceInfo};
     ///
-    /// let mut renderer = CpuRasterizer::new(0, 0);
-    /// renderer.init(Surface::Cpu, SurfaceInfo::new(4, 4, 1.0))?;
+    /// let mut renderer = CpuRasterizer::with_size((0, 0));
+    /// renderer.init(Surface::Cpu, SurfaceInfo::with_size((4, 4), 1.0))?;
     /// renderer.begin_frame()?.clear(Color::rgb(255, 0, 0))?;
     /// renderer.end_frame()?;
     /// assert!(renderer.frame_output().is_some());
@@ -228,8 +238,8 @@ impl CpuRasterizer {
     ///     BlendSpace, Color, CpuRasterizer, Paint, Rect, Renderer, Surface, SurfaceInfo,
     /// };
     ///
-    /// let mut renderer = CpuRasterizer::new(0, 0);
-    /// renderer.init(Surface::Cpu, SurfaceInfo::new(1, 1, 1.0))?;
+    /// let mut renderer = CpuRasterizer::with_size((0, 0));
+    /// renderer.init(Surface::Cpu, SurfaceInfo::with_size((1, 1), 1.0))?;
     /// renderer.set_blend_space(BlendSpace::Srgb);
     /// let mut ctx = renderer.begin_frame()?;
     /// ctx.clear(Color::rgb(0, 0, 0))?;
@@ -263,42 +273,42 @@ impl CpuRasterizer {
         &self.frame_buffer
     }
 
-    /// Draws `draw` on a transparent `width` by `height` logical canvas at `scale`, and returns
+    /// Draws `draw` on a transparent canvas of `size` logical pixels at `scale`, and returns
     /// the physical pixels as straight RGBA8.
     ///
     /// ```
     /// use aurea_render::{Color, CpuRasterizer};
     ///
-    /// let image = CpuRasterizer::draw_offscreen(4, 2, 1.0, |ctx| {
+    /// let image = CpuRasterizer::offscreen((4, 2), 1.0, |ctx| {
     ///     ctx.clear(Color::rgba(255, 0, 0, 255))
     /// })?;
     /// assert_eq!((image.width, image.height), (4, 2));
     /// assert_eq!(&image.rgba[..4], &[255, 0, 0, 255]);
     /// # Ok::<(), aurea_foundation::AureaError>(())
     /// ```
+    ///
+    /// Fails past 16384 by 16384 device pixels in all.
+    pub fn offscreen(
+        size: impl Into<Size<u32>>,
+        scale: f32,
+        draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
+    ) -> AureaResult<RgbaPixels> {
+        Self::offscreen_in(BlendSpace::default(), size, scale, draw)
+    }
+
+    /// Old name of [`offscreen`](Self::offscreen).
+    #[deprecated(note = "use `offscreen`")]
     pub fn draw_offscreen(
         width: u32,
         height: u32,
         scale: f32,
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<RgbaPixels> {
-        Self::draw_offscreen_in(BlendSpace::default(), width, height, scale, draw)
+        Self::offscreen((width, height), scale, draw)
     }
 
-    /// [`draw_offscreen`](Self::draw_offscreen) mixing colours in `space`. The plain call uses
-    /// [`BlendSpace::default`], the same as a new rasterizer or canvas.
-    ///
-    /// ```
-    /// use aurea_render::{BlendSpace, Color, CpuRasterizer, Paint, Rect};
-    ///
-    /// let image = CpuRasterizer::draw_offscreen_in(BlendSpace::Srgb, 1, 1, 1.0, |ctx| {
-    ///     ctx.clear(Color::rgb(0, 0, 0))?;
-    ///     let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
-    ///     ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &half)
-    /// })?;
-    /// assert_eq!(image.rgba[0], 128);
-    /// # Ok::<(), aurea_foundation::AureaError>(())
-    /// ```
+    /// Old name of [`offscreen_in`](Self::offscreen_in).
+    #[deprecated(note = "use `offscreen_in`")]
     pub fn draw_offscreen_in(
         space: BlendSpace,
         width: u32,
@@ -306,16 +316,39 @@ impl CpuRasterizer {
         scale: f32,
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<RgbaPixels> {
-        let mut r = Self::new(0, 0);
+        Self::offscreen_in(space, (width, height), scale, draw)
+    }
+
+    /// [`offscreen`](Self::offscreen) mixing colours in `space`. The plain call uses
+    /// [`BlendSpace::default`], the same as a new rasterizer or canvas.
+    ///
+    /// ```
+    /// use aurea_render::{BlendSpace, Color, CpuRasterizer, Paint, Rect};
+    ///
+    /// let image = CpuRasterizer::offscreen_in(BlendSpace::Srgb, (1, 1), 1.0, |ctx| {
+    ///     ctx.clear(Color::rgb(0, 0, 0))?;
+    ///     let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+    ///     ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &half)
+    /// })?;
+    /// assert_eq!(image.rgba[0], 128);
+    /// # Ok::<(), aurea_foundation::AureaError>(())
+    /// ```
+    pub fn offscreen_in(
+        space: BlendSpace,
+        size: impl Into<Size<u32>>,
+        scale: f32,
+        draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
+    ) -> AureaResult<RgbaPixels> {
+        let mut r = Self::with_size((0, 0));
         r.set_blend_space(space);
-        r.configure(SurfaceInfo::new(width, height, scale))?;
+        r.configure(SurfaceInfo::with_size(size, scale))?;
         {
             let mut ctx = r.begin_frame()?;
             ctx.clear(Color::rgba(0, 0, 0, 0))?;
             draw(ctx.as_mut())?;
         }
         r.end_frame()?;
-        let (width, height) = r.pixel_size();
+        let Size { width, height } = r.pixel_size();
         let mut rgba = vec![0u8; r.pixels().len() * 4];
         for (out, &word) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(r.pixels()) {
             let [a, red, green, blue] = word.to_be_bytes();
@@ -345,13 +378,13 @@ impl CpuRasterizer {
     }
 
     /// The size it draws at, in logical pixels.
-    pub fn logical_size(&self) -> (u32, u32) {
-        (self.logical_width, self.logical_height)
+    pub fn logical_size(&self) -> Size<u32> {
+        Size::new(self.logical_width, self.logical_height)
     }
 
     /// The buffer's size, in device pixels.
-    pub fn pixel_size(&self) -> (u32, u32) {
-        (self.width, self.height)
+    pub fn pixel_size(&self) -> Size<u32> {
+        Size::new(self.width, self.height)
     }
 
     /// Physical pixels per logical one.
@@ -453,11 +486,12 @@ impl CpuRasterizer {
 
     fn resize_buffer(&mut self, info: &SurfaceInfo) -> AureaResult<()> {
         let (lw, lh) = (info.width, info.height);
-        let scale = info.scale_factor.max(1.0);
-        let (rw, rh) = info.pixel_size();
-        let new_len = (rw as usize)
-            .checked_mul(rh as usize)
-            .ok_or(AureaError::RenderingFailed)?;
+        let scale = scale_or_one(info.scale_factor);
+        let Size {
+            width: rw,
+            height: rh,
+        } = info.pixel_size();
+        let new_len = frame_len((rw, rh))?;
         self.frame_buffer
             .try_reserve(new_len.saturating_sub(self.frame_buffer.len()))
             .map_err(|_| AureaError::RenderingFailed)?;
@@ -505,13 +539,16 @@ impl Renderer for CpuRasterizer {
     }
 
     fn resize(&mut self, lw: u32, lh: u32) -> AureaResult<()> {
-        self.resize_buffer(&SurfaceInfo::new(lw, lh, self.scale_factor))
+        self.resize_buffer(&SurfaceInfo::with_size((lw, lh), self.scale_factor))
     }
 
     fn begin_frame(&mut self) -> AureaResult<Box<dyn DrawingContext + '_>> {
         if self.frame_buffer.is_empty() && self.width > 0 && self.height > 0 {
             // The buffer was released, e.g. while hidden. Size it again. This frame draws whole.
-            let info = SurfaceInfo::new(self.logical_width, self.logical_height, self.scale_factor);
+            let info = SurfaceInfo::with_size(
+                (self.logical_width, self.logical_height),
+                self.scale_factor,
+            );
             self.resize_buffer(&info)?;
         }
         self.display_list.clear();
@@ -726,7 +763,7 @@ mod tests {
     #[test]
     fn a_backdrop_draws_nothing_without_effects() {
         let frame = |glass: bool| {
-            let mut r = CpuRasterizer::new(200, 200);
+            let mut r = CpuRasterizer::with_size((200, 200));
             {
                 let mut ctx = r.begin_frame().expect("frame");
                 ctx.clear(Color::rgb(0, 0, 0)).expect("clear");
@@ -749,7 +786,7 @@ mod tests {
 
     #[test]
     fn identical_list_reports_unchanged() {
-        let mut r = CpuRasterizer::new(100, 100);
+        let mut r = CpuRasterizer::with_size((100, 100));
         let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
         r.display_list.push(item(1, bounds));
         r.history.items.push((CacheKey::from_hash(1), bounds));
@@ -759,7 +796,7 @@ mod tests {
 
     #[test]
     fn a_middle_that_changes_length_damages_only_the_middle() {
-        let mut r = CpuRasterizer::new(100, 100);
+        let mut r = CpuRasterizer::with_size((100, 100));
         let rect = |x: f32| Rect::new(x, 0.0, 10.0, 10.0);
         for (key, x) in [(1, 0.0), (2, 20.0), (3, 40.0), (9, 80.0)] {
             r.history.items.push((CacheKey::from_hash(key), rect(x)));
@@ -779,7 +816,7 @@ mod tests {
 
     #[test]
     fn offscreen_changes_skip_presentation_and_update_previous_items() {
-        let mut r = CpuRasterizer::new(32, 32);
+        let mut r = CpuRasterizer::with_size((32, 32));
         for step in 0..3 {
             {
                 let mut ctx = r.begin_frame().expect("begin");
@@ -813,10 +850,10 @@ mod tests {
             r.end_frame().expect("end");
             r.pixels().to_vec()
         };
-        let mut moved = CpuRasterizer::new(40, 32);
+        let mut moved = CpuRasterizer::with_size((40, 32));
         frame(&mut moved, 4.0);
         let after = frame(&mut moved, 20.0);
-        let fresh = frame(&mut CpuRasterizer::new(40, 32), 20.0);
+        let fresh = frame(&mut CpuRasterizer::with_size((40, 32)), 20.0);
         assert_eq!(
             after, fresh,
             "the old bars are gone and the new ones are whole"
@@ -825,7 +862,7 @@ mod tests {
 
     #[test]
     fn changed_item_unions_old_and_new_bounds() {
-        let mut r = CpuRasterizer::new(100, 100);
+        let mut r = CpuRasterizer::with_size((100, 100));
         let old_bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
         let new_bounds = Rect::new(20.0, 20.0, 8.0, 8.0);
         r.display_list.push(item(2, new_bounds));
@@ -839,7 +876,7 @@ mod tests {
 
     #[test]
     fn unknown_bounds_change_forces_full_damage() {
-        let mut r = CpuRasterizer::new(100, 100);
+        let mut r = CpuRasterizer::with_size((100, 100));
         let unknown = Rect::new(0.0, 0.0, 0.0, 0.0);
         r.display_list.push(item(2, unknown));
         r.history.items.push((CacheKey::from_hash(1), unknown));
@@ -849,7 +886,7 @@ mod tests {
 
     #[test]
     fn appended_item_contributes_only_its_own_bounds() {
-        let mut r = CpuRasterizer::new(100, 100);
+        let mut r = CpuRasterizer::with_size((100, 100));
         let shared_bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
         let new_bounds = Rect::new(50.0, 50.0, 4.0, 4.0);
         r.display_list.push(item(1, shared_bounds));
@@ -868,7 +905,7 @@ mod tests {
     fn static_scene_skips_present_on_repeat_frame() {
         use aurea_raster::paint::Paint;
 
-        let mut r = CpuRasterizer::new(32, 32);
+        let mut r = CpuRasterizer::with_size((32, 32));
         let paint = Paint::new();
 
         let mut ctx = r.begin_frame().unwrap();
@@ -893,7 +930,7 @@ mod tests {
     fn each_renderer_publishes_only_its_own_frame() {
         use aurea_raster::paint::Paint;
 
-        let mut first = CpuRasterizer::new(16, 16);
+        let mut first = CpuRasterizer::with_size((16, 16));
         {
             let mut ctx = first.begin_frame().unwrap();
             ctx.clear(Color::rgb(255, 0, 0)).unwrap();
@@ -902,7 +939,7 @@ mod tests {
         }
         first.end_frame().unwrap();
 
-        let mut second = CpuRasterizer::new(32, 32);
+        let mut second = CpuRasterizer::with_size((32, 32));
         {
             let mut ctx = second.begin_frame().unwrap();
             ctx.clear(Color::rgb(0, 0, 255)).unwrap();
@@ -926,7 +963,7 @@ mod tests {
     #[test]
     fn an_image_shorter_than_its_size_draws_nothing() {
         let short = Image::new(8, 8, vec![255; 4]);
-        let pixels = CpuRasterizer::draw_offscreen(16, 16, 1.0, |ctx| {
+        let pixels = CpuRasterizer::offscreen((16, 16), 1.0, |ctx| {
             ctx.draw_image(&short, Point::new(0.0, 0.0))?;
             ctx.draw_image_rect(&short, Rect::new(0.5, 0.5, 12.0, 12.0))?;
             let (src, dest) = (
@@ -945,7 +982,7 @@ mod tests {
 
     #[test]
     fn a_resized_renderer_has_no_frame_to_publish() {
-        let mut r = CpuRasterizer::new(16, 16);
+        let mut r = CpuRasterizer::with_size((16, 16));
         {
             let mut ctx = r.begin_frame().unwrap();
             ctx.clear(Color::rgb(255, 0, 0)).unwrap();
@@ -963,7 +1000,7 @@ mod tests {
 
     #[test]
     fn reinitialization_reuses_storage_and_invalidates_old_frame_state() {
-        let mut r = CpuRasterizer::new(32, 32);
+        let mut r = CpuRasterizer::with_size((32, 32));
         {
             r.begin_frame()
                 .expect("begin")
@@ -992,7 +1029,7 @@ mod tests {
 
     #[test]
     fn substantial_window_shrink_releases_oversized_framebuffer_capacity() {
-        let mut r = CpuRasterizer::new(2048, 1024);
+        let mut r = CpuRasterizer::with_size((2048, 1024));
         let large_capacity = r.frame_buffer.capacity();
         r.resize(128, 128).expect("shrink");
         assert_eq!(r.pixels().len(), 128 * 128);
@@ -1022,7 +1059,7 @@ mod tests {
             r.end_frame().expect("end");
             r.frame_output().map(|f| f.bytes().to_vec())
         };
-        let mut r = CpuRasterizer::new(64, 32);
+        let mut r = CpuRasterizer::with_size((64, 32));
         let first = draw(&mut r).expect("drawn");
         r.release_frame();
         assert_eq!(r.frame_buffer.capacity(), 0, "the pixels are gone");
@@ -1036,7 +1073,7 @@ mod tests {
         // a square turned 45° about its centre is a diamond: its centre is painted, the corners
         // of the square it was are not
         fn render(gradient: bool) -> Vec<u32> {
-            let mut r = CpuRasterizer::new(64, 64);
+            let mut r = CpuRasterizer::with_size((64, 64));
             {
                 let mut ctx = r.begin_frame().expect("begin");
                 ctx.clear(Color::rgb(255, 255, 255)).expect("clear");
@@ -1072,7 +1109,7 @@ mod tests {
 
     #[test]
     fn text_turned_a_quarter_runs_down_the_page() {
-        let mut r = CpuRasterizer::new(64, 160);
+        let mut r = CpuRasterizer::with_size((64, 160));
         {
             let mut ctx = r.begin_frame().expect("begin");
             ctx.clear(Color::rgb(255, 255, 255)).expect("clear");
@@ -1125,8 +1162,8 @@ mod tests {
             r.end_frame().expect("end");
         }
         fn rasterizer() -> CpuRasterizer {
-            let mut r = CpuRasterizer::new(64, 48);
-            r.configure(SurfaceInfo::new(64, 48, 1.0))
+            let mut r = CpuRasterizer::with_size((64, 48));
+            r.configure(SurfaceInfo::with_size((64, 48), 1.0))
                 .expect("configure");
             r
         }
@@ -1255,7 +1292,7 @@ mod tests {
 
         #[test]
         fn a_clear_under_an_opaque_image_still_shows_around_it() {
-            let mut r = CpuRasterizer::new(W, H);
+            let mut r = CpuRasterizer::with_size((W, H));
             let image = Image::new(1, 1, vec![10, 20, 30, 255]);
             let pixels = frame_of(&mut r, |ctx| {
                 ctx.clear(Color::rgb(200, 0, 0)).unwrap();
@@ -1273,7 +1310,7 @@ mod tests {
             use crate::effect::Effect;
             use aurea_raster::geometry::path::Path;
             let frame = |cover: Color| {
-                let mut r = CpuRasterizer::new(256, 256);
+                let mut r = CpuRasterizer::with_size((256, 256));
                 frame_of(&mut r, |ctx| {
                     ctx.clear(Color::rgb(0, 0, 0)).unwrap();
                     for x in (0..256).step_by(16) {
@@ -1438,7 +1475,7 @@ mod tests {
 
         #[test]
         fn repeated_frames_of_the_same_scene_are_stable() {
-            let mut r = CpuRasterizer::new(240, 160);
+            let mut r = CpuRasterizer::with_size((240, 160));
             let scene = |caret_x: f32| {
                 move |ctx: &mut dyn DrawingContext| {
                     ctx.clear(Color::rgb(16, 18, 22)).unwrap();
@@ -1472,7 +1509,7 @@ mod tests {
 
         #[test]
         fn content_returns_when_an_overlay_is_dismissed() {
-            let mut r = CpuRasterizer::new(240, 160);
+            let mut r = CpuRasterizer::with_size((240, 160));
             let scene = |overlay: bool| {
                 move |ctx: &mut dyn DrawingContext| {
                     ctx.clear(Color::rgb(16, 18, 22)).unwrap();
@@ -1521,7 +1558,7 @@ mod tests {
         }
 
         fn two_by_two() -> CpuRasterizer {
-            CpuRasterizer::new(TILE_SIZE * 2, TILE_SIZE * 2)
+            CpuRasterizer::with_size((TILE_SIZE * 2, TILE_SIZE * 2))
         }
 
         fn whole() -> Rect {
@@ -1614,7 +1651,7 @@ mod tests {
 
         #[test]
         fn a_clean_tile_inside_the_repaint_keeps_its_items() {
-            let mut r = CpuRasterizer::new(512, 512);
+            let mut r = CpuRasterizer::with_size((512, 512));
             let background = Paint::new().color(Color::rgb(1, 2, 3));
             let kept = Paint::new().color(Color::rgb(200, 100, 50));
             let frame = |r: &mut CpuRasterizer, corner: Color| {
@@ -1663,7 +1700,7 @@ mod tests {
             let dest = Rect::new(33.4, 57.6, 170.0, 170.0);
             let card = Paint::new().color(Color::rgb(40, 44, 52));
 
-            let mut r = CpuRasterizer::new(512, 512);
+            let mut r = CpuRasterizer::with_size((512, 512));
             for _ in 0..2 {
                 let mut ctx = r.begin_frame().unwrap();
                 ctx.draw_rect(Rect::new(0.0, 0.0, 512.0, 512.0), &card)
@@ -1699,13 +1736,13 @@ mod tests {
                 drop(ctx);
                 r.end_frame().expect("end");
             };
-            let mut moving = CpuRasterizer::new(320, 240);
+            let mut moving = CpuRasterizer::with_size((320, 240));
             // Sub-pixel steps, so edges land at many offsets from the pixel and tile grids.
             for step in 0..600_u16 {
                 let x = 8.0 + f32::from(step) * 0.3125;
                 let y = 6.0 + f32::from(step) * 0.28125;
                 frame(&mut moving, x, y);
-                let mut fresh = CpuRasterizer::new(320, 240);
+                let mut fresh = CpuRasterizer::with_size((320, 240));
                 frame(&mut fresh, x, y);
                 assert!(
                     moving.pixels() == fresh.pixels(),
@@ -1772,7 +1809,7 @@ mod tests {
         use core::f32::consts::TAU;
 
         fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
-            let mut r = CpuRasterizer::new(40, 40);
+            let mut r = CpuRasterizer::with_size((40, 40));
             r.init(
                 Surface::Cpu,
                 SurfaceInfo {
@@ -1951,7 +1988,7 @@ mod tests {
             size: u32,
             draw: impl FnOnce(&mut dyn DrawingContext),
         ) -> Vec<u8> {
-            let mut r = CpuRasterizer::new(size, size);
+            let mut r = CpuRasterizer::with_size((size, size));
             r.set_blend_space(BlendSpace::Srgb);
             r.init(
                 Surface::Cpu,
@@ -2118,7 +2155,7 @@ mod tests {
             use crate::renderer::FrameOutcome;
             use core::time::Duration;
 
-            let mut r = CpuRasterizer::new(256, 256);
+            let mut r = CpuRasterizer::with_size((256, 256));
             r.set_counting(true);
             let paint = Paint::new();
             let mut ctx = r.begin_frame().unwrap();
@@ -2282,7 +2319,7 @@ mod tests {
 
         fn drawn(threads: usize, band_min: usize, (scale, side): (f32, u32)) -> Vec<u32> {
             let (w, h) = (side, side);
-            let mut r = CpuRasterizer::new(w, h);
+            let mut r = CpuRasterizer::with_size((w, h));
             r.init(
                 Surface::Cpu,
                 SurfaceInfo {
@@ -2316,7 +2353,7 @@ mod tests {
 
         #[test]
         fn small_damage_stays_on_one_thread() {
-            let mut r = CpuRasterizer::new(100, 100);
+            let mut r = CpuRasterizer::with_size((100, 100));
             r.set_threads(Some(8));
             let small = ClipBox::surface(100, 100);
             assert_eq!(r.band_count(small), 1, "10k pixels");
@@ -2345,8 +2382,8 @@ mod tests {
 
         fn red_after(space: Option<BlendSpace>) -> i32 {
             let image = match space {
-                Some(s) => CpuRasterizer::draw_offscreen_in(s, 4, 4, 1.0, half_white),
-                None => CpuRasterizer::draw_offscreen(4, 4, 1.0, half_white),
+                Some(s) => CpuRasterizer::offscreen_in(s, (4, 4), 1.0, half_white),
+                None => CpuRasterizer::offscreen((4, 4), 1.0, half_white),
             }
             .expect("draw");
             i32::from(image.rgba[0])
@@ -2361,8 +2398,8 @@ mod tests {
         #[test]
         fn plain_offscreen_blends_as_a_new_rasterizer_does() {
             assert_eq!(red_after(None), red_after(Some(BlendSpace::default())));
-            let mut r = CpuRasterizer::new(0, 0);
-            r.configure(SurfaceInfo::new(4, 4, 1.0)).unwrap();
+            let mut r = CpuRasterizer::with_size((0, 0));
+            r.configure(SurfaceInfo::with_size((4, 4), 1.0)).unwrap();
             {
                 let mut ctx = r.begin_frame().unwrap();
                 half_white(ctx.as_mut()).unwrap();
@@ -2373,8 +2410,8 @@ mod tests {
 
         #[test]
         fn window_setting_changes_the_result() {
-            let mut r = CpuRasterizer::new(0, 0);
-            r.configure(SurfaceInfo::new(4, 4, 1.0)).unwrap();
+            let mut r = CpuRasterizer::with_size((0, 0));
+            r.configure(SurfaceInfo::with_size((4, 4), 1.0)).unwrap();
             r.set_blend_space(BlendSpace::Srgb);
             {
                 let mut ctx = r.begin_frame().unwrap();
@@ -2402,7 +2439,7 @@ mod tests {
 
         #[test]
         fn offscreen_at_scale_two_doubles_physical_size() {
-            let p = CpuRasterizer::draw_offscreen(4, 3, 2.0, draw_rects).expect("draw");
+            let p = CpuRasterizer::offscreen((4, 3), 2.0, draw_rects).expect("draw");
             assert_eq!((p.width, p.height), (8, 6));
             assert_eq!(p.rgba.len(), 8 * 6 * 4);
             assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
@@ -2594,7 +2631,7 @@ mod tests {
         /// FNV-1a over the little-endian bytes of every pixel.
         fn frame(threads: usize, band_min: usize, scene: Scene) -> Vec<u32> {
             let (w, h) = (96, 96);
-            let mut r = CpuRasterizer::new(w, h);
+            let mut r = CpuRasterizer::with_size((w, h));
             r.init(
                 Surface::Cpu,
                 SurfaceInfo {
@@ -2630,7 +2667,7 @@ mod tests {
 
     #[test]
     fn a_frame_past_u32_pixels_is_not_allocated_up_front() {
-        let r = CpuRasterizer::new(65_536, 65_536);
+        let r = CpuRasterizer::with_size((65_536, 65_536));
         assert!(r.frame_buffer.is_empty());
     }
 
@@ -2656,7 +2693,7 @@ mod tests {
                     255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
                 ],
             );
-            let mut renderer = CpuRasterizer::new(W, H);
+            let mut renderer = CpuRasterizer::with_size((W, H));
             for (angle, translation, expected) in [
                 (FRAC_PI_2, (4.0, 2.0), 0xffff0000),
                 (-FRAC_PI_2, (2.0, 4.0), 0xffffffff),
@@ -2709,11 +2746,11 @@ mod tests {
                 }
                 r.end_frame().expect("end_frame");
             };
-            let mut partial = CpuRasterizer::new(w, h);
+            let mut partial = CpuRasterizer::with_size((w, h));
             for step in 0..10 {
                 frame(&mut partial, step as f32);
             }
-            let mut full = CpuRasterizer::new(w, h);
+            let mut full = CpuRasterizer::with_size((w, h));
             frame(&mut full, 9.0);
             let wrong = partial
                 .pixels()
@@ -2828,7 +2865,7 @@ mod tests {
 
         #[test]
         fn a_small_change_leaves_the_rest_of_the_frame_intact() {
-            let mut r = CpuRasterizer::new(W, H);
+            let mut r = CpuRasterizer::with_size((W, H));
             r.init(
                 Surface::Cpu,
                 SurfaceInfo {

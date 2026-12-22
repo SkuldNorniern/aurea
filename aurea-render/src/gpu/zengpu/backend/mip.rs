@@ -780,7 +780,7 @@ mod tests {
             return;
         };
         let context = Arc::new(context);
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), 8, 8, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), (8, 8), 1.0).unwrap();
         // the 1x1 has no mips and takes the single path inside the batch
         let sizes = [(64u32, 64u32), (37, 23), (1, 8), (1, 1), (100, 3)];
         let images: Vec<(u32, u32, Vec<u8>)> = sizes
@@ -826,7 +826,7 @@ mod tests {
             .expect("texture");
         ZenGpuImage {
             context: Arc::clone(context),
-            texture: GpuTexture::from_zengpu(handle, w, h),
+            texture: GpuTexture::from_zengpu(handle, (w, h)),
             levels,
             mips: Mips::Cpu,
         }

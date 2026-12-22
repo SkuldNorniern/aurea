@@ -33,7 +33,7 @@ use aurea_raster::paint::gradient::RadialGradient;
 ///     ctx.draw_text("Hello", Point::new(32.0, 64.0), &ink)
 /// }
 ///
-/// let pixels = CpuRasterizer::draw_offscreen(320, 120, 1.0, card)?;
+/// let pixels = CpuRasterizer::offscreen((320, 120), 1.0, card)?;
 /// assert_eq!(&pixels.rgba[..4], &[20, 20, 24, 255]);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```

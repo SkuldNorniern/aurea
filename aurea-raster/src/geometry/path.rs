@@ -54,6 +54,7 @@ pub enum FillRule {
 /// assert_eq!(path.current_point(), Some(Point::new(0.0, 0.0)));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[must_use]
 pub struct Path {
     /// Commands in order.
     pub commands: Vec<PathCommand>,

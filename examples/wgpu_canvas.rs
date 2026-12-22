@@ -8,7 +8,7 @@ use wgpu::{Instance, InstanceDescriptor};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut window = Window::new("WGPU Canvas", (800, 600))?;
-    let canvas = Canvas::new(800, 600, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((800, 600), RendererBackend::Cpu)?;
     let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
     let surface_canvas = canvas.clone();
     let _surface = surface_canvas.create_wgpu_surface(&instance)?;

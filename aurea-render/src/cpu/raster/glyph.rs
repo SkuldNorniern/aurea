@@ -24,7 +24,7 @@ mod tests {
             false,
             BlendMode::Normal,
             DrawCommand::DrawGlyphMask(
-                GlyphMask::new(1, 1, vec![255; 3].into()),
+                GlyphMask::new((1, 1), vec![255; 3].into()),
                 Point::new(0.0, 0.0),
                 Color::rgba(255, 255, 255, 128),
             ),

@@ -98,8 +98,9 @@ impl Host {
         self.scale = scale;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let logical = |px: u32| (f64::from(px) / f64::from(scale)).ceil() as u32;
-        let info = SurfaceInfo::new(logical(pixels.0).max(1), logical(pixels.1).max(1), scale)
-            .pixels(pixels);
+        let info =
+            SurfaceInfo::with_size((logical(pixels.0).max(1), logical(pixels.1).max(1)), scale)
+                .pixels(pixels);
         if !self.gpu_tried {
             self.gpu_tried = true;
             self.try_gpu(&info);
@@ -152,7 +153,7 @@ thread_local! {
     static HOST: RefCell<Host> = RefCell::new(Host {
         app: None,
         theme: Theme::dark(),
-        raster: Box::new(CpuRasterizer::new(1, 1)),
+        raster: Box::new(CpuRasterizer::with_size((1, 1))),
         gpu_tried: false,
         state: UiState::new(),
         pixels: (0, 0),
@@ -360,8 +361,7 @@ fn gpu_renderer(info: &SurfaceInfo) -> AureaResult<Box<dyn Renderer>> {
     let renderer = ZenGpuRenderer::with_context(
         &handles,
         Arc::clone(&context),
-        info.width,
-        info.height,
+        (info.width, info.height),
         info.scale_factor,
     )?;
     gpu_ready::made(&context);

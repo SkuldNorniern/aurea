@@ -221,7 +221,7 @@ impl<Id: WidgetId> UiState<Id> {
     /// # use aurea::ui::{Button, Theme, UiState};
     /// # use std::{cell::RefCell, rc::Rc};
     /// # fn main() -> aurea::AureaResult<()> {
-    /// # let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+    /// # let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
     /// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     /// enum Id { Save }
     ///
@@ -1779,7 +1779,7 @@ mod tests {
 
     #[test]
     fn restarting_the_blink_shows_the_caret() {
-        let mut raster = CpuRasterizer::new(40, 40);
+        let mut raster = CpuRasterizer::with_size((40, 40));
         let mut state = UiState::<u8>::new();
         let theme = Theme::dark();
         let mut ctx = raster.begin_frame().expect("frame");

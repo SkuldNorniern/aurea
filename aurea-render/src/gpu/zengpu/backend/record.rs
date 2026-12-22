@@ -450,8 +450,8 @@ mod tests {
             }
             .unwrap();
         };
-        let mut reference = ZenGpuRenderer::offscreen(Arc::clone(&context), 64, 64, 1.0).unwrap();
-        let mut clipped = ZenGpuRenderer::offscreen(context, 64, 64, 1.0).unwrap();
+        let mut reference = ZenGpuRenderer::offscreen(Arc::clone(&context), (64, 64), 1.0).unwrap();
+        let mut clipped = ZenGpuRenderer::offscreen(context, (64, 64), 1.0).unwrap();
         for kind in 0..6 {
             {
                 let mut ctx = reference.begin_frame().unwrap();

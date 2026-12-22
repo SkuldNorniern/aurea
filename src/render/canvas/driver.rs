@@ -335,7 +335,7 @@ fn configure_surface(
         let st = state.borrow();
         info.width != st.width
             || info.height != st.height
-            || info.pixels != st.pixels
+            || info.pixels != st.pixels.map(Into::into)
             || (info.scale_factor - st.scale_factor).abs() > f32::EPSILON
     };
     if !changed {
@@ -352,7 +352,7 @@ fn configure_surface(
     st.width = info.width;
     st.height = info.height;
     st.scale_factor = info.scale_factor;
-    st.pixels = info.pixels;
+    st.pixels = info.pixels.map(Into::into);
     st.redraw_all();
     Ok(true)
 }
@@ -456,10 +456,10 @@ mod tests {
         let state = RefCell::new(CanvasState::new(16, 16, 1.0));
         let attempts = Rc::new(Cell::new(0));
         let renderer: RendererSlot = Rc::new(RefCell::new(Some(Box::new(FailOnce {
-            raster: CpuRasterizer::new(16, 16),
+            raster: CpuRasterizer::with_size((16, 16)),
             attempts: Rc::clone(&attempts),
         }))));
-        let info = SurfaceInfo::new(32, 24, 2.0);
+        let info = SurfaceInfo::with_size((32, 24), 2.0);
         let extent = |state: &RefCell<CanvasState>| {
             let st = state.borrow();
             (st.width, st.height, st.scale_factor)

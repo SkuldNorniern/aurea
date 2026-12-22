@@ -279,7 +279,7 @@ mod tests {
     const H: u32 = 160;
 
     fn render(scope: &mut Scope) -> Vec<u32> {
-        let mut raster = CpuRasterizer::new(W, H);
+        let mut raster = CpuRasterizer::with_size((W, H));
         let mut state = UiState::<u8>::new();
         let theme = Theme::dark();
         {

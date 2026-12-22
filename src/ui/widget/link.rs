@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn only_the_text_takes_the_click() {
         let theme = Theme::dark();
-        let mut raster = CpuRasterizer::new(300, 30);
+        let mut raster = CpuRasterizer::with_size((300, 30));
         let mut state = UiState::<u8>::new();
         let mut clicks = 0;
         let mut frame = |state: &mut UiState<u8>, clicks: &mut u32| {

@@ -117,8 +117,7 @@ impl Gpu {
             let mut renderer = ZenGpuRenderer::with_context(
                 &handles,
                 context,
-                info.width,
-                info.height,
+                (info.width, info.height),
                 info.scale_factor,
             )?;
             renderer.configure(info.clone())?;
@@ -185,7 +184,7 @@ thread_local! {
         app: None,
         theme: Theme::dark(),
         window: None,
-        raster: CpuRasterizer::new(1, 1),
+        raster: CpuRasterizer::with_size((1, 1)),
         #[cfg(feature = "zengpu")]
         gpu: Gpu::default(),
         state: UiState::new(),
@@ -344,8 +343,8 @@ pub(super) fn surface_changed(
         let logical = |px: u32| (f64::from(px) / f64::from(host.scale)).ceil() as u32;
         host.logical = (logical(width).max(1), logical(height).max(1));
         host.publish();
-        let info =
-            SurfaceInfo::new(host.logical.0, host.logical.1, host.scale).pixels((width, height));
+        let info = SurfaceInfo::with_size((host.logical.0, host.logical.1), host.scale)
+            .pixels((width, height));
         #[cfg(feature = "zengpu")]
         if let Some(window) = &host.window {
             host.gpu.renderer = host.gpu.attach(window, &info);
@@ -396,7 +395,7 @@ pub(super) fn surface_destroyed() {
         }
         host.window = None;
         // drop the CPU frame too; surface_changed re-sizes it.
-        host.raster = CpuRasterizer::new(1, 1);
+        host.raster = CpuRasterizer::with_size((1, 1));
     });
 }
 

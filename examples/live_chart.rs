@@ -14,7 +14,7 @@ const H: u32 = 400;
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Live chart", (W, H))?;
-    let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::Cpu)?;
     let theme = Theme::dark();
     canvas.set_background_color(theme.palette.background);
 

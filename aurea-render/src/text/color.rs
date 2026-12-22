@@ -51,7 +51,7 @@ pub(crate) fn color_glyph(face: &FaceData, glyph: u16, size: f32) -> Option<Colo
     );
     // made small once here; larger ones scale up as they are drawn
     if target.0 < image.width && target.1 < image.height {
-        image = image.downsampled(target.0, target.1).ok()?;
+        image = image.downsampled_to((target.0, target.1)).ok()?;
     }
     Some(ColorGlyph {
         image,

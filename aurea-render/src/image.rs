@@ -1,5 +1,7 @@
 //! Pixels to draw: image sets and GPU textures, over the CPU image types of `aurea-raster`.
 
+#[cfg(feature = "zengpu")]
+use aurea_raster::geometry::size::Size;
 pub use aurea_raster::image::{GlyphMask, Image, Sampling};
 
 use alloc::vec::Vec;
@@ -71,6 +73,7 @@ impl ImageSet {
 /// A texture the app made on the renderer's GPU device, drawn with
 /// [`DrawingContext::draw_texture`](crate::DrawingContext::draw_texture).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct GpuTexture {
     #[cfg(feature = "zengpu")]
     pub(crate) handle: TextureHandle,
@@ -86,8 +89,9 @@ pub struct GpuTexture {
 
 #[cfg(feature = "zengpu")]
 impl GpuTexture {
-    /// A ZenGPU texture of `width` by `height` texels.
-    pub fn from_zengpu(texture: TextureHandle, width: u32, height: u32) -> Self {
+    /// A ZenGPU texture of `size` texels.
+    pub fn from_zengpu(texture: TextureHandle, size: impl Into<Size<u32>>) -> Self {
+        let Size { width, height } = size.into();
         Self {
             handle: texture,
             index: texture.index(),
@@ -118,7 +122,7 @@ mod tests {
             let mut first = SlotMap::<Texture, ()>::new();
             let mut second = SlotMap::<Texture, ()>::new();
             for handle in [first.insert(()), second.insert(())] {
-                let wrapped = GpuTexture::from_zengpu(handle, 4, 4);
+                let wrapped = GpuTexture::from_zengpu(handle, (4, 4));
                 assert_eq!(wrapped.zengpu(), handle);
                 assert_eq!(wrapped.index, handle.index());
                 assert_eq!(wrapped.generation, handle.generation());

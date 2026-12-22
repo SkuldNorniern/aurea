@@ -44,8 +44,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut renderer = unsafe { window.create_zengpu_2d()? };
     eprintln!(
         "ZenGPU 2D surface: {}×{}",
-        renderer.size().0,
-        renderer.size().1
+        renderer.size().width,
+        renderer.size().height
     );
 
     let image = test_image();
@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         array_layers: 1,
     })?;
     device.upload_texture_data(app_texture, &image.data)?;
-    let app_texture = GpuTexture::from_zengpu(app_texture, image.width, image.height);
+    let app_texture = GpuTexture::from_zengpu(app_texture, (image.width, image.height));
     let mut frame: u64 = 0;
     'main: loop {
         for event in window.poll_events() {

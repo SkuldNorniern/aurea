@@ -1,6 +1,7 @@
 //! The GPU renderer shared by every backend. Frames go through the [`Renderer`](crate::Renderer)
 //! trait.
 
+use crate::surface::{frame_len, scale_or_one};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -437,7 +438,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         let info = self.surface_info();
         let space = self.blend_space;
         let cpu = self.cpu.get_or_insert_with(|| {
-            let mut cpu = CpuRasterizer::new(info.width, info.height);
+            let mut cpu = CpuRasterizer::with_size((info.width, info.height));
             cpu.set_blend_space(space);
             cpu
         });
@@ -476,7 +477,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.layers.rasterizers.truncate(runs);
         self.layers.images.truncate(runs);
         while self.layers.rasterizers.len() < runs {
-            let mut layer = CpuRasterizer::new(info.width, info.height);
+            let mut layer = CpuRasterizer::with_size((info.width, info.height));
             layer.set_blend_space(self.blend_space);
             self.layers.rasterizers.push(layer);
             self.layers.images.push(None);
@@ -652,7 +653,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
     }
 
     fn physical_size(&self) -> (u32, u32) {
-        self.surface_info().pixel_size()
+        self.surface_info().pixel_size().into()
     }
 
     fn surface_info(&self) -> SurfaceInfo {
@@ -660,7 +661,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             width: self.logical_width,
             height: self.logical_height,
             scale_factor: self.scale_factor,
-            pixels: self.pixels,
+            pixels: self.pixels.map(Into::into),
         }
     }
 
@@ -682,19 +683,20 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
     }
 
     fn resize(&mut self, width: u32, height: u32) -> AureaResult<()> {
-        self.configure(SurfaceInfo::new(width, height, self.scale_factor))
+        self.configure(SurfaceInfo::with_size((width, height), self.scale_factor))
     }
 
     fn configure(&mut self, info: SurfaceInfo) -> AureaResult<()> {
         self.logical_width = info.width;
         self.logical_height = info.height;
-        self.scale_factor = info.scale_factor.max(1.0);
-        self.pixels = info.pixels;
+        self.scale_factor = scale_or_one(info.scale_factor);
+        self.pixels = info.pixels.map(Into::into);
         self.display_list.clear();
         if self.suspended() {
             return Ok(());
         }
         let size = self.physical_size();
+        frame_len(size)?;
         if size != self.configured {
             self.backend.resize(size.0, size.1)?;
             self.configured = size;
@@ -1864,7 +1866,7 @@ mod tests {
         let stats = renderer.gpu_cache_stats().expect("GPU stats");
         assert_eq!(stats.limits, limits);
         assert_eq!((stats.textures, stats.bytes), (0, 0));
-        assert!(CpuRasterizer::new(1, 1).gpu_cache_stats().is_none());
+        assert!(CpuRasterizer::with_size((1, 1)).gpu_cache_stats().is_none());
     }
 
     #[cfg(feature = "std")] // times read zero without a clock
@@ -1966,7 +1968,7 @@ mod tests {
 
     #[test]
     fn a_layer_image_is_rgba_of_what_the_layer_drew() {
-        let mut layer = CpuRasterizer::new(2, 2);
+        let mut layer = CpuRasterizer::with_size((2, 2));
         layer.configure(info(2, 2, 1.0)).expect("configure");
         let mut list = DisplayList::new();
         {
@@ -1986,7 +1988,7 @@ mod tests {
 
     #[test]
     fn a_layer_image_crops_to_what_the_layer_drew() {
-        let mut layer = CpuRasterizer::new(100, 80);
+        let mut layer = CpuRasterizer::with_size((100, 80));
         layer.configure(info(100, 80, 1.0)).expect("configure");
         let mut list = DisplayList::new();
         {
@@ -2010,11 +2012,11 @@ mod tests {
     #[test]
     fn trim_memory_drops_the_cpu_rasterizer_when_the_gpu_presents() {
         let mut r = renderer(FrameOutcome::Presented);
-        r.cpu = Some(CpuRasterizer::new(4, 4));
+        r.cpu = Some(CpuRasterizer::with_size((4, 4)));
         r.last_on_cpu = false;
         r.trim_memory();
         assert!(r.cpu.is_none());
-        r.cpu = Some(CpuRasterizer::new(4, 4));
+        r.cpu = Some(CpuRasterizer::with_size((4, 4)));
         r.last_on_cpu = true;
         r.trim_memory();
         assert!(r.cpu.is_some(), "its frame is on screen");

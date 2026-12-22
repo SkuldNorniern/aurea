@@ -88,7 +88,7 @@ pub fn after_frame(call: impl FnOnce() + 'static) {
 /// # fn main() -> aurea::AureaResult<()> {
 /// use aurea::render::{Canvas, RendererBackend};
 ///
-/// let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+/// let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
 /// let wake = aurea::wake_canvas(canvas.id());
 /// std::thread::spawn(move || {
 ///     // Change the shared data, then ask for a frame.

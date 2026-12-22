@@ -440,7 +440,7 @@ mod tests {
             return;
         };
         let context = Arc::new(context);
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), 30, 10, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), (30, 10), 1.0).unwrap();
         let images = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
             .map(|rgba: [u8; 4]| Image::new(2, 2, rgba.repeat(4)));
         {
@@ -474,7 +474,7 @@ mod tests {
         };
         let (old, current) = (Arc::new(old), Arc::new(current));
         let pixels = |rgba: [u8; 4]| Image::new(2, 2, rgba.repeat(4));
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&current), 30, 10, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&current), (30, 10), 1.0).unwrap();
         let stale = old
             .upload_image(&pixels([0, 255, 0, 255]), Sampling::Nearest)
             .expect("upload");

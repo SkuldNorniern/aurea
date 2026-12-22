@@ -467,9 +467,9 @@ mod tests {
 
     #[test]
     fn a_blur_wider_than_the_frame_draws_as_one_as_wide() {
-        let wide = stripes(&mut CpuRasterizer::new(800, 600), 0.0, Some(800.0));
+        let wide = stripes(&mut CpuRasterizer::with_size((800, 600)), 0.0, Some(800.0));
         for radius in [f32::INFINITY, 1e30] {
-            let past = stripes(&mut CpuRasterizer::new(800, 600), 0.0, Some(radius));
+            let past = stripes(&mut CpuRasterizer::with_size((800, 600)), 0.0, Some(radius));
             assert!(past == wide, "radius {radius}");
         }
     }
@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn a_backdrop_blurs_only_inside_its_shape_across_bands() {
         // big enough that the frame is drawn in bands
-        let mut raster = CpuRasterizer::new(800, 600);
+        let mut raster = CpuRasterizer::with_size((800, 600));
         let px = stripes(&mut raster, 0.0, Some(24.0));
         let at = |x: usize, y: usize| px[y * 800 + x];
         let inside = at(250, 200);
@@ -502,10 +502,10 @@ mod tests {
 
     #[test]
     fn a_change_beside_the_glass_repaints_all_of_it() {
-        let mut raster = CpuRasterizer::new(800, 600);
+        let mut raster = CpuRasterizer::with_size((800, 600));
         stripes(&mut raster, 0.0, Some(24.0));
         let moved = stripes(&mut raster, 4.0, Some(24.0));
-        let mut fresh = CpuRasterizer::new(800, 600);
+        let mut fresh = CpuRasterizer::with_size((800, 600));
         let whole = stripes(&mut fresh, 4.0, Some(24.0));
         assert_eq!(moved, whole, "a partial repaint matches a whole one");
     }
@@ -514,7 +514,7 @@ mod tests {
     fn a_small_blur_reads_as_far_as_its_passes_go() {
         // the glass edge at 109 sits where the stripe, six pixels out, is not the one at the edge
         let frame = |glass: Option<f32>| {
-            let mut raster = CpuRasterizer::new(800, 600);
+            let mut raster = CpuRasterizer::with_size((800, 600));
             {
                 let mut ctx = raster.begin_frame().expect("frame");
                 ctx.clear(Color::rgb(0, 0, 0)).expect("clear");

@@ -254,7 +254,7 @@ mod tests {
         #[ignore = "creates a native window; run with --ignored"]
         fn a_window_with_a_canvas_shrinks_below_the_canvas() -> AureaResult<()> {
             let mut window = Window::new("canvas shrink", (800, 600))?;
-            window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
+            window.set_content(Canvas::new((800, 600), RendererBackend::Cpu)?)?;
             window.show();
             for _ in 0..60 {
                 let _ = window.poll_events();
@@ -285,11 +285,11 @@ mod tests {
             for canvas_first in [true, false] {
                 let mut window = Window::new("placed under a canvas", (1000, 700))?;
                 if canvas_first {
-                    window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
+                    window.set_content(Canvas::new((920, 620), RendererBackend::Cpu)?)?;
                 }
                 window.set_placement(&placement)?;
                 if !canvas_first {
-                    window.set_content(Canvas::new(920, 620, RendererBackend::Cpu)?)?;
+                    window.set_content(Canvas::new((920, 620), RendererBackend::Cpu)?)?;
                 }
                 window.show();
                 for _ in 0..60 {
@@ -406,7 +406,7 @@ mod tests {
             #[ignore = "creates a native window; run with --ignored"]
             fn a_text_field_in_an_unweighted_stack_leaves_the_canvas_the_room() -> AureaResult<()> {
                 let mut window = Window::new("stack growth", (900, 400))?;
-                let canvas = Canvas::new(100, 100, RendererBackend::Cpu)?;
+                let canvas = Canvas::new((100, 100), RendererBackend::Cpu)?;
                 let mut row = Stack::new(Axis::Row)?;
                 row.add_weighted(canvas.clone(), 1.0)?;
                 let mut panel = Stack::new(Axis::Column)?;
@@ -693,7 +693,7 @@ mod tests {
                 return Ok(());
             }
             let mut window = Window::new("canvas-tile", (800, 600))?;
-            window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
+            window.set_content(Canvas::new((800, 600), RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
             tile(&window, "canvas-tile");
@@ -718,7 +718,7 @@ mod tests {
                 return Ok(());
             }
             let mut window = Window::new("canvas-float", (800, 600))?;
-            window.set_content(Canvas::new(800, 600, RendererBackend::Cpu)?)?;
+            window.set_content(Canvas::new((800, 600), RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
             sway("[title=\"canvas-float\"] floating enable");
@@ -768,7 +768,7 @@ mod tests {
                 return Ok(());
             }
             let mut window = Window::new("canvas-a", (600, 400))?;
-            window.set_content(Canvas::new(200, 100, RendererBackend::Cpu)?)?;
+            window.set_content(Canvas::new((200, 100), RendererBackend::Cpu)?)?;
             window.show();
             settle(&window);
             tile(&window, "canvas-a");

@@ -291,13 +291,13 @@ mod tests {
             .concat(),
         );
 
-        let mut cpu = CpuRasterizer::new(w, h);
-        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, scale))
+        let mut cpu = CpuRasterizer::with_size((w, h));
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((w, h), scale))
             .unwrap();
         scene(&mut *cpu.begin_frame().unwrap(), &image);
         cpu.end_frame().unwrap();
 
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), w, h, scale).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), (w, h), scale).unwrap();
         scene(&mut *gpu.begin_frame().unwrap(), &image);
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
 
@@ -387,13 +387,13 @@ mod tests {
             }
             gpu.end_frame().unwrap()
         };
-        let mut part = ZenGpuRenderer::offscreen(Arc::clone(&context), 128, 96, 1.0).unwrap();
+        let mut part = ZenGpuRenderer::offscreen(Arc::clone(&context), (128, 96), 1.0).unwrap();
         assert_eq!(frame(&mut part, 20.0), FrameOutcome::Presented);
         assert!(part.last_redraw().is_empty());
         assert_eq!(frame(&mut part, 60.3), FrameOutcome::Presented);
         assert!(!part.last_redraw().is_empty(), "the move redraws regions");
 
-        let mut whole = ZenGpuRenderer::offscreen(context, 128, 96, 1.0).unwrap();
+        let mut whole = ZenGpuRenderer::offscreen(context, (128, 96), 1.0).unwrap();
         assert_eq!(frame(&mut whole, 60.3), FrameOutcome::Presented);
         assert!(whole.last_redraw().is_empty());
         assert_eq!(
@@ -407,7 +407,7 @@ mod tests {
         let Ok(context) = ZenGpuContext::new() else {
             return;
         };
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), 64, 48, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (64, 48), 1.0).unwrap();
         let frame = |gpu: &mut ZenGpuRenderer, x: f32| {
             {
                 let mut ctx = gpu.begin_frame().unwrap();
@@ -445,12 +445,12 @@ mod tests {
             ctx.draw_image_rect(&image, Rect::new(8.0, 0.0, 8.0, 8.0))
                 .unwrap();
         };
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), 16, 8, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), (16, 8), 1.0).unwrap();
         // linear first, then each way, so a change of space on a live renderer is covered
         for space in [BlendSpace::Linear, BlendSpace::Srgb, BlendSpace::Linear] {
-            let mut cpu = CpuRasterizer::new(16, 8);
+            let mut cpu = CpuRasterizer::with_size((16, 8));
             cpu.set_blend_space(space);
-            cpu.init(RenderSurface::Cpu, SurfaceInfo::new(16, 8, 1.0))
+            cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((16, 8), 1.0))
                 .unwrap();
             draw(&mut *cpu.begin_frame().unwrap());
             cpu.end_frame().unwrap();

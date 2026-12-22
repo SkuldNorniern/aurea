@@ -34,7 +34,7 @@ fn unit_to_u8(t: f32) -> u8 {
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Animate: Multiple Simultaneous", (W, H))?;
 
-    let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(245, 245, 248));
 
     let mut draw_canvas = canvas.clone();

@@ -81,7 +81,7 @@ impl Effect {
 ///     }
 /// }
 ///
-/// let pixels = CpuRasterizer::draw_offscreen(4, 4, 1.0, |ctx| {
+/// let pixels = CpuRasterizer::offscreen((4, 4), 1.0, |ctx| {
 ///     ctx.clear(Color::rgb(255, 0, 0))?;
 ///     let shape = Path::rounded_rect(Rect::new(0.0, 0.0, 4.0, 4.0), 0.0);
 ///     ctx.backdrop(&shape, &[Effect::Custom(Arc::new(Invert))])

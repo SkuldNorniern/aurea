@@ -1977,7 +1977,7 @@ mod tests {
         assert!(rig.state.popup.scroll > 0.0);
         let last = rig.state.popup.rows[79].rect;
         assert!(last.bottom() <= 240.0);
-        rig.raster = CpuRasterizer::new(2, 3);
+        rig.raster = CpuRasterizer::with_size((2, 3));
         rig.frame(|ui| {
             let rect = place(
                 ui,

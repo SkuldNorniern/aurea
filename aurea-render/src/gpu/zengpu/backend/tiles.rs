@@ -480,7 +480,7 @@ mod tests {
         if context.device().limits().max_texture_array_layers < 2 {
             return None;
         }
-        Some(ZenGpuRenderer::offscreen(context, WIDTH, HEIGHT, 1.0).unwrap())
+        Some(ZenGpuRenderer::offscreen(context, (WIDTH, HEIGHT), 1.0).unwrap())
     }
 
     /// Draws `tiles` on `gpu` and on the CPU, and returns the largest channel difference.
@@ -490,9 +490,12 @@ mod tests {
         sampling: Sampling,
         scale: f32,
     ) -> u32 {
-        let mut cpu = CpuRasterizer::new(WIDTH, HEIGHT);
-        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(WIDTH, HEIGHT, 1.0))
-            .unwrap();
+        let mut cpu = CpuRasterizer::with_size((WIDTH, HEIGHT));
+        cpu.init(
+            RenderSurface::Cpu,
+            SurfaceInfo::with_size((WIDTH, HEIGHT), 1.0),
+        )
+        .unwrap();
         draw(&mut *cpu.begin_frame().unwrap(), tiles, sampling, scale);
         cpu.end_frame().unwrap();
         draw(&mut *gpu.begin_frame().unwrap(), tiles, sampling, scale);

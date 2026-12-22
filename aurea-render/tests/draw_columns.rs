@@ -16,7 +16,7 @@ fn columns_match_their_rects_at_any_scale_and_with_a_clip() {
     let color = Color::rgba(200, 180, 60, 200);
     for scale in [1.0, 1.5, 2.0] {
         let drawn = |use_columns: bool| {
-            CpuRasterizer::draw_offscreen(70, 50, scale, |ctx: &mut dyn DrawingContext| {
+            CpuRasterizer::offscreen((70, 50), scale, |ctx: &mut dyn DrawingContext| {
                 ctx.clip_rect(Rect::new(10.0, 4.0, 40.0, 40.0))?;
                 if use_columns {
                     return ctx.draw_columns(3.5, 1.5, &spans(), color);

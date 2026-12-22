@@ -37,7 +37,7 @@ impl Divider {
         };
         let line = line_rect(axis, w as f32, h as f32);
 
-        let canvas = Canvas::new(w, h, RendererBackend::Cpu)?;
+        let canvas = Canvas::new((w, h), RendererBackend::Cpu)?;
         let color = Color::rgb(180, 180, 180);
         canvas.set_draw_callback(move |ctx| {
             ctx.clear(Color::rgb(255, 255, 255))?;

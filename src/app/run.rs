@@ -67,7 +67,7 @@ pub fn run<R: Into<FrameAsk>>(
         let (width, height) = FIRST_SIZE;
         let mut app = app;
         let mut window = Window::new(super::identity().name, FIRST_SIZE)?;
-        let canvas = Canvas::new_preferring_gpu(width, height)?;
+        let canvas = Canvas::new_preferring_gpu((width, height))?;
         let id = canvas.id();
         let state = Rc::new(RefCell::new(UiState::<u64>::new()));
         let drawn = Rc::clone(&state);

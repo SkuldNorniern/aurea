@@ -34,7 +34,7 @@ fn unit_to_pct(t: f32) -> u32 {
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Animate: Fade In", (W, H))?;
 
-    let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(30, 30, 30));
 
     let mut draw_canvas = canvas.clone();

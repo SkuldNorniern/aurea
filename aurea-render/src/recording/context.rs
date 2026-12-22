@@ -308,7 +308,7 @@ fn is_opaque(command: &DrawCommand) -> bool {
 /// ```compile_fail
 /// use aurea_render::{CpuRasterizer, Renderer};
 ///
-/// let mut renderer = CpuRasterizer::new(64, 64);
+/// let mut renderer = CpuRasterizer::with_size((64, 64));
 /// let ctx = renderer.begin_frame().expect("begin_frame");
 /// drop(renderer);
 /// let _ = ctx;
@@ -316,7 +316,7 @@ fn is_opaque(command: &DrawCommand) -> bool {
 /// ```compile_fail
 /// use aurea_render::{CpuRasterizer, Renderer};
 ///
-/// let mut renderer = CpuRasterizer::new(64, 64);
+/// let mut renderer = CpuRasterizer::with_size((64, 64));
 /// let ctx = renderer.begin_frame().expect("begin_frame");
 /// renderer.end_frame().expect("end_frame");
 /// let _ = ctx;
@@ -324,7 +324,7 @@ fn is_opaque(command: &DrawCommand) -> bool {
 /// ```rust
 /// use aurea_render::{CpuRasterizer, Renderer};
 ///
-/// let mut renderer = CpuRasterizer::new(64, 64);
+/// let mut renderer = CpuRasterizer::with_size((64, 64));
 /// {
 ///     let mut ctx = renderer.begin_frame().expect("begin_frame");
 ///     let _ = ctx.width();
@@ -1585,7 +1585,7 @@ mod tests {
         use crate::cpu::CpuRasterizer;
         use crate::{Renderer, Surface, SurfaceInfo};
         let _still = fonts::TEST_GUARD.read();
-        let mut r = CpuRasterizer::new(SIDE, SIDE);
+        let mut r = CpuRasterizer::with_size((SIDE, SIDE));
         let info = SurfaceInfo {
             width: SIDE,
             height: SIDE,
@@ -1837,7 +1837,7 @@ mod tests {
     }
 
     fn path_shadow(scale: f32, blur: f32) -> Vec<u8> {
-        CpuRasterizer::draw_offscreen(96, 96, scale, |ctx| {
+        CpuRasterizer::offscreen((96, 96), scale, |ctx| {
             ctx.draw_shadow_path(&blob(), Point::new(20.0, 16.0), blur, Color::rgb(0, 0, 0))
         })
         .expect("draw")
@@ -1854,7 +1854,7 @@ mod tests {
 
     #[test]
     fn a_path_shadow_without_blur_is_the_moved_fill() {
-        let hard = CpuRasterizer::draw_offscreen(96, 96, 1.0, |ctx| {
+        let hard = CpuRasterizer::offscreen((96, 96), 1.0, |ctx| {
             let mut moved = Path::new();
             ctx.translate(20.0, 16.0)?;
             moved.commands.extend(blob().commands);
@@ -1891,7 +1891,7 @@ mod tests {
     #[test]
     fn a_clip_between_pixels_only_cuts_a_turned_shadow() {
         let frame = |clip: Option<Rect>| {
-            CpuRasterizer::draw_offscreen(48, 48, 1.0, |ctx| {
+            CpuRasterizer::offscreen((48, 48), 1.0, |ctx| {
                 ctx.clear(Color::rgb(255, 255, 255))?;
                 if let Some(clip) = clip {
                     ctx.clip_rect(clip)?;

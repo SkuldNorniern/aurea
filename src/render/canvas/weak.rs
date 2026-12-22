@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn a_callback_holding_a_weak_canvas_lets_it_go() {
-        let canvas = Canvas::new(32, 32, RendererBackend::Cpu).expect("canvas");
+        let canvas = Canvas::new((32, 32), RendererBackend::Cpu).expect("canvas");
         let weak = canvas.downgrade();
         let inner = canvas.downgrade();
         canvas

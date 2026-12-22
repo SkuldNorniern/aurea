@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn a_double_click_resets() {
         let (mut raster, mut state, mut value) =
-            (CpuRasterizer::new(218, 24), UiState::new(), 55.0);
+            (CpuRasterizer::with_size((218, 24)), UiState::new(), 55.0);
         frame(&mut raster, &mut state, &mut value);
         button(&mut state, 150.0, true, 2);
         frame(&mut raster, &mut state, &mut value);
@@ -737,7 +737,7 @@ mod tests {
     #[test]
     fn a_reset_holds_until_release() {
         let (mut raster, mut state, mut value) =
-            (CpuRasterizer::new(218, 24), UiState::new(), 55.0);
+            (CpuRasterizer::with_size((218, 24)), UiState::new(), 55.0);
         frame(&mut raster, &mut state, &mut value);
         button(&mut state, 150.0, true, 2);
         frame(&mut raster, &mut state, &mut value);
@@ -762,7 +762,7 @@ mod tests {
         for [after_down, after_move] in schedules {
             for end in [200.0, 400.0] {
                 let (mut raster, mut state, mut value) =
-                    (CpuRasterizer::new(218, 24), UiState::new(), 0.0);
+                    (CpuRasterizer::with_size((218, 24)), UiState::new(), 0.0);
                 frame(&mut raster, &mut state, &mut value);
                 button(&mut state, 109.0, true, 1);
                 if after_down {
@@ -786,7 +786,8 @@ mod tests {
 
     #[test]
     fn a_cancelled_drag_does_not_take_the_release_position() {
-        let (mut raster, mut state, mut value) = (CpuRasterizer::new(218, 24), UiState::new(), 0.0);
+        let (mut raster, mut state, mut value) =
+            (CpuRasterizer::with_size((218, 24)), UiState::new(), 0.0);
         frame(&mut raster, &mut state, &mut value);
         button(&mut state, 109.0, true, 1);
         frame(&mut raster, &mut state, &mut value);
@@ -799,7 +800,8 @@ mod tests {
 
     #[test]
     fn shift_drags_finely() {
-        let (mut raster, mut state, mut value) = (CpuRasterizer::new(218, 24), UiState::new(), 0.0);
+        let (mut raster, mut state, mut value) =
+            (CpuRasterizer::with_size((218, 24)), UiState::new(), 0.0);
         frame(&mut raster, &mut state, &mut value);
         // the middle, then the same move with and without shift
         button(&mut state, 109.0, true, 1);
@@ -820,7 +822,7 @@ mod tests {
     #[test]
     fn the_fill_starts_at_the_origin() {
         let (mut raster, mut state, mut value) =
-            (CpuRasterizer::new(218, 24), UiState::new(), -50.0);
+            (CpuRasterizer::with_size((218, 24)), UiState::new(), -50.0);
         frame(&mut raster, &mut state, &mut value);
         let out = raster.frame_output().expect("pixels");
         let px = |x: usize| {
@@ -838,8 +840,11 @@ mod tests {
     #[test]
     fn vertical_runs_bottom_to_top() {
         let theme = Theme::dark();
-        let (mut raster, mut state, mut value) =
-            (CpuRasterizer::new(24, 218), UiState::<u8>::new(), 0.0);
+        let (mut raster, mut state, mut value) = (
+            CpuRasterizer::with_size((24, 218)),
+            UiState::<u8>::new(),
+            0.0,
+        );
         let mut draw = |state: &mut UiState<u8>, value: &mut f32| {
             let mut ctx = raster.begin_frame().expect("frame");
             {
@@ -869,8 +874,11 @@ mod tests {
 
     #[test]
     fn a_horizontal_readout_leaves_its_strip_out_of_the_track() {
-        let (mut raster, mut state, mut value) =
-            (CpuRasterizer::new(218, 24), UiState::<u8>::new(), 0.0);
+        let (mut raster, mut state, mut value) = (
+            CpuRasterizer::with_size((218, 24)),
+            UiState::<u8>::new(),
+            0.0,
+        );
         let mut draw = |state: &mut UiState<u8>, value: &mut f32| {
             let theme = Theme::dark();
             let mut ctx = raster.begin_frame().expect("frame");
@@ -908,8 +916,11 @@ mod tests {
     #[test]
     fn a_vertical_readout_sits_under_the_track() {
         let theme = Theme::dark();
-        let (mut raster, mut state, mut value) =
-            (CpuRasterizer::new(24, 218), UiState::<u8>::new(), 0.0);
+        let (mut raster, mut state, mut value) = (
+            CpuRasterizer::with_size((24, 218)),
+            UiState::<u8>::new(),
+            0.0,
+        );
         let mut draw = |state: &mut UiState<u8>, value: &mut f32| {
             let mut ctx = raster.begin_frame().expect("frame");
             {

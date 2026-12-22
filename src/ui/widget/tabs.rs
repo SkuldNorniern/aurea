@@ -1012,7 +1012,8 @@ mod tests {
 
     #[test]
     fn a_click_picks_a_tab_and_the_arrows_walk_them() {
-        let (mut raster, mut state, mut picked) = (CpuRasterizer::new(300, 36), UiState::new(), 0);
+        let (mut raster, mut state, mut picked) =
+            (CpuRasterizer::with_size((300, 36)), UiState::new(), 0);
         frame(&mut raster, &mut state, &mut picked);
         for pressed in [true, false] {
             state.handle(&WindowEvent::MouseButton {

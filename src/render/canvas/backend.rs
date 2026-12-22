@@ -306,7 +306,7 @@ fn cpu_renderer(
     state: &RefCell<CanvasState>,
 ) -> AureaResult<Box<dyn Renderer>> {
     let mut st = state.borrow_mut();
-    let mut cpu = CpuRasterizer::new(st.width.max(1), st.height.max(1));
+    let mut cpu = CpuRasterizer::with_size((st.width.max(1), st.height.max(1)));
     cpu.set_threads(st.cpu_threads);
     cpu.set_blend_space(st.blend_space);
     cpu.init(
@@ -343,7 +343,7 @@ struct GpuParts {
 impl GpuParts {
     fn make(self) -> Made {
         let (width, height, scale) = self.size;
-        ZenGpuRenderer::with_context(&self.handles, self.context, width, height, scale).map_err(
+        ZenGpuRenderer::with_context(&self.handles, self.context, (width, height), scale).map_err(
             |e| {
                 let reason = GpuFallback::Surface(e.to_string());
                 (e, reason)

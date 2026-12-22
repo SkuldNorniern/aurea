@@ -15,7 +15,7 @@ const BALL_R: f32 = 30.0;
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Animate: Bouncing Ball (looping)", (W, H))?;
 
-    let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(20, 20, 35));
 
     let mut draw_canvas = canvas.clone();

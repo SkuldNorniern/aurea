@@ -36,7 +36,7 @@ pub(crate) fn render(draw: impl FnOnce(&mut dyn DrawingContext)) -> Vec<u32> {
 
 #[cfg(test)]
 pub(crate) fn render_scaled(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> Vec<u32> {
-    let mut r = CpuRasterizer::new(W, H);
+    let mut r = CpuRasterizer::with_size((W, H));
     let info = SurfaceInfo {
         width: f32_to_u32(W as f32 / scale),
         height: f32_to_u32(H as f32 / scale),

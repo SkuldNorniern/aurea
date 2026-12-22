@@ -626,7 +626,7 @@ mod checks {
         let mut window = Window::new("shrink", (760, 370))?;
         let mut root = Stack::new(Axis::Column)?;
         root.set_padding(0)?;
-        root.add(Canvas::new(760, 370, RendererBackend::Cpu)?)?;
+        root.add(Canvas::new((760, 370), RendererBackend::Cpu)?)?;
         window.set_content(root)?;
         settle(&window);
         window.set_size((400, 200));
@@ -647,7 +647,7 @@ mod checks {
         // a lone weighted canvas takes the whole window, no band around it
         let mut window = Window::new("weights", (600, 400))?;
         let mut root = Stack::new(Axis::Column)?;
-        let canvas = Canvas::new(10, 10, RendererBackend::Cpu)?;
+        let canvas = Canvas::new((10, 10), RendererBackend::Cpu)?;
         let lone = canvas.handle();
         root.add_weighted(canvas, 1.0)?;
         window.set_content(root)?;
@@ -657,8 +657,8 @@ mod checks {
         // weights 1 and 2 split the height 1:2
         let mut root = Stack::new(Axis::Column)?;
         let (one, two) = (
-            Canvas::new(10, 10, RendererBackend::Cpu)?,
-            Canvas::new(10, 10, RendererBackend::Cpu)?,
+            Canvas::new((10, 10), RendererBackend::Cpu)?,
+            Canvas::new((10, 10), RendererBackend::Cpu)?,
         );
         let (a, b) = (one.handle(), two.handle());
         root.add_weighted(one, 1.0)?;
@@ -778,7 +778,7 @@ mod checks {
             use aurea::render::{Canvas, DrawingContext, Rect, RendererBackend};
             use aurea::ui::{Button, Dialog, Theme, UiState};
             let mut window = Window::new("dialog", (500, 360))?;
-            let canvas = Canvas::new(500, 360, RendererBackend::Cpu)?;
+            let canvas = Canvas::new((500, 360), RendererBackend::Cpu)?;
             let state = Rc::new(RefCell::new(UiState::<u32>::new()));
             state
                 .borrow_mut()
@@ -1316,7 +1316,7 @@ mod checks {
         };
         let shown = |title: &str| -> AureaResult<(Window, Canvas)> {
             let mut window = Window::new(title, (400, 300))?;
-            let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
+            let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
             canvas.set_background_color(BG);
             let mut layout = Stack::new(Axis::Column)?;
             layout.add(canvas.clone())?;
@@ -1410,7 +1410,7 @@ mod checks {
 
         // clones share one native element, freed once
         for _ in 0..100 {
-            let canvas = Canvas::new(64, 64, RendererBackend::Cpu)?;
+            let canvas = Canvas::new((64, 64), RendererBackend::Cpu)?;
             assert!(!canvas.handle().is_null());
             let (a, b) = (canvas.clone(), canvas.clone());
             drop((canvas, a, b));

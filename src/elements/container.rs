@@ -293,7 +293,7 @@ mod tests {
             unsafe { g_log_set_writer_func(count, null_mut(), null_mut()) };
             let mut window = Window::new("stack", (300, 200))?;
             let mut stack = Stack::new(Axis::Column)?;
-            stack.add_weighted(Canvas::new(100, 100, RendererBackend::Cpu)?, 1.0)?;
+            stack.add_weighted(Canvas::new((100, 100), RendererBackend::Cpu)?, 1.0)?;
             window.set_content(stack)?;
             window.show();
             let end = Instant::now() + Duration::from_millis(500);

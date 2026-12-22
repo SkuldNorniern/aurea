@@ -73,7 +73,7 @@ impl Default for Line {
 ///
 /// let svg = r#"<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>"#;
 /// let image = VectorImage::parse(svg).expect("valid svg");
-/// let pixels = CpuRasterizer::draw_offscreen(48, 48, 1.0, |ctx| {
+/// let pixels = CpuRasterizer::offscreen((48, 48), 1.0, |ctx| {
 ///     image.draw(ctx, Rect::new(0.0, 0.0, 48.0, 48.0), Color::rgb(0, 0, 0))
 /// })
 /// .expect("draw");
@@ -240,7 +240,7 @@ impl VectorImage {
     ///
     /// let view = Rect::new(0.0, 0.0, 24.0, 24.0);
     /// let square = VectorImage::from_path_data("M 0 0 H 24 V 24 H 0 Z", view).expect("path data");
-    /// let pixels = CpuRasterizer::draw_offscreen(24, 24, 1.0, |ctx| {
+    /// let pixels = CpuRasterizer::offscreen((24, 24), 1.0, |ctx| {
     ///     square.draw(ctx, Rect::new(0.0, 0.0, 24.0, 24.0), Color::rgb(0, 0, 0))
     /// })
     /// .expect("draw");
@@ -272,7 +272,7 @@ impl VectorImage {
     ///
     /// let line = VectorImage::stroked_path_data("M 0 12 H 24", Rect::new(0.0, 0.0, 24.0, 24.0), 2.0)
     ///     .expect("path data");
-    /// let pixels = CpuRasterizer::draw_offscreen(24, 24, 1.0, |ctx| {
+    /// let pixels = CpuRasterizer::offscreen((24, 24), 1.0, |ctx| {
     ///     line.draw(ctx, Rect::new(0.0, 0.0, 24.0, 24.0), Color::rgb(0, 0, 0))
     /// })
     /// .expect("draw");
@@ -891,7 +891,7 @@ mod tests {
             "<svg viewBox='0 0 4 4'><rect opacity='0.5' width='4' height='4' fill='red'/></svg>",
         )
         .unwrap();
-        let mut raster = CpuRasterizer::new(4, 4);
+        let mut raster = CpuRasterizer::with_size((4, 4));
         {
             let mut ctx = raster.begin_frame().unwrap();
             ctx.clear(Color {
@@ -988,7 +988,7 @@ mod tests {
                 "<svg viewBox='0 0 8 8'><path d='M4 4h0' stroke='red' stroke-width='4' stroke-linecap='{cap}'/></svg>"
             ))
             .unwrap();
-            let mut raster = CpuRasterizer::new(8, 8);
+            let mut raster = CpuRasterizer::with_size((8, 8));
             {
                 let mut ctx = raster.begin_frame().unwrap();
                 ctx.clear(Color::rgba(0, 0, 0, 0)).unwrap();

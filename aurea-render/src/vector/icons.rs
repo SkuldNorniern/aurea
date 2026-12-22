@@ -17,7 +17,7 @@ use aurea_raster::paint::color::Color;
 /// use aurea_render::vector::Icon;
 /// use aurea_render::{Color, CpuRasterizer, Rect};
 ///
-/// let pixels = CpuRasterizer::draw_offscreen(24, 24, 1.0, |ctx| {
+/// let pixels = CpuRasterizer::offscreen((24, 24), 1.0, |ctx| {
 ///     Icon::Zoom.draw(ctx, Rect::new(0.0, 0.0, 24.0, 24.0), Color::rgb(90, 90, 90))
 /// })
 /// .expect("draw");

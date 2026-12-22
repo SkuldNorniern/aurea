@@ -356,7 +356,7 @@ mod tests {
         let first_proxy = first.proxy();
         after_frame(move || {
             let mut show = Window::new("second", (200, 100)).expect("second window");
-            let canvas = Canvas::new(200, 100, RendererBackend::Cpu).expect("canvas");
+            let canvas = Canvas::new((200, 100), RendererBackend::Cpu).expect("canvas");
             canvas
                 .set_draw_callback(|ctx| {
                     SEEN.with(|seen| seen.drawn.set(seen.drawn.get() + 1));

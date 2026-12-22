@@ -555,12 +555,12 @@ mod tests {
             )
             .unwrap();
         };
-        let mut cpu = CpuRasterizer::new(w, h);
-        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
+        let mut cpu = CpuRasterizer::with_size((w, h));
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((w, h), 1.0))
             .unwrap();
         draw(&mut *cpu.begin_frame().unwrap());
         cpu.end_frame().unwrap();
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (w, h), 1.0).unwrap();
         draw(&mut *gpu.begin_frame().unwrap());
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
 
@@ -623,12 +623,12 @@ mod tests {
     /// without a GPU.
     fn worst_against_cpu(w: u32, h: u32, draw: impl Fn(&mut dyn DrawingContext)) -> Option<u32> {
         let context = ZenGpuContext::new().ok()?;
-        let mut cpu = CpuRasterizer::new(w, h);
-        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
+        let mut cpu = CpuRasterizer::with_size((w, h));
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((w, h), 1.0))
             .unwrap();
         draw(&mut *cpu.begin_frame().unwrap());
         cpu.end_frame().unwrap();
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (w, h), 1.0).unwrap();
         draw(&mut *gpu.begin_frame().unwrap());
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
         assert!(
@@ -697,12 +697,12 @@ mod tests {
             ctx.draw_rect(Rect::new(84.0, 52.0, 8.0, 8.0), &paint(shade, shade, 0))
                 .unwrap();
         };
-        let mut kept = ZenGpuRenderer::offscreen(Arc::clone(&context), w, h, 1.0).unwrap();
+        let mut kept = ZenGpuRenderer::offscreen(Arc::clone(&context), (w, h), 1.0).unwrap();
         scene(&mut *kept.begin_frame().unwrap(), 20.0);
         kept.end_frame().unwrap();
         scene(&mut *kept.begin_frame().unwrap(), 27.5);
         assert_eq!(kept.end_frame().unwrap(), FrameOutcome::Presented);
-        let mut whole = ZenGpuRenderer::offscreen(context, w, h, 1.0).unwrap();
+        let mut whole = ZenGpuRenderer::offscreen(context, (w, h), 1.0).unwrap();
         scene(&mut *whole.begin_frame().unwrap(), 27.5);
         whole.end_frame().unwrap();
         let (a, b) = (
@@ -809,7 +809,7 @@ mod tests {
         let Ok(context) = ZenGpuContext::new() else {
             return;
         };
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), 64, 48, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (64, 48), 1.0).unwrap();
         let triangle = {
             let mut path = Path::new();
             path.commands.extend([

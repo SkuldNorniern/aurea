@@ -12,7 +12,7 @@ fn main() -> AureaResult<()> {
     const H: u32 = 600;
 
     let mut window = Window::new("Canvas Demo - ZenGPU", (W, H))?;
-    let canvas = Canvas::new(W, H, RendererBackend::ZenGpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::ZenGpu)?;
 
     canvas.set_draw_callback(|ctx| {
         ctx.clear(Color::rgb(240, 240, 240))?;

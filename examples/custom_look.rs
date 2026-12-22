@@ -485,7 +485,7 @@ fn draw(ui: &mut Ui<'_, Id>, m: &mut Model) -> AureaResult<()> {
 
 /// Draws one frame on the CPU and writes it to `path`.
 fn snapshot(path: &str) -> Result<(), Box<dyn Error>> {
-    let mut raster = CpuRasterizer::new(WIDTH, HEIGHT);
+    let mut raster = CpuRasterizer::with_size((WIDTH, HEIGHT));
     let mut state = UiState::<Id>::new();
     state.set_reduced_motion(true);
     let theme = Theme::light();
@@ -513,7 +513,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     #[allow(clippy::cast_possible_wrap)]
     let mut window = Window::new("Custom looks", (WIDTH, HEIGHT))?;
-    let canvas = Canvas::new(WIDTH, HEIGHT, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((WIDTH, HEIGHT), RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<Id>::new()));
     state.borrow_mut().set_reduced_motion(reduced_motion());

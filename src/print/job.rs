@@ -146,7 +146,7 @@ impl Job {
         size: Size<u32>,
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<()> {
-        let pixels = CpuRasterizer::draw_offscreen(size.width, size.height, 1.0, draw)?;
+        let pixels = CpuRasterizer::offscreen((size.width, size.height), 1.0, draw)?;
         self.page(&Image::new(pixels.width, pixels.height, pixels.rgba))
     }
 

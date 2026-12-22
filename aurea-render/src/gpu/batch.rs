@@ -1087,7 +1087,7 @@ mod tests {
     fn repeated_lowering_reuses_text_mask_arc() {
         let mut list = DisplayList::new();
         list.push(item(DrawCommand::DrawGlyphMask(
-            GlyphMask::new(1, 1, vec![255, 255, 255].into()),
+            GlyphMask::new((1, 1), vec![255, 255, 255].into()),
             Point::new(0.0, 0.0),
             Color::rgb(255, 255, 255),
         )));
@@ -1111,7 +1111,7 @@ mod tests {
         for origin in [Point::new(4.25, 5.75), Point::new(-0.75, -0.25)] {
             let mut list = DisplayList::new();
             list.push(item(DrawCommand::DrawGlyphMask(
-                GlyphMask::new(2, 1, vec![255; 6].into()),
+                GlyphMask::new((2, 1), vec![255; 6].into()),
                 origin,
                 Color::rgb(0, 0, 0),
             )));
@@ -1129,7 +1129,7 @@ mod tests {
         for shade in 0..=255 {
             let mut list = DisplayList::new();
             list.push(item(DrawCommand::DrawGlyphMask(
-                GlyphMask::new(1, 1, vec![shade; 3].into()),
+                GlyphMask::new((1, 1), vec![shade; 3].into()),
                 Point::new(0.0, 0.0),
                 Color::rgb(0, 0, 0),
             )));
@@ -1142,7 +1142,7 @@ mod tests {
     fn malformed_glyph_mask_is_skipped() {
         let mut list = DisplayList::new();
         list.push(item(DrawCommand::DrawGlyphMask(
-            GlyphMask::new(2, 1, vec![255, 255, 255].into()),
+            GlyphMask::new((2, 1), vec![255, 255, 255].into()),
             Point::new(0.0, 0.0),
             Color::rgb(255, 255, 255),
         )));

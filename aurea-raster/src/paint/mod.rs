@@ -152,6 +152,7 @@ impl Dash {
 /// ```
 #[non_exhaustive]
 #[derive(Debug, Clone)]
+#[must_use]
 pub struct Paint {
     /// Fill or stroke colour.
     pub color: Color,

@@ -167,7 +167,7 @@ pub(super) fn surface_info(
     scale_factor: f32,
     pixels: Option<(u32, u32)>,
 ) -> SurfaceInfo {
-    let info = SurfaceInfo::new(width, height, scale_factor);
+    let info = SurfaceInfo::with_size((width, height), scale_factor);
     match pixels {
         Some(size) => info.pixels(size),
         None => info,

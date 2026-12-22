@@ -570,7 +570,7 @@ mod bad_sources {
             let src = Rect::new(0.0, 0.0, 2.0, 2.0);
             assert!(draw(&short, src, sampling).iter().all(|&p| p == 0));
         }
-        let mask = GlyphMask::new(4, 4, vec![255; 6].into());
+        let mask = GlyphMask::new((4, 4), vec![255; 6].into());
         let mut buf = vec![0u32; 64];
         let origin = Point::new(0.0, 0.0);
         glyph::draw(

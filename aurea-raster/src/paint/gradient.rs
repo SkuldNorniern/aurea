@@ -89,6 +89,7 @@ impl fmt::Debug for Stops {
 /// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[must_use]
 pub struct LinearGradient {
     /// Where offset 0 is.
     pub start: Point,
@@ -108,14 +109,12 @@ impl LinearGradient {
     }
 
     /// Adds a stop at the end.
-    #[must_use]
     pub fn stop(mut self, offset: f32, color: Color) -> Self {
         self.stops.push(GradientStop { offset, color });
         self
     }
 
     /// Replaces the stops with a copy of `stops`.
-    #[must_use]
     pub fn with_stops(mut self, stops: &[GradientStop]) -> Self {
         self.stops.set(stops);
         self
@@ -133,7 +132,6 @@ impl LinearGradient {
 
     /// Takes the stops as they are, in `stops`; for reusing storage a gradient past four stops
     /// would allocate.
-    #[must_use]
     pub fn with_stop_vec(mut self, stops: Vec<GradientStop>) -> Self {
         self.stops = Stops::Heap(stops);
         self
@@ -173,6 +171,7 @@ impl LinearGradient {
 /// ```
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[must_use]
 pub struct RadialGradient {
     /// Where offset 0 is.
     pub center: Point,
@@ -192,14 +191,12 @@ impl RadialGradient {
     }
 
     /// Adds a stop at the end.
-    #[must_use]
     pub fn stop(mut self, offset: f32, color: Color) -> Self {
         self.stops.push(GradientStop { offset, color });
         self
     }
 
     /// Replaces the stops with a copy of `stops`.
-    #[must_use]
     pub fn with_stops(mut self, stops: &[GradientStop]) -> Self {
         self.stops.set(stops);
         self
@@ -217,7 +214,6 @@ impl RadialGradient {
 
     /// Takes the stops as they are, in `stops`; for reusing storage a gradient past four stops
     /// would allocate.
-    #[must_use]
     pub fn with_stop_vec(mut self, stops: Vec<GradientStop>) -> Self {
         self.stops = Stops::Heap(stops);
         self

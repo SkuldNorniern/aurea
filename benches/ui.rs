@@ -115,7 +115,7 @@ fn panel(ui: &mut Ui<'_, Id>, app: &mut App) -> AureaResult<()> {
 
 fn run(name: &str, event: impl Fn(u32) -> Option<WindowEvent>) -> AureaResult<()> {
     let theme = Theme::dark();
-    let mut raster = CpuRasterizer::new(WIDTH, HEIGHT);
+    let mut raster = CpuRasterizer::with_size((WIDTH, HEIGHT));
     let mut state = UiState::<Id>::new();
     let n = ROWS * COLS;
     let mut app = App {

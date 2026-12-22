@@ -76,8 +76,8 @@ pub struct KindTiming {
 ///     Color, CommandKind, CpuRasterizer, Paint, Point, Renderer, Surface, SurfaceInfo,
 /// };
 ///
-/// let mut renderer = CpuRasterizer::new(0, 0);
-/// renderer.init(Surface::Cpu, SurfaceInfo::new(64, 64, 1.0))?;
+/// let mut renderer = CpuRasterizer::with_size((0, 0));
+/// renderer.init(Surface::Cpu, SurfaceInfo::with_size((64, 64), 1.0))?;
 /// renderer.set_counting(true);
 /// let mut ctx = renderer.begin_frame()?;
 /// ctx.clear(Color::rgb(0, 0, 0))?;

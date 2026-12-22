@@ -170,12 +170,12 @@ mod tests {
             ctx.backdrop(&corner, &[Effect::Brightness(0.8), Effect::Blur(6.0)])
                 .unwrap();
         };
-        let mut cpu = CpuRasterizer::new(w, h);
-        cpu.init(RenderSurface::Cpu, SurfaceInfo::new(w, h, 1.0))
+        let mut cpu = CpuRasterizer::with_size((w, h));
+        cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((w, h), 1.0))
             .unwrap();
         draw(&mut *cpu.begin_frame().unwrap());
         cpu.end_frame().unwrap();
-        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), w, h, 1.0).unwrap();
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (w, h), 1.0).unwrap();
         draw(&mut *gpu.begin_frame().unwrap());
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
         let missing = gpu.last_frame_missing();

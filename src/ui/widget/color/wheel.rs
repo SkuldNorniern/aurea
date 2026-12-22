@@ -302,7 +302,7 @@ fn refresh_ring<Id: WidgetId>(
 }
 
 fn record_ring(side: u32, scale: f32, radius: f32, inner: f32) -> AureaResult<Picture> {
-    Picture::record(side, side, scale, |ctx| {
+    Picture::record((side, side), scale, |ctx| {
         let center = Point::new(radius, radius);
         let slice = TAU / f32::from(SLICES);
         for i in 0..SLICES {
@@ -392,14 +392,14 @@ mod tests {
         let mut value = Hsv::new(0.0, 1.0, 1.0, 1.0);
         show(&mut rig, &mut value, &mut art);
         let first = art.as_ref().map(Picture::size);
-        assert_eq!(first, Some((200, 200)));
+        assert_eq!(first, Some((200, 200).into()));
         show(&mut rig, &mut value, &mut art);
         rig.frame(|ui| {
             ColorWheel::new(&mut value, &mut art)
                 .show(ui, 1, Rect::new(0.0, 0.0, 100.0, 100.0))
                 .expect("draw")
         });
-        assert_eq!(art.as_ref().map(Picture::size), Some((100, 100)));
+        assert_eq!(art.as_ref().map(Picture::size), Some((100, 100).into()));
     }
 
     #[test]

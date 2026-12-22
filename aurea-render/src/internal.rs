@@ -9,7 +9,7 @@ use crate::text;
 /// ```
 /// use aurea_render::{Color, CpuRasterizer, Paint, Point, internal, text};
 ///
-/// CpuRasterizer::draw_offscreen(64, 32, 1.0, |ctx| {
+/// CpuRasterizer::offscreen((64, 32), 1.0, |ctx| {
 ///     ctx.draw_text("Hi", Point::new(4.0, 20.0), &Paint::new().color(Color::rgb(0, 0, 0)))
 /// })?;
 /// internal::trim_caches();

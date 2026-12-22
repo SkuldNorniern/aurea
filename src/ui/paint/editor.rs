@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn long_unicode_input_keeps_the_caret_and_ink_inside_the_rect() {
-        let mut raster = CpuRasterizer::new(160, 50);
+        let mut raster = CpuRasterizer::with_size((160, 50));
         let mut state = UiState::<u8>::new();
         let theme = Theme::dark();
         let rect = Rect::new(20.0, 10.0, 100.0, 30.0);
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn details_are_right_aligned_and_omitted_when_the_primary_needs_the_room() {
         let render = |primary: &str| {
-            let mut raster = CpuRasterizer::new(240, 40);
+            let mut raster = CpuRasterizer::with_size((240, 40));
             let mut state = UiState::<u8>::new();
             let theme = Theme::dark();
             {
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn empty_and_tiny_rects_do_not_leak_or_panic() {
-        let mut raster = CpuRasterizer::new(80, 40);
+        let mut raster = CpuRasterizer::with_size((80, 40));
         let mut state = UiState::<u8>::new();
         let theme = Theme::dark();
         {

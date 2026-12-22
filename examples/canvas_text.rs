@@ -13,7 +13,7 @@ const H: u32 = 480;
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Canvas Text", (W, H))?;
-    let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(252, 250, 248));
     canvas.set_draw_callback(draw_text_showcase)?;
 

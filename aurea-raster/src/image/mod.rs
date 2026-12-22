@@ -8,6 +8,7 @@ use core::ops::Deref;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use self::downsample::{area_downsample, validate};
+use crate::geometry::size::Size;
 use crate::id;
 
 const UNKNOWN: u8 = 0;
@@ -106,7 +107,7 @@ impl From<Arc<[u8]>> for Pixels {
 ///
 /// // a red pixel and a half-transparent blue one
 /// let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
-/// let small = image.downsampled(1, 1).unwrap();
+/// let small = image.downsampled_to((1, 1)).unwrap();
 /// assert_eq!((small.width, small.height), (1, 1));
 /// ```
 #[derive(Debug, Clone)]
@@ -156,7 +157,8 @@ impl Image {
     ///
     /// Rejects zero dimensions, enlargement, and short source data. Output is never larger than
     /// the source. Pixel and weight buffers use fallible reservations.
-    pub fn downsampled(&self, width: u32, height: u32) -> Result<Self, DownsampleError> {
+    pub fn downsampled_to(&self, size: impl Into<Size<u32>>) -> Result<Self, DownsampleError> {
+        let Size { width, height } = size.into();
         let source_size = (self.width, self.height);
         let target_size = (width, height);
         validate(&self.data, source_size, target_size)?;
@@ -168,6 +170,12 @@ impl Image {
             height,
             area_downsample(&self.data, source_size, target_size)?,
         ))
+    }
+
+    /// Old name of [`downsampled_to`](Self::downsampled_to).
+    #[deprecated(note = "use `downsampled_to`")]
+    pub fn downsampled(&self, width: u32, height: u32) -> Result<Self, DownsampleError> {
+        self.downsampled_to((width, height))
     }
 
     /// Records whether every pixel is at full alpha, so the first [`Image::is_opaque`] call skips
@@ -227,18 +235,20 @@ pub struct GlyphMask {
 }
 
 impl GlyphMask {
-    /// A mask of `width` by `height` pixels, with a new identity for caches.
+    /// A mask of `size` pixels, three coverage bytes each, with a new identity for caches. A
+    /// mask with fewer bytes than its size draws nothing.
     ///
     /// ```
     /// use std::sync::Arc;
     /// use aurea_raster::image::GlyphMask;
     ///
     /// let coverage: Arc<[u8]> = vec![255; 3].into();
-    /// let mask = GlyphMask::new(1, 1, coverage.clone());
+    /// let mask = GlyphMask::new((1, 1), coverage.clone());
     /// // each mask its own, for caches
-    /// assert_ne!(mask.id(), GlyphMask::new(1, 1, coverage).id());
+    /// assert_ne!(mask.id(), GlyphMask::new((1, 1), coverage).id());
     /// ```
-    pub fn new(width: u32, height: u32, coverage: Arc<[u8]>) -> Self {
+    pub fn new(size: impl Into<Size<u32>>, coverage: Arc<[u8]>) -> Self {
+        let Size { width, height } = size.into();
         Self {
             width,
             height,
@@ -261,9 +271,11 @@ mod tests {
     #[test]
     fn worker_downsampling_preserves_alpha_and_averages_odd_edges() {
         let source = Image::new(3, 1, vec![255, 0, 0, 255, 255, 255, 255, 0, 0, 0, 255, 255]);
-        let small = source.downsampled(1, 1).unwrap();
+        let small = source.downsampled_to((1, 1)).unwrap();
         assert_eq!(&small.data[..], [128, 0, 128, 170]);
-        let clear = Image::new(2, 2, vec![0; 16]).downsampled(1, 1).unwrap();
+        let clear = Image::new(2, 2, vec![0; 16])
+            .downsampled_to((1, 1))
+            .unwrap();
         assert_eq!(&clear.data[..], [0; 4]);
         let opaque = Image::new(
             2,
@@ -273,11 +285,11 @@ mod tests {
             ],
         );
         assert_eq!(
-            &opaque.downsampled(1, 1).unwrap().data[..],
+            &opaque.downsampled_to((1, 1)).unwrap().data[..],
             [128, 128, 128, 255]
         );
         assert_eq!(
-            &opaque.downsampled(2, 1).unwrap().data[..],
+            &opaque.downsampled_to((2, 1)).unwrap().data[..],
             [128, 0, 128, 255, 128, 255, 128, 255]
         );
     }
@@ -285,15 +297,15 @@ mod tests {
     #[test]
     fn downsampling_reuses_identity_and_rejects_invalid_dimensions_or_data() {
         let source = Image::new(2, 1, vec![255; 8]);
-        let same = source.downsampled(2, 1).unwrap();
+        let same = source.downsampled_to((2, 1)).unwrap();
         assert!(Arc::ptr_eq(&source.data, &same.data));
         assert_eq!(source.id(), same.id());
-        assert!(source.downsampled(0, 1).is_err());
-        assert!(source.downsampled(3, 1).is_err());
-        assert!(Image::new(3, 1, vec![0; 8]).downsampled(1, 1).is_err());
+        assert!(source.downsampled_to((0, 1)).is_err());
+        assert!(source.downsampled_to((3, 1)).is_err());
+        assert!(Image::new(3, 1, vec![0; 8]).downsampled_to((1, 1)).is_err());
         assert!(
             Image::new(u32::MAX, u32::MAX, Vec::new())
-                .downsampled(1, 1)
+                .downsampled_to((1, 1))
                 .is_err()
         );
     }

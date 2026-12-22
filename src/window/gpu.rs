@@ -58,8 +58,7 @@ impl Window {
         ZenGpuRenderer::with_context(
             &handles,
             context,
-            logical.width.max(1),
-            logical.height.max(1),
+            (logical.width.max(1), logical.height.max(1)),
             scale,
         )
     }

@@ -12,7 +12,7 @@ const CANVAS_HEIGHT: u32 = 480;
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Canvas Gradient Demo", (CANVAS_WIDTH, CANVAS_HEIGHT))?;
-    let canvas = Canvas::new(CANVAS_WIDTH, CANVAS_HEIGHT, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((CANVAS_WIDTH, CANVAS_HEIGHT), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(248, 248, 248));
 
     canvas.set_draw_callback(draw_gradient_scene)?;

@@ -25,7 +25,7 @@ fn samples_for(seconds: f64) -> usize {
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Scope", (W, H))?;
-    let canvas = Canvas::new(W, H, RendererBackend::Cpu)?;
+    let canvas = Canvas::new((W, H), RendererBackend::Cpu)?;
     let theme = Theme::dark();
     canvas.set_background_color(theme.palette.background);
 
