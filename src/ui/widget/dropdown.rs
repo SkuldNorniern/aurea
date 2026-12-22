@@ -72,6 +72,7 @@ impl DropdownStyle {
 /// One option of a [`Dropdown`] that has a mark, a badge, or can't be picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "it does nothing until given to a dropdown"]
 pub struct DropdownOption<'a> {
     /// The option's text.
     pub label: &'a str,
@@ -92,28 +93,24 @@ impl<'a> DropdownOption<'a> {
     }
 
     /// Sets an icon in front, in the text colour. Replaces a swatch.
-    #[must_use]
     pub fn icon(mut self, icon: impl Into<IconSource<'a>>) -> Self {
         self.adornment = self.adornment.icon(icon);
         self
     }
 
     /// Sets a coloured dot in front. Replaces an icon.
-    #[must_use]
     pub const fn swatch(mut self, color: Color) -> Self {
         self.adornment = self.adornment.swatch(color);
         self
     }
 
     /// Sets a badge after the text, such as a count.
-    #[must_use]
     pub const fn badge(mut self, badge: Badge<'a>) -> Self {
         self.adornment = self.adornment.badge(badge);
         self
     }
 
     /// Sets whether it can be picked.
-    #[must_use]
     pub const fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -174,6 +171,7 @@ impl<'v> Options<'v> {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Dropdown<'v> {
     options: Options<'v>,
     selected: &'v mut usize,
@@ -204,21 +202,18 @@ impl<'v> Dropdown<'v> {
     }
 
     /// Shown while `selected` is past the options.
-    #[must_use]
     pub fn placeholder(mut self, placeholder: &'v str) -> Self {
         self.placeholder = placeholder;
         self
     }
 
     /// Sets the look.
-    #[must_use]
     pub fn style(mut self, style: DropdownStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Sets whether it takes input.
-    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self

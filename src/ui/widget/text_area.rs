@@ -146,6 +146,7 @@ struct Editing<'a> {
 /// )?;
 /// # Ok(()) }
 /// ```
+#[must_use = "a widget does nothing until it is shown"]
 pub struct TextArea<'a> {
     text: &'a mut String,
     placeholder: &'a str,
@@ -755,7 +756,8 @@ fn scroll<Id: WidgetId>(
     // three lines a wheel click, a trackpad's pixels as they are; x right positive, y up
     let step = caret.height.max(1.0) * 3.0;
     let wheel = if hovered {
-        ui.scroll_pixels((step, step))
+        let delta = ui.scroll_delta_stepped(Point::new(step, step));
+        (delta.x, delta.y)
     } else {
         (0.0, 0.0)
     };
@@ -1163,7 +1165,8 @@ mod tests {
                     .wrap(false)
                     .show(ui, 1, rect)
                     .expect("area");
-                left = ui.wheel();
+                let delta = ui.scroll_delta();
+                left = (delta.x, delta.y);
             });
             left
         };

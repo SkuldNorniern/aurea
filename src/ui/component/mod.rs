@@ -85,6 +85,7 @@ impl StateColors {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct FocusRing {
     /// Ring colour.
     pub color: Color,
@@ -149,6 +150,7 @@ impl Component for FocusRing {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Track {
     /// Where the filled part starts and ends, as shares of the length.
     pub from: f32,
@@ -252,6 +254,7 @@ impl Component for Track {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Knob {
     /// Radius in logical pixels.
     pub radius: f32,

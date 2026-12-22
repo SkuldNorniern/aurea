@@ -8,7 +8,7 @@ use crate::ui::accessibility::{Role, set_numeric};
 use crate::ui::component::Track;
 use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::Component;
-use crate::ui::state::{Channel, WidgetId};
+use crate::ui::state::{Channel, Key, WidgetId};
 use crate::ui::theme::Theme;
 
 /// How a progress bar looks.
@@ -46,12 +46,13 @@ impl ProgressStyle {
 /// # use aurea::ui::{ProgressBar, Ui};
 /// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
 /// let at = aurea::Rect::new(0.0, 0.0, 240.0, 8.0);
-/// ProgressBar::new(Some(0.4)).label("Copying").show(ui, 1, at)?;
+/// ProgressBar::new(Some(0.4)).accessible_name("Copying").show(ui, 1, at)?;
 /// ProgressBar::new(None).show(ui, 2, at)?; // no amount: an endless bar
 /// # Ok(())
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct ProgressBar<'v> {
     amount: Option<f32>,
     style: Option<ProgressStyle>,
@@ -59,7 +60,8 @@ pub struct ProgressBar<'v> {
 }
 
 impl<'v> ProgressBar<'v> {
-    /// `amount` done, `0..=1`; `None` while it cannot be told.
+    /// `amount` done, `0..=1`, clamped to it; `None` while it cannot be told. NaN and infinity
+    /// count as nothing done.
     pub fn new(amount: Option<f32>) -> Self {
         Self {
             amount,
@@ -69,9 +71,15 @@ impl<'v> ProgressBar<'v> {
     }
 
     /// What screen readers call the bar, such as `Download`. It is not drawn.
-    pub fn label(mut self, label: &'v str) -> Self {
-        self.label = Some(label);
+    pub fn accessible_name(mut self, name: &'v str) -> Self {
+        self.label = Some(name);
         self
+    }
+
+    /// Old name of [`accessible_name`](Self::accessible_name).
+    #[deprecated(note = "use `accessible_name`")]
+    pub fn label(self, label: &'v str) -> Self {
+        self.accessible_name(label)
     }
 
     /// Sets the style.
@@ -115,9 +123,15 @@ impl ProgressBar<'_> {
         rect: Rect,
     ) -> Look<ProgressParts> {
         let style = self.style.unwrap_or_else(|| ProgressStyle::new(ui.theme));
+        // no hit of its own, but its eased amount is kept by id
+        ui.state.claim(Key::new(id, 0), rect);
+        // NaN and infinity would poison the eased value
+        let amount = self
+            .amount
+            .map(|amount| if amount.is_finite() { amount } else { 0.0 });
         {
             ui.accessible_region(id, 0, rect);
-            let (amount, label) = (self.amount, self.label);
+            let label = self.label;
             ui.with_accessible(id, 0, |node| {
                 node.set_role(Role::ProgressIndicator);
                 if let Some(label) = label
@@ -130,7 +144,7 @@ impl ProgressBar<'_> {
                 }
             });
         }
-        let (span, phase) = match self.amount {
+        let (span, phase) = match amount {
             Some(amount) => {
                 let rate = ui.theme.motion.slide;
                 let shown = ui.animate(id, 0, Channel::Value, amount.clamp(0.0, 1.0), rate);
@@ -156,7 +170,7 @@ impl ProgressBar<'_> {
                 ..Response::default()
             },
             parts: ProgressParts {
-                amount: self.amount.map(|amount| amount.clamp(0.0, 1.0)),
+                amount: amount.map(|amount| amount.clamp(0.0, 1.0)),
                 span,
                 phase,
                 style,

@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 use super::Widget;
 use super::look::Look;
 use super::repeat::fires;
+use super::slider::{finite_range, snap};
 use crate::AureaResult;
 use crate::render::{Color, Rect};
 use crate::ui::accessibility::Role;
@@ -103,7 +104,12 @@ pub struct StepperParts<'v> {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// A finite value outside the range stays until the first step. A NaN value becomes the range's
+/// start, an infinite one the nearer end, and a NaN or infinite end of the range takes the other
+/// end's place.
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Stepper<'v> {
     value: &'v mut f32,
     range: RangeInclusive<f32>,
@@ -117,6 +123,10 @@ pub struct Stepper<'v> {
 impl<'v> Stepper<'v> {
     /// A stepper on `value`, limited to `range`.
     pub fn new(value: &'v mut f32, range: RangeInclusive<f32>) -> Self {
+        let range = finite_range(range);
+        if !value.is_finite() {
+            *value = snap(*value, *range.start(), *range.end(), None);
+        }
         Self {
             value,
             range,
@@ -128,36 +138,34 @@ impl<'v> Stepper<'v> {
         }
     }
 
-    /// Sets how much each step changes the value.
-    #[must_use]
+    /// Sets how much each step changes the value; 1 by default. The sign is dropped. Zero, NaN and
+    /// infinity are ignored.
     pub fn step(mut self, step: f32) -> Self {
-        self.step = step.abs().max(f32::EPSILON);
+        if step.is_finite() && step != 0.0 {
+            self.step = step.abs();
+        }
         self
     }
 
     /// Digits shown after the point.
-    #[must_use]
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = decimals.min(6);
         self
     }
 
     /// After the number, like `%` or ` px`.
-    #[must_use]
     pub fn unit(mut self, unit: &'v str) -> Self {
         self.unit = unit;
         self
     }
 
     /// Sets the look.
-    #[must_use]
     pub fn style(mut self, style: StepperStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Sets whether it takes input.
-    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self

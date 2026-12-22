@@ -72,6 +72,7 @@ impl ChipStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Chip<'v> {
     label: &'v str,
     on: &'v mut bool,
@@ -91,14 +92,12 @@ impl<'v> Chip<'v> {
     }
 
     /// Sets the style.
-    #[must_use]
     pub fn style(mut self, style: ChipStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Sets whether the chip takes input.
-    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self

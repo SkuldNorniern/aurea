@@ -51,6 +51,7 @@ impl ToastTone {
 
 /// One message for [`Toasts`].
 #[derive(Clone, Debug)]
+#[must_use = "it shows only once added to `Toasts`"]
 pub struct Toast {
     text: String,
     tone: ToastTone,
@@ -79,28 +80,24 @@ impl Toast {
     }
 
     /// Sets the tone.
-    #[must_use]
     pub fn tone(mut self, tone: ToastTone) -> Self {
         self.tone = tone;
         self
     }
 
     /// A button in the toast, such as `Undo`; [`Toasts::show`] says when it is pressed.
-    #[must_use]
     pub fn action(mut self, label: impl Into<String>) -> Self {
         self.action = Some(label.into());
         self
     }
 
-    /// How long it stays.
-    #[must_use]
+    /// How long it stays. A time too long for the clock, such as `Duration::MAX`, is sticky.
     pub fn stay(mut self, stay: Duration) -> Self {
         self.stay = Stay::For(stay);
         self
     }
 
     /// Stays until it is clicked away.
-    #[must_use]
     pub fn sticky(mut self) -> Self {
         self.stay = Stay::Sticky;
         self
@@ -509,7 +506,10 @@ fn expire<Id: WidgetId>(
         Stay::For(stay) => stay,
         Stay::Sticky => return,
     };
-    let until = *live.until.get_or_insert(now + stay);
+    let Some(end) = now.checked_add(stay) else {
+        return;
+    };
+    let until = *live.until.get_or_insert(end);
     if now >= until && !hovered {
         live.leaving = true;
     } else if !live.leaving {

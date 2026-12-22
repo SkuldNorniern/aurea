@@ -70,6 +70,7 @@ impl ToggleStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Toggle<'v> {
     on: &'v mut bool,
     label: Option<&'v str>,
@@ -281,7 +282,17 @@ impl CheckboxStyle {
 }
 
 /// A box to tick, with an optional label after it.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Checkbox, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, grid: &mut bool) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 200.0, 28.0);
+/// Checkbox::new(grid).label("Show grid").show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Checkbox<'v> {
     checked: &'v mut bool,
     label: Option<&'v str>,

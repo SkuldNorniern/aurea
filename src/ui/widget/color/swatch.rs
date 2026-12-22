@@ -67,6 +67,7 @@ impl SwatchStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Swatches<'v> {
     colors: &'v [Color],
     selected: &'v mut Option<usize>,
@@ -84,7 +85,6 @@ impl<'v> Swatches<'v> {
     }
 
     /// Sets the style. Without one, [`SwatchStyle::new`] from the theme is used.
-    #[must_use]
     pub fn style(mut self, style: SwatchStyle) -> Self {
         self.style = Some(style);
         self

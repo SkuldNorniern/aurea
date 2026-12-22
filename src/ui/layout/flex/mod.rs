@@ -31,7 +31,7 @@
 mod resolve;
 
 use self::resolve::{Slot, resolve};
-use super::{Axis, EPS, clamp};
+use super::{Axis, EPS, clamp, finite};
 use crate::render::{Rect, Size};
 use crate::ui::Align;
 use std::ops::Index;
@@ -268,7 +268,8 @@ impl Flex {
         self
     }
 
-    /// Fills `out` with one rect per item of `items`, laid out in `rect`.
+    /// Fills `out` with one rect per item of `items`, laid out in `rect`. A NaN or infinite size,
+    /// gap, factor or minimum of the items or the container counts as zero.
     pub fn layout(&self, rect: Rect, items: &[Item], out: &mut Layout) {
         out.rects.clear();
         out.slots.clear();
@@ -279,7 +280,7 @@ impl Flex {
         }
         let col = self.direction == Axis::Column;
         let (room, cross_room) = pick(col, rect.width, rect.height);
-        let (gap, cross_gap) = pick(col, self.column_gap, self.row_gap);
+        let (gap, cross_gap) = pick(col, finite(self.column_gap), finite(self.row_gap));
         out.slots
             .extend(items.iter().map(|item| Slot::of(item, col, room)));
         self.break_lines(out, room, gap);

@@ -3,6 +3,9 @@
 pub mod accessibility;
 mod builders;
 pub(crate) mod clipboard;
+// Everything in `component`, `paint` and `widget` is exported here. The module paths stay for
+// code that used them, out of the docs so each item has one path.
+#[doc(hidden)]
 pub mod component;
 mod drag;
 mod fling;
@@ -10,30 +13,43 @@ mod frame;
 #[cfg(any(test, feature = "test-harness"))]
 pub mod harness;
 pub mod layout;
+#[doc(hidden)]
 pub mod paint;
 mod scroll_input;
 mod state;
 pub mod text_edit;
 mod theme;
 mod tokens;
+#[doc(hidden)]
 pub mod widget;
 
-pub use component::{
-    EditMenuLabels, EditRow, EditableText, FocusRing, Knob, PanZoom, StateColors, TextOutcome,
-    Track, card,
-};
+// The frame, what it keeps and what it answers.
+pub use frame::{Align, Eased, FrameAsk, PressAt, PressDrag, Response, TypedInput, Ui};
+pub use state::{Channel, Fonts, InputResponse, Interaction, ScopedId, Sense, UiState, WidgetId};
+pub use widget::Widget;
+pub use widget::look::Look;
+
+// Drag, fling and pan.
+pub use component::PanZoom;
 pub use drag::DragEnd;
 pub use fling::{FLING_DECAY, Fling, Throw};
-pub use frame::{Align, Eased, FrameAsk, PressAt, PressDrag, Response, TypedInput, Ui};
+
+// Theme.
+pub use theme::{Motion, Palette, Sizes, Theme};
+pub use tokens::{Shape, TextRole, Tokens};
+
+// Pieces that draw, for widgets of the app's own.
+pub use component::{
+    EditMenuLabels, EditRow, EditableText, FocusRing, Knob, StateColors, TextOutcome, Track, card,
+};
+#[cfg(feature = "ui-color")]
+pub use paint::{AlphaStrip, Checker, HueStrip, PickRing, SvField};
 pub use paint::{
     Badge, BadgeTone, Border, Component, DetailRow, FmtLabel, IconMark, IconSource, Label, Mark,
     MarkShape, Overflow, Panel, PromptLine, Separator, Shadow, Spinner, Surface, TextSize,
 };
-pub use state::ScopedId;
-pub use state::{Channel, Fonts, InputResponse, Interaction, Sense, UiState, WidgetId};
-pub use theme::{Motion, Palette, Sizes, Theme};
-pub use tokens::{Shape, TextRole, Tokens};
-pub use widget::Widget;
+
+// Widgets.
 pub use widget::adorn::{Adornment, Leading, OwnedAdornment, OwnedBadge, OwnedIcon, OwnedLeading};
 pub use widget::async_image::{AsyncImage, ImageState};
 pub use widget::button::{Button, ButtonParts, ButtonStyle, Tone};
@@ -46,21 +62,22 @@ pub use widget::disclosure::{Disclosure, DisclosureParts, DisclosureStyle};
 pub use widget::dock::DockAxis;
 #[cfg(feature = "ui-dock")]
 pub use widget::dock::{
-    Dock, DockBar, DockGroup, DockLayout, DockMetrics, DockPlan, DockSide, DockStyle, DockTabEvent,
-    DockTree, DockView, FloatingPanel,
+    CloseButtons, Dock, DockBar, DockGroup, DockLayout, DockMetrics, DockPlan, DockSide, DockStyle,
+    DockTabEvent, DockTree, DockView, FloatingPanel,
 };
 pub use widget::dropdown::{Dropdown, DropdownOption, DropdownParts, DropdownStyle};
 pub use widget::empty::{EmptyParts, EmptyState};
 pub use widget::link::{Link, LinkParts, LinkStyle};
-pub use widget::look::Look;
 pub use widget::pager::{Pager, PagerDot, PagerParts, PagerStyle};
 pub use widget::popup::{MenuItem, MenuOptions, OwnedMenuItem, PopupStyle};
 pub use widget::progress::{ProgressBar, ProgressParts, ProgressStyle};
-pub use widget::radio::{RadioGroup, RadioParts, RadioStyle};
+pub use widget::radio::{RadioGroup, RadioOption, RadioParts, RadioStyle};
 pub use widget::ruler::{Ruler, RulerNumbers, RulerParts};
+#[allow(deprecated)]
+pub use widget::scroll::wheel_axis;
 pub use widget::scroll::{
-    ListRow, ListView, Picks, RowHeights, ScrollArea, ScrollStyle, VariableList, scroll_into_view,
-    visible_rows, wheel_axis, wheel_steps,
+    ListRow, ListView, Picks, RowHeights, ScrollArea, ScrollStyle, VariableList, dominant_axis,
+    scroll_into_view, visible_rows, wheel_steps,
 };
 pub use widget::segmented::{Segment, Segmented, SegmentedParts, SegmentedStyle};
 pub use widget::sheet::{BottomSheet, SheetParts, SheetState};
@@ -86,7 +103,10 @@ pub use widget::{
 #[cfg(feature = "ui-graph")]
 pub use {
     component::PlotView,
-    paint::{AxisMarks, AxisSide, AxisStyle, GridLines, GridStyle, Marker, Stroke, Trace},
+    paint::{
+        AxisMarks, AxisSide, AxisStyle, GridLines, GridStyle, Legend, LegendEntry, Marker, Stroke,
+        Trace,
+    },
     widget::graph::{self, GraphStyle, GraphView, ScopeStyle, ScopeView},
 };
 
@@ -219,15 +239,18 @@ mod tests {
             let mut ctx = raster.begin_frame().expect("frame");
             let mut ui = state.frame(&mut *ctx, &theme);
             ui.shield(edge);
-            assert!(!ui.state.shielded(inside), "not until the frame ends");
+            assert!(!ui.state.is_shielded(inside), "not until the frame ends");
         }
-        assert!(state.shielded(inside));
-        assert!(!state.shielded(Point::new(50.0, 50.0)));
+        assert!(state.is_shielded(inside));
+        assert!(!state.is_shielded(Point::new(50.0, 50.0)));
         {
             let mut ctx = raster.begin_frame().expect("frame");
             drop(state.frame(&mut *ctx, &theme));
         }
-        assert!(!state.shielded(inside), "gone once it isn't marked again");
+        assert!(
+            !state.is_shielded(inside),
+            "gone once it isn't marked again"
+        );
     }
 
     #[test]
@@ -292,7 +315,7 @@ mod tests {
         let mut rig = Screen::new();
         assert!(!rig.rig.send(WindowEvent::TextInput { text: "x".into() }));
         rig.click(NAME);
-        assert!(rig.rig.state.text_focused());
+        assert!(rig.rig.state.is_text_focused());
         assert!(rig.rig.send(WindowEvent::TextInput {
             text: "hello".into()
         }));
@@ -313,7 +336,7 @@ mod tests {
         rig.app.name = "old".into();
         rig.rig.state.focus(Id::Name, 0);
         rig.frame();
-        assert!(rig.rig.state.text_focused());
+        assert!(rig.rig.state.is_text_focused());
         assert!(rig.rig.send(WindowEvent::TextInput { text: "new".into() }));
         rig.frame();
         assert_eq!(rig.app.name, "new", "typing replaced what was selected");

@@ -5,7 +5,7 @@ use super::TextArea;
 use super::rig::Rig;
 use super::widget::scroll::wheel_line_pixels;
 use super::{Button, Response, ScrollArea, ScrollStyle, Slider, Stepper, TextField, Ui};
-use crate::render::{Color, Rect, Renderer};
+use crate::render::{Color, Point, Rect, Renderer};
 use crate::window::{KeyCode, Modifiers, ScrollPhase, WindowEvent};
 
 /// The rig these tests share: a 240 by 160 canvas.
@@ -36,7 +36,8 @@ fn nested(ui: &mut Ui<'_, u8>, outer: &mut f32, inner: &mut f32) -> (f32, f32) {
             },
         )
         .expect("nested scroll");
-    ui.wheel()
+    let left = ui.scroll_delta();
+    (left.x, left.y)
 }
 
 #[test]
@@ -94,7 +95,8 @@ fn sideways_nested(ui: &mut Ui<'_, u8>, outer: &mut f32, inner: &mut f32) -> (f3
             },
         )
         .expect("sideways nested scroll");
-    ui.wheel()
+    let left = ui.scroll_delta();
+    (left.x, left.y)
 }
 
 #[test]
@@ -309,7 +311,7 @@ fn a_typing_widget_gets_text_and_keeps_shortcuts() {
     rig.frame(|ui| ui.interact(1, 0, area, Sense::Typing, true));
     rig.state.focus(1, 0);
     rig.frame(|ui| ui.interact(1, 0, area, Sense::Typing, true));
-    assert!(!rig.state.text_focused(), "shortcuts stay with the app");
+    assert!(!rig.state.is_text_focused(), "shortcuts stay with the app");
     rig.key(KeyCode::Left);
     rig.state.handle(&WindowEvent::ImePreedit {
         text: "ㅎ".into(),
@@ -491,7 +493,8 @@ fn a_stepper_at_its_limit_leaves_wheel_input_for_the_parent() {
                     },
                 )
                 .expect("stepper scroll");
-            ui.wheel()
+            let left = ui.scroll_delta();
+            (left.x, left.y)
         };
         rig.frame(&mut draw);
         rig.wheel(12.0, 12.0, 2.0, delta);
@@ -608,7 +611,7 @@ fn losing_window_focus_ends_editing_and_rejects_background_typing() {
     rig.state.handle(&WindowEvent::Unfocused);
     let response = rig.frame(|ui| editor(ui, &mut text, false, true));
     assert!(response.focus_lost && response.committed && !response.focused);
-    assert!(!rig.state.text_focused());
+    assert!(!rig.state.is_text_focused());
     assert!(
         !rig.state
             .handle_input(&WindowEvent::TextInput {
@@ -791,13 +794,16 @@ fn the_input_method_composes_only_in_a_focused_field_that_is_no_password() {
         });
     };
     draw(&mut rig);
-    assert!(!rig.state.ime_allowed(), "nothing focused: keys stay keys");
+    assert!(
+        !rig.state.is_ime_allowed(),
+        "nothing focused: keys stay keys"
+    );
     rig.state.focus(1, 0);
     draw(&mut rig);
-    assert!(rig.state.ime_allowed(), "a plain field composes");
+    assert!(rig.state.is_ime_allowed(), "a plain field composes");
     rig.state.focus(2, 0);
     draw(&mut rig);
-    assert!(!rig.state.ime_allowed(), "a password does not");
+    assert!(!rig.state.is_ime_allowed(), "a password does not");
 }
 
 #[cfg(feature = "ui-text-edit")]
@@ -820,9 +826,9 @@ fn a_focused_read_only_field_neither_composes_nor_asks_for_the_keyboard() {
     for id in [1, 2] {
         rig.state.focus(id, 0);
         draw(&mut rig, false);
-        assert!(rig.state.ime_allowed() && rig.state.wants_keyboard());
+        assert!(rig.state.is_ime_allowed() && rig.state.wants_keyboard());
         draw(&mut rig, true);
-        assert!(!rig.state.ime_allowed(), "read-only does not compose");
+        assert!(!rig.state.is_ime_allowed(), "read-only does not compose");
         assert!(!rig.state.wants_keyboard(), "read-only raises no keyboard");
     }
 }
@@ -862,4 +868,64 @@ fn reduced_motion_holds_decor_still_but_not_what_the_app_animates() {
             .expect("spinner");
     });
     assert!(!rig.state.wants_frame(), "a spinner holds still");
+}
+
+#[test]
+fn bad_numbers_neither_panic_nor_stick_in_the_apps_values() {
+    use super::{Dial, ListView, PanZoom, ProgressBar, Splitter, Toast, Toasts, TooltipOptions};
+    use std::time::Duration;
+
+    let mut rig = rig();
+    let mut toasts = Toasts::new();
+    toasts.add(Toast::new("stays").stay(Duration::MAX));
+    let at = Rect::new(10.0, 10.0, 100.0, 24.0);
+    for bad in [f32::NAN, f32::INFINITY] {
+        let (mut slider, mut dial, mut stepper) = (bad, bad, bad);
+        let (mut split, mut scroll, mut list) = (bad, bad, bad);
+        for _ in 0..2 {
+            rig.at(20.0, 20.0);
+            rig.frame(|ui| {
+                ui.set_tooltip_options(TooltipOptions::new().delay(Duration::MAX));
+                Slider::new(&mut slider, bad..=bad)
+                    .step(bad)
+                    .origin(bad)
+                    .show(ui, 1, at)
+                    .expect("slider");
+                Dial::new(&mut dial, 0.0..=bad)
+                    .step(bad)
+                    .fine(bad)
+                    .show(ui, 2, at)
+                    .expect("dial");
+                let response = Stepper::new(&mut stepper, bad..=1.0)
+                    .step(bad)
+                    .show(ui, 3, at)
+                    .expect("stepper");
+                ui.tooltip(&response, "tip");
+                Splitter::new(&mut split)
+                    .min(bad, bad)
+                    .step(bad)
+                    .show(ui, 4, at)
+                    .expect("splitter");
+                ScrollArea::new(&mut scroll, bad)
+                    .show(ui, 5, at, |_, _, _| Ok(()))
+                    .expect("scroll");
+                ListView::new(&mut list, 3, bad)
+                    .show(ui, 6, at, |_, row| {
+                        assert!(row.rect.y.is_finite() && row.rect.height.is_finite());
+                        Ok(())
+                    })
+                    .expect("list");
+                ProgressBar::new(Some(bad)).show(ui, 7, at).expect("bar");
+                toasts.show(ui, 8).expect("toasts");
+            });
+        }
+        for value in [slider, dial, stepper, split, scroll, list] {
+            assert!(value.is_finite(), "{bad}: {value}");
+        }
+        assert!(!toasts.is_empty());
+
+        let mut view = PanZoom::new().limits(bad, f32::NAN);
+        view.set_zoom_at(Point::new(0.0, 0.0), 2.0);
+        assert_eq!(view.zoom(), 2.0, "{bad} limits are ignored");
+    }
 }

@@ -216,6 +216,7 @@ impl GraphStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct GraphView<'g> {
     graph: &'g mut Graph,
     style: Option<GraphStyle>,

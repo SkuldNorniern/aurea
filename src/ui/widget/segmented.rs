@@ -60,6 +60,9 @@ impl SegmentedStyle {
 
 /// A row of options, one picked, the highlight sliding between them.
 ///
+/// A `selected` past the options is left as it is, and the highlight rests on the last one. With no
+/// options nothing is drawn.
+///
 /// ```rust,no_run
 /// # use aurea::ui::{Segmented, Ui};
 /// # fn f(ui: &mut Ui<'_, u8>, view: &mut usize) -> aurea::AureaResult<()> {
@@ -70,6 +73,7 @@ impl SegmentedStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Segmented<'v> {
     options: &'v [&'v str],
     selected: &'v mut usize,

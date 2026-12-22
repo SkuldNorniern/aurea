@@ -417,7 +417,7 @@ pub(super) fn hard_keyboard(connected: bool) {
 /// The back gesture or button. An open popup closes first, as Escape does, then the app's handler
 /// from `on_back` gets it; true when something took it.
 pub(super) fn back() -> bool {
-    let popup = HOST.with_borrow(|host| host.state.popup_open());
+    let popup = HOST.with_borrow(|host| host.state.is_popup_open());
     if popup {
         for pressed in [true, false] {
             feed(&[WindowEvent::KeyInput {

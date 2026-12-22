@@ -38,8 +38,12 @@ use crate::window::{
 };
 use crate::{double_click, is_touch, is_touch_active, reduced_motion};
 
+mod duplicates;
 mod hit_grid;
 
+#[cfg(any(test, feature = "test-harness"))]
+pub use duplicates::DuplicateId;
+use duplicates::Duplicates;
 use hit_grid::HitGrid;
 
 /// What identifies a widget from one frame to the next: usually an app enum, like `Hit::Save` or
@@ -395,6 +399,9 @@ pub struct UiState<Id: WidgetId> {
     /// Extra space after each glyph of the text being measured and drawn, set by a spaced label.
     pub(crate) tracking: f32,
     hits: Vec<Hit<Id>>,
+    /// Keys asked to track the pointer before their hit was registered this frame.
+    track_early: Vec<Key<Id>>,
+    duplicates: Duplicates<Id>,
     last_hits: Vec<Hit<Id>>,
     /// `last_hits` by where they are, for the pointer's hit test.
     hit_grid: HitGrid,
@@ -536,6 +543,8 @@ impl<Id: WidgetId> UiState<Id> {
             text_submitted: false,
             text_cancelled: false,
             hits: Vec::new(),
+            track_early: Vec::new(),
+            duplicates: Duplicates::default(),
             last_hits: Vec::new(),
             hit_grid: HitGrid::default(),
             order: Vec::new(),
@@ -722,8 +731,14 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Whether any canvas popup is open, including dropdowns and context menus.
-    pub fn popup_open(&self) -> bool {
+    pub fn is_popup_open(&self) -> bool {
         self.popup.is_open()
+    }
+
+    /// Old name of [`is_popup_open`](Self::is_popup_open).
+    #[deprecated(note = "use `is_popup_open`")]
+    pub fn popup_open(&self) -> bool {
+        self.is_popup_open()
     }
 
     /// Routes input to the UI and separately reports whether it needs repainting.
@@ -752,7 +767,7 @@ impl<Id: WidgetId> UiState<Id> {
             || self.pointer_events.last().is_some_and(
                 |(_, event)| matches!(event, Pointer::Press(at, ..) if self.hit_at(*at).is_some()),
             );
-        let popup = self.popup_open();
+        let popup = self.is_popup_open();
         self.follow_window_touch();
         let redraw = self.handle_event(event);
         let consumed = match event {
@@ -1054,11 +1069,23 @@ impl<Id: WidgetId> UiState<Id> {
         }
     }
 
-    /// Marks the widget `key` drawn this frame as asking for a frame on every pointer move over it.
+    /// Marks the widget `key` as asking for a frame on every pointer move over it, whether it is
+    /// already drawn this frame or drawn later in it.
     pub(crate) fn track_pointer(&mut self, key: Key<Id>) {
-        if let Some(hit) = self.hits.iter_mut().rev().find(|hit| hit.key == key) {
-            hit.tracks_pointer = true;
+        match self.hits.iter_mut().rev().find(|hit| hit.key == key) {
+            Some(hit) => hit.tracks_pointer = true,
+            None => self.track_early.push(key),
         }
+    }
+
+    /// Notes that a widget with no hit keeps state under `key` at `rect`, for duplicate ids.
+    pub(crate) fn claim(&mut self, key: Key<Id>, rect: Rect) {
+        self.duplicates.claim(key, rect);
+    }
+
+    #[cfg(any(test, feature = "test-harness"))]
+    pub(crate) fn duplicate_ids(&self) -> &[DuplicateId<Id>] {
+        &self.duplicates.found
     }
 
     /// Marks the widget `key` drawn this frame as made of rows without hits of their own: a move
@@ -1120,8 +1147,14 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Whether a text field has the keyboard, so the app should leave typing and editing shortcuts
     /// to it.
-    pub fn text_focused(&self) -> bool {
+    pub fn is_text_focused(&self) -> bool {
         self.window_focused && self.focused_sense() == Some(Sense::Text)
+    }
+
+    /// Old name of [`is_text_focused`](Self::is_text_focused).
+    #[deprecated(note = "use `is_text_focused`")]
+    pub fn text_focused(&self) -> bool {
+        self.is_text_focused()
     }
 
     /// Declares the shortcut scopes part `part` of widget `id` is in, most specific first; none
@@ -1235,8 +1268,14 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Whether an input method may compose now: only where a field shows its caret, never in a
     /// password or a read-only field. Selecting and copying there still work.
-    pub fn ime_allowed(&self) -> bool {
+    pub fn is_ime_allowed(&self) -> bool {
         self.ime_area.is_some() && !self.ime_secure && !self.ime_read_only
+    }
+
+    /// Old name of [`is_ime_allowed`](Self::is_ime_allowed).
+    #[deprecated(note = "use `is_ime_allowed`")]
+    pub fn ime_allowed(&self) -> bool {
+        self.is_ime_allowed()
     }
 
     /// Tells `window` the pointer shape, the caret area for an input method and whether one may
@@ -1262,7 +1301,7 @@ impl<Id: WidgetId> UiState<Id> {
     /// Whether an input method may compose in `window`, and whether it must drop its composition
     /// because a field has taken the text.
     fn sync_ime(&mut self, window: &Window) {
-        let allowed = self.ime_allowed();
+        let allowed = self.is_ime_allowed();
         if self.sent.2 != Some(allowed) {
             match window.set_ime_allowed(allowed) {
                 Ok(()) => self.sent.2 = Some(allowed),
@@ -1286,11 +1325,19 @@ impl<Id: WidgetId> UiState<Id> {
         }
     }
 
-    /// Scroll since the last frame that no widget used, in logical pixels, right and up
+    /// Scroll since the last frame that no widget used, in logical pixels, x right and y up
     /// positive. A wheel click counts as one line of the user's setting.
-    pub fn wheel(&self) -> (f32, f32) {
+    pub fn scroll_delta(&self) -> Point {
         let line = wheel_line_pixels();
-        self.scroll.pixels((line, line))
+        let (x, y) = self.scroll.pixels((line, line));
+        Point::new(x, y)
+    }
+
+    /// Old form of [`scroll_delta`](Self::scroll_delta).
+    #[deprecated(note = "use `scroll_delta`")]
+    pub fn wheel(&self) -> (f32, f32) {
+        let delta = self.scroll_delta();
+        (delta.x, delta.y)
     }
 
     fn hit_at(&self, at: Point) -> Option<&Hit<Id>> {
@@ -1358,6 +1405,8 @@ impl<Id: WidgetId> UiState<Id> {
         }
         self.order.clear();
         self.hits.clear();
+        self.track_early.clear();
+        self.duplicates.begin();
         self.scroll_hits.clear();
         if let Some(drag) = &mut self.scroll_drag {
             drag.seen = false;
@@ -1642,8 +1691,14 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Whether `point` is on something the last frame marked with [`crate::ui::Ui::shield`].
     /// For an app deciding what a press means before it draws.
-    pub fn shielded(&self, point: Point) -> bool {
+    pub fn is_shielded(&self, point: Point) -> bool {
         self.last_shields.iter().any(|rect| rect.contains(point))
+    }
+
+    /// Old name of [`is_shielded`](Self::is_shielded).
+    #[deprecated(note = "use `is_shielded`")]
+    pub fn shielded(&self, point: Point) -> bool {
+        self.is_shielded(point)
     }
 
     /// Keeps the keyboard with a modal that drew its widgets after `first` in the order: what
@@ -1658,7 +1713,7 @@ impl<Id: WidgetId> UiState<Id> {
         let ours = self.focus.is_some_and(|f| self.order.contains(&f));
         if let Some(key) = fallback
             && !ours
-            && !self.popup_open()
+            && !self.is_popup_open()
         {
             self.give_focus(Some(key));
         }
@@ -1671,7 +1726,7 @@ impl<Id: WidgetId> UiState<Id> {
         }
         let first = self.order.first().copied();
         self.trap(0, first);
-        if first.is_none() && !self.popup_open() {
+        if first.is_none() && !self.is_popup_open() {
             self.give_focus(None);
         }
     }
@@ -1819,9 +1874,12 @@ impl<Id: WidgetId> UiState<Id> {
         focusable: bool,
         keeps_focus: bool,
     ) -> Interaction {
+        // before the clip, so one widget asked twice under two clips is still one
+        self.duplicates.claim(key, rect);
         let rect = self.clipped(rect);
         let enabled = enabled && rect.width > 0.0 && rect.height > 0.0;
         self.accessibility_register(key, rect, sense, enabled, focusable);
+        let tracks_pointer = !self.track_early.is_empty() && self.track_early.contains(&key);
         self.hits.push(Hit {
             rect,
             key,
@@ -1830,7 +1888,7 @@ impl<Id: WidgetId> UiState<Id> {
             focusable,
             keeps_focus,
             keeps_tab: false,
-            tracks_pointer: false,
+            tracks_pointer,
             rests_in: None,
             passive: false,
         });
@@ -2328,7 +2386,7 @@ mod tests {
             [MenuItem::new("Brush")],
             Some(field),
         );
-        assert!(state.popup_open());
+        assert!(state.is_popup_open());
         let input = state.handle_input(&WindowEvent::TextInput {
             text: "must not type".into(),
         });
@@ -2358,7 +2416,7 @@ mod tests {
                 .consumed
         );
         state.begin(&theme);
-        assert!(!state.popup_open());
+        assert!(!state.is_popup_open());
         assert_eq!(state.focus, Some(field));
     }
 
@@ -2591,7 +2649,7 @@ mod tests {
             Some(field),
         );
         assert!(!state.handle_input(&WindowEvent::Unfocused).consumed);
-        assert!(!state.popup_open(), "window focus loss dismisses popups");
+        assert!(!state.is_popup_open(), "window focus loss dismisses popups");
     }
 
     #[test]

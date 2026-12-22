@@ -110,6 +110,7 @@ impl ButtonStyle {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Button<'t> {
     label: &'t str,
     icon: Option<IconSource<'t>>,
@@ -711,7 +712,7 @@ mod tests {
             "the app's look, not the default"
         );
         rig.at(30, 12);
-        show(&mut rig);
+        let _ = show(&mut rig);
         rig.button(30, 12, true);
         let held = show(&mut rig).held_at.expect("held");
         assert_eq!((held.x, held.y), (30.0, 12.0));

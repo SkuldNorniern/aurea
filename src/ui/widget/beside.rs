@@ -288,8 +288,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Whether card `id` beside its owner is open.
-    pub fn popup_card_beside_open(&self, id: Id) -> bool {
+    pub fn is_popup_card_beside_open(&self, id: Id) -> bool {
         self.state.beside.is_card(id)
+    }
+
+    /// Old name of [`is_popup_card_beside_open`](Self::is_popup_card_beside_open).
+    #[deprecated(note = "use `is_popup_card_beside_open`")]
+    pub fn popup_card_beside_open(&self, id: Id) -> bool {
+        self.is_popup_card_beside_open(id)
     }
 }
 
@@ -327,8 +333,8 @@ fn paint_list<Id: WidgetId>(ui: &mut Ui<'_, Id>, open: Open<Id>) -> AureaResult<
     let room = (total - rect.height).max(0.0);
     let over = ui.pointer().is_some_and(|at| rect.contains(at));
     let wheel = if over {
-        let (_, up) = ui.scroll_pixels((m.row, m.row));
-        ui.take_wheel();
+        let up = ui.scroll_delta_stepped(Point::new(m.row, m.row)).y;
+        let _ = ui.take_scroll_delta();
         up
     } else {
         0.0
@@ -443,11 +449,11 @@ mod tests {
     fn frame(rig: &mut Rig, text: &mut String, open: bool) -> (bool, bool) {
         rig.frame(|ui| {
             let field = TextField::new(text).show(ui, 1, FIELD).expect("field");
-            if open && !ui.popup_card_beside_open(2) {
+            if open && !ui.is_popup_card_beside_open(2) {
                 ui.open_popup_card_beside(2, CARD, 1);
             }
             ui.popup_card_beside(2, |_, _| Ok(())).expect("card");
-            (field.focused, ui.popup_card_beside_open(2))
+            (field.focused, ui.is_popup_card_beside_open(2))
         })
     }
 

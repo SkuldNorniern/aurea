@@ -96,10 +96,13 @@ impl Fling {
         self.speed
     }
 
-    /// The same fling losing `decay` of its speed a second instead of [`FLING_DECAY`].
+    /// The same fling losing `decay` of its speed a second instead of [`FLING_DECAY`]. Zero never
+    /// slows. NaN, infinity and less than zero are ignored.
     #[must_use]
     pub fn decay(mut self, decay: f32) -> Self {
-        self.decay = decay;
+        if decay.is_finite() && decay >= 0.0 {
+            self.decay = decay;
+        }
         self
     }
 

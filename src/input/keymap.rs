@@ -39,7 +39,7 @@
 //! let mut state = UiState::<u8>::new();
 //! state.set_scopes(7, 0, &[TREE]); // the file tree is widget 7
 //! # let event = WindowEvent::CloseRequested;
-//! match keys.dispatch(&event, state.focus_scopes(), state.text_focused()) {
+//! match keys.dispatch(&event, state.focus_scopes(), state.is_text_focused()) {
 //!     Dispatch::Action(action) => println!("{action}"),
 //!     Dispatch::Pending => println!("{}…", Chord::sequence_label(keys.pending())),
 //!     _ => {}

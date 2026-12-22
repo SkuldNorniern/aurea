@@ -44,6 +44,7 @@ pub trait Component {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "it does nothing until given to what draws it"]
 pub struct Shadow {
     /// Shadow colour.
     pub color: Color,
@@ -121,6 +122,7 @@ impl Border {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Surface {
     /// Fill colour.
     pub fill: Color,
@@ -235,6 +237,7 @@ pub enum Overflow {
 /// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Label<'t> {
     /// The text to draw.
     pub text: &'t str,
@@ -373,6 +376,7 @@ impl<'t> Label<'t> {
 
 /// A [`Label`] whose text is formatted when it is painted; see [`Label::fmt`].
 #[derive(Clone, Copy, Debug)]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct FmtLabel<'t> {
     args: fmt::Arguments<'t>,
     style: Label<'t>,
@@ -380,53 +384,45 @@ pub struct FmtLabel<'t> {
 
 impl<'t> FmtLabel<'t> {
     /// Sets the text size.
-    #[must_use]
     pub const fn size(mut self, size: TextSize) -> Self {
         self.style = self.style.size(size);
         self
     }
 
     /// Uses the bold size.
-    #[must_use]
     pub const fn strong(self) -> Self {
         self.size(TextSize::Strong)
     }
 
     /// Uses the small size.
-    #[must_use]
     pub const fn small(self) -> Self {
         self.size(TextSize::Small)
     }
 
     /// Uses `font` instead of a theme font.
-    #[must_use]
     pub const fn font(mut self, font: &'t Font) -> Self {
         self.style = self.style.font(font);
         self
     }
 
     /// Sets the alignment.
-    #[must_use]
     pub const fn align(mut self, align: Align) -> Self {
         self.style = self.style.align(align);
         self
     }
 
     /// Centres the text.
-    #[must_use]
     pub const fn centered(self) -> Self {
         self.align(Align::Center)
     }
 
     /// Sets what happens to text wider than the rect.
-    #[must_use]
     pub const fn overflow(mut self, overflow: Overflow) -> Self {
         self.style = self.style.overflow(overflow);
         self
     }
 
     /// Sets the space after each glyph, as [`Label::letter_spacing`].
-    #[must_use]
     pub const fn letter_spacing(mut self, letter_spacing: f32) -> Self {
         self.style = self.style.letter_spacing(letter_spacing);
         self
@@ -508,6 +504,7 @@ impl<'t> From<&'t Image> for IconSource<'t> {
 /// An icon, fitted and centred in its rect, keeping its shape.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct IconMark<'t> {
     /// What to draw.
     pub source: IconSource<'t>,
@@ -574,6 +571,7 @@ pub enum MarkShape {
 /// A small line glyph, drawn in a square centred in its rect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Mark {
     /// Which glyph to draw.
     pub shape: MarkShape,

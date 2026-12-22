@@ -28,6 +28,15 @@ struct Anchor {
     offset: f32,
 }
 
+/// A row height the sums can hold.
+fn row_height(height: f32) -> f32 {
+    if height.is_finite() {
+        height.max(1.0)
+    } else {
+        1.0
+    }
+}
+
 /// The heights of the rows of a [`VariableList`], which the app keeps across frames.
 ///
 /// Rows not yet drawn count as the estimate. Prefix sums sit in a Fenwick tree, so placing a row
@@ -45,9 +54,10 @@ pub struct RowHeights {
 }
 
 impl RowHeights {
-    /// Heights for `count` rows, each `estimate` tall until measured.
+    /// Heights for `count` rows, each `estimate` tall until measured. A row is at least one
+    /// pixel; an infinite estimate counts as one.
     pub fn new(count: usize, estimate: f32) -> Self {
-        let estimate = estimate.max(1.0);
+        let estimate = row_height(estimate);
         let mut heights = Self {
             heights: vec![estimate; count],
             measured: vec![false; count],
@@ -112,7 +122,7 @@ impl RowHeights {
 
     /// Changes the estimate; rows already measured keep their height.
     pub fn set_estimate(&mut self, estimate: f32) {
-        self.estimate = estimate.max(1.0);
+        self.estimate = row_height(estimate);
         for (h, seen) in self.heights.iter_mut().zip(&self.measured) {
             if !seen {
                 *h = self.estimate;
@@ -378,6 +388,20 @@ fn steer<Id: WidgetId>(
 
 /// A long list of rows of differing heights, only those in sight drawn. The row callback returns
 /// the height its row came to, which [`RowHeights`] keeps.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{RowHeights, Ui, VariableList};
+/// # fn f(ui: &mut Ui<'_, u8>, offset: &mut f32, heights: &mut RowHeights) -> aurea::AureaResult<()> {
+/// let view = aurea::Rect::new(0.0, 0.0, 200.0, 300.0);
+/// let ink = ui.theme.palette.raised;
+/// VariableList::new(offset, heights).show(ui, 1, view, |ui, row| {
+///     ui.fill(row.rect.inset(2.0), ink)?;
+///     Ok(if row.index % 3 == 0 { 48.0 } else { 24.0 })
+/// })?;
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a widget does nothing until it is shown"]
 pub struct VariableList<'v> {
     offset: &'v mut f32,
     heights: &'v mut RowHeights,
@@ -399,35 +423,30 @@ impl<'v> VariableList<'v> {
     }
 
     /// How long the bar stays after the content stops moving; 0.9 seconds by default.
-    #[must_use]
     pub fn linger(mut self, linger: Duration) -> Self {
         self.reveal.linger = linger;
         self
     }
 
     /// Shows the bar whenever the content is taller than the area, not only while it moves.
-    #[must_use]
     pub fn always_show_bar(mut self, always: bool) -> Self {
         self.reveal.always = always;
         self
     }
 
     /// Sets the variable that holds the pick.
-    #[must_use]
     pub fn selected(mut self, selected: &'v mut Option<usize>) -> Self {
         self.selected = Pick::One(selected);
         self
     }
 
     /// Picks several rows into `picks`, as [`super::ListView::multi_select`].
-    #[must_use]
     pub fn multi_select(mut self, picks: &'v mut Picks) -> Self {
         self.selected = Pick::Many(picks);
         self
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: ScrollStyle) -> Self {
         self.style = Some(style);
         self

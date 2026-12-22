@@ -58,7 +58,8 @@ impl RadioStyle {
     }
 }
 
-/// `options` in a column from the rect's top, one row each; the one at `selected` is picked.
+/// `options` in a column from the rect's top, one row each; the one at `selected` is picked. Past
+/// the options, none is, and the value is left as it is until a click or a key.
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{RadioGroup, Ui};
@@ -72,6 +73,7 @@ impl RadioStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct RadioGroup<'v> {
     options: &'v [&'v str],
     selected: &'v mut usize,
@@ -91,14 +93,12 @@ impl<'v> RadioGroup<'v> {
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: RadioStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Whether the options take input.
-    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self

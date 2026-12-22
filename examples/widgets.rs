@@ -95,7 +95,7 @@ fn panel(ui: &mut Ui<'_, Id>, s: &mut Settings, width: f32) -> AureaResult<()> {
     let shown = format!("{:.0}%", s.volume * 100.0);
     ui.text(&shown, row(102.0, 20.0), &fonts.small, p.dim, Align::End)?;
     Slider::new(&mut s.volume, 0.0..=1.0)
-        .label("Volume")
+        .accessible_name("Volume")
         .step(0.01)
         .enabled(!s.muted)
         .show(ui, Id::Volume, row(122.0, 24.0))?;
@@ -112,7 +112,7 @@ fn panel(ui: &mut Ui<'_, Id>, s: &mut Settings, width: f32) -> AureaResult<()> {
     )?;
 
     ProgressBar::new(Some(s.volume))
-        .label("Meter")
+        .accessible_name("Meter")
         .show(ui, Id::Meter, row(286.0, 4.0))?;
 
     let save = Rect::new(x + w - 96.0, 312.0, 96.0, 32.0);

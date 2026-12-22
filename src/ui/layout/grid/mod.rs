@@ -32,6 +32,7 @@ use self::place::{Cell, Taken, place};
 use self::tracks::{Ask, Tr, size};
 use crate::render::{Rect, Size};
 use crate::ui::Align;
+use crate::ui::layout::finite;
 use std::ops::Index;
 
 /// How big one row or column is.
@@ -269,9 +270,13 @@ impl<'a> Grid<'a> {
         self
     }
 
-    /// Fills `out` with one rect per item of `items`, laid out in `rect`.
+    /// Fills `out` with one rect per item of `items`, laid out in `rect`. A NaN or infinite size,
+    /// gap or track counts as zero.
     pub fn layout(&self, rect: Rect, items: &[Item], out: &mut Layout) {
         out.rects.clear();
+        let (column_gap, row_gap) = (finite(self.column_gap), finite(self.row_gap));
+        let width = |i: &Item| i.width.filter(|v| v.is_finite());
+        let height = |i: &Item| i.height.filter(|v| v.is_finite());
         let (cols, rows) = place(
             items,
             (self.columns.len(), self.rows.len()),
@@ -280,17 +285,17 @@ impl<'a> Grid<'a> {
         );
         build(&mut out.cols, self.columns, self.auto_column, cols);
         build(&mut out.rows, self.rows, self.auto_row, rows);
-        asks(&mut out.asks, items, &out.cells, |i| i.width, true);
-        size(&mut out.cols, &out.asks, rect.width, self.column_gap);
-        asks(&mut out.asks, items, &out.cells, |i| i.height, false);
-        size(&mut out.rows, &out.asks, rect.height, self.row_gap);
-        offsets(&mut out.cols, self.column_gap);
-        offsets(&mut out.rows, self.row_gap);
+        asks(&mut out.asks, items, &out.cells, width, true);
+        size(&mut out.cols, &out.asks, rect.width, column_gap);
+        asks(&mut out.asks, items, &out.cells, height, false);
+        size(&mut out.rows, &out.asks, rect.height, row_gap);
+        offsets(&mut out.cols, column_gap);
+        offsets(&mut out.rows, row_gap);
         for (item, cell) in items.iter().zip(&out.cells) {
             let (x, w) = span(&out.cols, cell.col, cell.cols);
             let (y, h) = span(&out.rows, cell.row, cell.rows);
-            let (dx, w) = item.justify.unwrap_or(self.justify).place(w, item.width);
-            let (dy, h) = item.align.unwrap_or(self.align).place(h, item.height);
+            let (dx, w) = item.justify.unwrap_or(self.justify).place(w, width(item));
+            let (dy, h) = item.align.unwrap_or(self.align).place(h, height(item));
             let mut x = x + dx;
             if self.rtl {
                 x = rect.width - x - w;

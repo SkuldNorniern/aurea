@@ -83,6 +83,7 @@ fn decimals(step: f32) -> usize {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Ruler {
     origin: f32,
     pixels_per_unit: f32,

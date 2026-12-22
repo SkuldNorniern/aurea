@@ -3,7 +3,7 @@
 
 use super::Widget;
 use super::look::Look;
-use super::scroll::{scroll_into_view, wheel_axis};
+use super::scroll::{dominant_axis, scroll_into_view};
 use crate::AureaResult;
 use crate::render::{Color, Point, Rect};
 use crate::ui::MenuItem;
@@ -164,6 +164,8 @@ pub struct TabBarParts<'v> {
 /// not, with the pick set on the one picked: one out of view at the bar's edge it is past, one
 /// behind the More button on that button.
 ///
+/// A `selected` past the labels shows no tab as picked and is left as it is until a click or a key.
+///
 /// ```rust,no_run
 /// # use aurea::ui::{TabBar, Ui};
 /// # fn f(ui: &mut Ui<'_, u8>, tab: &mut usize) -> aurea::AureaResult<()> {
@@ -174,6 +176,7 @@ pub struct TabBarParts<'v> {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct TabBar<'v> {
     labels: &'v [&'v str],
     selected: &'v mut usize,
@@ -199,35 +202,30 @@ impl<'v> TabBar<'v> {
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: TabStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Whether tabs take input.
-    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
 
     /// What happens to tabs that do not fit; see [`TabOverflow`].
-    #[must_use]
     pub fn overflow(mut self, overflow: TabOverflow) -> Self {
         self.overflow = overflow;
         self
     }
 
     /// The More button's label, "More" by default.
-    #[must_use]
     pub fn more_label(mut self, label: &'v str) -> Self {
         self.more_label = label;
         self
     }
 
     /// Whether the More button draws a drop-down mark after its label.
-    #[must_use]
     pub fn more_mark(mut self, mark: bool) -> Self {
         self.more_mark = mark;
         self
@@ -473,9 +471,9 @@ fn scroll<Id: WidgetId>(
         scroll_into_view(&mut offset, cell.x, cell.right(), rect.width);
     }
     if max > 0.0 {
-        let (wx, wy) = ui.wheel_in(rect);
-        let (dx, dy) = wheel_axis(wx, wy);
-        offset += dx - dy;
+        let delta = ui.take_scroll_delta_in(rect);
+        let kept = dominant_axis(delta);
+        offset += kept.x - kept.y;
     }
     let mut scrolling = false;
     match (0..n).find_map(|i| ui.held_at(id, tab_part(i))) {
@@ -581,7 +579,7 @@ fn more_button<'v, Id: WidgetId>(
         label,
         rect: at,
         state,
-        picked: f32::from(u8::from(ui.menu_open(id))),
+        picked: f32::from(u8::from(ui.is_menu_open(id))),
     };
     (tab, input)
 }
@@ -994,7 +992,7 @@ mod tests {
                 line: look.parts.line,
                 more: look.parts.more.map(|t| t.rect),
                 edges: look.parts.edges,
-                menu: ui.menu_open(1),
+                menu: ui.is_menu_open(1),
             }
         })
     }

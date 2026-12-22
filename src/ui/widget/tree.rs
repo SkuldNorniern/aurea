@@ -160,6 +160,7 @@ pub fn tree_rows<'t, N>(
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct TreeView<'v, 't> {
     offset: &'v mut f32,
     rows: &'v [TreeRow<'t>],
@@ -185,14 +186,12 @@ impl<'v, 't> TreeView<'v, 't> {
     }
 
     /// Sets the variable that holds the pick, by key.
-    #[must_use]
     pub fn selected(mut self, selected: &'v mut Option<u64>) -> Self {
         self.selected = Some(selected);
         self
     }
 
     /// Sets the style.
-    #[must_use]
     pub fn style(mut self, style: TreeStyle) -> Self {
         self.style = Some(style);
         self

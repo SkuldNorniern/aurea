@@ -31,6 +31,7 @@
 
 use std::time::{Duration, Instant};
 
+pub use super::state::DuplicateId;
 use super::widget::scroll::wheel_line_pixels;
 use super::{Theme, Ui, UiState, WidgetId};
 use crate::clock;
@@ -312,6 +313,26 @@ impl<Id: WidgetId> Harness<Id> {
         self.key_with(KeyCode::V, command);
     }
 
+    /// Ids two widgets took in one frame, one per id, over every frame so far. A test asserts it is
+    /// empty. Release builds do not look, so it is always empty there.
+    ///
+    /// ```
+    /// use aurea::render::Rect;
+    /// use aurea::ui::Button;
+    /// use aurea::ui::harness::Harness;
+    ///
+    /// let mut h = Harness::<u8>::new(200, 80);
+    /// h.frame(|ui| {
+    ///     Button::new("Ok").show(ui, 1, Rect::new(10.0, 10.0, 60.0, 30.0))?;
+    ///     Button::new("Cancel").show(ui, 2, Rect::new(80.0, 10.0, 60.0, 30.0))
+    /// })
+    /// .expect("draw");
+    /// assert!(h.duplicate_ids().is_empty());
+    /// ```
+    pub fn duplicate_ids(&self) -> &[DuplicateId<Id>] {
+        self.state.duplicate_ids()
+    }
+
     /// The id of the widget that has the keyboard.
     pub fn focused(&self) -> Option<Id> {
         self.state.focus.map(|key| key.id)
@@ -376,7 +397,7 @@ mod tests {
     use super::*;
     use crate::input::keymap::{Chord, Dispatch, Keymap};
     use crate::render::{Color, Point, Rect};
-    use crate::ui::{Button, MenuItem, TextField};
+    use crate::ui::{Button, MenuItem, Sense, TextField};
     #[cfg(feature = "test-harness")]
     use crate::window::clipboard;
 
@@ -446,6 +467,50 @@ mod tests {
         assert_eq!(h.clipboard().as_deref(), Some("from the app"));
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn two_widgets_with_one_id_are_reported_once() {
+        let mut h = Harness::<u8>::new(200, 80);
+        for _ in 0..3 {
+            h.frame(|ui| {
+                for x in [10.0, 80.0] {
+                    Button::new("Add")
+                        .show(ui, 1, Rect::new(x, 10.0, 60.0, 30.0))
+                        .expect("draw");
+                }
+            });
+        }
+        let found = h.duplicate_ids();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].id, found[0].first.x, found[0].second.x),
+            (1, 10.0, 80.0)
+        );
+    }
+
+    #[test]
+    fn parts_and_asking_again_are_not_duplicates() {
+        let mut h = Harness::<u8>::new(200, 80);
+        h.frame(|ui| {
+            let at = Rect::new(10.0, 10.0, 60.0, 30.0);
+            ui.interact(1, 0, at, Sense::Click, true);
+            ui.interact(1, 0, at, Sense::Click, true);
+            ui.interact(1, 1, Rect::new(80.0, 10.0, 60.0, 30.0), Sense::Click, true);
+        });
+        assert!(h.duplicate_ids().is_empty());
+    }
+
+    #[test]
+    fn tracking_the_pointer_before_the_hit_is_registered_still_counts() {
+        let mut h = Harness::<u8>::new(100, 100).still();
+        h.frame(|ui| {
+            ui.track_pointer(0, 0);
+            ui.interact(0, 0, Rect::new(0.0, 0.0, 50.0, 50.0), Sense::Hover, true);
+        });
+        h.send(mouse_move(10.0, 10.0, 0));
+        assert!(h.send(mouse_move(20.0, 20.0, 0)), "a move inside it");
+    }
+
     #[test]
     fn a_menu_opens_and_a_row_is_picked_by_keyboard() {
         let mut h = Harness::<u8>::new(300, 200).still();
@@ -455,7 +520,7 @@ mod tests {
                     let items = ["Cut", "Copy", "Paste"].map(MenuItem::new);
                     ui.open_menu(7, Point::new(20.0, 20.0), items);
                 }
-                (ui.menu_picked(7), ui.menu_open(7))
+                (ui.menu_picked(7), ui.is_menu_open(7))
             })
         };
         assert_eq!(draw(&mut h, true), (None, true));

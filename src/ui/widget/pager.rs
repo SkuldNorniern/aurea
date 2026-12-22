@@ -53,7 +53,8 @@ impl PagerStyle {
     }
 }
 
-/// `count` pages, `page` the one showing.
+/// `count` pages, `page` the one showing. Past the pages, no dot is current, and the value is left
+/// as it is until a click or a key. With no pages nothing is drawn.
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{Pager, Ui};
@@ -64,6 +65,7 @@ impl PagerStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Pager<'v> {
     count: usize,
     page: &'v mut usize,
@@ -81,7 +83,6 @@ impl<'v> Pager<'v> {
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: PagerStyle) -> Self {
         self.style = Some(style);
         self

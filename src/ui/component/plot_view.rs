@@ -15,7 +15,7 @@ use crate::window::KeyCode;
 /// let time_series = PlotView::new().x_only();
 /// assert!(time_series.zoom_x);
 /// assert!(!time_series.zoom_y);
-/// assert!(!time_series.zoomed());
+/// assert!(!time_series.is_zoomed());
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlotView {
@@ -79,13 +79,13 @@ impl PlotView {
     /// On a logarithmic axis the span counts in decades when zooming, so the range stays above
     /// zero. `set_x` knows no axis and widens linearly: leave the limit off for log axes there.
     pub fn min_span_x(mut self, span: f64) -> Self {
-        self.min_x = Some(span).filter(|span| *span > 0.0);
+        self.min_x = Some(span).filter(|span| span.is_finite() && *span > 0.0);
         self
     }
 
     /// Like [`Self::min_span_x`], for y.
     pub fn min_span_y(mut self, span: f64) -> Self {
-        self.min_y = Some(span).filter(|span| *span > 0.0);
+        self.min_y = Some(span).filter(|span| span.is_finite() && *span > 0.0);
         self
     }
 
@@ -112,19 +112,29 @@ impl PlotView {
         self.y
     }
 
-    /// Shows `range` of x, or the axis's bounds with `None`.
+    /// Shows `range` of x, or the axis's bounds with `None` or a NaN or infinite end.
     pub fn set_x(&mut self, range: Option<Range>) {
-        self.x = range.map(|range| centered(range, self.min_x));
+        self.x = range
+            .filter(|range| range.min.is_finite() && range.max.is_finite())
+            .map(|range| centered(range, self.min_x));
     }
 
-    /// Shows `range` of y, or the axis's bounds with `None`.
+    /// Like [`Self::set_x`], for y.
     pub fn set_y(&mut self, range: Option<Range>) {
-        self.y = range.map(|range| centered(range, self.min_y));
+        self.y = range
+            .filter(|range| range.min.is_finite() && range.max.is_finite())
+            .map(|range| centered(range, self.min_y));
     }
 
     /// Whether either axis is zoomed or panned away from its bounds.
-    pub fn zoomed(&self) -> bool {
+    pub fn is_zoomed(&self) -> bool {
         self.x.is_some() || self.y.is_some()
+    }
+
+    /// Old name of [`is_zoomed`](Self::is_zoomed).
+    #[deprecated(note = "use `is_zoomed`")]
+    pub fn zoomed(&self) -> bool {
+        self.is_zoomed()
     }
 
     /// The data value under the pointer, from the last frame it was over the plot.
@@ -175,7 +185,7 @@ impl PlotView {
         let Some(at) = at else {
             return;
         };
-        let (_, dy) = ui.take_wheel();
+        let dy = ui.take_scroll_delta().y;
         if dy == 0.0 {
             return;
         }
@@ -203,8 +213,8 @@ impl PlotView {
     }
 
     fn keys<Id: WidgetId>(&mut self, ui: &Ui<'_, Id>, (x_map, y_map): (Mapping, Mapping)) {
-        let (x0, x1) = x_map.pixels();
-        let (y0, y1) = y_map.pixels();
+        let (x0, x1) = (x_map.pixel_start(), x_map.pixel_end());
+        let (y0, y1) = (y_map.pixel_start(), y_map.pixel_end());
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let (w, h) = ((x1 - x0).abs(), (y1 - y0).abs());
         for (key, _) in ui.keys() {
@@ -253,7 +263,7 @@ impl PlotView {
 /// pixel is weakened until a range is left, so it zooms as far as it can rather than not at all.
 /// A zoom in stops at `least` data units, with the value under `at` kept where it was.
 fn zoomed(map: Mapping, at: f32, factor: f32, least: Option<f64>) -> Option<Range> {
-    let (lo, hi) = map.pixels();
+    let (lo, hi) = (map.pixel_start(), map.pixel_end());
     let mut weak = factor;
     let range = loop {
         let range = span(map, at + (lo - at) * weak, at + (hi - at) * weak);
@@ -312,7 +322,7 @@ fn centered(range: Range, least: Option<f64>) -> Range {
 }
 
 fn shifted(map: Mapping, by: f32) -> Option<Range> {
-    let (lo, hi) = map.pixels();
+    let (lo, hi) = (map.pixel_start(), map.pixel_end());
     span(map, lo + by, hi + by)
 }
 

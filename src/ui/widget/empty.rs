@@ -27,6 +27,7 @@ const WIDEST: f32 = 360.0;
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct EmptyState<'t> {
     title: &'t str,
     help: &'t str,
@@ -80,21 +81,18 @@ impl<'t> EmptyState<'t> {
     }
 
     /// Sets the help text.
-    #[must_use]
     pub fn help(mut self, help: &'t str) -> Self {
         self.help = help;
         self
     }
 
     /// A primary button under the text.
-    #[must_use]
     pub fn action(mut self, label: &'t str) -> Self {
         self.action = Some(label);
         self
     }
 
     /// A mark in a soft circle above the title.
-    #[must_use]
     pub fn mark(mut self, mark: MarkShape) -> Self {
         self.mark = Some(mark);
         self

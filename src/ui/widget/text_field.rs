@@ -108,6 +108,7 @@ struct Editing<'v> {
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "a widget does nothing until it is shown"]
 pub struct TextField<'v> {
     text: &'v mut String,
     placeholder: &'v str,
@@ -656,7 +657,7 @@ mod tests {
             pointer: PointerKind::Mouse,
         });
         draw(&mut rig, &mut text);
-        assert!(rig.state.popup_open());
+        assert!(rig.state.is_popup_open());
         // Select All, the last row
         for key in [KeyCode::End, KeyCode::Enter] {
             rig.key(key);
@@ -743,7 +744,7 @@ mod tests {
             },
         });
         menu_field(&mut rig, &mut text);
-        assert!(rig.state.popup_open());
+        assert!(rig.state.is_popup_open());
     }
 
     #[test]

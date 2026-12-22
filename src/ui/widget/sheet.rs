@@ -36,8 +36,14 @@ impl SheetState {
     }
 
     /// Whether anything of it still shows.
-    pub fn visible(&self) -> bool {
+    pub fn is_visible(&self) -> bool {
         self.open || self.shown > 0.0
+    }
+
+    /// Old name of [`is_visible`](Self::is_visible).
+    #[deprecated(note = "use `is_visible`")]
+    pub fn visible(&self) -> bool {
+        self.is_visible()
     }
 }
 
@@ -54,6 +60,7 @@ impl SheetState {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct BottomSheet {
     height: f32,
     ease: f32,
@@ -63,10 +70,11 @@ pub struct BottomSheet {
 }
 
 impl BottomSheet {
-    /// A sheet `height` tall, or 90% of the canvas if that is less.
+    /// A sheet `height` tall, or 90% of the canvas if that is less. NaN and less than zero count
+    /// as zero.
     pub fn new(height: f32) -> Self {
         Self {
-            height,
+            height: height.max(0.0),
             ease: 0.3,
             grip: 28.0,
             dismiss_at: 0.3,
@@ -75,22 +83,21 @@ impl BottomSheet {
     }
 
     /// How much of the way to its place it moves each frame, from just above 0 to 1 (at once);
-    /// 0.3 by default.
-    #[must_use]
+    /// 0.3 by default. NaN is ignored.
     pub fn ease(mut self, share: f32) -> Self {
-        self.ease = share.clamp(0.01, 1.0);
+        if !share.is_nan() {
+            self.ease = share.clamp(0.01, 1.0);
+        }
         self
     }
 
     /// How tall the grip along its top is, the part a finger drags; 28 by default.
-    #[must_use]
     pub fn grip_height(mut self, height: f32) -> Self {
         self.grip = height.max(0.0);
         self
     }
 
     /// The share of its height it is pulled down to be dismissed when let go; 0.3 by default.
-    #[must_use]
     pub fn dismiss_at(mut self, share: f32) -> Self {
         self.dismiss_at = share.clamp(0.0, 1.0);
         self
@@ -98,7 +105,6 @@ impl BottomSheet {
 
     /// How many pixels down in one frame count as a flick, which dismisses it however far it
     /// went; 12 by default.
-    #[must_use]
     pub fn flick(mut self, pixels: f32) -> Self {
         self.flick = pixels.max(0.0);
         self
@@ -143,17 +149,17 @@ impl BottomSheet {
         state: &mut SheetState,
         id: Id,
     ) -> Option<Look<SheetParts>> {
-        if !state.visible() {
+        if !state.is_visible() {
             return None;
         }
         let target = if state.open { 1.0 } else { 0.0 };
         state.shown += (target - state.shown) * self.ease;
-        if ui.reduced_motion() || (target - state.shown).abs() < 0.002 {
+        if ui.is_motion_reduced() || (target - state.shown).abs() < 0.002 {
             state.shown = target;
         } else {
             ui.keep_animating();
         }
-        if !state.visible() {
+        if !state.is_visible() {
             return None;
         }
 
@@ -169,7 +175,7 @@ impl BottomSheet {
         {
             state.open = false;
         }
-        ui.take_wheel();
+        let _ = ui.take_scroll_delta();
         // like a dialog: what is under it leaves the tree and the Tab order, and the keyboard
         // goes into the sheet at frame end
         ui.accessible_modal();

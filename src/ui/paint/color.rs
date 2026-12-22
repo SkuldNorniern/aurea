@@ -24,6 +24,7 @@ use super::Component;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Checker {
     /// Light square colour.
     pub light: Color,
@@ -87,6 +88,7 @@ impl Component for Checker {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct SvField {
     /// In degrees.
     pub hue: f32,
@@ -127,6 +129,7 @@ impl Component for SvField {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct HueStrip {
     /// Hue runs top to bottom, else left to right.
     pub vertical: bool,
@@ -160,6 +163,7 @@ impl Component for HueStrip {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct AlphaStrip {
     /// The colour to fade.
     pub color: Color,
@@ -211,6 +215,7 @@ impl Component for AlphaStrip {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct PickRing {
     /// Centre of the ring.
     pub at: Point,

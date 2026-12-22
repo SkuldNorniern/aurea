@@ -1,7 +1,7 @@
 //! CSS flexbox 9.7: how a line's free space is split among its items.
 
 use super::{Basis, Item};
-use crate::ui::layout::{EPS, clamp};
+use crate::ui::layout::{EPS, clamp, finite};
 
 /// One item on its way to a main size.
 #[derive(Clone, Copy, Debug, Default)]
@@ -24,15 +24,16 @@ pub(super) struct Slot {
 impl Slot {
     /// The slot of `item` on a main axis of `room`; `col` when the main axis is vertical.
     pub(super) fn of(item: &Item, col: bool, room: f32) -> Self {
-        let (main, cross) = super::pick(col, item.width, item.height);
-        let (min_main, min_cross) = super::pick(col, item.min.0, item.min.1);
+        let size = |v: Option<f32>| v.filter(|v| v.is_finite());
+        let (main, cross) = super::pick(col, size(item.width), size(item.height));
+        let (min_main, min_cross) = super::pick(col, finite(item.min.0), finite(item.min.1));
         let (max_main, max_cross) = super::pick(col, item.max.0, item.max.1);
         let base = match item.basis {
             Basis::Auto => main.unwrap_or(0.0),
             Basis::Px(px) => px,
             Basis::Fraction(f) => f * room,
-        }
-        .max(0.0);
+        };
+        let base = finite(base).max(0.0);
         Self {
             base,
             hyp: clamp(base, min_main, max_main),
@@ -50,9 +51,9 @@ impl Slot {
 /// How an item takes part: its flex factor, growing or shrinking.
 fn factor(growing: bool, item: &Item, slot: &Slot) -> f32 {
     if growing {
-        item.grow
+        finite(item.grow)
     } else {
-        item.shrink * slot.base
+        finite(item.shrink) * slot.base
     }
 }
 

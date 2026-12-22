@@ -39,6 +39,7 @@ enum Fill {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Panel {
     fill: Option<Fill>,
     corners: Corners,
@@ -70,42 +71,36 @@ impl Panel {
     }
 
     /// Every corner `radius`, circular.
-    #[must_use]
     pub fn radius(mut self, radius: f32) -> Self {
         self.corners = Corners::all(radius);
         self
     }
 
     /// Corners of their own, smoothed or not.
-    #[must_use]
     pub fn corners(mut self, corners: Corners) -> Self {
         self.corners = corners;
         self
     }
 
     /// A face of one colour.
-    #[must_use]
     pub fn fill(mut self, color: Color) -> Self {
         self.fill = Some(Fill::Solid(color));
         self
     }
 
     /// A face from `top` down to `bottom`.
-    #[must_use]
     pub fn fill_vertical(mut self, top: Color, bottom: Color) -> Self {
         self.fill = Some(Fill::Vertical(top, bottom));
         self
     }
 
     /// A face from `left` across to `right`.
-    #[must_use]
     pub fn fill_horizontal(mut self, left: Color, right: Color) -> Self {
         self.fill = Some(Fill::Horizontal(left, right));
         self
     }
 
     /// Another shadow under it, drawn after those added before; past three, the last is replaced.
-    #[must_use]
     pub fn shadow(mut self, shadow: Shadow) -> Self {
         let slot = self
             .shadows
@@ -119,42 +114,36 @@ impl Panel {
     /// Blurs what is under it by `blur` and saturates it by `saturate` (1 leaves it), as frosted
     /// glass. Backends without backdrop effects draw what is under it unchanged. For other effects
     /// call [`DrawingContext::backdrop`](crate::render::DrawingContext::backdrop).
-    #[must_use]
     pub fn frost(mut self, blur: f32, saturate: f32) -> Self {
         self.frost = Some((blur.max(0.0), saturate.max(0.0)));
         self
     }
 
     /// A highlight `color` at the top fading out `depth` of the way down, as light on glass.
-    #[must_use]
     pub fn sheen(mut self, color: Color, depth: f32) -> Self {
         self.sheen = Some((color, depth.clamp(0.0, 1.0)));
         self
     }
 
     /// `color` glowing in from every edge, fading out `width` inside.
-    #[must_use]
     pub fn glow(mut self, width: f32, color: Color) -> Self {
         self.glow = Some((width.max(0.0), color));
         self
     }
 
     /// An edge `width` wide inside the outline, in one colour.
-    #[must_use]
     pub fn rim(mut self, width: f32, color: Color) -> Self {
         self.rim = Some((width.max(0.0), Fill::Solid(color)));
         self
     }
 
     /// An edge `width` wide inside the outline, `top` along the top fading to `bottom`.
-    #[must_use]
     pub fn rim_vertical(mut self, width: f32, top: Color, bottom: Color) -> Self {
         self.rim = Some((width.max(0.0), Fill::Vertical(top, bottom)));
         self
     }
 
     /// The shadow of `level` from `tokens`; level 0 adds none.
-    #[must_use]
     pub fn elevation(self, tokens: &Tokens, level: usize) -> Self {
         let shadow = tokens.elevation(level);
         if shadow.color.a == 0 {
@@ -165,7 +154,6 @@ impl Panel {
     }
 
     /// Every corner the radius of `shape` from `tokens`, keeping the smoothing.
-    #[must_use]
     pub fn shape(mut self, tokens: &Tokens, shape: Shape) -> Self {
         let radius = tokens.shape(shape).min(f32::MAX);
         self.corners = Corners {

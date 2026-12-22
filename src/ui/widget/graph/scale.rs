@@ -145,7 +145,19 @@ impl Mapping {
         self.scale
     }
 
-    /// The pixel span, as it was given.
+    /// The pixel the range's start maps to, as it was given.
+    pub fn pixel_start(&self) -> f32 {
+        self.pixel_min
+    }
+
+    /// The pixel the range's end maps to, as it was given. It may be below the start, as on a y
+    /// axis that runs upwards.
+    pub fn pixel_end(&self) -> f32 {
+        self.pixel_max
+    }
+
+    /// Old form of [`pixel_start`](Self::pixel_start) and [`pixel_end`](Self::pixel_end).
+    #[deprecated(note = "use `pixel_start` and `pixel_end`")]
     pub fn pixels(&self) -> (f32, f32) {
         (self.pixel_min, self.pixel_max)
     }

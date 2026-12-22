@@ -180,6 +180,7 @@ impl<P: Copy + PartialEq> Dock<P> {
     ///     }
     /// }
     /// ```
+    #[must_use = "the events are handed out once"]
     pub fn take_tab_events(&mut self) -> Vec<DockTabEvent<P>> {
         mem::take(&mut self.tab_events)
     }

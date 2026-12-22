@@ -2,7 +2,7 @@
 //! both its min and max content.
 
 use super::{Limit, Track};
-use crate::ui::layout::EPS;
+use crate::ui::layout::{EPS, finite};
 
 /// A track on its way to a size.
 #[derive(Clone, Copy, Debug, Default)]
@@ -28,16 +28,17 @@ impl Tr {
             size: 0.0,
             at: 0.0,
         };
+        let size = |v: f32| finite(v).max(0.0);
         match track {
-            Track::Px(px) => free(px.max(0.0), px.max(0.0), 0.0, false),
-            Track::Fr(f) => free(0.0, f32::INFINITY, f.max(0.0), false),
+            Track::Px(px) => free(size(px), size(px), 0.0, false),
+            Track::Fr(f) => free(0.0, f32::INFINITY, size(f), false),
             Track::Auto => free(0.0, f32::INFINITY, 0.0, true),
             Track::MinMax(min, max) => {
-                let min = min.max(0.0);
+                let min = size(min);
                 match max {
-                    Limit::Px(px) => free(min, px.max(min), 0.0, true),
+                    Limit::Px(px) => free(min, size(px).max(min), 0.0, true),
                     Limit::Auto => free(min, f32::INFINITY, 0.0, true),
-                    Limit::Fr(f) => free(min, f32::INFINITY, f.max(0.0), false),
+                    Limit::Fr(f) => free(min, f32::INFINITY, size(f), false),
                 }
             }
         }

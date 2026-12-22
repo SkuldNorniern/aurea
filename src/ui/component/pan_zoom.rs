@@ -39,6 +39,8 @@ pub struct PanZoom {
     pointer: Option<Point>,
     drag: Option<(Point, MouseButton)>,
     space: bool,
+    /// A [`PanZoom::fit`] asked for before there was a view to fit into.
+    unfitted: Option<(f32, f32, f32)>,
 }
 
 impl Default for PanZoom {
@@ -65,6 +67,7 @@ impl PanZoom {
             pointer: None,
             drag: None,
             space: false,
+            unfitted: None,
         }
     }
 
@@ -91,16 +94,33 @@ impl PanZoom {
         self.limits(min, max)
     }
 
-    /// Changes the zoom limits set by `limits`, and clamps the zoom into them.
+    /// Changes the zoom limits set by `limits`, and clamps the zoom into them. A `max` under `min`
+    /// counts as `min`, and an infinite `max` is no upper limit. A NaN end, or an infinite `min`,
+    /// keeps the limit it had.
     pub fn set_limits(&mut self, min: f32, max: f32) {
-        self.min_zoom = min.max(f32::EPSILON);
+        if min.is_finite() {
+            self.min_zoom = min.max(f32::EPSILON);
+        }
+        let max = if max.is_nan() { self.max_zoom } else { max };
         self.max_zoom = max.max(self.min_zoom);
         self.zoom = self.clamped(self.zoom);
     }
 
-    /// The screen rect the content shows in.
+    /// The screen rect the content shows in. A rect with NaN or infinity is ignored.
     pub fn set_view(&mut self, view: Rect) {
+        if ![view.x, view.y, view.width, view.height]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return;
+        }
         self.view = view;
+        if view.width > 0.0
+            && view.height > 0.0
+            && let Some((width, height, margin)) = self.unfitted.take()
+        {
+            self.fit(width, height, margin);
+        }
     }
 
     /// The view set by `set_view`.
@@ -146,14 +166,20 @@ impl PanZoom {
     }
 
     /// Whether a drag is moving the content.
-    pub fn panning(&self) -> bool {
+    pub fn is_panning(&self) -> bool {
         self.drag.is_some()
+    }
+
+    /// Old name of [`is_panning`](Self::is_panning).
+    #[deprecated(note = "use `is_panning`")]
+    pub fn panning(&self) -> bool {
+        self.is_panning()
     }
 
     /// The pointer to show over the view, if panning wants one.
     pub fn cursor(&self) -> Option<CursorIcon> {
         let ready = self.space && self.space_pans && self.pointer_inside();
-        (self.panning() || ready).then_some(CursorIcon::Move)
+        (self.is_panning() || ready).then_some(CursorIcon::Move)
     }
 
     /// A content point on the screen.
@@ -277,10 +303,17 @@ impl PanZoom {
 
     fn hold(&mut self, held: Point, at: Point) {
         let turned = self.turn(Point::new(held.x * self.zoom, held.y * self.zoom));
-        self.offset = Point::new(at.x - self.view.x - turned.x, at.y - self.view.y - turned.y);
+        self.place(at.x - self.view.x - turned.x, at.y - self.view.y - turned.y);
     }
 
-    /// Moves the content by screen pixels.
+    /// A NaN offset would stay for good, so it is left where it was.
+    fn place(&mut self, x: f32, y: f32) {
+        if x.is_finite() && y.is_finite() {
+            self.offset = Point::new(x, y);
+        }
+    }
+
+    /// Moves the content by screen pixels. NaN or infinity moves nothing.
     ///
     /// ```
     /// use aurea::ui::PanZoom;
@@ -292,7 +325,7 @@ impl PanZoom {
     /// assert_eq!(view.offset(), Point::new(15.0, -4.0));
     /// ```
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
-        self.offset = Point::new(self.offset.x + dx, self.offset.y + dy);
+        self.place(self.offset.x + dx, self.offset.y + dy);
     }
 
     /// Puts a content point in the middle of the view.
@@ -301,9 +334,15 @@ impl PanZoom {
     }
 
     /// Zooms so content `width` by `height`, turned as the view is, fits the view with `margin`
-    /// pixels around it, and centres it.
+    /// pixels around it, and centres it. Before there is a view it waits for
+    /// [`PanZoom::set_view`]. Sizes that are zero, negative, NaN or infinite are ignored.
     pub fn fit(&mut self, width: f32, height: f32, margin: f32) {
-        if width <= 0.0 || height <= 0.0 {
+        let usable = |v: f32| v.is_finite() && v > 0.0;
+        if !usable(width) || !usable(height) || !margin.is_finite() {
+            return;
+        }
+        if !usable(self.view.width) || !usable(self.view.height) {
+            self.unfitted = Some((width, height, margin));
             return;
         }
         let (sin, cos) = self.rotation.sin_cos();
@@ -519,6 +558,28 @@ mod tests {
     }
 
     #[test]
+    fn a_fit_asked_before_the_view_waits_for_it() {
+        let mut early = PanZoom::new();
+        early.fit(100.0, 100.0, 0.0);
+        early.set_view(VIEW);
+        let mut late = view();
+        late.fit(100.0, 100.0, 0.0);
+        assert_eq!((early.zoom(), early.offset()), (late.zoom(), late.offset()));
+    }
+
+    #[test]
+    fn nan_leaves_the_view_where_it_was() {
+        let mut pz = view();
+        pz.pan_by(f32::NAN, 0.0);
+        pz.zoom_at(Point::new(f32::NAN, 0.0), 2.0);
+        pz.zoom_at(VIEW.center(), f32::NAN);
+        pz.fit(f32::NAN, 10.0, 0.0);
+        pz.set_view(Rect::new(0.0, 0.0, f32::INFINITY, 10.0));
+        assert_eq!(pz.view(), VIEW);
+        assert!(pz.zoom().is_finite() && pz.offset().x.is_finite());
+    }
+
+    #[test]
     fn screen_and_content_points_round_trip() {
         let mut pz = view();
         pz.zoom_at(Point::new(130.0, 70.0), 3.0);
@@ -631,7 +692,7 @@ mod tests {
             !pz.handle(&button(MouseButton::Left, false, 230.0, 90.0)),
             "another button's release"
         );
-        assert!(pz.panning());
+        assert!(pz.is_panning());
         assert!(pz.handle(&button(MouseButton::Middle, false, 230.0, 90.0)));
         assert_eq!(pz.offset(), Point::new(30.0, -10.0));
     }

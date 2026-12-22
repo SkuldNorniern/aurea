@@ -4,7 +4,7 @@ use std::f32::consts::{SQRT_2, TAU};
 
 use super::super::Widget;
 use super::super::look::Look;
-use super::{follow_square, merge, step};
+use super::{finite_color, follow_square, merge, step};
 use crate::AureaResult;
 use crate::render::{Hsv, Paint, Path, PathCommand, Picture, Point, Rect};
 use crate::ui::component::FocusRing;
@@ -109,6 +109,7 @@ pub struct WheelParts<'v> {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct ColorWheel<'v> {
     value: &'v mut Hsv,
     art: &'v mut Option<Picture>,
@@ -116,8 +117,9 @@ pub struct ColorWheel<'v> {
 }
 
 impl<'v> ColorWheel<'v> {
-    /// A wheel editing `value`.
+    /// A wheel editing `value`. A NaN or infinite part of it becomes 0, alpha 1.
     pub fn new(value: &'v mut Hsv, art: &'v mut Option<Picture>) -> Self {
+        finite_color(value);
         Self {
             value,
             art,

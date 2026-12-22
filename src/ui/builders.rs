@@ -6,7 +6,7 @@ macro_rules! builders {
         impl $(<$lt>)? $ty $(<$lt>)? {
             $(
                 #[doc = concat!("Sets `", stringify!($field), "`.")]
-                #[must_use]
+                #[must_use = "the setter returns the changed value"]
                 pub fn $field(mut self, $field: $t) -> Self {
                     self.$field = $field;
                     self

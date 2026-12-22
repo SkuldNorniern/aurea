@@ -83,6 +83,7 @@ impl PickerStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct ColorPicker<'v> {
     value: &'v mut Hsv,
     alpha: bool,
@@ -139,9 +140,22 @@ struct Layout {
     hex: Option<Rect>,
 }
 
+/// Zeroes what is NaN or infinite in `color`, alpha to opaque: it would reach the renderer.
+pub(super) fn finite_color(color: &mut Hsv) {
+    for part in [&mut color.h, &mut color.s, &mut color.v] {
+        if !part.is_finite() {
+            *part = 0.0;
+        }
+    }
+    if !color.a.is_finite() {
+        color.a = 1.0;
+    }
+}
+
 impl<'v> ColorPicker<'v> {
-    /// Creates a picker editing `value`.
+    /// Creates a picker editing `value`. A NaN or infinite part of it becomes 0, alpha 1.
     pub fn new(value: &'v mut Hsv) -> Self {
+        finite_color(value);
         Self {
             value,
             alpha: false,

@@ -55,6 +55,7 @@ impl PopupStyle {
 /// One row of a menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "it does nothing until a menu is opened with it"]
 pub struct MenuItem<'a> {
     /// Text of the row.
     pub label: &'a str,
@@ -112,42 +113,36 @@ impl<'a> MenuItem<'a> {
     }
 
     /// Sets the shortcut text.
-    #[must_use]
     pub const fn shortcut(mut self, shortcut: &'a str) -> Self {
         self.shortcut = Some(shortcut);
         self
     }
 
     /// Sets whether it can be picked.
-    #[must_use]
     pub const fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
 
     /// Sets whether it has a tick.
-    #[must_use]
     pub const fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
 
     /// Sets an icon in front, in the text colour. Replaces a swatch.
-    #[must_use]
     pub fn icon(mut self, icon: impl Into<IconSource<'a>>) -> Self {
         self.adornment = self.adornment.icon(icon);
         self
     }
 
     /// Sets a coloured dot in front. Replaces an icon.
-    #[must_use]
     pub const fn swatch(mut self, color: Color) -> Self {
         self.adornment = self.adornment.swatch(color);
         self
     }
 
     /// Sets a badge after the text, such as a count. Its text is read out with the row.
-    #[must_use]
     pub const fn badge(mut self, badge: Badge<'a>) -> Self {
         self.adornment = self.adornment.badge(badge);
         self
@@ -155,7 +150,6 @@ impl<'a> MenuItem<'a> {
 
     /// Names the row for [`Ui::menu_picked_tag`], such as an action's number, so the app needs no
     /// table from row index to action.
-    #[must_use]
     pub const fn tag(mut self, tag: u64) -> Self {
         self.tag = Some(tag);
         self
@@ -175,7 +169,6 @@ impl<'a> MenuItem<'a> {
     /// }
     /// # }
     /// ```
-    #[must_use]
     pub const fn submenu(mut self, children: &'a [MenuItem<'a>]) -> Self {
         self.children = children;
         self
@@ -192,6 +185,7 @@ impl<'a> From<&'a str> for MenuItem<'a> {
 /// with [`Ui::open_owned_menu`].
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
+#[must_use = "it does nothing until a menu is opened with it"]
 pub struct OwnedMenuItem {
     /// The row's text.
     pub label: String,
@@ -232,56 +226,48 @@ impl OwnedMenuItem {
     }
 
     /// Sets the shortcut text.
-    #[must_use]
     pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
         self.shortcut = Some(shortcut.into());
         self
     }
 
     /// Sets whether it can be picked.
-    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
 
     /// Sets whether it has a tick.
-    #[must_use]
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
 
     /// Sets the tag.
-    #[must_use]
     pub fn tag(mut self, tag: u64) -> Self {
         self.tag = Some(tag);
         self
     }
 
     /// Sets the submenu.
-    #[must_use]
     pub fn submenu(mut self, children: Vec<Self>) -> Self {
         self.children = children;
         self
     }
 
     /// Sets an icon in front, in the text colour. Replaces a swatch.
-    #[must_use]
     pub fn icon(mut self, icon: impl Into<OwnedIcon>) -> Self {
         self.leading = OwnedLeading::Icon(icon.into());
         self
     }
 
     /// Sets a coloured dot in front. Replaces an icon.
-    #[must_use]
     pub fn swatch(mut self, color: Color) -> Self {
         self.leading = OwnedLeading::Swatch(color);
         self
     }
 
     /// Sets a badge after the text.
-    #[must_use]
     pub fn badge(mut self, badge: impl Into<OwnedBadge>) -> Self {
         self.badge = Some(badge.into());
         self
@@ -1067,8 +1053,8 @@ fn scroll<Id: WidgetId>(ui: &mut Ui<'_, Id>, rect: Rect, m: &Metrics) -> f32 {
     let over = ui.pointer().is_some_and(|at| rect.contains(at));
     // a wheel click moves a row, a trackpad its pixels; up is positive
     let wheel = if over {
-        let (_, up) = ui.scroll_pixels((m.row, m.row));
-        ui.take_wheel();
+        let up = ui.scroll_delta_stepped(Point::new(m.row, m.row)).y;
+        let _ = ui.take_scroll_delta();
         up
     } else {
         0.0
@@ -1144,7 +1130,7 @@ fn finger_drag<Id: WidgetId>(
         if drag.dragging {
             input.hovered = false;
             input.clicked = false;
-            let thrown = drag.throw.release(now, ui.reduced_motion());
+            let thrown = drag.throw.release(now, ui.is_motion_reduced());
             let decay = ui.state.popup.options.fling_decay;
             ui.state.popup.fling = thrown.map(|fling| Thrown {
                 level,
@@ -1448,13 +1434,19 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// [`Self::popup_card_close_asked`], and [`Self::close_popup`] closes it. Tab still stays in it.
     /// A list or menu opened from the card opens over it and gives it back when it closes, and
     /// losing the window's focus closes only that.
+    ///
+    /// Call it after [`Self::open_popup_card`]. With no card open it does nothing, and says so at
+    /// the `debug` log level.
     pub fn hold_popup_card(&mut self) {
         if self.state.popup.is_card() {
             self.state.popup.held = true;
+        } else {
+            log::debug!("hold_popup_card with no card open: call it after open_popup_card");
         }
     }
 
     /// Whether Escape or a press outside asked held card `id` to close, once.
+    #[must_use = "the ask is handed out once"]
     pub fn popup_card_close_asked(&mut self, id: Id) -> bool {
         self.state.popup.take_close_asked(Key::new(id, MENU_PART))
     }
@@ -1512,25 +1504,34 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// The row picked from `id`'s context menu, once.
+    #[must_use = "the pick is handed out once"]
     pub fn menu_picked(&mut self, id: Id) -> Option<usize> {
         self.state.popup.take_pick(Key::new(id, MENU_PART))
     }
 
     /// The selected leaf's indices, from the root through its submenus, once.
+    #[must_use = "the pick is handed out once"]
     pub fn menu_picked_path(&mut self, id: Id) -> Option<Vec<usize>> {
         self.state.popup.take_path(Key::new(id, MENU_PART))
     }
 
     /// The tag of the row picked from `id`'s context menu, at any depth, once; `None` too when the
     /// picked row has no tag.
+    #[must_use = "the pick is handed out once"]
     pub fn menu_picked_tag(&mut self, id: Id) -> Option<u64> {
         self.state.popup.take_tag(Key::new(id, MENU_PART))
     }
 
     /// Whether `id`'s context menu is open, or its held card with a list or menu over it.
-    pub fn menu_open(&self, id: Id) -> bool {
+    pub fn is_menu_open(&self, id: Id) -> bool {
         let key = Key::new(id, MENU_PART);
         self.state.popup.is_open_for(key) || self.state.popup.has_card(key)
+    }
+
+    /// Old name of [`is_menu_open`](Self::is_menu_open).
+    #[deprecated(note = "use `is_menu_open`")]
+    pub fn menu_open(&self, id: Id) -> bool {
+        self.is_menu_open(id)
     }
 
     /// Closes whatever popup is open, and a held card under a list or menu with it.
@@ -2135,12 +2136,12 @@ mod tests {
         card.button(180.0, 170.0, true);
         card.button(180.0, 170.0, false);
         assert!(
-            card.rig.state.popup_open(),
+            card.rig.state.is_popup_open(),
             "empty card space is not outside"
         );
         card.button(290.0, 200.0, true);
         card.button(290.0, 200.0, false);
-        assert!(!card.rig.state.popup_open());
+        assert!(!card.rig.state.is_popup_open());
         assert_eq!(card.background_clicks, 0);
         assert_eq!(card.rig.state.focus, Some(Key::new(1, 0)));
     }
@@ -2149,11 +2150,11 @@ mod tests {
     fn escape_and_omission_close_cards_without_invisible_input_capture() {
         let mut card = Card::new();
         card.key(KeyCode::Escape, false);
-        assert!(!card.rig.state.popup_open());
+        assert!(!card.rig.state.is_popup_open());
         assert_eq!(card.rig.state.focus, Some(Key::new(1, 0)));
         card.frame(true, true);
         card.frame(false, false);
-        assert!(!card.rig.state.popup_open());
+        assert!(!card.rig.state.is_popup_open());
         assert_eq!(card.rig.state.focus, Some(Key::new(1, 0)));
     }
 
@@ -2163,10 +2164,10 @@ mod tests {
         card.rig.state.popup.held = true;
         card.key(KeyCode::Tab, false);
         card.key(KeyCode::Escape, false);
-        assert!(card.rig.state.popup_open(), "Escape asks");
+        assert!(card.rig.state.is_popup_open(), "Escape asks");
         card.button(290.0, 200.0, true);
         card.button(290.0, 200.0, false);
-        assert!(card.rig.state.popup_open(), "a press outside asks");
+        assert!(card.rig.state.is_popup_open(), "a press outside asks");
         assert_eq!(card.background_clicks, 0);
         assert_eq!(card.rig.state.focus, Some(Key::new(3, 0)));
         assert!(card.rig.frame(|ui| ui.popup_card_close_asked(9)));
@@ -2205,10 +2206,10 @@ mod tests {
         let mut card = Card::new();
         card.rig.state.popup.held = true;
         right_click(&mut card, 180.0, 170.0);
-        assert!(card.rig.state.popup_open());
+        assert!(card.rig.state.is_popup_open());
         assert!(!card.rig.state.popup.close_asked);
         right_click(&mut card, 290.0, 200.0);
-        assert!(card.rig.state.popup_open());
+        assert!(card.rig.state.is_popup_open());
         assert!(card.rig.state.popup.close_asked);
     }
 
@@ -2238,7 +2239,7 @@ mod tests {
     fn close_popup_closes_the_menu_and_the_held_card_under_it() {
         let mut card = held_card_with_menu();
         card.rig.frame(|ui| ui.close_popup());
-        assert!(!card.rig.state.popup_open());
+        assert!(!card.rig.state.is_popup_open());
     }
 
     #[test]
@@ -2319,7 +2320,7 @@ mod tests {
             ui.open_menu(7, Point::new(100.0, 100.0), [MenuItem::new("Copy")]);
         });
         card.key(KeyCode::Escape, false);
-        assert!(!card.rig.state.popup_open());
+        assert!(!card.rig.state.is_popup_open());
     }
 
     #[test]
@@ -2333,7 +2334,7 @@ mod tests {
                 ui.popup_card(9, |_, _| Ok(())).expect("card");
             });
         }
-        assert!(rig.state.popup_open());
+        assert!(rig.state.is_popup_open());
         assert!(!rig.state.wants_frame());
     }
 }

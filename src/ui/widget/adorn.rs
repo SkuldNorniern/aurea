@@ -53,6 +53,7 @@ fn same_icon(a: &IconSource<'_>, b: &IconSource<'_>) -> bool {
 /// What a row adds to its text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "it does nothing until given to a row"]
 pub struct Adornment<'a> {
     /// The mark in front of the text.
     pub leading: Leading<'a>,
@@ -68,21 +69,18 @@ impl<'a> Adornment<'a> {
     };
 
     /// An icon in front, in the text colour; a bitmap is drawn as it is. Replaces a swatch.
-    #[must_use]
     pub fn icon(mut self, icon: impl Into<IconSource<'a>>) -> Self {
         self.leading = Leading::Icon(icon.into());
         self
     }
 
     /// A coloured dot in front. Replaces an icon.
-    #[must_use]
     pub const fn swatch(mut self, color: Color) -> Self {
         self.leading = Leading::Swatch(color);
         self
     }
 
     /// A badge after the text.
-    #[must_use]
     pub const fn badge(mut self, badge: Badge<'a>) -> Self {
         self.badge = Some(badge);
         self

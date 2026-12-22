@@ -127,6 +127,7 @@ impl Default for AxisStyle {
 /// The grid over a plotting area, at the axes' ticks.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct GridLines<'t> {
     /// X-axis ticks, each a vertical line.
     pub x: &'t [Tick],
@@ -213,6 +214,7 @@ pub enum AxisSide {
 /// An axis line, its ticks and their labels, along one side of a plotting area.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct AxisMarks<'t> {
     /// Ticks to mark and label.
     pub ticks: &'t [Tick],
@@ -280,6 +282,7 @@ impl Component for AxisMarks<'_> {
 /// One series, already projected to the screen.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Trace<'p> {
     /// Points in pixels.
     pub points: &'p [Point],
@@ -416,6 +419,7 @@ fn steps(points: &[Point]) -> impl Iterator<Item = Point> + '_ {
 /// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Marker<'l> {
     /// The pixel it sits at: x for a vertical marker, y for a horizontal.
     pub at: f32,
@@ -494,6 +498,7 @@ const LEGEND_EDGE: f32 = 6.0;
 /// The names of the series in a plotting area, one row each, in a corner of it.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Legend<'t> {
     /// The rows, top to bottom.
     pub entries: &'t [LegendEntry<'t>],

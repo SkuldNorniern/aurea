@@ -55,6 +55,7 @@ impl LinkStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Link<'t> {
     text: &'t str,
     style: Option<LinkStyle>,
@@ -67,7 +68,6 @@ impl<'t> Link<'t> {
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: LinkStyle) -> Self {
         self.style = Some(style);
         self

@@ -71,7 +71,12 @@ impl SliderStyle {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// The value is kept inside the range, which may run high to low. A range of one number holds it
+/// there. A NaN value goes to the range's start, a NaN or infinite end of the range takes the
+/// other end's place.
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Slider<'v> {
     value: &'v mut f32,
     range: RangeInclusive<f32>,
@@ -143,7 +148,7 @@ impl<'v> Slider<'v> {
     pub fn new(value: &'v mut f32, range: RangeInclusive<f32>) -> Self {
         Self {
             value,
-            range,
+            range: finite_range(range),
             step: None,
             origin: None,
             reset: None,
@@ -158,9 +163,15 @@ impl<'v> Slider<'v> {
     }
 
     /// What screen readers call the slider, such as `Volume`. It is not drawn.
-    pub fn label(mut self, label: &'v str) -> Self {
-        self.label = Some(label);
+    pub fn accessible_name(mut self, name: &'v str) -> Self {
+        self.label = Some(name);
         self
+    }
+
+    /// Old name of [`accessible_name`](Self::accessible_name).
+    #[deprecated(note = "use `accessible_name`")]
+    pub fn label(self, label: &'v str) -> Self {
+        self.accessible_name(label)
     }
 
     /// Shows `text` beside the track: at the right of a horizontal slider, under a vertical one.
@@ -183,28 +194,34 @@ impl<'v> Slider<'v> {
     }
 
     /// Fill from `origin` to the value rather than from the start: a neutral middle, like 0 in -100
-    /// to 100.
+    /// to 100. NaN and infinity are ignored.
     pub fn origin(mut self, origin: f32) -> Self {
-        self.origin = Some(origin);
+        self.origin = Some(origin).filter(|v| v.is_finite());
         self
     }
 
     /// How much slower a drag with Shift held moves it, as a share of a plain drag; 0.1 by default.
+    /// NaN, infinity and less than zero count as zero.
     pub fn fine(mut self, share: f32) -> Self {
-        self.fine = share.max(0.0);
+        self.fine = if share.is_finite() {
+            share.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 
     /// A double click sets the value back to `value`. Holding the press after it keeps the value
-    /// there until release.
+    /// there until release. NaN and infinity are ignored.
     pub fn reset_to(mut self, value: f32) -> Self {
-        self.reset = Some(value);
+        self.reset = Some(value).filter(|v| v.is_finite());
         self
     }
 
     /// Values snap to multiples of `step` from the range's start, and the arrow keys move by it.
+    /// A step that is zero, negative, NaN or infinite means no step.
     pub fn step(mut self, step: f32) -> Self {
-        self.step = (step > 0.0).then_some(step);
+        self.step = (step.is_finite() && step > 0.0).then_some(step);
         self
     }
 
@@ -615,6 +632,18 @@ impl Slider<'_> {
             node.add_action(Action::Decrement);
             node.add_action(Action::SetValue);
         });
+    }
+}
+
+/// The ends of `range`, finite: an end that is NaN or infinite takes the other one's place, and
+/// both take 0. NaN bounds would panic in `clamp` and reach the renderer.
+pub(super) fn finite_range(range: RangeInclusive<f32>) -> RangeInclusive<f32> {
+    let (start, end) = range.into_inner();
+    match (start.is_finite(), end.is_finite()) {
+        (true, true) => start..=end,
+        (true, false) => start..=start,
+        (false, true) => end..=end,
+        (false, false) => 0.0..=0.0,
     }
 }
 

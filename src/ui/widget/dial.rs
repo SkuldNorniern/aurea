@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use super::Widget;
 use super::look::Look;
-use super::slider::{snap, toward};
+use super::slider::{finite_range, snap, toward};
 use crate::AureaResult;
 use crate::render::{Color, LineCap, Paint, PaintStyle, Path, Point, Rect};
 use crate::ui::accessibility::Role;
@@ -101,7 +101,10 @@ pub struct DialParts<'v> {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// Out of range, NaN and one-number ranges behave as on a [`Slider`](super::slider::Slider).
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Dial<'v> {
     value: &'v mut f32,
     range: RangeInclusive<f32>,
@@ -120,7 +123,7 @@ impl<'v> Dial<'v> {
     pub fn new(value: &'v mut f32, range: RangeInclusive<f32>) -> Self {
         Self {
             value,
-            range,
+            range: finite_range(range),
             step: None,
             origin: None,
             reset: None,
@@ -145,27 +148,33 @@ impl<'v> Dial<'v> {
         self
     }
 
-    /// Fill from `origin`, not the start.
+    /// Fill from `origin`, not the start. NaN and infinity are ignored.
     pub fn origin(mut self, origin: f32) -> Self {
-        self.origin = Some(origin);
+        self.origin = Some(origin).filter(|v| v.is_finite());
         self
     }
 
     /// How much slower a drag with Shift held moves it, as a share of a plain drag; 0.1 by default.
+    /// NaN, infinity and less than zero count as zero.
     pub fn fine(mut self, share: f32) -> Self {
-        self.fine = share.max(0.0);
+        self.fine = if share.is_finite() {
+            share.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 
-    /// Value a double click goes back to.
+    /// Value a double click goes back to. NaN and infinity are ignored.
     pub fn reset_to(mut self, value: f32) -> Self {
-        self.reset = Some(value);
+        self.reset = Some(value).filter(|v| v.is_finite());
         self
     }
 
-    /// Snap to `step` from the range start. Wheel and keys move by it too.
+    /// Snap to `step` from the range start. Wheel and keys move by it too. A step that is zero,
+    /// negative, NaN or infinite means no step.
     pub fn step(mut self, step: f32) -> Self {
-        self.step = (step > 0.0).then_some(step);
+        self.step = (step.is_finite() && step > 0.0).then_some(step);
         self
     }
 

@@ -38,14 +38,14 @@ pub(super) fn flyout<Id: WidgetId, P: Copy + PartialEq>(
         return Ok(());
     };
     if !dock.tree.is_collapsed(panel) {
-        if ui.menu_open(id) {
+        if ui.is_menu_open(id) {
             ui.close_popup();
         }
         dock.flyout = None;
         return Ok(());
     }
     ui.popup_card(id, |ui, inner| content(ui, panel, inner))?;
-    if !ui.menu_open(id) {
+    if !ui.is_menu_open(id) {
         dock.flyout = None;
     }
     Ok(())

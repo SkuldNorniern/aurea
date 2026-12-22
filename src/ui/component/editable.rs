@@ -108,6 +108,7 @@ impl TextOutcome {
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "a widget does nothing until it is shown"]
 pub struct EditableText<'v> {
     text: &'v mut String,
     placeholder: &'v str,

@@ -53,6 +53,13 @@ use crate::AureaResult;
 use crate::render::Rect;
 
 /// Something drawn at a rect that answers input.
+///
+/// A widget does nothing until shown, so building one and dropping it warns:
+///
+/// ```compile_fail
+/// #![deny(unused_must_use)]
+/// aurea::ui::Button::new("Save").primary();
+/// ```
 pub trait Widget<Id: WidgetId> {
     /// Draws the widget at `rect` and reports what happened.
     fn show(self, ui: &mut Ui<'_, Id>, id: Id, rect: Rect) -> AureaResult<Response>;

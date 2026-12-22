@@ -11,7 +11,7 @@ use crate::android::pointer_is_pencil;
 use crate::clock;
 #[cfg(target_os = "ios")]
 use crate::ios::pointer_is_pencil;
-use crate::render::{Color, Rect};
+use crate::render::{Color, Point, Rect};
 use crate::ui::accessibility::{Role, set_numeric};
 use crate::ui::component::FocusRing;
 use crate::ui::fling::Throw;
@@ -114,17 +114,50 @@ pub fn wheel_steps() -> (f32, f32) {
     (0.01, 1.0)
 }
 
-/// Keeps the larger axis of a wheel move.
-pub fn wheel_axis(dx: f32, dy: f32) -> (f32, f32) {
-    if dx.abs() > dy.abs() {
-        (dx, 0.0)
+/// Keeps the larger axis of a scroll move; an even move keeps y.
+pub fn dominant_axis(delta: Point) -> Point {
+    if delta.x.abs() > delta.y.abs() {
+        Point::new(delta.x, 0.0)
     } else {
-        (0.0, dy)
+        Point::new(0.0, delta.y)
+    }
+}
+
+/// Old form of [`dominant_axis`].
+#[deprecated(note = "use `dominant_axis`")]
+pub fn wheel_axis(dx: f32, dy: f32) -> (f32, f32) {
+    let kept = dominant_axis(Point::new(dx, dy));
+    (kept.x, kept.y)
+}
+
+/// A content size the scrolling maths can use.
+fn extent(size: f32) -> f32 {
+    if size.is_finite() { size.max(0.0) } else { 0.0 }
+}
+
+/// A NaN offset never clamps back.
+fn finite_offset(offset: &mut f32) {
+    if !offset.is_finite() {
+        *offset = 0.0;
     }
 }
 
 /// Content `content_height` tall, shown through a rect from `offset` down, and with
-/// [`Self::sideways`] wider content too.
+/// [`Self::sideways`] wider content too. A content size that is NaN, infinite or negative is
+/// zero, and a NaN or infinite offset goes back to 0.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{ScrollArea, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, offset: &mut f32) -> aurea::AureaResult<()> {
+/// let view = aurea::Rect::new(0.0, 0.0, 200.0, 300.0);
+/// ScrollArea::new(offset, 900.0).show(ui, 1, view, |ui, content, _| {
+///     let ink = ui.theme.palette.raised;
+///     ui.fill(content.inset(8.0), ink)
+/// })?;
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a widget does nothing until it is shown"]
 pub struct ScrollArea<'v> {
     offset: &'v mut f32,
     content: f32,
@@ -137,9 +170,10 @@ pub struct ScrollArea<'v> {
 impl<'v> ScrollArea<'v> {
     /// Creates an area showing `offset` of content `content_height` tall.
     pub fn new(offset: &'v mut f32, content_height: f32) -> Self {
+        finite_offset(offset);
         Self {
             offset,
-            content: content_height.max(0.0),
+            content: extent(content_height),
             sideways: None,
             style: None,
             jump: false,
@@ -148,21 +182,18 @@ impl<'v> ScrollArea<'v> {
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: ScrollStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// How long the bar stays after the content stops moving; 0.9 seconds by default.
-    #[must_use]
     pub fn linger(mut self, linger: Duration) -> Self {
         self.reveal.linger = linger;
         self
     }
 
     /// Shows the bar whenever the content is taller than the area, not only while it moves.
-    #[must_use]
     pub fn always_show_bar(mut self, always: bool) -> Self {
         self.reveal.always = always;
         self
@@ -170,14 +201,13 @@ impl<'v> ScrollArea<'v> {
 
     /// Scrolls sideways too, through content `content_width` wide from `offset` across. The
     /// horizontal part of the wheel moves it, with a bar along the bottom.
-    #[must_use]
     pub fn sideways(mut self, offset: &'v mut f32, content_width: f32) -> Self {
-        self.sideways = Some((offset, content_width.max(0.0)));
+        finite_offset(offset);
+        self.sideways = Some((offset, extent(content_width)));
         self
     }
 
     /// The offset lands this frame with no easing, for a go-to-line.
-    #[must_use]
     pub fn jump(mut self) -> Self {
         self.jump = true;
         self
@@ -227,7 +257,7 @@ impl<'v> ScrollArea<'v> {
         body: impl FnOnce(&mut Ui<'_, Id>, Rect, Rect, L) -> AureaResult<R>,
     ) -> AureaResult<(Response, R)> {
         let (height, layout) = measure(ui, rect.width)?;
-        self.content = height.max(0.0);
+        self.content = extent(height);
         self.show(ui, id, rect, |ui, content, view| {
             body(ui, content, view, layout)
         })
@@ -236,7 +266,7 @@ impl<'v> ScrollArea<'v> {
     /// Draws `body` clipped to the area, then routes unused wheel movement. `body` gets the
     /// content's rect, moved by the offsets, and the view. A drag that began inside pulls the
     /// area while the pointer is past an edge. A widget inside that pulls too checks
-    /// [`crate::ui::Ui::scroll_pulling`] and skips its own pull while it is true.
+    /// [`crate::ui::Ui::is_scroll_pulling`] and skips its own pull while it is true.
     ///
     /// The pull comes before `body`, so `body` sees it.
     pub fn show<Id: WidgetId, R>(
@@ -258,7 +288,7 @@ impl<'v> ScrollArea<'v> {
         let room = (self.content - rect.height).max(0.0);
         let touched = touch_drag(ui, id, rect, room, self.offset);
         // a trackpad is smooth already; easing it again only lags
-        let smooth_input = wheel_here && ui.scroll_is_smooth();
+        let smooth_input = wheel_here && ui.is_scroll_smooth();
         let ease = style.smooth && !self.jump && !touched && !smooth_input;
         let (pull_y, pull_x) = pull(ui, id, rect, self.sideways.is_some());
         if pull_y != 0.0 || pull_x != 0.0 {
@@ -582,7 +612,8 @@ fn scroll_both<Id: WidgetId>(
     (y, y_offset): (&mut Scrolled, &mut f32),
     x: Option<&mut (Scrolled, &mut f32)>,
 ) {
-    let (px, py) = ui.scroll_pixels((step, step));
+    let delta = ui.scroll_delta_stepped(Point::new(step, step));
+    let (px, py) = (delta.x, delta.y);
     let dy = y.wheel(y_offset, py);
     let mut dx = 0.0;
     if let Some((x, offset)) = x {
@@ -696,6 +727,22 @@ pub struct ListRow {
 }
 
 /// A long list of rows the same height, only those in sight drawn.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{ListView, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, offset: &mut f32, pick: &mut Option<usize>) -> aurea::AureaResult<()> {
+/// let view = aurea::Rect::new(0.0, 0.0, 200.0, 300.0);
+/// let ink = ui.theme.palette.text;
+/// ListView::new(offset, 1_000, 24.0).selected(pick).show(ui, 1, view, |ui, row| {
+///     let font = ui.theme.font(13.0);
+///     ui.text_fmt(format_args!("row {}", row.index), row.rect, &font, ink, Default::default())
+/// })?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A pick past the last row goes to the last row.
+#[must_use = "a widget does nothing until it is shown"]
 pub struct ListView<'v> {
     offset: &'v mut f32,
     count: usize,
@@ -771,12 +818,18 @@ impl Pick<'_> {
 }
 
 impl<'v> ListView<'v> {
-    /// Creates a list of `count` rows, each `row_height` tall.
+    /// Creates a list of `count` rows, each `row_height` tall. A row is at least one pixel; a NaN
+    /// or infinite height counts as one.
     pub fn new(offset: &'v mut f32, count: usize, row_height: f32) -> Self {
+        finite_offset(offset);
         Self {
             offset,
             count,
-            row: row_height.max(1.0),
+            row: if row_height.is_finite() {
+                row_height.max(1.0)
+            } else {
+                1.0
+            },
             cell_width: None,
             selected: Pick::None,
             style: None,
@@ -785,14 +838,12 @@ impl<'v> ListView<'v> {
     }
 
     /// How long the bar stays after the content stops moving; 0.9 seconds by default.
-    #[must_use]
     pub fn linger(mut self, linger: Duration) -> Self {
         self.reveal.linger = linger;
         self
     }
 
     /// Shows the bar whenever the content is taller than the area, not only while it moves.
-    #[must_use]
     pub fn always_show_bar(mut self, always: bool) -> Self {
         self.reveal.always = always;
         self
@@ -800,14 +851,12 @@ impl<'v> ListView<'v> {
 
     /// Lays the items out in cells at least `cell_width` wide, as many to a row as fit, stretched
     /// to fill it.
-    #[must_use]
     pub fn grid(mut self, cell_width: f32) -> Self {
         self.cell_width = Some(cell_width.max(1.0));
         self
     }
 
     /// Sets the variable that holds the pick.
-    #[must_use]
     pub fn selected(mut self, selected: &'v mut Option<usize>) -> Self {
         self.selected = Pick::One(selected);
         self
@@ -815,14 +864,12 @@ impl<'v> ListView<'v> {
 
     /// Picks several rows into `picks`: a click picks one, shift a range, ctrl or command adds or
     /// takes out one; the arrow keys move with shift, and ctrl or command with A picks all.
-    #[must_use]
     pub fn multi_select(mut self, picks: &'v mut Picks) -> Self {
         self.selected = Pick::Many(picks);
         self
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: ScrollStyle) -> Self {
         self.style = Some(style);
         self
@@ -1335,9 +1382,10 @@ mod tests {
 
     #[test]
     fn the_wheel_axis_is_the_larger_one() {
-        assert_eq!(wheel_axis(3.0, -2.0), (3.0, 0.0));
-        assert_eq!(wheel_axis(-1.0, 4.0), (0.0, 4.0));
-        assert_eq!(wheel_axis(-5.0, 5.0), (0.0, 5.0), "a tie goes down");
+        let kept = |x, y| dominant_axis(Point::new(x, y));
+        assert_eq!(kept(3.0, -2.0), Point::new(3.0, 0.0));
+        assert_eq!(kept(-1.0, 4.0), Point::new(0.0, 4.0));
+        assert_eq!(kept(-5.0, 5.0), Point::new(0.0, 5.0), "a tie goes down");
     }
 
     #[test]
@@ -1721,7 +1769,7 @@ mod tests {
             })
             .expect("list");
         if modal {
-            crate::ui::Dialog::new("Sure?")
+            let _ = crate::ui::Dialog::new("Sure?")
                 .buttons(&["No", "Yes"])
                 .show(ui, |i| u8::try_from(i).unwrap_or(0))
                 .expect("dialog");
@@ -1763,7 +1811,7 @@ mod tests {
                     .expect("button");
                 hovered.set(button.hovered);
                 if modal {
-                    crate::ui::Dialog::new("Sure?")
+                    let _ = crate::ui::Dialog::new("Sure?")
                         .buttons(&["No", "Yes"])
                         .show(ui, |i| u8::try_from(i).unwrap_or(0))
                         .expect("dialog");
@@ -1801,7 +1849,7 @@ mod tests {
                     .show(ui, 50, Rect::new(0.0, 0.0, 600.0, 400.0), |_, _, _| Ok(()))
                     .expect("area");
                 if modal {
-                    crate::ui::Dialog::new("Sure?")
+                    let _ = crate::ui::Dialog::new("Sure?")
                         .buttons(&["No", "Yes"])
                         .show(ui, |i| u8::try_from(i).unwrap_or(0))
                         .expect("dialog");
@@ -1949,7 +1997,7 @@ mod tests {
                     .show(ui, 1, VIEW, |ui, content, _| {
                         let at = Rect::new(content.x, content.y + 40.0, 80.0, 20.0);
                         ui.interact(3, 0, at, Sense::Click, true);
-                        seen.push(ui.scroll_pulling());
+                        seen.push(ui.is_scroll_pulling());
                         Ok(())
                     })
                     .expect("area");

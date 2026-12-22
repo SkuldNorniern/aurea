@@ -35,6 +35,24 @@ impl<P: Copy> TabMarks<'_, P> {
 
 /// Shows a [`Dock`]: `title` names each panel, `content` draws the panel each group shows, clipped
 /// to its rect.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Dock, DockView, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, dock: &mut Dock<u8>) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 800.0, 600.0);
+/// DockView::new(
+///     dock,
+///     |panel| if panel == 1 { "Layers" } else { "Brushes" },
+///     |ui: &mut Ui<'_, u8>, _panel, rect| {
+///         let back = ui.theme.palette.surface;
+///         ui.fill(rect, back)
+///     },
+/// )
+/// .show(ui, 1, at)?;
+/// # Ok(())
+/// # }
+/// ```
+#[must_use = "a widget does nothing until it is shown"]
 pub struct DockView<'d, P, T, C> {
     tear_off: bool,
     dock: &'d mut Dock<P>,
@@ -65,51 +83,46 @@ impl<'d, P, T, C> DockView<'d, P, T, C> {
     }
 
     /// How far a tab is dragged before it comes away from its strip to move; 6 by default.
-    #[must_use]
     pub fn drag_threshold(mut self, distance: f32) -> Self {
         self.feel.drag_from = distance.max(0.0);
         self
     }
 
     /// How much of a floating panel a drag keeps inside the dock, so it cannot be lost off an
-    /// edge; 48 by default.
-    #[must_use]
+    /// edge; 48 by default. NaN and infinity are ignored.
     pub fn keep_in(mut self, keep: f32) -> Self {
-        self.feel.keep_in = keep.max(0.0);
+        if keep.is_finite() {
+            self.feel.keep_in = keep.max(0.0);
+        }
         self
     }
 
     /// Sets the look; defaults to the theme's.
-    #[must_use]
     pub fn style(mut self, style: DockStyle) -> Self {
         self.style = Some(style);
         self
     }
 
     /// Lets a tab dragged off every group come away and float where it was dropped, at the
-    /// style's `tear_size`. Off by default. See [`FloatingPanel`].
-    #[must_use]
+    /// style's `tear_size`. Off by default. See [`FloatingPanel`](super::FloatingPanel).
     pub fn tear_off(mut self, on: bool) -> Self {
         self.tear_off = on;
         self
     }
 
     /// Shows close buttons on tabs, as [`DockStyle::close_on`] says. Off by default.
-    #[must_use]
     pub fn close_buttons(mut self, show: bool) -> Self {
         self.close_buttons = show;
         self
     }
 
     /// Marks each tab `dirty` says has unsaved changes: it shows a dot where its close button is.
-    #[must_use]
     pub fn dirty(mut self, dirty: impl Fn(P) -> bool + 'd) -> Self {
         self.marks.dirty = Some(Box::new(dirty));
         self
     }
 
     /// Draws the icon `icon` gives before each tab's title.
-    #[must_use]
     pub fn icon(mut self, icon: impl Fn(P) -> Option<IconSource<'d>> + 'd) -> Self {
         self.marks.icon = Some(Box::new(icon));
         self

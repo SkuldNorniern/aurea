@@ -63,6 +63,7 @@ impl DisclosureStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Disclosure<'v> {
     title: &'v str,
     open: &'v mut bool,
@@ -80,7 +81,6 @@ impl<'v> Disclosure<'v> {
     }
 
     /// Sets the style.
-    #[must_use]
     pub fn style(mut self, style: DisclosureStyle) -> Self {
         self.style = Some(style);
         self

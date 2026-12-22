@@ -12,7 +12,7 @@ use crate::render::{Image, Rect, Size};
 use crate::ui::accessibility::Role;
 use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner};
-use crate::ui::state::WidgetId;
+use crate::ui::state::{Key, WidgetId};
 use crate::{AureaError, AureaResult, WakeHandle};
 use cache::{Entry, Source};
 
@@ -52,6 +52,7 @@ pub enum ImageState {
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
+#[must_use = "nothing is read or drawn until it is shown"]
 pub struct AsyncImage {
     source: Source,
     fit: Option<(u32, u32)>,
@@ -83,10 +84,15 @@ impl AsyncImage {
     }
 
     /// Shrinks what is decoded to fit `size` pixels, keeping its shape, so a large photo shown
-    /// small holds little memory. It never enlarges. Call before the decode starts.
+    /// small holds little memory. It never enlarges. On a handle whose decode started, another
+    /// size starts another decode at the next look.
     pub fn fit(mut self, size: impl Into<Size<u32>>) -> Self {
         let size = size.into();
-        self.fit = Some((size.width, size.height));
+        let fit = Some((size.width, size.height));
+        if self.fit != fit {
+            self.fit = fit;
+            self.entry = OnceCell::new();
+        }
         self
     }
 
@@ -144,6 +150,8 @@ impl AsyncImage {
         rect: Rect,
     ) -> AureaResult<Response> {
         let state = self.state();
+        // no hit of its own, but its accessibility node is kept by id
+        ui.state.claim(Key::new(id, 0), rect);
         ui.accessible_region(id, 0, rect);
         ui.with_accessible(id, 0, |node| node.set_role(Role::Image));
         let palette = ui.theme.palette;
@@ -235,6 +243,15 @@ mod tests {
         assert!(Arc::ptr_eq(a.entry(), b.entry()), "one entry, one decode");
         let fitted = AsyncImage::from_bytes(bytes).fit((2, 2));
         assert!(!Arc::ptr_eq(a.entry(), fitted.entry()), "another size");
+    }
+
+    #[test]
+    fn fit_after_the_decode_started_still_shrinks() {
+        let image = AsyncImage::from_bytes(red(40));
+        pump(&image);
+        let image = image.fit((10, 10));
+        pump(&image);
+        assert_eq!(image.image().expect("ready").width, 10);
     }
 
     #[test]

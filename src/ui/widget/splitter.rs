@@ -90,6 +90,7 @@ const GRIP_WIDTH: f32 = 4.0;
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Splitter<'v> {
     at: &'v mut f32,
     stacked: bool,
@@ -103,8 +104,12 @@ pub struct Splitter<'v> {
 }
 
 impl<'v> Splitter<'v> {
-    /// Creates a splitter with panes side by side, the first `at` pixels wide.
+    /// Creates a splitter with panes side by side, the first `at` pixels wide. An `at` outside the
+    /// rect is brought inside; NaN or infinity becomes the first pane's least.
     pub fn new(at: &'v mut f32) -> Self {
+        if !at.is_finite() {
+            *at = 0.0;
+        }
         Self {
             at,
             stacked: false,
@@ -119,36 +124,33 @@ impl<'v> Splitter<'v> {
     }
 
     /// One pane over the other.
-    #[must_use]
     pub fn stacked(mut self) -> Self {
         self.stacked = true;
         self
     }
 
     /// The smallest each pane goes. When the rect cannot fit both, it is shared in the ratio of
-    /// these.
-    #[must_use]
+    /// these. NaN, infinity and less than zero count as zero.
     pub fn min(mut self, first: f32, second: f32) -> Self {
-        self.min = (first.max(0.0), second.max(0.0));
+        let least = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        self.min = (least(first), least(second));
         self
     }
 
     /// How far a press must move before the line follows, so a click on it does not nudge it.
-    #[must_use]
     pub fn threshold(mut self, distance: f32) -> Self {
         self.threshold = distance.max(0.0);
         self
     }
 
-    /// How far an arrow key moves the line; 8 by default.
-    #[must_use]
+    /// How far an arrow key moves the line; 8 by default. Zero, NaN, infinity and less than zero
+    /// stop the arrow keys moving it.
     pub fn step(mut self, step: f32) -> Self {
-        self.step = step.max(0.0);
+        self.step = if step.is_finite() { step.max(0.0) } else { 0.0 };
         self
     }
 
     /// Keeps the line on whole device pixels, so it and the panes' edges stay crisp.
-    #[must_use]
     pub fn whole_pixels(mut self, whole: bool) -> Self {
         self.whole_pixels = whole;
         self
@@ -156,21 +158,24 @@ impl<'v> Splitter<'v> {
 
     /// Whether Tab and a press give it the keyboard for the arrow keys; on by default. Off, only
     /// the pointer moves it.
-    #[must_use]
     pub fn focusable(mut self, focusable: bool) -> Self {
         self.focusable = focusable;
         self
     }
 
-    /// What a screen reader calls it.
-    #[must_use]
-    pub fn label(mut self, label: &'v str) -> Self {
-        self.label = label;
+    /// What a screen reader calls it. It is not drawn.
+    pub fn accessible_name(mut self, name: &'v str) -> Self {
+        self.label = name;
         self
     }
 
+    /// Old name of [`accessible_name`](Self::accessible_name).
+    #[deprecated(note = "use `accessible_name`")]
+    pub fn label(self, label: &'v str) -> Self {
+        self.accessible_name(label)
+    }
+
     /// Sets the style.
-    #[must_use]
     pub fn style(mut self, style: SplitterStyle) -> Self {
         self.style = Some(style);
         self

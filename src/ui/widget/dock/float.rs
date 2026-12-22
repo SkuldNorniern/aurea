@@ -33,9 +33,13 @@ pub struct FloatingPanel<P> {
 pub(super) type Moving<P> = Option<(P, Point)>;
 
 impl<P: Copy + PartialEq> Dock<P> {
-    /// Takes `panel` out of the tree to float at `rect`. False if it isn't docked.
+    /// Takes `panel` out of the tree to float at `rect`. False, and nothing moves, if it isn't
+    /// docked or `rect` has a NaN or infinity.
     pub fn float(&mut self, panel: P, rect: Rect) -> bool {
-        if !self.tree.remove(panel) {
+        let finite = [rect.x, rect.y, rect.width, rect.height]
+            .iter()
+            .all(|v| v.is_finite());
+        if !finite || !self.tree.remove(panel) {
             return false;
         }
         self.add_floating(panel, rect);

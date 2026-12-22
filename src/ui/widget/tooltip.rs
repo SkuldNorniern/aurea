@@ -95,9 +95,14 @@ impl TooltipOptions {
 
     /// When the delay ends and the fade with it, `since` being when it was first asked for.
     fn ends(&self, long_pressed: bool, since: Instant) -> (Instant, Instant) {
-        let delay_end = since + self.delay_for(long_pressed);
-        (delay_end, delay_end + self.fade)
+        let delay_end = later(since, self.delay_for(long_pressed));
+        (delay_end, later(delay_end, self.fade))
     }
+}
+
+/// `at` moved on by `by`, held to about a year so a huge time cannot overflow the clock.
+fn later(at: Instant, by: Duration) -> Instant {
+    at + by.min(Duration::from_secs(365 * 24 * 60 * 60))
 }
 
 pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
@@ -146,7 +151,7 @@ fn anchor_now<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> Option<Rect> {
     }
     let now = clock::now();
     if let Some(anchor) = tip.anchor {
-        tip.linger = Some((anchor, now + tip.options.linger));
+        tip.linger = Some((anchor, later(now, tip.options.linger)));
         return Some(anchor);
     }
     match tip.linger {

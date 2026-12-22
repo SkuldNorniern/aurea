@@ -156,6 +156,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// A label the library draws as a chip by the pointer while the drag is live. Without one
     /// nothing is drawn: read [`Self::drag_payload`] and [`Self::pointer`] to draw your own.
+    /// Does nothing without a drag going, so call it after [`Self::start_drag`].
     pub fn drag_label(&mut self, text: &str) {
         if let Some(session) = &mut self.state.drag.session
             && session.label != text
@@ -224,6 +225,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// The payload, when the drag was let go over `rect` and is a `T`. Hands it out once; a
     /// target calls this only for a drop it accepts. A drag nobody takes ends
     /// [`DragEnd::Cancelled`].
+    #[must_use = "the payload is handed out once"]
     pub fn take_drop<T: Any>(&mut self, rect: Rect) -> Option<T> {
         let session = self.state.drag.session.as_mut()?;
         let Phase::Released(at) = session.phase else {

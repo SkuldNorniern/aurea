@@ -293,7 +293,9 @@ impl<Id: WidgetId> Drop for Ui<'_, Id> {
 
 impl<Id: WidgetId> Ui<'_, Id> {
     /// Puts part `part` of widget `id` on this frame's hit list at `rect`, and says how the input
-    /// meets it. Where rects overlap, the one registered last gets the pointer.
+    /// meets it. Where rects overlap, the one registered last gets the pointer. Asking again for
+    /// the same part is fine at the same rect. At another rect in one frame it counts as two
+    /// widgets with one id: debug builds log it, see `Harness::duplicate_ids`.
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Sense, Ui};
@@ -335,8 +337,9 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Asks for a frame on every pointer move over part `part` of widget `id`, for a readout or a
-    /// crosshair that follows the pointer. Call it after [`Ui::interact`] for that part, in the
-    /// frame that draws it. Other hits ask for a frame only when the pointer enters or leaves them.
+    /// crosshair that follows the pointer. Call it in the frame that draws the part, before or
+    /// after [`Ui::interact`]; it does nothing if the part is not drawn that frame. Other hits ask
+    /// for a frame only when the pointer enters or leaves them.
     pub fn track_pointer(&mut self, id: Id, part: u16) {
         self.state.track_pointer(Key::new(id, part));
     }
@@ -674,13 +677,15 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// For an app's own editor that took Enter as "done": a dialog around it answers as for Enter in
-    /// a field, with its last button. aurea's own fields do this themselves.
+    /// a field, with its last button. aurea's own fields do this themselves. Call it inside the
+    /// dialog's body; anywhere else in the frame it is ignored.
     pub fn submit_text(&mut self) {
         self.state.text_submitted = true;
     }
 
     /// For an app's own editor that took Escape as "cancel": a dialog around it is dismissed, as for
-    /// Escape in a field. aurea's own fields do this themselves.
+    /// Escape in a field. aurea's own fields do this themselves. Call it inside the dialog's body;
+    /// anywhere else in the frame it is ignored.
     pub fn cancel_text(&mut self) {
         self.state.text_cancelled = true;
     }
@@ -696,8 +701,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// Whether Escape was pressed since the last frame and no text field or open menu or card
     /// took it. A focused button or nothing focused leaves it here, so an app's own modal can close
     /// on it. A focused text field keeps Escape for itself.
-    pub fn escaped(&self) -> bool {
+    pub fn is_escape_pressed(&self) -> bool {
         self.state.escaped
+    }
+
+    /// Old name of [`is_escape_pressed`](Self::is_escape_pressed).
+    #[deprecated(note = "use `is_escape_pressed`")]
+    pub fn escaped(&self) -> bool {
+        self.is_escape_pressed()
     }
 
     /// The editing state of text field `id`; see [`UiState::text_edit`].
@@ -708,8 +719,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// Whether a scroll area is pulling its content this frame: a drag that began inside it has
     /// gone past its edge. Content that pulls too should skip its own pull while this is true, so
     /// the drag moves the area once.
-    pub fn scroll_pulling(&self) -> bool {
+    pub fn is_scroll_pulling(&self) -> bool {
         self.state.pulling
+    }
+
+    /// Old name of [`is_scroll_pulling`](Self::is_scroll_pulling).
+    #[deprecated(note = "use `is_scroll_pulling`")]
+    pub fn scroll_pulling(&self) -> bool {
+        self.is_scroll_pulling()
     }
 
     /// Notes that a widget's value changed, so the frame after shows it everywhere it is drawn.
@@ -765,45 +782,77 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Shows `icon` over the canvas this frame, for a part whose pointer says more than a hand: a
-    /// splitter's arrows, a crosshair for a tool.
+    /// splitter's arrows, a crosshair for a tool. Call it after [`Self::interact`] for that part:
+    /// a part registered later sets its own shape when the pointer is on it.
     pub fn set_cursor(&mut self, icon: CursorIcon) {
         self.state.cursor = icon;
     }
 
-    /// Scroll since the last frame in logical pixels, right and up positive; a wheel click is a
-    /// line of the user's setting.
-    pub fn wheel(&self) -> (f32, f32) {
-        self.state.wheel()
+    /// Scroll since the last frame that nothing took, in logical pixels, x right and y up
+    /// positive; a wheel click is a line of the user's setting. Zero once something took it.
+    pub fn scroll_delta(&self) -> Point {
+        self.state.scroll_delta()
     }
 
-    /// [`Self::wheel`], taken so nothing drawn after scrolls with it too: the innermost scrolling
-    /// area under the pointer takes it first.
-    pub fn take_wheel(&mut self) -> (f32, f32) {
-        let pixels = self.state.wheel();
+    /// [`Self::scroll_delta`], taken so nothing drawn after scrolls with it too: the innermost
+    /// scrolling area under the pointer takes it first.
+    pub fn take_scroll_delta(&mut self) -> Point {
+        let delta = self.state.scroll_delta();
         self.state.scroll = ScrollInput::default();
-        pixels
+        delta
     }
 
-    /// [`Self::take_wheel`], only with the pointer over `rect`.
-    pub fn wheel_in(&mut self, rect: Rect) -> (f32, f32) {
+    /// [`Self::take_scroll_delta`], only with the pointer over `rect`, else zero.
+    pub fn take_scroll_delta_in(&mut self, rect: Rect) -> Point {
         if self.pointer().is_some_and(|at| rect.contains(at)) {
-            self.take_wheel()
+            self.take_scroll_delta()
         } else {
-            (0.0, 0.0)
+            Point::new(0.0, 0.0)
         }
     }
 
-    /// Consumes the `used` pixels of [`Self::wheel`], leaving each axis's remainder for an
-    /// enclosing scroll area.
-    pub fn consume_wheel(&mut self, used: (f32, f32)) {
-        let have = self.state.wheel();
-        self.consume_scroll((share(used.0, have.0), share(used.1, have.1)));
+    /// Consumes the `used` pixels of [`Self::scroll_delta`], leaving each axis's remainder for an
+    /// enclosing scroll area. A part against the scroll's direction, or NaN, consumes nothing.
+    pub fn consume_scroll_delta(&mut self, used: Point) {
+        let have = self.state.scroll_delta();
+        self.consume_scroll((share(used.x, have.x), share(used.y, have.y)));
     }
 
-    /// Pixels to scroll by when a wheel click is `step` pixels: a scroller's own step for wheels,
-    /// the trackpad's pixels as they are.
+    /// [`Self::scroll_delta`] with a wheel click counting as `step` pixels on each axis: a
+    /// scroller's own step for wheels, the trackpad's pixels as they are.
+    pub fn scroll_delta_stepped(&self, step: Point) -> Point {
+        let (x, y) = self.state.scroll.pixels((step.x, step.y));
+        Point::new(x, y)
+    }
+
+    /// Old form of [`scroll_delta`](Self::scroll_delta).
+    #[deprecated(note = "use `scroll_delta`")]
+    pub fn wheel(&self) -> (f32, f32) {
+        pair(self.scroll_delta())
+    }
+
+    /// Old form of [`take_scroll_delta`](Self::take_scroll_delta).
+    #[deprecated(note = "use `take_scroll_delta`")]
+    pub fn take_wheel(&mut self) -> (f32, f32) {
+        pair(self.take_scroll_delta())
+    }
+
+    /// Old form of [`take_scroll_delta_in`](Self::take_scroll_delta_in).
+    #[deprecated(note = "use `take_scroll_delta_in`")]
+    pub fn wheel_in(&mut self, rect: Rect) -> (f32, f32) {
+        pair(self.take_scroll_delta_in(rect))
+    }
+
+    /// Old form of [`consume_scroll_delta`](Self::consume_scroll_delta).
+    #[deprecated(note = "use `consume_scroll_delta`")]
+    pub fn consume_wheel(&mut self, used: (f32, f32)) {
+        self.consume_scroll_delta(Point::new(used.0, used.1));
+    }
+
+    /// Old form of [`scroll_delta_stepped`](Self::scroll_delta_stepped).
+    #[deprecated(note = "use `scroll_delta_stepped`")]
     pub fn scroll_pixels(&self, step: (f32, f32)) -> (f32, f32) {
-        self.state.scroll.pixels(step)
+        pair(self.scroll_delta_stepped(Point::new(step.0, step.1)))
     }
 
     /// Consumes `used` fractions of each axis of the scroll.
@@ -812,8 +861,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// The scroll came from a trackpad or fingers: it is smooth already, so no easing on top.
-    pub fn scroll_is_smooth(&self) -> bool {
+    pub fn is_scroll_smooth(&self) -> bool {
         self.state.scroll.fingers
+    }
+
+    /// Old name of [`is_scroll_smooth`](Self::is_scroll_smooth).
+    #[deprecated(note = "use `is_scroll_smooth`")]
+    pub fn scroll_is_smooth(&self) -> bool {
+        self.is_scroll_smooth()
     }
 
     /// Whole steps up (positive) or down for a control that steps once a wheel click, out of the
@@ -882,7 +937,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Asks for another frame after this one, for something the app animates itself. Reduced
-    /// motion does not stop it: what moves is the app's to decide, see [`Self::reduced_motion`].
+    /// motion does not stop it: what moves is the app's to decide, see [`Self::is_motion_reduced`].
     pub fn keep_animating(&mut self) {
         self.state.wants_frame = true;
     }
@@ -894,8 +949,14 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
     /// Whether the user asked for reduced motion, or [`UiState::set_reduced_motion`] did: eased
     /// values jump to their targets, and decorative loops hold still.
-    pub fn reduced_motion(&self) -> bool {
+    pub fn is_motion_reduced(&self) -> bool {
         self.state.tweens.is_instant()
+    }
+
+    /// Old name of [`is_motion_reduced`](Self::is_motion_reduced).
+    #[deprecated(note = "use `is_motion_reduced`")]
+    pub fn reduced_motion(&self) -> bool {
+        self.is_motion_reduced()
     }
 
     /// Acts on `ask`: keeps animating, or wakes after `BUSY_WAKE`.
@@ -916,11 +977,17 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Whether a blinking caret shows now, so custom editors blink with the built-in fields.
-    pub fn caret_on(&self) -> bool {
+    pub fn is_caret_on(&self) -> bool {
         caret_on(self.theme.caret_blink, clock::since(self.state.blink_from))
     }
 
-    /// When [`Self::caret_on`] flips next, `None` once the caret stays on: a custom editor passes
+    /// Old name of [`is_caret_on`](Self::is_caret_on).
+    #[deprecated(note = "use `is_caret_on`")]
+    pub fn caret_on(&self) -> bool {
+        self.is_caret_on()
+    }
+
+    /// When [`Self::is_caret_on`] flips next, `None` once the caret stays on: a custom editor passes
     /// it to [`Self::wake_at`] and sleeps until then.
     pub fn caret_flips_at(&self) -> Option<Instant> {
         caret_flip_in(self.theme.caret_blink, clock::since(self.state.blink_from))
@@ -1514,6 +1581,11 @@ fn fits_steps(fits: f32) -> i32 {
     fits as i32
 }
 
+/// For the old tuple forms of the scroll calls.
+fn pair(at: Point) -> (f32, f32) {
+    (at.x, at.y)
+}
+
 /// The part of `have` that `used` is, when they go the same way.
 fn share(used: f32, have: f32) -> f32 {
     if have != 0.0 && used.is_finite() && used.signum() == have.signum() {
@@ -1713,7 +1785,7 @@ mod tests {
         let mut ctx = raster.begin_frame().expect("frame");
         let mut ui = state.frame(&mut *ctx, &theme);
         ui.state.blink_from = Instant::now() - Duration::from_millis(800);
-        assert!(!ui.caret_on());
+        assert!(!ui.is_caret_on());
         let flip = ui.caret_flips_at().expect("still blinking");
         let wait = flip - Instant::now();
         assert!(
@@ -1721,7 +1793,7 @@ mod tests {
             "back on at the next second: {wait:?}"
         );
         ui.restart_blink();
-        assert!(ui.caret_on());
+        assert!(ui.is_caret_on());
         ui.state.blink_from = Instant::now() - BLINK_FOR;
         assert_eq!(ui.caret_flips_at(), None, "it stays on");
     }
@@ -1742,7 +1814,7 @@ mod tests {
                 TextField::new(text)
                     .show(ui, 2, Rect::new(120.0, 10.0, 160.0, 30.0))
                     .expect("field");
-                ui.escaped()
+                ui.is_escape_pressed()
             })
         };
         assert!(!screen(&mut rig, &mut text));

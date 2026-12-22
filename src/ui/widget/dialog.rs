@@ -99,6 +99,7 @@ impl DialogKind {
 /// What a [`Dialog`] said this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "a dialog stays up until the app acts on its answer"]
 pub enum DialogAnswer {
     /// Still up.
     Open,
@@ -126,6 +127,7 @@ pub enum DialogAnswer {
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct Dialog<'t> {
     title: &'t str,
     message: &'t str,
@@ -149,14 +151,12 @@ impl<'t> Dialog<'t> {
     }
 
     /// The body text. A message too long for the screen scrolls in the card.
-    #[must_use]
     pub const fn message(mut self, message: &'t str) -> Self {
         self.message = message;
         self
     }
 
     /// The buttons, left to right. The last has the keyboard first.
-    #[must_use]
     pub const fn buttons(mut self, buttons: &'t [&'t str]) -> Self {
         self.buttons = buttons;
         self
@@ -164,21 +164,18 @@ impl<'t> Dialog<'t> {
 
     /// What the dialog is about: its built-in icon, its tone and how it is announced. `Plain` by
     /// default.
-    #[must_use]
     pub const fn kind(mut self, kind: DialogKind) -> Self {
         self.kind = kind;
         self
     }
 
     /// Draws `icon` in place of the kind's built-in one. Its colour is the kind's tone.
-    #[must_use]
     pub const fn icon(mut self, icon: &'t VectorImage) -> Self {
         self.icon = Some(icon);
         self
     }
 
     /// Whether a click outside the card dismisses the dialog, as Escape does. Off by default.
-    #[must_use]
     pub const fn dismiss_on_click_outside(mut self, on: bool) -> Self {
         self.dismiss_outside = on;
         self
@@ -304,7 +301,7 @@ impl<'t> Dialog<'t> {
 /// may scroll.
 fn take_wheel_off_card<Id: WidgetId>(ui: &mut Ui<'_, Id>, card: Rect) {
     if !ui.pointer().is_some_and(|at| card.contains(at)) {
-        ui.take_wheel();
+        let _ = ui.take_scroll_delta();
     }
 }
 
@@ -595,7 +592,6 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
 
     /// The widget that gets the keyboard when nothing of the dialog has it, in place of the last
     /// button. Pass one of the body's own widgets, drawn before [`Self::answer`].
-    #[must_use]
     pub fn keyboard_to(mut self, id: Id, part: u16) -> Self {
         self.parts.keyboard = Some(Key::new(id, part));
         self
@@ -622,7 +618,7 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
         // a click there is no click outside
         let over_card = ui.pointer().is_some_and(|at| self.rect.contains(at));
         if !over_card {
-            ui.take_wheel();
+            let _ = ui.take_scroll_delta();
         }
         if ui.state.escaped || ui.state.text_cancelled || (parts.outside && !over_card) {
             answer = DialogAnswer::Dismissed;
@@ -688,10 +684,10 @@ mod tests {
     #[test]
     fn a_click_answers_and_nothing_under_it_gets_one() {
         let mut rig = Rig::new(400, 300);
-        show(&mut rig);
+        let _ = show(&mut rig);
         rig.click(10, 10);
         assert_eq!(show(&mut rig), (DialogAnswer::Open, false));
-        show(&mut rig);
+        let _ = show(&mut rig);
         // the main button sits at the card's lower right.
         let at = Rect::new(0.0, 0.0, 400.0, 300.0).centered(380.0, 10.0);
         let mut seen = DialogAnswer::Open;
@@ -708,8 +704,8 @@ mod tests {
     #[test]
     fn escape_dismisses_and_enter_takes_the_main_button() {
         let mut rig = Rig::new(400, 300);
-        show(&mut rig);
-        show(&mut rig);
+        let _ = show(&mut rig);
+        let _ = show(&mut rig);
         rig.key(KeyCode::Escape);
         assert_eq!(show(&mut rig).0, DialogAnswer::Dismissed);
         rig.key(KeyCode::Enter);
@@ -738,7 +734,7 @@ mod tests {
         let mut rig = Rig::new(400, 300);
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
-        ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
         assert_eq!(
             rig.state.focus,
             Some(Key::new(1, 0)),
@@ -798,10 +794,10 @@ mod tests {
                 .expect("under");
         });
         assert_eq!(rig.state.focus, Some(Key::new(8, 0)));
-        over_a_field(&mut rig, &mut under, &mut text, &strip);
+        let _ = over_a_field(&mut rig, &mut under, &mut text, &strip);
         assert_eq!(rig.state.focus, Some(Key::new(1, 0)));
         rig.send(typing("x"));
-        over_a_field(&mut rig, &mut under, &mut text, &strip);
+        let _ = over_a_field(&mut rig, &mut under, &mut text, &strip);
         assert_eq!(under, "");
     }
 
@@ -810,10 +806,10 @@ mod tests {
         let mut rig = Rig::new(400, 300);
         let (mut under, mut text) = (String::new(), String::new());
         let strip = Cell::new(Rect::default());
-        over_a_field(&mut rig, &mut under, &mut text, &strip);
+        let _ = over_a_field(&mut rig, &mut under, &mut text, &strip);
         for _ in 0..7 {
             rig.key(KeyCode::Tab);
-            over_a_field(&mut rig, &mut under, &mut text, &strip);
+            let _ = over_a_field(&mut rig, &mut under, &mut text, &strip);
             let focus = rig.state.focus.expect("focus");
             assert_ne!(focus, Key::new(8, 0), "tab reached the field under");
         }
@@ -824,10 +820,10 @@ mod tests {
         let mut rig = Rig::new(400, 300);
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
-        ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
         let at = strip.get();
         rig.click(at.x + 20.0, at.y + at.height / 2.0);
-        ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
         rig.key(KeyCode::Escape);
         assert_eq!(ask(&mut rig, &mut text, &strip), DialogAnswer::Dismissed);
     }
@@ -837,10 +833,10 @@ mod tests {
         let mut rig = Rig::new(400, 300);
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
-        ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
         let at = strip.get();
         rig.click(at.x + 20.0, at.y + at.height / 2.0);
-        ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
         rig.send(typing("a"));
         rig.key(KeyCode::Enter);
         assert_eq!(ask(&mut rig, &mut text, &strip), DialogAnswer::Button(1));
@@ -869,10 +865,10 @@ mod tests {
                     .expect("dialog")
             })
         };
-        draw(&mut rig, &mut text);
+        let _ = draw(&mut rig, &mut text);
         let at = strip.get();
         rig.click(at.x + 20.0, at.y + at.height / 2.0);
-        draw(&mut rig, &mut text);
+        let _ = draw(&mut rig, &mut text);
         rig.key(KeyCode::Enter);
         assert_eq!(draw(&mut rig, &mut text), DialogAnswer::Open);
         assert_eq!(text, "\n");
@@ -883,8 +879,8 @@ mod tests {
         let mut rig = Rig::new(400, 300);
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
-        ask(&mut rig, &mut text, &strip);
-        ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
+        let _ = ask(&mut rig, &mut text, &strip);
         let at = strip.get();
         let gap = Theme::dark().padding;
         rig.click(at.right() - 20.0, at.bottom() + gap / 2.0);
@@ -937,8 +933,8 @@ mod tests {
                     dialog.answer(ui)
                 })
             };
-            draw(&mut rig);
-            draw(&mut rig);
+            let _ = draw(&mut rig);
+            let _ = draw(&mut rig);
             rig.key(key);
             assert_eq!(draw(&mut rig), want, "{key:?}");
         }
@@ -955,7 +951,7 @@ mod tests {
                     .look(ui, |i| u8::try_from(i).unwrap_or(0), 100.0);
                 let at = dialog.rect;
                 dialog.rect = Rect::new(at.center().x - 240.0, at.y, 480.0, at.height);
-                let wheel = ui.wheel_in(dialog.rect);
+                let wheel = ui.take_scroll_delta_in(dialog.rect);
                 (dialog.answer(ui), wheel, dialog.rect)
             })
         };
@@ -965,7 +961,7 @@ mod tests {
         rig.wheel(x, y, 0.0, -3.0);
         let (answer, wheel, _) = draw(&mut rig);
         assert_eq!(answer, DialogAnswer::Open);
-        assert_ne!(wheel.1, 0.0, "the body scrolls");
+        assert_ne!(wheel.y, 0.0, "the body scrolls");
         rig.click(x, y);
         assert_eq!(draw(&mut rig).0, DialogAnswer::Open, "not a click outside");
         rig.click(10.0, 10.0);
@@ -1078,12 +1074,12 @@ mod tests {
     #[test]
     fn a_click_outside_dismisses_only_when_asked() {
         let mut rig = Rig::new(400, 300);
-        show_outside(&mut rig, false);
+        let _ = show_outside(&mut rig, false);
         rig.click(10, 10);
         assert_eq!(show_outside(&mut rig, false), DialogAnswer::Open);
 
         let mut rig = Rig::new(400, 300);
-        show_outside(&mut rig, true);
+        let _ = show_outside(&mut rig, true);
         rig.click(200, 150);
         assert_eq!(
             show_outside(&mut rig, true),
@@ -1106,7 +1102,7 @@ mod tests {
                     .answer(ui)
             })
         };
-        draw(&mut rig);
+        let _ = draw(&mut rig);
         rig.click(10, 10);
         assert_eq!(draw(&mut rig), DialogAnswer::Dismissed);
     }
@@ -1133,18 +1129,18 @@ mod tests {
     #[test]
     fn keyboard_to_gives_the_keyboard_to_a_body_widget() {
         let mut rig = Rig::new(400, 300);
-        list_dialog(&mut rig, false);
+        let _ = list_dialog(&mut rig, false);
         assert_eq!(rig.state.focus, Some(Key::new(1, 0)), "the last button");
 
         let mut rig = Rig::new(400, 300);
-        list_dialog(&mut rig, true);
+        let _ = list_dialog(&mut rig, true);
         assert_eq!(rig.state.focus, Some(Key::new(9, 0)), "the body's widget");
     }
 
     #[test]
     fn escape_returns_the_keyboard_to_the_body_widget() {
         let mut rig = Rig::new(400, 300);
-        list_dialog(&mut rig, true);
+        let _ = list_dialog(&mut rig, true);
         rig.key(KeyCode::Escape);
         assert_eq!(list_dialog(&mut rig, true), DialogAnswer::Dismissed);
         assert_eq!(rig.state.focus, Some(Key::new(9, 0)));

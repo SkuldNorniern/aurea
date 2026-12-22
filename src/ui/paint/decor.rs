@@ -21,6 +21,7 @@ use crate::ui::theme::Theme;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Separator {
     /// Line colour.
     pub color: Color,
@@ -41,7 +42,6 @@ impl Separator {
     }
 
     /// Sets the space kept clear at both ends.
-    #[must_use]
     pub const fn inset(mut self, inset: f32) -> Self {
         self.inset = inset;
         self
@@ -98,6 +98,7 @@ pub enum BadgeTone {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Badge<'t> {
     /// The text shown.
     pub text: &'t str,
@@ -118,14 +119,12 @@ impl<'t> Badge<'t> {
     }
 
     /// Sets the tone.
-    #[must_use]
     pub const fn tone(mut self, tone: BadgeTone) -> Self {
         self.tone = tone;
         self
     }
 
     /// Fills the badge with its tone.
-    #[must_use]
     pub const fn solid(mut self) -> Self {
         self.solid = true;
         self
@@ -185,6 +184,7 @@ impl Component for Badge<'_> {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
+#[must_use = "nothing is drawn until it is painted"]
 pub struct Spinner {
     /// Dot colour.
     pub color: Color,

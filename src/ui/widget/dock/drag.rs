@@ -93,7 +93,7 @@ pub(super) fn follow_drag<'t, Id: WidgetId, P: Copy + PartialEq>(
         return Ok(());
     };
     // Escape puts the panel back; the held press must not start the drag again
-    if ui.escaped() {
+    if ui.is_escape_pressed() {
         dock.drag = None;
         dock.target = None;
         dock.press = None;

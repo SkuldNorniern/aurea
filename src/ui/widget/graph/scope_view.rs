@@ -64,6 +64,7 @@ impl ScopeStyle {
 /// # }
 /// ```
 #[derive(Debug)]
+#[must_use = "a widget does nothing until it is shown"]
 pub struct ScopeView<'s> {
     scope: &'s mut Scope,
     style: Option<ScopeStyle>,
