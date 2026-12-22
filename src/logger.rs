@@ -1,5 +1,9 @@
 use std::env::var;
-use std::sync::OnceLock;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use log::{LevelFilter, Log, Metadata, Record, SetLoggerError, set_logger, set_max_level};
 
@@ -38,6 +42,8 @@ impl Filter {
 struct SimpleLogger;
 
 static FILTER: OnceLock<Filter> = OnceLock::new();
+/// Where lines go besides stderr.
+static FILE: Mutex<Option<File>> = Mutex::new(None);
 
 impl Log for SimpleLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
@@ -48,12 +54,21 @@ impl Log for SimpleLogger {
 
     fn log(&self, record: &Record) {
         if self.enabled(record.metadata()) {
-            eprintln!(
+            let line = format!(
                 "[{}] {} -- {}",
                 record.level(),
                 record.target(),
                 record.args()
             );
+            eprintln!("{line}");
+            if let Some(file) = &mut *FILE.lock().unwrap_or_else(PoisonError::into_inner) {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default();
+                // one write a line and no buffer, so what a crash cuts off is on disk
+                let line = format!("{}.{:03} {line}\n", now.as_secs(), now.subsec_millis());
+                let _ = file.write_all(line.as_bytes());
+            }
         }
     }
 
@@ -75,6 +90,22 @@ pub fn init(level: LevelFilter) -> Result<(), SetLoggerError> {
 /// modules under it. Unset means `warn`; parts that don't parse are skipped.
 pub fn init_from_env() -> Result<(), SetLoggerError> {
     init_with(parse(&var("RUST_LOG").unwrap_or_default()))
+}
+
+/// Also appends every logged line to the file at `path`, made when missing, each after the time in
+/// Unix seconds: a windowed app on Windows has no stderr. Call it before or after an `init`; a
+/// second call changes the file. The file only grows, so remove an old one first.
+///
+/// ```rust,no_run
+/// # fn main() -> std::io::Result<()> {
+/// let _ = aurea::logger::init_from_env();
+/// aurea::logger::to_file("app.log")
+/// # }
+/// ```
+pub fn to_file(path: impl AsRef<Path>) -> io::Result<()> {
+    let file = OpenOptions::new().create(true).append(true).open(path)?;
+    *FILE.lock().unwrap_or_else(PoisonError::into_inner) = Some(file);
+    Ok(())
 }
 
 /// Logs to stderr at info and up.
