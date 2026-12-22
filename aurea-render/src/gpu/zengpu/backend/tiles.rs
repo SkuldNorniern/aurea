@@ -1,5 +1,6 @@
 //! Same-size square images pooled as layers of array textures, so the tiles of a photo share a
-//! texture, and a draw call, instead of one texture each.
+//! texture, and a draw call, instead of one texture each. Images drawn smooth keep a mip chain in
+//! their layer, which the GPU kernel builds on views of that layer.
 
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::native::NativeDevice;
@@ -11,6 +12,7 @@ use zengpu::{
 use super::ZenGpuBackend;
 use super::context::PendingMip;
 use super::gpu_err;
+use super::mip::{MipJob, Mips, mip_levels, upload_levels_batch};
 use crate::gpu::PixelFormat;
 use crate::gpu::backend::Gpu2dBackend;
 
@@ -25,9 +27,10 @@ const FIRST_LAYERS: u32 = 16;
 /// Most bytes of one array's base level. A class past it gets a second array.
 const ARRAY_BYTES: u64 = 128 << 20;
 
-/// One array texture: `layers` tiles of `side` by `side`.
+/// One array texture: `layers` tiles of `side` by `side`, each with `levels` mips.
 struct Array {
     side: u32,
+    levels: u32,
     texture: TextureHandle,
     slot: u32,
     layers: u32,
@@ -92,12 +95,22 @@ impl Tiles {
     }
 }
 
-/// Layers an array of `side` tiles may hold: 0 when the device cannot pool them.
-fn layer_cap(device: &NativeDevice, side: u32) -> u32 {
+/// Bytes of one layer: a tile of `side` and its `levels` mips.
+fn layer_bytes(side: u32, levels: u32) -> u64 {
+    (0..levels)
+        .map(|level| {
+            let side = u64::from((side >> level).max(1));
+            side * side * 4
+        })
+        .sum()
+}
+
+/// Layers an array of `side` tiles with `levels` mips may hold: 0 when the device cannot pool them.
+fn layer_cap(device: &NativeDevice, side: u32, levels: u32) -> u32 {
     if !device.capabilities().transfers.texture_region_write {
         return 0;
     }
-    let by_memory = ARRAY_BYTES / (u64::from(side) * u64::from(side) * 4);
+    let by_memory = ARRAY_BYTES / layer_bytes(side, levels);
     device
         .limits()
         .max_texture_array_layers
@@ -126,30 +139,53 @@ impl ZenGpuBackend {
         width == height
             && width.is_power_of_two()
             && (MIN_SIDE..=MAX_SIDE).contains(&width)
-            && layer_cap(self.context.device(), width) >= 2
+            && layer_cap(self.context.device(), width, 1) >= 2
     }
 
-    /// Uploads `images`, each of a tile class, into array layers. One that finds no layer gets a
-    /// texture of its own. Slots in order. On error, nothing uploaded is left behind.
+    /// Whether such an image keeps its mips in a layer: the GPU builds them on views of the layer,
+    /// so it takes a device that mips on the GPU and has room for the whole chain.
+    pub(super) fn tile_class_mipmapped(&self, width: u32, height: u32) -> bool {
+        self.tile_class(width, height)
+            && matches!(
+                self.context
+                    .mip_path(Format::Rgba8Unorm, mip_levels(width, height)),
+                Mips::Gpu(_)
+            )
+            && layer_cap(self.context.device(), width, mip_levels(width, height)) >= 2
+    }
+
+    /// Uploads `images`, each of a tile class, into array layers, with mips if `mipped`. One that
+    /// finds no layer gets a texture of its own. Slots in order. On error, nothing uploaded is
+    /// left behind.
     pub(super) fn upload_into_tiles(
         &mut self,
         images: &[(u32, u32, &[u8])],
+        mipped: bool,
     ) -> AureaResult<Vec<u32>> {
-        if images.iter().any(|&(w, h, rgba)| {
-            !self.tile_class(w, h) || rgba.len() != w as usize * h as usize * 4
-        }) {
+        let class = |w, h| {
+            if mipped {
+                self.tile_class_mipmapped(w, h)
+            } else {
+                self.tile_class(w, h)
+            }
+        };
+        if images
+            .iter()
+            .any(|&(w, h, rgba)| !class(w, h) || rgba.len() != w as usize * h as usize * 4)
+        {
             return Err(AureaError::RenderingFailed);
         }
         self.context.collect_uploads().map_err(gpu_err)?;
         let mut slots = Vec::with_capacity(images.len());
         let mut placed = Vec::with_capacity(images.len());
         for &(side, _, rgba) in images {
-            match self.place_tile(side) {
+            let levels = if mipped { mip_levels(side, side) } else { 1 };
+            match self.place_tile(side, levels) {
                 Some(tile) => {
                     slots.push(self.tiles.add(tile));
                     placed.push(Some((tile, rgba)));
                 }
-                None => match self.upload(side, side, rgba, 1, PixelFormat::Rgba8) {
+                None => match self.upload(side, side, rgba, levels, PixelFormat::Rgba8) {
                     Ok(slot) => {
                         slots.push(slot);
                         placed.push(None);
@@ -174,8 +210,16 @@ impl ZenGpuBackend {
         }
     }
 
-    /// Queues the pixels of each placed tile.
+    /// Writes the pixels of each placed tile: queued for the frame's flush, or with their mips
+    /// built on the GPU when the array holds mips.
     fn write_tiles(&self, placed: &[Option<(Tile, &[u8])>]) -> AureaResult<()> {
+        let mipped = placed
+            .iter()
+            .flatten()
+            .any(|&(tile, _)| self.tile_array(tile).levels > 1);
+        if mipped {
+            return self.build_tiles(placed);
+        }
         let mut writes = Vec::new();
         let mut textures = Vec::new();
         for &(tile, data) in placed.iter().flatten() {
@@ -199,6 +243,34 @@ impl ZenGpuBackend {
             .map_err(gpu_err)
     }
 
+    /// Writes the placed tiles, which all have mips, in runs with their chains built.
+    fn build_tiles(&self, placed: &[Option<(Tile, &[u8])>]) -> AureaResult<()> {
+        let jobs: Vec<MipJob<'_>> = placed
+            .iter()
+            .flatten()
+            .map(|&(tile, rgba)| {
+                let array = self.tile_array(tile);
+                MipJob {
+                    texture: array.texture,
+                    layer: tile.layer,
+                    pooled: true,
+                    width: array.side,
+                    height: array.side,
+                    rgba,
+                    levels: array.levels,
+                }
+            })
+            .collect();
+        let Some(first) = jobs.first() else {
+            return Ok(());
+        };
+        let Mips::Gpu(pipeline) = self.context.mip_path(Format::Rgba8Unorm, first.levels) else {
+            // tiles never take the CPU's chain
+            return Err(AureaError::RenderingFailed);
+        };
+        upload_levels_batch(&self.context, pipeline, &jobs).map_err(gpu_err)
+    }
+
     fn tile_array(&self, tile: Tile) -> &Array {
         self.tiles.arrays[tile.array]
             .as_ref()
@@ -207,8 +279,8 @@ impl ZenGpuBackend {
 
     /// A free layer of an array of this class, made or grown as needed. `None` when the device
     /// cannot hold another.
-    fn place_tile(&mut self, side: u32) -> Option<Tile> {
-        let usable = |a: &Array| a.side == side && !a.free.is_empty();
+    fn place_tile(&mut self, side: u32, levels: u32) -> Option<Tile> {
+        let usable = |a: &Array| a.side == side && a.levels == levels && !a.free.is_empty();
         let found = self
             .tiles
             .arrays
@@ -216,7 +288,7 @@ impl ZenGpuBackend {
             .position(|a| a.as_ref().is_some_and(usable));
         let index = match found {
             Some(index) => index,
-            None => self.add_layers(side)?,
+            None => self.add_layers(side, levels)?,
         };
         let array = self.tiles.arrays[index].as_mut()?;
         let layer = array.free.pop()?;
@@ -228,20 +300,20 @@ impl ZenGpuBackend {
     }
 
     /// Gives the class a free layer: doubles its array below the cap, else starts another.
-    fn add_layers(&mut self, side: u32) -> Option<usize> {
-        let cap = layer_cap(self.context.device(), side);
-        let growing = self
-            .tiles
-            .arrays
-            .iter()
-            .position(|a| a.as_ref().is_some_and(|a| a.side == side && a.layers < cap));
+    fn add_layers(&mut self, side: u32, levels: u32) -> Option<usize> {
+        let cap = layer_cap(self.context.device(), side, levels);
+        let growing = self.tiles.arrays.iter().position(|a| {
+            a.as_ref()
+                .is_some_and(|a| a.side == side && a.levels == levels && a.layers < cap)
+        });
         match growing {
             Some(index) => self.grow(index, cap).then_some(index),
             None => {
                 let layers = FIRST_LAYERS.min(cap);
-                let (texture, slot) = self.make_array(side, layers)?;
+                let (texture, slot) = self.make_array(side, levels, layers)?;
                 let array = Array {
                     side,
+                    levels,
                     texture,
                     slot,
                     layers,
@@ -263,20 +335,24 @@ impl ZenGpuBackend {
         }
     }
 
-    fn make_array(&self, side: u32, layers: u32) -> Option<(TextureHandle, u32)> {
+    fn make_array(&self, side: u32, levels: u32, layers: u32) -> Option<(TextureHandle, u32)> {
         let device = self.context.device();
+        let mut usage =
+            TextureUsage::SAMPLED | TextureUsage::TRANSFER_SRC | TextureUsage::TRANSFER_DST;
+        if levels > 1 {
+            // the mip kernel writes the chain through views of single layers
+            usage |= TextureUsage::STORAGE;
+        }
         let texture = device
             .create_texture(TextureDesc {
                 width: side,
                 height: side,
                 depth: 1,
                 format: Format::Rgba8Unorm,
-                usage: TextureUsage::SAMPLED
-                    | TextureUsage::TRANSFER_SRC
-                    | TextureUsage::TRANSFER_DST,
+                usage,
                 samples: 1,
                 dimension: TexDim::D2,
-                mip_levels: 1,
+                mip_levels: levels,
                 array_layers: layers,
             })
             .ok()?;
@@ -294,9 +370,9 @@ impl ZenGpuBackend {
         let Some(old) = self.tiles.arrays[index].as_ref() else {
             return false;
         };
-        let (side, from) = (old.side, old.layers);
+        let (side, levels, from) = (old.side, old.levels, old.layers);
         let layers = (from * 2).min(cap);
-        let Some((texture, slot)) = self.make_array(side, layers) else {
+        let Some((texture, slot)) = self.make_array(side, levels, layers) else {
             return false;
         };
         let old_texture = old.texture;
@@ -442,12 +518,61 @@ mod tests {
         assert!(worst <= 2, "{worst}");
         assert_eq!(gpu.backend().tile_count(), 6);
         assert_eq!(gpu.backend().device_textures(), 1);
-        // smooth draws want mips, which take the images out to textures of their own
+        // smooth draws want mips: the tiles move to an array that holds them
         for scale in [1.0, 0.5] {
             let worst = against_cpu(&mut gpu, &tiles, Sampling::Smooth, scale);
             assert!(worst <= 3, "smooth at {scale}: {worst}");
         }
-        assert_eq!(gpu.backend().tile_count(), 0);
+        assert_eq!(gpu.backend().tile_count(), 6);
+        // the plain array is left empty, beside the one with mips
+        assert_eq!(gpu.backend().device_textures(), 2);
+    }
+
+    #[test]
+    fn smooth_tiles_new_to_the_cache_draw_as_the_cpu_does_in_one_run() {
+        let Some(mut gpu) = renderer() else {
+            return;
+        };
+        let tiles: Vec<Image> = (0..12).map(tile).collect();
+        for scale in [1.0, 0.5] {
+            let worst = against_cpu(&mut gpu, &tiles, Sampling::Smooth, scale);
+            assert!(worst <= 3, "smooth at {scale}: {worst}");
+        }
+        assert_eq!(gpu.backend().tile_count(), 12);
+        assert_eq!(gpu.backend().device_textures(), 1);
+        assert_eq!(gpu.backend().draw_runs(), 1);
+    }
+
+    #[test]
+    fn an_array_with_mips_grows_and_keeps_every_level() {
+        let Some(mut gpu) = renderer() else {
+            return;
+        };
+        let tiles: Vec<Image> = (0..20).map(tile).collect();
+        let first = against_cpu(&mut gpu, &tiles[..10], Sampling::Smooth, 0.5);
+        assert!(first <= 3, "{first}");
+        // past the first sixteen layers, with the first ten built and drawn small
+        let grown = against_cpu(&mut gpu, &tiles, Sampling::Smooth, 0.5);
+        assert!(grown <= 3, "{grown}");
+        assert_eq!(gpu.backend().tile_count(), 20);
+        assert_eq!(gpu.backend().device_textures(), 1);
+    }
+
+    #[test]
+    fn tile_layers_reused_while_mips_build_stay_correct() {
+        let Some(mut gpu) = renderer() else {
+            return;
+        };
+        gpu.set_gpu_cache_limits(GpuCacheLimits {
+            max_textures: 2,
+            max_bytes: 256 << 20,
+        });
+        for round in 0..6u8 {
+            let tiles = [tile(2 * round), tile(2 * round + 1)];
+            let worst = against_cpu(&mut gpu, &tiles, Sampling::Smooth, 0.5);
+            assert!(worst <= 3, "round {round}: {worst}");
+            assert_eq!(gpu.backend().tile_count(), 2);
+        }
     }
 
     #[test]

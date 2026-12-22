@@ -1,5 +1,6 @@
 //! Mip chains for images: built on the GPU when it can, else on the CPU.
 
+use std::collections::HashSet;
 use std::iter::once;
 use std::sync::Arc;
 #[cfg(test)]
@@ -96,8 +97,32 @@ fn cpu_chain(width: u32, height: u32, rgba: &[u8], levels: u32) -> Result<Vec<Ve
     Ok(chain)
 }
 
-/// One image of a batch for [`upload_levels_batch`]: its texture, size, pixels and level count.
-pub(super) type MipJob<'a> = (TextureHandle, u32, u32, &'a [u8], u32);
+/// One image of a batch for [`upload_levels_batch`]: where it lives, its size, pixels and level
+/// count.
+pub(super) struct MipJob<'a> {
+    pub(super) texture: TextureHandle,
+    /// The layer of a tile array. Plain textures have layer 0 and `pooled` false.
+    pub(super) layer: u32,
+    pub(super) pooled: bool,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) rgba: &'a [u8],
+    pub(super) levels: u32,
+}
+
+impl MipJob<'_> {
+    /// Level views the build makes: one per level, but the first of layer 0, the texture's own.
+    fn views(&self) -> u32 {
+        self.levels - u32::from(self.layer == 0)
+    }
+
+    /// Hands back the views of a pooled layer, once nothing in flight uses them.
+    fn release_views(&self, device: &NativeDevice) {
+        if self.pooled {
+            let _ = device.release_storage_layer(self.texture, self.layer);
+        }
+    }
+}
 
 /// Level views one batch plans at most. The device has 256 for all pending mip builds.
 const VIEWS_PER_BATCH: u32 = 128;
@@ -116,7 +141,7 @@ pub(super) fn upload_levels_batch(
         let take = rest
             .iter()
             .take_while(|job| {
-                views += job.4 - 1;
+                views += job.views();
                 views <= VIEWS_PER_BATCH
             })
             .count()
@@ -127,6 +152,10 @@ pub(super) fn upload_levels_batch(
         if build_run(context, pipeline, run, upload.as_ref()).is_err() {
             // the views of earlier runs may fill the table: let them finish and retry
             drain_uploads(context)?;
+            // the failed try may have made views no work holds
+            for job in run {
+                job.release_views(context.device());
+            }
             build_run(context, pipeline, run, upload.as_ref())?;
         }
         rest = tail;
@@ -143,11 +172,14 @@ fn write_bases(
     context.collect_uploads()?;
     let writes: Vec<TextureWrite<'_>> = run
         .iter()
-        .map(|&(texture, width, height, rgba, _)| TextureWrite {
-            texture,
-            region: TextureRegion::rect(0, 0, width, height),
-            data: rgba,
-            bytes_per_row: width * 4,
+        .map(|job| TextureWrite {
+            texture: job.texture,
+            region: TextureRegion {
+                layer: job.layer,
+                ..TextureRegion::rect(0, 0, job.width, job.height)
+            },
+            data: job.rgba,
+            bytes_per_row: job.width * 4,
         })
         .collect();
     let device = context.device();
@@ -185,7 +217,9 @@ fn build_run(
             return Err(e);
         }
     };
-    for &(texture, ..) in run {
+    // an array of tiles is tracked once, however many of its layers the run builds
+    let mut tracked = HashSet::new();
+    for image in run.iter().filter(|image| tracked.insert(image.texture)) {
         let job = PendingMip {
             dependencies: upload
                 .map(|upload| Box::new(SharedWork(Arc::clone(upload))) as Submission)
@@ -193,8 +227,14 @@ fn build_run(
                 .collect(),
             ..PendingMip::new(Box::new(SharedWork(Arc::clone(&work))))
         };
-        track_upload(&mut jobs, texture, job);
+        track_upload(&mut jobs, image.texture, job);
     }
+    context.hold_layer_views(
+        run.iter()
+            .filter(|job| job.pooled)
+            .map(|job| (job.texture, job.layer)),
+        &work,
+    );
     Ok(())
 }
 
@@ -204,13 +244,13 @@ fn build_mip_batch(
     batch: &[MipJob<'_>],
 ) -> Result<Submission, GpuError> {
     let mut levels_to_build = Vec::new();
-    for &(texture, width, height, _, levels) in batch {
-        let (mut w, mut h) = (width, height);
-        for mip in 1..levels {
+    for job in batch {
+        let (mut w, mut h) = (job.width, job.height);
+        for mip in 1..job.levels {
             let (dw, dh) = ((w >> 1).max(1), (h >> 1).max(1));
             let images = [
-                device.storage_level(texture, mip - 1)?,
-                device.storage_level(texture, mip)?,
+                device.storage_layer_level(job.texture, job.layer, mip - 1)?,
+                device.storage_layer_level(job.texture, job.layer, mip)?,
             ];
             let scalars = [
                 Scalar::F32(w as f32 / dw as f32),

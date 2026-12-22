@@ -240,7 +240,15 @@ impl Gpu2dBackend for ZenGpuBackend {
     }
 
     fn upload_tiles(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
-        self.upload_into_tiles(images)
+        self.upload_into_tiles(images, false)
+    }
+
+    fn pools_mipmapped_tiles(&self, width: u32, height: u32) -> bool {
+        self.tile_class_mipmapped(width, height)
+    }
+
+    fn upload_tiles_mipmapped(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        self.upload_into_tiles(images, true)
     }
 
     fn create_mask_page(&mut self, size: u32, mono: bool) -> AureaResult<Option<u32>> {

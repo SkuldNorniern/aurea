@@ -88,18 +88,54 @@ impl CacheKey {
     }
 }
 
-/// How an image goes up: an R8 mask, plain RGBA, RGBA with mips, or plain RGBA as a tile in an
-/// array shared with others. Mipped images stay apart: the GPU makes their mips faster.
+/// How an image goes up: an R8 mask, plain RGBA, RGBA with mips, or RGBA as a tile in an array
+/// shared with others, with mips or without.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     Mask,
     Plain,
     Mipmapped,
     Tiled,
+    TiledMipmapped,
 }
 
 impl Kind {
-    const ALL: [Self; 4] = [Self::Mask, Self::Plain, Self::Mipmapped, Self::Tiled];
+    const ALL: [Self; 5] = [
+        Self::Mask,
+        Self::Plain,
+        Self::Mipmapped,
+        Self::Tiled,
+        Self::TiledMipmapped,
+    ];
+
+    /// How a colour image with mips goes up: as a tile when `backend` pools its size with mips and
+    /// only an image draw samples it.
+    fn mipped<B: Gpu2dBackend>(role: Role, backend: &B, width: u32, height: u32) -> Self {
+        if role == Role::Picture && backend.pools_mipmapped_tiles(width, height) {
+            Self::TiledMipmapped
+        } else {
+            Self::Mipmapped
+        }
+    }
+
+    /// Uploads `group` as this kind, with the slots in order.
+    fn upload<B: Gpu2dBackend>(
+        self,
+        backend: &mut B,
+        group: &[(u32, u32, &[u8])],
+    ) -> AureaResult<Vec<u32>> {
+        match self {
+            Self::Mask => backend.upload_masks(group),
+            Self::Plain => backend.upload_images(group),
+            Self::Mipmapped => backend.upload_images_mipmapped(group),
+            Self::Tiled => backend.upload_tiles(group),
+            Self::TiledMipmapped => backend.upload_tiles_mipmapped(group),
+        }
+    }
+
+    fn has_mips(self) -> bool {
+        matches!(self, Self::Mipmapped | Self::TiledMipmapped)
+    }
 
     /// How a colour image without mips goes up: as a tile when `backend` pools its size and only
     /// an image draw samples it.
@@ -327,10 +363,18 @@ impl TextureCache {
             }
             let plain = entry.slot;
             let plain_bytes = entry.bytes;
-            // a mipped image leaves the tile arrays: the GPU makes its mips faster
-            entry.slot = backend.upload_image_mipmapped(width, height, pixels)?;
+            // a tile moves to an array with mips, any other image to a texture with mips
+            let tiled = entry.tiled
+                && role == Role::Picture
+                && backend.pools_mipmapped_tiles(width, height);
+            entry.slot = if tiled {
+                let made = backend.upload_tiles_mipmapped(&[(width, height, pixels)])?;
+                made.first().copied().ok_or(AureaError::RenderingFailed)?
+            } else {
+                backend.upload_image_mipmapped(width, height, pixels)?
+            };
             entry.mipmapped = true;
-            entry.tiled = false;
+            entry.tiled = tiled;
             let grown = texture_bytes(width, height, true);
             self.bytes = self.bytes - entry.bytes + grown;
             entry.bytes = grown;
@@ -353,13 +397,23 @@ impl TextureCache {
         };
         self.trim(backend, frame, 1, bytes);
 
-        let tiled =
-            !mask && !mipmapped && role == Role::Picture && backend.pools_tiles(width, height);
+        let tiled = !mask
+            && role == Role::Picture
+            && if mipmapped {
+                backend.pools_mipmapped_tiles(width, height)
+            } else {
+                backend.pools_tiles(width, height)
+            };
         let slot = if mask {
             let slots = backend.upload_masks(&[(width, height, pixels)])?;
             slots.first().copied().ok_or(AureaError::RenderingFailed)?
         } else if tiled {
-            let made = backend.upload_tiles(&[(width, height, pixels)])?;
+            let one = [(width, height, &pixels[..])];
+            let made = if mipmapped {
+                backend.upload_tiles_mipmapped(&one)?
+            } else {
+                backend.upload_tiles(&one)?
+            };
             made.first().copied().ok_or(AureaError::RenderingFailed)?
         } else if mipmapped {
             backend.upload_image_mipmapped(width, height, pixels)?
@@ -423,11 +477,11 @@ impl TextureCache {
         for &(pixels, (width, height), _) in pending {
             let key = CacheKey::from_pixels(pixels, width, height);
             if !self.map.contains_key(&key) && seen.insert(key) {
-                // masks, plain images and mipmapped images go up as batches, tiles apart
+                // one backend call per kind
                 let kind = if is_mask(pixels, width, height) {
                     Kind::Mask
                 } else if smooth.contains(&key) {
-                    Kind::Mipmapped
+                    Kind::mipped(role, backend, width, height)
                 } else {
                     Kind::flat(role, backend, width, height)
                 };
@@ -448,7 +502,7 @@ impl TextureCache {
         self.free_retired(backend, frame);
 
         let bytes_of = |f: &Fresh<'_>| {
-            if f.kind == Kind::Mipmapped {
+            if f.kind.has_mips() {
                 texture_bytes(f.width, f.height, true)
             } else {
                 f.pixels.len()
@@ -465,13 +519,7 @@ impl TextureCache {
                 continue;
             }
             let group = uploads(&fresh[start..start + run]);
-            let made = match kind {
-                Kind::Mask => backend.upload_masks(&group),
-                Kind::Plain => backend.upload_images(&group),
-                Kind::Mipmapped => backend.upload_images_mipmapped(&group),
-                Kind::Tiled => backend.upload_tiles(&group),
-            };
-            match made {
+            match kind.upload(backend, &group) {
                 Ok(made) => slots.extend(made),
                 Err(e) => {
                     for slot in slots {
@@ -492,8 +540,8 @@ impl TextureCache {
                     last_used: clock,
                     frame,
                     resolved_frame: frame,
-                    mipmapped: f.kind == Kind::Mipmapped,
-                    tiled: f.kind == Kind::Tiled,
+                    mipmapped: f.kind.has_mips(),
+                    tiled: matches!(f.kind, Kind::Tiled | Kind::TiledMipmapped),
                     bytes,
                 },
             );
@@ -871,6 +919,95 @@ mod tests {
             .expect("resolve");
         assert_eq!((again, linear), (smooth, smooth));
         assert_eq!(cache.len(), 1);
+    }
+
+    /// Takes every image as a tile, with mips or without, and says which call made each.
+    #[derive(Default)]
+    struct Pooling {
+        flat: Slots,
+        calls: Vec<&'static str>,
+    }
+
+    impl Gpu2dBackend for Pooling {
+        fn resize(&mut self, _: u32, _: u32) -> AureaResult<()> {
+            Ok(())
+        }
+
+        fn upload_image(&mut self, w: u32, h: u32, p: &[u8]) -> AureaResult<u32> {
+            self.calls.push("image");
+            self.flat.upload_image(w, h, p)
+        }
+
+        fn pools_tiles(&self, _: u32, _: u32) -> bool {
+            true
+        }
+
+        fn pools_mipmapped_tiles(&self, _: u32, _: u32) -> bool {
+            true
+        }
+
+        fn upload_tiles(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+            self.calls.push("tile");
+            images
+                .iter()
+                .map(|&(w, h, p)| self.flat.upload_image(w, h, p))
+                .collect()
+        }
+
+        fn upload_tiles_mipmapped(
+            &mut self,
+            images: &[(u32, u32, &[u8])],
+        ) -> AureaResult<Vec<u32>> {
+            self.calls.push("tile with mips");
+            images
+                .iter()
+                .map(|&(w, h, p)| self.flat.upload_image(w, h, p))
+                .collect()
+        }
+
+        fn features(&self) -> GpuFeatures {
+            GpuFeatures::ALL
+        }
+
+        fn evict_image(&mut self, slot: u32) {
+            self.flat.evict_image(slot);
+        }
+
+        fn present_frame(
+            &mut self,
+            _: &FramePlan,
+            _: &[RectInstance],
+            _: &[ShapeInstance],
+        ) -> AureaResult<FrameOutcome> {
+            Ok(FrameOutcome::Presented)
+        }
+    }
+
+    #[test]
+    fn a_tile_that_turns_smooth_stays_a_tile_with_mips() {
+        let (mut cache, mut backend) = (TextureCache::new(), Pooling::default());
+        let (flat, smooth) = (pixels(), pixels());
+        cache
+            .resolve_picture(&flat, (1, 1), false, &mut backend, 1)
+            .expect("tile");
+        cache
+            .resolve_picture(&flat, (1, 1), true, &mut backend, 2)
+            .expect("upgrade");
+        cache
+            .resolve_picture(&smooth, (1, 1), true, &mut backend, 2)
+            .expect("new");
+        cache
+            .upload_pictures(&[(&pixels(), (1, 1), true)], &mut backend, 2)
+            .expect("batch");
+        assert_eq!(
+            backend.calls,
+            ["tile", "tile with mips", "tile with mips", "tile with mips"]
+        );
+        // not a picture draw: no layer to sample, so a texture of its own
+        cache
+            .resolve(&pixels(), (1, 1), true, &mut backend, 2)
+            .expect("other");
+        assert_eq!(backend.calls.last(), Some(&"image"));
     }
 
     #[test]

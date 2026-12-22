@@ -331,7 +331,15 @@ impl ZenGpuBackend {
         let jobs: Vec<MipJob<'_>> = batch
             .iter()
             .zip(&textures)
-            .map(|(&(_, w, h, rgba, levels), &texture)| (texture, w, h, rgba, levels))
+            .map(|(&(_, width, height, rgba, levels), &texture)| MipJob {
+                texture,
+                layer: 0,
+                pooled: false,
+                width,
+                height,
+                rgba,
+                levels,
+            })
             .collect();
         if let Err(e) = upload_levels_batch(&self.context, pipeline, &jobs) {
             self.destroy_textures(textures);

@@ -39,6 +39,8 @@ pub struct ZenGpuContext {
     /// The mip kernel, made on first use. Owned here, not by `pipelines`, which may be gone.
     mip_down: Mutex<Option<PipelineHandle>>,
     pub(super) mip_jobs: Mutex<HashMap<TextureHandle, PendingMip>>,
+    /// Array layers whose level views a mip build holds, until its work completes.
+    layer_views: Mutex<Vec<LayerViews>>,
     /// Textures with writes queued on the device and not yet tracked, until the next flush.
     queued: Mutex<HashSet<TextureHandle>>,
     instance: NativeInstance,
@@ -69,6 +71,12 @@ impl Drop for ZenGpuContext {
             self.device.destroy_pipeline(pipeline);
         }
     }
+}
+
+/// The `(texture, layer)` pairs one mip build made level views for.
+struct LayerViews {
+    layers: Vec<(TextureHandle, u32)>,
+    work: Arc<Submission>,
 }
 
 pub(super) struct PendingMip {
@@ -195,9 +203,52 @@ impl ZenGpuContext {
         self.collect_uploads().map_err(gpu_err)
     }
 
-    pub(super) fn collect_uploads(&self) -> Result<usize, GpuError> {
-        let mut jobs = locked(&self.mip_jobs);
+    /// Has the level views of `layers` freed when `work` completes, unless a later build holds
+    /// them too. Several builds share a layer once a tile is evicted and its layer reused.
+    pub(super) fn hold_layer_views(
+        &self,
+        layers: impl IntoIterator<Item = (TextureHandle, u32)>,
+        work: &Arc<Submission>,
+    ) {
+        let layers: Vec<_> = layers.into_iter().collect();
+        if !layers.is_empty() {
+            locked(&self.layer_views).push(LayerViews {
+                layers,
+                work: Arc::clone(work),
+            });
+        }
+    }
+
+    /// Frees the level views of layers whose builds are all done.
+    fn release_layer_views(&self) -> Option<GpuError> {
+        let mut held = locked(&self.layer_views);
+        let mut done = Vec::new();
         let mut error = None;
+        held.retain(|views| match views.work.poll() {
+            Ok(SubmissionStatus::Complete) => {
+                done.extend_from_slice(&views.layers);
+                false
+            }
+            Ok(SubmissionStatus::Pending) => true,
+            Err(e) => {
+                error = Some(e);
+                true
+            }
+        });
+        done.sort_unstable_by_key(|&(texture, layer)| (texture.index(), layer));
+        done.dedup();
+        for (texture, layer) in done {
+            if !held.iter().any(|v| v.layers.contains(&(texture, layer))) {
+                let _ = self.device.release_storage_layer(texture, layer);
+            }
+        }
+        error
+    }
+
+    pub(super) fn collect_uploads(&self) -> Result<usize, GpuError> {
+        let layer_error = self.release_layer_views();
+        let mut jobs = locked(&self.mip_jobs);
+        let mut error = layer_error;
         jobs.retain(|&texture, job| match job.work.poll() {
             Ok(SubmissionStatus::Complete) => {
                 if let Err(e) = self.device.release_storage_levels(texture) {
@@ -426,6 +477,7 @@ impl ZenGpuContext {
             pipelines: Mutex::new(Vec::new()),
             mip_down: Mutex::new(None),
             mip_jobs: Mutex::new(HashMap::new()),
+            layer_views: Mutex::new(Vec::new()),
             queued: Mutex::new(HashSet::new()),
             info,
             instance,

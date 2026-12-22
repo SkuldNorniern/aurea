@@ -163,6 +163,20 @@ pub trait Gpu2dBackend {
         Err(AureaError::RenderingFailed)
     }
 
+    /// As [`pools_tiles`](Self::pools_tiles), for images drawn with mips. False, the default, makes
+    /// each of those a texture of its own.
+    fn pools_mipmapped_tiles(&self, width: u32, height: u32) -> bool {
+        let _ = (width, height);
+        false
+    }
+
+    /// As [`upload_tiles`](Self::upload_tiles), for images that
+    /// [`pools_mipmapped_tiles`](Self::pools_mipmapped_tiles) accepts: each with its mip chain.
+    fn upload_tiles_mipmapped(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
+        let _ = images;
+        Err(AureaError::RenderingFailed)
+    }
+
     /// Release the GPU texture at `shader_slot` (previously returned by
     /// [`upload_image`](Self::upload_image)).
     fn evict_image(&mut self, shader_slot: u32);
