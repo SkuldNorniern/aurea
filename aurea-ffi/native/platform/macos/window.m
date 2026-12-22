@@ -505,6 +505,10 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
     return YES;
 }
 
+- (void)windowWillClose:(NSNotification*)notification {
+    if (self.windowHandle) ng_invoke_window_closed(self.windowHandle);
+}
+
 - (void)windowDidMiniaturize:(NSNotification*)notification {
     if (self.lifecycleCallbackEnabled && self.windowHandle) {
         ng_invoke_lifecycle_callback(self.windowHandle, 6);

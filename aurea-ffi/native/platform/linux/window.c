@@ -93,6 +93,7 @@ static gboolean on_delete_event(GtkWidget* widget, GdkEvent* event, gpointer dat
 static void on_window_destroy(GtkWidget* widget, gpointer data) {
     (void)data;
     ng_linux_lifecycle(widget, 5);
+    ng_invoke_window_closed(widget);
     ng_linux_menu_window_destroyed(widget);
     /* the box goes with the window; the window stays until Rust drops it */
     NgLinuxWindow* state = ng_linux_window_find(widget);

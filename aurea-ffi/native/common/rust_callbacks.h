@@ -32,6 +32,8 @@ void ng_invoke_lifecycle_callback(void* window, unsigned int event_id);
    the platform's ..._quit_answered. */
 int ng_invoke_quit_request(int reason);
 void ng_invoke_window_destroyed(void* window);
+/* The window closed for good, while its object lives until Rust drops it. */
+void ng_invoke_window_closed(void* window);
 void ng_invoke_key_event(void* window, unsigned int keycode, int pressed, unsigned int modifiers);
 void ng_invoke_mouse_button(
     void* window,
