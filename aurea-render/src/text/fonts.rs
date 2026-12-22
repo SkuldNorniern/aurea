@@ -17,6 +17,7 @@
 mod files;
 #[cfg(feature = "std")]
 mod folder;
+mod gdi;
 #[cfg(feature = "system-fonts")]
 mod locale;
 #[cfg(feature = "std")]
@@ -387,6 +388,7 @@ impl Registry {
             return Err(AureaError::InvalidFont);
         }
         self.faces.append(&mut added);
+        gdi::expose((**bytes).as_ref());
         Ok(families)
     }
 
