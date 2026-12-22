@@ -34,6 +34,7 @@ pub use theme::{Motion, Palette, Sizes, Theme};
 pub use tokens::{Shape, TextRole, Tokens};
 pub use widget::Widget;
 pub use widget::adorn::{Adornment, Leading, OwnedAdornment, OwnedBadge, OwnedIcon, OwnedLeading};
+pub use widget::async_image::{AsyncImage, ImageState};
 pub use widget::button::{Button, ButtonParts, ButtonStyle, Tone};
 pub use widget::chip::{Chip, ChipParts, ChipStyle};
 pub use widget::dial::{Dial, DialParts, DialStyle};
