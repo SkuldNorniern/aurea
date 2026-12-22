@@ -108,7 +108,7 @@ pub struct BackdropPixels<'a> {
 }
 
 impl<'a> BackdropPixels<'a> {
-    /// `pixels` as `height` rows of `width`.
+    /// `pixels` as `height` rows of `width`; only as many whole rows as the slice holds.
     ///
     /// ```
     /// use aurea_render::BackdropPixels;
@@ -120,7 +120,9 @@ impl<'a> BackdropPixels<'a> {
     /// assert_eq!(view.pixels()[2], 0xFF00_00FF);
     /// ```
     pub fn new(pixels: &'a mut [u32], width: usize, height: usize) -> Self {
-        debug_assert_eq!(pixels.len(), width * height);
+        // rows a short slice does not hold are left off
+        let height = height.min(pixels.len().checked_div(width).unwrap_or(0));
+        let pixels = &mut pixels[..width * height];
         Self {
             pixels,
             width,
@@ -146,5 +148,19 @@ impl<'a> BackdropPixels<'a> {
     /// Row `y`.
     pub fn row(&mut self, y: usize) -> &mut [u32] {
         &mut self.pixels[y * self.width..(y + 1) * self.width]
+    }
+}
+
+#[cfg(test)]
+mod pixel_tests {
+    use super::BackdropPixels;
+
+    #[test]
+    fn a_short_slice_keeps_only_its_whole_rows() {
+        let mut words = [0; 6];
+        let mut view = BackdropPixels::new(&mut words, 4, 4);
+        assert_eq!((view.width(), view.height()), (4, 1));
+        assert_eq!(view.pixels().len(), 4);
+        assert_eq!(BackdropPixels::new(&mut words, 0, 4).height(), 0);
     }
 }

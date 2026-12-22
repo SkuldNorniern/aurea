@@ -700,6 +700,7 @@ mod tests {
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
     use crate::surface::{Surface, SurfaceInfo};
+    use crate::types::{Image, Sampling};
     use aurea_raster::geometry::path::Path;
     use aurea_raster::geometry::path::PathCommand;
     use aurea_raster::geometry::point::Point;
@@ -915,7 +916,31 @@ mod tests {
 
         assert_eq!((a.width, a.height), (16, 16), "the first renderer's own");
         assert_eq!((b.width, b.height), (32, 32), "and the second's own");
-        assert_ne!(a.pixels(), b.pixels(), "two buffers, not one shared slot");
+        assert_ne!(
+            a.words().as_ptr(),
+            b.words().as_ptr(),
+            "two buffers, not one shared slot"
+        );
+    }
+
+    #[test]
+    fn an_image_shorter_than_its_size_draws_nothing() {
+        let short = Image::new(8, 8, vec![255; 4]);
+        let pixels = CpuRasterizer::draw_offscreen(16, 16, 1.0, |ctx| {
+            ctx.draw_image(&short, Point::new(0.0, 0.0))?;
+            ctx.draw_image_rect(&short, Rect::new(0.5, 0.5, 12.0, 12.0))?;
+            let (src, dest) = (
+                Rect::new(2.0, 2.0, 4.0, 4.0),
+                Rect::new(0.0, 0.0, 16.0, 16.0),
+            );
+            ctx.draw_image_region(&short, src, dest)?;
+            ctx.set_sampling(Sampling::Smooth)?;
+            ctx.draw_image_rect(&short, Rect::new(0.0, 0.0, 3.0, 3.0))?;
+            ctx.rotate(0.3)?;
+            ctx.draw_image(&short, Point::new(4.0, 0.0))
+        })
+        .expect("a short image is left out, not an error");
+        assert!(pixels.rgba.iter().all(|&byte| byte == 0));
     }
 
     #[test]
