@@ -1,4 +1,6 @@
+use super::insets::Insets;
 use super::point::Point;
+use super::size::Size;
 
 /// A rectangle, given by its top-left corner and its size.
 ///
@@ -189,6 +191,29 @@ impl Rect {
     /// ```
     pub fn inset(self, by: f32) -> Self {
         self.inset_xy(by, by)
+    }
+
+    /// Its width and height.
+    pub fn size(self) -> Size {
+        Size::new(self.width, self.height)
+    }
+
+    /// Shrunk by `insets`, to nothing before it would turn inside out.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::{insets::Insets, rect::Rect};
+    ///
+    /// let screen = Rect::new(0.0, 0.0, 100.0, 200.0);
+    /// let safe = screen.deflate(Insets::new(0.0, 40.0, 0.0, 30.0));
+    /// assert_eq!(safe, Rect::new(0.0, 40.0, 100.0, 130.0));
+    /// ```
+    pub fn deflate(self, insets: Insets) -> Self {
+        Self::new(
+            self.x + insets.left,
+            self.y + insets.top,
+            (self.width - insets.horizontal()).max(0.0),
+            (self.height - insets.vertical()).max(0.0),
+        )
     }
 
     /// Shrunk by `x` on the left and right and `y` on the top and bottom.

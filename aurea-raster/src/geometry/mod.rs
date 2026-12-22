@@ -4,9 +4,13 @@
 pub mod arc;
 /// Rounded corners of rectangles.
 pub mod corners;
+/// Insets from the four edges.
+pub mod insets;
 /// Paths, path commands and the fill rule.
 pub mod path;
 /// Points.
 pub mod point;
 /// Rectangles.
 pub mod rect;
+/// Widths and heights.
+pub mod size;
