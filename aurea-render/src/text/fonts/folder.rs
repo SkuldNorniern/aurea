@@ -20,6 +20,12 @@ const MAX_COUNT: usize = 512;
 static FOLDERS: Mutex<Vec<Folder>> = Mutex::new(Vec::new());
 static ANY: AtomicBool = AtomicBool::new(false);
 
+/// See [`register_folder`].
+#[deprecated(note = "use `fonts::register_folder`")]
+pub fn add_folder(path: impl AsRef<Path>) -> AureaResult<()> {
+    register_folder(path)
+}
+
 /// Lets [`Font::new`](crate::types::Font::new) find the fonts in `path` by family name. The folder
 /// is not read yet: the first request no registered font answers lists its files, and reads only
 /// each file's header and `name` table, to know what it is called. A file is registered, whole,
@@ -31,18 +37,18 @@ static ANY: AtomicBool = AtomicBool::new(false);
 /// ```no_run
 /// use aurea_render::text::{font::Font, fonts};
 ///
-/// fonts::add_folder("C:/Program Files (x86)/Hnc/Office 2018/HOffice100/Shared/TTF/Hwp")?;
+/// fonts::register_folder("C:/Program Files (x86)/Hnc/Office 2018/HOffice100/Shared/TTF/Hwp")?;
 /// let font = Font::new("함초롬바탕", 14.0);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 ///
 /// # Errors
 ///
-/// [`AureaError::InvalidFont`] when `path` is not a folder.
-pub fn add_folder(path: impl AsRef<Path>) -> AureaResult<()> {
+/// [`AureaError::FileNotFound`] when `path` is not a folder.
+pub fn register_folder(path: impl AsRef<Path>) -> AureaResult<()> {
     let path = path.as_ref();
     if !path.is_dir() {
-        return Err(AureaError::InvalidFont);
+        return Err(AureaError::file_not_found(path));
     }
     let mut folders = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
     if !folders.iter().any(|folder| folder.path == path) {
@@ -324,7 +330,7 @@ mod tests {
         let dir = temp_dir().join(format!("aurea_generation_{}", id()));
         create_dir_all(&dir).expect("dir");
         let before = generation();
-        super::add_folder(&dir).expect("folder");
+        super::register_folder(&dir).expect("folder");
         assert!(generation() > before);
         remove_dir_all(&dir).ok();
     }

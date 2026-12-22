@@ -8,44 +8,51 @@ use std::path::PathBuf;
 static RASTERIZER: LazyLock<Box<dyn PlatformTextRasterizer>> =
     LazyLock::new(get_platform_rasterizer);
 
-/// The font file text drawn in `family`, `weight` and `italic` comes from, and which face of the
-/// file it is: the same pick as [`Font::new`](crate::types::Font::new) makes, registered fonts
-/// and folders first, then the system's. `None` when the face has no file: a font from
-/// [`register`](super::register) bytes, the built-in one, or where the platform has no such file.
+/// A font file and which face of it a font is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FontFile {
+    /// The file.
+    pub path: PathBuf,
+    /// The face inside it, 0 for a file of one font.
+    pub index: u32,
+}
+
+/// The font file text drawn in `family`, `weight` and `style` comes from: the same pick as
+/// [`Font::new`](crate::types::Font::new) makes, registered fonts and folders first, then the
+/// system's. `None` when the face has no file: a font from [`register`](super::register) bytes,
+/// the built-in one, or where the platform has no such file.
 ///
 /// ```
 /// use aurea_render::text::fonts;
-/// use aurea_render::types::FontWeight;
+/// use aurea_render::types::{FontStyle, FontWeight};
 ///
-/// if let Some((path, _face)) = fonts::file_of("", FontWeight::Normal, false) {
-///     assert!(path.is_file());
+/// if let Some(file) = fonts::file_of("", FontWeight::Normal, FontStyle::Normal) {
+///     assert!(file.path.is_file());
 /// }
 /// ```
-pub fn file_of(family: &str, weight: FontWeight, italic: bool) -> Option<(PathBuf, u32)> {
-    let style = if italic {
-        FontStyle::Italic
-    } else {
-        FontStyle::Normal
-    };
+pub fn file_of(family: &str, weight: FontWeight, style: FontStyle) -> Option<FontFile> {
     let font = Font::new(family, 16.0)
         .with_weight(weight)
         .with_style(style);
     let rasterizer = RASTERIZER.as_ref();
-    rasterizer.face_file(rasterizer.face(FontRef::from(&font)).ok()?)
+    rasterizer
+        .face_file(rasterizer.face(FontRef::from(&font)).ok()?)
+        .map(FontFile::from)
 }
 
-/// The font file that draws `ch` in the default font, and which face of it: the default face's
-/// own file when it has the glyph, else the fallback text drawing picks. `None` when no face
-/// has the glyph, or the one that does has no file, as with [`file_of`].
+/// The font file that draws `ch` in the default font: the default face's own file when it has the
+/// glyph, else the fallback text drawing picks. `None` when no face has the glyph, or the one that
+/// does has no file, as with [`file_of`].
 ///
 /// ```
 /// use aurea_render::text::fonts;
 ///
-/// if let Some((path, _face)) = fonts::fallback_file('한') {
-///     assert!(path.is_file());
+/// if let Some(file) = fonts::fallback_file('한') {
+///     assert!(file.path.is_file());
 /// }
 /// ```
-pub fn fallback_file(ch: char) -> Option<(PathBuf, u32)> {
+pub fn fallback_file(ch: char) -> Option<FontFile> {
     let font = Font::new("", 16.0);
     let font = FontRef::from(&font);
     let rasterizer = RASTERIZER.as_ref();
@@ -54,7 +61,13 @@ pub fn fallback_file(ch: char) -> Option<(PathBuf, u32)> {
     if !rasterizer.face_data(face).ok()?.has_char(ch) {
         return None;
     }
-    rasterizer.face_file(face)
+    rasterizer.face_file(face).map(FontFile::from)
+}
+
+impl From<(PathBuf, u32)> for FontFile {
+    fn from((path, index): (PathBuf, u32)) -> Self {
+        Self { path, index }
+    }
 }
 
 #[cfg(test)]
@@ -64,18 +77,18 @@ mod tests {
 
     #[test]
     fn the_default_family_has_an_existing_file() {
-        let Some((path, _)) = file_of("", FontWeight::Normal, false) else {
+        let Some(file) = file_of("", FontWeight::Normal, FontStyle::Normal) else {
             return;
         };
-        assert!(path.is_file(), "{path:?}");
+        assert!(file.path.is_file(), "{:?}", file.path);
     }
 
     #[test]
     fn hangul_comes_from_an_existing_file() {
-        let Some((path, _)) = fallback_file('한') else {
+        let Some(file) = fallback_file('한') else {
             return;
         };
-        assert!(path.is_file(), "{path:?}");
+        assert!(file.path.is_file(), "{:?}", file.path);
     }
 
     #[test]
@@ -83,6 +96,9 @@ mod tests {
         let bytes: &'static [u8] = include_bytes!("../../../fonts/Tuffy.ttf");
         let _lock = TEST_GUARD.write();
         register(bytes).expect("Tuffy");
-        assert_eq!(file_of("Tuffy", FontWeight::Normal, false), None);
+        assert_eq!(
+            file_of("Tuffy", FontWeight::Normal, FontStyle::Normal),
+            None
+        );
     }
 }

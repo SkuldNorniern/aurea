@@ -15,6 +15,7 @@ use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::{FillRule as RFillRule, Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
 use aurea_raster::paint::{LineCap, LineJoin, Paint, PaintStyle};
@@ -24,8 +25,8 @@ use aurea_raster::paint::{LineCap, LineJoin, Paint, PaintStyle};
 /// ```
 /// assert_eq!(aurea_render::metafile::natural_size(b"not a metafile"), None);
 /// ```
-pub fn natural_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    meta::natural_size(bytes).ok()
+pub fn natural_size(bytes: &[u8]) -> Option<Size<u32>> {
+    meta::natural_size(bytes).ok().map(Size::from)
 }
 
 /// Draws the WMF or EMF in `bytes` into `rect` of `ctx`: shapes as vectors, bitmaps as images and
@@ -468,7 +469,7 @@ mod tests {
             record(0x012D, &[0]),
             record(0x041B, &[100, 100, 0, 0]),
         ]);
-        assert_eq!(natural_size(&file), Some((100, 100)));
+        assert_eq!(natural_size(&file), Some(Size::new(100, 100)));
         let frame = CpuRasterizer::draw_offscreen(40, 20, 1.0, |ctx| {
             draw(ctx, &file, Rect::new(10.0, 0.0, 20.0, 20.0))
         })

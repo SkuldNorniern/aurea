@@ -18,9 +18,13 @@ use std::path::Path;
 ///
 /// # Errors
 ///
-/// [`AureaError::InvalidFont`] when the file cannot be read or holds no font.
+/// [`AureaError::FileNotFound`] when there is no file at `path`, and [`AureaError::InvalidFont`]
+/// when it cannot be read or holds no font.
 pub fn register_file(path: impl AsRef<Path>) -> AureaResult<Vec<String>> {
     let path = path.as_ref();
+    if !path.is_file() {
+        return Err(AureaError::file_not_found(path));
+    }
     add(
         &file_bytes(path).ok_or(AureaError::InvalidFont)?,
         Some(&path.to_path_buf()),
@@ -33,10 +37,10 @@ mod tests {
     use aurea_foundation::AureaError;
 
     #[test]
-    fn a_missing_file_is_an_invalid_font() {
+    fn a_missing_file_is_not_found() {
         assert!(matches!(
             register_file("__no_such_font__.ttf"),
-            Err(AureaError::InvalidFont)
+            Err(AureaError::FileNotFound(_))
         ));
     }
 }

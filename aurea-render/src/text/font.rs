@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 /// assert_eq!((font.features[0].tag, font.features[0].value), (*b"tnum", 1));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Font {
     /// Family name. Empty for the default family.
     pub family: String,
@@ -144,8 +145,25 @@ impl Font {
     ///     .without_synthetic_bold();
     /// assert_eq!(font.weight, FontWeight::Bold);
     /// ```
-    pub fn without_synthetic_bold(mut self) -> Self {
-        self.synthetic_bold = false;
+    pub fn without_synthetic_bold(self) -> Self {
+        self.with_synthetic_bold(false)
+    }
+
+    /// Sets whether a bold the family lacks may be made by widening the outlines.
+    pub fn with_synthetic_bold(mut self, allowed: bool) -> Self {
+        self.synthetic_bold = allowed;
+        self
+    }
+
+    /// Sets the family name; empty draws in the default family.
+    pub fn with_family(mut self, family: &str) -> Self {
+        self.family = family.to_string();
+        self
+    }
+
+    /// Sets the size in pixels.
+    pub fn with_size(mut self, size: f32) -> Self {
+        self.size = size;
         self
     }
 

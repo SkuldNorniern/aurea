@@ -7,6 +7,16 @@
 //! # Ok::<(), aurea_foundation::AureaError>(())
 //! ```
 //!
+//! A file or a folder of files works the same, and the names come back to build a font with:
+//!
+//! ```no_run
+//! # use aurea_render::text::{font::Font, fonts};
+//! let names = fonts::register_file("fonts/Tuffy.ttf")?;
+//! let font = Font::new(&names[0], 14.0);
+//! fonts::register_folder("fonts")?;
+//! # Ok::<(), aurea_foundation::AureaError>(())
+//! ```
+//!
 //! After that `Font::new("Tuffy", 14.0)` draws it, and any text a font has no glyph for looks here
 //! before the system's fallbacks. A variable font with a `wght` axis gives every weight.
 //!
@@ -25,9 +35,10 @@ mod source;
 #[cfg(feature = "std")]
 pub use files::register_file;
 #[cfg(feature = "std")]
-pub use folder::add_folder;
+#[allow(deprecated)]
+pub use folder::{add_folder, register_folder};
 #[cfg(feature = "std")]
-pub use source::{fallback_file, file_of};
+pub use source::{FontFile, fallback_file, file_of};
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::string::{String, ToString};
@@ -539,6 +550,18 @@ pub fn set_synthetic_bold(family: &str, allowed: bool) {
     }
     drop(registry);
     GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Whether bold text in `family` may be made by widening its outlines: true unless
+/// [`set_synthetic_bold`] turned it off.
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// assert!(fonts::synthetic_bold("Some Family"));
+/// ```
+pub fn synthetic_bold(family: &str) -> bool {
+    !synthetic_bold_off(family)
 }
 
 /// Whether [`set_synthetic_bold`] turned bold synthesis off for `family`.

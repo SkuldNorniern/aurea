@@ -449,7 +449,7 @@ impl<'list> RecordingContext<'list> {
         if is_upright_affine(self.state.transform) {
             Ok(())
         } else {
-            Err(AureaError::unsupported("non-affine image transform"))
+            Err(AureaError::unsupported("image_transform"))
         }
     }
 
