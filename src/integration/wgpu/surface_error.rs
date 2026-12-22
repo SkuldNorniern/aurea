@@ -9,6 +9,7 @@ use wgpu::CurrentSurfaceTexture;
 
 /// What to do after a surface acquire fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SurfaceErrorAction {
     /// Surface should be reconfigured/recreated.
     Recreate,

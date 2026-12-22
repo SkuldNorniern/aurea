@@ -1,6 +1,6 @@
 //! The text clipboard fields use: the system's, or a test harness's own while it holds one.
 
-use crate::window::{clipboard, clipboard_text, set_clipboard_text};
+use crate::window::clipboard;
 
 /// Whether text can be copied and pasted at all.
 pub(crate) fn built() -> bool {
@@ -12,7 +12,7 @@ pub(crate) fn text() -> Option<String> {
     if held::active() {
         return held::text();
     }
-    match clipboard_text() {
+    match clipboard::text() {
         Ok(text) => text,
         Err(e) => {
             log::warn!("clipboard: {e}");
@@ -25,7 +25,7 @@ pub(crate) fn text() -> Option<String> {
 pub(crate) fn set_text(text: &str) {
     if held::active() {
         held::set(text);
-    } else if let Err(e) = set_clipboard_text(text) {
+    } else if let Err(e) = clipboard::set_text(text) {
         log::warn!("clipboard: {e}");
     }
 }

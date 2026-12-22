@@ -6,6 +6,7 @@ use crate::render::Color;
 
 /// A corner radius from the scale; [`Tokens::shape`] gives its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Shape {
     /// The smallest radius.
     Small,
@@ -19,6 +20,7 @@ pub enum Shape {
 
 /// A text size from the type scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextRole {
     /// The biggest text, for titles on a screen.
     Display,

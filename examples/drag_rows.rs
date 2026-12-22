@@ -17,7 +17,7 @@ fn draw_rows(ui: &mut Ui<'_, u32>, rows: &mut Vec<String>, width: f32) -> AureaR
         let rect = Rect::new(16.0, 16.0 + i as f32 * (ROW + 4.0), width - 32.0, ROW);
         let input = ui.interact(key, 0, rect, Sense::Click, true);
         let p = ui.theme.palette;
-        let lifted = ui.dragging(key, 0);
+        let lifted = ui.is_dragging(key, 0);
         ui.round(rect, 6.0, if input.hovered { p.hover } else { p.raised })?;
         let font = ui.fonts().text.clone();
         let color = if lifted { p.faint } else { p.text };

@@ -166,13 +166,19 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Whether a drag that began on that part is going and the pointer still holds it.
-    pub fn dragging(&self, id: Id, part: u16) -> bool {
+    pub fn is_dragging(&self, id: Id, part: u16) -> bool {
         let key = Key::new(id, part);
         self.state
             .drag
             .session
             .as_ref()
             .is_some_and(|session| session.source == key && session.phase == Phase::Live)
+    }
+
+    /// See [`is_dragging`](Self::is_dragging).
+    #[deprecated(note = "use `is_dragging`")]
+    pub fn dragging(&self, id: Id, part: u16) -> bool {
+        self.is_dragging(id, part)
     }
 
     /// The payload of the drag going, when it is a `T`.

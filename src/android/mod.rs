@@ -35,8 +35,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Once, OnceLock};
 
-use crate::Rect;
 use crate::app::opened;
+use crate::{Insets, Rect};
 use aurea_ffi::{
     ng_android_on_destroy, ng_android_on_pause, ng_android_on_resume, ng_android_on_surface_lost,
     ng_android_on_surface_recreated, ng_android_set_activity,
@@ -112,7 +112,7 @@ pub fn show_keyboard(show: bool) {
 /// Where text is being typed, in logical pixels from the safe area's top left, so input methods
 /// show their candidates beside it. Call when the caret moves.
 pub fn set_text_area(area: Rect) {
-    let [left, top, ..] = safe_area();
+    let Insets { left, top, .. } = safe_area();
     let scale = scale();
     call(
         "setTextAreaFromNative",
@@ -231,15 +231,15 @@ pub fn scale() -> f32 {
 /// The safe area's insets, left, top, right and bottom, in logical pixels. The app draws only
 /// inside them: the UI's origin is the safe area's top left, the drawing context is its size, and
 /// the theme's background fills the rest of the screen.
-pub fn safe_area() -> [f32; 4] {
-    host::safe_area()
+pub fn safe_area() -> Insets {
+    Insets::from(host::safe_area())
 }
 
 /// How much of the safe area the on-screen keyboard covers from the bottom, in logical pixels; 0
 /// when it is down. Keep what is being typed into above it. Android 11 and later.
 pub fn keyboard_height() -> f32 {
     let covered = f32::from_bits(KEYBOARD.load(Ordering::Relaxed)) / scale().max(1.0);
-    (covered - safe_area()[3]).max(0.0)
+    (covered - safe_area().bottom).max(0.0)
 }
 
 /// The keyboard's height from the bottom of the screen, in device pixels, as an `f32`'s bits.

@@ -105,9 +105,15 @@ impl ComboBox {
         Ok(())
     }
 
-    /// Returns the index of the selected item.
-    pub fn get_selected(&self) -> i32 {
+    /// The index of the selected item.
+    pub fn selected(&self) -> i32 {
         unsafe { ng_platform_combo_box_get_selected(self.handle.handle()) }
+    }
+
+    /// See [`selected`](Self::selected).
+    #[deprecated(note = "use `selected`")]
+    pub fn get_selected(&self) -> i32 {
+        self.selected()
     }
 
     /// Remove all items from the list.

@@ -69,9 +69,15 @@ impl Checkbox {
         Ok(())
     }
 
-    /// Returns whether the checkbox is checked.
-    pub fn get_checked(&self) -> bool {
+    /// Whether the checkbox is checked.
+    pub fn is_checked(&self) -> bool {
         unsafe { ng_platform_checkbox_get_checked(self.handle.handle()) != 0 }
+    }
+
+    /// See [`is_checked`](Self::is_checked).
+    #[deprecated(note = "use `is_checked`")]
+    pub fn get_checked(&self) -> bool {
+        self.is_checked()
     }
 
     /// Enables or disables user interaction with the checkbox.
@@ -89,7 +95,7 @@ impl Checkbox {
 
     /// Toggle the checked state and return the new value.
     pub fn toggle(&mut self) -> AureaResult<bool> {
-        let next = !self.get_checked();
+        let next = !self.is_checked();
         self.set_checked(next)?;
         Ok(next)
     }

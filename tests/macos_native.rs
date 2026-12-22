@@ -560,7 +560,7 @@ mod checks {
     pub fn an_oversized_window_fits_the_screen() -> AureaResult<()> {
         let window = Window::new("oversized", 20_000, 20_000)?;
         settle(&window);
-        let (w, h) = window.size();
+        let (w, h): (u32, u32) = window.size().into();
         let (sw, sh) = appkit::visible_size();
         assert!(
             f64::from(w) <= sw && f64::from(h) <= sh,
@@ -834,31 +834,28 @@ mod checks {
     pub fn the_clipboard_round_trips_text_and_images() -> AureaResult<()> {
         #[cfg(feature = "clipboard")]
         {
-            use aurea::clipboard::{
-                ClipboardImage, clear_clipboard, clipboard_image, set_clipboard_image,
-            };
-            use aurea::{clipboard_text, set_clipboard_text};
+            use aurea::clipboard::{self, ClipboardImage};
             // the person's own clipboard goes back afterwards
-            let theirs = clipboard_text()?;
+            let theirs = clipboard::text()?;
             let check = || -> AureaResult<()> {
-                set_clipboard_text("aurea 클립보드 ✓")?;
-                assert_eq!(clipboard_text()?.as_deref(), Some("aurea 클립보드 ✓"));
-                clear_clipboard()?;
-                assert_eq!(clipboard_text()?, None);
+                clipboard::set_text("aurea 클립보드 ✓")?;
+                assert_eq!(clipboard::text()?.as_deref(), Some("aurea 클립보드 ✓"));
+                clipboard::clear()?;
+                assert_eq!(clipboard::text()?, None);
                 let image = ClipboardImage {
                     width: 2,
                     height: 1,
                     rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
                 };
-                set_clipboard_image(&image, &[])?;
-                let back = clipboard_image(1 << 20)?.expect("an image");
+                clipboard::set_image(&image, &[])?;
+                let back = clipboard::image(1 << 20)?.expect("an image");
                 assert_eq!((back.width, back.height, back.rgba), (2, 1, image.rgba));
                 Ok(())
             };
             let result = check();
             match theirs {
-                Some(text) => set_clipboard_text(&text)?,
-                None => clear_clipboard()?,
+                Some(text) => clipboard::set_text(&text)?,
+                None => clipboard::clear()?,
             }
             result?;
         }
@@ -1157,11 +1154,11 @@ mod checks {
         let mut view = ImageView::new()?;
         assert_eq!(view.image_size(), None);
         view.load_from_data(PNG_3X2)?;
-        assert_eq!(view.image_size(), Some((3, 2)));
+        assert_eq!(view.image_size(), Some(aurea::Size::new(3, 2)));
         view.load_from_data(JPEG_4X2_TURNED)?;
-        assert_eq!(view.image_size(), Some((2, 4)));
+        assert_eq!(view.image_size(), Some(aurea::Size::new(2, 4)));
         assert!(view.load_from_data(b"not an image").is_err());
-        assert_eq!(view.image_size(), Some((2, 4)));
+        assert_eq!(view.image_size(), Some(aurea::Size::new(2, 4)));
         Ok(())
     }
 
@@ -1192,12 +1189,12 @@ mod checks {
     pub fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {
         let _window = Window::new("slider", 200, 100)?;
         let mut slider = Slider::with_value(0.0, 10.0, f64::NAN)?;
-        assert_eq!(slider.get_value(), 0.0);
+        assert_eq!(slider.value(), 0.0);
         slider.set_value(4.0)?;
         assert!(slider.set_value(f64::NAN).is_err());
-        assert!((slider.get_value() - 4.0).abs() < 0.01);
+        assert!((slider.value() - 4.0).abs() < 0.01);
         slider.set_value(99.0)?;
-        assert_eq!(slider.get_value(), 10.0);
+        assert_eq!(slider.value(), 10.0);
         Ok(())
     }
 
@@ -1250,21 +1247,21 @@ mod checks {
         };
         let _window = Window::new("text fields", 200, 100)?;
         let field = TextField::new()?;
-        assert_eq!(field.get_content()?, "");
+        assert_eq!(field.content()?, "");
         field.set_tooltip("What goes here")?;
         field.set_tooltip("Something else")?;
         field.set_tooltip("")?;
         let mut search = TextField::search()?;
         search.set_placeholder("Find")?;
         search.set_content("layer")?;
-        assert_eq!(search.get_content()?, "layer");
+        assert_eq!(search.content()?, "layer");
         let password = TextField::with_content("hunter2")?;
         password.set_password(true)?;
         assert!(secret(&password));
-        assert_eq!(password.get_content()?, "hunter2");
+        assert_eq!(password.content()?, "hunter2");
         password.set_password(false)?;
         assert!(!secret(&password));
-        assert_eq!(password.get_content()?, "hunter2");
+        assert_eq!(password.content()?, "hunter2");
         Ok(())
     }
 
@@ -1346,7 +1343,7 @@ mod checks {
         let (count, own) = (Rc::clone(&ran), canvas.clone());
         canvas.set_draw_callback(move |ctx| {
             *count.borrow_mut() += 1;
-            let (w, _) = own.size();
+            let w = own.size().width;
             square(ctx)?;
             ctx.draw_rect(
                 Rect::new(0.0, 0.0, w as f32 / 4.0, 4.0),
@@ -1595,7 +1592,7 @@ mod checks {
         assert!(told(true), "no FullscreenChanged(true)");
         assert!(window.is_fullscreen());
         let monitor = window.monitor().expect("the window is on a monitor");
-        let (width, height) = window.size();
+        let (width, height): (u32, u32) = window.size().into();
         assert_eq!(i64::from(width), i64::from(monitor.rect.width));
         // a screen with a camera housing keeps a strip above a full screen window
         let short = i64::from(monitor.rect.height) - i64::from(height);

@@ -3,7 +3,8 @@
 //!
 //! [`Dialog`] asks the person which printer, how many copies, which pages and which paper, and
 //! gives back [`Settings`]. [`Job`] takes the pages the app has drawn as images and prints them
-//! from its own thread. [`pdf`] is the short way for a file that is already a PDF.
+//! from its own thread. [`Dialog::run`] does both and draws each page for you. [`pdf`] is the
+//! short way for a file that is already a PDF.
 //!
 //! The pieces by system:
 //!
@@ -15,24 +16,53 @@
 //!   worker thread and hands it to CUPS with `lp`. No GTK call runs on the worker.
 //!
 //! ```rust,no_run
+//! use aurea::print::Dialog;
+//! use aurea::render::Paint;
+//! use aurea::{Color, Rect};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! let window = aurea::Window::new("Report", 640, 480)?;
+//! // Asks the person, then draws and prints pages 1 to 3 (or the range they chose).
+//! let printed = Dialog::new(&window).pages(3).run("Report", |page, ctx| {
+//!     let ink = Paint::new().color(Color::rgb(0, 0, 0));
+//!     # let _ = page;
+//!     ctx.draw_rect(Rect::new(100.0, 100.0, 400.0, 40.0), &ink)
+//! })?;
+//! # let _ = printed;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The same, one step at a time, with a page of your own pixels:
+//!
+//! ```rust,no_run
 //! use aurea::print::{Dialog, Job};
 //! use aurea::render::Image;
 //!
 //! # fn main() -> aurea::AureaResult<()> {
-//! let window = aurea::Window::new("Report", 640, 480)?;
+//! # let window = aurea::Window::new("Report", 640, 480)?;
 //! if let Some(settings) = Dialog::new(&window).pages(3).show()? {
-//!     let (w, h) = settings.page_pixels();
+//!     let size = settings.page_pixels();
 //!     let mut job = Job::start(&settings, "Report")?;
 //!     for page in settings.pages(3) {
-//!         // draw `page` at `w` by `h` pixels, then:
-//!         job.page(&Image::new(w, h, vec![255; w as usize * h as usize * 4]))?;
+//!         # let _ = page;
+//!         let blank = vec![255; size.width as usize * size.height as usize * 4];
+//!         job.page(&Image::new(size.width, size.height, blank))?;
 //!     }
 //!     job.finish()?;
 //! }
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! Printing is the one place the geometry is real units: [`Settings::paper_mm`] is a `Size<f64>`
+//! in millimetres and [`Settings::page_pixels`] a `Size<u32>` in device pixels.
+#![cfg_attr(
+    any(not(feature = "print"), target_os = "ios", target_os = "android"),
+    allow(dead_code)
+)]
 
+use crate::render::{DrawingContext, Size};
 use crate::{AureaError, AureaResult, Window};
 use std::ffi::c_void;
 use std::ops::RangeInclusive;
@@ -54,7 +84,7 @@ pub use job::Job;
 /// Which way up the paper is printed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Orientation {
+pub enum PageOrientation {
     /// Taller than wide.
     #[default]
     Portrait,
@@ -75,34 +105,26 @@ pub struct Settings {
     pub copies: u32,
     /// The first and last page to print, counting from 1; `None` for every page. See
     /// [`Settings::pages`].
-    pub page_range: Option<(u32, u32)>,
+    pub page_range: Option<RangeInclusive<u32>>,
     /// The way up the paper is printed.
-    pub orientation: Orientation,
-    /// The paper as it comes out, width and height in millimetres. A landscape page is wider.
-    pub paper_mm: (f64, f64),
+    pub orientation: PageOrientation,
+    /// The paper as it comes out, in millimetres. A landscape page is wider.
+    pub paper_mm: Size<f64>,
     /// The resolution to draw pages at, in dots per inch.
     pub dpi: u32,
     output: Option<PathBuf>,
-    #[cfg_attr(
-        any(not(feature = "print"), target_os = "ios", target_os = "android"),
-        allow(dead_code)
-    )]
     native: Vec<u8>,
 }
 
 impl Settings {
     /// Settings with nothing but a printer name, for [`on::for_printer`] to fill in.
-    #[cfg_attr(
-        any(not(feature = "print"), target_os = "ios", target_os = "android"),
-        allow(dead_code)
-    )]
     fn named(name: &str) -> Self {
         Self {
             printer: name.to_string(),
             copies: 1,
             page_range: None,
-            orientation: Orientation::default(),
-            paper_mm: (0.0, 0.0),
+            orientation: PageOrientation::default(),
+            paper_mm: Size::new(0.0, 0.0),
             dpi: 0,
             output: None,
             native: Vec::new(),
@@ -118,14 +140,20 @@ impl Settings {
     /// Makes the job write its output to `path` instead of printing it. Where the printer driver
     /// supports it, as "Microsoft Print to PDF" does, that is a file in the driver's format; on
     /// macOS and Linux it is a PDF.
-    pub fn to_file(mut self, path: impl Into<PathBuf>) -> Self {
+    pub fn output(mut self, path: impl Into<PathBuf>) -> Self {
         self.output = Some(path.into());
         self
     }
 
-    /// Whether the person asked for `page`, counting from 1.
+    /// The range as first and last page, turned round when it runs backwards.
+    fn bounds(&self) -> Option<(u32, u32)> {
+        self.page_range.as_ref().map(|r| (*r.start(), *r.end()))
+    }
+
+    /// Whether the person asked for `page`, counting from 1. For a renderer that draws pages as
+    /// it goes; [`Settings::pages`] is the range to loop over.
     pub fn wants(&self, page: u32) -> bool {
-        match self.page_range {
+        match self.bounds() {
             None => true,
             Some((a, b)) => (a.min(b)..=a.max(b)).contains(&page),
         }
@@ -134,22 +162,26 @@ impl Settings {
     /// The pages to draw for a document of `total` pages: the chosen range, kept inside the
     /// document. Empty when the range misses it.
     pub fn pages(&self, total: u32) -> RangeInclusive<u32> {
-        match fit::clamp_range(self.page_range, total) {
+        match fit::clamp_range(self.bounds(), total) {
             Some((first, last)) => RangeInclusive::new(first, last),
             None => RangeInclusive::new(1, 0),
         }
     }
 
-    /// A page's size in pixels at [`Settings::dpi`]: the size to draw it at.
-    pub fn page_pixels(&self) -> (u32, u32) {
-        (
-            fit::pixels(self.paper_mm.0, self.dpi),
-            fit::pixels(self.paper_mm.1, self.dpi),
+    /// A page's size in pixels at [`Settings::dpi`]: the size to draw it at. Zero until the
+    /// printer has filled in `dpi` and `paper_mm`, which [`Dialog`] and [`Settings::for_printer`]
+    /// do.
+    pub fn page_pixels(&self) -> Size<u32> {
+        Size::new(
+            fit::pixels(self.paper_mm.width, self.dpi),
+            fit::pixels(self.paper_mm.height, self.dpi),
         )
     }
 }
 
-/// The system print dialog, set up and then shown with [`show`](Self::show).
+/// The system print dialog, set up and then shown with [`show`](Self::show) or run with
+/// [`run`](Self::run). Not the canvas message [`ui::Dialog`](crate::ui::Dialog), nor the
+/// [`dialog`](crate::dialog) module's boxes.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Dialog {
@@ -178,6 +210,28 @@ impl Dialog {
     pub fn show(self) -> AureaResult<Option<Settings>> {
         dialog(self.window, self.pages)
     }
+
+    /// Shows the dialog, then draws and prints each page the person chose, as one job called
+    /// `title`. `draw` gets the page number, counting from 1, and a context in device pixels of
+    /// [`Settings::page_pixels`] size; a white page is under it. `Ok(false)` when the person
+    /// cancels. The library owns the surface, so this is the one place a closure draws a page.
+    pub fn run(
+        self,
+        title: &str,
+        mut draw: impl FnMut(u32, &mut dyn DrawingContext) -> AureaResult<()>,
+    ) -> AureaResult<bool> {
+        let total = self.pages;
+        let Some(settings) = self.show()? else {
+            return Ok(false);
+        };
+        let mut job = Job::start(&settings, title)?;
+        let size = settings.page_pixels();
+        for page in settings.pages(total) {
+            job.page_with(size, |ctx| draw(page, ctx))?;
+        }
+        job.finish()?;
+        Ok(true)
+    }
 }
 
 /// Hands a PDF file to the system's own print path, which prints it with the person's default
@@ -186,10 +240,7 @@ impl Dialog {
 pub fn pdf(path: impl AsRef<Path>) -> AureaResult<()> {
     let path = path.as_ref();
     if !path.is_file() {
-        return Err(AureaError::PrintFailed {
-            stage: "pdf_file",
-            code: 0,
-        });
+        return Err(AureaError::file_not_found(path));
     }
     submit_pdf(path)
 }
@@ -198,10 +249,10 @@ pub fn pdf(path: impl AsRef<Path>) -> AureaResult<()> {
 mod tests {
     use super::*;
 
-    fn settings(range: Option<(u32, u32)>) -> Settings {
+    fn settings(range: Option<RangeInclusive<u32>>) -> Settings {
         Settings {
             page_range: range,
-            paper_mm: (210.0, 297.0),
+            paper_mm: Size::new(210.0, 297.0),
             dpi: 300,
             ..Settings::named("test")
         }
@@ -212,10 +263,10 @@ mod tests {
         let all = settings(None);
         assert_eq!(all.pages(4), 1..=4);
         assert!(all.wants(4));
-        let some = settings(Some((2, 9)));
+        let some = settings(Some(2..=9));
         assert_eq!(some.pages(4), 2..=4);
         assert!(some.wants(3) && !some.wants(1) && !some.wants(10));
-        assert!(settings(Some((7, 8))).pages(4).is_empty());
+        assert!(settings(Some(7..=8)).pages(4).is_empty());
         assert!(settings(None).pages(0).is_empty());
     }
 
@@ -240,8 +291,8 @@ mod tests {
         let _ = remove_file(&out);
         let settings = Settings::for_printer("Microsoft Print to PDF")
             .expect("Microsoft Print to PDF is installed")
-            .to_file(&out);
-        let (w, h) = settings.page_pixels();
+            .output(&out);
+        let (w, h): (u32, u32) = settings.page_pixels().into();
         let mut job = Job::start(&settings, "Aurea print test").expect("job starts");
         for shade in [255u8, 128] {
             let page = Image::new(w, h, vec![shade; w as usize * h as usize * 4]);

@@ -19,6 +19,8 @@ use accesskit::{
 use super::{AccessibilityTree, AccessibleAction, AccessibleNode, Action, ActionData, Node, Role};
 use super::{native, platform};
 #[cfg(target_os = "android")]
+use crate::Insets;
+#[cfg(target_os = "android")]
 use crate::android::{safe_area, scale};
 use crate::ffi::ng_platform_window_is_focused;
 use crate::platform::ui_thread;
@@ -1073,7 +1075,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
 /// The UI's logical space, from the safe area's top left, as the view's device pixels; Android
 /// places nodes by device pixels from the view.
 #[cfg(target_os = "android")]
-fn screen_transform(scale: f32, [left, top, ..]: [f32; 4]) -> Affine {
+fn screen_transform(scale: f32, Insets { left, top, .. }: Insets) -> Affine {
     let scale = f64::from(scale);
     Affine::translate((f64::from(left) * scale, f64::from(top) * scale)) * Affine::scale(scale)
 }
@@ -1204,7 +1206,7 @@ mod tests {
         let name = tree.find(Role::TextInput, "Name").and_then(|n| n.value());
         assert_eq!(name, Some("old"));
         let disabled = tree.find(Role::Button, "Disabled");
-        assert!(disabled.is_some_and(|n| n.disabled()));
+        assert!(disabled.is_some_and(|n| n.is_disabled()));
         assert!(
             tree.nodes()
                 .all(|n| n.role() != Role::Button || !n.name().is_empty())

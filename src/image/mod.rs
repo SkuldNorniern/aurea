@@ -143,7 +143,7 @@ fn invalid(_: impl Display) -> AureaError {
 pub(crate) const READ_LIMIT_EXCEEDED: i32 = -6;
 
 pub(crate) fn limit_error() -> AureaError {
-    AureaError::PlatformError(READ_LIMIT_EXCEEDED)
+    AureaError::ReadLimitExceeded
 }
 
 #[cfg(test)]
@@ -380,12 +380,12 @@ mod tests {
         }
         assert!(matches!(
             decode_dib(&dib, 15),
-            Err(AureaError::PlatformError(-6))
+            Err(AureaError::ReadLimitExceeded)
         ));
         dib[4..8].copy_from_slice(&i32::MAX.to_le_bytes());
         assert!(matches!(
             decode_dib(&dib, 4096),
-            Err(AureaError::PlatformError(-6))
+            Err(AureaError::ReadLimitExceeded)
         ));
     }
 
@@ -395,7 +395,7 @@ mod tests {
         assert!(decode_png(b"not an image", 4096).is_err());
         assert!(matches!(
             decode_png(&encode_png(&image).expect("PNG"), 1),
-            Err(AureaError::PlatformError(-6))
+            Err(AureaError::ReadLimitExceeded)
         ));
         assert!(
             encode_png(&ClipboardImage {

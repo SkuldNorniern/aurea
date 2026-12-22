@@ -41,9 +41,12 @@ pub use widget::dial::{Dial, DialParts, DialStyle};
 pub use widget::dialog::{Dialog, DialogAnswer, DialogKind, DialogParts};
 pub use widget::disclosure::{Disclosure, DisclosureParts, DisclosureStyle};
 #[cfg(feature = "ui-dock")]
+#[allow(deprecated)]
+pub use widget::dock::DockAxis;
+#[cfg(feature = "ui-dock")]
 pub use widget::dock::{
-    Dock, DockAxis, DockBar, DockGroup, DockLayout, DockMetrics, DockPlan, DockSide, DockStyle,
-    DockTabEvent, DockTree, DockView, FloatingPanel,
+    Dock, DockBar, DockGroup, DockLayout, DockMetrics, DockPlan, DockSide, DockStyle, DockTabEvent,
+    DockTree, DockView, FloatingPanel,
 };
 pub use widget::dropdown::{Dropdown, DropdownOption, DropdownParts, DropdownStyle};
 pub use widget::empty::{EmptyParts, EmptyState};

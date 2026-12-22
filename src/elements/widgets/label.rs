@@ -7,6 +7,7 @@ use std::os::raw::c_void;
 
 /// Font style for a label. Sizes come from the platform's UI font.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextStyle {
     /// The platform's normal UI text.
     #[default]

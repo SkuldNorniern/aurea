@@ -91,7 +91,7 @@ mod tests {
         let field = TextField::with_content("hunter2")?;
         field.set_password(true)?;
         assert!(hidden(field.handle()));
-        assert_eq!(field.get_content()?, "hunter2");
+        assert_eq!(field.content()?, "hunter2");
         field.set_password(false)?;
         assert!(!hidden(field.handle()));
         let view = TextView::new(true)?;
@@ -155,7 +155,7 @@ mod tests {
             fn text_field_rejects_bad_initial_text() -> AureaResult<()> {
                 let _window = Window::new("field", 400, 300)?;
                 assert!(TextField::with_content("left\0right").is_err());
-                assert_eq!(TextField::with_content("")?.get_content()?, "");
+                assert_eq!(TextField::with_content("")?.content()?, "");
                 Ok(())
             }
 

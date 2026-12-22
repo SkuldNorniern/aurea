@@ -36,7 +36,7 @@ use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
-use crate::{double_click, is_touch, reduced_motion, touch_active};
+use crate::{double_click, is_touch, is_touch_active, reduced_motion};
 
 mod hit_grid;
 
@@ -675,7 +675,7 @@ impl<Id: WidgetId> UiState<Id> {
     /// A window's touch mode (see `Window::set_touch_mode`) turns on touch scrolling as well,
     /// for the touches it sends.
     fn follow_window_touch(&mut self) {
-        let any = touch_active() && !is_touch();
+        let any = is_touch_active() && !is_touch();
         if any != self.window_touch {
             self.window_touch = any;
             self.set_touch_mode(self.touch_mode);

@@ -110,9 +110,15 @@ impl SidebarList {
         Ok(())
     }
 
-    /// Returns the index of the selected item.
-    pub fn get_selected(&self) -> i32 {
+    /// The index of the selected item.
+    pub fn selected(&self) -> i32 {
         unsafe { ng_platform_sidebar_list_get_selected(self.handle.handle()) }
+    }
+
+    /// See [`selected`](Self::selected).
+    #[deprecated(note = "use `selected`")]
+    pub fn get_selected(&self) -> i32 {
+        self.selected()
     }
 
     /// Remove all sections and items.
@@ -242,7 +248,7 @@ mod tests {
             };
             click(3);
             assert_eq!(*picked.borrow(), [2]);
-            assert_eq!(list.borrow().get_selected(), 2);
+            assert_eq!(list.borrow().selected(), 2);
             click(0);
             assert_eq!(row(), 3, "a section took the selection");
             assert_eq!(*picked.borrow(), [2]);

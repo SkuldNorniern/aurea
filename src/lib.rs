@@ -177,6 +177,7 @@ pub use crate::window::{
     CloseAnswer, CursorGrabMode, CursorIcon, Monitor, ScreenRect, Window, WindowClosed, WindowId,
     WindowManager, WindowPlacement, WindowProxy, WindowType,
 };
+#[allow(deprecated)]
 pub use crate::window::{clipboard_text, set_clipboard_text};
 
 pub use crate::window::{
@@ -187,7 +188,9 @@ pub use crate::window::{
 
 use crate::input::touch_mode;
 use crate::render::trim_renderers;
-pub use crate::render::{Canvas, Color, DrawingContext, Point, Rect, RendererBackend};
+pub use crate::render::{
+    Canvas, Color, DrawingContext, Insets, Point, Rect, RendererBackend, Size,
+};
 pub use aurea_render::text::fonts;
 use aurea_render::text::trim_caches;
 
@@ -283,10 +286,16 @@ pub const fn is_touch() -> bool {
 /// [touch mode](Window::set_touch_mode). Pick [`ui::Theme::touch`] and touch sizes by this.
 ///
 /// ```
-/// assert_eq!(aurea::touch_active(), aurea::is_touch());
+/// assert_eq!(aurea::is_touch_active(), aurea::is_touch());
 /// ```
-pub fn touch_active() -> bool {
+pub fn is_touch_active() -> bool {
     is_touch() || touch_mode::any()
+}
+
+/// See [`is_touch_active`].
+#[deprecated(note = "use `is_touch_active`")]
+pub fn touch_active() -> bool {
+    is_touch_active()
 }
 
 /// Plays the system's alert sound, as a terminal's bell does.

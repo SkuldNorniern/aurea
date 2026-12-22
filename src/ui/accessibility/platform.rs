@@ -1,9 +1,5 @@
 #[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
 use super::tree::Handler;
-#[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
-use crate::AureaResult;
-#[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
-use crate::render::Canvas;
 #[cfg(not(any(
     target_os = "windows",
     target_os = "macos",
@@ -11,7 +7,11 @@ use crate::render::Canvas;
     target_os = "ios",
     target_os = "android"
 )))]
-use crate::{AureaError, Platform};
+use crate::AureaError;
+#[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
+use crate::AureaResult;
+#[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
+use crate::render::Canvas;
 #[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
 use accesskit::TreeUpdate;
 
@@ -143,10 +143,7 @@ pub(super) struct Adapter;
 )))]
 impl Adapter {
     pub(super) fn new(_: &Canvas, _: Handler) -> AureaResult<Self> {
-        Err(AureaError::Unsupported {
-            operation: "canvas_accessibility",
-            platform: Platform::current(),
-        })
+        Err(AureaError::unsupported("canvas_accessibility"))
     }
     pub(super) fn update(&mut self, _: TreeUpdate) {}
     pub(super) fn focused(&mut self, _: bool) {}

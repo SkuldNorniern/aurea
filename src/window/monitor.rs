@@ -52,6 +52,11 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    /// The index the native calls take, or -1 when it does not fit.
+    fn index(&self) -> c_int {
+        c_int::try_from(self.id).unwrap_or(-1)
+    }
+
     /// The connected monitors, in the system's order. Empty where the platform can not list them
     /// (mobile) or before there is a display.
     pub fn all() -> Vec<Monitor> {
@@ -129,9 +134,21 @@ impl Window {
     /// came to see where the window is.
     ///
     /// [`WindowEvent::FullscreenChanged`]: WindowEvent::FullscreenChanged
+    ///
+    /// ```rust,no_run
+    /// use aurea::{Monitor, Window};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = Window::new("Slides", 800, 600)?;
+    /// if let Some(projector) = Monitor::all().get(1) {
+    ///     window.set_fullscreen_on(projector)?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn set_fullscreen_on(&self, monitor: &Monitor) -> AureaResult<()> {
         ui_thread::check("Window::set_fullscreen_on");
-        let index = c_int::try_from(monitor.id).unwrap_or(-1);
+        let index = monitor.index();
         let result = unsafe { ng_platform_window_set_fullscreen(self.handle, 1, index) };
         status("Window::set_fullscreen_on", result)
     }
@@ -143,9 +160,21 @@ impl Window {
 
     /// Moves the window onto `monitor`, centered in its work area and no bigger than it. A
     /// fullscreen window fills that monitor instead.
+    ///
+    /// ```rust,no_run
+    /// use aurea::{Monitor, Window};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = Window::new("Tools", 400, 300)?;
+    /// if let Some(other) = Monitor::all().get(1) {
+    ///     window.move_to_monitor(other)?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn move_to_monitor(&self, monitor: &Monitor) -> AureaResult<()> {
         ui_thread::check("Window::move_to_monitor");
-        let index = c_int::try_from(monitor.id).unwrap_or(-1);
+        let index = monitor.index();
         let result = unsafe { ng_platform_window_move_to_monitor(self.handle, index) };
         status("Window::move_to_monitor", result)
     }
@@ -207,7 +236,7 @@ mod tests {
         }
         let window = Window::new("fullscreen", 420, 300)?;
         window.show();
-        settle(&window, |w| w.size().0 > 0);
+        settle(&window, |w| w.size().width > 0);
         let before = window.size();
         assert!(!window.is_fullscreen());
 
@@ -227,10 +256,10 @@ mod tests {
         let logical = |edge: i32| (f64::from(edge) / f64::from(unit)).round() as i64;
         let want = (logical(monitor.rect.width), logical(monitor.rect.height));
         events.extend(settle(&window, |w| {
-            let (width, height) = w.size();
+            let (width, height): (u32, u32) = w.size().into();
             (i64::from(width) - want.0).abs() <= 2 && (i64::from(height) - want.1).abs() <= 2
         }));
-        let (width, height) = window.size();
+        let (width, height): (u32, u32) = window.size().into();
         assert!(
             (i64::from(width) - want.0).abs() <= 2,
             "{width} wide, want {}",
@@ -497,9 +526,9 @@ mod tests {
             settle(&window, |_| false);
             assert_ne!(unsafe { IsIconic(window.handle()) }, 0);
             window.set_fullscreen(true)?;
-            settle(&window, |w| w.size().0 > 600);
+            settle(&window, |w| w.size().width > 600);
             assert_eq!(unsafe { IsIconic(window.handle()) }, 0);
-            assert!(window.size().0 > 600, "{:?}", window.size());
+            assert!(window.size().width > 600, "{:?}", window.size());
             Ok(())
         }
 

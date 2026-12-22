@@ -14,6 +14,7 @@ use crate::ui::theme::Theme;
 
 /// How a button stands out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Tone {
     /// Raised, for most actions.
     #[default]
@@ -441,7 +442,7 @@ impl Look<ButtonParts<'_>> {
         let spare = body.width - size - label_w;
         let x = body.x
             + match parts.align {
-                Align::Start => edge,
+                Align::Start | Align::Stretch => edge,
                 Align::Center => (spare / 2.0).max(edge),
                 Align::End => (spare - edge).max(edge),
             };

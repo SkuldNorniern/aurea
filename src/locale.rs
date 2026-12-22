@@ -5,6 +5,7 @@ use std::sync::PoisonError;
 
 /// A menu row every app has, so its name is the same across them. See [`standard_label`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum StandardLabel {
     /// The File menu.
     File,

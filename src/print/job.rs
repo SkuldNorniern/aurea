@@ -3,7 +3,7 @@
 use super::Native;
 use super::Settings;
 use super::fit::{Rect, fit};
-use crate::render::Image;
+use crate::render::{CpuRasterizer, DrawingContext, Image, Size};
 use crate::{AureaError, AureaResult};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -34,9 +34,27 @@ type Failure = Arc<Mutex<Option<AureaError>>>;
 ///
 /// # fn main() -> aurea::AureaResult<()> {
 /// let settings = Settings::for_printer("Office laser")?;
-/// let (w, h) = settings.page_pixels();
+/// let size = settings.page_pixels();
 /// let mut job = Job::start(&settings, "Report")?;
-/// job.page(&Image::new(w, h, vec![255; w as usize * h as usize * 4]))?;
+/// job.page(&Image::new(size.width, size.height, vec![255; size.width as usize * size.height as usize * 4]))?;
+/// job.finish()?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// To draw a page with the drawing calls instead of building pixels, use [`Job::page_with`]:
+///
+/// ```rust,no_run
+/// use aurea::print::{Job, Settings};
+/// use aurea::render::Paint;
+/// use aurea::{Color, Rect};
+///
+/// # fn main() -> aurea::AureaResult<()> {
+/// let settings = Settings::for_printer("Office laser")?;
+/// let mut job = Job::start(&settings, "Report")?;
+/// job.page_with(settings.page_pixels(), |ctx| {
+///     ctx.draw_rect(Rect::new(100.0, 100.0, 400.0, 40.0), &Paint::new().color(Color::rgb(0, 0, 0)))
+/// })?;
 /// job.finish()?;
 /// # Ok(())
 /// # }
@@ -47,8 +65,7 @@ pub struct Job {
     send: Sender<Message>,
     worker: Option<JoinHandle<AureaResult<()>>>,
     failure: Failure,
-    /// The dots per inch the job prints at.
-    pub dpi: u32,
+    dpi: u32,
 }
 
 impl Job {
@@ -108,6 +125,22 @@ impl Job {
             }
             Err(_) => Err(worker_lost()),
         }
+    }
+
+    /// The dots per inch the job prints at.
+    pub fn dpi(&self) -> u32 {
+        self.dpi
+    }
+
+    /// Adds a page that `draw` paints, `size` device pixels wide and high: the context draws in
+    /// those pixels, over a white page. Take the size from [`Settings::page_pixels`].
+    pub fn page_with(
+        &mut self,
+        size: Size<u32>,
+        draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
+    ) -> AureaResult<()> {
+        let pixels = CpuRasterizer::draw_offscreen(size.width, size.height, 1.0, draw)?;
+        self.page(&Image::new(pixels.width, pixels.height, pixels.rgba))
     }
 
     /// Adds a page: straight-alpha RGBA, laid over white paper. It is queued and sent on to the

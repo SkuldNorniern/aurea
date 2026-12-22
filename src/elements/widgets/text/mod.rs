@@ -136,9 +136,15 @@ macro_rules! text_widget {
                 self.base.set_text(content)
             }
 
-            /// Returns the whole text.
-            pub fn get_content(&self) -> crate::AureaResult<String> {
+            /// The whole text.
+            pub fn content(&self) -> crate::AureaResult<String> {
                 self.base.text()
+            }
+
+            /// See [`content`](Self::content).
+            #[deprecated(note = "use `content`")]
+            pub fn get_content(&self) -> crate::AureaResult<String> {
+                self.content()
             }
         }
     };
@@ -415,7 +421,7 @@ line"
     ",
             )?;
             assert_eq!(
-                view.get_content()?,
+                view.content()?,
                 "one
     two
     "
@@ -426,7 +432,7 @@ line"
     b",
             )?;
             assert_eq!(
-                editor.get_content()?,
+                editor.content()?,
                 "a
     b"
             );
@@ -440,17 +446,17 @@ line"
             let text = "0123456789".repeat(10_000);
             let mut view = TextView::new(true)?;
             view.set_content(&text)?;
-            assert_eq!(view.get_content()?.len(), text.len());
+            assert_eq!(view.content()?.len(), text.len());
             let mut editor = TextEditor::new()?;
             let text = "a".repeat(32_767);
             editor.set_content(&text)?;
-            assert_eq!(editor.get_content()?.len(), text.len());
+            assert_eq!(editor.content()?.len(), text.len());
             unsafe {
                 SendMessageW(editor.handle(), EM_SETSEL, usize::MAX >> 1, -1);
                 SendMessageW(editor.handle(), WM_CHAR, usize::from(b'x'), 0);
             }
             assert_eq!(
-                editor.get_content()?.len(),
+                editor.content()?.len(),
                 text.len() + 1,
                 "typing stopped at the limit"
             );

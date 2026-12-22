@@ -8,7 +8,7 @@ use crate::{AureaError, AureaResult};
 use aurea_render::{
     BlendSpace, ClickCallback, Color, CpuRasterizer, DisplayItem, DrawingContext, GpuCacheLimits,
     GpuCacheStats, GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId,
-    Point, PresentMode, Renderer, RendererBackend, Surface, SurfaceInfo,
+    Point, PresentMode, Renderer, RendererBackend, Size, Surface, SurfaceInfo,
 };
 use aurea_runtime::FrameScheduler;
 use aurea_runtime::{FrameInfo, TickerId};
@@ -304,9 +304,9 @@ impl Canvas {
     }
 
     /// Width and height of the canvas.
-    pub fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> Size<u32> {
         let st = self.state.borrow();
-        (st.width, st.height)
+        Size::new(st.width, st.height)
     }
 
     /// Create a wgpu surface from this canvas.
@@ -710,11 +710,11 @@ impl Canvas {
 
     /// Width of the canvas.
     pub fn width(&self) -> u32 {
-        self.size().0
+        self.size().width
     }
     /// Height of the canvas.
     pub fn height(&self) -> u32 {
-        self.size().1
+        self.size().height
     }
 
     /// Old name for [`Self::on_frame`].
@@ -1193,7 +1193,7 @@ mod tests {
 
         canvas.set_draw_callback(move |ctx| {
             counted.set(counted.get() + 1);
-            let (w, _h) = for_callback.size();
+            let w = for_callback.size().width;
             paint_a_square(ctx)?;
             ctx.draw_rect(
                 Rect::new(0.0, 0.0, w as f32 / 4.0, 4.0),

@@ -16,7 +16,7 @@ use super::super::flat::flatten;
 use super::super::tree::Handler;
 use crate::ffi::{NGAxElement, ng_ios_ax_set_handler, ng_ios_ax_update};
 use crate::render::Canvas;
-use crate::{AureaError, AureaResult, Platform};
+use crate::{AureaError, AureaResult};
 
 /// The screen's handler, and which elements click when activated (the others take focus).
 struct Live {
@@ -66,10 +66,7 @@ pub(in crate::ui::accessibility) struct Adapter;
 
 impl Adapter {
     pub(in crate::ui::accessibility) fn new(_: &Canvas, _: Handler) -> AureaResult<Self> {
-        Err(AureaError::Unsupported {
-            operation: "canvas_accessibility",
-            platform: Platform::current(),
-        })
+        Err(AureaError::unsupported("canvas_accessibility"))
     }
 
     /// The bridge for the screen the app draws.

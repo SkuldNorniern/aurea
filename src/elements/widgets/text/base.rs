@@ -12,7 +12,7 @@ use crate::ffi::{
     ng_platform_text_set_selection, ng_platform_text_undo, ng_platform_text_view_invalidate,
 };
 use crate::ffi::{c_text, status};
-use crate::{AureaError, AureaResult, Platform};
+use crate::{AureaError, AureaResult};
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::os::raw::{c_int, c_void};
@@ -207,10 +207,7 @@ impl TextBase {
     ) -> AureaResult<()> {
         // No change watch means the platform cannot report the user's edits.
         if self._watch.is_none() {
-            return Err(AureaError::Unsupported {
-                operation: "on_change",
-                platform: Platform::current(),
-            });
+            return Err(AureaError::unsupported("on_change"));
         }
         let mut last = self.changes.last.borrow_mut();
         if last.is_none() {

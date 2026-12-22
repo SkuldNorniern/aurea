@@ -1,13 +1,13 @@
 //! The native print calls, with `print` on. The status codes become [`AureaError`]s here.
 
 use super::fit::Rect;
-use super::{Orientation, Settings};
+use super::{PageOrientation, Settings};
 use crate::ffi::{
     NG_ERROR_UNSUPPORTED, NGPrintArea, NGPrintInfo, c_text, ng_print_dialog, ng_print_free,
     ng_print_job_area, ng_print_job_end, ng_print_job_page, ng_print_job_start, ng_print_pdf,
     ng_print_printer,
 };
-use crate::render::Image;
+use crate::render::{Image, Size};
 use crate::{AureaError, AureaResult};
 use std::ffi::{CStr, c_int, c_void};
 use std::mem::replace;
@@ -21,7 +21,7 @@ const NAME_LEN: usize = 256;
 
 fn failure(status: c_int, stage: &'static str, os: c_int, printer: &str) -> AureaError {
     match status {
-        NG_ERROR_UNSUPPORTED => AureaError::unsupported("print"),
+        NG_ERROR_UNSUPPORTED => AureaError::unsupported("print::job"),
         NO_PRINTER => AureaError::PrinterNotFound(printer.to_string()),
         _ => AureaError::PrintFailed { stage, code: os },
     }
@@ -56,14 +56,14 @@ fn info_of(settings: &Settings) -> NGPrintInfo {
     }
     info.printer[..end].copy_from_slice(&name[..end]);
     info.copies = c_int::try_from(settings.copies.max(1)).unwrap_or(c_int::MAX);
-    if let Some((from, to)) = settings.page_range {
-        info.from_page = c_int::try_from(from).unwrap_or(c_int::MAX);
-        info.to_page = c_int::try_from(to).unwrap_or(c_int::MAX);
+    if let Some(range) = &settings.page_range {
+        info.from_page = c_int::try_from(*range.start()).unwrap_or(c_int::MAX);
+        info.to_page = c_int::try_from(*range.end()).unwrap_or(c_int::MAX);
     }
-    info.landscape = c_int::from(settings.orientation == Orientation::Landscape);
+    info.landscape = c_int::from(settings.orientation == PageOrientation::Landscape);
     info.dpi = c_int::try_from(settings.dpi).unwrap_or(c_int::MAX);
-    info.width_mm = settings.paper_mm.0;
-    info.height_mm = settings.paper_mm.1;
+    info.width_mm = settings.paper_mm.width;
+    info.height_mm = settings.paper_mm.height;
     info
 }
 
@@ -79,21 +79,18 @@ fn take_blob(blob: *mut u8, len: usize) -> Vec<u8> {
 
 fn settings_of(info: &NGPrintInfo, native: Vec<u8>) -> Settings {
     let page_range = (info.from_page > 0 && info.to_page > 0).then(|| {
-        (
-            u32::try_from(info.from_page).unwrap_or(1),
-            u32::try_from(info.to_page).unwrap_or(1),
-        )
+        u32::try_from(info.from_page).unwrap_or(1)..=u32::try_from(info.to_page).unwrap_or(1)
     });
     Settings {
         printer: name_of(info),
         copies: u32::try_from(info.copies).unwrap_or(1).max(1),
         page_range,
         orientation: if info.landscape != 0 {
-            Orientation::Landscape
+            PageOrientation::Landscape
         } else {
-            Orientation::Portrait
+            PageOrientation::Portrait
         },
-        paper_mm: (info.width_mm, info.height_mm),
+        paper_mm: Size::new(info.width_mm, info.height_mm),
         dpi: u32::try_from(info.dpi).unwrap_or(0),
         output: None,
         native,

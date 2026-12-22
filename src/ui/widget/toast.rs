@@ -25,6 +25,7 @@ const STAY: Duration = Duration::from_secs(4);
 
 /// What a toast is about, as the strip on its edge shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ToastTone {
     /// News.
     #[default]

@@ -186,6 +186,7 @@ impl Component for Surface {
 
 /// Which of the theme's fonts a label uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextSize {
     /// Body size, the default.
     #[default]
@@ -464,6 +465,7 @@ impl Component for Label<'_> {
 
 /// What an icon is drawn from.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub enum IconSource<'t> {
     /// One of the built-in line icons.
     Builtin(Icon),
@@ -536,6 +538,7 @@ impl Component for IconMark<'_> {
 
 /// The glyphs a [`Mark`] draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MarkShape {
     /// Check mark.
     Check,

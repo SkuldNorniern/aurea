@@ -27,7 +27,6 @@ use aurea_ffi::{
     ng_ios_show_native, ng_ios_wake,
 };
 
-use crate::Point;
 use crate::appearance;
 use crate::dispatch;
 use crate::elements::Element;
@@ -48,6 +47,7 @@ use crate::{
     AureaError, AureaResult, KeyCode, MenuBar, Modifiers, MouseButton, MouseButtons, PointerKind,
     Rect, ScrollEvent, ScrollPhase, ScrollSource, WindowEvent,
 };
+use crate::{Insets, Point};
 use crate::{PenPhase, PenSample, PenTapAction, PenTool};
 #[cfg(feature = "zengpu")]
 use crate::{
@@ -294,8 +294,8 @@ pub fn scale() -> f32 {
 /// The safe area's insets, left, top, right and bottom, in points. The app draws only inside them:
 /// the UI's origin is the safe area's top left, the drawing context is its size, and the theme's
 /// background fills the rest of the screen.
-pub fn safe_area() -> [f32; 4] {
-    SCREEN.get().1
+pub fn safe_area() -> Insets {
+    Insets::from(SCREEN.get().1)
 }
 
 /// Whether to draw on the GPU, through ZenGPU's Metal backend; call before [`run`]. On by default
@@ -364,7 +364,7 @@ pub fn set_text_area(area: Rect) {
 pub fn keyboard_height() -> f32 {
     // SAFETY: reads host state on the main thread, where the app draws.
     let covered = unsafe { ng_ios_keyboard_height() };
-    (covered - safe_area()[3]).max(0.0)
+    (covered - safe_area().bottom).max(0.0)
 }
 
 /// The screen's top refresh rate in hertz: 120 on ProMotion screens, else 60.

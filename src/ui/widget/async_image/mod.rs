@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::clock;
-use crate::render::{Image, Rect};
+use crate::render::{Image, Rect, Size};
 use crate::ui::accessibility::Role;
 use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner};
@@ -44,7 +44,7 @@ pub enum ImageState {
 /// # use aurea::ui::{AsyncImage, Ui};
 /// # fn f(ui: &mut Ui<'_, u8>, photo: &AsyncImage) -> aurea::AureaResult<()> {
 /// // once, keeping it between frames:
-/// let photo = AsyncImage::from_path("photo.jpg").fit(512, 512);
+/// let photo = AsyncImage::from_path("photo.jpg").fit((512, 512));
 /// // each frame:
 /// photo.show(ui, 1, aurea::Rect::new(10.0, 10.0, 256.0, 256.0))?;
 /// # Ok(())
@@ -82,10 +82,11 @@ impl AsyncImage {
         }
     }
 
-    /// Shrinks what is decoded to fit `width` by `height` pixels, keeping its shape, so a large
-    /// photo shown small holds little memory. It never enlarges. Call before the decode starts.
-    pub fn fit(mut self, width: u32, height: u32) -> Self {
-        self.fit = Some((width, height));
+    /// Shrinks what is decoded to fit `size` pixels, keeping its shape, so a large photo shown
+    /// small holds little memory. It never enlarges. Call before the decode starts.
+    pub fn fit(mut self, size: impl Into<Size<u32>>) -> Self {
+        let size = size.into();
+        self.fit = Some((size.width, size.height));
         self
     }
 
@@ -232,13 +233,13 @@ mod tests {
         pump(&a);
         pump(&b);
         assert!(Arc::ptr_eq(a.entry(), b.entry()), "one entry, one decode");
-        let fitted = AsyncImage::from_bytes(bytes).fit(2, 2);
+        let fitted = AsyncImage::from_bytes(bytes).fit((2, 2));
         assert!(!Arc::ptr_eq(a.entry(), fitted.entry()), "another size");
     }
 
     #[test]
     fn a_large_image_is_shrunk_on_decode_when_asked() {
-        let image = AsyncImage::from_bytes(red(40)).fit(10, 10);
+        let image = AsyncImage::from_bytes(red(40)).fit((10, 10));
         pump(&image);
         let ready = image.image().expect("ready");
         assert_eq!((ready.width, ready.height), (10, 10));

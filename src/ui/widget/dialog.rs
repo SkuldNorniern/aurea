@@ -35,6 +35,7 @@ const QUESTION: &str = "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18Z M9.5 9.5 a2.5 2.5 0
 /// What a [`Dialog`] is about: its icon, the tone of it, and how it is announced. `Plain` has no
 /// icon.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DialogKind {
     /// No icon, announced as a dialog.
     #[default]
@@ -97,6 +98,7 @@ impl DialogKind {
 
 /// What a [`Dialog`] said this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DialogAnswer {
     /// Still up.
     Open,

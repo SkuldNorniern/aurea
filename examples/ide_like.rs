@@ -110,7 +110,7 @@ impl AppState {
     /// Copies the main editor into the buffer of the file it shows.
     fn stash(&mut self, editor: &TextEditor) {
         if let Some(name) = self.current_file.clone() {
-            self.set(&name, editor.get_content().unwrap_or_default());
+            self.set(&name, editor.content().unwrap_or_default());
         }
     }
 
@@ -131,7 +131,7 @@ impl AppState {
     /// The text of `name`, from the editor while it is the file shown there.
     fn text_of(&self, name: &str, editor: &TextEditor) -> String {
         if self.current_file.as_deref() == Some(name) {
-            editor.get_content().unwrap_or_default()
+            editor.content().unwrap_or_default()
         } else {
             self.get(name).unwrap_or_default().to_string()
         }
@@ -297,7 +297,7 @@ fn sync_sidebar_selection(
     let mut main_ed = ui.editor.borrow_mut();
     let mut st = state.borrow_mut();
 
-    let sidebar_idx = sidebar_list.get_selected();
+    let sidebar_idx = sidebar_list.selected();
     let Some(file_idx) = sidebar_idx_to_file_idx(sidebar_idx) else {
         return false;
     };
@@ -333,7 +333,7 @@ fn handle_detached_window(
                 let ed = dp.editor.borrow_mut();
                 let mut s = state.borrow_mut();
                 let mut main_ed = ui.editor.borrow_mut();
-                let content: String = ed.get_content().unwrap_or_default();
+                let content: String = ed.content().unwrap_or_default();
                 s.set(&dp.filename, content);
                 s.reload = s.current_file.as_deref() == Some(dp.filename.as_str());
                 s.show(&mut main_ed, &dp.filename);
@@ -487,7 +487,7 @@ fn create_editor_popup(
         {
             let ed = pe2.borrow_mut();
             let mut s = st2.borrow_mut();
-            let content = ed.get_content().unwrap_or_default();
+            let content = ed.content().unwrap_or_default();
             s.set(&name2, content);
             s.reload = s.current_file.as_deref() == Some(name2.as_str());
             s.pending_file_index = Some(idx);

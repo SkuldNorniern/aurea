@@ -10,40 +10,37 @@ fn unsupported() -> AureaError {
 }
 
 /// Unsupported without `clipboard`.
-pub fn clear_clipboard() -> AureaResult<()> {
+pub fn clear() -> AureaResult<()> {
     Err(unsupported())
 }
 
 /// Unsupported without `clipboard`.
-pub fn clipboard_formats(_max_bytes: usize) -> AureaResult<Vec<String>> {
+pub fn formats(_max_bytes: usize) -> AureaResult<Vec<String>> {
     Err(unsupported())
 }
 
 /// Unsupported without `clipboard`.
-pub fn clipboard_data(_format: &str, _max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
+pub fn data(_format: &str, _max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
     Err(unsupported())
 }
 
 /// Unsupported without `clipboard`.
-pub fn set_clipboard_data(_items: &[ClipboardData<'_>]) -> AureaResult<()> {
+pub fn set_data(_items: &[ClipboardData<'_>]) -> AureaResult<()> {
     Err(unsupported())
 }
 
 /// Unsupported without `clipboard`.
-pub fn clipboard_image(_max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
+pub fn image(_max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     Err(unsupported())
 }
 
 /// Unsupported without `clipboard`.
-pub fn set_clipboard_image(
-    _image: &ClipboardImage,
-    _extra: &[ClipboardData<'_>],
-) -> AureaResult<()> {
+pub fn set_image(_image: &ClipboardImage, _extra: &[ClipboardData<'_>]) -> AureaResult<()> {
     Err(unsupported())
 }
 
 /// Always `Ok(None)` without `clipboard`.
-pub fn clipboard_text() -> AureaResult<Option<String>> {
+pub fn text() -> AureaResult<Option<String>> {
     #[cfg(feature = "test-harness")]
     if let Some(held) = held_text() {
         return Ok(held);
@@ -52,7 +49,7 @@ pub fn clipboard_text() -> AureaResult<Option<String>> {
 }
 
 /// Unsupported without `clipboard`.
-pub fn set_clipboard_text(_text: &str) -> AureaResult<()> {
+pub fn set_text(_text: &str) -> AureaResult<()> {
     #[cfg(feature = "test-harness")]
     if set_held(_text) {
         return Ok(());

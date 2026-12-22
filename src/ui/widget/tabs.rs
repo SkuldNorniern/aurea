@@ -38,6 +38,7 @@ const EDGE_STEP: f32 = 96.0;
 
 /// What a tab bar does with tabs that do not fit its width.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TabOverflow {
     /// Tabs narrow to [`TabStyle::min_width`] and their labels end in an ellipsis. When the
     /// narrowest still do not fit, the row scrolls as with [`Self::Scroll`].

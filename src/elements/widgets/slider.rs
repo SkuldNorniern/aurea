@@ -79,8 +79,14 @@ impl Slider {
     }
 
     /// The current value.
-    pub fn get_value(&self) -> f64 {
+    pub fn value(&self) -> f64 {
         unsafe { ng_platform_slider_get_value(self.handle.handle()) }
+    }
+
+    /// See [`value`](Self::value).
+    #[deprecated(note = "use `value`")]
+    pub fn get_value(&self) -> f64 {
+        self.value()
     }
 
     /// Enables or disables the slider.
@@ -132,12 +138,12 @@ mod tests {
     fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {
         let _window = Window::new("slider", 200, 100)?;
         let mut slider = Slider::with_value(0.0, 10.0, f64::NAN)?;
-        assert_eq!(slider.get_value(), 0.0);
+        assert_eq!(slider.value(), 0.0);
         slider.set_value(4.0)?;
         assert!(slider.set_value(f64::NAN).is_err());
-        assert!((slider.get_value() - 4.0).abs() < 0.01);
+        assert!((slider.value() - 4.0).abs() < 0.01);
         slider.set_value(99.0)?;
-        assert_eq!(slider.get_value(), 10.0);
+        assert_eq!(slider.value(), 10.0);
         Ok(())
     }
 
@@ -264,13 +270,9 @@ mod tests {
         fn a_slider_keeps_fractions() -> AureaResult<()> {
             let _window = Window::new("slider", 400, 300)?;
             let mut slider = Slider::with_value(0.0, 1.0, 0.37)?;
-            assert!(
-                (slider.get_value() - 0.37).abs() < 1e-3,
-                "{}",
-                slider.get_value()
-            );
+            assert!((slider.value() - 0.37).abs() < 1e-3, "{}", slider.value());
             slider.set_value(2.0)?;
-            assert!((slider.get_value() - 1.0).abs() < 1e-9);
+            assert!((slider.value() - 1.0).abs() < 1e-9);
             assert!(Slider::new(f64::NAN, 1.0).is_err());
             Ok(())
         }

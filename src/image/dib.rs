@@ -45,9 +45,7 @@ impl ClipboardImage {
         } else if bytes.starts_with(b"BM") {
             Self::from_bmp(bytes, max_bytes)
         } else {
-            Err(AureaError::unsupported(
-                "image decoder (PNG or BMP required)",
-            ))
+            Err(AureaError::unsupported("image_decoder"))
         }
     }
 }

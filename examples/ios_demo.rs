@@ -214,9 +214,9 @@ mod app {
 
         let mut tabs = TabBar::with_tabs(["a", "b", "c"])?;
         tabs.set_selected(2)?;
-        check("tab selected", tabs.get_selected() == 2);
+        check("tab selected", tabs.selected() == 2);
         tabs.remove_tab(2)?;
-        check("tab removed", tabs.get_selected() == 1);
+        check("tab removed", tabs.selected() == 1);
         check("tab range", tabs.set_selected(5).is_err());
 
         let mut table = Table::new(["a", "b"])?;
@@ -243,10 +243,10 @@ mod app {
         bar.add_section("s")?;
         bar.add_items(["a", "b"], 0)?;
         bar.set_selected(1)?;
-        check("sidebar selected", bar.get_selected() == 1);
+        check("sidebar selected", bar.selected() == 1);
         check("sidebar range", bar.set_selected(2).is_err());
         bar.clear()?;
-        check("sidebar cleared", bar.get_selected() == -1);
+        check("sidebar cleared", bar.selected() == -1);
 
         let mut scroll = ScrollView::with_content(Label::new("x")?)?;
         check(

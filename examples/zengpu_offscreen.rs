@@ -70,7 +70,7 @@ fn run() -> Result<()> {
         .zengpu_handles()
         .map_err(|e| GpuError::Backend(format!("window handle: {e:?}")))?;
     // the surface is in physical pixels, as the canvas draws
-    let (w, h) = window.canvas_size();
+    let (w, h): (u32, u32) = window.canvas_size().into();
     let config = SurfaceConfig {
         format: Format::Bgra8Unorm,
         width: w,

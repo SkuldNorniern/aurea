@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::ffi::ng_platform_window_set_scale_override;
 use crate::window::push_window_event;
-use crate::{Screen, WindowEvent, run_after, screen, simulate_screen};
+use crate::{Insets, Screen, WindowEvent, run_after, screen, simulate_screen};
 
 #[cfg(not(feature = "touch"))]
 mod off;
@@ -28,12 +28,12 @@ use on::Input;
 /// How a window acts in touch mode; see [`Window::set_touch_mode`](crate::Window::set_touch_mode).
 ///
 /// ```
-/// use aurea::TouchMode;
+/// use aurea::{Insets, TouchMode};
 ///
 /// let ipad = TouchMode::default();
 /// assert_eq!(ipad.scale, 2.0);
 /// assert_eq!(ipad.safe_area, [0.0, 24.0, 0.0, 20.0]);
-/// let phone = TouchMode::default().with_scale(3.0).with_safe_area([0.0, 47.0, 0.0, 34.0]);
+/// let phone = TouchMode::default().with_scale(3.0).with_safe_area(Insets::new(0.0, 47.0, 0.0, 34.0));
 /// assert_eq!(phone.scale, 3.0);
 /// ```
 #[non_exhaustive]
@@ -42,8 +42,8 @@ pub struct TouchMode {
     /// Device pixels per logical pixel the window reports, whatever its monitor says. Windows
     /// only; elsewhere the monitor's scale stays.
     pub scale: f32,
-    /// Left, top, right and bottom insets in logical pixels, as [`crate::Screen::safe_area`].
-    pub safe_area: [f32; 4],
+    /// The insets in logical pixels, as [`crate::Screen::safe_area`].
+    pub safe_area: Insets,
 }
 
 impl Default for TouchMode {
@@ -51,7 +51,7 @@ impl Default for TouchMode {
     fn default() -> Self {
         Self {
             scale: 2.0,
-            safe_area: [0.0, 24.0, 0.0, 20.0],
+            safe_area: Insets::new(0.0, 24.0, 0.0, 20.0),
         }
     }
 }
@@ -68,9 +68,9 @@ impl TouchMode {
         self
     }
 
-    /// With the safe-area insets: left, top, right and bottom.
-    pub fn with_safe_area(mut self, safe_area: [f32; 4]) -> Self {
-        self.safe_area = safe_area;
+    /// With the safe-area insets. `[left, top, right, bottom]` works too.
+    pub fn with_safe_area(mut self, safe_area: impl Into<Insets>) -> Self {
+        self.safe_area = safe_area.into();
         self
     }
 
@@ -81,9 +81,14 @@ impl TouchMode {
         } else {
             2.0
         };
-        self.safe_area = self
-            .safe_area
-            .map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 });
+        let kept = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let Insets {
+            left,
+            top,
+            right,
+            bottom,
+        } = self.safe_area;
+        self.safe_area = Insets::new(kept(left), kept(top), kept(right), kept(bottom));
         self
     }
 }

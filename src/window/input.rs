@@ -5,8 +5,7 @@ use crate::input::pen;
 use crate::input::pen::{PenSource, PenStatus, pen_source, pen_status};
 use crate::input::touch_mode::{self, TouchMode};
 use crate::platform::ui_thread;
-use crate::screen;
-use crate::set_high_frame_rate;
+use crate::{Insets, screen};
 
 impl Window {
     /// Delivers new consecutive pen samples as `WindowEvent::PenBatch`, at most
@@ -56,20 +55,14 @@ impl Window {
         pen::set_batch_size(&self.event_queue, size);
     }
 
-    /// Asks for frames at the screen's top rate while `high`, and the system's pacing after; see
-    /// [`crate::set_high_frame_rate`]. Whether the host honours it: false on every desktop, where
-    /// frames already follow the screen.
-    pub fn set_high_frame_rate(&self, high: bool) -> bool {
-        set_high_frame_rate(high)
-    }
-
-    /// Which source the latest pen sample came from, so an app can show it; see
-    /// [`crate::set_pen_mode`] to choose one.
+    /// See [`crate::pen_source`].
+    #[deprecated(note = "use `aurea::pen_source`")]
     pub fn pen_source(&self) -> PenSource {
         pen_source()
     }
 
-    /// Whether Wintab is open and sending, and why it is not; see [`crate::pen_status`].
+    /// See [`crate::pen_status`].
+    #[deprecated(note = "use `aurea::pen_status`")]
     pub fn pen_status(&self) -> PenStatus {
         pen_status()
     }
@@ -95,7 +88,7 @@ impl Window {
     ///   `gestures` for the pinch.
     /// - Pen events from a tablet stay pens, and scroll wheels still scroll.
     ///
-    /// [`crate::touch_active`] says whether any window is in it, for a theme to pick
+    /// [`crate::is_touch_active`] says whether any window is in it, for a theme to pick
     /// [`Theme::touch`](crate::ui::Theme::touch).
     ///
     /// ```rust,no_run
@@ -120,9 +113,9 @@ impl Window {
         touch_mode::get(self.handle)
     }
 
-    /// The insets the UI keeps clear of, left, top, right and bottom, in logical pixels: touch
-    /// mode's, else [`crate::screen`]'s, which is all zero on the desktop.
-    pub fn safe_area(&self) -> [f32; 4] {
+    /// The insets the UI keeps clear of, in logical pixels: touch mode's, else
+    /// [`crate::screen`]'s, which is all zero on the desktop.
+    pub fn safe_area(&self) -> Insets {
         touch_mode::get(self.handle).map_or_else(|| screen().safe_area, |mode| mode.safe_area)
     }
 }

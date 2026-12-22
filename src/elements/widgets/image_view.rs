@@ -1,12 +1,13 @@
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::c_text;
-use crate::render::Rect;
+use crate::render::{Rect, Size};
 use crate::{AureaError, AureaResult, ffi::*};
 use std::os::raw::c_void;
 
 /// How an image is scaled to fit its view.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub enum ImageScaling {
     /// No scaling.
     None = 0,
@@ -99,12 +100,12 @@ impl ImageView {
     }
 
     /// The shown image's size in pixels, upright after any EXIF rotation, or `None` when empty.
-    pub fn image_size(&self) -> Option<(u32, u32)> {
+    pub fn image_size(&self) -> Option<Size<u32>> {
         let (mut width, mut height) = (0, 0);
         let result = unsafe {
             ng_platform_image_view_get_size(self.handle.handle(), &mut width, &mut height)
         };
-        (result == 0).then_some((width, height))
+        (result == 0).then_some(Size::new(width, height))
     }
 
     /// Set how the image is scaled to the view.
@@ -166,11 +167,11 @@ mod tests {
         let mut view = ImageView::new()?;
         assert_eq!(view.image_size(), None);
         view.load_from_data(PNG_3X2)?;
-        assert_eq!(view.image_size(), Some((3, 2)));
+        assert_eq!(view.image_size(), Some(Size::new(3, 2)));
         view.load_from_data(JPEG_4X2_TURNED)?;
-        assert_eq!(view.image_size(), Some((2, 4)));
+        assert_eq!(view.image_size(), Some(Size::new(2, 4)));
         assert!(view.load_from_data(b"not an image").is_err());
-        assert_eq!(view.image_size(), Some((2, 4)));
+        assert_eq!(view.image_size(), Some(Size::new(2, 4)));
         Ok(())
     }
 

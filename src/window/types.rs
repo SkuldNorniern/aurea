@@ -6,6 +6,7 @@ use std::sync::{LazyLock, Mutex};
 
 /// Window type for different window behaviors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowType {
     /// Standard application window with title bar, minimize/maximize buttons.
     Normal,
@@ -74,6 +75,7 @@ impl WindowId {
 /// The cursor shown over a window's content.
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum CursorIcon {
     /// The platform's default cursor.
     #[default]
@@ -103,6 +105,7 @@ pub enum CursorIcon {
 /// Cursor grab modes.
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CursorGrabMode {
     /// Do not grab the cursor.
     None = 0,

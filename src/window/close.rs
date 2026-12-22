@@ -4,7 +4,6 @@ use super::{CloseAnswer, Window, WindowEvent, native};
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
-use aurea_foundation::Platform;
 use aurea_runtime::{EventQueue, FrameScheduler};
 use std::collections::HashMap;
 use std::os::raw::c_void;
@@ -151,10 +150,7 @@ impl Window {
     pub fn set_hide_on_close(&self, hide: bool) -> AureaResult<()> {
         ui_thread::check("Window::set_hide_on_close");
         if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
-            return Err(AureaError::Unsupported {
-                operation: "hide a window on close",
-                platform: Platform::current(),
-            });
+            return Err(AureaError::unsupported("hide_on_close"));
         }
         let result = unsafe { ng_platform_window_set_hide_on_close(self.handle, i32::from(hide)) };
         if result != 0 {

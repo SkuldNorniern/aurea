@@ -3,7 +3,7 @@
 use super::{Window, native};
 use crate::ffi::*;
 use crate::platform::ui_thread;
-use crate::{AureaError, AureaResult};
+use crate::{AureaError, AureaResult, Size};
 use std::sync::PoisonError;
 
 impl Window {
@@ -82,23 +82,23 @@ impl Window {
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// let window = Window::new("App", 800, 600)?;
-    /// let (width, height) = window.size();
-    /// println!("Window size: {}x{}", width, height);
+    /// let size = window.size();
+    /// println!("Window size: {}x{}", size.width, size.height);
     /// # Ok(())
     /// # }
     /// ```
-    pub fn size(&self) -> (u32, u32) {
+    pub fn size(&self) -> Size<u32> {
         let (width, height) = native::size(self.handle);
-        (width.cast_unsigned(), height.cast_unsigned())
+        Size::new(width.cast_unsigned(), height.cast_unsigned())
     }
 
     /// The size the canvas draws at, in physical pixels: [`Self::size`] times the screen's
     /// scale, rounded the way [`WindowEvent::Resized`](crate::window::WindowEvent::Resized) reports
     /// it. What a GPU surface should be.
-    pub fn canvas_size(&self) -> (u32, u32) {
-        let (width, height) = self.size();
+    pub fn canvas_size(&self) -> Size<u32> {
+        let Size { width, height } = self.size();
         let scale = native::scale(self.handle);
-        (
+        Size::new(
             native::canvas_pixels(width, scale),
             native::canvas_pixels(height, scale),
         )
@@ -424,7 +424,7 @@ mod tests {
                     let _ = window.poll_events();
                     sleep(Duration::from_millis(5));
                 }
-                let (width, _) = canvas.size();
+                let width = canvas.size().width;
                 assert!(width >= 600, "the canvas got {width} of 1000 pixels");
                 Ok(())
             }
@@ -549,9 +549,9 @@ mod tests {
             let a = tiled("split-a", 600, 400)?;
             let b = tiled("split-b", 600, 400)?;
             let events = settle(&a);
-            let (width, height) = a.size();
+            let (width, height): (u32, u32) = a.size().into();
             assert_eq!(sway_size("split-a"), Some((width, height)));
-            assert_eq!(sway_size("split-b"), Some(b.size()));
+            assert_eq!(sway_size("split-b"), Some(b.size().into()));
             assert_eq!(
                 last_resize(&events).map(|r| (r.0, r.1)),
                 Some((width, height)),
@@ -572,7 +572,7 @@ mod tests {
             sway("[title=\"close-b\"] kill");
             let events = settle(&a);
             drop(b);
-            let (width, height) = a.size();
+            let (width, height): (u32, u32) = a.size().into();
             assert_eq!(sway_size("close-a"), Some((width, height)));
             assert_eq!(
                 last_resize(&events).map(|r| (r.0, r.1)),
@@ -592,7 +592,7 @@ mod tests {
             let _b = tiled("refused-b", 600, 400)?;
             a.set_size(900, 700);
             settle(&a);
-            assert_eq!(sway_size("refused-a"), Some(a.size()));
+            assert_eq!(sway_size("refused-a"), Some(a.size().into()));
             assert_ne!(a.size(), (900, 700));
             Ok(())
         }
@@ -607,7 +607,7 @@ mod tests {
             let _b = tiled("min-b", 600, 400)?;
             a.set_min_size(800, 300)?;
             settle(&a);
-            assert_eq!(sway_size("min-a"), Some(a.size()));
+            assert_eq!(sway_size("min-a"), Some(a.size().into()));
             Ok(())
         }
 
@@ -680,7 +680,7 @@ mod tests {
             settle(&a);
             sway("[title=\"held-a\"] floating enable");
             settle(&a);
-            let (width, height) = a.size();
+            let (width, height): (u32, u32) = a.size().into();
             assert_ne!((width, height), (900, 700), "the refused request came back");
             assert_eq!(sway_size("held-a"), Some((width, height)));
             Ok(())
@@ -704,7 +704,7 @@ mod tests {
             sway("[title=\"canvas-tile-b\"] focus");
             sway(&format!("resize set width {} px", a_width + b_width - 400));
             settle(&window);
-            let (width, height) = window.size();
+            let (width, height): (u32, u32) = window.size().into();
             let scale = window.scale_factor().round() as u32;
             assert_eq!(sway_size("canvas-tile"), Some((width, height)));
             assert_eq!(width, 400);
@@ -775,7 +775,7 @@ mod tests {
             tile(&window, "canvas-a");
             let _b = tiled("canvas-b", 600, 400)?;
             let events = settle(&window);
-            let (width, height) = window.size();
+            let (width, height): (u32, u32) = window.size().into();
             let scale = window.scale_factor();
             let canvas = window.canvas_size();
             assert_eq!(sway_size("canvas-a"), Some((width, height)));
@@ -788,7 +788,7 @@ mod tests {
             );
             assert_eq!(
                 last_resize(&events),
-                Some((width, height, canvas.0, canvas.1)),
+                Some((width, height, canvas.width, canvas.height)),
                 "{events:?}"
             );
             Ok(())
@@ -804,7 +804,7 @@ mod tests {
             let a = shown("border-a", 600, 400)?;
             sway("[title=\"border-a\"] border pixel 4");
             settle(&a);
-            let (width, height) = a.size();
+            let (width, height): (u32, u32) = a.size().into();
             let (_, _, rect_width, rect_height) = sway_rect("border-a").unwrap_or_default();
             assert_eq!(
                 (rect_width, rect_height),

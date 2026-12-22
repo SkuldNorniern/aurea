@@ -30,8 +30,9 @@ mod tracks;
 
 use self::place::{Cell, Taken, place};
 use self::tracks::{Ask, Tr, size};
-use super::Fit;
-use crate::render::Rect;
+use crate::render::{Rect, Size};
+use crate::ui::Align;
+use std::ops::Index;
 
 /// How big one row or column is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,8 +95,8 @@ pub struct Item {
     pub(crate) rows: usize,
     pub(crate) width: Option<f32>,
     pub(crate) height: Option<f32>,
-    pub(crate) justify: Option<Fit>,
-    pub(crate) align: Option<Fit>,
+    pub(crate) justify: Option<Align>,
+    pub(crate) align: Option<Align>,
 }
 
 impl Default for Item {
@@ -173,15 +174,15 @@ impl Item {
 
     /// Where it sits across its cells horizontally, in place of the grid's.
     #[must_use]
-    pub const fn justify(mut self, fit: Fit) -> Self {
-        self.justify = Some(fit);
+    pub const fn justify(mut self, align: Align) -> Self {
+        self.justify = Some(align);
         self
     }
 
     /// Where it sits across its cells vertically, in place of the grid's.
     #[must_use]
-    pub const fn align(mut self, fit: Fit) -> Self {
-        self.align = Some(fit);
+    pub const fn align(mut self, align: Align) -> Self {
+        self.align = Some(align);
         self
     }
 }
@@ -196,8 +197,8 @@ pub struct Grid<'a> {
     auto_row: Track,
     row_gap: f32,
     column_gap: f32,
-    justify: Fit,
-    align: Fit,
+    justify: Align,
+    align: Align,
     rtl: bool,
 }
 
@@ -211,8 +212,8 @@ impl<'a> Grid<'a> {
             auto_row: Track::Auto,
             row_gap: 0.0,
             column_gap: 0.0,
-            justify: Fit::Stretch,
-            align: Fit::Stretch,
+            justify: Align::Stretch,
+            align: Align::Stretch,
             rtl: false,
         }
     }
@@ -249,15 +250,15 @@ impl<'a> Grid<'a> {
 
     /// Where items sit across their cells horizontally, unless an item says otherwise.
     #[must_use]
-    pub const fn justify(mut self, fit: Fit) -> Self {
-        self.justify = fit;
+    pub const fn justify(mut self, align: Align) -> Self {
+        self.justify = align;
         self
     }
 
     /// Where items sit across their cells vertically, unless an item says otherwise.
     #[must_use]
-    pub const fn align(mut self, fit: Fit) -> Self {
-        self.align = fit;
+    pub const fn align(mut self, align: Align) -> Self {
+        self.align = align;
         self
     }
 
@@ -296,7 +297,7 @@ impl<'a> Grid<'a> {
             }
             out.rects.push(Rect::new(rect.x + x, rect.y + y + dy, w, h));
         }
-        out.extent = (
+        out.extent = Size::new(
             out.cols.last().map_or(0.0, |t| t.at + t.size),
             out.rows.last().map_or(0.0, |t| t.at + t.size),
         );
@@ -354,7 +355,7 @@ pub struct Layout {
     cols: Vec<Tr>,
     rows: Vec<Tr>,
     asks: Vec<Ask>,
-    extent: (f32, f32),
+    extent: Size,
 }
 
 impl Layout {
@@ -367,7 +368,7 @@ impl Layout {
             cols: Vec::new(),
             rows: Vec::new(),
             asks: Vec::new(),
-            extent: (0.0, 0.0),
+            extent: Size::new(0.0, 0.0),
         }
     }
 
@@ -377,7 +378,7 @@ impl Layout {
     }
 
     /// Width and height of the tracks and gaps together.
-    pub fn extent(&self) -> (f32, f32) {
+    pub fn extent(&self) -> Size {
         self.extent
     }
 
@@ -389,6 +390,15 @@ impl Layout {
     /// How many columns and rows there are, the implicit ones included.
     pub fn tracks(&self) -> (usize, usize) {
         (self.cols.len(), self.rows.len())
+    }
+}
+
+impl Index<usize> for Layout {
+    type Output = Rect;
+
+    /// The rect of item `index`.
+    fn index(&self, index: usize) -> &Rect {
+        &self.rects[index]
     }
 }
 
@@ -482,7 +492,9 @@ mod tests {
     #[test]
     fn rtl_starts_at_the_right_and_a_fit_centres() {
         let cols = [Track::px(50.0), Track::px(50.0)];
-        let items = [Item::sized(10.0, 10.0).justify(Fit::Center).align(Fit::End)];
+        let items = [Item::sized(10.0, 10.0)
+            .justify(Align::Center)
+            .align(Align::End)];
         let l = run(
             Grid::new(&cols, &[Track::px(30.0)]).rtl(),
             Rect::new(0.0, 0.0, 100.0, 30.0),

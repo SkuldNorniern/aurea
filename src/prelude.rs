@@ -20,7 +20,7 @@ pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
 
 pub use crate::render::{
-    Canvas, Color, DrawingContext, Paint, PaintStyle, Point, Rect, RendererBackend,
+    Canvas, Color, DrawingContext, Insets, Paint, PaintStyle, Point, Rect, RendererBackend, Size,
 };
 
 /// Plots and scope views.
@@ -36,7 +36,8 @@ mod core {
     pub use crate::input::keymap::{Chord, Keymap, Scope};
     pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
     pub use crate::render::{
-        Canvas, Color, DrawingContext, Paint, PaintStyle, Point, Rect, RendererBackend,
+        Canvas, Color, DrawingContext, Insets, Paint, PaintStyle, Point, Rect, RendererBackend,
+        Size,
     };
     pub use crate::window::{
         CursorGrabMode, CursorIcon, EventCallback, KeyCode, Modifiers, MouseButton, MouseButtons,

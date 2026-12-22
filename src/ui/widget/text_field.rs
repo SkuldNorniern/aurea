@@ -1145,11 +1145,11 @@ mod tests {
         assert!(tree.nodes().any(|n| n.role() == Role::ComboBox));
         assert!(
             tree.find(Role::MenuItem, "alpha")
-                .is_some_and(|n| n.selected())
+                .is_some_and(|n| n.is_selected())
         );
         assert!(
             tree.find(Role::MenuItem, "beta")
-                .is_some_and(|n| !n.selected())
+                .is_some_and(|n| !n.is_selected())
         );
     }
 }

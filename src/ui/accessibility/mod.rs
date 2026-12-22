@@ -126,16 +126,34 @@ impl AccessibleNode {
     }
 
     /// Picked, as a tab or a row is.
-    pub fn selected(&self) -> bool {
+    pub fn is_selected(&self) -> bool {
         self.selected
     }
 
     /// Not enabled, so it takes no input.
-    pub fn disabled(&self) -> bool {
+    pub fn is_disabled(&self) -> bool {
         self.disabled
     }
 
     /// Holds keyboard focus.
+    pub fn is_focused(&self) -> bool {
+        self.focused
+    }
+
+    /// See [`is_selected`](Self::is_selected).
+    #[deprecated(note = "use `is_selected`")]
+    pub fn selected(&self) -> bool {
+        self.selected
+    }
+
+    /// See [`is_disabled`](Self::is_disabled).
+    #[deprecated(note = "use `is_disabled`")]
+    pub fn disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// See [`is_focused`](Self::is_focused).
+    #[deprecated(note = "use `is_focused`")]
     pub fn focused(&self) -> bool {
         self.focused
     }

@@ -7,20 +7,20 @@
 //!
 //! ```
 //! use aurea::Rect;
-//! use aurea::ui::layout::Fit;
+//! use aurea::ui::Align;
 //! use aurea::ui::layout::flex::{Basis, Flex, Item, Justify, Layout};
 //!
 //! let items = [
 //!     Item::new().width(80.0).height(24.0),
 //!     Item::new().height(24.0).grow(1.0).basis(Basis::Px(40.0)),
-//!     Item::new().width(80.0).height(24.0).align(Fit::End),
+//!     Item::new().width(80.0).height(24.0).align(Align::End),
 //! ];
 //! let mut layout = Layout::new();
 //! Flex::row()
 //!     .wrap()
 //!     .gap(8.0)
 //!     .justify(Justify::SpaceBetween)
-//!     .align(Fit::Center)
+//!     .align(Align::Center)
 //!     .layout(Rect::new(0.0, 0.0, 300.0, 60.0), &items, &mut layout);
 //! for rect in layout.rects() {
 //!     // Button::new("..").show(ui, id, *rect)?;
@@ -31,19 +31,10 @@
 mod resolve;
 
 use self::resolve::{Slot, resolve};
-use super::{EPS, Fit, clamp};
-use crate::render::Rect;
-
-/// Which way the main axis runs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Direction {
-    /// Left to right (right to left when [`Flex::rtl`]).
-    #[default]
-    Row,
-    /// Top to bottom.
-    Column,
-}
+use super::{Axis, EPS, clamp};
+use crate::render::{Rect, Size};
+use crate::ui::Align;
+use std::ops::Index;
 
 /// How a line's leftover room is spread along the main axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,7 +82,7 @@ pub struct Item {
     pub(crate) basis: Basis,
     pub(crate) min: (f32, f32),
     pub(crate) max: (f32, f32),
-    pub(crate) align: Option<Fit>,
+    pub(crate) align: Option<Align>,
 }
 
 impl Default for Item {
@@ -174,7 +165,7 @@ impl Item {
 
     /// Where it sits across its line, in place of the container's.
     #[must_use]
-    pub const fn align(mut self, align: Fit) -> Self {
+    pub const fn align(mut self, align: Align) -> Self {
         self.align = Some(align);
         self
     }
@@ -184,28 +175,29 @@ impl Item {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Flex {
-    direction: Direction,
+    direction: Axis,
     wrap: bool,
     reverse: bool,
     rtl: bool,
     row_gap: f32,
     column_gap: f32,
     justify: Justify,
-    align: Fit,
+    align: Align,
 }
 
 impl Flex {
     /// Items side by side.
     pub const fn row() -> Self {
-        Self::new(Direction::Row)
+        Self::new(Axis::Row)
     }
 
     /// Items stacked.
     pub const fn column() -> Self {
-        Self::new(Direction::Column)
+        Self::new(Axis::Column)
     }
 
-    const fn new(direction: Direction) -> Self {
+    /// Items along `axis`, for code that picks the axis at run time.
+    pub const fn new(direction: Axis) -> Self {
         Self {
             direction,
             wrap: false,
@@ -214,7 +206,7 @@ impl Flex {
             row_gap: 0.0,
             column_gap: 0.0,
             justify: Justify::Start,
-            align: Fit::Stretch,
+            align: Align::Stretch,
         }
     }
 
@@ -271,7 +263,7 @@ impl Flex {
 
     /// Where items sit across their line, unless an item says otherwise.
     #[must_use]
-    pub const fn align(mut self, align: Fit) -> Self {
+    pub const fn align(mut self, align: Align) -> Self {
         self.align = align;
         self
     }
@@ -281,11 +273,11 @@ impl Flex {
         out.rects.clear();
         out.slots.clear();
         out.lines.clear();
-        out.extent = (0.0, 0.0);
+        out.extent = Size::default();
         if items.is_empty() {
             return;
         }
-        let col = self.direction == Direction::Column;
+        let col = self.direction == Axis::Column;
         let (room, cross_room) = pick(col, rect.width, rect.height);
         let (gap, cross_gap) = pick(col, self.column_gap, self.row_gap);
         out.slots
@@ -340,7 +332,7 @@ impl Flex {
         let mut main_at = lead;
         for (slot, item) in slots.iter().zip(items) {
             let fit = item.align.unwrap_or(self.align);
-            let want = if fit == Fit::Stretch && slot.cross.is_none() {
+            let want = if fit == Align::Stretch && slot.cross.is_none() {
                 line_cross
             } else {
                 slot.cross.unwrap_or(0.0)
@@ -359,8 +351,8 @@ impl Flex {
             } else {
                 (m, c, slot.main, size)
             };
-            out.extent.0 = f32::max(out.extent.0, x + w);
-            out.extent.1 = f32::max(out.extent.1, y + h);
+            out.extent.width = f32::max(out.extent.width, x + w);
+            out.extent.height = f32::max(out.extent.height, y + h);
             out.rects.push(Rect::new(origin.x + x, origin.y + y, w, h));
             main_at += slot.main + gap + between;
         }
@@ -439,7 +431,7 @@ pub struct Layout {
     rects: Vec<Rect>,
     slots: Vec<Slot>,
     lines: Vec<Line>,
-    extent: (f32, f32),
+    extent: Size,
 }
 
 impl Layout {
@@ -449,7 +441,7 @@ impl Layout {
             rects: Vec::new(),
             slots: Vec::new(),
             lines: Vec::new(),
-            extent: (0.0, 0.0),
+            extent: Size::new(0.0, 0.0),
         }
     }
 
@@ -459,13 +451,22 @@ impl Layout {
     }
 
     /// Width and height the items span from the container's corner, past it when they overflow.
-    pub fn extent(&self) -> (f32, f32) {
+    pub fn extent(&self) -> Size {
         self.extent
     }
 
     /// How many lines the items broke into.
     pub fn lines(&self) -> usize {
         self.lines.len()
+    }
+}
+
+impl Index<usize> for Layout {
+    type Output = Rect;
+
+    /// The rect of item `index`.
+    fn index(&self, index: usize) -> &Rect {
+        &self.rects[index]
     }
 }
 
@@ -540,7 +541,7 @@ mod tests {
     fn stretch_fills_the_line_and_center_does_not() {
         let items = [
             Item::new().width(10.0),
-            Item::sized(10.0, 10.0).align(Fit::Center),
+            Item::sized(10.0, 10.0).align(Align::Center),
         ];
         let l = run(Flex::row(), AREA, &items);
         assert!(near(l.rects()[0].height, 40.0));

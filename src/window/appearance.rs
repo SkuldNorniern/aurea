@@ -29,7 +29,7 @@ impl Window {
     /// On Windows a hidden bar shows for a moment when Alt is pressed and released on its own, or
     /// Alt and a menu's letter are pressed, with the keyboard focus in it, and hides again when
     /// the menu closes. On Linux the bar widget is hidden. On macOS the bar belongs to the app and
-    /// not the window, so this changes nothing and [`menu_bar_visible`](Self::menu_bar_visible)
+    /// not the window, so this changes nothing and [`is_menu_bar_visible`](Self::is_menu_bar_visible)
     /// stays true; the same holds on iOS and Android.
     ///
     /// # Errors
@@ -43,9 +43,15 @@ impl Window {
 
     /// False while [`set_menu_bar_visible`](Self::set_menu_bar_visible) has the bar hidden, also
     /// during a short Alt peek. Always true where the call changes nothing.
-    pub fn menu_bar_visible(&self) -> bool {
-        ui_thread::check("Window::menu_bar_visible");
+    pub fn is_menu_bar_visible(&self) -> bool {
+        ui_thread::check("Window::is_menu_bar_visible");
         menu::bar_visible(self.handle)
+    }
+
+    /// See [`is_menu_bar_visible`](Self::is_menu_bar_visible).
+    #[deprecated(note = "use `is_menu_bar_visible`")]
+    pub fn menu_bar_visible(&self) -> bool {
+        self.is_menu_bar_visible()
     }
 
     /// Sets the window title.

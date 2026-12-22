@@ -9,16 +9,13 @@ use accesskit_android::InjectingAdapter;
 use super::super::tree::Handler;
 use crate::android::with_host_view;
 use crate::render::Canvas;
-use crate::{AureaError, AureaResult, Platform};
+use crate::{AureaError, AureaResult};
 
 pub(in crate::ui::accessibility) struct Adapter(InjectingAdapter);
 
 impl Adapter {
     pub(in crate::ui::accessibility) fn new(_: &Canvas, _: Handler) -> AureaResult<Self> {
-        Err(AureaError::Unsupported {
-            operation: "canvas_accessibility",
-            platform: Platform::current(),
-        })
+        Err(AureaError::unsupported("canvas_accessibility"))
     }
 
     /// The bridge for the screen the app draws, on the Activity's surface view.

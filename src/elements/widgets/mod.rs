@@ -409,9 +409,9 @@ pub(in crate::elements::widgets) mod tests {
                 );
             }
             assert!(
-                (slider.get_value() - 0.37).abs() < 1e-9,
+                (slider.value() - 0.37).abs() < 1e-9,
                 "dragged to {}",
-                slider.get_value()
+                slider.value()
             );
             assert_eq!(moves.borrow().len(), 1);
             Ok(())
@@ -745,10 +745,10 @@ pub(in crate::elements::widgets) mod tests {
             ] {
                 assert_eq!(native_text(hwnd), TEXT);
             }
-            assert_eq!(view.get_content()?, TEXT);
+            assert_eq!(view.content()?, TEXT);
 
             unsafe { SetWindowTextW(field.handle(), wide("한글 🙂").as_ptr()) };
-            assert_eq!(field.get_content()?, "한글 🙂");
+            assert_eq!(field.content()?, "한글 🙂");
             Ok(())
         }
 

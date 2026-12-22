@@ -129,7 +129,7 @@ pub fn open(
         if !extensions.is_empty() {
             dialog = dialog.filter("Files", extensions);
         }
-        done(dialog.open_over(parent)?);
+        done(dialog.run(parent, FileDialog::OPEN)?);
         Ok(())
     }
 }
@@ -179,7 +179,12 @@ pub fn save(
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
-        let Some(path) = FileDialog::new().file_name(name).save_over(parent)? else {
+        let Some(path) = FileDialog::new()
+            .file_name(name)
+            .run(parent, FileDialog::SAVE)?
+            .into_iter()
+            .next()
+        else {
             done(None);
             return Ok(());
         };

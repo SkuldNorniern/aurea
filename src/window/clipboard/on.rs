@@ -27,8 +27,6 @@ use std::ptr;
 use std::slice;
 use std::str;
 
-#[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
-use super::CLIPBOARD_BUSY;
 use super::ClipboardData;
 use crate::image;
 use crate::image::ClipboardImage;
@@ -82,10 +80,14 @@ fn native_bytes(format: Option<&CStr>, max_bytes: usize) -> AureaResult<Option<V
 fn status(result: i32) -> AureaResult<()> {
     match result {
         0 => Ok(()),
-        -5 => Err(AureaError::unsupported("clipboard byte formats")),
+        -5 => Err(AureaError::unsupported("clipboard::formats")),
+        -6 => Err(AureaError::ReadLimitExceeded),
+        -7 => Err(AureaError::ClipboardBusy),
         code => Err(AureaError::PlatformError(code)),
     }
 }
+/// The native status while another process holds the clipboard open.
+const BUSY: i32 = -7;
 /// The format name of UTF-8 text with LF line ends, the same on every system.
 const TEXT_PLAIN: &str = "text/plain";
 
@@ -97,8 +99,8 @@ fn format_name(format: &str) -> AureaResult<CString> {
 }
 
 /// Clears every representation on the clipboard. UI thread only.
-pub fn clear_clipboard() -> AureaResult<()> {
-    ui_thread::check("clear_clipboard");
+pub fn clear() -> AureaResult<()> {
+    ui_thread::check("clipboard::clear");
     #[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
     {
         status(unsafe { ng_platform_clipboard_write(ptr::null(), 0) })
@@ -111,8 +113,8 @@ pub fn clear_clipboard() -> AureaResult<()> {
 
 /// Lists the clipboard's format names. Fails when they need more than `max_bytes`, or a name is
 /// not UTF-8.
-pub fn clipboard_formats(max_bytes: usize) -> AureaResult<Vec<String>> {
-    ui_thread::check("clipboard_formats");
+pub fn formats(max_bytes: usize) -> AureaResult<Vec<String>> {
+    ui_thread::check("clipboard::formats");
     let bytes = native_bytes(None, max_bytes)?.unwrap_or_default();
     bytes
         .split(|&b| b == 0)
@@ -139,8 +141,8 @@ pub fn clipboard_formats(max_bytes: usize) -> AureaResult<Vec<String>> {
 ///   `public.png`), any other gets the same `dyn.*` UTI on every run. Android has no such formats.
 /// - a name without `/` is an operating system name, such as `CF_DIB` or `public.png`, and goes
 ///   through as it is.
-pub fn clipboard_data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
-    ui_thread::check("clipboard_data");
+pub fn data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
+    ui_thread::check("clipboard::data");
     #[cfg(target_os = "android")]
     if format == TEXT_PLAIN {
         let text = android::clipboard_text();
@@ -153,15 +155,15 @@ pub fn clipboard_data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<
 }
 
 /// Replaces the clipboard with all `items` in one operation. Fails when `items` is empty, or a
-/// format is empty, repeats, or holds a NUL. Zero items would clear it; use `clear_clipboard`.
+/// format is empty, repeats, or holds a NUL. Zero items would clear it; use [`clear`].
 ///
-/// Format names map as for [`clipboard_data`]: `text/plain` is UTF-8 text with LF line ends and
+/// Format names map as for [`data`]: `text/plain` is UTF-8 text with LF line ends and
 /// fails with `InvalidText` when the bytes are not UTF-8 or hold a NUL, other names with a `/` are
 /// an application's MIME-style formats, and names without one are operating system names. Two
 /// names that map to the same system format, such as `text/plain` and `CF_UNICODETEXT`, repeat.
 /// Android takes `text/plain` alone.
-pub fn set_clipboard_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
-    ui_thread::check("set_clipboard_data");
+pub fn set_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
+    ui_thread::check("clipboard::set_data");
     let names = validated_names(items)?;
     #[cfg(target_os = "android")]
     if let [item] = items
@@ -216,7 +218,7 @@ fn validated_names(items: &[ClipboardData<'_>]) -> AureaResult<Vec<CString>> {
 /// Reads PNG images, and on Windows common 24/32-bit DIB images. The input and the decoded pixels
 /// are each limited to `max_bytes`.
 #[cfg(target_os = "android")]
-pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
+pub fn image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     android::clipboard_png(max_bytes)
         .map(|png| image::decode_png(&png, max_bytes))
         .transpose()
@@ -225,14 +227,12 @@ pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> 
 /// Reads PNG images, and on Windows common 24/32-bit DIB images. The input and the decoded pixels
 /// are each limited to `max_bytes`.
 #[cfg(not(target_os = "android"))]
-pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
+pub fn image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     #[cfg(windows)]
     const FORMATS: &[&str] = &["image/png", "CF_DIBV5", "CF_DIB"];
     #[cfg(not(windows))]
     const FORMATS: &[&str] = &["image/png"];
-    first_image(FORMATS, max_bytes, |format| {
-        clipboard_data(format, max_bytes)
-    })
+    first_image(FORMATS, max_bytes, |format| data(format, max_bytes))
 }
 
 /// The image in the first of `formats` that decodes. A format that will not decode falls through
@@ -267,11 +267,8 @@ fn decode_format(format: &str, bytes: &[u8], max_bytes: usize) -> AureaResult<Cl
 
 /// Publishes a PNG; Android takes no application payloads, so `extra` is dropped.
 #[cfg(target_os = "android")]
-pub fn set_clipboard_image(
-    image: &ClipboardImage,
-    _extra: &[ClipboardData<'_>],
-) -> AureaResult<()> {
-    ui_thread::check("set_clipboard_image");
+pub fn set_image(image: &ClipboardImage, _extra: &[ClipboardData<'_>]) -> AureaResult<()> {
+    ui_thread::check("clipboard::set_image");
     let png = image::encode_png(image)?;
     written(android::set_clipboard_png(&png))
 }
@@ -286,10 +283,10 @@ fn written(done: bool) -> AureaResult<()> {
 }
 
 /// Publishes the image as PNG, with a DIB too on Windows, and the `extra` formats. Errors as
-/// [`set_clipboard_data`] does.
+/// [`set_data`] does.
 #[cfg(not(target_os = "android"))]
-pub fn set_clipboard_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) -> AureaResult<()> {
-    ui_thread::check("set_clipboard_image");
+pub fn set_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) -> AureaResult<()> {
+    ui_thread::check("clipboard::set_image");
     let png = image::encode_png(image)?;
     let mut items = Vec::with_capacity(extra.len().saturating_add(2));
     items.push(ClipboardData {
@@ -304,25 +301,25 @@ pub fn set_clipboard_image(image: &ClipboardImage, extra: &[ClipboardData<'_>]) 
         bytes: &dib,
     });
     items.extend_from_slice(extra);
-    set_clipboard_data(&items)
+    set_data(&items)
 }
 
 /// Reads the clipboard text. `Ok(None)` when there is none or it is empty.
 #[cfg(target_os = "android")]
-pub fn clipboard_text() -> AureaResult<Option<String>> {
-    ui_thread::check("clipboard_text");
+pub fn text() -> AureaResult<Option<String>> {
+    ui_thread::check("clipboard::text");
     Ok(android::clipboard_text().filter(|text| !text.is_empty()))
 }
 
 /// Reads the clipboard text. `Ok(None)` when there is none or it is empty. Fails with
-/// `PlatformError(CLIPBOARD_BUSY)` while another process holds the clipboard.
+/// [`AureaError::ClipboardBusy`] while another process holds the clipboard.
 #[cfg(not(target_os = "android"))]
-pub fn clipboard_text() -> AureaResult<Option<String>> {
+pub fn text() -> AureaResult<Option<String>> {
     #[cfg(feature = "test-harness")]
     if let Some(held) = held_text() {
         return Ok(held);
     }
-    ui_thread::check("clipboard_text");
+    ui_thread::check("clipboard::text");
     let mut out = ptr::null_mut();
     status(unsafe { ng_platform_get_clipboard_text(&mut out) })?;
     if out.is_null() {
@@ -338,24 +335,24 @@ pub fn clipboard_text() -> AureaResult<Option<String>> {
 
 /// Replaces the clipboard text with `text`.
 #[cfg(target_os = "android")]
-pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
-    ui_thread::check("set_clipboard_text");
+pub fn set_text(text: &str) -> AureaResult<()> {
+    ui_thread::check("clipboard::set_text");
     written(android::set_clipboard_text(text))
 }
 
 /// Replaces the clipboard text with `text`. Fails with `InvalidText` when `text` has a NUL, and
-/// with `PlatformError(CLIPBOARD_BUSY)` while another process holds the clipboard.
+/// with [`AureaError::ClipboardBusy`] while another process holds the clipboard.
 #[cfg(not(target_os = "android"))]
-pub fn set_clipboard_text(text: &str) -> AureaResult<()> {
+pub fn set_text(text: &str) -> AureaResult<()> {
     #[cfg(feature = "test-harness")]
     if set_held(text) {
         return Ok(());
     }
-    ui_thread::check("set_clipboard_text");
+    ui_thread::check("clipboard::set_text");
     let cstr = c_text(text)?;
     match unsafe { ng_platform_set_clipboard_text(cstr.as_ptr()) } {
         0 => Ok(()),
-        CLIPBOARD_BUSY => Err(AureaError::PlatformError(CLIPBOARD_BUSY)),
+        BUSY => Err(AureaError::ClipboardBusy),
         _ => Err(AureaError::ElementOperationFailed),
     }
 }
@@ -375,9 +372,7 @@ mod tests {
         let started = Instant::now();
         loop {
             match call() {
-                Err(AureaError::PlatformError(CLIPBOARD_BUSY))
-                    if started.elapsed() < Duration::from_secs(2) =>
-                {
+                Err(AureaError::ClipboardBusy) if started.elapsed() < Duration::from_secs(2) => {
                     sleep(Duration::from_millis(1))
                 }
                 result => return result,
@@ -437,34 +432,31 @@ mod tests {
                 .map(|(format, bytes)| ClipboardData { format, bytes })
                 .collect();
             if items.is_empty() {
-                let _ = retry(clear_clipboard);
+                let _ = retry(clear);
             } else {
-                let _ = retry(|| set_clipboard_data(&items));
+                let _ = retry(|| set_data(&items));
             }
         }
     }
 
     #[cfg(any(windows, target_os = "linux"))]
     fn read_text() -> String {
-        retry(clipboard_text)
+        retry(text)
             .expect("read text after clipboard listeners finish")
             .expect("text on the clipboard")
     }
 
     #[cfg(any(windows, target_os = "linux"))]
     fn exercise_text() {
-        retry(|| set_clipboard_text("Aurea 한글 🙂")).expect("write text");
+        retry(|| set_text("Aurea 한글 🙂")).expect("write text");
         assert_eq!(read_text(), "Aurea 한글 🙂");
-        assert!(matches!(
-            set_clipboard_text("a\0b"),
-            Err(AureaError::InvalidText)
-        ));
+        assert!(matches!(set_text("a\0b"), Err(AureaError::InvalidText)));
         assert_eq!(read_text(), "Aurea 한글 🙂");
-        retry(|| set_clipboard_text("a\nb\nc")).expect("write lines");
+        retry(|| set_text("a\nb\nc")).expect("write lines");
         assert_eq!(read_text(), "a\nb\nc");
         #[cfg(windows)]
         {
-            let raw = retry(|| clipboard_data("CF_UNICODETEXT", usize::MAX))
+            let raw = retry(|| data("CF_UNICODETEXT", usize::MAX))
                 .expect("read raw text")
                 .expect("raw text");
             let wide: Vec<u16> = raw
@@ -484,14 +476,14 @@ mod tests {
     #[cfg(any(windows, target_os = "linux"))]
     fn saved() -> Restore {
         let mut saved = Vec::new();
-        for format in retry(|| clipboard_formats(usize::MAX)).expect("formats") {
+        for format in retry(|| formats(usize::MAX)).expect("formats") {
             if matches!(
                 format.as_str(),
                 "TARGETS" | "MULTIPLE" | "TIMESTAMP" | "SAVE_TARGETS" | "CF_BITMAP"
             ) {
                 continue;
             }
-            match retry(|| clipboard_data(&format, usize::MAX)) {
+            match retry(|| data(&format, usize::MAX)) {
                 Ok(Some(bytes)) => saved.push((format, bytes)),
                 Ok(None) | Err(AureaError::Unsupported { .. }) => {}
                 Err(error) => panic!("save clipboard {format}: {error:?}"),
@@ -512,14 +504,14 @@ mod tests {
         #[cfg(windows)]
         {
             retry(|| {
-                set_clipboard_data(&[ClipboardData {
+                set_data(&[ClipboardData {
                     format: "CF_UNICODETEXT",
                     bytes: &[b'x', 0],
                 }])
             })
             .expect("unterminated fixture");
             assert_eq!(
-                clipboard_text().expect("read text"),
+                text().expect("read text"),
                 None,
                 "bounded UTF-16 scan rejects missing terminators"
             );
@@ -534,18 +526,18 @@ mod tests {
         let _window = Window::new("Clipboard test", 32, 32).expect("window");
         let _restore = saved();
         retry(|| {
-            set_clipboard_data(&[ClipboardData {
+            set_data(&[ClipboardData {
                 format: "text/plain",
                 bytes: "a\nb".as_bytes(),
             }])
         })
         .expect("write text/plain");
-        let read = retry(|| clipboard_data("text/plain", 64)).expect("read text/plain");
+        let read = retry(|| data("text/plain", 64)).expect("read text/plain");
         assert_eq!(read.as_deref(), Some("a\nb".as_bytes()));
         assert_eq!(read_text(), "a\nb");
         #[cfg(windows)]
         {
-            let raw = retry(|| clipboard_data("CF_UNICODETEXT", usize::MAX))
+            let raw = retry(|| data("CF_UNICODETEXT", usize::MAX))
                 .expect("read raw text")
                 .expect("raw text");
             let wide: Vec<u16> = raw
@@ -557,11 +549,11 @@ mod tests {
             assert_eq!(String::from_utf16_lossy(&wide), "a\r\nb\0");
         }
         assert!(matches!(
-            clipboard_data("text/plain", 2),
-            Err(AureaError::PlatformError(-6))
+            data("text/plain", 2),
+            Err(AureaError::ReadLimitExceeded)
         ));
         assert!(matches!(
-            set_clipboard_data(&[ClipboardData {
+            set_data(&[ClipboardData {
                 format: "text/plain",
                 bytes: &[0xff],
             }]),
@@ -575,7 +567,7 @@ mod tests {
     fn exercise_app_format() {
         let app = "application/x-aurea-mapping-test-v1";
         retry(|| {
-            set_clipboard_data(&[
+            set_data(&[
                 ClipboardData {
                     format: "text/plain",
                     bytes: b"x",
@@ -588,18 +580,18 @@ mod tests {
         })
         .expect("write text and app format");
         assert_eq!(
-            retry(|| clipboard_data(app, 64)).expect("read app format"),
+            retry(|| data(app, 64)).expect("read app format"),
             Some(vec![1, 0, 2])
         );
         assert!(
-            retry(|| clipboard_formats(4096))
+            retry(|| formats(4096))
                 .expect("formats")
                 .iter()
                 .any(|name| name == app)
         );
         #[cfg(windows)]
         assert!(
-            set_clipboard_data(&[
+            set_data(&[
                 ClipboardData {
                     format: "text/plain",
                     bytes: b"x",
@@ -616,7 +608,7 @@ mod tests {
 
     #[cfg(any(windows, target_os = "linux"))]
     fn exercise_native_round_trip() {
-        let image = ClipboardImage {
+        let sample = ClipboardImage {
             width: 2,
             height: 1,
             rgba: vec![255, 0, 0, 0, 0, 255, 0, 128],
@@ -635,39 +627,36 @@ mod tests {
         ];
         #[cfg(windows)]
         {
-            let dib = image::encode_dib(&image).expect("DIB fixture");
+            let dib = image::encode_dib(&sample).expect("DIB fixture");
             retry(|| {
-                set_clipboard_data(&[ClipboardData {
+                set_data(&[ClipboardData {
                     format: "CF_DIBV5",
                     bytes: &dib,
                 }])
             })
             .expect("native bitmap without PNG");
             assert_eq!(
-                retry(|| clipboard_image(4096)).expect("DIB fallback"),
-                Some(image.clone())
+                retry(|| image(4096)).expect("DIB fallback"),
+                Some(sample.clone())
             );
         }
-        retry(|| set_clipboard_image(&image, &items)).expect("write image and custom formats");
+        retry(|| set_image(&sample, &items)).expect("write image and custom formats");
+        assert_eq!(retry(|| image(4096)).expect("read image"), Some(sample));
         assert_eq!(
-            retry(|| clipboard_image(4096)).expect("read image"),
-            Some(image)
-        );
-        assert_eq!(
-            retry(|| clipboard_data(format, 4096)).expect("read payload"),
+            retry(|| data(format, 4096)).expect("read payload"),
             Some(vec![0, 1, 255, 0, 12])
         );
         assert_eq!(
-            retry(|| clipboard_data(empty, 4096)).expect("read empty"),
+            retry(|| data(empty, 4096)).expect("read empty"),
             Some(vec![])
         );
-        let formats = retry(|| clipboard_formats(4096)).expect("formats");
+        let formats = retry(|| formats(4096)).expect("formats");
         assert!(formats.iter().any(|name| name == "image/png"));
         assert!(formats.iter().any(|name| name == format));
         exercise_native_limits(format);
-        retry(|| set_clipboard_data(&[items[0]])).expect("replace provider");
+        retry(|| set_data(&[items[0]])).expect("replace provider");
         assert_eq!(
-            retry(|| clipboard_data(empty, 4096)).expect("old format removed"),
+            retry(|| data(empty, 4096)).expect("old format removed"),
             None
         );
     }
@@ -675,12 +664,12 @@ mod tests {
     #[cfg(any(windows, target_os = "linux"))]
     fn exercise_native_limits(format: &str) {
         assert!(matches!(
-            retry(|| clipboard_data(format, 4)),
-            Err(AureaError::PlatformError(-6))
+            retry(|| data(format, 4)),
+            Err(AureaError::ReadLimitExceeded)
         ));
         assert!(matches!(
-            retry(|| clipboard_formats(1)),
-            Err(AureaError::PlatformError(-6))
+            retry(|| formats(1)),
+            Err(AureaError::ReadLimitExceeded)
         ));
     }
 
@@ -719,7 +708,7 @@ mod tests {
         holder
     }
 
-    /// The native text read, without the UI-thread check of `clipboard_text`.
+    /// The native text read, without the UI-thread check of [`text`].
     #[cfg(windows)]
     fn native_text() -> (i32, Option<String>) {
         let mut out = ptr::null_mut();
@@ -761,10 +750,6 @@ mod tests {
         let holder = hold_clipboard(Duration::from_millis(300));
         let (status, read) = native_text();
         holder.join().expect("helper thread");
-        assert_eq!(
-            (status, read),
-            (CLIPBOARD_BUSY, None),
-            "a longer hold reads as busy"
-        );
+        assert_eq!((status, read), (BUSY, None), "a longer hold reads as busy");
     }
 }

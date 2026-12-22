@@ -131,10 +131,7 @@ impl Window {
                 )
             )
         {
-            return Err(AureaError::Unsupported {
-                operation: "create a sheet window",
-                platform,
-            });
+            return Err(AureaError::unsupported("sheet_window"));
         }
         if parent.is_some()
             && !matches!(
@@ -144,10 +141,7 @@ impl Window {
                 )
             )
         {
-            return Err(AureaError::Unsupported {
-                operation: "attach a sheet to a parent window",
-                platform,
-            });
+            return Err(AureaError::unsupported("sheet_parent"));
         }
 
         let title = c_title(title)?;

@@ -463,12 +463,12 @@ impl SubMenu {
     ///
     /// [`AureaError::ElementOperationFailed`] when the menu bar is gone or the platform has no such
     /// menu title to change, and [`AureaError::InvalidTitle`] for a NUL byte in `title`.
-    pub fn set_title(&self, title: &str) -> AureaResult<()> {
+    pub fn set_label(&self, label: &str) -> AureaResult<()> {
         self.alive()?;
         let native = if cfg!(windows) && self.top {
-            windows_submenu_title(title)
+            windows_submenu_title(label)
         } else {
-            title.to_string()
+            label.to_string()
         };
         let title = c_title(native)?;
         if unsafe { ng_platform_menu_set_submenu_title(self.parent, self.handle, title.as_ptr()) }
@@ -477,6 +477,12 @@ impl SubMenu {
             return Err(AureaError::ElementOperationFailed);
         }
         Ok(())
+    }
+
+    /// See [`set_label`](Self::set_label).
+    #[deprecated(note = "use `set_label`")]
+    pub fn set_title(&self, title: &str) -> AureaResult<()> {
+        self.set_label(title)
     }
 
     /// Adds a submenu inside this one, called `title`.
@@ -1010,7 +1016,7 @@ pub(crate) const fn built() -> bool {
 /// A menu bar for a window with native handle `window`, when the window's platform has one.
 pub(crate) fn create_bar(window: *mut c_void, capable: bool) -> AureaResult<MenuBar> {
     if !built() {
-        return Err(AureaError::unsupported("menu bar"));
+        return Err(AureaError::unsupported("menu_bar"));
     }
     if !capable {
         return Err(AureaError::ElementOperationFailed);
@@ -1030,7 +1036,7 @@ pub(crate) fn create_bar(window: *mut c_void, capable: bool) -> AureaResult<Menu
 /// Hides or shows the menu bar of the window with native handle `window`.
 pub(crate) fn set_bar_visible(window: *mut c_void, visible: bool) -> AureaResult<()> {
     if !built() {
-        return Err(AureaError::unsupported("menu bar"));
+        return Err(AureaError::unsupported("menu_bar"));
     }
     if unsafe { ng_platform_window_set_menu_bar_visible(window, c_int::from(visible)) } != 0 {
         return Err(AureaError::ElementOperationFailed);
@@ -1271,13 +1277,13 @@ mod tests {
             let bar = window.create_menu_bar()?;
             let handle = bar.handle();
             let file = bar.add_submenu("File")?;
-            assert!(window.menu_bar_visible());
+            assert!(window.is_menu_bar_visible());
             window.set_menu_bar_visible(false)?;
-            assert!(!window.menu_bar_visible());
+            assert!(!window.is_menu_bar_visible());
             assert!(unsafe { GetMenu(window.handle()) }.is_null());
             window.set_menu_bar_visible(true)?;
             assert_eq!(unsafe { GetMenu(window.handle()) }, handle);
-            file.set_title("Datei")?;
+            file.set_label("Datei")?;
             let mut text = [0u16; 16];
             let len = unsafe { GetMenuStringW(handle, 0, text.as_mut_ptr(), 16, 0x400) };
             assert_eq!(

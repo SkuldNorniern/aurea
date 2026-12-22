@@ -27,6 +27,7 @@ pub(crate) use on::{
 
 /// Which source pens may use, as a paint app's tablet setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PenMode {
     /// Windows Ink while it sends the pen, Wintab while it does not.
     #[default]
@@ -39,6 +40,7 @@ pub enum PenMode {
 
 /// Which source the latest pen sample came from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PenSource {
     /// No sample yet.
     #[default]

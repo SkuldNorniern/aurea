@@ -131,10 +131,10 @@ pub struct MenuSpec<C> {
 
 impl<C> MenuSpec<C> {
     /// A menu called `title`.
-    pub fn new(title: impl Into<String>, rows: Vec<MenuRow<C>>) -> Self {
+    pub fn new(title: impl Into<String>, rows: impl IntoIterator<Item = MenuRow<C>>) -> Self {
         Self {
             title: title.into(),
-            rows,
+            rows: rows.into_iter().collect(),
         }
     }
 }

@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
-use crate::render::Rect;
+use crate::render::{Insets, Rect};
 
 const MOST_CUTOUTS: usize = 4;
 
@@ -12,13 +12,13 @@ const MOST_CUTOUTS: usize = 4;
 /// The UI's origin is the safe area's top left, and everything here is measured from the UI, so an
 /// app reads it against the size it was given.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Screen {
-    /// Left, top, right and bottom: the bars and cutouts the UI is already kept inside of.
-    pub safe_area: [f32; 4],
-    /// Left, top, right and bottom: how far past the safe area the system takes swipes. The UI
-    /// still draws there, so a canvas keeps the room and a control stays out. Android only; on iOS
-    /// the safe area covers them.
-    pub gestures: [f32; 4],
+    /// The bars and cutouts the UI is already kept inside of.
+    pub safe_area: Insets,
+    /// How far past the safe area the system takes swipes. The UI still draws there, so a canvas
+    /// keeps the room and a control stays out. Android only; on iOS the safe area covers them.
+    pub gestures: Insets,
     /// The screen's corner radii: top left, top right, bottom right, bottom left. Android 12 and
     /// later; iOS has no public way to ask, and its safe area keeps clear of most of them.
     pub corners: [f32; 4],
@@ -28,7 +28,7 @@ pub struct Screen {
 
 impl Screen {
     /// A screen with only `safe_area`.
-    pub(crate) fn safe(safe_area: [f32; 4]) -> Self {
+    pub(crate) fn safe(safe_area: Insets) -> Self {
         Self {
             safe_area,
             ..Self::default()
@@ -46,19 +46,21 @@ impl Screen {
         cutouts: &[f32],
     ) -> Self {
         let scale = if scale > 0.0 { scale } else { 1.0 };
-        let safe_area = insets.map(|v| v.max(0.0) / scale);
+        let safe_area = Insets::from(insets.map(|v| v.max(0.0) / scale));
+        let mut past = [0.0; 4];
+        for (i, out) in past.iter_mut().enumerate() {
+            *out = (gestures[i] - insets[i]).max(0.0) / scale;
+        }
         let mut out = Self {
             safe_area,
+            gestures: Insets::from(past),
             corners: corners.map(|v| v.max(0.0) / scale),
             ..Self::default()
         };
-        for (i, past) in out.gestures.iter_mut().enumerate() {
-            *past = (gestures[i] - insets[i]).max(0.0) / scale;
-        }
         for [x, y, width, height] in cutouts.as_chunks::<4>().0.iter().take(MOST_CUTOUTS) {
             out.cutouts[out.cutout_count] = Rect::new(
-                x / scale - safe_area[0],
-                y / scale - safe_area[1],
+                x / scale - safe_area.left,
+                y / scale - safe_area.top,
                 width / scale,
                 height / scale,
             );
@@ -75,7 +77,12 @@ impl Screen {
     /// For each of the UI's corners, in [`Self::corners`]' order, how far in along both edges a
     /// control has to start for its corner to be on the screen. 0 where the safe area is enough.
     pub fn corner_clearance(&self) -> [f32; 4] {
-        let [left, top, right, bottom] = self.safe_area;
+        let Insets {
+            left,
+            top,
+            right,
+            bottom,
+        } = self.safe_area;
         let sides = [(left, top), (right, top), (right, bottom), (left, bottom)];
         let mut out = [0.0; 4];
         for (i, (x, y)) in sides.into_iter().enumerate() {
@@ -98,8 +105,8 @@ fn clearance(radius: f32, x: f32, y: f32) -> f32 {
 }
 
 static SCREEN: Mutex<Screen> = Mutex::new(Screen {
-    safe_area: [0.0; 4],
-    gestures: [0.0; 4],
+    safe_area: Insets::uniform(0.0),
+    gestures: Insets::uniform(0.0),
     corners: [0.0; 4],
     cutouts: [Rect::new(0.0, 0.0, 0.0, 0.0); MOST_CUTOUTS],
     cutout_count: 0,
@@ -112,7 +119,7 @@ static SCREEN: Mutex<Screen> = Mutex::new(Screen {
 /// use aurea::Screen;
 ///
 /// let mut phone = Screen::default();
-/// phone.safe_area = [0.0, 44.0, 0.0, 34.0];
+/// phone.safe_area = aurea::Insets::new(0.0, 44.0, 0.0, 34.0);
 /// aurea::simulate_screen(phone);
 /// assert_eq!(aurea::screen().safe_area, [0.0, 44.0, 0.0, 34.0]);
 /// aurea::simulate_screen(Screen::default());
@@ -192,7 +199,7 @@ mod tests {
             corners: [50.0; 4],
             ..Screen::default()
         };
-        screen.safe_area = [0.0, 60.0, 0.0, 0.0];
+        screen.safe_area = Insets::new(0.0, 60.0, 0.0, 0.0);
         let c = screen.corner_clearance();
         assert_eq!(
             (c[0], c[1]),

@@ -49,6 +49,7 @@ pub use aurea_foundation::{
     ScrollPhase, ScrollSource, WindowEvent,
 };
 pub use aurea_runtime::EventQueue;
+#[allow(deprecated)]
 pub use clipboard::{clipboard_text, set_clipboard_text};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) use close::close_all;

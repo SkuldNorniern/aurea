@@ -39,8 +39,14 @@ impl Window {
     ) -> AureaResult<ZenGpuRenderer> {
         let handles = self.zengpu_handles()?;
         let scale = self.scale_factor().max(1.0);
-        let (lw, lh) = self.size();
-        ZenGpuRenderer::with_context(&handles, context, lw.max(1), lh.max(1), scale)
+        let logical = self.size();
+        ZenGpuRenderer::with_context(
+            &handles,
+            context,
+            logical.width.max(1),
+            logical.height.max(1),
+            scale,
+        )
     }
 
     /// The native window and display handles, for building a `zengpu` surface yourself. On macOS

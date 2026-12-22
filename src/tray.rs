@@ -19,7 +19,7 @@ use std::ptr;
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::registry::menu::{next_menu_item_id, register_menu_callback, unregister_menu_callback};
-use crate::{AureaError, AureaResult, Platform};
+use crate::{AureaError, AureaResult};
 
 /// A notification area icon with a tooltip and a menu.
 pub struct TrayIcon {
@@ -38,10 +38,7 @@ impl TrayIcon {
     pub fn new(tooltip: &str, on_click: impl Fn() + 'static) -> AureaResult<Self> {
         ui_thread::check("TrayIcon::new");
         if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
-            return Err(AureaError::Unsupported {
-                operation: "add a tray icon",
-                platform: Platform::current(),
-            });
+            return Err(AureaError::unsupported("tray_icon"));
         }
         let tooltip = c_title(tooltip)?;
         let click = next_menu_item_id();
@@ -49,10 +46,7 @@ impl TrayIcon {
         if handle.is_null() {
             // Linux: no StatusNotifierWatcher on the session bus, so no host shows the icon.
             return Err(if cfg!(target_os = "linux") {
-                AureaError::Unsupported {
-                    operation: "add a tray icon",
-                    platform: Platform::current(),
-                }
+                AureaError::unsupported("tray_icon")
             } else {
                 AureaError::ElementOperationFailed
             });

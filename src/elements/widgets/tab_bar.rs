@@ -122,9 +122,15 @@ impl TabBar {
         Ok(())
     }
 
-    /// Returns the index of the selected tab.
-    pub fn get_selected(&self) -> i32 {
+    /// The index of the selected tab.
+    pub fn selected(&self) -> i32 {
         unsafe { ng_platform_tab_bar_get_selected(self.handle.handle()) }
+    }
+
+    /// See [`selected`](Self::selected).
+    #[deprecated(note = "use `selected`")]
+    pub fn get_selected(&self) -> i32 {
+        self.selected()
     }
 }
 
@@ -204,7 +210,7 @@ mod tests {
             assert_eq!(*picked.borrow(), [1]);
 
             bar.borrow_mut().remove_tab(0)?;
-            assert_eq!(bar.borrow().get_selected(), 0);
+            assert_eq!(bar.borrow().selected(), 0);
             assert_eq!(active(handle), [true, false]);
             assert!(bar.borrow_mut().remove_tab(5).is_err());
             assert!(bar.borrow_mut().set_selected(-1).is_err());
@@ -263,9 +269,9 @@ mod tests {
         fn tab_bar_shows_its_selection() -> AureaResult<()> {
             let mut window = Window::new("tabs", 600, 300)?;
             let (tabs, picked) = tabs_in(&mut window)?;
-            assert_eq!(tabs.borrow().get_selected(), 0);
+            assert_eq!(tabs.borrow().selected(), 0);
             tabs.borrow_mut().set_selected(2)?;
-            assert_eq!(tabs.borrow().get_selected(), 2);
+            assert_eq!(tabs.borrow().selected(), 2);
             assert!(checked(&tabs, 2) && !checked(&tabs, 0));
 
             let (a, b, c) = (
@@ -290,7 +296,7 @@ mod tests {
             let (tabs, _) = tabs_in(&mut window)?;
             tabs.borrow_mut().set_selected(1)?;
             tabs.borrow_mut().remove_tab(0)?;
-            assert_eq!(tabs.borrow().get_selected(), 0, "System moved to 0");
+            assert_eq!(tabs.borrow().selected(), 0, "System moved to 0");
             assert_eq!(native_text(tab(&tabs, 0)), "System");
             assert!(checked(&tabs, 0));
             assert!(tabs.borrow_mut().remove_tab(5).is_err());

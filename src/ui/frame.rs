@@ -32,8 +32,10 @@ const FINGER_REACH: f32 = 10.0;
 /// What [`Ui::reach`] adds around a rect for a pen.
 const PEN_REACH: f32 = 4.0;
 
-/// Where text sits across the space it is given.
+/// Where something sits in the room it is given: text in its box, a layout item in its line or
+/// cells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Align {
     /// At the start.
     #[default]
@@ -42,6 +44,25 @@ pub enum Align {
     Center,
     /// At the end.
     End,
+    /// Fills the room, for a layout item with no size of its own on that axis. Text takes it as
+    /// `Start`.
+    Stretch,
+}
+
+impl Align {
+    /// Offset and size of an item of `size` in `room`. Without a size only `Stretch` has any.
+    pub(crate) fn place(self, room: f32, size: Option<f32>) -> (f32, f32) {
+        let size = match (self, size) {
+            (Self::Stretch, None) => room,
+            (_, size) => size.unwrap_or(0.0),
+        };
+        let offset = match self {
+            Self::Start | Self::Stretch => 0.0,
+            Self::End => room - size,
+            Self::Center => (room - size) * 0.5,
+        };
+        (offset, size)
+    }
 }
 
 /// What the input did to a widget this frame.
@@ -1032,7 +1053,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
         }
         let m = self.measure(text, font);
         let x = match align {
-            Align::Start => rect.x,
+            Align::Start | Align::Stretch => rect.x,
             Align::Center => rect.x + (rect.width - m.width) / 2.0,
             Align::End => rect.right() - m.width,
         };

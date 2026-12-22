@@ -10,6 +10,7 @@ use super::series::Series;
 
 /// Where a plot's legend sits, inside the plotting area.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LegendPlacement {
     /// No legend.
     Off,

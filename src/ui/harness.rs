@@ -385,7 +385,7 @@ mod tests {
     use crate::render::{Color, Point, Rect};
     use crate::ui::{Button, MenuItem, TextField};
     #[cfg(feature = "test-harness")]
-    use crate::window::{clipboard_text, set_clipboard_text};
+    use crate::window::clipboard;
 
     #[cfg(feature = "accessibility")]
     #[test]
@@ -446,10 +446,10 @@ mod tests {
         let mut h = Harness::<u8>::new(20, 20);
         h.set_clipboard("from the harness");
         assert_eq!(
-            clipboard_text().expect("read"),
+            clipboard::text().expect("read"),
             Some("from the harness".into())
         );
-        set_clipboard_text("from the app").expect("write");
+        clipboard::set_text("from the app").expect("write");
         assert_eq!(h.clipboard().as_deref(), Some("from the app"));
     }
 
