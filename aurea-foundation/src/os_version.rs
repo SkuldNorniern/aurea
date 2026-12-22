@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 /// assert!(version.at_least(OsVersion::new(14, 0, 0)));
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct OsVersion {
     /// Major release number.
     pub major: u32,

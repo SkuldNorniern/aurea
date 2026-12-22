@@ -84,6 +84,7 @@ impl Modifiers {
 /// assert_eq!(KeyCode::from_raw(500), KeyCode::Unknown(500));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum KeyCode {
     /// The A key.
     A,

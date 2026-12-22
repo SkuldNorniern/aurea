@@ -13,7 +13,7 @@ impl WindowEvent {
     /// ```
     /// use aurea_foundation::{PenPhase, PenSample, WindowEvent};
     ///
-    /// let reading = PenSample { phase: PenPhase::Down, ..PenSample::default() };
+    /// let reading = PenSample::at(0.0, 0.0).phase(PenPhase::Down);
     /// assert_eq!(WindowEvent::Pen(reading).pen_samples().len(), 1);
     /// assert_eq!(WindowEvent::PenBatch(vec![reading; 3]).pen_samples().len(), 3);
     /// assert!(WindowEvent::Focused.pen_samples().is_empty());
@@ -29,6 +29,7 @@ impl WindowEvent {
 
 /// One pen reading: position, pressure, tilt, phase and time.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub struct PenSample {
     /// Position in logical pixels, like [`WindowEvent::MouseMove`], but not rounded to whole pixels
     /// where the tablet reports finer.
@@ -58,8 +59,78 @@ pub struct PenSample {
     pub time: Duration,
 }
 
+impl PenSample {
+    /// A reading at `x`, `y` with the other fields at their defaults, for a host or a test to
+    /// fill in.
+    pub fn at(x: f64, y: f64) -> Self {
+        Self {
+            x,
+            y,
+            ..Self::default()
+        }
+    }
+
+    /// Sets the pressure, 0.0 to 1.0.
+    #[must_use]
+    pub fn pressure(mut self, pressure: f32) -> Self {
+        self.pressure = pressure;
+        self
+    }
+
+    /// Sets the lean in degrees, `x` toward the right and `y` toward the user.
+    #[must_use]
+    pub fn tilt(mut self, x: f32, y: f32) -> Self {
+        self.tilt_x = x;
+        self.tilt_y = y;
+        self
+    }
+
+    /// Sets the rotation about the pen's own axis in degrees.
+    #[must_use]
+    pub fn twist(mut self, twist: f32) -> Self {
+        self.twist = twist;
+        self
+    }
+
+    /// Sets where the pen is in its stroke.
+    #[must_use]
+    pub fn phase(mut self, phase: PenPhase) -> Self {
+        self.phase = phase;
+        self
+    }
+
+    /// Sets which end of the pen is in use.
+    #[must_use]
+    pub fn tool(mut self, tool: PenTool) -> Self {
+        self.tool = tool;
+        self
+    }
+
+    /// Sets whether the barrel button is held.
+    #[must_use]
+    pub fn barrel(mut self, barrel: bool) -> Self {
+        self.barrel = barrel;
+        self
+    }
+
+    /// Sets the modifier keys held down.
+    #[must_use]
+    pub fn modifiers(mut self, modifiers: Modifiers) -> Self {
+        self.modifiers = modifiers;
+        self
+    }
+
+    /// Sets when the pen was read, on the host's monotonic clock.
+    #[must_use]
+    pub fn time(mut self, time: Duration) -> Self {
+        self.time = time;
+        self
+    }
+}
+
 /// Where a [`PenSample`] falls in a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum PenPhase {
     /// In range but not touching.
     #[default]
@@ -76,6 +147,7 @@ pub enum PenPhase {
 
 /// What the user set a pen's tap or squeeze to do; see [`WindowEvent::PenTap`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum PenTapAction {
     /// Nothing: the app should ignore it.
     Ignore,
@@ -112,6 +184,7 @@ impl PenTapAction {
 
 /// Which end of the pen is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum PenTool {
     /// The writing tip.
     #[default]

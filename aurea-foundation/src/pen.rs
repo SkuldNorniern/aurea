@@ -9,6 +9,7 @@ use crate::{PenPhase, PenSample};
 /// Defaults deliver every reading unchanged. These settings control app-side
 /// delivery and smoothing, not the tablet's hardware sampling frequency.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub struct PenSampling {
     /// Minimum elapsed time between emitted move readings. Zero keeps every reading.
     pub min_interval: Duration,
@@ -47,6 +48,41 @@ impl PenSampling {
             ..Self::default()
         }
     }
+
+    /// Sets the shortest time between move readings.
+    #[must_use]
+    pub fn min_interval(mut self, interval: Duration) -> Self {
+        self.min_interval = interval;
+        self
+    }
+
+    /// Sets the least travel between move readings, in logical pixels.
+    #[must_use]
+    pub fn min_distance(mut self, distance: f64) -> Self {
+        self.min_distance = distance;
+        self
+    }
+
+    /// Sets the position filter's time constant.
+    #[must_use]
+    pub fn position_smoothing(mut self, time: Duration) -> Self {
+        self.position_smoothing = time;
+        self
+    }
+
+    /// Sets the pressure filter's time constant.
+    #[must_use]
+    pub fn pressure_smoothing(mut self, time: Duration) -> Self {
+        self.pressure_smoothing = time;
+        self
+    }
+
+    /// Sets the gap after which stabilization starts over.
+    #[must_use]
+    pub fn reset_after(mut self, gap: Duration) -> Self {
+        self.reset_after = gap;
+        self
+    }
 }
 
 /// A constant-memory pen sampler for one active pen stream.
@@ -67,16 +103,15 @@ impl PenSampling {
 /// use aurea_foundation::{PenPhase, PenSample, PenSampler, PenSampling, WindowEvent};
 /// use std::time::Duration;
 ///
-/// let mut sampler = PenSampler::new(PenSampling {
-///     position_smoothing: Duration::from_millis(20),
-///     reset_after: Duration::from_millis(250),
-///     ..PenSampling::at_hz(240)
-/// });
-/// let reading = |ms: u64, x: f64, phase: PenPhase| PenSample {
-///     x,
-///     time: Duration::from_millis(ms),
-///     phase,
-///     ..PenSample::default()
+/// let mut sampler = PenSampler::new(
+///     PenSampling::at_hz(240)
+///         .position_smoothing(Duration::from_millis(20))
+///         .reset_after(Duration::from_millis(250)),
+/// );
+/// let reading = |ms: u64, x: f64, phase: PenPhase| {
+///     PenSample::at(x, 0.0)
+///         .time(Duration::from_millis(ms))
+///         .phase(phase)
 /// };
 /// let event = WindowEvent::PenBatch(vec![
 ///     reading(0, 0.0, PenPhase::Down),

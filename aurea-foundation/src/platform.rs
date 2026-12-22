@@ -13,6 +13,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 /// assert_eq!(linux.to_string(), "Linux (Desktop)");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Platform {
     /// A desktop platform.
     Desktop(DesktopPlatform),
@@ -33,6 +34,7 @@ pub enum Platform {
 /// assert_eq!(windows.as_mobile(), None);
 /// assert_eq!(DesktopPlatform::MacOS.name(), "macOS");
 /// ```
+#[non_exhaustive]
 pub enum DesktopPlatform {
     /// macOS.
     MacOS,
@@ -53,6 +55,7 @@ pub enum DesktopPlatform {
 /// assert_eq!(phone.as_mobile(), Some(MobilePlatform::Android));
 /// assert_eq!(MobilePlatform::IOS.name(), "iOS");
 /// ```
+#[non_exhaustive]
 pub enum MobilePlatform {
     /// iOS.
     IOS,

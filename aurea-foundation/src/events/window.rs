@@ -292,6 +292,7 @@ pub enum WindowEvent {
 
 /// Where a [`WindowEvent::Gesture`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum GesturePhase {
     /// The second finger landed; the totals start here.
     Began,
@@ -305,6 +306,7 @@ pub enum GesturePhase {
 
 /// How much of a window shows on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum Occlusion {
     /// All of it shows.
     #[default]

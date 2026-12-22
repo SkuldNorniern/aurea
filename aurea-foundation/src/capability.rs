@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 /// How well Aurea supports something on a platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Support {
     /// The platform cannot do it at all.
     Unavailable,
@@ -43,6 +44,7 @@ impl Support {
 /// assert_eq!(Capability::MenuBar.description(), "Menu Bar");
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Capability {
     /// Multiple windows.
     MultipleWindows,

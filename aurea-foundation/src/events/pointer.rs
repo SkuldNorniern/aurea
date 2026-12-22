@@ -2,6 +2,7 @@
 
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum MouseButton {
     /// The left button.
     Left,
@@ -16,6 +17,7 @@ pub enum MouseButton {
 /// What moves the pointer behind a mouse event. Hosts send a pen's contact and a finger's as mouse
 /// events too, so widgets work with either; this tells them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum PointerKind {
     /// A mouse or a touchpad.
     #[default]

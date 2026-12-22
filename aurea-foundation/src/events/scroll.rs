@@ -9,6 +9,7 @@ use super::key::Modifiers;
 /// already in them. A wheel also gives its detents in `clicks`, so a control can step once a
 /// detent without guessing how many pixels one is.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ScrollEvent {
     /// Pixels to the right, negative for left.
     pub delta_x: f64,
@@ -57,6 +58,62 @@ impl ScrollEvent {
             y: 0.0,
             modifiers,
         }
+    }
+
+    /// A scroll of `delta_x`, `delta_y` pixels from `source`, in `phase`. No detents, not
+    /// inverted, the pointer at (0, 0) and no modifiers; set the rest with
+    /// [`clicks`](Self::clicks), [`inverted`](Self::inverted), [`at`](Self::at) and
+    /// [`modifiers`](Self::modifiers).
+    ///
+    /// ```
+    /// use aurea_foundation::{ScrollEvent, ScrollPhase, ScrollSource};
+    ///
+    /// let scroll = ScrollEvent::new(0.0, 12.0, ScrollSource::Touch, ScrollPhase::Moved)
+    ///     .inverted(true)
+    ///     .at(40.0, 20.0);
+    /// assert_eq!((scroll.x, scroll.y, scroll.inverted), (40.0, 20.0, true));
+    /// ```
+    pub fn new(delta_x: f64, delta_y: f64, source: ScrollSource, phase: ScrollPhase) -> Self {
+        Self {
+            delta_x,
+            delta_y,
+            clicks: None,
+            source,
+            phase,
+            inverted: false,
+            x: 0.0,
+            y: 0.0,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// Sets the wheel detents along x and y.
+    #[must_use]
+    pub fn clicks(mut self, clicks: Option<(f64, f64)>) -> Self {
+        self.clicks = clicks;
+        self
+    }
+
+    /// Sets whether the system's natural scrolling is on.
+    #[must_use]
+    pub fn inverted(mut self, inverted: bool) -> Self {
+        self.inverted = inverted;
+        self
+    }
+
+    /// Sets the pointer position.
+    #[must_use]
+    pub fn at(mut self, x: f64, y: f64) -> Self {
+        self.x = x;
+        self.y = y;
+        self
+    }
+
+    /// Sets the modifier keys held down.
+    #[must_use]
+    pub fn modifiers(mut self, modifiers: Modifiers) -> Self {
+        self.modifiers = modifiers;
+        self
     }
 
     /// The fingers lifted and the system keeps it going: controls that set a value skip this.
