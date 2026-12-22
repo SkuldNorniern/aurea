@@ -104,7 +104,7 @@ mod tests {
         use std::ptr::null_mut;
         use std::sync::atomic::{AtomicU32, Ordering};
         use std::thread::sleep;
-        use std::time::Duration;
+        use std::time::{Duration, Instant};
 
         const SW_MINIMIZE: c_int = 6;
         const SW_RESTORE: c_int = 9;
@@ -250,10 +250,16 @@ mod tests {
         /// Puts `window` above everything else open on the desktop, so the user's windows do not
         /// cover it.
         fn on_top(window: &Window) {
+            raise(window.handle());
+            let _ = window.poll_events();
+        }
+
+        /// Makes the window topmost.
+        fn raise(hwnd: *mut c_void) {
             const HWND_TOPMOST: isize = -1;
             unsafe {
                 SetWindowPos(
-                    window.handle(),
+                    hwnd,
                     HWND_TOPMOST as *mut c_void,
                     0,
                     0,
@@ -262,7 +268,6 @@ mod tests {
                     SWP_NOSIZE | SWP_NOMOVE,
                 )
             };
-            let _ = window.poll_events();
         }
 
         /// Puts `window` right under `cover`: a topmost window of a process in the background can
@@ -281,10 +286,23 @@ mod tests {
             };
         }
 
+        /// Another process with a window over ours, ended with this.
+        struct Cover {
+            child: Child,
+            form: *mut c_void,
+        }
+
+        impl Drop for Cover {
+            fn drop(&mut self) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+            }
+        }
+
         /// A topmost window of another process over `(x, y, w, h)` in screen pixels, until dropped,
         /// once it shows. A cold powershell can take many seconds to, more under load, so the wait
         /// for it is apart from the wait for the occlusion change.
-        fn cover(x: i32, y: i32, w: i32, h: i32) -> (Child, *mut c_void) {
+        fn cover(window: &Window, x: i32, y: i32, w: i32, h: i32) -> Cover {
             static COVERS: AtomicU32 = AtomicU32::new(0);
             let title = format!(
                 "aurea-cover-{}-{}",
@@ -301,18 +319,35 @@ mod tests {
                 .spawn()
                 .expect("powershell");
             let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
-            let form = (0..1200).find_map(|_| {
+            let mut cover = Cover {
+                child,
+                form: null_mut(),
+            };
+            let end = Instant::now() + Duration::from_secs(60);
+            loop {
                 let form = unsafe { FindWindowW(null_mut(), wide.as_ptr()) };
                 // found before ShowDialog shows it too, and topmost only once shown: a window put
                 // under it before then drops out of the topmost band
-                if !form.is_null() && unsafe { IsWindowVisible(form) } != 0 && topmost(form) {
-                    return Some(form);
+                let shown = !form.is_null() && unsafe { IsWindowVisible(form) } != 0;
+                if shown && !topmost(form) {
+                    // TopMost does not always hold for a process in the background
+                    raise(form);
                 }
+                if shown && topmost(form) {
+                    cover.form = form;
+                    return cover;
+                }
+                assert!(
+                    Instant::now() < end,
+                    "no cover in a minute: found {}, {}, topmost {}",
+                    !form.is_null(),
+                    shown_state(form),
+                    topmost(form)
+                );
+                // a window that opens may message ours and wait for the answer
+                let _ = window.poll_events();
                 sleep(Duration::from_millis(50));
-                None
-            });
-            let form = form.expect("powershell's window did not show in a minute");
-            (child, form)
+            }
         }
 
         /// Whether the lock screen has the input: its desktop is not the user's `Default` one.
@@ -411,12 +446,11 @@ mod tests {
                 return Ok(());
             }
 
-            let (mut half, form) = cover(r.left, r.top, w / 2, h);
-            under(&window, form);
+            let half = cover(&window, r.left, r.top, w / 2, h);
+            under(&window, half.form);
             let partly = wait_for(&window, Occlusion::PartlyCovered);
-            let state = cover_state(form, &window);
-            let _ = half.kill();
-            let _ = half.wait();
+            let state = cover_state(half.form, &window);
+            drop(half);
             // fails only in long unattended runs so far: say what the desktop looked like
             assert!(
                 partly,
@@ -429,11 +463,10 @@ mod tests {
                 screen()
             );
 
-            let (mut all, form) = cover(r.left - 20, r.top - 20, w + 40, h + 40);
-            under(&window, form);
+            let all = cover(&window, r.left - 20, r.top - 20, w + 40, h + 40);
+            under(&window, all.form);
             let covered = wait_for(&window, Occlusion::Covered);
-            let _ = all.kill();
-            let _ = all.wait();
+            drop(all);
             assert!(covered, "all covered");
             assert!(wait_for(&window, Occlusion::Visible), "uncovered again");
             // this app's own windows cover too: out of the way of the next test.

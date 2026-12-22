@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn the_loop_takes_events_through_the_windows_follower() {
-        let window = 0xd15e as *mut c_void;
+        let window = 0xd158 as *mut c_void;
         let queue = Arc::new(EventQueue::new());
         register_event_queue(window, &queue);
         register_follower(window, Rc::new(|events| events.push(WindowEvent::Restored)));
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn a_destroyed_windows_listeners_hear_its_last_events_and_a_dropped_ones_do_not() {
-        let window = 0xd15f as *mut c_void;
+        let window = 0xd159 as *mut c_void;
         let heard = Rc::new(Cell::new(0));
         for dropped in [false, true] {
             let queue = Arc::new(EventQueue::new());
