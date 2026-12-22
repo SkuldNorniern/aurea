@@ -15,12 +15,12 @@ use crate::registry::elements::{
     invoke_table_selected,
 };
 use crate::registry::menu::invoke_menu_callback;
-use crate::registry::window::{push_event_to_all_windows, scale_factor_changed};
+use crate::registry::window::{push_event_to_all_windows, say_farewell, scale_factor_changed};
 use crate::render::notify_canvas_destroyed;
 use crate::wheel_line_pixels;
 use crate::window::{
     KeyCode, Modifiers, MouseButton, MouseButtons, PointerKind, ScrollEvent, ScrollPhase,
-    ScrollSource, WindowEvent, forget_handle, push_window_event,
+    ScrollSource, WindowEvent, forget_handle, mark_closed, push_window_event,
 };
 use aurea_runtime::FrameScheduler;
 
@@ -124,7 +124,16 @@ pub extern "C" fn ng_invoke_lifecycle_callback(window: *mut c_void, event_id: u3
 /// Tells Aurea the platform destroyed a window; its handle value may name another window next.
 #[unsafe(no_mangle)]
 pub extern "C" fn ng_invoke_window_destroyed(window: *mut c_void) {
-    guard("ng_invoke_window_destroyed", || forget_handle(window));
+    guard("ng_invoke_window_destroyed", || {
+        say_farewell(window);
+        forget_handle(window);
+    });
+}
+
+/// Tells Aurea a window closed for good, where its object lives on until Rust drops it.
+#[unsafe(no_mangle)]
+pub extern "C" fn ng_invoke_window_closed(window: *mut c_void) {
+    guard("ng_invoke_window_closed", || mark_closed(window));
 }
 
 /// Queues a key press or release for `window`.

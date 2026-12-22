@@ -15,6 +15,10 @@ use std::{
 };
 
 type WindowUpdateCallback = Rc<dyn Fn(WindowId)>;
+/// What a window does with each batch of its events before anyone hears them.
+type Follower = Rc<dyn Fn(&mut Vec<WindowEvent>)>;
+/// The queue of a window the platform destroyed, and who listened to it.
+type Farewell = (Weak<EventQueue>, Rc<Vec<EventCallback>>);
 
 static WINDOW_QUEUE_BY_HANDLE: LazyLock<Mutex<HashMap<usize, Weak<EventQueue>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -28,6 +32,8 @@ thread_local! {
         RefCell::new(HashMap::new());
     static WINDOW_UPDATE_CALLBACKS: RefCell<HashMap<usize, Vec<WindowUpdateCallback>>> =
         RefCell::new(HashMap::new());
+    static FOLLOWERS: RefCell<HashMap<usize, Follower>> = RefCell::new(HashMap::new());
+    static FAREWELLS: RefCell<Vec<Farewell>> = const { RefCell::new(Vec::new()) };
     static READER_PUMPS: Cell<u32> = const { Cell::new(0) };
     static NATIVE_LOOPS: Cell<u32> = const { Cell::new(0) };
     /// Events a frame dispatched during a reader's pump, waiting for that window's next read.
@@ -79,6 +85,21 @@ pub fn register_event_queue(handle: *mut c_void, queue: &Arc<EventQueue>) {
     by_handle.insert(handle_key(handle), Arc::downgrade(queue));
 }
 
+/// Has `follower` see every batch of the window's events first.
+pub fn register_follower(handle: *mut c_void, follower: Follower) {
+    FOLLOWERS.with(|all| all.borrow_mut().insert(handle_key(handle), follower));
+}
+
+/// Takes the events off `queue`, the window's, once its follower has seen them.
+pub fn take_events(handle: *mut c_void, queue: &EventQueue) -> Vec<WindowEvent> {
+    let mut events = queue.pop_all();
+    let follower = FOLLOWERS.with(|all| all.borrow().get(&handle_key(handle)).cloned());
+    if let Some(follower) = follower.filter(|_| !events.is_empty()) {
+        follower(&mut events);
+    }
+    events
+}
+
 /// Forgets the event queue and scale of the window handle.
 pub fn unregister_event_queue(handle: *mut c_void) {
     let mut by_handle = WINDOW_QUEUE_BY_HANDLE
@@ -89,6 +110,8 @@ pub fn unregister_event_queue(handle: *mut c_void) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .remove(&handle_key(handle));
+    // the table may be gone already at thread exit
+    let _ = FOLLOWERS.try_with(|all| all.borrow_mut().remove(&handle_key(handle)));
     take_unread(handle);
 }
 
@@ -208,8 +231,46 @@ pub fn push_event_to_all_windows(event: WindowEvent) {
     }
 }
 
+/// Keeps the listeners of a window the platform just destroyed until they heard what it still has
+/// queued, its close above all. Its handle may name another window before that.
+pub fn say_farewell(handle: *mut c_void) {
+    let queue = WINDOW_QUEUE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&handle_key(handle))
+        .cloned();
+    let listeners = WINDOW_EVENT_CALLBACKS.with_borrow(|all| all.get(&handle_key(handle)).cloned());
+    if let Some((queue, listeners)) = queue.zip(listeners) {
+        FAREWELLS.with_borrow_mut(|all| all.push((queue, listeners)));
+        FrameScheduler::wake();
+    }
+}
+
+/// Dispatches the last events of the windows destroyed since the last call. A window the app
+/// dropped meanwhile is past hearing them.
+pub fn dispatch_farewells() {
+    for (queue, listeners) in FAREWELLS.take() {
+        let Some(queue) = queue.upgrade() else {
+            continue;
+        };
+        let events = queue.pop_all();
+        for event in &events {
+            for listener in listeners.iter() {
+                listener(event);
+            }
+        }
+        // a loop that reads events back finds them there still
+        if keeps_unread() {
+            for event in events {
+                queue.push(event);
+            }
+        }
+    }
+}
+
 /// Dispatches queued events for every live window.
 pub fn process_all_window_events() {
+    dispatch_farewells();
     let live: Vec<(usize, Arc<EventQueue>)> = {
         let mut by_handle = WINDOW_QUEUE_BY_HANDLE
             .lock()
@@ -227,7 +288,7 @@ pub fn process_all_window_events() {
 }
 
 fn dispatch_queue(handle: *mut c_void, queue: &Arc<EventQueue>) {
-    let events = queue.pop_all();
+    let events = take_events(handle, queue);
     dispatch_window_events(handle, &events);
     if events.is_empty() || !keeps_unread() {
         return;
@@ -310,6 +371,49 @@ mod tests {
         unregister_event_callbacks(first);
         let left = WINDOW_EVENT_CALLBACKS.with(|r| r.borrow().contains_key(&handle_key(second)));
         assert!(!left, "the owned window's handlers went with it");
+    }
+
+    #[test]
+    fn the_loop_takes_events_through_the_windows_follower() {
+        let window = 0xd15e as *mut c_void;
+        let queue = Arc::new(EventQueue::new());
+        register_event_queue(window, &queue);
+        register_follower(window, Rc::new(|events| events.push(WindowEvent::Restored)));
+        let heard = Rc::new(Cell::new(0));
+        let counter = heard.clone();
+        register_event_callback(
+            window,
+            Rc::new(move |_: &WindowEvent| counter.set(counter.get() + 1)),
+        );
+        queue.push(WindowEvent::Focused);
+        run_without_reader(|| dispatch_queue(window, &queue));
+        assert_eq!(heard.get(), 2, "what the follower added is heard too");
+        unregister_event_callbacks(window);
+        unregister_event_queue(window);
+    }
+
+    #[test]
+    fn a_destroyed_windows_listeners_hear_its_last_events_and_a_dropped_ones_do_not() {
+        let window = 0xd15f as *mut c_void;
+        let heard = Rc::new(Cell::new(0));
+        for dropped in [false, true] {
+            let queue = Arc::new(EventQueue::new());
+            register_event_queue(window, &queue);
+            let counter = heard.clone();
+            register_event_callback(
+                window,
+                Rc::new(move |_: &WindowEvent| counter.set(counter.get() + 1)),
+            );
+            queue.push(WindowEvent::Closed);
+            say_farewell(window);
+            unregister_event_queue(window);
+            unregister_event_callbacks(window);
+            if dropped {
+                drop(queue);
+            }
+            run_without_reader(dispatch_farewells);
+            assert_eq!(heard.get(), 1);
+        }
     }
 
     #[test]

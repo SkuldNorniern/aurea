@@ -32,6 +32,7 @@ pub(crate) mod native;
 mod placement;
 pub(crate) mod proxy;
 mod run_state;
+mod shared;
 mod sheet;
 mod shortcuts;
 mod size;
@@ -53,6 +54,7 @@ pub use aurea_runtime::EventQueue;
 pub use clipboard::{clipboard_text, set_clipboard_text};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) use close::close_all;
+pub(crate) use close::mark_closed;
 pub(crate) use create::{acquire_platform, forget_handle, release_platform};
 pub use manager::WindowManager;
 pub use monitor::{Monitor, ScreenRect};
@@ -60,18 +62,17 @@ pub use proxy::{WindowClosed, WindowProxy};
 pub use types::{CursorGrabMode, CursorIcon, WindowId, WindowType};
 
 use crate::elements::Element;
-use crate::input::pen::Predictor;
 #[cfg(feature = "wgpu")]
 use crate::integration::NativeWindowHandle;
 use crate::menu::MenuBar;
-#[cfg(windows)]
-use crate::render::ImageSet;
 use crate::render::{Point, Size};
 use aurea_foundation::{CapabilityChecker, Platform};
 use aurea_runtime::DamageRegion;
 use close::CloseFlags;
 use events::pump_platform_events;
+use shared::Shared;
 use std::os::raw::c_void;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 /// Where a window sits, to put it back there on the next start: the frame's rect while not
@@ -139,12 +140,7 @@ pub struct Window {
     platform: Platform,
     capabilities: CapabilityChecker,
     damage: Mutex<DamageRegion>,
-    scale_factor: Mutex<f32>,
-    /// The stroke pen prediction reads, kept between drains.
-    pen_predictor: Mutex<Predictor>,
-    /// The set last given to `set_icon_set`, picked from again when the scale changes.
-    #[cfg(windows)]
-    icon_set: Mutex<Option<ImageSet>>,
+    shared: Rc<Shared>,
     event_queue: Arc<EventQueue>,
     id: WindowId,
     /// The handle a wgpu surface takes, where the platform gives one: none under X11 when aurea was

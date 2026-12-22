@@ -4,7 +4,6 @@ use super::{Window, native};
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult, Point, Size};
-use std::sync::PoisonError;
 
 impl Window {
     /// Moves the window to `position`, in the units
@@ -27,19 +26,13 @@ impl Window {
     /// by [`WindowEvent::ScaleFactorChanged`](crate::window::WindowEvent::ScaleFactorChanged) and
     /// [`Self::update_scale_factor`].
     pub fn scale_factor(&self) -> f32 {
-        *self
-            .scale_factor
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.shared.scale_factor.get()
     }
 
     /// Reads the scale factor from the native window and stores it for [`Self::scale_factor`].
     pub fn update_scale_factor(&self) {
         let new_scale = unsafe { ng_platform_get_scale_factor(self.handle) };
-        *self
-            .scale_factor
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = new_scale;
+        self.shared.scale_factor.set(new_scale);
     }
 
     /// Sets the content size in logical pixels (points on macOS). Does nothing on iOS and Android,

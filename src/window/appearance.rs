@@ -1,6 +1,6 @@
 //! The title, the icons and the menu bar.
 
-use super::{Window, native};
+use super::Window;
 use crate::ffi::c_title;
 use crate::ffi::*;
 use crate::image::ClipboardImage;
@@ -9,10 +9,6 @@ use crate::platform::ui_thread;
 use crate::render::ImageSet;
 use crate::{AureaError, AureaResult};
 use aurea_foundation::Capability;
-#[cfg(windows)]
-use std::os::raw::{c_int, c_void};
-#[cfg(windows)]
-use std::sync::PoisonError;
 
 impl Window {
     /// Builds this window's menu bar and hands back a borrow of it, to add menus to. Errors where
@@ -112,9 +108,7 @@ impl Window {
         {
             return Err(AureaError::ElementOperationFailed);
         }
-        let result =
-            unsafe { ng_platform_window_set_icon_rgba(self.handle, rgba.as_ptr(), width, height) };
-        native::plain_status(result)
+        self.shared.set_icon(rgba, width, height)
     }
 
     /// Sets the window's icon from `set`: on Windows a size chosen for the title bar and one for
@@ -126,8 +120,8 @@ impl Window {
         }
         #[cfg(windows)]
         {
-            self.apply_icon_set(set)?;
-            *self.icon_set.lock().unwrap_or_else(PoisonError::into_inner) = Some(set.clone());
+            self.shared.apply_icon_set(set)?;
+            *self.shared.icon_set.borrow_mut() = Some(set.clone());
             Ok(())
         }
         #[cfg(not(windows))]
@@ -137,65 +131,6 @@ impl Window {
                 .last()
                 .ok_or(AureaError::ElementOperationFailed)?;
             self.set_icon_rgba(&largest.data, largest.width, largest.height)
-        }
-    }
-
-    /// Sets the icons from the set given to `set_icon_set`, for the window's new scale.
-    #[cfg(windows)]
-    pub(super) fn repick_icon_set(&self) {
-        let set = self
-            .icon_set
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        if let Some(set) = set {
-            let _ = self.apply_icon_set(&set);
-        }
-    }
-
-    #[cfg(windows)]
-    fn apply_icon_set(&self, set: &ImageSet) -> AureaResult<()> {
-        let largest = set
-            .images()
-            .last()
-            .ok_or(AureaError::ElementOperationFailed)?;
-        {
-            #[link(name = "user32")]
-            unsafe extern "system" {
-                fn GetSystemMetricsForDpi(metric: i32, dpi: u32) -> i32;
-            }
-            const SM_CXICON: i32 = 11;
-            const SM_CXSMICON: i32 = 49;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let dpi = (self.scale_factor() * 96.0).round() as u32;
-            let size = |metric| {
-                let pixels = unsafe { GetSystemMetricsForDpi(metric, dpi) };
-                u32::try_from(pixels).unwrap_or(16)
-            };
-            let big = set.nearest(size(SM_CXICON)).unwrap_or(largest);
-            self.set_icon_rgba(&big.data, big.width, big.height)?;
-            let small = set.nearest(size(SM_CXSMICON)).unwrap_or(largest);
-            unsafe extern "C" {
-                fn ng_windows_window_set_small_icon_rgba(
-                    window: *mut c_void,
-                    rgba: *const u8,
-                    width: u32,
-                    height: u32,
-                ) -> c_int;
-            }
-            let result = unsafe {
-                ng_windows_window_set_small_icon_rgba(
-                    self.handle,
-                    small.data.as_ptr(),
-                    small.width,
-                    small.height,
-                )
-            };
-            if result == 0 {
-                Ok(())
-            } else {
-                Err(AureaError::ElementOperationFailed)
-            }
         }
     }
 }

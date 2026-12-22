@@ -1,13 +1,15 @@
 //! Reaching the UI thread from somewhere else.
 
-use super::{Window, WindowId};
+use super::{Window, WindowId, close};
 use crate::dispatch::run_queued;
 use aurea_runtime::FrameScheduler;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
+use std::mem::ManuallyDrop;
 use std::ptr;
+use std::rc::Rc;
 use std::sync::PoisonError;
 use std::sync::{LazyLock, Mutex};
 
@@ -19,6 +21,11 @@ static PENDING: LazyLock<Mutex<HashMap<WindowId, VecDeque<QueuedCall>>>> =
 thread_local! {
     /// The window inside [`Window::run`], whose queue the native loop's frames drain.
     static RUNNING: Cell<*const Window> = const { Cell::new(ptr::null()) };
+    /// Windows the loop holds until they close.
+    /// What is left when the thread ends goes with the process: dropping a window needs the other
+    /// tables.
+    static KEPT: ManuallyDrop<RefCell<Vec<Rc<Window>>>> =
+        const { ManuallyDrop::new(RefCell::new(Vec::new())) };
 }
 
 /// Marks `window` as the one in [`Window::run`] until dropped, a panic included.
@@ -36,12 +43,39 @@ impl Drop for Running {
     }
 }
 
-/// Runs the queued calls of the window in [`Window::run`], if one is.
+/// Holds `window` until it closes, see [`Window::keep_open`].
+pub(super) fn keep(window: Rc<Window>) {
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if !kept.iter().any(|other| Rc::ptr_eq(other, &window)) {
+            kept.push(window);
+        }
+    });
+    FrameScheduler::wake();
+}
+
+/// Lets go of the kept windows that closed, once their last events were heard.
+pub(crate) fn release_closed() {
+    let closed: Vec<Rc<Window>> = KEPT.with(|kept| {
+        let gone = |window: &mut Rc<Window>| {
+            !close::is_open(window.handle, &window.close_flags) && window.event_queue.is_empty()
+        };
+        kept.borrow_mut().extract_if(.., gone).collect()
+    });
+    // dropped after the borrow: a window's content may hold anything
+    drop(closed);
+}
+
+/// Runs the queued calls of the window in [`Window::run`], if one is, and of the kept ones.
 pub(crate) fn drain_running() {
     let window = RUNNING.get();
     // SAFETY: set only while `Window::run` borrows the window, and cleared when it returns
     if let Some(window) = unsafe { window.as_ref() } {
         drain_for(window);
+    }
+    let kept = KEPT.with(|kept| kept.borrow().clone());
+    for window in kept {
+        drain_for(&window);
     }
 }
 
@@ -78,8 +112,9 @@ impl WindowProxy {
     /// Queues `call` to run on the UI thread with the window it came from, the next time that
     /// window pumps. Gives [`WindowClosed`] once the window is gone.
     ///
-    /// Under [`Window::run`] only the running window pumps; a call for another window waits
-    /// until that one is polled. Use [`crate::on_ui_thread`] for work that must run regardless.
+    /// Under [`Window::run`] that is the running window and those given to
+    /// [`Window::keep_open`]; a call for another waits until that one is polled. Use
+    /// [`crate::on_ui_thread`] for work that must run regardless.
     pub fn dispatch<F>(&self, call: F) -> Result<(), WindowClosed>
     where
         F: FnOnce(&Window) + Send + 'static,
@@ -122,17 +157,17 @@ pub(super) fn drain_for(window: &Window) {
     );
 }
 
-/// Whether the window in [`Window::run`] has calls waiting.
+/// Whether a window whose calls the loop runs has some waiting.
 pub(crate) fn running_queued() -> bool {
-    let window = RUNNING.get();
-    // SAFETY: as in `drain_running`
-    unsafe { window.as_ref() }.is_some_and(|window| {
-        PENDING
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&window.proxy_id())
+    let pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    let waits = |window: &Window| {
+        pending
+            .get(&window.id)
             .is_some_and(|queue| !queue.is_empty())
-    })
+    };
+    // SAFETY: as in `drain_running`
+    let running = unsafe { RUNNING.get().as_ref() }.is_some_and(waits);
+    running || KEPT.with(|kept| kept.borrow().iter().any(|window| waits(window)))
 }
 
 pub(super) fn clear_for(id: WindowId) {
@@ -288,6 +323,84 @@ mod tests {
         window.show();
         window.run()?;
         assert_eq!(ran.load(Ordering::Relaxed), 1);
+        Ok(())
+    }
+
+    /// The presenter and the show: a window opened under `run` hears its events, draws its
+    /// canvas, runs its calls and goes when it closes, and the first one goes on.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[test]
+    #[ignore = "creates native windows; run with --ignored"]
+    fn a_window_kept_open_under_run_lives_until_it_closes() -> AureaResult<()> {
+        use crate::render::{Canvas, Color, RendererBackend};
+        use crate::{WindowEvent, after_frame, run_after};
+        use std::rc::Weak;
+        use std::time::Duration;
+
+        #[derive(Default)]
+        struct Seen {
+            drawn: Cell<u32>,
+            resized: Cell<bool>,
+            called: Cell<bool>,
+            closed: Cell<bool>,
+        }
+        thread_local! {
+            static SHOW: RefCell<Weak<Window>> = const { RefCell::new(Weak::new()) };
+            static SEEN: Seen = Seen::default();
+            static GONE: Cell<bool> = const { Cell::new(false) };
+        }
+
+        let first = Window::new("first", (240, 120))?;
+        first.show();
+        let first_proxy = first.proxy();
+        after_frame(move || {
+            let mut show = Window::new("second", (200, 100)).expect("second window");
+            let canvas = Canvas::new(200, 100, RendererBackend::Cpu).expect("canvas");
+            canvas
+                .set_draw_callback(|ctx| {
+                    SEEN.with(|seen| seen.drawn.set(seen.drawn.get() + 1));
+                    ctx.clear(Color::rgb(20, 40, 60))
+                })
+                .expect("draw callback");
+            show.set_content(canvas).expect("content");
+            show.on_event(|event| {
+                SEEN.with(|seen| match event {
+                    WindowEvent::Resized { .. } => seen.resized.set(true),
+                    WindowEvent::Closed => seen.closed.set(true),
+                    _ => {}
+                });
+            });
+            show.show();
+            let show = Rc::new(show);
+            SHOW.set(Rc::downgrade(&show));
+            let proxy = show.proxy();
+            show.keep_open();
+            run_after(Duration::from_millis(300), move || {
+                proxy
+                    .dispatch(|show| {
+                        SEEN.with(|seen| seen.called.set(true));
+                        show.set_size((260, 140));
+                    })
+                    .expect("live");
+            });
+            run_after(Duration::from_millis(700), move || {
+                proxy.dispatch(Window::close).expect("live");
+            });
+            run_after(Duration::from_millis(1000), move || {
+                GONE.set(SHOW.with_borrow(Weak::strong_count) == 0);
+                first_proxy
+                    .dispatch(Window::close)
+                    .expect("the first goes on");
+            });
+        });
+        first.run()?;
+        SEEN.with(|seen| {
+            assert!(seen.drawn.get() > 0, "its canvas drew");
+            assert!(seen.called.get(), "its call ran");
+            assert!(seen.resized.get(), "it heard its events");
+            assert!(seen.closed.get(), "and its close");
+        });
+        assert!(GONE.get(), "nothing holds it once it closed");
         Ok(())
     }
 }

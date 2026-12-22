@@ -17,6 +17,7 @@ pub unsafe extern "C" fn ng_process_frames() {
         dispatch::drain();
         proxy::drain_running();
         process_all_window_events();
+        proxy::release_closed();
         process_all_window_updates();
         if let Err(e) = FrameScheduler::process_frames() {
             log::warn!("Frame processing error: {:?}", e);

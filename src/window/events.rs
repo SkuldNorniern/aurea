@@ -3,15 +3,14 @@
 use super::{Window, WindowEvent, WindowId, WindowProxy, proxy};
 use crate::dispatch;
 use crate::ffi::*;
-use crate::input::pen;
 use crate::lifecycle::{LifecycleEvent, subscribe_lifecycle_callback};
 use crate::platform::ui_thread;
 use crate::registry::window::{
-    dispatch_window_events, pump_for_reader, register_event_callback, register_update_callback,
-    run_without_reader, take_unread,
+    dispatch_farewells, dispatch_window_events, process_all_window_events, pump_for_reader,
+    register_event_callback, register_update_callback, run_without_reader, take_events,
+    take_unread,
 };
 use crate::{AureaError, AureaResult};
-use std::sync::PoisonError;
 use std::{os::raw::c_int, rc::Rc, sync::Arc, time::Duration};
 
 impl Window {
@@ -20,8 +19,10 @@ impl Window {
         WindowProxy::new(self.id)
     }
 
-    /// Runs the platform event loop until it stops, with this window's events and frames handled
-    /// on the way. Call it on the UI thread, once the window is set up and shown.
+    /// Runs the platform event loop until the last window closes. Every window's events and
+    /// canvas frames are handled on the way, those of windows opened meanwhile too; hand such a
+    /// window to [`Self::keep_open`]. Call it on the UI thread, once the window is set up and
+    /// shown.
     ///
     /// # Errors
     ///
@@ -37,11 +38,44 @@ impl Window {
     pub fn run(&self) -> AureaResult<()> {
         ui_thread::check("Window::run");
         let _running = proxy::Running::new(self);
-        let result = run_without_reader(|| unsafe { ng_platform_run() });
+        let result = run_without_reader(|| {
+            let result = unsafe { ng_platform_run() };
+            // the loop ends with the last window, before a frame that would tell of its close
+            process_all_window_events();
+            proxy::release_closed();
+            result
+        });
         if result != 0 {
             return Err(AureaError::EventLoopError);
         }
         Ok(())
+    }
+
+    /// Keeps a second window until it closes, for one opened while another is in [`Self::run`]:
+    /// nothing else has to hold it. Calls to its [`proxy`](Self::proxy) run as the first one's do.
+    /// Keep a clone of the `Rc`, or a proxy, to reach it later. Call it on the UI thread.
+    ///
+    /// ```rust,no_run
+    /// use aurea::Window;
+    /// use aurea::elements::Label;
+    /// use std::rc::Rc;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = Window::new("Presenter", (800, 600))?;
+    /// window.show();
+    /// aurea::after_frame(|| {
+    ///     if let Ok(mut show) = Window::new("Show", (1280, 720)) {
+    ///         let _ = Label::new("slide 1").and_then(|label| show.set_content(label));
+    ///         show.show();
+    ///         Rc::new(show).keep_open();
+    ///     }
+    /// });
+    /// window.run()
+    /// # }
+    /// ```
+    pub fn keep_open(self: Rc<Self>) {
+        ui_thread::check("Window::keep_open");
+        proxy::keep(self);
     }
 
     /// Runs `callback` with this window's id when its updates are processed. See
@@ -184,26 +218,10 @@ impl Window {
 
     pub(super) fn drain_events(&self) -> Vec<WindowEvent> {
         self.drain_shared();
+        dispatch_farewells();
 
         let mut events = take_unread(self.handle);
-        let mut queued = self.event_queue.pop_all();
-        pen::predict(
-            &mut self
-                .pen_predictor
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            &mut queued,
-        );
-        for event in events.iter().chain(&queued) {
-            if let WindowEvent::ScaleFactorChanged { scale_factor } = event {
-                *self
-                    .scale_factor
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = *scale_factor;
-                #[cfg(windows)]
-                self.repick_icon_set();
-            }
-        }
+        let queued = take_events(self.handle, &self.event_queue);
         dispatch_window_events(self.handle, &queued);
         events.extend(queued);
         events

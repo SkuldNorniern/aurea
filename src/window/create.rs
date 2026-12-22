@@ -1,6 +1,7 @@
 //! Making a window, and taking it down with the platform handle it owns.
 
 use super::close::{self, CloseFlags};
+use super::shared::Shared;
 use super::sheet::native_sheet;
 use super::{Window, WindowId, WindowType, lifecycle, native, proxy, run_state};
 use crate::ffi::c_title;
@@ -13,7 +14,7 @@ use crate::lifecycle::{register_lifecycle_callback, unregister_lifecycle_callbac
 use crate::platform::handles::native_handle_from_window_ptr;
 use crate::platform::ui_thread;
 use crate::registry::window::{
-    register_event_queue, register_update_callbacks, scale_factor_changed,
+    register_event_queue, register_follower, register_update_callbacks, scale_factor_changed,
     unregister_event_callbacks, unregister_event_queue, unregister_update_callbacks,
 };
 use crate::{AureaError, AureaResult, Size};
@@ -25,6 +26,7 @@ use log::info;
 use std::sync::PoisonError;
 use std::{
     os::raw::c_void,
+    rc::Rc,
     sync::{Arc, LazyLock, Mutex, OnceLock},
 };
 
@@ -175,7 +177,10 @@ impl Window {
         let scale_factor = unsafe { ng_platform_get_scale_factor(handle) };
         let event_queue = Arc::new(EventQueue::new());
 
+        let shared = Rc::new(Shared::new(handle, scale_factor));
+        let follower = Rc::clone(&shared);
         register_event_queue(handle, &event_queue);
+        register_follower(handle, Rc::new(move |events| follower.follow(events)));
         scale_factor_changed(handle, scale_factor);
         register_update_callbacks(handle);
         watch_window(handle);
@@ -213,10 +218,7 @@ impl Window {
             platform,
             capabilities,
             damage: Mutex::new(DamageRegion::new(16)),
-            scale_factor: Mutex::new(scale_factor),
-            pen_predictor: Mutex::default(),
-            #[cfg(windows)]
-            icon_set: Mutex::new(None),
+            shared,
             event_queue,
             close_flags,
             window_type,

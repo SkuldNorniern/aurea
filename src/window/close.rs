@@ -7,7 +7,6 @@ use crate::{AureaError, AureaResult};
 use aurea_runtime::{EventQueue, FrameScheduler};
 use std::collections::HashMap;
 use std::os::raw::c_void;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -21,6 +20,30 @@ pub(super) fn opened(handle: *mut c_void, flags: &Arc<CloseFlags>) {
         .unwrap_or_else(PoisonError::into_inner)
         .get_or_insert_default()
         .insert(handle as usize, Arc::downgrade(flags));
+}
+
+/// Whether the window with `handle` and `flags` is still on the platform's side.
+pub(super) fn is_open(handle: *mut c_void, flags: &Arc<CloseFlags>) -> bool {
+    OPEN.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|open| open.get(&(handle as usize)))
+        .is_some_and(|kept| ptr::eq(kept.as_ptr(), Arc::as_ptr(flags)))
+        && !flags.gone.load(Ordering::Acquire)
+}
+
+/// Notes that the platform closed the window.
+pub(crate) fn mark_closed(handle: *mut c_void) {
+    let flags = OPEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|open| open.get(&(handle as usize)))
+        .and_then(Weak::upgrade);
+    if let Some(flags) = flags {
+        flags.gone.store(true, Ordering::Release);
+        FrameScheduler::wake();
+    }
 }
 
 /// The event queues of the sheets over each window, by the owner's handle.
@@ -95,6 +118,8 @@ pub(crate) fn close_all() {
 pub(super) struct CloseFlags {
     forced: AtomicBool,
     waiting: AtomicBool,
+    /// The platform closed the window, whose object may live on until it is dropped.
+    gone: AtomicBool,
 }
 
 impl CloseFlags {
