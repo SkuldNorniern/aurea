@@ -16,6 +16,7 @@ use crate::font::Font;
 /// }
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Metrics {
     /// Design units per em.
     pub units_per_em: u16,
@@ -39,6 +40,7 @@ pub struct Metrics {
 
 /// A line drawn across text.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Decoration {
     /// Distance from the baseline, negative below it.
     pub offset: f32,

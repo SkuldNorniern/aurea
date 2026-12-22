@@ -8,13 +8,11 @@ use crate::font::Font;
 /// use aurea_font::{Font, Style};
 ///
 /// fn is_slanted(font: &Font) -> bool {
-///     match font.attributes().style {
-///         Style::Normal => false,
-///         Style::Italic | Style::Oblique => true,
-///     }
+///     matches!(font.attributes().style, Style::Italic | Style::Oblique)
 /// }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Style {
     /// Upright.
     Normal,
@@ -33,6 +31,7 @@ pub enum Style {
 ///     font.attributes().weight >= 600.0
 /// }
 /// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attributes {
     /// 1 to 1000: 400 regular, 700 bold.

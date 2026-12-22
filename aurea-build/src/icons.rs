@@ -153,12 +153,7 @@ pub fn resize(image: &Image, size: u32) -> Image {
 /// assert!(png(&short).is_empty());
 /// ```
 pub fn png(image: &Image) -> Vec<u8> {
-    encode_png(&Pixels {
-        width: image.width,
-        height: image.height,
-        pixels: image.rgba.clone(),
-    })
-    .unwrap_or_default()
+    encode_png(&Pixels::new(image.width, image.height, image.rgba.clone())).unwrap_or_default()
 }
 
 /// `image` as a Windows `.ico`, with a PNG entry for each of 16, 20, 24, 32, 40, 48, 64 and 256

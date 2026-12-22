@@ -41,12 +41,10 @@ impl Rng {
 }
 
 fn check(bytes: &[u8]) {
-    let limits = Limits {
-        max_bytes: 1 << 20,
-        max_side: 4096,
-        max_pixels: 1 << 22,
-        ..Limits::default()
-    };
+    let limits = Limits::default()
+        .max_bytes(1 << 20)
+        .max_side(4096)
+        .max_pixels(1 << 22);
     let _ = decode(bytes, &limits);
 }
 
@@ -99,11 +97,7 @@ fn header_only(width: u32, height: u32, depth: u8) -> Vec<u8> {
 
 #[test]
 fn a_size_past_memory_is_too_large_under_any_caps() {
-    let limits = Limits {
-        max_side: u32::MAX,
-        max_pixels: u64::MAX,
-        ..Limits::default()
-    };
+    let limits = Limits::default().max_side(u32::MAX).max_pixels(u64::MAX);
     for (width, height, depth) in [(1 << 31, 1 << 31, 8), (1 << 31, 1 << 30, 16)] {
         let found = decode(&header_only(width, height, depth), &limits);
         assert!(

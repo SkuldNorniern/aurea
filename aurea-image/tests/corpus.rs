@@ -126,10 +126,7 @@ fn the_leading_bytes_name_the_format_and_nothing_else_is_guessed() {
 #[test]
 fn a_file_over_the_byte_cap_is_refused_without_being_read() {
     for case in CASES {
-        let limits = Limits {
-            max_bytes: case.file.len() - 1,
-            ..Limits::default()
-        };
+        let limits = Limits::default().max_bytes(case.file.len() - 1);
         assert_eq!(decode(case.file, &limits).err(), Some(Error::TooLarge));
     }
 }
@@ -137,15 +134,9 @@ fn a_file_over_the_byte_cap_is_refused_without_being_read() {
 #[test]
 fn an_image_past_the_side_or_pixel_cap_is_refused_and_one_at_it_is_not() {
     for case in CASES {
-        let side = Limits {
-            max_side: case.width - 1,
-            ..Limits::default()
-        };
+        let side = Limits::default().max_side(case.width - 1);
         assert_eq!(decode(case.file, &side).err(), Some(Error::TooLarge));
-        let pixels = |max_pixels| Limits {
-            max_pixels,
-            ..Limits::default()
-        };
+        let pixels = |max_pixels| Limits::default().max_pixels(max_pixels);
         let count = u64::from(case.width) * u64::from(case.height);
         assert_eq!(
             decode(case.file, &pixels(count - 1)).err(),

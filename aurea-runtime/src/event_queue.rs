@@ -151,6 +151,14 @@ impl EventQueue {
         events.push(event);
     }
 
+    /// Whether no event waits.
+    pub fn is_empty(&self) -> bool {
+        self.events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+
     /// Takes every queued event, leaving the queue empty.
     pub fn pop_all(&self) -> Vec<WindowEvent> {
         let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
@@ -195,12 +203,15 @@ mod tests {
     use std::time::Duration;
 
     fn scroll(phase: ScrollPhase, dy: f64) -> WindowEvent {
-        WindowEvent::Scroll(ScrollEvent {
-            delta_y: dy,
-            phase,
-            source: ScrollSource::Trackpad,
-            ..ScrollEvent::wheel(0.0, 0.0, 0.0, Modifiers::default())
-        })
+        let mut scroll = ScrollEvent::wheel(0.0, 0.0, 0.0, Modifiers::default());
+        scroll.delta_y = dy;
+        scroll.phase = phase;
+        scroll.source = ScrollSource::Trackpad;
+        WindowEvent::Scroll(scroll)
+    }
+
+    fn pen_at(x: f64) -> PenSample {
+        PenSample::at(x, 0.0)
     }
 
     fn scroll_deltas(events: &[WindowEvent]) -> Vec<(ScrollPhase, f64)> {
@@ -271,10 +282,7 @@ mod tests {
         assert_eq!(queue.pen_batch_size(), 0);
         queue.set_pen_batch_size(3);
         for i in 0..8 {
-            queue.push(WindowEvent::Pen(PenSample {
-                x: f64::from(i),
-                ..PenSample::default()
-            }));
+            queue.push(WindowEvent::Pen(pen_at(f64::from(i))));
         }
         let events = queue.pop_all();
         assert_eq!(
@@ -311,18 +319,18 @@ mod tests {
         let queue = EventQueue::new();
         queue.set_pen_batching(true);
         let samples: Vec<_> = (0..130u32)
-            .map(|i| PenSample {
-                x: f64::from(i) * 0.25,
-                pressure: i as f32 / 130.0,
-                time: Duration::from_micros(u64::from(i)),
-                phase: if i == 0 {
+            .map(|i| {
+                let mut sample = pen_at(f64::from(i) * 0.25);
+                sample.pressure = i as f32 / 130.0;
+                sample.time = Duration::from_micros(u64::from(i));
+                sample.phase = if i == 0 {
                     PenPhase::Down
                 } else if i == 129 {
                     PenPhase::Up
                 } else {
                     PenPhase::Move
-                },
-                ..PenSample::default()
+                };
+                sample
             })
             .collect();
         for sample in &samples[..65] {

@@ -2,6 +2,7 @@
 
 /// A glyph's picture: a PNG drawn at `ppem` pixels per em, placed from the glyph's origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ColorBitmap<'a> {
     /// The PNG file.
     pub png: &'a [u8],

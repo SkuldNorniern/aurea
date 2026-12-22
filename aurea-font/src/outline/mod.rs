@@ -31,6 +31,7 @@ pub trait Pen {
 
 /// Why a glyph has no outline to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OutlineError {
     /// The face has no outlines this crate reads.
     NoOutlines,

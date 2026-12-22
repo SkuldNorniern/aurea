@@ -35,6 +35,7 @@ use icons::{icns, ico, load_master, master_file};
 /// An app's identity, as `[package.metadata.aurea]` gives it, with the package's own name and
 /// version standing in for what it leaves out.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Identity {
     /// Display name. The package name when left out.
     pub name: String,
@@ -55,6 +56,7 @@ pub struct Identity {
 
 /// A file type an app opens, from `[[package.metadata.aurea.document]]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Document {
     /// File extension, without the dot.
     pub ext: String,

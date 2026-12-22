@@ -7,6 +7,7 @@
 /// assert_eq!(EaseMode::OutCubic.eval(0.5), 0.875);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum EaseMode {
     /// No easing.
     Linear,

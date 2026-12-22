@@ -13,6 +13,7 @@ const RECORD: usize = 16;
 
 /// Why bytes did not decode as WOFF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WoffError {
     /// Not a WOFF 1.0 file.
     NotWoff,

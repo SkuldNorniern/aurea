@@ -39,13 +39,11 @@ pub use ico::IconEntry;
 /// use aurea_image::Limits;
 ///
 /// // Refuse anything over 4096 pixels a side, keep the other defaults.
-/// let limits = Limits {
-///     max_side: 4096,
-///     ..Limits::default()
-/// };
+/// let limits = Limits::default().max_side(4096);
 /// assert_eq!(limits.max_side, 4096);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// Longest encoded file accepted, in bytes.
     pub max_bytes: usize,
@@ -77,6 +75,48 @@ impl Default for Limits {
 }
 
 impl Limits {
+    /// Sets the longest encoded file accepted, in bytes.
+    #[must_use]
+    pub const fn max_bytes(mut self, bytes: usize) -> Self {
+        self.max_bytes = bytes;
+        self
+    }
+
+    /// Sets the largest width or height accepted, in pixels.
+    #[must_use]
+    pub const fn max_side(mut self, side: u32) -> Self {
+        self.max_side = side;
+        self
+    }
+
+    /// Sets the largest width times height accepted.
+    #[must_use]
+    pub const fn max_pixels(mut self, pixels: u64) -> Self {
+        self.max_pixels = pixels;
+        self
+    }
+
+    /// Sets the most frames an animation, or images an ICO or CUR, may hold.
+    #[must_use]
+    pub const fn max_frames(mut self, frames: usize) -> Self {
+        self.max_frames = frames;
+        self
+    }
+
+    /// Sets the most RGBA8 bytes an animation or icon may hold across its images.
+    #[must_use]
+    pub const fn max_total_bytes(mut self, bytes: usize) -> Self {
+        self.max_total_bytes = bytes;
+        self
+    }
+
+    /// Sets the most pixels a metafile may touch when it is drawn.
+    #[must_use]
+    pub const fn max_work(mut self, work: u64) -> Self {
+        self.max_work = work;
+        self
+    }
+
     /// Checks a `width` by `height` image against the caps and returns its RGBA8 size.
     fn rgba_len(&self, width: u32, height: u32) -> Result<usize, Error> {
         if width == 0 || height == 0 {
@@ -142,6 +182,7 @@ impl From<Compress> for Error {
 
 /// A decoded image: `width * height` pixels, four bytes each, top row first, straight alpha.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Image {
     /// Width in pixels.
     pub width: u32,
@@ -151,8 +192,27 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
+impl Image {
+    /// An image of `width` by `height` pixels from RGBA bytes, `width * height * 4` of them.
+    pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+}
+
+impl Frame {
+    /// A frame showing `image` for `delay_ms` milliseconds.
+    pub fn new(image: Image, delay_ms: u32) -> Self {
+        Self { image, delay_ms }
+    }
+}
+
 /// One frame of an animation: the full canvas after the frame is drawn, and how long it stays.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Frame {
     /// The canvas as shown for this frame, the size of the logical screen.
     pub image: Image,
@@ -163,6 +223,7 @@ pub struct Frame {
 
 /// Every frame of an animated file, in display order.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Animation {
     /// Frames in display order. A still image is one frame with a delay of zero.
     pub frames: Vec<Frame>,
@@ -238,11 +299,7 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
 /// ```
 /// use aurea_image::{decode, encode_bmp, Image, Limits};
 ///
-/// let image = Image {
-///     width: 1,
-///     height: 1,
-///     pixels: vec![0, 0, 255, 128],
-/// };
+/// let image = Image::new(1, 1, vec![0, 0, 255, 128]);
 /// let bmp = encode_bmp(&image).unwrap();
 /// assert_eq!(decode(&bmp, &Limits::default()).unwrap(), image);
 /// ```
@@ -277,11 +334,7 @@ pub fn decode_icon_entries(bytes: &[u8], limits: &Limits) -> Result<Vec<IconEntr
 /// ```
 /// use aurea_image::{encode_png, Image};
 ///
-/// let image = Image {
-///     width: 1,
-///     height: 1,
-///     pixels: vec![0, 0, 255, 255],
-/// };
+/// let image = Image::new(1, 1, vec![0, 0, 255, 255]);
 /// let png = encode_png(&image).unwrap();
 /// assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
 /// ```
@@ -297,11 +350,7 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
 /// ```
 /// use aurea_image::{decode, encode_png, Image, Limits};
 ///
-/// let image = Image {
-///     width: 2,
-///     height: 1,
-///     pixels: vec![255, 0, 0, 255, 0, 0, 255, 128],
-/// };
+/// let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
 /// let png = encode_png(&image).unwrap();
 /// let back = decode(&png, &Limits::default()).unwrap();
 /// assert_eq!(back, image);
@@ -328,11 +377,7 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
 /// let limits = Limits::default();
 /// let mut pixels = Vec::new();
 /// for colour in [[255, 0, 0, 255], [0, 0, 255, 255]] {
-///     let image = Image {
-///         width: 1,
-///         height: 1,
-///         pixels: colour.to_vec(),
-///     };
+///     let image = Image::new(1, 1, colour.to_vec());
 ///     let png = encode_png(&image).unwrap();
 ///     let size = decode_into(&png, &limits, &mut pixels).unwrap();
 ///     assert_eq!(size, (1, 1));

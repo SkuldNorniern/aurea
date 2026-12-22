@@ -39,11 +39,7 @@ fn bmp32() -> Vec<u8> {
     let pixels = (0..SIDE.0 * SIDE.1 * 4)
         .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
         .collect();
-    let image = Image {
-        width: SIDE.0,
-        height: SIDE.1,
-        pixels,
-    };
+    let image = Image::new(SIDE.0, SIDE.1, pixels);
     encode_bmp(&image).expect("encodes")
 }
 

@@ -46,6 +46,7 @@ pub struct TickerId(u64);
 /// assert_eq!(*frames.borrow(), [0, 1, 2]);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FrameInfo {
     /// When the frame started, on a steady beat: it can differ from the clock by a little jitter.
     pub time: Instant,
@@ -53,6 +54,13 @@ pub struct FrameInfo {
     pub delta: Duration,
     /// Frame number since startup.
     pub frame: u64,
+}
+
+impl FrameInfo {
+    /// Frame number `frame` that started at `time`, `delta` after the one before.
+    pub const fn new(time: Instant, delta: Duration, frame: u64) -> Self {
+        Self { time, delta, frame }
+    }
 }
 
 static FRAME_SCHEDULED: AtomicBool = AtomicBool::new(false);
