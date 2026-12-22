@@ -87,6 +87,7 @@ fn status(result: i32) -> AureaResult<()> {
     }
 }
 /// The native status while another process holds the clipboard open.
+#[cfg(not(target_os = "android"))]
 const BUSY: i32 = -7;
 /// The format name of UTF-8 text with LF line ends, the same on every system.
 const TEXT_PLAIN: &str = "text/plain";

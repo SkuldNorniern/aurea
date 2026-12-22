@@ -1,6 +1,6 @@
 //! Showing, hiding, focus, attention and occlusion.
 
-use super::{Occlusion, Window};
+use super::{Attention, Occlusion, Window};
 use crate::AureaResult;
 use crate::ffi::*;
 use crate::platform::ui_thread;
@@ -41,10 +41,21 @@ impl Window {
 
     /// Asks the user to look at the window while it is in the background: Windows flashes its
     /// taskbar entry, macOS bounces the dock icon, Linux marks it urgent until it comes to the
-    /// front. `critical` keeps flashing or bouncing until then too. Nothing happens while the
-    /// window is in front.
-    pub fn request_attention(&self, critical: bool) -> AureaResult<()> {
+    /// front. [`Attention::Critical`] keeps flashing or bouncing until then too. Nothing happens
+    /// while the window is in front.
+    ///
+    /// ```rust,no_run
+    /// use aurea::Attention;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("App", (800, 600))?;
+    /// window.request_attention(Attention::Info)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn request_attention(&self, attention: impl Into<Attention>) -> AureaResult<()> {
         ui_thread::check("Window::request_attention");
+        let critical = attention.into() == Attention::Critical;
         let result =
             unsafe { ng_platform_window_request_attention(self.handle, i32::from(critical)) };
         status("Window::request_attention", result)

@@ -98,13 +98,18 @@ pub fn set_quit_hold_text(text: &str) {
     }
 }
 
-/// Ends a [`CloseAnswer::Wait`]: true closes every window and quits, false goes on and the next
-/// quit asks again. On Windows a held log-off or shutdown does not go on by itself after true:
-/// the person starts it again. Call on the UI thread.
-pub fn answer_quit(quit: bool) {
-    if !ui_thread::allowed("answer_quit") || !WAITING.replace(false) {
+/// Answers a quit that is waiting. [`CloseAnswer::Close`], or true, closes every window and
+/// quits. [`CloseAnswer::Keep`], or false, goes on, and the next quit asks again.
+/// [`CloseAnswer::Wait`] leaves it waiting, as does doing nothing. On Windows a held log-off or
+/// shutdown does not go on by itself after a yes: the person starts it again. Call on the UI
+/// thread.
+pub fn answer_quit(answer: impl Into<CloseAnswer>) {
+    let answer = answer.into();
+    if !ui_thread::allowed("answer_quit") || answer == CloseAnswer::Wait || !WAITING.replace(false)
+    {
         return;
     }
+    let quit = answer == CloseAnswer::Close;
     if quit {
         close_all();
     }
@@ -318,7 +323,7 @@ mod tests {
         answer_quit(false);
         HOOK.with_borrow_mut(|kept| kept.0 = None);
         assert_eq!(query(&first, 0), 1, "no hook, no guard: yes");
-        first.set_close_guard(true);
+        first.set_close_guard(true)?;
         set_quit_hold_text("Keeping a drawing");
         assert_eq!(
             query(&first, 0),

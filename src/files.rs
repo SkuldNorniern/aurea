@@ -1,5 +1,6 @@
-//! Files and the system: [`open`], [`save`] and [`share`] them with the person, open a path or URL
-//! in its default application, and find the folders an app keeps its own files in.
+//! Files and the system: have the person pick ([`open_one`], [`open_many`]), [`save`] or [`share`]
+//! files, open a path or URL in its default application, and find the folders an app keeps its
+//! own files in.
 //!
 //! ```rust,no_run
 //! # fn main() -> aurea::AureaResult<()> {
@@ -13,7 +14,9 @@
 
 mod transfer;
 
-pub use transfer::{open, save, share};
+#[allow(deprecated)]
+pub use transfer::open;
+pub use transfer::{open_many, open_one, save, share};
 
 use std::env;
 use std::fs;

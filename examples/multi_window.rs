@@ -23,32 +23,32 @@ fn main() -> AureaResult<()> {
     let mut popup = Window::with_type("Popup", (300, 200), WindowType::Popup)?;
     setup_popup(&mut popup)?;
     popup.hide();
-    let popup_arc = Rc::new(popup);
+    let popup_rc = Rc::new(popup);
 
     let mut tool = Window::with_type("Tool Palette", (200, 400), WindowType::Tool)?;
     setup_tool_window(&mut tool)?;
     tool.hide();
-    let tool_arc = Rc::new(tool);
+    let tool_rc = Rc::new(tool);
 
     let mut main_window = Window::new("Main Window", (800, 600))?;
     setup_main_window(
         &mut main_window,
-        popup_arc.clone(),
-        tool_arc.clone(),
+        popup_rc.clone(),
+        tool_rc.clone(),
         Rc::clone(&popup_alive),
         Rc::clone(&tool_alive),
     )?;
-    let main_window_arc = Rc::new(main_window);
+    let main_rc = Rc::new(main_window);
 
-    manager.register(main_window_arc.clone());
-    manager.register(popup_arc.clone());
-    manager.register(tool_arc.clone());
+    manager.register(main_rc.clone());
+    manager.register(popup_rc.clone());
+    manager.register(tool_rc.clone());
 
     println!("Created {} windows", manager.count());
 
-    let main_id = main_window_arc.id();
-    let popup_id = popup_arc.id();
-    let tool_id = tool_arc.id();
+    let main_id = main_rc.id();
+    let popup_id = popup_rc.id();
+    let tool_id = tool_rc.id();
 
     loop {
         for (id, event) in manager.poll_all_events() {
@@ -77,8 +77,8 @@ fn main() -> AureaResult<()> {
 
 fn setup_main_window(
     window: &mut Window,
-    popup_arc: Rc<Window>,
-    tool_arc: Rc<Window>,
+    popup_rc: Rc<Window>,
+    tool_rc: Rc<Window>,
     popup_alive: Rc<Cell<bool>>,
     tool_alive: Rc<Cell<bool>>,
 ) -> AureaResult<()> {
@@ -92,7 +92,7 @@ fn setup_main_window(
 
     let mut button_box = Stack::new(Axis::Row)?;
 
-    let p_clone = popup_arc.clone();
+    let p_clone = popup_rc.clone();
     button_box.add(Button::new("Open Popup")?.on_click(move || {
         if !popup_alive.get() {
             println!("Popup was closed, it cannot be reopened");
@@ -104,7 +104,7 @@ fn setup_main_window(
         }
     })?)?;
 
-    let t_clone = tool_arc.clone();
+    let t_clone = tool_rc.clone();
     button_box.add(Button::new("Open Tool")?.on_click(move || {
         if !tool_alive.get() {
             println!("Tool window was closed, it cannot be reopened");

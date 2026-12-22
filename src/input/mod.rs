@@ -37,10 +37,14 @@ pub(crate) mod text;
 pub(crate) mod touch;
 pub(crate) mod touch_mode;
 
-pub use keyboard::{keyboard_connected, keyboard_height, set_keyboard_follows_focus};
+#[allow(deprecated)]
+pub use keyboard::keyboard_connected;
+pub use keyboard::{is_keyboard_connected, keyboard_height, set_keyboard_follows_focus};
+#[allow(deprecated)]
+pub use pen::pen_prediction;
 pub use pen::{
-    PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_prediction, pen_source, pen_status,
-    set_pen_mode, set_pen_prediction,
+    PenMode, PenSource, PenStatus, WintabError, is_pen_prediction_on, pen_mode, pen_source,
+    pen_status, set_pen_mode, set_pen_prediction,
 };
 
 /// An input feature, for [`supported`].

@@ -92,16 +92,16 @@ fn failed(_: io::Error) -> AureaError {
     AureaError::ElementOperationFailed
 }
 
-/// Files for the user to pick, of `extensions` (any file when empty), or several with `multiple`.
-/// `parent` is the window a desktop dialog sits over. `done` hears none when cancelled.
+/// Has the person pick one file of `extensions` (any file when empty). `parent` is the window a
+/// desktop dialog sits over. `done` hears `None` when cancelled.
 ///
 /// ```rust,no_run
 /// use aurea::{AureaResult, Window};
 ///
 /// fn main() -> AureaResult<()> {
 ///     let window = Window::new("App", (400, 300))?;
-///     aurea::files::open(&["png", "jpg"], true, Some(&window), |paths| {
-///         for path in paths {
+///     aurea::files::open_one(&["png", "jpg"], Some(&window), |path| {
+///         if let Some(path) = path {
 ///             println!("{}", path.display());
 ///         }
 ///     })?;
@@ -112,7 +112,48 @@ fn failed(_: io::Error) -> AureaError {
 /// # Errors
 ///
 /// What the dialog or picker reports when it cannot show; `done` is then not called.
+pub fn open_one(
+    extensions: &[&str],
+    parent: Option<&Window>,
+    done: impl FnOnce(Option<PathBuf>) + 'static,
+) -> AureaResult<()> {
+    pick(extensions, false, parent, |paths| {
+        done(paths.into_iter().next());
+    })
+}
+
+/// Like [`open_one`], for any number of files. `done` hears none when cancelled.
+///
+/// ```rust,no_run
+/// # fn main() -> aurea::AureaResult<()> {
+/// aurea::files::open_many(&[], None, |paths| println!("{} files", paths.len()))?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`open_one`].
+pub fn open_many(
+    extensions: &[&str],
+    parent: Option<&Window>,
+    done: impl FnOnce(Vec<PathBuf>) + 'static,
+) -> AureaResult<()> {
+    pick(extensions, true, parent, done)
+}
+
+/// [`open_one`] and [`open_many`] with the choice as an argument.
+#[deprecated(note = "use `open_one` or `open_many`")]
 pub fn open(
+    extensions: &[&str],
+    multiple: bool,
+    parent: Option<&Window>,
+    done: impl FnOnce(Vec<PathBuf>) + 'static,
+) -> AureaResult<()> {
+    pick(extensions, multiple, parent, done)
+}
+
+fn pick(
     extensions: &[&str],
     multiple: bool,
     parent: Option<&Window>,

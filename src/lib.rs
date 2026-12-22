@@ -181,6 +181,7 @@ pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
 pub use crate::native_font::set_native_font;
 #[cfg(feature = "tray")]
 pub use crate::tray::TrayIcon;
+pub use crate::window::Attention;
 pub use crate::window::clipboard;
 pub use crate::window::{
     CloseAnswer, CursorGrabMode, CursorIcon, Monitor, ScreenRect, Window, WindowClosed, WindowId,
@@ -209,9 +210,12 @@ pub use crate::files::{
     config_dir, data_dir, documents_dir, local_data_dir, open_path, open_url, reveal_path,
 };
 pub use crate::input::keymap::{Chord, Keymap, Scope};
+pub use crate::input::pen::is_pen_prediction_on;
+#[allow(deprecated)]
+pub use crate::input::pen::pen_prediction;
 pub use crate::input::pen::{
-    PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_prediction, pen_source, pen_status,
-    set_pen_mode, set_pen_prediction,
+    PenMode, PenSource, PenStatus, WintabError, pen_mode, pen_source, pen_status, set_pen_mode,
+    set_pen_prediction,
 };
 pub use crate::input::touch_mode::TouchMode;
 pub use crate::locale::{locale, locales};
@@ -255,7 +259,11 @@ pub fn pointer_is_pencil() -> bool {
     false
 }
 
-pub use crate::input::keyboard::{keyboard_connected, keyboard_height, set_keyboard_follows_focus};
+#[allow(deprecated)]
+pub use crate::input::keyboard::keyboard_connected;
+pub use crate::input::keyboard::{
+    is_keyboard_connected, keyboard_height, set_keyboard_follows_focus,
+};
 pub use device::{Device, Thermal, device};
 #[cfg(feature = "files")]
 pub use sheets::sheet_presented;

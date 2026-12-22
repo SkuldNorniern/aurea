@@ -65,14 +65,15 @@ fn handle_key_input(window: &Window, locked: &Cell<bool>, key: KeyCode, pressed:
 }
 
 fn toggle_cursor_lock(window: &Window, locked: &Cell<bool>) {
-    locked.set(!locked.get());
-    let is_locked = locked.get();
+    let is_locked = !locked.get();
     let mode = if is_locked {
         CursorGrabMode::Locked
     } else {
         CursorGrabMode::None
     };
+    // the state flips only when the platform took it
     if window.set_cursor_grab(mode).is_ok() {
+        locked.set(is_locked);
         let _ = window.set_cursor_visible(!is_locked);
         let title = if is_locked {
             "Cursor Lock Demo (Locked)"

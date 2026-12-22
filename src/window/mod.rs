@@ -59,7 +59,7 @@ pub(crate) use create::{acquire_platform, forget_handle, release_platform, requi
 pub use manager::WindowManager;
 pub use monitor::{Monitor, ScreenRect};
 pub use proxy::{WindowClosed, WindowProxy};
-pub use types::{CursorGrabMode, CursorIcon, WindowId, WindowType};
+pub use types::{Attention, CursorGrabMode, CursorIcon, WindowId, WindowType};
 
 use crate::elements::{Element, NativeElement};
 #[cfg(feature = "wgpu")]

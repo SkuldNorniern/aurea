@@ -186,9 +186,17 @@ impl Window {
 
     /// Keeps the window open when the person asks it to close, until [`Self::close`] or an answer
     /// from [`Self::on_close_request`].
-    pub fn set_close_guard(&self, guarded: bool) {
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::Unsupported`] except on Windows, macOS and Linux.
+    pub fn set_close_guard(&self, guarded: bool) -> AureaResult<()> {
         ui_thread::check("Window::set_close_guard");
+        if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
+            return Err(AureaError::unsupported("set_close_guard"));
+        }
         native::set_close_guard(self.handle, guarded);
+        Ok(())
     }
 
     /// Asks `answer` when the person closes the window: a [`CloseAnswer`], or true to close it and
@@ -208,7 +216,8 @@ impl Window {
     /// # }
     /// ```
     pub fn on_close_request<A: Into<CloseAnswer>>(&self, answer: impl Fn() -> A + 'static) {
-        self.set_close_guard(true);
+        // only the desktops ask to close, so elsewhere there is nothing to guard
+        let _ = self.set_close_guard(true);
         let handle = self.handle;
         let flags = Arc::clone(&self.close_flags);
         self.on_event(move |event| {
@@ -223,12 +232,15 @@ impl Window {
         });
     }
 
-    /// Ends a [`CloseAnswer::Wait`]: true closes the window, and false keeps it open, as for a save
-    /// that failed, and the next close asks again.
-    pub fn answer_close(&self, close: bool) {
+    /// Answers a close that is waiting. [`CloseAnswer::Close`], or true, closes the window.
+    /// [`CloseAnswer::Keep`], or false, keeps it, as for a save that failed, and the next close
+    /// asks again. [`CloseAnswer::Wait`] leaves it waiting: close requests are not asked about
+    /// until a later answer.
+    pub fn answer_close(&self, answer: impl Into<CloseAnswer>) {
         ui_thread::check("Window::answer_close");
-        self.close_flags.set_waiting(false);
-        if close {
+        let answer = answer.into();
+        self.close_flags.set_waiting(answer == CloseAnswer::Wait);
+        if answer == CloseAnswer::Close {
             self.close();
         }
     }

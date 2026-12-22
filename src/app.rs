@@ -64,24 +64,32 @@ pub struct Identity {
     pub id: &'static str,
     /// The organization's reverse-DNS id, shared by a suite of apps, if given.
     pub organization: Option<&'static str>,
-    /// Version shown to people, such as "0.1.0"; empty when unknown.
-    pub version: &'static str,
+    /// Version shown to people, such as "0.1.0"; `None` when unknown.
+    pub version: Option<&'static str>,
 }
 
 impl Identity {
-    /// An identity from its parts; [`identity!`](crate::identity) reads them from the build.
+    /// An identity from its parts; [`identity!`](crate::identity) reads them from the build. An
+    /// empty `organization` or `version` counts as `None`.
     pub const fn new(
         name: &'static str,
         id: &'static str,
         organization: Option<&'static str>,
-        version: &'static str,
+        version: Option<&'static str>,
     ) -> Self {
         Self {
             name,
             id,
-            organization,
-            version,
+            organization: non_empty(organization),
+            version: non_empty(version),
         }
+    }
+}
+
+const fn non_empty(text: Option<&'static str>) -> Option<&'static str> {
+    match text {
+        Some(text) if !text.is_empty() => Some(text),
+        _ => None,
     }
 }
 
@@ -108,8 +116,8 @@ macro_rules! identity {
             },
             option_env!("AUREA_APP_ORGANIZATION"),
             match option_env!("AUREA_APP_VERSION") {
-                Some(version) => version,
-                None => env!("CARGO_PKG_VERSION"),
+                Some(version) => Some(version),
+                None => Some(env!("CARGO_PKG_VERSION")),
             },
         )
     };
@@ -146,7 +154,7 @@ pub fn identity() -> Identity {
             name: stem,
             id: stem,
             organization: None,
-            version: "",
+            version: None,
         }
     })
 }

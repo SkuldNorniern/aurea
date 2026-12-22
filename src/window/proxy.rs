@@ -187,6 +187,7 @@ pub(super) fn register(id: WindowId) {
 
 /// Returned by [`WindowProxy::dispatch`] when the window is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WindowClosed;
 
 impl Display for WindowClosed {

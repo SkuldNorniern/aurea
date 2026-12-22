@@ -23,15 +23,15 @@ impl Window {
         native::position(self.handle).into()
     }
 
-    /// The scale factor last reported for this window: physical pixels per logical pixel. Updated
-    /// by [`WindowEvent::ScaleFactorChanged`](crate::window::WindowEvent::ScaleFactorChanged) and
-    /// [`Self::update_scale_factor`].
+    /// The scale factor last reported for this window: physical pixels per logical pixel.
+    /// [`WindowEvent::ScaleFactorChanged`](crate::window::WindowEvent::ScaleFactorChanged) says
+    /// when it moves.
     pub fn scale_factor(&self) -> f32 {
         self.shared.scale_factor.get()
     }
 
     /// Reads the scale factor from the native window and stores it for [`Self::scale_factor`].
-    pub fn update_scale_factor(&self) {
+    pub(super) fn update_scale_factor(&self) {
         let new_scale = unsafe { ng_platform_get_scale_factor(self.handle) };
         self.shared.scale_factor.set(new_scale);
     }

@@ -26,6 +26,5 @@ fn main() -> AureaResult<()> {
 
     window.set_content(editor)?;
 
-    window.run()?;
-    Ok(())
+    window.run()
 }

@@ -713,11 +713,12 @@ fn follow_focus() {
         let caret = host.state.ime_area();
         host.keyboard.sync(wanted, caret)
     });
+    // frames only run with the Activity up, where neither fails
     if let Some(area) = ask.area {
-        super::set_text_area(area);
+        let _ = super::set_text_area(area);
     }
     if let Some(show) = ask.show {
-        super::show_keyboard(show);
+        let _ = super::show_keyboard(show);
     }
 }
 

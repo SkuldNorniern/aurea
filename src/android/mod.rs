@@ -83,7 +83,8 @@ pub fn run<R: Into<FrameAsk>>(
 /// [`WindowEvent::Pen`] with pressure and tilt, the way a desktop window reports a pen. It also
 /// hears the app's lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save
 /// there; Android may stop the app after), and [`WindowEvent::MemoryWarning`].
-/// Every listener added hears every event, in the order they were added.
+/// Every listener added hears every event, in the order they were added. Call it on the UI thread,
+/// as from `aurea_main`: listeners are kept per thread, so one added elsewhere never runs.
 pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
     host::add_listener(Box::new(listener));
 }
@@ -104,16 +105,33 @@ pub fn request_frame() {
 /// loses focus. What it types comes as [`WindowEvent::TextInput`], what an input method such as
 /// Korean or Japanese is still composing as [`WindowEvent::ImePreedit`], and keys such as delete
 /// and enter as [`WindowEvent::KeyInput`].
-pub fn show_keyboard(show: bool) {
-    call("showKeyboardFromNative", "(Z)V", &[Arg::Bool(show)]);
+///
+/// # Errors
+///
+/// [`AureaError::ElementOperationFailed`](crate::AureaError::ElementOperationFailed) when the
+/// Activity is not up.
+pub fn show_keyboard(show: bool) -> AureaResult<()> {
+    reached(call("showKeyboardFromNative", "(Z)V", &[Arg::Bool(show)]))
+}
+
+fn reached(called: bool) -> AureaResult<()> {
+    if called {
+        Ok(())
+    } else {
+        Err(crate::AureaError::ElementOperationFailed)
+    }
 }
 
 /// Where text is being typed, in logical pixels from the safe area's top left, so input methods
-/// show their candidates beside it. Call when the caret moves.
-pub fn set_text_area(area: Rect) {
+/// show their candidates beside it. Call when the caret moves, from any thread.
+///
+/// # Errors
+///
+/// As [`show_keyboard`].
+pub fn set_text_area(area: Rect) -> AureaResult<()> {
     let Insets { left, top, .. } = safe_area();
     let scale = scale();
-    call(
+    reached(call(
         "setTextAreaFromNative",
         "(FFFF)V",
         &[
@@ -122,7 +140,7 @@ pub fn set_text_area(area: Rect) {
             Arg::Float(area.width * scale),
             Arg::Float(area.height * scale),
         ],
-    );
+    ))
 }
 
 /// The screen's refresh rate in hertz, as it runs now; 60 before the Activity is up.
@@ -167,7 +185,8 @@ pub(crate) fn cache_dir() -> Option<PathBuf> {
 
 /// Hears the back gesture or button: `handler` answers true when it took it, as by closing a panel,
 /// and on false Android does its default and leaves the app. An open popup closes before this is
-/// asked. On the UI thread; a frame is requested after it.
+/// asked. Call it on the UI thread, where `handler` runs; one set elsewhere is never asked. A frame
+/// is requested after it.
 pub fn on_back(handler: impl FnMut() -> bool + 'static) {
     host::set_back(Box::new(handler));
 }
@@ -252,20 +271,20 @@ pub fn use_gpu(on: bool) {
 }
 
 /// The GPU the host draws with, once it has a surface on it, for the app's own textures and
-/// renderers to share.
+/// renderers to share. `None` off the UI thread.
 #[cfg(feature = "zengpu")]
 pub fn gpu_context() -> Option<Arc<ZenGpuContext>> {
     host::gpu_context()
 }
 
 /// Calls `ready` with the host's GPU once it is up, or now if it is, for the app's own textures and
-/// renderers; it is not called while the host draws on the CPU.
+/// renderers; it is not called while the host draws on the CPU. Call it on the UI thread.
 #[cfg(feature = "zengpu")]
 pub fn on_gpu_ready(ready: impl FnOnce(Arc<ZenGpuContext>) + 'static) {
     gpu_ready::on_ready(ready);
 }
 
-/// Switches the theme from the next frame.
+/// Switches the theme from the next frame, and asks for one. From any thread.
 pub fn set_theme(theme: Theme) {
     host::set_theme(theme);
 }

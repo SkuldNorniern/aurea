@@ -15,8 +15,14 @@ static CONNECTED: AtomicBool = AtomicBool::new(!is_touch());
 /// Whether a hardware keyboard is connected. Tracked on iOS and Android, where
 /// [`WindowEvent::KeyboardConnected`](crate::WindowEvent::KeyboardConnected) says when it changes;
 /// always true on the desktop.
-pub fn keyboard_connected() -> bool {
+pub fn is_keyboard_connected() -> bool {
     CONNECTED.load(Ordering::Acquire)
+}
+
+/// The old name of [`is_keyboard_connected`].
+#[deprecated(note = "use `is_keyboard_connected`")]
+pub fn keyboard_connected() -> bool {
+    is_keyboard_connected()
 }
 
 /// How much of the safe area the on-screen keyboard covers from the bottom, in logical pixels:

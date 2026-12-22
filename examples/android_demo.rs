@@ -18,7 +18,7 @@ mod app {
         Toggle, Ui,
     };
     use aurea::{
-        AureaResult, GesturePhase, Point, Rect, WindowEvent, device, keyboard_connected, locale,
+        AureaResult, GesturePhase, Point, Rect, WindowEvent, device, is_keyboard_connected, locale,
     };
 
     static SUSPENDS: AtomicU32 = AtomicU32::new(0);
@@ -178,7 +178,7 @@ mod app {
                 "locale {:?}, picked {:?}, keyboard {}",
                 locale(),
                 s.picked,
-                keyboard_connected()
+                is_keyboard_connected()
             ),
             "한글 표시 시험".to_owned(),
             format!("heard {last}"),

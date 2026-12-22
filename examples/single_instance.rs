@@ -3,8 +3,6 @@
 
 use std::error::Error;
 use std::process::ExitCode;
-use std::thread::sleep;
-use std::time::Duration;
 
 use aurea::app::{identity, set_identity, single_instance, take_opened};
 use aurea::{Window, WindowEvent};
@@ -22,7 +20,8 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     );
     let window = Window::new("Single instance", (400, 200))?;
     loop {
-        for event in window.poll_events() {
+        // sleeps until something happens, a second launch included
+        for event in window.wait_events(None) {
             match event {
                 WindowEvent::CloseRequested => return Ok(ExitCode::SUCCESS),
                 WindowEvent::OpenRequested => {
@@ -33,6 +32,5 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
             }
         }
         window.process_frames()?;
-        sleep(Duration::from_millis(16));
     }
 }

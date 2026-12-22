@@ -72,8 +72,14 @@ pub fn set_pen_prediction(on: bool) {
 }
 
 /// Whether desktop and Android pen prediction is on; see [`set_pen_prediction`].
-pub fn pen_prediction() -> bool {
+pub fn is_pen_prediction_on() -> bool {
     predict::enabled()
+}
+
+/// The old name of [`is_pen_prediction_on`].
+#[deprecated(note = "use `is_pen_prediction_on`")]
+pub fn pen_prediction() -> bool {
+    is_pen_prediction_on()
 }
 
 /// The source chosen with [`set_pen_mode`], on every platform, even where it changes nothing.

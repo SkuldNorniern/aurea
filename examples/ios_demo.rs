@@ -302,7 +302,7 @@ mod app {
         if Button::new(label).quiet().show(ui, TYPE, typing)?.clicked {
             // the on-screen keyboard; what it types shows top right.
             sketch.typing = !sketch.typing;
-            show_keyboard(sketch.typing);
+            show_keyboard(sketch.typing)?;
         }
         if sketch.typing {
             let covered = format!("keyboard covers {:.0} pt", keyboard_height());
@@ -447,7 +447,7 @@ mod app {
                 native = native_widgets().ok();
             }
             if let Some(widgets) = &native {
-                show_native(widgets, Rect::new(0.0, 0.0, width, height));
+                show_native(widgets, Rect::new(0.0, 0.0, width, height))?;
             }
             panel(ui, &mut state, &last.borrow(), width)?;
             pad(ui, &mut sketch.borrow_mut(), &last, width, height)

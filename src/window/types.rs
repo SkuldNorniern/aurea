@@ -102,6 +102,23 @@ pub enum CursorIcon {
     ResizeNeSw = 10,
 }
 
+/// How hard [`Window::request_attention`](crate::Window::request_attention) asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Attention {
+    /// One nudge: a flash or a bounce.
+    Info,
+    /// Keeps flashing or bouncing until the window comes to the front.
+    Critical,
+}
+
+/// `true` is [`Attention::Critical`], `false` is [`Attention::Info`].
+impl From<bool> for Attention {
+    fn from(critical: bool) -> Self {
+        if critical { Self::Critical } else { Self::Info }
+    }
+}
+
 /// How [`Window::set_cursor_grab`](crate::Window::set_cursor_grab) holds the cursor.
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

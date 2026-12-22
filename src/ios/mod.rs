@@ -13,8 +13,8 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int};
 use std::process::exit;
 use std::ptr::{null, null_mut};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "zengpu")]
@@ -140,13 +140,15 @@ static CANVAS: LazyLock<CanvasId> = LazyLock::new(|| register_host_canvas(reques
 /// Hears the events the host feeds the app.
 type Listener = Box<dyn FnMut(&WindowEvent)>;
 
+/// A theme to switch to from the next frame, from any thread.
+static NEXT_THEME: Mutex<Option<Theme>> = Mutex::new(None);
+
 thread_local! {
     static POINTER_PENCIL: Cell<bool> = const { Cell::new(false) };
     /// The screen's scale and safe area as of the last frame, apart from `HOST` so the app can read
     /// them while it draws.
     static SCREEN: Cell<(f32, [f32; 4])> = const { Cell::new((1.0, [0.0; 4])) };
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
-    static NEXT_THEME: RefCell<Option<Theme>> = const { RefCell::new(None) };
     static HOST: RefCell<Host> = RefCell::new(Host {
         app: None,
         theme: Theme::dark(),
@@ -211,9 +213,12 @@ pub fn run<R: Into<FrameAsk>>(
 /// lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save there; iOS may
 /// stop the app after), [`WindowEvent::MemoryWarning`], and [`WindowEvent::ThemeChanged`] when
 /// the system switches between light and dark.
-/// Every listener added hears every event, in the order they were added.
+/// Every listener added hears every event, in the order they were added. Call on the main thread,
+/// where listeners also run; elsewhere this logs and adds nothing.
 pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
-    LISTENERS.with_borrow_mut(|all| all.push(Box::new(listener)));
+    if ui_thread::allowed("ios::on_event") {
+        LISTENERS.with_borrow_mut(|all| all.push(Box::new(listener)));
+    }
 }
 
 fn hear(events: &[WindowEvent]) {
@@ -249,31 +254,34 @@ pub fn create_menu_bar() -> AureaResult<MenuBar> {
 
 /// Shows native `element` over the canvas at `area`, in points from the safe area's top left, or
 /// moves it there. Touches on it stay with it, and it gets the system background if it has none.
-/// Keep the element for as long as it should show.
-/// Call on the UI thread.
-pub fn show_native(element: &impl Element, area: Rect) {
-    if !ui_thread::allowed("ios::show_native") {
-        return;
-    }
+/// Keep the element for as long as it should show. Call on the UI thread.
+///
+/// # Errors
+///
+/// [`AureaError::NotMainThread`] off the UI thread, and [`AureaError::ElementDestroyed`] when the
+/// element is gone.
+pub fn show_native(element: &impl Element, area: Rect) -> AureaResult<()> {
+    ui_thread::require()?;
     // from `native`, not `handle`, which an element may override
-    let Ok(view) = element.native().live() else {
-        return;
-    };
+    let view = element.native().live()?;
     // SAFETY: the handle is the element's own view, kept alive by `element` and the host.
     unsafe {
         ng_ios_show_native(view, area.x, area.y, area.width, area.height);
     }
+    Ok(())
 }
 
 /// Takes native `element` off the canvas again. Call on the UI thread.
-pub fn hide_native(element: &impl Element) {
-    if !ui_thread::allowed("ios::hide_native") {
-        return;
-    }
-    if let Ok(view) = element.native().live() {
-        // SAFETY: as in `show_native`.
-        unsafe { ng_ios_hide_native(view) };
-    }
+///
+/// # Errors
+///
+/// As [`show_native`].
+pub fn hide_native(element: &impl Element) -> AureaResult<()> {
+    ui_thread::require()?;
+    let view = element.native().live()?;
+    // SAFETY: as in `show_native`.
+    unsafe { ng_ios_hide_native(view) };
+    Ok(())
 }
 
 unsafe extern "C" fn dropped(paths: *const c_char, x: f32, y: f32) {
@@ -305,13 +313,15 @@ pub fn pointer_is_pencil() -> bool {
 }
 
 /// The screen's pixels per point: 2 or 3 on current devices, 1 before the host draws a frame.
+/// Read it on the main thread; other threads always see 1.
 pub fn scale() -> f32 {
     SCREEN.get().0
 }
 
 /// The safe area's insets, left, top, right and bottom, in points. The app draws only inside them:
 /// the UI's origin is the safe area's top left, the drawing context is its size, and the theme's
-/// background fills the rest of the screen.
+/// background fills the rest of the screen. Read it on the main thread; other threads always see
+/// zero.
 pub fn safe_area() -> Insets {
     Insets::from(SCREEN.get().1)
 }
@@ -324,17 +334,20 @@ pub fn use_gpu(on: bool) {
 }
 
 /// The GPU the host draws with, once it has drawn a frame on it, for the app's own textures and
-/// renderers to share.
+/// renderers to share. `None` off the main thread.
 #[cfg(feature = "zengpu")]
 pub fn gpu_context() -> Option<Arc<ZenGpuContext>> {
     gpu_ready::current()
 }
 
 /// Calls `ready` with the host's GPU once it is up, or now if it is, for the app's own textures and
-/// renderers; it is not called while the host draws on the CPU.
+/// renderers; it is not called while the host draws on the CPU. Call on the main thread; elsewhere
+/// this logs and does nothing.
 #[cfg(feature = "zengpu")]
 pub fn on_gpu_ready(ready: impl FnOnce(Arc<ZenGpuContext>) + 'static) {
-    gpu_ready::on_ready(ready);
+    if ui_thread::allowed("ios::on_gpu_ready") {
+        gpu_ready::on_ready(ready);
+    }
 }
 
 /// A renderer on the host's GPU view, the safe area's size.
@@ -365,20 +378,28 @@ fn gpu_renderer(_: &SurfaceInfo) -> AureaResult<Box<dyn Renderer>> {
 /// text field takes or loses focus. What it types comes as [`WindowEvent::TextInput`], delete and
 /// return as [`KeyCode::Backspace`] and [`KeyCode::Enter`] presses, and what an input method such
 /// as Korean or Japanese is still composing as [`WindowEvent::ImePreedit`].
-pub fn show_keyboard(show: bool) {
-    if ui_thread::allowed("ios::show_keyboard") {
-        // SAFETY: on the main thread, checked above.
-        unsafe { ng_ios_show_keyboard(c_int::from(show)) };
-    }
+///
+/// # Errors
+///
+/// [`AureaError::NotMainThread`] off the main thread.
+pub fn show_keyboard(show: bool) -> AureaResult<()> {
+    ui_thread::require()?;
+    // SAFETY: on the main thread, checked above.
+    unsafe { ng_ios_show_keyboard(c_int::from(show)) };
+    Ok(())
 }
 
 /// Where text is being typed, in points from the safe area's top left, so input methods show
 /// their candidates beside it; call on the main thread when the caret moves.
-pub fn set_text_area(area: Rect) {
-    if ui_thread::allowed("ios::set_text_area") {
-        // SAFETY: on the main thread, checked above.
-        unsafe { ng_ios_set_text_area(area.x, area.y, area.width, area.height) };
-    }
+///
+/// # Errors
+///
+/// [`AureaError::NotMainThread`] off the main thread.
+pub fn set_text_area(area: Rect) -> AureaResult<()> {
+    ui_thread::require()?;
+    // SAFETY: on the main thread, checked above.
+    unsafe { ng_ios_set_text_area(area.x, area.y, area.width, area.height) };
+    Ok(())
 }
 
 /// How much of the safe area the on-screen keyboard covers from the bottom, in points; 0 when it
@@ -411,9 +432,10 @@ pub fn set_high_frame_rate(high: bool) -> bool {
         && unsafe { ng_ios_set_high_frame_rate(c_int::from(high)) != 0 }
 }
 
-/// Switches the theme from the next frame.
+/// Switches the theme from the next frame, and asks for one. From any thread.
 pub fn set_theme(theme: Theme) {
-    NEXT_THEME.set(Some(theme));
+    *NEXT_THEME.lock().unwrap_or_else(PoisonError::into_inner) = Some(theme);
+    request_frame();
 }
 
 unsafe extern "C" fn light_theme() -> i32 {
@@ -775,7 +797,11 @@ unsafe extern "C" fn frame(
                 }
             }
         }
-        if let Some(next) = NEXT_THEME.take() {
+        let next = NEXT_THEME
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(next) = next {
             *theme = next;
             return 1;
         }
@@ -793,11 +819,12 @@ unsafe extern "C" fn frame(
     });
     // SAFETY: on the main thread, in the host's frame; the view skips it when nothing changed.
     unsafe { ng_ios_set_secure_text(c_int::from(secure)) };
+    // on the main thread, where neither fails
     if let Some(area) = ask.area {
-        set_text_area(area);
+        let _ = set_text_area(area);
     }
     if let Some(show) = ask.show {
-        show_keyboard(show);
+        let _ = show_keyboard(show);
     }
     dispatch::drain();
     again
