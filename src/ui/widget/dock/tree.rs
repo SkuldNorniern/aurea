@@ -70,6 +70,7 @@ enum Node<P> {
     Tabs {
         panels: Vec<P>,
         active: usize,
+        collapsed: bool,
     },
     Split {
         axis: DockAxis,
@@ -83,6 +84,7 @@ impl<P> Node<P> {
         Self::Tabs {
             panels: Vec::new(),
             active: 0,
+            collapsed: false,
         }
     }
 }
@@ -100,6 +102,8 @@ pub struct DockGroup {
     pub tabs: Range<usize>,
     /// Which of them shows, counted within the group.
     pub active: usize,
+    /// Folded to a column of icons: `strip` is that column and `content` is empty.
+    pub collapsed: bool,
 }
 
 /// The space between the two parts of a split, which drags to resize it.
@@ -141,7 +145,7 @@ impl<P: Copy> DockLayout<P> {
     pub fn visible(&self) -> impl Iterator<Item = (P, Rect)> + '_ {
         self.groups.iter().filter_map(|group| {
             let at = group.tabs.start + group.active;
-            (at < group.tabs.end)
+            (at < group.tabs.end && !group.collapsed)
                 .then(|| self.panels.get(at).map(|p| (*p, group.content)))
                 .flatten()
         })
@@ -193,6 +197,7 @@ impl<P: Copy + PartialEq> DockTree<P> {
             root: Some(Node::Tabs {
                 panels: vec![panel],
                 active: 0,
+                collapsed: false,
             }),
         }
     }
@@ -313,7 +318,7 @@ impl<P: Copy + PartialEq> DockTree<P> {
             .root
             .as_mut()
             .and_then(|root| group_of_mut(root, panel));
-        let Some(Node::Tabs { panels, active }) = found else {
+        let Some(Node::Tabs { panels, active, .. }) = found else {
             return false;
         };
         let Some(at) = panels.iter().position(|p| *p == panel) else {
@@ -327,6 +332,31 @@ impl<P: Copy + PartialEq> DockTree<P> {
     pub fn is_active(&self, panel: P) -> bool {
         let found = self.root.as_ref().and_then(|root| group_of(root, panel));
         found.is_some_and(|(panels, active)| panels.get(active) == Some(&panel))
+    }
+
+    /// Folds the group holding `panel` to a column of icons, or opens it again. `false` when the
+    /// panel is not in the tree or the group was already so.
+    pub fn collapse(&mut self, panel: P, collapsed: bool) -> bool {
+        let found = self
+            .root
+            .as_mut()
+            .and_then(|root| group_of_mut(root, panel));
+        let Some(Node::Tabs { collapsed: now, .. }) = found else {
+            return false;
+        };
+        mem::replace(now, collapsed) != collapsed
+    }
+
+    /// Whether the group holding `panel` is folded to icons.
+    pub fn is_collapsed(&self, panel: P) -> bool {
+        let found = self.root.as_ref().and_then(|root| group_node(root, panel));
+        matches!(
+            found,
+            Some(Node::Tabs {
+                collapsed: true,
+                ..
+            })
+        )
     }
 
     /// Sets split `index`'s first part to `ratio` of its room, clamped to 0 to 1. The minimum
@@ -356,10 +386,17 @@ impl<P: Copy + PartialEq> DockTree<P> {
 
 fn group_of<P: Copy + PartialEq>(node: &Node<P>, panel: P) -> Option<(&[P], usize)> {
     match node {
-        Node::Tabs { panels, active } => panels
+        Node::Tabs { panels, active, .. } => panels
             .contains(&panel)
             .then_some((panels.as_slice(), *active)),
         Node::Split { parts, .. } => parts.iter().find_map(|part| group_of(part, panel)),
+    }
+}
+
+fn group_node<P: Copy + PartialEq>(node: &Node<P>, panel: P) -> Option<&Node<P>> {
+    match node {
+        Node::Tabs { panels, .. } => panels.contains(&panel).then_some(node),
+        Node::Split { parts, .. } => parts.iter().find_map(|part| group_node(part, panel)),
     }
 }
 
@@ -385,7 +422,7 @@ fn ratio_of(ratio: f32) -> f32 {
 }
 
 fn place<P>(node: &mut Node<P>, panel: P, side: DockSide, share: f32) {
-    if let (DockSide::Center, Node::Tabs { panels, active }) = (side, &mut *node) {
+    if let (DockSide::Center, Node::Tabs { panels, active, .. }) = (side, &mut *node) {
         panels.push(panel);
         *active = panels.len() - 1;
         return;
@@ -394,6 +431,7 @@ fn place<P>(node: &mut Node<P>, panel: P, side: DockSide, share: f32) {
     let new = Node::Tabs {
         panels: vec![panel],
         active: 0,
+        collapsed: false,
     };
     let share = if share.is_nan() {
         0.5
@@ -422,7 +460,7 @@ enum Removed {
 
 fn remove_in<P: Copy + PartialEq>(node: &mut Node<P>, panel: P) -> Removed {
     match node {
-        Node::Tabs { panels, active } => {
+        Node::Tabs { panels, active, .. } => {
             let Some(at) = panels.iter().position(|p| *p == panel) else {
                 return Removed::No;
             };
@@ -475,22 +513,38 @@ fn lay_out<P: Copy>(
     splits: &mut usize,
 ) {
     match node {
-        Node::Tabs { panels, active } => {
+        Node::Tabs {
+            panels,
+            active,
+            collapsed,
+        } => {
             let start = out.panels.len();
             out.panels.extend_from_slice(panels);
-            let (strip, content) = rect.split_top(metrics.strip.min(rect.height), 0.0);
+            let (strip, content) = if *collapsed {
+                (
+                    rect,
+                    Rect::new(rect.x, rect.y + rect.height, rect.width, 0.0),
+                )
+            } else {
+                rect.split_top(metrics.strip.min(rect.height), 0.0)
+            };
             out.groups.push(DockGroup {
                 rect,
                 strip,
                 content,
                 tabs: start..out.panels.len(),
                 active: (*active).min(panels.len().saturating_sub(1)),
+                collapsed: *collapsed,
             });
         }
         Node::Split { axis, ratio, parts } => {
             let index = *splits;
             *splits += 1;
-            let (first, bar, second) = divide(rect, *axis, *ratio, metrics);
+            let fixed = [
+                folded_size(&parts[0], *axis, metrics),
+                folded_size(&parts[1], *axis, metrics),
+            ];
+            let (first, bar, second) = divide(rect, *axis, *ratio, metrics, fixed);
             out.bars.push(DockBar {
                 rect: bar,
                 span: rect,
@@ -503,14 +557,42 @@ fn lay_out<P: Copy>(
     }
 }
 
-fn divide(rect: Rect, axis: DockAxis, ratio: f32, metrics: DockMetrics) -> (Rect, Rect, Rect) {
+/// How much of a split a collapsed group takes: one icon wide, or one icon tall for each tab.
+fn folded_size<P>(node: &Node<P>, axis: DockAxis, metrics: DockMetrics) -> Option<f32> {
+    let Node::Tabs {
+        panels,
+        collapsed: true,
+        ..
+    } = node
+    else {
+        return None;
+    };
+    Some(match axis {
+        DockAxis::Row => metrics.strip,
+        DockAxis::Column => {
+            metrics.strip * f32::from(u16::try_from(panels.len()).unwrap_or(u16::MAX))
+        }
+    })
+}
+
+fn divide(
+    rect: Rect,
+    axis: DockAxis,
+    ratio: f32,
+    metrics: DockMetrics,
+    fixed: [Option<f32>; 2],
+) -> (Rect, Rect, Rect) {
     let length = match axis {
         DockAxis::Row => rect.width,
         DockAxis::Column => rect.height,
     };
     let room = (length - metrics.gap).max(0.0);
     let least = metrics.min_part.min(room / 2.0);
-    let first = (room * ratio).clamp(least, room - least);
+    let first = match fixed {
+        [Some(size), _] => size.min(room),
+        [None, Some(size)] => (room - size).max(0.0),
+        [None, None] => (room * ratio).clamp(least, room - least),
+    };
     match axis {
         DockAxis::Row => {
             let (a, rest) = rect.split_left(first, 0.0);
@@ -527,7 +609,19 @@ fn divide(rect: Rect, axis: DockAxis, ratio: f32, metrics: DockMetrics) -> (Rect
 
 fn node_plan<P: Copy>(node: &Node<P>) -> DockPlan<P> {
     match node {
-        Node::Tabs { panels, active } => DockPlan::Tabs {
+        Node::Tabs {
+            panels,
+            active,
+            collapsed: false,
+        } => DockPlan::Tabs {
+            panels: panels.clone(),
+            active: *active,
+        },
+        Node::Tabs {
+            panels,
+            active,
+            collapsed: true,
+        } => DockPlan::Collapsed {
             panels: panels.clone(),
             active: *active,
         },
@@ -542,26 +636,8 @@ fn node_plan<P: Copy>(node: &Node<P>) -> DockPlan<P> {
 
 fn node_from_plan<P: Copy + PartialEq>(plan: &DockPlan<P>, seen: &mut Vec<P>) -> Option<Node<P>> {
     match plan {
-        DockPlan::Tabs { panels, active } => {
-            let start = seen.len();
-            for &p in panels {
-                if !seen.contains(&p) {
-                    seen.push(p);
-                }
-            }
-            let own = seen[start..].to_vec();
-            if own.is_empty() {
-                return None;
-            }
-            let active = panels
-                .get(*active)
-                .and_then(|named| own.iter().position(|p| p == named))
-                .unwrap_or_else(|| (*active).min(own.len() - 1));
-            Some(Node::Tabs {
-                panels: own,
-                active,
-            })
-        }
+        DockPlan::Tabs { panels, active } => tabs_from_plan(panels, *active, false, seen),
+        DockPlan::Collapsed { panels, active } => tabs_from_plan(panels, *active, true, seen),
         DockPlan::Split {
             axis,
             ratio,
@@ -576,6 +652,33 @@ fn node_from_plan<P: Copy + PartialEq>(plan: &DockPlan<P>, seen: &mut Vec<P>) ->
             (part, None) | (None, part) => part,
         },
     }
+}
+
+fn tabs_from_plan<P: Copy + PartialEq>(
+    panels: &[P],
+    active: usize,
+    collapsed: bool,
+    seen: &mut Vec<P>,
+) -> Option<Node<P>> {
+    let start = seen.len();
+    for &p in panels {
+        if !seen.contains(&p) {
+            seen.push(p);
+        }
+    }
+    let own = seen[start..].to_vec();
+    if own.is_empty() {
+        return None;
+    }
+    let active = panels
+        .get(active)
+        .and_then(|named| own.iter().position(|p| p == named))
+        .unwrap_or_else(|| active.min(own.len() - 1));
+    Some(Node::Tabs {
+        panels: own,
+        active,
+        collapsed,
+    })
 }
 
 #[cfg(test)]
@@ -619,6 +722,46 @@ mod tests {
         let mut out = DockLayout::default();
         tree.layout(Rect::new(0.0, 0.0, AREA.0, AREA.1), METRICS, &mut out);
         out
+    }
+
+    #[test]
+    fn a_collapsed_group_folds_to_an_icon_column_and_opens_again() {
+        let mut tree = DockTree::new(1);
+        tree.insert(2, 1, DockSide::Right);
+        tree.insert(3, 2, DockSide::Center);
+        assert!(!tree.is_collapsed(2));
+        assert!(tree.collapse(2, true));
+        assert!(!tree.collapse(2, true), "already");
+        assert!(tree.is_collapsed(3), "any panel of the group");
+        assert!(!tree.is_collapsed(1));
+        assert!(!tree.collapse(9, true), "not in the tree");
+        assert!(tree.collapse(2, false));
+        assert!(!tree.is_collapsed(3));
+    }
+
+    #[test]
+    fn a_collapsed_group_takes_one_icon_column_of_the_room() {
+        let mut tree = DockTree::new(1);
+        tree.insert(2, 1, DockSide::Right);
+        tree.insert(3, 2, DockSide::Center);
+        tree.collapse(2, true);
+        let out = layout(&tree);
+        let folded = &out.groups[1];
+        assert!(folded.collapsed);
+        assert_eq!(folded.rect.width, METRICS.strip, "one icon wide");
+        assert_eq!(folded.strip, folded.rect);
+        assert_eq!(folded.content.height, 0.0);
+        assert_eq!(
+            out.groups[0].rect.width,
+            AREA.0 - METRICS.strip - METRICS.gap
+        );
+        let visible: Vec<_> = out.visible().map(|(p, _)| p).collect();
+        assert_eq!(visible, [1], "a folded group shows no panel");
+        tree.collapse(2, false);
+        assert_eq!(
+            layout(&tree).groups[1].rect.width,
+            (AREA.0 - METRICS.gap) / 2.0
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub use tree::{DockAxis, DockBar, DockGroup, DockLayout, DockMetrics, DockSide, 
 use super::Widget;
 use crate::AureaResult;
 use crate::render::{Color, Point, Rect};
+use crate::ui::accessibility::Role;
 use crate::ui::component::{FocusRing, StateColors};
 use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::{
@@ -25,6 +26,10 @@ use std::mem;
 const BAR_PART: u16 = 0x4000;
 /// First widget id of the tab close buttons.
 const CLOSE_PART: u16 = 0x8000;
+/// First widget id of the icons of a collapsed group, one per panel.
+const ICON_PART: u16 = 0xC000;
+/// The last panel index that gets an icon id of its own, below the popup parts.
+const ICON_LAST: u16 = 0x1FFF;
 /// Press offset from a bar's middle, along its axis.
 const BAR_GRAB: Channel = Channel::Custom(0xD0C0);
 /// Diameter of the unsaved-changes dot.
@@ -123,6 +128,10 @@ pub struct Dock<P> {
     floating: Vec<FloatingPanel<P>>,
     moving: float::Moving<P>,
     next_slot: u16,
+    /// The panel whose flyout is open over a collapsed group.
+    flyout: Option<P>,
+    /// Each panel's group's width when last drawn open, for its flyout.
+    widths: Vec<(P, f32)>,
     /// The view's settings for this frame.
     feel: Feel,
 }
@@ -172,8 +181,30 @@ impl<P: Copy + PartialEq> Dock<P> {
             floating: Vec::new(),
             moving: None,
             next_slot: 0,
+            flyout: None,
+            widths: Vec::new(),
             feel: Feel::default(),
         }
+    }
+
+    /// Folds the group holding `group` to a column of its tab icons, or opens it again. `false`
+    /// when that panel is not docked or the group already was so. An open flyout closes.
+    pub fn collapse(&mut self, group: P, collapsed: bool) -> bool {
+        let changed = self.tree.collapse(group, collapsed);
+        if changed {
+            self.flyout = None;
+        }
+        changed
+    }
+
+    /// Whether the group holding `group` is folded to icons.
+    pub fn is_collapsed(&self, group: P) -> bool {
+        self.tree.is_collapsed(group)
+    }
+
+    /// The panel whose flyout is open over a collapsed group.
+    pub fn flyout(&self) -> Option<P> {
+        self.flyout
     }
 
     /// Where everything went in the last frame.
@@ -347,15 +378,34 @@ where
         dock.feel = feel;
         dock.tab_events.clear();
         let style = style.unwrap_or_else(|| DockStyle::new(ui.theme));
+        let whole = rect;
+        // Strips stay out of the zones where the system takes swipes, on the edges they share.
+        let rect = clear_of_swipes(rect, canvas(ui), ui.screen().gestures);
         dock.tree.layout(rect, style.metrics, &mut dock.layout);
+        note_widths(&dock.layout, &mut dock.widths);
         let mut response = Response {
-            rect,
+            rect: whole,
             ..Response::default()
         };
-        ui.fill(rect, style.background)?;
+        ui.fill(whole, style.background)?;
         let mut change = None;
         let mut held = false;
+        let mut opened = None;
         for g in 0..dock.layout.groups.len() {
+            if dock.layout.groups[g].collapsed {
+                icon_column(
+                    ui,
+                    id,
+                    dock,
+                    g,
+                    &title,
+                    &marks,
+                    &style,
+                    &mut opened,
+                    &mut response,
+                )?;
+                continue;
+            }
             held |= tabs(
                 ui,
                 id,
@@ -390,6 +440,16 @@ where
             &mut content,
             &mut response,
         )?;
+        flyout(
+            ui,
+            id,
+            dock,
+            rect,
+            opened,
+            &style,
+            &mut content,
+            &mut response,
+        )?;
         let tear = tear_off.then_some(style.tear_size);
         follow_drag(ui, dock, held, &title, &marks, &style, tear, &mut response)?;
         let changed = match change {
@@ -405,6 +465,161 @@ where
         }
         Ok(response)
     }
+}
+
+/// The whole canvas.
+#[allow(clippy::cast_precision_loss)]
+fn canvas<Id: WidgetId>(ui: &Ui<'_, Id>) -> Rect {
+    Rect::new(0.0, 0.0, ui.ctx.width() as f32, ui.ctx.height() as f32)
+}
+
+/// `rect` without the swipe zones `[left, top, right, bottom]` on the sides it shares with the
+/// canvas. The host already keeps the canvas inside the safe area, so only these are left.
+fn clear_of_swipes(rect: Rect, canvas: Rect, [left, top, right, bottom]: [f32; 4]) -> Rect {
+    let at = |a: f32, b: f32, inset: f32| if (a - b).abs() < 0.5 { inset } else { 0.0 };
+    let left = at(rect.x, canvas.x, left);
+    let top = at(rect.y, canvas.y, top);
+    let right = at(rect.right(), canvas.right(), right);
+    let bottom = at(rect.bottom(), canvas.bottom(), bottom);
+    Rect::new(
+        rect.x + left,
+        rect.y + top,
+        (rect.width - left - right).max(0.0),
+        (rect.height - top - bottom).max(0.0),
+    )
+}
+
+/// Keeps each open group's width, per panel, for the flyout it gets once collapsed.
+fn note_widths<P: Copy + PartialEq>(layout: &DockLayout<P>, widths: &mut Vec<(P, f32)>) {
+    for group in layout.groups.iter().filter(|g| !g.collapsed) {
+        for &panel in &layout.panels[group.tabs.clone()] {
+            match widths.iter_mut().find(|(p, _)| *p == panel) {
+                Some(slot) => slot.1 = group.rect.width,
+                None => widths.push((panel, group.rect.width)),
+            }
+        }
+    }
+}
+
+/// A collapsed group: a button of each tab's icon, or its title's first letter without one. A
+/// press opens that panel's flyout.
+#[allow(clippy::too_many_arguments)]
+fn icon_column<'t, Id: WidgetId, P: Copy + PartialEq>(
+    ui: &mut Ui<'_, Id>,
+    id: Id,
+    dock: &Dock<P>,
+    g: usize,
+    title: &impl Fn(P) -> &'t str,
+    marks: &TabMarks<'_, P>,
+    style: &DockStyle,
+    opened: &mut Option<(P, Rect)>,
+    response: &mut Response,
+) -> AureaResult<()> {
+    let group = &dock.layout.groups[g];
+    ui.fill(group.strip, style.strip)?;
+    let size = style.metrics.strip;
+    for (i, at) in group.tabs.clone().enumerate() {
+        let panel = dock.layout.panels[at];
+        let y = group.strip.y + size * f32::from(u16::try_from(i).unwrap_or(u16::MAX));
+        if y >= group.strip.bottom() {
+            break;
+        }
+        let cell = Rect::new(group.strip.x, y, size.min(group.strip.width), size);
+        let part = ICON_PART + u16::try_from(at).unwrap_or(ICON_LAST).min(ICON_LAST);
+        let input = ui.interact(id, part, cell, Sense::Click, true);
+        let state = ui.eased(id, part, input);
+        response.hovered |= input.hovered;
+        response.focused |= input.focused;
+        let name = title(panel);
+        ui.accessible_description(id, part, Role::Button, name, None);
+        if input.clicked {
+            *opened = Some((panel, group.rect));
+        }
+        let open = dock.flyout == Some(panel);
+        let fill = style
+            .tab
+            .at(state)
+            .mix(style.active_tab, f32::from(u8::from(open)));
+        let inner = cell.inset(2.0);
+        Surface::new(fill).radius(style.radius).paint(ui, inner)?;
+        FocusRing::new(ui.theme, style.radius, state.focus).paint(ui, inner)?;
+        let color = if open || i == group.active {
+            style.active_text
+        } else {
+            style.text
+        };
+        if let Some(icon) = marks.icon(panel) {
+            let side = size * 0.5;
+            let at = cell.center();
+            IconMark::new(icon, color).paint(
+                ui,
+                Rect::new(at.x - side / 2.0, at.y - side / 2.0, side, side),
+            )?;
+        } else {
+            let first = name.chars().next().map_or(0, char::len_utf8);
+            Label::new(&name[..first], color)
+                .size(style.text_size)
+                .centered()
+                .paint(ui, cell)?;
+        }
+    }
+    Ok(())
+}
+
+/// Opens the flyout of the icon pressed this frame, and draws the one that is open, as a popup
+/// card beside its group's column. The card closes on Escape, a press outside, or another popup
+/// taking over, and the flyout with it.
+#[allow(clippy::too_many_arguments)]
+fn flyout<Id: WidgetId, P: Copy + PartialEq>(
+    ui: &mut Ui<'_, Id>,
+    id: Id,
+    dock: &mut Dock<P>,
+    area: Rect,
+    opened: Option<(P, Rect)>,
+    style: &DockStyle,
+    content: &mut impl FnMut(&mut Ui<'_, Id>, P, Rect) -> AureaResult<()>,
+    response: &mut Response,
+) -> AureaResult<()> {
+    if let Some((panel, group)) = opened {
+        if !dock.tree.is_active(panel) && dock.tree.activate(panel) {
+            response.changed = true;
+            ui.mark_changed();
+        }
+        let width = dock
+            .widths
+            .iter()
+            .find(|(p, _)| *p == panel)
+            .map_or(style.tear_size.0, |&(_, width)| width)
+            .max(style.metrics.min_part);
+        ui.open_popup_card(id, flyout_rect(group, area, width));
+        dock.flyout = Some(panel);
+    }
+    let Some(panel) = dock.flyout else {
+        return Ok(());
+    };
+    if !dock.tree.is_collapsed(panel) {
+        if ui.menu_open(id) {
+            ui.close_popup();
+        }
+        dock.flyout = None;
+        return Ok(());
+    }
+    ui.popup_card(id, |ui, inner| content(ui, panel, inner))?;
+    if !ui.menu_open(id) {
+        dock.flyout = None;
+    }
+    Ok(())
+}
+
+/// The flyout of the column `group`: beside it, on the side with room, as wide as the group was.
+fn flyout_rect(group: Rect, area: Rect, width: f32) -> Rect {
+    let width = width.min((area.width - group.width).max(0.0));
+    let x = if group.center().x < area.center().x {
+        group.right()
+    } else {
+        group.x - width
+    };
+    Rect::new(x, group.y, width, (area.bottom() - group.y).max(0.0))
 }
 
 /// Room a tab's icon takes before its title, none without an icon.
@@ -1187,5 +1402,134 @@ mod tests {
         rig.button(x, y, true);
         rig.button(x, y, false);
         assert_eq!(rig.tab_events, [DockTabEvent::CloseRequested(2)]);
+    }
+
+    /// The collapsed second group's icon `i`, as a pointer position.
+    fn icon_at(rig: &Screen, i: usize) -> (f32, f32) {
+        let strip = rig.dock.layout().groups[1].strip;
+        let at = u16::try_from(i).map_or(0.0, f32::from);
+        (
+            strip.x + strip.width / 2.0,
+            strip.y + strip.width * (at + 0.5),
+        )
+    }
+
+    fn click(rig: &mut Screen, (x, y): (f32, f32)) {
+        rig.move_to(x, y);
+        rig.button(x, y, true);
+        rig.button(x, y, false);
+    }
+
+    fn click_icon(rig: &mut Screen, i: usize) {
+        let at = icon_at(rig, i);
+        click(rig, at);
+    }
+
+    #[test]
+    fn a_group_folds_to_its_icons_and_opens_again() {
+        let mut rig = Screen::new();
+        assert!(rig.dock.collapse(3, true), "any panel of the group");
+        assert!(rig.dock.is_collapsed(2));
+        assert!(!rig.dock.is_collapsed(1));
+        assert!(!rig.dock.collapse(2, true), "already folded");
+        rig.frame();
+        assert_eq!(rig.shown(), [1], "no panel of a folded group is drawn");
+        let strip = rig.dock.layout().groups[1].strip;
+        assert_eq!(
+            strip.width, rig.rig.theme.sizes.tab,
+            "the theme's strip size"
+        );
+        assert!(rig.dock.collapse(2, false));
+        rig.frame();
+        assert_eq!(rig.shown(), [1, 3]);
+    }
+
+    #[test]
+    fn an_icon_opens_its_panel_as_a_flyout_until_a_press_outside() {
+        let mut rig = Screen::new();
+        rig.dock.collapse(2, true);
+        rig.frame();
+        let strip = rig.dock.layout().groups[1].strip;
+        click_icon(&mut rig, 0);
+        assert_eq!(rig.dock.flyout(), Some(2));
+        assert!(rig.dock.tree.is_active(2));
+        let (panel, at) = *rig.drawn.last().expect("the flyout draws");
+        assert_eq!(panel, 2);
+        assert!(at.right() <= strip.x, "beside the column: {at:?}");
+        click_icon(&mut rig, 1);
+        click(&mut rig, (50.0, 150.0));
+        assert_eq!(rig.dock.flyout(), None, "a press outside closes it");
+        assert!(rig.dock.is_collapsed(2), "and the group stays folded");
+        assert_eq!(rig.shown(), [1]);
+    }
+
+    #[test]
+    fn escape_closes_a_flyout() {
+        let mut rig = Screen::new();
+        rig.dock.collapse(2, true);
+        rig.frame();
+        click_icon(&mut rig, 1);
+        assert_eq!(rig.dock.flyout(), Some(3));
+        rig.rig.key(KeyCode::Escape);
+        rig.frame();
+        assert_eq!(rig.dock.flyout(), None);
+    }
+
+    #[test]
+    fn enter_on_a_focused_icon_opens_its_flyout() {
+        let mut rig = Screen::new();
+        rig.dock.collapse(2, true);
+        rig.frame();
+        // panels 1, 2, 3 are numbered in group order, so panel 3 is the third icon part
+        rig.rig.state.focus(0, ICON_PART + 2);
+        rig.frame();
+        rig.rig.key(KeyCode::Enter);
+        rig.frame();
+        assert_eq!(rig.dock.flyout(), Some(3));
+    }
+
+    #[test]
+    fn expanding_a_group_closes_its_flyout() {
+        let mut rig = Screen::new();
+        rig.dock.collapse(2, true);
+        rig.frame();
+        click_icon(&mut rig, 0);
+        assert!(rig.dock.collapse(2, false));
+        assert_eq!(rig.dock.flyout(), None);
+        rig.frame();
+        assert!(!rig.rig.state.popup.is_open());
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn collapsed_icons_are_named_buttons() {
+        use crate::ui::accessibility::Role;
+        let mut rig = Screen::new();
+        rig.rig.state.set_accessibility_snapshots(true);
+        rig.dock.collapse(2, true);
+        rig.frame();
+        rig.frame();
+        let tree = rig.rig.state.accessibility_snapshot();
+        assert!(tree.find(Role::Button, "Two").is_some());
+        assert!(tree.find(Role::Button, "Three").is_some());
+    }
+
+    #[test]
+    fn swipe_zones_only_cut_the_edges_the_dock_shares_with_the_canvas() {
+        let canvas = Rect::new(0.0, 0.0, 400.0, 300.0);
+        let swipes = [20.0, 0.0, 20.0, 30.0];
+        assert_eq!(
+            clear_of_swipes(canvas, canvas, swipes),
+            Rect::new(20.0, 0.0, 360.0, 270.0)
+        );
+        // a dock that fills only the middle is nowhere near them
+        let inside = Rect::new(50.0, 50.0, 200.0, 100.0);
+        assert_eq!(clear_of_swipes(inside, canvas, swipes), inside);
+        // on the left edge only
+        let left = Rect::new(0.0, 50.0, 100.0, 100.0);
+        assert_eq!(
+            clear_of_swipes(left, canvas, swipes),
+            Rect::new(20.0, 50.0, 80.0, 100.0)
+        );
     }
 }

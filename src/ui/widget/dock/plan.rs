@@ -23,6 +23,14 @@ pub enum DockPlan<P> {
         /// Index of the shown panel.
         active: usize,
     },
+    /// A group folded to a column of icons, written `collapsed(` where [`Tabs`](Self::Tabs) is
+    /// `tabs(`. Plan text from before the variant has none and loads open.
+    Collapsed {
+        /// Panels in tab order.
+        panels: Vec<P>,
+        /// Index of the panel its flyout shows.
+        active: usize,
+    },
     /// Two parts sharing the room, `ratio` of it the first's.
     Split {
         /// Direction of the split.
@@ -47,8 +55,13 @@ impl<P: Copy + PartialEq> DockPlan<P> {
 
     fn write(&self, out: &mut String, name: impl Fn(P) -> String + Copy) {
         match self {
-            Self::Tabs { panels, active } => {
-                let _ = write!(out, "tabs({active}:");
+            Self::Tabs { panels, active } | Self::Collapsed { panels, active } => {
+                let kind = if matches!(self, Self::Tabs { .. }) {
+                    "tabs"
+                } else {
+                    "collapsed"
+                };
+                let _ = write!(out, "{kind}({active}:");
                 for (i, p) in panels.iter().enumerate() {
                     out.push_str(if i == 0 { " " } else { ", " });
                     push_name(out, &name(*p));
@@ -162,6 +175,10 @@ impl<'a> Reader<'a> {
         self.eat("(")?;
         let plan = match kind {
             "tabs" => self.tabs(parse)?,
+            "collapsed" => match self.tabs(parse)? {
+                DockPlan::Tabs { panels, active } => DockPlan::Collapsed { panels, active },
+                plan => plan,
+            },
             "row" => self.split(DockAxis::Row, parse, depth)?,
             "col" => self.split(DockAxis::Column, parse, depth)?,
             _ => return None,
@@ -261,6 +278,22 @@ mod tests {
         let rebuilt = DockTree::from_plan(&back);
         assert_eq!(laid_out(&rebuilt).groups, laid_out(&tree).groups);
         assert!(rebuilt.is_active(2));
+    }
+
+    #[test]
+    fn a_folded_group_is_saved_and_old_text_loads_open() {
+        let mut tree = editor();
+        assert!(tree.collapse(0, true));
+        let text = tree.plan().expect("plan").to_text(name);
+        assert!(text.contains("collapsed(0: tools)"), "{text}");
+        let back = DockTree::from_plan(&DockPlan::from_text(&text, parse).expect("parses"));
+        assert!(back.is_collapsed(0));
+        assert!(!back.is_collapsed(1));
+        assert_eq!(laid_out(&back).groups, laid_out(&tree).groups);
+
+        let old = "row(0.25, tabs(0: tools), col(0.7, tabs(1: canvas, preview), tabs(0: layers)))";
+        let tree = DockTree::from_plan(&DockPlan::from_text(old, parse).expect("parses"));
+        assert!(!tree.is_collapsed(0));
     }
 
     #[test]
