@@ -5,7 +5,7 @@ use super::super::clips::ClipMasks;
 use super::super::surface::create_surface;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 use zengpu::native::NativeOffscreenTarget;
 use zengpu::{GpuDevice, Surface};
 
@@ -111,6 +111,7 @@ impl ZenGpuRenderer {
             Target::Window(surface) => surface.format(),
             Target::Offscreen(_) => OFFSCREEN_FORMAT,
         };
+        let seen_landings = context.landings.load(Ordering::Acquire);
         let pipelines = context.shared_pipelines(format)?;
         let sampler = context
             .device()
@@ -148,6 +149,8 @@ impl ZenGpuRenderer {
             backdrop_slots: Vec::new(),
             backdrop_base: 0,
             draw_runs: AtomicU32::new(0),
+            waker: None,
+            seen_landings,
         };
         Ok(Gpu2dRenderer::from_backend(backend, width, height, scale))
     }

@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
+use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -22,6 +23,7 @@ use super::gpu_err;
 use super::image::{ZenGpuImage, make_image_texture};
 use super::mip::{CpuMips, Mips, Task, land_cpu_mips, mip_levels};
 use crate::gpu::batch::DrawRef;
+use crate::renderer::FrameWaker;
 use crate::types::{GpuTexture, Image, Sampling};
 
 /// A device that did not open, with ZenGPU's reason; a lost one stays [`AureaError::DeviceLost`].
@@ -45,6 +47,10 @@ pub struct ZenGpuContext {
     pub(super) cpu_mips: Mutex<HashMap<TextureHandle, CpuMips>>,
     /// Feeds the thread that filters mips on the CPU, started with the first job.
     pub(super) mip_worker: Mutex<Option<Sender<Task>>>,
+    /// Who to tell when a mip worker finishes.
+    pub(super) wakers: Arc<Wakers>,
+    /// Counts the times filtered mips were queued, so each renderer redraws what they change.
+    pub(super) landings: AtomicU64,
     /// Array layers whose level views a mip build holds, until its work completes.
     layer_views: Mutex<Vec<LayerViews>>,
     /// Textures with writes queued on the device and not yet tracked, until the next flush.
@@ -78,6 +84,26 @@ impl Drop for ZenGpuContext {
             .take();
         if let Some(pipeline) = mip {
             self.device.destroy_pipeline(pipeline);
+        }
+    }
+}
+
+/// The calls renderers on a context want when background work finishes. They are weak: a renderer
+/// holds its own, and dropping it unregisters.
+#[derive(Default)]
+pub(super) struct Wakers(Mutex<Vec<Weak<dyn Fn() + Send + Sync>>>);
+
+impl Wakers {
+    pub(super) fn add(&self, waker: &FrameWaker) {
+        let mut all = locked(&self.0);
+        all.retain(|w| w.strong_count() > 0);
+        all.push(Arc::downgrade(waker));
+    }
+
+    pub(super) fn wake(&self) {
+        let live: Vec<FrameWaker> = locked(&self.0).iter().filter_map(Weak::upgrade).collect();
+        for waker in live {
+            waker();
         }
     }
 }
@@ -211,6 +237,11 @@ impl ZenGpuContext {
     pub fn poll_uploads(&self) -> AureaResult<usize> {
         self.flush_uploads().map_err(gpu_err)?;
         self.collect_uploads().map_err(gpu_err)
+    }
+
+    /// Whether a worker finished mips that the next frame will queue and show.
+    pub fn wants_frame(&self) -> bool {
+        locked(&self.cpu_mips).values().any(|mips| mips.is_done())
     }
 
     /// Has the level views of `layers` freed when `work` completes, unless a later build holds
@@ -499,6 +530,8 @@ impl ZenGpuContext {
             mip_jobs: Mutex::new(HashMap::new()),
             cpu_mips: Mutex::new(HashMap::new()),
             mip_worker: Mutex::new(None),
+            wakers: Arc::default(),
+            landings: AtomicU64::new(0),
             layer_views: Mutex::new(Vec::new()),
             queued: Mutex::new(HashSet::new()),
             info,

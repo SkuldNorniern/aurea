@@ -5,7 +5,7 @@ use aurea_foundation::{AureaError, AureaResult};
 
 use crate::capabilities::GpuFeatures;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
-use crate::renderer::FrameOutcome;
+use crate::renderer::{FrameOutcome, FrameWaker};
 use crate::types::{GpuTexture, PresentMode};
 use aurea_raster::raster::blend::BlendSpace;
 
@@ -49,6 +49,23 @@ pub trait Gpu2dBackend {
     /// Runs at the start of each frame, before any upload.
     fn begin_frame(&mut self) -> AureaResult<()> {
         Ok(())
+    }
+
+    /// Whether background work finished that another frame would show.
+    fn wants_frame(&self) -> bool {
+        false
+    }
+
+    /// Whether the images changed since the last call, as when filtered mips land, so a frame
+    /// drawing the same list still has new pixels to show. Called after
+    /// [`begin_frame`](Self::begin_frame).
+    fn take_landed(&mut self) -> bool {
+        false
+    }
+
+    /// A call to make, from any thread, when background work finishes. The backend keeps it.
+    fn set_waker(&mut self, waker: FrameWaker) {
+        let _ = waker;
     }
 
     /// Releases rebuildable backend scratch between frames. Submitted work and

@@ -181,6 +181,11 @@ impl CpuMips {
     pub(super) fn cancel(&self) {
         self.slot.cancelled.store(true, Ordering::Relaxed);
     }
+
+    /// Whether the worker has finished.
+    pub(super) fn is_done(&self) -> bool {
+        locked(&self.slot.done).is_some()
+    }
 }
 
 /// Starts filtering `rgba`'s mips on the context's worker thread, for `texture` whose earlier
@@ -195,9 +200,13 @@ fn spawn_cpu_mips(
 ) {
     let slot = Arc::new(CpuSlot::default());
     let (theirs, pixels) = (Arc::clone(&slot), rgba.to_vec());
+    let wakers = Arc::clone(&context.wakers);
     let task: Task = Box::new(move || {
         let chain = cpu_chain(width, height, &pixels, levels, &theirs.cancelled);
         *locked(&theirs.done) = Some(chain);
+        if !theirs.cancelled.load(Ordering::Relaxed) {
+            wakers.wake();
+        }
     });
     let mut worker = locked(&context.mip_worker);
     // a send only fails once the thread is gone: then it is started again
@@ -266,8 +275,11 @@ pub(super) fn land_cpu_mips(context: &ZenGpuContext) -> Result<(), GpuError> {
                 device.upload_texture_data_region(texture, mip, 0, level)
             })
         };
-        if let Err(e) = landed {
-            failed = Some(e);
+        match landed {
+            Ok(()) => {
+                context.landings.fetch_add(1, Ordering::Release);
+            }
+            Err(e) => failed = Some(e),
         }
     }
     failed.map_or(Ok(()), Err)
@@ -516,6 +528,7 @@ pub(super) fn mip_levels(width: u32, height: u32) -> u32 {
 mod tests {
     use super::super::image::ZenGpuImage;
     use super::*;
+    use crate::renderer::FrameWaker;
     use crate::types::{GpuTexture, Image, Sampling};
     use aurea_raster::image::downsample::area_downsample;
     use std::sync::Arc;
@@ -860,6 +873,32 @@ mod tests {
             );
             (lw, lh) = ((lw >> 1).max(1), (lh >> 1).max(1));
         }
+    }
+
+    #[test]
+    fn finished_cpu_mips_wake_and_ask_for_a_frame_until_they_land() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let woken = Arc::new(AtomicUsize::new(0));
+        let waker: FrameWaker = {
+            let woken = Arc::clone(&woken);
+            Arc::new(move || {
+                woken.fetch_add(1, Ordering::SeqCst);
+            })
+        };
+        context.wakers.add(&waker);
+        let rgba = vec![90u8; 256 * 256 * 4];
+        let _image = cpu_mip_image(&context, 256, 256, &rgba);
+        let started = Instant::now();
+        while !context.wants_frame() {
+            assert!(started.elapsed() < Duration::from_secs(20), "never done");
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(woken.load(Ordering::SeqCst) >= 1);
+        context.poll_uploads().expect("poll");
+        assert!(!context.wants_frame(), "the frame queued the mips");
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::scene::display_list::{DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
 use crate::types::PresentMode;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::raster::blend::BlendSpace;
@@ -129,4 +130,17 @@ pub trait Renderer {
     fn features(&self) -> GpuFeatures {
         GpuFeatures::ALL
     }
+
+    /// Whether finished background work, like filtered mips, waits for another frame to show.
+    /// Check it after `end_frame`: when true, draw once more.
+    fn wants_frame(&self) -> bool {
+        false
+    }
+
+    /// A call the renderer makes, from any thread, whenever background work finishes that
+    /// [`wants_frame`](Self::wants_frame) will then report. Renderers without such work ignore it.
+    fn set_waker(&mut self, _waker: FrameWaker) {}
 }
+
+/// What a renderer calls when it wants a frame; see [`Renderer::set_waker`].
+pub type FrameWaker = Arc<dyn Fn() + Send + Sync>;

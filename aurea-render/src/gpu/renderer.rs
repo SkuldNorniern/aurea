@@ -19,7 +19,7 @@ use crate::frame::FrameOutput;
 use crate::gpu::batch::RenderBatches;
 use crate::memory::smaller_buffer;
 use crate::recording::RecordingContext;
-use crate::renderer::{DrawingContext, FrameOutcome, Renderer};
+use crate::renderer::{DrawingContext, FrameOutcome, FrameWaker, Renderer};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo, pixel_size};
@@ -717,6 +717,10 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
 
     fn begin_frame(&mut self) -> AureaResult<Box<dyn DrawingContext + '_>> {
         self.backend.begin_frame()?;
+        if self.backend.take_landed() {
+            // the same list now draws other pixels
+            self.presented.target = None;
+        }
         self.texture_cache.prune_dropped(&mut self.backend);
         self.display_list.clear();
         let mut ctx = RecordingContext::new(
@@ -812,6 +816,14 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
 
     fn set_present_mode(&mut self, mode: PresentMode) -> AureaResult<()> {
         self.backend.set_present_mode(mode)
+    }
+
+    fn wants_frame(&self) -> bool {
+        self.backend.wants_frame()
+    }
+
+    fn set_waker(&mut self, waker: FrameWaker) {
+        self.backend.set_waker(waker);
     }
 
     fn set_blend_space(&mut self, space: BlendSpace) {

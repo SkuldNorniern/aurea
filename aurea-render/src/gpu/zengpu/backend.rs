@@ -15,7 +15,7 @@ pub use image::ZenGpuImage;
 pub use renderer::ZenGpuRenderer;
 
 use std::collections::HashMap;
-use std::mem::{size_of, size_of_val};
+use std::mem::{self, size_of, size_of_val};
 use std::slice::from_raw_parts;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -40,7 +40,7 @@ use crate::gpu::backend::full_frame_plan;
 use crate::gpu::batch::{RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, Gpu2dBackend, PixelFormat};
 use crate::memory::smaller_buffer;
-use crate::renderer::FrameOutcome;
+use crate::renderer::{FrameOutcome, FrameWaker};
 use crate::types::{GpuTexture, PresentMode};
 use aurea_raster::raster::blend::BlendSpace;
 
@@ -81,6 +81,10 @@ pub struct ZenGpuBackend {
     wait: PresentMode,
     /// Draw calls the last frame recorded.
     draw_runs: AtomicU32,
+    /// Kept alive here: the context holds it weakly.
+    waker: Option<FrameWaker>,
+    /// The context's landings this renderer has drawn.
+    seen_landings: u64,
 }
 
 impl ZenGpuBackend {
@@ -113,6 +117,20 @@ impl ZenGpuBackend {
 impl Gpu2dBackend for ZenGpuBackend {
     fn begin_frame(&mut self) -> AureaResult<()> {
         self.context.poll_uploads().map(|_| ())
+    }
+
+    fn wants_frame(&self) -> bool {
+        self.context.wants_frame()
+    }
+
+    fn set_waker(&mut self, waker: FrameWaker) {
+        self.context.wakers.add(&waker);
+        self.waker = Some(waker);
+    }
+
+    fn take_landed(&mut self) -> bool {
+        let now = self.context.landings.load(Ordering::Acquire);
+        mem::replace(&mut self.seen_landings, now) != now
     }
 
     fn set_present_mode(&mut self, mode: PresentMode) -> AureaResult<()> {
