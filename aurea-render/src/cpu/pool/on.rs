@@ -4,6 +4,7 @@
 use alloc::vec::Vec;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use core::time::Duration;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, TryLockError};
 use std::thread::{self, JoinHandle, available_parallelism};
@@ -67,7 +68,26 @@ static FINISH: Finish = Finish {
     panicked: AtomicBool::new(false),
 };
 
-fn work(slot: &Slot) {
+/// How long a worker waits for a job before it leaves. Idle threads cost memory, and a frame after
+/// a pause starts them again.
+const IDLE: Duration = Duration::from_secs(2);
+
+/// Takes `slot`'s worker out of the list if no frame holds the list and none sent it a job.
+fn retire(slot: &Arc<Slot>) -> bool {
+    let Ok(mut workers) = WORKERS.try_lock() else {
+        return false;
+    };
+    // `run` hands out jobs with the list held, so none can come while it is held here.
+    let inbox = slot.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+    if inbox.job.is_some() {
+        return false;
+    }
+    drop(inbox);
+    workers.retain(|worker| !Arc::ptr_eq(&worker.slot, slot));
+    true
+}
+
+fn work(slot: &Arc<Slot>) {
     loop {
         let job = {
             let mut inbox = slot.inbox.lock().unwrap_or_else(PoisonError::into_inner);
@@ -78,10 +98,19 @@ fn work(slot: &Slot) {
                 if inbox.stop {
                     return;
                 }
-                inbox = slot
+                let (waited, timeout) = slot
                     .wake
-                    .wait(inbox)
+                    .wait_timeout(inbox, IDLE)
                     .unwrap_or_else(PoisonError::into_inner);
+                inbox = waited;
+                if timeout.timed_out() && inbox.job.is_none() {
+                    // the list is taken without the inbox held, as `run` takes them
+                    drop(inbox);
+                    if retire(slot) {
+                        return;
+                    }
+                    inbox = slot.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+                }
             }
         };
         // SAFETY: `run` keeps the task alive until `left` says this job ended.
@@ -189,7 +218,6 @@ pub(crate) fn release() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::time::Duration;
 
     /// Whether a run gets workers: other tests can hold them, so it is tried a few times.
     fn reaches_a_worker() -> bool {
