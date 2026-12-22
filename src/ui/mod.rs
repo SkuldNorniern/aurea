@@ -8,6 +8,7 @@ mod fling;
 mod frame;
 #[cfg(any(test, feature = "test-harness"))]
 pub mod harness;
+pub mod layout;
 pub mod paint;
 mod scroll_input;
 mod state;
@@ -520,6 +521,53 @@ mod allocations {
             }),
             0,
             "colour picker with a hex field"
+        );
+    }
+
+    #[test]
+    fn a_steady_frame_of_a_flex_and_a_grid_allocates_nothing() {
+        use crate::ui::layout::flex::{self, Flex, Justify};
+        use crate::ui::layout::grid::{self, Grid, Track};
+        let flex_items: Vec<_> = (0..60)
+            .map(|i| flex::Item::sized(20.0 + (i % 7) as f32 * 9.0, 18.0).grow((i % 3) as f32))
+            .collect();
+        let mut flexed = flex::Layout::new();
+        let area = Rect::new(0.0, 0.0, 380.0, 280.0);
+        assert_eq!(
+            steady(|_| {
+                Flex::row()
+                    .wrap()
+                    .gap(4.0)
+                    .justify(Justify::SpaceBetween)
+                    .layout(area, &flex_items, &mut flexed);
+            }),
+            0,
+            "flex"
+        );
+        let grid_items: Vec<_> = (0..90)
+            .map(|i| match i % 9 {
+                0 => grid::Item::sized(30.0, 12.0).span(2, 1),
+                4 => grid::Item::new().at(1, 2),
+                _ => grid::Item::sized(10.0, 10.0),
+            })
+            .collect();
+        let tracks = [
+            Track::px(30.0),
+            Track::fr(1.0),
+            Track::auto(),
+            Track::fr(2.0),
+        ];
+        let mut gridded = grid::Layout::new();
+        assert_eq!(
+            steady(|_| {
+                Grid::new(&tracks, &[Track::auto(); 3]).gap(2.0).layout(
+                    area,
+                    &grid_items,
+                    &mut gridded,
+                );
+            }),
+            0,
+            "grid"
         );
     }
 
