@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use super::plan::DockPlan;
 use crate::render::{Point, Rect};
+use crate::ui::layout::Axis;
 
 /// Where a panel goes next to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -57,13 +58,8 @@ impl DockSide {
 }
 
 /// Which way a split lays out its two parts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DockAxis {
-    /// Side by side.
-    Row,
-    /// One above the other.
-    Column,
-}
+#[deprecated(note = "use `ui::layout::Axis`")]
+pub type DockAxis = Axis;
 
 #[derive(Clone, Debug)]
 enum Node<P> {
@@ -73,7 +69,7 @@ enum Node<P> {
         collapsed: bool,
     },
     Split {
-        axis: DockAxis,
+        axis: Axis,
         ratio: f32,
         parts: Box<[Node<P>; 2]>,
     },
@@ -114,7 +110,7 @@ pub struct DockBar {
     /// The room the split shares out.
     pub span: Rect,
     /// Direction of the split.
-    pub axis: DockAxis,
+    pub axis: Axis,
     /// Which split, in [`DockTree::set_ratio`]'s numbering.
     pub index: usize,
 }
@@ -439,10 +435,10 @@ fn place<P>(node: &mut Node<P>, panel: P, side: DockSide, share: f32) {
         share.clamp(0.05, 0.95)
     };
     let (axis, ratio, parts) = match side {
-        DockSide::Left => (DockAxis::Row, share, [new, old]),
-        DockSide::Top => (DockAxis::Column, share, [new, old]),
-        DockSide::Right => (DockAxis::Row, 1.0 - share, [old, new]),
-        DockSide::Bottom | DockSide::Center => (DockAxis::Column, 1.0 - share, [old, new]),
+        DockSide::Left => (Axis::Row, share, [new, old]),
+        DockSide::Top => (Axis::Column, share, [new, old]),
+        DockSide::Right => (Axis::Row, 1.0 - share, [old, new]),
+        DockSide::Bottom | DockSide::Center => (Axis::Column, 1.0 - share, [old, new]),
     };
     *node = Node::Split {
         axis,
@@ -558,7 +554,7 @@ fn lay_out<P: Copy>(
 }
 
 /// How much of a split a collapsed group takes: one icon wide, or one icon tall for each tab.
-fn folded_size<P>(node: &Node<P>, axis: DockAxis, metrics: DockMetrics) -> Option<f32> {
+fn folded_size<P>(node: &Node<P>, axis: Axis, metrics: DockMetrics) -> Option<f32> {
     let Node::Tabs {
         panels,
         collapsed: true,
@@ -568,23 +564,21 @@ fn folded_size<P>(node: &Node<P>, axis: DockAxis, metrics: DockMetrics) -> Optio
         return None;
     };
     Some(match axis {
-        DockAxis::Row => metrics.strip,
-        DockAxis::Column => {
-            metrics.strip * f32::from(u16::try_from(panels.len()).unwrap_or(u16::MAX))
-        }
+        Axis::Row => metrics.strip,
+        Axis::Column => metrics.strip * f32::from(u16::try_from(panels.len()).unwrap_or(u16::MAX)),
     })
 }
 
 fn divide(
     rect: Rect,
-    axis: DockAxis,
+    axis: Axis,
     ratio: f32,
     metrics: DockMetrics,
     fixed: [Option<f32>; 2],
 ) -> (Rect, Rect, Rect) {
     let length = match axis {
-        DockAxis::Row => rect.width,
-        DockAxis::Column => rect.height,
+        Axis::Row => rect.width,
+        Axis::Column => rect.height,
     };
     let room = (length - metrics.gap).max(0.0);
     let least = metrics.min_part.min(room / 2.0);
@@ -594,12 +588,12 @@ fn divide(
         [None, None] => (room * ratio).clamp(least, room - least),
     };
     match axis {
-        DockAxis::Row => {
+        Axis::Row => {
             let (a, rest) = rect.split_left(first, 0.0);
             let (bar, b) = rest.split_left(metrics.gap.min(rest.width), 0.0);
             (a, bar, b)
         }
-        DockAxis::Column => {
+        Axis::Column => {
             let (a, rest) = rect.split_top(first, 0.0);
             let (bar, b) = rest.split_top(metrics.gap.min(rest.height), 0.0);
             (a, bar, b)
@@ -814,7 +808,7 @@ mod tests {
         assert!(tree.move_to(2, 2, DockSide::Top));
         let out = layout(&tree);
         assert_eq!(out.groups.len(), 2);
-        assert_eq!(out.bars[0].axis, DockAxis::Column);
+        assert_eq!(out.bars[0].axis, Axis::Column);
         assert!(!tree.move_to(1, 1, DockSide::Left), "alone in its group");
         assert!(tree.move_to(1, 2, DockSide::Center));
         assert_eq!(layout(&tree).groups.len(), 1);

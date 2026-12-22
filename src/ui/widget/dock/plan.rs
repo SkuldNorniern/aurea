@@ -2,7 +2,8 @@
 
 use std::fmt::Write;
 
-use super::tree::{DockAxis, DockTree};
+use super::tree::DockTree;
+use crate::ui::layout::Axis;
 
 const MAX_DEPTH: usize = 64;
 
@@ -34,7 +35,7 @@ pub enum DockPlan<P> {
     /// Two parts sharing the room, `ratio` of it the first's.
     Split {
         /// Direction of the split.
-        axis: DockAxis,
+        axis: Axis,
         /// Share of the room given to the first part.
         ratio: f32,
         /// The first part.
@@ -75,8 +76,8 @@ impl<P: Copy + PartialEq> DockPlan<P> {
                 second,
             } => {
                 let kind = match axis {
-                    DockAxis::Row => "row",
-                    DockAxis::Column => "col",
+                    Axis::Row => "row",
+                    Axis::Column => "col",
                 };
                 let _ = write!(out, "{kind}({ratio}, ");
                 first.write(out, name);
@@ -179,8 +180,8 @@ impl<'a> Reader<'a> {
                 DockPlan::Tabs { panels, active } => DockPlan::Collapsed { panels, active },
                 plan => plan,
             },
-            "row" => self.split(DockAxis::Row, parse, depth)?,
-            "col" => self.split(DockAxis::Column, parse, depth)?,
+            "row" => self.split(Axis::Row, parse, depth)?,
+            "col" => self.split(Axis::Column, parse, depth)?,
             _ => return None,
         };
         self.eat(")")?;
@@ -199,7 +200,7 @@ impl<'a> Reader<'a> {
 
     fn split<P>(
         &mut self,
-        axis: DockAxis,
+        axis: Axis,
         parse: impl Fn(&str) -> Option<P> + Copy,
         depth: usize,
     ) -> Option<DockPlan<P>> {
@@ -307,7 +308,7 @@ mod tests {
             "plain",
         ];
         let plan = DockPlan::Split {
-            axis: DockAxis::Row,
+            axis: Axis::Row,
             ratio: 0.5,
             first: Box::new(DockPlan::Tabs {
                 panels: vec![0, 1, 2],
@@ -355,7 +356,7 @@ mod tests {
     #[test]
     fn rebuilding_repairs_what_it_can() {
         let plan = DockPlan::Split {
-            axis: DockAxis::Row,
+            axis: Axis::Row,
             ratio: 7.0,
             first: Box::new(DockPlan::Tabs {
                 panels: vec![0, 1],
