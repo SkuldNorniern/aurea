@@ -1,8 +1,7 @@
 //! Android: the app's UI filling an `AureaActivity`, drawn on the GPU with the `zengpu` feature
-//! and on the CPU otherwise, or when the GPU cannot start. Fingers come in as the mouse,
-//! two-finger scrolls, pinches and twists as the wheel, [`WindowEvent::Magnify`] and
-//! [`WindowEvent::Rotate`], a pen also as [`WindowEvent::Pen`] with its pressure and lean; see
-//! `crate::input::touch`.
+//! and on the CPU otherwise, or when the GPU cannot start. A finger comes in as the mouse; two
+//! fingers scroll as the wheel, pinch as [`WindowEvent::Magnify`] and twist as
+//! [`WindowEvent::Rotate`]. A pen also comes as [`WindowEvent::Pen`] with its pressure and lean.
 //!
 //! Not on Android, and they return [`crate::AureaError::Unsupported`]: menu bars and menu items,
 //! tray icons, native widgets and their handles, several windows and their position or size,

@@ -13,9 +13,10 @@ impl Window {
     ///
     /// # Errors
     ///
-    /// [`AureaError::ElementDestroyed`](crate::AureaError::ElementDestroyed) when the platform already tore the element down, and
-    /// [`AureaError::ElementOperationFailed`](crate::AureaError::ElementOperationFailed) when it refuses it. The window keeps its old content
-    /// then.
+    /// [`AureaError::ElementDestroyed`](crate::AureaError::ElementDestroyed) when the platform
+    /// already tore the element down, and
+    /// [`AureaError::ElementOperationFailed`](crate::AureaError::ElementOperationFailed) when it
+    /// refuses it. The window keeps its old content then.
     pub fn set_content<E>(&mut self, element: E) -> AureaResult<()>
     where
         E: Element + 'static,

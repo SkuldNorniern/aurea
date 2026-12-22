@@ -121,7 +121,7 @@ impl Window {
     /// Errors where there is no such mode (mobile), and on an X11 display with no window manager,
     /// which is what makes a window fullscreen there.
     ///
-    /// [`WindowEvent::FullscreenChanged`]: WindowEvent::FullscreenChanged
+    /// [`WindowEvent::FullscreenChanged`]: crate::WindowEvent::FullscreenChanged
     pub fn set_fullscreen(&self, fullscreen: bool) -> AureaResult<()> {
         ui_thread::check("Window::set_fullscreen");
         let result =
@@ -136,7 +136,7 @@ impl Window {
     /// fills the window's own: read [`Window::monitor`] once [`WindowEvent::FullscreenChanged`]
     /// came to see where the window is.
     ///
-    /// [`WindowEvent::FullscreenChanged`]: WindowEvent::FullscreenChanged
+    /// [`WindowEvent::FullscreenChanged`]: crate::WindowEvent::FullscreenChanged
     ///
     /// ```rust,no_run
     /// use aurea::{Monitor, Window};

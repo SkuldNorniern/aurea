@@ -1,5 +1,5 @@
-//! Keeps a list of windows for an app with more than one: poll their events and run their frames
-//! together.
+//! Keeps a list of windows for an app that runs its own loop: poll their events and run their
+//! frames together.
 
 use crate::AureaResult;
 use crate::window::{Window, WindowEvent, WindowId};
@@ -7,7 +7,8 @@ use std::cell::RefCell;
 use std::os::raw::c_void;
 use std::rc::Rc;
 
-/// The windows of a multi-window app. It holds `Rc`s, so a window stays alive while listed.
+/// The windows of a multi-window app that polls them itself. It holds `Rc`s, so a window stays
+/// alive while listed. Under [`Window::run`] use [`Window::keep_open`] instead.
 pub struct WindowManager {
     windows: RefCell<Vec<Rc<Window>>>,
 }

@@ -6,8 +6,9 @@ use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
 
 impl Window {
-    /// Keys this window keeps for itself even while a child view, such as an embedded web view, has
-    /// keyboard focus.
+    /// Sets the keys this window keeps for itself even while a child view, such as an embedded web
+    /// view, has keyboard focus. Replaces the earlier set. A key with no native code is left out.
+    /// [`Keymap::install`](crate::Keymap::install) does this from a keymap.
     pub fn set_shortcuts(&self, shortcuts: &[(KeyCode, Modifiers)]) -> AureaResult<()> {
         ui_thread::check("Window::set_shortcuts");
         let (keycodes, modifiers): (Vec<u32>, Vec<u32>) = shortcuts
@@ -34,8 +35,7 @@ mod tests {
     #[cfg(all(test, target_os = "linux", feature = "widgets"))]
     mod gtk {
         // Window shortcuts reach the window while a child widget has focus, on GTK, and typing
-        // still
-        // reaches a focused native entry.
+        // still reaches a focused native entry.
 
         use crate::elements::{Container, Element, Orientation, Stack, TextField};
         use crate::{AureaResult, KeyCode, Modifiers, Window, WindowEvent};

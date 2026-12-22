@@ -8,21 +8,17 @@ use crate::platform::ui_thread;
 use crate::{Insets, screen};
 
 impl Window {
-    /// Delivers new consecutive pen samples as `WindowEvent::PenBatch`, at most
-    /// 64 samples per event. Input ordering and sample timestamps are preserved.
-    /// Disabled by default; applies to the desktop event queue on every platform.
+    /// Turns on delivery of consecutive pen samples as `WindowEvent::PenBatch`, at most 64 to an
+    /// event, in order and with their timestamps. Off by default. Desktop only.
     pub fn set_pen_batching(&self, enabled: bool) {
         ui_thread::check("Window::set_pen_batching");
         pen::set_batching(&self.event_queue, enabled);
     }
 
-    /// Groups consecutive native pen readings into events of up to `size`
-    /// samples (maximum 256). Zero restores individual `Pen` events. A batch is
-    /// delivered on the next event drain even when not full; this adds no timer
-    /// or sample-rate limit. Applies to the desktop queue on every platform.
-    /// Use [`PenSampler`](crate::window::PenSampler) for per-tool rate limits and stabilization
-    /// while keeping
-    /// the original events available to other consumers.
+    /// Groups consecutive pen readings into events of up to `size` samples, at most 256. Zero
+    /// goes back to single `Pen` events. A batch is delivered at the next poll even when not
+    /// full. Desktop only. For rate limits and smoothing per tool, run the samples through a
+    /// [`PenSampler`](crate::window::PenSampler).
     ///
     /// ```rust,no_run
     /// use aurea::{PenSampler, PenSampling, Window, WindowEvent};

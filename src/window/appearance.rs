@@ -59,9 +59,9 @@ impl Window {
     /// ```rust,no_run
     /// use aurea::Window;
     ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("App", (800, 600))?;
-    /// window.set_title("New Title");
+    /// window.set_title("New Title")?;
     /// # Ok(())
     /// # }
     /// ```

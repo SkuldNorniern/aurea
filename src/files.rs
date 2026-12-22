@@ -1,5 +1,15 @@
-//! Handing files to the desktop: open one with its default application, or show it in the file
-//! manager, and find the folders an app keeps its own files in.
+//! Files and the system: [`open`], [`save`] and [`share`] them with the person, open a path or URL
+//! in its default application, and find the folders an app keeps its own files in.
+//!
+//! ```rust,no_run
+//! # fn main() -> aurea::AureaResult<()> {
+//! if let Some(folder) = aurea::files::app_data_dir() {
+//!     aurea::files::open_path(&folder)?;
+//! }
+//! aurea::files::open_url("https://example.com")?;
+//! # Ok(())
+//! # }
+//! ```
 
 mod transfer;
 
@@ -29,7 +39,7 @@ pub use crate::android::{export_files, pick_files, share_files};
 pub use crate::ios::{export_files, pick_files, share_files};
 
 /// Opens `path` the way double-clicking it in the file manager would. On iOS, Quick Look shows it
-/// over the app.
+/// over the app. Unsupported on Android.
 ///
 /// ```rust,no_run
 /// # fn main() -> aurea::AureaResult<()> {
@@ -61,6 +71,7 @@ pub fn open_path(path: &Path) -> AureaResult<()> {
 
 /// Shows the folder holding `path` in the file manager, with `path` selected where the file manager
 /// can do that. On iOS the Files app opens at the folder, if it is in the app's Documents.
+/// Unsupported on Android.
 ///
 /// ```rust,no_run
 /// # fn main() -> aurea::AureaResult<()> {
@@ -200,7 +211,11 @@ pub fn app_cache_dir() -> Option<PathBuf> {
 
 /// The folder `app` keeps its settings in, for the current user: `%APPDATA%\app` on Windows,
 /// `~/Library/Application Support/app` on macOS and iOS (inside the app's sandbox there) and
-/// `$XDG_CONFIG_HOME/app` (or `~/.config/app`) elsewhere.
+/// `$XDG_CONFIG_HOME/app` (or `~/.config/app`) elsewhere. On Android it is `app` in the app's
+/// private files.
+///
+/// `None` when the environment does not name the folder, or on Android before the Activity is
+/// up. The same holds for the other folder functions here. None of them creates the folder.
 pub fn config_dir(app: &str) -> Option<PathBuf> {
     user_dir(app, "XDG_CONFIG_HOME", ".config")
 }
@@ -215,7 +230,9 @@ pub fn data_dir(app: &str) -> Option<PathBuf> {
     user_dir(app, "XDG_DATA_HOME", ".local/share")
 }
 
-/// The folder `app` keeps large per-machine data in, such as checkpoints or thumbnails.
+/// The folder `app` keeps large per-machine data in, such as checkpoints or thumbnails:
+/// `%LOCALAPPDATA%\app` on Windows, [`data_dir`] on macOS, iOS and Android, and
+/// `$XDG_STATE_HOME/app` (or `~/.local/state/app`) elsewhere.
 pub fn local_data_dir(app: &str) -> Option<PathBuf> {
     if cfg!(windows) {
         env_path("LOCALAPPDATA").map(|base| base.join(app))
@@ -227,8 +244,8 @@ pub fn local_data_dir(app: &str) -> Option<PathBuf> {
 }
 
 /// The folder `app` keeps caches in: `%LOCALAPPDATA%\app\Cache` on Windows,
-/// `~/Library/Caches/app` on macOS and iOS, and `$XDG_CACHE_HOME/app` (or `~/.cache/app`)
-/// elsewhere.
+/// `~/Library/Caches/app` on macOS and iOS, `app` in the app's cache on Android, and
+/// `$XDG_CACHE_HOME/app` (or `~/.cache/app`) elsewhere.
 pub fn cache_dir(app: &str) -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     {
@@ -246,7 +263,7 @@ pub fn cache_dir(app: &str) -> Option<PathBuf> {
 
 /// The folder the user's own files go in: `~/Documents`. On iOS it is the app's Documents, which
 /// the Files app shows when the app's Info.plist sets `UIFileSharingEnabled` and
-/// `LSSupportsOpeningDocumentsInPlace`.
+/// `LSSupportsOpeningDocumentsInPlace`. On Android it is `Documents` in the app's private files.
 pub fn documents_dir() -> Option<PathBuf> {
     #[cfg(target_os = "android")]
     {

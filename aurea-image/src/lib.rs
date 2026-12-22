@@ -403,9 +403,9 @@ pub fn decode_into(
     }
 }
 
-/// Decodes every frame of `bytes`. A GIF, APNG or animated WebP yields one [`Frame`] per frame in
-/// the file, each the whole canvas after blending and disposal; a still PNG, JPEG, WebP, BMP or ICO is one
-/// frame with a delay of zero. A frame that clears its area leaves it transparent black, not the
+/// Decodes every frame of `bytes`. A GIF, APNG or animated WebP gives one [`Frame`] for each
+/// frame in the file, the whole canvas after blending and disposal. A still image is one frame
+/// with a delay of zero. A frame that clears its area leaves it transparent black, not the
 /// file's background colour. An APNG's default image is skipped when it is not its first frame.
 ///
 /// ```

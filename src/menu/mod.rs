@@ -1,6 +1,19 @@
 //! Native menu bars and submenus for a window, with items that run callbacks, take shortcuts and
 //! show ticks or badges. [`crate::Window::create_menu_bar`] makes the bar. iOS and Android have
 //! no native bar; `MenuSpec` (with `ui-core`) draws the same tree as an in-app popup there.
+//!
+//! ```rust,no_run
+//! use aurea::{MenuShortcut, ShortcutKey};
+//!
+//! # fn main() -> aurea::AureaResult<()> {
+//! let mut window = aurea::Window::new("Notes", (640, 480))?;
+//! let mut file = window.create_menu_bar()?.add_submenu("File")?;
+//! let save = MenuShortcut::new(ShortcutKey::Char('S')).primary();
+//! file.add_item_with_shortcut("Save", save, || println!("save"))?;
+//! window.show();
+//! window.run()
+//! # }
+//! ```
 
 // The menu tree also draws an in-app popup, a `ui` widget, so it needs `ui-core` too.
 #[cfg(feature = "ui-core")]
@@ -423,7 +436,8 @@ impl MenuBar {
         }
     }
 
-    /// Adds a top-level menu called `title`, to add items to.
+    /// Adds a top-level menu called `title`, to add items to. On Windows its first letter is the
+    /// Alt mnemonic unless `title` marks another with `&`.
     pub fn add_submenu(&mut self, title: &str) -> AureaResult<SubMenu> {
         let native = if cfg!(windows) {
             windows_submenu_title(title)

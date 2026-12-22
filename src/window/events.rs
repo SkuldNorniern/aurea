@@ -78,7 +78,7 @@ impl Window {
         proxy::keep(self);
     }
 
-    /// Runs `callback` with this window's id when its updates are processed. See
+    /// Runs `callback` with this window's id on each frame pass, under [`Self::run`] and from
     /// [`Self::process_frames`].
     pub fn on_update<F>(&self, callback: F)
     where
@@ -100,32 +100,19 @@ impl Window {
         }
     }
 
-    /// Poll window events (non-blocking).
+    /// Handles what the platform has waiting, without blocking, and returns this window's events.
+    /// The [`Self::on_event`] listeners run before it returns.
     ///
     /// ```rust,no_run
-    /// use aurea::Window;
+    /// use aurea::{Window, WindowEvent};
     ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut window = Window::new("App", (800, 600))?;
-    ///
-    /// // Register callbacks
-    /// window.on_event(|event| {
-    ///     match event {
-    ///         aurea::WindowEvent::CloseRequested => {
-    ///             println!("Window close requested");
-    ///         }
-    ///         _ => {}
-    ///     }
-    /// });
-    ///
-    /// // In your event loop:
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = Window::new("App", (800, 600))?;
+    /// window.show();
     /// 'run: loop {
-    ///     let events = window.poll_events(); // Callbacks are called automatically
-    ///     // You can also manually process events if needed
-    ///     for event in events {
-    ///         match event {
-    ///             aurea::WindowEvent::CloseRequested => break 'run,
-    ///             _ => {}
+    ///     for event in window.poll_events() {
+    ///         if matches!(event, WindowEvent::CloseRequested) {
+    ///             break 'run;
     ///         }
     ///     }
     ///     window.process_frames()?;
@@ -172,28 +159,21 @@ impl Window {
         dispatch::drain();
     }
 
-    /// Adds a listener; every listener runs for each event, in the order added.
+    /// Adds a listener for this window's events. Listeners run in the order added, under
+    /// [`Self::run`] and on [`Self::poll_events`] or [`Self::wait_events`].
     ///
     /// ```rust,no_run
-    /// use aurea::Window;
+    /// use aurea::{Window, WindowEvent};
     ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("App", (800, 600))?;
-    ///
     /// window.on_event(|event| {
-    ///     match event {
-    ///         aurea::WindowEvent::CloseRequested => {
-    ///             println!("Window close requested");
-    ///         }
-    ///         aurea::WindowEvent::Resized { width, height, .. } => {
-    ///             println!("Window resized to {}x{}", width, height);
-    ///         }
-    ///         _ => {}
+    ///     if let WindowEvent::Resized { width, height, .. } = event {
+    ///         println!("resized to {width}x{height}");
     ///     }
     /// });
-    ///
-    /// // Call poll_events() in your event loop to trigger callbacks
-    /// # Ok(())
+    /// window.show();
+    /// window.run()
     /// # }
     /// ```
     pub fn on_event<F>(&self, callback: F)

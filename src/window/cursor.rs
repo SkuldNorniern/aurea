@@ -55,8 +55,8 @@ impl Window {
         native::plain_status(result)
     }
 
-    /// Set cursor grab mode for this window. `Locked` needs the `raw-mouse` feature; without it,
-    /// it returns [`AureaError::Unsupported`] and leaves the cursor as it is.
+    /// Confines or locks the cursor to this window, or lets it go. `Locked` needs the `raw-mouse`
+    /// feature; without it this returns [`AureaError::Unsupported`] and changes nothing.
     pub fn set_cursor_grab(&self, mode: CursorGrabMode) -> AureaResult<()> {
         ui_thread::check("Window::set_cursor_grab");
         if mode == CursorGrabMode::Locked && !raw::built() {

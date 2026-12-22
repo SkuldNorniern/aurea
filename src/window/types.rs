@@ -4,23 +4,23 @@ use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-/// Window type for different window behaviors.
+/// What kind of window [`Window::with_type`](crate::Window::with_type) makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WindowType {
-    /// Standard application window with title bar, minimize/maximize buttons.
+    /// An application window with a title bar and minimize and maximize buttons.
     Normal,
-    /// Popup window: borderless, stays on top (Windows).
+    /// Borderless and on top (Windows).
     Popup,
-    /// Tool window: floating, with a small title bar and no taskbar entry (Windows).
+    /// Floating, with a small title bar and no taskbar entry (Windows).
     Tool,
-    /// Utility window: the same as `Tool` on Windows.
+    /// The same as `Tool` on Windows.
     Utility,
-    /// Sheet window: a dialog-style window that [`Window::sheet`](crate::Window::sheet) attaches
-    /// to a parent (Windows, macOS and Linux). With `with_type` and no parent it is unattached.
+    /// A dialog-style window that [`Window::sheet`](crate::Window::sheet) attaches to a parent
+    /// (Windows, macOS and Linux). Made with `with_type` it has no parent.
     Sheet,
-    /// Dialog window: a dialog frame with no minimize or maximize buttons (Windows). It is not
-    /// modal on its own; [`Window::sheet`](crate::Window::sheet) is.
+    /// A dialog frame with no minimize or maximize buttons (Windows). It is not modal;
+    /// [`Window::sheet`](crate::Window::sheet) is.
     Dialog,
 }
 
@@ -102,15 +102,15 @@ pub enum CursorIcon {
     ResizeNeSw = 10,
 }
 
-/// Cursor grab modes.
+/// How [`Window::set_cursor_grab`](crate::Window::set_cursor_grab) holds the cursor.
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CursorGrabMode {
-    /// Do not grab the cursor.
+    /// The cursor is free.
     None = 0,
-    /// Confine cursor to the window.
+    /// The cursor stays inside the window.
     Confined = 1,
-    /// Lock cursor to the window and enable raw motion.
+    /// The cursor is held in place and motion arrives as raw deltas.
     Locked = 2,
 }

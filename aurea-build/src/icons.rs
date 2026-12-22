@@ -67,8 +67,8 @@ pub fn master_file(path: &Path) -> PathBuf {
     }
 }
 
-/// The master icon at [`master_file`] of `path`. Errors unless the picture is square. Any PNG, JPEG, GIF or WebP works, made RGBA, opaque when
-/// it has no alpha.
+/// Loads the master icon at [`master_file`] of `path`: a square PNG, JPEG, GIF or WebP, made
+/// RGBA and opaque when it has no alpha. Errors when it is not square.
 ///
 /// ```no_run
 /// use aurea_build::icons;

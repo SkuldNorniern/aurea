@@ -1,3 +1,11 @@
+//! A small `log` backend that writes to stderr, and also to a file when asked. An app that sets
+//! its own `log` backend does not need it.
+//!
+//! ```rust,no_run
+//! // levels from `RUST_LOG`, `warn` when unset
+//! let _ = aurea::logger::init_from_env();
+//! ```
+
 use std::env::var;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};

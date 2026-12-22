@@ -1,19 +1,9 @@
 //! The system print dialog, print jobs and handing a PDF to the printer. Needs the `print`
 //! feature, which is on by default. On iOS and Android everything here reports unsupported.
 //!
-//! [`Dialog`] asks the person which printer, how many copies, which pages and which paper, and
-//! gives back [`Settings`]. [`Job`] takes the pages the app has drawn as images and prints them
-//! from its own thread. [`Dialog::run`] does both and draws each page for you. [`pdf`] is the
-//! short way for a file that is already a PDF.
-//!
-//! The pieces by system:
-//!
-//! - Windows: `PrintDlgEx` over the window; a job is a `StartDoc` on the printer's device context,
-//!   made, fed and ended on the job's worker thread.
-//! - macOS: `NSPrintPanel`, which has to run on the main thread. A job draws the pages into a PDF
-//!   on its worker thread and hands the file to CUPS with `lp`.
-//! - Linux: `GtkPrintUnixDialog`, also main thread only. A job draws a PDF with cairo on its
-//!   worker thread and hands it to CUPS with `lp`. No GTK call runs on the worker.
+//! [`Dialog`] asks the person for the printer, copies, pages and paper, and gives [`Settings`].
+//! [`Job`] prints pages the app draws, from its own thread. [`Dialog::run`] does both, and [`pdf`]
+//! prints a file that is already a PDF. On macOS and Linux jobs go to CUPS through `lp`.
 //!
 //! ```rust,no_run
 //! use aurea::print::Dialog;
@@ -55,8 +45,8 @@
 //! # }
 //! ```
 //!
-//! Printing is the one place the geometry is real units: [`Settings::paper_mm`] is a `Size<f64>`
-//! in millimetres and [`Settings::page_pixels`] a `Size<u32>` in device pixels.
+//! Paper sizes are in millimetres ([`Settings::paper_mm`]) and pages in device pixels
+//! ([`Settings::page_pixels`]).
 #![cfg_attr(
     any(not(feature = "print"), target_os = "ios", target_os = "android"),
     allow(dead_code)

@@ -215,8 +215,8 @@ fn validated_names(items: &[ClipboardData<'_>]) -> AureaResult<Vec<CString>> {
         .collect()
 }
 
-/// Reads PNG images, and on Windows common 24/32-bit DIB images. The input and the decoded pixels
-/// are each limited to `max_bytes`.
+/// Reads the clipboard's PNG image. The input and the decoded pixels are each limited to
+/// `max_bytes`.
 #[cfg(target_os = "android")]
 pub fn image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     android::clipboard_png(max_bytes)

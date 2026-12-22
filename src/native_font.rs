@@ -27,14 +27,25 @@ use crate::render::{Font, FontStyle};
 /// - iOS and Android: [`AureaError::Unsupported`](crate::AureaError::Unsupported), nothing changes.
 ///
 /// A widget's text style (strong, small, heading) keeps its weight and size relative to `font`. On
-/// Linux a fixed-width text widget keeps its fixed-width family.
-/// The canvas is not touched; its fonts come from the `Theme`.
+/// Linux a fixed-width text widget keeps its fixed-width family. The canvas keeps the fonts of
+/// its `Theme`.
+///
+/// ```rust,no_run
+/// use aurea::render::Font;
+///
+/// # fn main() -> aurea::AureaResult<()> {
+/// aurea::set_native_font(Some(&Font::new("Noto Sans", 14.0)))?;
+/// // later, back to the system's
+/// aurea::set_native_font(None)?;
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///
-/// [`AureaError::Unsupported`](crate::AureaError::Unsupported) where the platform has no such call, [`AureaError::InvalidText`](crate::AureaError::InvalidText)
-/// when the family holds a NUL byte, and [`AureaError::NotMainThread`](crate::AureaError::NotMainThread)
-/// off the UI thread.
+/// [`AureaError::Unsupported`](crate::AureaError::Unsupported) where the platform has no such
+/// call, [`AureaError::InvalidText`](crate::AureaError::InvalidText) when the family holds a NUL
+/// byte, and [`AureaError::NotMainThread`](crate::AureaError::NotMainThread) off the UI thread.
 pub fn set_native_font(font: Option<&Font>) -> AureaResult<()> {
     ui_thread::require()?;
     let spec = font.map(Spec::of).transpose()?;

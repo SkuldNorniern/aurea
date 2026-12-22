@@ -2,7 +2,8 @@
 //!
 //! A task is polled on the event loop's turns, so it may hold `Rc`s and touch UI state between
 //! awaits. Waking one, from any thread, queues a poll and wakes the loop the way
-//! [`on_ui_thread`](crate::on_ui_thread) does.
+//! [`on_ui_thread`](crate::on_ui_thread) does. Woken tasks are polled one at a time, and one that
+//! opens a dialog does not stop the others.
 //!
 //! ```rust,no_run
 //! use std::time::Duration;

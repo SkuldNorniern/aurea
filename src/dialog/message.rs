@@ -89,8 +89,8 @@ impl MessageChoice {
 }
 
 /// A message box to set up, then show with [`show`](Self::show), which waits for the answer, or
-/// [`ask`](Self::ask), which does not. Both take the box by value; a [`FileDialog`] is borrowed
-/// and can be shown again.
+/// [`ask`](Self::ask), which does not. Both take the box by value; a
+/// [`FileDialog`](super::FileDialog) is borrowed and can be shown again.
 #[derive(Clone, Debug)]
 pub struct MessageDialog {
     pub(super) title: String,

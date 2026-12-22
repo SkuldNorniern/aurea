@@ -14,14 +14,16 @@ impl Window {
         FrameScheduler::schedule();
     }
 
-    /// Adds `rect` to the damage that needs redrawing, and schedules a frame.
+    /// Adds `rect` to the window's damage and schedules a frame. Only [`Self::take_damage`] reads
+    /// it; to repaint part of a canvas use [`Canvas::add_damage`](crate::Canvas::add_damage).
     pub fn add_damage(&self, rect: Rect) {
         let mut damage = self.damage.lock().unwrap_or_else(PoisonError::into_inner);
         damage.add(rect);
         self.schedule_frame();
     }
 
-    /// Takes the accumulated damage, if any.
+    /// Takes the rectangle around everything [`Self::add_damage`] added, `None` when there is
+    /// none.
     pub fn take_damage(&self) -> Option<Rect> {
         let mut damage = self.damage.lock().unwrap_or_else(PoisonError::into_inner);
         damage.take()
@@ -37,13 +39,13 @@ impl Window {
     /// use aurea::Window;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut window = Window::new("App", (800, 600))?;
-    ///
-    /// // In your event loop:
+    /// let window = Window::new("App", (800, 600))?;
+    /// window.show();
     /// loop {
-    ///     let events = window.poll_events();
-    ///     // Process events...
-    ///     window.process_frames()?; // Process scheduled canvas redraws
+    ///     for event in window.poll_events() {
+    ///         println!("{event:?}");
+    ///     }
+    ///     window.process_frames()?;
     /// }
     /// # Ok(())
     /// # }

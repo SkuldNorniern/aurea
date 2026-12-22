@@ -1,6 +1,8 @@
 //! Clipboard text, RGBA8 images and application byte formats. With `clipboard` they reach the
 //! native clipboard. Without it, [`text`] returns `None` and the other calls return `Unsupported`.
-//! The reads that take a byte budget have [`DEFAULT_LIMIT`] as a starting point.
+//! The reads that take a byte budget have [`DEFAULT_LIMIT`] as a starting point. Call these on
+//! the UI thread; with `clipboard`, a call off it returns
+//! [`AureaError::NotMainThread`](crate::AureaError::NotMainThread).
 //!
 //! ```rust,no_run
 //! use aurea::clipboard;
