@@ -15,6 +15,8 @@ use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+#[cfg(feature = "ui-core")]
+mod host;
 #[cfg(all(
     not(any(target_os = "ios", target_os = "android")),
     feature = "single-instance"
@@ -40,17 +42,45 @@ pub use instance::single_instance;
 pub fn single_instance() -> bool {
     true
 }
+#[cfg(all(target_os = "android", feature = "ui-core"))]
+pub(crate) use host::HostState;
+#[cfg(feature = "ui-core")]
+pub use host::{App, Context, WindowOptions};
+#[cfg(all(any(target_os = "ios", target_os = "android"), feature = "ui-core"))]
+pub(crate) use host::{Call, Hosted, Pending, Waiting, apply_on_phone};
+#[cfg(all(target_os = "ios", feature = "ui-core"))]
+pub(crate) use host::{FromFn, Runner};
+#[cfg(all(target_os = "ios", feature = "ui-core"))]
+pub(crate) use ios::command;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use quit::{QuitReason, answer_quit, on_quit_request, set_quit_hold_text};
+#[cfg(all(
+    not(any(target_os = "ios", target_os = "android")),
+    feature = "ui-core"
+))]
+pub(crate) use run::command;
+#[cfg(all(not(any(target_os = "ios", target_os = "android")), feature = "files"))]
 #[cfg(feature = "ui-core")]
-pub use run::run;
+pub(crate) use run::current_window;
+#[cfg(all(
+    not(any(target_os = "ios", target_os = "android")),
+    feature = "ui-core"
+))]
+pub(crate) use run::redraw_here;
+#[cfg(feature = "ui-core")]
+pub use run::{open, run, run_with};
 
 #[cfg(target_os = "android")]
-use crate::android::open_requested;
+use crate::android::{self, open_requested};
 #[cfg(target_os = "ios")]
 use crate::ios::{self, open_requested};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use crate::{WindowEvent, registry::window::push_event_to_all_windows};
+#[cfg(all(
+    not(any(target_os = "ios", target_os = "android")),
+    feature = "ui-core"
+))]
+use crate::{on_ui_thread, platform::ui_thread::is_ui_thread};
 
 /// Who the app is, on every platform: the same name, id and version the iOS and Android
 /// projects are built with.
@@ -90,6 +120,24 @@ const fn non_empty(text: Option<&'static str>) -> Option<&'static str> {
     match text {
         Some(text) if !text.is_empty() => Some(text),
         _ => None,
+    }
+}
+
+/// Has every [`App`] window draw another frame, from any thread, as when a worker changed what one
+/// shows.
+#[cfg(feature = "ui-core")]
+pub fn redraw() {
+    #[cfg(target_os = "ios")]
+    ios::request_frame();
+    #[cfg(target_os = "android")]
+    android::request_frame();
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        if is_ui_thread() {
+            redraw_here();
+        } else {
+            on_ui_thread(redraw_here);
+        }
     }
 }
 

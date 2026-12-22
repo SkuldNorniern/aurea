@@ -27,14 +27,16 @@ mod logcat;
 mod sheets;
 mod window;
 
+use std::cell::RefCell;
 use std::ffi::{c_int, c_void};
 use std::path::PathBuf;
+use std::rc::Rc;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Once, OnceLock};
 
-use crate::app::opened;
+use crate::app::{self, Hosted, opened};
 use crate::{Insets, Rect};
 use aurea_ffi::{
     ng_android_on_destroy, ng_android_on_pause, ng_android_on_resume, ng_android_on_surface_lost,
@@ -69,14 +71,16 @@ unsafe extern "C" {
 /// height. Call it from `aurea_main`; it returns, and the Activity drives frames from then on.
 pub fn run<R: Into<FrameAsk>>(
     theme: Theme,
-    mut app: impl FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<R> + 'static,
+    app: impl FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<R> + 'static,
 ) {
-    let app = move |ui: &mut Ui<'_, u64>, width: f32, height: f32| {
-        let ask = app(ui, width, height)?.into();
-        ui.ask(ask);
-        Ok(())
-    };
-    host::set_app(Box::new(app), theme);
+    if let Err(e) = app::run_with(theme, app) {
+        log::warn!("android app: {e}");
+    }
+}
+
+/// [`crate::app::run`]'s end on Android.
+pub(crate) fn run_hosted(app: Rc<RefCell<dyn Hosted>>, theme: Theme) {
+    host::set_app(app, theme);
 }
 
 /// Calls `listener` with each finger, as mouse events, and each pen reading, as

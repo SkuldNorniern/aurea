@@ -1,20 +1,14 @@
 //! A window that hides to the notification area on close. Quit from the tray menu.
 //! Run with `cargo run --example tray`.
 
-// Clippy flags const thread_locals on Android too.
-#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
-
 use aurea::elements::{Axis, Container, Label, Stack};
+use aurea::menu::{self, MenuEntry};
 use aurea::render::Image;
-use aurea::{AureaResult, TrayIcon, Window, on_ui_thread};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::thread;
-use std::time::Duration;
+use aurea::{AureaResult, TrayIcon, Window};
+use std::time::{Duration, Instant};
 
-thread_local! {
-    static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
-}
+const OPEN: u32 = 1;
+const QUIT: u32 = 2;
 
 fn mark() -> Vec<u8> {
     let mut rgba = Vec::with_capacity(32 * 32 * 4);
@@ -41,37 +35,23 @@ fn main() -> AureaResult<()> {
     window.set_content(content)?;
     window.set_hide_on_close(true)?;
     window.show();
-    let window = Rc::new(window);
 
-    let shown = window.clone();
-    let mut tray = TrayIcon::new("Aurea tray example", move || shown.show())?;
+    let mut tray = TrayIcon::with_command("Aurea tray example", OPEN)?;
     tray.set_icon(&Image::new(32, 32, mark()))?;
-    let opened = window.clone();
-    tray.add_item("Open", move || opened.show())?;
+    tray.add(MenuEntry::new("Open", OPEN))?;
     tray.add_separator()?;
-    let leaving = window.clone();
-    tray.add_item("Quit", move || {
-        let _ = leaving.set_hide_on_close(false);
-        leaving.request_close();
-    })?;
-    TRAY.with(|held| *held.borrow_mut() = Some(tray));
+    tray.add(MenuEntry::new("Quit", QUIT))?;
 
-    thread::spawn(|| {
-        let mut seconds = 0u64;
-        loop {
-            thread::sleep(Duration::from_secs(1));
-            seconds += 1;
-            on_ui_thread(move || {
-                TRAY.with(|held| {
-                    if let Some(tray) = &*held.borrow() {
-                        let _ = tray.set_tooltip(&format!("Running for {seconds} s"));
-                    }
-                });
-            });
+    let started = Instant::now();
+    loop {
+        window.wait_events(Some(Duration::from_secs(1)));
+        tray.set_tooltip(&format!("Running for {} s", started.elapsed().as_secs()))?;
+        while let Some(command) = menu::picked() {
+            match command {
+                OPEN => window.show(),
+                QUIT => return Ok(()),
+                _ => {}
+            }
         }
-    });
-
-    let result = window.run();
-    TRAY.with(|held| held.borrow_mut().take());
-    result
+    }
 }

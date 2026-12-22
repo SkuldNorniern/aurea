@@ -33,6 +33,7 @@ mod driver;
 #[cfg(feature = "zengpu")]
 mod fallback;
 mod lifecycle;
+mod painter;
 mod state;
 mod weak;
 
@@ -46,6 +47,7 @@ pub(crate) use lifecycle::{
 pub use fallback::GpuFallback;
 use lifecycle::{CanvasCleanup, frame_ticker, next_canvas_id, register_canvas_state};
 pub use lifecycle::{request_canvas_redraw, request_canvas_redraw_at};
+pub use painter::Painter;
 pub use state::CanvasId;
 use state::{CanvasState, MaybeRenderer, RendererSlot, surface_info};
 pub use weak::WeakCanvas;
@@ -612,6 +614,22 @@ impl Canvas {
         }
         self.invalidate_all();
         Ok(())
+    }
+
+    /// Has `painter` draw this canvas, in place of any draw callback.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_draw_callback`].
+    pub fn set_painter(&self, mut painter: Box<dyn Painter>) -> AureaResult<()> {
+        let id = self.id();
+        self.set_draw_callback(move |ctx| {
+            painter.paint(ctx)?;
+            if painter.animating() {
+                request_canvas_redraw(id);
+            }
+            Ok(())
+        })
     }
 
     /// [`Self::set_draw_callback`] with the window too, so the callback needn't keep a `Weak` to

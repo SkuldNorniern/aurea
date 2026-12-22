@@ -15,6 +15,8 @@ thread_local! {
     static WAITING: RefCell<(i64, HashMap<i64, Answered>)> = RefCell::new((0, HashMap::new()));
 }
 
+/// The plain form is [`crate::dialog::ask`].
+///
 /// Asks `title` and `message` with `buttons`; `done` hears which was tapped. The alert cannot be
 /// dismissed without an answer.
 ///

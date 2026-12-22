@@ -15,12 +15,16 @@
 //! # }
 //! ```
 
+mod pick;
 // The menu tree also draws an in-app popup, a `ui` widget, so it needs `ui-core` too.
 #[cfg(feature = "ui-core")]
 mod spec;
 
+#[cfg(feature = "tray")]
+pub(crate) use pick::pick;
+pub use pick::{MenuEntry, picked};
 #[cfg(feature = "ui-core")]
-pub use spec::{MenuPopup, MenuRow, MenuSpec, NativeMenus};
+pub use spec::{MenuPicks, MenuPopup, MenuRow, MenuSpec, NativeMenus};
 
 // The native calls come from `on`, or from `off` without `menu`: same names, and no menu is made.
 #[cfg(not(feature = "menu"))]
@@ -31,6 +35,7 @@ mod on;
 use crate::ffi::c_title;
 use crate::registry::menu::{next_menu_item_id, register_menu_callback, unregister_menu_callback};
 use crate::render::{Color, Image};
+use crate::window::WindowId;
 use crate::{AureaError, AureaResult};
 #[cfg(not(feature = "menu"))]
 use off::*;
@@ -387,6 +392,8 @@ pub struct MenuBar {
     /// The native menu bar handle.
     handle: *mut c_void,
     item_ids: ItemIds,
+    /// The window it is in, so its picks reach that window's app. `None` for the iOS bar.
+    owner: Option<WindowId>,
 }
 
 /// A submenu inside a menu bar.
@@ -398,6 +405,7 @@ pub struct SubMenu {
     top: bool,
     item_ids: Weak<RefCell<Vec<u32>>>,
     own: Rc<Branch>,
+    owner: Option<WindowId>,
 }
 
 /// One item of a submenu, to change after it is added: greyed out, checked, relabelled or removed.
@@ -430,9 +438,10 @@ impl Text {
 
 impl MenuBar {
     /// Takes a native menu bar the caller made.
-    pub(crate) fn new(handle: *mut c_void) -> Self {
+    pub(crate) fn new(handle: *mut c_void, owner: Option<WindowId>) -> Self {
         Self {
             handle,
+            owner,
             item_ids: Rc::new(RefCell::new(Vec::new())),
         }
     }
@@ -460,6 +469,7 @@ impl MenuBar {
             top: true,
             item_ids: Rc::downgrade(&self.item_ids),
             own: Rc::default(),
+            owner: self.owner,
         })
     }
 
@@ -517,11 +527,51 @@ impl SubMenu {
             top: false,
             item_ids: self.item_ids.clone(),
             own,
+            owner: self.owner,
         })
     }
 
-    /// Adds an item called `title` that runs `callback` when picked. The returned [`MenuItem`]
-    /// changes it later.
+    /// Adds `entry`. When the person chooses it, the command goes to the window's
+    /// [`App::command`](crate::app::App::command), or without an app to [`picked`]. The returned
+    /// [`MenuItem`] changes it later.
+    ///
+    /// ```rust,no_run
+    /// use aurea::menu::MenuEntry;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let mut window = aurea::Window::new("Notes", (640, 480))?;
+    /// let mut file = window.create_menu_bar()?.add_submenu("File")?;
+    /// file.add(MenuEntry::new("Save", 1))?;
+    /// file.add_separator()?;
+    /// file.add(MenuEntry::new("Quit", 2))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn add(&mut self, entry: MenuEntry) -> AureaResult<MenuItem> {
+        let kind = entry
+            .check
+            .map_or(Kind::Plain, |(checked, radio)| Kind::Check {
+                checked,
+                radio,
+            });
+        let (command, owner) = (entry.command, self.owner);
+        let item = self.push(&entry.title, entry.shortcut, kind, move || {
+            pick::pick(command, owner);
+        })?;
+        if let Some(sequence) = &entry.sequence {
+            item.set_sequence(Some(sequence))?;
+        }
+        Ok(item)
+    }
+
+    /// [`add`](Self::add) at row `index`, counting separators, or last when past the end: a
+    /// dynamic list such as open recent can stay in place among other rows.
+    pub fn insert(&mut self, index: usize, entry: MenuEntry) -> AureaResult<MenuItem> {
+        let item = self.add(entry)?;
+        self.move_last(item, index)
+    }
+
+    /// The closure form of [`add`](Self::add).
     ///
     /// ```rust,no_run
     /// # fn main() -> aurea::AureaResult<()> {
@@ -539,7 +589,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        self.add(title, None, Kind::Plain, callback)
+        self.push(title, None, Kind::Plain, callback)
     }
 
     /// Adds an item like [`Self::add_item`], with an image or a colour in front and a badge after.
@@ -552,7 +602,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        let item = self.add(title, None, Kind::Plain, callback)?;
+        let item = self.push(title, None, Kind::Plain, callback)?;
         item.adorn(adornment)
     }
 
@@ -582,19 +632,9 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        let item = self.add(title, None, Kind::Plain, callback)?;
+        let item = self.push(title, None, Kind::Plain, callback)?;
         let item = item.adorn(adornment)?;
-        let index = u32::try_from(index).unwrap_or(u32::MAX);
-        #[cfg(test)]
-        let refused = FAIL_MOVE.get();
-        #[cfg(not(test))]
-        let refused = false;
-        if refused || unsafe { ng_platform_menu_move_last(self.handle, index) } != 0 {
-            // all or nothing: the row goes too, so a retry does not add a second one
-            let _ = item.remove();
-            return Err(AureaError::ElementOperationFailed);
-        }
-        Ok(item)
+        self.move_last(item, index)
     }
 
     /// Add a clickable menu item with a portable keyboard shortcut.
@@ -607,7 +647,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        self.add(title, Some(shortcut), Kind::Plain, callback)
+        self.push(title, Some(shortcut), Kind::Plain, callback)
     }
 
     /// Add an item showing a keymap chord, so the menu and the keys agree.
@@ -620,7 +660,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        self.add(
+        self.push(
             title,
             MenuShortcut::from_chord(chord),
             Kind::Plain,
@@ -639,7 +679,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        let item = self.add(title, None, Kind::Plain, callback)?;
+        let item = self.push(title, None, Kind::Plain, callback)?;
         item.set_sequence(Some(sequence))?;
         Ok(item)
     }
@@ -659,7 +699,7 @@ impl SubMenu {
             checked,
             radio: false,
         };
-        let item = self.add(title, None, kind, callback)?;
+        let item = self.push(title, None, kind, callback)?;
         item.set_sequence(Some(sequence))?;
         Ok(item)
     }
@@ -674,7 +714,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        self.add(
+        self.push(
             title,
             None,
             Kind::Check {
@@ -701,7 +741,7 @@ impl SubMenu {
             checked,
             radio: false,
         };
-        self.add(title, MenuShortcut::from_chord(chord), kind, callback)
+        self.push(title, MenuShortcut::from_chord(chord), kind, callback)
     }
 
     /// Like [`add_check_item`](Self::add_check_item), marked as one choice of several where the
@@ -715,7 +755,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        self.add(
+        self.push(
             title,
             None,
             Kind::Check {
@@ -765,7 +805,22 @@ impl SubMenu {
             .ok_or(AureaError::ElementOperationFailed)
     }
 
-    fn add<F>(
+    /// Moves the item just added to row `index`.
+    fn move_last(&self, item: MenuItem, index: usize) -> AureaResult<MenuItem> {
+        let index = u32::try_from(index).unwrap_or(u32::MAX);
+        #[cfg(test)]
+        let refused = FAIL_MOVE.get();
+        #[cfg(not(test))]
+        let refused = false;
+        if refused || unsafe { ng_platform_menu_move_last(self.handle, index) } != 0 {
+            // all or nothing: the row goes too, so a retry does not add a second one
+            let _ = item.remove();
+            return Err(AureaError::ElementOperationFailed);
+        }
+        Ok(item)
+    }
+
+    fn push<F>(
         &mut self,
         title: &str,
         shortcut: Option<MenuShortcut>,
@@ -1046,7 +1101,7 @@ pub(crate) fn create_bar(window: *mut c_void, capable: bool) -> AureaResult<Menu
         unsafe { ng_platform_destroy_menu(handle) };
         return Err(AureaError::MenuCreationFailed);
     }
-    Ok(MenuBar::new(handle))
+    Ok(MenuBar::new(handle, WindowId::of_handle(window)))
 }
 
 /// Hides or shows the menu bar of the window with native handle `window`.

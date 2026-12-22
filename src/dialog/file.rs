@@ -4,7 +4,7 @@ use super::{built, ng_platform_file_dialog, ng_platform_free_dialog_paths};
 use crate::ffi::{c_text, c_title};
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, Window};
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
@@ -141,18 +141,39 @@ impl FileDialog {
 
     /// Shows the dialog as `kind`, over `parent` when there is one. Empty when cancelled.
     pub(crate) fn run(&self, parent: Option<&Window>, kind: c_int) -> AureaResult<Vec<PathBuf>> {
+        self.check()?;
+        self.run_over(parent.map_or(null_mut(), Window::handle), kind)
+    }
+
+    /// Whether a dialog can show from here, with these texts.
+    pub(crate) fn check(&self) -> AureaResult<()> {
         // Phones use document pickers in `files`. An empty list here would read as a cancel.
         if !built() || cfg!(any(target_os = "ios", target_os = "android")) {
             return Err(AureaError::unsupported("file_dialog"));
         }
         // a window cannot leave the UI thread, but `files::open` may name none
         require_ui()?;
-        let text = |s: &str| c_text(s);
-        let title = c_title(self.title.as_str())?;
-        let filters = text(&self.filters)?;
-        let name = text(&self.file_name)?;
-        let directory = directory_text(self.directory.as_deref())?;
-        let window = parent.map_or(null_mut(), Window::handle);
+        self.texts().map(drop)
+    }
+
+    /// The strings the native dialog takes; an error for a NUL in one.
+    fn texts(&self) -> AureaResult<Texts> {
+        Ok(Texts {
+            title: c_title(self.title.as_str())?,
+            filters: c_text(self.filters.as_str())?,
+            name: c_text(self.file_name.as_str())?,
+            directory: directory_text(self.directory.as_deref())?,
+        })
+    }
+
+    /// [`Self::run`] over the window with this handle, or none when null.
+    pub(crate) fn run_over(&self, window: *mut c_void, kind: c_int) -> AureaResult<Vec<PathBuf>> {
+        let Texts {
+            title,
+            filters,
+            name,
+            directory,
+        } = self.texts()?;
         let raw = unsafe {
             ng_platform_file_dialog(
                 window,
@@ -171,6 +192,14 @@ impl FileDialog {
         unsafe { ng_platform_free_dialog_paths(raw) };
         Ok(paths)
     }
+}
+
+/// What a native dialog takes, as C strings.
+struct Texts {
+    title: CString,
+    filters: CString,
+    name: CString,
+    directory: CString,
 }
 
 /// Reads the paths a native dialog returns: each ends in a NUL and an empty one ends the list, so
@@ -225,6 +254,19 @@ fn path_from_bytes(bytes: &[u8]) -> PathBuf {
 #[cfg(feature = "dialog")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nul_is_an_error_rather_than_a_dialog() {
+        assert!(FileDialog::new().file_name("a\0b").texts().is_err());
+        assert!(
+            FileDialog::new()
+                .filter("Files", &["p\0ng"])
+                .texts()
+                .is_err()
+        );
+        assert!(FileDialog::new().title("a\0b").texts().is_err());
+        assert!(FileDialog::new().file_name("a.png").texts().is_ok());
+    }
 
     #[cfg(unix)]
     #[test]

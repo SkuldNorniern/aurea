@@ -2,17 +2,31 @@
 //! a tooltip, a menu and notifications. Windows, macOS and Linux; the icon goes when it is dropped.
 //!
 //! ```rust,no_run
+//! use aurea::menu::{self, MenuEntry};
 //! use aurea::{AureaResult, TrayIcon, Window};
 //!
+//! const SHOW: u32 = 1;
+//! const QUIT: u32 = 2;
+//!
 //! fn main() -> AureaResult<()> {
-//!     let mut tray = TrayIcon::new("My app", || println!("clicked"))?;
-//!     tray.add_item("Quit", || std::process::exit(0))?;
 //!     let window = Window::new("My app", (400, 300))?;
-//!     window.run()
+//!     let mut tray = TrayIcon::with_command("My app", SHOW)?;
+//!     tray.add(MenuEntry::new("Quit", QUIT))?;
+//!     loop {
+//!         window.wait_events(None);
+//!         while let Some(command) = menu::picked() {
+//!             match command {
+//!                 SHOW => window.show(),
+//!                 QUIT => return Ok(()),
+//!                 _ => {}
+//!             }
+//!         }
+//!     }
 //! }
 //! ```
 
 use crate::ffi::{c_text, c_title};
+use crate::menu::{MenuEntry, pick};
 use std::os::raw::c_void;
 use std::ptr;
 
@@ -30,13 +44,19 @@ pub struct TrayIcon {
 }
 
 impl TrayIcon {
-    /// Adds an icon showing `tooltip` when hovered. `on_click` runs on a left click, or Enter on
-    /// the icon. Call it on the UI thread.
+    /// Adds an icon showing `tooltip` when hovered. A left click, or Enter on the icon, gives
+    /// `command` to the oldest [`App`](crate::app::App) window, or without an app to
+    /// [`menu::picked`](crate::menu::picked). Call it on the UI thread.
     ///
     /// # Errors
     ///
     /// [`AureaError::Unsupported`] where there is no tray, and on Linux when no session bus host
     /// shows icons.
+    pub fn with_command(tooltip: &str, command: u32) -> AureaResult<Self> {
+        Self::new(tooltip, move || pick(command, None))
+    }
+
+    /// The closure form of [`with_command`](Self::with_command).
     pub fn new(tooltip: &str, on_click: impl Fn() + 'static) -> AureaResult<Self> {
         require_ui()?;
         if !cfg!(any(windows, target_os = "macos", target_os = "linux")) {
@@ -100,7 +120,22 @@ impl TrayIcon {
         Ok(())
     }
 
-    /// Adds an item to the menu a right click opens. `callback` runs when it is picked.
+    /// Adds an item to the menu a right click opens. Its command goes where
+    /// [`with_command`](Self::with_command)'s does.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::Unsupported`] for an entry with a shortcut or a check mark, which a tray's
+    /// menu does not show.
+    pub fn add(&mut self, entry: MenuEntry) -> AureaResult<()> {
+        if !entry.is_plain() {
+            return Err(AureaError::unsupported("tray_item_marks"));
+        }
+        let command = entry.command;
+        self.add_item(&entry.title, move || pick(command, None))
+    }
+
+    /// The closure form of [`add`](Self::add).
     pub fn add_item(&mut self, title: &str, callback: impl Fn() + 'static) -> AureaResult<()> {
         ui_thread::check("TrayIcon::add_item");
         let title = c_title(title)?;

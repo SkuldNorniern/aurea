@@ -28,7 +28,8 @@ thread_local! {
     static LATER: RefCell<VecDeque<LocalCall>> = const { RefCell::new(VecDeque::new()) };
 }
 
-/// Queues `call` to run on the UI thread, soon, whether a window is shown or not.
+/// Queues `call` to run on the UI thread, soon, whether a window is shown or not. It takes a
+/// closure because that is how work moves to another thread.
 ///
 /// ```rust,no_run
 /// std::thread::spawn(|| {
@@ -44,7 +45,8 @@ pub fn on_ui_thread(call: impl FnOnce() + Send + 'static) {
 }
 
 /// Runs `call` on the UI thread after `delay`, from any thread, and wakes it. It cannot be
-/// cancelled.
+/// cancelled. On the UI thread, a spawned [`sleep`](crate::task::sleep) read with
+/// [`try_take`](crate::task::Task::try_take) does the same without one.
 ///
 /// ```rust,no_run
 /// use std::time::Duration;
@@ -59,7 +61,8 @@ pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
 }
 
 /// Runs `call` on the UI thread once the frame being drawn has finished, with nothing borrowed: not
-/// the canvas, not the renderer, not the state a draw callback holds.
+/// the canvas, not the renderer, not the state a draw callback holds. An
+/// [`App`](crate::app::App) has [`after_frame`](crate::app::App::after_frame) for this.
 ///
 /// ```rust,no_run
 /// # use std::{cell::RefCell, rc::Rc};

@@ -6,6 +6,7 @@ use log::Level;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::rc::Rc;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -13,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use super::window::NativeWindow;
+use crate::app::{Call, Context, HostState, Hosted, Pending, Waiting, apply_on_phone};
 use crate::ffi::callbacks::event_time;
 #[cfg(feature = "zengpu")]
 use crate::gpu_ready;
@@ -21,7 +23,7 @@ use crate::input::touch::Touches;
 use crate::input::{drop, gamepad, ime, pen, text};
 use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
 use crate::screen::{self, Screen};
-use crate::ui::{Theme, Ui, UiState};
+use crate::ui::Theme;
 use crate::wake::wake_at;
 use crate::{
     AureaResult, KeyCode, Modifiers, MouseButton, MouseButtons, Point, PointerKind, Rect,
@@ -36,17 +38,18 @@ use aurea_render::{ZenGpuContext, ZenGpuRenderer};
 #[cfg(feature = "zengpu")]
 use crate::platform::{handles::NativeWindowHandle, zengpu::window_handles};
 
-/// Draws the app's UI each frame, `width` x `height` logical pixels.
-pub type App = Box<dyn FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<()>>;
+/// The app and its widget state.
+type App = Rc<RefCell<dyn Hosted>>;
 
 struct Host {
     app: Option<App>,
+    /// Whether [`App::start`](crate::app::App::start) ran.
+    started: bool,
     theme: Theme,
     window: Option<NativeWindow>,
     raster: CpuRasterizer,
     #[cfg(feature = "zengpu")]
     gpu: Gpu,
-    state: UiState<u64>,
     scale: f32,
     logical: (u32, u32),
     /// System bar insets in buffer pixels; they can arrive before the surface and its scale.
@@ -178,16 +181,17 @@ pub(super) fn gpu_context() -> Option<Arc<ZenGpuContext>> {
 
 thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
+    static WAITING: Waiting = const { Waiting::new() };
     static BACK: RefCell<Option<Box<dyn FnMut() -> bool>>> = const { RefCell::new(None) };
     static LAST_FRAME: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     static HOST: RefCell<Host> = RefCell::new(Host {
         app: None,
+        started: false,
         theme: Theme::dark(),
         window: None,
         raster: CpuRasterizer::with_size((1, 1)),
         #[cfg(feature = "zengpu")]
         gpu: Gpu::default(),
-        state: UiState::new(),
         scale: 1.0,
         logical: (1, 1),
         insets: [0.0; 4],
@@ -202,14 +206,14 @@ pub(super) fn add_listener(listener: Listener) {
     LISTENERS.with_borrow_mut(|all| all.push(listener));
 }
 
-/// Feeds `events` to the UI, then to the app's listeners.
+/// Feeds `events` to the UI and the app, then to the app's listeners.
 fn feed(events: &[WindowEvent]) {
     if events.is_empty() {
         return;
     }
-    HOST.with_borrow_mut(|host| {
+    WAITING.with(|waiting| {
         for event in events {
-            host.state.handle(event);
+            waiting.event(event, run_hook);
         }
     });
     // taken out while they run, so one can add another; that one hears from the next event on.
@@ -223,6 +227,38 @@ fn feed(events: &[WindowEvent]) {
         running.append(added);
         *added = running;
     });
+}
+
+/// The app, when there is one and the host is free to say.
+fn app() -> Option<App> {
+    HOST.with(|host| host.try_borrow().ok()?.app.clone())
+}
+
+/// Runs a hook now, outside the host's borrow so it may call back in. False while the host or
+/// the app is busy.
+fn run_hook(call: Call<'_>) -> bool {
+    let Ok(app) = HOST.with(|host| host.try_borrow().map(|host| host.app.clone())) else {
+        return false;
+    };
+    // without an app, events are for the listeners alone
+    let Some(app) = app else {
+        return true;
+    };
+    let Ok(mut app) = app.try_borrow_mut() else {
+        return false;
+    };
+    let reply = app.hook(call, Context::detached());
+    drop(app);
+    if let Err(e) = reply.result {
+        log::warn!("android app: {e}");
+    }
+    apply_on_phone(reply.theme, reply.redraw);
+    true
+}
+
+/// Runs `hook` after what waits already.
+fn send(hook: Pending) {
+    WAITING.with(|waiting| waiting.send(hook, run_hook));
 }
 
 /// The app's lifecycle: focus and the background.
@@ -302,19 +338,22 @@ pub(super) fn memory_low(level: i32) {
 #[cfg(feature = "accessibility")]
 pub(super) fn accessibility_view_changed() {
     let canvas = super::canvas_id();
-    HOST.with_borrow_mut(|host| {
-        host.state.disable_accessibility();
-        if let Err(e) = host.state.enable_host_accessibility(canvas, "") {
-            log::warn!("android accessibility: {e}");
-        }
-    });
+    if let Some(app) = app()
+        && let Ok(mut app) = app.try_borrow_mut()
+        && let Err(e) = app.state().bind_accessibility(canvas)
+    {
+        log::warn!("android accessibility: {e}");
+    }
 }
 
 pub(super) fn set_app(app: App, theme: Theme) {
     HOST.with_borrow_mut(|host| {
         host.app = Some(app);
+        host.started = false;
         host.theme = theme;
     });
+    #[cfg(feature = "accessibility")]
+    accessibility_view_changed();
 }
 
 pub(super) fn set_theme(theme: Theme) {
@@ -416,7 +455,10 @@ pub(super) fn hard_keyboard(connected: bool) {
 /// The back gesture or button. An open popup closes first, as Escape does, then the app's handler
 /// from `on_back` gets it; true when something took it.
 pub(super) fn back() -> bool {
-    let popup = HOST.with_borrow(|host| host.state.is_popup_open());
+    let popup = app().is_some_and(|app| {
+        app.try_borrow_mut()
+            .is_ok_and(|mut app| app.state().popup_open())
+    });
     if popup {
         for pressed in [true, false] {
             feed(&[WindowEvent::KeyInput {
@@ -686,8 +728,14 @@ fn pen_sample(
 
 pub(super) fn frame() -> bool {
     let started = log::log_enabled!(Level::Debug).then(Instant::now);
+    if HOST
+        .with_borrow_mut(|host| host.app.is_some() && !std::mem::replace(&mut host.started, true))
+    {
+        send(Pending::Start);
+    }
     let more = draw_frame();
     follow_focus();
+    send(Pending::AfterFrame);
     if let Some(started) = started {
         // the gap from the last frame's start is the vsync interval while frames keep coming; a
         // work time near or over half of it at 120 Hz means the next frame lands a vsync late.
@@ -707,11 +755,13 @@ pub(super) fn frame() -> bool {
 /// Raises or lowers the keyboard for what this frame left focused, outside the host's borrow, as
 /// the activity may call back.
 fn follow_focus() {
-    let ask = HOST.with_borrow_mut(|host| {
-        let wanted = host.state.wants_keyboard();
-        let caret = host.state.ime_area();
-        host.keyboard.sync(wanted, caret)
-    });
+    let Some((wanted, caret)) = app().and_then(|app| {
+        let mut app = app.try_borrow_mut().ok()?;
+        Some(app.state().keyboard_wanted())
+    }) else {
+        return;
+    };
+    let ask = HOST.with_borrow_mut(|host| host.keyboard.sync(wanted, caret));
     // frames only run with the Activity up, where neither fails
     if let Some(area) = ask.area {
         let _ = super::set_text_area(area);
@@ -742,23 +792,26 @@ fn draw_frame() -> bool {
             theme,
             window: Some(window),
             raster,
-            state,
             logical,
             ..
         } = host
         else {
             return false;
         };
+        let Ok(mut app) = app.try_borrow_mut() else {
+            return false;
+        };
+        let app = &mut *app;
         let size = (logical.0 as f32, logical.1 as f32);
         #[cfg(feature = "zengpu")]
         if let Some(gpu) = &mut host.gpu.renderer {
-            if let Err(e) = draw(gpu, app, theme, state, size, insets) {
+            if let Err(e) = draw(gpu, app, theme, size, insets) {
                 log::warn!("android frame: {e}");
                 return false;
             }
-            return next_frame(theme, state, waiting);
+            return next_frame(theme, app.state(), waiting);
         }
-        match draw(raster, app, theme, state, size, insets) {
+        match draw(raster, app, theme, size, insets) {
             Err(e) => {
                 log::warn!("android frame: {e}");
                 return false;
@@ -775,16 +828,15 @@ fn draw_frame() -> bool {
                 }
             }
         }
-        next_frame(theme, state, waiting)
+        next_frame(theme, app.state(), waiting)
     })
 }
 
 /// One frame of the app's UI inside the insets, `size` logical pixels in all.
 fn draw(
     renderer: &mut dyn Renderer,
-    app: &mut App,
+    app: &mut dyn Hosted,
     theme: &Theme,
-    state: &mut UiState<u64>,
     (width, height): (f32, f32),
     [left, top, right, bottom]: [f32; 4],
 ) -> AureaResult<FrameOutcome> {
@@ -798,16 +850,14 @@ fn draw(
     // the UI only has the safe area, and the theme's background fills the rest.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     ctx.set_size(width.floor() as u32, height.floor() as u32);
-    let mut ui = state.frame(&mut *ctx, theme);
-    app(&mut ui, width, height)?;
-    drop(ui);
+    app.draw(&mut *ctx, theme, Rect::new(0.0, 0.0, width, height))?;
     drop(ctx);
     renderer.end_frame()
 }
 
 /// Takes a pending theme; whether another frame is wanted, as for a finger still `waiting` to
 /// become the mouse.
-fn next_frame(theme: &mut Theme, state: &UiState<u64>, waiting: bool) -> bool {
+fn next_frame(theme: &mut Theme, state: &dyn HostState, waiting: bool) -> bool {
     if let Some(next) = NEXT_THEME.lock().ok().and_then(|mut next| next.take()) {
         *theme = next;
         return true;

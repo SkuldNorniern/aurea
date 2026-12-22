@@ -1,10 +1,11 @@
-//! [`ask`]: a message box that does not hold the caller. The answer comes to a callback on the UI
-//! thread, and the loop wakes itself for it.
+//! [`ask`]: a message box that does not hold the caller. The answer is a [`Task`], read on the UI
+//! thread.
 
 use super::{MessageButtons, MessageChoice, MessageDialog};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use crate::AureaError;
 use crate::AureaResult;
+use crate::task::{Task, later};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::cell::RefCell;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -49,29 +50,33 @@ fn forget(id: u64) {
 /// use aurea::dialog::{MessageButtons, MessageChoice, ask};
 ///
 /// # fn main() -> aurea::AureaResult<()> {
-/// ask("Quit", "Save changes first?", MessageButtons::SaveDiscardCancel, |answer| {
-///     if let Ok(MessageChoice::Save) = answer {
-///         println!("saving");
-///     }
-/// })
+/// let quitting = ask("Quit", "Save changes first?", MessageButtons::SaveDiscardCancel)?;
+/// // each frame after
+/// if let Some(Ok(MessageChoice::Save)) = quitting.try_take() {
+///     println!("saving");
+/// }
+/// # Ok(())
 /// # }
 /// ```
+///
+/// # Errors
+///
+/// As [`MessageDialog::ask`].
 pub fn ask(
     title: &str,
     message: &str,
     buttons: MessageButtons,
-    answered: impl FnOnce(AureaResult<MessageChoice>) + 'static,
-) -> AureaResult<()> {
+) -> AureaResult<Task<AureaResult<MessageChoice>>> {
     MessageDialog::new(title)
         .message(message)
         .buttons(buttons)
-        .ask(answered)
+        .ask()
 }
 
 impl MessageDialog {
-    /// Shows the box and returns at once. `answered` runs later on the UI thread with the button
-    /// picked, or the error when the box could not show or ended without an answer. Needs the
-    /// `dialog` feature on a desktop; on iOS and Android it is the system alert, which takes the
+    /// Shows the box and returns at once. The task gives the button picked, or the error when the
+    /// box could not show or ended without an answer. Dropping the task leaves the box up and
+    /// loses the answer. Needs the `dialog` feature on a desktop; on iOS and Android it is the system alert, which takes the
     /// buttons but not the icon. Call on the UI thread.
     ///
     /// Where the platform allows, the box runs beside the loop, which keeps drawing. On macOS and
@@ -81,28 +86,28 @@ impl MessageDialog {
     /// # Errors
     ///
     /// [`AureaError::InvalidTitle`] or [`AureaError::InvalidText`] for a NUL in the text, and an
-    /// unsupported or platform error when it cannot start; `answered` is then not called.
+    /// unsupported or platform error when it cannot start.
     ///
     /// ```rust,no_run
     /// use aurea::dialog::{MessageButtons, MessageChoice, MessageDialog, MessageKind};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
-    /// MessageDialog::new("Quit")
+    /// let quitting = MessageDialog::new("Quit")
     ///     .message("Save changes first?")
     ///     .kind(MessageKind::Warning)
     ///     .buttons(MessageButtons::SaveDiscardCancel)
-    ///     .ask(|answer| {
-    ///         if let Ok(MessageChoice::Save) = answer {
-    ///             println!("saving");
-    ///         }
-    ///     })
+    ///     .ask()?;
+    /// // each frame after
+    /// if let Some(Ok(MessageChoice::Save)) = quitting.try_take() {
+    ///     println!("saving");
+    /// }
+    /// # Ok(())
     /// # }
     /// ```
-    pub fn ask(
-        self,
-        answered: impl FnOnce(AureaResult<MessageChoice>) + 'static,
-    ) -> AureaResult<()> {
-        show(self, Box::new(answered))
+    pub fn ask(self) -> AureaResult<Task<AureaResult<MessageChoice>>> {
+        let (answer, task) = later();
+        show(self, Box::new(move |choice| answer.give(choice)))?;
+        Ok(task)
     }
 }
 
@@ -223,22 +228,19 @@ mod tests {
         }
         const WM_CLOSE: u32 = 0x0010;
         let title = "aurea ask test";
-        let heard = Rc::new(Cell::new(None));
-        let seen = Rc::clone(&heard);
-        ask(title, "closing", MessageButtons::OkCancel, move |answer| {
-            seen.set(Some(answer.ok()));
-        })
-        .expect("ask");
+        let asked = ask(title, "closing", MessageButtons::OkCancel).expect("ask");
+        let mut heard = None;
         let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
         let end = Instant::now() + Duration::from_secs(10);
-        while heard.get().is_none() && Instant::now() < end {
+        while heard.is_none() && Instant::now() < end {
             let found = unsafe { FindWindowW(null(), wide.as_ptr()) };
             if !found.is_null() {
                 unsafe { PostMessageW(found, WM_CLOSE, 0, 0) };
             }
             drain();
+            heard = asked.try_take().map(Result::ok);
             sleep(Duration::from_millis(20));
         }
-        assert_eq!(heard.get(), Some(Some(MessageChoice::Cancel)));
+        assert_eq!(heard, Some(Some(MessageChoice::Cancel)));
     }
 }

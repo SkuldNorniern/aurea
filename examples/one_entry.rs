@@ -1,18 +1,23 @@
-//! A small UI run through `app::run`, the start-up path every platform shares. Shows the window
-//! size and a press counter. Run with `cargo run --example one_entry`.
+//! A small [`App`] run through `app::run`, the start-up path every platform shares. Shows the
+//! window size and a press counter. Run with `cargo run --example one_entry`.
 
+use aurea::AureaResult;
+use aurea::app::{self, App};
 use aurea::render::Rect;
-use aurea::ui::{Align, Button, FrameAsk, Theme};
-use aurea::{AureaResult, app};
+use aurea::ui::{Align, Button, Ui};
 
-fn main() -> AureaResult<()> {
-    let mut presses = 0_u32;
-    app::run(Theme::dark(), move |ui, width, height| {
+struct Presses(u32);
+
+impl App for Presses {
+    fn draw(&mut self, ui: &mut Ui<'_>, area: Rect) -> AureaResult<()> {
         let fonts = ui.fonts();
         let color = ui.theme.palette.text;
-        let line = Rect::new(16.0, 16.0, width - 32.0, 24.0);
+        let line = Rect::new(16.0, 16.0, area.width - 32.0, 24.0);
         ui.text_fmt(
-            format_args!("{width:.0} by {height:.0}, pressed {presses} times"),
+            format_args!(
+                "{:.0} by {:.0}, pressed {} times",
+                area.width, area.height, self.0
+            ),
             line,
             &fonts.text,
             color,
@@ -20,8 +25,12 @@ fn main() -> AureaResult<()> {
         )?;
         let button = Rect::new(16.0, 52.0, 160.0, ui.theme.control_height);
         if Button::new("Press").show(ui, 1, button)?.clicked {
-            presses += 1;
+            self.0 += 1;
         }
-        Ok(FrameAsk::default())
-    })
+        Ok(())
+    }
+}
+
+fn main() -> AureaResult<()> {
+    app::run(Presses(0))
 }

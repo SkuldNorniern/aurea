@@ -21,10 +21,13 @@ use crate::dialog::{MessageButtons, MessageChoice};
 use crate::ffi::c_text;
 use crate::platform::ui_thread;
 use crate::render::Color;
+use crate::task::{Task, later};
 use crate::{AureaError, AureaResult, Rect};
 
 type Answered = Box<dyn FnOnce(c_int)>;
 
+/// The plain form is [`crate::dialog::ask`].
+///
 /// Asks `title` and `message` with `buttons`, worded in the user's language where iOS has the
 /// words; `done` hears which was tapped.
 ///
@@ -68,6 +71,8 @@ fn show_alert(
     shown_or_drop(shown, ctx)
 }
 
+/// The plain form is [`crate::files::share_paths`].
+///
 /// The share sheet for `paths`: to other apps, AirDrop, Photos and the like. On an iPad it points
 /// at `from`, in points from the safe area's top left, such as the button that asked; `done` hears
 /// whether the files went somewhere.
@@ -111,8 +116,29 @@ fn show_share_files(
     shown_or_drop(shown, ctx)
 }
 
-/// The system colour picker, starting at `start`, with an opacity control if `alpha`; `done` hears
-/// the colour when it closes.
+/// Whether [`ask_color`] offers opacity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opacity {
+    /// The colour alone.
+    Fixed,
+    /// With an opacity control.
+    Adjustable,
+}
+
+/// The system colour picker, starting at `start`. The task gives the colour when it closes, and
+/// `start` if nothing was picked.
+///
+/// # Errors
+///
+/// As [`pick_color`].
+pub fn ask_color(start: Color, opacity: Opacity) -> AureaResult<Task<Color>> {
+    let (answer, task) = later();
+    let alpha = opacity == Opacity::Adjustable;
+    pick_color(start, alpha, move |color| answer.give(color))?;
+    Ok(task)
+}
+
+/// The closure form of [`ask_color`], with an opacity control if `alpha`.
 ///
 /// # Errors
 ///

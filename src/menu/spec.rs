@@ -1,11 +1,15 @@
 //! Menus as data: one tree of rows that becomes a native bar and an in-app popup, updated in place
 //! when the tree's labels, greys or ticks change.
 
+use super::pick::wake_app;
 use crate::input::keymap::Keymap;
 use crate::menu::{MenuAdornment, MenuBar, MenuItem, SubMenu};
 use crate::render::Color;
 use crate::ui::{OwnedAdornment, OwnedBadge, OwnedIcon, OwnedLeading, OwnedMenuItem, Ui, WidgetId};
 use crate::{AureaResult, Point};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
 
 /// A row of a menu.
 ///
@@ -183,6 +187,17 @@ fn commands<'a, C>(rows: &'a [MenuRow<C>], out: &mut Vec<&'a C>) {
     }
 }
 
+/// The commands picked from a bar [`NativeMenus::attach`] built.
+#[derive(Debug)]
+pub struct MenuPicks<C>(Rc<RefCell<VecDeque<C>>>);
+
+impl<C> MenuPicks<C> {
+    /// The next command picked, oldest first. Read it on the UI thread.
+    pub fn take(&self) -> Option<C> {
+        self.0.borrow_mut().pop_front()
+    }
+}
+
 /// A native menu bar built from [`MenuSpec`]s, on any platform that has one.
 pub struct NativeMenus {
     live: Vec<(MenuItem, Shown)>,
@@ -190,6 +205,31 @@ pub struct NativeMenus {
 }
 
 impl NativeMenus {
+    /// Adds `specs` to `bar`, with `keys` giving the rows' chords. A pick is read from the
+    /// returned [`MenuPicks`] and asks for a frame.
+    ///
+    /// # Errors
+    ///
+    /// What adding a menu or an item reports.
+    pub fn attach<C: Clone + PartialEq + 'static>(
+        bar: &mut MenuBar,
+        specs: &[MenuSpec<C>],
+        keys: &Keymap<C>,
+    ) -> AureaResult<(Self, MenuPicks<C>)> {
+        let picks: Rc<RefCell<VecDeque<C>>> = Rc::default();
+        let queue = Rc::clone(&picks);
+        let menus = Self::build(bar, specs, keys, &move |command: C| {
+            let queue = Rc::clone(&queue);
+            Box::new(move || {
+                queue.borrow_mut().push_back(command.clone());
+                wake_app();
+            })
+        })?;
+        Ok((menus, MenuPicks(picks)))
+    }
+
+    /// The closure form of [`attach`](Self::attach): `run` makes each row's callback.
+    ///
     /// Adds `specs` to `bar`. `keys` gives the rows' chords, and `run` makes each one's callback.
     ///
     /// # Errors

@@ -29,55 +29,38 @@ Native widgets (`aurea::elements`) are the system's own controls. Canvas widgets
 
 ## Canvas widgets
 
+An app is a struct. It draws each frame, and a widget says what happened to it.
+
 ```rust,no_run
-use aurea::elements::{Axis, Container, Stack};
-use aurea::render::{Canvas, RendererBackend, request_canvas_redraw};
-use aurea::ui::{Button, Theme, UiState};
-use aurea::{AureaResult, Rect, Window};
-use std::cell::RefCell;
-use std::rc::Rc;
+use aurea::app::{self, App};
+use aurea::ui::{Button, Ui};
+use aurea::{AureaResult, Rect};
 
-fn main() -> AureaResult<()> {
-    let mut window = Window::new("Counter", (320, 200))?;
-    let canvas = Canvas::new((320, 200), RendererBackend::Cpu)?;
-    let id = canvas.id();
-    let state = Rc::new(RefCell::new(UiState::<u8>::new()));
-    let theme = Theme::dark();
-    let mut count = 0;
+struct Counter {
+    count: u32,
+}
 
-    let drawn = Rc::clone(&state);
-    canvas.set_draw_callback(move |ctx| {
-        ctx.clear(theme.palette.background)?;
-        let mut state = drawn.borrow_mut();
-        let mut ui = state.frame(ctx, &theme);
-        let label = format!("Clicked {count}");
+impl App for Counter {
+    fn draw(&mut self, ui: &mut Ui<'_>, _: Rect) -> AureaResult<()> {
+        let label = format!("Clicked {}", self.count);
         let at = Rect::new(24.0, 24.0, 160.0, 36.0);
-        if Button::new(&label).show(&mut ui, 0, at)?.clicked {
-            count += 1;
-        }
-        drop(ui);
-        // Hover fades and the like ask for the next frame.
-        if state.wants_frame() {
-            request_canvas_redraw(id);
+        if Button::new(&label).show(ui, 0, at)?.clicked {
+            self.count += 1;
         }
         Ok(())
-    })?;
+    }
+}
 
-    window.on_event(move |event| {
-        if state.borrow_mut().handle(event) {
-            request_canvas_redraw(id);
-        }
-    });
-
-    let layout = Stack::new(Axis::Column)?.child(canvas)?;
-    window.set_content(layout)?;
-    window.run()
+fn main() -> AureaResult<()> {
+    app::run(Counter { count: 0 })
 }
 ```
 
+The same app runs on the desktop, iOS and Android. Dialogs and file pickers return a `Task` to read in a later frame, and menu picks come to `App::command`. See `examples/app_tour.rs`.
+
 ## Threads
 
-Widgets and canvases stay on the UI thread, the one that made the first window (the main thread on macOS and iOS). From other threads, use `aurea::on_ui_thread`, or `Window::proxy` for a `Send + Sync` handle. `aurea::after_frame` queues work from a draw callback that borrows nothing, such as opening a file dialog.
+Widgets and canvases stay on the UI thread, the one that made the first window (the main thread on macOS and iOS). From other threads, use `aurea::on_ui_thread`, or `Window::proxy` for a `Send + Sync` handle. `App::after_frame` runs after each frame with nothing borrowed.
 
 ## Support
 
@@ -161,7 +144,7 @@ cargo run --example zengpu_canvas --features zengpu
 
 | Topic | Examples |
 | --- | --- |
-| Windows | `window`, `multi_window`, `one_entry`, `single_instance`, `tray`, `cursor_lock` |
+| Windows | `app_tour`, `window`, `multi_window`, `one_entry`, `single_instance`, `tray`, `cursor_lock` |
 | Native widgets | `native_inputs`, `table`, `row_list`, `notepad`, `custom_control` |
 | Canvas widgets | `widgets`, `icons`, `live_chart`, `scope`, `ide_like`, `hybrid_ui`, `variable_list`, `drag_rows` |
 | Drawing | `canvas_showcase`, `canvas_demo`, `canvas_text`, `canvas_gradient`, `canvas_image`, `canvas_blend`, `fontkit` |

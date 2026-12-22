@@ -15,6 +15,8 @@ thread_local! {
     static WAITING: RefCell<(i64, HashMap<i64, Done>)> = RefCell::new((0, HashMap::new()));
 }
 
+/// The plain form is [`crate::files::open_many`].
+///
 /// Files to open, of `extensions` (any file when empty), or several with `multiple`. The chosen
 /// files are copies in the app's cache, free to read and keep. `done` runs on the UI thread, then
 /// a frame is requested.
@@ -52,6 +54,8 @@ fn show_pick_files(
     shown_or_forget(shown, id)
 }
 
+/// The plain form is [`crate::files::export`].
+///
 /// Saves copies of `paths` outside the app: one file picks its name, several pick a folder. `done`
 /// hears where they went, as `content:` URIs, on the UI thread; a frame is requested after it.
 ///
@@ -83,6 +87,8 @@ fn show_export_files(
     shown_or_forget(shown, id)
 }
 
+/// The plain form is [`crate::files::share_paths`].
+///
 /// The share sheet for `paths`. `from` is for the iPad and ignored here. Android does not say
 /// whether the files went anywhere, so `done` hears true once the sheet is up.
 ///

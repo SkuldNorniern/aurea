@@ -6,13 +6,14 @@ mod documents;
 mod sheets;
 
 pub use documents::{export_files, pick_files};
-pub use sheets::{alert, open_url, pick_color, share_files};
+pub use sheets::{Opacity, alert, ask_color, open_url, pick_color, share_files};
 pub(crate) use sheets::{preview_path, reveal_path};
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int};
 use std::process::exit;
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ use aurea_ffi::{
     ng_ios_show_native, ng_ios_wake,
 };
 
+use crate::app::{Call, Context, FromFn, Hosted, Pending, Runner, Waiting, apply_on_phone};
 use crate::appearance;
 use crate::dispatch;
 use crate::elements::Element;
@@ -41,8 +43,9 @@ use crate::platform::ui_thread;
 use crate::render::{CanvasId, CpuRasterizer, Renderer, SurfaceInfo, register_host_canvas};
 use crate::screen::{self, Screen};
 use crate::trim_memory;
-use crate::ui::{FrameAsk, Theme, Ui, UiState};
+use crate::ui::{FrameAsk, Theme, Ui};
 use crate::wake::wake_at;
+use crate::window::WindowId;
 use crate::{
     AureaError, AureaResult, KeyCode, MenuBar, Modifiers, MouseButton, MouseButtons, PointerKind,
     Rect, ScrollEvent, ScrollPhase, ScrollSource, WindowEvent,
@@ -58,16 +61,17 @@ use aurea_render::FrameOutcome;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
 
-/// Draws the app's UI each frame, `width` x `height` logical pixels.
-type App = Box<dyn FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<()>>;
+/// The app and its widget state.
+type App = Rc<RefCell<dyn Hosted>>;
 
 struct Host {
     app: Option<App>,
+    /// Whether [`App::start`](crate::app::App::start) ran.
+    started: bool,
     theme: Theme,
     raster: Box<dyn Renderer>,
     /// Whether the GPU was tried yet; it is, on the first frame.
     gpu_tried: bool,
-    state: UiState<u64>,
     pixels: (u32, u32),
     scale: f32,
     insets: [f32; 4],
@@ -152,10 +156,10 @@ thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
     static HOST: RefCell<Host> = RefCell::new(Host {
         app: None,
+        started: false,
         theme: Theme::dark(),
         raster: Box::new(CpuRasterizer::with_size((1, 1))),
         gpu_tried: false,
-        state: UiState::new(),
         pixels: (0, 0),
         scale: 1.0,
         insets: [0.0; 4],
@@ -169,25 +173,26 @@ thread_local! {
 /// thread.
 pub fn run<R: Into<FrameAsk>>(
     theme: Theme,
-    mut app: impl FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<R> + 'static,
+    app: impl FnMut(&mut Ui<'_, u64>, f32, f32) -> AureaResult<R> + 'static,
 ) -> ! {
+    let app = Runner::new(FromFn::new(theme.clone(), app));
+    run_hosted(Rc::new(RefCell::new(app)), theme)
+}
+
+/// [`crate::app::run`]'s end on iOS.
+pub(crate) fn run_hosted(app: Rc<RefCell<dyn Hosted>>, theme: Theme) -> ! {
     assert!(
         ui_thread::require().is_ok(),
         "ios::run must be called on the main thread"
     );
-    let app = move |ui: &mut Ui<'_, u64>, width: f32, height: f32| {
-        let ask = app(ui, width, height)?.into();
-        ui.ask(ask);
-        Ok(())
-    };
+    // VoiceOver reads the drawn controls; the tree is built only once it asks
+    #[cfg(feature = "accessibility")]
+    if let Err(e) = app.borrow_mut().state().bind_accessibility(*CANVAS) {
+        log::warn!("[aurea] VoiceOver: {e}");
+    }
     HOST.with_borrow_mut(|host| {
-        host.app = Some(Box::new(app));
+        host.app = Some(app);
         host.theme = theme;
-        // VoiceOver reads the drawn controls; the tree is built only once it asks
-        #[cfg(feature = "accessibility")]
-        if let Err(e) = host.state.enable_host_accessibility(*CANVAS, "") {
-            log::warn!("[aurea] VoiceOver: {e}");
-        }
     });
     let host = NGIosHost {
         frame,
@@ -222,7 +227,13 @@ pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
     }
 }
 
+/// Gives `events` to the UI and the app, then to the listeners.
 fn hear(events: &[WindowEvent]) {
+    WAITING.with(|waiting| {
+        for event in events {
+            waiting.event(event, run_hook);
+        }
+    });
     // taken out while they run, so one can add another; that one hears from the next event on.
     let mut running = LISTENERS.take();
     for event in events {
@@ -234,6 +245,57 @@ fn hear(events: &[WindowEvent]) {
         running.append(added);
         *added = running;
     });
+}
+
+/// The app, when there is one and the host is free to say.
+fn app() -> Option<App> {
+    HOST.with(|host| host.try_borrow().ok()?.app.clone())
+}
+
+thread_local! {
+    /// The menu bar [`crate::app::Context::menu_bar`] made, kept for the app's life.
+    static MENU: RefCell<Option<MenuBar>> = const { RefCell::new(None) };
+    static WAITING: Waiting = const { Waiting::new() };
+}
+
+/// Runs a hook now, outside the host's borrow so it may call back in. False while the host or
+/// the app is busy.
+fn run_hook(call: Call<'_>) -> bool {
+    let Ok(app) = HOST.with(|host| host.try_borrow().map(|host| host.app.clone())) else {
+        return false;
+    };
+    // without an app, events are for the listeners alone
+    let Some(app) = app else {
+        return true;
+    };
+    let Ok(mut app) = app.try_borrow_mut() else {
+        return false;
+    };
+    let reply = app.hook(call, Context::detached());
+    drop(app);
+    if let Err(e) = reply.result {
+        log::warn!("ios app: {e}");
+    }
+    if let Some(bar) = reply.menu {
+        MENU.set(Some(bar));
+    }
+    apply_on_phone(reply.theme, reply.redraw);
+    true
+}
+
+/// Runs `hook` after what waits already.
+fn send(hook: Pending) {
+    WAITING.with(|waiting| waiting.send(hook, run_hook));
+}
+
+/// Gives a menu's pick to the app. False in a program without one.
+pub(crate) fn command(command: u32, _: Option<WindowId>) -> bool {
+    let none = HOST.with(|host| host.try_borrow().is_ok_and(|host| host.app.is_none()));
+    if none {
+        return false;
+    }
+    send(Pending::Command(command));
+    true
 }
 
 /// Builds the app's menu bar, shown on iPads with a keyboard; its shortcuts show in the
@@ -250,7 +312,7 @@ pub fn create_menu_bar() -> AureaResult<MenuBar> {
         unsafe { ng_platform_destroy_menu(handle) };
         return Err(AureaError::MenuCreationFailed);
     }
-    Ok(MenuBar::new(handle))
+    Ok(MenuBar::new(handle, None))
 }
 
 /// Shows native `element` over the canvas at `area`, in points from the safe area's top left, or
@@ -484,7 +546,6 @@ unsafe extern "C" fn lifecycle(state: i32) {
         },
         _ => return,
     };
-    HOST.with_borrow_mut(|host| host.state.handle(&event));
     hear(&[event]);
     if state == 0 && locale::changed() {
         hear(&[WindowEvent::LocaleChanged]);
@@ -528,11 +589,6 @@ unsafe extern "C" fn key(code: u32, pressed: i32, modifiers: u32, text: *const c
     if let Some(text) = text {
         events.extend(text::typed(text.into_owned()));
     }
-    HOST.with_borrow_mut(|host| {
-        for event in &events {
-            host.state.handle(event);
-        }
-    });
     hear(&events);
 }
 
@@ -547,7 +603,6 @@ unsafe extern "C" fn preedit(text: *const c_char, cursor: c_int) {
             .into_owned()
     };
     if let Some(event) = ime::composing(text, cursor) {
-        HOST.with_borrow_mut(|host| host.state.handle(&event));
         hear(&[event]);
     }
 }
@@ -563,7 +618,6 @@ unsafe extern "C" fn keyboard(connected: c_int) {
     let connected = connected != 0;
     if set_keyboard_connected(connected) {
         let event = WindowEvent::KeyboardConnected { connected };
-        HOST.with_borrow_mut(|host| host.state.handle(&event));
         hear(&[event]);
         request_frame();
     }
@@ -573,7 +627,6 @@ unsafe extern "C" fn keyboard(connected: c_int) {
 unsafe extern "C" fn pen_tap(squeeze: c_int, action: c_int) {
     let action = PenTapAction::from_raw(u32::try_from(action).unwrap_or(u32::MAX));
     if let Some(event) = pen::tap(squeeze != 0, action) {
-        HOST.with_borrow_mut(|host| host.state.handle(&event));
         hear(&[event]);
     }
 }
@@ -606,7 +659,6 @@ unsafe extern "C" fn mouse(action: i32, x: f32, y: f32, button: i32) {
             },
             _ => WindowEvent::MouseExited,
         };
-        host.state.handle(&event);
         event
     });
     POINTER_PENCIL.set(false);
@@ -627,7 +679,6 @@ unsafe extern "C" fn scroll(dx: f32, dy: f32, x: f32, y: f32, source: i32, phase
             .inverted(true)
             .at(f64::from(x - left), f64::from(y - top)),
         );
-        host.state.handle(&event);
         event
     });
     hear(&[event]);
@@ -667,13 +718,8 @@ unsafe extern "C" fn touch(action: i32, x: f32, y: f32, id: usize, pencil: i32) 
     let events = HOST.with_borrow_mut(|host| {
         let [left, top, ..] = host.insets;
         let at = Point::new(x - left, y - top);
-        let events = host
-            .touches
-            .native(action, id, at, pencil != 0, Instant::now())?;
-        for event in &events {
-            host.state.handle(event);
-        }
-        Some(events)
+        host.touches
+            .native(action, id, at, pencil != 0, Instant::now())
     });
     if let Some(events) = events {
         POINTER_PENCIL.set(pencil != 0);
@@ -683,13 +729,7 @@ unsafe extern "C" fn touch(action: i32, x: f32, y: f32, id: usize, pencil: i32) 
 
 /// A finger held still long enough becomes the mouse; checked before each frame.
 fn settle_touches() {
-    let events = HOST.with_borrow_mut(|host| {
-        let events = host.touches.tick(Instant::now());
-        for event in &events {
-            host.state.handle(event);
-        }
-        events
-    });
+    let events = HOST.with_borrow_mut(|host| host.touches.tick(Instant::now()));
     hear(&events);
 }
 
@@ -717,9 +757,7 @@ unsafe extern "C" fn pen(
         if phase == NG_IOS_PEN_PREDICTED {
             return pen::predicted(sample.phase(PenPhase::Move));
         }
-        let event = pen::sample(sample)?;
-        host.state.handle(&event);
-        Some(event)
+        pen::sample(sample)
     });
     if let Some(event) = event {
         hear(&[event]);
@@ -748,6 +786,11 @@ unsafe extern "C" fn frame(
         damage.write_bytes(0, 4);
     }
     settle_touches();
+    if HOST
+        .with_borrow_mut(|host| host.app.is_some() && !std::mem::replace(&mut host.started, true))
+    {
+        send(Pending::Start);
+    }
     let again = HOST.with_borrow_mut(|host| {
         let scale = scale.max(1.0);
         if !host.fit(width, height, scale, [left, top, right, bottom]) {
@@ -759,11 +802,13 @@ unsafe extern "C" fn frame(
             app: Some(app),
             theme,
             raster,
-            state,
             pixels: (pw, ph),
             ..
         } = host
         else {
+            return 0;
+        };
+        let Ok(mut app) = app.try_borrow_mut() else {
             return 0;
         };
         #[allow(clippy::cast_precision_loss)]
@@ -771,9 +816,7 @@ unsafe extern "C" fn frame(
         let drawn = (|| -> AureaResult<FrameOutcome> {
             let mut ctx = raster.begin_frame()?;
             ctx.clear(theme.palette.background)?;
-            let mut ui = state.frame(&mut *ctx, theme);
-            app(&mut ui, w, h)?;
-            drop(ui);
+            app.draw(&mut *ctx, theme, Rect::new(0.0, 0.0, w, h))?;
             drop(ctx);
             raster.end_frame()
         })();
@@ -805,6 +848,7 @@ unsafe extern "C" fn frame(
             *theme = next;
             return 1;
         }
+        let state = app.state();
         let more = state.wants_frame();
         if !more && let Some(at) = state.next_frame_at() {
             wake_at(at, request_frame);
@@ -812,11 +856,14 @@ unsafe extern "C" fn frame(
         i32::from(more)
     });
     // Outside the host's borrow, as the view may call back.
-    let (ask, secure) = HOST.with_borrow_mut(|host| {
-        let wanted = host.state.wants_keyboard();
-        let caret = host.state.ime_area();
-        (host.keyboard.sync(wanted, caret), host.state.ime_secure)
-    });
+    let ((wanted, caret), secure) = app()
+        .and_then(|app| {
+            let mut app = app.try_borrow_mut().ok()?;
+            let state = app.state();
+            Some((state.keyboard_wanted(), state.ime_secure()))
+        })
+        .unwrap_or(((false, None), false));
+    let ask = HOST.with_borrow_mut(|host| host.keyboard.sync(wanted, caret));
     // SAFETY: on the main thread, in the host's frame; the view skips it when nothing changed.
     unsafe { ng_ios_set_secure_text(c_int::from(secure)) };
     // on the main thread, where neither fails
@@ -826,6 +873,7 @@ unsafe extern "C" fn frame(
     if let Some(show) = ask.show {
         let _ = show_keyboard(show);
     }
+    send(Pending::AfterFrame);
     dispatch::drain();
     again
 }

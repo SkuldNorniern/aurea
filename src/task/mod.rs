@@ -31,6 +31,14 @@ use std::task::{Context, Poll, Waker};
 use std::thread::Result as ThreadResult;
 use std::time::Duration;
 
+#[cfg(all(any(target_os = "ios", target_os = "android"), feature = "ui-core"))]
+use crate::app::redraw;
+#[cfg(all(
+    not(any(target_os = "ios", target_os = "android")),
+    feature = "ui-core"
+))]
+use crate::app::redraw_here;
+
 pub(crate) use run::{ready, run_ready};
 pub use timer::Sleep;
 
@@ -42,7 +50,31 @@ struct Shared<T> {
 }
 
 /// A running task, on the UI thread. Dropping the handle lets the task go on; [`Self::cancel`]
-/// stops it. Awaiting it gives what the task returns, and never ends for a cancelled one.
+/// stops it. A dialog or picker that gave the task stays on screen either way, and only its
+/// answer is lost. Awaiting it gives what the task returns, and never ends for a cancelled one.
+///
+/// A struct that draws keeps it in a field and asks each frame:
+///
+/// ```
+/// use aurea::task::Task;
+/// use std::path::PathBuf;
+///
+/// struct Editor {
+///     picking: Option<Task<Vec<PathBuf>>>,
+///     files: Vec<PathBuf>,
+/// }
+///
+/// impl Editor {
+///     fn frame(&mut self) {
+///         if let Some(task) = &self.picking
+///             && let Some(paths) = task.try_take()
+///         {
+///             self.files = paths;
+///             self.picking = None;
+///         }
+///     }
+/// }
+/// ```
 #[must_use = "a task goes on without its handle, but its result is lost"]
 #[derive(Debug)]
 #[non_exhaustive]
@@ -119,17 +151,69 @@ pub fn spawn<T: 'static>(future: impl Future<Output = T> + 'static) -> Task<T> {
     let sink = Rc::clone(&shared);
     let id = run::insert(Box::pin(async move {
         let out = future.await;
-        let waker = {
-            let mut sink = sink.borrow_mut();
-            sink.out = Some(out);
-            sink.done = true;
-            sink.waker.take()
-        };
-        if let Some(waker) = waker {
-            waker.wake();
-        }
+        finish(&sink, out);
     }));
     Task { id, shared }
+}
+
+/// Hands a task its result, wakes who awaits it and has app windows draw, so an
+/// [`App`](crate::app::App) reads it with [`Task::try_take`] in its next frame.
+fn finish<T>(shared: &RefCell<Shared<T>>, out: T) {
+    let waker = {
+        let mut shared = shared.borrow_mut();
+        if shared.cancelled {
+            return;
+        }
+        shared.out = Some(out);
+        shared.done = true;
+        shared.waker.take()
+    };
+    if let Some(waker) = waker {
+        waker.wake();
+    }
+    // the task runs on the UI thread, where an answer is read
+    #[cfg(all(
+        not(any(target_os = "ios", target_os = "android")),
+        feature = "ui-core"
+    ))]
+    redraw_here();
+    #[cfg(all(any(target_os = "ios", target_os = "android"), feature = "ui-core"))]
+    redraw();
+}
+
+/// The other end of a [`Task`] that no future runs: a dialog or picker answers through it.
+/// Dropped unanswered, the task counts as cancelled.
+pub(crate) struct Answer<T>(Rc<RefCell<Shared<T>>>);
+
+impl<T> Answer<T> {
+    pub(crate) fn give(self, value: T) {
+        finish(&self.0, value);
+    }
+}
+
+impl<T> Drop for Answer<T> {
+    fn drop(&mut self) {
+        let mut shared = self.0.borrow_mut();
+        if !shared.done {
+            shared.cancelled = true;
+        }
+    }
+}
+
+/// A task and the [`Answer`] that finishes it.
+pub(crate) fn later<T>() -> (Answer<T>, Task<T>) {
+    let shared = Rc::new(RefCell::new(Shared {
+        out: None,
+        waker: None,
+        done: false,
+        cancelled: false,
+    }));
+    // no future in the table has this id, so `cancel` removes nothing
+    let task = Task {
+        id: u64::MAX,
+        shared: Rc::clone(&shared),
+    };
+    (Answer(shared), task)
 }
 
 struct Slot<T> {
@@ -160,6 +244,8 @@ impl<T> Future for Wait<T> {
 }
 
 /// Runs `job` on a worker thread and gives its result as a task that finishes on the UI thread.
+/// It takes a closure because that is how work moves to another thread, as with
+/// [`std::thread::spawn`].
 /// The workers are few, start when needed and retire when idle, so a job that waits long holds
 /// one up. A panic in `job` comes out again where the task is polled. Call it on the UI thread.
 ///
@@ -190,6 +276,17 @@ pub fn spawn_blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'stati
 }
 
 /// A future that is ready after `delay`, timed off the UI thread and woken like any other.
+/// A spawned sleep is a timer an [`App`](crate::app::App) checks in its frames:
+///
+/// ```rust,no_run
+/// use std::time::Duration;
+///
+/// let timer = aurea::task::spawn(aurea::task::sleep(Duration::from_secs(1)));
+/// // in `App::draw`, once a second has passed:
+/// if timer.try_take().is_some() {
+///     println!("a second later");
+/// }
+/// ```
 ///
 /// ```rust,no_run
 /// use std::time::Duration;

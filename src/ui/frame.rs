@@ -205,7 +205,7 @@ pub enum PressDrag {
 }
 
 /// One frame's drawing with widgets.
-pub struct Ui<'a, Id: WidgetId> {
+pub struct Ui<'a, Id: WidgetId = u32> {
     /// The canvas, for drawing anything the widgets do not.
     pub ctx: &'a mut dyn DrawingContext,
     /// Colours, sizes and fonts.

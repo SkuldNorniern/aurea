@@ -348,7 +348,7 @@ fn takes_text(sense: Option<Sense>) -> bool {
 
 /// The state canvas widgets keep between frames.
 #[derive(Debug)]
-pub struct UiState<Id: WidgetId> {
+pub struct UiState<Id: WidgetId = u32> {
     #[allow(dead_code)] // never read without the accessibility feature
     pub(crate) accessibility: Option<Box<super::accessibility::Bridge<Id>>>,
     #[allow(dead_code)] // never read without the accessibility feature
@@ -768,8 +768,7 @@ impl<Id: WidgetId> UiState<Id> {
                 |(_, event)| matches!(event, Pointer::Press(at, ..) if self.hit_at(*at).is_some()),
             );
         let popup = self.is_popup_open();
-        self.follow_window_touch();
-        let redraw = self.handle_event(event);
+        let redraw = self.handle(event);
         let consumed = match event {
             WindowEvent::MouseMove { .. } => popup || captured || self.hot.is_some(),
             WindowEvent::MouseButton { x, y, .. } => {

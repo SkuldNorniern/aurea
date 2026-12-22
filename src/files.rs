@@ -1,5 +1,5 @@
-//! Files and the system: have the person pick ([`open_one`], [`open_many`]), [`save`] or [`share`]
-//! files, open a path or URL in its default application, and find the folders an app keeps its
+//! Files and the system: have the person pick ([`open_one`], [`open_many`]), save ([`save_as`]) or
+//! share ([`share_file`]) files, open a path or URL in its default application, and find the folders an app keeps its
 //! own files in.
 //!
 //! ```rust,no_run
@@ -14,9 +14,9 @@
 
 mod transfer;
 
-#[allow(deprecated)]
-pub use transfer::open;
-pub use transfer::{open_many, open_one, save, share};
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub use transfer::{export, share_paths};
+pub use transfer::{open, open_many, open_one, save, save_as, share, share_file};
 
 use std::env;
 use std::fs;

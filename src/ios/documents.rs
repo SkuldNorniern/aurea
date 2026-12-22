@@ -17,6 +17,8 @@ use crate::{AureaError, AureaResult};
 
 type Done = Box<dyn FnOnce(Vec<PathBuf>)>;
 
+/// The plain form is [`crate::files::open_many`].
+///
 /// Lets the user choose files to open, of `extensions` (any file when empty), or several with
 /// `multiple`. The chosen files are copies in the app's sandbox, free to read and keep.
 ///
@@ -54,6 +56,8 @@ fn show_pick_files(
     shown_or_drop(shown, ctx)
 }
 
+/// The plain form is [`crate::files::export`].
+///
 /// Lets the user save copies of `paths` somewhere outside the app; `done` hears where they went.
 ///
 /// # Errors

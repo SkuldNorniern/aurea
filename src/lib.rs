@@ -22,9 +22,15 @@
 //! - [`prelude`]: the types most apps need, to glob-import. [`prelude::native`] adds the native
 //!   widgets and [`prelude::canvas`] adds [`ui`]'s, which share names with them.
 //!
+//! # An app on a canvas
+//!
+//! An app that draws its own UI is a struct with [`app::App`], run by [`app::run`] on the desktop,
+//! iOS and Android. Clicks are answers from the widgets it draws, menu picks come to
+//! [`app::App::command`], and a dialog or picker gives a [`task::Task`] to read in a later frame.
+//!
 //! # A canvas draws when asked
 //!
-//! [`Canvas::set_draw_callback`] records a frame, and damage tracking repaints what changed.
+//! [`Canvas::set_painter`] gives a canvas its drawing, and damage tracking repaints what changed.
 //! Ask for a frame with [`render::request_canvas_redraw`], or run [`Canvas::on_frame`] to animate:
 //! it runs every frame until it returns `false`, and [`FrameInfo::delta`] is the time to move by.
 //!
@@ -35,8 +41,8 @@
 //! Elsewhere, making one answers [`AureaError::NotMainThread`], and a call with no result does
 //! nothing. From other threads, [`on_ui_thread`] queues a closure and [`Window::proxy`] gives a
 //! [`WindowProxy`].
-//! In a draw callback, [`after_frame`] holds work that needs nothing borrowed, such as opening a
-//! file dialog.
+//! Work that needs nothing borrowed goes in [`app::App::after_frame`], or [`after_frame`] outside
+//! an app.
 //!
 //! # Features
 //!

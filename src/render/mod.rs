@@ -34,7 +34,9 @@ pub use aurea_render::{
 };
 #[cfg(feature = "zengpu")]
 pub use canvas::GpuFallback;
-pub use canvas::{Canvas, CanvasId, WeakCanvas, request_canvas_redraw, request_canvas_redraw_at};
+pub use canvas::{
+    Canvas, CanvasId, Painter, WeakCanvas, request_canvas_redraw, request_canvas_redraw_at,
+};
 
 /// Plays Windows metafiles (WMF, EMF) as vector shapes and text.
 pub mod metafile {
