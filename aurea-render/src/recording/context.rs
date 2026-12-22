@@ -3,6 +3,7 @@
 mod geom;
 mod key;
 mod sampled;
+mod shadow;
 #[cfg(feature = "std")]
 mod warm;
 
@@ -1015,6 +1016,19 @@ impl DrawingContext for RecordingContext<'_> {
         Ok(())
     }
 
+    fn draw_shadow_path(
+        &mut self,
+        path: &Path,
+        offset: Point,
+        blur: f32,
+        color: Color,
+    ) -> AureaResult<()> {
+        if color.a == 0 || self.linear_map() == LinearMap::Singular {
+            return Ok(());
+        }
+        self.shadow_path(path, offset, blur, color)
+    }
+
     fn backdrop(&mut self, shape: &Path, effects: &[Effect]) -> AureaResult<()> {
         if effects.is_empty() || shape.bounds().is_none() {
             return Ok(());
@@ -1801,6 +1815,62 @@ mod tests {
         let keys = || {
             let mut list = DisplayList::new();
             turned_shadow(&mut list, None);
+            list.items()
+                .iter()
+                .map(|item| item.cache_key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(), keys());
+    }
+
+    fn blob() -> Path {
+        Path::rounded_rect(Rect::new(0.0, 0.0, 40.0, 30.0), 10.0)
+    }
+
+    fn path_shadow(scale: f32, blur: f32) -> Vec<u8> {
+        CpuRasterizer::draw_offscreen(96, 96, scale, |ctx| {
+            ctx.draw_shadow_path(&blob(), Point::new(20.0, 16.0), blur, Color::rgb(0, 0, 0))
+        })
+        .expect("draw")
+        .rgba
+    }
+
+    fn ink(rgba: &[u8]) -> f32 {
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| f32::from(p[3]))
+            .sum()
+    }
+
+    #[test]
+    fn a_path_shadow_without_blur_is_the_moved_fill() {
+        let hard = CpuRasterizer::draw_offscreen(96, 96, 1.0, |ctx| {
+            let mut moved = Path::new();
+            ctx.translate(20.0, 16.0)?;
+            moved.commands.extend(blob().commands);
+            ctx.draw_path(&moved, &Paint::new().color(Color::rgb(0, 0, 0)))
+        })
+        .expect("draw")
+        .rgba;
+        assert_eq!(path_shadow(1.0, 0.0), hard);
+    }
+
+    #[test]
+    fn a_blurred_path_shadow_keeps_its_ink() {
+        for scale in [1.0, 2.0] {
+            let (hard, soft) = (ink(&path_shadow(scale, 0.0)), ink(&path_shadow(scale, 6.0)));
+            assert!((soft - hard).abs() < hard * 0.03, "{scale}: {hard} {soft}");
+        }
+    }
+
+    #[test]
+    fn a_repeated_path_shadow_keeps_its_key() {
+        let keys = || {
+            let mut list = DisplayList::new();
+            let mut ctx = ctx_with(&mut list, 2.0);
+            ctx.draw_shadow_path(&blob(), Point::new(4.0, 4.0), 8.0, Color::rgb(0, 0, 0))
+                .expect("shadow");
             list.items()
                 .iter()
                 .map(|item| item.cache_key)

@@ -78,6 +78,20 @@ pub trait DrawingContext: sealed::Sealed {
         self.draw_round_rect(rect, radius, &Paint::new().color(color))
     }
 
+    /// A soft shadow of any `path`: its fill moved by `offset`, blurred by a Gaussian of sigma
+    /// `blur` (logical pixels, 0 for a hard edge), in `color`. Draws the shadow only, not the
+    /// path. A renderer that cannot blur draws the hard fill.
+    fn draw_shadow_path(
+        &mut self,
+        path: &Path,
+        offset: Point,
+        blur: f32,
+        color: Color,
+    ) -> AureaResult<()> {
+        let _ = blur;
+        self.draw_path(&offset_path(path, offset), &Paint::new().color(color))
+    }
+
     /// Draws `text` in the default font, 16 logical pixels, with its start on the baseline at
     /// `position`. For another font use [`Self::draw_text_with_font`].
     fn draw_text(&mut self, text: &str, position: Point, paint: &Paint) -> AureaResult<()>;
@@ -350,6 +364,26 @@ pub trait DrawingContext: sealed::Sealed {
             && point.x <= rect.x + rect.width
             && point.y >= rect.y
             && point.y <= rect.y + rect.height
+    }
+}
+
+/// `path` moved by `offset`.
+pub(crate) fn offset_path(path: &Path, offset: Point) -> Path {
+    let by = |p: Point| Point::new(p.x + offset.x, p.y + offset.y);
+    let commands = path
+        .commands
+        .iter()
+        .map(|command| match *command {
+            PathCommand::MoveTo(p) => PathCommand::MoveTo(by(p)),
+            PathCommand::LineTo(p) => PathCommand::LineTo(by(p)),
+            PathCommand::QuadTo(c, p) => PathCommand::QuadTo(by(c), by(p)),
+            PathCommand::CubicTo(a, b, p) => PathCommand::CubicTo(by(a), by(b), by(p)),
+            PathCommand::Close => PathCommand::Close,
+        })
+        .collect();
+    Path {
+        commands,
+        fill_rule: path.fill_rule,
     }
 }
 

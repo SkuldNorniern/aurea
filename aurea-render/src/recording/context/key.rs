@@ -203,7 +203,7 @@ fn hash_paint(paint: &Paint, h: &mut impl Hasher) {
 }
 
 /// The commands of `path` and its fill rule, which decides what it fills.
-fn hash_path(path: &Path, h: &mut impl Hasher) {
+pub(super) fn hash_path(path: &Path, h: &mut impl Hasher) {
     path.fill_rule.hash(h);
     for cmd in &path.commands {
         match cmd {

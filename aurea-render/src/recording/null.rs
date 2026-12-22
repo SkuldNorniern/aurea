@@ -89,6 +89,10 @@ impl DrawingContext for NullContext {
         Ok(())
     }
 
+    fn draw_shadow_path(&mut self, _: &Path, _: Point, _: f32, _: Color) -> AureaResult<()> {
+        Ok(())
+    }
+
     fn draw_text(&mut self, _: &str, _: Point, _: &Paint) -> AureaResult<()> {
         Ok(())
     }
