@@ -99,7 +99,7 @@ pub trait Renderer {
     fn set_cpu_threads(&mut self, _threads: Option<usize>) {}
 
     /// The space a CPU frame mixes colours in, as [`CpuRasterizer::set_blend_space`] does. GPU
-    /// renderers ignore this: ZenGPU's follows its surface.
+    /// renderers draw their CPU frames in it and tell the backend, which may follow its surface.
     ///
     /// [`CpuRasterizer::set_blend_space`]: crate::cpu::CpuRasterizer::set_blend_space
     fn set_blend_space(&mut self, _space: BlendSpace) {}

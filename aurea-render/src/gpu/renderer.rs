@@ -90,6 +90,8 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     cpu: Option<CpuRasterizer>,
     cpu_rgba: Vec<u8>,
     last_on_cpu: bool,
+    /// The space the CPU frames and layers mix colours in.
+    blend_space: BlendSpace,
     warned_about_dropped: bool,
     layers: CpuLayers,
     presented: PresentedFrame,
@@ -341,6 +343,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             cpu: None,
             cpu_rgba: Vec::new(),
             last_on_cpu: false,
+            blend_space: BlendSpace::default(),
             layers: CpuLayers::default(),
             presented: PresentedFrame::default(),
             timer: FrameTimer::default(),
@@ -446,9 +449,12 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.layers.release();
         let started = self.timer.start();
         let info = self.surface_info();
-        let cpu = self
-            .cpu
-            .get_or_insert_with(|| CpuRasterizer::new(info.width, info.height));
+        let space = self.blend_space;
+        let cpu = self.cpu.get_or_insert_with(|| {
+            let mut cpu = CpuRasterizer::new(info.width, info.height);
+            cpu.set_blend_space(space);
+            cpu
+        });
         configure_layer(cpu, &info)?;
         let outcome = cpu.render_recorded(&mut self.display_list)?;
         self.timer.stop(started, Stage::Cpu);
@@ -484,9 +490,9 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.layers.rasterizers.truncate(runs);
         self.layers.images.truncate(runs);
         while self.layers.rasterizers.len() < runs {
-            self.layers
-                .rasterizers
-                .push(CpuRasterizer::new(info.width, info.height));
+            let mut layer = CpuRasterizer::new(info.width, info.height);
+            layer.set_blend_space(self.blend_space);
+            self.layers.rasterizers.push(layer);
             self.layers.images.push(None);
         }
         self.layers.composite.clear();
@@ -567,7 +573,8 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         let small = changed
             .map(|rects| rects.into_iter().map(grow).collect::<Vec<_>>())
             .filter(|rects| {
-                rects.iter().map(|r| r.width * r.height).sum::<f32>() <= wf * hf * share
+                share > 0.0
+                    && rects.iter().map(|r| r.width * r.height).sum::<f32>() <= wf * hf * share
             });
         self.keep_for = match small {
             Some(_) => KEEP_FRAMES,
@@ -727,9 +734,11 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         self.timer.begin_frame();
         if self.suspended() {
             self.presented.target = None;
+            self.region.clear();
             return Ok(FrameOutcome::Suspended);
         }
         if self.matches_presented() {
+            self.region.clear();
             return Ok(FrameOutcome::Unchanged);
         }
         self.frame_counter += 1;
@@ -756,7 +765,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
                 let target = self.target_now();
                 self.presented.remember(target, self.display_list.items());
             }
-            Ok(FrameOutcome::Unchanged) => {}
+            Ok(FrameOutcome::Unchanged) => self.region.clear(),
             _ => self.presented.target = None,
         }
         presented
@@ -806,9 +815,20 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
     }
 
     fn set_blend_space(&mut self, space: BlendSpace) {
+        if space != self.blend_space {
+            // the CPU frames start over in the new space
+            self.blend_space = space;
+            self.cpu = None;
+            self.layers.release();
+            self.presented.target = None;
+            self.last_on_cpu = false;
+        }
         match self.backend.set_blend_space(space) {
             // the target was remade, so the next frame draws in full
-            Ok(true) => self.presented.target = None,
+            Ok(true) => {
+                self.presented.target = None;
+                self.last_on_cpu = false;
+            }
             Ok(false) => {}
             Err(e) => log::error!("[gpu] blend space {space:?}: {e:?}"),
         }
@@ -994,9 +1014,19 @@ mod tests {
         evicted: usize,
         bound: usize,
         pixels_device_lost: bool,
+        keeps_frame: bool,
+        remakes_target: bool,
     }
 
     impl Gpu2dBackend for Probe {
+        fn kept_frame(&self, _: u32, _: u32) -> bool {
+            self.keeps_frame
+        }
+
+        fn set_blend_space(&mut self, _: BlendSpace) -> AureaResult<bool> {
+            Ok(self.remakes_target)
+        }
+
         fn resize(&mut self, w: u32, h: u32) -> AureaResult<()> {
             self.resized.push((w, h));
             Ok(())
@@ -1080,6 +1110,8 @@ mod tests {
             evicted: 0,
             bound: 0,
             pixels_device_lost: false,
+            keeps_frame: false,
+            remakes_target: false,
         };
         Gpu2dRenderer::from_backend(probe, 100, 50, 1.0)
     }
@@ -1726,6 +1758,99 @@ mod tests {
                 .expect("rect");
         }
         r.end_frame().expect("end")
+    }
+
+    /// A black clear, half white over the middle, and a rounded corner the backend may lack.
+    fn half_white_frame(r: &mut Gpu2dRenderer<Probe>) -> FrameOutcome {
+        {
+            let mut ctx = r.begin_frame().expect("begin");
+            ctx.clear(Color::rgb(0, 0, 0)).expect("clear");
+            let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
+            ctx.draw_rect(Rect::new(30.0, 10.0, 40.0, 30.0), &half)
+                .expect("rect");
+            let red = Paint::new().color(Color::rgb(255, 0, 0));
+            ctx.draw_round_rect(Rect::new(1.0, 1.0, 6.0, 6.0), 2.0, &red)
+                .expect("round");
+        }
+        r.end_frame().expect("end")
+    }
+
+    fn no_rounding_renderer() -> Gpu2dRenderer<Probe> {
+        let features = GpuFeatures {
+            rounded_rects: false,
+            ..GpuFeatures::ALL
+        };
+        with_features(FrameOutcome::Presented, features)
+    }
+
+    #[test]
+    fn cpu_frames_mix_in_the_blend_space_asked_for() {
+        let mut r = no_rounding_renderer();
+        r.set_blend_space(BlendSpace::Srgb);
+        assert_eq!(half_white_frame(&mut r), FrameOutcome::Presented);
+        assert_eq!(r.backend().pixels[0].3[0], 128);
+        // a change after frames were drawn reaches the CPU rasterizer too
+        let mut r = no_rounding_renderer();
+        half_white_frame(&mut r);
+        assert_ne!(r.backend().pixels[0].3[0], 128, "linear by default");
+        r.set_blend_space(BlendSpace::Srgb);
+        assert_eq!(half_white_frame(&mut r), FrameOutcome::Presented);
+        assert_eq!(r.backend().pixels[1].3[0], 128);
+    }
+
+    #[test]
+    fn a_remade_target_gets_the_unchanged_cpu_frame_again() {
+        let mut r = no_rounding_renderer();
+        r.backend_mut().remakes_target = true;
+        half_white_frame(&mut r);
+        r.set_blend_space(BlendSpace::Srgb);
+        assert_eq!(half_white_frame(&mut r), FrameOutcome::Presented);
+        assert_eq!(r.backend().pixels.len(), 2);
+        // the same space again changes nothing
+        r.set_blend_space(BlendSpace::Srgb);
+        assert_eq!(half_white_frame(&mut r), FrameOutcome::Presented);
+        assert_eq!(half_white_frame(&mut r), FrameOutcome::Unchanged);
+    }
+
+    /// A black clear and an 8 by 8 square at `x`, for a backend that keeps its frame.
+    fn square_frame(r: &mut Gpu2dRenderer<Probe>, x: f32) -> FrameOutcome {
+        {
+            let mut ctx = r.begin_frame().expect("begin");
+            ctx.clear(Color::rgb(0, 0, 0)).expect("clear");
+            let white = Paint::new().color(Color::rgb(255, 255, 255));
+            ctx.draw_rect(Rect::new(x, 10.0, 8.0, 8.0), &white)
+                .expect("rect");
+        }
+        r.end_frame().expect("end")
+    }
+
+    #[test]
+    fn last_redraw_is_empty_when_nothing_was_presented() {
+        let mut r = renderer(FrameOutcome::Presented);
+        r.backend_mut().keeps_frame = true;
+        square_frame(&mut r, 30.0);
+        assert_eq!(square_frame(&mut r, 32.0), FrameOutcome::Presented);
+        assert_eq!(r.last_redraw().len(), 2);
+        assert_eq!(square_frame(&mut r, 32.0), FrameOutcome::Unchanged);
+        assert!(r.last_redraw().is_empty());
+        assert_eq!(square_frame(&mut r, 34.0), FrameOutcome::Presented);
+        assert!(!r.last_redraw().is_empty());
+        r.configure(info(0, 50, 1.0)).expect("configure");
+        assert_eq!(square_frame(&mut r, 34.0), FrameOutcome::Suspended);
+        assert!(r.last_redraw().is_empty());
+    }
+
+    #[test]
+    fn a_share_of_zero_always_redraws_whole() {
+        let mut r = renderer(FrameOutcome::Presented);
+        r.backend_mut().keeps_frame = true;
+        r.set_damage_share_limit(0.0);
+        square_frame(&mut r, 300.0);
+        square_frame(&mut r, 320.0);
+        assert!(r.last_redraw().is_empty(), "damage outside has no area");
+        square_frame(&mut r, 30.0);
+        square_frame(&mut r, 32.0);
+        assert!(r.last_redraw().is_empty());
     }
 
     #[test]
