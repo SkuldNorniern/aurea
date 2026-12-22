@@ -12,7 +12,7 @@ use crate::cpu::tiles::{
     mark_tile_range_dirty, tile_grid_dims, tile_range, union_dirty_tile_rects,
 };
 use crate::memory::smaller_buffer;
-use crate::recording::RecordingContext;
+use crate::recording::{RecordingContext, release_baked};
 use crate::renderer::{DrawingContext, FrameOutcome, FrameOutput, Renderer};
 use crate::scene::display_list::{CacheKey, DisplayItem, DisplayList};
 use crate::surface::{Surface, SurfaceInfo};
@@ -169,6 +169,7 @@ impl CpuRasterizer {
     pub fn trim_memory(&mut self) {
         self.display_list.trim_memory();
         self.scratch = Scratch::default();
+        release_baked();
         pool::release();
     }
 

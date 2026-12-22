@@ -93,38 +93,34 @@ impl RecordingContext<'_> {
         if area.width * area.height > MAX_SAMPLED {
             return Ok(());
         }
+        let local = moved_to_origin(&physical, area);
+        // the shape within its area and not where that is: a card that scrolls keeps its shadow
         let mut what = FastHasher::default();
         "shadow_path".hash(&mut what);
-        hash_path(path, &mut what);
-        for v in [offset.x, offset.y, blur] {
+        hash_path(&local, &mut what);
+        for v in [area.width, area.height, sigma] {
             v.to_bits().hash(&mut what);
         }
         color.hash(&mut what);
-        let key = sampled::key(
-            what.finish_mixed(),
-            self.state.transform,
-            self.scale_factor,
-            area,
-        );
+        let key = what.finish_mixed();
         if let Some(image) = sampled::get(key) {
             self.add_command(DrawCommand::DrawImageRect(image, area, Sampling::Nearest));
             return Ok(());
         }
-        let image = bake(&physical, area, sigma, color);
+        let image = bake(&local, area, sigma, color);
         sampled::put(key, &image);
         self.add_command(DrawCommand::DrawImageRect(image, area, Sampling::Nearest));
         Ok(())
     }
 }
 
-/// The blurred, tinted image of `physical` over the whole-pixel `area`.
-fn bake(physical: &Path, area: Rect, sigma: f32, color: Color) -> Image {
-    let (w, h) = (
-        f32_to_u32_clamped(area.width),
-        f32_to_u32_clamped(area.height),
-    );
-    let at = |p: Point| Point::new(p.x - area.x, p.y - area.y);
-    let local = Path {
+/// `physical` in the pixels of `area`, to 1/256 of one, so the same shape comes out the same
+/// wherever it is.
+fn moved_to_origin(physical: &Path, area: Rect) -> Path {
+    // adding zero turns -0.0 to 0.0, which hashes apart
+    let snap = |v: f32| round(v * 256.0) / 256.0 + 0.0;
+    let at = |p: Point| Point::new(snap(p.x - area.x), snap(p.y - area.y));
+    Path {
         commands: physical
             .commands
             .iter()
@@ -137,10 +133,18 @@ fn bake(physical: &Path, area: Rect, sigma: f32, color: Color) -> Image {
             })
             .collect(),
         fill_rule: physical.fill_rule,
-    };
+    }
+}
+
+/// The blurred, tinted image of `local`, a path in the pixels of the whole-pixel `area`.
+fn bake(local: &Path, area: Rect, sigma: f32, color: Color) -> Image {
+    let (w, h) = (
+        f32_to_u32_clamped(area.width),
+        f32_to_u32_clamped(area.height),
+    );
     let mut pixels = vec![0u32; w as usize * h as usize];
     fill_path(
-        &local,
+        local,
         Color::rgb(255, 255, 255),
         BlendMode::Normal,
         &mut Band::whole(&mut pixels),
@@ -245,6 +249,28 @@ fn down(src: &[f32], dst: &mut [f32], sums: &mut [f32], w: usize, h: usize, r: u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shape_moved_by_whole_pixels_is_the_same_in_its_area() {
+        let at = |x: f32, y: f32| {
+            let path = Path {
+                commands: vec![
+                    PathCommand::MoveTo(Point::new(x + 10.3, y + 4.1)),
+                    PathCommand::LineTo(Point::new(x + 90.7, y + 60.2)),
+                    PathCommand::LineTo(Point::new(x + 12.9, y + 71.6)),
+                    PathCommand::Close,
+                ],
+                ..Path::default()
+            };
+            let mut h = FastHasher::default();
+            hash_path(
+                &moved_to_origin(&path, Rect::new(x, y, 100.0, 80.0)),
+                &mut h,
+            );
+            h.finish_mixed()
+        };
+        assert_eq!(at(0.0, 0.0), at(700.0, 1300.0));
+    }
 
     #[test]
     fn box_radii_grow_with_sigma() {

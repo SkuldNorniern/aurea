@@ -4,6 +4,7 @@ mod geom;
 mod key;
 mod sampled;
 mod shadow;
+pub(crate) use sampled::release as release_baked;
 #[cfg(feature = "std")]
 mod warm;
 

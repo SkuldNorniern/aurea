@@ -18,7 +18,7 @@ use crate::cpu::damage::{changed_rects, merge_rects, union_rect};
 use crate::frame::FrameOutput;
 use crate::gpu::batch::RenderBatches;
 use crate::memory::smaller_buffer;
-use crate::recording::RecordingContext;
+use crate::recording::{RecordingContext, release_baked};
 use crate::renderer::{DrawingContext, FrameOutcome, FrameWaker, Renderer};
 use crate::scene::command::DrawCommand;
 use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
@@ -645,6 +645,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
 
     /// Frees what memory pressure can take back, between frames: the textures the last presented
     /// frame did not draw, the batch caches, and the CPU fallback's scratch. The next frame
+        release_baked();
     /// uploads and rebuilds what it draws.
     pub fn trim_memory(&mut self) {
         self.display_list.trim_memory();
