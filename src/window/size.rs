@@ -194,7 +194,7 @@ mod tests {
         #[cfg(all(feature = "menu", feature = "widgets"))]
         #[ignore = "creates a native window; run with --ignored"]
         fn content_fills_the_area_below_the_menu_bar() -> AureaResult<()> {
-            use crate::Label;
+            use crate::elements::Label;
             #[repr(C)]
             #[derive(Default)]
             struct Point {
@@ -396,7 +396,7 @@ mod tests {
             // A native text field does not make its unweighted stack grow: the weighted canvas
             // keeps the room.
 
-            use crate::elements::{Container, Orientation, Stack, TextField};
+            use crate::elements::{Axis, Container, Stack, TextField};
             use crate::render::{Canvas, RendererBackend};
             use crate::{AureaResult, Window};
             use std::thread::sleep;
@@ -407,9 +407,9 @@ mod tests {
             fn a_text_field_in_an_unweighted_stack_leaves_the_canvas_the_room() -> AureaResult<()> {
                 let mut window = Window::new("stack growth", (900, 400))?;
                 let canvas = Canvas::new(100, 100, RendererBackend::Cpu)?;
-                let mut row = Stack::new(Orientation::Horizontal)?;
+                let mut row = Stack::new(Axis::Row)?;
                 row.add_weighted(canvas.clone(), 1.0)?;
-                let mut panel = Stack::new(Orientation::Vertical)?;
+                let mut panel = Stack::new(Axis::Column)?;
                 panel.add(TextField::new()?)?;
                 row.add(panel)?;
                 window.set_content(row)?;

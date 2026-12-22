@@ -196,14 +196,12 @@ mod appkit {
 mod checks {
     use super::appkit::{self, Id};
     use aurea::elements::{
-        Button, Checkbox, Container, Label, Orientation, RowList, ScrollView, ScrollbarPolicy,
+        Axis, Button, Checkbox, Container, Label, RadioGroup, RowList, ScrollView, ScrollbarPolicy,
         Shared, SidebarList, Slider, Spacer, Stack, Table, TextControl, TextEditor, TextFeatures,
         TextView,
     };
     use aurea::render::Image;
-    use aurea::{
-        AureaError, AureaResult, CursorIcon, Element, RadioGroup, Window, WindowPlacement, device,
-    };
+    use aurea::{AureaError, AureaResult, CursorIcon, Element, Window, WindowPlacement, device};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -221,7 +219,7 @@ mod checks {
 
     fn rooted<E: Element + 'static>(window: &mut Window, element: E) -> AureaResult<Shared<E>> {
         let shared = Shared::new(element);
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         root.add_weighted(shared.clone(), 1.0)?;
         window.set_content(root)?;
         Ok(shared)
@@ -229,7 +227,7 @@ mod checks {
 
     fn row(name: &str, detail: &str) -> AureaResult<(Stack, Shared<Label>)> {
         let label = Shared::new(Label::new(name)?);
-        let mut row = Stack::new(Orientation::Horizontal)?;
+        let mut row = Stack::new(Axis::Row)?;
         row.add(label.clone())?;
         row.add_weighted(Label::new(detail)?, 1.0)?;
         row.add(Button::new("Open")?)?;
@@ -279,7 +277,7 @@ mod checks {
         let mut window = Window::new("rows select", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let (seen, log) = recorder();
-        list.borrow().on_select(log);
+        list.borrow().set_on_select(log)?;
         for (id, name) in [(7, "a"), (8, "b"), (9, "c")] {
             list.borrow_mut().add_row(id, row(name, "")?.0)?;
         }
@@ -309,7 +307,7 @@ mod checks {
         let mut window = Window::new("rows activate", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
         let (opened, log) = recorder();
-        list.borrow().on_activate(log);
+        list.borrow().set_on_activate(log)?;
         list.borrow_mut().add_row(41, row("first", "")?.0)?;
         list.borrow_mut().add_row(42, row("second", "")?.0)?;
         list.borrow_mut().set_selected(Some(42))?;
@@ -323,7 +321,7 @@ mod checks {
     pub fn voiceover_reads_a_row_as_its_labels() -> AureaResult<()> {
         let mut window = Window::new("rows voiceover", (500, 300))?;
         let list = rooted(&mut window, RowList::new()?)?;
-        let mut stack = Stack::new(Orientation::Horizontal)?;
+        let mut stack = Stack::new(Axis::Row)?;
         stack.add(Label::new("ft4232h")?)?;
         stack.add(Spacer::new()?)?;
         stack.add(Label::new("4 channels")?)?;
@@ -379,9 +377,9 @@ mod checks {
         let mut window = Window::new("table select", (500, 300))?;
         let table = rooted(&mut window, Table::new(["Name"])?)?;
         let (seen, log) = recorder();
-        table.borrow().on_select(log);
+        table.borrow().set_on_select(log)?;
         let (opened, log) = recorder();
-        table.borrow().on_activate(log);
+        table.borrow().set_on_activate(log)?;
         for (id, name) in [(7, "a"), (8, "b"), (9, "c")] {
             table.borrow_mut().add_row(id, &[name])?;
         }
@@ -413,14 +411,14 @@ mod checks {
         let mut window = Window::new("select", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let editor = editor.borrow();
-        editor.set_text("a한🙂b\nc")?;
+        editor.set_content("a한🙂b\nc")?;
         editor.set_selection(4..8)?;
         assert_eq!(editor.selection()?, 4..8);
         editor.replace_selection("X")?;
-        assert_eq!(editor.text()?, "a한Xb\nc");
+        assert_eq!(editor.content()?, "a한Xb\nc");
         assert_eq!(editor.selection()?, 5..5, "cursor after the replacement");
         editor.replace(7..8, "line")?;
-        assert_eq!(editor.text()?, "a한Xb\nline");
+        assert_eq!(editor.content()?, "a한Xb\nline");
         assert!(matches!(
             editor.set_selection(2..3),
             Err(AureaError::InvalidTextRange)
@@ -436,15 +434,15 @@ mod checks {
         let mut window = Window::new("undo", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let editor = editor.borrow();
-        editor.set_text("one")?;
+        editor.set_content("one")?;
         assert!(!editor.can_undo(), "new text starts a new history");
         editor.replace(3..3, " two")?;
         assert!(editor.can_undo());
         editor.undo()?;
-        assert_eq!(editor.text()?, "one");
+        assert_eq!(editor.content()?, "one");
         assert!(editor.can_redo());
         editor.redo()?;
-        assert_eq!(editor.text()?, "one two");
+        assert_eq!(editor.content()?, "one two");
         Ok(())
     }
 
@@ -452,8 +450,8 @@ mod checks {
         let mut window = Window::new("changes", (400, 300))?;
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let (seen, log) = recorder();
-        editor.borrow().on_change(move |c| log(c.clone()))?;
-        editor.borrow().set_text("ab")?;
+        editor.borrow().set_on_change(move |c| log(c.clone()))?;
+        editor.borrow().set_content("ab")?;
         editor.borrow().replace(2..2, "c")?;
         assert!(seen.borrow().is_empty());
         let before = editor.borrow().revision();
@@ -474,21 +472,21 @@ mod checks {
         let editor = rooted(&mut window, TextEditor::new()?)?;
         let editor = editor.borrow();
         assert_eq!(editor.features(), TextFeatures::EDITOR);
-        editor.set_text("fixed")?;
+        editor.set_content("fixed")?;
         editor.set_features(TextFeatures::EDITOR.read_only(true))?;
         editor.set_selection(5..5)?;
         type_text(&*editor, "!");
-        assert_eq!(editor.text()?, "fixed", "typed into a read-only editor");
+        assert_eq!(editor.content()?, "fixed", "typed into a read-only editor");
         editor.set_features(TextFeatures::VIEW)?;
         assert_eq!(editor.features(), TextFeatures::VIEW);
         type_text(&*editor, "!");
-        assert_eq!(editor.text()?, "fixed!");
+        assert_eq!(editor.content()?, "fixed!");
         Ok(())
     }
 
     pub fn a_scroll_bar_follows_its_policy() -> AureaResult<()> {
         let _window = Window::new("scroll policy", (300, 200))?;
-        let mut scroll = ScrollView::with_content(Label::new("short")?)?;
+        let mut scroll = ScrollView::new()?.child(Label::new("short")?)?;
         let autohides =
             |scroll: &ScrollView| appkit::boolean(scroll.handle(), c"autohidesScrollers");
         assert!(autohides(&scroll));
@@ -573,7 +571,7 @@ mod checks {
         const LONG: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy \
                             of this software and its documentation files.";
         let mut window = Window::new("labels", (600, 300))?;
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         let mut later = Label::new("short")?;
         later.set_text(LONG)?;
         root.add(later)?;
@@ -588,7 +586,9 @@ mod checks {
 
     pub fn a_styled_text_view_keeps_its_look_when_attached() -> AureaResult<()> {
         let mut window = Window::new("text look", (400, 300))?;
-        let view = TextView::with_content(false, "light on dark")?;
+        let view = TextView::new()?
+            .read_only(true)?
+            .initial_content("light on dark")?;
         let text = appkit::document(view.handle());
         let font = appkit::id_id_float(
             appkit::class(c"NSFont"),
@@ -606,7 +606,7 @@ mod checks {
         );
         appkit::void_id(text, c"setFont:", font);
         appkit::void_id(text, c"setTextColor:", color);
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         root.add_weighted(view, 1.0)?;
         window.set_content(root)?;
         settle(&window);
@@ -624,7 +624,7 @@ mod checks {
     pub fn a_window_with_a_filling_canvas_shrinks_both_ways() -> AureaResult<()> {
         use aurea::render::{Canvas, RendererBackend};
         let mut window = Window::new("shrink", (760, 370))?;
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         root.set_padding(0)?;
         root.add(Canvas::new(760, 370, RendererBackend::Cpu)?)?;
         window.set_content(root)?;
@@ -646,7 +646,7 @@ mod checks {
         };
         // a lone weighted canvas takes the whole window, no band around it
         let mut window = Window::new("weights", (600, 400))?;
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         let canvas = Canvas::new(10, 10, RendererBackend::Cpu)?;
         let lone = canvas.handle();
         root.add_weighted(canvas, 1.0)?;
@@ -655,7 +655,7 @@ mod checks {
         assert_eq!(size(lone), (600.0, 400.0));
 
         // weights 1 and 2 split the height 1:2
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         let (one, two) = (
             Canvas::new(10, 10, RendererBackend::Cpu)?,
             Canvas::new(10, 10, RendererBackend::Cpu)?,
@@ -677,7 +677,7 @@ mod checks {
         assert_eq!((size(a).0, size(b).0), (size(a).0, size(a).0));
 
         // without weights it stacks from the top
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         let label = Label::new("first")?;
         let first = label.handle();
         root.add(label)?;
@@ -796,7 +796,7 @@ mod checks {
                 Ok(())
             })?;
             let view = canvas.handle();
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(canvas.clone(), 1.0)?;
             window.set_content(root)?;
             window.show();
@@ -1076,7 +1076,7 @@ mod checks {
 
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", (420, 340))?;
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         let group = RadioGroup::new(&["Low", "Medium", "High"])?;
         let radios = appkit::id(group.handle(), c"arrangedSubviews");
         root.add(group)?;
@@ -1106,16 +1106,16 @@ mod checks {
         let mut window = Window::new("stress", (300, 200))?;
         for round in 0..200 {
             drop(Label::new("loose")?);
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(Button::new("adopted")?)?;
             stack.add(Label::new("also adopted")?)?;
             drop(stack);
-            let mut outer = Stack::new(Orientation::Vertical)?;
-            let mut inner = Stack::new(Orientation::Horizontal)?;
+            let mut outer = Stack::new(Axis::Column)?;
+            let mut inner = Stack::new(Axis::Row)?;
             inner.add(Label::new("deep")?)?;
             outer.add(inner)?;
             drop(outer);
-            let mut content = Stack::new(Orientation::Vertical)?;
+            let mut content = Stack::new(Axis::Column)?;
             content.add(Label::new(&format!("round {round}"))?)?;
             window.set_content(content)?;
         }
@@ -1162,11 +1162,11 @@ mod checks {
         let _window = Window::new("radios", (200, 100))?;
         let mut group = RadioGroup::new(&["Low", "Mid", "High"])?;
         assert_eq!(group.selected(), Some(0));
-        group.select(1)?;
+        group.set_selected(1)?;
         assert_eq!(group.selected(), Some(1));
-        group.select(2)?;
+        group.set_selected(2)?;
         assert_eq!(group.selected(), Some(2));
-        assert!(group.select(9).is_err());
+        assert!(group.set_selected(9).is_err());
         assert_eq!(group.selected(), Some(2));
         Ok(())
     }
@@ -1176,15 +1176,15 @@ mod checks {
         let heard = Rc::new(RefCell::new(Vec::new()));
         let mut group = RadioGroup::new(&["Low", "Mid"])?;
         let sink = Rc::clone(&heard);
-        group.on_change(move |i| sink.borrow_mut().push(i))?;
-        group.select(1)?;
+        group.set_on_change(move |i| sink.borrow_mut().push(i))?;
+        group.set_selected(1)?;
         assert!(heard.borrow().is_empty());
         Ok(())
     }
 
     pub fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {
         let _window = Window::new("slider", (200, 100))?;
-        let mut slider = Slider::with_value(0.0, 10.0, f64::NAN)?;
+        let mut slider = Slider::new(0.0, 10.0)?;
         assert_eq!(slider.value(), 0.0);
         slider.set_value(4.0)?;
         assert!(slider.set_value(f64::NAN).is_err());
@@ -1197,10 +1197,9 @@ mod checks {
     pub fn a_spin_box_stays_in_range_and_quiet() -> AureaResult<()> {
         use aurea::elements::SpinBox;
         let _window = Window::new("spin", (200, 100))?;
-        let mut spin = SpinBox::new(0.0, 10.0, 0.5)?;
         let heard = Rc::new(RefCell::new(0));
         let sink = Rc::clone(&heard);
-        spin.on_change(move |_| *sink.borrow_mut() += 1)?;
+        let mut spin = SpinBox::new(0.0, 10.0, 0.5)?.on_change(move |_| *sink.borrow_mut() += 1)?;
         assert_eq!(spin.value(), 0.0);
         spin.set_value(2.5)?;
         assert_eq!(spin.value(), 2.5);
@@ -1213,9 +1212,9 @@ mod checks {
     }
 
     pub fn a_split_view_takes_ownership_of_what_it_is_given() -> AureaResult<()> {
-        use aurea::elements::{SplitOrientation, SplitView};
+        use aurea::elements::SplitView;
         let _window = Window::new("split ownership", (300, 200))?;
-        let mut split = SplitView::new(SplitOrientation::Horizontal)?;
+        let mut split = SplitView::new(Axis::Row)?;
         split.add(Label::new("left")?)?;
         split.add(Label::new("right")?)?;
         assert!(
@@ -1247,11 +1246,11 @@ mod checks {
         field.set_tooltip("What goes here")?;
         field.set_tooltip("Something else")?;
         field.set_tooltip("")?;
-        let mut search = TextField::search()?;
+        let search = TextField::search()?;
         search.set_placeholder("Find")?;
         search.set_content("layer")?;
         assert_eq!(search.content()?, "layer");
-        let password = TextField::with_content("hunter2")?;
+        let password = TextField::new()?.initial_content("hunter2")?;
         password.set_password(true)?;
         assert!(secret(&password));
         assert_eq!(password.content()?, "hunter2");
@@ -1319,7 +1318,7 @@ mod checks {
             let mut window = Window::new(title, (400, 300))?;
             let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
             canvas.set_background_color(BG);
-            let mut layout = Stack::new(Orientation::Vertical)?;
+            let mut layout = Stack::new(Axis::Column)?;
             layout.add(canvas.clone())?;
             window.set_content(layout)?;
             window.show();

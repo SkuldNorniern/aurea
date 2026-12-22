@@ -1,7 +1,7 @@
 //! A native text editor with File and Edit menus. The menu items only print.
 //! Run with `cargo run --example notepad`.
 
-use aurea::prelude::*;
+use aurea::prelude::native::*;
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Notepad", (800, 600))?;
@@ -22,8 +22,7 @@ fn main() -> AureaResult<()> {
         edit_menu.add_item("Paste", || println!("Paste"))?;
     }
 
-    let mut editor = TextEditor::new()?;
-    editor.set_content("Welcome to Notepad!")?;
+    let editor = TextEditor::new()?.initial_content("Welcome to Notepad!")?;
 
     window.set_content(editor)?;
 

@@ -1,49 +1,38 @@
 use super::native::NativeElement;
 use super::traits::{Container, Element};
+use crate::elements::Axis;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
 use std::os::raw::c_int;
 
-/// Layout orientation for a Stack container.
-#[derive(Debug, Clone, Copy)]
-pub enum Orientation {
-    /// Children arranged horizontally.
-    Horizontal,
-    /// Children arranged vertically.
-    Vertical,
-}
-
-/// A native container that arranges children in a row or column.
+/// A native container that puts its children in a row or a column.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::elements::{Container, Orientation, Stack};
-/// use aurea::{Button, Label, Window};
+/// use aurea::Window;
+/// use aurea::elements::{Axis, Button, Container, Label, Stack};
 ///
+/// let column = Stack::new(Axis::Column)?
+///     .padding(12)?
+///     .spacing(8)?
+///     .child(Label::new("Name")?)?
+///     .child(Button::new("Done")?)?;
 /// let mut window = Window::new("Form", (320, 200))?;
-/// let mut column = Stack::new(Orientation::Vertical)?;
-/// column.set_padding(12)?;
-/// column.set_spacing(8)?;
-/// column.add(Label::new("Name")?)?;
-/// column.add(Button::new("Done")?)?;
 /// window.set_content(column)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Stack {
     handle: NativeElement,
-    _orientation: Orientation,
-    _children: Vec<Box<dyn Any>>,
+    children: Vec<Box<dyn Any>>,
 }
 
 impl Stack {
-    /// Create a new stack container with the given orientation.
-    pub fn new(orientation: Orientation) -> AureaResult<Self> {
-        let is_vertical = match orientation {
-            Orientation::Vertical => 1,
-            Orientation::Horizontal => 0,
-        };
+    /// An empty stack along `axis`. Errors off the UI thread or when the platform makes none.
+    pub fn new(axis: Axis) -> AureaResult<Self> {
+        let is_vertical = c_int::from(axis == Axis::Column);
 
         require_ui()?;
         let handle = unsafe { ng_platform_create_box(is_vertical) };
@@ -55,12 +44,23 @@ impl Stack {
         Ok(Self {
             handle: NativeElement::new(handle)
                 .redraws(|h, _| unsafe { ng_platform_box_invalidate(h) }),
-            _orientation: orientation,
-            _children: Vec::new(),
+            children: Vec::new(),
         })
     }
 
-    /// The gap between children, in logical pixels.
+    /// Builder form of [`Self::set_spacing`].
+    pub fn spacing(mut self, spacing: u16) -> AureaResult<Self> {
+        self.set_spacing(spacing)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_padding`].
+    pub fn padding(mut self, padding: u16) -> AureaResult<Self> {
+        self.set_padding(padding)?;
+        Ok(self)
+    }
+
+    /// Sets the gap between children, in logical pixels.
     pub fn set_spacing(&mut self, spacing: u16) -> AureaResult<()> {
         let result =
             unsafe { ng_platform_box_set_spacing(self.handle.handle(), c_int::from(spacing)) };
@@ -70,7 +70,7 @@ impl Stack {
         Ok(())
     }
 
-    /// The margin inside the edges, in logical pixels.
+    /// Sets the margin inside the edges, in logical pixels.
     pub fn set_padding(&mut self, padding: u16) -> AureaResult<()> {
         let result =
             unsafe { ng_platform_box_set_padding(self.handle.handle(), c_int::from(padding)) };
@@ -88,19 +88,8 @@ impl Element for Stack {
 }
 
 impl Stack {
-    /// Add multiple elements with the same layout weight.
-    ///
-    /// ```rust,no_run
-    /// # fn f() -> aurea::AureaResult<()> {
-    /// use aurea::elements::{Orientation, Stack};
-    /// use aurea::Label;
-    ///
-    /// let mut column = Stack::new(Orientation::Vertical)?;
-    /// let labels = ["One", "Two", "Three"].map(|t| Label::new(t));
-    /// column.add_many(labels.into_iter().collect::<Result<Vec<_>, _>>()?, 1.0)?;
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// Adds each element with the same layout weight.
+    #[deprecated(note = "use `Container::add_all_weighted`")]
     pub fn add_many<E, I>(&mut self, elements: I, weight: f32) -> AureaResult<()>
     where
         E: Element + 'static,
@@ -122,7 +111,7 @@ impl Container for Stack {
 
         native.released_to_parent();
 
-        self._children.push(Box::new(element));
+        self.children.push(Box::new(element));
         Ok(())
     }
 }
@@ -135,7 +124,7 @@ mod tests {
     #[cfg(test)]
     #[cfg(feature = "widgets")]
     mod ownership {
-        use super::{Orientation, Stack};
+        use super::{Axis, Stack};
         use crate::{AureaResult, Container, Window};
 
         #[test]
@@ -149,18 +138,18 @@ mod tests {
             for round in 0..200 {
                 drop(Label::new("loose")?);
 
-                let mut stack = Stack::new(Orientation::Vertical)?;
+                let mut stack = Stack::new(Axis::Column)?;
                 stack.add(Button::new("adopted")?)?;
                 stack.add(Label::new("also adopted")?)?;
                 drop(stack);
 
-                let mut outer = Stack::new(Orientation::Vertical)?;
-                let mut inner = Stack::new(Orientation::Horizontal)?;
+                let mut outer = Stack::new(Axis::Column)?;
+                let mut inner = Stack::new(Axis::Row)?;
                 inner.add(Label::new("deep")?)?;
                 outer.add(inner)?;
                 drop(outer);
 
-                let mut content = Stack::new(Orientation::Vertical)?;
+                let mut content = Stack::new(Axis::Column)?;
                 content.add(Label::new(&format!("round {round}"))?)?;
                 window.set_content(content)?;
             }
@@ -202,7 +191,7 @@ mod tests {
                 asked: Rc::clone(&asked),
             };
             let (first, then) = (flips.first.native().share(), flips.then.native().share());
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(flips)?;
             assert_eq!(asked.get(), 1);
             assert!(!first.owns(), "the attached control is the parent's now");
@@ -228,7 +217,7 @@ mod tests {
             let label = Rc::new(Label::new("kept")?);
             let shared = Shared::new(Label::new("shared")?);
             let mut window = Window::new("gone", (200, 100))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(Again(Rc::clone(&label)))?;
             stack.add(shared.clone())?;
             window.set_content(stack)?;
@@ -236,7 +225,7 @@ mod tests {
 
             assert!(!shared.is_alive());
             let _later = Window::new("later", (200, 100))?;
-            let mut other = Stack::new(Orientation::Vertical)?;
+            let mut other = Stack::new(Axis::Column)?;
             assert!(matches!(
                 other.add(shared.clone()),
                 Err(AureaError::ElementDestroyed)
@@ -254,7 +243,7 @@ mod tests {
 
     #[cfg(all(target_os = "linux", feature = "widgets"))]
     mod drawing {
-        use super::{Orientation, Stack};
+        use super::{Axis, Stack};
         use crate::render::{Canvas, RendererBackend};
         use crate::{AureaResult, Container, Window};
         use std::ffi::{CStr, c_char, c_int, c_void};
@@ -303,7 +292,7 @@ mod tests {
             // GLib takes a writer once per process
             unsafe { g_log_set_writer_func(count, null_mut(), null_mut()) };
             let mut window = Window::new("stack", (300, 200))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add_weighted(Canvas::new(100, 100, RendererBackend::Cpu)?, 1.0)?;
             window.set_content(stack)?;
             window.show();

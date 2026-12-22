@@ -382,8 +382,8 @@ mod tests {
             assert!(refused(Canvas::new(16, 16, RendererBackend::Cpu)));
             #[cfg(feature = "widgets")]
             {
-                use crate::elements::{Button, Orientation, Stack};
-                assert!(refused(Stack::new(Orientation::Vertical)));
+                use crate::elements::{Axis, Button, Stack};
+                assert!(refused(Stack::new(Axis::Column)));
                 assert!(refused(Button::new("no")));
             }
             #[cfg(feature = "clipboard")]

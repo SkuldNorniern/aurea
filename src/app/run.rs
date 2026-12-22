@@ -16,7 +16,7 @@ use crate::ui::UiState;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use crate::{
     Window, WindowEvent,
-    elements::{Container, Orientation, Stack},
+    elements::{Axis, Container, Stack},
 };
 
 #[cfg(target_os = "android")]
@@ -100,7 +100,7 @@ pub fn run<R: Into<FrameAsk>>(
                 request_canvas_redraw(id);
             }
         });
-        let mut layout = Stack::new(Orientation::Vertical)?;
+        let mut layout = Stack::new(Axis::Column)?;
         layout.set_padding(0)?;
         layout.add(canvas)?;
         window.set_content(layout)?;

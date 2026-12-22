@@ -5,26 +5,27 @@ use crate::AureaResult;
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 
-/// An empty label that takes the free space in a stack, by its weight.
+/// An empty element that takes the free room in a stack, by its weight.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::elements::{Container, Orientation, Stack};
-/// use aurea::{Button, Spacer};
+/// use aurea::elements::{Axis, Button, Container, Spacer, Stack};
 ///
-/// let mut row = Stack::new(Orientation::Horizontal)?;
-/// row.add(Button::new("Cancel")?)?;
-/// row.add_weighted(Spacer::new()?, 1.0)?;
-/// row.add(Button::new("Save")?)?;
+/// let row = Stack::new(Axis::Row)?
+///     .child(Button::new("Cancel")?)?
+///     .child_weighted(Spacer::new()?, 1.0)?
+///     .child(Button::new("Save")?)?;
+/// # let _ = row;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Spacer {
     inner: Label,
 }
 
 impl Spacer {
-    /// Create a new spacer.
+    /// A spacer. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
         let inner = Label::new("")?;
         Ok(Self { inner })

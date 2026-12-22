@@ -4,7 +4,7 @@ use crate::ffi::{
     ng_platform_element_set_min_size, ng_platform_element_set_tooltip,
     ng_platform_element_set_visible, status,
 };
-use crate::render::Rect;
+use crate::render::{Rect, Size};
 use crate::{AureaError, AureaResult};
 use std::os::raw::{c_int, c_void};
 
@@ -14,8 +14,7 @@ use std::os::raw::{c_int, c_void};
 /// the one it is built from; everything else here is provided.
 ///
 /// ```rust,no_run
-/// use aurea::Label;
-/// use aurea::elements::{Element, NativeElement};
+/// use aurea::elements::{Element, Label, NativeElement};
 ///
 /// struct Status {
 ///     label: Label,
@@ -83,11 +82,15 @@ pub trait Element {
         Ok(())
     }
 
-    /// The smallest size layout gives it, in logical pixels.
-    fn set_min_size(&self, width: u16, height: u16) -> AureaResult<()> {
+    /// Sets the smallest size layout gives it, in logical pixels.
+    fn set_min_size(&self, size: Size<u16>) -> AureaResult<()> {
         let handle = self.native().live()?;
         let result = unsafe {
-            ng_platform_element_set_min_size(handle, c_int::from(width), c_int::from(height))
+            ng_platform_element_set_min_size(
+                handle,
+                c_int::from(size.width),
+                c_int::from(size.height),
+            )
         };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -115,8 +118,38 @@ pub trait Element {
     }
 }
 
-/// A container element that can hold child elements.
+/// An element that holds other elements. It takes each child and frees it with itself.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{Axis, Container, Label, Stack};
+///
+/// let row = Stack::new(Axis::Row)?
+///     .child(Label::new("Name")?)?
+///     .child_weighted(Label::new("Value")?, 1.0)?;
+/// # let _ = row;
+/// # Ok(())
+/// # }
+/// ```
 pub trait Container: Element {
+    /// Builder form of [`Self::add`].
+    fn child<E: Element + 'static>(mut self, element: E) -> AureaResult<Self>
+    where
+        Self: Sized,
+    {
+        self.add(element)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::add_weighted`].
+    fn child_weighted<E: Element + 'static>(mut self, element: E, weight: f32) -> AureaResult<Self>
+    where
+        Self: Sized,
+    {
+        self.add_weighted(element, weight)?;
+        Ok(self)
+    }
+
     /// Adds `element` with no layout weight.
     fn add<E: Element + 'static>(&mut self, element: E) -> AureaResult<()> {
         self.add_weighted(element, 0.0)

@@ -1,7 +1,7 @@
 //! One generated image drawn whole, scaled, and cropped to a region, with `draw_image`,
 //! `draw_image_rect` and `draw_image_region`. Run with `cargo run --example canvas_image`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{
     Canvas, Color, DrawingContext, Image, Paint, PaintStyle, Point, Rect, RendererBackend,
 };
@@ -17,7 +17,7 @@ fn main() -> AureaResult<()> {
 
     canvas.set_draw_callback(draw_image_scene)?;
 
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
     main_box.set_padding(0)?;
     main_box.add_weighted(canvas, 1.0)?;
     window.set_content(main_box)?;

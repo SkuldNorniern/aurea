@@ -1,7 +1,7 @@
 //! The built-in icons at 16, 24 and 48 px, and an SVG badge parsed from a string.
 //! Run with `cargo run --example icons`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{Canvas, Color, DrawingContext, Icon, Rect, RendererBackend, VectorImage};
 use aurea::{AureaResult, Container, Window};
 
@@ -30,7 +30,7 @@ fn main() -> AureaResult<()> {
         }
         badge.draw(ctx, Rect::new(748.0, 222.0, 40.0, 40.0), ink)
     })?;
-    let mut stack = Stack::new(Orientation::Vertical)?;
+    let mut stack = Stack::new(Axis::Column)?;
     stack.set_padding(0)?;
     stack.add_weighted(canvas, 1.0)?;
     window.set_content(stack)?;

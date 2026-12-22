@@ -12,21 +12,24 @@ use crate::{AureaError, AureaResult};
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::SpinBox;
+/// use aurea::elements::SpinBox;
 ///
-/// let mut size = SpinBox::new(0.0, 100.0, 2.5)?;
-/// size.set_value(42.5)?;
-/// size.on_change(|value| println!("size {value}"))?;
+/// let mut size = SpinBox::new(0.0, 100.0, 2.5)?
+///     .initial_value(42.5)?
+///     .on_change(|value| println!("size {value}"))?;
+/// size.set_value(50.0)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct SpinBox {
     handle: NativeElement,
     change: Option<CallbackWatch>,
 }
 
 impl SpinBox {
-    /// Over `min..=max`, moved `step` at a press, starting at `min`.
+    /// Over `min..=max`, moved `step` at a press, starting at `min`. Errors off the UI thread,
+    /// on Android, or when the platform refuses the range.
     pub fn new(min: f64, max: f64, step: f64) -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_spin_box(min, max, step, min) };
@@ -39,20 +42,32 @@ impl SpinBox {
         })
     }
 
+    /// Builder form of [`Self::set_value`].
+    pub fn initial_value(mut self, value: f64) -> AureaResult<Self> {
+        self.set_value(value)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_change`].
+    pub fn on_change(mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<Self> {
+        self.set_on_change(on_change)?;
+        Ok(self)
+    }
+
     /// The value now, kept in range. What is being typed counts once it reads as a number.
     pub fn value(&self) -> f64 {
         unsafe { ng_platform_spin_box_get_value(self.handle.handle()) }
     }
 
-    /// Sets the value, kept in range; [`Self::on_change`] does not hear it.
+    /// Sets the value, kept in range; the change handler does not hear it.
     pub fn set_value(&mut self, value: f64) -> AureaResult<()> {
         status("SpinBox::set_value", unsafe {
             ng_platform_spin_box_set_value(self.handle.handle(), value)
         })
     }
 
-    /// Calls `on_change` with the value when the user changes it.
-    pub fn on_change(&mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<()> {
+    /// Calls `on_change` with the value when the user changes it, in place of the one before.
+    pub fn set_on_change(&mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<()> {
         let handle = self.handle.handle();
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
@@ -96,9 +111,9 @@ mod tests {
         use std::rc::Rc;
 
         let heard = Rc::new(Cell::new(0));
-        let mut spin = SpinBox::new(0.0, 10.0, 1.0)?;
         let sink = Rc::clone(&heard);
-        spin.on_change(move |_| sink.set(sink.get() + 1))?;
+        let mut spin =
+            SpinBox::new(0.0, 10.0, 1.0)?.on_change(move |_| sink.set(sink.get() + 1))?;
         spin.set_value(4.0)?;
         assert_eq!(heard.get(), 0);
         Ok(())

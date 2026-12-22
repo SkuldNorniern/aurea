@@ -1,7 +1,7 @@
 //! Filled and stroked rects and circles, and a translucent rect, on the CPU canvas.
 //! Run with `cargo run --example canvas_demo`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{
     Canvas, Color, DrawingContext, Paint, PaintStyle, Point, Rect, RendererBackend,
 };
@@ -21,7 +21,7 @@ fn main() -> AureaResult<()> {
 
     canvas.set_draw_callback(draw_scene)?;
 
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
     main_box.set_padding(0)?;
     main_box.add_weighted(canvas, 1.0)?;
 

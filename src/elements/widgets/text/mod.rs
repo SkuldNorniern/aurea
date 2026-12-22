@@ -27,15 +27,40 @@ mod sealed {
 }
 
 /// What every text control can do.
+///
+/// ```rust,no_run
+/// # fn f() -> aurea::AureaResult<()> {
+/// use aurea::elements::{TextControl, TextEditor};
+///
+/// fn shout(text: &impl TextControl) -> aurea::AureaResult<()> {
+///     text.set_content(&text.content()?.to_uppercase())
+/// }
+///
+/// shout(&TextEditor::new()?.initial_content("hello")?)?;
+/// # Ok(())
+/// # }
+/// ```
 pub trait TextControl: Element + sealed::Sealed {
-    /// Returns the whole text.
-    fn text(&self) -> AureaResult<String> {
+    /// The whole text.
+    fn content(&self) -> AureaResult<String> {
         self.text_base().text()
     }
 
+    /// Replaces all the text, which starts a new undo history. Errors on a NUL.
+    fn set_content(&self, content: &str) -> AureaResult<()> {
+        self.text_base().set_text(content)
+    }
+
+    /// The whole text.
+    #[deprecated(note = "use `content`")]
+    fn text(&self) -> AureaResult<String> {
+        self.content()
+    }
+
     /// Replaces all the text.
+    #[deprecated(note = "use `set_content`")]
     fn set_text(&self, text: &str) -> AureaResult<()> {
-        self.text_base().set_text(text)
+        self.set_content(text)
     }
 
     /// Counts every change to the text, the user's and the app's.
@@ -48,7 +73,8 @@ pub trait TextControl: Element + sealed::Sealed {
         self.text_base().selection()
     }
 
-    /// On macOS a field takes a selection only while it is being edited.
+    /// Selects the bytes in `range`. Errors when it does not fall on characters. On macOS a field
+    /// takes a selection only while it is being edited.
     fn set_selection(&self, range: Range<usize>) -> AureaResult<()> {
         self.text_base().set_selection(range)
     }
@@ -74,17 +100,17 @@ pub trait TextControl: Element + sealed::Sealed {
         self.text_base().undo(true)
     }
 
-    /// Returns whether there is an edit to undo.
+    /// Whether there is an edit to undo.
     fn can_undo(&self) -> bool {
         self.text_base().can_undo(false)
     }
 
-    /// Returns whether there is an undone edit to redo.
+    /// Whether there is an undone edit to redo.
     fn can_redo(&self) -> bool {
         self.text_base().can_undo(true)
     }
 
-    /// Returns the features this control has.
+    /// The features this control has.
     fn features(&self) -> TextFeatures {
         self.text_base().features()
     }
@@ -94,8 +120,9 @@ pub trait TextControl: Element + sealed::Sealed {
         self.text_base().set_features(features)
     }
 
-    /// Calls `listener` after each edit the user makes, typing, pasting or undoing by keyboard.
-    fn on_change(&self, listener: impl Fn(&TextChange) + 'static) -> AureaResult<()>
+    /// Calls `listener` after each edit the user makes, typing, pasting or undoing by keyboard,
+    /// in place of the one before. Errors where the platform cannot report edits.
+    fn set_on_change(&self, listener: impl Fn(&TextChange) + 'static) -> AureaResult<()>
     where
         Self: Sized,
     {
@@ -122,9 +149,41 @@ macro_rules! text_widget {
         }
 
         impl $widget {
+            /// Builder form of [`Self::set_content`].
+            pub fn initial_content(self, content: &str) -> crate::AureaResult<Self> {
+                self.base.set_text(content)?;
+                Ok(self)
+            }
+
+            /// Builder form of
+            /// [`TextControl::set_features`](crate::elements::TextControl::set_features).
+            pub fn initial_features(
+                self,
+                features: crate::elements::TextFeatures,
+            ) -> crate::AureaResult<Self> {
+                self.base.set_features(features)?;
+                Ok(self)
+            }
+
+            /// Stops the user changing the text, or lets them again.
+            pub fn read_only(self, on: bool) -> crate::AureaResult<Self> {
+                self.base.set_features(self.base.features().read_only(on))?;
+                Ok(self)
+            }
+
+            /// Builder form of
+            /// [`TextControl::set_on_change`](crate::elements::TextControl::set_on_change).
+            pub fn on_change(
+                self,
+                listener: impl Fn(&crate::elements::TextChange) + 'static,
+            ) -> crate::AureaResult<Self> {
+                self.base.on_change(move |change, _| listener(change))?;
+                Ok(self)
+            }
+
             /// Replaces all the text. Same as
-            /// [`TextControl::set_text`](crate::elements::TextControl::set_text).
-            pub fn set_content(&mut self, content: &str) -> crate::AureaResult<()> {
+            /// [`TextControl::set_content`](crate::elements::TextControl::set_content).
+            pub fn set_content(&self, content: &str) -> crate::AureaResult<()> {
                 self.base.set_text(content)
             }
 
@@ -155,7 +214,7 @@ mod tests {
         //! user differs.
 
         use super::*;
-        use crate::elements::{Container, Orientation, Shared, Stack};
+        use crate::elements::{Axis, Container, Shared, Stack};
         use crate::{AureaError, Window};
         use std::cell::RefCell;
         use std::rc::Rc;
@@ -203,14 +262,14 @@ mod tests {
 
         fn editor_in(window: &mut Window) -> AureaResult<Shared<TextEditor>> {
             let editor = Shared::new(TextEditor::new()?);
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(editor.clone(), 1.0)?;
             window.set_content(root)?;
             Ok(editor)
         }
 
         fn selects_and_replaces_in_bytes(editor: &TextEditor) -> AureaResult<()> {
-            editor.set_text(
+            editor.set_content(
                 "a한🙂b
 c",
             )?;
@@ -218,14 +277,14 @@ c",
             assert_eq!(editor.selection()?, 4..8);
             editor.replace_selection("X")?;
             assert_eq!(
-                editor.text()?,
+                editor.content()?,
                 "a한Xb
 c"
             );
             assert_eq!(editor.selection()?, 5..5, "cursor after the replacement");
             editor.replace(7..8, "line")?;
             assert_eq!(
-                editor.text()?,
+                editor.content()?,
                 "a한Xb
 line"
             );
@@ -241,15 +300,15 @@ line"
         }
 
         fn undoes_and_redoes(editor: &TextEditor) -> AureaResult<()> {
-            editor.set_text("one")?;
+            editor.set_content("one")?;
             assert!(!editor.can_undo(), "new text starts a new history");
             editor.replace(3..3, " two")?;
             assert!(editor.can_undo());
             editor.undo()?;
-            assert_eq!(editor.text()?, "one");
+            assert_eq!(editor.content()?, "one");
             assert!(editor.can_redo());
             editor.redo()?;
-            assert_eq!(editor.text()?, "one two");
+            assert_eq!(editor.content()?, "one two");
             Ok(())
         }
 
@@ -258,8 +317,8 @@ line"
             let log = Rc::clone(&seen);
             editor
                 .borrow()
-                .on_change(move |c| log.borrow_mut().push(c.clone()))?;
-            editor.borrow().set_text("ab")?;
+                .set_on_change(move |c| log.borrow_mut().push(c.clone()))?;
+            editor.borrow().set_content("ab")?;
             editor.borrow().replace(2..2, "c")?;
             assert!(seen.borrow().is_empty());
             let before = editor.borrow().revision();
@@ -277,15 +336,15 @@ line"
 
         fn switches_features(editor: &TextEditor) -> AureaResult<()> {
             assert_eq!(editor.features(), TextFeatures::EDITOR);
-            editor.set_text("fixed")?;
+            editor.set_content("fixed")?;
             editor.set_features(TextFeatures::EDITOR.read_only(true))?;
             editor.set_selection(5..5)?;
             type_text(editor, "!");
-            assert_eq!(editor.text()?, "fixed", "typed into a read-only editor");
+            assert_eq!(editor.content()?, "fixed", "typed into a read-only editor");
             editor.set_features(TextFeatures::VIEW)?;
             assert_eq!(editor.features(), TextFeatures::VIEW);
             type_text(editor, "!");
-            assert_eq!(editor.text()?, "fixed!");
+            assert_eq!(editor.content()?, "fixed!");
             Ok(())
         }
 
@@ -367,7 +426,7 @@ line"
             let mut steps = Vec::new();
             while editor.can_undo() {
                 editor.undo()?;
-                steps.push(editor.text()?);
+                steps.push(editor.content()?);
             }
             assert_eq!(steps, ["hey ", "hey", ""]);
             Ok(())
@@ -377,11 +436,11 @@ line"
         #[ignore = "creates native windows; run with --ignored"]
         fn a_field_shares_the_api() -> AureaResult<()> {
             let _window = Window::new("field", (400, 300))?;
-            let field = TextField::with_content("hello")?;
+            let field = TextField::new()?.initial_content("hello")?;
             field.set_selection(1..3)?;
             assert_eq!(field.selection()?, 1..3);
             field.replace_selection("EE")?;
-            assert_eq!(field.text()?, "hEElo");
+            assert_eq!(field.content()?, "hEElo");
             field.set_features(TextFeatures::FIELD.read_only(true))?;
             assert!(field.features().read_only);
             Ok(())
@@ -406,7 +465,7 @@ line"
         #[ignore = "creates native windows; run with --ignored"]
         fn line_breaks_round_trip() -> AureaResult<()> {
             let _window = Window::new("lines", (400, 300))?;
-            let mut view = TextView::new(true)?;
+            let view = TextView::new()?;
             view.set_content(
                 "one
     two
@@ -418,7 +477,7 @@ line"
     two
     "
             );
-            let mut editor = TextEditor::new()?;
+            let editor = TextEditor::new()?;
             editor.set_content(
                 "a
     b",
@@ -436,10 +495,10 @@ line"
         fn long_text_is_kept_whole() -> AureaResult<()> {
             let _window = Window::new("long", (400, 300))?;
             let text = "0123456789".repeat(10_000);
-            let mut view = TextView::new(true)?;
+            let view = TextView::new()?;
             view.set_content(&text)?;
             assert_eq!(view.content()?.len(), text.len());
-            let mut editor = TextEditor::new()?;
+            let editor = TextEditor::new()?;
             let text = "a".repeat(32_767);
             editor.set_content(&text)?;
             assert_eq!(editor.content()?.len(), text.len());

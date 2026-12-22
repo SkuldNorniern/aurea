@@ -1,7 +1,7 @@
 //! One CPU canvas scene with primitives, gradients, a blend mode, an image and a border.
 //! Run with `cargo run --example canvas_showcase`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{
     BlendMode, Canvas, Color, DrawingContext, Image, LinearGradient, Paint, PaintStyle, Path,
     PathCommand, Point, RadialGradient, Rect, RendererBackend,
@@ -18,7 +18,7 @@ fn main() -> AureaResult<()> {
 
     canvas.set_draw_callback(draw_showcase)?;
 
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
     main_box.set_padding(0)?;
     main_box.add_weighted(canvas, 1.0)?;
     window.set_content(main_box)?;

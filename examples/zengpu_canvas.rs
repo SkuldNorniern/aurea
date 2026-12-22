@@ -3,7 +3,7 @@
 
 use aurea::{
     AureaResult, Container, Window, WindowEvent,
-    elements::{Label, Orientation, Stack},
+    elements::{Axis, Label, Stack},
     render::{Canvas, Color, Paint, Point, Rect, RendererBackend},
 };
 
@@ -29,7 +29,7 @@ fn main() -> AureaResult<()> {
         Ok(())
     })?;
 
-    let mut layout = Stack::new(Orientation::Vertical)?;
+    let mut layout = Stack::new(Axis::Column)?;
     layout.add(Label::new(
         "Native label above a compositor-hosted ZenGPU canvas",
     )?)?;

@@ -2,8 +2,8 @@
 //! current file into its own window. Run with `cargo run --example ide_like`.
 
 use aurea::elements::{
-    Button, Container, Element, Label, NativeElement, Orientation, Shared, SidebarList,
-    SplitOrientation, SplitView, Stack, TabBar, TextEditor, TextView,
+    Axis, Button, Container, Element, Label, NativeElement, Shared, SidebarList, SplitView, Stack,
+    TabBar, TextEditor, TextView,
 };
 use aurea::logger;
 use aurea::{AureaResult, Window, WindowEvent, WindowManager, WindowType};
@@ -83,7 +83,7 @@ struct AppState {
     saved: HashMap<String, String>,
     current_file: Option<String>,
     detached: Vec<DetachedPopup>,
-    pending_file_index: Option<i32>,
+    pending_file_index: Option<usize>,
     /// Show the current file again from its buffer, after a detached copy came back.
     reload: bool,
 }
@@ -188,7 +188,7 @@ fn main() -> AureaResult<()> {
     let main_arc = Rc::new(main_win);
     manager.register(main_arc.clone());
 
-    let mut last_sidebar_idx: i32 = 0;
+    let mut last_sidebar_idx: usize = 0;
     let mut last_title = String::new();
 
     loop {
@@ -234,26 +234,25 @@ fn main() -> AureaResult<()> {
     Ok(())
 }
 
-fn apply_pending_file_index(idx: i32, ui: &UiRefs, state: &Rc<RefCell<AppState>>) {
-    let Some((name, _)) = FILES.get(idx.cast_unsigned() as usize) else {
+fn apply_pending_file_index(idx: usize, ui: &UiRefs, state: &Rc<RefCell<AppState>>) {
+    let Some((name, _)) = FILES.get(idx) else {
         return;
     };
     state.borrow_mut().show(&mut ui.editor.borrow_mut(), name);
     let _ = ui.tab_bar.borrow_mut().set_selected(idx);
-    let _ = ui.sidebar_list.borrow_mut().set_selected(idx);
+    let _ = ui.sidebar_list.borrow_mut().set_selected(Some(idx));
 }
 
 fn sync_sidebar_selection(
     ui: &UiRefs,
     state: &Rc<RefCell<AppState>>,
-    last_sidebar_idx: &mut i32,
+    last_sidebar_idx: &mut usize,
 ) -> bool {
     let sidebar_list = ui.sidebar_list.borrow_mut();
     let mut main_ed = ui.editor.borrow_mut();
     let mut st = state.borrow_mut();
 
-    let sidebar_idx = sidebar_list.selected();
-    let Some(file_idx) = sidebar_idx_to_file_idx(sidebar_idx) else {
+    let Some(file_idx) = sidebar_list.selected().and_then(sidebar_idx_to_file_idx) else {
         return false;
     };
     if file_idx == *last_sidebar_idx {
@@ -261,7 +260,7 @@ fn sync_sidebar_selection(
     }
 
     *last_sidebar_idx = file_idx;
-    if let Some((name, _)) = FILES.get(file_idx.cast_unsigned() as usize) {
+    if let Some((name, _)) = FILES.get(file_idx) {
         st.show(&mut main_ed, name);
     }
     drop((sidebar_list, main_ed, st));
@@ -269,7 +268,7 @@ fn sync_sidebar_selection(
         let mut tc = ui.tab_bar.borrow_mut();
         let mut sl = ui.sidebar_list.borrow_mut();
         let _ = tc.set_selected(file_idx);
-        let _ = sl.set_selected(file_idx);
+        let _ = sl.set_selected(Some(file_idx));
     }
     true
 }
@@ -279,7 +278,7 @@ fn handle_detached_window(
     state: &Rc<RefCell<AppState>>,
     ui: &UiRefs,
     manager: &Rc<WindowManager>,
-    last_sidebar_idx: &mut i32,
+    last_sidebar_idx: &mut usize,
 ) {
     for event in dp.window.poll_events() {
         if let WindowEvent::CloseRequested = event {
@@ -293,13 +292,12 @@ fn handle_detached_window(
                 s.reload = s.current_file.as_deref() == Some(dp.filename.as_str());
                 s.show(&mut main_ed, &dp.filename);
                 if let Some(idx) = FILES.iter().position(|(n, _)| n == &dp.filename) {
-                    let idx = i32::try_from(idx).expect("FILES.len() fits in i32");
                     *last_sidebar_idx = idx;
                     {
                         let mut tc = ui.tab_bar.borrow_mut();
                         let mut sl = ui.sidebar_list.borrow_mut();
                         let _ = tc.set_selected(idx);
-                        let _ = sl.set_selected(idx);
+                        let _ = sl.set_selected(Some(idx));
                     }
                 }
             }
@@ -325,11 +323,10 @@ fn setup_main_menu(
     file.add_item("Open...\tCtrl+O", || println!("File -> Open"))?;
     file.add_separator()?;
     for (i, (title, _)) in FILES.iter().enumerate() {
-        let idx = i32::try_from(i).expect("FILES.len() fits in i32");
         let st = Rc::clone(&state);
         file.add_item(title, move || {
             let mut s = st.borrow_mut();
-            s.pending_file_index = Some(idx);
+            s.pending_file_index = Some(i);
         })?;
     }
     file.add_separator()?;
@@ -417,11 +414,9 @@ fn create_editor_popup(
 
     let proxy = popup.proxy();
 
-    let mut editor = TextEditor::new()?;
-    editor.set_content(&content)?;
-    let popup_editor = Shared::new(editor);
+    let popup_editor = Shared::new(TextEditor::new()?.initial_content(&content)?);
 
-    let mut box_ = Stack::new(Orientation::Vertical)?;
+    let mut box_ = Stack::new(Axis::Column)?;
 
     let name = filename.to_string();
     let pe = popup_editor.clone();
@@ -432,12 +427,8 @@ fn create_editor_popup(
     let name2 = name.clone();
     let pe2 = pe.clone();
     let st2 = Rc::clone(&st);
-    let idx = FILES
-        .iter()
-        .position(|(n, _)| *n == name2)
-        .and_then(|i| i32::try_from(i).ok())
-        .unwrap_or(0);
-    box_.add(Button::with_callback("Return to Main", move || {
+    let idx = FILES.iter().position(|(n, _)| *n == name2).unwrap_or(0);
+    box_.add(Button::new("Return to Main")?.on_click(move || {
         {
             let ed = pe2.borrow_mut();
             let mut s = st2.borrow_mut();
@@ -467,10 +458,7 @@ fn setup_main_ui(
     state: Rc<RefCell<AppState>>,
     manager: Rc<WindowManager>,
 ) -> AureaResult<UiRefs> {
-    let mut editor = TextEditor::new()?;
-    editor.set_content(FILE_WELCOME)?;
-
-    let editor_arc = Shared::new(editor);
+    let editor_arc = Shared::new(TextEditor::new()?.initial_content(FILE_WELCOME)?);
 
     let (tab_bar, tab_bar_arc) =
         build_tab_bar(Rc::clone(&state), editor_arc.clone(), Rc::clone(&manager))?;
@@ -478,24 +466,24 @@ fn setup_main_ui(
     let panel = build_panel()?;
     let status_bar = build_status_bar()?;
 
-    let mut editor_with_tabs = Stack::new(Orientation::Vertical)?;
-    editor_with_tabs.add(tab_bar)?;
-    editor_with_tabs.add_weighted(editor_arc.clone(), 1.0)?;
+    let editor_with_tabs = Stack::new(Axis::Column)?
+        .child(tab_bar)?
+        .child_weighted(editor_arc.clone(), 1.0)?;
 
-    let mut editor_area = SplitView::new(SplitOrientation::Horizontal)?;
-    editor_area.add(sidebar)?;
-    editor_area.add(editor_with_tabs)?;
+    let editor_area = SplitView::new(Axis::Row)?
+        .child(sidebar)?
+        .child(editor_with_tabs)?;
     editor_area.set_divider_position(0, SIDEBAR_WIDTH as f32)?;
     let editor_area = Rc::new(editor_area);
 
-    let mut main_split = SplitView::new(SplitOrientation::Vertical)?;
-    main_split.add(SharedSplit(Rc::clone(&editor_area)))?;
-    main_split.add(panel)?;
+    let main_split = SplitView::new(Axis::Column)?
+        .child(SharedSplit(Rc::clone(&editor_area)))?
+        .child(panel)?;
     main_split.set_divider_position(0, (WINDOW_HEIGHT.cast_signed() - PANEL_HEIGHT) as f32)?;
 
-    let mut content_box = Stack::new(Orientation::Vertical)?;
-    content_box.add_weighted(main_split, 1.0)?;
-    content_box.add(status_bar)?;
+    let content_box = Stack::new(Axis::Column)?
+        .child_weighted(main_split, 1.0)?
+        .child(status_bar)?;
 
     window.set_content(content_box)?;
 
@@ -512,19 +500,21 @@ fn build_tab_bar(
     editor_arc: Shared<TextEditor>,
     manager: Rc<WindowManager>,
 ) -> AureaResult<(Stack, Shared<TabBar>)> {
-    let mut tab_bar_box = Stack::new(Orientation::Horizontal)?;
+    let mut tab_bar_box = Stack::new(Axis::Row)?;
 
     let state_sel = Rc::clone(&state);
     let state_det = Rc::clone(&state);
     let editor_det = editor_arc.clone();
-    let mut tab_bar = TabBar::with_callbacks(
-        move |idx| {
-            if FILES.get(idx.cast_unsigned() as usize).is_some() {
+    let tab_bar = TabBar::new()?
+        .tabs(FILES.iter().map(|(title, _)| title))?
+        .initial_selected(0)?
+        .on_select(move |idx| {
+            if FILES.get(idx).is_some() {
                 state_sel.borrow_mut().pending_file_index = Some(idx);
             }
-        },
-        move |idx| {
-            if let Some((name, _)) = FILES.get(idx.cast_unsigned() as usize) {
+        })?
+        .on_detach(move |idx| {
+            if let Some((name, _)) = FILES.get(idx) {
                 let mut s = state_det.borrow_mut();
                 let ed = editor_det.borrow_mut();
                 let content = s.text_of(name, &ed);
@@ -547,31 +537,24 @@ fn build_tab_bar(
                     }
                 }
             }
-        },
-    )?;
-
-    for (title, _) in FILES {
-        tab_bar.add_tab(title)?;
-    }
-    tab_bar.set_selected(0)?;
+        })?;
 
     let tab_bar_arc = Shared::new(tab_bar);
     tab_bar_box.add_weighted(tab_bar_arc.clone(), 1.0)?;
-    tab_bar_box.add(Button::with_callback("+", || println!("New file"))?)?;
+    tab_bar_box.add(Button::new("+")?.on_click(|| println!("New file"))?)?;
 
     Ok((tab_bar_box, tab_bar_arc))
 }
 
 fn build_activity_bar() -> AureaResult<Stack> {
-    let mut bar = Stack::new(Orientation::Vertical)?;
-    bar.add(Button::with_callback("Ex", || {})?)?;
-    bar.add(Button::with_callback("Se", || println!("Search"))?)?;
-    bar.add(Button::with_callback("Gi", || println!("Source Control"))?)?;
-    bar.add(Label::new("")?)?;
-    Ok(bar)
+    Stack::new(Axis::Column)?
+        .child(Button::new("Ex")?)?
+        .child(Button::new("Se")?.on_click(|| println!("Search"))?)?
+        .child(Button::new("Gi")?.on_click(|| println!("Source Control"))?)?
+        .child(Label::new("")?)
 }
 
-fn sidebar_idx_to_file_idx(idx: i32) -> Option<i32> {
+fn sidebar_idx_to_file_idx(idx: usize) -> Option<usize> {
     match idx {
         0..=4 => Some(idx),
         5..=9 => Some(idx - 5),
@@ -581,7 +564,7 @@ fn sidebar_idx_to_file_idx(idx: i32) -> Option<i32> {
 
 fn build_sidebar(state: Rc<RefCell<AppState>>) -> AureaResult<(Stack, Shared<SidebarList>)> {
     let st = Rc::clone(&state);
-    let mut list = SidebarList::with_callback(move |idx| {
+    let mut list = SidebarList::new()?.on_select(move |idx| {
         if let Some(file_idx) = sidebar_idx_to_file_idx(idx) {
             st.borrow_mut().pending_file_index = Some(file_idx);
         }
@@ -611,46 +594,48 @@ fn build_sidebar(state: Rc<RefCell<AppState>>) -> AureaResult<(Stack, Shared<Sid
     list.add_section("LOCATIONS")?;
     list.add_item("Aurea-Editor", 0)?;
 
-    list.set_selected(0)?;
+    list.set_selected(Some(0))?;
 
     let list_arc = Shared::new(list);
 
     let activity_bar = build_activity_bar()?;
-    let mut sidebar = Stack::new(Orientation::Horizontal)?;
-    sidebar.add_weighted(activity_bar, 0.0)?;
-    sidebar.add_weighted(list_arc.clone(), 1.0)?;
+    let sidebar = Stack::new(Axis::Row)?
+        .child(activity_bar)?
+        .child_weighted(list_arc.clone(), 1.0)?;
 
     Ok((sidebar, list_arc))
 }
 
 fn build_panel() -> AureaResult<Stack> {
-    let mut panel = Stack::new(Orientation::Vertical)?;
-    let mut tabs = Stack::new(Orientation::Horizontal)?;
-    tabs.add(Button::with_callback("Terminal", || {})?)?;
-    tabs.add(Button::with_callback("Problems", || println!("Problems"))?)?;
-    tabs.add(Button::with_callback("Output", || println!("Output"))?)?;
-    tabs.add(Button::with_callback("Debug Console", || {
-        println!("Debug Console")
-    })?)?;
-    tabs.add(Label::new("")?)?;
-    panel.add(tabs)?;
-    let mut terminal = TextView::new(false)?;
-    terminal.set_content(TERMINAL_OUTPUT)?;
-    panel.add_weighted(terminal, 1.0)?;
-    Ok(panel)
+    let tabs = Stack::new(Axis::Row)?
+        .child(Button::new("Terminal")?)?
+        .child(Button::new("Problems")?.on_click(|| println!("Problems"))?)?
+        .child(Button::new("Output")?.on_click(|| println!("Output"))?)?
+        .child(Button::new("Debug Console")?.on_click(|| println!("Debug Console"))?)?
+        .child(Label::new("")?)?;
+    let terminal = TextView::new()?
+        .read_only(true)?
+        .initial_content(TERMINAL_OUTPUT)?;
+    Stack::new(Axis::Column)?
+        .child(tabs)?
+        .child_weighted(terminal, 1.0)
 }
 
 fn build_status_bar() -> AureaResult<Stack> {
-    let mut bar = Stack::new(Orientation::Horizontal)?;
-    bar.add(Label::new("main")?)?;
-    bar.add(Label::new("  |  ")?)?;
-    bar.add(Label::new("UTF-8")?)?;
-    bar.add(Label::new("  |  ")?)?;
-    bar.add(Label::new("LF")?)?;
-    bar.add(Label::new("  |  ")?)?;
-    bar.add(Label::new("Rust")?)?;
-    bar.add(Label::new("  |  ")?)?;
-    bar.add(Label::new("Ln 1, Col 1")?)?;
-    bar.add(Label::new("")?)?;
+    let mut bar = Stack::new(Axis::Row)?;
+    for text in [
+        "main",
+        "  |  ",
+        "UTF-8",
+        "  |  ",
+        "LF",
+        "  |  ",
+        "Rust",
+        "  |  ",
+        "Ln 1, Col 1",
+        "",
+    ] {
+        bar.add(Label::new(text)?)?;
+    }
     Ok(bar)
 }

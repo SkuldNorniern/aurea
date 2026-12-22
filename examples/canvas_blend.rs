@@ -1,7 +1,7 @@
 //! Blend modes on the CPU canvas: shapes drawn over a base panel in each mode.
 //! Run with `cargo run --example canvas_blend`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{
     BlendMode, Canvas, Color, DrawingContext, Paint, Point, Rect, RendererBackend,
 };
@@ -17,7 +17,7 @@ fn main() -> AureaResult<()> {
 
     canvas.set_draw_callback(draw_blend_scene)?;
 
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
     main_box.set_padding(0)?;
     main_box.add_weighted(canvas, 1.0)?;
     window.set_content(main_box)?;

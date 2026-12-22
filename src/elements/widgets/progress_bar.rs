@@ -57,19 +57,20 @@ impl AnimationState {
     }
 }
 
-/// A native progress bar, determinate or animated.
+/// A progress bar: a value, a busy state or a sweep back and forth.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::ProgressBar;
+/// use aurea::elements::ProgressBar;
 ///
-/// let mut upload = ProgressBar::with_value(0.25)?;
+/// let mut upload = ProgressBar::new()?.initial_value(0.25)?;
 /// upload.set_value(0.8)?;
-/// let busy = ProgressBar::with_indeterminate(true)?;
+/// let busy = ProgressBar::new()?.indeterminate(true)?;
 /// # let _ = busy;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct ProgressBar {
     handle: NativeElement,
     animation_state: Arc<Mutex<AnimationState>>,
@@ -77,7 +78,7 @@ pub struct ProgressBar {
 }
 
 impl ProgressBar {
-    /// Creates a progress bar at zero.
+    /// A bar at zero. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_progress_bar() };
@@ -94,18 +95,34 @@ impl ProgressBar {
         })
     }
 
-    /// Create a progress bar with an initial determinate value.
-    pub fn with_value(value: f64) -> AureaResult<Self> {
-        let mut bar = Self::new()?;
-        bar.set_value(value)?;
-        Ok(bar)
+    /// Builder form of [`Self::set_value`].
+    pub fn initial_value(mut self, value: f64) -> AureaResult<Self> {
+        self.set_value(value)?;
+        Ok(self)
     }
 
-    /// Create a progress bar and configure indeterminate mode.
+    /// Builder form of [`Self::set_percent`].
+    pub fn percent(mut self, percent: u8) -> AureaResult<Self> {
+        self.set_percent(percent)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_indeterminate`].
+    pub fn indeterminate(mut self, indeterminate: bool) -> AureaResult<Self> {
+        self.set_indeterminate(indeterminate)?;
+        Ok(self)
+    }
+
+    /// A bar at `value`.
+    #[deprecated(note = "use `ProgressBar::new()?.initial_value(v)`")]
+    pub fn with_value(value: f64) -> AureaResult<Self> {
+        Self::new()?.initial_value(value)
+    }
+
+    /// A bar in indeterminate mode or not.
+    #[deprecated(note = "use `ProgressBar::new()?.indeterminate(b)`")]
     pub fn with_indeterminate(indeterminate: bool) -> AureaResult<Self> {
-        let mut bar = Self::new()?;
-        bar.set_indeterminate(indeterminate)?;
-        Ok(bar)
+        Self::new()?.indeterminate(indeterminate)
     }
 
     fn start_ticker(&self) {
@@ -180,7 +197,7 @@ impl ProgressBar {
         self.set_value(normalized)
     }
 
-    /// Start automatic animation (oscillates between 0 and 1).
+    /// Sweeps between 0 and 1 until [`Self::stop_animation`] or a new value.
     pub fn start_animation(&self) -> AureaResult<()> {
         {
             let mut state = self
@@ -200,7 +217,7 @@ impl ProgressBar {
         Ok(())
     }
 
-    /// Stop automatic animation.
+    /// Stops the sweep where it is.
     pub fn stop_animation(&self) -> AureaResult<()> {
         self.animation_state
             .lock()
@@ -210,7 +227,7 @@ impl ProgressBar {
         Ok(())
     }
 
-    /// Set animation speed, as progress per second. Clamped to 0.03 to 3.0.
+    /// Sets the sweep speed, as progress per second, clamped to 0.03 to 3.0.
     pub fn set_animation_speed(&self, speed: f64) -> AureaResult<()> {
         let mut state = self
             .animation_state
@@ -220,7 +237,7 @@ impl ProgressBar {
         Ok(())
     }
 
-    /// Switches between determinate and indeterminate mode.
+    /// Switches between showing a value and showing that work goes on.
     pub fn set_indeterminate(&mut self, indeterminate: bool) -> AureaResult<()> {
         {
             let mut state = self
@@ -244,7 +261,7 @@ impl ProgressBar {
         Ok(())
     }
 
-    /// Enables or disables the bar.
+    /// Greys the bar out, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_progress_bar_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })

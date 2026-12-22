@@ -3,7 +3,7 @@
 
 use aurea::{
     AureaResult, Container, Window, WindowEvent,
-    elements::{Orientation, Stack},
+    elements::{Axis, Stack},
     render::{Canvas, Color, Paint, PaintStyle, Point, Rect, RendererBackend},
 };
 
@@ -67,7 +67,7 @@ fn main() -> AureaResult<()> {
         Ok(())
     })?;
 
-    let mut layout = Stack::new(Orientation::Vertical)?;
+    let mut layout = Stack::new(Axis::Column)?;
     layout.set_padding(0)?;
     layout.add_weighted(canvas, 1.0)?;
     window.set_content(layout)?;

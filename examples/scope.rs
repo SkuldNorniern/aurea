@@ -2,7 +2,7 @@
 //! Run with `cargo run --example scope`.
 
 use aurea::FrameScheduler;
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{Canvas, Color, Rect, RendererBackend};
 use aurea::ui::graph::{Channel, Scope, Timebase, Trigger};
 use aurea::ui::{ScopeStyle, ScopeView, Stroke, Theme, UiState};
@@ -82,7 +82,7 @@ fn main() -> AureaResult<()> {
         Ok(())
     })?;
 
-    let mut layout = Stack::new(Orientation::Vertical)?;
+    let mut layout = Stack::new(Axis::Column)?;
     layout.set_padding(0)?;
     layout.add_weighted(canvas.clone(), 1.0)?;
     window.set_content(layout)?;

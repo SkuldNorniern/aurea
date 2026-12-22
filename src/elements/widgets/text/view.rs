@@ -1,24 +1,24 @@
 //! Multi-line text that wraps.
 
 use super::base::TextBase;
-use super::{TextControl, TextFeatures, text_widget};
+use super::{TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_view;
 use crate::window::require_ui;
-use std::os::raw::c_int;
 
 /// Several lines of text, wrapped at the edge: for prose, notes and logs.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::TextView;
+/// use aurea::elements::TextView;
 ///
-/// let notes = TextView::with_content(true, "First line\nSecond line")?;
-/// let log = TextView::new(false)?;
+/// let notes = TextView::new()?.initial_content("First line\nSecond line")?;
+/// let log = TextView::new()?.read_only(true)?;
 /// # let _ = (notes, log);
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct TextView {
     base: TextBase,
 }
@@ -26,36 +26,44 @@ pub struct TextView {
 text_widget!(TextView);
 
 impl TextView {
-    /// Creates a text view that is editable if `editable` is true.
-    pub fn new(editable: bool) -> AureaResult<Self> {
-        Self::with_features(TextFeatures::VIEW.read_only(!editable))
+    /// An empty view the user can type into, with [`TextFeatures::VIEW`]. Errors off the UI thread
+    /// or where the platform has none.
+    pub fn new() -> AureaResult<Self> {
+        Self::make(TextFeatures::VIEW)
     }
 
-    /// Creates a text view with the given features.
-    pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+    /// The native control takes "editable" when it is made, not only after.
+    fn make(features: TextFeatures) -> AureaResult<Self> {
         require_ui()?;
-        let handle = unsafe { ng_platform_create_text_view(c_int::from(!features.read_only)) };
+        let editable = i32::from(!features.read_only);
+        let handle = unsafe { ng_platform_create_text_view(editable) };
         Ok(Self {
             base: TextBase::new(handle, true, features)?,
         })
     }
 
-    /// `callback` gets the whole text after each edit the user makes.
+    /// A view with these features.
+    #[deprecated(note = "use `TextView::new()?.initial_features(f)`")]
+    pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+        Self::make(features)
+    }
+
+    /// A view whose `callback` gets the whole text after each edit the user makes.
+    #[deprecated(note = "use `TextView::new()?.on_change(f)`")]
     pub fn with_callback<F>(editable: bool, callback: F) -> AureaResult<Self>
     where
         F: Fn(String) + 'static,
     {
-        let view = Self::new(editable)?;
+        let view = Self::make(TextFeatures::VIEW.read_only(!editable))?;
         view.base
             .on_change(move |_, text| callback(text.to_owned()))?;
         Ok(view)
     }
 
-    /// Create a text view with initial content.
+    /// A view holding `content`.
+    #[deprecated(note = "use `TextView::new()?.initial_content(s)`, with `read_only` as needed")]
     pub fn with_content(editable: bool, content: &str) -> AureaResult<Self> {
-        let view = Self::new(editable)?;
-        view.set_text(content)?;
-        Ok(view)
+        Self::make(TextFeatures::VIEW.read_only(!editable))?.initial_content(content)
     }
 }
 
@@ -74,7 +82,7 @@ mod tests {
         fn a_text_view_ignores_its_own_set() -> AureaResult<()> {
             let _window = Window::new("text", (400, 300))?;
             let (got, on_text) = recorder();
-            let mut view = TextView::with_callback(true, on_text)?;
+            let view = TextView::new()?.on_change(move |c| on_text(c.inserted.clone()))?;
             view.set_content("from code")?;
             assert!(got.borrow().is_empty());
             Ok(())
@@ -105,10 +113,10 @@ mod tests {
             let got = Rc::new(RefCell::new(Vec::new()));
             let seen = Rc::clone(&got);
             let mut window = Window::new("changes", (400, 300))?;
-            let view = Shared::new(TextView::with_callback(true, move |s| {
-                seen.borrow_mut().push(s);
+            let view = Shared::new(TextView::new()?.on_change(move |c| {
+                seen.borrow_mut().push(c.inserted.clone());
             })?);
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(view.clone(), 1.0)?;
             window.set_content(root)?;
             let typed = wide(TEXT);
@@ -167,7 +175,9 @@ mod tests {
         fn a_styled_text_view_keeps_its_look_when_attached() -> AureaResult<()> {
             const CFM_COLOR_SIZE_FACE: u32 = 0x4000_0000 | 0x8000_0000 | 0x2000_0000;
             let mut window = Window::new("text look", (400, 300))?;
-            let view = TextView::with_content(false, "light on dark")?;
+            let view = TextView::new()?
+                .read_only(true)?
+                .initial_content("light on dark")?;
             let v = view.handle();
             let mut f = CharFormat::new();
             f.mask = CFM_COLOR_SIZE_FACE;
@@ -182,7 +192,7 @@ mod tests {
             }
             let styled = char_format(v);
             assert_eq!(styled, (0x00EC_E2D7, 220, "Consolas".to_owned()));
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(view, 1.0)?;
             window.set_content(root)?;
             assert_eq!(char_format(v), styled);

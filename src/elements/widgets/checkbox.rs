@@ -4,31 +4,29 @@ use crate::ffi::c_title;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 
-/// A checkbox with a text label and a checked state.
+/// A checkbox with a label.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::Checkbox;
+/// use aurea::elements::Checkbox;
 ///
-/// let mut notify = Checkbox::with_checked("Notify me", true)?;
-/// notify.on_change(|checked| println!("notify: {checked}"))?;
+/// let mut notify = Checkbox::new("Notify me")?
+///     .checked(true)?
+///     .on_change(|checked| println!("notify: {checked}"))?;
 /// notify.set_checked(false)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Checkbox {
     handle: NativeElement,
     change: Option<CallbackWatch>,
 }
 
 impl Checkbox {
-    /// Create an unchecked checkbox with a label.
+    /// An unchecked box reading `label`. Errors off the UI thread, on a label with a NUL, or when
+    /// the platform makes none.
     pub fn new(label: &str) -> AureaResult<Self> {
-        Self::with_checked(label, false)
-    }
-
-    /// Create a checkbox with initial checked state.
-    pub fn with_checked(label: &str, checked: bool) -> AureaResult<Self> {
         require_ui()?;
         let label = c_title(label)?;
         let handle = unsafe { ng_platform_create_checkbox(label.as_ptr()) };
@@ -37,18 +35,34 @@ impl Checkbox {
             return Err(AureaError::ElementOperationFailed);
         }
 
-        let mut checkbox = Self {
+        Ok(Self {
             handle: NativeElement::new(handle)
                 .redraws(|h, _| unsafe { ng_platform_checkbox_invalidate(h) }),
             change: None,
-        };
-        checkbox.set_checked(checked)?;
-        Ok(checkbox)
+        })
     }
 
-    /// Calls `on_change` with the new state when the user toggles it; [`Checkbox::set_checked`]
-    /// does not.
-    pub fn on_change(&mut self, on_change: impl Fn(bool) + 'static) -> AureaResult<()> {
+    /// Builder form of [`Self::set_checked`].
+    pub fn checked(mut self, checked: bool) -> AureaResult<Self> {
+        self.set_checked(checked)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_change`].
+    pub fn on_change(mut self, on_change: impl Fn(bool) + 'static) -> AureaResult<Self> {
+        self.set_on_change(on_change)?;
+        Ok(self)
+    }
+
+    /// A box that starts as `checked`.
+    #[deprecated(note = "use `Checkbox::new(label)?.checked(b)`")]
+    pub fn with_checked(label: &str, checked: bool) -> AureaResult<Self> {
+        Self::new(label)?.checked(checked)
+    }
+
+    /// Calls `on_change` with the new state when the user toggles the box, in place of the one
+    /// before. [`Checkbox::set_checked`] does not call it.
+    pub fn set_on_change(&mut self, on_change: impl Fn(bool) + 'static) -> AureaResult<()> {
         let handle = self.handle.handle();
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
@@ -57,7 +71,7 @@ impl Checkbox {
         Ok(())
     }
 
-    /// Set the checked state.
+    /// Checks or unchecks the box.
     pub fn set_checked(&mut self, checked: bool) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_checkbox_set_checked(self.handle.handle(), if checked { 1 } else { 0 })
@@ -70,7 +84,7 @@ impl Checkbox {
         Ok(())
     }
 
-    /// Whether the checkbox is checked.
+    /// Whether the box is checked.
     pub fn is_checked(&self) -> bool {
         unsafe { ng_platform_checkbox_get_checked(self.handle.handle()) != 0 }
     }
@@ -81,7 +95,7 @@ impl Checkbox {
         self.is_checked()
     }
 
-    /// Enables or disables user interaction with the checkbox.
+    /// Greys the box out and stops its input, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_checkbox_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
@@ -94,7 +108,7 @@ impl Checkbox {
         Ok(())
     }
 
-    /// Toggle the checked state and return the new value.
+    /// Flips the box and returns the new state.
     pub fn toggle(&mut self) -> AureaResult<bool> {
         let next = !self.is_checked();
         self.set_checked(next)?;

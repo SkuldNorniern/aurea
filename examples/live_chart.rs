@@ -1,9 +1,9 @@
 //! Two rolling series fed from a frame callback, drawn in a `GraphView`.
 //! Run with `cargo run --example live_chart`.
 
-use aurea::prelude::*;
+use aurea::prelude::native::*;
 use aurea::render::request_canvas_redraw;
-use aurea::ui::{GraphView, Theme, UiState};
+use aurea::ui::{GraphView, Theme, UiState, graph};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::PoisonError;
@@ -54,7 +54,7 @@ fn main() -> AureaResult<()> {
         }
     });
 
-    let mut layout = Stack::new(Orientation::Vertical)?;
+    let mut layout = Stack::new(Axis::Column)?;
     layout.set_padding(0)?;
     layout.add_weighted(canvas.clone(), 1.0)?;
     window.set_content(layout)?;

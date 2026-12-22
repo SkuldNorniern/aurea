@@ -19,24 +19,25 @@ pub enum TextStyle {
     Heading,
 }
 
-/// A text label element.
+/// A line of text the user cannot edit.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::Label;
-/// use aurea::elements::TextStyle;
+/// use aurea::elements::{Label, TextStyle};
 ///
-/// let mut title = Label::with_style("Settings", TextStyle::Heading)?;
+/// let mut title = Label::new("Settings")?.style(TextStyle::Heading)?;
 /// title.set_text("Preferences")?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Label {
     handle: NativeElement,
 }
 
 impl Label {
-    /// Create a label with the given text.
+    /// A label showing `text`. Errors off the UI thread, on text with a NUL, or when the platform
+    /// makes none.
     pub fn new(text: &str) -> AureaResult<Self> {
         require_ui()?;
         let text = c_text(text)?;
@@ -52,11 +53,16 @@ impl Label {
         })
     }
 
-    /// A label holding `text` in `style`.
+    /// Builder form of [`Self::set_style`].
+    pub fn style(mut self, style: TextStyle) -> AureaResult<Self> {
+        self.set_style(style)?;
+        Ok(self)
+    }
+
+    /// A label in `style`.
+    #[deprecated(note = "use `Label::new(text)?.style(s)`")]
     pub fn with_style(text: &str, style: TextStyle) -> AureaResult<Self> {
-        let mut label = Self::new(text)?;
-        label.set_style(style)?;
-        Ok(label)
+        Self::new(text)?.style(style)
     }
 
     /// Sets how the text is drawn; the layout makes room for it.
@@ -116,7 +122,7 @@ mod tests {
             const LONG: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy \
                                 of this software and its documentation files.";
             let mut window = Window::new("labels", (600, 300))?;
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             let mut later = Label::new("short")?;
             later.set_text(LONG)?;
             root.add(later)?;
@@ -135,7 +141,7 @@ mod tests {
         fn a_shared_label_outlives_its_window() -> AureaResult<()> {
             let mut window = Window::new("label", (400, 300))?;
             let label = Shared::new(Label::new("Ready")?);
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(label.clone())?;
             window.set_content(root)?;
             label.borrow_mut().set_text(TEXT)?;
@@ -174,7 +180,7 @@ mod tests {
         fn a_shared_label_changes_after_adding() -> AureaResult<()> {
             let mut window = Window::new("label", (400, 300))?;
             let label = Shared::new(Label::new("Ready")?);
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(label.clone())?;
             window.set_content(root)?;
             label.borrow_mut().set_text(TEXT)?;
@@ -201,8 +207,8 @@ mod tests {
                 }
                 (logfont[0].abs(), logfont[4])
             };
-            let body = Label::with_style("body", TextStyle::Body)?;
-            let heading = Label::with_style("heading", TextStyle::Heading)?;
+            let body = Label::new("body")?.style(TextStyle::Body)?;
+            let heading = Label::new("heading")?.style(TextStyle::Heading)?;
             let ((body_height, _), (heading_height, weight)) = (font(&body), font(&heading));
             assert!(
                 heading_height > body_height,

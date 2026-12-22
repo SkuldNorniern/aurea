@@ -584,9 +584,9 @@ mod tests {
         //! Hidden native windows; kept in one process and on one UI thread.
 
         use crate::AureaError;
-        use crate::elements::{Orientation, Stack};
+        use crate::elements::{Axis, Label, Stack};
         use crate::render::{Canvas, Color, RendererBackend};
-        use crate::{Container, Label, Window};
+        use crate::{Container, Window};
         use std::cell::Cell;
         use std::rc::Rc;
 
@@ -608,7 +608,7 @@ mod tests {
 
             let mut nested = Canvas::new(32, 32, RendererBackend::Cpu).expect("nested");
             let weak = nested.downgrade();
-            let mut stack = Stack::new(Orientation::Vertical).expect("stack");
+            let mut stack = Stack::new(Axis::Column).expect("stack");
             stack.add(nested.clone()).expect("add");
             window.set_content(stack).expect("stack content");
             drop(window);

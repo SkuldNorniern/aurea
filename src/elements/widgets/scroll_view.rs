@@ -16,24 +16,27 @@ pub enum ScrollbarPolicy {
     Always,
 }
 
-/// A native container that scrolls one content element vertically.
+/// Scrolls one element up and down.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::{Label, ScrollView};
+/// use aurea::elements::{Label, ScrollView, ScrollbarPolicy};
 ///
-/// let mut scroll = ScrollView::with_content(Label::new("A long page")?)?;
+/// let mut scroll = ScrollView::new()?
+///     .child(Label::new("A long page")?)?
+///     .scrollbar(ScrollbarPolicy::Always)?;
 /// scroll.set_content(Label::new("Replaced")?)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct ScrollView {
     handle: NativeElement,
     content: Option<StdBox<dyn Any>>,
 }
 
 impl ScrollView {
-    /// An empty scroll view.
+    /// An empty scroll view. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_scroll_view() };
@@ -46,11 +49,22 @@ impl ScrollView {
         })
     }
 
+    /// Builder form of [`Self::set_content`].
+    pub fn child<E: Element + 'static>(mut self, element: E) -> AureaResult<Self> {
+        self.set_content(element)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_scrollbar`].
+    pub fn scrollbar(mut self, policy: ScrollbarPolicy) -> AureaResult<Self> {
+        self.set_scrollbar(policy)?;
+        Ok(self)
+    }
+
     /// A scroll view showing `content`.
+    #[deprecated(note = "use `ScrollView::new()?.child(content)`")]
     pub fn with_content<E: Element + 'static>(content: E) -> AureaResult<Self> {
-        let mut scroll = Self::new()?;
-        scroll.set_content(content)?;
-        Ok(scroll)
+        Self::new()?.child(content)
     }
 
     /// Replaces the content; the old content is destroyed.
@@ -105,11 +119,11 @@ mod tests {
                 fn gtk_adjustment_get_page_size(adjustment: *mut c_void) -> f64;
             }
             let mut window = Window::new("scroll", (300, 200))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             for i in 0..40 {
                 stack.add(Label::new(&format!("row {i}"))?)?;
             }
-            let scroll = Shared::new(ScrollView::with_content(stack)?);
+            let scroll = Shared::new(ScrollView::new()?.child(stack)?);
             window.set_content(scroll.clone())?;
             settle(&window);
             let adjustment = unsafe { gtk_scrolled_window_get_vadjustment(scroll.handle()) };
@@ -132,14 +146,14 @@ mod tests {
                 fn gtk_widget_grab_focus(widget: *mut c_void);
             }
             let mut window = Window::new("scroll focus", (300, 200))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             for i in 0..20 {
                 stack.add(Button::new(&format!("button {i}"))?)?;
             }
             let last = Button::new("last")?;
             let l = last.handle();
             stack.add(last)?;
-            let scroll = Shared::new(ScrollView::with_content(stack)?);
+            let scroll = Shared::new(ScrollView::new()?.child(stack)?);
             window.set_content(scroll.clone())?;
             settle(&window);
             let adjustment = unsafe { gtk_scrolled_window_get_vadjustment(scroll.handle()) };
@@ -213,12 +227,12 @@ mod tests {
             const SB_PAGEDOWN: usize = 3;
             const SB_BOTTOM: usize = 7;
             let mut window = Window::new("scroll", (300, 200))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             for i in 0..40 {
                 stack.add(Label::new(&format!("row {i}"))?)?;
             }
             let content = stack.handle();
-            let scroll = Shared::new(ScrollView::with_content(stack)?);
+            let scroll = Shared::new(ScrollView::new()?.child(stack)?);
             window.set_content(scroll.clone())?;
             let s = scroll.handle();
             let (view, top) = (rect(s), rect(content));
@@ -255,7 +269,7 @@ mod tests {
                 ) -> *mut c_void;
             }
             let mut window = Window::new("dpi scroll", (300, 200))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             let mut labels = Vec::new();
             for i in 0..10 {
                 let label = Label::new(&format!("row {i}"))?;
@@ -263,7 +277,7 @@ mod tests {
                 stack.add(label)?;
             }
             let content = stack.handle();
-            window.set_content(Shared::new(ScrollView::with_content(stack)?))?;
+            window.set_content(Shared::new(ScrollView::new()?.child(stack)?))?;
             let height = |h| rect(h).bottom - rect(h).top;
             let before = height(content);
 
@@ -305,14 +319,14 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn a_scroll_view_reveals_the_focused_control() -> AureaResult<()> {
             let mut window = Window::new("scroll focus", (300, 200))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             for i in 0..20 {
                 stack.add(Button::new(&format!("button {i}"))?)?;
             }
             let last = Button::new("last")?;
             let l = last.handle();
             stack.add(last)?;
-            let scroll = Shared::new(ScrollView::with_content(stack)?);
+            let scroll = Shared::new(ScrollView::new()?.child(stack)?);
             window.set_content(scroll.clone())?;
             let view = rect(scroll.handle());
             assert!(rect(l).top > view.bottom);
@@ -331,7 +345,7 @@ mod tests {
         fn a_scroll_bar_shows_by_policy() -> AureaResult<()> {
             const WS_VSCROLL: isize = 0x0020_0000;
             let mut window = Window::new("scroll policy", (300, 400))?;
-            let scroll = Shared::new(ScrollView::with_content(Label::new("short")?)?);
+            let scroll = Shared::new(ScrollView::new()?.child(Label::new("short")?)?);
             window.set_content(scroll.clone())?;
             let s = scroll.handle();
             let bar = || unsafe { GetWindowLongPtrW(s, GWL_STYLE) } & WS_VSCROLL != 0;
@@ -341,7 +355,7 @@ mod tests {
             scroll.borrow_mut().set_scrollbar(ScrollbarPolicy::Auto)?;
             assert!(!bar());
 
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             for i in 0..40 {
                 stack.add(Label::new(&format!("row {i}"))?)?;
             }

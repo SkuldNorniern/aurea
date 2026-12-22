@@ -1,7 +1,7 @@
 //! Linear and radial gradients on the CPU canvas, with `fill_linear_gradient` and
 //! `fill_radial_gradient`. Run with `cargo run --example canvas_gradient`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{
     Canvas, Color, DrawingContext, LinearGradient, Point, RadialGradient, Rect, RendererBackend,
 };
@@ -17,7 +17,7 @@ fn main() -> AureaResult<()> {
 
     canvas.set_draw_callback(draw_gradient_scene)?;
 
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
     main_box.set_padding(0)?;
     main_box.add_weighted(canvas, 1.0)?;
     window.set_content(main_box)?;

@@ -9,33 +9,36 @@ use crate::{AureaError, AureaResult, ffi::*};
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum ImageScaling {
-    /// No scaling.
+    /// Drawn at its own size.
     None = 0,
-    /// Scale to fit inside the view, keeping the aspect ratio.
+    /// Fits inside the view, keeping the aspect ratio.
     AspectFit = 1,
-    /// Scale to cover the view, keeping the aspect ratio.
+    /// Covers the view, keeping the aspect ratio.
     AspectFill = 2,
-    /// Stretch to fill the view, ignoring the aspect ratio.
+    /// Stretches to the view.
     Fill = 3,
 }
 
-/// An element that displays an image.
+/// A picture.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
 /// use aurea::elements::{ImageScaling, ImageView};
 ///
-/// let mut logo = ImageView::with_path("assets/logo.png")?;
-/// logo.set_scaling(ImageScaling::AspectFit)?;
+/// let logo = ImageView::new()?
+///     .path("assets/logo.png")?
+///     .scaling(ImageScaling::AspectFit)?;
+/// # let _ = logo;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct ImageView {
     handle: NativeElement,
 }
 
 impl ImageView {
-    /// Create an empty image view.
+    /// An empty view. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_image_view() };
@@ -50,28 +53,43 @@ impl ImageView {
         })
     }
 
-    /// Create an image view and load an image from a file path.
+    /// Builder form of [`Self::load_from_path`].
+    pub fn path(mut self, path: &str) -> AureaResult<Self> {
+        self.load_from_path(path)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::load_from_data`].
+    pub fn data(mut self, data: &[u8]) -> AureaResult<Self> {
+        self.load_from_data(data)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_scaling`].
+    pub fn scaling(mut self, scaling: ImageScaling) -> AureaResult<Self> {
+        self.set_scaling(scaling)?;
+        Ok(self)
+    }
+
+    /// A view showing the file at `path`.
+    #[deprecated(note = "use `ImageView::new()?.path(p)`")]
     pub fn with_path(path: &str) -> AureaResult<Self> {
-        let mut image = Self::new()?;
-        image.load_from_path(path)?;
-        Ok(image)
+        Self::new()?.path(path)
     }
 
-    /// Create an image view and load raw image bytes.
+    /// A view showing the image in `data`.
+    #[deprecated(note = "use `ImageView::new()?.data(bytes)`")]
     pub fn with_data(data: &[u8]) -> AureaResult<Self> {
-        let mut image = Self::new()?;
-        image.load_from_data(data)?;
-        Ok(image)
+        Self::new()?.data(data)
     }
 
-    /// Create an image view with a scaling mode.
+    /// An empty view with a scaling mode.
+    #[deprecated(note = "use `ImageView::new()?.scaling(s)`")]
     pub fn with_scaling(scaling: ImageScaling) -> AureaResult<Self> {
-        let mut image = Self::new()?;
-        image.set_scaling(scaling)?;
-        Ok(image)
+        Self::new()?.scaling(scaling)
     }
 
-    /// Load the image at a file path into the view.
+    /// Shows the image file at `path`. Errors when it cannot be read or decoded; the old image stays.
     pub fn load_from_path(&mut self, path: &str) -> AureaResult<()> {
         let path = c_text(path)?;
         let result =
@@ -84,7 +102,8 @@ impl ImageView {
         Ok(())
     }
 
-    /// Load an image from raw image bytes into the view.
+    /// Shows the encoded image in `data`, such as PNG or JPEG bytes. Errors when it cannot be
+    /// decoded; the old image stays.
     pub fn load_from_data(&mut self, data: &[u8]) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_image_view_load_from_data(
@@ -110,7 +129,7 @@ impl ImageView {
         (result == 0).then_some(Size::new(width, height))
     }
 
-    /// Set how the image is scaled to the view.
+    /// Sets how the image is scaled to the view.
     pub fn set_scaling(&mut self, scaling: ImageScaling) -> AureaResult<()> {
         unsafe {
             ng_platform_image_view_set_scaling(self.handle.handle(), scaling as i32);
@@ -217,9 +236,9 @@ mod tests {
         #[ignore = "needs a display; run with --ignored"]
         fn an_image_keeps_its_aspect() -> AureaResult<()> {
             let mut window = Window::new("image", (400, 300))?;
-            let view = ImageView::with_data(&bmp(40, 20, [0, 0, 255]))?;
+            let view = ImageView::new()?.data(&bmp(40, 20, [0, 0, 255]))?;
             let v = view.handle();
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(view, 1.0)?;
             window.set_content(root)?;
             settle(&window);
@@ -273,7 +292,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn an_image_keeps_its_aspect() -> AureaResult<()> {
             let _window = Window::new("image", (400, 300))?;
-            let view = ImageView::with_data(&bmp(40, 20, [0, 0, 255]))?;
+            let view = ImageView::new()?.data(&bmp(40, 20, [0, 0, 255]))?;
             let pixel = |x, y| unsafe {
                 let dc = CreateCompatibleDC(null_mut());
                 let screen = GetDC(null_mut());

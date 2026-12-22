@@ -1,5 +1,6 @@
 //! Native table of text rows under column headings.
 
+use super::{Handler, c_index, call, put};
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::{c_text, c_title, status};
@@ -13,23 +14,23 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 use std::rc::Rc;
 
-pub(super) type Handler<T> = Rc<RefCell<Option<Rc<dyn Fn(T)>>>>;
-
 /// Rows of text under column headings, one selected at a time. Each row has an app-chosen id that
 /// stays with it as other rows change.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::Table;
+/// use aurea::elements::Table;
 ///
-/// let mut files = Table::new(["Name", "Size"])?;
-/// files.add_row(1, &["notes.txt", "12 KB"])?;
-/// files.add_row(2, &["photo.png", "2 MB"])?;
-/// files.on_select(|row| println!("picked {row:?}"));
-/// files.set_selected(Some(2))?;
+/// let mut files = Table::new(["Name", "Size"])?
+///     .row(1, &["notes.txt", "12 KB"])?
+///     .row(2, &["photo.png", "2 MB"])?
+///     .initial_selected(2)?
+///     .on_select(|row| println!("picked {row:?}"))?;
+/// files.add_row(3, &["song.ogg", "4 MB"])?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Table {
     handle: NativeElement,
     id: u32,
@@ -39,15 +40,9 @@ pub struct Table {
     on_activate: Handler<u64>,
 }
 
-pub(super) fn call<T>(handler: &Handler<T>, value: T) {
-    let current = handler.borrow().clone();
-    if let Some(handler) = current {
-        handler(value);
-    }
-}
-
 impl Table {
-    /// A table with these column headings and no rows. Errors with no columns.
+    /// A table with these column headings and no rows. Errors with no columns, off the UI thread,
+    /// on a heading with a NUL, or when the platform makes none.
     pub fn new<I, S>(columns: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
@@ -104,15 +99,42 @@ impl Table {
         Ok(table)
     }
 
-    /// Calls `handler` with the row the user selects, or `None` when they clear the selection.
-    /// Changes made through this API are not reported.
-    pub fn on_select(&self, handler: impl Fn(Option<u64>) + 'static) {
-        *self.on_select.borrow_mut() = Some(Rc::new(handler));
+    /// Builder form of [`Self::add_row`].
+    pub fn row<S: AsRef<str>>(mut self, row: u64, cells: &[S]) -> AureaResult<Self> {
+        self.add_row(row, cells)?;
+        Ok(self)
     }
 
-    /// Calls `handler` with the row the user opens, by double click or Enter.
-    pub fn on_activate(&self, handler: impl Fn(u64) + 'static) {
-        *self.on_activate.borrow_mut() = Some(Rc::new(handler));
+    /// Builder form of [`Self::set_selected`]. Add the rows first.
+    pub fn initial_selected(mut self, row: u64) -> AureaResult<Self> {
+        self.set_selected(Some(row))?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_select`].
+    pub fn on_select(self, handler: impl Fn(Option<u64>) + 'static) -> AureaResult<Self> {
+        self.set_on_select(handler)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_activate`].
+    pub fn on_activate(self, handler: impl Fn(u64) + 'static) -> AureaResult<Self> {
+        self.set_on_activate(handler)?;
+        Ok(self)
+    }
+
+    /// Calls `handler` with the row the user selects, or `None` when they clear the selection, in
+    /// place of the one before. Changes made through this API are not reported.
+    pub fn set_on_select(&self, handler: impl Fn(Option<u64>) + 'static) -> AureaResult<()> {
+        put(&self.on_select, handler);
+        Ok(())
+    }
+
+    /// Calls `handler` with the row the user opens, by double click or Enter, in place of the one
+    /// before.
+    pub fn set_on_activate(&self, handler: impl Fn(u64) + 'static) -> AureaResult<()> {
+        put(&self.on_activate, handler);
+        Ok(())
     }
 
     fn index_of(&self, row: u64) -> AureaResult<usize> {
@@ -138,9 +160,8 @@ impl Table {
     ) -> AureaResult<()> {
         let owned = self.cells(cells)?;
         let pointers: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
-        let index = c_int::try_from(index).map_err(|_| AureaError::ElementOperationFailed)?;
-        let count =
-            c_int::try_from(pointers.len()).map_err(|_| AureaError::ElementOperationFailed)?;
+        let index = c_index(index)?;
+        let count = c_index(pointers.len())?;
         status("Table", unsafe {
             op(self.handle.handle(), index, pointers.as_ptr(), count)
         })
@@ -176,7 +197,7 @@ impl Table {
     /// Removes `row`.
     pub fn remove_row(&mut self, row: u64) -> AureaResult<()> {
         let index = self.index_of(row)?;
-        let at = c_int::try_from(index).map_err(|_| AureaError::ElementOperationFailed)?;
+        let at = c_index(index)?;
         status("Table", unsafe {
             ng_platform_table_remove_row(self.handle.handle(), at)
         })?;
@@ -209,8 +230,7 @@ impl Table {
     /// Selects `row`, or nothing, and scrolls it into view.
     pub fn set_selected(&mut self, row: Option<u64>) -> AureaResult<()> {
         let index = match row {
-            Some(row) => c_int::try_from(self.index_of(row)?)
-                .map_err(|_| AureaError::ElementOperationFailed)?,
+            Some(row) => c_index(self.index_of(row)?)?,
             None => -1,
         };
         status("Table", unsafe {
@@ -234,14 +254,14 @@ impl Drop for Table {
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
-    use crate::elements::{Container, Orientation, Shared, Stack};
+    use crate::elements::{Axis, Container, Shared, Stack};
     use crate::{AureaResult, Window};
     use std::cell::RefCell;
     use std::rc::Rc;
 
     fn table_in(window: &mut Window) -> AureaResult<Shared<Table>> {
         let table = Shared::new(Table::new(["Name", "Bus", "State"])?);
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         root.add_weighted(table.clone(), 1.0)?;
         window.set_content(root)?;
         Ok(table)
@@ -452,7 +472,7 @@ mod tests {
         let log = Rc::clone(&seen);
         table
             .borrow()
-            .on_select(move |row| log.borrow_mut().push(row));
+            .set_on_select(move |row| log.borrow_mut().push(row))?;
         {
             let mut t = table.borrow_mut();
             for (id, name) in [(7, "a"), (8, "b"), (9, "c")] {
@@ -484,7 +504,7 @@ mod tests {
         let log = Rc::clone(&opened);
         table
             .borrow()
-            .on_activate(move |row| log.borrow_mut().push(row));
+            .set_on_activate(move |row| log.borrow_mut().push(row))?;
         table.borrow_mut().add_row(41, &["first"])?;
         table.borrow_mut().add_row(42, &["second"])?;
         table.borrow_mut().set_selected(Some(42))?;

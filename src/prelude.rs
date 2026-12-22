@@ -2,6 +2,7 @@
 //!
 //! Named imports read better as an app grows; these are for getting started. [`canvas`] and
 //! [`native`] each bring one kind of widget, since both have a `Button`, a `Slider` and more.
+//! The native widgets at the top of this module are old names and go after one release.
 
 pub use crate::window::{
     CursorGrabMode, CursorIcon, EventCallback, KeyCode, Modifiers, MouseButton, MouseButtons,
@@ -9,12 +10,15 @@ pub use crate::window::{
     WindowType,
 };
 
+#[allow(deprecated)]
 #[cfg(feature = "widgets")]
-pub use crate::elements::{
+pub use crate::elements::aliases::root::{
     Button, Checkbox, ComboBox, ImageView, Label, ProgressBar, SidebarList, Slider, Spacer,
     SplitOrientation, SplitView, TabBar, TextEditor, TextField, TextView,
 };
-pub use crate::elements::{Container, Divider, DividerOrientation, Element, Orientation, Stack};
+#[allow(deprecated)]
+pub use crate::elements::aliases::root::{Divider, DividerOrientation, Orientation, Stack};
+pub use crate::elements::{Axis, Container, Element};
 
 pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
@@ -72,8 +76,7 @@ pub mod canvas {
 /// use aurea::prelude::native::*;
 /// # fn f() -> AureaResult<()> {
 /// let mut window = Window::new("Notes", (640, 480))?;
-/// let mut stack = Stack::new(Orientation::Vertical)?;
-/// stack.add(TextField::new()?)?;
+/// let stack = Stack::new(Axis::Column)?.child(TextField::new()?)?;
 /// window.set_content(stack)?;
 /// # Ok(())
 /// # }

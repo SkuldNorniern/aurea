@@ -1,7 +1,7 @@
 //! A native table. Rows keep their ids as others come and go. Selecting and opening report them.
 //! Run with `cargo run --example table`.
 
-use aurea::elements::{Button, Container, Label, Orientation, Shared, Stack, Table, TextStyle};
+use aurea::elements::{Axis, Button, Container, Label, Shared, Stack, Table, TextStyle};
 use aurea::{AureaResult, Window};
 
 const ADAPTERS: [(u64, [&str; 3]); 4] = [
@@ -21,34 +21,34 @@ fn main() -> AureaResult<()> {
     }
     let name = |id: u64| ADAPTERS.iter().find(|a| a.0 == id).map_or("?", |a| a.1[0]);
     let shown = status.clone();
-    table.borrow().on_select(move |row| {
+    table.borrow().set_on_select(move |row| {
         let text = row.map_or("Nothing selected.".to_owned(), |id| {
             format!("{} selected.", name(id))
         });
         let _ = shown.borrow_mut().set_text(&text);
-    });
+    })?;
     let opened = status.clone();
-    table.borrow().on_activate(move |id| {
+    table.borrow().set_on_activate(move |id| {
         let _ = opened
             .borrow_mut()
             .set_text(&format!("Opening {}…", name(id)));
-    });
+    })?;
 
-    let mut buttons = Stack::new(Orientation::Horizontal)?;
+    let mut buttons = Stack::new(Axis::Row)?;
     buttons.add_spacer(1.0)?;
     let remove = table.clone();
-    buttons.add(Button::with_callback("Remove", move || {
+    buttons.add(Button::new("Remove")?.on_click(move || {
         let mut table = remove.borrow_mut();
         if let Some(id) = table.selected() {
             let _ = table.remove_row(id);
         }
     })?)?;
 
-    let mut root = Stack::new(Orientation::Vertical)?;
-    root.add(Label::with_style("Bus adapters", TextStyle::Heading)?)?;
-    root.add_weighted(table, 1.0)?;
-    root.add(status)?;
-    root.add(buttons)?;
+    let root = Stack::new(Axis::Column)?
+        .child(Label::new("Bus adapters")?.style(TextStyle::Heading)?)?
+        .child_weighted(table, 1.0)?
+        .child(status)?
+        .child(buttons)?;
     window.set_content(root)?;
     window.run()
 }

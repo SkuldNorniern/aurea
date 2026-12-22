@@ -5,9 +5,9 @@
 #[cfg(target_os = "ios")]
 mod app {
     use aurea::elements::{
-        Checkbox as NativeCheckbox, Container, Label, Orientation, RowList, ScrollView,
-        ScrollbarPolicy, SidebarList, SplitOrientation, SplitView, Stack, TabBar, Table,
-        TextControl, TextEditor, TextField as NativeTextField, TextStyle,
+        Axis, Checkbox as NativeCheckbox, Container, Label, RowList, ScrollView, ScrollbarPolicy,
+        SidebarList, SplitView, Stack, TabBar, Table, TextControl, TextEditor,
+        TextField as NativeTextField, TextStyle,
     };
     use aurea::ios::{
         create_menu_bar, keyboard_height, on_event, pick_files, request_frame, run as run_app,
@@ -153,42 +153,42 @@ mod app {
 
     /// One of each native widget, for checking them on a device.
     fn native_widgets() -> AureaResult<Stack> {
-        let mut root = Stack::new(Orientation::Vertical)?;
-        root.add(Label::with_style("Native widgets", TextStyle::Heading)?)?;
-        let field = NativeTextField::with_content("A text field")?;
-        field.on_change(|_| println!("native tap: field changed"))?;
-        root.add(field)?;
-        root.add(TabBar::with_callbacks_and_tabs(
-            |tab| println!("native tap: tab {tab}"),
-            |_| {},
-            ["One", "Two", "Three"],
-        )?)?;
-        let mut table = Table::new(["Name", "Size"])?;
-        table.add_row(1, &["sketch.png", "2 MB"])?;
-        table.add_row(2, &["notes.txt", "4 KB"])?;
-        table.on_select(|row| println!("native tap: table selected {row:?}"));
-        table.on_activate(|row| println!("native tap: table activated {row}"));
-        root.add_weighted(table, 1.0)?;
-        let mut sidebar =
-            SidebarList::with_callback(|item| println!("native tap: sidebar {item}"))?;
-        sidebar.add_section("Machine")?;
-        sidebar.add_items(["General", "Display"], 0)?;
-        let mut rows = RowList::new()?;
-        rows.add_row(1, Label::new("A row of elements")?)?;
-        rows.add_row(2, NativeCheckbox::with_checked("Another", true)?)?;
-        rows.on_select(|row| println!("native tap: rows selected {row:?}"));
-        rows.on_activate(|row| println!("native tap: rows activated {row}"));
-        let split = SplitView::with_children(SplitOrientation::Horizontal, sidebar, rows)?;
-        root.add_weighted(split, 1.0)?;
-        let mut long = Stack::new(Orientation::Vertical)?;
+        let field = NativeTextField::new()?
+            .initial_content("A text field")?
+            .on_change(|_| println!("native tap: field changed"))?;
+        let tabs = TabBar::new()?
+            .tabs(["One", "Two", "Three"])?
+            .on_select(|tab| println!("native tap: tab {tab}"))?;
+        let table = Table::new(["Name", "Size"])?
+            .row(1, &["sketch.png", "2 MB"])?
+            .row(2, &["notes.txt", "4 KB"])?
+            .on_select(|row| println!("native tap: table selected {row:?}"))?
+            .on_activate(|row| println!("native tap: table activated {row}"))?;
+        let sidebar = SidebarList::new()?
+            .section("Machine")?
+            .items(["General", "Display"])?
+            .on_select(|item| println!("native tap: sidebar {item}"))?;
+        let rows = RowList::new()?
+            .row(1, Label::new("A row of elements")?)?
+            .row(2, NativeCheckbox::new("Another")?.checked(true)?)?
+            .on_select(|row| println!("native tap: rows selected {row:?}"))?
+            .on_activate(|row| println!("native tap: rows activated {row}"))?;
+        let split = SplitView::new(Axis::Row)?.child(sidebar)?.child(rows)?;
+        let mut long = Stack::new(Axis::Column)?;
         for line in 0..12 {
             long.add(Label::new(&format!("Scrolled line {line}"))?)?;
         }
-        root.add_weighted(ScrollView::with_content(long)?, 1.0)?;
-        let editor = TextEditor::with_content("A text editor\n")?;
-        editor.on_change(|_| println!("native tap: editor changed"))?;
-        root.add_weighted(editor, 1.0)?;
-        Ok(root)
+        let editor = TextEditor::new()?
+            .initial_content("A text editor\n")?
+            .on_change(|_| println!("native tap: editor changed"))?;
+        Stack::new(Axis::Column)?
+            .child(Label::new("Native widgets")?.style(TextStyle::Heading)?)?
+            .child(field)?
+            .child(tabs)?
+            .child_weighted(table, 1.0)?
+            .child_weighted(split, 1.0)?
+            .child_weighted(ScrollView::new()?.child(long)?, 1.0)?
+            .child_weighted(editor, 1.0)
     }
 
     /// Runs the native widgets' calls and prints what came back, for reading off a device's
@@ -196,27 +196,27 @@ mod app {
     fn native_check() -> AureaResult<()> {
         let check =
             |name: &str, ok: bool| println!("native {name}: {}", if ok { "ok" } else { "FAILED" });
-        let field = NativeTextField::with_content("hello")?;
-        check("field text", field.text()? == "hello");
+        let field = NativeTextField::new()?.initial_content("hello")?;
+        check("field text", field.content()? == "hello");
         field.replace(0..5, "연결 ok")?;
-        check("field replace", field.text()? == "연결 ok");
+        check("field replace", field.content()? == "연결 ok");
         field.set_selection(0..3)?;
-        let editor = TextEditor::with_content("one\ntwo")?;
+        let editor = TextEditor::new()?.initial_content("one\ntwo")?;
         editor.set_selection(4..7)?;
         check("editor selection", editor.selection()? == (4..7));
         editor.replace_selection("2")?;
-        check("editor replace", editor.text()? == "one\n2");
+        check("editor replace", editor.content()? == "one\n2");
         check("editor can undo", editor.can_undo());
         editor.undo()?;
-        check("editor undo", editor.text()? == "one\ntwo");
+        check("editor undo", editor.content()? == "one\ntwo");
         editor.redo()?;
-        check("editor redo", editor.text()? == "one\n2");
+        check("editor redo", editor.content()? == "one\n2");
 
-        let mut tabs = TabBar::with_tabs(["a", "b", "c"])?;
+        let mut tabs = TabBar::new()?.tabs(["a", "b", "c"])?;
         tabs.set_selected(2)?;
-        check("tab selected", tabs.selected() == 2);
+        check("tab selected", tabs.selected() == Some(2));
         tabs.remove_tab(2)?;
-        check("tab removed", tabs.selected() == 1);
+        check("tab removed", tabs.selected() == Some(1));
         check("tab range", tabs.set_selected(5).is_err());
 
         let mut table = Table::new(["a", "b"])?;
@@ -242,13 +242,13 @@ mod app {
         let mut bar = SidebarList::new()?;
         bar.add_section("s")?;
         bar.add_items(["a", "b"], 0)?;
-        bar.set_selected(1)?;
-        check("sidebar selected", bar.selected() == 1);
-        check("sidebar range", bar.set_selected(2).is_err());
+        bar.set_selected(Some(1))?;
+        check("sidebar selected", bar.selected() == Some(1));
+        check("sidebar range", bar.set_selected(Some(2)).is_err());
         bar.clear()?;
-        check("sidebar cleared", bar.selected() == -1);
+        check("sidebar cleared", bar.selected().is_none());
 
-        let mut scroll = ScrollView::with_content(Label::new("x")?)?;
+        let mut scroll = ScrollView::new()?.child(Label::new("x")?)?;
         check(
             "scroll bar",
             scroll.set_scrollbar(ScrollbarPolicy::Always).is_ok(),

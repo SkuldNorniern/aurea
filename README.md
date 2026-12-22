@@ -30,7 +30,7 @@ Native widgets (`aurea::elements`) are the system's own controls. Canvas widgets
 ## Canvas widgets
 
 ```rust,no_run
-use aurea::elements::{Container, Orientation, Stack};
+use aurea::elements::{Axis, Container, Stack};
 use aurea::render::{Canvas, RendererBackend, request_canvas_redraw};
 use aurea::ui::{Button, Theme, UiState};
 use aurea::{AureaResult, Rect, Window};
@@ -69,8 +69,7 @@ fn main() -> AureaResult<()> {
         }
     });
 
-    let mut layout = Stack::new(Orientation::Vertical)?;
-    layout.add(canvas)?;
+    let layout = Stack::new(Axis::Column)?.child(canvas)?;
     window.set_content(layout)?;
     window.run()
 }

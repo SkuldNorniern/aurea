@@ -2,7 +2,7 @@
 //! Run with `cargo run --example row_list`.
 
 use aurea::elements::{
-    Button, Checkbox, Container, Label, Orientation, RowList, Shared, Stack, TextStyle,
+    Axis, Button, Checkbox, Container, Label, RowList, Shared, Stack, TextStyle,
 };
 use aurea::{AureaResult, Window};
 
@@ -14,14 +14,13 @@ const ADAPTERS: [(u64, &str, &str); 4] = [
 ];
 
 fn adapter(name: &str, buses: &str) -> AureaResult<Stack> {
-    let mut text = Stack::new(Orientation::Vertical)?;
-    text.add(Label::with_style(name, TextStyle::Strong)?)?;
-    text.add(Label::with_style(buses, TextStyle::Small)?)?;
-    let mut row = Stack::new(Orientation::Horizontal)?;
-    row.add_weighted(text, 1.0)?;
-    row.add(Checkbox::with_checked("Enabled", true)?)?;
-    row.add(Button::new("Configure…")?)?;
-    Ok(row)
+    let text = Stack::new(Axis::Column)?
+        .child(Label::new(name)?.style(TextStyle::Strong)?)?
+        .child(Label::new(buses)?.style(TextStyle::Small)?)?;
+    Stack::new(Axis::Row)?
+        .child_weighted(text, 1.0)?
+        .child(Checkbox::new("Enabled")?.checked(true)?)?
+        .child(Button::new("Configure…")?)
 }
 
 fn main() -> AureaResult<()> {
@@ -34,24 +33,24 @@ fn main() -> AureaResult<()> {
     }
     let name = |id: u64| ADAPTERS.iter().find(|a| a.0 == id).map_or("?", |a| a.1);
     let shown = status.clone();
-    list.borrow().on_select(move |row| {
+    list.borrow().set_on_select(move |row| {
         let text = row.map_or("Nothing selected.".to_owned(), |id| {
             format!("{} selected.", name(id))
         });
         let _ = shown.borrow_mut().set_text(&text);
-    });
+    })?;
     let opened = status.clone();
-    list.borrow().on_activate(move |id| {
+    list.borrow().set_on_activate(move |id| {
         let _ = opened
             .borrow_mut()
             .set_text(&format!("Opening {}…", name(id)));
-    });
+    })?;
     list.borrow_mut().set_selected(Some(2))?;
 
-    let mut root = Stack::new(Orientation::Vertical)?;
-    root.add(Label::with_style("Bus adapters", TextStyle::Heading)?)?;
-    root.add_weighted(list, 1.0)?;
-    root.add(status)?;
+    let root = Stack::new(Axis::Column)?
+        .child(Label::new("Bus adapters")?.style(TextStyle::Heading)?)?
+        .child_weighted(list, 1.0)?
+        .child(status)?;
     window.set_content(root)?;
     window.run()
 }

@@ -4,6 +4,7 @@ use super::native::NativeElement;
 use super::traits::Element;
 #[cfg(target_os = "macos")]
 use crate::ffi::*;
+use crate::render::Size;
 #[cfg(target_os = "macos")]
 use crate::window::require_ui;
 use std::error::Error;
@@ -11,7 +12,7 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 #[cfg(target_os = "macos")]
 use std::os::raw::c_int;
 
-/// Error when SwiftUI host is not available (non-macOS or Swift library not linked).
+/// No SwiftUI host: not macOS, the Swift library is not linked, or the call was refused.
 #[derive(Debug, Clone)]
 pub struct SwiftUIHostNotAvailable;
 
@@ -26,19 +27,30 @@ impl Display for SwiftUIHostNotAvailable {
 
 impl Error for SwiftUIHostNotAvailable {}
 
-/// Host element that embeds a SwiftUI view hierarchy inside an Aurea window.
+/// A SwiftUI view hierarchy inside an Aurea window. macOS only.
+///
+/// ```rust,no_run
+/// use aurea::elements::SwiftUIHost;
+///
+/// match SwiftUIHost::new((320, 200)) {
+///     Ok(host) => drop(host), // hand it to a container or a window
+///     Err(e) => println!("{e}"),
+/// }
+/// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct SwiftUIHost {
     handle: NativeElement,
 }
 
 impl SwiftUIHost {
-    /// Create a SwiftUI host of the given size.
-    /// Errors on a zero size, off the main thread, or when no host can be created.
-    pub fn new(width: u32, height: u32) -> Result<Self, SwiftUIHostNotAvailable> {
+    /// A host of `size` logical pixels. Errors on a zero size, off the main thread, or when no
+    /// host can be made.
+    pub fn new(size: impl Into<Size<u32>>) -> Result<Self, SwiftUIHostNotAvailable> {
+        let size = size.into();
         #[cfg(target_os = "macos")]
         {
-            let w = width as c_int;
-            let h = height as c_int;
+            let w = size.width as c_int;
+            let h = size.height as c_int;
             if w <= 0 || h <= 0 || require_ui().is_err() {
                 return Err(SwiftUIHostNotAvailable);
             }
@@ -53,7 +65,7 @@ impl SwiftUIHost {
 
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (width, height);
+            let _ = size;
             Err(SwiftUIHostNotAvailable)
         }
     }

@@ -20,12 +20,12 @@ use std::rc::Rc;
 
 type Listener = Rc<dyn Fn(&TextChange, &str)>;
 
-/// Last seen text, edit count and listeners. `last` stays `None` until a listener is added.
+/// Last seen text, edit count and listener. `last` stays `None` until a listener is set.
 #[derive(Default)]
 struct Changes {
     last: RefCell<Option<String>>,
     revision: Cell<u64>,
-    listeners: RefCell<Vec<Listener>>,
+    listener: RefCell<Option<Listener>>,
 }
 
 impl Changes {
@@ -45,8 +45,8 @@ impl Changes {
         });
         *self.last.borrow_mut() = Some(now.clone());
         if let Some(change) = change {
-            let listeners: Vec<Listener> = self.listeners.borrow().clone();
-            for listener in listeners {
+            let listener = self.listener.borrow().clone();
+            if let Some(listener) = listener {
                 listener(&change, &now);
             }
         }
@@ -206,11 +206,18 @@ impl TextBase {
         if self._watch.is_none() {
             return Err(AureaError::unsupported("on_change"));
         }
-        let mut last = self.changes.last.borrow_mut();
-        if last.is_none() {
-            *last = Some(self.text()?);
+        {
+            let mut last = self.changes.last.borrow_mut();
+            if last.is_none() {
+                *last = Some(self.text()?);
+            }
         }
-        self.changes.listeners.borrow_mut().push(Rc::new(listener));
+        let old = self
+            .changes
+            .listener
+            .borrow_mut()
+            .replace(Rc::new(listener));
+        drop(old); // after the borrow ends: what it held may reach this control again
         Ok(())
     }
 }

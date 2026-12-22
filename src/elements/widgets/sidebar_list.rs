@@ -1,5 +1,6 @@
-//! Sidebar list element for VS Code / Finder style sidebars.
+//! Sidebar list for VS Code or Finder style sidebars.
 
+use super::{c_index, picked};
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::c_title;
@@ -9,35 +10,31 @@ use crate::registry::elements::{
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 
-/// A sidebar list of sections and indented items with a selection.
+/// A list of items under section headers, one item selected. Indices count items only, not
+/// headers.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::SidebarList;
+/// use aurea::elements::SidebarList;
 ///
-/// let mut sidebar = SidebarList::with_callback(|index| println!("row {index}"))?;
-/// sidebar.add_section("Library")?;
-/// sidebar.add_item("Recent", 1)?;
-/// sidebar.set_selected(1)?;
+/// let mut sidebar = SidebarList::new()?
+///     .section("Library")?
+///     .item("Recent", 1)?
+///     .initial_selected(0)?
+///     .on_select(|index| println!("item {index}"))?;
+/// sidebar.set_selected(None)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct SidebarList {
     handle: NativeElement,
-    _id: u32,
+    id: u32,
 }
 
 impl SidebarList {
-    /// Create a sidebar list with no selection callback.
+    /// An empty list. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
-        Self::with_callback(|_| {})
-    }
-
-    /// Create a sidebar list that calls `on_selected` with the selected index.
-    pub fn with_callback<F>(on_selected: F) -> AureaResult<Self>
-    where
-        F: Fn(i32) + 'static,
-    {
         require_ui()?;
         let id = next_sidebar_id();
 
@@ -47,27 +44,80 @@ impl SidebarList {
             return Err(AureaError::ElementOperationFailed);
         }
 
-        register_sidebar_callback(id, on_selected);
-
         Ok(Self {
             handle: NativeElement::new(handle)
                 .redraws(|h, _| unsafe { ng_platform_sidebar_list_invalidate(h) }),
-            _id: id,
+            id,
         })
     }
 
-    /// Create a sidebar list and fill it with top-level items.
+    /// Builder form of [`Self::add_section`].
+    pub fn section(mut self, title: &str) -> AureaResult<Self> {
+        self.add_section(title)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::add_item`].
+    pub fn item(mut self, title: &str, indent: u8) -> AureaResult<Self> {
+        self.add_item(title, indent)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::add_items`] at indent 0.
+    pub fn items<I, S>(mut self, items: I) -> AureaResult<Self>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.add_items(items, 0)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_selected`]. Add the items first.
+    pub fn initial_selected(mut self, index: usize) -> AureaResult<Self> {
+        self.set_selected(Some(index))?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_select`].
+    pub fn on_select(mut self, handler: impl Fn(usize) + 'static) -> AureaResult<Self> {
+        self.set_on_select(handler)?;
+        Ok(self)
+    }
+
+    /// Calls `handler` with the item the user selects, in place of the one before.
+    /// [`Self::set_selected`] does not call it.
+    pub fn set_on_select(&mut self, handler: impl Fn(usize) + 'static) -> AureaResult<()> {
+        register_sidebar_callback(self.id, move |index| {
+            if let Some(index) = picked(index) {
+                handler(index);
+            }
+        });
+        Ok(())
+    }
+
+    /// A sidebar that calls `on_selected` with the selected index.
+    #[deprecated(note = "use `SidebarList::new()?.on_select(f)`")]
+    pub fn with_callback<F>(on_selected: F) -> AureaResult<Self>
+    where
+        F: Fn(i32) + 'static,
+    {
+        let sidebar = Self::new()?;
+        register_sidebar_callback(sidebar.id, on_selected);
+        Ok(sidebar)
+    }
+
+    /// A sidebar holding `items` at indent 0.
+    #[deprecated(note = "use `SidebarList::new()?.items(..)`")]
     pub fn with_items<I, S>(items: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut sidebar = Self::new()?;
-        sidebar.add_items(items, 0)?;
-        Ok(sidebar)
+        Self::new()?.items(items)
     }
 
-    /// Append a section header with the given title.
+    /// Appends a section header. Errors on a title with a NUL.
     pub fn add_section(&mut self, title: &str) -> AureaResult<()> {
         let title = c_title(title)?;
         let result =
@@ -78,11 +128,15 @@ impl SidebarList {
         Ok(())
     }
 
-    /// Append one item with the given title at an indent level.
-    pub fn add_item(&mut self, title: &str, indent: i32) -> AureaResult<()> {
+    /// Appends one item, `indent` steps in. Errors on a title with a NUL.
+    pub fn add_item(&mut self, title: &str, indent: u8) -> AureaResult<()> {
         let title = c_title(title)?;
         let result = unsafe {
-            ng_platform_sidebar_list_add_item(self.handle.handle(), title.as_ptr(), indent)
+            ng_platform_sidebar_list_add_item(
+                self.handle.handle(),
+                title.as_ptr(),
+                i32::from(indent),
+            )
         };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -90,8 +144,8 @@ impl SidebarList {
         Ok(())
     }
 
-    /// Add multiple items using the same indent level.
-    pub fn add_items<I, S>(&mut self, items: I, indent: i32) -> AureaResult<()>
+    /// Appends items at one indent, stopping at the first that fails.
+    pub fn add_items<I, S>(&mut self, items: I, indent: u8) -> AureaResult<()>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -102,8 +156,12 @@ impl SidebarList {
         Ok(())
     }
 
-    /// Select the item at the given index. Section headers are not counted.
-    pub fn set_selected(&mut self, index: i32) -> AureaResult<()> {
+    /// Selects the item at `index`, or nothing. Errors when there is no such item.
+    pub fn set_selected(&mut self, index: Option<usize>) -> AureaResult<()> {
+        let index = match index {
+            Some(index) => c_index(index)?,
+            None => -1,
+        };
         let result = unsafe { ng_platform_sidebar_list_set_selected(self.handle.handle(), index) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -111,18 +169,18 @@ impl SidebarList {
         Ok(())
     }
 
-    /// The index of the selected item.
-    pub fn selected(&self) -> i32 {
+    /// The selected item, or `None` when nothing is selected.
+    pub fn selected(&self) -> Option<usize> {
+        picked(unsafe { ng_platform_sidebar_list_get_selected(self.handle.handle()) })
+    }
+
+    /// See [`selected`](Self::selected). `-1` is nothing.
+    #[deprecated(note = "use `selected`")]
+    pub fn get_selected(&self) -> i32 {
         unsafe { ng_platform_sidebar_list_get_selected(self.handle.handle()) }
     }
 
-    /// See [`selected`](Self::selected).
-    #[deprecated(note = "use `selected`")]
-    pub fn get_selected(&self) -> i32 {
-        self.selected()
-    }
-
-    /// Remove all sections and items.
+    /// Removes all sections and items.
     pub fn clear(&mut self) -> AureaResult<()> {
         let result = unsafe { ng_platform_sidebar_list_clear(self.handle.handle()) };
         if result != 0 {
@@ -140,7 +198,7 @@ impl Element for SidebarList {
 
 impl Drop for SidebarList {
     fn drop(&mut self) {
-        unregister_sidebar_callback(self._id);
+        unregister_sidebar_callback(self.id);
     }
 }
 
@@ -167,10 +225,10 @@ mod tests {
         fn a_sidebar_shows_rows_and_reports_the_user() -> AureaResult<()> {
             let mut window = Window::new("sidebar", (400, 300))?;
             let (picked, on_pick) = recorder();
-            let list = Shared::new(SidebarList::with_callback(on_pick)?);
+            let list = Shared::new(SidebarList::new()?.on_select(on_pick)?);
             list.borrow_mut().add_section("Machines")?;
             list.borrow_mut().add_item("one", 0)?;
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(list.clone(), 1.0)?;
             window.set_content(root)?;
             list.borrow_mut().add_item("late", 0)?;
@@ -181,9 +239,9 @@ mod tests {
                 "rows hidden"
             );
 
-            list.borrow_mut().set_selected(1)?;
+            list.borrow_mut().set_selected(Some(1))?;
             assert!(picked.borrow().is_empty());
-            assert!(list.borrow_mut().set_selected(2).is_err());
+            assert!(list.borrow_mut().set_selected(Some(2)).is_err());
             unsafe { gtk_list_box_select_row(list.handle(), rows[1]) };
             assert_eq!(*picked.borrow(), [0]);
             Ok(())
@@ -213,10 +271,10 @@ mod tests {
         fn a_sidebar_shows_its_selection() -> AureaResult<()> {
             let mut window = Window::new("sidebar", (400, 300))?;
             let (picked, on_pick) = recorder();
-            let list = Shared::new(SidebarList::with_callback(on_pick)?);
+            let list = Shared::new(SidebarList::new()?.on_select(on_pick)?);
             list.borrow_mut().add_section("Machines")?;
             list.borrow_mut().add_items(["one", "two", "three"], 0)?;
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(list.clone(), 1.0)?;
             window.set_content(root)?;
 
@@ -225,9 +283,9 @@ mod tests {
             const LBN_SELCHANGE: usize = 1;
             let rows = unsafe { GetWindow(list.handle(), GW_CHILD) };
             let row = || unsafe { SendMessageW(rows, LB_GETCURSEL, 0, 0) };
-            list.borrow_mut().set_selected(1)?;
+            list.borrow_mut().set_selected(Some(1))?;
             assert_eq!(row(), 2, "item 1 sits under the section");
-            assert!(list.borrow_mut().set_selected(3).is_err());
+            assert!(list.borrow_mut().set_selected(Some(3)).is_err());
             let click = |r: usize| unsafe {
                 SendMessageW(rows, LB_SETCURSEL, r, 0);
                 SendMessageW(
@@ -239,7 +297,7 @@ mod tests {
             };
             click(3);
             assert_eq!(*picked.borrow(), [2]);
-            assert_eq!(list.borrow().selected(), 2);
+            assert_eq!(list.borrow().selected(), Some(2));
             click(0);
             assert_eq!(row(), 3, "a section took the selection");
             assert_eq!(*picked.borrow(), [2]);
@@ -247,5 +305,27 @@ mod tests {
             assert_eq!(inner.right - inner.left, all.right - all.left);
             Ok(())
         }
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod selection {
+    use super::*;
+    use crate::Window;
+
+    #[test]
+    #[ignore = "creates a native widget; run with --ignored"]
+    fn nothing_selected_round_trips() -> AureaResult<()> {
+        let _window = Window::new("test", (200, 100))?;
+        let mut list = SidebarList::new()?.items(["a", "b"])?;
+        assert_eq!(list.selected(), None);
+        list.set_selected(Some(1))?;
+        assert_eq!(list.selected(), Some(1));
+        list.set_selected(None)?;
+        assert_eq!(list.selected(), None);
+        assert!(list.set_selected(Some(2)).is_err());
+        assert!(list.set_selected(Some(usize::MAX)).is_err());
+        assert_eq!(list.selected(), None);
+        Ok(())
     }
 }

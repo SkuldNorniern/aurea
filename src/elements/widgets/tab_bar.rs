@@ -1,42 +1,51 @@
-//! Tab bar element with selectable tabs and drag-to-detach support.
+//! Tab bar with selectable tabs and drag to detach.
 
+use super::{Handler, c_index, call, picked, put};
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::ffi::c_title;
 use crate::registry::elements::{next_tab_id, register_tab_callbacks, unregister_tab_callbacks};
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use std::rc::Rc;
 
-/// A row of selectable tabs.
+/// A row of tabs, one selected.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::TabBar;
+/// use aurea::elements::TabBar;
 ///
-/// let mut tabs = TabBar::with_tabs(["General", "Advanced"])?;
+/// let mut tabs = TabBar::new()?
+///     .tabs(["General", "Advanced"])?
+///     .initial_selected(1)?
+///     .on_select(|index| println!("tab {index}"))?
+///     .on_detach(|index| println!("dragged off: {index}"))?;
 /// tabs.add_tab("About")?;
 /// tabs.set_selected(2)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct TabBar {
     handle: NativeElement,
-    _id: u32,
+    id: u32,
+    on_select: Handler<usize>,
+    on_detach: Handler<usize>,
+}
+
+/// The native side reports an index; a negative one says nothing.
+fn report(handler: &Handler<usize>) -> impl Fn(i32) + 'static {
+    let handler = Rc::clone(handler);
+    move |index| {
+        if let Some(index) = picked(index) {
+            call(&handler, index);
+        }
+    }
 }
 
 impl TabBar {
-    /// Create a tab bar with no callbacks.
+    /// An empty tab bar. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
-        Self::with_callbacks(|_| {}, |_| {})
-    }
-
-    /// Create a tab bar with selection and detach callbacks. `on_detach` gets the index of a tab
-    /// dragged off the bar. It never fires on iOS.
-    pub fn with_callbacks<F, G>(on_selected: F, on_detach: G) -> AureaResult<Self>
-    where
-        F: Fn(i32) + 'static,
-        G: Fn(i32) + 'static,
-    {
         require_ui()?;
         let id = next_tab_id();
 
@@ -46,27 +55,84 @@ impl TabBar {
             return Err(AureaError::ElementOperationFailed);
         }
 
-        register_tab_callbacks(id, on_selected, on_detach);
+        let on_select: Handler<usize> = Handler::default();
+        let on_detach: Handler<usize> = Handler::default();
+        register_tab_callbacks(id, report(&on_select), report(&on_detach));
 
         Ok(Self {
             handle: NativeElement::new(handle)
                 .redraws(|h, _| unsafe { ng_platform_tab_bar_invalidate(h) }),
-            _id: id,
+            id,
+            on_select,
+            on_detach,
         })
     }
 
-    /// Create a tab bar and populate it with initial tabs.
+    /// Builder form of [`Self::add_tabs`].
+    pub fn tabs<I, S>(mut self, titles: I) -> AureaResult<Self>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.add_tabs(titles)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_selected`]. Add the tabs first.
+    pub fn initial_selected(mut self, index: usize) -> AureaResult<Self> {
+        self.set_selected(index)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_select`].
+    pub fn on_select(mut self, handler: impl Fn(usize) + 'static) -> AureaResult<Self> {
+        self.set_on_select(handler)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_detach`].
+    pub fn on_detach(mut self, handler: impl Fn(usize) + 'static) -> AureaResult<Self> {
+        self.set_on_detach(handler)?;
+        Ok(self)
+    }
+
+    /// Calls `handler` with the tab the user picks, in place of the one before.
+    pub fn set_on_select(&mut self, handler: impl Fn(usize) + 'static) -> AureaResult<()> {
+        put(&self.on_select, handler);
+        Ok(())
+    }
+
+    /// Calls `handler` with the tab the user drags off the bar, in place of the one before. It
+    /// never fires on iOS.
+    pub fn set_on_detach(&mut self, handler: impl Fn(usize) + 'static) -> AureaResult<()> {
+        put(&self.on_detach, handler);
+        Ok(())
+    }
+
+    /// A tab bar with selection and detach callbacks.
+    #[deprecated(note = "use `TabBar::new()?.on_select(f)?.on_detach(g)`")]
+    pub fn with_callbacks<F, G>(on_selected: F, on_detach: G) -> AureaResult<Self>
+    where
+        F: Fn(i32) + 'static,
+        G: Fn(i32) + 'static,
+    {
+        let bar = Self::new()?;
+        register_tab_callbacks(bar.id, on_selected, on_detach);
+        Ok(bar)
+    }
+
+    /// A tab bar holding `titles`.
+    #[deprecated(note = "use `TabBar::new()?.tabs(..)`")]
     pub fn with_tabs<I, S>(titles: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut bar = Self::new()?;
-        bar.add_tabs(titles)?;
-        Ok(bar)
+        Self::new()?.tabs(titles)
     }
 
-    /// Create a tab bar with callbacks and initial tabs.
+    /// A tab bar with callbacks and tabs.
+    #[deprecated(note = "use `TabBar::new()?.tabs(..)?.on_select(f)?.on_detach(g)`")]
     pub fn with_callbacks_and_tabs<F, G, I, S>(
         on_selected: F,
         on_detach: G,
@@ -78,12 +144,12 @@ impl TabBar {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut bar = Self::with_callbacks(on_selected, on_detach)?;
-        bar.add_tabs(titles)?;
-        Ok(bar)
+        let bar = Self::new()?;
+        register_tab_callbacks(bar.id, on_selected, on_detach);
+        bar.tabs(titles)
     }
 
-    /// Append one tab with the given title.
+    /// Appends one tab. Errors on a title with a NUL.
     pub fn add_tab(&mut self, title: &str) -> AureaResult<()> {
         let title = c_title(title)?;
         let result = unsafe { ng_platform_tab_bar_add_tab(self.handle.handle(), title.as_ptr()) };
@@ -93,7 +159,7 @@ impl TabBar {
         Ok(())
     }
 
-    /// Add multiple tabs in order.
+    /// Appends tabs in order, stopping at the first that fails.
     pub fn add_tabs<I, S>(&mut self, titles: I) -> AureaResult<()>
     where
         I: IntoIterator<Item = S>,
@@ -105,8 +171,9 @@ impl TabBar {
         Ok(())
     }
 
-    /// Remove the tab at the given index.
-    pub fn remove_tab(&mut self, index: i32) -> AureaResult<()> {
+    /// Removes the tab at `index`. Errors when there is none.
+    pub fn remove_tab(&mut self, index: usize) -> AureaResult<()> {
+        let index = c_index(index)?;
         let result = unsafe { ng_platform_tab_bar_remove_tab(self.handle.handle(), index) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -114,8 +181,10 @@ impl TabBar {
         Ok(())
     }
 
-    /// Select the tab at the given index.
-    pub fn set_selected(&mut self, index: i32) -> AureaResult<()> {
+    /// Selects the tab at `index`; the select handler does not hear it. Errors when there is no
+    /// such tab.
+    pub fn set_selected(&mut self, index: usize) -> AureaResult<()> {
+        let index = c_index(index)?;
         let result = unsafe { ng_platform_tab_bar_set_selected(self.handle.handle(), index) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -123,15 +192,15 @@ impl TabBar {
         Ok(())
     }
 
-    /// The index of the selected tab.
-    pub fn selected(&self) -> i32 {
-        unsafe { ng_platform_tab_bar_get_selected(self.handle.handle()) }
+    /// The selected tab, or `None` with no tabs.
+    pub fn selected(&self) -> Option<usize> {
+        picked(unsafe { ng_platform_tab_bar_get_selected(self.handle.handle()) })
     }
 
-    /// See [`selected`](Self::selected).
+    /// See [`selected`](Self::selected). `-1` is nothing.
     #[deprecated(note = "use `selected`")]
     pub fn get_selected(&self) -> i32 {
-        self.selected()
+        unsafe { ng_platform_tab_bar_get_selected(self.handle.handle()) }
     }
 }
 
@@ -143,7 +212,7 @@ impl Element for TabBar {
 
 impl Drop for TabBar {
     fn drop(&mut self) {
-        unregister_tab_callbacks(self._id);
+        unregister_tab_callbacks(self.id);
     }
 }
 
@@ -179,12 +248,12 @@ mod tests {
             let picked = Rc::new(RefCell::new(Vec::new()));
             let seen = Rc::clone(&picked);
             let mut window = Window::new("tabs", (600, 300))?;
-            let bar = Shared::new(TabBar::with_callbacks_and_tabs(
-                move |i| seen.borrow_mut().push(i),
-                |_| {},
-                ["General", "System", "Storage"],
-            )?);
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let bar = Shared::new(
+                TabBar::new()?
+                    .tabs(["General", "System", "Storage"])?
+                    .on_select(move |i| seen.borrow_mut().push(i))?,
+            );
+            let mut root = Stack::new(Axis::Column)?;
             root.add(bar.clone())?;
             window.set_content(root)?;
             let handle = bar.handle();
@@ -201,10 +270,10 @@ mod tests {
             assert_eq!(*picked.borrow(), [1]);
 
             bar.borrow_mut().remove_tab(0)?;
-            assert_eq!(bar.borrow().selected(), 0);
+            assert_eq!(bar.borrow().selected(), Some(0));
             assert_eq!(active(handle), [true, false]);
             assert!(bar.borrow_mut().remove_tab(5).is_err());
-            assert!(bar.borrow_mut().set_selected(-1).is_err());
+            assert!(bar.borrow_mut().set_selected(2).is_err());
             Ok(())
         }
     }
@@ -231,17 +300,17 @@ mod tests {
         const GW_CHILD: u32 = 5;
         const GW_HWNDNEXT: u32 = 2;
 
-        type Picked = Rc<RefCell<Vec<i32>>>;
+        type Picked = Rc<RefCell<Vec<usize>>>;
 
         fn tabs_in(window: &mut Window) -> AureaResult<(Shared<TabBar>, Picked)> {
             let picked = Rc::new(RefCell::new(Vec::new()));
             let seen = Rc::clone(&picked);
-            let tabs = Shared::new(TabBar::with_callbacks_and_tabs(
-                move |i| seen.borrow_mut().push(i),
-                |_| {},
-                ["General", "System", "Storage"],
-            )?);
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let tabs = Shared::new(
+                TabBar::new()?
+                    .tabs(["General", "System", "Storage"])?
+                    .on_select(move |i| seen.borrow_mut().push(i))?,
+            );
+            let mut root = Stack::new(Axis::Column)?;
             root.add(tabs.clone())?;
             window.set_content(root)?;
             Ok((tabs, picked))
@@ -260,9 +329,9 @@ mod tests {
         fn tab_bar_shows_its_selection() -> AureaResult<()> {
             let mut window = Window::new("tabs", (600, 300))?;
             let (tabs, picked) = tabs_in(&mut window)?;
-            assert_eq!(tabs.borrow().selected(), 0);
+            assert_eq!(tabs.borrow().selected(), Some(0));
             tabs.borrow_mut().set_selected(2)?;
-            assert_eq!(tabs.borrow().selected(), 2);
+            assert_eq!(tabs.borrow().selected(), Some(2));
             assert!(checked(&tabs, 2) && !checked(&tabs, 0));
 
             let (a, b, c) = (
@@ -287,11 +356,11 @@ mod tests {
             let (tabs, _) = tabs_in(&mut window)?;
             tabs.borrow_mut().set_selected(1)?;
             tabs.borrow_mut().remove_tab(0)?;
-            assert_eq!(tabs.borrow().selected(), 0, "System moved to 0");
+            assert_eq!(tabs.borrow().selected(), Some(0), "System moved to 0");
             assert_eq!(native_text(tab(&tabs, 0)), "System");
             assert!(checked(&tabs, 0));
             assert!(tabs.borrow_mut().remove_tab(5).is_err());
-            assert!(tabs.borrow_mut().set_selected(-1).is_err());
+            assert!(tabs.borrow_mut().set_selected(2).is_err());
             Ok(())
         }
 
@@ -324,5 +393,26 @@ mod tests {
             );
             Ok(())
         }
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod selection {
+    use super::*;
+    use crate::Window;
+
+    #[test]
+    #[ignore = "creates a native widget; run with --ignored"]
+    fn an_index_past_the_tabs_is_an_error() -> AureaResult<()> {
+        let _window = Window::new("test", (200, 100))?;
+        let mut bar = TabBar::new()?;
+        assert_eq!(bar.selected(), None);
+        bar.add_tabs(["a", "b"])?;
+        assert!(bar.set_selected(2).is_err());
+        assert!(bar.remove_tab(2).is_err());
+        assert!(bar.remove_tab(usize::MAX).is_err());
+        bar.set_selected(1)?;
+        assert_eq!(bar.selected(), Some(1));
+        Ok(())
     }
 }

@@ -1,7 +1,7 @@
 //! Browser-style layout: address bar, tabs and a canvas page. The buttons have no actions yet.
 //! Run with `cargo run --example browser`.
 
-use aurea::elements::{Button, Container, Orientation, Stack, TextView};
+use aurea::elements::{Axis, Button, Container, Stack, TextView};
 use aurea::logger;
 use aurea::render::{
     Canvas, Color, DrawingContext, Paint, PaintStyle, Rect, RendererBackend, Viewport,
@@ -18,7 +18,7 @@ fn main() -> AureaResult<()> {
 
     let mut window = Window::new("Aurea Browser", (1200, 800))?;
 
-    let mut main_layout = Stack::new(Orientation::Vertical)?;
+    let mut main_layout = Stack::new(Axis::Column)?;
 
     info!("Creating address bar");
     let address_bar = create_address_bar()?;
@@ -48,7 +48,7 @@ fn main() -> AureaResult<()> {
 }
 
 fn create_address_bar() -> AureaResult<Stack> {
-    let mut address_bar = Stack::new(Orientation::Horizontal)?;
+    let mut address_bar = Stack::new(Axis::Row)?;
 
     let back_button = Button::new("←")?;
     address_bar.add(back_button)?;
@@ -59,8 +59,7 @@ fn create_address_bar() -> AureaResult<Stack> {
     let reload_button = Button::new("↻")?;
     address_bar.add(reload_button)?;
 
-    let mut url_field = TextView::new(true)?;
-    url_field.set_content("https://example.com")?;
+    let url_field = TextView::new()?.initial_content("https://example.com")?;
     address_bar.add(url_field)?;
 
     info!("Address bar created with navigation buttons and URL field");
@@ -68,7 +67,7 @@ fn create_address_bar() -> AureaResult<Stack> {
 }
 
 fn create_tabs() -> AureaResult<Stack> {
-    let mut tabs = Stack::new(Orientation::Horizontal)?;
+    let mut tabs = Stack::new(Axis::Row)?;
 
     info!("Adding tab buttons");
     let tab1 = Button::new("Tab 1")?;

@@ -1,7 +1,7 @@
 //! Text on the CPU canvas: fonts, weights, measuring, wrapping, vertical text and variable
 //! weights. Run with `cargo run --example canvas_text`.
 
-use aurea::elements::{Orientation, Stack};
+use aurea::elements::{Axis, Stack};
 use aurea::render::{
     Canvas, Color, DrawingContext, Font, FontStyle, FontWeight, LayoutOptions, Paint, PaintStyle,
     Point, Rect, RendererBackend, TextAlign, WordBreak, layout_text,
@@ -17,7 +17,7 @@ fn main() -> AureaResult<()> {
     canvas.set_background_color(Color::rgb(252, 250, 248));
     canvas.set_draw_callback(draw_text_showcase)?;
 
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
     main_box.set_padding(0)?;
     main_box.add_weighted(canvas, 1.0)?;
     window.set_content(main_box)?;

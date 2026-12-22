@@ -1,7 +1,7 @@
 //! Multi-line text for source.
 
 use super::base::TextBase;
-use super::{TextControl, TextFeatures, text_widget};
+use super::{TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_editor;
 use crate::window::require_ui;
@@ -10,13 +10,16 @@ use crate::window::require_ui;
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::TextEditor;
+/// use aurea::elements::TextEditor;
 ///
-/// let source = TextEditor::with_content("fn main() {}")?;
+/// let source = TextEditor::new()?
+///     .initial_content("fn main() {}")?
+///     .on_change(|change| println!("typed {:?}", change.inserted))?;
 /// # let _ = source;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct TextEditor {
     base: TextBase,
 }
@@ -24,21 +27,24 @@ pub struct TextEditor {
 text_widget!(TextEditor);
 
 impl TextEditor {
-    /// Creates a text editor with the default editor features.
+    /// An empty editor with [`TextFeatures::EDITOR`]. Errors off the UI thread or where the
+    /// platform has none.
     pub fn new() -> AureaResult<Self> {
-        Self::with_features(TextFeatures::EDITOR)
-    }
-
-    /// Creates a text editor with the given features.
-    pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_text_editor() };
         Ok(Self {
-            base: TextBase::new(handle, true, features)?,
+            base: TextBase::new(handle, true, TextFeatures::EDITOR)?,
         })
     }
 
-    /// `callback` gets the whole text after each edit the user makes.
+    /// An editor with these features.
+    #[deprecated(note = "use `TextEditor::new()?.initial_features(f)`")]
+    pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+        Self::new()?.initial_features(features)
+    }
+
+    /// An editor whose `callback` gets the whole text after each edit the user makes.
+    #[deprecated(note = "use `TextEditor::new()?.on_change(f)`")]
     pub fn with_callback<F>(callback: F) -> AureaResult<Self>
     where
         F: Fn(String) + 'static,
@@ -50,10 +56,9 @@ impl TextEditor {
         Ok(editor)
     }
 
-    /// Create a text editor with initial content.
+    /// An editor holding `content`.
+    #[deprecated(note = "use `TextEditor::new()?.initial_content(s)`")]
     pub fn with_content(content: &str) -> AureaResult<Self> {
-        let editor = Self::new()?;
-        editor.set_text(content)?;
-        Ok(editor)
+        Self::new()?.initial_content(content)
     }
 }

@@ -3,7 +3,8 @@
 //! yourself with [`Window::poll_events`] or [`Window::wait_events`].
 //!
 //! ```rust,no_run
-//! use aurea::{Label, Window};
+//! use aurea::Window;
+//! use aurea::elements::Label;
 //!
 //! # fn main() -> aurea::AureaResult<()> {
 //! let mut window = Window::new("Notes", (640, 480))?;

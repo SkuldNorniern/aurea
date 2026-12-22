@@ -6,37 +6,29 @@ use crate::registry::elements::{
 };
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
-use std::ffi::CString;
 
-/// A push button that runs a callback when clicked.
+/// A push button.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::elements::{Container, Orientation, Stack};
-/// use aurea::Button;
+/// use aurea::elements::{Axis, Button, Container, Stack};
 ///
-/// let mut row = Stack::new(Orientation::Horizontal)?;
-/// row.add(Button::with_callback("Save", || println!("saved"))?)?;
+/// let save = Button::new("Save")?.on_click(|| println!("saved"))?;
+/// let row = Stack::new(Axis::Row)?.child(save)?;
+/// # let _ = row;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Button {
     handle: NativeElement,
-    _title: CString,
-    _id: u32,
+    id: u32,
 }
 
 impl Button {
-    /// Create a button with a title and no callback.
+    /// A button reading `title`. Errors off the UI thread, on a title with a NUL, or when the
+    /// platform makes none.
     pub fn new(title: &str) -> AureaResult<Self> {
-        Self::with_callback(title, || {})
-    }
-
-    /// Create a button with a title that runs a callback when clicked.
-    pub fn with_callback<F>(title: &str, callback: F) -> AureaResult<Self>
-    where
-        F: Fn() + 'static,
-    {
         require_ui()?;
         let id = next_button_id();
 
@@ -47,14 +39,32 @@ impl Button {
             return Err(AureaError::ElementOperationFailed);
         }
 
-        register_button_callback(id, callback);
-
         Ok(Self {
             handle: NativeElement::new(handle)
                 .redraws(|h, _| unsafe { ng_platform_button_invalidate(h) }),
-            _title: title,
-            _id: id,
+            id,
         })
+    }
+
+    /// Builder form of [`Self::set_on_click`].
+    pub fn on_click(mut self, on_click: impl Fn() + 'static) -> AureaResult<Self> {
+        self.set_on_click(on_click)?;
+        Ok(self)
+    }
+
+    /// Calls `on_click` on each click, in place of the one before.
+    pub fn set_on_click(&mut self, on_click: impl Fn() + 'static) -> AureaResult<()> {
+        register_button_callback(self.id, on_click);
+        Ok(())
+    }
+
+    /// A button with a click handler.
+    #[deprecated(note = "use `Button::new(title)?.on_click(f)`")]
+    pub fn with_callback<F>(title: &str, callback: F) -> AureaResult<Self>
+    where
+        F: Fn() + 'static,
+    {
+        Self::new(title)?.on_click(callback)
     }
 }
 
@@ -62,7 +72,7 @@ impl Button {
     /// Id this button's callback is registered under.
     #[doc(hidden)]
     pub fn callback_id(&self) -> u32 {
-        self._id
+        self.id
     }
 }
 
@@ -74,7 +84,7 @@ impl Element for Button {
 
 impl Drop for Button {
     fn drop(&mut self) {
-        unregister_button_callback(self._id);
+        unregister_button_callback(self.id);
     }
 }
 
@@ -95,7 +105,7 @@ mod tests {
 
         let fired = Rc::new(Cell::new(0));
         let f = Rc::clone(&fired);
-        let button = Button::with_callback("go", move || f.set(f.get() + 1))?;
+        let button = Button::new("go")?.on_click(move || f.set(f.get() + 1))?;
         let id = button.callback_id();
 
         invoke_button_callback(id);
@@ -117,7 +127,7 @@ mod tests {
     mod click {
         //! A real click has to reach the callback.
 
-        use crate::elements::{Button, Container, Element, Orientation, Stack};
+        use crate::elements::{Axis, Button, Container, Element, Stack};
         use crate::{AureaResult, Window};
         use std::cell::Cell;
         use std::os::raw::c_void;
@@ -141,10 +151,10 @@ mod tests {
 
             let fired = Rc::new(Cell::new(0));
             let counter = Rc::clone(&fired);
-            let button = Button::with_callback("Go", move || counter.set(counter.get() + 1))?;
+            let button = Button::new("Go")?.on_click(move || counter.set(counter.get() + 1))?;
             let hwnd = button.handle();
 
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(button)?;
             window.set_content(stack)?;
             window.show();
@@ -162,12 +172,12 @@ mod tests {
 
             let fired = Rc::new(Cell::new(false));
             let flag = Rc::clone(&fired);
-            let button = Button::with_callback("Go", move || flag.set(true))?;
+            let button = Button::new("Go")?.on_click(move || flag.set(true))?;
             let hwnd = button.handle();
 
-            let mut inner = Stack::new(Orientation::Horizontal)?;
+            let mut inner = Stack::new(Axis::Row)?;
             inner.add(button)?;
-            let mut outer = Stack::new(Orientation::Vertical)?;
+            let mut outer = Stack::new(Axis::Column)?;
             outer.add(inner)?;
             window.set_content(outer)?;
             window.show();
@@ -184,12 +194,12 @@ mod tests {
             let mut window = Window::new("many buttons", (400, 200))?;
 
             let hits = Rc::new(Cell::new(0usize));
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             let mut handles = Vec::new();
 
             for index in 0..5 {
                 let counter = Rc::clone(&hits);
-                let button = Button::with_callback(&format!("B{index}"), move || {
+                let button = Button::new(&format!("B{index}"))?.on_click(move || {
                     counter.set(counter.get() | (1 << index));
                 })?;
                 handles.push(button.handle());
@@ -211,7 +221,7 @@ mod tests {
     mod gtk {
         //! A real click has to reach the callback, on GTK.
 
-        use crate::elements::{Button, Container, Element, Orientation, Stack};
+        use crate::elements::{Axis, Button, Container, Element, Stack};
         use crate::{AureaResult, Window};
         use std::cell::Cell;
         use std::os::raw::c_void;
@@ -232,10 +242,10 @@ mod tests {
 
             let fired = Rc::new(Cell::new(0));
             let counter = Rc::clone(&fired);
-            let button = Button::with_callback("Go", move || counter.set(counter.get() + 1))?;
+            let button = Button::new("Go")?.on_click(move || counter.set(counter.get() + 1))?;
             let handle = button.handle();
 
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(button)?;
             window.set_content(stack)?;
             window.show();
@@ -253,12 +263,12 @@ mod tests {
 
             let fired = Rc::new(Cell::new(false));
             let flag = Rc::clone(&fired);
-            let button = Button::with_callback("Go", move || flag.set(true))?;
+            let button = Button::new("Go")?.on_click(move || flag.set(true))?;
             let handle = button.handle();
 
-            let mut inner = Stack::new(Orientation::Horizontal)?;
+            let mut inner = Stack::new(Axis::Row)?;
             inner.add(button)?;
-            let mut outer = Stack::new(Orientation::Vertical)?;
+            let mut outer = Stack::new(Axis::Column)?;
             outer.add(inner)?;
             window.set_content(outer)?;
             window.show();
@@ -275,12 +285,12 @@ mod tests {
             let mut window = Window::new("many buttons", (400, 200))?;
 
             let hits = Rc::new(Cell::new(0usize));
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             let mut handles = Vec::new();
 
             for index in 0..5 {
                 let counter = Rc::clone(&hits);
-                let button = Button::with_callback(&format!("B{index}"), move || {
+                let button = Button::new(&format!("B{index}"))?.on_click(move || {
                     counter.set(counter.get() | (1 << index));
                 })?;
                 handles.push(button.handle());
@@ -325,11 +335,11 @@ mod tests {
             let mut window = Window::new("enter", (300, 200))?;
             let clicks = Rc::new(RefCell::new(0));
             let counted = clicks.clone();
-            let button = Button::with_callback("Go", move || *counted.borrow_mut() += 1)?;
+            let button = Button::new("Go")?.on_click(move || *counted.borrow_mut() += 1)?;
             let b = button.handle();
             let checkbox = Checkbox::new("Check")?;
             let c = checkbox.handle();
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(button)?;
             root.add(checkbox)?;
             window.set_content(root)?;

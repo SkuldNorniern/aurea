@@ -4,32 +4,29 @@ use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::cmp::Ordering;
 
-/// A native slider over a numeric range.
+/// A slider over a range of numbers.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::Slider;
+/// use aurea::elements::Slider;
 ///
-/// let mut volume = Slider::with_value(0.0, 100.0, 40.0)?;
-/// volume.on_change(|value| println!("volume {value}"))?;
+/// let mut volume = Slider::new(0.0, 100.0)?
+///     .initial_value(40.0)?
+///     .on_change(|value| println!("volume {value}"))?;
 /// volume.set_value(65.0)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Slider {
     handle: NativeElement,
     change: Option<CallbackWatch>,
 }
 
 impl Slider {
-    /// Creates a slider over `min..max`, starting at `min`.
+    /// A slider over `min..max`, starting at `min`. Errors unless both are finite and
+    /// `min < max`, off the UI thread, or when the platform makes none.
     pub fn new(min: f64, max: f64) -> AureaResult<Self> {
-        Self::with_value(min, max, min)
-    }
-
-    /// Create a slider over `min..max` at `value`. Values outside the range are clamped, and NaN
-    /// starts at `min`.
-    pub fn with_value(min: f64, max: f64, value: f64) -> AureaResult<Self> {
         if !min.is_finite() || !max.is_finite() || min.partial_cmp(&max) != Some(Ordering::Less) {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -46,16 +43,30 @@ impl Slider {
                 .redraws(|h, _| unsafe { ng_platform_slider_invalidate(h) }),
             change: None,
         };
-        let clamped = if value.is_nan() {
-            min
-        } else {
-            value.max(min.min(max)).min(min.max(max))
-        };
-        slider.set_value(clamped)?;
+        slider.set_value(min)?;
         Ok(slider)
     }
 
-    /// Sets the value, clamped to the range. NaN is an error. Does not call `on_change`.
+    /// Builder form of [`Self::set_value`].
+    pub fn initial_value(mut self, value: f64) -> AureaResult<Self> {
+        self.set_value(value)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_change`].
+    pub fn on_change(mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<Self> {
+        self.set_on_change(on_change)?;
+        Ok(self)
+    }
+
+    /// A slider at `value`; NaN starts at `min`.
+    #[deprecated(note = "use `Slider::new(min, max)?.initial_value(v)`")]
+    pub fn with_value(min: f64, max: f64, value: f64) -> AureaResult<Self> {
+        let value = if value.is_nan() { min } else { value };
+        Self::new(min, max)?.initial_value(value)
+    }
+
+    /// Sets the value, clamped to the range. NaN is an error. Does not call the change handler.
     pub fn set_value(&mut self, value: f64) -> AureaResult<()> {
         if value.is_nan() {
             return Err(AureaError::ElementOperationFailed);
@@ -69,8 +80,9 @@ impl Slider {
         Ok(())
     }
 
-    /// Calls `on_change` with the value while the user drags; [`Slider::set_value`] does not.
-    pub fn on_change(&mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<()> {
+    /// Calls `on_change` with the value while the user drags, in place of the one before.
+    /// [`Slider::set_value`] does not call it.
+    pub fn set_on_change(&mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<()> {
         let handle = self.handle.handle();
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
@@ -90,7 +102,7 @@ impl Slider {
         self.value()
     }
 
-    /// Enables or disables the slider.
+    /// Greys the slider out and stops its input, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_slider_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
@@ -130,7 +142,7 @@ mod tests {
     #[ignore = "creates a native widget; run with --ignored"]
     fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {
         let _window = Window::new("slider", (200, 100))?;
-        let mut slider = Slider::with_value(0.0, 10.0, f64::NAN)?;
+        let mut slider = Slider::new(0.0, 10.0)?;
         assert_eq!(slider.value(), 0.0);
         slider.set_value(4.0)?;
         assert!(slider.set_value(f64::NAN).is_err());
@@ -175,7 +187,7 @@ mod tests {
         };
         let _window = Window::new("v5", (200, 100))?;
         let mut slider = Slider::new(0.0, 1.0)?;
-        slider.on_change(|_| {})?;
+        slider.set_on_change(|_| {})?;
         let mut system = [0u16; 260];
         let len = unsafe { GetSystemDirectoryW(system.as_mut_ptr(), 260) };
         let v5 = format!(r"{}\comctl32.dll", text(&system, len));
@@ -232,7 +244,7 @@ mod tests {
             const TBM_GETTHUMBRECT: u32 = 0x0419;
             const SWP_NOMOVE_NOZORDER: u32 = 0x0006;
             let mut window = Window::new("slider height", (400, 300))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             let slider = Slider::new(0.0, 1.0)?;
             let s = slider.handle();
             stack.add(slider)?;
@@ -262,7 +274,7 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn a_slider_keeps_fractions() -> AureaResult<()> {
             let _window = Window::new("slider", (400, 300))?;
-            let mut slider = Slider::with_value(0.0, 1.0, 0.37)?;
+            let mut slider = Slider::new(0.0, 1.0)?.initial_value(0.37)?;
             assert!((slider.value() - 0.37).abs() < 1e-3, "{}", slider.value());
             slider.set_value(2.0)?;
             assert!((slider.value() - 1.0).abs() < 1e-9);

@@ -64,7 +64,7 @@ mod tests {
         // Window shortcuts reach the window while a child widget has focus, on GTK, and typing
         // still reaches a focused native entry.
 
-        use crate::elements::{Container, Element, Orientation, Stack, TextField};
+        use crate::elements::{Axis, Container, Element, Stack, TextField};
         use crate::{AureaResult, KeyCode, Modifiers, Window, WindowEvent};
         use std::ffi::CStr;
         use std::os::raw::{c_char, c_void};
@@ -107,7 +107,7 @@ mod tests {
             let mut window = Window::new("shortcuts", (300, 200))?;
             let field = TextField::new()?;
             let entry = field.handle();
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(field)?;
             window.set_content(stack)?;
             window.show();
@@ -228,7 +228,7 @@ mod tests {
     mod win32 {
         // Window shortcuts reach the window while a child control has focus.
 
-        use crate::elements::{Container, Element, Orientation, Stack, TextField};
+        use crate::elements::{Axis, Container, Element, Stack, TextField};
         use crate::{AureaResult, KeyCode, Modifiers, Window, WindowEvent};
         use std::os::raw::c_void;
         use std::thread::sleep;
@@ -247,7 +247,7 @@ mod tests {
             let mut window = Window::new("shortcuts", (300, 200))?;
             let field = TextField::new()?;
             let child = field.handle();
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             stack.add(field)?;
             window.set_content(stack)?;
             window.show();

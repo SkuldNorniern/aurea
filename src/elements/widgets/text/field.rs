@@ -1,7 +1,7 @@
 //! Single-line text input field.
 
 use super::base::TextBase;
-use super::{TextControl, TextFeatures, text_widget};
+use super::{TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::elements::Element;
 use crate::ffi::{
@@ -14,15 +14,18 @@ use crate::window::require_ui;
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::TextField;
+/// use aurea::elements::TextField;
 ///
-/// let name = TextField::new()?;
-/// name.set_placeholder("Your name")?;
+/// let name = TextField::new()?
+///     .placeholder("Your name")?
+///     .on_change(|change| println!("typed {:?}", change.inserted))?;
+/// let secret = TextField::new()?.password(true)?;
 /// let search = TextField::search()?;
-/// # let _ = search;
+/// # let _ = (name, secret, search);
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct TextField {
     base: TextBase,
 }
@@ -30,22 +33,19 @@ pub struct TextField {
 text_widget!(TextField);
 
 impl TextField {
-    /// Creates an empty text field with the default field features.
+    /// An empty field with [`TextFeatures::FIELD`]. Errors off the UI thread or where the platform
+    /// has none.
     pub fn new() -> AureaResult<Self> {
-        Self::with_features(TextFeatures::FIELD)
-    }
-
-    /// Creates a text field with the given features.
-    pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_text_field() };
         Ok(Self {
-            base: TextBase::new(handle, false, features)?,
+            base: TextBase::new(handle, false, TextFeatures::FIELD)?,
         })
     }
 
     /// A field for searching: the platform's search box on macOS, Linux and iOS, with its own icon
-    /// and clear button; a plain field on Windows.
+    /// and clear button; a plain field on Windows. A control of its own, so it cannot be a builder
+    /// on [`Self::new`]. Errors as `new` does.
     pub fn search() -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_search_field() };
@@ -54,7 +54,19 @@ impl TextField {
         })
     }
 
-    /// What shows while the field is empty.
+    /// Builder form of [`Self::set_placeholder`].
+    pub fn placeholder(self, text: &str) -> AureaResult<Self> {
+        self.set_placeholder(text)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_password`].
+    pub fn password(self, on: bool) -> AureaResult<Self> {
+        self.set_password(on)?;
+        Ok(self)
+    }
+
+    /// Sets what shows while the field is empty.
     pub fn set_placeholder(&self, text: &str) -> AureaResult<()> {
         let text = c_text(text)?;
         status("TextField::set_placeholder", unsafe {
@@ -68,11 +80,16 @@ impl TextField {
         self.base.set_secret(on)
     }
 
-    /// Create a text field with initial content.
+    /// A field with these features.
+    #[deprecated(note = "use `TextField::new()?.initial_features(f)`")]
+    pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
+        Self::new()?.initial_features(features)
+    }
+
+    /// A field holding `content`.
+    #[deprecated(note = "use `TextField::new()?.initial_content(s)`")]
     pub fn with_content(content: &str) -> AureaResult<Self> {
-        let field = Self::new()?;
-        field.set_text(content)?;
-        Ok(field)
+        Self::new()?.initial_content(content)
     }
 }
 
@@ -91,13 +108,13 @@ mod tests {
         use crate::elements::{Element, TextField, TextView};
 
         let _window = Window::new("password", (200, 100))?;
-        let field = TextField::with_content("hunter2")?;
+        let field = TextField::new()?.initial_content("hunter2")?;
         field.set_password(true)?;
         assert!(hidden(field.handle()));
         assert_eq!(field.content()?, "hunter2");
         field.set_password(false)?;
         assert!(!hidden(field.handle()));
-        let view = TextView::new(true)?;
+        let view = TextView::new()?;
         let refused =
             unsafe { ng_platform_text_set_feature(view.handle(), NG_TEXT_FEATURE_SECRET, 1) };
         assert_ne!(refused, 0, "only single-line fields take a password mode");
@@ -157,8 +174,8 @@ mod tests {
             #[ignore = "creates native windows; run with --ignored"]
             fn text_field_rejects_bad_initial_text() -> AureaResult<()> {
                 let _window = Window::new("field", (400, 300))?;
-                assert!(TextField::with_content("left\0right").is_err());
-                assert_eq!(TextField::with_content("")?.content()?, "");
+                assert!(TextField::new()?.initial_content("left\0right").is_err());
+                assert_eq!(TextField::new()?.initial_content("")?.content()?, "");
                 Ok(())
             }
 
@@ -204,8 +221,8 @@ mod tests {
                     ) -> *mut c_void;
                 }
                 let mut window = Window::new("field height", (400, 300))?;
-                let mut stack = Stack::new(Orientation::Vertical)?;
-                let field = TextField::with_content("Agjpqy 한글 日本語")?;
+                let mut stack = Stack::new(Axis::Column)?;
+                let field = TextField::new()?.initial_content("Agjpqy 한글 日本語")?;
                 let f = field.handle();
                 stack.add(field)?;
                 window.set_content(stack)?;
@@ -227,8 +244,8 @@ mod tests {
             #[ignore = "creates native windows; run with --ignored"]
             fn a_weighted_field_keeps_its_height_in_a_row() -> AureaResult<()> {
                 let mut window = Window::new("field row", (400, 300))?;
-                let mut row = Stack::new(Orientation::Horizontal)?;
-                let field = TextField::with_content("Agjpqy")?;
+                let mut row = Stack::new(Axis::Row)?;
+                let field = TextField::new()?.initial_content("Agjpqy")?;
                 let button = Button::new("Go")?;
                 let (f, b) = (field.handle(), button.handle());
                 row.add_weighted(field, 1.0)?;

@@ -3,30 +3,24 @@
 use super::native::NativeElement;
 use super::traits::Element;
 use crate::AureaResult;
+use crate::elements::Axis;
 use crate::render::{Canvas, Color, Paint, PaintStyle, Rect, RendererBackend};
 
-/// Orientation of the divider line.
-#[derive(Debug, Clone, Copy)]
-pub enum DividerOrientation {
-    /// Left to right.
-    Horizontal,
-    /// Top to bottom.
-    Vertical,
-}
-
-/// A horizontal or vertical divider line.
+/// A 1px gray line, `length` long.
+///
+/// The axis is the one the line runs along: [`Axis::Row`] draws left to right,
+/// [`Axis::Column`] top to bottom. A stack laid out as a column takes a `Row` divider.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::elements::{Container, Divider, Orientation, Stack};
+/// use aurea::elements::{Axis, Container, Divider, Stack};
 ///
-/// let mut column = Stack::new(Orientation::Vertical)?;
-/// column.add(Divider::horizontal(240)?)?;
-/// let rule = Divider::vertical(40)?;
-/// # let _ = rule;
+/// let column = Stack::new(Axis::Column)?.child(Divider::new(Axis::Row, 240)?)?;
+/// # let _ = column;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct Divider {
     canvas: Canvas,
 }
@@ -34,21 +28,14 @@ pub struct Divider {
 impl Divider {
     const THICKNESS: u32 = 1;
 
-    /// Create a horizontal divider (full width, 1px height).
-    pub fn horizontal(width: u32) -> AureaResult<Self> {
-        Self::new(DividerOrientation::Horizontal, width, Self::THICKNESS)
-    }
-
-    /// Create a vertical divider (1px width, full height).
-    pub fn vertical(height: u32) -> AureaResult<Self> {
-        Self::new(DividerOrientation::Vertical, Self::THICKNESS, height)
-    }
-
-    /// Create a divider with explicit dimensions. Sizes below 1 become 1.
-    pub fn new(orientation: DividerOrientation, width: u32, height: u32) -> AureaResult<Self> {
-        let w = width.max(1);
-        let h = height.max(1);
-        let line = line_rect(orientation, w as f32, h as f32);
+    /// A line along `axis`. A length below 1 becomes 1. Errors when its canvas cannot be made.
+    pub fn new(axis: Axis, length: u32) -> AureaResult<Self> {
+        let length = length.max(1);
+        let (w, h) = match axis {
+            Axis::Row => (length, Self::THICKNESS),
+            Axis::Column => (Self::THICKNESS, length),
+        };
+        let line = line_rect(axis, w as f32, h as f32);
 
         let canvas = Canvas::new(w, h, RendererBackend::Cpu)?;
         let color = Color::rgb(180, 180, 180);
@@ -61,13 +48,23 @@ impl Divider {
 
         Ok(Self { canvas })
     }
+
+    /// A line left to right.
+    pub fn horizontal(width: u32) -> AureaResult<Self> {
+        Self::new(Axis::Row, width)
+    }
+
+    /// A line top to bottom.
+    pub fn vertical(height: u32) -> AureaResult<Self> {
+        Self::new(Axis::Column, height)
+    }
 }
 
-/// A 1px line across the middle of a `w` by `h` box, running along the orientation's length.
-fn line_rect(orientation: DividerOrientation, w: f32, h: f32) -> Rect {
-    match orientation {
-        DividerOrientation::Horizontal => Rect::new(0.0, (h - 1.0) / 2.0, w, 1.0),
-        DividerOrientation::Vertical => Rect::new((w - 1.0) / 2.0, 0.0, 1.0, h),
+/// A 1px line across the middle of a `w` by `h` box, running along `axis`.
+fn line_rect(axis: Axis, w: f32, h: f32) -> Rect {
+    match axis {
+        Axis::Row => Rect::new(0.0, (h - 1.0) / 2.0, w, 1.0),
+        Axis::Column => Rect::new((w - 1.0) / 2.0, 0.0, 1.0, h),
     }
 }
 

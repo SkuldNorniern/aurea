@@ -1,6 +1,6 @@
 //! Native list whose rows are any elements.
 
-use super::table::{Handler, call};
+use super::{Handler, c_index, call, put};
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::registry::elements::{
@@ -11,7 +11,6 @@ use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
 use std::boxed::Box as StdBox;
 use std::cell::RefCell;
-use std::os::raw::c_int;
 use std::rc::Rc;
 
 /// A scrolling list of rows, one selected at a time. Each row is an element, such as a stack of
@@ -19,16 +18,18 @@ use std::rc::Rc;
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::{Label, RowList};
+/// use aurea::elements::{Label, RowList};
 ///
-/// let mut list = RowList::new()?;
-/// list.add_row(10, Label::new("First")?)?;
-/// list.add_row(20, Label::new("Second")?)?;
-/// list.on_select(|row| println!("selected {row:?}"));
-/// list.set_selected(Some(20))?;
+/// let mut list = RowList::new()?
+///     .row(10, Label::new("First")?)?
+///     .row(20, Label::new("Second")?)?
+///     .initial_selected(20)?
+///     .on_select(|row| println!("selected {row:?}"))?;
+/// list.remove_row(10)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct RowList {
     handle: NativeElement,
     id: u32,
@@ -38,12 +39,8 @@ pub struct RowList {
     on_activate: Handler<u64>,
 }
 
-fn index(at: usize) -> AureaResult<c_int> {
-    c_int::try_from(at).map_err(|_| AureaError::ElementOperationFailed)
-}
-
 impl RowList {
-    /// An empty list.
+    /// An empty list. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
         require_ui()?;
         let id = next_row_list_id();
@@ -85,15 +82,42 @@ impl RowList {
         })
     }
 
-    /// Calls `handler` with the row the user selects, or `None` when the selection clears.
-    /// Changes made through this API are not reported.
-    pub fn on_select(&self, handler: impl Fn(Option<u64>) + 'static) {
-        *self.on_select.borrow_mut() = Some(Rc::new(handler));
+    /// Builder form of [`Self::add_row`].
+    pub fn row<E: Element + 'static>(mut self, row: u64, element: E) -> AureaResult<Self> {
+        self.add_row(row, element)?;
+        Ok(self)
     }
 
-    /// Calls `handler` with the row the user opens, by double click or Enter.
-    pub fn on_activate(&self, handler: impl Fn(u64) + 'static) {
-        *self.on_activate.borrow_mut() = Some(Rc::new(handler));
+    /// Builder form of [`Self::set_selected`]. Add the rows first.
+    pub fn initial_selected(mut self, row: u64) -> AureaResult<Self> {
+        self.set_selected(Some(row))?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_select`].
+    pub fn on_select(self, handler: impl Fn(Option<u64>) + 'static) -> AureaResult<Self> {
+        self.set_on_select(handler)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_activate`].
+    pub fn on_activate(self, handler: impl Fn(u64) + 'static) -> AureaResult<Self> {
+        self.set_on_activate(handler)?;
+        Ok(self)
+    }
+
+    /// Calls `handler` with the row the user selects, or `None` when the selection clears, in
+    /// place of the one before. Changes made through this API are not reported.
+    pub fn set_on_select(&self, handler: impl Fn(Option<u64>) + 'static) -> AureaResult<()> {
+        put(&self.on_select, handler);
+        Ok(())
+    }
+
+    /// Calls `handler` with the row the user opens, by double click or Enter, in place of the one
+    /// before.
+    pub fn set_on_activate(&self, handler: impl Fn(u64) + 'static) -> AureaResult<()> {
+        put(&self.on_activate, handler);
+        Ok(())
     }
 
     fn index_of(&self, row: u64) -> AureaResult<usize> {
@@ -110,7 +134,8 @@ impl RowList {
         self.insert_row(end, row, element)
     }
 
-    /// Adds `element` as a row at position `index`.
+    /// Adds `element` as a row at position `at`, at most the row count. `row` must not be in the
+    /// list yet.
     pub fn insert_row<E: Element + 'static>(
         &mut self,
         at: usize,
@@ -123,7 +148,7 @@ impl RowList {
         let native = element.native();
         let child = native.live()?;
         status("RowList", unsafe {
-            ng_platform_row_list_insert(self.handle.handle(), index(at)?, child)
+            ng_platform_row_list_insert(self.handle.handle(), c_index(at)?, child)
         })?;
         native.released_to_parent();
         self.rows.borrow_mut().insert(at, row);
@@ -135,7 +160,7 @@ impl RowList {
     pub fn remove_row(&mut self, row: u64) -> AureaResult<()> {
         let at = self.index_of(row)?;
         status("RowList", unsafe {
-            ng_platform_row_list_remove(self.handle.handle(), index(at)?)
+            ng_platform_row_list_remove(self.handle.handle(), c_index(at)?)
         })?;
         self.rows.borrow_mut().remove(at);
         self.elements.remove(at);
@@ -168,7 +193,7 @@ impl RowList {
     /// Selects `row`, or nothing, and scrolls it into view.
     pub fn set_selected(&mut self, row: Option<u64>) -> AureaResult<()> {
         let at = match row {
-            Some(row) => index(self.index_of(row)?)?,
+            Some(row) => c_index(self.index_of(row)?)?,
             None => -1,
         };
         status("RowList", unsafe {
@@ -192,14 +217,14 @@ impl Drop for RowList {
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
-    use crate::elements::{Button, Container, Label, Orientation, Shared, Stack};
+    use crate::elements::{Axis, Button, Container, Label, Shared, Stack};
     use crate::{AureaResult, Window};
     use std::cell::RefCell;
     use std::rc::Rc;
 
     fn list_in(window: &mut Window) -> AureaResult<Shared<RowList>> {
         let list = Shared::new(RowList::new()?);
-        let mut root = Stack::new(Orientation::Vertical)?;
+        let mut root = Stack::new(Axis::Column)?;
         root.add_weighted(list.clone(), 1.0)?;
         window.set_content(root)?;
         Ok(list)
@@ -208,7 +233,7 @@ mod tests {
     /// A row of a name, a detail and a button; returns the row and its name label.
     fn row(name: &str, detail: &str) -> AureaResult<(Stack, Shared<Label>)> {
         let label = Shared::new(Label::new(name)?);
-        let mut row = Stack::new(Orientation::Horizontal)?;
+        let mut row = Stack::new(Axis::Row)?;
         row.add(label.clone())?;
         row.add_weighted(Label::new(detail)?, 1.0)?;
         row.add(Button::new("Open")?)?;
@@ -353,7 +378,7 @@ mod tests {
         let seen = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&seen);
         list.borrow()
-            .on_select(move |row| log.borrow_mut().push(row));
+            .set_on_select(move |row| log.borrow_mut().push(row))?;
         let mut inner = Vec::new();
         for (id, name) in [(7, "a"), (8, "b"), (9, "c")] {
             let (r, _) = row(name, "")?;
@@ -390,7 +415,7 @@ mod tests {
         let opened = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&opened);
         list.borrow()
-            .on_activate(move |row| log.borrow_mut().push(row));
+            .set_on_activate(move |row| log.borrow_mut().push(row))?;
         list.borrow_mut().add_row(41, row("first", "")?.0)?;
         list.borrow_mut().add_row(42, row("second", "")?.0)?;
         list.borrow_mut().set_selected(Some(42))?;
@@ -422,14 +447,14 @@ mod tests {
             let list = Shared::new(RowList::new()?);
             let mut inner = Vec::new();
             for (id, name, detail) in [(1, "FT4232H", "UART"), (2, "CP2112", "I2C")] {
-                let mut row = Stack::new(Orientation::Horizontal)?;
+                let mut row = Stack::new(Axis::Row)?;
                 row.add(Label::new(name)?)?;
                 row.add(Label::new(detail)?)?;
                 row.add(Button::new("Open")?)?;
                 inner.push(row.handle());
                 list.borrow_mut().add_row(id, row)?;
             }
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add_weighted(list.clone(), 1.0)?;
             window.set_content(root)?;
             list.borrow_mut().set_selected(Some(2))?;

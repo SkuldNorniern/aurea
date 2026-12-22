@@ -1,47 +1,39 @@
+use super::c_index;
+use crate::elements::Axis;
 use crate::elements::native::NativeElement;
 use crate::elements::traits::{Container, Element};
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 use std::any::Any;
 use std::boxed::Box as StdBox;
+use std::os::raw::c_int;
 
-/// Layout orientation for a split view divider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SplitOrientation {
-    /// Panes arranged horizontally.
-    Horizontal,
-    /// Panes arranged vertically.
-    Vertical,
-}
-
-/// A native split view container with a draggable divider.
+/// Two panes with a divider the user drags.
+///
+/// [`Axis::Row`] puts the panes side by side, [`Axis::Column`] one above the other. It holds two
+/// children; a third is an error, and layout weights do nothing.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::{Label, SplitOrientation, SplitView};
+/// use aurea::elements::{Axis, Container, Label, SplitView};
 ///
-/// let split = SplitView::with_children(
-///     SplitOrientation::Horizontal,
-///     Label::new("Files")?,
-///     Label::new("Editor")?,
-/// )?;
+/// let split = SplitView::new(Axis::Row)?
+///     .child(Label::new("Files")?)?
+///     .child(Label::new("Editor")?)?;
 /// split.set_divider_position(0, 240.0)?; // pixels from the left
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct SplitView {
     handle: NativeElement,
-    _orientation: SplitOrientation,
-    _children: Vec<StdBox<dyn Any>>,
+    children: Vec<StdBox<dyn Any>>,
 }
 
 impl SplitView {
-    /// Create a new split view with the given orientation.
-    pub fn new(orientation: SplitOrientation) -> AureaResult<Self> {
-        let is_vertical = match orientation {
-            SplitOrientation::Vertical => 1,
-            SplitOrientation::Horizontal => 0,
-        };
+    /// An empty split view. Errors off the UI thread or when the platform makes none.
+    pub fn new(axis: Axis) -> AureaResult<Self> {
+        let is_vertical = c_int::from(axis == Axis::Column);
 
         require_ui()?;
         let handle = unsafe { ng_platform_create_split_view(is_vertical) };
@@ -52,18 +44,23 @@ impl SplitView {
 
         Ok(Self {
             handle: NativeElement::new(handle),
-            _orientation: orientation,
-            _children: Vec::new(),
+            children: Vec::new(),
         })
     }
 
-    /// Moves divider `index` (only 0) to `position` logical pixels from the leading edge.
-    pub fn set_divider_position(&self, index: i32, position: f32) -> AureaResult<()> {
+    /// Moves divider `index` to `position` logical pixels from the leading edge. There is one
+    /// divider, 0. Errors on another index or a position that is negative, not finite or 1e7 and
+    /// up.
+    pub fn set_divider_position(&self, index: usize, position: f32) -> AureaResult<()> {
         if index != 0 || !(0.0..1e7).contains(&position) {
             return Err(AureaError::ElementOperationFailed);
         }
         let result = unsafe {
-            ng_platform_split_view_set_divider_position(self.handle.handle(), index, position)
+            ng_platform_split_view_set_divider_position(
+                self.handle.handle(),
+                c_index(index)?,
+                position,
+            )
         };
 
         if result != 0 {
@@ -73,16 +70,14 @@ impl SplitView {
         Ok(())
     }
 
-    /// Create a split view and add two children.
+    /// A split view with both panes.
+    #[deprecated(note = "use `SplitView::new(axis)?.child(a)?.child(b)`")]
     pub fn with_children<L: Element + 'static, R: Element + 'static>(
-        orientation: SplitOrientation,
+        axis: Axis,
         left: L,
         right: R,
     ) -> AureaResult<Self> {
-        let mut split = Self::new(orientation)?;
-        split.add(left)?;
-        split.add(right)?;
-        Ok(split)
+        Self::new(axis)?.child(left)?.child(right)
     }
 }
 
@@ -103,7 +98,7 @@ impl Container for SplitView {
 
         native.released_to_parent();
 
-        self._children.push(StdBox::new(element));
+        self.children.push(StdBox::new(element));
         Ok(())
     }
 }
@@ -116,11 +111,11 @@ mod tests {
     #[test]
     #[ignore = "creates native elements; run with --ignored"]
     fn a_split_view_takes_ownership_of_what_it_is_given() -> AureaResult<()> {
-        use crate::elements::{Label, SplitOrientation, SplitView};
+        use crate::elements::{Axis, Label, SplitView};
 
         let _window = Window::new("split ownership", (300, 200))?;
 
-        let mut split = SplitView::new(SplitOrientation::Horizontal)?;
+        let mut split = SplitView::new(Axis::Row)?;
         split.add(Label::new("left")?)?;
         split.add(Label::new("right")?)?;
         assert!(
@@ -157,11 +152,11 @@ mod tests {
             let mut window = Window::new("drag", (800, 400))?;
             let left = Label::new("left")?;
             let l = left.handle();
-            let split = Shared::new(SplitView::with_children(
-                SplitOrientation::Horizontal,
-                left,
-                Label::new("right")?,
-            )?);
+            let split = Shared::new(
+                SplitView::new(Axis::Row)?
+                    .child(left)?
+                    .child(Label::new("right")?)?,
+            );
             window.set_content(split.clone())?;
             split.borrow().set_divider_position(0, 300.0)?;
             let width = |h| rect(h).right - rect(h).left;
@@ -181,16 +176,16 @@ mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn split_panes_lay_out_their_stacks() -> AureaResult<()> {
             let mut window = Window::new("split", (800, 400))?;
-            let view = TextView::new(true)?;
+            let view = TextView::new()?;
             let inner = view.handle();
-            let mut pane = Stack::new(Orientation::Vertical)?;
+            let mut pane = Stack::new(Axis::Column)?;
             pane.add(Label::new("left")?)?;
             pane.add_weighted(view, 1.0)?;
-            let split = Shared::new(SplitView::with_children(
-                SplitOrientation::Horizontal,
-                pane,
-                Label::new("right")?,
-            )?);
+            let split = Shared::new(
+                SplitView::new(Axis::Row)?
+                    .child(pane)?
+                    .child(Label::new("right")?)?,
+            );
             window.set_content(split.clone())?;
             split.borrow().set_divider_position(0, 300.0)?;
             let narrow = rect(inner).right - rect(inner).left;

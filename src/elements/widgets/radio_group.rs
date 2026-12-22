@@ -1,6 +1,6 @@
 use crate::elements::native::{CallbackWatch, NativeElement};
 use crate::elements::traits::{Container, Element};
-use crate::elements::{Orientation, Stack};
+use crate::elements::{Axis, Stack};
 use crate::ffi::{
     c_title, ng_platform_checkbox_get_checked, ng_platform_checkbox_set_checked,
     ng_platform_create_radio,
@@ -11,19 +11,21 @@ use std::os::raw::c_void;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-/// Native radio buttons in a column, one picked at a time. Desktop only: iOS and Android have no
-/// such control, and creating one is an error there.
+/// Radio buttons in a column, one picked at a time. Desktop only: iOS and Android have no such
+/// control, and creating one is an error there.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::RadioGroup;
+/// use aurea::elements::RadioGroup;
 ///
-/// let mut quality = RadioGroup::new(&["Low", "Medium", "High"])?;
-/// quality.select(1)?;
-/// quality.on_change(|picked| println!("quality {picked}"))?;
+/// let mut quality = RadioGroup::new(["Low", "Medium", "High"])?
+///     .initial_selected(1)?
+///     .on_change(|picked| println!("quality {picked}"))?;
+/// quality.set_selected(2)?;
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct RadioGroup {
     stack: Stack,
     radios: Vec<*mut c_void>,
@@ -41,12 +43,17 @@ impl Element for Radio {
 
 impl RadioGroup {
     /// One button per label. The first is picked, since GTK radio buttons always have one picked.
-    pub fn new(labels: &[&str]) -> AureaResult<Self> {
-        let mut stack = Stack::new(Orientation::Vertical)?;
-        let mut radios = Vec::with_capacity(labels.len());
+    /// Errors off the UI thread, on a label with a NUL, or on a phone.
+    pub fn new<I, S>(labels: I) -> AureaResult<Self>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut stack = Stack::new(Axis::Column)?;
+        let mut radios = Vec::new();
         let mut previous = null_mut();
         for label in labels {
-            let label = c_title(*label)?;
+            let label = c_title(label.as_ref())?;
             let handle = unsafe { ng_platform_create_radio(label.as_ptr(), previous) };
             if handle.is_null() {
                 return Err(AureaError::ElementOperationFailed);
@@ -62,18 +69,27 @@ impl RadioGroup {
             picked: Rc::new(Cell::new(None)),
             change: Vec::new(),
         };
-        if !labels.is_empty() {
-            group.select(0)?;
+        if !group.radios.is_empty() {
+            group.set_selected(0)?;
         }
         Ok(group)
     }
 
-    /// Picks button `index`; [`Self::on_change`] does not hear it.
-    ///
-    /// # Errors
-    ///
-    /// [`AureaError::ElementOperationFailed`] when there is no such button.
-    pub fn select(&mut self, index: usize) -> AureaResult<()> {
+    /// Builder form of [`Self::set_selected`].
+    pub fn initial_selected(mut self, index: usize) -> AureaResult<Self> {
+        self.set_selected(index)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_change`].
+    pub fn on_change(mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<Self> {
+        self.set_on_change(on_change)?;
+        Ok(self)
+    }
+
+    /// Picks button `index`; the change handler does not hear it. Errors when there is no such
+    /// button.
+    pub fn set_selected(&mut self, index: usize) -> AureaResult<()> {
         if index >= self.radios.len() {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -87,6 +103,12 @@ impl RadioGroup {
         Ok(())
     }
 
+    /// Picks button `index`.
+    #[deprecated(note = "use `set_selected`")]
+    pub fn select(&mut self, index: usize) -> AureaResult<()> {
+        self.set_selected(index)
+    }
+
     /// The button picked now; `None` only with no buttons.
     pub fn selected(&self) -> Option<usize> {
         self.radios
@@ -94,8 +116,9 @@ impl RadioGroup {
             .position(|radio| unsafe { ng_platform_checkbox_get_checked(*radio) } != 0)
     }
 
-    /// Calls `on_change` with the button the user picked, once per pick.
-    pub fn on_change(&mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<()> {
+    /// Calls `on_change` with the button the user picked, once per pick, in place of the one
+    /// before.
+    pub fn set_on_change(&mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<()> {
         self.change.clear();
         let on_change = Rc::new(on_change);
         self.picked.set(self.selected());
@@ -133,13 +156,13 @@ mod tests {
     #[ignore = "creates native widgets; run with --ignored"]
     fn one_is_picked_at_a_time() -> AureaResult<()> {
         let _window = Window::new("test", (200, 100))?;
-        let mut group = RadioGroup::new(&["Low", "Mid", "High"])?;
+        let mut group = RadioGroup::new(["Low", "Mid", "High"])?;
         assert_eq!(group.selected(), Some(0));
-        group.select(1)?;
+        group.set_selected(1)?;
         assert_eq!(group.selected(), Some(1));
-        group.select(2)?;
+        group.set_selected(2)?;
         assert_eq!(group.selected(), Some(2));
-        assert!(group.select(9).is_err());
+        assert!(group.set_selected(9).is_err());
         assert_eq!(group.selected(), Some(2));
         Ok(())
     }
@@ -149,10 +172,10 @@ mod tests {
     fn select_stays_quiet() -> AureaResult<()> {
         let _window = Window::new("test", (200, 100))?;
         let heard = Rc::new(RefCell::new(Vec::new()));
-        let mut group = RadioGroup::new(&["Low", "Mid"])?;
         let sink = Rc::clone(&heard);
-        group.on_change(move |i| sink.borrow_mut().push(i))?;
-        group.select(1)?;
+        let mut group =
+            RadioGroup::new(["Low", "Mid"])?.on_change(move |i| sink.borrow_mut().push(i))?;
+        group.set_selected(1)?;
         assert!(heard.borrow().is_empty());
         Ok(())
     }

@@ -4,7 +4,7 @@
 // Clippy flags const thread_locals on Android too.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
-use aurea::elements::{Container, Label, Orientation, Stack};
+use aurea::elements::{Axis, Container, Label, Stack};
 use aurea::render::Image;
 use aurea::{AureaResult, TrayIcon, Window, on_ui_thread};
 use std::cell::RefCell;
@@ -34,7 +34,7 @@ fn mark() -> Vec<u8> {
 
 fn main() -> AureaResult<()> {
     let mut window = Window::new("Tray", (420, 200))?;
-    let mut content = Stack::new(Orientation::Vertical)?;
+    let mut content = Stack::new(Axis::Column)?;
     content.add(Label::new(
         "Close this window: it waits in the notification area.",
     )?)?;

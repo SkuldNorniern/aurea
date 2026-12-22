@@ -1,7 +1,7 @@
 //! Native GUI toolkit: windowing, widgets and rendering.
 //!
 //! ```rust,no_run
-//! use aurea::prelude::*;
+//! use aurea::prelude::native::*;
 //!
 //! fn main() -> AureaResult<()> {
 //!     let mut window = Window::new("Hello", (400, 300))?;
@@ -19,8 +19,8 @@
 //! - [`ui`]: widgets drawn on a canvas, the same on every platform, styled by a [`ui::Theme`].
 //! - [`animation`]: eased values, for use in a frame.
 //! - [`menu`], [`tray`], [`dialog`], [`print`], [`clipboard`], [`files`]: the rest of the desktop.
-//! - [`prelude`]: the types most apps need, to glob-import. It holds the native widgets, so
-//!   [`ui`]'s widgets of the same name are imported by path.
+//! - [`prelude`]: the types most apps need, to glob-import. [`prelude::native`] adds the native
+//!   widgets and [`prelude::canvas`] adds [`ui`]'s, which share names with them.
 //!
 //! # A canvas draws when asked
 //!
@@ -166,13 +166,16 @@ pub use crate::appearance::{double_click, prefers_dark, reduced_motion};
 pub use crate::dispatch::{
     LateWakeHandle, WakeHandle, after_frame, on_ui_thread, run_after, wake_canvas, wake_handle,
 };
+#[allow(deprecated)]
 #[cfg(feature = "widgets")]
-pub use crate::elements::{
+pub use crate::elements::aliases::root::{
     Button, Checkbox, ComboBox, ImageView, Label, ProgressBar, RadioGroup, RowList, ScrollView,
     ScrollbarPolicy, SidebarList, Slider, Spacer, SpinBox, SplitOrientation, SplitView, TabBar,
     Table, TextEditor, TextField, TextView,
 };
-pub use crate::elements::{Container, Divider, DividerOrientation, Element, Orientation, Stack};
+#[allow(deprecated)]
+pub use crate::elements::aliases::root::{Divider, DividerOrientation, Orientation, Stack};
+pub use crate::elements::{Axis, Container, Element};
 use crate::ffi::{ng_platform_beep, ng_platform_wheel_lines};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};
 pub use crate::native_font::set_native_font;

@@ -1,8 +1,10 @@
-//! Native controls, and what they share: reading their text, watching their changes, and the
-//! spacer a stack adds. Only with `widgets`.
+//! Native controls, and what they share: reading their text, watching their changes, indices,
+//! handlers and the spacer a stack adds. Only with `widgets`.
 
+use std::cell::RefCell;
 use std::ffi::CStr;
-use std::os::raw::c_void;
+use std::os::raw::{c_int, c_void};
+use std::rc::Rc;
 
 use crate::elements::native::{self, CallbackWatch};
 use crate::elements::{Container, NativeElement, Stack};
@@ -42,10 +44,35 @@ pub use sidebar_list::SidebarList;
 pub use slider::Slider;
 pub use spacer::Spacer;
 pub use spin_box::SpinBox;
-pub use split_view::{SplitOrientation, SplitView};
+pub use split_view::SplitView;
 pub use tab_bar::TabBar;
 pub use table::Table;
 pub use text::{TextChange, TextControl, TextEditor, TextFeatures, TextField, TextView};
+
+/// A callback the app can replace while the control is live.
+type Handler<T> = Rc<RefCell<Option<Rc<dyn Fn(T)>>>>;
+
+fn put<T>(handler: &Handler<T>, f: impl Fn(T) + 'static) {
+    let old = handler.borrow_mut().replace(Rc::new(f));
+    drop(old); // after the borrow ends: what it held may reach the handler again
+}
+
+fn call<T>(handler: &Handler<T>, value: T) {
+    let current = handler.borrow().clone();
+    if let Some(handler) = current {
+        handler(value);
+    }
+}
+
+/// `index` as the native calls take it.
+fn c_index(index: usize) -> AureaResult<c_int> {
+    c_int::try_from(index).map_err(|_| AureaError::ElementOperationFailed)
+}
+
+/// What a native call reports as selected; the negative "nothing" is `None`.
+fn picked(index: c_int) -> Option<usize> {
+    usize::try_from(index).ok()
+}
 
 pub(crate) fn read_text(handle: *mut c_void) -> AureaResult<String> {
     let ptr = unsafe { ng_platform_get_text_content(handle) };
@@ -78,16 +105,15 @@ impl NativeElement {
 }
 
 impl Stack {
-    /// Add a spacer that expands with the given weight.
+    /// Adds a [`Spacer`] that grows by `weight`.
     ///
     /// ```rust,no_run
     /// # fn f() -> aurea::AureaResult<()> {
-    /// use aurea::Button;
-    /// use aurea::elements::{Container, Orientation, Stack};
+    /// use aurea::elements::{Axis, Button, Container, Stack};
     ///
-    /// let mut row = Stack::new(Orientation::Horizontal)?;
+    /// let mut row = Stack::new(Axis::Row)?;
     /// row.add_spacer(1.0)?;
-    /// row.add_weighted(Button::new("OK")?, 0.0)?;
+    /// row.add(Button::new("OK")?)?;
     /// # Ok(())
     /// # }
     /// ```
@@ -141,6 +167,7 @@ pub(in crate::elements::widgets) mod tests {
     pub(in crate::elements::widgets) mod gtk {
         use super::recorder;
         use crate::elements::*;
+        use crate::render::Size;
         use crate::{AureaError, AureaResult, Window};
         use std::ffi::CStr;
         use std::os::raw::{c_char, c_int, c_void};
@@ -210,7 +237,7 @@ pub(in crate::elements::widgets) mod tests {
                 "a label never added kept a reference"
             );
 
-            let first = Stack::new(Orientation::Vertical)?;
+            let first = Stack::new(Axis::Column)?;
             let replaced = unsafe { g_object_ref(first.handle()) };
             window.set_content(first)?;
             window.set_content(Label::new("next")?)?;
@@ -248,7 +275,7 @@ pub(in crate::elements::widgets) mod tests {
                 fn gdk_monitor_get_workarea(monitor: *mut c_void, area: *mut Area);
             }
             let mut window = Window::new("oversized", (20_000, 20_000))?;
-            let root = Stack::new(Orientation::Vertical)?;
+            let root = Stack::new(Axis::Column)?;
             let r = root.handle();
             window.set_content(root)?;
             settle(&window);
@@ -349,10 +376,12 @@ pub(in crate::elements::widgets) mod tests {
         #[ignore = "needs a display; run with --ignored"]
         fn weighted_views_share_the_height() -> AureaResult<()> {
             let mut window = Window::new("weights", (820, 620))?;
-            let profile = TextView::with_content(false, "1\n2\n3\n4\n5\n6")?;
-            let log = TextView::with_content(false, "log")?;
+            let profile = TextView::new()?
+                .read_only(true)?
+                .initial_content("1\n2\n3\n4\n5\n6")?;
+            let log = TextView::new()?.read_only(true)?.initial_content("log")?;
             let (a, b) = (profile.handle(), log.handle());
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(Label::new("Profile")?)?;
             root.add_weighted(profile, 1.0)?;
             root.add(Button::new("Action")?)?;
@@ -376,12 +405,11 @@ pub(in crate::elements::widgets) mod tests {
             let (checks, on_check) = recorder();
             let (picks, on_pick) = recorder();
             let (moves, on_move) = recorder();
-            let mut check = Checkbox::new("Share")?;
-            check.on_change(on_check)?;
-            let mut combo = ComboBox::with_items(["a", "b", "c"])?;
-            combo.on_change(on_pick)?;
-            let mut slider = Slider::new(0.0, 1.0)?;
-            slider.on_change(on_move)?;
+            let mut check = Checkbox::new("Share")?.on_change(on_check)?;
+            let mut combo = ComboBox::new()?
+                .items(["a", "b", "c"])?
+                .on_change(on_pick)?;
+            let mut slider = Slider::new(0.0, 1.0)?.on_change(on_move)?;
 
             check.set_checked(true)?;
             combo.set_selected(1)?;
@@ -423,7 +451,7 @@ pub(in crate::elements::widgets) mod tests {
             let mut window = Window::new("enabled", (400, 300))?;
             let button = Button::new("Go")?;
             let b = button.handle();
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(button)?;
             let root = Shared::new(root);
             window.set_content(root.clone())?;
@@ -441,7 +469,7 @@ pub(in crate::elements::widgets) mod tests {
             let label = Shared::new(Label::new("Ready")?);
             let (heard, on_heard) = recorder();
             label.on_destroyed(move || on_heard(()));
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(label.clone())?;
             window.set_content(root)?;
             drop(window);
@@ -460,8 +488,8 @@ pub(in crate::elements::widgets) mod tests {
             let first = Shared::new(Label::new("first")?);
             let button = Button::new("Go")?;
             let b = button.handle();
-            button.set_min_size(0, 90)?;
-            let mut root = Stack::new(Orientation::Vertical)?;
+            button.set_min_size(Size::new(0, 90))?;
+            let mut root = Stack::new(Axis::Column)?;
             root.set_spacing(0)?;
             root.add(first.clone())?;
             root.add(button)?;
@@ -478,6 +506,7 @@ pub(in crate::elements::widgets) mod tests {
     pub(in crate::elements::widgets) mod win32 {
         use super::{TEXT, recorder};
         use crate::elements::*;
+        use crate::render::Size;
         use crate::{AureaError, AureaResult, Window};
         use std::os::raw::c_void;
         use std::ptr::null_mut;
@@ -661,7 +690,7 @@ pub(in crate::elements::widgets) mod tests {
             let field = TextField::new()?;
             let button = Button::new("Go")?;
             let checkbox = Checkbox::new("Check")?;
-            let view = TextView::new(false)?;
+            let view = TextView::new()?.read_only(true)?;
             let editor = TextEditor::new()?;
             let order = [
                 field.handle(),
@@ -670,8 +699,8 @@ pub(in crate::elements::widgets) mod tests {
                 view.handle(),
                 editor.handle(),
             ];
-            let mut root = Stack::new(Orientation::Vertical)?;
-            let mut row = Stack::new(Orientation::Horizontal)?;
+            let mut root = Stack::new(Axis::Column)?;
+            let mut row = Stack::new(Axis::Row)?;
             row.add(field)?;
             row.add(button)?;
             root.add(row)?;
@@ -734,8 +763,8 @@ pub(in crate::elements::widgets) mod tests {
             let button = Button::new(TEXT)?;
             let label = Label::new(TEXT)?;
             let checkbox = Checkbox::new(TEXT)?;
-            let field = TextField::with_content(TEXT)?;
-            let view = TextView::with_content(true, TEXT)?;
+            let field = TextField::new()?.initial_content(TEXT)?;
+            let view = TextView::new()?.initial_content(TEXT)?;
             for hwnd in [
                 button.handle(),
                 label.handle(),
@@ -779,7 +808,7 @@ pub(in crate::elements::widgets) mod tests {
                     null_mut(),
                 )
             };
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             let root_handle = root.handle();
             root.add(Label::new("title")?)?;
             // SAFETY: a control just made, owned by nothing else
@@ -814,7 +843,7 @@ pub(in crate::elements::widgets) mod tests {
                 fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
             }
             let mut window = Window::new("canvas size", (400, 400))?;
-            let mut stack = Stack::new(Orientation::Horizontal)?;
+            let mut stack = Stack::new(Axis::Row)?;
             let canvas = Canvas::new(120, 80, RendererBackend::Cpu)?;
             let c = canvas.handle();
             stack.add(canvas)?;
@@ -833,8 +862,8 @@ pub(in crate::elements::widgets) mod tests {
             const ROLE_SYSTEM_PANE: i32 = 0x10;
             const ROLE_SYSTEM_SLIDER: i32 = 0x33;
             let mut window = Window::new("accessible", (400, 300))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
-            let slider = Slider::with_value(512.0, 16384.0, 4096.0)?;
+            let mut stack = Stack::new(Axis::Column)?;
+            let slider = Slider::new(512.0, 16384.0)?.initial_value(4096.0)?;
             let (st, s) = (stack.handle(), slider.handle());
             stack.add(slider)?;
             window.set_content(stack)?;
@@ -853,7 +882,7 @@ pub(in crate::elements::widgets) mod tests {
             const ROLE_SYSTEM_PANE: i32 = 0x10;
             const ROLE_SYSTEM_STATICTEXT: i32 = 0x29;
             let mut window = Window::new("spacers", (400, 300))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             let spacer = Spacer::new()?;
             let label = Shared::new(Label::new("shown")?);
             let (sp, l) = (spacer.handle(), label.handle());
@@ -873,7 +902,7 @@ pub(in crate::elements::widgets) mod tests {
         #[ignore = "creates native windows; run with --ignored"]
         fn an_element_takes_an_accessible_name() -> AureaResult<()> {
             let mut window = Window::new("names", (400, 300))?;
-            let mut stack = Stack::new(Orientation::Vertical)?;
+            let mut stack = Stack::new(Axis::Column)?;
             let editor = TextEditor::new()?;
             let button = Button::new("+")?;
             editor.set_accessible_name("Source")?;
@@ -902,7 +931,7 @@ pub(in crate::elements::widgets) mod tests {
             let button = Button::new("Go")?;
             let field = TextField::new()?;
             let (b, f) = (button.handle(), field.handle());
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(button)?;
             root.add(field)?;
             let root = Shared::new(root);
@@ -921,7 +950,7 @@ pub(in crate::elements::widgets) mod tests {
             let label = Shared::new(Label::new("Ready")?);
             let (heard, on_heard) = recorder();
             label.on_destroyed(move || on_heard(()));
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(label.clone())?;
             window.set_content(root)?;
             assert!(label.is_alive());
@@ -943,14 +972,13 @@ pub(in crate::elements::widgets) mod tests {
             let (checks, on_check) = recorder();
             let (picks, on_pick) = recorder();
             let (moves, on_move) = recorder();
-            let mut check = Checkbox::new("Share")?;
-            check.on_change(on_check)?;
-            let mut combo = ComboBox::with_items(["a", "b", "c"])?;
-            combo.on_change(on_pick)?;
-            let mut slider = Slider::new(0.0, 1.0)?;
-            slider.on_change(on_move)?;
+            let check = Checkbox::new("Share")?.on_change(on_check)?;
+            let combo = ComboBox::new()?
+                .items(["a", "b", "c"])?
+                .on_change(on_pick)?;
+            let slider = Slider::new(0.0, 1.0)?.on_change(on_move)?;
             let (c, k, s) = (check.handle(), combo.handle(), slider.handle());
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(check)?;
             root.add(combo)?;
             root.add(slider)?;
@@ -975,7 +1003,7 @@ pub(in crate::elements::widgets) mod tests {
             let first = Shared::new(Label::new("first")?);
             let second = Label::new("second")?;
             let s = second.handle();
-            let mut root = Stack::new(Orientation::Vertical)?;
+            let mut root = Stack::new(Axis::Column)?;
             let r = root.handle();
             root.set_padding(0)?;
             root.add(first.clone())?;
@@ -994,8 +1022,8 @@ pub(in crate::elements::widgets) mod tests {
             let mut window = Window::new("min", (400, 300))?;
             let button = Button::new("Go")?;
             let b = button.handle();
-            button.set_min_size(0, 90)?;
-            let mut root = Stack::new(Orientation::Vertical)?;
+            button.set_min_size(Size::new(0, 90))?;
+            let mut root = Stack::new(Axis::Column)?;
             root.add(button)?;
             window.set_content(root)?;
             assert!(rect(b).bottom - rect(b).top >= 90);

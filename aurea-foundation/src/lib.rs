@@ -11,6 +11,7 @@ extern crate alloc;
 #[cfg(all(test, not(feature = "std")))]
 extern crate std;
 
+mod axis;
 pub mod capability;
 /// Error type and result alias.
 pub mod error;
@@ -29,6 +30,7 @@ pub use aurea_raster::geometry::insets::Insets;
 pub use aurea_raster::geometry::point::Point;
 pub use aurea_raster::geometry::rect::Rect;
 pub use aurea_raster::geometry::size::Size;
+pub use axis::Axis;
 pub use capability::{Capability, CapabilityChecker, Support};
 pub use error::{AureaError, AureaResult};
 pub use events::{

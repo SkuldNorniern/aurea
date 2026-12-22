@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use aurea::elements::{Container, Orientation, Stack};
+use aurea::elements::{Axis, Container, Stack};
 use aurea::render::{
     Canvas, Hsv, RendererBackend, request_canvas_redraw, request_canvas_redraw_at,
 };
@@ -205,7 +205,7 @@ fn main() -> AureaResult<()> {
         }
     });
 
-    let mut layout = Stack::new(Orientation::Vertical)?;
+    let mut layout = Stack::new(Axis::Column)?;
     layout.set_padding(0)?;
     layout.add_weighted(canvas, 1.0)?;
     window.set_content(layout)?;

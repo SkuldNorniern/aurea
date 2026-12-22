@@ -1,9 +1,9 @@
-﻿//! A native month calendar in a Stack, wrapped as a custom `Element`. Windows, Linux and macOS
+//! A native month calendar in a Stack, wrapped as a custom `Element`. Windows, Linux and macOS
 //! only: elsewhere `main` returns an error. Run with `cargo run --example custom_control`.
 
 use std::os::raw::c_void;
 
-use aurea::elements::{Container, Element, Label, NativeElement, Orientation, Shared, Stack};
+use aurea::elements::{Axis, Container, Element, Label, NativeElement, Shared, Stack};
 use aurea::{AureaError, AureaResult, Window};
 
 struct Calendar(NativeElement);
@@ -138,7 +138,7 @@ fn main() -> AureaResult<()> {
     let calendar = Shared::new(Calendar::new()?);
     calendar.on_destroyed(|| println!("calendar went with its window"));
 
-    let mut root = Stack::new(Orientation::Vertical)?;
+    let mut root = Stack::new(Axis::Column)?;
     root.add(Label::new("A native calendar inside a Stack")?)?;
     root.add_weighted(calendar.clone(), 1.0)?;
     window.set_content(root)?;

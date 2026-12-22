@@ -119,7 +119,7 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_fixed_width_editor_keeps_its_face() -> AureaResult<()> {
-        use crate::elements::{Button, Element, Orientation, Stack, TextEditor};
+        use crate::elements::{Axis, Button, Element, Stack, TextEditor};
         use crate::{Container, Window, set_native_font};
         use std::ffi::{CStr, c_char, c_void};
         use std::thread::sleep;
@@ -144,9 +144,9 @@ mod tests {
         }
 
         let mut window = Window::new("native font", (400, 300))?;
-        let mut stack = Stack::new(Orientation::Vertical)?;
+        let mut stack = Stack::new(Axis::Column)?;
         let button = Button::new("Save")?;
-        let editor = TextEditor::with_content("iiiiii\nMMMMMM")?;
+        let editor = TextEditor::new()?.initial_content("iiiiii\nMMMMMM")?;
         // the editor's handle is its scrolled window, with the text box inside
         let (button_at, editor_at) = (button.handle(), editor.handle());
         stack.add(button)?;

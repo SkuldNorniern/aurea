@@ -22,16 +22,7 @@
 pub mod flex;
 pub mod grid;
 
-/// Which way a row of things runs: side by side, or one above the other. Flex containers and dock
-/// splits use it. Not `non_exhaustive`: a plane has these two.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Axis {
-    /// Side by side: left to right, or right to left when the container is RTL.
-    #[default]
-    Row,
-    /// One above the other, top to bottom.
-    Column,
-}
+pub use aurea_foundation::Axis;
 
 /// Slack when comparing sums of floats.
 pub(crate) const EPS: f32 = 1e-3;

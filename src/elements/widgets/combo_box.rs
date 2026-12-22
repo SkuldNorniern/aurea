@@ -1,28 +1,33 @@
+use super::{c_index, picked};
 use crate::elements::native::{CallbackWatch, NativeElement};
 use crate::elements::traits::Element;
 use crate::ffi::c_text;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
 
-/// A drop-down list of text items with one selectable index.
+/// A drop-down list of text items, one of them selected.
 ///
 /// ```rust,no_run
 /// # fn f() -> aurea::AureaResult<()> {
-/// use aurea::ComboBox;
+/// use aurea::elements::ComboBox;
 ///
-/// let mut sizes = ComboBox::with_items_selected(["Small", "Medium", "Large"], 1)?;
-/// sizes.on_change(|index| println!("picked {index}"))?;
+/// let mut sizes = ComboBox::new()?
+///     .items(["Small", "Medium", "Large"])?
+///     .initial_selected(1)?
+///     .on_change(|index| println!("picked {index}"))?;
 /// sizes.add_item("Huge")?;
+/// assert_eq!(sizes.selected(), Some(1));
 /// # Ok(())
 /// # }
 /// ```
+#[must_use = "dropping a widget destroys it"]
 pub struct ComboBox {
     handle: NativeElement,
     change: Option<CallbackWatch>,
 }
 
 impl ComboBox {
-    /// Create an empty combo box.
+    /// An empty combo box. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
         require_ui()?;
         let handle = unsafe { ng_platform_create_combo_box() };
@@ -38,40 +43,63 @@ impl ComboBox {
         })
     }
 
-    /// Calls `on_change` with the new index when the user picks an item; [`ComboBox::set_selected`]
-    /// does not.
-    pub fn on_change(&mut self, on_change: impl Fn(i32) + 'static) -> AureaResult<()> {
+    /// Builder form of [`Self::add_items`].
+    pub fn items<I, S>(mut self, items: I) -> AureaResult<Self>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.add_items(items)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_selected`]. Add the items first.
+    pub fn initial_selected(mut self, index: usize) -> AureaResult<Self> {
+        self.set_selected(index)?;
+        Ok(self)
+    }
+
+    /// Builder form of [`Self::set_on_change`].
+    pub fn on_change(mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<Self> {
+        self.set_on_change(on_change)?;
+        Ok(self)
+    }
+
+    /// Calls `on_change` with the new index when the user picks an item, in place of the one
+    /// before. [`ComboBox::set_selected`] does not call it.
+    pub fn set_on_change(&mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<()> {
         let handle = self.handle.handle();
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
-            on_change(unsafe { ng_platform_combo_box_get_selected(handle) });
+            if let Some(index) = picked(unsafe { ng_platform_combo_box_get_selected(handle) }) {
+                on_change(index);
+            }
         })?);
         Ok(())
     }
 
-    /// Create a combo box and populate it with items.
+    /// A combo box holding `items`.
+    #[deprecated(note = "use `ComboBox::new()?.items(..)`")]
     pub fn with_items<I, S>(items: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut combo = Self::new()?;
-        combo.add_items(items)?;
-        Ok(combo)
+        Self::new()?.items(items)
     }
 
-    /// Create a combo box with items and a selected index.
+    /// A combo box holding `items` with one selected.
+    #[deprecated(note = "use `ComboBox::new()?.items(..)?.initial_selected(i)`")]
     pub fn with_items_selected<I, S>(items: I, selected: i32) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut combo = Self::with_items(items)?;
-        combo.set_selected(selected)?;
-        Ok(combo)
+        let index = picked(selected).ok_or(AureaError::ElementOperationFailed)?;
+        Self::new()?.items(items)?.initial_selected(index)
     }
 
-    /// Append one item to the list.
+    /// Appends one item. Errors on text with a NUL.
     pub fn add_item(&mut self, item: &str) -> AureaResult<()> {
         let item = c_text(item)?;
         let result = unsafe { ng_platform_combo_box_add_item(self.handle.handle(), item.as_ptr()) };
@@ -83,7 +111,7 @@ impl ComboBox {
         Ok(())
     }
 
-    /// Add multiple items in insertion order.
+    /// Appends items in order, stopping at the first that fails.
     pub fn add_items<I, S>(&mut self, items: I) -> AureaResult<()>
     where
         I: IntoIterator<Item = S>,
@@ -95,8 +123,9 @@ impl ComboBox {
         Ok(())
     }
 
-    /// Select the item at the given index.
-    pub fn set_selected(&mut self, index: i32) -> AureaResult<()> {
+    /// Selects the item at `index`. Errors when there is none.
+    pub fn set_selected(&mut self, index: usize) -> AureaResult<()> {
+        let index = c_index(index)?;
         let result = unsafe { ng_platform_combo_box_set_selected(self.handle.handle(), index) };
 
         if result != 0 {
@@ -106,18 +135,18 @@ impl ComboBox {
         Ok(())
     }
 
-    /// The index of the selected item.
-    pub fn selected(&self) -> i32 {
+    /// The selected index, or `None` when nothing is selected.
+    pub fn selected(&self) -> Option<usize> {
+        picked(unsafe { ng_platform_combo_box_get_selected(self.handle.handle()) })
+    }
+
+    /// See [`selected`](Self::selected). `-1` is nothing.
+    #[deprecated(note = "use `selected`")]
+    pub fn get_selected(&self) -> i32 {
         unsafe { ng_platform_combo_box_get_selected(self.handle.handle()) }
     }
 
-    /// See [`selected`](Self::selected).
-    #[deprecated(note = "use `selected`")]
-    pub fn get_selected(&self) -> i32 {
-        self.selected()
-    }
-
-    /// Remove all items from the list.
+    /// Removes every item.
     pub fn clear(&mut self) -> AureaResult<()> {
         let result = unsafe { ng_platform_combo_box_clear(self.handle.handle()) };
 
@@ -128,7 +157,7 @@ impl ComboBox {
         Ok(())
     }
 
-    /// Enables or disables user interaction with the combo box.
+    /// Greys the box out and stops its input, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_combo_box_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
@@ -145,5 +174,25 @@ impl ComboBox {
 impl Element for ComboBox {
     fn native(&self) -> &NativeElement {
         &self.handle
+    }
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod tests {
+    use super::*;
+    use crate::Window;
+
+    #[test]
+    #[ignore = "creates a native widget; run with --ignored"]
+    fn an_index_past_the_items_is_an_error() -> AureaResult<()> {
+        let _window = Window::new("test", (200, 100))?;
+        let mut combo = ComboBox::new()?.items(["a", "b"])?;
+        combo.set_selected(1)?;
+        assert!(combo.set_selected(2).is_err());
+        assert!(combo.set_selected(usize::MAX).is_err());
+        assert_eq!(combo.selected(), Some(1));
+        combo.clear()?;
+        assert_eq!(combo.selected(), None);
+        Ok(())
     }
 }

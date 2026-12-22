@@ -9,11 +9,10 @@ use std::rc::Rc;
 /// Clones share one element. One clone can go into a container while another changes it.
 ///
 /// ```no_run
-/// # use aurea::elements::{Container, Label, Orientation, Shared, Stack};
+/// # use aurea::elements::{Axis, Container, Label, Shared, Stack};
 /// # fn main() -> aurea::AureaResult<()> {
 /// let status = Shared::new(Label::new("Ready")?);
-/// let mut root = Stack::new(Orientation::Vertical)?;
-/// root.add(status.clone())?;
+/// let root = Stack::new(Axis::Column)?.child(status.clone())?;
 /// status.try_borrow_mut()?.set_text("Connected")?;
 /// # Ok(())
 /// # }

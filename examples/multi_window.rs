@@ -1,7 +1,7 @@
 //! A main window, a popup and a tool palette: three window types in one app.
 //! Run with `cargo run --example multi_window`.
 
-use aurea::elements::{Button, Container, Label, Orientation, Stack};
+use aurea::elements::{Axis, Button, Container, Label, Stack};
 use aurea::logger;
 use aurea::{AureaResult, Window, WindowEvent, WindowManager, WindowType};
 use log::LevelFilter;
@@ -82,7 +82,7 @@ fn setup_main_window(
     popup_alive: Rc<Cell<bool>>,
     tool_alive: Rc<Cell<bool>>,
 ) -> AureaResult<()> {
-    let mut main_box = Stack::new(Orientation::Vertical)?;
+    let mut main_box = Stack::new(Axis::Column)?;
 
     main_box.add(Label::new("Main Application Window")?)?;
     main_box.add(Label::new(
@@ -90,10 +90,10 @@ fn setup_main_window(
     )?)?;
     main_box.add(Label::new("")?)?;
 
-    let mut button_box = Stack::new(Orientation::Horizontal)?;
+    let mut button_box = Stack::new(Axis::Row)?;
 
     let p_clone = popup_arc.clone();
-    button_box.add(Button::with_callback("Open Popup", move || {
+    button_box.add(Button::new("Open Popup")?.on_click(move || {
         if !popup_alive.get() {
             println!("Popup was closed, it cannot be reopened");
         } else if p_clone.is_visible() {
@@ -105,7 +105,7 @@ fn setup_main_window(
     })?)?;
 
     let t_clone = tool_arc.clone();
-    button_box.add(Button::with_callback("Open Tool", move || {
+    button_box.add(Button::new("Open Tool")?.on_click(move || {
         if !tool_alive.get() {
             println!("Tool window was closed, it cannot be reopened");
         } else if t_clone.is_visible() {
@@ -125,7 +125,7 @@ fn setup_main_window(
 }
 
 fn setup_popup(window: &mut Window) -> AureaResult<()> {
-    let mut popup_box = Stack::new(Orientation::Vertical)?;
+    let mut popup_box = Stack::new(Axis::Column)?;
 
     popup_box.add(Label::new("Popup Window")?)?;
     popup_box.add(Label::new("This is a popup window.")?)?;
@@ -133,7 +133,7 @@ fn setup_popup(window: &mut Window) -> AureaResult<()> {
 
     let proxy = window.proxy();
 
-    popup_box.add(Button::with_callback("Close", move || {
+    popup_box.add(Button::new("Close")?.on_click(move || {
         println!("Close popup clicked");
         // fails only once the popup is gone
         let _ = proxy.dispatch(Window::request_close);
@@ -144,16 +144,16 @@ fn setup_popup(window: &mut Window) -> AureaResult<()> {
 }
 
 fn setup_tool_window(window: &mut Window) -> AureaResult<()> {
-    let mut tool_box = Stack::new(Orientation::Vertical)?;
+    let mut tool_box = Stack::new(Axis::Column)?;
 
     tool_box.add(Label::new("Tool Palette")?)?;
-    tool_box.add(Button::with_callback("Tool 1", || {
+    tool_box.add(Button::new("Tool 1")?.on_click(|| {
         println!("Tool 1 clicked");
     })?)?;
-    tool_box.add(Button::with_callback("Tool 2", || {
+    tool_box.add(Button::new("Tool 2")?.on_click(|| {
         println!("Tool 2 clicked");
     })?)?;
-    tool_box.add(Button::with_callback("Tool 3", || {
+    tool_box.add(Button::new("Tool 3")?.on_click(|| {
         println!("Tool 3 clicked");
     })?)?;
     tool_box.add(Label::new("")?)?;

@@ -932,7 +932,7 @@ mod tests {
 
     // Repaint behaviour of a live canvas inside a real window.
 
-    use crate::elements::{Orientation, Stack};
+    use crate::elements::{Axis, Stack};
     use crate::render::{Canvas, Color, DrawingContext, Paint, PaintStyle, Rect, RendererBackend};
     use crate::{AureaResult, Container, Window};
     use aurea_runtime::FrameScheduler;
@@ -990,7 +990,7 @@ mod tests {
         let mut window = Window::new(title, (400, 300))?;
         let canvas = Canvas::new(400, 300, RendererBackend::Cpu)?;
         canvas.set_background_color(BG);
-        let mut layout = Stack::new(Orientation::Vertical)?;
+        let mut layout = Stack::new(Axis::Column)?;
         layout.add(canvas.clone())?;
         window.set_content(layout)?;
         window.show();
@@ -1006,7 +1006,7 @@ mod tests {
         canvas.set_background_color(BG);
         canvas.set_draw_callback(paint_a_square)?;
 
-        let mut layout = Stack::new(Orientation::Vertical)?;
+        let mut layout = Stack::new(Axis::Column)?;
         layout.add(canvas.clone())?;
         window.set_content(layout)?;
         window.show();
@@ -1037,7 +1037,7 @@ mod tests {
             seen.borrow_mut().push((ctx.width(), ctx.height()));
             Ok(())
         })?;
-        let mut layout = Stack::new(Orientation::Vertical)?;
+        let mut layout = Stack::new(Axis::Column)?;
         layout.add(canvas.clone())?;
         window.set_content(layout)?;
         window.show();
@@ -1181,7 +1181,7 @@ mod tests {
             )
         })?;
 
-        let mut layout = Stack::new(Orientation::Vertical)?;
+        let mut layout = Stack::new(Axis::Column)?;
         layout.add(canvas.clone())?;
         window.set_content(layout)?;
         window.show();

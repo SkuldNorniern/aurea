@@ -2,7 +2,7 @@
 //! yet.
 //! Run with `cargo run --example hybrid_ui`.
 
-use aurea::elements::{Button, Label, Orientation, Stack};
+use aurea::elements::{Axis, Button, Label, Stack};
 use aurea::render::{Canvas, Color, Paint, PaintStyle, Point, Rect, RendererBackend};
 use aurea::{AureaResult, Container, Window};
 
@@ -45,7 +45,7 @@ fn main() -> AureaResult<()> {
         Ok(())
     })?;
 
-    let mut control_panel = Stack::new(Orientation::Vertical)?;
+    let mut control_panel = Stack::new(Axis::Column)?;
 
     control_panel.add(Label::new("Canvas Controls")?)?;
 
@@ -64,7 +64,7 @@ fn main() -> AureaResult<()> {
     control_panel.add(Label::new("• Custom canvas")?)?;
     control_panel.add(Label::new("• All in one window")?)?;
 
-    let mut main_layout = Stack::new(Orientation::Horizontal)?;
+    let mut main_layout = Stack::new(Axis::Row)?;
     main_layout.add(control_panel)?;
     main_layout.add_weighted(canvas, 1.0)?;
 
