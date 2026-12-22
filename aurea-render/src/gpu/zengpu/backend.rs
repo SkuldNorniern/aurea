@@ -22,7 +22,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::native::{NativeDevice, NativeOffscreenTarget};
-use zengpu::{Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface, TextureHandle};
+use zengpu::{
+    Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface, SurfaceError,
+    TextureHandle,
+};
 
 use self::backdrop::BackdropTargets;
 use self::context::SharedPipelines;
@@ -416,7 +419,8 @@ impl Drop for ZenGpuBackend {
 
 fn gpu_err(e: GpuError) -> AureaError {
     match e {
-        GpuError::DeviceLost => AureaError::DeviceLost,
+        // a lost surface never comes back either: the renderer is made anew, on the same device
+        GpuError::DeviceLost | GpuError::Surface(SurfaceError::Lost) => AureaError::DeviceLost,
         e => {
             log::error!("[zengpu] GPU error: {e:?}");
             AureaError::ElementOperationFailed
