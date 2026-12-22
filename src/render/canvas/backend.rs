@@ -181,7 +181,7 @@ pub(super) fn ensure_canvas_renderer(
             return Ok(true);
         };
         state.borrow_mut().gpu_build = None;
-        return take_over(handle, state, renderer, has_renderer, made);
+        return take_over(id, handle, state, renderer, has_renderer, made);
     }
     let warming = state.borrow().gpu_warmup.clone();
     if let Some(warmup) = warming {
@@ -229,7 +229,9 @@ pub(super) fn ensure_canvas_renderer(
     if has_renderer {
         let parts = match gpu_parts(handle, state) {
             Ok(parts) => parts,
-            Err(failed) => return take_over(handle, state, renderer, has_renderer, Err(failed)),
+            Err(failed) => {
+                return take_over(id, handle, state, renderer, has_renderer, Err(failed));
+            }
         };
         let build = GpuBuild::default();
         let worker = Arc::clone(&build);
@@ -246,7 +248,7 @@ pub(super) fn ensure_canvas_renderer(
         }
     }
     let made = make_gpu_renderer(handle, state);
-    take_over(handle, state, renderer, has_renderer, made)
+    take_over(id, handle, state, renderer, has_renderer, made)
 }
 
 /// A window renderer being made on a worker, there once it is done.
@@ -261,6 +263,7 @@ type Made = Result<ZenGpuRenderer, (AureaError, GpuFallback)>;
 /// could not be made and the canvas falls back.
 #[cfg(feature = "zengpu")]
 fn take_over(
+    id: CanvasId,
     handle: *mut c_void,
     state: &RefCell<CanvasState>,
     renderer: &RendererSlot,
@@ -270,6 +273,8 @@ fn take_over(
     match made {
         Ok(mut gpu) => {
             tune(&mut gpu, state)?;
+            // finished mips redraw the canvas, even when the loop sleeps
+            gpu.set_waker(Arc::new(move || request_canvas_redraw(id)));
             let mut st = state.borrow_mut();
             st.gpu_fallback = None;
             if mem::take(&mut st.on_cpu) {

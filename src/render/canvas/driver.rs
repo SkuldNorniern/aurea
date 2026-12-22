@@ -119,6 +119,15 @@ impl Driver<'_> {
             FrameOutcome::Presented => self.publish(drawn),
             outcome => self.follow(outcome),
         }
+        // background work finished meanwhile: one more frame shows it
+        let wants = self
+            .renderer
+            .try_borrow()
+            .is_ok_and(|r| r.as_ref().is_some_and(|r| r.wants_frame()));
+        if wants {
+            self.state.borrow_mut().redraw_all();
+            FrameScheduler::schedule_canvas(self.handle);
+        }
         // the first frame is up: the GPU device may start opening
         #[cfg(feature = "zengpu")]
         if let Some(warmup) = self.state.borrow().gpu_warmup.clone() {
