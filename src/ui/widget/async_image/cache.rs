@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::Hasher;
+use std::io::ErrorKind;
 use std::mem::take;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -199,8 +200,10 @@ fn decode(source: &Source, fit: Option<(u32, u32)>) -> Result<Image, AureaError>
     let read;
     let bytes: &[u8] = match source {
         Source::Path(path) => {
-            read = fs::read(path)
-                .map_err(|error| AureaError::PlatformError(error.raw_os_error().unwrap_or(-1)))?;
+            read = fs::read(path).map_err(|error| match error.kind() {
+                ErrorKind::NotFound => AureaError::file_not_found(path),
+                _ => AureaError::PlatformError(error.raw_os_error().unwrap_or(-1)),
+            })?;
             &read
         }
         Source::Bytes(bytes) => bytes,
