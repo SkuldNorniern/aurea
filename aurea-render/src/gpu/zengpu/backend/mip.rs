@@ -2,9 +2,12 @@
 
 use std::collections::HashSet;
 use std::iter::once;
-use std::sync::Arc;
 #[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SendError, channel};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use aurea_raster::image::downsample::area_downsample;
@@ -36,6 +39,7 @@ pub(super) fn upload_levels(
     levels: u32,
     mips: Mips,
 ) -> Result<(), GpuError> {
+    context.cancel_cpu_mips(texture);
     context.collect_uploads()?;
     let device = context.device();
     if let Mips::Gpu(pipeline) = mips {
@@ -50,44 +54,104 @@ pub(super) fn upload_levels(
         #[cfg(test)]
         GPU_MIP_FALLBACKS.fetch_add(1, Ordering::Relaxed);
     }
-    let chain = cpu_chain(width, height, rgba, levels)?;
+    upload_cpu_levels(context, texture, width, height, rgba, levels)
+}
+
+/// Writes the base level and cheap stand-ins for the rest, so the texture draws at once, then
+/// has a worker filter the real levels. [`land_cpu_mips`] queues them when they are done.
+fn upload_cpu_levels(
+    context: &ZenGpuContext,
+    texture: TextureHandle,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    levels: u32,
+) -> Result<(), GpuError> {
+    let device = context.device();
+    let stand_ins = decimated_chain(width, height, rgba, levels);
     if device.capabilities().transfers.texture_region_write {
-        let writes: Vec<TextureWrite<'_>> = once(rgba)
-            .chain(chain.iter().map(Vec::as_slice))
-            .zip(0u32..)
-            .map(|(data, mip)| {
-                let (lw, lh) = ((width >> mip).max(1), (height >> mip).max(1));
-                TextureWrite {
-                    texture,
-                    region: TextureRegion {
-                        mip_level: mip,
-                        ..TextureRegion::rect(0, 0, lw, lh)
-                    },
-                    data,
-                    bytes_per_row: lw * 4,
+        let data = once(rgba).chain(stand_ins.iter().map(Vec::as_slice));
+        context.queue_writes([texture], &level_writes(texture, width, height, 0, data))?;
+    } else {
+        device.upload_texture_data(texture, rgba)?;
+        for (mip, level) in (1..).zip(&stand_ins) {
+            match device.upload_texture_data_region(texture, mip, 0, level) {
+                Ok(()) => {}
+                Err(GpuError::UnsupportedFeatures(_)) if mip == 1 => {
+                    return device.generate_mipmaps(texture);
                 }
-            })
-            .collect();
-        return context.queue_writes([texture], &writes);
-    }
-    device.upload_texture_data(texture, rgba)?;
-    for (mip, level) in (1..).zip(&chain) {
-        match device.upload_texture_data_region(texture, mip, 0, level) {
-            Ok(()) => {}
-            Err(GpuError::UnsupportedFeatures(_)) if mip == 1 => {
-                return device.generate_mipmaps(texture);
+                Err(e) => return Err(e),
             }
-            Err(e) => return Err(e),
         }
+    }
+    if levels > 1 {
+        spawn_cpu_mips(context, texture, width, height, rgba, levels);
     }
     Ok(())
 }
 
-/// The levels below `rgba`, `levels - 1` of them, each area filtered from the one above.
-fn cpu_chain(width: u32, height: u32, rgba: &[u8], levels: u32) -> Result<Vec<Vec<u8>>, GpuError> {
+/// Writes of `data`, the levels from `first` down, each the size its level has.
+fn level_writes<'a>(
+    texture: TextureHandle,
+    width: u32,
+    height: u32,
+    first: u32,
+    data: impl IntoIterator<Item = &'a [u8]>,
+) -> Vec<TextureWrite<'a>> {
+    data.into_iter()
+        .zip(first..)
+        .map(|(data, mip)| {
+            let (lw, lh) = ((width >> mip).max(1), (height >> mip).max(1));
+            TextureWrite {
+                texture,
+                region: TextureRegion {
+                    mip_level: mip,
+                    ..TextureRegion::rect(0, 0, lw, lh)
+                },
+                data,
+                bytes_per_row: lw * 4,
+            }
+        })
+        .collect()
+}
+
+/// The levels below `rgba`, `levels - 1` of them, each every other texel of the one above. They
+/// stand in for the filtered levels while those are being made.
+fn decimated_chain(width: u32, height: u32, rgba: &[u8], levels: u32) -> Vec<Vec<u8>> {
+    let mut chain: Vec<Vec<u8>> = Vec::with_capacity(levels.saturating_sub(1) as usize);
+    let (mut w, mut h) = (width as usize, height as usize);
+    for _ in 1..levels {
+        let (dw, dh) = ((w >> 1).max(1), (h >> 1).max(1));
+        let src = chain.last().map_or(rgba, Vec::as_slice);
+        let mut level = Vec::with_capacity(dw * dh * 4);
+        for y in 0..dh {
+            let row = &src[(y * 2).min(h - 1) * w * 4..][..w * 4];
+            for x in 0..dw {
+                let at = (x * 2).min(w - 1) * 4;
+                level.extend_from_slice(&row[at..at + 4]);
+            }
+        }
+        chain.push(level);
+        (w, h) = (dw, dh);
+    }
+    chain
+}
+
+/// The levels below `rgba`, `levels - 1` of them, each area filtered from the one above. Stops
+/// early once `cancelled` is set.
+fn cpu_chain(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    levels: u32,
+    cancelled: &AtomicBool,
+) -> Result<Vec<Vec<u8>>, GpuError> {
     let mut chain = Vec::with_capacity(levels.saturating_sub(1) as usize);
     let (mut w, mut h) = (width, height);
     for _ in 1..levels {
+        if cancelled.load(Ordering::Relaxed) {
+            break;
+        }
         let (dw, dh) = ((w >> 1).max(1), (h >> 1).max(1));
         let level = area_downsample(chain.last().map_or(rgba, Vec::as_slice), (w, h), (dw, dh))
             .map_err(|_| GpuError::Backend("CPU mip filtering failed".into()))?;
@@ -95,6 +159,118 @@ fn cpu_chain(width: u32, height: u32, rgba: &[u8], levels: u32) -> Result<Vec<Ve
         (w, h) = (dw, dh);
     }
     Ok(chain)
+}
+
+/// Work for the mip thread.
+pub(super) type Task = Box<dyn FnOnce() + Send>;
+
+/// Mips a worker filters for one texture, handed over through `slot`.
+pub(super) struct CpuMips {
+    slot: Arc<CpuSlot>,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Default)]
+struct CpuSlot {
+    done: Mutex<Option<Result<Vec<Vec<u8>>, GpuError>>>,
+    cancelled: AtomicBool,
+}
+
+impl CpuMips {
+    pub(super) fn cancel(&self) {
+        self.slot.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Starts filtering `rgba`'s mips on the context's worker thread, for `texture` whose earlier
+/// pending mips, if any, are dropped. Without a thread the filter runs here.
+fn spawn_cpu_mips(
+    context: &ZenGpuContext,
+    texture: TextureHandle,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    levels: u32,
+) {
+    let slot = Arc::new(CpuSlot::default());
+    let (theirs, pixels) = (Arc::clone(&slot), rgba.to_vec());
+    let task: Task = Box::new(move || {
+        let chain = cpu_chain(width, height, &pixels, levels, &theirs.cancelled);
+        *locked(&theirs.done) = Some(chain);
+    });
+    let mut worker = locked(&context.mip_worker);
+    // a send only fails once the thread is gone: then it is started again
+    let task = match worker.as_ref() {
+        Some(queue) => queue.send(task).err().map(|SendError(task)| task),
+        None => Some(task),
+    };
+    if let Some(task) = task {
+        let (queue, jobs) = channel::<Task>();
+        let started = thread::Builder::new()
+            .name("aurea-mips".into())
+            .spawn(move || jobs.iter().for_each(|job| job()));
+        match started {
+            Ok(_) => {
+                let _ = queue.send(task);
+                *worker = Some(queue);
+            }
+            Err(e) => {
+                log::warn!("mip worker: {e}");
+                task();
+            }
+        }
+    }
+    locked(&context.cpu_mips).insert(
+        texture,
+        CpuMips {
+            slot,
+            width,
+            height,
+        },
+    );
+}
+
+/// Queues the levels the worker finished since the last call. A texture written anew meanwhile
+/// has no entry left, so stale levels are never written.
+pub(super) fn land_cpu_mips(context: &ZenGpuContext) -> Result<(), GpuError> {
+    let mut pending = locked(&context.cpu_mips);
+    let ready: Vec<TextureHandle> = pending
+        .iter()
+        .filter(|(_, mips)| locked(&mips.slot.done).is_some())
+        .map(|(&texture, _)| texture)
+        .collect();
+    let device = context.device();
+    let mut failed = None;
+    for texture in ready {
+        let Some(mips) = pending.remove(&texture) else {
+            continue;
+        };
+        let Some(chain) = locked(&mips.slot.done).take() else {
+            continue;
+        };
+        let chain = match chain {
+            Ok(chain) => chain,
+            Err(e) => {
+                failed = Some(e);
+                continue;
+            }
+        };
+        let (width, height) = (mips.width, mips.height);
+        let landed = if device.capabilities().transfers.texture_region_write {
+            let data = chain.iter().map(Vec::as_slice);
+            let writes = level_writes(texture, width, height, 1, data);
+            context.queue_writes([texture], &writes)
+        } else {
+            (1..).zip(&chain).try_for_each(|(mip, level)| {
+                device.upload_texture_data_region(texture, mip, 0, level)
+            })
+        };
+        if let Err(e) = landed {
+            failed = Some(e);
+        }
+    }
+    failed.map_or(Ok(()), Err)
 }
 
 /// One image of a batch for [`upload_levels_batch`]: where it lives, its size, pixels and level
@@ -340,10 +516,11 @@ pub(super) fn mip_levels(width: u32, height: u32) -> u32 {
 mod tests {
     use super::super::image::ZenGpuImage;
     use super::*;
-    use crate::types::{Image, Sampling};
+    use crate::types::{GpuTexture, Image, Sampling};
     use aurea_raster::image::downsample::area_downsample;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
+    use std::time::Instant;
     use zengpu::Format;
 
     #[test]
@@ -625,6 +802,101 @@ mod tests {
                     "{w}x{h} mip {level}"
                 );
             }
+        }
+    }
+
+    /// An image whose mips the CPU filters, whatever the device could do.
+    fn cpu_mip_image(context: &Arc<ZenGpuContext>, w: u32, h: u32, rgba: &[u8]) -> ZenGpuImage {
+        use super::super::image::make_image_texture;
+        let levels = mip_levels(w, h);
+        let handle = make_image_texture(context, w, h, rgba, levels, Format::Rgba8Unorm, Mips::Cpu)
+            .expect("texture");
+        ZenGpuImage {
+            context: Arc::clone(context),
+            texture: GpuTexture::from_zengpu(handle, w, h),
+            levels,
+            mips: Mips::Cpu,
+        }
+    }
+
+    /// Polls until the context has nothing left to upload.
+    fn settle(context: &ZenGpuContext) {
+        let started = Instant::now();
+        while context.poll_uploads().expect("poll") > 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "mips never landed"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation)]
+    fn cpu_mips_are_filtered_off_the_calling_thread_and_match_the_chain() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let (w, h) = (300u32, 171u32);
+        let rgba: Vec<u8> = (0..w * h * 4)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        let image = cpu_mip_image(&context, w, h, &rgba);
+        let texture = image.texture().zengpu();
+        assert!(
+            locked(&context.cpu_mips).contains_key(&texture),
+            "the call returned with the filter still to run"
+        );
+        settle(&context);
+        assert!(image.upload_complete().expect("complete"));
+        let (mut lw, mut lh) = (w, h);
+        for (level, want) in cpu_chain(w, h, &rgba, image.levels).iter().enumerate() {
+            let level = u32::try_from(level).expect("level");
+            assert_eq!(
+                read_mip(context.device(), texture, level, lw, lh),
+                *want,
+                "mip {level}"
+            );
+            (lw, lh) = ((lw >> 1).max(1), (lh >> 1).max(1));
+        }
+    }
+
+    #[test]
+    fn cpu_mips_of_a_destroyed_or_rewritten_image_do_not_land() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let solid = |v: u8| [v, 9, 77, 255].repeat(64 * 64);
+        drop(cpu_mip_image(&context, 64, 64, &solid(1)));
+        assert!(
+            locked(&context.cpu_mips).is_empty(),
+            "destroyed with its mips pending"
+        );
+        let mut image = cpu_mip_image(&context, 64, 64, &solid(2));
+        for v in 3..10 {
+            image.update(&Image::new(64, 64, solid(v))).expect("update");
+        }
+        assert_eq!(
+            locked(&context.cpu_mips).len(),
+            1,
+            "one filter for the texture"
+        );
+        settle(&context);
+        for level in 0..image.levels {
+            let side = (64u32 >> level).max(1);
+            assert_eq!(
+                read_mip(
+                    context.device(),
+                    image.texture().zengpu(),
+                    level,
+                    side,
+                    side
+                ),
+                [9, 9, 77, 255].repeat((side * side) as usize),
+                "mip {level}"
+            );
         }
     }
 

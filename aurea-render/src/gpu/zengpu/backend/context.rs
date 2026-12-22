@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use super::super::pipelines::{Pipelines, create_mip_down};
 use super::super::surface::WINDOW_FORMAT;
 use super::gpu_err;
 use super::image::{ZenGpuImage, make_image_texture};
-use super::mip::{Mips, mip_levels};
+use super::mip::{CpuMips, Mips, Task, land_cpu_mips, mip_levels};
 use crate::gpu::batch::DrawRef;
 use crate::types::{GpuTexture, Image, Sampling};
 
@@ -39,6 +40,11 @@ pub struct ZenGpuContext {
     /// The mip kernel, made on first use. Owned here, not by `pipelines`, which may be gone.
     mip_down: Mutex<Option<PipelineHandle>>,
     pub(super) mip_jobs: Mutex<HashMap<TextureHandle, PendingMip>>,
+    /// Mips a worker is filtering, until [`Self::flush_uploads`] queues them. A texture's entry
+    /// goes when the texture is destroyed or written anew, so stale levels never land.
+    pub(super) cpu_mips: Mutex<HashMap<TextureHandle, CpuMips>>,
+    /// Feeds the thread that filters mips on the CPU, started with the first job.
+    pub(super) mip_worker: Mutex<Option<Sender<Task>>>,
     /// Array layers whose level views a mip build holds, until its work completes.
     layer_views: Mutex<Vec<LayerViews>>,
     /// Textures with writes queued on the device and not yet tracked, until the next flush.
@@ -50,6 +56,9 @@ pub struct ZenGpuContext {
 
 impl Drop for ZenGpuContext {
     fn drop(&mut self) {
+        for mips in locked(&self.cpu_mips).values() {
+            mips.cancel();
+        }
         let jobs = self.mip_jobs.get_mut().unwrap_or_else(|p| p.into_inner());
         if !jobs.is_empty() {
             // Teardown may wait. Normal upload submission and polling never do.
@@ -200,6 +209,7 @@ impl ZenGpuContext {
     /// Polls image uploads and releases completed mip views without waiting.
     /// Returns the number of images still uploading on this context.
     pub fn poll_uploads(&self) -> AureaResult<usize> {
+        self.flush_uploads().map_err(gpu_err)?;
         self.collect_uploads().map_err(gpu_err)
     }
 
@@ -268,7 +278,7 @@ impl ZenGpuContext {
         });
         match error {
             Some(e) => Err(e),
-            None => Ok(jobs.len()),
+            None => Ok(jobs.len() + locked(&self.cpu_mips).len()),
         }
     }
 
@@ -288,6 +298,7 @@ impl ZenGpuContext {
     /// [`ZenGpuImage::upload_complete`] and deferred destroys see it. Textures whose writes went
     /// out with other work are not tracked: the queue is ordered, so their texels are there.
     pub(super) fn flush_uploads(&self) -> Result<(), GpuError> {
+        land_cpu_mips(self)?;
         let textures = mem::take(&mut *locked(&self.queued));
         let Some(work) = self.device.flush_texture_writes()? else {
             return Ok(());
@@ -301,12 +312,21 @@ impl ZenGpuContext {
         Ok(())
     }
 
+    /// Drops the mips a worker is filtering for `texture`: they would land on a texture that is
+    /// gone or holds other pixels.
+    pub(super) fn cancel_cpu_mips(&self, texture: TextureHandle) {
+        if let Some(mips) = locked(&self.cpu_mips).remove(&texture) {
+            mips.cancel();
+        }
+    }
+
     /// Has `work` tracked on `texture`, so it is not destroyed before `work` completes.
     pub(super) fn track_work(&self, texture: TextureHandle, work: PendingMip) {
         track_upload(&mut locked(&self.mip_jobs), texture, work);
     }
 
     pub(super) fn destroy_image(&self, texture: TextureHandle) {
+        self.cancel_cpu_mips(texture);
         locked(&self.queued).remove(&texture);
         let _ = self.collect_uploads();
         let mut jobs = locked(&self.mip_jobs);
@@ -477,6 +497,8 @@ impl ZenGpuContext {
             pipelines: Mutex::new(Vec::new()),
             mip_down: Mutex::new(None),
             mip_jobs: Mutex::new(HashMap::new()),
+            cpu_mips: Mutex::new(HashMap::new()),
+            mip_worker: Mutex::new(None),
             layer_views: Mutex::new(Vec::new()),
             queued: Mutex::new(HashSet::new()),
             info,

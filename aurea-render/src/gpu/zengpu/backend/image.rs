@@ -31,7 +31,9 @@ impl ZenGpuImage {
     /// is valid on the context's ordered queue; callers need not wait for this.
     pub fn upload_complete(&self) -> AureaResult<bool> {
         self.context.poll_uploads()?;
-        Ok(!locked(&self.context.mip_jobs).contains_key(&self.texture.zengpu()))
+        let texture = self.texture.zengpu();
+        Ok(!locked(&self.context.mip_jobs).contains_key(&texture)
+            && !locked(&self.context.cpu_mips).contains_key(&texture))
     }
 
     /// The context this image lives on. After the canvas replaces its context the image is gone
