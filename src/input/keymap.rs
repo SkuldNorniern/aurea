@@ -698,22 +698,47 @@ impl<A> Keymap<A> {
     }
 
     /// Keeps the chords that are not text editing reaching `window` while a child view has the
-    /// keyboard. Every binding's first chord counts.
+    /// keyboard. Every binding's first chord counts. A chord on [`KeyCode::Unknown`] is left out
+    /// and logged.
     pub fn install(&self, window: &Window) -> AureaResult<()> {
-        let keys: Vec<(KeyCode, Modifiers)> = self
-            .bindings
+        window.set_shortcuts(&self.window_shortcuts())
+    }
+
+    /// The first chords [`Self::install`] hands to the window.
+    fn window_shortcuts(&self) -> Vec<(KeyCode, Modifiers)> {
+        self.bindings
             .iter()
             .map(|b| b.chords[0])
             .filter(|c| !c.edits_text())
+            .filter(|c| {
+                let known = c.key.to_raw().is_some();
+                if !known {
+                    log::warn!(
+                        "Keymap::install: left out {:?}, which has no native code",
+                        c.key
+                    );
+                }
+                known
+            })
             .map(|c| (c.key, c.modifiers))
-            .collect();
-        window.set_shortcuts(&keys)
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_leaves_out_only_the_keys_without_a_native_code() {
+        let mut map = Keymap::new();
+        map.bind(Chord::key(KeyCode::Unknown(900)), "odd");
+        map.bind(Chord::key(KeyCode::F5), "reload");
+        assert_eq!(
+            map.window_shortcuts(),
+            [(KeyCode::F5, Modifiers::default())]
+        );
+    }
 
     #[test]
     fn the_chord_index_agrees_with_chord_for() {

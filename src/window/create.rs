@@ -249,7 +249,7 @@ impl Window {
             content: None,
             platform,
             capabilities,
-            damage: Mutex::new(DamageRegion::new(16)),
+            damage: Mutex::new(DamageRegion::default()),
             shared,
             event_queue,
             close_flags,

@@ -4,17 +4,23 @@ use super::{KeyCode, Modifiers, Window, native};
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::{AureaError, AureaResult};
+use log::error;
 
 impl Window {
     /// Sets the keys this window keeps for itself even while a child view, such as an embedded web
-    /// view, has keyboard focus. Replaces the earlier set. A key with no native code is left out.
+    /// view, has keyboard focus. Replaces the earlier set.
     /// [`Keymap::install`](crate::Keymap::install) does this from a keymap.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::Unsupported`] for [`KeyCode::Unknown`], which the platform cannot watch for;
+    /// the key is logged and the earlier set stays. Also what the platform reports.
     pub fn set_shortcuts(&self, shortcuts: &[(KeyCode, Modifiers)]) -> AureaResult<()> {
         ui_thread::check("Window::set_shortcuts");
-        let (keycodes, modifiers): (Vec<u32>, Vec<u32>) = shortcuts
-            .iter()
-            .filter_map(|(key, mods)| Some((key.to_raw()?, mods.bits())))
-            .unzip();
+        let (keycodes, modifiers) = raw_shortcuts(shortcuts).map_err(|key| {
+            error!("Window::set_shortcuts: no native code for {key:?}");
+            AureaError::unsupported("shortcut_for_unknown_key")
+        })?;
         let count =
             i32::try_from(keycodes.len()).map_err(|_| AureaError::ElementOperationFailed)?;
         let result = unsafe {
@@ -29,8 +35,29 @@ impl Window {
     }
 }
 
+/// Native key codes and modifier bits, or the first key that has no code.
+fn raw_shortcuts(shortcuts: &[(KeyCode, Modifiers)]) -> Result<(Vec<u32>, Vec<u32>), KeyCode> {
+    shortcuts
+        .iter()
+        .map(|&(key, mods)| key.to_raw().map(|code| (code, mods.bits())).ok_or(key))
+        .collect::<Result<Vec<_>, _>>()
+        .map(|raw| raw.into_iter().unzip())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_without_a_native_code_refuses_the_whole_set() {
+        let none = Modifiers::default();
+        let known = (KeyCode::F5, none);
+        assert!(raw_shortcuts(&[known]).is_ok());
+        assert_eq!(
+            raw_shortcuts(&[known, (KeyCode::Unknown(900), none)]),
+            Err(KeyCode::Unknown(900))
+        );
+    }
 
     #[cfg(all(test, target_os = "linux", feature = "widgets"))]
     mod gtk {

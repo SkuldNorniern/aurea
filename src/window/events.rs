@@ -1,6 +1,6 @@
 //! Events going in and out of a window: callbacks, polling and waiting.
 
-use super::{Window, WindowEvent, WindowId, WindowProxy, proxy};
+use super::{Window, WindowEvent, WindowId, WindowProxy, lifecycle, proxy};
 use crate::dispatch;
 use crate::ffi::*;
 use crate::lifecycle::{LifecycleEvent, subscribe_lifecycle_callback};
@@ -11,7 +11,7 @@ use crate::registry::window::{
     take_unread,
 };
 use crate::{AureaError, AureaResult};
-use std::{os::raw::c_int, rc::Rc, sync::Arc, time::Duration};
+use std::{os::raw::c_int, rc::Rc, time::Duration};
 
 impl Window {
     /// A `Send + Sync` handle for reaching this window from another thread.
@@ -79,21 +79,39 @@ impl Window {
     }
 
     /// Runs `callback` with this window's id on each frame pass, under [`Self::run`] and from
-    /// [`Self::process_frames`].
+    /// [`Self::process_frames`]. It runs on the UI thread, so it may hold `Rc`s.
     pub fn on_update<F>(&self, callback: F)
     where
-        F: Fn(WindowId) + Send + Sync + 'static,
+        F: Fn(WindowId) + 'static,
     {
         register_update_callback(self.handle, callback);
     }
 
-    /// Registers a callback for window lifecycle events.
+    /// Adds a listener for this window's lifecycle events. It runs on the UI thread, so it may
+    /// hold `Rc`s; an `Rc` of this window in it keeps the window alive.
+    ///
+    /// ```rust,no_run
+    /// use aurea::lifecycle::LifecycleEvent;
+    /// use std::{cell::Cell, rc::Rc};
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("App", (800, 600))?;
+    /// let minimized = Rc::new(Cell::new(false));
+    /// let seen = Rc::clone(&minimized);
+    /// window.on_lifecycle_event(move |event| {
+    ///     if event == LifecycleEvent::WindowMinimized {
+    ///         seen.set(true);
+    ///     }
+    /// });
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn on_lifecycle_event<F>(&self, callback: F)
     where
-        F: Fn(LifecycleEvent) + Send + Sync + 'static,
+        F: Fn(LifecycleEvent) + 'static,
     {
         let window_handle = self.handle;
-        subscribe_lifecycle_callback(window_handle, Arc::new(callback));
+        subscribe_lifecycle_callback(window_handle, lifecycle::on_ui(Rc::new(callback)));
 
         unsafe {
             ng_platform_window_set_lifecycle_callback(window_handle);

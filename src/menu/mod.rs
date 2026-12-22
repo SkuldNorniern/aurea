@@ -94,6 +94,7 @@ pub enum ShortcutKey {
 }
 
 /// A portable menu shortcut description.
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MenuShortcut {
     key: ShortcutKey,

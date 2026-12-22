@@ -10,6 +10,7 @@ use std::ptr::null_mut;
 
 /// A file dialog to set up, then show with [`open`](Self::open), [`save`](Self::save) or
 /// [`pick_folder`](Self::pick_folder). Each shows over the window it is given.
+#[must_use = "a dialog shows only when asked to"]
 #[derive(Clone, Debug, Default)]
 pub struct FileDialog {
     title: String,

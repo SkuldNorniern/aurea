@@ -131,6 +131,7 @@ impl Settings {
     /// Makes the job write its output to `path` instead of printing it. Where the printer driver
     /// supports it, as "Microsoft Print to PDF" does, that is a file in the driver's format; on
     /// macOS and Linux it is a PDF.
+    #[must_use]
     pub fn output(mut self, path: impl Into<PathBuf>) -> Self {
         self.output = Some(path.into());
         self
@@ -173,6 +174,7 @@ impl Settings {
 /// The system print dialog, set up and then shown with [`show`](Self::show) or run with
 /// [`run`](Self::run). Not the canvas message [`ui::Dialog`](crate::ui::Dialog), nor the
 /// [`dialog`](crate::dialog) module's boxes.
+#[must_use = "a dialog shows only when asked to"]
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Dialog {

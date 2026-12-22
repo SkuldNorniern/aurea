@@ -5,6 +5,7 @@
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
 
 use aurea::elements::{Container, Label, Orientation, Stack};
+use aurea::render::Image;
 use aurea::{AureaResult, TrayIcon, Window, on_ui_thread};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -44,7 +45,7 @@ fn main() -> AureaResult<()> {
 
     let shown = window.clone();
     let mut tray = TrayIcon::new("Aurea tray example", move || shown.show())?;
-    tray.set_icon_rgba(&mark(), 32, 32)?;
+    tray.set_icon(&Image::new(32, 32, mark()))?;
     let opened = window.clone();
     tray.add_item("Open", move || opened.show())?;
     tray.add_separator()?;

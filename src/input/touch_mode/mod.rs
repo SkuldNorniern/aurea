@@ -36,6 +36,7 @@ use on::Input;
 /// let phone = TouchMode::default().scale(3.0).safe_area(Insets::new(0.0, 47.0, 0.0, 34.0));
 /// assert_eq!(phone.scale, 3.0);
 /// ```
+#[must_use]
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TouchMode {

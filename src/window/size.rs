@@ -8,7 +8,8 @@ use crate::{AureaError, AureaResult, Point, Size};
 impl Window {
     /// Moves the window to `position`, in the units
     /// [`WindowPlacement`](crate::window::WindowPlacement) uses. Negative on a screen left of or
-    /// above the primary one.
+    /// above the primary one. It reports no failure: Wayland and tiling window managers place
+    /// windows themselves, so read [`Self::position`] or watch for `Moved`.
     pub fn set_position(&self, position: impl Into<Point<i32>>) {
         ui_thread::check("Window::set_position");
         let Point { x, y } = position.into();
@@ -35,8 +36,9 @@ impl Window {
         self.shared.scale_factor.set(new_scale);
     }
 
-    /// Sets the content size in logical pixels (points on macOS). Does nothing on iOS and Android,
-    /// which fill the screen.
+    /// Sets the content size in logical pixels (points on macOS). It reports no failure: iOS and
+    /// Android fill the screen and do nothing, and a window manager may give another size, so read
+    /// [`Self::size`] or watch for `Resized`.
     ///
     /// ```rust,no_run
     /// use aurea::Window;

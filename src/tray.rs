@@ -19,6 +19,7 @@ use std::ptr;
 use crate::ffi::*;
 use crate::platform::ui_thread;
 use crate::registry::menu::{next_menu_item_id, register_menu_callback, unregister_menu_callback};
+use crate::render::Image;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult};
 
@@ -59,11 +60,20 @@ impl TrayIcon {
         })
     }
 
-    /// Sets the icon from tightly packed RGBA8 pixels, `width` by `height`. 16 to 32 pixels a side
-    /// suits most screens. Errors when the size is zero or `rgba` is not `width * height * 4`
-    /// bytes.
+    /// Sets the icon to `image`; 16 to 32 pixels a side suits most screens. Errors when a side
+    /// is zero or the pixel data is not `width * height * 4` bytes.
+    pub fn set_icon(&self, image: &Image) -> AureaResult<()> {
+        self.set_icon_pixels(&image.data, image.width, image.height)
+    }
+
+    /// Sets the icon from tightly packed RGBA8 pixels.
+    #[deprecated(note = "use `set_icon` with an `Image`")]
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
-        ui_thread::check("TrayIcon::set_icon_rgba");
+        self.set_icon_pixels(rgba, width, height)
+    }
+
+    fn set_icon_pixels(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
+        ui_thread::check("TrayIcon::set_icon");
         let expected = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(4))
@@ -150,6 +160,7 @@ mod tests {
         //! its properties and drives its activate and menu.
 
         use super::TrayIcon;
+        use crate::render::Image;
         use crate::{AureaError, AureaResult, Window};
         use std::cell::Cell;
         use std::env;
@@ -513,7 +524,7 @@ mod tests {
             let mut tray = TrayIcon::new("Aurea tray", move || on_click.set(on_click.get() + 1))?;
             let on_row = Rc::clone(&rows);
             tray.add_item("Quit", move || on_row.set(on_row.get() + 1))?;
-            tray.set_icon_rgba(&[10, 20, 30, 40].repeat(16 * 16), 16, 16)?;
+            tray.set_icon(&Image::new(16, 16, [10, 20, 30, 40].repeat(16 * 16)))?;
 
             let service = registered
                 .try_recv()

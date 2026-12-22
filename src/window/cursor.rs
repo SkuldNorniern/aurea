@@ -5,7 +5,7 @@ use crate::ffi::*;
 use crate::input::raw;
 use crate::platform::ui_thread;
 use crate::render::Image;
-use crate::{AureaError, AureaResult};
+use crate::{AureaError, AureaResult, Point};
 
 impl Window {
     /// Shows or hides the cursor over this window.
@@ -29,12 +29,17 @@ impl Window {
     ///
     /// [`AureaError::ElementOperationFailed`] for an empty image, a hotspot outside it, or pixel
     /// data that is not `width * height * 4` bytes.
-    pub fn set_cursor_image(&self, image: &Image, hotspot: (u32, u32)) -> AureaResult<()> {
+    pub fn set_cursor_image(
+        &self,
+        image: &Image,
+        hotspot: impl Into<Point<u32>>,
+    ) -> AureaResult<()> {
         ui_thread::check("Window::set_cursor_image");
+        let hotspot = hotspot.into();
         if image.width == 0
             || image.height == 0
-            || hotspot.0 >= image.width
-            || hotspot.1 >= image.height
+            || hotspot.x >= image.width
+            || hotspot.y >= image.height
             || (image.width as usize)
                 .checked_mul(image.height as usize)
                 .and_then(|n| n.checked_mul(4))
@@ -48,8 +53,8 @@ impl Window {
                 image.data.as_ptr(),
                 image.width,
                 image.height,
-                hotspot.0,
-                hotspot.1,
+                hotspot.x,
+                hotspot.y,
             )
         };
         native::plain_status(result)

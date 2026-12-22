@@ -6,7 +6,7 @@ use crate::ffi::*;
 use crate::image::ClipboardImage;
 use crate::menu::{self, MenuBar};
 use crate::platform::ui_thread;
-use crate::render::ImageSet;
+use crate::render::{Image, ImageSet};
 use crate::{AureaError, AureaResult};
 use aurea_foundation::Capability;
 
@@ -74,28 +74,46 @@ impl Window {
         Ok(())
     }
 
-    /// Sets the window icon from PNG bytes. The image is decoded to RGBA and passed to
-    /// [`Self::set_icon_rgba`]. The input and the decoded pixels are each limited to 64 MiB.
+    /// Sets the window icon from PNG bytes, as [`Self::set_icon`] does with the decoded image. The
+    /// input and the decoded pixels are each limited to 64 MiB.
     ///
     /// # Errors
     ///
-    /// The decode error when `png` is not a PNG, or [`AureaError::ElementOperationFailed`] from
-    /// [`Self::set_icon_rgba`].
+    /// The decode error when `png` is not a PNG, else as [`Self::set_icon`].
     pub fn set_icon_png(&self, png: &[u8]) -> AureaResult<()> {
         const MAX_BYTES: usize = 64 * 1024 * 1024;
         let icon = ClipboardImage::from_png(png, MAX_BYTES)?;
-        self.set_icon_rgba(&icon.rgba, icon.width, icon.height)
+        self.set_icon_pixels(&icon.rgba, icon.width, icon.height)
     }
 
-    /// Sets the window icon from tightly packed RGBA8 pixels, `width` by `height`, four bytes a
-    /// pixel. Each side must be non-zero and at most `i32::MAX`.
+    /// Sets the window icon to `image`. Each side must be non-zero and at most `i32::MAX`.
+    ///
+    /// ```rust,no_run
+    /// use aurea::render::Image;
+    ///
+    /// # fn main() -> aurea::AureaResult<()> {
+    /// let window = aurea::Window::new("App", (800, 600))?;
+    /// window.set_icon(&Image::new(32, 32, [0, 120, 255, 255].repeat(32 * 32)))?;
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
-    /// [`AureaError::ElementOperationFailed`] when the sizes do not fit `rgba`, or the platform
-    /// refuses the icon.
+    /// [`AureaError::ElementOperationFailed`] for an empty or oversized image, pixel data that is
+    /// not `width * height * 4` bytes, or when the platform refuses the icon.
+    pub fn set_icon(&self, image: &Image) -> AureaResult<()> {
+        self.set_icon_pixels(&image.data, image.width, image.height)
+    }
+
+    /// Sets the window icon from tightly packed RGBA8 pixels.
+    #[deprecated(note = "use `set_icon` with an `Image`")]
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
-        ui_thread::check("Window::set_icon_rgba");
+        self.set_icon_pixels(rgba, width, height)
+    }
+
+    fn set_icon_pixels(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
+        ui_thread::check("Window::set_icon");
         let expected = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(4))
@@ -130,7 +148,7 @@ impl Window {
                 .images()
                 .last()
                 .ok_or(AureaError::ElementOperationFailed)?;
-            self.set_icon_rgba(&largest.data, largest.width, largest.height)
+            self.set_icon(largest)
         }
     }
 }

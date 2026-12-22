@@ -7,6 +7,7 @@ use crate::{AureaError, AureaResult, Window};
 use std::ffi::{c_int, c_uint};
 
 /// A colour chooser to set up, then show with [`show`](Self::show).
+#[must_use = "a chooser shows only when asked to"]
 #[derive(Clone, Debug)]
 pub struct ColorDialog {
     title: String,
