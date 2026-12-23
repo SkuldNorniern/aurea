@@ -120,13 +120,15 @@ impl Reader {
     fn seek(&mut self, time: Duration) -> Result<(), MediaError> {
         match self {
             Self::Mp4(reader) => reader.seek(time),
-            Self::Wav(reader) => reader.seek(time),
-            Self::Webm(reader) => return reader.seek(time),
-            Self::Flac(reader) => return reader.seek(time),
-            Self::Ogg(reader) => return reader.seek(time),
-            Self::Mp3(reader) => return reader.seek(time),
+            Self::Wav(reader) => {
+                reader.seek(time);
+                Ok(())
+            }
+            Self::Webm(reader) => reader.seek(time),
+            Self::Flac(reader) => reader.seek(time),
+            Self::Ogg(reader) => reader.seek(time),
+            Self::Mp3(reader) => reader.seek(time),
         }
-        Ok(())
     }
 }
 

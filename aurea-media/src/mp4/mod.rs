@@ -3,6 +3,7 @@
 
 mod boxes;
 mod codec;
+mod fragments;
 mod samples;
 
 use alloc::vec::Vec;
@@ -11,13 +12,14 @@ use core::time::Duration;
 use crate::source::{MAX_PACKET, Source, load};
 use crate::{Codec, Error, Track};
 use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
+use fragments::{Fragments, told_length};
 use samples::{Sample, Samples};
 
 /// The most the description of a file may take: a day of video stays below.
 const MAX_DESCRIPTION: u64 = 64 << 20;
 
 /// Reads one track of an MP4 file: H.264 or VP9 video, or AAC or Opus sound. Other tracks are passed over.
-/// Files in fragments are [`Error::Unsupported`].
+/// Files in fragments are read a fragment at a time.
 ///
 /// ```no_run
 /// use aurea_media::{Codec, Track, mp4::Reader};
@@ -44,7 +46,9 @@ pub struct Reader<S> {
     size: Size,
     quarter_turns: u8,
     duration: Option<Duration>,
+    /// Those of the fragment being read, in a file that has some.
     samples: Samples,
+    fragments: Option<Fragments>,
     next: usize,
     early: Duration,
     clock: Clock,
@@ -92,17 +96,14 @@ impl<S: Source> Reader<S> {
     /// Reads the file's description. [`Error::Unsupported`] when it has no such track.
     pub fn new(mut source: S, wanted: Track) -> Result<Self, Error> {
         let movie = read_movie(&mut source)?;
-        let rate = find(&movie, b"mvhd").and_then(read_rate);
-        for (name, track) in Boxes(&movie) {
+        let rate = find(&movie.data, b"mvhd").and_then(read_rate);
+        for (name, track) in Boxes(&movie.data) {
             if name != *b"trak" {
                 continue;
             }
             let Some((codec, size)) = codec::read(track, wanted)? else {
                 continue;
             };
-            if find(&movie, b"mvex").is_some() {
-                return Err(Error::Unsupported);
-            }
             let media = find_in(track, &[b"mdia", b"mdhd"]).and_then(read_rate);
             let (ticks, length) = media.ok_or(Error::Damaged)?;
             let edits = find_in(track, &[b"edts", b"elst"]);
@@ -112,24 +113,36 @@ impl<S: Source> Reader<S> {
             };
             let (movie_ticks, _) = rate.unwrap_or((ticks, None));
             let table = find_in(track, &[b"mdia", b"minf", b"stbl"]).ok_or(Error::Damaged)?;
-            return Ok(Self {
+            let clock = Clock {
+                rate: ticks,
+                start: edit.start,
+                delay: span(edit.delay, movie_ticks),
+            };
+            let samples = Samples::read(table)?;
+            let mut fragments = Fragments::read(&mut source, &movie, track, ticks, &samples)?;
+            let duration = match (&mut fragments, edit.length) {
+                // the other lengths are without the fragments
+                (Some(fragments), _) => Some(match told_length(&movie.data) {
+                    Some(length) => span(length, movie_ticks),
+                    None => clock.time(fragments.end(&mut source)?),
+                }),
+                (None, Some(length)) => Some(span(length, movie_ticks)),
+                (None, None) => length.map(|length| span(length, ticks)),
+            };
+            let mut reader = Self {
                 source,
                 codec,
                 size,
                 quarter_turns: find(track, b"tkhd").and_then(read_turns).unwrap_or(0),
-                duration: match edit.length {
-                    Some(length) => Some(span(length, movie_ticks)),
-                    None => length.map(|length| span(length, ticks)),
-                },
-                samples: Samples::read(table)?,
+                duration,
+                samples,
+                fragments,
                 next: 0,
                 early: Duration::ZERO,
-                clock: Clock {
-                    rate: ticks,
-                    start: edit.start,
-                    delay: span(edit.delay, movie_ticks),
-                },
-            });
+                clock,
+            };
+            reader.refill()?;
+            return Ok(reader);
         }
         Err(Error::Unsupported)
     }
@@ -172,7 +185,19 @@ impl<S: Source> Reader<S> {
         }
         self.next += 1;
         self.early = self.clock.early(time);
+        self.refill()?;
         Ok(Some(self.clock.time(time)))
+    }
+
+    /// Goes to the next fragment when all packets of this one are read.
+    fn refill(&mut self) -> Result<(), Error> {
+        if self.next == self.samples.all.len()
+            && let Some(fragments) = &mut self.fragments
+            && let Some(samples) = fragments.next(&mut self.source)?
+        {
+            (self.samples, self.next) = (samples, 0);
+        }
+        Ok(())
     }
 
     /// How much of the last packet comes before the start of the file. In sound, it is decoded for
@@ -190,13 +215,27 @@ impl<S: Source> Reader<S> {
     /// Goes to the last key frame at or before `time`, or to the first frame. The packets from
     /// there up to `time` have to be decoded, though not played. In sound each packet is a key
     /// frame.
-    pub fn seek(&mut self, time: Duration) {
-        self.next = self.samples.key_before(self.clock.tick(time));
+    pub fn seek(&mut self, time: Duration) -> Result<(), Error> {
+        let tick = self.clock.tick(time);
+        if let Some(fragments) = &mut self.fragments {
+            (self.samples, self.next) = fragments.seek(&mut self.source, tick)?;
+            self.refill()
+        } else {
+            self.next = self.samples.key_before(tick);
+            Ok(())
+        }
     }
 }
 
-/// The data of `moov`, wherever in the file it is.
-fn read_movie(source: &mut impl Source) -> Result<Vec<u8>, Error> {
+/// The description of a file.
+struct Movie {
+    data: Vec<u8>,
+    /// Where in the file it ends.
+    end: u64,
+}
+
+/// Reads the `moov`, wherever in the file it is.
+fn read_movie(source: &mut impl Source) -> Result<Movie, Error> {
     let mut at = 0_u64;
     loop {
         let mut head = [0; HEADER];
@@ -209,17 +248,12 @@ fn read_movie(source: &mut impl Source) -> Result<Vec<u8>, Error> {
         }
         let len = len.ok_or(Error::Damaged)?;
         if name == *b"moov" {
-            let mut movie = Vec::new();
+            let mut data = Vec::new();
             let start = at.saturating_add(used as u64);
-            let whole = load(
-                source,
-                start,
-                len - used as u64,
-                MAX_DESCRIPTION,
-                &mut movie,
-            )?;
+            let whole = load(source, start, len - used as u64, MAX_DESCRIPTION, &mut data)?;
+            let end = at.saturating_add(len);
             return if whole {
-                Ok(movie)
+                Ok(Movie { data, end })
             } else {
                 Err(Error::Damaged)
             };
@@ -323,6 +357,15 @@ mod tests {
         [&len.to_be_bytes()[..], name, &data].concat()
     }
 
+    /// What the packets of a track are.
+    fn picture() -> Vec<u8> {
+        let mut fields = [0; 78];
+        (fields[25], fields[27]) = (64, 48);
+        let record = boxed(b"avcC", &[&[1, 66, 0, 30, 0xFF, 0xE0, 0]]);
+        let entry = boxed(b"avc1", &[&fields, &record]);
+        boxed(b"stsd", &[&numbers(&[0, 1]), &entry])
+    }
+
     /// Six packets of 1 to 6 bytes in chunks of 4 and 2, 100 ms apart and each byte its number.
     /// The second and third, and the fifth and sixth, show in the other order, and the fourth is a
     /// key frame. The track starts at 100 ms.
@@ -330,16 +373,10 @@ mod tests {
         let kind = boxed(b"ftyp", &[b"isom", &[0; 4]]);
         let packets: Vec<u8> = (1..=6).flat_map(|n| vec![n; usize::from(n)]).collect();
         let start = u32::try_from(kind.len() + 8).expect("a small file");
-        let mut fields = [0; 78];
-        (fields[25], fields[27]) = (64, 48);
-        let record = boxed(b"avcC", &[&[1, 66, 0, 30, 0xFF, 0xE0, 0]]);
         let table = boxed(
             b"stbl",
             &[
-                &boxed(
-                    b"stsd",
-                    &[&numbers(&[0, 1]), &boxed(b"avc1", &[&fields, &record])],
-                ),
+                &picture(),
                 &boxed(b"stsz", &[&numbers(&[0, 0, 6, 1, 2, 3, 4, 5, 6])]),
                 &boxed(b"stsc", &[&numbers(&[0, 2, 1, 4, 1, 2, 2, 1])]),
                 &boxed(b"stco", &[&numbers(&[0, 2, start, start + 10])]),
@@ -371,6 +408,58 @@ mod tests {
             ],
         );
         [kind, boxed(b"mdat", &[&packets]), movie].concat()
+    }
+
+    /// The packets of [`file`] in two fragments of three, without a table of them.
+    fn fragments() -> Vec<u8> {
+        let head = numbers(&[0, 0, 0, 7]);
+        let rate = numbers(&[0, 0, 0, SECOND, 0]);
+        let none = numbers(&[0, 0]);
+        let table = boxed(
+            b"stbl",
+            &[
+                &picture(),
+                &boxed(b"stsz", &[&none, &[0; 4]]),
+                &boxed(b"stsc", &[&none]),
+                &boxed(b"stco", &[&none]),
+                &boxed(b"stts", &[&none]),
+            ],
+        );
+        let edits = numbers(&[0, 1, 0, 100, 0x1_0000]);
+        let track = [
+            boxed(b"tkhd", &[&head]),
+            boxed(b"edts", &[&boxed(b"elst", &[&edits])]),
+            boxed(
+                b"mdia",
+                &[&boxed(b"mdhd", &[&rate]), &boxed(b"minf", &[&table])],
+            ),
+        ];
+        // each packet is 100 ms long and needs others
+        let defaults = boxed(b"trex", &[&numbers(&[0, 7, 1, 100, 0, 0x1_0000])]);
+        let mut file = boxed(
+            b"moov",
+            &[
+                &boxed(b"mvhd", &[&rate]),
+                &boxed(b"trak", &[&track.concat()]),
+                &boxed(b"mvex", &[&defaults]),
+            ],
+        );
+        for (first, time) in [(1, 0), (4, 300)] {
+            // from the start of its `moof`, whose length is 96
+            let mut run = vec![0xA05, 3, 104, 0];
+            run.extend([first, 100, first + 1, 200, first + 2, 0]);
+            let traf = [
+                boxed(b"tfhd", &[&numbers(&[0x2_0000, 7])]),
+                boxed(b"tfdt", &[&numbers(&[0, time])]),
+                boxed(b"trun", &[&numbers(&run)]),
+            ];
+            let table = boxed(b"moof", &[&boxed(b"traf", &[&traf.concat()])]);
+            assert_eq!(table.len(), 96);
+            let packets = (first..first + 3).flat_map(|n| vec![n.to_be_bytes()[3]; n as usize]);
+            file.extend(table);
+            file.extend(boxed(b"mdat", &[&packets.collect::<Vec<_>>()]));
+        }
+        file
     }
 
     /// The number of each packet left, and when it shows in ms.
@@ -430,8 +519,22 @@ mod tests {
     fn a_seek_goes_to_the_key_frame_before() {
         let mut reader = Reader::new(file(), Track::Video).expect("a file");
         for (ms, first) in [(299, 1), (300, 4), (9000, 4), (0, 1)] {
-            reader.seek(Duration::from_millis(ms));
+            reader.seek(Duration::from_millis(ms)).expect("read");
             assert_eq!(rest(&mut reader)[0].0, first, "at {ms} ms");
+        }
+    }
+
+    #[test]
+    fn fragments_give_the_packets_of_a_plain_file() {
+        let mut plain = Reader::new(file(), Track::Video).expect("a file");
+        let mut reader = Reader::new(fragments(), Track::Video).expect("a file in fragments");
+        assert_eq!(reader.duration(), Some(Duration::from_millis(500)));
+        assert_eq!(rest(&mut reader), rest(&mut plain));
+        for ms in [299, 300, 9000, 0] {
+            let time = Duration::from_millis(ms);
+            plain.seek(time).expect("read");
+            reader.seek(time).expect("read");
+            assert_eq!(rest(&mut reader), rest(&mut plain), "at {ms} ms");
         }
     }
 

@@ -36,7 +36,7 @@ impl Mp4 {
         let mut reader = Reader::new(input, Track::Video).map_err(video_error)?;
         let mut packet = Vec::new();
         reader.next_packet(&mut packet).map_err(video_error)?;
-        reader.seek(Duration::ZERO);
+        reader.seek(Duration::ZERO).map_err(video_error)?;
         Ok(Self {
             decoder: Decoder::new(gpu, reader.codec(), &packet)?,
             reader,
@@ -99,7 +99,7 @@ impl Mp4 {
 
     /// Goes to the picture shown at `time`.
     fn go(&mut self, time: Duration) -> AureaResult<()> {
-        self.reader.seek(time);
+        self.reader.seek(time).map_err(video_error)?;
         self.held.clear();
         self.found = None;
         self.error = None;

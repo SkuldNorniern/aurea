@@ -18,10 +18,13 @@ pub(super) struct Sample {
     pub(super) len: u32,
 }
 
-/// The packets of a track, in decoding order.
-#[derive(Debug)]
+/// The packets of a track or of a part of it, in decoding order.
+#[derive(Clone, Debug)]
 pub(super) struct Samples {
     pub(super) all: Vec<Sample>,
+    /// The tick the first is decoded at, and the one after the last.
+    pub(super) start: i64,
+    pub(super) end: i64,
     /// Those decoding can start at, `None` when it can at each.
     keys: Option<Vec<u32>>,
 }
@@ -58,6 +61,30 @@ impl Iterator for Runs<'_> {
 }
 
 impl Samples {
+    /// None yet, to be decoded from `start` on.
+    pub(super) fn empty(start: i64) -> Self {
+        Self {
+            all: Vec::new(),
+            start,
+            end: start,
+            keys: Some(Vec::new()),
+        }
+    }
+
+    /// Decoding can start at the one at `index`, which is after those before.
+    pub(super) fn add_key(&mut self, index: u32) {
+        self.keys.get_or_insert_default().push(index);
+    }
+
+    /// Fills in the earliest time from each on.
+    pub(super) fn find_earliest(&mut self) {
+        let mut earliest = i64::MAX;
+        for sample in self.all.iter_mut().rev() {
+            earliest = earliest.min(sample.time);
+            sample.earliest = earliest;
+        }
+    }
+
     /// Reads the tables in `stbl`.
     pub(super) fn read(table: &[u8]) -> Result<Self, Error> {
         let sizes = find(table, b"stsz").ok_or(Error::Unsupported)?;
@@ -87,7 +114,7 @@ impl Samples {
             }
         }
         place(&mut all, table)?;
-        time(&mut all, table)?;
+        let end = time(&mut all, table)?;
         let keys = match find(table, b"stss") {
             Some(keys) => {
                 let keys: &[[u8; 4]] = entries(keys, 4)?;
@@ -97,22 +124,34 @@ impl Samples {
             }
             None => None,
         };
-        Ok(Self { all, keys })
+        let mut samples = Self {
+            all,
+            start: 0,
+            end,
+            keys,
+        };
+        samples.find_earliest();
+        Ok(samples)
     }
 
     /// The last sample decoding can start at that shows at or before `time`, or the first.
     pub(super) fn key_before(&self, time: i64) -> usize {
+        self.key_until(time).unwrap_or(0)
+    }
+
+    /// As [`key_before`](Self::key_before), `None` when there is none.
+    pub(super) fn key_until(&self, time: i64) -> Option<usize> {
         let early = |at: usize| self.all.get(at).is_some_and(|sample| sample.time <= time);
         match &self.keys {
             Some(keys) => {
                 let index = |key: u32| usize::try_from(key).unwrap_or(usize::MAX);
                 let count = keys.partition_point(|&key| early(index(key)));
-                count.checked_sub(1).map_or(0, |at| index(keys[at]))
+                count.checked_sub(1).map(|at| index(keys[at]))
             }
             // the first that shows later, or one before it: what they show may be out of order
             None => {
                 let next = self.all.partition_point(|sample| sample.earliest <= time);
-                (0..next).rev().find(|&at| early(at)).unwrap_or(0)
+                (0..next).rev().find(|&at| early(at))
             }
         }
     }
@@ -159,8 +198,8 @@ fn place(all: &mut [Sample], table: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Fills in when each sample shows.
-fn time(all: &mut [Sample], table: &[u8]) -> Result<(), Error> {
+/// Fills in when each sample shows, and gives the tick after the last.
+fn time(all: &mut [Sample], table: &[u8]) -> Result<i64, Error> {
     let steps = find(table, b"stts").ok_or(Error::Damaged)?;
     let mut steps = Runs::new(entries(steps, 4)?);
     // how much later than decoded, for pictures sent ahead of those that need them
@@ -170,15 +209,10 @@ fn time(all: &mut [Sample], table: &[u8]) -> Result<(), Error> {
     };
     let mut offsets = Runs::new(offsets);
     let mut decoded = 0_i64;
-    for sample in &mut *all {
+    for sample in all {
         let offset = offsets.next().unwrap_or(0);
         sample.time = decoded.saturating_add(offset.cast_signed().into());
         decoded = decoded.saturating_add(steps.next().unwrap_or(0).into());
     }
-    let mut earliest = i64::MAX;
-    for sample in all.iter_mut().rev() {
-        earliest = earliest.min(sample.time);
-        sample.earliest = earliest;
-    }
-    Ok(())
+    Ok(decoded)
 }
