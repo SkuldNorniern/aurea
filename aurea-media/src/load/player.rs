@@ -14,10 +14,10 @@ use std::task::Wake;
 use std::thread::{self, Thread};
 use std::time::{Instant, SystemTime};
 
-use super::aes::Aes;
 use super::dash::{Clock, Manifest, read_now};
 use super::line::{Line, Timed, timed};
-use crate::hls::{Main, Media, Part, Place, Playlist, Variant, is_playable};
+use crate::hls::{Key, Main, Media, Part, Place, Playlist, Variant, is_playable};
+use crate::seal::Aes;
 use crate::stream::{Buffer, MediaSource, WeakSource};
 use crate::{Error, Loader, Request, Response, Track};
 
@@ -43,8 +43,9 @@ const TELLING: usize = 32 << 10;
 /// A stream that loads as it plays, from the address of an HLS playlist or a DASH manifest.
 ///
 /// It takes the best quality that the connection is fast enough for. A live stream starts near its
-/// end. It reads parts in fragmented MP4, WebM, MPEG-TS, AAC and MP3. Those of HLS can be encrypted
-/// with AES-128.
+/// end. It reads parts in fragmented MP4, WebM, MPEG-TS, AAC and MP3. They can be encrypted with keys
+/// that the playlist or the [`loader`](Loader::load_key) gives, not with those of Widevine,
+/// PlayReady or FairPlay, which only their own modules have.
 ///
 /// Loading goes on as long as there is a player or another clone of the [`source`](Self::source).
 ///
@@ -489,6 +490,8 @@ impl Player {
             buffer.append(&start)?;
             line.start.clone_from(&next.part.start);
         }
+        self.load_keys(source, next.part.place.key.as_ref())?;
+        let line = &mut self.lines[at];
         // a damaged part is a hole, and the next may be fine
         if buffer.append(&data).and_then(|()| buffer.end_part()) == Err(Error::Damaged) {
             buffer.abort();
@@ -501,6 +504,20 @@ impl Player {
         if !line.jumps() {
             // pictures before the first key frame are not there after a change of quality
             buffer.skip(span);
+        }
+        Ok(())
+    }
+
+    /// Loads the keys that the packets of a part need, from where the playlist tells, or from the
+    /// app.
+    fn load_keys(&mut self, source: &MediaSource, key: Option<&Key>) -> Result<(), Stop> {
+        let url = key.map(|key| key.url.clone()).filter(|url| !url.is_empty());
+        for id in source.missing_keys() {
+            let secret = match &url {
+                Some(url) => self.load_secret(url)?,
+                None => self.loader.load_key(id)?,
+            };
+            source.add_key(id, secret);
         }
         Ok(())
     }
@@ -700,19 +717,22 @@ impl Player {
                 range: place.range.clone(),
             })?
             .data;
-        if let Some(key) = &place.key {
-            let known = self.keys.iter().find(|(url, _)| *url == key.url);
-            let secret = if let Some((_, secret)) = known {
-                *secret
-            } else {
-                let loaded = self.ask(&Request::new(&key.url))?.data;
-                let secret = loaded.try_into().map_err(|_| Error::Damaged)?;
-                self.keys.push((key.url.clone(), secret));
-                secret
-            };
+        if let Some(key) = place.key.as_ref().filter(|key| !key.is_for_packets) {
+            let secret = self.load_secret(&key.url)?;
             Aes::new(secret).decrypt(key.start, &mut data)?;
         }
         Ok(data)
+    }
+
+    /// The key at `url`.
+    fn load_secret(&mut self, url: &str) -> Result<[u8; 16], Stop> {
+        if let Some((_, secret)) = self.keys.iter().find(|(other, _)| other == url) {
+            return Ok(*secret);
+        }
+        let loaded = self.ask(&Request::new(url))?.data;
+        let secret = loaded.try_into().map_err(|_| Error::Damaged)?;
+        self.keys.push((url.to_owned(), secret));
+        Ok(secret)
     }
 
     /// Asks the app, again after a while when it fails.

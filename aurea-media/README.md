@@ -14,7 +14,7 @@ while let Some(time) = reader.next_packet(&mut packet)? {
 
 A reader of MP4 or WebM follows one track, so open two for picture and sound. `Source` reads a file in parts. `no_std` with `alloc`.
 
-`stream::Buffer` takes fragmented MP4, WebM and MPEG-TS as they download, cut anywhere. With the `std` feature, `stream::MediaSource` shares such buffers with a player, and `Stream` loads HLS and DASH into one with the HTTP client of the app.
+`stream::Buffer` takes fragmented MP4, WebM and MPEG-TS as they download, cut anywhere. With the `std` feature, `stream::MediaSource` shares such buffers with a player, and `Stream` loads HLS and DASH into one with the HTTP client of the app. Streams encrypted as `cenc` or `cbcs`, or as WebM has it, play with keys from the app. Widevine, PlayReady and FairPlay do not work.
 
 ## License
 

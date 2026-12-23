@@ -43,6 +43,8 @@ pub struct MediaSource {
 #[derive(Default)]
 struct State {
     buffers: Vec<Buffer>,
+    /// For buffers added later.
+    keys: Vec<([u8; 16], [u8; 16])>,
     duration: Option<Duration>,
     is_over: bool,
     /// Why no more comes.
@@ -78,7 +80,11 @@ impl MediaSource {
     /// Adds an empty buffer. Add all before the first part: it plays only when each has a start.
     pub fn add_buffer(&self) -> MediaBuffer {
         let mut state = self.lock();
-        state.buffers.push(Buffer::new());
+        let mut buffer = Buffer::new();
+        for (id, key) in &state.keys {
+            buffer.add_key(*id, *key);
+        }
+        state.buffers.push(buffer);
         MediaBuffer {
             source: self.clone(),
             at: state.buffers.len() - 1,
@@ -103,6 +109,32 @@ impl MediaSource {
     /// Why no more parts come, when they [failed](Self::fail).
     pub fn error(&self) -> Option<Error> {
         self.lock().error
+    }
+
+    /// Gives the key called `id` to all buffers, as [`Buffer::add_key`] does.
+    pub fn add_key(&self, id: [u8; 16], key: [u8; 16]) {
+        let mut state = self.lock();
+        for buffer in &mut state.buffers {
+            buffer.add_key(id, key);
+        }
+        state.keys.retain(|(other, _)| *other != id);
+        state.keys.push((id, key));
+        drop(state);
+        self.wake();
+    }
+
+    /// The keys that encrypted parts need and that were not [added](Self::add_key). It waits at
+    /// what needs them.
+    pub fn missing_keys(&self) -> Vec<[u8; 16]> {
+        let state = self.lock();
+        let mut missing: Vec<_> = state
+            .buffers
+            .iter()
+            .flat_map(Buffer::missing_keys)
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        missing
     }
 
     /// Tells how long the whole stream is. `None` when nobody knows, as of a live one.

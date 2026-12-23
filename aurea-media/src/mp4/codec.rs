@@ -2,6 +2,7 @@
 
 use super::Size;
 use super::boxes::{Boxes, find, find_in, u16_at};
+use super::seal::plain_name;
 use crate::{Codec, Error, Track, h264};
 
 /// The codec and size of a track, `None` when it is not a `wanted` one in a codec read here.
@@ -10,7 +11,7 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
         return Ok(None);
     };
     for (name, data) in Boxes(kinds.get(8..).unwrap_or(&[])) {
-        match (wanted, &name) {
+        match (wanted, &plain_name(name, data, wanted)) {
             (Track::Video, b"avc1" | b"avc3") => return read_h264(data).map(Some),
             (Track::Video, b"vp09") => return Ok(Some((Codec::Vp9, picture_size(data)))),
             (Track::Sound, b"mp4a") => {
@@ -27,9 +28,7 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
 }
 
 fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {
-    /// The fields of a picture's description, before the boxes in it.
-    const FIELDS: usize = 78;
-    let inner = data.get(FIELDS..).ok_or(Error::Damaged)?;
+    let inner = inner_boxes(data, Track::Video)?;
     let record = find(inner, b"avcC").ok_or(Error::Damaged)?;
     let codec = Codec::H264(h264::Config::read(record)?);
     Ok((codec, picture_size(data)))
@@ -41,12 +40,13 @@ fn picture_size(data: &[u8]) -> Size {
     (side(24), side(26))
 }
 
-/// The boxes in a sound's description, after its fields.
-fn sound_boxes(data: &[u8]) -> Result<&[u8], Error> {
-    // QuickTime has more fields in its later versions
-    let fields = match u16_at(data, 8) {
-        Some(1) => 44,
-        Some(2) => 64,
+/// The boxes in a description, after its fields.
+pub(super) fn inner_boxes(data: &[u8], track: Track) -> Result<&[u8], Error> {
+    // QuickTime has more fields in the later versions of sound
+    let fields = match (track, u16_at(data, 8)) {
+        (Track::Video, _) => 78,
+        (_, Some(1)) => 44,
+        (_, Some(2)) => 64,
         _ => 28,
     };
     data.get(fields..).ok_or(Error::Damaged)
@@ -60,7 +60,7 @@ fn read_aac(data: &[u8]) -> Result<Option<&[u8]>, Error> {
     const SPECIFIC: u8 = 5;
     /// The codec number of MPEG-4 sound.
     const MPEG4: u8 = 0x40;
-    let inner = sound_boxes(data)?;
+    let inner = inner_boxes(data, Track::Sound)?;
     let esds = find(inner, b"esds").or_else(|| find_in(inner, &[b"wave", b"esds"]));
     let Some(esds) = esds else {
         return Ok(None);
@@ -99,7 +99,7 @@ fn descriptor(data: &[u8], kind: u8) -> Option<&[u8]> {
 }
 
 fn read_opus(data: &[u8]) -> Result<Codec, Error> {
-    let head = find(sound_boxes(data)?, b"dOps").ok_or(Error::Damaged)?;
+    let head = find(inner_boxes(data, Track::Sound)?, b"dOps").ok_or(Error::Damaged)?;
     let head: &[u8; 11] = head.first_chunk().ok_or(Error::Damaged)?;
     // how the channels are laid out: 0 is mono or stereo in one stream
     if head[10] != 0 {

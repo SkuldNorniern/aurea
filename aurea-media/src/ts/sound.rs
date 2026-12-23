@@ -144,6 +144,7 @@ impl Sound {
             found.push_back(Found::Packet(
                 Track::Sound,
                 Piece {
+                    seal: None,
                     decode: show,
                     show,
                     length: Some(nanos(head.len.into())),

@@ -1,11 +1,13 @@
 //! Clusters as they come, the packets of all tracks.
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
 use super::{
-    BLOCK, BLOCK_GROUP, BlockHead, CLUSTER, Children, Description, INFO, SEGMENT, SIMPLE_BLOCK,
-    TIMECODE, TIMECODE_SCALE, TRACKS, header, is_key, uint,
+    BLOCK, BLOCK_GROUP, BlockHead, CLUSTER, Children, Description, INFO, REFERENCE, SEGMENT,
+    SIMPLE_BLOCK, TIMECODE, TIMECODE_SCALE, TRACKS, header, is_key, uint,
 };
+use crate::seal::{KeyId, Mode, Seal};
 use crate::stream::{Format, Found, Piece, Step};
 use crate::{Error, Track};
 
@@ -76,11 +78,12 @@ impl Stream {
             TRACKS => self.read_tracks(data, found)?,
             TIMECODE => self.cluster = uint(data),
             BLOCK_GROUP => {
+                let is_key = !Children(data).any(|(id, _)| id == REFERENCE);
                 for (_, block) in Children(data).filter(|(id, _)| *id == BLOCK) {
-                    self.read_block(block, found)?;
+                    self.read_block(block, is_key, found)?;
                 }
             }
-            _ => self.read_block(data, found)?,
+            _ => self.read_block(data, false, found)?,
         }
         Ok(Step::Used(end))
     }
@@ -97,6 +100,8 @@ impl Stream {
                 };
                 Found::Format(track, format)
             }));
+            let key = follow.as_ref().and_then(|about| about.key);
+            found.extend(key.map(Found::Key));
         }
         if self.follow.iter().all(Option::is_none) {
             return Err(Error::Unsupported);
@@ -104,7 +109,13 @@ impl Stream {
         Ok(())
     }
 
-    fn read_block(&self, data: &[u8], found: &mut VecDeque<Found>) -> Result<(), Error> {
+    /// `needs_none` tells of a block in a group that it needs no other.
+    fn read_block(
+        &self,
+        data: &[u8],
+        needs_none: bool,
+        found: &mut VecDeque<Found>,
+    ) -> Result<(), Error> {
         for (follow, track) in self.follow.iter().zip([Track::Video, Track::Sound]) {
             let Some(about) = follow else {
                 continue;
@@ -116,6 +127,10 @@ impl Stream {
                 .ok()
                 .and_then(|used| data.get(used..))
                 .ok_or(Error::Damaged)?;
+            let (packet, seal) = match about.key {
+                Some(key) => read_seal(packet, key).ok_or(Error::Damaged)?,
+                None => (packet, None),
+            };
             let ticks = self.cluster.saturating_add_signed(head.offset.into());
             let nanos = i64::try_from(ticks.saturating_mul(self.scale)).unwrap_or(i64::MAX);
             let delay = i64::try_from(about.delay.as_nanos()).unwrap_or(i64::MAX);
@@ -127,13 +142,51 @@ impl Stream {
                 length: i64::try_from(about.length)
                     .ok()
                     .filter(|&length| length > 0),
-                is_key: first.is_some_and(|first| is_key(&about.codec, first)),
+                is_key: if seal.is_some() {
+                    needs_none || head.is_key || track == Track::Sound
+                } else {
+                    first.is_some_and(|first| is_key(&about.codec, first))
+                },
                 data: packet.into(),
+                seal,
             };
             found.push_back(Found::Packet(track, piece));
         }
         Ok(())
     }
+}
+
+/// Takes what tells of the encryption off a packet.
+fn read_seal(packet: &[u8], id: KeyId) -> Option<(&[u8], Option<Seal>)> {
+    let (&signal, rest) = packet.split_first()?;
+    if signal & 1 == 0 {
+        return Some((rest, None));
+    }
+    let (told, mut rest) = rest.split_first_chunk::<8>()?;
+    let mut start = [0; 16];
+    start[..8].copy_from_slice(told);
+    let mut parts = Vec::new();
+    if signal & 2 != 0 {
+        let (&count, after) = rest.split_first()?;
+        let (ends, after) = after.split_at_checked(usize::from(count) * 4)?;
+        rest = after;
+        // where clear bytes and others take turns, the last up to the end
+        let len = u32::try_from(rest.len()).ok()?;
+        let ends = ends.as_chunks().0.iter().copied().map(u32::from_be_bytes);
+        let mut ends = ends.chain([len, len]);
+        let mut at = 0;
+        while let Some((clear, sealed)) = ends.next().zip(ends.next()) {
+            parts.push((clear.checked_sub(at)?, sealed.checked_sub(clear)?));
+            at = sealed;
+        }
+    }
+    let seal = Seal {
+        id,
+        mode: Mode::Counter,
+        start,
+        parts,
+    };
+    Some((rest, Some(seal)))
 }
 
 #[cfg(test)]

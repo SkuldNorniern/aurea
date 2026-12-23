@@ -58,6 +58,8 @@ type Take<'a> = &'a mut dyn FnMut(Packet) -> Result<(), Error>;
 pub(super) struct Layout {
     track: u32,
     defaults: Defaults,
+    /// The description of packets that do not tell theirs, from 1 on.
+    description: u32,
 }
 
 /// The fragments of one track.
@@ -273,7 +275,9 @@ impl Layout {
         let track = track.ok_or(Error::Damaged)?;
         let mut defaults = Boxes(extended)
             .filter(|(name, data)| name == b"trex" && u32_at(data, 4) == Some(track));
-        let defaults = defaults.next().map(|(_, data)| Defaults {
+        let defaults = defaults.next().map(|(_, data)| data);
+        let description = defaults.and_then(|data| u32_at(data, 8)).unwrap_or(1);
+        let defaults = defaults.map(|data| Defaults {
             length: u32_at(data, 12).unwrap_or(0),
             size: u32_at(data, 16).unwrap_or(0),
             flags: u32_at(data, 20).unwrap_or(0),
@@ -281,7 +285,24 @@ impl Layout {
         Ok(Some(Self {
             track,
             defaults: defaults.unwrap_or_default(),
+            description,
         }))
+    }
+
+    /// The parts of a `moof` that are about the track, each with its `tfhd`.
+    pub(super) fn parts<'a>(&self, data: &'a [u8]) -> impl Iterator<Item = (&'a [u8], &'a [u8])> {
+        let track = self.track;
+        let parts = Boxes(data).filter(|(name, _)| name == b"traf");
+        let parts = parts.filter_map(|(_, part)| Some((part, find(part, b"tfhd")?)));
+        parts.filter(move |(_, head)| u32_at(head, 4) == Some(track))
+    }
+
+    /// Which description the packets have that a `tfhd` is for, from 0 on.
+    pub(super) fn description(&self, head: &[u8]) -> usize {
+        let flags = u32_at(head, 0).unwrap_or(0);
+        let at = if flags & 1 == 0 { 8 } else { 16 };
+        let told = u32_at(head, at).filter(|_| flags & 2 != 0);
+        (told.unwrap_or(self.description) as usize).saturating_sub(1)
     }
 
     /// Gives `take` the packets of the track in the `moof` at `at`, and gives the ticks they are
@@ -295,11 +316,7 @@ impl Layout {
     ) -> Result<Range<i64>, Error> {
         let mut ticks = start..start;
         let mut is_first = true;
-        for (_, part) in Boxes(data).filter(|(name, _)| name == b"traf") {
-            let head = find(part, b"tfhd").ok_or(Error::Damaged)?;
-            if u32_at(head, 4) != Some(self.track) {
-                continue;
-            }
+        for (part, head) in self.parts(data) {
             if let Some(time) = find(part, b"tfdt").and_then(read_time)
                 && is_first
             {
@@ -327,7 +344,7 @@ impl Layout {
             fields.at = 16;
             Some(base)
         };
-        // which description, of which there is one
+        // which description
         fields.take(flags & 2 != 0, 0)?;
         let defaults = Defaults {
             length: fields.take(flags & 8 != 0, self.defaults.length)?,

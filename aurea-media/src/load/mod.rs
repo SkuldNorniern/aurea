@@ -1,6 +1,5 @@
 //! Streams that load as they play, with what an app does for it.
 
-mod aes;
 mod dash;
 mod indexed;
 mod line;
@@ -71,4 +70,15 @@ pub trait Loader: Send + 'static {
     ///
     /// [`Error::NotLoaded`] when it cannot.
     fn load(&mut self, request: &Request) -> Result<Response, Error>;
+
+    /// Gives the key called `id`, for parts that are encrypted and do not tell where it is. An app
+    /// that may play them has it, or asks the one who gives out the keys.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoKey`] when there is none, as it is without this function.
+    fn load_key(&mut self, id: [u8; 16]) -> Result<[u8; 16], Error> {
+        let _ = id;
+        Err(Error::NoKey)
+    }
 }

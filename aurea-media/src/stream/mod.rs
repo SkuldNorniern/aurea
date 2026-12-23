@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 
+use crate::seal::Keys;
 use crate::{Codec, Error, Track};
 use parts::Parts;
 use store::Store;
@@ -119,6 +120,7 @@ pub struct Buffer {
     parts: Parts,
     video: Store,
     sound: Store,
+    keys: Keys,
     offset: i64,
     is_over: bool,
 }
@@ -147,6 +149,7 @@ impl Buffer {
         while let Some(found) = self.parts.next()? {
             match found {
                 Found::Format(track, format) => self.track_mut(track).set_format(format),
+                Found::Key(id) => self.keys.want(id),
                 Found::Packet(track, packet) => {
                     let offset = self.offset;
                     self.track_mut(track).push(packet, offset)?;
@@ -186,6 +189,17 @@ impl Buffer {
         // what is before a damaged end still plays
         let _ = self.end_part();
         self.is_over = true;
+    }
+
+    /// Gives the key called `id`, for packets that are encrypted as `cenc`, `cbcs` or WebM have it.
+    /// It can come after them: reading waits at the first one whose key is not there.
+    pub fn add_key(&mut self, id: [u8; 16], key: [u8; 16]) {
+        self.keys.add(id, key);
+    }
+
+    /// The keys that were asked for so far and not [added](Self::add_key).
+    pub fn missing_keys(&self) -> Vec<[u8; 16]> {
+        self.keys.missing().collect()
     }
 
     /// Drops what shows from `range.start` up to `range.end`, and the pictures that need it.
@@ -235,7 +249,7 @@ impl Buffer {
     /// After a change to what was read, it is the key frame before that packet: pictures from
     /// there up to it have been seen.
     pub fn next(&self, track: Track, cursor: &mut Cursor) -> Next {
-        self.track(track).next(cursor, self.is_over)
+        self.track(track).next(cursor, self.is_over, &self.keys)
     }
 
     /// The earliest time that packets not read yet may have. A picture that shows before can be

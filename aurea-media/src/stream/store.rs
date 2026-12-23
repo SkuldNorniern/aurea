@@ -8,6 +8,7 @@ use core::time::Duration;
 
 use super::{Cursor, Format, Next, Packet, Piece, duration};
 use crate::Error;
+use crate::seal::{Keys, Seal};
 
 /// A shorter gap is none: the times of files are rounded, and pictures start a little after sound.
 const GAP: i64 = 100_000_000;
@@ -40,6 +41,7 @@ struct Stored {
     /// The same for packets that came one after the other.
     group: u64,
     data: Arc<[u8]>,
+    seal: Option<Seal>,
     format: Arc<Format>,
 }
 
@@ -56,14 +58,19 @@ impl Stored {
         }
     }
 
-    fn packet(&self) -> Packet {
-        Packet {
+    /// `None` when its key is not there.
+    fn packet(&self, keys: &Keys) -> Option<Packet> {
+        let data = match &self.seal {
+            Some(seal) => keys.open(seal, &self.data)?,
+            None => Arc::clone(&self.data),
+        };
+        Some(Packet {
             time: duration(self.show),
             early: duration(self.show.saturating_neg()),
             is_key: self.is_key,
-            data: Arc::clone(&self.data),
+            data,
             format: Arc::clone(&self.format),
-        }
+        })
     }
 }
 
@@ -185,6 +192,7 @@ impl Store {
                 run: self.runs,
                 group: id,
                 data: piece.data,
+                seal: piece.seal,
                 format,
             },
         );
@@ -307,7 +315,7 @@ impl Store {
             .any(|range| range.start <= from && range.end >= to)
     }
 
-    pub(super) fn next(&self, cursor: &mut Cursor, is_over: bool) -> Next {
+    pub(super) fn next(&self, cursor: &mut Cursor, is_over: bool, keys: &Keys) -> Next {
         let missing = if is_over { Next::End } else { Next::Waiting };
         let found = match &cursor.last {
             Some(last) => self.following(last, is_over),
@@ -316,8 +324,12 @@ impl Store {
         let Some(packet) = found.map(|at| &self.packets[at]) else {
             return missing;
         };
-        cursor.last = Some(packet.place());
-        Next::Packet(packet.packet())
+        let place = packet.place();
+        let Some(packet) = packet.packet(keys) else {
+            return Next::Waiting;
+        };
+        cursor.last = Some(place);
+        Next::Packet(packet)
     }
 
     /// The packet to decode after `last`.
@@ -419,6 +431,7 @@ mod tests {
         store.set_format(format(width));
         for nth in 0..count {
             let piece = Piece {
+                seal: None,
                 decode: (start + nth * 200) * MS,
                 show: (start + nth * 200) * MS,
                 length: Some(200 * MS),
@@ -432,7 +445,7 @@ mod tests {
     /// The time and width of all packets that follow at `cursor`.
     fn read(store: &Store, cursor: &mut Cursor) -> Vec<(u64, u32)> {
         let mut out = Vec::new();
-        while let Next::Packet(packet) = store.next(cursor, false) {
+        while let Next::Packet(packet) = store.next(cursor, false, &Keys::default()) {
             let ms = u64::try_from(packet.time.as_millis()).expect("small");
             out.push((ms, packet.format.size.0));
         }
@@ -476,7 +489,10 @@ mod tests {
         add(&mut store, 1, 0, 9);
         let mut cursor = Cursor::at(Duration::ZERO);
         for _ in 0..2 {
-            assert!(matches!(store.next(&mut cursor, false), Next::Packet(_)));
+            assert!(matches!(
+                store.next(&mut cursor, false, &Keys::default()),
+                Next::Packet(_)
+            ));
         }
         // the picture at 1000 needs the one at 800, which is gone
         add(&mut store, 2, 800, 1);
@@ -498,7 +514,10 @@ mod tests {
         add(&mut store, 1, 0, 6);
         let mut cursor = Cursor::at(time(600));
         for _ in 0..2 {
-            assert!(matches!(store.next(&mut cursor, false), Next::Packet(_)));
+            assert!(matches!(
+                store.next(&mut cursor, false, &Keys::default()),
+                Next::Packet(_)
+            ));
         }
         add(&mut store, 2, 600, 3);
         assert_eq!(read(&store, &mut cursor), [(600, 2), (800, 2), (1000, 2)]);

@@ -1,10 +1,13 @@
 //! Fragments as they come, those of all tracks.
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
 use super::boxes::{Boxes, HEADER, find, header};
 use super::fragments::{Layout, MAX_SAMPLES, Packet};
+use super::seal::{Lock, read_seals};
 use super::{Clock, Description, read_rate};
+use crate::seal::Seal;
 use crate::stream::{Format, Found, Piece, Step};
 use crate::{Error, Track};
 
@@ -12,6 +15,8 @@ use crate::{Error, Track};
 struct Follow {
     track: Track,
     layout: Layout,
+    /// The encryption of each description.
+    locks: Vec<Option<Lock>>,
     clock: Clock,
     /// The tick after its last packet.
     end: i64,
@@ -22,7 +27,7 @@ struct Follow {
 pub(crate) struct Stream {
     follow: [Option<Follow>; 2],
     /// Those to come, in the order they lie in, with the place in `follow` of their track.
-    packets: VecDeque<(usize, Packet)>,
+    packets: VecDeque<(usize, Packet, Option<Seal>)>,
     /// Where the data being read ends.
     end: u64,
 }
@@ -91,7 +96,7 @@ impl Stream {
         at: u64,
         found: &mut VecDeque<Found>,
     ) -> Result<Step, Error> {
-        let Some((follow, packet)) = self.packets.front() else {
+        let Some((follow, packet, seal)) = self.packets.front_mut() else {
             return Ok(Step::Used(self.end - at));
         };
         let before = packet.at.checked_sub(at).ok_or(Error::Damaged)?;
@@ -113,6 +118,7 @@ impl Stream {
                 length: (end > start).then(|| end - start),
                 is_key: packet.is_key,
                 data: data.into(),
+                seal: seal.take(),
             };
             found.push_back(Found::Packet(follow.track, piece));
         }
@@ -141,9 +147,12 @@ impl Stream {
                         quarter_turns: about.quarter_turns,
                     },
                 ));
+                let locks = Lock::read_all(data_of, track)?;
+                found.extend(locks.iter().flatten().map(|lock| Found::Key(lock.id)));
                 follow[place] = Some(Follow {
                     track,
                     layout,
+                    locks,
                     clock: about.clock,
                     end: 0,
                 });
@@ -165,18 +174,19 @@ impl Stream {
             let Some(follow) = follow else {
                 continue;
             };
+            let mut seals = read_seals(data, &follow.layout, &follow.locks)?.into_iter();
             let packets = &mut self.packets;
             let mut take = |packet| {
                 if packets.len() >= MAX_SAMPLES * 2 {
                     return Err(Error::TooLarge);
                 }
-                packets.push_back((place, packet));
+                packets.push_back((place, packet, seals.next().flatten()));
                 Ok(())
             };
             follow.end = follow.layout.packets(data, at, follow.end, &mut take)?.end;
         }
         let packets = self.packets.make_contiguous();
-        packets.sort_by_key(|(_, packet)| packet.at);
+        packets.sort_by_key(|(_, packet, _)| packet.at);
         Ok(())
     }
 }

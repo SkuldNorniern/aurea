@@ -109,12 +109,15 @@ pub struct Place {
     pub key: Option<Key>,
 }
 
-/// AES-128 in CBC mode.
+/// AES-128, in CBC mode for whole files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Key {
-    /// Where the 16 bytes of the key are.
+    /// Where the 16 bytes of the key are. Empty when the playlist tells it in a way that only some
+    /// know, and the app has to have the key.
     pub url: String,
+    /// Whether it is for the packets in the file, which tell the rest, and not for all of it.
+    pub is_for_packets: bool,
     /// What the first block is mixed with.
     pub start: [u8; 16],
 }
@@ -151,6 +154,7 @@ impl Playlist {
 #[derive(Clone)]
 struct KeyTag {
     url: String,
+    is_for_packets: bool,
     /// The number of the part when not told.
     start: Option<[u8; 16]>,
 }
@@ -159,6 +163,7 @@ impl KeyTag {
     fn of(&self, number: u64) -> Key {
         Key {
             url: self.url.clone(),
+            is_for_packets: self.is_for_packets,
             start: self.start.unwrap_or(u128::from(number).to_be_bytes()),
         }
     }
@@ -180,6 +185,8 @@ struct Reader<'a> {
     /// Where the last range ended, and in which file.
     last: Option<(String, u64)>,
     key: Option<KeyTag>,
+    /// Whether that was told after the last part. Others can tell the same one in their way.
+    is_key_new: bool,
     start: Option<Arc<Place>>,
     is_missing: bool,
 }
@@ -207,7 +214,7 @@ impl Reader<'_> {
             "#EXT-X-GAP" => self.is_missing = true,
             "#EXTINF" => self.duration = Some(duration(value).ok_or(Error::Damaged)?),
             "#EXT-X-BYTERANGE" => self.range = Some(range(value).ok_or(Error::Damaged)?),
-            "#EXT-X-KEY" => self.key = self.read_key(value)?,
+            "#EXT-X-KEY" => self.read_key(value)?,
             "#EXT-X-MAP" => self.start = Some(self.read_start(value)?),
             // many tags are for others
             _ => {}
@@ -227,6 +234,12 @@ impl Reader<'_> {
         let Some(duration) = self.duration.take() else {
             return Ok(());
         };
+        self.is_key_new = false;
+        let is_sealed = self.key.as_ref().is_some_and(|key| key.is_for_packets);
+        // MPEG-TS and AAC have another way for that
+        if is_sealed && self.start.is_none() {
+            return Err(Error::Unsupported);
+        }
         let range = match self.range.take() {
             Some((len, at)) => {
                 let last = self.last.take().filter(|(url, _)| *url == address);
@@ -254,16 +267,24 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn read_key(&self, value: &str) -> Result<Option<KeyTag>, Error> {
+    fn read_key(&mut self, value: &str) -> Result<(), Error> {
         let get = |name| attributes(value).find(|(other, _)| *other == name);
-        match get("METHOD") {
-            Some((_, "NONE")) => return Ok(None),
-            Some((_, "AES-128")) => {}
+        let is_for_packets = match get("METHOD") {
+            Some((_, "NONE")) => {
+                self.key = None;
+                return Ok(());
+            }
+            Some((_, "AES-128")) => false,
+            Some((_, "SAMPLE-AES" | "SAMPLE-AES-CTR")) => true,
             _ => return Err(Error::Unsupported),
-        }
-        // others have the key from elsewhere
-        if get("KEYFORMAT").is_some_and(|(_, format)| format != "identity") {
+        };
+        let is_told = get("KEYFORMAT").is_none_or(|(_, format)| format == "identity");
+        if !is_told && !is_for_packets {
             return Err(Error::Unsupported);
+        }
+        let is_known = self.key.as_ref().is_some_and(|key| !key.url.is_empty());
+        if !is_told && self.is_key_new && is_known {
+            return Ok(());
         }
         let (_, address) = get("URI").ok_or(Error::Damaged)?;
         let start = match get("IV") {
@@ -274,10 +295,17 @@ impl Reader<'_> {
             }
             None => None,
         };
-        Ok(Some(KeyTag {
-            url: url::join(self.url, address),
+        self.key = Some(KeyTag {
+            url: if is_told {
+                url::join(self.url, address)
+            } else {
+                String::new()
+            },
+            is_for_packets,
             start,
-        }))
+        });
+        self.is_key_new = true;
+        Ok(())
     }
 
     fn read_start(&self, value: &str) -> Result<Arc<Place>, Error> {

@@ -25,6 +25,7 @@ pub mod mp3;
 pub mod mp4;
 pub mod ogg;
 pub mod pcm;
+mod seal;
 mod source;
 pub mod stream;
 mod ts;
@@ -103,6 +104,8 @@ pub enum Error {
     TooLarge,
     /// A part could not be loaded.
     NotLoaded,
+    /// It is encrypted, and there is no key.
+    NoKey,
 }
 
 impl Display for Error {
@@ -112,6 +115,7 @@ impl Display for Error {
             Self::Unsupported => "unsupported media file",
             Self::TooLarge => "media file too large",
             Self::NotLoaded => "media not loaded",
+            Self::NoKey => "no key for encrypted media",
         })
     }
 }
@@ -122,7 +126,7 @@ impl CoreError for Error {}
 impl From<Error> for AureaError {
     fn from(error: Error) -> Self {
         match error {
-            Error::Damaged | Error::NotLoaded => Self::ElementOperationFailed,
+            Error::Damaged | Error::NotLoaded | Error::NoKey => Self::ElementOperationFailed,
             Error::Unsupported => Self::unsupported("media_codec"),
             Error::TooLarge => Self::ReadLimitExceeded,
         }

@@ -177,6 +177,7 @@ impl Video {
             && self.config.is_some()
         {
             let piece = Piece {
+                seal: None,
                 decode: times.decode,
                 show: times.show,
                 length: None,
@@ -242,7 +243,7 @@ mod tests {
         video.finish(&mut found).expect("small");
         let packets = found.into_iter().filter_map(|found| match found {
             Found::Packet(_, piece) => Some((piece.show, piece.data.len() / 6)),
-            Found::Format(..) => None,
+            Found::Format(..) | Found::Key(_) => None,
         });
         packets.collect()
     }

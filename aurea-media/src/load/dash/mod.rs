@@ -62,6 +62,8 @@ struct Period {
 struct Representation {
     kind: Kind,
     segments: Segments,
+    /// Whether it needs a key.
+    is_sealed: bool,
 }
 
 /// What tells a representation from others.
@@ -414,9 +416,14 @@ pub(super) fn read_now(text: &str) -> Option<Duration> {
     read_date(text)
 }
 
+/// Whether it needs a key.
+fn is_sealed(element: &Element<'_>) -> bool {
+    element.child("ContentProtection").is_some()
+}
+
 fn read_period(period: &Element<'_>, address: &str) -> Result<Vec<Representation>, Error> {
     let address = base(address, period);
-    let mut all = Vec::new();
+    let mut all: Vec<Representation> = Vec::new();
     for (at, set) in period.all("AdaptationSet").enumerate() {
         if !is_plain(set) {
             continue;
@@ -428,20 +435,30 @@ fn read_period(period: &Element<'_>, address: &str) -> Result<Vec<Representation
             };
             let path = [told, set, period];
             let segments = Segments::read(&path, &base(&address, told), kind.bandwidth)?;
-            all.push(Representation { kind, segments });
+            all.push(Representation {
+                kind,
+                segments,
+                is_sealed: is_sealed(set) || is_sealed(told),
+            });
         }
     }
+    // what needs no key is better
+    let clear = [Track::Video, Track::Sound].map(|track| {
+        let mut of_track = all.iter().filter(|one| one.kind.track == track);
+        of_track.any(|one| !one.is_sealed)
+    });
+    all.retain(|one| !one.is_sealed || !clear[usize::from(one.kind.track == Track::Sound)]);
     Ok(all)
 }
 
-/// Whether it plays as it is: it is not encrypted, and no pictures for fast forward.
+/// Whether it is no more than it seems, such as pictures for fast forward.
 fn is_plain(element: &Element<'_>) -> bool {
     // what this one tells is about colors
     let is_known = |property: &Element<'_>| {
         let scheme = property.get("schemeIdUri").unwrap_or_default();
         scheme.starts_with("urn:mpeg:mpegB:cicp:")
     };
-    element.child("ContentProtection").is_none() && element.all("EssentialProperty").all(is_known)
+    element.all("EssentialProperty").all(is_known)
 }
 
 /// `None` for one that is not played. `at` counts the sets, and `count` the representations.

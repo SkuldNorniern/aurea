@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use core::mem::discriminant;
 
 use super::Format;
+use crate::seal::{KeyId, Seal};
 use crate::source::MAX_PACKET;
 use crate::{Error, Track, mp4, ts, webm};
 
@@ -17,12 +18,16 @@ pub(crate) struct Piece {
     pub(crate) length: Option<i64>,
     pub(crate) is_key: bool,
     pub(crate) data: Arc<[u8]>,
+    /// How the data is encrypted, when it is.
+    pub(crate) seal: Option<Seal>,
 }
 
 #[derive(Debug)]
 pub(crate) enum Found {
     Format(Track, Format),
     Packet(Track, Piece),
+    /// Packets that follow need this key.
+    Key(KeyId),
 }
 
 /// What a reader did with the bytes it was given.

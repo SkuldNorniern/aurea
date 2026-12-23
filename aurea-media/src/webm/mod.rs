@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::ogg::read_opus;
+use crate::seal::KeyId;
 use crate::source::{MAX_PACKET, Source, load};
 use crate::{Codec, Error, Track};
 
@@ -39,6 +40,11 @@ const TIMECODE: u32 = 0xE7;
 const BLOCK_GROUP: u32 = 0xA0;
 const BLOCK: u32 = 0xA1;
 const SIMPLE_BLOCK: u32 = 0xA3;
+const REFERENCE: u32 = 0xFB;
+const ENCODINGS: u32 = 0x6D80;
+const ENCODING: u32 = 0x6240;
+const ENCRYPTION: u32 = 0x5035;
+const KEY: u32 = 0x47E2;
 
 /// The most the description of a file's tracks may take.
 const MAX_DESCRIPTION: u64 = 1 << 20;
@@ -79,6 +85,8 @@ struct Block {
 struct BlockHead {
     /// How many ticks after its cluster it shows.
     offset: i16,
+    /// The bit that a block alone has for a key frame.
+    is_key: bool,
     /// The bytes before its packet.
     used: u64,
 }
@@ -98,6 +106,7 @@ impl BlockHead {
         }
         Ok(Some(Self {
             offset: i16::from_be_bytes([*high, *low]),
+            is_key: flags & 0x80 != 0,
             used: used as u64 + 3,
         }))
     }
@@ -144,6 +153,8 @@ struct Description {
     delay: Duration,
     /// Nanoseconds of a packet, 0 when not told.
     length: u64,
+    /// The key it is encrypted with.
+    key: Option<KeyId>,
 }
 
 impl Description {
@@ -179,6 +190,9 @@ impl Description {
                     size: (side(WIDTH), side(HEIGHT)),
                     delay: Duration::from_nanos(number(CODEC_DELAY)),
                     length: number(DEFAULT_DURATION),
+                    key: child(ENCODINGS)
+                        .map(|(_, data)| read_key(data))
+                        .transpose()?,
                 }));
             }
         }
@@ -344,6 +358,10 @@ impl<S: Source> Reader<S> {
         if self.track == 0
             && let Some(about) = Description::read(&tracks, wanted)?
         {
+            // only a stream takes keys
+            if about.key.is_some() {
+                return Err(Error::NoKey);
+            }
             self.track = about.track;
             self.codec = about.codec;
             self.size = about.size;
@@ -524,6 +542,16 @@ fn read_vorbis(bytes: &[u8]) -> Option<Codec> {
         info: info.to_vec(),
         setup: setup.to_vec(),
     })
+}
+
+/// The key in the encodings of a track. Others than encryption are not read.
+fn read_key(encodings: &[u8]) -> Result<KeyId, Error> {
+    let child = |data, wanted| Children(data).find(|(id, _)| *id == wanted);
+    let key = child(encodings, ENCODING)
+        .and_then(|(_, encoding)| child(encoding, ENCRYPTION))
+        .and_then(|(_, encryption)| child(encryption, KEY));
+    key.and_then(|(_, id)| id.try_into().ok())
+        .ok_or(Error::Unsupported)
 }
 
 fn uint(bytes: &[u8]) -> u64 {

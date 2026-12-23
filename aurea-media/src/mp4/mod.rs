@@ -7,6 +7,7 @@ mod fragments;
 #[cfg(feature = "std")]
 mod index;
 mod samples;
+mod seal;
 mod stream;
 
 use alloc::vec::Vec;
@@ -17,6 +18,7 @@ use crate::{Codec, Error, Track};
 use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
 use fragments::{Fragments, told_length};
 use samples::{Sample, Samples};
+use seal::Lock;
 
 #[cfg(feature = "std")]
 pub(crate) use index::read_index;
@@ -122,6 +124,10 @@ impl<S: Source> Reader<S> {
             let Some(about) = Description::read(track, wanted, rate)? else {
                 continue;
             };
+            // only a stream takes keys
+            if Lock::read_all(track, wanted)?.iter().any(Option::is_some) {
+                return Err(Error::NoKey);
+            }
             let Description { clock, length, .. } = about;
             let (ticks, movie_ticks) = (clock.rate, about.movie_rate);
             let table = find_in(track, &[b"mdia", b"minf", b"stbl"]).ok_or(Error::Damaged)?;
