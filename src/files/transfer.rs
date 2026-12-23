@@ -26,10 +26,12 @@ use crate::dialog::FileDialog;
 use crate::files::app_cache_dir;
 #[cfg(target_os = "ios")]
 use crate::ios as host;
-use crate::task::{Task, later};
-use crate::{AureaError, AureaResult, Rect, Window};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-use crate::{after_frame, window::WindowId};
+use crate::task::after_frame;
+use crate::task::{Task, later};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::window::WindowId;
+use crate::{AureaError, AureaResult, Rect, Window};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::{
     ffi::{c_int, c_void},

@@ -114,13 +114,13 @@ impl ProgressBar {
     }
 
     /// A bar at `value`.
-    #[deprecated(note = "use `ProgressBar::new()?.initial_value(v)`")]
+    #[deprecated(since = "0.2.0", note = "use `ProgressBar::new()?.initial_value(v)`")]
     pub fn with_value(value: f64) -> AureaResult<Self> {
         Self::new()?.initial_value(value)
     }
 
     /// A bar in indeterminate mode or not.
-    #[deprecated(note = "use `ProgressBar::new()?.indeterminate(b)`")]
+    #[deprecated(since = "0.2.0", note = "use `ProgressBar::new()?.indeterminate(b)`")]
     pub fn with_indeterminate(indeterminate: bool) -> AureaResult<Self> {
         Self::new()?.indeterminate(indeterminate)
     }

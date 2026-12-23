@@ -14,10 +14,10 @@ pub enum Axis {
 #[allow(non_upper_case_globals)]
 impl Axis {
     /// Old name of [`Axis::Row`].
-    #[deprecated(note = "use `Axis::Row`")]
+    #[deprecated(since = "0.2.0", note = "use `Axis::Row`")]
     pub const Horizontal: Self = Self::Row;
 
     /// Old name of [`Axis::Column`].
-    #[deprecated(note = "use `Axis::Column`")]
+    #[deprecated(since = "0.2.0", note = "use `Axis::Column`")]
     pub const Vertical: Self = Self::Column;
 }

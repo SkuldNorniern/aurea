@@ -14,14 +14,13 @@ mod app {
         set_theme, show_keyboard, show_native,
     };
     use aurea::logger::init_from_env;
+    use aurea::menu::{MenuBar, MenuShortcut, ShortcutKey};
     use aurea::ui::{
         Align, Button, Checkbox, ProgressBar, Segmented, Slider, TextField as CanvasTextField,
         Theme, Toggle, Ui,
     };
-    use aurea::{
-        AureaResult, MenuBar, MenuShortcut, PenPhase, PenSample, Point, PointerKind, Rect,
-        ShortcutKey, WindowEvent,
-    };
+    use aurea::window::{PenPhase, PenSample, PointerKind};
+    use aurea::{AureaResult, Point, Rect, WindowEvent};
     use std::cell::{Cell, RefCell};
     use std::env::var_os;
     use std::rc::Rc;

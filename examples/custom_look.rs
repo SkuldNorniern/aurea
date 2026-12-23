@@ -11,6 +11,7 @@ use std::rc::{Rc, Weak};
 
 use aurea::clipboard::ClipboardImage;
 use aurea::elements::{Axis, Container, Stack};
+use aurea::platform::reduced_motion;
 use aurea::render::{
     Canvas, Color, Corners, CpuRasterizer, DrawingContext, Paint, PaintStyle, Path, Point,
     RadialGradient, Renderer, RendererBackend, request_canvas_redraw, request_canvas_redraw_at,
@@ -19,7 +20,7 @@ use aurea::ui::{
     Align, Button, ButtonParts, Chip, ChipParts, Component, Eased, FocusRing, Look, Panel, Shadow,
     Slider, SliderParts, Theme, Toggle, ToggleParts, Ui, UiState,
 };
-use aurea::{AureaResult, Rect, Window, WindowEvent, reduced_motion};
+use aurea::{AureaResult, Rect, Window, WindowEvent};
 
 const WIDTH: u32 = 880;
 const HEIGHT: u32 = 420;

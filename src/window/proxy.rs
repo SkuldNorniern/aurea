@@ -114,7 +114,7 @@ impl WindowProxy {
     ///
     /// Under [`Window::run`] that is the running window and those given to
     /// [`Window::keep_open`]; a call for another waits until that one is polled. Use
-    /// [`crate::on_ui_thread`] for work that must run regardless.
+    /// [`crate::task::on_ui_thread`] for work that must run regardless.
     pub fn dispatch<F>(&self, call: F) -> Result<(), WindowClosed>
     where
         F: FnOnce(&Window) + Send + 'static,
@@ -333,8 +333,9 @@ mod tests {
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn a_window_kept_open_under_run_lives_until_it_closes() -> AureaResult<()> {
+        use crate::WindowEvent;
         use crate::render::{Canvas, Color, RendererBackend};
-        use crate::{WindowEvent, after_frame, run_after};
+        use crate::task::{after_frame, run_after};
         use std::rc::Weak;
         use std::time::Duration;
 

@@ -10,10 +10,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use super::ImageState;
+use crate::AureaError;
 use crate::image::ClipboardImage;
 use crate::render::Image;
 use crate::task;
-use crate::{AureaError, WakeHandle};
+use crate::task::WakeHandle;
 
 /// The most a file or its decoded pixels may take.
 const MAX_BYTES: usize = 512 << 20;

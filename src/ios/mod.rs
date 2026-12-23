@@ -38,20 +38,19 @@ use crate::gpu_ready;
 use crate::input::keyboard::{KeyboardFocus, set_keyboard_connected};
 use crate::input::touch::Touches;
 use crate::input::{drop, gamepad, ime, pen, text};
-use crate::locale;
+use crate::locale::{self};
+use crate::menu::MenuBar;
+use crate::platform::trim_memory;
 use crate::platform::ui_thread;
 use crate::render::{CanvasId, CpuRasterizer, Renderer, SurfaceInfo, register_host_canvas};
 use crate::screen::{self, Screen};
-use crate::trim_memory;
 use crate::ui::{FrameAsk, Theme, Ui};
 use crate::wake::wake_at;
 use crate::window::WindowId;
-use crate::{
-    AureaError, AureaResult, KeyCode, MenuBar, Modifiers, MouseButton, MouseButtons, PointerKind,
-    Rect, ScrollEvent, ScrollPhase, ScrollSource, WindowEvent,
-};
+use crate::window::{MouseButtons, PointerKind, ScrollEvent, ScrollPhase, ScrollSource};
+use crate::window::{PenPhase, PenSample, PenTapAction, PenTool};
+use crate::{AureaError, AureaResult, KeyCode, Modifiers, MouseButton, Rect, WindowEvent};
 use crate::{Insets, Point};
-use crate::{PenPhase, PenSample, PenTapAction, PenTool};
 #[cfg(feature = "zengpu")]
 use crate::{
     platform::{handles::NativeWindowHandle, zengpu::window_handles},

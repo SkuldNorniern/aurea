@@ -764,7 +764,7 @@ impl Canvas {
     }
 
     /// Old name for [`Self::on_frame`].
-    #[deprecated(note = "use `Canvas::on_frame`, which does the same")]
+    #[deprecated(since = "0.1.0", note = "use `Canvas::on_frame`, which does the same")]
     pub fn animate<F>(&self, ticker: F) -> TickerId
     where
         F: FnMut(FrameInfo) -> bool + Send + 'static,
@@ -781,6 +781,7 @@ impl Canvas {
     /// an id. For clicks use the widgets of [`crate::ui`], or
     /// [`WindowEvent::MouseButton`](crate::WindowEvent::MouseButton).
     #[deprecated(
+        since = "0.2.0",
         note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
     )]
     pub fn on_click(&self, id: InteractiveId, callback: ClickCallback) -> AureaResult<()> {
@@ -790,6 +791,7 @@ impl Canvas {
 
     /// Sets the hover callback for `id`. It never runs, as [`on_click`](Self::on_click).
     #[deprecated(
+        since = "0.2.0",
         note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
     )]
     pub fn on_hover(&self, id: InteractiveId, callback: HoverCallback) -> AureaResult<()> {
@@ -799,6 +801,7 @@ impl Canvas {
 
     /// Looks for a click callback at `(x, y)`, for [`on_click`](Self::on_click).
     #[deprecated(
+        since = "0.2.0",
         note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
     )]
     pub fn handle_click(&self, x: f32, y: f32) -> AureaResult<()> {
@@ -807,6 +810,7 @@ impl Canvas {
 
     /// Looks for a hover callback at `(x, y)`, for [`on_hover`](Self::on_hover).
     #[deprecated(
+        since = "0.2.0",
         note = "never fires for drawn shapes; use `aurea::ui` widgets or `Window::on_event`"
     )]
     pub fn handle_hover(&self, x: f32, y: f32) -> AureaResult<()> {

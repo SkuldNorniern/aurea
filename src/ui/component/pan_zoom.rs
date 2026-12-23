@@ -88,7 +88,7 @@ impl PanZoom {
     }
 
     /// Old name of [`limits`](Self::limits).
-    #[deprecated(note = "use `limits`")]
+    #[deprecated(since = "0.2.0", note = "use `limits`")]
     #[must_use]
     pub fn with_limits(self, min: f32, max: f32) -> Self {
         self.limits(min, max)
@@ -171,7 +171,7 @@ impl PanZoom {
     }
 
     /// Old name of [`is_panning`](Self::is_panning).
-    #[deprecated(note = "use `is_panning`")]
+    #[deprecated(since = "0.2.0", note = "use `is_panning`")]
     pub fn panning(&self) -> bool {
         self.is_panning()
     }

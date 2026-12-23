@@ -107,7 +107,7 @@ impl Fling {
     }
 
     /// Old name of [`decay`](Self::decay).
-    #[deprecated(note = "use `decay`")]
+    #[deprecated(since = "0.2.0", note = "use `decay`")]
     #[must_use]
     pub fn with_decay(self, decay: f32) -> Self {
         self.decay(decay)

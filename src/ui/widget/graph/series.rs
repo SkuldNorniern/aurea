@@ -217,7 +217,7 @@ impl Series {
     }
 
     /// Old name of [`plot`](Self::plot).
-    #[deprecated(note = "use `plot`")]
+    #[deprecated(since = "0.2.0", note = "use `plot`")]
     pub fn with_plot(self, plot: Plot) -> Self {
         self.plot(plot)
     }
@@ -229,7 +229,7 @@ impl Series {
     }
 
     /// Old name of [`color`](Self::color).
-    #[deprecated(note = "use `color`")]
+    #[deprecated(since = "0.2.0", note = "use `color`")]
     pub fn with_color(self, color: Color) -> Self {
         self.color(color)
     }
@@ -241,7 +241,7 @@ impl Series {
     }
 
     /// Old name of [`width`](Self::width).
-    #[deprecated(note = "use `width`")]
+    #[deprecated(since = "0.2.0", note = "use `width`")]
     pub fn with_width(self, width: f32) -> Self {
         self.width(width)
     }
@@ -253,7 +253,7 @@ impl Series {
     }
 
     /// Old name of [`points_shown`](Self::points_shown).
-    #[deprecated(note = "use `points_shown`")]
+    #[deprecated(since = "0.2.0", note = "use `points_shown`")]
     pub fn with_points_shown(self, shown: bool) -> Self {
         self.points_shown(shown)
     }
@@ -265,7 +265,7 @@ impl Series {
     }
 
     /// Old name of [`baseline`](Self::baseline).
-    #[deprecated(note = "use `baseline`")]
+    #[deprecated(since = "0.2.0", note = "use `baseline`")]
     pub fn with_baseline(self, baseline: f64) -> Self {
         self.baseline(baseline)
     }
@@ -277,7 +277,7 @@ impl Series {
     }
 
     /// Old name of [`fill_alpha`](Self::fill_alpha).
-    #[deprecated(note = "use `fill_alpha`")]
+    #[deprecated(since = "0.2.0", note = "use `fill_alpha`")]
     pub fn with_fill_alpha(self, alpha: f32) -> Self {
         self.fill_alpha(alpha)
     }
@@ -289,7 +289,7 @@ impl Series {
     }
 
     /// Old name of [`visible`](Self::visible).
-    #[deprecated(note = "use `visible`")]
+    #[deprecated(since = "0.2.0", note = "use `visible`")]
     pub fn with_visible(self, visible: bool) -> Self {
         self.visible(visible)
     }

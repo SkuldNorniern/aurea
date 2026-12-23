@@ -58,7 +58,7 @@ impl DockSide {
 }
 
 /// Which way a split lays out its two parts.
-#[deprecated(note = "use `ui::layout::Axis`")]
+#[deprecated(since = "0.2.0", note = "use `ui::layout::Axis`")]
 pub type DockAxis = Axis;
 
 #[derive(Clone, Debug)]

@@ -62,7 +62,7 @@ impl ScrollView {
     }
 
     /// A scroll view showing `content`.
-    #[deprecated(note = "use `ScrollView::new()?.child(content)`")]
+    #[deprecated(since = "0.2.0", note = "use `ScrollView::new()?.child(content)`")]
     pub fn with_content<E: Element + 'static>(content: E) -> AureaResult<Self> {
         Self::new()?.child(content)
     }

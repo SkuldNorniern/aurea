@@ -110,7 +110,7 @@ impl Tokens {
     }
 
     /// Old name of [`state_layers`](Self::state_layers).
-    #[deprecated(note = "use `state_layers`")]
+    #[deprecated(since = "0.2.0", note = "use `state_layers`")]
     #[must_use]
     pub const fn with_state_layers(self, hover: f32, focus: f32, pressed: f32) -> Self {
         self.state_layers(hover, focus, pressed)
@@ -133,7 +133,7 @@ impl Tokens {
     }
 
     /// Old name of [`shapes`](Self::shapes).
-    #[deprecated(note = "use `shapes`")]
+    #[deprecated(since = "0.2.0", note = "use `shapes`")]
     #[must_use]
     pub const fn with_shapes(self, small: f32, medium: f32, large: f32) -> Self {
         self.shapes(small, medium, large)

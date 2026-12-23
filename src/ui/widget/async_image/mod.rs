@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use crate::clock;
 use crate::render::{Image, Rect, Size};
+use crate::task::WakeHandle;
 use crate::ui::accessibility::Role;
 use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner};
 use crate::ui::state::{Key, WidgetId};
-use crate::{AureaError, AureaResult, WakeHandle};
+use crate::{AureaError, AureaResult};
 use cache::{Entry, Source};
 
 /// How often a frame looks for the decoded image when no [`WakeHandle`] was given.
@@ -96,7 +97,7 @@ impl AsyncImage {
         self
     }
 
-    /// Wakes `wake` when the decode ends, such as [`wake_canvas`](crate::wake_canvas), so the
+    /// Wakes `wake` when the decode ends, such as [`wake_canvas`](crate::task::wake_canvas), so the
     /// canvas redraws then. Without one, a frame looks for the result every 33 ms while loading.
     pub fn redraw(mut self, wake: WakeHandle) -> Self {
         if let Some(entry) = self.entry.get() {

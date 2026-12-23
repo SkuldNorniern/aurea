@@ -52,13 +52,13 @@ pub trait TextControl: Element + sealed::Sealed {
     }
 
     /// The whole text.
-    #[deprecated(note = "use `content`")]
+    #[deprecated(since = "0.2.0", note = "use `content`")]
     fn text(&self) -> AureaResult<String> {
         self.content()
     }
 
     /// Replaces all the text.
-    #[deprecated(note = "use `set_content`")]
+    #[deprecated(since = "0.2.0", note = "use `set_content`")]
     fn set_text(&self, text: &str) -> AureaResult<()> {
         self.set_content(text)
     }
@@ -193,7 +193,7 @@ macro_rules! text_widget {
             }
 
             /// See [`content`](Self::content).
-            #[deprecated(note = "use `content`")]
+            #[deprecated(since = "0.2.0", note = "use `content`")]
             pub fn get_content(&self) -> crate::AureaResult<String> {
                 self.content()
             }

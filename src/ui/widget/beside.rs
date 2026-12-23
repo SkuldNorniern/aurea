@@ -309,7 +309,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old name of [`is_popup_card_beside_open`](Self::is_popup_card_beside_open).
-    #[deprecated(note = "use `is_popup_card_beside_open`")]
+    #[deprecated(since = "0.2.0", note = "use `is_popup_card_beside_open`")]
     pub fn popup_card_beside_open(&self, id: Id) -> bool {
         self.is_popup_card_beside_open(id)
     }

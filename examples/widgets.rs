@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use aurea::elements::{Axis, Container, Stack};
+use aurea::platform::reduced_motion;
 use aurea::render::{
     Canvas, Hsv, RendererBackend, request_canvas_redraw, request_canvas_redraw_at,
 };
@@ -11,7 +12,7 @@ use aurea::ui::{
     Align, Button, Checkbox, ColorPicker, ProgressBar, Segmented, Slider, TextField, Theme, Toggle,
     Ui, UiState,
 };
-use aurea::{AureaResult, Rect, Window, WindowEvent, reduced_motion};
+use aurea::{AureaResult, Rect, Window, WindowEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {

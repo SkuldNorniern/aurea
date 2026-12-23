@@ -77,7 +77,7 @@ pub fn is_pen_prediction_on() -> bool {
 }
 
 /// The old name of [`is_pen_prediction_on`].
-#[deprecated(note = "use `is_pen_prediction_on`")]
+#[deprecated(since = "0.2.0", note = "use `is_pen_prediction_on`")]
 pub fn pen_prediction() -> bool {
     is_pen_prediction_on()
 }

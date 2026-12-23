@@ -45,7 +45,7 @@ impl Window {
     }
 
     /// See [`is_menu_bar_visible`](Self::is_menu_bar_visible).
-    #[deprecated(note = "use `is_menu_bar_visible`")]
+    #[deprecated(since = "0.2.0", note = "use `is_menu_bar_visible`")]
     pub fn menu_bar_visible(&self) -> bool {
         self.is_menu_bar_visible()
     }
@@ -107,7 +107,7 @@ impl Window {
     }
 
     /// Sets the window icon from tightly packed RGBA8 pixels.
-    #[deprecated(note = "use `set_icon` with an `Image`")]
+    #[deprecated(since = "0.2.0", note = "use `set_icon` with an `Image`")]
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
         self.set_icon_pixels(rgba, width, height)
     }

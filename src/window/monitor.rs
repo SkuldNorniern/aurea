@@ -296,7 +296,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     mod linux {
         use super::*;
-        use crate::WindowPlacement;
+        use crate::window::WindowPlacement;
         use std::process::Command;
 
         fn pump(window: &Window, ms: u64) -> Vec<WindowEvent> {

@@ -16,7 +16,10 @@ impl Window {
 
     /// Adds `rect` to the window's damage and schedules a frame. Nothing draws from this damage;
     /// to repaint part of a canvas use [`Canvas::add_damage`](crate::Canvas::add_damage).
-    #[deprecated(note = "use `Canvas::add_damage`; nothing draws from a window's damage")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `Canvas::add_damage`; nothing draws from a window's damage"
+    )]
     pub fn add_damage(&self, rect: Rect) {
         let mut damage = self.damage.lock().unwrap_or_else(PoisonError::into_inner);
         damage.add(rect);
@@ -24,7 +27,10 @@ impl Window {
     }
 
     /// Takes the rectangle around everything `add_damage` added, `None` when there is none.
-    #[deprecated(note = "use `Canvas::add_damage`; nothing draws from a window's damage")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `Canvas::add_damage`; nothing draws from a window's damage"
+    )]
     pub fn take_damage(&self) -> Option<Rect> {
         let mut damage = self.damage.lock().unwrap_or_else(PoisonError::into_inner);
         damage.take()

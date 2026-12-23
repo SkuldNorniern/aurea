@@ -272,7 +272,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn a_placement_before_show_wins_over_the_canvas_first_size() -> AureaResult<()> {
-            use crate::WindowPlacement;
+            use crate::window::WindowPlacement;
             let placement = WindowPlacement {
                 x: 40,
                 y: 40,
@@ -304,7 +304,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn placement_follows_a_size_set_after_a_canvas_opened_larger() -> AureaResult<()> {
-            use crate::WindowPlacement;
+            use crate::window::WindowPlacement;
             let window = Window::new("placed small", (800, 560))?;
             // a minimum holds the window: it opens there, not at the size placed
             window.set_min_size((920, 620))?;
@@ -336,7 +336,7 @@ mod tests {
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
         fn placement_after_show_follows_moves_when_the_size_was_clamped() -> AureaResult<()> {
-            use crate::WindowPlacement;
+            use crate::window::WindowPlacement;
             let window = Window::new("placed clamped", (800, 560))?;
             window.set_min_size((400, 300))?;
             window.show();
@@ -430,7 +430,8 @@ mod tests {
         }
         // Sizes as a tiling compositor sets them, on Wayland or XWayland. Run with linux-sway.sh.
 
-        use crate::{WindowEvent, WindowPlacement};
+        use crate::WindowEvent;
+        use crate::window::WindowPlacement;
         use std::env;
 
         /// sway's tree, with the spaces of its pretty print removed; None outside sway.

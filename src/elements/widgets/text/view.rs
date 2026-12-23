@@ -43,13 +43,13 @@ impl TextView {
     }
 
     /// A view with these features.
-    #[deprecated(note = "use `TextView::new()?.initial_features(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextView::new()?.initial_features(f)`")]
     pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
         Self::make(features)
     }
 
     /// A view whose `callback` gets the whole text after each edit the user makes.
-    #[deprecated(note = "use `TextView::new()?.on_change(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextView::new()?.on_change(f)`")]
     pub fn with_callback<F>(editable: bool, callback: F) -> AureaResult<Self>
     where
         F: Fn(String) + 'static,
@@ -61,7 +61,10 @@ impl TextView {
     }
 
     /// A view holding `content`.
-    #[deprecated(note = "use `TextView::new()?.initial_content(s)`, with `read_only` as needed")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `TextView::new()?.initial_content(s)`, with `read_only` as needed"
+    )]
     pub fn with_content(editable: bool, content: &str) -> AureaResult<Self> {
         Self::make(TextFeatures::VIEW.read_only(!editable))?.initial_content(content)
     }

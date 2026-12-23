@@ -201,7 +201,7 @@ pub fn open_url(url: &str) -> AureaResult<()> {
     ok_or_failed(unsafe { ng_ios_open_url(url.as_ptr()) })
 }
 
-/// [`crate::open_path`] on iOS: Quick Look shows the file over the app.
+/// [`crate::files::open_path`] on iOS: Quick Look shows the file over the app.
 pub(crate) fn preview_path(path: &Path) -> AureaResult<()> {
     let path = c_text(path.as_os_str().as_bytes())?;
     // SAFETY: the string lives for the call.
@@ -211,7 +211,7 @@ pub(crate) fn preview_path(path: &Path) -> AureaResult<()> {
     Ok(())
 }
 
-/// [`crate::reveal_path`] on iOS: the Files app opens at the folder, which it can only do for the
+/// [`crate::files::reveal_path`] on iOS: the Files app opens at the folder, which it can only do for the
 /// app's own Documents.
 pub(crate) fn reveal_path(path: &Path) -> AureaResult<()> {
     let path = c_text(path.as_os_str().as_bytes())?;

@@ -119,8 +119,9 @@ mod tests {
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_fixed_width_editor_keeps_its_face() -> AureaResult<()> {
+        use crate::elements::set_native_font;
         use crate::elements::{Axis, Button, Element, Stack, TextEditor};
-        use crate::{Container, Window, set_native_font};
+        use crate::{Container, Window};
         use std::ffi::{CStr, c_char, c_void};
         use std::thread::sleep;
         use std::time::{Duration, Instant};

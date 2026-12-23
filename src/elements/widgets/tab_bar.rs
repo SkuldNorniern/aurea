@@ -110,7 +110,10 @@ impl TabBar {
     }
 
     /// A tab bar with selection and detach callbacks.
-    #[deprecated(note = "use `TabBar::new()?.on_select(f)?.on_detach(g)`")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `TabBar::new()?.on_select(f)?.on_detach(g)`"
+    )]
     pub fn with_callbacks<F, G>(on_selected: F, on_detach: G) -> AureaResult<Self>
     where
         F: Fn(i32) + 'static,
@@ -122,7 +125,7 @@ impl TabBar {
     }
 
     /// A tab bar holding `titles`.
-    #[deprecated(note = "use `TabBar::new()?.tabs(..)`")]
+    #[deprecated(since = "0.2.0", note = "use `TabBar::new()?.tabs(..)`")]
     pub fn with_tabs<I, S>(titles: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
@@ -132,7 +135,10 @@ impl TabBar {
     }
 
     /// A tab bar with callbacks and tabs.
-    #[deprecated(note = "use `TabBar::new()?.tabs(..)?.on_select(f)?.on_detach(g)`")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `TabBar::new()?.tabs(..)?.on_select(f)?.on_detach(g)`"
+    )]
     pub fn with_callbacks_and_tabs<F, G, I, S>(
         on_selected: F,
         on_detach: G,
@@ -198,7 +204,7 @@ impl TabBar {
     }
 
     /// See [`selected`](Self::selected). `-1` is nothing.
-    #[deprecated(note = "use `selected`")]
+    #[deprecated(since = "0.2.0", note = "use `selected`")]
     pub fn get_selected(&self) -> i32 {
         unsafe { ng_platform_tab_bar_get_selected(self.handle.handle()) }
     }

@@ -38,13 +38,13 @@ impl TextEditor {
     }
 
     /// An editor with these features.
-    #[deprecated(note = "use `TextEditor::new()?.initial_features(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextEditor::new()?.initial_features(f)`")]
     pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
         Self::new()?.initial_features(features)
     }
 
     /// An editor whose `callback` gets the whole text after each edit the user makes.
-    #[deprecated(note = "use `TextEditor::new()?.on_change(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextEditor::new()?.on_change(f)`")]
     pub fn with_callback<F>(callback: F) -> AureaResult<Self>
     where
         F: Fn(String) + 'static,
@@ -57,7 +57,7 @@ impl TextEditor {
     }
 
     /// An editor holding `content`.
-    #[deprecated(note = "use `TextEditor::new()?.initial_content(s)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextEditor::new()?.initial_content(s)`")]
     pub fn with_content(content: &str) -> AureaResult<Self> {
         Self::new()?.initial_content(content)
     }

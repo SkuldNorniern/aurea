@@ -173,7 +173,7 @@ impl Image {
     }
 
     /// Old name of [`downsampled_to`](Self::downsampled_to).
-    #[deprecated(note = "use `downsampled_to`")]
+    #[deprecated(since = "0.2.0", note = "use `downsampled_to`")]
     pub fn downsampled(&self, width: u32, height: u32) -> Result<Self, DownsampleError> {
         self.downsampled_to((width, height))
     }
@@ -194,7 +194,7 @@ impl Image {
     }
 
     /// Old name of [`opaque`](Self::opaque).
-    #[deprecated(note = "use `opaque`")]
+    #[deprecated(since = "0.2.0", note = "use `opaque`")]
     #[must_use]
     pub fn with_opaque(self, opaque: bool) -> Self {
         self.opaque(opaque)

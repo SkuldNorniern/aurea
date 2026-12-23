@@ -708,7 +708,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old name of [`is_escape_pressed`](Self::is_escape_pressed).
-    #[deprecated(note = "use `is_escape_pressed`")]
+    #[deprecated(since = "0.2.0", note = "use `is_escape_pressed`")]
     pub fn escaped(&self) -> bool {
         self.is_escape_pressed()
     }
@@ -726,7 +726,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old name of [`is_scroll_pulling`](Self::is_scroll_pulling).
-    #[deprecated(note = "use `is_scroll_pulling`")]
+    #[deprecated(since = "0.2.0", note = "use `is_scroll_pulling`")]
     pub fn scroll_pulling(&self) -> bool {
         self.is_scroll_pulling()
     }
@@ -828,31 +828,31 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old form of [`scroll_delta`](Self::scroll_delta).
-    #[deprecated(note = "use `scroll_delta`")]
+    #[deprecated(since = "0.2.0", note = "use `scroll_delta`")]
     pub fn wheel(&self) -> (f32, f32) {
         pair(self.scroll_delta())
     }
 
     /// Old form of [`take_scroll_delta`](Self::take_scroll_delta).
-    #[deprecated(note = "use `take_scroll_delta`")]
+    #[deprecated(since = "0.2.0", note = "use `take_scroll_delta`")]
     pub fn take_wheel(&mut self) -> (f32, f32) {
         pair(self.take_scroll_delta())
     }
 
     /// Old form of [`take_scroll_delta_in`](Self::take_scroll_delta_in).
-    #[deprecated(note = "use `take_scroll_delta_in`")]
+    #[deprecated(since = "0.2.0", note = "use `take_scroll_delta_in`")]
     pub fn wheel_in(&mut self, rect: Rect) -> (f32, f32) {
         pair(self.take_scroll_delta_in(rect))
     }
 
     /// Old form of [`consume_scroll_delta`](Self::consume_scroll_delta).
-    #[deprecated(note = "use `consume_scroll_delta`")]
+    #[deprecated(since = "0.2.0", note = "use `consume_scroll_delta`")]
     pub fn consume_wheel(&mut self, used: (f32, f32)) {
         self.consume_scroll_delta(Point::new(used.0, used.1));
     }
 
     /// Old form of [`scroll_delta_stepped`](Self::scroll_delta_stepped).
-    #[deprecated(note = "use `scroll_delta_stepped`")]
+    #[deprecated(since = "0.2.0", note = "use `scroll_delta_stepped`")]
     pub fn scroll_pixels(&self, step: (f32, f32)) -> (f32, f32) {
         pair(self.scroll_delta_stepped(Point::new(step.0, step.1)))
     }
@@ -868,7 +868,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old name of [`is_scroll_smooth`](Self::is_scroll_smooth).
-    #[deprecated(note = "use `is_scroll_smooth`")]
+    #[deprecated(since = "0.2.0", note = "use `is_scroll_smooth`")]
     pub fn scroll_is_smooth(&self) -> bool {
         self.is_scroll_smooth()
     }
@@ -984,7 +984,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old name of [`is_motion_reduced`](Self::is_motion_reduced).
-    #[deprecated(note = "use `is_motion_reduced`")]
+    #[deprecated(since = "0.2.0", note = "use `is_motion_reduced`")]
     pub fn reduced_motion(&self) -> bool {
         self.is_motion_reduced()
     }
@@ -1012,7 +1012,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Old name of [`is_caret_on`](Self::is_caret_on).
-    #[deprecated(note = "use `is_caret_on`")]
+    #[deprecated(since = "0.2.0", note = "use `is_caret_on`")]
     pub fn caret_on(&self) -> bool {
         self.is_caret_on()
     }
@@ -1628,10 +1628,11 @@ fn share(used: f32, have: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::WindowEvent;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::rig::Rig;
     use crate::ui::state::BLINK_FOR;
-    use crate::{PenSample, WindowEvent};
+    use crate::window::PenSample;
     use std::time::Duration;
 
     #[test]

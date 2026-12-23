@@ -59,7 +59,7 @@ impl Button {
     }
 
     /// A button with a click handler.
-    #[deprecated(note = "use `Button::new(title)?.on_click(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `Button::new(title)?.on_click(f)`")]
     pub fn with_callback<F>(title: &str, callback: F) -> AureaResult<Self>
     where
         F: Fn() + 'static,

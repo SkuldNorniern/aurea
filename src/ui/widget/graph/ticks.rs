@@ -62,7 +62,7 @@ impl TickPlan {
     }
 
     /// Old name of [`target`](Self::target).
-    #[deprecated(note = "use `target`")]
+    #[deprecated(since = "0.2.0", note = "use `target`")]
     pub fn with_target(self, target: usize) -> Self {
         self.target(target)
     }
@@ -74,7 +74,7 @@ impl TickPlan {
     }
 
     /// Old name of [`minor`](Self::minor).
-    #[deprecated(note = "use `minor`")]
+    #[deprecated(since = "0.2.0", note = "use `minor`")]
     pub fn with_minor(self, count: usize) -> Self {
         self.minor(count)
     }
@@ -86,7 +86,7 @@ impl TickPlan {
     }
 
     /// Old name of [`decimals`](Self::decimals).
-    #[deprecated(note = "use `decimals`")]
+    #[deprecated(since = "0.2.0", note = "use `decimals`")]
     pub fn with_decimals(self, decimals: usize) -> Self {
         self.decimals(decimals)
     }
@@ -98,7 +98,7 @@ impl TickPlan {
     }
 
     /// Old name of [`suffix`](Self::suffix).
-    #[deprecated(note = "use `suffix`")]
+    #[deprecated(since = "0.2.0", note = "use `suffix`")]
     pub fn with_suffix(self, suffix: impl Into<String>) -> Self {
         self.suffix(suffix)
     }
@@ -110,7 +110,7 @@ impl TickPlan {
     }
 
     /// Old name of [`even_divisions`](Self::even_divisions).
-    #[deprecated(note = "use `even_divisions`")]
+    #[deprecated(since = "0.2.0", note = "use `even_divisions`")]
     pub fn with_even_divisions(self, count: usize) -> Self {
         self.even_divisions(count)
     }
@@ -122,7 +122,7 @@ impl TickPlan {
     }
 
     /// Old name of [`engineering`](Self::engineering).
-    #[deprecated(note = "use `engineering`")]
+    #[deprecated(since = "0.2.0", note = "use `engineering`")]
     pub fn with_engineering(self, engineering: bool) -> Self {
         self.engineering(engineering)
     }

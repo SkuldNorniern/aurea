@@ -72,19 +72,19 @@ impl ImageView {
     }
 
     /// A view showing the file at `path`.
-    #[deprecated(note = "use `ImageView::new()?.path(p)`")]
+    #[deprecated(since = "0.2.0", note = "use `ImageView::new()?.path(p)`")]
     pub fn with_path(path: &str) -> AureaResult<Self> {
         Self::new()?.path(path)
     }
 
     /// A view showing the image in `data`.
-    #[deprecated(note = "use `ImageView::new()?.data(bytes)`")]
+    #[deprecated(since = "0.2.0", note = "use `ImageView::new()?.data(bytes)`")]
     pub fn with_data(data: &[u8]) -> AureaResult<Self> {
         Self::new()?.data(data)
     }
 
     /// An empty view with a scaling mode.
-    #[deprecated(note = "use `ImageView::new()?.scaling(s)`")]
+    #[deprecated(since = "0.2.0", note = "use `ImageView::new()?.scaling(s)`")]
     pub fn with_scaling(scaling: ImageScaling) -> AureaResult<Self> {
         Self::new()?.scaling(scaling)
     }

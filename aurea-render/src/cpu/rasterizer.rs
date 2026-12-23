@@ -168,7 +168,7 @@ impl CpuRasterizer {
     }
 
     /// Old name of [`with_size`](Self::with_size).
-    #[deprecated(note = "use `with_size`")]
+    #[deprecated(since = "0.2.0", note = "use `with_size`")]
     pub fn new(width: u32, height: u32) -> Self {
         Self::with_size((width, height))
     }
@@ -297,7 +297,7 @@ impl CpuRasterizer {
     }
 
     /// Old name of [`offscreen`](Self::offscreen).
-    #[deprecated(note = "use `offscreen`")]
+    #[deprecated(since = "0.2.0", note = "use `offscreen`")]
     pub fn draw_offscreen(
         width: u32,
         height: u32,
@@ -308,7 +308,7 @@ impl CpuRasterizer {
     }
 
     /// Old name of [`offscreen_in`](Self::offscreen_in).
-    #[deprecated(note = "use `offscreen_in`")]
+    #[deprecated(since = "0.2.0", note = "use `offscreen_in`")]
     pub fn draw_offscreen_in(
         space: BlendSpace,
         width: u32,

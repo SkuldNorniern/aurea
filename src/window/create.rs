@@ -368,8 +368,8 @@ mod tests {
     fn native_ui_is_refused_off_the_ui_thread() -> AureaResult<()> {
         #[cfg(feature = "clipboard")]
         use crate::clipboard;
+        use crate::elements::set_native_font;
         use crate::render::{Canvas, RendererBackend};
-        use crate::set_native_font;
         use std::thread;
 
         fn refused<T>(made: AureaResult<T>) -> bool {

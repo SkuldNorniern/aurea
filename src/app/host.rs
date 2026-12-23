@@ -10,7 +10,8 @@ use crate::input::keymap::Scope;
 use crate::menu::MenuBar;
 use crate::render::{Canvas, DrawingContext, Image};
 use crate::ui::{FrameAsk, Theme, Ui, UiState, WidgetId};
-use crate::{AureaError, AureaResult, CloseAnswer, Rect, Size, Window, WindowEvent};
+use crate::window::CloseAnswer;
+use crate::{AureaError, AureaResult, Rect, Size, Window, WindowEvent};
 
 #[cfg(target_os = "android")]
 use crate::android;

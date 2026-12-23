@@ -29,14 +29,14 @@ use super::widget::popup::Popup;
 use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::TooltipOptions;
 use crate::clock;
-use crate::fonts;
 use crate::input::ime;
 use crate::input::keymap::Scope;
+use crate::platform::{double_click, is_touch, is_touch_active, reduced_motion};
+use crate::render::fonts;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
-use crate::{double_click, is_touch, is_touch_active, reduced_motion};
 
 mod duplicates;
 mod hit_grid;
@@ -736,7 +736,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Old name of [`is_popup_open`](Self::is_popup_open).
-    #[deprecated(note = "use `is_popup_open`")]
+    #[deprecated(since = "0.2.0", note = "use `is_popup_open`")]
     pub fn popup_open(&self) -> bool {
         self.is_popup_open()
     }
@@ -1151,7 +1151,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Old name of [`is_text_focused`](Self::is_text_focused).
-    #[deprecated(note = "use `is_text_focused`")]
+    #[deprecated(since = "0.2.0", note = "use `is_text_focused`")]
     pub fn text_focused(&self) -> bool {
         self.is_text_focused()
     }
@@ -1272,7 +1272,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Old name of [`is_ime_allowed`](Self::is_ime_allowed).
-    #[deprecated(note = "use `is_ime_allowed`")]
+    #[deprecated(since = "0.2.0", note = "use `is_ime_allowed`")]
     pub fn ime_allowed(&self) -> bool {
         self.is_ime_allowed()
     }
@@ -1333,7 +1333,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Old form of [`scroll_delta`](Self::scroll_delta).
-    #[deprecated(note = "use `scroll_delta`")]
+    #[deprecated(since = "0.2.0", note = "use `scroll_delta`")]
     pub fn wheel(&self) -> (f32, f32) {
         let delta = self.scroll_delta();
         (delta.x, delta.y)
@@ -1695,7 +1695,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Old name of [`is_shielded`](Self::is_shielded).
-    #[deprecated(note = "use `is_shielded`")]
+    #[deprecated(since = "0.2.0", note = "use `is_shielded`")]
     pub fn shielded(&self, point: Point) -> bool {
         self.is_shielded(point)
     }
@@ -2001,7 +2001,7 @@ fn to_f32(v: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PointerKind;
+    use crate::window::PointerKind;
 
     use crate::ui::rig::{Rig, left_button, mouse_move};
     use std::cell::Cell;

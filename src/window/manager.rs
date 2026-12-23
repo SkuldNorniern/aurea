@@ -32,7 +32,7 @@ impl WindowManager {
     }
 
     /// Removes the window whose [`Window::handle`] is `window_handle`.
-    #[deprecated(note = "use `remove` with `Window::id`")]
+    #[deprecated(since = "0.2.0", note = "use `remove` with `Window::id`")]
     pub fn unregister(&self, window_handle: *mut c_void) {
         self.windows
             .borrow_mut()
@@ -55,7 +55,7 @@ impl WindowManager {
     }
 
     /// The listed window whose [`Window::handle`] is `handle`, if any.
-    #[deprecated(note = "use `get` with `Window::id`")]
+    #[deprecated(since = "0.2.0", note = "use `get` with `Window::id`")]
     pub fn find(&self, handle: *mut c_void) -> Option<Rc<Window>> {
         self.windows
             .borrow()
@@ -68,7 +68,8 @@ impl WindowManager {
     /// [`WindowId`].
     ///
     /// ```rust,no_run
-    /// use aurea::{Window, WindowManager, WindowEvent};
+    /// use aurea::window::WindowManager;
+    /// use aurea::{Window, WindowEvent};
     /// use std::rc::Rc;
     ///
     /// # fn main() -> aurea::AureaResult<()> {

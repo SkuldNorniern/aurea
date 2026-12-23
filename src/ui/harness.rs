@@ -4,7 +4,7 @@
 //!
 //! Input takes effect on the next frame, as it does in an app. Every [`Harness`] holds the time and
 //! the text clipboard on its thread until it is dropped, so tooltips, carets, toasts, eased values
-//! and [`Keymap::dispatch`](crate::keymap::Keymap::dispatch) all read the harness's [`Harness::now`].
+//! and [`Keymap::dispatch`](crate::input::keymap::Keymap::dispatch) all read the harness's [`Harness::now`].
 //!
 //! Needs the `test-harness` feature, which turns on `accessibility` for the tree.
 //!
@@ -176,7 +176,7 @@ impl<Id: WidgetId> Harness<Id> {
     }
 
     /// The time the UI reads: it moves only with [`Self::advance`]. Hand it to
-    /// [`Keymap::expire`](crate::keymap::Keymap::expire) and the like.
+    /// [`Keymap::expire`](crate::input::keymap::Keymap::expire) and the like.
     pub fn now(&self) -> Instant {
         clock::now()
     }

@@ -71,7 +71,10 @@ impl SplitView {
     }
 
     /// A split view with both panes.
-    #[deprecated(note = "use `SplitView::new(axis)?.child(a)?.child(b)`")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `SplitView::new(axis)?.child(a)?.child(b)`"
+    )]
     pub fn with_children<L: Element + 'static, R: Element + 'static>(
         axis: Axis,
         left: L,

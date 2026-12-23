@@ -97,7 +97,7 @@ impl Axis {
     }
 
     /// Old name of [`scale`](Self::scale).
-    #[deprecated(note = "use `scale`")]
+    #[deprecated(since = "0.2.0", note = "use `scale`")]
     pub fn with_scale(self, scale: Scale) -> Self {
         self.scale(scale)
     }
@@ -109,7 +109,7 @@ impl Axis {
     }
 
     /// Old name of [`ticks`](Self::ticks).
-    #[deprecated(note = "use `ticks`")]
+    #[deprecated(since = "0.2.0", note = "use `ticks`")]
     pub fn with_ticks(self, ticks: TickPlan) -> Self {
         self.ticks(ticks)
     }
@@ -121,7 +121,7 @@ impl Axis {
     }
 
     /// Old name of [`label`](Self::label).
-    #[deprecated(note = "use `label`")]
+    #[deprecated(since = "0.2.0", note = "use `label`")]
     pub fn with_label(self, label: impl Into<String>) -> Self {
         self.label(label)
     }
@@ -134,7 +134,7 @@ impl Axis {
     }
 
     /// Old name of [`readout_decimals`](Self::readout_decimals).
-    #[deprecated(note = "use `readout_decimals`")]
+    #[deprecated(since = "0.2.0", note = "use `readout_decimals`")]
     pub fn with_readout_decimals(self, decimals: usize) -> Self {
         self.readout_decimals(decimals)
     }
@@ -232,7 +232,7 @@ impl Cursor {
     }
 
     /// Old name of [`color`](Self::color).
-    #[deprecated(note = "use `color`")]
+    #[deprecated(since = "0.2.0", note = "use `color`")]
     pub fn with_color(self, color: Color) -> Self {
         self.color(color)
     }
@@ -244,7 +244,7 @@ impl Cursor {
     }
 
     /// Old name of [`label`](Self::label).
-    #[deprecated(note = "use `label`")]
+    #[deprecated(since = "0.2.0", note = "use `label`")]
     pub fn with_label(self, label: impl Into<String>) -> Self {
         self.label(label)
     }

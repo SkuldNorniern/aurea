@@ -21,7 +21,7 @@ static FOLDERS: Mutex<Vec<Folder>> = Mutex::new(Vec::new());
 static ANY: AtomicBool = AtomicBool::new(false);
 
 /// See [`register_folder`].
-#[deprecated(note = "use `fonts::register_folder`")]
+#[deprecated(since = "0.2.0", note = "use `fonts::register_folder`")]
 pub fn add_folder(path: impl AsRef<Path>) -> AureaResult<()> {
     register_folder(path)
 }

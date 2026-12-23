@@ -263,7 +263,7 @@ pub enum WindowEvent {
     /// Heat or battery saving moved, on iOS and Android: read `aurea::platform::device` again.
     DeviceChanged,
     /// The system's languages changed, noticed on iOS and Android as the app comes back: read
-    /// `aurea::locales` again.
+    /// `aurea::locale::locales` again.
     LocaleChanged,
     /// A hardware keyboard came or went, on iOS and Android.
     KeyboardConnected {

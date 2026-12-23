@@ -89,7 +89,7 @@ impl Element for Stack {
 
 impl Stack {
     /// Adds each element with the same layout weight.
-    #[deprecated(note = "use `Container::add_all_weighted`")]
+    #[deprecated(since = "0.2.0", note = "use `Container::add_all_weighted`")]
     pub fn add_many<E, I>(&mut self, elements: I, weight: f32) -> AureaResult<()>
     where
         E: Element + 'static,

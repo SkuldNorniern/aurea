@@ -60,7 +60,10 @@ impl Slider {
     }
 
     /// A slider at `value`; NaN starts at `min`.
-    #[deprecated(note = "use `Slider::new(min, max)?.initial_value(v)`")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `Slider::new(min, max)?.initial_value(v)`"
+    )]
     pub fn with_value(min: f64, max: f64, value: f64) -> AureaResult<Self> {
         let value = if value.is_nan() { min } else { value };
         Self::new(min, max)?.initial_value(value)
@@ -97,7 +100,7 @@ impl Slider {
     }
 
     /// See [`value`](Self::value).
-    #[deprecated(note = "use `value`")]
+    #[deprecated(since = "0.2.0", note = "use `value`")]
     pub fn get_value(&self) -> f64 {
         self.value()
     }

@@ -54,7 +54,7 @@ impl TextFeatures {
     }
 
     /// Old name of [`read_only`](Self::read_only).
-    #[deprecated(note = "use `read_only`")]
+    #[deprecated(since = "0.2.0", note = "use `read_only`")]
     #[must_use]
     pub const fn with_read_only(self, on: bool) -> Self {
         self.read_only(on)
@@ -68,7 +68,7 @@ impl TextFeatures {
     }
 
     /// Old name of [`wrap`](Self::wrap).
-    #[deprecated(note = "use `wrap`")]
+    #[deprecated(since = "0.2.0", note = "use `wrap`")]
     #[must_use]
     pub const fn with_wrap(self, on: bool) -> Self {
         self.wrap(on)
@@ -82,7 +82,7 @@ impl TextFeatures {
     }
 
     /// Old name of [`monospace`](Self::monospace).
-    #[deprecated(note = "use `monospace`")]
+    #[deprecated(since = "0.2.0", note = "use `monospace`")]
     #[must_use]
     pub const fn with_monospace(self, on: bool) -> Self {
         self.monospace(on)
@@ -96,7 +96,7 @@ impl TextFeatures {
     }
 
     /// Old name of [`undo`](Self::undo).
-    #[deprecated(note = "use `undo`")]
+    #[deprecated(since = "0.2.0", note = "use `undo`")]
     #[must_use]
     pub const fn with_undo(self, on: bool) -> Self {
         self.undo(on)

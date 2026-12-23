@@ -120,9 +120,9 @@ static SCREEN: Mutex<Screen> = Mutex::new(Screen {
 ///
 /// let mut phone = Screen::default();
 /// phone.safe_area = aurea::Insets::new(0.0, 44.0, 0.0, 34.0);
-/// aurea::simulate_screen(phone);
+/// aurea::platform::simulate_screen(phone);
 /// assert_eq!(aurea::platform::screen().safe_area, [0.0, 44.0, 0.0, 34.0]);
-/// aurea::simulate_screen(Screen::default());
+/// aurea::platform::simulate_screen(Screen::default());
 /// ```
 pub fn simulate_screen(screen: Screen) {
     *SCREEN.lock().unwrap_or_else(PoisonError::into_inner) = screen;

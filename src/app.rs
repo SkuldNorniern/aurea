@@ -77,13 +77,18 @@ pub use run::{close, open, run, run_with};
 use crate::android::{self, open_requested};
 #[cfg(target_os = "ios")]
 use crate::ios::{self, open_requested};
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-use crate::{WindowEvent, registry::window::push_event_to_all_windows};
 #[cfg(all(
     not(any(target_os = "ios", target_os = "android")),
     feature = "ui-core"
 ))]
-use crate::{on_ui_thread, platform::ui_thread::is_ui_thread};
+use crate::platform::ui_thread::is_ui_thread;
+#[cfg(all(
+    not(any(target_os = "ios", target_os = "android")),
+    feature = "ui-core"
+))]
+use crate::task::on_ui_thread;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::{WindowEvent, registry::window::push_event_to_all_windows};
 
 /// Who the app is, on every platform: the same name, id and version the iOS and Android
 /// projects are built with.

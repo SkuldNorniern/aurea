@@ -53,7 +53,7 @@ impl<'a> FrameOutput<'a> {
         })
     }
     /// Start of the pixel data.
-    #[deprecated(note = "use `bytes` or `words`")]
+    #[deprecated(since = "0.2.0", note = "use `bytes` or `words`")]
     pub fn pixels(&self) -> *const u8 {
         self.pixels
     }

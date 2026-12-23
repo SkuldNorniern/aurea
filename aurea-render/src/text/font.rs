@@ -113,7 +113,7 @@ impl Font {
     }
 
     /// Old name of [`feature`](Self::feature).
-    #[deprecated(note = "use `feature`")]
+    #[deprecated(since = "0.2.0", note = "use `feature`")]
     pub fn with_feature(self, name: &str, value: u32) -> Self {
         self.feature(name, value)
     }
@@ -140,7 +140,7 @@ impl Font {
     }
 
     /// Old name of [`variation`](Self::variation).
-    #[deprecated(note = "use `variation`")]
+    #[deprecated(since = "0.2.0", note = "use `variation`")]
     pub fn with_variation(self, name: &str, value: f32) -> Self {
         self.variation(name, value)
     }
@@ -164,13 +164,13 @@ impl Font {
     }
 
     /// Old name of `synthetic_bold(false)`.
-    #[deprecated(note = "use `synthetic_bold(false)`")]
+    #[deprecated(since = "0.2.0", note = "use `synthetic_bold(false)`")]
     pub fn without_synthetic_bold(self) -> Self {
         self.synthetic_bold(false)
     }
 
     /// Old name of [`synthetic_bold`](Self::synthetic_bold).
-    #[deprecated(note = "use `synthetic_bold`")]
+    #[deprecated(since = "0.2.0", note = "use `synthetic_bold`")]
     pub fn with_synthetic_bold(self, allowed: bool) -> Self {
         self.synthetic_bold(allowed)
     }
@@ -182,7 +182,7 @@ impl Font {
     }
 
     /// Old name of [`family`](Self::family).
-    #[deprecated(note = "use `family`")]
+    #[deprecated(since = "0.2.0", note = "use `family`")]
     pub fn with_family(self, family: &str) -> Self {
         self.family(family)
     }
@@ -194,7 +194,7 @@ impl Font {
     }
 
     /// Old name of [`size`](Self::size).
-    #[deprecated(note = "use `size`")]
+    #[deprecated(since = "0.2.0", note = "use `size`")]
     pub fn with_size(self, size: f32) -> Self {
         self.size(size)
     }
@@ -206,7 +206,7 @@ impl Font {
     }
 
     /// Old name of [`vertical`](Self::vertical).
-    #[deprecated(note = "use `vertical`")]
+    #[deprecated(since = "0.2.0", note = "use `vertical`")]
     pub fn with_vertical(self, vertical: bool) -> Self {
         self.vertical(vertical)
     }
@@ -218,7 +218,7 @@ impl Font {
     }
 
     /// Old name of [`weight`](Self::weight).
-    #[deprecated(note = "use `weight`")]
+    #[deprecated(since = "0.2.0", note = "use `weight`")]
     pub fn with_weight(self, weight: FontWeight) -> Self {
         self.weight(weight)
     }
@@ -230,7 +230,7 @@ impl Font {
     }
 
     /// Old name of [`style`](Self::style).
-    #[deprecated(note = "use `style`")]
+    #[deprecated(since = "0.2.0", note = "use `style`")]
     pub fn with_style(self, style: FontStyle) -> Self {
         self.style(style)
     }

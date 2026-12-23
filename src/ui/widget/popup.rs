@@ -1655,7 +1655,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// Old name of [`is_menu_open`](Self::is_menu_open).
-    #[deprecated(note = "use `is_menu_open`")]
+    #[deprecated(since = "0.2.0", note = "use `is_menu_open`")]
     pub fn menu_open(&self, id: Id) -> bool {
         self.is_menu_open(id)
     }

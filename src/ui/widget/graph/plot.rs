@@ -72,7 +72,7 @@ impl Graph {
     }
 
     /// Old name of [`x`](Self::x).
-    #[deprecated(note = "use `x`")]
+    #[deprecated(since = "0.2.0", note = "use `x`")]
     pub fn with_x(self, axis: Axis) -> Self {
         self.x(axis)
     }
@@ -84,7 +84,7 @@ impl Graph {
     }
 
     /// Old name of [`y`](Self::y).
-    #[deprecated(note = "use `y`")]
+    #[deprecated(since = "0.2.0", note = "use `y`")]
     pub fn with_y(self, axis: Axis) -> Self {
         self.y(axis)
     }
@@ -96,7 +96,7 @@ impl Graph {
     }
 
     /// Old name of [`legend`](Self::legend).
-    #[deprecated(note = "use `legend`")]
+    #[deprecated(since = "0.2.0", note = "use `legend`")]
     pub fn with_legend(self, legend: LegendPlacement) -> Self {
         self.legend(legend)
     }

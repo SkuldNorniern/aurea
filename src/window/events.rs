@@ -274,7 +274,8 @@ mod tests {
 
     #[cfg(all(test, windows))]
     mod win32 {
-        use crate::{AureaResult, ScrollEvent, Window, WindowEvent};
+        use crate::window::ScrollEvent;
+        use crate::{AureaResult, Window, WindowEvent};
         use std::os::raw::c_void;
 
         const WM_MOUSEWHEEL: u32 = 0x020A;

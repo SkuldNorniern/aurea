@@ -342,7 +342,7 @@ impl Theme {
     }
 
     /// Old name of [`accent`](Self::accent).
-    #[deprecated(note = "use `accent`")]
+    #[deprecated(since = "0.2.0", note = "use `accent`")]
     pub fn with_accent(self, accent: Color, on_accent: Color) -> Self {
         self.accent(accent, on_accent)
     }

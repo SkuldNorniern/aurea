@@ -13,13 +13,15 @@ mod app {
 
     use aurea::app::take_opened;
     use aurea::input::gamepad::Pads;
+    use aurea::input::is_keyboard_connected;
+    use aurea::locale::locale;
+    use aurea::platform::device;
     use aurea::ui::{
         Align, Button, Checkbox, MenuItem, ProgressBar, Segmented, Slider, TextField, Theme,
         Toggle, Ui,
     };
-    use aurea::{
-        AureaResult, GesturePhase, Point, Rect, WindowEvent, device, is_keyboard_connected, locale,
-    };
+    use aurea::window::GesturePhase;
+    use aurea::{AureaResult, Point, Rect, WindowEvent};
 
     static SUSPENDS: AtomicU32 = AtomicU32::new(0);
 

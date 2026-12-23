@@ -4,9 +4,10 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use aurea::elements::{Axis, Container, Stack};
+use aurea::platform::reduced_motion;
 use aurea::render::{Canvas, RendererBackend, request_canvas_redraw, request_canvas_redraw_at};
 use aurea::ui::{Button, RowHeights, Theme, UiState, VariableList};
-use aurea::{AureaResult, Rect, Window, WindowEvent, reduced_motion};
+use aurea::{AureaResult, Rect, Window, WindowEvent};
 
 const ROWS: usize = 10_000;
 const LINE: f32 = 18.0;

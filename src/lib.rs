@@ -105,6 +105,9 @@
 //!
 //! The promise covers what `aurea` exports and documents. Anything `#[doc(hidden)]`, here or in an
 //! `aurea-*` crate (such as `aurea_render::internal`), is plumbing that may change in any release.
+//!
+//! An old name or path stays for one release with a deprecation warning, then goes: what 0.2
+//! deprecates is gone in 0.3.
 
 // Clippy flags const thread_locals on Android too.
 #![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]

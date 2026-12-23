@@ -177,7 +177,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// See [`is_dragging`](Self::is_dragging).
-    #[deprecated(note = "use `is_dragging`")]
+    #[deprecated(since = "0.2.0", note = "use `is_dragging`")]
     pub fn dragging(&self, id: Id, part: u16) -> bool {
         self.is_dragging(id, part)
     }

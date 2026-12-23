@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use crate::{Modifiers, MouseButton, MouseButtons, Point, PointerKind, WindowEvent};
+use crate::window::{MouseButtons, PointerKind};
+use crate::{Modifiers, MouseButton, Point, WindowEvent};
 
 pub(super) fn long_press(at: Point) -> WindowEvent {
     WindowEvent::LongPress {

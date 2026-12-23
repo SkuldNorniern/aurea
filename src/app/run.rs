@@ -3,7 +3,7 @@
 use super::host::{App, FromFn};
 use crate::AureaResult;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-use crate::after_frame;
+use crate::task::after_frame;
 use crate::ui::{FrameAsk, Theme, Ui, WidgetId};
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -183,15 +183,16 @@ mod desktop {
     use super::super::host::{
         App, Call, Context, Hosted, Pending, Reply, Runner, WindowOptions, WindowRef,
     };
-    use crate::after_frame;
     use crate::elements::{Axis, Container, Stack};
     use crate::render::{
         Canvas, CanvasId, DrawingContext, RendererBackend, request_canvas_redraw,
         request_canvas_redraw_at,
     };
+    use crate::task::after_frame;
     use crate::ui::{Theme, WidgetId};
+    use crate::window::CloseAnswer;
     use crate::window::WindowId;
-    use crate::{AureaResult, CloseAnswer, Rect, Window, WindowEvent};
+    use crate::{AureaResult, Rect, Window, WindowEvent};
 
     /// What a window's callbacks share. It holds neither the window nor the canvas, which hold it.
     struct Live {

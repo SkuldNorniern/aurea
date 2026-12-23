@@ -55,7 +55,7 @@ impl Checkbox {
     }
 
     /// A box that starts as `checked`.
-    #[deprecated(note = "use `Checkbox::new(label)?.checked(b)`")]
+    #[deprecated(since = "0.2.0", note = "use `Checkbox::new(label)?.checked(b)`")]
     pub fn with_checked(label: &str, checked: bool) -> AureaResult<Self> {
         Self::new(label)?.checked(checked)
     }
@@ -90,7 +90,7 @@ impl Checkbox {
     }
 
     /// See [`is_checked`](Self::is_checked).
-    #[deprecated(note = "use `is_checked`")]
+    #[deprecated(since = "0.2.0", note = "use `is_checked`")]
     pub fn get_checked(&self) -> bool {
         self.is_checked()
     }

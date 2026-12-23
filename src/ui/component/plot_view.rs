@@ -132,7 +132,7 @@ impl PlotView {
     }
 
     /// Old name of [`is_zoomed`](Self::is_zoomed).
-    #[deprecated(note = "use `is_zoomed`")]
+    #[deprecated(since = "0.2.0", note = "use `is_zoomed`")]
     pub fn zoomed(&self) -> bool {
         self.is_zoomed()
     }

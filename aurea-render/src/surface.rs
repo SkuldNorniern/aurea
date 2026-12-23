@@ -84,7 +84,7 @@ impl SurfaceInfo {
     }
 
     /// Old name of [`with_size`](Self::with_size).
-    #[deprecated(note = "use `with_size`")]
+    #[deprecated(since = "0.2.0", note = "use `with_size`")]
     pub fn new(width: u32, height: u32, scale_factor: f32) -> Self {
         Self::with_size((width, height), scale_factor)
     }
@@ -97,7 +97,7 @@ impl SurfaceInfo {
     }
 
     /// Old name of [`pixels`](Self::pixels).
-    #[deprecated(note = "use `pixels`")]
+    #[deprecated(since = "0.2.0", note = "use `pixels`")]
     #[must_use]
     pub fn with_pixels(self, width: u32, height: u32) -> Self {
         self.pixels((width, height))

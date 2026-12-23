@@ -35,25 +35,25 @@ pub const DEFAULT_LIMIT: usize = 64 << 20;
 use crate::AureaResult;
 
 /// Reads the clipboard text.
-#[deprecated(note = "use `clipboard::text`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::text`")]
 pub fn clipboard_text() -> AureaResult<Option<String>> {
     text()
 }
 
 /// Replaces the clipboard text.
-#[deprecated(note = "use `clipboard::set_text`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::set_text`")]
 pub fn set_clipboard_text(value: &str) -> AureaResult<()> {
     set_text(value)
 }
 
 /// Reads the clipboard image.
-#[deprecated(note = "use `clipboard::image`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::image`")]
 pub fn clipboard_image(max_bytes: usize) -> AureaResult<Option<ClipboardImage>> {
     image(max_bytes)
 }
 
 /// Publishes an image, with `extra` formats.
-#[deprecated(note = "use `clipboard::set_image`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::set_image`")]
 pub fn set_clipboard_image(
     picture: &ClipboardImage,
     extra: &[ClipboardData<'_>],
@@ -62,25 +62,25 @@ pub fn set_clipboard_image(
 }
 
 /// Reads one format.
-#[deprecated(note = "use `clipboard::data`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::data`")]
 pub fn clipboard_data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
     data(format, max_bytes)
 }
 
 /// Replaces the clipboard with `items`.
-#[deprecated(note = "use `clipboard::set_data`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::set_data`")]
 pub fn set_clipboard_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
     set_data(items)
 }
 
 /// Lists the format names.
-#[deprecated(note = "use `clipboard::formats`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::formats`")]
 pub fn clipboard_formats(max_bytes: usize) -> AureaResult<Vec<String>> {
     formats(max_bytes)
 }
 
 /// Clears the clipboard.
-#[deprecated(note = "use `clipboard::clear`")]
+#[deprecated(since = "0.2.0", note = "use `clipboard::clear`")]
 pub fn clear_clipboard() -> AureaResult<()> {
     clear()
 }
@@ -103,10 +103,13 @@ impl<'a> ClipboardData<'a> {
 }
 
 /// Native error code when a read exceeds the caller's byte budget.
-#[deprecated(note = "errors are `AureaError::ReadLimitExceeded` now")]
+#[deprecated(
+    since = "0.2.0",
+    note = "errors are `AureaError::ReadLimitExceeded` now"
+)]
 pub const READ_LIMIT_EXCEEDED: i32 = image::READ_LIMIT_EXCEEDED;
 /// Windows reports this while another process has the clipboard open.
-#[deprecated(note = "errors are `AureaError::ClipboardBusy` now")]
+#[deprecated(since = "0.2.0", note = "errors are `AureaError::ClipboardBusy` now")]
 pub const CLIPBOARD_BUSY: i32 = -7;
 
 /// Whether the clipboard is built in. Text fields check it before offering copy and paste.

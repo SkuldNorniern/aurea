@@ -60,7 +60,7 @@ impl Label {
     }
 
     /// A label in `style`.
-    #[deprecated(note = "use `Label::new(text)?.style(s)`")]
+    #[deprecated(since = "0.2.0", note = "use `Label::new(text)?.style(s)`")]
     pub fn with_style(text: &str, style: TextStyle) -> AureaResult<Self> {
         Self::new(text)?.style(style)
     }

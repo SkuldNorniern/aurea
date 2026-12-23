@@ -42,7 +42,7 @@ impl SheetState {
     }
 
     /// Old name of [`is_visible`](Self::is_visible).
-    #[deprecated(note = "use `is_visible`")]
+    #[deprecated(since = "0.2.0", note = "use `is_visible`")]
     pub fn visible(&self) -> bool {
         self.is_visible()
     }

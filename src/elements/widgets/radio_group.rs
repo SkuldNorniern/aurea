@@ -104,7 +104,7 @@ impl RadioGroup {
     }
 
     /// Picks button `index`.
-    #[deprecated(note = "use `set_selected`")]
+    #[deprecated(since = "0.2.0", note = "use `set_selected`")]
     pub fn select(&mut self, index: usize) -> AureaResult<()> {
         self.set_selected(index)
     }

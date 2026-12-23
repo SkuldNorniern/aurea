@@ -9,7 +9,7 @@ use log::error;
 impl Window {
     /// Sets the keys this window keeps for itself even while a child view, such as an embedded web
     /// view, has keyboard focus. Replaces the earlier set.
-    /// [`Keymap::install`](crate::Keymap::install) does this from a keymap.
+    /// [`Keymap::install`](crate::input::keymap::Keymap::install) does this from a keymap.
     ///
     /// # Errors
     ///

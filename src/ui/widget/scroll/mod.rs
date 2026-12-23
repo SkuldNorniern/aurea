@@ -8,11 +8,13 @@ use std::thread;
 use std::time::Duration;
 
 use super::Widget;
+use crate::AureaResult;
 #[cfg(target_os = "android")]
 use crate::android::pointer_is_pencil;
 use crate::clock;
 #[cfg(target_os = "ios")]
 use crate::ios::pointer_is_pencil;
+use crate::platform::{WheelScroll, wheel_scroll};
 use crate::render::{Color, Point, Rect};
 use crate::ui::accessibility::{Role, set_numeric};
 use crate::ui::component::FocusRing;
@@ -23,7 +25,6 @@ use crate::ui::state::ScrollDrag;
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
 use crate::window::{KeyCode, Modifiers};
-use crate::{AureaResult, WheelScroll, wheel_scroll};
 
 mod picks;
 mod variable;
@@ -126,7 +127,7 @@ pub fn dominant_axis(delta: Point) -> Point {
 }
 
 /// Old form of [`dominant_axis`].
-#[deprecated(note = "use `dominant_axis`")]
+#[deprecated(since = "0.2.0", note = "use `dominant_axis`")]
 pub fn wheel_axis(dx: f32, dy: f32) -> (f32, f32) {
     let kept = dominant_axis(Point::new(dx, dy));
     (kept.x, kept.y)

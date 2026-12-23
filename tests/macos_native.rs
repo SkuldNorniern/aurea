@@ -200,8 +200,10 @@ mod checks {
         Shared, SidebarList, Slider, Spacer, Stack, Table, TextControl, TextEditor, TextFeatures,
         TextView,
     };
+    use aurea::platform::device;
     use aurea::render::Image;
-    use aurea::{AureaError, AureaResult, CursorIcon, Element, Window, WindowPlacement, device};
+    use aurea::window::WindowPlacement;
+    use aurea::{AureaError, AureaResult, CursorIcon, Element, Window};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -1261,7 +1263,7 @@ mod checks {
     }
 
     pub fn clearing_a_parent_invalidates_descendants_and_releases_callbacks() -> AureaResult<()> {
-        use aurea::{MenuShortcut, ShortcutKey};
+        use aurea::menu::{MenuShortcut, ShortcutKey};
         let mut window = Window::new("nested menus", (300, 200))?;
         let bar = window.create_menu_bar()?;
         let mut root = bar.add_submenu("Layers")?;
@@ -1290,7 +1292,7 @@ mod checks {
     }
 
     pub fn canvases_draw_retained_immediate_and_per_frame() -> AureaResult<()> {
-        use aurea::FrameScheduler;
+        use aurea::render::FrameScheduler;
         use aurea::render::{
             Canvas, Color, DrawingContext, Paint, PaintStyle, Rect, RendererBackend,
         };

@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "gestures")]
 use crate::input::gesture::{Pose, gesture, pose, scroll_edge, totals, wheel, wrap};
 #[cfg(feature = "gestures")]
-use crate::{GesturePhase, ScrollPhase};
-use crate::{Point, WindowEvent, press_on_hold};
+use crate::input::press_on_hold;
+use crate::window::{GesturePhase, ScrollPhase};
+use crate::{Point, WindowEvent};
 
 use super::mouse::{as_pen, long_press, mouse_move, press, release};
 
@@ -515,7 +516,7 @@ fn begin(out: &mut Vec<WindowEvent>, a: usize, at_a: Point, b: usize, at_b: Poin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PointerKind, ScrollSource};
+    use crate::window::{PointerKind, ScrollSource};
 
     /// What happened, minus a scroll gesture's empty start and end; `scroll_edges` checks those.
     fn kinds(events: &[WindowEvent]) -> Vec<&'static str> {

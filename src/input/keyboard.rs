@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::android;
 #[cfg(target_os = "ios")]
 use crate::ios;
-use crate::is_touch;
+use crate::platform::is_touch;
 #[cfg(any(test, target_os = "ios", target_os = "android"))]
 use crate::render::Rect;
 
@@ -20,7 +20,7 @@ pub fn is_keyboard_connected() -> bool {
 }
 
 /// The old name of [`is_keyboard_connected`].
-#[deprecated(note = "use `is_keyboard_connected`")]
+#[deprecated(since = "0.2.0", note = "use `is_keyboard_connected`")]
 pub fn keyboard_connected() -> bool {
     is_keyboard_connected()
 }

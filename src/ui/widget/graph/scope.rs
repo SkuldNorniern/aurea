@@ -93,7 +93,7 @@ impl Trigger {
     }
 
     /// Old name of [`mode`](Self::mode).
-    #[deprecated(note = "use `mode`")]
+    #[deprecated(since = "0.2.0", note = "use `mode`")]
     pub fn with_mode(self, mode: TriggerMode) -> Self {
         self.mode(mode)
     }
@@ -105,7 +105,7 @@ impl Trigger {
     }
 
     /// Old name of [`source`](Self::source).
-    #[deprecated(note = "use `source`")]
+    #[deprecated(since = "0.2.0", note = "use `source`")]
     pub fn with_source(self, source: usize) -> Self {
         self.source(source)
     }
@@ -117,7 +117,7 @@ impl Trigger {
     }
 
     /// Old name of [`position`](Self::position).
-    #[deprecated(note = "use `position`")]
+    #[deprecated(since = "0.2.0", note = "use `position`")]
     pub fn with_position(self, position: f64) -> Self {
         self.position(position)
     }
@@ -231,7 +231,7 @@ impl Channel {
     }
 
     /// Old name of [`volts_per_division`](Self::volts_per_division).
-    #[deprecated(note = "use `volts_per_division`")]
+    #[deprecated(since = "0.2.0", note = "use `volts_per_division`")]
     pub fn with_volts_per_division(self, volts: f64) -> Self {
         self.volts_per_division(volts)
     }
@@ -243,7 +243,7 @@ impl Channel {
     }
 
     /// Old name of [`offset`](Self::offset).
-    #[deprecated(note = "use `offset`")]
+    #[deprecated(since = "0.2.0", note = "use `offset`")]
     pub fn with_offset(self, offset: f64) -> Self {
         self.offset(offset)
     }
@@ -255,7 +255,7 @@ impl Channel {
     }
 
     /// Old name of [`color`](Self::color).
-    #[deprecated(note = "use `color`")]
+    #[deprecated(since = "0.2.0", note = "use `color`")]
     pub fn with_color(self, color: Color) -> Self {
         self.color(color)
     }
@@ -267,7 +267,7 @@ impl Channel {
     }
 
     /// Old name of [`visible`](Self::visible).
-    #[deprecated(note = "use `visible`")]
+    #[deprecated(since = "0.2.0", note = "use `visible`")]
     pub fn with_visible(self, visible: bool) -> Self {
         self.visible(visible)
     }

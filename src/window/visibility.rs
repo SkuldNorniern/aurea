@@ -98,7 +98,8 @@ mod tests {
 
     #[cfg(all(test, windows))]
     mod win32 {
-        use crate::{AureaResult, Occlusion, Window, WindowEvent};
+        use crate::window::Occlusion;
+        use crate::{AureaResult, Window, WindowEvent};
         use std::os::raw::{c_int, c_void};
         use std::process::{self, Child, Command, Stdio};
         use std::ptr::null_mut;

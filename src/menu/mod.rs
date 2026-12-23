@@ -3,7 +3,7 @@
 //! no native bar; `MenuSpec` (with `ui-core`) draws the same tree as an in-app popup there.
 //!
 //! ```rust,no_run
-//! use aurea::{MenuShortcut, ShortcutKey};
+//! use aurea::menu::{MenuShortcut, ShortcutKey};
 //!
 //! # fn main() -> aurea::AureaResult<()> {
 //! let mut window = aurea::Window::new("Notes", (640, 480))?;
@@ -211,7 +211,9 @@ impl MenuShortcut {
     /// The shortcut a keymap chord stands for, so a menu shows what the keymap does.
     ///
     /// ```
-    /// use aurea::{Chord, KeyCode, MenuShortcut, ShortcutKey};
+    /// use aurea::input::keymap::Chord;
+    /// use aurea::menu::{MenuShortcut, ShortcutKey};
+    /// use aurea::KeyCode;
     ///
     /// let save_as = MenuShortcut::from_chord(Chord::command(KeyCode::S).shift());
     /// assert_eq!(save_as, Some(MenuShortcut::new(ShortcutKey::Char('S')).primary().shift()));
@@ -506,7 +508,7 @@ impl SubMenu {
     }
 
     /// See [`set_label`](Self::set_label).
-    #[deprecated(note = "use `set_label`")]
+    #[deprecated(since = "0.2.0", note = "use `set_label`")]
     pub fn set_title(&self, title: &str) -> AureaResult<()> {
         self.set_label(title)
     }

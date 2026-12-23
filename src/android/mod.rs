@@ -214,7 +214,7 @@ fn app_folder(slot: &OnceLock<PathBuf>, getter: &str) -> Option<PathBuf> {
     Some(slot.get_or_init(|| dir).clone())
 }
 
-/// Opens `url` in the app that handles it, such as the browser; [`crate::open_url`] checks it
+/// Opens `url` in the app that handles it, such as the browser; [`crate::files::open_url`] checks it
 /// first.
 pub(crate) fn open_url(url: &str) -> bool {
     java::call_bool(

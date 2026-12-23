@@ -79,7 +79,7 @@ impl ComboBox {
     }
 
     /// A combo box holding `items`.
-    #[deprecated(note = "use `ComboBox::new()?.items(..)`")]
+    #[deprecated(since = "0.2.0", note = "use `ComboBox::new()?.items(..)`")]
     pub fn with_items<I, S>(items: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
@@ -89,7 +89,10 @@ impl ComboBox {
     }
 
     /// A combo box holding `items` with one selected.
-    #[deprecated(note = "use `ComboBox::new()?.items(..)?.initial_selected(i)`")]
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `ComboBox::new()?.items(..)?.initial_selected(i)`"
+    )]
     pub fn with_items_selected<I, S>(items: I, selected: i32) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
@@ -141,7 +144,7 @@ impl ComboBox {
     }
 
     /// See [`selected`](Self::selected). `-1` is nothing.
-    #[deprecated(note = "use `selected`")]
+    #[deprecated(since = "0.2.0", note = "use `selected`")]
     pub fn get_selected(&self) -> i32 {
         unsafe { ng_platform_combo_box_get_selected(self.handle.handle()) }
     }

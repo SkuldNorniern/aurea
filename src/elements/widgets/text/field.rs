@@ -81,13 +81,13 @@ impl TextField {
     }
 
     /// A field with these features.
-    #[deprecated(note = "use `TextField::new()?.initial_features(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextField::new()?.initial_features(f)`")]
     pub fn with_features(features: TextFeatures) -> AureaResult<Self> {
         Self::new()?.initial_features(features)
     }
 
     /// A field holding `content`.
-    #[deprecated(note = "use `TextField::new()?.initial_content(s)`")]
+    #[deprecated(since = "0.2.0", note = "use `TextField::new()?.initial_content(s)`")]
     pub fn with_content(content: &str) -> AureaResult<Self> {
         Self::new()?.initial_content(content)
     }

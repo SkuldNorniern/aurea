@@ -3,7 +3,8 @@
 
 use aurea::elements::{Axis, Button, Container, Label, Stack};
 use aurea::logger;
-use aurea::{AureaResult, Window, WindowEvent, WindowManager, WindowType};
+use aurea::window::{WindowManager, WindowType};
+use aurea::{AureaResult, Window, WindowEvent};
 use log::LevelFilter;
 use std::cell::Cell;
 use std::rc::Rc;

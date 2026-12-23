@@ -97,7 +97,7 @@ impl SidebarList {
     }
 
     /// A sidebar that calls `on_selected` with the selected index.
-    #[deprecated(note = "use `SidebarList::new()?.on_select(f)`")]
+    #[deprecated(since = "0.2.0", note = "use `SidebarList::new()?.on_select(f)`")]
     pub fn with_callback<F>(on_selected: F) -> AureaResult<Self>
     where
         F: Fn(i32) + 'static,
@@ -108,7 +108,7 @@ impl SidebarList {
     }
 
     /// A sidebar holding `items` at indent 0.
-    #[deprecated(note = "use `SidebarList::new()?.items(..)`")]
+    #[deprecated(since = "0.2.0", note = "use `SidebarList::new()?.items(..)`")]
     pub fn with_items<I, S>(items: I) -> AureaResult<Self>
     where
         I: IntoIterator<Item = S>,
@@ -175,7 +175,7 @@ impl SidebarList {
     }
 
     /// See [`selected`](Self::selected). `-1` is nothing.
-    #[deprecated(note = "use `selected`")]
+    #[deprecated(since = "0.2.0", note = "use `selected`")]
     pub fn get_selected(&self) -> i32 {
         unsafe { ng_platform_sidebar_list_get_selected(self.handle.handle()) }
     }

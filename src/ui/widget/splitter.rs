@@ -182,7 +182,7 @@ impl<'v> Splitter<'v> {
     }
 
     /// Old name of [`accessible_name`](Self::accessible_name).
-    #[deprecated(note = "use `accessible_name`")]
+    #[deprecated(since = "0.2.0", note = "use `accessible_name`")]
     pub fn label(self, label: &'v str) -> Self {
         self.accessible_name(label)
     }

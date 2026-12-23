@@ -1,7 +1,8 @@
 //! One Aurea UI on an Android `SurfaceView`: frames drawn on the GPU when built with `zengpu`,
 //! otherwise on the CPU and posted to its window; fingers and the pen fed in as the pointer.
 
-use crate::{appearance, locale};
+use crate::appearance;
+use crate::locale::{self};
 use log::Level;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -26,11 +27,9 @@ use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
 use crate::screen::{self, Screen};
 use crate::ui::Theme;
 use crate::wake::wake_at;
-use crate::{
-    AureaResult, KeyCode, Modifiers, MouseButton, MouseButtons, Point, PointerKind, Rect,
-    ScrollEvent, WindowEvent,
-};
-use crate::{PenPhase, PenSample, PenTapAction, PenTool};
+use crate::window::{MouseButtons, PointerKind, ScrollEvent};
+use crate::window::{PenPhase, PenSample, PenTapAction, PenTool};
+use crate::{AureaResult, KeyCode, Modifiers, MouseButton, Point, Rect, WindowEvent};
 use aurea_render::FrameOutcome;
 #[cfg(feature = "zengpu")]
 use aurea_render::{ZenGpuContext, ZenGpuRenderer};

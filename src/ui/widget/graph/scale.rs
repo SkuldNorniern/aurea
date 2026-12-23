@@ -157,7 +157,7 @@ impl Mapping {
     }
 
     /// Old form of [`pixel_start`](Self::pixel_start) and [`pixel_end`](Self::pixel_end).
-    #[deprecated(note = "use `pixel_start` and `pixel_end`")]
+    #[deprecated(since = "0.2.0", note = "use `pixel_start` and `pixel_end`")]
     pub fn pixels(&self) -> (f32, f32) {
         (self.pixel_min, self.pixel_max)
     }

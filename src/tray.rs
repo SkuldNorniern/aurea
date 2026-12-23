@@ -88,7 +88,7 @@ impl TrayIcon {
     }
 
     /// Sets the icon from tightly packed RGBA8 pixels.
-    #[deprecated(note = "use `set_icon` with an `Image`")]
+    #[deprecated(since = "0.2.0", note = "use `set_icon` with an `Image`")]
     pub fn set_icon_rgba(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
         self.set_icon_pixels(rgba, width, height)
     }

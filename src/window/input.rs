@@ -1,11 +1,12 @@
 //! Pen sample batching, the pen source and touch mode.
 
 use super::Window;
+use crate::Insets;
 use crate::input::pen;
 use crate::input::pen::{PenSource, PenStatus, pen_source, pen_status};
 use crate::input::touch_mode::{self, TouchMode};
+use crate::platform::screen;
 use crate::platform::ui_thread;
-use crate::{Insets, screen};
 
 impl Window {
     /// Turns on delivery of consecutive pen samples as `WindowEvent::PenBatch`, at most 64 to an
@@ -51,14 +52,14 @@ impl Window {
         pen::set_batch_size(&self.event_queue, size);
     }
 
-    /// See [`crate::pen_source`].
-    #[deprecated(note = "use `aurea::input::pen_source`")]
+    /// See [`crate::input::pen_source`].
+    #[deprecated(since = "0.2.0", note = "use `aurea::input::pen_source`")]
     pub fn pen_source(&self) -> PenSource {
         pen_source()
     }
 
-    /// See [`crate::pen_status`].
-    #[deprecated(note = "use `aurea::input::pen_status`")]
+    /// See [`crate::input::pen_status`].
+    #[deprecated(since = "0.2.0", note = "use `aurea::input::pen_status`")]
     pub fn pen_status(&self) -> PenStatus {
         pen_status()
     }
@@ -75,7 +76,7 @@ impl Window {
     /// - The window reports [`TouchMode::scale`] as its scale factor, whatever its monitor says:
     ///   the logical size follows, and drawing stays sharp. Windows only; elsewhere the scale
     ///   stays the monitor's.
-    /// - [`Self::safe_area`] and [`crate::screen`] give [`TouchMode::safe_area`]. The window is
+    /// - [`Self::safe_area`] and [`crate::platform::screen`] give [`TouchMode::safe_area`]. The window is
     ///   not cropped to it: events and drawing keep the window's own origin.
     /// - The mouse is one finger, through the state machine the phones use: the UI gets touch
     ///   pointers, taps and long presses, and no hover. Right and middle buttons do nothing.
@@ -84,11 +85,12 @@ impl Window {
     ///   `gestures` for the pinch.
     /// - Pen events from a tablet stay pens, and scroll wheels still scroll.
     ///
-    /// [`crate::is_touch_active`] says whether any window is in it, for a theme to pick
+    /// [`crate::platform::is_touch_active`] says whether any window is in it, for a theme to pick
     /// [`Theme::touch`](crate::ui::Theme::touch).
     ///
     /// ```rust,no_run
-    /// use aurea::{TouchMode, Window};
+    /// use aurea::input::TouchMode;
+    /// use aurea::Window;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("Tablet", (1024, 768))?;
@@ -110,7 +112,7 @@ impl Window {
     }
 
     /// The insets the UI keeps clear of, in logical pixels: touch mode's, else
-    /// [`crate::screen`]'s, which is all zero on the desktop.
+    /// [`crate::platform::screen`]'s, which is all zero on the desktop.
     pub fn safe_area(&self) -> Insets {
         touch_mode::get(self.handle).map_or_else(|| screen().safe_area, |mode| mode.safe_area)
     }

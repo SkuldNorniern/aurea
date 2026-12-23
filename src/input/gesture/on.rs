@@ -4,7 +4,8 @@ use std::f32::consts::{PI, TAU};
 use std::os::raw::c_void;
 
 use crate::window::push_window_event;
-use crate::{GesturePhase, Point, ScrollEvent, ScrollPhase, ScrollSource, WindowEvent};
+use crate::window::{GesturePhase, ScrollEvent, ScrollPhase, ScrollSource};
+use crate::{Point, WindowEvent};
 
 /// How far two fingers must turn, in radians, before it is a twist: a pinch's jitter stays under
 /// this.

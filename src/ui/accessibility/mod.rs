@@ -142,19 +142,19 @@ impl AccessibleNode {
     }
 
     /// See [`is_selected`](Self::is_selected).
-    #[deprecated(note = "use `is_selected`")]
+    #[deprecated(since = "0.2.0", note = "use `is_selected`")]
     pub fn selected(&self) -> bool {
         self.selected
     }
 
     /// See [`is_disabled`](Self::is_disabled).
-    #[deprecated(note = "use `is_disabled`")]
+    #[deprecated(since = "0.2.0", note = "use `is_disabled`")]
     pub fn disabled(&self) -> bool {
         self.disabled
     }
 
     /// See [`is_focused`](Self::is_focused).
-    #[deprecated(note = "use `is_focused`")]
+    #[deprecated(since = "0.2.0", note = "use `is_focused`")]
     pub fn focused(&self) -> bool {
         self.focused
     }

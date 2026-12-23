@@ -128,11 +128,11 @@ fn show(dialog: MessageDialog, answered: Answered) -> AureaResult<()> {
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn show(dialog: MessageDialog, answered: Answered) -> AureaResult<()> {
     use super::built;
-    #[cfg(not(windows))]
-    use crate::after_frame;
     use crate::ffi::{c_text, c_title};
+    #[cfg(not(windows))]
+    use crate::task::after_frame;
     #[cfg(windows)]
-    use crate::on_ui_thread;
+    use crate::task::on_ui_thread;
     use crate::window::{acquire_platform, release_platform};
     use std::ptr::null_mut;
     #[cfg(windows)]

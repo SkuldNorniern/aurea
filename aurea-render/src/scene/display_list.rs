@@ -143,7 +143,7 @@ impl DisplayItem {
     }
 
     /// Old name of [`clip`](Self::clip).
-    #[deprecated(note = "use `clip`")]
+    #[deprecated(since = "0.2.0", note = "use `clip`")]
     #[must_use]
     pub fn with_clip(self, clip: Option<Rect>) -> Self {
         self.clip(clip)
@@ -157,7 +157,7 @@ impl DisplayItem {
     }
 
     /// Old name of [`clip_paths`](Self::clip_paths).
-    #[deprecated(note = "use `clip_paths`")]
+    #[deprecated(since = "0.2.0", note = "use `clip_paths`")]
     #[must_use]
     pub fn with_clip_paths(self, paths: Option<Arc<[Path]>>) -> Self {
         self.clip_paths(paths)
@@ -171,7 +171,7 @@ impl DisplayItem {
     }
 
     /// Old name of [`opacity`](Self::opacity).
-    #[deprecated(note = "use `opacity`")]
+    #[deprecated(since = "0.2.0", note = "use `opacity`")]
     #[must_use]
     pub fn with_opacity(self, opacity: f32) -> Self {
         self.opacity(opacity)

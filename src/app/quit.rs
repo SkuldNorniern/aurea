@@ -1,8 +1,8 @@
 //! The whole app asked to quit: by the person, as with Cmd+Q or the Dock's Quit, or by the system
 //! ending the session. Heard on macOS, Windows and Linux.
 
-use crate::CloseAnswer;
 use crate::platform::ui_thread;
+use crate::window::CloseAnswer;
 use crate::window::close_all;
 use log::error;
 use std::cell::{Cell, RefCell};
@@ -71,7 +71,7 @@ thread_local! {
 /// does. Call on the UI thread.
 ///
 /// ```no_run
-/// use aurea::CloseAnswer;
+/// use aurea::window::CloseAnswer;
 /// use aurea::app::{QuitReason, on_quit_request};
 ///
 /// on_quit_request(|reason| match reason {

@@ -12,8 +12,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::ffi::ng_platform_window_set_scale_override;
+use crate::platform::{Screen, screen, simulate_screen};
+use crate::task::run_after;
 use crate::window::push_window_event;
-use crate::{Insets, Screen, WindowEvent, run_after, screen, simulate_screen};
+use crate::{Insets, WindowEvent};
 
 #[cfg(not(feature = "touch"))]
 mod off;
@@ -28,7 +30,8 @@ use on::Input;
 /// How a window acts in touch mode; see [`Window::set_touch_mode`](crate::Window::set_touch_mode).
 ///
 /// ```
-/// use aurea::{Insets, TouchMode};
+/// use aurea::input::TouchMode;
+/// use aurea::Insets;
 ///
 /// let ipad = TouchMode::default();
 /// assert_eq!(ipad.scale, 2.0);
@@ -43,7 +46,7 @@ pub struct TouchMode {
     /// Device pixels per logical pixel the window reports, whatever its monitor says. Windows
     /// only; elsewhere the monitor's scale stays.
     pub scale: f32,
-    /// The insets in logical pixels, as [`crate::Screen::safe_area`].
+    /// The insets in logical pixels, as [`crate::platform::Screen::safe_area`].
     pub safe_area: Insets,
 }
 
@@ -70,7 +73,7 @@ impl TouchMode {
     }
 
     /// Old name of [`scale`](Self::scale).
-    #[deprecated(note = "use `scale`")]
+    #[deprecated(since = "0.2.0", note = "use `scale`")]
     pub fn with_scale(self, scale: f32) -> Self {
         self.scale(scale)
     }
@@ -82,7 +85,7 @@ impl TouchMode {
     }
 
     /// Old name of [`safe_area`](Self::safe_area).
-    #[deprecated(note = "use `safe_area`")]
+    #[deprecated(since = "0.2.0", note = "use `safe_area`")]
     pub fn with_safe_area(self, safe_area: impl Into<Insets>) -> Self {
         self.safe_area(safe_area)
     }

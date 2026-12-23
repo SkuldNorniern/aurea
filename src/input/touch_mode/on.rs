@@ -3,7 +3,8 @@
 use std::time::Instant;
 
 use crate::input::touch::{Phase, Touches};
-use crate::{MouseButton, Point, PointerKind, WindowEvent};
+use crate::window::PointerKind;
+use crate::{MouseButton, Point, WindowEvent};
 
 /// The finger the mouse is.
 const MOUSE: usize = 0;
@@ -140,7 +141,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::{Modifiers, MouseButtons};
+    use crate::Modifiers;
+    use crate::window::MouseButtons;
 
     fn button(button: MouseButton, pressed: bool, x: f64, y: f64, ctrl: bool) -> WindowEvent {
         WindowEvent::MouseButton {
