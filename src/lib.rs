@@ -53,9 +53,8 @@
 //!
 //! # Features
 //!
-//! Every feature below is on by default, so an app changes nothing; `default-features = false`
-//! leaves out what the app does not use. The CPU renderer always works, and keys and the mouse are
-//! always on.
+//! On by default, except the opt-in ones at the end. Use `default-features = false` to pick only
+//! some. The CPU renderer, keys and the mouse are always on.
 //!
 //! - `input`: keyboard, mouse, text, pen, touch, gestures and file drops. Its parts are
 //!   `text-input`, `ime`, `raw-mouse`, `pen`, `touch`, `gestures`, `drop-files` and `gamepad`, and
@@ -84,6 +83,9 @@
 //!   nothing.
 //! - `system-fonts`: installed fonts by name and for fallback; off, only fonts the app registers,
 //!   then the built-in face.
+//!
+//! Opt-in:
+//!
 //! - `zengpu`: GPU rendering through ZenGPU, on Metal on macOS and Vulkan elsewhere, and on the
 //!   CPU where no GPU opens.
 //!   [`app::run`] uses it once on; a [`Canvas`] asks with
@@ -91,10 +93,9 @@
 //! - `wgpu`: `render::WgpuRenderer` and surface helpers, for fitting Aurea into a wgpu app. An
 //!   integration: new drawing comes to ZenGPU first.
 //! - `accessibility`: screen reader support for canvas widgets, through AccessKit.
-//! - `test-harness`: [`ui::harness`], a headless UI with a held clock and clipboard for testing
-//!   an app's canvas widgets; off by default, and it brings `accessibility`.
-//! - `mobile`: iOS and Android hosts. They draw with `ui`, so it brings `ui`, `dialog`, `files`,
-//!   `menu` and `clipboard` with it.
+//! - `test-harness`: `ui::harness`, a headless UI with a held clock and clipboard for testing
+//!   canvas widgets. Brings `accessibility`.
+//! - `mobile`: iOS and Android hosts. Brings `ui`, `dialog`, `files`, `menu` and `clipboard`.
 //!
 //! # App identity
 //!
