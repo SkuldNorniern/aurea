@@ -323,6 +323,39 @@ impl<P: Copy + PartialEq> DockTree<P> {
         self.insert(panel, target, side)
     }
 
+    /// Puts `panel`'s tab at place `to` in its own group, the last when past the end. False when it
+    /// was there already or isn't docked.
+    ///
+    /// ```
+    /// use aurea::ui::{DockSide, DockTree};
+    ///
+    /// let mut tree = DockTree::new('a');
+    /// tree.insert('b', 'a', DockSide::Center);
+    /// assert!(tree.move_tab('b', 0));
+    /// assert_eq!(tree.group_of(&'a'), Some(&['b', 'a'][..]));
+    /// ```
+    pub fn move_tab(&mut self, panel: P, to: usize) -> bool {
+        let found = self
+            .root
+            .as_mut()
+            .and_then(|root| group_of_mut(root, panel));
+        let Some(Node::Tabs { panels, active, .. }) = found else {
+            return false;
+        };
+        let Some(from) = panels.iter().position(|p| *p == panel) else {
+            return false;
+        };
+        let to = to.min(panels.len() - 1);
+        let shown = panels.get(*active).copied();
+        let moved = panels.remove(from);
+        panels.insert(to, moved);
+        *active = panels
+            .iter()
+            .position(|p| Some(*p) == shown)
+            .unwrap_or(*active);
+        from != to
+    }
+
     /// Shows `panel` in its group.
     pub fn activate(&mut self, panel: P) -> bool {
         let found = self

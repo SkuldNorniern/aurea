@@ -21,7 +21,7 @@ pub use tree::DockAxis;
 pub use tree::{DockBar, DockGroup, DockLayout, DockMetrics, DockSide, DockTree};
 pub use view::{DockPanel, DockPanels, DockView};
 
-use crate::render::Point;
+use crate::render::{Point, Rect};
 use crate::ui::state::Channel;
 use std::mem;
 
@@ -48,6 +48,10 @@ pub struct Dock<P> {
     press: Option<(P, Point)>,
     drag: Option<P>,
     target: Option<(P, DockSide)>,
+    /// Each tab's cell in the last frame, as [`DockLayout::panels`] counts them.
+    cells: Vec<Rect>,
+    /// The place in the strip under the pointer the dragged tab would take.
+    slot: Option<usize>,
     tab_events: Vec<DockTabEvent<P>>,
     floating: Vec<FloatingPanel<P>>,
     moving: float::Moving<P>,
@@ -102,6 +106,8 @@ impl<P: Copy + PartialEq> Dock<P> {
             press: None,
             drag: None,
             target: None,
+            cells: Vec::new(),
+            slot: None,
             tab_events: Vec::new(),
             floating: Vec::new(),
             moving: None,
@@ -633,6 +639,24 @@ mod tests {
             "and went under 2 and 3"
         );
         assert_eq!(rig.shown(), [3, 1]);
+    }
+
+    #[test]
+    fn a_tab_dropped_in_a_strip_goes_where_it_was_let_go() {
+        let mut rig = Screen::new();
+        // tab 2 past tab 3 in their own strip
+        rig.move_to(210.0, 14.0);
+        rig.button(210.0, 14.0, true);
+        rig.move_to(204.0 + TAB_WIDTH * 2.0, 14.0);
+        rig.button(204.0 + TAB_WIDTH * 2.0, 14.0, false);
+        assert_eq!(rig.dock.tree.group_of(&2), Some(&[3_u8, 2][..]));
+        // tab 1 from the other group, before both
+        rig.frame();
+        rig.move_to(6.0, 14.0);
+        rig.button(6.0, 14.0, true);
+        rig.move_to(208.0, 14.0);
+        rig.button(208.0, 14.0, false);
+        assert_eq!(rig.dock.tree.group_of(&2), Some(&[1_u8, 3, 2][..]));
     }
 
     #[test]

@@ -46,6 +46,7 @@ pub(super) fn tabs<Id: WidgetId, P: Copy + PartialEq>(
         let room = (group.strip.right() - x).max(0.0);
         let cell = Rect::new(x, group.strip.y, width.min(room), group.strip.height);
         x += cell.width;
+        dock.keep_cell(at, cell);
         let part = u16::try_from(at).unwrap_or(BAR_PART - 1).min(BAR_PART - 1);
         let input = ui.interact(id, part, cell, Sense::Click, true);
         let state = ui.eased(id, part, input);

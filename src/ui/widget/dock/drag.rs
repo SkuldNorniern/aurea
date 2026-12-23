@@ -96,16 +96,22 @@ pub(super) fn follow_drag<Id: WidgetId, P: Copy + PartialEq>(
     if ui.is_escape_pressed() {
         dock.drag = None;
         dock.target = None;
+        dock.slot = None;
         dock.press = None;
         return Ok(());
     }
     if !held {
         let target = dock.target.take();
-        if let Some((beside, side)) = target
-            && dock.tree.move_to(panel, beside, side)
-        {
-            response.changed = true;
-            ui.mark_changed();
+        let slot = dock.slot.take();
+        if let Some((beside, side)) = target {
+            let home = dock.tree.group_of(&panel);
+            let stays = slot.is_some() && home.is_some_and(|tabs| tabs.contains(&beside));
+            let joined = !stays && dock.tree.move_to(panel, beside, side);
+            let placed = slot.is_some_and(|to| dock.tree.move_tab(panel, to));
+            if joined || placed {
+                response.changed = true;
+                ui.mark_changed();
+            }
         }
         // Dropped on no group: it comes away from the dock, where it was let go.
         if let (None, Some(Size { width, height }), Some(at)) = (target, tear, ui.pointer())
@@ -124,7 +130,11 @@ pub(super) fn follow_drag<Id: WidgetId, P: Copy + PartialEq>(
         return Ok(());
     };
     dock.target = drop_target(&dock.layout, at);
-    if let Some((_, side)) = dock.target
+    let strip = strip_slot(dock, panel, at);
+    dock.slot = strip.map(|(slot, _)| slot);
+    if let Some((_, line)) = strip {
+        ui.fill(line, style.accent)?;
+    } else if let Some((_, side)) = dock.target
         && let Some(group) = dock.layout.group_at(at)
     {
         let shown = side.preview(group.content).inset(4.0);
@@ -155,6 +165,41 @@ pub(super) fn follow_drag<Id: WidgetId, P: Copy + PartialEq>(
         )
         .inset_xy(style.tab_padding / 2.0, 0.0),
     )
+}
+
+impl<P> Dock<P> {
+    /// Notes where tab `at` is drawn, for [`strip_slot`].
+    pub(super) fn keep_cell(&mut self, at: usize, cell: Rect) {
+        if self.cells.len() <= at {
+            self.cells.resize(at + 1, Rect::default());
+        }
+        self.cells[at] = cell;
+    }
+}
+
+/// Where in the strip under `at` the dragged tab would go, counted without it, and the line that
+/// marks it.
+fn strip_slot<P: Copy + PartialEq>(dock: &Dock<P>, dragged: P, at: Point) -> Option<(usize, Rect)> {
+    let group = dock.layout.group_at(at)?;
+    if group.collapsed || !group.strip.contains(at) {
+        return None;
+    }
+    let mut slot = 0;
+    let mut x = group.strip.x;
+    for i in group.tabs.clone() {
+        let cell = *dock.cells.get(i)?;
+        if dock.layout.panels[i] == dragged {
+            continue;
+        }
+        if cell.center().x > at.x {
+            break;
+        }
+        slot += 1;
+        x = cell.right();
+    }
+    let strip = group.strip;
+    let x = (x - 1.0).clamp(strip.x, strip.right() - 2.0);
+    Some((slot, Rect::new(x, strip.y, 2.0, strip.height)))
 }
 
 pub(super) fn drop_target<P: Copy>(layout: &DockLayout<P>, at: Point) -> Option<(P, DockSide)> {
