@@ -491,7 +491,7 @@ mod tests {
     impl Screen {
         fn new() -> Self {
             let mut screen = Self {
-                rig: Rig::new(320, 260).still(),
+                rig: Rig::new((320, 260)).still(),
                 picked: 0,
                 changed: 0,
                 menu: None,
@@ -634,7 +634,7 @@ mod tests {
             DropdownOption::new("B").enabled(false),
             DropdownOption::new("C").badge(Badge::new("new")),
         ];
-        let mut rig = Rig::new(320, 260).still();
+        let mut rig = Rig::new((320, 260)).still();
         let mut picked = 0;
         let show = |rig: &mut Rig, picked: &mut usize| {
             rig.frame(|ui| {
@@ -658,7 +658,7 @@ mod tests {
             DropdownOption::new("B").enabled(false),
             DropdownOption::new("C"),
         ];
-        let mut rig = Rig::new(320, 260).still();
+        let mut rig = Rig::new((320, 260)).still();
         let show = |rig: &mut Rig, picked: &mut usize| {
             rig.frame(|ui| {
                 Dropdown::with_options(&options, picked)

@@ -63,5 +63,5 @@ fn make_test_image() -> Image {
             data[i + 3] = 255;
         }
     }
-    Image::new(W, H, data)
+    Image::new((W, H), data)
 }

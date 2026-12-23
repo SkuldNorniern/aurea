@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn a_line_break_is_a_line_and_measures_as_one() {
         let c = Color::rgb(200, 200, 200);
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         rig.frame(|ui| {
             let one = Label::new("ab", c).height(ui, 100.0);
             let two = Label::new("ab\r\ncd", c).height(ui, 100.0);
@@ -706,7 +706,7 @@ mod tests {
     #[test]
     fn a_word_wider_than_its_wrapped_label_stays_in_the_label() {
         let c = Color::rgb(200, 200, 200);
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         let cell = Rect::new(20.0, 20.0, 40.0, 60.0);
         rig.frame(|ui| {
             Label::new("Containers", c)

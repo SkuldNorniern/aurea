@@ -67,19 +67,14 @@ pub fn natural_size(bytes: &[u8]) -> Result<(u32, u32), Error> {
     Ok((side(w).max(1), side(h).max(1)))
 }
 
-/// Plays `bytes` into `target`, fitting the picture to `width` by `height` output pixels.
+/// Plays `bytes` into `target`, fitting the picture to `size`, the output pixels across and down.
 ///
 /// # Errors
 ///
 /// [`Error::NotAnImage`] for another format, [`Error::Damaged`] for a bad header or a zero side,
 /// [`Error::TooLarge`] when the file asks for more records or points than a replay allows.
-pub fn play(
-    bytes: &[u8],
-    target: &mut dyn MetaTarget,
-    width: u32,
-    height: u32,
-) -> Result<(), Error> {
-    play_with(bytes, target, width, height, &Limits::default())
+pub fn play(bytes: &[u8], target: &mut dyn MetaTarget, size: (u32, u32)) -> Result<(), Error> {
+    play_with(bytes, target, size, &Limits::default())
 }
 
 /// [`play`] with `limits` applied to the bitmaps inside the file.
@@ -90,11 +85,10 @@ pub fn play(
 pub fn play_with(
     bytes: &[u8],
     target: &mut dyn MetaTarget,
-    width: u32,
-    height: u32,
+    size: (u32, u32),
     limits: &Limits,
 ) -> Result<(), Error> {
-    play_depth(bytes, target, width, height, &mut limits.clone(), 0)
+    play_depth(bytes, target, size, &mut limits.clone(), 0)
 }
 
 /// [`play_with`] for a file nested `depth` levels inside another. Leaves in `limits.max_work` what
@@ -102,19 +96,17 @@ pub fn play_with(
 pub(crate) fn play_depth(
     bytes: &[u8],
     target: &mut dyn MetaTarget,
-    width: u32,
-    height: u32,
+    size: (u32, u32),
     limits: &mut Limits,
     depth: u8,
 ) -> Result<(), Error> {
-    if width == 0 || height == 0 {
+    if size.0 == 0 || size.1 == 0 {
         return Err(Error::Damaged);
     }
-    let out = (width, height);
     match sniff(bytes) {
         Some(Format::Emf) => {
             let header = emf::header(bytes).ok_or(Error::Damaged)?;
-            let mut p = Player::new(target, *limits, out, header.frame_device(), header.ppmm());
+            let mut p = Player::new(target, *limits, size, header.frame_device(), header.ppmm());
             let played = emf::play(bytes, &mut p, depth);
             limits.max_work = p.work_left();
             played
@@ -123,7 +115,7 @@ pub(crate) fn play_depth(
             let header = wmf::header(bytes).ok_or(Error::Damaged)?;
             let frame = header.frame(bytes).ok_or(Error::Damaged)?;
             let ppmm = header.inch() / 25.4;
-            let mut p = Player::new(target, *limits, out, frame, (ppmm, ppmm));
+            let mut p = Player::new(target, *limits, size, frame, (ppmm, ppmm));
             p.use_window_frame(frame);
             let played = wmf::play(bytes, &header, &mut p);
             limits.max_work = p.work_left();
@@ -133,23 +125,18 @@ pub(crate) fn play_depth(
     }
 }
 
-/// Draws `bytes` onto a transparent `width` by `height` canvas. Text is not drawn; see
+/// Draws `bytes` onto a transparent canvas of `size`, its pixels across and down. Text is not drawn; see
 /// [`RasterTarget`].
 ///
 /// # Errors
 ///
 /// As [`play`], and [`Error::TooLarge`] when the canvas is over `limits`.
-pub fn decode_metafile(
-    bytes: &[u8],
-    width: u32,
-    height: u32,
-    limits: &Limits,
-) -> Result<Image, Error> {
+pub fn decode_metafile(bytes: &[u8], size: (u32, u32), limits: &Limits) -> Result<Image, Error> {
     if bytes.len() > limits.max_bytes {
         return Err(Error::TooLarge);
     }
-    let mut target = RasterTarget::new(width, height, limits)?;
-    play_with(bytes, &mut target, width, height, limits)?;
+    let mut target = RasterTarget::new(size, limits)?;
+    play_with(bytes, &mut target, size, limits)?;
     target.into_image()
 }
 
@@ -177,7 +164,7 @@ pub(crate) fn decode_into(
     pixels: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
     let (w, h) = fitted(bytes, limits)?;
-    let image = decode_metafile(bytes, w, h, limits)?;
+    let image = decode_metafile(bytes, (w, h), limits)?;
     *pixels = image.pixels;
     Ok((image.width, image.height))
 }
@@ -269,7 +256,7 @@ mod tests {
     }
 
     fn render(bytes: &[u8], side: u32) -> Image {
-        decode_metafile(bytes, side, side, &Limits::default()).unwrap()
+        decode_metafile(bytes, (side, side), &Limits::default()).unwrap()
     }
 
     fn px(image: &Image, x: u32, y: u32) -> [u8; 4] {
@@ -295,7 +282,7 @@ mod tests {
         assert_eq!(px(&image, 8, 8), BLUE);
         assert_eq!(px(&image, 3, 8), CLEAR);
         assert_eq!(px(&image, 12, 8), CLEAR);
-        let wide = decode_metafile(&file, 64, 64, &Limits::default()).unwrap();
+        let wide = decode_metafile(&file, (64, 64), &Limits::default()).unwrap();
         assert_eq!(px(&wide, 33, 33), BLUE);
         assert_eq!(px(&wide, 14, 33), CLEAR);
     }
@@ -410,15 +397,14 @@ mod tests {
     fn extreme_integers_in_a_font_or_an_arc_do_not_panic() {
         let _ = decode_metafile(
             &text_file_with(i32::MIN, "Hi", &[12, 9]),
-            16,
-            16,
+            (16, 16),
             &Limits::default(),
         );
         for (a, b) in [(i32::MIN, i32::MAX), (i32::MAX, i32::MIN)] {
             for kind in [45, 46, 47, 55] {
                 let mut e = Emf::new(16);
                 e.rec(kind, &[a, a, b, b, 0, 0, 16, 16]);
-                let _ = decode_metafile(&e.finish(), 16, 16, &Limits::default());
+                let _ = decode_metafile(&e.finish(), (16, 16), &Limits::default());
             }
         }
     }
@@ -428,7 +414,7 @@ mod tests {
         let mut e = Emf::new(16);
         e.rec(41, &[8, 8, 4, f(0.0), f(sweep)]);
         let mut target = Recorder::default();
-        play(&e.finish(), &mut target, 16, 16).unwrap();
+        play(&e.finish(), &mut target, (16, 16)).unwrap();
         target.stroked.first().map(Vec::len)
     }
 
@@ -455,7 +441,7 @@ mod tests {
         e.rec(60, &[]);
         e.rec(64, &[0, 0, 15, 15]);
         let mut target = Recorder::default();
-        play(&e.finish(), &mut target, 16, 16).unwrap();
+        play(&e.finish(), &mut target, (16, 16)).unwrap();
         let lines = target.stroked[0]
             .iter()
             .filter(|s| matches!(s, Segment::Line(_)))
@@ -478,16 +464,16 @@ mod tests {
             ..Limits::default()
         };
         assert_eq!(
-            decode_metafile(&file, 64, 64, &tight).err(),
+            decode_metafile(&file, (64, 64), &tight).err(),
             Some(Error::TooLarge)
         );
-        assert!(decode_metafile(&file, 64, 64, &Limits::default()).is_ok());
+        assert!(decode_metafile(&file, (64, 64), &Limits::default()).is_ok());
     }
 
     #[test]
     fn ext_text_out_reaches_the_target_with_font_and_advances() {
         let mut target = Recorder::default();
-        play(&text_file(), &mut target, 100, 100).unwrap();
+        play(&text_file(), &mut target, (100, 100)).unwrap();
         let (text, face, size, advances, origin, h, v) = &target.texts[0];
         assert_eq!(text, "Hi");
         assert_eq!(face, "Arial");
@@ -592,11 +578,11 @@ mod tests {
         let small = decode(&emf, &tight).unwrap();
         assert!(small.width <= 8 && small.height <= 8);
         assert_eq!(
-            play(b"nope", &mut Recorder::default(), 4, 4),
+            play(b"nope", &mut Recorder::default(), (4, 4)),
             Err(Error::NotAnImage)
         );
         assert_eq!(
-            play(&emf, &mut Recorder::default(), 0, 4),
+            play(&emf, &mut Recorder::default(), (0, 4)),
             Err(Error::Damaged)
         );
     }
@@ -632,14 +618,14 @@ mod tests {
         files.push(gradient.finish());
         for file in files {
             for cut in 0..file.len() {
-                let _ = decode_metafile(&file[..cut], 8, 8, &Limits::default());
+                let _ = decode_metafile(&file[..cut], (8, 8), &Limits::default());
                 let _ = natural_size(&file[..cut]);
             }
             for at in 0..file.len() {
                 for value in [0x00, 0xFF, 0x7F, 0x80] {
                     let mut copy = file.clone();
                     copy[at] = value;
-                    let _ = decode_metafile(&copy, 8, 8, &Limits::default());
+                    let _ = decode_metafile(&copy, (8, 8), &Limits::default());
                 }
             }
         }

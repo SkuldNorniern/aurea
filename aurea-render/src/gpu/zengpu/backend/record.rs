@@ -420,7 +420,7 @@ mod tests {
             return;
         };
         let context = Arc::new(context);
-        let image = Image::new(2, 2, [210, 160, 90, 180].repeat(4));
+        let image = Image::new((2, 2), [210, 160, 90, 180].repeat(4));
         let texture = context.upload_image(&image, Sampling::Nearest).unwrap();
         let mut triangle = Path::new();
         triangle.commands.extend([

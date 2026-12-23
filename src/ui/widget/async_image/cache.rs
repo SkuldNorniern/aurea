@@ -253,7 +253,7 @@ fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, Aure
         return decode_frames(bytes, options.fit, entry);
     }
     let pixels = ClipboardImage::decode(bytes, MAX_BYTES)?;
-    let image = Image::new(pixels.width, pixels.height, pixels.rgba);
+    let image = Image::new((pixels.width, pixels.height), pixels.rgba);
     Ok(Reel::still(shrunk(image, options.fit)))
 }
 
@@ -289,7 +289,7 @@ fn decode_frames(bytes: &[u8], fit: Option<(u32, u32)>, entry: &Entry) -> Result
         };
         let delay_ms = frame.delay_ms;
         let frame = frame.image;
-        let image = shrunk(Image::new(frame.width, frame.height, frame.pixels), fit);
+        let image = shrunk(Image::new((frame.width, frame.height), frame.pixels), fit);
         held += image.data.len();
         if held > MAX_BYTES {
             frames.truncate(1);
@@ -338,7 +338,7 @@ mod tests {
     fn ready(side: u32) -> Arc<Entry> {
         let entry = Arc::new(Entry::loading());
         let pixels = vec![0; (side * side * 4) as usize];
-        let reel = Reel::still(Image::new(side, side, pixels));
+        let reel = Reel::still(Image::new((side, side), pixels));
         entry.finish(State::Ready(Arc::new(reel)));
         entry
     }

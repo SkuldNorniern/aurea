@@ -273,8 +273,7 @@ mod tests {
     #[test]
     fn affine_images_preserve_orientation_and_source_regions() {
         let image = Image::new(
-            2,
-            2,
+            (2, 2),
             vec![
                 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
             ],

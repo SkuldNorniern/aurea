@@ -558,7 +558,7 @@ mod tests {
             return;
         };
         let context = Arc::new(context);
-        let image = Image::new(3, 1, vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
+        let image = Image::new((3, 1), vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
         let owned = context
             .upload_image(&image, Sampling::Smooth)
             .expect("upload");
@@ -646,7 +646,7 @@ mod tests {
         height: u32,
         rgba: Vec<u8>,
     ) {
-        let image = Image::new(width, height, rgba);
+        let image = Image::new((width, height), rgba);
         let owned = context
             .upload_image(&image, Sampling::Smooth)
             .expect("upload");
@@ -757,7 +757,7 @@ mod tests {
                     })
                     .collect();
                 let owned = context
-                    .upload_image(&Image::new(w, h, data), Sampling::Smooth)
+                    .upload_image(&Image::new((w, h), data), Sampling::Smooth)
                     .expect("upload");
                 assert!(matches!(owned.mips, Mips::Gpu(_)), "image {n} on the GPU");
                 owned
@@ -915,7 +915,9 @@ mod tests {
         );
         let mut image = cpu_mip_image(&context, 64, 64, &solid(2));
         for v in 3..10 {
-            image.update(&Image::new(64, 64, solid(v))).expect("update");
+            image
+                .update(&Image::new((64, 64), solid(v)))
+                .expect("update");
         }
         assert_eq!(
             locked(&context.cpu_mips).len(),
@@ -946,11 +948,14 @@ mod tests {
         };
         let context = Arc::new(context);
         let mut image = context
-            .upload_image(&Image::new(32, 16, vec![0; 32 * 16 * 4]), Sampling::Smooth)
+            .upload_image(
+                &Image::new((32, 16), vec![0; 32 * 16 * 4]),
+                Sampling::Smooth,
+            )
             .expect("image");
         for value in 0..40u8 {
             image
-                .update(&Image::new(32, 16, [value, 23, 91, 255].repeat(32 * 16)))
+                .update(&Image::new((32, 16), [value, 23, 91, 255].repeat(32 * 16)))
                 .expect("queued update");
         }
         for level in 0..image.levels {

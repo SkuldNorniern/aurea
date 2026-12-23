@@ -551,7 +551,7 @@ mod tests {
 
     /// Pressed on the source and moved onto the target, drag started.
     fn dragging(accepts: bool) -> Rig {
-        let mut rig = Rig::new(200, 60).still();
+        let mut rig = Rig::new((200, 60)).still();
         frame(&mut rig, accepts);
         rig.button(20, 20, true);
         frame(&mut rig, accepts);
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn a_drag_starts_past_the_slop_only() {
-        let mut rig = Rig::new(200, 60).still();
+        let mut rig = Rig::new((200, 60)).still();
         frame(&mut rig, true);
         rig.button(20, 20, true);
         frame(&mut rig, true);
@@ -647,9 +647,9 @@ mod tests {
 
     impl Pair {
         fn dragging() -> Self {
-            let mut target = Rig::new(200, 60).still();
+            let mut target = Rig::new((200, 60)).still();
             target.state.drag.join(SECOND);
-            let mut source = Rig::new(200, 60).still();
+            let mut source = Rig::new((200, 60)).still();
             source.state.drag.join(FIRST);
             frame(&mut source, false);
             source.button(20, 20, true);

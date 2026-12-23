@@ -14,7 +14,7 @@ fn gradient(width: u32, height: u32) -> Image {
             ]);
         }
     }
-    Image::new(width, height, pixels)
+    Image::new((width, height), pixels)
 }
 
 #[test]
@@ -30,6 +30,6 @@ fn an_encoded_png_decodes_to_the_same_pixels() {
 
 #[test]
 fn a_pixel_buffer_of_the_wrong_length_is_not_encoded() {
-    let image = Image::new(2, 2, vec![0; 15]);
+    let image = Image::new((2, 2), vec![0; 15]);
     assert!(encode_png(&image).is_err());
 }

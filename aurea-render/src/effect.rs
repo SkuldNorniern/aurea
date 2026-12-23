@@ -6,6 +6,7 @@ use core::fmt::Debug;
 use core::panic::{RefUnwindSafe, UnwindSafe};
 
 use aurea_math::round;
+use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::color::Color;
 
 /// One step a backdrop runs on what is drawn under its shape, in the order given.
@@ -108,18 +109,19 @@ pub struct BackdropPixels<'a> {
 }
 
 impl<'a> BackdropPixels<'a> {
-    /// `pixels` as `height` rows of `width`; only as many whole rows as the slice holds.
+    /// `pixels` as rows of `size`; only as many whole rows as the slice holds.
     ///
     /// ```
     /// use aurea_render::BackdropPixels;
     ///
     /// let mut buffer = [0x00FF_0000u32; 4];
-    /// let mut view = BackdropPixels::new(&mut buffer, 2, 2);
+    /// let mut view = BackdropPixels::new(&mut buffer, (2, 2));
     /// view.row(1)[0] = 0xFF00_00FF;
     /// assert_eq!((view.width(), view.height()), (2, 2));
     /// assert_eq!(view.pixels()[2], 0xFF00_00FF);
     /// ```
-    pub fn new(pixels: &'a mut [u32], width: usize, height: usize) -> Self {
+    pub fn new(pixels: &'a mut [u32], size: impl Into<Size<usize>>) -> Self {
+        let Size { width, height } = size.into();
         // rows a short slice does not hold are left off
         let height = height.min(pixels.len().checked_div(width).unwrap_or(0));
         let pixels = &mut pixels[..width * height];

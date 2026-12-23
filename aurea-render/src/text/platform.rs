@@ -374,9 +374,9 @@ impl TextRenderer {
         // a run of pictures only leaves a blank mask; no image for it
         let blank = mask.coverage.iter().all(|&c| c == 0);
         let image = if blank {
-            Image::new(0, 0, Vec::new())
+            Image::new((0, 0), Vec::new())
         } else {
-            Image::new(mask.width, mask.height, data)
+            Image::new((mask.width, mask.height), data)
         };
         let run = (image, ascent, pad);
         self.inks

@@ -156,7 +156,7 @@ impl YuvImage {
             .and_then(|pixels| frame.write_rgba(pixels).ok())
             .ok_or(AureaError::ElementOperationFailed)?;
         let size = self.size();
-        let image = Image::from_shared(size.width, size.height, pixels).opaque(true);
+        let image = Image::from_shared((size.width, size.height), pixels).opaque(true);
         converted.image = Some(image.clone());
         Ok(image)
     }

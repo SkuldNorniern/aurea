@@ -287,7 +287,7 @@ mod tests {
     const BAR: Rect = Rect::new(0.0, 0.0, 400.0, 36.0);
 
     fn asked(act: fn(&mut Harness<u32>)) -> Option<BarAsk> {
-        let mut screen = Harness::<u32>::new(400, 100);
+        let mut screen = Harness::<u32>::new((400, 100));
         let frame = |ui: &mut Ui<'_, u32>| {
             WindowBar::new("Notes").show(ui, 1, BAR).expect("bar");
             let at = Rect::new(150.0, 4.0, 60.0, 28.0);

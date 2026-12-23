@@ -50,12 +50,12 @@ pub struct RasterTarget {
 }
 
 impl RasterTarget {
-    /// A transparent canvas of `width` by `height`, under `limits`.
+    /// A transparent canvas `(width, height)` pixels large, under `limits`.
     ///
     /// # Errors
     ///
     /// [`Error::TooLarge`] past the limits, [`Error::Damaged`] for a zero side.
-    pub fn new(width: u32, height: u32, limits: &Limits) -> Result<Self, Error> {
+    pub fn new((width, height): (u32, u32), limits: &Limits) -> Result<Self, Error> {
         let bytes = limits.rgba_len(width, height)?;
         let mut buf = Vec::new();
         buf.try_reserve_exact(bytes / 4)
@@ -475,7 +475,7 @@ impl MetaTarget for RasterTarget {
             return;
         }
         copy.extend_from_slice(&image.pixels);
-        let raster = RImage::new(image.width, image.height, copy);
+        let raster = RImage::new((image.width, image.height), copy);
         let q = quad.map(|p| RPoint::new(p.x, p.y));
         let fourth = RPoint::new(q[1].x + q[2].x - q[0].x, q[1].y + q[2].y - q[0].y);
         let xs = [q[0].x, q[1].x, q[2].x, fourth.x];

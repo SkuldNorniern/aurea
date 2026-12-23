@@ -777,7 +777,7 @@ mod tests {
         };
         let context = Arc::new(context);
         let owned = context
-            .upload_image(&Image::new(2, 2, vec![255; 16]), Sampling::Nearest)
+            .upload_image(&Image::new((2, 2), vec![255; 16]), Sampling::Nearest)
             .expect("image");
         context.device().wait_idle().expect("initial upload");
         context.poll_uploads().expect("collect initial upload");

@@ -55,7 +55,7 @@ pub fn draw(ctx: &mut dyn DrawingContext, bytes: &[u8], rect: Rect) -> AureaResu
         error: setup.err(),
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let played = meta::play(bytes, &mut target, width as u32, height as u32);
+    let played = meta::play(bytes, &mut target, (width as u32, height as u32));
     target.set_clip(&[]);
     let error = target.error;
     let restored = ctx.restore();
@@ -70,9 +70,9 @@ pub fn draw(ctx: &mut dyn DrawingContext, bytes: &[u8], rect: Rect) -> AureaResu
 /// [`AureaError::ElementOperationFailed`] when `bytes` is not a metafile or cannot be drawn.
 pub fn rasterize(bytes: &[u8], size: impl Into<Size<u32>>) -> AureaResult<Image> {
     let Size { width, height } = size.into();
-    let image = meta::decode_metafile(bytes, width, height, &Limits::default())
+    let image = meta::decode_metafile(bytes, (width, height), &Limits::default())
         .map_err(|_| AureaError::ElementOperationFailed)?;
-    Ok(Image::new(image.width, image.height, image.pixels))
+    Ok(Image::new((image.width, image.height), image.pixels))
 }
 
 struct Canvas<'a> {
@@ -277,7 +277,7 @@ impl MetaTarget for Canvas<'_> {
                     }
                 }
                 #[allow(clippy::cast_possible_truncation)]
-                let image = Image::new(iw as u32, ih as u32, pixels);
+                let image = Image::new((iw as u32, ih as u32), pixels);
                 self.run(|ctx| {
                     ctx.save()?;
                     let drawn = ctx.clip_path(&path).and_then(|()| {
@@ -330,7 +330,7 @@ impl MetaTarget for Canvas<'_> {
         map.m22 = by / h;
         map.m31 = quad[0].x;
         map.m32 = quad[0].y;
-        let picture = Image::new(image.width, image.height, image.pixels.clone());
+        let picture = Image::new((image.width, image.height), image.pixels.clone());
         let sampling = if smooth {
             Sampling::Smooth
         } else {

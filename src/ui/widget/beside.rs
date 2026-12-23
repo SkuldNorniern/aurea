@@ -489,7 +489,7 @@ mod tests {
     }
 
     fn opened() -> (Rig, String) {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         let mut text = String::new();
         rig.state.focus(1, 0);
         frame(&mut rig, &mut text, false);

@@ -92,7 +92,8 @@ mod tests {
     use super::*;
 
     fn reel(repeats: Option<u16>) -> Reel {
-        let frames = [1, 2, 3].map(|side| (Image::new(side, 1, vec![255; 4 * side as usize]), 50));
+        let frames =
+            [1, 2, 3].map(|side| (Image::new((side, 1), vec![255; 4 * side as usize]), 50));
         Reel::animated(frames.to_vec(), repeats)
     }
 

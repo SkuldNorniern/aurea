@@ -45,7 +45,7 @@ impl Picture {
         }
         let pixels = CpuRasterizer::offscreen((width, height), scale, draw)?;
         Ok(Self {
-            image: Image::new(pixels.width, pixels.height, pixels.rgba),
+            image: Image::new((pixels.width, pixels.height), pixels.rgba),
             width,
             height,
             scale,

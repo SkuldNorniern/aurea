@@ -4,7 +4,7 @@ use aurea_image::{Error, Frames, Image, Limits, decode_animation, encode_png};
 
 #[test]
 fn a_still_png_is_one_frame_with_no_delay() {
-    let still = Image::new(1, 1, vec![10, 20, 30, 255]);
+    let still = Image::new((1, 1), vec![10, 20, 30, 255]);
     let png = encode_png(&still).unwrap();
     let animation = decode_animation(&png, &Limits::default()).unwrap();
     assert_eq!(animation.frames.len(), 1);

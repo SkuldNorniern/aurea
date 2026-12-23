@@ -535,7 +535,7 @@ mod tests {
 
     #[test]
     fn lifting_after_a_long_press_clicks_nothing() {
-        let mut rig = Rig::new(120, 40);
+        let mut rig = Rig::new((120, 40));
         let at = Rect::new(0.0, 0.0, 120.0, 40.0);
         let show = |rig: &mut Rig| {
             rig.frame(|ui| Button::new("Add").show(ui, 1, at).expect("draw").clicked)
@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn on_press_clicks_as_it_goes_down_and_enter_still_clicks() {
-        let mut rig = Rig::new(120, 40);
+        let mut rig = Rig::new((120, 40));
         let at = Rect::new(0.0, 0.0, 120.0, 40.0);
         let show = |rig: &mut Rig| {
             rig.frame(|ui| {
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn a_pointer_click_does_not_swallow_enter_on_another_button() {
         for on_press in [false, true] {
-            let mut rig = Rig::new(120, 40);
+            let mut rig = Rig::new((120, 40));
             let (a, b) = (
                 Rect::new(0.0, 0.0, 60.0, 40.0),
                 Rect::new(60.0, 0.0, 60.0, 40.0),
@@ -609,7 +609,7 @@ mod tests {
 
     #[test]
     fn two_clicks_before_a_frame_make_one_clicked_and_a_count_of_two() {
-        let mut rig = Rig::new(120, 40);
+        let mut rig = Rig::new((120, 40));
         let at = Rect::new(0.0, 0.0, 120.0, 40.0);
         let show = |rig: &mut Rig| {
             rig.frame(|ui| {
@@ -631,7 +631,7 @@ mod tests {
     fn a_toggle_button_flips_and_reads_the_same_by_mouse_key_and_action() {
         use crate::ui::accessibility::Toggled;
         use crate::ui::state::Key;
-        let mut rig = Rig::new(120, 40);
+        let mut rig = Rig::new((120, 40));
         rig.state.set_accessibility_snapshots(true);
         let at = Rect::new(0.0, 0.0, 120.0, 40.0);
         let mut bold = false;

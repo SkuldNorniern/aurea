@@ -600,7 +600,7 @@ mod tests {
     impl Picker {
         fn new() -> Self {
             let mut picker = Self {
-                rig: Rig::new(240, 220).still(),
+                rig: Rig::new((240, 220)).still(),
                 value: Hsv::new(120.0, 0.5, 0.5, 1.0),
                 hex: String::new(),
             };

@@ -93,7 +93,7 @@ impl Window {
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = aurea::Window::new("App", (800, 600))?;
-    /// window.set_icon(&Image::new(32, 32, [0, 120, 255, 255].repeat(32 * 32)))?;
+    /// window.set_icon(&Image::new((32, 32), [0, 120, 255, 255].repeat(32 * 32)))?;
     /// # Ok(())
     /// # }
     /// ```

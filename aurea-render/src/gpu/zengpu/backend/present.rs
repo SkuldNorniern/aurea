@@ -775,7 +775,7 @@ mod tests {
                 let alpha = if i % 2 == 0 { 255 } else { 40 };
                 texels.extend_from_slice(&[230, 30 * (i % 4), 200, alpha]);
             }
-            let image = Image::new(4, 4, texels);
+            let image = Image::new((4, 4), texels);
             ctx.draw_image_region(
                 &image,
                 Rect::new(1.0, 1.0, 2.0, 2.0),

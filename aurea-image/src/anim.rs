@@ -102,7 +102,7 @@ impl Canvas {
     #[allow(clippy::cast_possible_truncation)]
     pub fn frame(&self, delay_ms: u32) -> Result<Frame, Error> {
         let pixels = copied(&self.pixels)?;
-        let image = Image::new(self.width as u32, self.height as u32, pixels);
+        let image = Image::new((self.width as u32, self.height as u32), pixels);
         Ok(Frame { image, delay_ms })
     }
 

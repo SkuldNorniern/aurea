@@ -406,16 +406,16 @@ mod tests {
             return;
         };
         let context = Arc::new(context);
-        let image = Image::new(17, 9, vec![128; 17 * 9 * 4]);
+        let image = Image::new((17, 9), vec![128; 17 * 9 * 4]);
         let mut owned = context
             .upload_image(&image, Sampling::Smooth)
             .expect("upload");
         assert_eq!(owned.levels, 5);
         owned.update(&image).expect("regenerate mips");
-        assert!(owned.update(&Image::new(1, 1, vec![0; 4])).is_err());
+        assert!(owned.update(&Image::new((1, 1), vec![0; 4])).is_err());
         assert!(
             context
-                .upload_image(&Image::new(17, 9, vec![0; 4]), Sampling::Smooth)
+                .upload_image(&Image::new((17, 9), vec![0; 4]), Sampling::Smooth)
                 .is_err()
         );
         let texture = owned.texture().zengpu();
@@ -442,7 +442,7 @@ mod tests {
         let context = Arc::new(context);
         let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&context), (30, 10), 1.0).unwrap();
         let images = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
-            .map(|rgba: [u8; 4]| Image::new(2, 2, rgba.repeat(4)));
+            .map(|rgba: [u8; 4]| Image::new((2, 2), rgba.repeat(4)));
         {
             let mut ctx = gpu.begin_frame().unwrap();
             ctx.set_sampling(Sampling::Nearest).unwrap();
@@ -475,7 +475,7 @@ mod tests {
             return;
         };
         let (old, current) = (Arc::new(old), Arc::new(current));
-        let pixels = |rgba: [u8; 4]| Image::new(2, 2, rgba.repeat(4));
+        let pixels = |rgba: [u8; 4]| Image::new((2, 2), rgba.repeat(4));
         let mut gpu = ZenGpuRenderer::offscreen(Arc::clone(&current), (30, 10), 1.0).unwrap();
         let stale = old
             .upload_image(&pixels([0, 255, 0, 255]), Sampling::Nearest)

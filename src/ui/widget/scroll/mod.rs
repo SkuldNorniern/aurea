@@ -1479,7 +1479,7 @@ mod tests {
 
     impl Touch {
         fn new() -> Self {
-            let mut rig = Rig::new(200, 100).still();
+            let mut rig = Rig::new((200, 100)).still();
             rig.state.touch_scrolling = true;
             let mut touch = Self {
                 rig,
@@ -1649,7 +1649,7 @@ mod tests {
     fn several_rows_pick_with_shift_and_command() {
         use crate::ui::Picks;
         use crate::ui::rig::key_down;
-        let mut rig = Rig::new(200, 100);
+        let mut rig = Rig::new((200, 100));
         let (mut offset, mut picks) = (0.0, Picks::new());
         let mut frame = |rig: &mut Rig, picks: &mut Picks| {
             rig.frame(|ui| {
@@ -1717,7 +1717,7 @@ mod tests {
     impl Grid {
         fn new() -> Self {
             let mut grid = Self {
-                rig: Rig::new(200, 100),
+                rig: Rig::new((200, 100)),
                 offset: 0.0,
                 picked: None,
                 activated: false,
@@ -1765,7 +1765,7 @@ mod tests {
 
     #[test]
     fn down_in_a_row_without_end_goes_to_the_last_item() {
-        let mut rig = Rig::new(200, 100);
+        let mut rig = Rig::new((200, 100));
         let (mut offset, mut picked) = (0.0, Some(1));
         let mut frame = |rig: &mut Rig, picked: &mut Option<usize>| {
             rig.frame(|ui| {
@@ -1831,7 +1831,7 @@ mod tests {
     impl Scene {
         fn new() -> Self {
             let mut scene = Self {
-                rig: Rig::new(340, 200).still(),
+                rig: Rig::new((340, 200)).still(),
                 list: 0.0,
                 area: 0.0,
                 count: 1000,
@@ -1988,7 +1988,7 @@ mod tests {
 
     #[test]
     fn enter_on_a_list_with_no_rows_does_not_activate() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         let mut picked = Some(3);
         let mut offset = 0.0_f32;
         let area = Rect::new(0.0, 0.0, 100.0, 100.0);
@@ -2047,7 +2047,7 @@ mod tests {
     #[test]
     fn a_move_to_another_row_asks_for_a_frame_and_one_within_a_row_does_not() {
         let hovered = Cell::new(false);
-        let mut rig = Rig::new(600, 400).still();
+        let mut rig = Rig::new((600, 400)).still();
         rig.frame(|ui| draw_list(ui, &hovered, false));
         for (y, on_first) in [(10.0, true), (40.0, false), (10.0, true)] {
             assert!(rig.send(mouse_move(20.0, y, 0)));
@@ -2070,7 +2070,7 @@ mod tests {
 
     #[test]
     fn a_backdrop_over_a_list_keeps_its_rows_unhovered() {
-        let mut rig = Rig::new(600, 400).still();
+        let mut rig = Rig::new((600, 400)).still();
         assert!(row_hovered(&mut rig, false, 10.0, 10.0), "a row is hovered");
         assert!(
             !row_hovered(&mut rig, true, 10.0, 10.0),
@@ -2102,7 +2102,7 @@ mod tests {
 
     #[test]
     fn a_backdrop_keeps_a_scroll_bar_hidden_near_its_edge() {
-        let mut rig = Rig::new(600, 400).still();
+        let mut rig = Rig::new((600, 400)).still();
         assert_eq!(bar_shown(&mut rig, false, 590.0, 200.0), 1.0, "bar shows");
         assert_eq!(
             bar_shown(&mut rig, true, 590.0, 200.0),
@@ -2117,7 +2117,7 @@ mod tests {
 
     #[test]
     fn a_drag_from_inside_pulls_past_the_edge_until_let_go() {
-        let mut rig = Rig::new(120, 160);
+        let mut rig = Rig::new((120, 160));
         let frame = |rig: &mut Rig, offset: &mut f32| {
             rig.frame(|ui| {
                 let style = ScrollStyle {
@@ -2158,7 +2158,7 @@ mod tests {
 
     #[test]
     fn a_drag_past_the_edge_pulls_once_and_the_content_can_see_it() {
-        let mut rig = Rig::new(120, 160);
+        let mut rig = Rig::new((120, 160));
         let mut seen = Vec::new();
         let frame = |rig: &mut Rig, offset: &mut f32, seen: &mut Vec<bool>| {
             rig.frame(|ui| {
@@ -2194,7 +2194,7 @@ mod tests {
 
     #[test]
     fn sideways_content_scrolls_across_and_its_bar_drags() {
-        let mut rig = Rig::new(120, 120);
+        let mut rig = Rig::new((120, 120));
         let (mut y, mut x) = (0.0_f32, 0.0_f32);
         let frame = |rig: &mut Rig, y: &mut f32, x: &mut f32| -> (f32, f32) {
             let mut seen = (0.0, 0.0);
@@ -2264,7 +2264,7 @@ mod guard_tests {
             }
             rows.end().map(drop)
         }
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         let (mut first, mut second) = (0.0, 0.0);
         let after = Rect::new(120.0, 50.0, 60.0, 30.0);
         let mut frame = |rig: &mut Rig| {
@@ -2296,7 +2296,7 @@ mod guard_tests {
     impl Both {
         fn new(plain: bool) -> Self {
             Self {
-                rig: Rig::new(400, 100).still(),
+                rig: Rig::new((400, 100)).still(),
                 plain,
                 offsets: [0.0; 5],
                 picks: [None; 2],

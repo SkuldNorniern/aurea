@@ -490,7 +490,7 @@ mod tests {
             }
             let time = STAY * self.next;
             self.next += 1;
-            let image = Image::new(self.next, 1, vec![255; self.next as usize * 4]);
+            let image = Image::new((self.next, 1), vec![255; self.next as usize * 4]);
             Ok(Some(VideoFrame::new(time, image)))
         }
 
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn frames_follow_the_clock_and_pause_holds_it() {
-        let mut rig = Rig::new(100, 100);
+        let mut rig = Rig::new((100, 100));
         let video = steps(20);
         shows(&mut rig, &video, 1);
         settle(&video);
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn a_seek_shows_the_frame_there_while_paused() {
-        let mut rig = Rig::new(100, 100);
+        let mut rig = Rig::new((100, 100));
         let video = steps(20);
         video.pause();
         shows(&mut rig, &video, 1);
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn it_ends_after_the_last_frame_and_plays_again_from_the_first() {
-        let mut rig = Rig::new(100, 100);
+        let mut rig = Rig::new((100, 100));
         let video = steps(3);
         shows(&mut rig, &video, 1);
         settle(&video);
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_looping_one_starts_over() {
-        let mut rig = Rig::new(100, 100);
+        let mut rig = Rig::new((100, 100));
         let video = steps(3).looping(true);
         shows(&mut rig, &video, 1);
         settle(&video);
@@ -609,7 +609,7 @@ mod tests {
     impl VideoSource for Lying {
         fn next_frame(&mut self) -> AureaResult<Option<VideoFrame>> {
             let pixels = vec![255, 0, 0, 255, 0, 0, 255, 255];
-            let frame = VideoFrame::new(Duration::ZERO, Image::new(2, 1, pixels));
+            let frame = VideoFrame::new(Duration::ZERO, Image::new((2, 1), pixels));
             Ok(mem::take(&mut self.0).then_some(frame))
         }
 
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn a_turned_one_is_shown_upright() {
-        let mut rig = Rig::new(50, 50);
+        let mut rig = Rig::new((50, 50));
         let video = Video::from_source(Lying(true));
         shows(&mut rig, &video, 1);
         assert_eq!(video.size(), Some(Size::new(1, 2)));
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn a_source_plays_the_sound_given() -> AureaResult<()> {
         let sound = Sound::from_samples(vec![0.0; 48_000], 48_000, 1)?;
-        let mut rig = Rig::new(100, 100);
+        let mut rig = Rig::new((100, 100));
         let video = steps(10).with_sound(sound);
         let end = Instant::now() + Duration::from_secs(10);
         while video.position() < STAY * 2 {
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn the_picture_follows_the_sound() {
         const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/sound.webm");
-        let mut rig = Rig::new(100, 100);
+        let mut rig = Rig::new((100, 100));
         let video = Video::from_bytes(CLIP).looping(true);
         video.set_volume(0.0);
         let heard = || {

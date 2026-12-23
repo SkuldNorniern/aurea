@@ -242,7 +242,7 @@ impl Plus {
                 if !p.spend_work(u64::from(w) * u64::from(h)) {
                     return;
                 }
-                let Ok(mut t) = RasterTarget::new(w, h, &p.limits) else {
+                let Ok(mut t) = RasterTarget::new((w, h), &p.limits) else {
                     return;
                 };
                 let before = p.work_left();
@@ -250,7 +250,7 @@ impl Plus {
                     max_work: before,
                     ..p.limits
                 };
-                let played = play_depth(bytes, &mut t, w, h, &mut limits, self.depth + 1);
+                let played = play_depth(bytes, &mut t, (w, h), &mut limits, self.depth + 1);
                 p.over_budget |= played == Err(Error::TooLarge);
                 if !p.spend_work(before - limits.max_work) || played.is_err() {
                     return;

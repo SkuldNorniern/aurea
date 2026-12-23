@@ -116,7 +116,7 @@ fn run(
         Effect::Saturate(amount) => by_rows(pixels, w, |rows, _| saturate(rows, *amount)),
         Effect::Brightness(amount) => by_rows(pixels, w, |rows, _| brightness(rows, *amount)),
         Effect::Tint(color) => by_rows(pixels, w, |rows, _| tint(rows, *color)),
-        Effect::Custom(filter) => filter.filter(&mut BackdropPixels::new(pixels, w, h)),
+        Effect::Custom(filter) => filter.filter(&mut BackdropPixels::new(pixels, (w, h))),
     }
 }
 

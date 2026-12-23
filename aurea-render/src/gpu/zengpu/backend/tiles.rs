@@ -456,7 +456,7 @@ mod tests {
                 ]
             })
             .collect();
-        Image::new(SIDE, SIDE, data)
+        Image::new((SIDE, SIDE), data)
     }
 
     fn draw(ctx: &mut dyn DrawingContext, tiles: &[Image], sampling: Sampling, scale: f32) {

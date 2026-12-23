@@ -38,7 +38,7 @@ fn main() -> AureaResult<()> {
     window.show();
 
     let mut tray = TrayIcon::with_command("Aurea tray example", OPEN)?;
-    tray.set_icon(&Image::new(32, 32, mark()))?;
+    tray.set_icon(&Image::new((32, 32), mark()))?;
     tray.add(MenuEntry::new("Open", OPEN))?;
     tray.add_separator()?;
     tray.add(MenuEntry::new("Quit", QUIT))?;

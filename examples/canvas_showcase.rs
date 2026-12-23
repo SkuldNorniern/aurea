@@ -145,7 +145,7 @@ fn make_showcase_image() -> Image {
             data[i + 3] = 255;
         }
     }
-    Image::new(W, H, data)
+    Image::new((W, H), data)
 }
 
 fn draw_border(ctx: &mut dyn DrawingContext) -> AureaResult<()> {

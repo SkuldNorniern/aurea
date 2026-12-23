@@ -552,7 +552,7 @@ mod tests {
     impl Tree {
         fn new() -> Self {
             Self {
-                rig: Rig::new(300, 400).still(),
+                rig: Rig::new((300, 400)).still(),
                 forest: forest(),
                 expanded: HashSet::new(),
                 offset: 0.0,

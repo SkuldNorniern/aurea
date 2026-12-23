@@ -34,7 +34,7 @@ fn test_image() -> Image {
             data[i..i + 4].copy_from_slice(&color);
         }
     }
-    Image::new(WIDTH, HEIGHT, data)
+    Image::new((WIDTH, HEIGHT), data)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {

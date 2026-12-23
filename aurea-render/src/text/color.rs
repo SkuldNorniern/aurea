@@ -44,7 +44,7 @@ pub(crate) fn color_glyph(face: &FaceData, glyph: u16, size: f32) -> Option<Colo
     let scale = size / f32::from(bitmap.ppem);
     let width = decoded.width as f32 * scale;
     let height = decoded.height as f32 * scale;
-    let mut image = Image::new(decoded.width, decoded.height, decoded.pixels);
+    let mut image = Image::new((decoded.width, decoded.height), decoded.pixels);
     let target = (
         f32_to_u32_clamped(ceil(width)).max(1),
         f32_to_u32_clamped(ceil(height)).max(1),
@@ -138,7 +138,7 @@ fn layered(face: &FaceData, font: &OurFont<'_>, glyph: u16, size: f32) -> Option
         }
     }
     Some(ColorGlyph {
-        image: Image::new(w, h, rgba),
+        image: Image::new((w, h), rgba),
         left: x0 as f32,
         top: -y0 as f32,
         width: w as f32,

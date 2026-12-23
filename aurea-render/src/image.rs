@@ -15,7 +15,7 @@ use zengpu::TextureHandle;
 /// ```
 /// use aurea_render::{Image, ImageSet};
 ///
-/// let square = |side: u32| Image::new(side, side, vec![0; (side * side * 4) as usize]);
+/// let square = |side: u32| Image::new((side, side), vec![0; (side * side * 4) as usize]);
 /// let set = ImageSet::new(vec![square(64), square(16), square(32)]);
 /// assert_eq!(set.nearest(20).map(|image| image.width), Some(32));
 /// assert_eq!(set.nearest(100).map(|image| image.width), Some(64));
@@ -50,7 +50,7 @@ impl ImageSet {
                 return Err(AureaError::ElementOperationFailed);
             }
             let decoded = decode(bytes, &limits).map_err(|_| AureaError::ElementOperationFailed)?;
-            images.push(Image::new(decoded.width, decoded.height, decoded.pixels));
+            images.push(Image::new((decoded.width, decoded.height), decoded.pixels));
         }
         Ok(Self::new(images))
     }

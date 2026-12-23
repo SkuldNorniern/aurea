@@ -311,8 +311,7 @@ mod transparent {
     #[test]
     fn an_image_over_a_transparent_clear_matches() {
         let image = Image::new(
-            2,
-            2,
+            (2, 2),
             [
                 [255, 0, 0, 255],
                 [0, 0, 255, 128],
@@ -349,8 +348,7 @@ mod srgb_space {
     #[test]
     fn translucent_shapes_gradients_and_images_mix_as_the_cpu_does() {
         let image = Image::new(
-            2,
-            2,
+            (2, 2),
             [
                 [255, 0, 0, 255],
                 [0, 0, 255, 128],

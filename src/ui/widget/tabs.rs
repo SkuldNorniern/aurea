@@ -1504,7 +1504,7 @@ mod tests {
 
     #[test]
     fn a_tab_dragged_past_the_others_lands_there_and_stays_picked() {
-        let mut rig: Rig = Rig::new(500, 36).still();
+        let mut rig: Rig = Rig::new((500, 36)).still();
         let (mut names, mut picked) = (vec!["one", "two", "three"], 0);
         let tabs = edit(&mut rig, &mut names, &mut picked);
         let last = tabs[2].0;
@@ -1523,7 +1523,7 @@ mod tests {
 
     #[test]
     fn escape_puts_a_dragged_tab_back() {
-        let mut rig: Rig = Rig::new(500, 36).still();
+        let mut rig: Rig = Rig::new((500, 36)).still();
         let (mut names, mut picked) = (vec!["one", "two", "three"], 2);
         let tabs = edit(&mut rig, &mut names, &mut picked);
         rig.button(tabs[0].0.x + 8.0, 18.0, true);
@@ -1539,7 +1539,7 @@ mod tests {
 
     #[test]
     fn a_close_button_closes_its_tab_and_picks_nothing() {
-        let mut rig: Rig = Rig::new(500, 36).still();
+        let mut rig: Rig = Rig::new((500, 36)).still();
         let (mut names, mut picked) = (vec!["one", "two", "three"], 0);
         let tabs = edit(&mut rig, &mut names, &mut picked);
         let close = tabs[1].1.expect("a close button").center();
@@ -1563,7 +1563,7 @@ mod tests {
 
     #[test]
     fn arrows_walk_the_pick_and_scroll_it_into_view() {
-        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut rig: Rig = Rig::new((180, 36)).still();
         let mut picked = 0;
         draw(&mut rig, &mut picked, TabOverflow::Scroll);
         rig.key(KeyCode::Tab);
@@ -1583,7 +1583,7 @@ mod tests {
 
     #[test]
     fn the_more_button_opens_a_menu_of_the_tabs_behind_it() {
-        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut rig: Rig = Rig::new((180, 36)).still();
         let mut picked = 0;
         let d = draw(&mut rig, &mut picked, TabOverflow::Menu);
         let more = d.more.expect("more");
@@ -1595,7 +1595,7 @@ mod tests {
 
     #[test]
     fn a_focused_tab_scrolled_out_keeps_the_keyboard() {
-        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut rig: Rig = Rig::new((180, 36)).still();
         let mut picked = 0;
         draw(&mut rig, &mut picked, TabOverflow::Scroll);
         rig.key(KeyCode::Tab);
@@ -1627,7 +1627,7 @@ mod tests {
 
     #[test]
     fn an_arrow_that_leaves_the_pick_alone_still_shows_the_focused_tab() {
-        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut rig: Rig = Rig::new((180, 36)).still();
         let mut picked = 0;
         draw(&mut rig, &mut picked, TabOverflow::Scroll);
         rig.key(KeyCode::Tab);
@@ -1655,7 +1655,7 @@ mod tests {
 
     #[test]
     fn a_click_on_a_tab_not_shown_picks_it_and_scrolls_it_in() {
-        let mut rig: Rig = Rig::new(180, 36).still();
+        let mut rig: Rig = Rig::new((180, 36)).still();
         let mut picked = 0;
         assert_eq!(
             draw(&mut rig, &mut picked, TabOverflow::Scroll).tabs[5].width,

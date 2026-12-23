@@ -594,7 +594,7 @@ mod tests {
     }
 
     fn render(bytes: &[u8]) -> Image {
-        decode_metafile(bytes, 16, 16, &Limits::default()).unwrap()
+        decode_metafile(bytes, (16, 16), &Limits::default()).unwrap()
     }
 
     fn px(image: &Image, x: u32, y: u32) -> [u8; 4] {
@@ -666,13 +666,13 @@ mod tests {
         f.plus(&records);
         let file = f.finish();
         for cut in 0..file.len() {
-            let _ = decode_metafile(&file[..cut], 16, 16, &Limits::default());
+            let _ = decode_metafile(&file[..cut], (16, 16), &Limits::default());
         }
         for at in 0..file.len() {
             for v in [0x00, 0xFF, 0x7F, 0x80] {
                 let mut copy = file.clone();
                 copy[at] = v;
-                let _ = decode_metafile(&copy, 16, 16, &Limits::default());
+                let _ = decode_metafile(&copy, (16, 16), &Limits::default());
             }
         }
     }
@@ -720,7 +720,7 @@ mod tests {
             let mut f = File::new();
             f.plus(&driver_string(pad));
             let mut words = Words::default();
-            play(&f.finish(), &mut words, 16, 16).unwrap();
+            play(&f.finish(), &mut words, (16, 16)).unwrap();
             assert_eq!(words.0, ["abc"], "pad {pad}");
         }
     }

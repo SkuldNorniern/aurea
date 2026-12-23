@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn text_on_either_side_of_tab_goes_to_its_own_field() {
         for reverse in [false, true] {
-            let mut rig = Rig::new(160, 100);
+            let mut rig = Rig::new((160, 100));
             let (mut first, mut second) = (String::new(), String::new());
             let frame = |rig: &mut Rig, first: &mut String, second: &mut String, reverse: bool| {
                 rig.frame(|ui| {
@@ -186,7 +186,7 @@ mod tests {
     impl Screen {
         fn new() -> Self {
             let mut screen = Self {
-                rig: Rig::new(240, 170).still(),
+                rig: Rig::new((240, 170)).still(),
                 app: App::default(),
             };
             screen.frame();
@@ -421,7 +421,7 @@ mod allocations {
 
     /// Allocations in the last of a run of identical frames of `draw`, once the state has settled.
     fn steady(mut draw: impl FnMut(&mut Ui<'_, u8>)) -> u64 {
-        let mut rig: Rig = Rig::new(400, 300);
+        let mut rig: Rig = Rig::new((400, 300));
         let mut made = 0;
         for _ in 0..40 {
             made = rig.counted(&mut draw).1;
@@ -488,7 +488,7 @@ mod allocations {
         let items = ["alpha", "beta"];
         let focused = |items: &[&str]| {
             let mut text = String::from("a");
-            let mut rig: Rig = Rig::new(400, 300);
+            let mut rig: Rig = Rig::new((400, 300));
             rig.state.focus(1, 0);
             let mut made = 0;
             for _ in 0..40 {

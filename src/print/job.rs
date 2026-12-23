@@ -40,7 +40,7 @@ type Failure = Arc<Mutex<Option<AureaError>>>;
 /// let settings = Settings::for_printer("Office laser")?;
 /// let size = settings.page_pixels();
 /// let mut job = Job::start(&settings, "Report")?;
-/// job.page(&Image::new(size.width, size.height, vec![255; size.width as usize * size.height as usize * 4]))?;
+/// job.page(&Image::new((size.width, size.height), vec![255; size.width as usize * size.height as usize * 4]))?;
 /// job.finish()?;
 /// # Ok(())
 /// # }
@@ -147,7 +147,7 @@ impl Job {
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<()> {
         let pixels = CpuRasterizer::offscreen((size.width, size.height), 1.0, draw)?;
-        self.page(&Image::new(pixels.width, pixels.height, pixels.rgba))
+        self.page(&Image::new((pixels.width, pixels.height), pixels.rgba))
     }
 
     /// Adds a page: straight-alpha RGBA, laid over white paper. It is queued for the

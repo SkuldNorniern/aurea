@@ -515,7 +515,7 @@ mod tests {
         let data: Vec<u8> = (0..w * h * 4)
             .map(|i| u8::try_from(i.wrapping_mul(2654435761) >> 24).unwrap_or(0))
             .collect();
-        let image = Image::new(w, h, data);
+        let image = Image::new((w, h), data);
         let b = Bounds {
             x0: 3,
             y0: 2,
@@ -550,7 +550,7 @@ mod tests {
                 [c[3], c[2], c[1], 255]
             })
             .collect();
-        let image = Image::new(w, h, data);
+        let image = Image::new((w, h), data);
         let b = Bounds {
             x0: 0,
             y0: 0,
@@ -579,7 +579,7 @@ mod tests {
         let data: Vec<u8> = (0..16 * 16 * 4)
             .map(|i| u8::try_from((i * 37) % 256).unwrap_or(0))
             .collect();
-        let image = Image::new(16, 16, data);
+        let image = Image::new((16, 16), data);
         let b = Bounds {
             x0: 0,
             y0: 0,
@@ -598,7 +598,7 @@ mod tests {
     #[test]
     fn premul_cache_stays_tile_sized_and_skips_small_dirty_regions() {
         let mut cache = PremulCache::default();
-        let tile = Image::new(256, 256, vec![127; 256 * 256 * 4]);
+        let tile = Image::new((256, 256), vec![127; 256 * 256 * 4]);
         assert!(cache.prepare(&tile, 100).is_none());
         assert!(cache.source.is_none());
         assert_eq!(
@@ -612,17 +612,17 @@ mod tests {
             pixels,
             "unchanged image reuses its conversion"
         );
-        let large = Image::new(257, 256, vec![255; 257 * 256 * 4]);
+        let large = Image::new((257, 256), vec![255; 257 * 256 * 4]);
         assert!(cache.prepare(&large, usize::MAX).is_none());
         assert!(cache.pixels.capacity() <= 256 * 256);
-        let other = Image::new(200, 200, vec![255; 200 * 200 * 4]);
+        let other = Image::new((200, 200), vec![255; 200 * 200 * 4]);
         assert!(cache.prepare(&other, usize::MAX).is_some());
         assert!(cache.pixels.capacity() <= 256 * 256);
     }
 
     #[test]
     fn transparent_pixels_do_not_tint() {
-        let img = Image::new(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 0]);
+        let img = Image::new((2, 1), vec![255, 0, 0, 255, 0, 255, 0, 0]);
         let b = Bounds {
             x0: 0,
             y0: 0,
@@ -646,7 +646,7 @@ mod tests {
                 ]
             })
             .collect();
-        let img = Image::new(16, 16, data);
+        let img = Image::new((16, 16), data);
         let columns: Vec<_> = (0..40)
             .map(|x| Taps::at(x as f32 * 0.37 + 0.2, 0, 15))
             .collect();
@@ -680,7 +680,7 @@ mod tests {
                 ]
             })
             .collect();
-        Image::new(width, height, data)
+        Image::new((width, height), data)
     }
 
     #[test]

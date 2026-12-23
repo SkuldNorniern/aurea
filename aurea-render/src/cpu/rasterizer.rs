@@ -576,7 +576,7 @@ impl Renderer for CpuRasterizer {
         if !self.has_frame {
             return None;
         }
-        FrameOutput::new(&self.frame_buffer, self.width, self.height)
+        FrameOutput::new(&self.frame_buffer, (self.width, self.height))
     }
 
     fn last_frame_damage(&self) -> Option<Rect> {
@@ -877,7 +877,7 @@ mod tests {
 
     #[test]
     fn an_image_shorter_than_its_size_draws_nothing() {
-        let short = Image::new(8, 8, vec![255; 4]);
+        let short = Image::new((8, 8), vec![255; 4]);
         let pixels = CpuRasterizer::offscreen((16, 16), 1.0, |ctx| {
             ctx.draw_image(&short, Point::new(0.0, 0.0))?;
             ctx.draw_image_rect(&short, Rect::new(0.5, 0.5, 12.0, 12.0))?;
@@ -1117,10 +1117,10 @@ mod tests {
 
         #[test]
         fn opaque_images_hide_what_is_under_them() {
-            let solid = Image::new(4, 4, vec![255; 64]);
+            let solid = Image::new((4, 4), vec![255; 64]);
             let mut see_through = vec![255; 64];
             see_through[63] = 254;
-            let see_through = Image::new(4, 4, see_through);
+            let see_through = Image::new((4, 4), see_through);
             let all = Rect::new(0.0, 0.0, 4.0, 4.0);
             let hides = |image: &Image, src: Rect| {
                 occluded(&[plain_item(first_tile()), image_item(image, src, whole())])[0]
@@ -1137,7 +1137,7 @@ mod tests {
         #[test]
         fn a_clear_under_an_opaque_image_still_shows_around_it() {
             let mut r = CpuRasterizer::with_size((W, H));
-            let image = Image::new(1, 1, vec![10, 20, 30, 255]);
+            let image = Image::new((1, 1), vec![10, 20, 30, 255]);
             let pixels = frame_of(&mut r, |ctx| {
                 ctx.clear(Color::rgb(200, 0, 0)).unwrap();
                 ctx.draw_image_rect(&image, Rect::new(0.0, 0.0, (W / 2) as f32, H as f32))
@@ -1461,7 +1461,7 @@ mod tests {
                     data.extend_from_slice(&[v, min, min, 255]);
                 }
             }
-            let image = Image::new(size, size, data);
+            let image = Image::new((size, size), data);
             let dest = Rect::new(33.4, 57.6, 170.0, 170.0);
             let card = Paint::new().color(Color::rgb(40, 44, 52));
 
@@ -1710,7 +1710,7 @@ mod tests {
         #[test]
         fn image_dest_rects_land_on_their_physical_pixels() {
             let green = Color::rgb(0, 255, 0);
-            let image = Image::new(4, 4, [0, 255, 0, 255].repeat(16));
+            let image = Image::new((4, 4), [0, 255, 0, 255].repeat(16));
             for scale in [1.25f32, 1.5, 2.0] {
                 for zoomed in [false, true] {
                     let r = frame_at(scale, |ctx| {
@@ -1958,7 +1958,7 @@ mod tests {
                     pixels.extend_from_slice(&[x * 16, y * 16, 90, a]);
                 }
             }
-            let image = Image::new(16, 16, pixels);
+            let image = Image::new((16, 16), pixels);
             ctx.clear(Color::rgb(20, 24, 30))?;
             ctx.draw_rect(
                 Rect::new(3.3, 2.7, 150.4, 40.6),
@@ -2323,8 +2323,7 @@ mod tests {
         #[test]
         fn changing_image_orientation_repaints_equal_bounds() {
             let image = Image::new(
-                2,
-                2,
+                (2, 2),
                 vec![
                     255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
                 ],

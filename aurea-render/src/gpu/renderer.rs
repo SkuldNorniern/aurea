@@ -848,7 +848,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
 
     fn frame_output(&self) -> Option<FrameOutput<'_>> {
         let (words, width, height) = self.backend.frame_pixels()?;
-        FrameOutput::new(words, width, height)
+        FrameOutput::new(words, (width, height))
     }
 }
 
@@ -986,7 +986,7 @@ fn layer_image(layer: &CpuRasterizer, list: &DisplayList) -> Option<(Image, Rect
         }
     }
     let at = Rect::new(x as f32, y as f32, width as f32, height as f32);
-    Some((Image::from_shared(width, height, rgba), at))
+    Some((Image::from_shared((width, height), rgba), at))
 }
 
 fn recover(outcome: AureaResult<FrameOutcome>) -> AureaResult<FrameOutcome> {
@@ -1138,7 +1138,7 @@ mod tests {
         ] {
             let mut r = renderer(FrameOutcome::Presented);
             r.set_gpu_cache_limits(limits);
-            let images: Vec<_> = (0..4).map(|_| Image::new(1, 1, vec![255; 4])).collect();
+            let images: Vec<_> = (0..4).map(|_| Image::new((1, 1), vec![255; 4])).collect();
             for count in [3, 4, 4] {
                 {
                     let mut ctx = r.begin_frame().expect("begin");
@@ -1619,9 +1619,9 @@ mod tests {
     fn trim_memory_keeps_the_last_frame_and_the_next_one_uploads_what_it_draws() {
         let mut r = renderer(FrameOutcome::Presented);
         let images = [
-            Image::new(1, 1, vec![255; 4]),
-            Image::new(1, 1, vec![0, 0, 255, 255]),
-            Image::new(1, 1, vec![0, 255, 0, 255]),
+            Image::new((1, 1), vec![255; 4]),
+            Image::new((1, 1), vec![0, 0, 255, 255]),
+            Image::new((1, 1), vec![0, 255, 0, 255]),
         ];
         draw_images(&mut r, &images, &[0, 1, 2]);
         assert_eq!(r.backend().uploads, 3);

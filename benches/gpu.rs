@@ -24,7 +24,7 @@ fn tile(seed: u32) -> Image {
             [shade(3), shade(5), shade(7), 255]
         })
         .collect();
-    Image::new(TILE, TILE, data)
+    Image::new((TILE, TILE), data)
 }
 
 fn zoomed(
@@ -190,8 +190,7 @@ small canvas, ms and MiB
     );
     let font = Font::new("", 12.0);
     let icon = Image::new(
-        16,
-        16,
+        (16, 16),
         (0..16 * 16_u32)
             .flat_map(|i| {
                 let v = u8::try_from(i % 256).unwrap_or(0);

@@ -232,7 +232,7 @@ fn sample_quad_pixels(
 /// use aurea_raster::raster::band::Band;
 /// use aurea_raster::raster::image::{ImageScratch, draw};
 ///
-/// let image = Image::new(1, 1, vec![255, 0, 0, 255]);
+/// let image = Image::new((1, 1), vec![255, 0, 0, 255]);
 /// let (w, h) = (4, 4);
 /// let mut buf = vec![0u32; 16];
 /// draw(
@@ -549,7 +549,7 @@ mod bad_sources {
 
     #[test]
     fn empty_source_rects_and_images_draw_nothing() {
-        let image = Image::new(2, 2, vec![255; 16]);
+        let image = Image::new((2, 2), vec![255; 16]);
         for sampling in [Sampling::Linear, Sampling::Smooth, Sampling::Nearest] {
             for src in [
                 Rect::new(0.0, 0.0, 0.0, 2.0),
@@ -558,14 +558,14 @@ mod bad_sources {
                 assert!(draw(&image, src, sampling).iter().all(|&p| p == 0));
             }
         }
-        let empty = Image::new(0, 2, vec![255; 16]);
+        let empty = Image::new((0, 2), vec![255; 16]);
         let src = Rect::new(0.0, 0.0, 1.0, 1.0);
         assert!(draw(&empty, src, Sampling::Linear).iter().all(|&p| p == 0));
     }
 
     #[test]
     fn short_image_data_and_masks_are_skipped() {
-        let short = Image::new(4, 4, vec![255; 8]);
+        let short = Image::new((4, 4), vec![255; 8]);
         for sampling in [Sampling::Linear, Sampling::Smooth, Sampling::Nearest] {
             let src = Rect::new(0.0, 0.0, 2.0, 2.0);
             assert!(draw(&short, src, sampling).iter().all(|&p| p == 0));
@@ -605,7 +605,7 @@ mod enlarged {
                 data.extend([v, v.wrapping_mul(3), 255 - v, alpha(x, y)]);
             }
         }
-        Image::new(w, h, data)
+        Image::new((w, h), data)
     }
 
     /// A per-pixel bilinear read.
@@ -718,7 +718,7 @@ mod quads {
                 seed.to_le_bytes()[0]
             })
             .collect();
-        Image::new(256, 256, bytes)
+        Image::new((256, 256), bytes)
     }
 
     fn draw(

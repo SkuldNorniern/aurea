@@ -1692,7 +1692,7 @@ mod tests {
 
     /// A menu too tall for its canvas, on a touch host.
     fn long_menu() -> Rig {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.state.touch_scrolling = true;
         rig.frame(|ui| {
             ui.open_menu(
@@ -1777,7 +1777,7 @@ mod tests {
 
     #[test]
     fn touch_release_selects_menu_after_pointer_exit() {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.frame(|ui| {
             ui.open_menu(
                 9,
@@ -1813,7 +1813,7 @@ mod tests {
 
     #[test]
     fn a_pointer_click_on_a_header_row_does_not_pick_it() {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.frame(|ui| {
             ui.open_menu(
                 9,
@@ -1927,7 +1927,7 @@ mod tests {
 
     #[test]
     fn tab_dismissal_skips_the_closed_menu_in_the_focus_order() {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.state.focus(1, 0);
         rig.state.popup.open(
             Key::new(9, MENU_PART),
@@ -1947,7 +1947,7 @@ mod tests {
     fn pointer_can_open_checked_submenus_and_pick_without_clicking_through() {
         let children = [MenuItem::new("Child")];
         let items = [MenuItem::new("Branch").checked(true).submenu(&children)];
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.state.popup.open(
             Key::new(9, MENU_PART),
             Rect::new(250.0, 20.0, 0.0, 0.0),
@@ -1980,7 +1980,7 @@ mod tests {
     #[test]
     fn keyboard_reveals_scrolled_rows_and_tiny_menu_canvases_stay_valid() {
         let items = (0..80).map(|_| MenuItem::new("Row"));
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.state
             .popup
             .open(Key::new(9, MENU_PART), Rect::default(), 0.0, items, None);
@@ -2012,7 +2012,7 @@ mod tests {
     impl Card {
         fn new() -> Self {
             let mut card = Self {
-                rig: Rig::new(320, 240).still(),
+                rig: Rig::new((320, 240)).still(),
                 background: "background".into(),
                 text: String::new(),
                 background_clicks: 0,
@@ -2301,7 +2301,7 @@ mod tests {
 
     #[test]
     fn an_empty_card_does_not_request_frames_forever() {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         for frame in 0..2 {
             rig.frame(|ui| {
                 if frame == 0 {

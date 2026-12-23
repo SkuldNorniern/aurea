@@ -58,7 +58,7 @@ impl Pixels {
     /// use std::sync::Arc;
     /// use aurea_raster::image::Image;
     ///
-    /// let image = Image::new(1, 1, vec![1, 2, 3, 4]);
+    /// let image = Image::new((1, 1), vec![1, 2, 3, 4]);
     /// let copy = image.clone();
     /// assert!(Arc::ptr_eq(image.data.shared_bytes(), copy.data.shared_bytes()));
     /// ```
@@ -106,7 +106,7 @@ impl From<Arc<[u8]>> for Pixels {
 /// use aurea_raster::image::Image;
 ///
 /// // a red pixel and a half-transparent blue one
-/// let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
+/// let image = Image::new((2, 1), vec![255, 0, 0, 255, 0, 0, 255, 128]);
 /// let small = image.downsampled_to((1, 1)).unwrap();
 /// assert_eq!((small.width, small.height), (1, 1));
 /// ```
@@ -122,10 +122,10 @@ pub struct Image {
 }
 
 impl Image {
-    /// An image of `width` by `height` pixels from `data`. Four bytes a pixel, red, green,
+    /// An image of `size` in pixels from `data`. Four bytes a pixel, red, green,
     /// blue, alpha, rows from the top.
-    pub fn new(width: u32, height: u32, data: Vec<u8>) -> Self {
-        Self::from_shared(width, height, data.into())
+    pub fn new(size: impl Into<Size<u32>>, data: Vec<u8>) -> Self {
+        Self::from_shared(size, data.into())
     }
 
     /// As [`Image::new`], with bytes that are already shared. No copy is made.
@@ -135,10 +135,11 @@ impl Image {
     /// use aurea_raster::image::Image;
     ///
     /// let bytes: Arc<[u8]> = vec![0, 0, 0, 255].into();
-    /// let image = Image::from_shared(1, 1, bytes.clone());
+    /// let image = Image::from_shared((1, 1), bytes.clone());
     /// assert!(Arc::ptr_eq(image.data.shared_bytes(), &bytes));
     /// ```
-    pub fn from_shared(width: u32, height: u32, data: Arc<[u8]>) -> Self {
+    pub fn from_shared(size: impl Into<Size<u32>>, data: Arc<[u8]>) -> Self {
+        let Size { width, height } = size.into();
         Self {
             width,
             height,
@@ -166,8 +167,7 @@ impl Image {
             return Ok(self.clone());
         }
         Ok(Self::new(
-            width,
-            height,
+            target_size,
             area_downsample(&self.data, source_size, target_size)?,
         ))
     }
@@ -184,7 +184,7 @@ impl Image {
     /// ```
     /// use aurea_raster::image::Image;
     ///
-    /// let image = Image::new(1, 1, vec![10, 20, 30, 255]).opaque(true);
+    /// let image = Image::new((1, 1), vec![10, 20, 30, 255]).opaque(true);
     /// assert!(image.is_opaque());
     /// ```
     #[must_use]
@@ -270,32 +270,32 @@ mod tests {
 
     #[test]
     fn opacity_follows_the_pixel_data() {
-        let mut image = Image::new(2, 1, vec![9, 9, 9, 255, 1, 2, 3, 255]);
+        let mut image = Image::new((2, 1), vec![9, 9, 9, 255, 1, 2, 3, 255]);
         assert!(image.is_opaque());
         assert!(image.clone().is_opaque());
         image.data = Arc::new(vec![9, 9, 9, 255, 1, 2, 3, 254].into());
         assert!(!image.is_opaque(), "new data is read again");
         assert!(
-            !Image::new(2, 2, vec![255; 8]).is_opaque(),
+            !Image::new((2, 2), vec![255; 8]).is_opaque(),
             "short data covers nothing"
         );
-        assert!(!Image::new(0, 0, Vec::new()).is_opaque());
+        assert!(!Image::new((0, 0), Vec::new()).is_opaque());
     }
 
     #[test]
     fn a_hint_replaces_the_scan_but_not_the_size_check() {
-        let see_through = Image::new(1, 1, vec![0, 0, 0, 0]);
+        let see_through = Image::new((1, 1), vec![0, 0, 0, 0]);
         assert!(
             see_through.clone().opaque(true).is_opaque(),
             "taken on trust"
         );
-        let solid = Image::new(1, 1, vec![0, 0, 0, 255]);
+        let solid = Image::new((1, 1), vec![0, 0, 0, 255]);
         assert!(!solid.opaque(false).is_opaque());
         assert!(
-            !Image::new(2, 2, vec![255; 4]).opaque(true).is_opaque(),
+            !Image::new((2, 2), vec![255; 4]).opaque(true).is_opaque(),
             "short data"
         );
-        let mut hinted = Image::new(1, 1, vec![0, 0, 0, 255]).opaque(true);
+        let mut hinted = Image::new((1, 1), vec![0, 0, 0, 255]).opaque(true);
         hinted.data = Arc::new(vec![0, 0, 0, 7].into());
         assert!(!hinted.is_opaque(), "new data is read again");
     }

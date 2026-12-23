@@ -216,8 +216,8 @@ pub struct Image {
 }
 
 impl Image {
-    /// An image of `width` by `height` pixels from RGBA bytes, `width * height * 4` of them.
-    pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Self {
+    /// An image `(width, height)` pixels large from RGBA bytes, `width * height * 4` of them.
+    pub fn new((width, height): (u32, u32), pixels: Vec<u8>) -> Self {
         Self {
             width,
             height,
@@ -322,7 +322,7 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
 /// ```
 /// use aurea_image::{decode, encode_bmp, Image, Limits};
 ///
-/// let image = Image::new(1, 1, vec![0, 0, 255, 128]);
+/// let image = Image::new((1, 1), vec![0, 0, 255, 128]);
 /// let bmp = encode_bmp(&image).unwrap();
 /// assert_eq!(decode(&bmp, &Limits::default()).unwrap(), image);
 /// ```
@@ -357,7 +357,7 @@ pub fn decode_icon_entries(bytes: &[u8], limits: &Limits) -> Result<Vec<IconEntr
 /// ```
 /// use aurea_image::{encode_png, Image};
 ///
-/// let image = Image::new(1, 1, vec![0, 0, 255, 255]);
+/// let image = Image::new((1, 1), vec![0, 0, 255, 255]);
 /// let png = encode_png(&image).unwrap();
 /// assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
 /// ```
@@ -374,7 +374,7 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
 /// ```
 /// use aurea_image::{decode, encode_png, Image, Limits};
 ///
-/// let image = Image::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
+/// let image = Image::new((2, 1), vec![255, 0, 0, 255, 0, 0, 255, 128]);
 /// let png = encode_png(&image).unwrap();
 /// let back = decode(&png, &Limits::default()).unwrap();
 /// assert_eq!(back, image);
@@ -401,7 +401,7 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
 /// let limits = Limits::default();
 /// let mut pixels = Vec::new();
 /// for colour in [[255, 0, 0, 255], [0, 0, 255, 255]] {
-///     let image = Image::new(1, 1, colour.to_vec());
+///     let image = Image::new((1, 1), colour.to_vec());
 ///     let png = encode_png(&image).unwrap();
 ///     let size = decode_into(&png, &limits, &mut pixels).unwrap();
 ///     assert_eq!(size, (1, 1));

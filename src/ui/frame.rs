@@ -1718,7 +1718,7 @@ mod tests {
 
     #[test]
     fn a_tab_or_lone_return_measures_as_it_is_drawn() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         rig.frame(|ui| {
             let font = ui.fonts().text.clone();
             // drawn as a space and as nothing
@@ -1729,7 +1729,7 @@ mod tests {
 
     #[test]
     fn text_clipped_keeps_its_lines_in_the_rect_and_says_so() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         let rect = Rect::new(20.0, 30.0, 110.0, 20.0);
         let cut = rig.frame(|ui| {
             let font = ui.fonts().text.clone();
@@ -1756,7 +1756,7 @@ mod tests {
 
     #[test]
     fn a_wrapped_word_breaks_after_the_last_cluster_that_fits() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         rig.frame(|ui| {
             let font = ui.fonts().small.clone();
             let word = "Containers";
@@ -1774,7 +1774,7 @@ mod tests {
 
     #[test]
     fn a_wrapped_word_breaks_after_a_hyphen_or_slash() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         rig.frame(|ui| {
             let font = ui.fonts().small.clone();
             let mut out = String::new();
@@ -1801,7 +1801,7 @@ mod tests {
     #[test]
     fn a_press_is_a_drag_only_past_the_threshold() {
         let rect = Rect::new(0.0, 0.0, 200.0, 100.0);
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         let frame = |rig: &mut Rig<u8>| {
             rig.frame(|ui| {
                 let input = ui.interact(1, 0, rect, Sense::Click, true);
@@ -1853,7 +1853,7 @@ mod tests {
         use crate::ui::widget::button::Button;
         use crate::window::KeyCode;
 
-        let mut rig = Rig::<u8>::new(300, 100).still();
+        let mut rig = Rig::<u8>::new((300, 100)).still();
         let mut text = String::new();
         let screen = |rig: &mut Rig<u8>, text: &mut String| {
             rig.frame(|ui| {

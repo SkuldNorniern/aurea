@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn a_click_on_the_bar_goes_to_what_is_under_it() {
         use crate::ui::Button;
-        let mut rig = Rig::new(200, 40).still();
+        let mut rig = Rig::new((200, 40)).still();
         let mut clicks = 0;
         let draw = |rig: &mut Rig, clicks: &mut u32| {
             rig.frame(|ui| {

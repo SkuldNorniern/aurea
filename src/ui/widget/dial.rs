@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_high_to_low_range_turns_toward_its_end() {
-        let mut rig: Rig = Rig::new(40, 40);
+        let mut rig: Rig = Rig::new((40, 40));
         let at = Rect::new(0.0, 0.0, 40.0, 40.0);
         let mut value = 50.0;
         let draw = |rig: &mut Rig, value: &mut f32| {

@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn a_long_press_shows_the_tip_and_it_outlasts_the_finger() {
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         frame(&mut rig);
         long_press(&mut rig);
         frame(&mut rig);
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn the_next_press_dismisses_a_lingering_tip() {
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         frame(&mut rig);
         long_press(&mut rig);
         frame(&mut rig);
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn it_leaves_when_its_time_is_up() {
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         frame(&mut rig);
         long_press(&mut rig);
         frame(&mut rig);
@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn a_mouse_still_waits_for_the_delay() {
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         frame(&mut rig);
         rig.drag_to(20.0, 20.0);
         frame(&mut rig);
@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn keyboard_focus_asks_for_the_tip_and_escape_puts_it_away() {
         use crate::window::KeyCode;
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         frame(&mut rig);
         rig.key(KeyCode::Tab);
         frame(&mut rig);
@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn escape_keeps_a_hovered_tip_away_until_the_pointer_leaves() {
         use crate::window::KeyCode;
-        let mut rig = Rig::new(200, 100).still();
+        let mut rig = Rig::new((200, 100)).still();
         frame(&mut rig);
         rig.at(20, 20);
         frame(&mut rig);

@@ -1015,7 +1015,7 @@ mod tests {
 
     #[test]
     fn keeps_tab_hands_tab_to_the_area_and_otherwise_tab_moves_focus() {
-        let mut rig = Rig::<u8>::new(200, 160).still();
+        let mut rig = Rig::<u8>::new((200, 160)).still();
         let area = Rect::new(0.0, 0.0, 150.0, 80.0);
         let mut text = String::new();
         let mut seen = Vec::new();
@@ -1163,7 +1163,7 @@ mod tests {
 
     #[test]
     fn the_wheel_scrolls_a_long_line_right_and_left_stays_at_the_start() {
-        let mut rig = Rig::new(150, 80);
+        let mut rig = Rig::new((150, 80));
         let mut text = "x".repeat(400);
         let rect = Rect::new(0.0, 0.0, 150.0, 80.0);
         let draw = |rig: &mut Rig, text: &mut String| {

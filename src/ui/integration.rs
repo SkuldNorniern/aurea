@@ -10,7 +10,7 @@ use crate::window::{KeyCode, Modifiers, ScrollPhase, WindowEvent};
 
 /// The rig these tests share: a 240 by 160 canvas.
 fn rig() -> Rig {
-    Rig::new(240, 160)
+    Rig::new((240, 160))
 }
 
 fn nested(ui: &mut Ui<'_, u8>, outer: &mut f32, inner: &mut f32) -> (f32, f32) {

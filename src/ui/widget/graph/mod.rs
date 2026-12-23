@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn a_graph_smaller_than_its_margins_draws_its_background() {
-        let mut rig = Rig::new(W, H).still();
+        let mut rig = Rig::new((W, H)).still();
         let mut graph = line(10);
         rig.frame(|ui| {
             GraphView::new(&mut graph)
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn the_wheel_zooms_where_the_pointer_is_and_a_double_click_resets() {
-        let mut rig = Rig::new(W, H).still();
+        let mut rig = Rig::new((W, H)).still();
         let mut graph = Graph::new()
             .x(Axis::fixed(0.0, 100.0))
             .y(Axis::fixed(0.0, 1.0));
@@ -656,7 +656,7 @@ mod tests {
 
     #[test]
     fn the_readout_follows_the_pointer_across_the_plot() {
-        let mut rig = Rig::new(W, H).still();
+        let mut rig = Rig::new((W, H)).still();
         let mut graph = line(50);
         let style = GraphStyle::new(&rig.theme);
         paint(&mut rig, &mut graph, Some(style));
@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn a_plot_with_no_crosshair_or_readout_asks_for_no_frame_inside() {
-        let mut rig = Rig::new(W, H).still();
+        let mut rig = Rig::new((W, H)).still();
         let mut graph = line(50);
         let style = GraphStyle {
             crosshair: None,

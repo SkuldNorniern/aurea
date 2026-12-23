@@ -555,7 +555,7 @@ mod tests {
     }
 
     fn settled() -> Rig {
-        Rig::new(500, 300).still()
+        Rig::new((500, 300)).still()
     }
 
     #[test]

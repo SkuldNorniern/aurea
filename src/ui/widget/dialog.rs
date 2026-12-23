@@ -841,7 +841,7 @@ mod tests {
 
     #[test]
     fn a_click_answers_and_nothing_under_it_gets_one() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = show(&mut rig);
         rig.click(10, 10);
         assert_eq!(show(&mut rig), (DialogAnswer::Open, false));
@@ -861,7 +861,7 @@ mod tests {
 
     #[test]
     fn escape_dismisses_and_enter_takes_the_main_button() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = show(&mut rig);
         let _ = show(&mut rig);
         rig.key(KeyCode::Escape);
@@ -889,7 +889,7 @@ mod tests {
 
     #[test]
     fn a_field_in_the_body_keeps_the_focus_it_is_given() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
         let _ = ask(&mut rig, &mut text, &strip);
@@ -937,7 +937,7 @@ mod tests {
 
     #[test]
     fn a_field_under_the_dialog_loses_the_keyboard() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let (mut under, mut text) = (String::new(), String::new());
         let strip = Cell::new(Rect::default());
         rig.frame(|ui| {
@@ -961,7 +961,7 @@ mod tests {
 
     #[test]
     fn tab_stays_inside_the_dialog() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let (mut under, mut text) = (String::new(), String::new());
         let strip = Cell::new(Rect::default());
         let _ = over_a_field(&mut rig, &mut under, &mut text, &strip);
@@ -975,7 +975,7 @@ mod tests {
 
     #[test]
     fn escape_in_a_body_field_dismisses_in_one_press() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
         let _ = ask(&mut rig, &mut text, &strip);
@@ -988,7 +988,7 @@ mod tests {
 
     #[test]
     fn enter_in_a_body_field_takes_the_main_button_with_the_text() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
         let _ = ask(&mut rig, &mut text, &strip);
@@ -1004,7 +1004,7 @@ mod tests {
     #[test]
     #[cfg(feature = "ui-text-edit")]
     fn enter_in_a_text_area_body_stays_a_new_line() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let mut text = String::new();
         let strip = Cell::new(Rect::default());
         let draw = |rig: &mut Rig, text: &mut String| {
@@ -1038,7 +1038,7 @@ mod tests {
             (KeyCode::Enter, DialogAnswer::Button(1)),
             (KeyCode::Escape, DialogAnswer::Dismissed),
         ] {
-            let mut rig = Rig::new(400, 300);
+            let mut rig = Rig::new((400, 300));
             let draw = |rig: &mut Rig| {
                 rig.frame(|ui| {
                     let dialog = Dialog::new("Name")
@@ -1066,7 +1066,7 @@ mod tests {
 
     #[test]
     fn a_tall_body_is_cut_to_fit_and_the_buttons_stay_on_the_canvas() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let parts = rig.frame(|ui| {
             let dialog = Dialog::new("Long")
                 .kind(DialogKind::Warning)
@@ -1082,7 +1082,7 @@ mod tests {
 
     #[test]
     fn a_long_message_scrolls_and_the_buttons_still_answer() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let long = "a long line of text that wraps and wraps again. ".repeat(40);
         let show_long = |rig: &mut Rig| {
             rig.frame(|ui| {
@@ -1108,7 +1108,7 @@ mod tests {
 
     #[test]
     fn the_wheel_over_a_long_message_scrolls_it() {
-        let mut rig = Rig::new(400, 300).still();
+        let mut rig = Rig::new((400, 300)).still();
         let long = "a long line of text that wraps and wraps again. ".repeat(40);
         let show_long = |rig: &mut Rig| {
             rig.frame(|ui| {
@@ -1140,12 +1140,12 @@ mod tests {
 
     #[test]
     fn a_click_outside_dismisses_only_when_asked() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = show_outside(&mut rig, false);
         rig.click(10, 10);
         assert_eq!(show_outside(&mut rig, false), DialogAnswer::Open);
 
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = show_outside(&mut rig, true);
         rig.click(200, 150);
         assert_eq!(
@@ -1159,7 +1159,7 @@ mod tests {
 
     #[test]
     fn a_click_outside_dismisses_a_look_when_asked() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let draw = |rig: &mut Rig| {
             rig.frame(|ui| {
                 Dialog::new("Sure?")
@@ -1195,18 +1195,18 @@ mod tests {
 
     #[test]
     fn keyboard_to_gives_the_keyboard_to_a_body_widget() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = list_dialog(&mut rig, false);
         assert_eq!(rig.state.focus, Some(Key::new(1, 0)), "the last button");
 
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = list_dialog(&mut rig, true);
         assert_eq!(rig.state.focus, Some(Key::new(9, 0)), "the body's widget");
     }
 
     #[test]
     fn escape_returns_the_keyboard_to_the_body_widget() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let _ = list_dialog(&mut rig, true);
         rig.key(KeyCode::Escape);
         assert_eq!(list_dialog(&mut rig, true), DialogAnswer::Dismissed);
@@ -1215,7 +1215,7 @@ mod tests {
 
     #[test]
     fn escape_dismisses_a_dialog_with_no_buttons_and_nothing_focused() {
-        let mut rig = Rig::new(400, 300);
+        let mut rig = Rig::new((400, 300));
         let note = |rig: &mut Rig| {
             rig.frame(|ui| {
                 Dialog::new("Note")

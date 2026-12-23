@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn buttons_keys_and_the_wheel_step_inside_the_range() {
         let mut rig = Spin {
-            rig: Rig::new(150, 30),
+            rig: Rig::new((150, 30)),
             value: 1.0,
         };
         rig.frame();
@@ -441,7 +441,7 @@ mod tests {
     fn a_held_button_keeps_repeating_with_and_without_reduced_motion() {
         use std::time::Duration;
         for still in [false, true] {
-            let rig = Rig::new(150, 30);
+            let rig = Rig::new((150, 30));
             let mut spin = Spin {
                 rig: if still { rig.still() } else { rig },
                 value: 0.0,

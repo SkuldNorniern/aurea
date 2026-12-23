@@ -6,7 +6,7 @@ use std::io;
 #[cfg(feature = "ui-core")]
 use std::path::Path;
 
-use crate::{AureaError, AureaResult};
+use crate::{AureaError, AureaResult, Size};
 use aurea_image::{Error as ImageError, Format, Limits, decode_into, sniff};
 
 // Windows puts clipboard images in DIB; tests check it everywhere.
@@ -24,7 +24,7 @@ pub(crate) use png::{decode_png, encode_png};
 /// use aurea::clipboard::ClipboardImage;
 ///
 /// # fn main() -> aurea::AureaResult<()> {
-/// let image = ClipboardImage::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]);
+/// let image = ClipboardImage::new((2, 1), vec![255, 0, 0, 255, 0, 0, 255, 128]);
 /// let png = image.to_png()?;
 /// assert_eq!(ClipboardImage::from_png(&png, 1 << 20)?, image);
 /// assert_eq!(ClipboardImage::decode(&png, 1 << 20)?, image);
@@ -43,9 +43,10 @@ pub struct ClipboardImage {
 }
 
 impl ClipboardImage {
-    /// An image of `width` by `height` pixels from straight RGBA8 bytes, `width * height * 4` of
+    /// An image of `size` in pixels from straight RGBA8 bytes, `width * height * 4` of
     /// them.
-    pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+    pub fn new(size: impl Into<Size<u32>>, rgba: Vec<u8>) -> Self {
+        let Size { width, height } = size.into();
         Self {
             width,
             height,

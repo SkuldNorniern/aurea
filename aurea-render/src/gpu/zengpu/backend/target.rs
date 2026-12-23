@@ -280,8 +280,7 @@ mod tests {
         let context = Arc::new(context);
         let (w, h, scale) = (40, 30, 1.5);
         let image = Image::new(
-            2,
-            2,
+            (2, 2),
             [
                 [255, 0, 0, 255],
                 [0, 0, 255, 255],
@@ -436,7 +435,7 @@ mod tests {
             return;
         };
         let context = Arc::new(context);
-        let image = Image::new(1, 1, [255, 255, 255, 128].to_vec());
+        let image = Image::new((1, 1), [255, 255, 255, 128].to_vec());
         let draw = |ctx: &mut dyn DrawingContext| {
             ctx.clear(Color::rgb(0, 0, 0)).unwrap();
             let half = Paint::new().color(Color::rgba(255, 255, 255, 128));

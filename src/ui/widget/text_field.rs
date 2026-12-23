@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn pass_vertical_keys_leaves_them_to_the_app() {
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = "abc".to_string();
         let mut seen = Vec::new();
         rig.state.focus(1, 0);
@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn down_moves_the_caret_without_pass_vertical_keys() {
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = "abc".to_string();
         let mut seen = Vec::new();
         rig.state.focus(1, 0);
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn keeps_tab_leaves_tab_to_the_field() {
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = String::new();
         let mut seen = Vec::new();
         let show = |ui: &mut Ui<'_, u8>, text: &mut String, seen: &mut Vec<KeyCode>| {
@@ -601,7 +601,7 @@ mod tests {
     #[test]
     fn the_context_menu_acts_on_the_field() {
         use crate::window::{Modifiers, MouseButton, PointerKind};
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = "hello".to_string();
         let draw = |rig: &mut Rig, text: &mut String| {
             rig.frame(|ui| {
@@ -663,7 +663,7 @@ mod tests {
     #[test]
     fn shift_f10_opens_the_menu_of_the_focused_field() {
         use crate::window::Modifiers;
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = "hello".to_string();
         menu_field(&mut rig, &mut text);
         rig.state.focus(1, 0);
@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn a_right_click_moves_the_caret_unless_it_is_in_the_selection() {
-        let mut rig = Rig::new(400, 160);
+        let mut rig = Rig::new((400, 160));
         let mut text = "one two three four".to_string();
         menu_field(&mut rig, &mut text);
         rig.state.focus_at_end(1, 0);
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn focus_at_end_puts_the_caret_last_and_selects_nothing() {
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = "abc".to_string();
         let mut seen = Vec::new();
         rig.frame(|ui| field(ui, &mut text, false, false, &mut seen));
@@ -724,7 +724,7 @@ mod tests {
 
     #[test]
     fn select_all_on_focus_selects_everything_when_editing_starts() {
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let mut text = "hello".to_string();
         let mut seen = Vec::new();
         rig.frame(|ui| field(ui, &mut text, false, true, &mut seen));
@@ -742,7 +742,7 @@ mod tests {
 
     #[test]
     fn tab_types_the_composition_into_the_field_it_leaves() {
-        let mut rig = Rig::new(240, 160);
+        let mut rig = Rig::new((240, 160));
         let (mut a, mut b) = (String::new(), String::new());
         let show = |rig: &mut Rig, a: &mut String, b: &mut String| {
             rig.frame(|ui| {
@@ -789,7 +789,7 @@ mod tests {
     }
 
     fn suggesting_rig(text: &mut String, items: &[&str]) -> Rig {
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.state.focus(1, 0);
         suggesting(&mut rig, text, items);
         suggesting(&mut rig, text, items);
@@ -831,7 +831,7 @@ mod tests {
     #[test]
     fn a_resting_pointer_over_the_list_does_not_highlight() {
         let mut text = String::from("al");
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         let m = Metrics::of(rig.theme.control_height);
         rig.at(BOX.x + 20.0, BOX.bottom() + 4.0 + m.pad + m.row * 1.5);
         rig.state.focus(1, 0);
@@ -853,7 +853,7 @@ mod tests {
     #[test]
     fn suggestions_show_inside_a_popup_card_and_ask_for_no_frame() {
         let mut text = String::new();
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         let area = Rect::new(10.0, 10.0, 260.0, 60.0);
         let mut draw = |rig: &mut Rig, open: bool| {
             rig.frame(|ui| {
@@ -945,7 +945,7 @@ mod tests {
     #[test]
     fn the_field_is_a_combo_box_over_a_list_of_rows() {
         let mut text = String::new();
-        let mut rig = Rig::new(320, 240).still();
+        let mut rig = Rig::new((320, 240)).still();
         rig.state.set_accessibility_snapshots(true);
         rig.state.focus(1, 0);
         for _ in 0..2 {

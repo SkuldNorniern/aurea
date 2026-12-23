@@ -8,7 +8,7 @@ pub(crate) fn encode_png(image: &ClipboardImage) -> AureaResult<Vec<u8>> {
     if pixel_bytes(image.width, image.height, usize::MAX)? != image.rgba.len() {
         return Err(AureaError::ElementOperationFailed);
     }
-    let rgba = Image::new(image.width, image.height, image.rgba.clone());
+    let rgba = Image::new((image.width, image.height), image.rgba.clone());
     encode_rgba_png(&rgba).map_err(|_| AureaError::ElementOperationFailed)
 }
 

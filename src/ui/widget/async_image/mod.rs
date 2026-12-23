@@ -411,7 +411,7 @@ mod tests {
     fn an_animation_asks_for_frames_only_while_it_plays_in_view() {
         let image = AsyncImage::from_bytes(TWO_FRAMES);
         pump_animation(&image);
-        let mut rig = Rig::new(200, 100);
+        let mut rig = Rig::new((200, 100));
         assert!(!asks(&mut rig, &image, 200.0), "out of view");
         assert!(asks(&mut rig, &image, 0.0));
         image.pause();

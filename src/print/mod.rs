@@ -37,7 +37,7 @@
 //!     for page in settings.pages(3) {
 //!         # let _ = page;
 //!         let blank = vec![255; size.width as usize * size.height as usize * 4];
-//!         job.page(&Image::new(size.width, size.height, blank))?;
+//!         job.page(&Image::new((size.width, size.height), blank))?;
 //!     }
 //!     job.finish()?;
 //! }
@@ -298,7 +298,7 @@ mod tests {
         let (w, h): (u32, u32) = settings.page_pixels().into();
         let mut job = Job::start(&settings, "Aurea print test").expect("job starts");
         for shade in [255u8, 128] {
-            let page = Image::new(w, h, vec![shade; w as usize * h as usize * 4]);
+            let page = Image::new((w, h), vec![shade; w as usize * h as usize * 4]);
             job.page(&page).expect("page queued");
         }
         job.finish().expect("job finishes");

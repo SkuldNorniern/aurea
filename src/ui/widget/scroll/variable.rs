@@ -741,7 +741,7 @@ mod tests {
         fn new(count: usize) -> Self {
             let data = spread(count);
             let mut scene = Self {
-                rig: Rig::new(200, 100).still(),
+                rig: Rig::new((200, 100)).still(),
                 offset: 0.0,
                 heights: RowHeights::new(count, 30.0),
                 data,

@@ -104,7 +104,7 @@ impl<'a> Reader<'a> {
             return Ok(None);
         };
         let pixels = copied(&self.canvas)?;
-        let image = Image::new(self.size.0 as u32, self.size.1 as u32, pixels);
+        let image = Image::new((self.size.0 as u32, self.size.1 as u32), pixels);
         Ok(Some(Frame { image, delay_ms }))
     }
 

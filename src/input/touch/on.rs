@@ -558,7 +558,7 @@ mod tests {
         events.extend(t.tick(now + HOLD));
         events.extend(t.tick(now + LONG_PRESS));
         events.extend(t.touch(Phase::Up, 1, p(20.0, 20.0), false, now + LONG_PRESS));
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let draw =
             |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
         draw(&mut rig);

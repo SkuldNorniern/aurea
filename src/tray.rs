@@ -560,7 +560,7 @@ mod tests {
             let mut tray = TrayIcon::new("Aurea tray", move || on_click.set(on_click.get() + 1))?;
             let on_row = Rc::clone(&rows);
             tray.add_item("Quit", move || on_row.set(on_row.get() + 1))?;
-            tray.set_icon(&Image::new(16, 16, [10, 20, 30, 40].repeat(16 * 16)))?;
+            tray.set_icon(&Image::new((16, 16), [10, 20, 30, 40].repeat(16 * 16)))?;
 
             let service = registered
                 .try_recv()

@@ -14,7 +14,7 @@
 //! use aurea::ui::accessibility::Role;
 //! use aurea::ui::harness::{Harness, Invoke};
 //!
-//! let mut h = Harness::<u8>::new(200, 80);
+//! let mut h = Harness::<u8>::new((200, 80));
 //! let draw = |h: &mut Harness<u8>| {
 //!     h.frame(|ui| {
 //!         Button::new("Add")
@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 pub use super::state::DuplicateId;
 use super::widget::scroll::wheel_line_pixels;
 use super::{Theme, Ui, UiState, WidgetId};
+use crate::Size;
 use crate::clock;
 use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
 use crate::ui::accessibility::{AccessibilityTree, AccessibleNode, Action, ActionData, Role};
@@ -121,9 +122,9 @@ pub struct Harness<Id: WidgetId = u8> {
 }
 
 impl<Id: WidgetId> Harness<Id> {
-    /// A `width` by `height` canvas at scale 1 with the dark theme. The clock stands still at the
+    /// A canvas of `size` at scale 1 with the dark theme. The clock stands still at the
     /// moment of the call, and the clipboard starts empty.
-    pub fn new(width: u32, height: u32) -> Self {
+    pub fn new(size: impl Into<Size<u32>>) -> Self {
         let held = Held {
             _clock: clock::Hold::new(),
             _clipboard: clipboard::Hold::new(),
@@ -131,7 +132,7 @@ impl<Id: WidgetId> Harness<Id> {
         let mut state = UiState::new();
         state.set_accessibility_snapshots(true);
         Self {
-            raster: CpuRasterizer::with_size((width, height)),
+            raster: CpuRasterizer::with_size(size),
             state,
             theme: Theme::dark(),
             _held: held,
@@ -140,11 +141,12 @@ impl<Id: WidgetId> Harness<Id> {
 
     /// Like [`Self::new`], on a display of `scale` pixels per logical one. Sizes stay logical;
     /// [`Self::pixel`] counts device pixels.
-    pub fn with_scale(width: u32, height: u32, scale: f32) -> Self {
-        let mut harness = Self::new(width, height);
+    pub fn with_scale(size: impl Into<Size<u32>>, scale: f32) -> Self {
+        let size = size.into();
+        let mut harness = Self::new(size);
         harness
             .raster
-            .configure(SurfaceInfo::with_size((width, height), scale))
+            .configure(SurfaceInfo::with_size(size, scale))
             .expect("size");
         harness
     }
@@ -321,7 +323,7 @@ impl<Id: WidgetId> Harness<Id> {
     /// use aurea::ui::Button;
     /// use aurea::ui::harness::Harness;
     ///
-    /// let mut h = Harness::<u8>::new(200, 80);
+    /// let mut h = Harness::<u8>::new((200, 80));
     /// h.frame(|ui| {
     ///     Button::new("Ok").show(ui, 1, Rect::new(10.0, 10.0, 60.0, 30.0))?;
     ///     Button::new("Cancel").show(ui, 2, Rect::new(80.0, 10.0, 60.0, 30.0))
@@ -405,7 +407,7 @@ mod tests {
     #[cfg(feature = "accessibility")]
     #[test]
     fn a_button_found_by_role_and_name_is_clicked_with_the_pointer() {
-        let mut h = Harness::<u8>::new(200, 80);
+        let mut h = Harness::<u8>::new((200, 80));
         let at = Rect::new(10.0, 10.0, 80.0, 30.0);
         let draw = |h: &mut Harness<u8>| {
             h.frame(|ui| Button::new("Add").show(ui, 1, at).expect("draw").clicked)
@@ -422,7 +424,7 @@ mod tests {
     #[cfg(feature = "accessibility")]
     #[test]
     fn invoke_is_false_for_an_action_not_offered_and_a_node_gone() {
-        let mut h = Harness::<u8>::new(200, 80);
+        let mut h = Harness::<u8>::new((200, 80));
         let draw = |h: &mut Harness<u8>, shown: bool| {
             h.frame(|ui| {
                 if shown {
@@ -443,7 +445,7 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     fn two_widgets_with_one_id_are_reported_once() {
-        let mut h = Harness::<u8>::new(200, 80);
+        let mut h = Harness::<u8>::new((200, 80));
         for _ in 0..3 {
             h.frame(|ui| {
                 for x in [10.0, 80.0] {
@@ -463,7 +465,7 @@ mod tests {
 
     #[test]
     fn a_menu_opens_and_a_row_is_picked_by_keyboard() {
-        let mut h = Harness::<u8>::new(300, 200).still();
+        let mut h = Harness::<u8>::new((300, 200)).still();
         let draw = |h: &mut Harness<u8>, open: bool| {
             h.frame(|ui| {
                 if open {
@@ -484,7 +486,7 @@ mod tests {
     #[cfg(feature = "accessibility")]
     #[test]
     fn escape_closes_a_card_and_the_keyboard_goes_back_to_its_opener() {
-        let mut h = Harness::<u8>::new(320, 240).still();
+        let mut h = Harness::<u8>::new((320, 240)).still();
         let draw = |h: &mut Harness<u8>| {
             h.frame(|ui| {
                 if Button::new("Settings")
@@ -519,7 +521,7 @@ mod tests {
     #[test]
     fn escape_closes_a_dialog_and_the_keyboard_goes_back_to_its_opener() {
         use crate::ui::{Dialog, DialogAnswer};
-        let mut h = Harness::<u8>::new(320, 240).still();
+        let mut h = Harness::<u8>::new((320, 240)).still();
         let mut open = false;
         let mut draw = |h: &mut Harness<u8>| {
             h.frame(|ui| {
@@ -557,7 +559,7 @@ mod tests {
     fn a_check_box_reads_on_after_the_click_action() {
         use crate::ui::Checkbox;
         use crate::ui::accessibility::Toggled;
-        let mut h = Harness::<u8>::new(200, 60);
+        let mut h = Harness::<u8>::new((200, 60));
         let mut on = false;
         let draw = |h: &mut Harness<u8>, on: &mut bool| {
             h.frame(|ui| {
@@ -585,7 +587,7 @@ mod tests {
 
     #[test]
     fn paste_puts_the_clipboard_text_into_the_focused_field() {
-        let mut h = Harness::<u8>::new(200, 60);
+        let mut h = Harness::<u8>::new((200, 60));
         let mut text = String::new();
         let draw = |h: &mut Harness<u8>, text: &mut String| {
             h.frame(|ui| {
@@ -606,7 +608,7 @@ mod tests {
 
     #[test]
     fn a_tooltip_shows_once_the_clock_passes_its_delay() {
-        let mut h = Harness::<u8>::new(240, 120).still();
+        let mut h = Harness::<u8>::new((240, 120)).still();
         let draw = |h: &mut Harness<u8>| {
             h.frame(|ui| {
                 let save = Button::new("Save")
@@ -636,7 +638,7 @@ mod tests {
 
     #[test]
     fn a_key_sequence_times_out_on_the_harness_clock() {
-        let h = Harness::<u8>::new(10, 10);
+        let h = Harness::<u8>::new((10, 10));
         let ctrl = |key| Chord::key(key).ctrl();
         let mut map = Keymap::new();
         map.bind_sequence(&[ctrl(KeyCode::K), ctrl(KeyCode::C)], "comment");
@@ -661,7 +663,7 @@ mod tests {
     fn every_clipboard_call_stays_in_the_harness() {
         use crate::window::clipboard as calls;
         const APP: &str = "application/x-test";
-        let mut h = Harness::<u8>::new(10, 10);
+        let mut h = Harness::<u8>::new((10, 10));
         h.set_clipboard("held");
         let text = || calls::data("text/plain", 100).expect("data");
         assert_eq!(text().as_deref(), Some(&b"held"[..]));
@@ -676,7 +678,7 @@ mod tests {
     #[cfg(feature = "accessibility")]
     #[test]
     fn a_screen_reader_finds_the_suggestions_of_a_field_in_a_card() {
-        let mut h = Harness::<u8>::new(320, 240).still();
+        let mut h = Harness::<u8>::new((320, 240)).still();
         let mut text = String::new();
         let mut open = true;
         for _ in 0..4 {
@@ -697,13 +699,13 @@ mod tests {
 
     #[test]
     fn harnesses_keep_the_clock_and_clipboard_apart_from_the_next_one() {
-        let mut first = Harness::<u8>::new(10, 10);
+        let mut first = Harness::<u8>::new((10, 10));
         first.set_clipboard("kept");
         let start = first.now();
         first.advance(Duration::from_secs(5));
         assert_eq!(first.now(), start + Duration::from_secs(5));
         drop(first);
-        let second = Harness::<u8>::new(10, 10);
+        let second = Harness::<u8>::new((10, 10));
         assert_eq!(second.clipboard(), None);
     }
 }

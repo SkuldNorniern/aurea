@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn dragging_follows_the_pointer_and_stops_at_the_least() {
-        let mut rig = Rig::new(400, 200).still();
+        let mut rig = Rig::new((400, 200)).still();
         let mut at = 120.0;
         show(&mut rig, &mut at);
         rig.at(122, 50);
@@ -511,7 +511,7 @@ mod tests {
 
     #[test]
     fn a_threshold_holds_the_line_until_the_press_moves_past_it() {
-        let mut rig = Rig::new(400, 200).still();
+        let mut rig = Rig::new((400, 200)).still();
         let mut at = 120.0;
         let show = |rig: &mut Rig, at: &mut f32| {
             rig.frame(|ui| {
@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn whole_pixels_keeps_the_line_on_device_pixels() {
-        let mut rig = Rig::new(400, 200).still();
+        let mut rig = Rig::new((400, 200)).still();
         let mut at = 120.4;
         rig.frame(|ui| {
             Splitter::new(&mut at)
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn an_unfocusable_one_is_no_tab_stop_and_still_drags() {
-        let mut rig = Rig::new(400, 200).still();
+        let mut rig = Rig::new((400, 200)).still();
         let mut at = 120.0;
         let show = |rig: &mut Rig, at: &mut f32| {
             rig.frame(|ui| {
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn a_press_on_an_unfocusable_one_leaves_the_focus_in_the_field() {
-        let mut rig = Rig::new(400, 200).still();
+        let mut rig = Rig::new((400, 200)).still();
         let (mut field, mut next, mut at) = (String::new(), String::new(), 120.0_f32);
         let mut show = |rig: &mut Rig, at: &mut f32| {
             rig.frame(|ui| {
@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn a_drag_past_the_least_hovers_nothing_until_release() {
-        let mut rig = Rig::new(400, 200).still();
+        let mut rig = Rig::new((400, 200)).still();
         let (button, row) = (Cell::new(false), Cell::new(false));
         let mut at = 120.0;
         let draw = |rig: &mut Rig, at: &mut f32| {

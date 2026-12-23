@@ -846,7 +846,7 @@ mod checks {
                 assert_eq!(clipboard::text()?.as_deref(), Some("aurea 클립보드 ✓"));
                 clipboard::clear()?;
                 assert_eq!(clipboard::text()?, None);
-                let image = ClipboardImage::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]);
+                let image = ClipboardImage::new((2, 1), vec![255, 0, 0, 255, 0, 0, 255, 255]);
                 clipboard::set_image(&image, &[])?;
                 let back = clipboard::image(1 << 20)?.expect("an image");
                 assert_eq!((back.width, back.height, back.rgba), (2, 1, image.rgba));
@@ -1424,11 +1424,11 @@ mod checks {
 
     pub fn custom_cursors_replace_and_validate_pixels() -> AureaResult<()> {
         let window = Window::new("cursor lifecycle", (80, 80))?;
-        let image = Image::new(16, 16, [255, 0, 0, 128].repeat(256));
+        let image = Image::new((16, 16), [255, 0, 0, 128].repeat(256));
         assert!(window.set_cursor_image(&image, (16, 0)).is_err());
         assert!(
             window
-                .set_cursor_image(&Image::new(16, 16, vec![0; 4]), (0, 0))
+                .set_cursor_image(&Image::new((16, 16), vec![0; 4]), (0, 0))
                 .is_err()
         );
         for _ in 0..300 {

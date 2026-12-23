@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn it_shows_only_while_open_or_going_away() {
-        let mut rig = Rig::new(400, 600);
+        let mut rig = Rig::new((400, 600));
         let mut state = SheetState::default();
         assert!(!draw(&mut rig, &mut state), "closed draws nothing");
         state.open = true;
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn under_reduced_motion_it_opens_and_goes_at_once() {
-        let mut rig = Rig::new(400, 600);
+        let mut rig = Rig::new((400, 600));
         rig.state.set_reduced_motion(true);
         let mut state = SheetState {
             open: true,
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn a_tap_above_it_dismisses_and_a_tap_on_it_does_not() {
-        let mut rig = Rig::new(400, 600);
+        let mut rig = Rig::new((400, 600));
         let mut state = SheetState::opened();
         settle(&mut rig, &mut state);
         rig.click(200.0, 550.0);
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn tab_and_space_do_not_close_it() {
-        let mut rig = Rig::new(400, 600);
+        let mut rig = Rig::new((400, 600));
         let mut state = SheetState::opened();
         settle(&mut rig, &mut state);
         use crate::window::KeyCode;
@@ -419,7 +419,7 @@ mod tests {
     fn the_keyboard_stays_in_the_sheet() {
         use crate::ui::widget::button::Button;
         use crate::window::KeyCode;
-        let mut rig = Rig::new(400, 600);
+        let mut rig = Rig::new((400, 600));
         let mut state = SheetState::opened();
         let mut hits = [false; 2];
         let frame = |rig: &mut Rig, state: &mut SheetState, hits: &mut [bool; 2]| {
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_long_pull_dismisses_and_a_short_one_settles_back() {
-        let mut rig = Rig::new(400, 600);
+        let mut rig = Rig::new((400, 600));
         let mut state = SheetState::opened();
         settle(&mut rig, &mut state);
         // the panel's top is at y 400, and its grip just under that.

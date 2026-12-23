@@ -503,7 +503,7 @@ fn snapshot(path: &str) -> Result<(), Box<dyn Error>> {
     for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    let image = ClipboardImage::new(WIDTH, HEIGHT, rgba);
+    let image = ClipboardImage::new((WIDTH, HEIGHT), rgba);
     fs::write(path, image.to_png()?)?;
     Ok(())
 }

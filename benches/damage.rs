@@ -61,7 +61,7 @@ fn label_on_a_canvas() -> AureaResult<()> {
     let pixels: Vec<u8> = (0..SIDE * SIDE)
         .flat_map(|i| [u8::try_from(i % 251).unwrap_or(0), 90, 140, 255])
         .collect();
-    let image = Image::new(SIDE, SIDE, pixels);
+    let image = Image::new((SIDE, SIDE), pixels);
     let whole = Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32);
     let font = Font::new("", 14.0);
     let panel = Paint::new().color(Color::rgb(36, 38, 44));

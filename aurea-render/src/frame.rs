@@ -3,6 +3,8 @@
 use core::mem::size_of_val;
 use core::slice;
 
+use aurea_raster::geometry::size::Size;
+
 /// A renderer's finished pixels, borrowed from it. Each pixel is a `u32` as `0xAARRGGBB`, row
 /// after row, `width` pixels per row.
 ///
@@ -10,7 +12,7 @@ use core::slice;
 /// use aurea_render::FrameOutput;
 ///
 /// let words = [0xFF11_2233u32, 0xFF44_5566, 0xFF77_8899, 0xFFAA_BBCC];
-/// let frame = FrameOutput::new(&words, 2, 2).expect("a 2 by 2 frame");
+/// let frame = FrameOutput::new(&words, (2, 2)).expect("a 2 by 2 frame");
 /// assert_eq!((frame.width, frame.height), (2, 2));
 /// assert_eq!(frame.size(), 16);
 /// assert_eq!(frame.words()[3], 0xFFAA_BBCC);
@@ -27,17 +29,18 @@ pub struct FrameOutput<'a> {
 }
 
 impl<'a> FrameOutput<'a> {
-    /// Borrows packed `0xAARRGGBB` pixels matching the supplied extent.
+    /// Borrows packed `0xAARRGGBB` pixels, exactly as many as `size` holds.
     ///
     /// ```compile_fail
     /// use aurea_render::FrameOutput;
     /// let frame = {
     ///     let pixels = vec![0u32];
-    ///     FrameOutput::new(&pixels, 1, 1).unwrap()
+    ///     FrameOutput::new(&pixels, (1, 1)).unwrap()
     /// };
     /// let _ = frame.bytes();
     /// ```
-    pub fn new(words: &'a [u32], width: u32, height: u32) -> Option<Self> {
+    pub fn new(words: &'a [u32], size: impl Into<Size<u32>>) -> Option<Self> {
+        let Size { width, height } = size.into();
         let count = usize::try_from(width)
             .ok()?
             .checked_mul(usize::try_from(height).ok()?)?;
@@ -81,18 +84,18 @@ mod tests {
     #[test]
     fn pixels_are_borrowed_and_extents_are_checked() {
         let pixels = [0xFF11_2233u32];
-        let frame = FrameOutput::new(&pixels, 1, 1).expect("frame");
+        let frame = FrameOutput::new(&pixels, (1, 1)).expect("frame");
         assert_eq!(frame.words().as_ptr(), pixels.as_ptr());
         assert_eq!(frame.bytes(), pixels[0].to_ne_bytes());
-        assert!(FrameOutput::new(&pixels, 2, 1).is_none());
-        assert!(FrameOutput::new(&pixels, u32::MAX, u32::MAX).is_none());
-        assert!(FrameOutput::new(&[], 0, 0).is_none());
+        assert!(FrameOutput::new(&pixels, (2, 1)).is_none());
+        assert!(FrameOutput::new(&pixels, (u32::MAX, u32::MAX)).is_none());
+        assert!(FrameOutput::new(&[], (0, 0)).is_none());
     }
 
     #[test]
     fn presentation_metadata_cannot_invalidate_safe_pixel_access() {
         let pixels = [123u32];
-        let mut frame = FrameOutput::new(&pixels, 1, 1).expect("frame");
+        let mut frame = FrameOutput::new(&pixels, (1, 1)).expect("frame");
         frame.pixels = null();
         frame.size = usize::MAX;
         assert_eq!(frame.words(), &pixels);

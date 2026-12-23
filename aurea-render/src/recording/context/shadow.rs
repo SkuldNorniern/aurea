@@ -161,7 +161,7 @@ fn bake(local: &Path, area: Rect, sigma: f32, color: Color) -> Image {
         let a = f32_to_u8_clamped(round(v * alpha));
         data.extend_from_slice(&[color.r, color.g, color.b, a]);
     }
-    Image::new(w, h, data)
+    Image::new((w, h), data)
 }
 
 /// The box radii whose three passes come closest to a Gaussian of `sigma`.

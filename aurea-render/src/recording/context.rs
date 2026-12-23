@@ -664,7 +664,7 @@ impl<'list> RecordingContext<'list> {
                 data.extend_from_slice(&[c.r, c.g, c.b, c.a]);
             }
         }
-        let image = Image::new(w, h, data);
+        let image = Image::new((w, h), data);
         sampled::put(key, &image);
         self.add_command(DrawCommand::DrawImageRect(image, area, Sampling::Nearest));
     }

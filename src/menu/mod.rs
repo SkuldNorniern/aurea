@@ -1227,10 +1227,10 @@ mod tests {
 
         #[test]
         fn an_image_must_hold_the_pixels_it_says_it_has() {
-            let image = Image::new(2, 1, vec![0; 8]);
+            let image = Image::new((2, 1), vec![0; 8]);
             let (width, height, rgba) = image_pixels(&image).expect("two pixels");
             assert_eq!((width, height, rgba.len()), (2, 1, 8));
-            assert!(image_pixels(&Image::new(2, 2, vec![0; 8])).is_err());
+            assert!(image_pixels(&Image::new((2, 2), vec![0; 8])).is_err());
         }
 
         #[test]
@@ -1427,7 +1427,7 @@ mod tests {
             let mut window = Window::new("adorned row", (200, 100))?;
             let bar = window.create_menu_bar()?;
             let mut file = bar.add_submenu("File")?;
-            let image = Image::new(1, 1, vec![255, 0, 0, 255]);
+            let image = Image::new((1, 1), vec![255, 0, 0, 255]);
             let adornment = MenuAdornment::NONE.image(&image).badge("3");
             let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
 
@@ -1453,7 +1453,7 @@ mod tests {
                 "Outbox",
                 "a refused badge is not kept"
             );
-            let huge = Image::new(1 << 31, 1 << 31, Vec::new());
+            let huge = Image::new((1 << 31, 1 << 31), Vec::new());
             assert!(row.set_adornment(MenuAdornment::NONE.image(&huge)).is_err());
             Ok(())
         }

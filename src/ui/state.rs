@@ -2083,7 +2083,7 @@ mod tests {
 
     #[test]
     fn a_tracked_hit_asks_for_a_frame_on_every_move_over_it() {
-        let mut rig = Rig::<u8>::new(100, 100).still();
+        let mut rig = Rig::<u8>::new((100, 100)).still();
         let tracked = Rect::new(0.0, 0.0, 50.0, 50.0);
         let plain = Rect::new(50.0, 0.0, 50.0, 50.0);
         rig.frame(|ui| {
@@ -2111,7 +2111,7 @@ mod tests {
 
     #[test]
     fn a_hover_test_is_false_under_a_hit_drawn_over_it() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let row = Rect::new(10.0, 10.0, 80.0, 30.0);
         let canvas = Rect::new(0.0, 0.0, 200.0, 120.0);
         let draw = |rig: &mut Rig<u8>, card: bool| {
@@ -2132,7 +2132,7 @@ mod tests {
 
     #[test]
     fn a_hover_test_leaves_the_press_to_the_widget_below() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let row = Rect::new(10.0, 10.0, 80.0, 30.0);
         let draw = |rig: &mut Rig<u8>| {
             rig.frame(|ui| {
@@ -2153,7 +2153,7 @@ mod tests {
 
     #[test]
     fn a_hover_test_asks_for_a_frame_on_enter_and_leave() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let probe = Rect::new(10.0, 10.0, 80.0, 30.0);
         rig.frame(|ui| ui.hover_test(2, 0, probe));
         assert!(rig.send(mouse_move(20.0, 20.0, 0)), "entering it");
@@ -2220,7 +2220,7 @@ mod tests {
 
     #[test]
     fn a_long_press_hovers_what_is_under_the_finger_and_holds_nothing() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         let draw =
             |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
@@ -2239,7 +2239,7 @@ mod tests {
     fn a_cancelled_press_never_clicks_with_or_without_frames_between() {
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         for frames in [false, true] {
-            let mut rig = Rig::<u8>::new(200, 120).still();
+            let mut rig = Rig::<u8>::new((200, 120)).still();
             let draw =
                 |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
             draw(&mut rig);
@@ -2265,7 +2265,7 @@ mod tests {
 
     #[test]
     fn a_press_cancelled_in_the_same_batch_is_not_a_drag() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         let draw =
             |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
@@ -2281,7 +2281,7 @@ mod tests {
     fn a_long_press_keeps_the_secondary_and_drops_the_click() {
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         for frames in [false, true] {
-            let mut rig = Rig::<u8>::new(200, 120).still();
+            let mut rig = Rig::<u8>::new((200, 120)).still();
             let draw =
                 |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
             draw(&mut rig);
@@ -2302,7 +2302,7 @@ mod tests {
     fn a_slow_redraw_does_not_turn_two_singles_into_a_double() {
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         for frames in [false, true] {
-            let mut rig = Rig::<u8>::new(200, 120).still();
+            let mut rig = Rig::<u8>::new((200, 120)).still();
             rig.state.set_double_click(Duration::from_millis(50), 4.0);
             let draw =
                 |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
@@ -2323,7 +2323,7 @@ mod tests {
 
     #[test]
     fn sticky_shift_makes_a_click_a_shift_click() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         let click = |rig: &mut Rig<u8>, latched: bool| {
             rig.frame(|ui| {
@@ -2535,7 +2535,7 @@ mod tests {
 
     #[test]
     fn a_drag_between_two_clicks_is_no_double_click() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
+        let mut rig = Rig::<u8>::new((200, 120)).still();
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
         let draw =
             |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
@@ -2558,7 +2558,7 @@ mod tests {
 
     #[test]
     fn a_focus_request_after_the_widget_is_drawn_sticks() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
+        let mut rig = Rig::<u8>::new((200, 100)).still();
         let field = Rect::new(0.0, 0.0, 100.0, 30.0);
         rig.frame(|ui| ui.interact(1, 0, field, Sense::Text, true));
         rig.frame(|ui| {
@@ -2669,7 +2669,7 @@ mod tests {
 
     #[test]
     fn focus_from_the_app_rings_only_after_the_keyboard() {
-        let mut rig = Rig::<u8>::new(200, 100);
+        let mut rig = Rig::<u8>::new((200, 100));
         let ring = |rig: &mut Rig<u8>| {
             rig.frame(|ui| {
                 ui.interact(1, 0, Rect::new(0.0, 50.0, 20.0, 20.0), Sense::Click, true)
@@ -2687,7 +2687,7 @@ mod tests {
 
     #[test]
     fn the_focused_widget_gives_its_scopes() {
-        let mut rig = Rig::<u8>::new(200, 100);
+        let mut rig = Rig::<u8>::new((200, 100));
         let tree = Scope("tree");
         rig.state.set_scopes(1, 0, &[tree]);
         assert!(rig.state.focus_scopes().is_empty());

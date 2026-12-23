@@ -107,7 +107,7 @@ impl<'a> Reader<'a> {
         let header = self.header.ok_or(Error::Damaged)?;
         let data = take(&mut self.default);
         self.decode(header, &data)?;
-        let image = Image::new(header.width, header.height, take(&mut self.pixels));
+        let image = Image::new((header.width, header.height), take(&mut self.pixels));
         Ok(Some(Frame { image, delay_ms: 0 }))
     }
 

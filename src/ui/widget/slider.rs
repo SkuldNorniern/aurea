@@ -813,7 +813,7 @@ mod tests {
 
     #[test]
     fn keys_and_the_knob_follow_the_bar_on_a_high_to_low_range() {
-        let mut rig: Rig = Rig::new(218, 24);
+        let mut rig: Rig = Rig::new((218, 24));
         let at = Rect::new(0.0, 0.0, 218.0, 24.0);
         let mut value = 50.0;
         let draw = |rig: &mut Rig, value: &mut f32| {

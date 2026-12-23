@@ -54,7 +54,7 @@ use std::rc::Rc;
 ///
 /// // a test drives the app without a window
 /// let mut app = Counter { count: 0 };
-/// let mut screen = Harness::<u32>::new(200, 100);
+/// let mut screen = Harness::<u32>::new((200, 100));
 /// let area = Rect::new(0.0, 0.0, 200.0, 100.0);
 /// screen.frame(|ui| app.draw(ui, area))?;
 /// screen.click(20.0, 20.0);
@@ -783,7 +783,7 @@ mod tests {
     #[test]
     fn the_runner_adds_no_allocation_to_a_steady_frame() -> AureaResult<()> {
         let theme = Theme::dark();
-        let mut counter = Rig::<u32>::new(1, 1);
+        let mut counter = Rig::<u32>::new((1, 1));
         let mut raster = CpuRasterizer::with_size((200, 100));
         let mut bare = Counter::default();
         let mut state = UiState::<u32>::new();

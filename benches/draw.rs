@@ -129,7 +129,7 @@ fn main() -> AureaResult<()> {
             pixels.extend_from_slice(&[half(x), half(y), half(x ^ y), 255]);
         }
     }
-    let image = Image::new(side, side, pixels);
+    let image = Image::new((side, side), pixels);
     let whole = Rect::new(0.0, 0.0, side as f32, side as f32);
     let gradient = LinearGradient::new(Point::new(0.0, 0.0), Point::new(800.0, 500.0))
         .stop(0.0, Color::rgba(255, 0, 0, 200))
