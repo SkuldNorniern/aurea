@@ -15,6 +15,7 @@
 //! ```
 
 mod appearance;
+mod chrome;
 #[doc(hidden)]
 pub mod clipboard;
 mod close;
@@ -49,6 +50,7 @@ pub use aurea_foundation::{
     PenPhase, PenSample, PenSampler, PenSampling, PenTapAction, PenTool, PointerKind, ScrollEvent,
     ScrollPhase, ScrollSource, WindowEvent,
 };
+pub use chrome::TitleBar;
 #[allow(deprecated)]
 pub use clipboard::{clipboard_text, set_clipboard_text};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

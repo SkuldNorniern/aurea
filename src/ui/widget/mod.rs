@@ -46,6 +46,7 @@ pub mod toast;
 pub mod toggle;
 pub(crate) mod tooltip;
 pub mod tree;
+pub mod window_bar;
 
 use super::frame::{Response, Ui};
 use super::state::WidgetId;

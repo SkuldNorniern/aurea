@@ -96,6 +96,7 @@ pub use widget::toggle::{
 };
 pub use widget::tooltip::{Tooltip, TooltipOptions};
 pub use widget::tree::{TreeRow, TreeRowParts, TreeRows, TreeStyle, TreeView, tree_rows};
+pub use widget::window_bar::{WindowBar, WindowBarSpace, WindowBarStyle};
 #[cfg(feature = "ui-color")]
 pub use widget::{
     color::{ColorPicker, PickerParts, PickerStyle},

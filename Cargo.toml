@@ -335,6 +335,10 @@ name = "notepad"
 required-features = ["widgets", "menu"]
 
 [[example]]
+name = "window_bar"
+required-features = ["ui"]
+
+[[example]]
 name = "app_tour"
 required-features = ["ui", "menu", "files", "dialog"]
 

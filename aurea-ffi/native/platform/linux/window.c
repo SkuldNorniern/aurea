@@ -5,6 +5,7 @@
 #include "common/menu_table.h"
 #include "ime.h"
 #include "window_state.h"
+#include "chrome.h"
 #include "pen.h"
 #include "touch.h"
 #include "raw.h"
@@ -39,6 +40,7 @@ static void window_free(gpointer data) {
     NgLinuxWindow* w = data;
     g_clear_object(&w->zoom);
     g_clear_object(&w->rotate);
+    g_clear_object(&w->cursor);
     g_free(w);
 }
 
@@ -428,6 +430,7 @@ static gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpoint
     (void)data;
     if (event->type != GDK_BUTTON_PRESS) return FALSE;
     if (seen_before(widget, (GdkEvent*)event)) return FALSE;
+    if (ng_linux_chrome_press(widget, event)) return TRUE;
     unsigned int mods = ng_linux_modifiers(event->state) | ng_linux_pointer_bits((GdkEvent*)event);
     int button = ng_linux_mouse_button_from_event(event->button);
     int click_count = ng_linux_click_count(widget, event);
@@ -458,6 +461,7 @@ static gboolean on_button_release(GtkWidget* widget, GdkEventButton* event, gpoi
 static gboolean on_motion_notify(GtkWidget* widget, GdkEventMotion* event, gpointer data) {
     (void)data;
     if (seen_before(widget, (GdkEvent*)event)) return FALSE;
+    if (ng_linux_chrome_motion(widget, event)) return FALSE;
     double x = event->x;
     double y = event->y;
     ng_linux_content_point(widget, event->window, &x, &y);
@@ -1369,7 +1373,7 @@ int ng_linux_window_set_cursor_rgba(NGHandle window, const unsigned char* rgba, 
                                                     (double)hot_x / scale, (double)hot_y / scale);
     cairo_surface_destroy(image);
     if (!cursor) return NG_ERROR_PLATFORM_SPECIFIC;
-    gdk_window_set_cursor(native, cursor);
+    ng_linux_apply_cursor((GtkWidget*)window, cursor);
     g_object_unref(cursor);
     return NG_SUCCESS;
 }
@@ -1387,13 +1391,13 @@ int ng_linux_window_set_cursor_icon(NGHandle window, int icon) {
     int count = (int)(sizeof(names) / sizeof(names[0]));
     const char* name = (icon > 0 && icon < count) ? names[icon] : NULL;
     if (!name) {
-        gdk_window_set_cursor(gdkWindow, NULL);
+        ng_linux_apply_cursor((GtkWidget*)window, NULL);
         return NG_SUCCESS;
     }
 
     GdkCursor* cursor = gdk_cursor_new_from_name(gdk_window_get_display(gdkWindow), name);
     if (!cursor) return NG_ERROR_PLATFORM_SPECIFIC;
-    gdk_window_set_cursor(gdkWindow, cursor);
+    ng_linux_apply_cursor((GtkWidget*)window, cursor);
     g_object_unref(cursor);
     return NG_SUCCESS;
 }
@@ -1404,7 +1408,7 @@ int ng_linux_window_set_cursor_visible(NGHandle window, int visible) {
     if (!gdkWindow) return NG_ERROR_INVALID_HANDLE;
 
     if (visible) {
-        gdk_window_set_cursor(gdkWindow, NULL);
+        ng_linux_apply_cursor((GtkWidget*)window, NULL);
         return NG_SUCCESS;
     }
 
@@ -1413,7 +1417,7 @@ int ng_linux_window_set_cursor_visible(NGHandle window, int visible) {
 
     GdkCursor* cursor = gdk_cursor_new_for_display(display, GDK_BLANK_CURSOR);
     if (!cursor) return NG_ERROR_PLATFORM_SPECIFIC;
-    gdk_window_set_cursor(gdkWindow, cursor);
+    ng_linux_apply_cursor((GtkWidget*)window, cursor);
     g_object_unref(cursor);
     return NG_SUCCESS;
 }

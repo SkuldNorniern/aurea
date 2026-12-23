@@ -2,6 +2,7 @@
 #include "../window_state.h"
 #include "../elements.h"
 #include "../window.h"
+#include "../chrome.h"
 #include "../pen.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
@@ -71,6 +72,11 @@ static LRESULT CALLBACK CanvasProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     CanvasState* s = canvas_state(hwnd);
 
     switch (msg) {
+    case WM_NCHITTEST:
+        /* the window answers for its top edge and maximize button */
+        if (ng_windows_chrome_hit(canvas_root(hwnd), lParam) != HTCLIENT) return HTTRANSPARENT;
+        break;
+
     case WM_MOUSEACTIVATE: {
         HWND root = canvas_root(hwnd);
         if (root) {

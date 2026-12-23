@@ -59,6 +59,9 @@ typedef struct ng_platform_ops {
     int (*window_set_placement)(NGHandle window, const int* rect, int maximized);
     int (*window_set_fullscreen)(NGHandle window, int on, int monitor);
     int (*window_is_fullscreen)(NGHandle window);
+    int (*window_set_title_bar)(NGHandle window, int custom);
+    int (*window_command)(NGHandle window, int command);
+    int (*window_set_maximize_area)(NGHandle window, const float* rect);
     int (*window_move_to_monitor)(NGHandle window, int monitor);
     int (*window_monitor)(NGHandle window);
     int (*monitor_count)(void);

@@ -279,6 +279,18 @@ int ng_platform_window_is_fullscreen(NGHandle w) {
     DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_is_fullscreen, w);
 }
 
+int ng_platform_window_set_title_bar(NGHandle w, int custom) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_set_title_bar, w, custom);
+}
+
+int ng_platform_window_command(NGHandle w, int command) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_command, w, command);
+}
+
+int ng_platform_window_set_maximize_area(NGHandle w, const float* rect) {
+    DISPATCH_INIT_DEFAULT(int, NG_SUCCESS, window_set_maximize_area, w, rect);
+}
+
 int ng_platform_window_move_to_monitor(NGHandle w, int monitor) {
     DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_move_to_monitor, w, monitor);
 }

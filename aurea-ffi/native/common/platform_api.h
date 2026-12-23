@@ -101,6 +101,19 @@ int ng_platform_window_set_placement(NGHandle window, const int* rect, int maxim
 int ng_platform_window_set_fullscreen(NGHandle window, int on, int monitor);
 /* 1 when the window is fullscreen, 0 when not, or a negative error. */
 int ng_platform_window_is_fullscreen(NGHandle window);
+/* `custom` 1 takes the system title bar away and lets the content fill its place, the window's edges
+ * still resizing it; 0 puts it back. */
+int ng_platform_window_set_title_bar(NGHandle window, int custom);
+/* What a title bar does, asked for by the app that draws its own. */
+#define NG_WINDOW_MOVE 0     /* the pointer drags the window until it lets go; call it while pressed */
+#define NG_WINDOW_MINIMIZE 1
+#define NG_WINDOW_MAXIMIZE 2
+#define NG_WINDOW_RESTORE 3
+#define NG_WINDOW_MENU 4     /* the system's window menu, at the pointer */
+int ng_platform_window_command(NGHandle window, int command);
+/* Where the app draws its maximize button, x y width height in logical pixels of the content, or
+ * NULL for none: Windows 11 shows its snap layouts there. Nothing elsewhere. */
+int ng_platform_window_set_maximize_area(NGHandle window, const float* rect);
 /* Moves the window to the monitor at that index, keeping its size where it fits; a fullscreen window
  * fills that monitor instead. */
 int ng_platform_window_move_to_monitor(NGHandle window, int monitor);

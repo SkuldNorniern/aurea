@@ -9,6 +9,7 @@
 #endif
 #import "common/errors.h"
 #import "window.h"
+#import "chrome.h"
 #ifdef NG_FEATURE_MENU
 #import "menu.h"
 #endif
@@ -88,6 +89,8 @@ static const ng_platform_ops_t macos_ops = {
     .window_refresh_rate = ng_macos_window_refresh_rate,
     .window_set_placement = ng_macos_window_set_placement,
     .window_set_fullscreen = ng_macos_window_set_fullscreen,
+    .window_set_title_bar = ng_macos_window_set_title_bar,
+    .window_command = ng_macos_window_command,
     .window_is_fullscreen = ng_macos_window_is_fullscreen,
     .window_move_to_monitor = ng_macos_window_move_to_monitor,
     .window_monitor = ng_macos_window_monitor,

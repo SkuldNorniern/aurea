@@ -10,7 +10,7 @@ use crate::input::keymap::Scope;
 use crate::menu::MenuBar;
 use crate::render::{Canvas, DrawingContext, Image};
 use crate::ui::{FrameAsk, Theme, Ui, UiState, WidgetId};
-use crate::window::CloseAnswer;
+use crate::window::{CloseAnswer, TitleBar};
 use crate::{AureaError, AureaResult, Rect, Size, Window, WindowEvent};
 
 #[cfg(target_os = "android")]
@@ -170,6 +170,7 @@ pub struct WindowOptions {
     pub(crate) icon: Option<Image>,
     pub(crate) theme: Theme,
     pub(crate) cpu_only: bool,
+    pub(crate) title_bar: TitleBar,
     pub(crate) ask_before_close: bool,
 }
 
@@ -190,6 +191,7 @@ impl WindowOptions {
             icon: None,
             theme: Theme::dark(),
             cpu_only: false,
+            title_bar: TitleBar::System,
             ask_before_close: false,
         }
     }
@@ -221,6 +223,13 @@ impl WindowOptions {
     /// The first theme; [`Context::set_theme`] changes it.
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
+        self
+    }
+
+    /// Who draws the title bar: with [`TitleBar::Custom`], show a
+    /// [`WindowBar`](crate::ui::WindowBar) at the top. Phones have none.
+    pub fn title_bar(mut self, bar: TitleBar) -> Self {
+        self.title_bar = bar;
         self
     }
 

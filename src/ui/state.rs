@@ -37,9 +37,11 @@ use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
+use window_bar::BarState;
 
 mod duplicates;
 mod hit_grid;
+pub(crate) mod window_bar;
 
 #[cfg(any(test, feature = "test-harness"))]
 pub use duplicates::DuplicateId;
@@ -471,6 +473,7 @@ pub struct UiState<Id: WidgetId = u32> {
     measures: HashMap<u64, (TextMetrics, bool), FastBuild>,
     pub(crate) fonts: Option<Rc<Fonts>>,
     pub(crate) tip: Tip,
+    pub(crate) bar: BarState,
     pub(crate) tokens: Tokens,
     pub(crate) cursor: CursorIcon,
     pub(crate) ime_area: Option<Rect>,
@@ -597,6 +600,7 @@ impl<Id: WidgetId> UiState<Id> {
             measures: HashMap::default(),
             fonts: None,
             tip: Tip::default(),
+            bar: BarState::default(),
             tokens: Tokens::new(),
             cursor: CursorIcon::Default,
             ime_area: None,
@@ -1295,7 +1299,8 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Tells `window` the pointer shape, the caret area for an input method and whether one may
-    /// compose, when any changed since it was last told.
+    /// compose, when any changed since it was last told, and does what a
+    /// [`WindowBar`](crate::ui::WindowBar) asked.
     pub fn sync_window(&mut self, window: &Window) {
         if self.cursor != self.sent.0 {
             match window.set_cursor(self.cursor) {
@@ -1312,6 +1317,7 @@ impl<Id: WidgetId> UiState<Id> {
             self.sent.1 = self.ime_area;
         }
         self.sync_ime(window);
+        self.sync_bar(window);
     }
 
     /// Whether an input method may compose in `window`, and whether it must drop its composition
@@ -1415,6 +1421,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.accessibility_begin();
         self.popup.begin_frame();
         self.beside.begin_frame();
+        self.bar.begin();
         self.resolve_keys();
         if let Some(at) = self.pointer {
             self.hot = self.hit_at(at).map(|hit| hit.key);

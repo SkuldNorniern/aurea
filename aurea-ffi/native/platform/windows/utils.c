@@ -7,6 +7,7 @@
 #include "window.h"
 #include "window_state.h"
 #include "menu.h"
+#include "chrome.h"
 #include "ime.h"
 #include "pen.h"
 #include "gesture.h"
@@ -663,6 +664,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         return ime_result;
     }
     ng_windows_wintab_message(hwnd, uMsg, wParam, lParam);
+
+    LRESULT chrome_result;
+    if (ng_windows_chrome_message(w, uMsg, wParam, lParam, &chrome_result)) return chrome_result;
 
     int pressed, clicks;
     int button = ng_windows_button_of(uMsg, wParam, &pressed, &clicks);

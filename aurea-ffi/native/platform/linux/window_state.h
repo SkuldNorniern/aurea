@@ -63,6 +63,11 @@ typedef struct {
     int later_rect[4];
     gboolean later_maximize;
     GtkWidget* main_vbox;
+    /* The app draws the title bar, so the window's edges are ours to resize by. */
+    gboolean custom_bar;
+    /* One more than the GdkWindowEdge the pointer is on, 0 for none, and the cursor the app set. */
+    int edge;
+    GdkCursor* cursor;
     /* Where the pointer last was, for relative motion while grabbed. */
     int grab_mode;
     gboolean mouse_known;

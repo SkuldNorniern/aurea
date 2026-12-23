@@ -475,6 +475,12 @@ unsafe extern "C" {
     ) -> c_int;
     /// Whether a window is fullscreen.
     pub fn ng_platform_window_is_fullscreen(window: *mut c_void) -> c_int;
+    /// Takes a window's title bar away, or puts it back.
+    pub fn ng_platform_window_set_title_bar(window: *mut c_void, custom: c_int) -> c_int;
+    /// Moves, minimizes, maximizes or restores a window, or opens its menu.
+    pub fn ng_platform_window_command(window: *mut c_void, command: c_int) -> c_int;
+    /// Tells where the app's own maximize button is; null for none.
+    pub fn ng_platform_window_set_maximize_area(window: *mut c_void, rect: *const f32) -> c_int;
     /// Moves a window to a monitor.
     pub fn ng_platform_window_move_to_monitor(window: *mut c_void, monitor: c_int) -> c_int;
     /// The monitor a window is mostly on.

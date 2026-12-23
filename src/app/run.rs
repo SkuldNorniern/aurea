@@ -190,8 +190,7 @@ mod desktop {
     };
     use crate::task::after_frame;
     use crate::ui::{Theme, WidgetId};
-    use crate::window::CloseAnswer;
-    use crate::window::WindowId;
+    use crate::window::{CloseAnswer, TitleBar, WindowId};
     use crate::{AureaResult, Rect, Window, WindowEvent};
 
     /// What a window's callbacks share. It holds neither the window nor the canvas, which hold it.
@@ -400,6 +399,13 @@ mod desktop {
         let mut window = Window::new(&title, size)?;
         if let Some(min) = options.min_size {
             window.set_min_size(min)?;
+        }
+        if options.title_bar != TitleBar::System {
+            window.set_title_bar(options.title_bar)?;
+            // the content got the bar's room on top of the size asked for
+            if window.size().height > size.height {
+                window.set_size(size);
+            }
         }
         if let Some(icon) = &options.icon {
             window.set_icon(icon)?;

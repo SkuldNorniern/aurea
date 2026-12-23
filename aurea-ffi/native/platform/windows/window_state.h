@@ -54,6 +54,12 @@ typedef struct NGWindow {
     /* The hidden bar is showing for one menu loop. */
     BOOL menu_peek;
     WINDOWPLACEMENT fullscreen_placement;
+    /* The app draws the title bar. */
+    BOOL custom_bar;
+    /* How thick the frame's side edges are, in physical pixels. */
+    int frame_edge;
+    /* The app's maximize button, left top right bottom in logical pixels; empty for none. */
+    float maximize_area[4];
     /* Logical minimum client size; 0 is unset. */
     int min_client_w;
     int min_client_h;
