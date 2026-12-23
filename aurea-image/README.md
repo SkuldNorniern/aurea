@@ -1,6 +1,6 @@
 # aurea-image
 
-Decodes PNG, JPEG, GIF, WebP, BMP, ICO/CUR, WMF and EMF to RGBA8. Encodes PNG and BMP. `decode_animation` reads animated GIF, APNG and WebP, `decode_icon_entries` reads icon entries.
+Decodes PNG, JPEG, GIF, WebP, AVIF, BMP, ICO/CUR, WMF and EMF to RGBA8. Encodes PNG and BMP. `decode_animation` reads animated GIF, APNG and WebP, `decode_icon_entries` reads icon entries.
 
 `Limits` caps sizes before allocating. `no_std` with `alloc`.
 

@@ -1,4 +1,4 @@
-//! Decode time of a 1920x1080 PNG, JPEG, WebP and BMP on the host, median and best of several runs.
+//! Decode time of a 1920x1080 PNG, JPEG, WebP, AVIF and BMP on the host, median and best of several runs.
 
 use aurea_image::{Image, Limits, decode, encode_bmp};
 use std::hint::black_box;
@@ -8,6 +8,7 @@ const PNG: &[u8] = include_bytes!("fixtures/bench1080.png");
 const JPEG: &[u8] = include_bytes!("fixtures/bench1080.jpg");
 const WEBP: &[u8] = include_bytes!("fixtures/bench1080.webp");
 const WEBP_LOSSLESS: &[u8] = include_bytes!("fixtures/bench1080_lossless.webp");
+const AVIF: &[u8] = include_bytes!("fixtures/bench1080.avif");
 const RUNS: usize = 15;
 
 const SIDE: (u32, u32) = (1920, 1080);
@@ -51,6 +52,7 @@ fn main() {
         ("jpeg", JPEG),
         ("webp lossy", WEBP),
         ("webp lossless", WEBP_LOSSLESS),
+        ("avif", AVIF),
         ("bmp 24-bit", &bmp24),
         ("bmp 32-bit", &bmp32),
     ] {

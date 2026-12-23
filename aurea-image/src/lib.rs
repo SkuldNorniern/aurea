@@ -1,5 +1,5 @@
-//! Decodes PNG, JPEG, GIF, WebP, BMP, ICO/CUR and, with the `metafile` feature, WMF and EMF into
-//! straight RGBA8 under caps the caller states.
+//! Decodes PNG, JPEG, GIF, WebP, AVIF, BMP, ICO/CUR and, with the `metafile` feature, WMF and EMF
+//! into straight RGBA8 under caps the caller states.
 //!
 //! [`decode`] reads a still image, [`decode_animation`] reads every frame of a GIF, APNG or
 //! animated WebP, [`Frames`] reads them one at a time, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
@@ -16,6 +16,7 @@ extern crate alloc;
 extern crate std;
 
 mod anim;
+mod avif;
 mod bmp;
 mod frames;
 mod gif;
@@ -172,7 +173,7 @@ pub enum Error {
     /// An animation with more frames, or an ICO or CUR with more images, than
     /// [`Limits::max_frames`] allows. [`decode`] and [`decode_into`] give this for an ICO or CUR.
     TooManyFrames,
-    /// Not a PNG, JPEG, GIF, WebP, BMP or ICO/CUR file.
+    /// Not a PNG, JPEG, GIF, WebP, AVIF, BMP or ICO/CUR file.
     NotAnImage,
     /// A valid image in a feature this decoder does not read, such as arithmetic-coded or lossless
     /// JPEG.
@@ -271,6 +272,10 @@ pub enum Format {
     /// WebP: lossless (VP8L) or lossy (VP8) with optional alpha. [`decode`] reads the first frame
     /// of an animation; [`decode_animation`] reads all.
     WebP,
+    /// AVIF: 8, 10 and 12 bits, grids and alpha. [`decode`] reads the still image, turned and cut as
+    /// the file asks. An animation is not read past it, nor the layers of an image that build on
+    /// others. HDR is not mapped to what a screen shows.
+    Avif,
     /// Windows or OS/2 bitmap: palette, 16, 24 and 32-bit, bit masks, RLE8 and RLE4. [`encode_bmp`]
     /// writes it.
     Bmp,
@@ -286,8 +291,9 @@ pub enum Format {
 
 /// The format `bytes` starts with, or `None` when it starts with none of them.
 ///
-/// Only the first 22 bytes are read, so a damaged file still sniffs by its signature. An ICO or
-/// CUR is told apart by a sane directory, since its signature is only six bytes.
+/// Only the first 22 bytes are read, or the first box of an AVIF, so a damaged file still sniffs by
+/// its signature. An ICO or CUR is told apart by a sane directory, since its signature is only six
+/// bytes.
 ///
 /// ```
 /// use aurea_image::{sniff, Format};
@@ -305,6 +311,8 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
         Some(Format::Gif)
     } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
         Some(Format::WebP)
+    } else if avif::sniff(bytes) {
+        Some(Format::Avif)
     } else if bmp::sniff(bytes) {
         Some(Format::Bmp)
     } else if ico::sniff(bytes) {
@@ -421,6 +429,7 @@ pub fn decode_into(
         Format::Jpeg => jpeg::decode(bytes, limits, pixels),
         Format::Gif => gif::decode(bytes, limits, pixels),
         Format::WebP => webp::decode(bytes, limits, pixels),
+        Format::Avif => avif::decode(bytes, limits, pixels),
         Format::Bmp => bmp::decode(bytes, limits, pixels),
         Format::Ico => ico::decode(bytes, limits, pixels),
         Format::Wmf | Format::Emf => decode_metafile_into(bytes, limits, pixels),

@@ -1,12 +1,12 @@
 [package]
 name = "aurea-image"
-description = "PNG, JPEG, GIF, WebP, BMP, ICO/CUR and WMF/EMF decoding, animations included, to RGBA8 under explicit byte and pixel caps, PNG and BMP encoding, no_std with alloc"
+description = "PNG, JPEG, GIF, WebP, AVIF, BMP, ICO/CUR and WMF/EMF decoding, animations included, to RGBA8 under explicit byte and pixel caps, PNG and BMP encoding, no_std with alloc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["image", "png", "bmp", "ico", "no_std"]
+keywords = ["image", "png", "bmp", "avif", "no_std"]
 categories = ["multimedia::images", "no-std"]
 
 [lints]

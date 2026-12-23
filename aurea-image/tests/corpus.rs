@@ -1,5 +1,6 @@
 //! Decodes the committed fixtures. Each `.rgba` beside a fixture is the reference: ImageMagick's
-//! RGBA for PNG and GIF (GIF transparent pixels cleared), libjpeg's output for JPEG.
+//! RGBA for PNG and GIF (GIF transparent pixels cleared), libjpeg's output for JPEG, exact arithmetic
+//! on libdav1d's samples for AVIF.
 
 use std::thread;
 
@@ -68,6 +69,13 @@ const CASES: &[Case] = &[
     case!("jpeg_gray", "jpg", Jpeg, 17, 13),
     case!("jpeg_progressive_420", "jpg", Jpeg, 17, 13),
     case!("jpeg_restart_420", "jpg", Jpeg, 17, 13),
+    case!("avif_lossless", "avif", Avif, 17, 13),
+    case!("avif_420", "avif", Avif, 33, 21),
+    case!("avif_444", "avif", Avif, 33, 21),
+    case!("avif_422_10bit", "avif", Avif, 48, 40),
+    case!("avif_alpha_odd", "avif", Avif, 37, 29),
+    case!("avif_turned", "avif", Avif, 21, 33),
+    case!("avif_grid", "avif", Avif, 30, 26),
 ];
 
 fn named(name: &str) -> &'static Case {
@@ -81,9 +89,18 @@ fn decoded(case: &Case) -> Image {
     decode(case.file, &Limits::default()).expect(case.name)
 }
 
+/// How far rounding can take a colour from the reference.
+fn rounding(case: &Case) -> u8 {
+    match case.format {
+        Format::Jpeg => 4,
+        Format::Avif if case.name != "avif_lossless.avif" => 1,
+        _ => 0,
+    }
+}
+
 #[test]
 fn every_lossless_file_decodes_to_the_pixels_its_reference_holds() {
-    for case in CASES.iter().filter(|c| c.format != Format::Jpeg) {
+    for case in CASES.iter().filter(|c| rounding(c) == 0) {
         let image = decoded(case);
         assert_eq!((image.width, image.height), (case.width, case.height));
         assert_eq!(image.pixels, case.pixels, "{}", case.name);
@@ -91,8 +108,8 @@ fn every_lossless_file_decodes_to_the_pixels_its_reference_holds() {
 }
 
 #[test]
-fn every_jpeg_matches_libjpeg_within_four_levels() {
-    for case in CASES.iter().filter(|c| c.format == Format::Jpeg) {
+fn every_other_file_matches_its_reference_within_its_rounding() {
+    for case in CASES.iter().filter(|c| rounding(c) > 0) {
         let image = decoded(case);
         assert_eq!((image.width, image.height), (case.width, case.height));
         for (at, (got, want)) in image
@@ -103,11 +120,12 @@ fn every_jpeg_matches_libjpeg_within_four_levels() {
         {
             for channel in 0..3 {
                 assert!(
-                    got[channel].abs_diff(want[channel]) <= 4,
-                    "pixel {at} channel {channel}: {got:?} vs {want:?}"
+                    got[channel].abs_diff(want[channel]) <= rounding(case),
+                    "{} pixel {at} channel {channel}: {got:?} vs {want:?}",
+                    case.name
                 );
             }
-            assert_eq!(got[3], 255, "JPEG pixels are opaque");
+            assert_eq!(got[3], want[3], "{} alpha", case.name);
         }
     }
 }
