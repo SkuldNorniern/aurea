@@ -1,0 +1,460 @@
+//! A video, decoded on a worker thread a few frames ahead.
+
+mod player;
+mod webm;
+
+use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use crate::clock;
+use crate::render::{Image, Rect, Size};
+use crate::task::WakeHandle;
+use crate::ui::accessibility::Role;
+use crate::ui::frame::{Response, Ui};
+use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner};
+use crate::ui::state::{Key, WidgetId};
+use crate::{AureaError, AureaResult};
+use player::Shared;
+use webm::Webm;
+
+/// How often a draw looks for a frame when no [`WakeHandle`] was given.
+const POLL: Duration = Duration::from_millis(16);
+
+/// A picture of a video, and when it shows.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct VideoFrame {
+    /// From the start of the video.
+    pub time: Duration,
+    /// The picture. [`Image::opaque`] skips a scan of its alpha.
+    pub image: Image,
+}
+
+impl VideoFrame {
+    /// `image`, shown from `time` on.
+    pub fn new(time: Duration, image: Image) -> Self {
+        Self { time, image }
+    }
+}
+
+/// Where a [`Video`] takes its frames from: a decoder of the app's own. Called on a worker thread.
+pub trait VideoSource: Send + 'static {
+    /// The next frame, in the order they show, or `None` after the last. It may block:
+    /// a few frames are decoded ahead.
+    fn next_frame(&mut self) -> AureaResult<Option<VideoFrame>>;
+
+    /// Goes to `time`. The next frame is the one shown then, or an earlier one: those before it
+    /// are passed over.
+    fn seek(&mut self, time: Duration) -> AureaResult<()>;
+
+    /// How long the video is, when known. Asked once, at the start.
+    fn duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+/// Where a [`Video`] is.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum VideoState {
+    /// Before its first frame.
+    Loading,
+    /// It has a frame to show.
+    Ready,
+    /// The file would not read or its video would not decode.
+    Failed(AureaError),
+}
+
+enum Origin {
+    Path(PathBuf),
+    Bytes(Arc<[u8]>),
+    Source(Box<dyn VideoSource>),
+}
+
+impl Origin {
+    fn open(self) -> AureaResult<Box<dyn VideoSource>> {
+        Ok(match self {
+            Self::Path(path) => Box::new(Webm::open(&path)?),
+            Self::Bytes(bytes) => Box::new(Webm::from_bytes(bytes)?),
+            Self::Source(source) => source,
+        })
+    }
+}
+
+/// Stops the worker when the last [`Video`] of it is dropped.
+struct Handle {
+    shared: Arc<Shared>,
+    /// Taken when the worker starts.
+    origin: Mutex<Option<Origin>>,
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.shared.close();
+    }
+}
+
+/// A video, without sound. Reads WebM files with VP8 video, and frames of the app's own decoder
+/// through [`VideoSource`].
+///
+/// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not
+/// decoded in time it plays slower rather than skip some. Clones are the same video.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Ui, Video};
+/// # fn f(ui: &mut Ui<'_, u8>, clip: &Video) -> aurea::AureaResult<()> {
+/// // once, keeping it between frames:
+/// let clip = Video::from_path("clip.webm").looping(true);
+/// // each frame:
+/// clip.show(ui, 1, aurea::Rect::new(10.0, 10.0, 640.0, 360.0))?;
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone)]
+#[must_use = "nothing is read or drawn until it is shown"]
+pub struct Video {
+    handle: Arc<Handle>,
+}
+
+impl Debug for Video {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Video")
+            .field("state", &self.look_state())
+            .field("position", &self.position())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Video {
+    /// A video read from the file at `path`, a part at a time.
+    pub fn from_path(path: impl Into<PathBuf>) -> Self {
+        Self::new(Origin::Path(path.into()))
+    }
+
+    /// A video in `bytes`, a whole file.
+    pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Self {
+        Self::new(Origin::Bytes(bytes.into()))
+    }
+
+    /// A video with the frames of `source`.
+    pub fn from_source(source: impl VideoSource) -> Self {
+        Self::new(Origin::Source(Box::new(source)))
+    }
+
+    fn new(origin: Origin) -> Self {
+        Self {
+            handle: Arc::new(Handle {
+                shared: Arc::new(Shared::new()),
+                origin: Mutex::new(Some(origin)),
+            }),
+        }
+    }
+
+    /// Whether it starts over at its end. Off by default.
+    pub fn looping(self, looping: bool) -> Self {
+        self.shared().lock().looping = looping;
+        self
+    }
+
+    /// Wakes `wake` when a frame that is waited for is there, such as
+    /// [`wake_canvas`](crate::task::wake_canvas), so the canvas redraws then. Without one, a draw
+    /// looks for it every 16 ms.
+    pub fn redraw(self, wake: WakeHandle) -> Self {
+        self.shared().lock().wake = Some(wake);
+        self
+    }
+
+    fn shared(&self) -> &Shared {
+        &self.handle.shared
+    }
+
+    /// Starts the worker, once.
+    fn start(&self) {
+        let origin = self.handle.origin.lock();
+        let Some(origin) = origin.unwrap_or_else(PoisonError::into_inner).take() else {
+            return;
+        };
+        let shared = Arc::clone(&self.handle.shared);
+        let worker = thread::Builder::new().name("aurea-video".into());
+        let started = worker.spawn(move || match origin.open() {
+            Ok(source) => shared.run(source),
+            Err(error) => shared.fail(error),
+        });
+        if started.is_err() {
+            self.shared().fail(AureaError::ElementOperationFailed);
+        }
+    }
+
+    /// Where it is, starting to read when this is the first look.
+    pub fn state(&self) -> VideoState {
+        self.start();
+        self.look_state()
+    }
+
+    fn look_state(&self) -> VideoState {
+        let state = self.shared().lock();
+        match (&state.error, state.image()) {
+            (Some(error), _) => VideoState::Failed(error.clone()),
+            (None, Some(_)) => VideoState::Ready,
+            (None, None) => VideoState::Loading,
+        }
+    }
+
+    /// The frame it shows, once there is one.
+    pub fn image(&self) -> Option<Image> {
+        self.shared().lock().image().cloned()
+    }
+
+    /// Width and height of the frame it shows, once there is one.
+    pub fn size(&self) -> Option<Size<u32>> {
+        let state = self.shared().lock();
+        state
+            .image()
+            .map(|image| Size::new(image.width, image.height))
+    }
+
+    /// How long it is, once read and when the source gives a duration.
+    pub fn duration(&self) -> Option<Duration> {
+        self.shared().lock().duration
+    }
+
+    /// The time in the video of what it shows.
+    pub fn position(&self) -> Duration {
+        self.shared().lock().position()
+    }
+
+    /// Goes to `time`, or to the end when that is earlier. The frame it shows stays until the one
+    /// there is decoded.
+    pub fn seek(&self, time: Duration) {
+        self.shared().lock().seek(time);
+        self.shared().notify();
+    }
+
+    /// Whether [`pause`](Self::pause) stopped it.
+    pub fn is_paused(&self) -> bool {
+        self.shared().lock().paused
+    }
+
+    /// Whether it is over. A looping one never is.
+    pub fn is_ended(&self) -> bool {
+        self.shared().lock().is_ended()
+    }
+
+    /// Stops it at the frame it shows. Before the first [`show`](Self::show), it stops at the first
+    /// frame.
+    pub fn pause(&self) {
+        self.shared().lock().pause(clock::now());
+    }
+
+    /// Plays it on from where it stopped, or from the start when it is over.
+    pub fn play(&self) {
+        self.shared().lock().play();
+        self.shared().notify();
+    }
+
+    /// Plays it from the start.
+    pub fn restart(&self) {
+        self.seek(Duration::ZERO);
+        self.play();
+    }
+
+    /// Draws the frame that is due, fitted and centred in `rect`. Before the first one: the surface
+    /// colour with a spinner, or with a cross when it failed.
+    pub fn show<Id: WidgetId>(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<Response> {
+        self.start();
+        // no hit of its own, but its accessibility node is kept by id
+        ui.state.claim(Key::new(id, 0), rect);
+        ui.accessible_region(id, 0, rect);
+        ui.with_accessible(id, 0, |node| node.set_role(Role::Image));
+        let seen = ui.state.clipped(rect);
+        if seen.width > 0.0 && seen.height > 0.0 {
+            self.show_frame(ui, rect)?;
+        }
+        Ok(Response {
+            rect,
+            ..Response::default()
+        })
+    }
+
+    fn show_frame<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
+        let now = clock::now();
+        let (look, failed, has_wake) = {
+            let mut state = self.shared().lock();
+            (state.look(now), state.error.is_some(), state.wake.is_some())
+        };
+        // frames that are over made room
+        self.shared().notify();
+        if let Some(next) = look.next {
+            ui.wake_at(now + next);
+        } else if look.waiting && !failed && !has_wake {
+            ui.wake_at(now + POLL);
+        }
+        let palette = ui.theme.palette;
+        if let Some(image) = &look.image {
+            return IconMark::new(image, palette.text).paint(ui, rect);
+        }
+        ui.fill(rect, palette.surface)?;
+        let side = rect.width.min(rect.height);
+        if failed {
+            let side = (side / 2.0).min(24.0);
+            Mark::new(MarkShape::Cross, palette.danger).paint(ui, rect.centered(side, side))
+        } else {
+            let side = side.min(32.0);
+            Spinner::new(ui.theme).paint(ui, rect.centered(side, side))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::rig::Rig;
+    use std::time::Instant;
+
+    const STAY: Duration = Duration::from_millis(100);
+
+    /// Frames 100 ms apart, as wide as their number, counted from 1.
+    struct Steps {
+        next: u32,
+        count: u32,
+    }
+
+    impl VideoSource for Steps {
+        fn next_frame(&mut self) -> AureaResult<Option<VideoFrame>> {
+            if self.next == self.count {
+                return Ok(None);
+            }
+            let time = STAY * self.next;
+            self.next += 1;
+            let image = Image::new(self.next, 1, vec![255; self.next as usize * 4]);
+            Ok(Some(VideoFrame::new(time, image)))
+        }
+
+        fn seek(&mut self, time: Duration) -> AureaResult<()> {
+            // one early, which is allowed
+            let index = u32::try_from(time.as_millis() / STAY.as_millis()).unwrap_or(u32::MAX);
+            self.next = index.min(self.count - 1).saturating_sub(1);
+            Ok(())
+        }
+    }
+
+    fn steps(count: u32) -> Video {
+        Video::from_source(Steps { next: 0, count })
+    }
+
+    fn draw(rig: &mut Rig, video: &Video) {
+        rig.frame(|ui| {
+            let rect = Rect::new(0.0, 0.0, 50.0, 50.0);
+            video.show(ui, 1, rect).expect("drawn");
+        });
+    }
+
+    /// Draws until frame `number` shows, waiting for the worker.
+    fn shows(rig: &mut Rig, video: &Video, number: u32) {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            draw(rig, video);
+            let shown = video.size().map(|size| size.width);
+            if shown == Some(number) && !video.shared().lock().is_seeking() {
+                // it may have come after the draw, which starts the clock
+                draw(rig, video);
+                return;
+            }
+            assert!(Instant::now() < end, "{shown:?} shows, not {number}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Lets the worker decode all it may, so the clock is not held back.
+    fn settle(video: &Video) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !video.shared().lock().is_full() {
+            assert!(Instant::now() < end, "never decoded");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn frames_follow_the_clock_and_pause_holds_it() {
+        let mut rig = Rig::new(100, 100);
+        let video = steps(20);
+        shows(&mut rig, &video, 1);
+        settle(&video);
+        clock::advance(STAY * 2);
+        draw(&mut rig, &video);
+        assert_eq!(video.size().map(|size| size.width), Some(3));
+        assert_eq!(video.position(), STAY * 2);
+        assert!(rig.state.next_frame_at().is_some());
+        video.pause();
+        clock::advance(STAY * 2);
+        draw(&mut rig, &video);
+        assert_eq!(video.position(), STAY * 2);
+        assert!(rig.state.next_frame_at().is_none(), "paused");
+        video.play();
+        draw(&mut rig, &video);
+        assert!(rig.state.next_frame_at().is_some());
+    }
+
+    #[test]
+    fn a_seek_shows_the_frame_there_while_paused() {
+        let mut rig = Rig::new(100, 100);
+        let video = steps(20);
+        video.pause();
+        shows(&mut rig, &video, 1);
+        for index in [12, 3, 19] {
+            let time = STAY * index + STAY / 2;
+            video.seek(time);
+            shows(&mut rig, &video, index + 1);
+            assert_eq!(video.position(), time);
+        }
+    }
+
+    #[test]
+    fn it_ends_after_the_last_frame_and_plays_again_from_the_first() {
+        let mut rig = Rig::new(100, 100);
+        let video = steps(3);
+        shows(&mut rig, &video, 1);
+        settle(&video);
+        clock::advance(STAY * 2);
+        draw(&mut rig, &video);
+        assert!(!video.is_ended(), "the last frame stays its time");
+        clock::advance(STAY);
+        draw(&mut rig, &video);
+        assert!(video.is_ended());
+        assert!(rig.state.next_frame_at().is_none());
+        video.play();
+        shows(&mut rig, &video, 1);
+        assert!(!video.is_ended());
+    }
+
+    #[test]
+    fn a_looping_one_starts_over() {
+        let mut rig = Rig::new(100, 100);
+        let video = steps(3).looping(true);
+        shows(&mut rig, &video, 1);
+        settle(&video);
+        clock::advance(STAY * 3);
+        draw(&mut rig, &video);
+        assert_eq!(video.size().map(|size| size.width), Some(1));
+        assert_eq!(video.position(), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_missing_file_fails() {
+        let video = Video::from_path("no/such/file.webm");
+        let end = Instant::now() + Duration::from_secs(10);
+        while matches!(video.state(), VideoState::Loading) {
+            assert!(Instant::now() < end, "never finished");
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(matches!(video.state(), VideoState::Failed(_)));
+    }
+}

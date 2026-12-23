@@ -1,6 +1,11 @@
 //! Images shared by window icons and the clipboard: RGBA8 pixels, PNG on every build, and Windows
 //! DIB and BMP with `clipboard`.
 
+#[cfg(feature = "ui-core")]
+use std::io;
+#[cfg(feature = "ui-core")]
+use std::path::Path;
+
 use crate::{AureaError, AureaResult};
 use aurea_image::{Error as ImageError, Format, Limits, decode_into, sniff};
 
@@ -149,6 +154,15 @@ fn invalid(_: impl Display) -> AureaError {
 
 /// Native error code when a read exceeds the caller's byte budget.
 pub(crate) const READ_LIMIT_EXCEEDED: i32 = -6;
+
+/// The error for a file at `path` that would not open or read.
+#[cfg(feature = "ui-core")]
+pub(crate) fn file_error(path: &Path, error: &io::Error) -> AureaError {
+    match error.kind() {
+        io::ErrorKind::NotFound => AureaError::file_not_found(path),
+        _ => AureaError::PlatformError(error.raw_os_error().unwrap_or(-1)),
+    }
+}
 
 pub(crate) fn limit_error() -> AureaError {
     AureaError::ReadLimitExceeded

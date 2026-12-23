@@ -74,7 +74,7 @@ Windows, widgets and canvases stay on the UI thread, which is the main thread on
 | Fractional scaling | yes | yes | whole scales only | not needed | yes |
 | Screen readers | yes | yes | yes | canvas widgets | canvas widgets |
 
-Everywhere: canvas widgets, animated GIF, PNG and WebP, IME, touch gestures, game controllers, file drops, clipboard, file pickers, dark mode, reduced motion, app fonts.
+Everywhere: canvas widgets, animated GIF, PNG and WebP, WebM video (VP8, no sound), IME, touch gestures, game controllers, file drops, clipboard, file pickers, dark mode, reduced motion, app fonts.
 
 iOS and Android are experimental, see [`mobile/`](mobile/).
 

@@ -1,0 +1,345 @@
+//! What a [`Video`](super::Video) plays: a worker that decodes a few frames ahead, and the clock
+//! they are shown by.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use super::VideoSource;
+use crate::AureaError;
+use crate::render::Image;
+use crate::task::WakeHandle;
+
+/// Frames kept, the one shown among them.
+const QUEUE: usize = 5;
+/// How long a frame stays when no other tells.
+const FRAME: Duration = Duration::from_millis(33);
+
+struct Queued {
+    /// When it shows, on the clock. This runs on over a loop, unlike the time in the file.
+    at: Duration,
+    /// When it shows, in the file.
+    time: Duration,
+    image: Image,
+}
+
+pub(super) struct State {
+    pub(super) opened: bool,
+    pub(super) error: Option<AureaError>,
+    pub(super) duration: Option<Duration>,
+    pub(super) paused: bool,
+    pub(super) wake: Option<WakeHandle>,
+    pub(super) looping: bool,
+    /// The frame shown, then the ones after it.
+    queue: VecDeque<Queued>,
+    /// The clock at `since`, or where it stands.
+    clock: Duration,
+    since: Option<Instant>,
+    /// The clock when the last frame is over, once that frame is decoded.
+    end: Option<Duration>,
+    /// A seek the worker has not begun.
+    seek: Option<Duration>,
+    /// Whether the queue is from before a seek.
+    stale: bool,
+    /// Whether the last draw had no next frame to wait for.
+    waiting: bool,
+    closed: bool,
+}
+
+/// What a draw needs.
+pub(super) struct Look {
+    pub(super) image: Option<Image>,
+    /// How long until the next one, `None` when there is nothing to wait for.
+    pub(super) next: Option<Duration>,
+    /// Whether the next frame is still being decoded.
+    pub(super) waiting: bool,
+}
+
+impl State {
+    fn new() -> Self {
+        Self {
+            opened: false,
+            error: None,
+            duration: None,
+            paused: false,
+            wake: None,
+            looping: false,
+            queue: VecDeque::new(),
+            clock: Duration::ZERO,
+            since: None,
+            end: None,
+            seek: None,
+            stale: false,
+            waiting: false,
+            closed: false,
+        }
+    }
+
+    pub(super) fn image(&self) -> Option<&Image> {
+        self.queue.front().map(|front| &front.image)
+    }
+
+    /// Whether the frame shown is the one of the clock, not one from before a seek.
+    fn has_frame(&self) -> bool {
+        !self.stale && !self.queue.is_empty()
+    }
+
+    pub(super) fn is_ended(&self) -> bool {
+        self.end.is_some_and(|end| self.clock >= end)
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_seeking(&self) -> bool {
+        self.stale
+    }
+
+    /// Whether the worker has nothing left to do.
+    #[cfg(test)]
+    pub(super) fn is_full(&self) -> bool {
+        !self.stale && (self.end.is_some() || self.queue.len() >= QUEUE)
+    }
+
+    /// The time in the file.
+    pub(super) fn position(&self) -> Duration {
+        let position = match self.queue.front() {
+            Some(front) if !self.stale => front.time + self.clock.saturating_sub(front.at),
+            _ => self.clock,
+        };
+        self.duration.map_or(position, |end| position.min(end))
+    }
+
+    /// Moves the clock to `now`, at most to the last decoded frame, and drops the frames that are
+    /// over. So a slow decoder slows the video, and a video that is not drawn stops.
+    pub(super) fn advance(&mut self, now: Instant) {
+        if let Some(since) = self.since {
+            let clock = self.clock + now.saturating_duration_since(since);
+            let last = self.queue.back().map_or(self.clock, |last| last.at);
+            self.clock = clock.min(self.end.unwrap_or(last)).max(self.clock);
+            self.since = Some(now);
+        }
+        while !self.stale && self.queue.get(1).is_some_and(|next| next.at <= self.clock) {
+            self.queue.pop_front();
+        }
+    }
+
+    /// Moves on to `now`, starting the clock when it stands, for a draw.
+    pub(super) fn look(&mut self, now: Instant) -> Look {
+        let runs = !self.paused && self.has_frame();
+        if runs && self.since.is_none() {
+            self.since = Some(now);
+        }
+        self.advance(now);
+        let until = self.queue.get(1).map(|next| next.at).or(self.end);
+        let due = until.map(|at| at.saturating_sub(self.clock));
+        // a paused one still waits for its first frame, or the one a seek goes to
+        self.waiting = self.end.is_none()
+            && if runs {
+                due.is_none()
+            } else {
+                !self.has_frame()
+            };
+        Look {
+            image: self.image().cloned(),
+            next: due.filter(|due| runs && !due.is_zero()),
+            waiting: self.waiting,
+        }
+    }
+
+    pub(super) fn pause(&mut self, now: Instant) {
+        self.advance(now);
+        self.since = None;
+        self.paused = true;
+    }
+
+    pub(super) fn play(&mut self) {
+        self.paused = false;
+        if self.is_ended() {
+            self.seek(Duration::ZERO);
+        }
+    }
+
+    pub(super) fn seek(&mut self, time: Duration) {
+        self.clock = self.duration.map_or(time, |end| time.min(end));
+        self.since = None;
+        self.end = None;
+        self.seek = Some(self.clock);
+        // the frame shown stays until the first one from there
+        self.queue.truncate(1);
+        self.stale = true;
+    }
+}
+
+pub(super) struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+/// What the worker does next.
+enum Job {
+    Seek(Duration),
+    Frame,
+    Close,
+}
+
+/// Whether the source goes on.
+enum Step {
+    More,
+    /// It ended with this frame over, on the clock.
+    Over(Duration),
+}
+
+impl Shared {
+    pub(super) fn new() -> Self {
+        Self {
+            state: Mutex::new(State::new()),
+            changed: Condvar::new(),
+        }
+    }
+
+    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells the worker the state changed.
+    pub(super) fn notify(&self) {
+        self.changed.notify_all();
+    }
+
+    pub(super) fn close(&self) {
+        self.lock().closed = true;
+        self.notify();
+    }
+
+    pub(super) fn fail(&self, error: AureaError) {
+        let mut state = self.lock();
+        state.error = Some(error);
+        wake(&mut state, true);
+    }
+
+    fn job(&self) -> Job {
+        let mut state = self.lock();
+        loop {
+            if state.closed {
+                return Job::Close;
+            }
+            if let Some(time) = state.seek.take() {
+                return Job::Seek(time);
+            }
+            let room = state.stale || state.queue.len() < QUEUE;
+            if room && state.end.is_none() {
+                return Job::Frame;
+            }
+            let waited = self.changed.wait(state);
+            state = waited.unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn push(&self, frame: Queued) {
+        let mut state = self.lock();
+        if state.seek.is_some() {
+            return;
+        }
+        if state.stale {
+            state.queue.clear();
+            state.stale = false;
+        }
+        state.queue.push_back(frame);
+        // after a seek, the frames before the one asked for
+        while state
+            .queue
+            .get(1)
+            .is_some_and(|next| next.at <= state.clock)
+        {
+            state.queue.pop_front();
+        }
+        wake(&mut state, false);
+    }
+
+    fn end(&self, at: Duration) {
+        let mut state = self.lock();
+        if state.seek.is_none() {
+            state.stale = false;
+            state.end = Some(at.max(state.clock));
+            wake(&mut state, true);
+        }
+    }
+
+    /// Plays `source` until the handle is gone. Runs on a thread of its own.
+    pub(super) fn run(self: &Arc<Self>, mut source: Box<dyn VideoSource>) {
+        {
+            let mut state = self.lock();
+            state.opened = true;
+            state.duration = source.duration();
+        }
+        let mut reel = Reel::default();
+        loop {
+            match self.job() {
+                Job::Close => return,
+                Job::Seek(time) => {
+                    reel = Reel::default();
+                    if let Err(error) = source.seek(time) {
+                        return self.fail(error);
+                    }
+                }
+                Job::Frame => match reel.step(self, &mut *source) {
+                    Ok(Step::More) => {}
+                    Ok(Step::Over(at)) => self.end(at),
+                    Err(error) => return self.fail(error),
+                },
+            }
+        }
+    }
+}
+
+/// Wakes the canvas when a draw waits for this, or `always`.
+fn wake(state: &mut State, always: bool) {
+    if (state.waiting || always)
+        && let Some(wake) = state.wake
+    {
+        state.waiting = false;
+        wake.wake();
+    }
+}
+
+/// Where the worker is on the clock.
+#[derive(Default)]
+struct Reel {
+    /// The clock when this play of the file started.
+    start: Duration,
+    /// The clock of the last frame, and how long the one before it stayed.
+    last: Option<Duration>,
+    stay: Option<Duration>,
+    /// Whether this play of the file had a frame.
+    any: bool,
+}
+
+impl Reel {
+    fn step(&mut self, shared: &Shared, source: &mut dyn VideoSource) -> Result<Step, AureaError> {
+        let frame = match source.next_frame() {
+            Ok(frame) => frame,
+            // damaged later on: what was decoded plays
+            Err(_) if self.any => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(frame) = frame {
+            let at = (self.start + frame.time).max(self.last.unwrap_or_default());
+            self.stay = self.last.map(|last| at - last).or(self.stay);
+            self.last = Some(at);
+            self.any = true;
+            shared.push(Queued {
+                at,
+                time: frame.time,
+                image: frame.image,
+            });
+            return Ok(Step::More);
+        }
+        let over = self.last.unwrap_or_default() + self.stay.unwrap_or(FRAME);
+        if !(self.any && shared.lock().looping) {
+            return Ok(Step::Over(over));
+        }
+        source.seek(Duration::ZERO)?;
+        self.start = over;
+        self.any = false;
+        Ok(Step::More)
+    }
+}

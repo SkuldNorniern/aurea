@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::Hasher;
-use std::io::ErrorKind;
 use std::mem::take;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -14,7 +13,7 @@ use aurea_image::{Format, Frames, sniff};
 
 use super::reel::Reel;
 use crate::AureaError;
-use crate::image::{ClipboardImage, image_error, limits};
+use crate::image::{ClipboardImage, file_error, image_error, limits};
 use crate::render::Image;
 use crate::task;
 use crate::task::WakeHandle;
@@ -243,10 +242,7 @@ fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, Aure
     let read;
     let bytes: &[u8] = match source {
         Source::Path(path) => {
-            read = fs::read(path).map_err(|error| match error.kind() {
-                ErrorKind::NotFound => AureaError::file_not_found(path),
-                _ => AureaError::PlatformError(error.raw_os_error().unwrap_or(-1)),
-            })?;
+            read = fs::read(path).map_err(|error| file_error(path, &error))?;
             &read
         }
         Source::Bytes(bytes) => bytes,

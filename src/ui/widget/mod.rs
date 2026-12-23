@@ -46,6 +46,8 @@ pub mod toast;
 pub mod toggle;
 pub(crate) mod tooltip;
 pub mod tree;
+#[cfg(feature = "ui-video")]
+pub mod video;
 pub mod window_bar;
 
 use super::frame::{Response, Ui};
