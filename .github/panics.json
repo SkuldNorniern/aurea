@@ -1,0 +1,21 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "panics",
+      "severity": "error",
+      "pattern": [
+        {
+          "regexp": "^thread '(.+)' .*panicked at (.+):(\\d+):(\\d+):$",
+          "code": 1,
+          "file": 2,
+          "line": 3,
+          "column": 4
+        },
+        {
+          "regexp": "^(.+)$",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}
