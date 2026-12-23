@@ -5,9 +5,8 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::VideoSource;
+use super::{VideoPicture, VideoSource};
 use crate::AureaError;
-use crate::render::Image;
 use crate::task::WakeHandle;
 
 /// Frames kept, the one shown among them.
@@ -20,7 +19,7 @@ struct Queued {
     at: Duration,
     /// When it shows, in the file.
     time: Duration,
-    image: Image,
+    picture: VideoPicture,
 }
 
 pub(super) struct State {
@@ -41,6 +40,8 @@ pub(super) struct State {
     seek: Option<Duration>,
     /// Whether the queue is from before a seek.
     stale: bool,
+    /// Whether the renderer takes RGBA only.
+    converts: bool,
     /// Whether the last draw had no next frame to wait for.
     waiting: bool,
     closed: bool,
@@ -48,7 +49,7 @@ pub(super) struct State {
 
 /// What a draw needs.
 pub(super) struct Look {
-    pub(super) image: Option<Image>,
+    pub(super) picture: Option<VideoPicture>,
     /// How long until the next one, `None` when there is nothing to wait for.
     pub(super) next: Option<Duration>,
     /// Whether the next frame is still being decoded.
@@ -70,13 +71,14 @@ impl State {
             end: None,
             seek: None,
             stale: false,
+            converts: false,
             waiting: false,
             closed: false,
         }
     }
 
-    pub(super) fn image(&self) -> Option<&Image> {
-        self.queue.front().map(|front| &front.image)
+    pub(super) fn picture(&self) -> Option<&VideoPicture> {
+        self.queue.front().map(|front| &front.picture)
     }
 
     /// Whether the frame shown is the one of the clock, not one from before a seek.
@@ -128,6 +130,10 @@ impl State {
         if runs && self.since.is_none() {
             self.since = Some(now);
         }
+        if let Some(VideoPicture::Yuv(image)) = self.picture() {
+            // when the last draw had to convert it, the worker does the next ones
+            self.converts |= image.is_converted();
+        }
         self.advance(now);
         let until = self.queue.get(1).map(|next| next.at).or(self.end);
         let due = until.map(|at| at.saturating_sub(self.clock));
@@ -139,7 +145,7 @@ impl State {
                 !self.has_frame()
             };
         Look {
-            image: self.image().cloned(),
+            picture: self.picture().cloned(),
             next: due.filter(|due| runs && !due.is_zero()),
             waiting: self.waiting,
         }
@@ -326,10 +332,15 @@ impl Reel {
             self.stay = self.last.map(|last| at - last).or(self.stay);
             self.last = Some(at);
             self.any = true;
+            if let VideoPicture::Yuv(image) = &frame.picture
+                && shared.lock().converts
+            {
+                image.image()?;
+            }
             shared.push(Queued {
                 at,
                 time: frame.time,
-                image: frame.image,
+                picture: frame.picture,
             });
             return Ok(Step::More);
         }

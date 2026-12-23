@@ -10,11 +10,11 @@ use std::thread;
 use std::time::Duration;
 
 use crate::clock;
-use crate::render::{Image, Rect, Size};
+use crate::render::{Image, Rect, Size, YuvImage};
 use crate::task::WakeHandle;
 use crate::ui::accessibility::Role;
 use crate::ui::frame::{Response, Ui};
-use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner};
+use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner, fitted};
 use crate::ui::state::{Key, WidgetId};
 use crate::{AureaError, AureaResult};
 use player::Shared;
@@ -29,14 +29,49 @@ const POLL: Duration = Duration::from_millis(16);
 pub struct VideoFrame {
     /// From the start of the video.
     pub time: Duration,
-    /// The picture. [`Image::opaque`] skips a scan of its alpha.
-    pub image: Image,
+    /// The picture.
+    pub picture: VideoPicture,
 }
 
 impl VideoFrame {
-    /// `image`, shown from `time` on.
-    pub fn new(time: Duration, image: Image) -> Self {
-        Self { time, image }
+    /// `picture`, an [`Image`] or a [`YuvImage`], shown from `time` on.
+    pub fn new(time: Duration, picture: impl Into<VideoPicture>) -> Self {
+        Self {
+            time,
+            picture: picture.into(),
+        }
+    }
+}
+
+/// The picture of a [`VideoFrame`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum VideoPicture {
+    /// RGBA. [`Image::opaque`] skips a scan of its alpha.
+    Rgba(Image),
+    /// YUV 4:2:0, which most decoders give. ZenGPU draws it with less work and memory.
+    Yuv(YuvImage),
+}
+
+impl From<Image> for VideoPicture {
+    fn from(image: Image) -> Self {
+        Self::Rgba(image)
+    }
+}
+
+impl From<YuvImage> for VideoPicture {
+    fn from(image: YuvImage) -> Self {
+        Self::Yuv(image)
+    }
+}
+
+impl VideoPicture {
+    /// Width and height in pixels.
+    pub fn size(&self) -> Size<u32> {
+        match self {
+            Self::Rgba(image) => Size::new(image.width, image.height),
+            Self::Yuv(image) => image.size(),
+        }
     }
 }
 
@@ -196,7 +231,7 @@ impl Video {
 
     fn look_state(&self) -> VideoState {
         let state = self.shared().lock();
-        match (&state.error, state.image()) {
+        match (&state.error, state.picture()) {
             (Some(error), _) => VideoState::Failed(error.clone()),
             (None, Some(_)) => VideoState::Ready,
             (None, None) => VideoState::Loading,
@@ -204,16 +239,13 @@ impl Video {
     }
 
     /// The frame it shows, once there is one.
-    pub fn image(&self) -> Option<Image> {
-        self.shared().lock().image().cloned()
+    pub fn picture(&self) -> Option<VideoPicture> {
+        self.shared().lock().picture().cloned()
     }
 
     /// Width and height of the frame it shows, once there is one.
     pub fn size(&self) -> Option<Size<u32>> {
-        let state = self.shared().lock();
-        state
-            .image()
-            .map(|image| Size::new(image.width, image.height))
+        self.shared().lock().picture().map(VideoPicture::size)
     }
 
     /// How long it is, once read and when the source gives a duration.
@@ -298,8 +330,14 @@ impl Video {
             ui.wake_at(now + POLL);
         }
         let palette = ui.theme.palette;
-        if let Some(image) = &look.image {
-            return IconMark::new(image, palette.text).paint(ui, rect);
+        match &look.picture {
+            Some(VideoPicture::Rgba(image)) => {
+                return IconMark::new(image, palette.text).paint(ui, rect);
+            }
+            Some(VideoPicture::Yuv(image)) => {
+                return ui.ctx.draw_yuv(image, fitted(image.size(), rect));
+            }
+            None => {}
         }
         ui.fill(rect, palette.surface)?;
         let side = rect.width.min(rect.height);

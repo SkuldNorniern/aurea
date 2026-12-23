@@ -23,7 +23,7 @@ use std::fmt::{self, Write};
 use std::mem;
 
 use crate::AureaResult;
-use crate::render::{Color, Font, Icon, Image, Point, Rect, VectorImage};
+use crate::render::{Color, Font, Icon, Image, Point, Rect, Size, VectorImage};
 use crate::ui::frame::{Align, Ui, hard_lines, line_pitch};
 use crate::ui::state::WidgetId;
 
@@ -528,22 +528,21 @@ impl Component for IconMark<'_> {
             IconSource::Builtin(icon) => icon.draw(ui.ctx, rect, self.color),
             IconSource::Vector(image) => image.draw(ui.ctx, rect, self.color),
             IconSource::Image(image) => {
-                let (w, h) = (image.width as f32, image.height as f32);
-                if w <= 0.0 || h <= 0.0 {
+                if image.width == 0 || image.height == 0 {
                     return Ok(());
                 }
-                let scale = (rect.width / w).min(rect.height / h);
-                let (dw, dh) = (w * scale, h * scale);
-                let at = Rect::new(
-                    rect.x + (rect.width - dw) / 2.0,
-                    rect.y + (rect.height - dh) / 2.0,
-                    dw,
-                    dh,
-                );
+                let at = fitted(Size::new(image.width, image.height), rect);
                 ui.ctx.draw_image_rect(image, at)
             }
         }
     }
+}
+
+/// The largest rect of the shape of `size` in `rect`, centred. No side of `size` is 0.
+pub(crate) fn fitted(size: Size<u32>, rect: Rect) -> Rect {
+    let (w, h) = (size.width as f32, size.height as f32);
+    let scale = (rect.width / w).min(rect.height / h);
+    rect.centered(w * scale, h * scale)
 }
 
 /// The glyphs a [`Mark`] draws.

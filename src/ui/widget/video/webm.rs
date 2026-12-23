@@ -12,7 +12,7 @@ use aurea_video::{Error, Frame};
 
 use super::{VideoFrame, VideoSource};
 use crate::image::{file_error, limit_error};
-use crate::render::Image;
+use crate::render::YuvImage;
 use crate::{AureaError, AureaResult};
 
 /// The largest picture decoded, twice an 8K one.
@@ -52,7 +52,6 @@ pub(super) struct Webm {
     unread: Option<Duration>,
     /// The frame a seek went to.
     found: Option<(Duration, Frame)>,
-    pixels: Vec<u8>,
     /// Why the last packet did not decode, until one does.
     error: Option<Error>,
 }
@@ -74,7 +73,6 @@ impl Webm {
             packet: Vec::new(),
             unread: None,
             found: None,
-            pixels: Vec::new(),
             error: None,
         })
     }
@@ -114,7 +112,7 @@ impl Webm {
         self.error.map_or(Ok(None), Err)
     }
 
-    /// Goes to the frame shown at `time`, converting none of those before it.
+    /// Goes to the frame shown at `time`.
     fn go(&mut self, time: Duration) -> Result<(), Error> {
         self.reader.seek(time)?;
         self.unread = None;
@@ -136,10 +134,7 @@ impl VideoSource for Webm {
         let Some((time, frame)) = self.next().map_err(video_error)? else {
             return Ok(None);
         };
-        frame.to_rgba(&mut self.pixels).map_err(video_error)?;
-        let pixels = Arc::from(&self.pixels[..]);
-        let image = Image::from_shared(frame.width(), frame.height(), pixels).opaque(true);
-        Ok(Some(VideoFrame::new(time, image)))
+        Ok(Some(VideoFrame::new(time, YuvImage::from(frame))))
     }
 
     fn seek(&mut self, time: Duration) -> AureaResult<()> {
@@ -162,26 +157,35 @@ fn video_error(error: Error) -> AureaError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::Image;
+    use crate::ui::widget::video::VideoPicture;
 
     const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.webm");
+
+    fn rgba(frame: &VideoFrame) -> AureaResult<Image> {
+        match &frame.picture {
+            VideoPicture::Rgba(image) => Ok(image.clone()),
+            VideoPicture::Yuv(image) => image.image(),
+        }
+    }
 
     #[test]
     fn a_seek_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
         let mut played = Webm::from_bytes(CLIP.into())?;
         let mut frames = Vec::new();
         while let Some(frame) = played.next_frame()? {
-            frames.push(frame);
+            frames.push((frame.time, rgba(&frame)?));
         }
         let mut sought = Webm::from_bytes(CLIP.into())?;
         for ms in [1400, 0, 500, 733, 9000] {
             let time = Duration::from_millis(ms);
             sought.seek(time)?;
-            let at = frames.partition_point(|frame| frame.time <= time);
+            let at = frames.partition_point(|(at, _)| *at <= time);
             // the frame shown then, and the one after it
-            for want in frames.iter().skip(at - 1).take(2) {
+            for (time, pixels) in frames.iter().skip(at - 1).take(2) {
                 let frame = sought.next_frame()?.expect("a frame");
-                assert_eq!(frame.time, want.time);
-                assert!(frame.image.data[..] == want.image.data[..], "at {ms} ms");
+                assert_eq!(frame.time, *time);
+                assert!(rgba(&frame)?.data[..] == pixels.data[..], "at {ms} ms");
             }
         }
         Ok(())
