@@ -9,6 +9,7 @@ AppendMenuW
 atoi
 BeginPaint
 calloc
+AbortDoc
 ceil
 CallWindowProcA
 CancelWaitableTimer
@@ -28,6 +29,7 @@ CountClipboardFormats
 CreateActCtxW
 CreateBitmap
 CreateCompatibleDC
+CreateDCW
 CreateDIBSection
 CreateEventA
 CreateFontIndirectW
@@ -61,14 +63,20 @@ DrawTextW
 EmptyClipboard
 EnableMenuItem
 EnableWindow
+EndDoc
+EndPage
 EndPaint
 EnumChildWindows
 EnumClipboardFormats
+EnumDisplayDevicesW
+EnumDisplayMonitors
 EnumDisplaySettingsW
+EnumThreadWindows
 ExcludeClipRect
 FillRect
 FlashWindow
 FlashWindowEx
+floor
 free
 FreeLibrary
 GetActiveWindow
@@ -114,6 +122,7 @@ GetOpenFileNameW
 GetParent
 GetProcAddress
 GetPropA
+GetPropW
 GetRawInputData
 GetRegionData
 GetSaveFileNameW
@@ -123,6 +132,7 @@ GetSubMenu
 GetSysColor
 GetSysColorBrush
 GetSystemDirectoryW
+GetSystemMenu
 GetSystemMetrics
 GetTextExtentPoint32W
 GetTextMetricsW
@@ -148,6 +158,7 @@ IntersectRect
 InvalidateRect
 IsChild
 IsIconic
+IsMenu
 IsRectEmpty
 IsWindow
 IsWindowEnabled
@@ -179,6 +190,7 @@ PeekMessageW
 PostMessageA
 PostMessageW
 PostQuitMessage
+PrintDlgExW
 PtInRect
 QueryMemoryResourceNotification
 QueryPerformanceCounter
@@ -200,6 +212,7 @@ ReleaseDC
 ReleaseStgMedium
 RemoveMenu
 RemovePropA
+RemovePropW
 RestoreDC
 RevokeDragDrop
 RoundRect
@@ -224,6 +237,7 @@ SetMenu
 SetMenuItemInfoW
 SetParent
 SetPropA
+SetPropW
 SetScrollInfo
 SetStretchBltMode
 SetTextColor
@@ -238,12 +252,15 @@ SetWindowTextW
 SetWinEventHook
 SHBrowseForFolderW
 Shell_NotifyIconW
+ShellExecuteW
 SHGetPathFromIDListW
 ShowCursor
 ShowScrollBar
 ShowWindow
 ShutdownBlockReasonCreate
 ShutdownBlockReasonDestroy
+StartDocW
+StartPage
 strcpy_s
 StretchBlt
 StretchDIBits
