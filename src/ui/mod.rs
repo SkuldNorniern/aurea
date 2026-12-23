@@ -94,7 +94,7 @@ pub use widget::toast::{Toast, ToastLook, ToastTone, Toasts, ToastsParts};
 pub use widget::toggle::{
     Checkbox, CheckboxParts, CheckboxStyle, Toggle, ToggleParts, ToggleStyle,
 };
-pub use widget::tooltip::TooltipOptions;
+pub use widget::tooltip::{Tooltip, TooltipOptions};
 pub use widget::tree::{TreeRow, TreeRowParts, TreeRows, TreeStyle, TreeView, tree_rows};
 #[cfg(feature = "ui-color")]
 pub use widget::{

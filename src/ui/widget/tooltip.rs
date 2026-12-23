@@ -1,14 +1,13 @@
-//! The tooltip asked for this frame: a [`card`] with a [`Label`], drawn over everything as the
-//! frame ends.
+//! The tooltip asked for this frame, on a [`card`] drawn over everything as the frame ends.
 
 use std::mem;
 use std::time::{Duration, Instant};
 
 use crate::AureaResult;
 use crate::clock;
-use crate::render::Rect;
+use crate::render::{Image, Point, Rect, Size};
 use crate::ui::component::card;
-use crate::ui::frame::{Ui, line_pitch};
+use crate::ui::frame::{Response, Ui, line_pitch};
 use crate::ui::paint::{Component, Label, Overflow};
 use crate::ui::state::WidgetId;
 
@@ -105,6 +104,106 @@ fn later(at: Instant, by: Duration) -> Instant {
     at + by.min(Duration::from_secs(365 * 24 * 60 * 60))
 }
 
+/// A tip with more to say than [`Ui::tooltip`]'s line: a title and its shortcut, a text under them
+/// and a picture over them. It shows and leaves as that one does.
+///
+/// ```rust,no_run
+/// # use aurea::ui::{Button, Tooltip, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>) -> aurea::AureaResult<()> {
+/// let brush = Button::new("Brush").show(ui, 1, aurea::Rect::new(0.0, 0.0, 80.0, 30.0))?;
+/// Tooltip::new("Brush")
+///     .shortcut("B")
+///     .body("Paints with the picked colour. Hold Shift for a straight line.")
+///     .show(ui, &brush);
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Copy, Debug)]
+#[must_use = "a tooltip does nothing until it is shown"]
+pub struct Tooltip<'t> {
+    title: &'t str,
+    shortcut: &'t str,
+    body: &'t str,
+    image: Option<(&'t Image, Size)>,
+}
+
+impl<'t> Tooltip<'t> {
+    /// A tip saying `title`.
+    pub fn new(title: &'t str) -> Self {
+        Self {
+            title,
+            shortcut: "",
+            body: "",
+            image: None,
+        }
+    }
+
+    /// The keys that do the same, dim after the title.
+    pub fn shortcut(mut self, keys: &'t str) -> Self {
+        self.shortcut = keys;
+        self
+    }
+
+    /// Text under the title, which wraps at [`TooltipOptions::widest`].
+    pub fn body(mut self, text: &'t str) -> Self {
+        self.body = text;
+        self
+    }
+
+    /// A picture over the title, drawn at `size`, or smaller where the tip has no room for it.
+    pub fn image(mut self, image: &'t Image, size: Size) -> Self {
+        self.image = Some((image, size));
+        self
+    }
+
+    /// Shows it under `response`'s rect while the pointer rests on it or the keyboard focus is on
+    /// it.
+    pub fn show<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, response: &Response) {
+        let keyboard = response.focused && ui.state.focus_visible;
+        if (response.hovered && !response.held) || keyboard {
+            self.ask(ui, response.rect);
+        }
+    }
+
+    /// Shows it next to `at`; call it each frame it should stay.
+    pub fn show_at<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, at: Point) {
+        self.ask(ui, Rect::new(at.x, at.y, 0.0, 0.0));
+    }
+
+    fn ask<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, anchor: Rect) {
+        let tip = &mut ui.state.tip;
+        if tip.dismissed == Some(anchor) {
+            tip.held_off = true;
+            return;
+        }
+        tip.anchor = Some(anchor);
+        tip.says.set(self);
+    }
+}
+
+/// What the tip asked for says, kept until the frame ends.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Said {
+    title: String,
+    shortcut: String,
+    body: String,
+    image: Option<(Image, Size)>,
+}
+
+impl Said {
+    fn set(&mut self, tip: Tooltip<'_>) {
+        for (kept, new) in [
+            (&mut self.title, tip.title),
+            (&mut self.shortcut, tip.shortcut),
+            (&mut self.body, tip.body),
+        ] {
+            kept.clear();
+            kept.push_str(new);
+        }
+        self.image = tip.image.map(|(image, size)| (image.clone(), size));
+    }
+}
+
 pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
     let Some(anchor) = anchor_now(ui) else {
         ui.state.tip.since = None;
@@ -135,9 +234,9 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         ui.keep_easing();
         ui.wake_at(fade_end);
     }
-    let text = mem::take(&mut ui.state.tip.text);
-    let result = place(ui, anchor, &text, shown.min(1.0));
-    ui.state.tip.text = text;
+    let says = mem::take(&mut ui.state.tip.says);
+    let result = place(ui, anchor, &says, shown.min(1.0));
+    ui.state.tip.says = says;
     result
 }
 
@@ -170,10 +269,11 @@ fn anchor_now<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> Option<Rect> {
 fn place<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     anchor: Rect,
-    text: &str,
+    says: &Said,
     alpha: f32,
 ) -> AureaResult<()> {
     let pad = 8.0;
+    let gap = 6.0;
     #[allow(clippy::cast_precision_loss)]
     let canvas = Rect::new(0.0, 0.0, ui.ctx.width() as f32, ui.ctx.height() as f32);
     let widest = ui
@@ -183,17 +283,51 @@ fn place<Id: WidgetId>(
         .widest
         .min(canvas.width - pad * 4.0)
         .max(40.0);
-    let probe = Label::new(text, ui.theme.palette.text).small();
-    let full = probe.width(ui);
-    let overflow = if full <= widest {
-        Overflow::Visible
+    let p = ui.theme.palette;
+    let title = if says.body.is_empty() {
+        Label::new(&says.title, p.text.fade(alpha)).small()
     } else {
-        Overflow::Wrap(line_pitch(&ui.fonts().small))
+        Label::new(&says.title, p.text.fade(alpha)).strong()
     };
-    let label = probe.overflow(overflow);
-    let body_h = label.height(ui, widest);
-    let (w, h) = (full.min(widest) + pad * 2.0, body_h + pad * 1.2);
-    let gap = 6.0;
+    let keys = Label::new(&says.shortcut, p.dim.fade(alpha)).small();
+    let body = Label::new(&says.body, p.dim.fade(alpha)).small();
+    let picture = says.image.as_ref().map(|(image, size)| {
+        let fit = (widest / size.width.max(1.0)).min(1.0);
+        (image, size.width * fit, size.height * fit)
+    });
+
+    // the keys keep their width, and the title wraps in what is left
+    let keys_w = if says.shortcut.is_empty() {
+        0.0
+    } else {
+        keys.width(ui) + pad * 2.0
+    };
+    let small = line_pitch(&ui.fonts().small);
+    let strong = line_pitch(&ui.fonts().strong);
+    let pitch = if says.body.is_empty() { small } else { strong };
+    let title_full = title.width(ui);
+    let (title, title_w) = wrap(title, title_full, (widest - keys_w).max(40.0), pitch);
+    let title_h = title.height(ui, title_w);
+    let body_full = if says.body.is_empty() {
+        0.0
+    } else {
+        body.width(ui)
+    };
+    let (body, body_w) = wrap(body, body_full, widest, small);
+    let body_h = if says.body.is_empty() {
+        0.0
+    } else {
+        body.height(ui, body_w) + 2.0
+    };
+    let picture_h = picture.map_or(0.0, |(_, _, height)| height + gap);
+    let inner_w = (title_w + keys_w)
+        .max(body_w)
+        .max(picture.map_or(0.0, |(_, width, _)| width));
+
+    let (w, h) = (
+        inner_w + pad * 2.0,
+        picture_h + title_h + body_h + pad * 1.2,
+    );
     let x = (anchor.center().x - w / 2.0).clamp(gap, (canvas.right() - w - gap).max(gap));
     let y = if anchor.bottom() + gap + h <= canvas.bottom() {
         anchor.bottom() + gap
@@ -202,12 +336,38 @@ fn place<Id: WidgetId>(
     };
     let rect = Rect::new(x, y, w, h);
     card(ui.theme).fade(alpha).paint(ui, rect)?;
-    let body = Rect::new(rect.x + pad, rect.y + pad * 0.6, w - pad * 2.0, body_h);
-    Label {
-        color: ui.theme.palette.text.fade(alpha),
-        ..label
+    let (left, mut top) = (rect.x + pad, rect.y + pad * 0.6);
+    if let Some((image, width, height)) = picture {
+        ui.ctx.save()?;
+        ui.ctx.set_alpha(alpha)?;
+        ui.ctx
+            .draw_image_rect(image, Rect::new(left, top, width, height))?;
+        ui.ctx.restore()?;
+        top += picture_h;
     }
-    .paint(ui, body)
+    title.paint(ui, Rect::new(left, top, title_w, title_h))?;
+    if !says.shortcut.is_empty() {
+        let width = keys_w - pad * 2.0;
+        keys.paint(
+            ui,
+            Rect::new(left + inner_w - width, top, width, pitch.min(title_h)),
+        )?;
+    }
+    if says.body.is_empty() {
+        return Ok(());
+    }
+    top += title_h + 2.0;
+    body.paint(ui, Rect::new(left, top, body_w, body_h - 2.0))
+}
+
+/// `label`, `full` wide on one line, wrapped `line` apart where that is over `widest`, and its
+/// width then.
+fn wrap(label: Label<'_>, full: f32, widest: f32, line: f32) -> (Label<'_>, f32) {
+    if full <= widest {
+        (label.overflow(Overflow::Visible), full)
+    } else {
+        (label.overflow(Overflow::Wrap(line)), widest)
+    }
 }
 
 #[cfg(test)]

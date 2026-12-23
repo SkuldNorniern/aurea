@@ -18,7 +18,7 @@ use super::state::{
 use super::theme::Theme;
 use super::tokens::Tokens;
 use super::widget::scroll::wheel_line_pixels;
-use super::widget::tooltip::TooltipOptions;
+use super::widget::tooltip::{Tooltip, TooltipOptions};
 use crate::AureaResult;
 use crate::clock;
 use crate::render::{
@@ -1030,18 +1030,16 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Shows `text` under `response`'s rect while the pointer rests on it or the keyboard focus
-    /// is on it, after a short delay. Escape puts it away.
+    /// is on it, after a short delay. Escape puts it away. [`Tooltip`] has room for more than a
+    /// line.
     pub fn tooltip(&mut self, response: &Response, text: &str) {
-        let keyboard = response.focused && self.state.focus_visible;
-        if (response.hovered && !response.held) || keyboard {
-            self.show_tip(response.rect, text);
-        }
+        Tooltip::new(text).show(self, response);
     }
 
     /// Shows `text` next to `at`, such as under a squiggle the app found the pointer resting on,
     /// after the same delay; call it each frame it should stay.
     pub fn tooltip_at(&mut self, at: Point, text: &str) {
-        self.show_tip(Rect::new(at.x, at.y, 0.0, 0.0), text);
+        Tooltip::new(text).show_at(self, at);
     }
 
     /// The design tokens every widget and app drawing follows.
@@ -1066,16 +1064,6 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     /// How every tooltip behaves from now on.
     pub fn set_tooltip_options(&mut self, options: TooltipOptions) {
         self.state.tip.options = options;
-    }
-
-    fn show_tip(&mut self, anchor: Rect, text: &str) {
-        if self.state.tip.dismissed == Some(anchor) {
-            self.state.tip.held_off = true;
-            return;
-        }
-        self.state.tip.anchor = Some(anchor);
-        self.state.tip.text.clear();
-        self.state.tip.text.push_str(text);
     }
 
     /// The theme's fonts, made once per theme.

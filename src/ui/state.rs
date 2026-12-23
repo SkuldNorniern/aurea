@@ -27,7 +27,7 @@ use super::tokens::Tokens;
 use super::widget::beside::Beside;
 use super::widget::popup::Popup;
 use super::widget::scroll::wheel_line_pixels;
-use super::widget::tooltip::TooltipOptions;
+use super::widget::tooltip::{Said, TooltipOptions};
 use crate::clock;
 use crate::input::ime;
 use crate::input::keymap::Scope;
@@ -305,7 +305,7 @@ impl Fonts {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Tip {
     pub anchor: Option<Rect>,
-    pub text: String,
+    pub says: Said,
     /// What has been hovered since when, for the delay before showing.
     pub since: Option<(Rect, Instant)>,
     /// A long press asked for it: it shows at once and stays a while after the finger lifts.
@@ -617,7 +617,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Values jump to their targets instead of easing. By default this follows
-    /// [`crate::reduced_motion`], read again when the window gains focus or the system theme
+    /// [`crate::platform::reduced_motion`], read again when the window gains focus or the system theme
     /// changes; setting it here stops that.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.motion_follows_system = false;
@@ -625,7 +625,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// How long after a click, and how far from it in logical pixels, a second one still makes a
-    /// double click. By default this follows [`crate::double_click`], read again with the motion
+    /// double click. By default this follows [`crate::platform::double_click`], read again with the motion
     /// setting; setting it here stops that.
     pub fn set_double_click(&mut self, time: Duration, distance: f32) {
         self.double_click_follows_system = false;
@@ -684,7 +684,7 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// Makes the mouse act as one finger, for trying a touch layout at a desk: no hover, a lift
     /// leaves the pointer nowhere, and dragging scrolls. Pair it with [`Theme::touch`] and
-    /// `aurea::simulate_screen` for the insets. Gestures of more fingers aren't simulated.
+    /// `aurea::platform::simulate_screen` for the insets. Gestures of more fingers aren't simulated.
     pub fn set_touch_mode(&mut self, on: bool) {
         self.touch_mode = on;
         self.touch_scrolling =
