@@ -6,13 +6,13 @@ use super::header::CdefStrength;
 use super::picture::Plane;
 
 /// Stands for a sample out of the frame. So far from all others that it changes nothing.
-const NONE: i32 = 1 << 14;
+const NONE: i16 = 1 << 14;
 /// Samples across a [`Near`], and those before the block in it.
 const SIDE: usize = 16;
 const BEFORE: usize = 2;
 
-/// The samples of a block and two around it.
-type Near = [i32; SIDE * 12];
+/// The samples of a block and two around it. 16 bits hold every sum of them, with twice the lanes.
+type Near = [i16; SIDE * 12];
 
 /// How the samples of a block are filtered.
 #[derive(Clone, Copy)]
@@ -132,7 +132,7 @@ impl Block {
             }
             let from = plane.row(self.x - left, row, left + right);
             for (out, &sample) in out[BEFORE - left..].iter_mut().zip(from) {
-                *out = sample.into();
+                *out = sample.cast_signed();
             }
         }
         near
@@ -167,7 +167,7 @@ impl Block {
             for far in 0..2 {
                 row.add(near, along[far], weights[far], primary);
                 for beside in beside {
-                    row.add(near, beside[far], 2 - far as i32, secondary);
+                    row.add(near, beside[far], 2 - far as i16, secondary);
                 }
             }
             let out = plane.row_mut(self.x, self.y + y, self.width);
@@ -179,7 +179,7 @@ impl Block {
 /// How much a sample moves another.
 #[derive(Clone, Copy)]
 struct Tap {
-    strength: i32,
+    strength: i16,
     shift: u32,
 }
 
@@ -187,8 +187,8 @@ impl Tap {
     fn new(strength: i32, damping: u32) -> Self {
         let by = strength.checked_ilog2().unwrap_or(0);
         Self {
-            strength,
-            shift: damping.saturating_sub(by),
+            strength: strength as i16,
+            shift: damping.saturating_sub(by).min(15),
         }
     }
 }
@@ -196,10 +196,10 @@ impl Tap {
 /// Eight samples and what is added to them.
 struct Row {
     at: usize,
-    from: [i32; 8],
-    sum: [i32; 8],
-    least: [i32; 8],
-    most: [i32; 8],
+    from: [i16; 8],
+    sum: [i16; 8],
+    least: [i16; 8],
+    most: [i16; 8],
 }
 
 impl Row {
@@ -216,7 +216,7 @@ impl Row {
 
     /// Adds the samples `step` away, before and after.
     #[inline(always)]
-    fn add(&mut self, near: &Near, step: isize, weight: i32, tap: Tap) {
+    fn add(&mut self, near: &Near, step: isize, weight: i16, tap: Tap) {
         if tap.strength == 0 {
             // it still limits the samples
             self.limit(near, step);
@@ -227,8 +227,10 @@ impl Row {
             for at in 0..8 {
                 let by = other[at] - self.from[at];
                 let size = by.abs();
-                let less = (tap.strength - (size >> tap.shift)).clamp(0, size);
-                self.sum[at] += weight * if by < 0 { -less } else { less };
+                let less = (tap.strength - (size >> tap.shift)).max(0).min(size);
+                // negative where the difference is
+                let sign = by >> 15;
+                self.sum[at] += weight * ((less ^ sign) - sign);
             }
         }
         self.limit(near, step);
@@ -253,14 +255,14 @@ impl Row {
     fn finish(&self, out: &mut [u16]) {
         for (at, out) in out.iter_mut().enumerate() {
             let sum = self.sum[at];
-            let value = self.from[at] + ((8 + sum - i32::from(sum < 0)) >> 4);
+            let value = self.from[at] + ((8 + sum + (sum >> 15)) >> 4);
             *out = value.clamp(self.least[at], self.most[at]) as u16;
         }
     }
 }
 
 #[inline(always)]
-fn load(near: &Near, at: usize) -> [i32; 8] {
+fn load(near: &Near, at: usize) -> [i16; 8] {
     let mut out = [0; 8];
     out.copy_from_slice(&near[at..at + 8]);
     out
