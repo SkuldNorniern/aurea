@@ -198,8 +198,7 @@ impl<'t> Player<'t> {
 
     /// Strokes `path` on the target, spending the pixels of its box and the stroke around it.
     pub(super) fn stroke_target(&mut self, path: &Path, stroke: &Stroke) {
-        let reach = f64::from(stroke.width) * f64::from(stroke.miter_limit).max(1.0) / 2.0 + 1.0;
-        let area = self.path_area(path, reach);
+        let area = self.path_area(path, stroke.reach().into());
         if self.spend_work(area) {
             self.target.stroke_path(path, stroke);
         }

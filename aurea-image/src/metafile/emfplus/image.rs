@@ -5,13 +5,14 @@
     clippy::cast_lossless
 )]
 
+use super::super::play_depth;
 use super::super::player::Player;
 use super::super::raster::RasterTarget;
 use super::super::read::{f32le, i32le, u16le, u32le};
 use super::super::target::Point;
 use super::path::{P, read_points};
 use super::{Plus, read_rect};
-use crate::{Format, Image, Limits, decode, sniff};
+use crate::{Error, Format, Image, Limits, decode, sniff};
 use alloc::vec::Vec;
 use aurea_raster::math::double as m;
 
@@ -244,16 +245,14 @@ impl Plus {
                 let Ok(mut t) = RasterTarget::new(w, h, &p.limits) else {
                     return;
                 };
-                let limits = Limits {
-                    max_work: p.work_left(),
+                let before = p.work_left();
+                let mut limits = Limits {
+                    max_work: before,
                     ..p.limits
                 };
-                let Ok(left) =
-                    super::super::play_depth(bytes, &mut t, w, h, &limits, self.depth + 1)
-                else {
-                    return;
-                };
-                if !p.spend_work(limits.max_work - left) {
+                let played = play_depth(bytes, &mut t, w, h, &mut limits, self.depth + 1);
+                p.over_budget |= played == Err(Error::TooLarge);
+                if !p.spend_work(before - limits.max_work) || played.is_err() {
                     return;
                 }
                 let Ok(image) = t.into_image() else {

@@ -456,8 +456,7 @@ impl MetaTarget for RasterTarget {
         };
         let c = stroke.color;
         let color = Color::rgba(c[0], c[1], c[2], c[3]);
-        let reach = stroke.width.max(0.1) * stroke.miter_limit.max(1.0) / 2.0 + 1.0;
-        let region = self.region(bounds_of(path), reach);
+        let region = self.region(bounds_of(path), stroke.reach());
         self.paint(region, |band, w, clip, paths, _| {
             let commands = take(&mut paths.outline);
             let outline = outline_path(&rpath, &style, commands, &mut paths.stroke);

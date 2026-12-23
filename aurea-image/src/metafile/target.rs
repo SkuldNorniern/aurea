@@ -3,6 +3,7 @@
 use crate::Image;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::f32::consts::SQRT_2;
 
 /// A straight-alpha colour, red, green, blue, alpha.
 pub type Rgba = [u8; 4];
@@ -170,6 +171,14 @@ pub struct Stroke {
     pub miter_limit: f32,
     /// On and off lengths in turn, in output pixels. Empty for a solid line.
     pub dash: Vec<f32>,
+}
+
+impl Stroke {
+    /// The furthest from the path that it paints, and a pixel more.
+    pub(super) fn reach(&self) -> f32 {
+        // a miter reaches as far as the limit lets it, a square cap to its corner
+        self.width.max(0.1) * self.miter_limit.max(SQRT_2) / 2.0 + 1.0
+    }
 }
 
 /// The font a text run asks for, as the metafile names it.

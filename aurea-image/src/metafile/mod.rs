@@ -94,19 +94,19 @@ pub fn play_with(
     height: u32,
     limits: &Limits,
 ) -> Result<(), Error> {
-    play_depth(bytes, target, width, height, limits, 0).map(|_| ())
+    play_depth(bytes, target, width, height, &mut limits.clone(), 0)
 }
 
-/// [`play_with`] for a file nested `depth` levels inside another. Returns the drawing work left
-/// of `limits.max_work`.
+/// [`play_with`] for a file nested `depth` levels inside another. Leaves in `limits.max_work` what
+/// is left of it, also when the file fails.
 pub(crate) fn play_depth(
     bytes: &[u8],
     target: &mut dyn MetaTarget,
     width: u32,
     height: u32,
-    limits: &Limits,
+    limits: &mut Limits,
     depth: u8,
-) -> Result<u64, Error> {
+) -> Result<(), Error> {
     if width == 0 || height == 0 {
         return Err(Error::Damaged);
     }
@@ -115,8 +115,9 @@ pub(crate) fn play_depth(
         Some(Format::Emf) => {
             let header = emf::header(bytes).ok_or(Error::Damaged)?;
             let mut p = Player::new(target, *limits, out, header.frame_device(), header.ppmm());
-            emf::play(bytes, &mut p, depth)?;
-            Ok(p.work_left())
+            let played = emf::play(bytes, &mut p, depth);
+            limits.max_work = p.work_left();
+            played
         }
         Some(Format::Wmf) => {
             let header = wmf::header(bytes).ok_or(Error::Damaged)?;
@@ -124,8 +125,9 @@ pub(crate) fn play_depth(
             let ppmm = header.inch() / 25.4;
             let mut p = Player::new(target, *limits, out, frame, (ppmm, ppmm));
             p.use_window_frame(frame);
-            wmf::play(bytes, &header, &mut p)?;
-            Ok(p.work_left())
+            let played = wmf::play(bytes, &header, &mut p);
+            limits.max_work = p.work_left();
+            played
         }
         _ => Err(Error::NotAnImage),
     }
