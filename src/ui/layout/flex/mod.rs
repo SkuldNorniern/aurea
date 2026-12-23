@@ -279,7 +279,7 @@ impl Flex {
             return;
         }
         let col = self.direction == Axis::Column;
-        let (room, cross_room) = pick(col, rect.width, rect.height);
+        let (room, cross_room) = pick(col, finite(rect.width), finite(rect.height));
         let (gap, cross_gap) = pick(col, finite(self.column_gap), finite(self.row_gap));
         out.slots
             .extend(items.iter().map(|item| Slot::of(item, col, room)));

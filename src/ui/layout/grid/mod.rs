@@ -271,9 +271,10 @@ impl<'a> Grid<'a> {
     }
 
     /// Fills `out` with one rect per item of `items`, laid out in `rect`. A NaN or infinite size,
-    /// gap or track counts as zero.
+    /// gap or track of the items or the container counts as zero.
     pub fn layout(&self, rect: Rect, items: &[Item], out: &mut Layout) {
         out.rects.clear();
+        let (room_w, room_h) = (finite(rect.width), finite(rect.height));
         let (column_gap, row_gap) = (finite(self.column_gap), finite(self.row_gap));
         let width = |i: &Item| i.width.filter(|v| v.is_finite());
         let height = |i: &Item| i.height.filter(|v| v.is_finite());
@@ -286,9 +287,9 @@ impl<'a> Grid<'a> {
         build(&mut out.cols, self.columns, self.auto_column, cols);
         build(&mut out.rows, self.rows, self.auto_row, rows);
         asks(&mut out.asks, items, &out.cells, width, true);
-        size(&mut out.cols, &out.asks, rect.width, column_gap);
+        size(&mut out.cols, &out.asks, room_w, column_gap);
         asks(&mut out.asks, items, &out.cells, height, false);
-        size(&mut out.rows, &out.asks, rect.height, row_gap);
+        size(&mut out.rows, &out.asks, room_h, row_gap);
         offsets(&mut out.cols, column_gap);
         offsets(&mut out.rows, row_gap);
         for (item, cell) in items.iter().zip(&out.cells) {
@@ -298,7 +299,7 @@ impl<'a> Grid<'a> {
             let (dy, h) = item.align.unwrap_or(self.align).place(h, height(item));
             let mut x = x + dx;
             if self.rtl {
-                x = rect.width - x - w;
+                x = room_w - x - w;
             }
             out.rects.push(Rect::new(rect.x + x, rect.y + y + dy, w, h));
         }

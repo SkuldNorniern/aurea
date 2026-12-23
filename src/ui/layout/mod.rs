@@ -58,6 +58,12 @@ mod tests {
                 .gap(bad)
                 .layout(room, &[item, flex::Item::new()], &mut out);
             assert!(out.rects().iter().all(finite), "flex {bad}");
+            let endless = Rect::new(0.0, 0.0, bad, bad);
+            let item = flex::Item::sized(10.0, 10.0).grow(1.0).shrink(1.0);
+            for flex in [flex::Flex::row(), flex::Flex::column()] {
+                flex.layout(endless, &[item], &mut out);
+                assert!(out.rects().iter().all(finite), "flex in {bad}");
+            }
 
             let tracks = [grid::Track::px(bad), grid::Track::fr(bad)];
             let mut out = grid::Layout::new();
@@ -67,6 +73,10 @@ mod tests {
                 &mut out,
             );
             assert!(out.rects().iter().all(finite), "grid {bad}");
+            let tracks = [grid::Track::fr(1.0)];
+            let grid = grid::Grid::new(&tracks, &tracks);
+            grid.layout(endless, &[grid::Item::new()], &mut out);
+            assert!(out.rects().iter().all(finite), "grid in {bad}");
         }
     }
 }
