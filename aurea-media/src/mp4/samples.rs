@@ -95,7 +95,13 @@ impl Samples {
             len,
         };
         let mut all = Vec::new();
-        let mut reserve = |count| all.try_reserve_exact(count).map_err(|_| Error::TooLarge);
+        let placed = placed(table)?;
+        let mut reserve = |count| {
+            if count > placed {
+                return Err(Error::Damaged);
+            }
+            all.try_reserve_exact(count).map_err(|_| Error::TooLarge)
+        };
         match u32_at(sizes, 4).ok_or(Error::Damaged)? {
             0 => {
                 let sizes: &[[u8; 4]] = entries(sizes, 8)?;
@@ -155,6 +161,30 @@ impl Samples {
             }
         }
     }
+}
+
+/// How many samples the chunks have room for.
+fn placed(table: &[u8]) -> Result<usize, Error> {
+    let chunks = match find(table, b"stco") {
+        Some(chunks) => entries::<4>(chunks, 4)?.len(),
+        None => entries::<8>(find(table, b"co64").ok_or(Error::Damaged)?, 4)?.len(),
+    };
+    let per_chunk = entries::<12>(find(table, b"stsc").ok_or(Error::Damaged)?, 4)?;
+    let mut total = 0_usize;
+    // chunks count from 1, and an entry holds up to the first chunk of the next
+    let mut end = chunks.saturating_add(1);
+    for entry in per_chunk
+        .iter()
+        .rev()
+        .filter_map(|entry| entry.first_chunk())
+    {
+        let (first, count) = pair(*entry);
+        let first = usize::try_from(first).unwrap_or(usize::MAX);
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
+        total = total.saturating_add(end.saturating_sub(first).saturating_mul(count));
+        end = end.min(first);
+    }
+    Ok(total)
 }
 
 /// Fills in where each sample is: they lie one after the other in chunks.
