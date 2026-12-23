@@ -232,9 +232,10 @@ impl Decoder {
         let mut amplitudes = [[0.0; LEAST << 3]; 2];
         if !is_silent {
             for (channel, amplitudes) in amplitudes.iter_mut().take(frame.channels).enumerate() {
-                for band in frame.start..frame.end {
+                let usual = USUAL.iter().enumerate();
+                for (band, usual) in usual.take(frame.end).skip(frame.start) {
                     let span = frame.span(band);
-                    let loudness = self.loudness[0][channel][band] + USUAL[band];
+                    let loudness = self.loudness[0][channel][band] + usual;
                     let gain = exp2(loudness.min(32.0));
                     let shape = &self.shapes[channel][span.clone()];
                     for (amplitude, x) in amplitudes[span].iter_mut().zip(shape) {

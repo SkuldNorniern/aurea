@@ -162,9 +162,10 @@ impl Channel {
 
     /// Undoes the filter for the samples a period can reach before `end`.
     fn flatten(&self, plain: &mut Line, end: usize, filter: &Filter, kept: f32) {
-        for at in end - (REACH - LINES)..end {
+        let start = end - (REACH - LINES);
+        for (at, plain) in (start..end).zip(&mut plain[start..end]) {
             let left = self.given[at] - predict(&self.given, at, filter);
-            plain[at] = left.clamp(-1.0, 1.0) * kept;
+            *plain = left.clamp(-1.0, 1.0) * kept;
         }
     }
 

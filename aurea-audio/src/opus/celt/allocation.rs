@@ -305,12 +305,13 @@ impl Allocation {
     fn split(&mut self, frame: &Frame, caps: &[i32; BANDS]) {
         let channels = int(frame.channels);
         let mut balance = 0;
-        for band in frame.start..self.coded {
+        let caps = caps.iter().enumerate();
+        for (band, cap) in caps.take(self.coded).skip(frame.start) {
             let bits = self.shape[band] + balance;
             let mut over;
             let mut fine = 0;
             if frame.width(band) > 1 {
-                over = (bits - caps[band]).max(0);
+                over = (bits - cap).max(0);
                 let bits = bits - over;
                 (fine, self.late[band]) = self.fine_of(frame, band, bits);
                 self.shape[band] = bits - channels * fine * BIT;
