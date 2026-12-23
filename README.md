@@ -74,7 +74,7 @@ Windows, widgets and canvases stay on the UI thread, which is the main thread on
 | Fractional scaling | yes | yes | whole scales only | not needed | yes |
 | Screen readers | yes | yes | yes | canvas widgets | canvas widgets |
 
-Everywhere: canvas widgets, animated GIF, PNG and WebP, video without sound (WebM with VP8, MP4 with H.264 on ZenGPU), IME, touch gestures, game controllers, file drops, clipboard, file pickers, dark mode, reduced motion, app fonts.
+Everywhere: canvas widgets, animated GIF, PNG and WebP, video with sound (WebM with VP8 and Opus, MP4 with AAC and, on ZenGPU, H.264), sound playback, IME, touch gestures, game controllers, file drops, clipboard, file pickers, dark mode, reduced motion, app fonts.
 
 iOS and Android are experimental, see [`mobile/`](mobile/).
 
@@ -111,7 +111,7 @@ Frames measured 2026-12-03, launch 2026-12-14 at `be33d8de` (median of 5), the r
 | Game controllers | Windows, macOS, Linux, iOS, Android | no |
 | Layout | native stacks; rects, flex, grid and docks on a canvas | flexbox (taffy) |
 | App model | immediate-mode canvas UI, retained native widgets | retained views with entities |
-| `no_std` crates | animation, compress, font, foundation, image, math, raster, render, runtime, unicode, video | no |
+| `no_std` crates | animation, audio, compress, font, foundation, image, math, media, raster, render, runtime, unicode, video | no |
 
 ## Features
 

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::sound::Track;
 use super::{VideoPicture, VideoSource};
 use crate::AureaError;
 use crate::task::WakeHandle;
@@ -13,6 +14,8 @@ use crate::task::WakeHandle;
 const QUEUE: usize = 5;
 /// How long a frame stays when no other tells.
 const FRAME: Duration = Duration::from_millis(33);
+/// How often the worker looks after the sound.
+const WATCH: Duration = Duration::from_millis(100);
 
 struct Queued {
     /// When it shows, on the clock. This runs on over a loop, unlike the time in the file.
@@ -46,6 +49,9 @@ pub(super) struct State {
     /// Whether the last draw had no next frame to wait for.
     waiting: bool,
     closed: bool,
+    /// The sound of the file, when it has one.
+    pub(super) track: Option<Track>,
+    volume: f32,
 }
 
 /// What a draw needs.
@@ -76,6 +82,8 @@ impl State {
             converts: false,
             waiting: false,
             closed: false,
+            track: None,
+            volume: 1.0,
         }
     }
 
@@ -105,24 +113,72 @@ impl State {
 
     /// The time in the file.
     pub(super) fn position(&self) -> Duration {
-        let position = match self.queue.front() {
+        let position = self.time();
+        self.duration.map_or(position, |end| position.min(end))
+    }
+
+    fn time(&self) -> Duration {
+        match self.queue.front() {
             Some(front) if !self.stale => front.time + self.clock.saturating_sub(front.at),
             _ => self.clock,
+        }
+    }
+
+    pub(super) fn volume(&self) -> f32 {
+        self.volume
+    }
+
+    pub(super) fn set_volume(&mut self, volume: f32) {
+        self.volume = volume.max(0.0);
+        if let Some(track) = &self.track {
+            track.set_volume(self.volume);
+        }
+    }
+
+    /// Starts or stops the sound with the picture.
+    fn lead(&self, runs: bool) {
+        let Some(track) = &self.track else {
+            return;
         };
-        self.duration.map_or(position, |end| position.min(end))
+        if !runs || self.is_ended() {
+            track.hold();
+        } else if self.queue.len() > 1 || self.end.is_some() {
+            track.run();
+        }
+    }
+
+    /// Stops the sound when the picture does not follow: it is not drawn, or not decoded in time.
+    fn watch(&self) {
+        if let (Some(track), Some(front)) = (&self.track, self.queue.front()) {
+            let stay = self.queue.get(1).map(|next| next.at - front.at);
+            track.hold_after(self.time().max(front.time + stay.unwrap_or_default()));
+        }
     }
 
     /// Moves the clock to `now`, at most to the last decoded frame, and drops the frames that are
     /// over. So a slow decoder slows the video, and a video that is not drawn stops.
     pub(super) fn advance(&mut self, now: Instant) {
         if let Some(since) = self.since {
-            let clock = self.clock + now.saturating_duration_since(since);
+            // with sound, on to what is heard
+            let heard = self.track.as_ref().and_then(Track::position);
+            let gone = heard.map_or_else(
+                || now.saturating_duration_since(since),
+                |heard| heard.saturating_sub(self.time()),
+            );
+            let clock = self.clock + gone;
             let last = self.queue.back().map_or(self.clock, |last| last.at);
             self.clock = clock.min(self.end.unwrap_or(last)).max(self.clock);
             self.since = Some(now);
         }
         while !self.stale && self.queue.get(1).is_some_and(|next| next.at <= self.clock) {
-            self.queue.pop_front();
+            let over = self.queue.pop_front().map(|over| over.time);
+            let front = self.queue.front().map(|front| front.time);
+            if let (Some(track), Some(time)) = (&self.track, front)
+                && over > front
+            {
+                // it started over
+                track.seek(time);
+            }
         }
     }
 
@@ -137,6 +193,8 @@ impl State {
             self.converts = image.is_drawn_as_image();
         }
         self.advance(now);
+        self.lead(runs);
+        self.watch();
         let until = self.queue.get(1).map(|next| next.at).or(self.end);
         let due = until.map(|at| at.saturating_sub(self.clock));
         // a paused one still waits for its first frame, or the one a seek goes to
@@ -157,6 +215,7 @@ impl State {
         self.advance(now);
         self.since = None;
         self.paused = true;
+        self.lead(false);
     }
 
     pub(super) fn play(&mut self) {
@@ -174,6 +233,11 @@ impl State {
         // the frame shown stays until the first one from there
         self.queue.truncate(1);
         self.stale = true;
+        if let Some(track) = &self.track {
+            // it goes on with the first frame from there
+            track.hold();
+            track.seek(self.clock);
+        }
     }
 }
 
@@ -214,7 +278,10 @@ impl Shared {
     }
 
     pub(super) fn close(&self) {
-        self.lock().closed = true;
+        let mut state = self.lock();
+        state.closed = true;
+        state.track = None;
+        drop(state);
         self.notify();
     }
 
@@ -237,8 +304,14 @@ impl Shared {
             if room && state.end.is_none() {
                 return Job::Frame;
             }
-            let waited = self.changed.wait(state);
-            state = waited.unwrap_or_else(PoisonError::into_inner);
+            if state.track.is_some() && state.since.is_some() {
+                state.watch();
+                let waited = self.changed.wait_timeout(state, WATCH);
+                state = waited.unwrap_or_else(PoisonError::into_inner).0;
+            } else {
+                let waited = self.changed.wait(state);
+                state = waited.unwrap_or_else(PoisonError::into_inner);
+            }
         }
     }
 
@@ -273,12 +346,22 @@ impl Shared {
     }
 
     /// Plays `source` until the handle is gone. Runs on a thread of its own.
-    pub(super) fn run(self: &Arc<Self>, mut source: Box<dyn VideoSource>) {
+    pub(super) fn run(self: &Arc<Self>, mut source: Box<dyn VideoSource>, track: Option<Track>) {
         {
             let mut state = self.lock();
             state.opened = true;
             state.duration = source.duration();
             state.quarter_turns = source.quarter_turns() % 4;
+            if !state.closed {
+                state.track = track;
+                let volume = state.volume;
+                state.set_volume(volume);
+                // a seek may have come before
+                let clock = state.clock;
+                if let Some(track) = state.track.as_ref().filter(|_| !clock.is_zero()) {
+                    track.seek(clock);
+                }
+            }
         }
         let mut reel = Reel::default();
         loop {

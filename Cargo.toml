@@ -82,6 +82,7 @@ aurea-render = { path = "aurea-render", version = "0.1.0", default-features = fa
 aurea-runtime = { path = "aurea-runtime", version = "0.1.0" }
 log = "0.4.29"
 aurea-image = { path = "aurea-image", version = "0.1.0" }
+aurea-audio = { path = "aurea-audio", version = "0.1.0", features = ["aurea"], optional = true }
 aurea-media = { path = "aurea-media", version = "0.1.0", optional = true }
 aurea-video = { path = "aurea-video", version = "0.1.0", optional = true }
 aurea-unicode = { path = "aurea-unicode", version = "0.1.0" }
@@ -124,6 +125,7 @@ default = [
     "embed",
     "widgets",
     "ui",
+    "sound",
     "effects",
     "system-fonts",
 ]
@@ -181,6 +183,8 @@ ui-text-edit = ["ui-core"]
 ui-video = ["ui-core", "dep:aurea-media", "dep:aurea-video"]
 # The whole canvas widget toolkit: `ui-core` and every part above.
 ui = ["ui-core", "ui-graph", "ui-dock", "ui-color", "ui-text-edit", "ui-video"]
+# Playing sound: `sound`, and the sound of `Video`.
+sound = ["dep:aurea-audio"]
 # Backdrop blur, frost and the other filter effects on the CPU renderer. Off: a backdrop draws
 # nothing.
 effects = ["aurea-render/effects"]

@@ -7,6 +7,11 @@ mod mp4;
 #[path = "no_mp4.rs"]
 mod mp4;
 mod player;
+#[cfg(feature = "sound")]
+mod sound;
+#[cfg(not(feature = "sound"))]
+#[path = "no_sound.rs"]
+mod sound;
 mod webm;
 
 use std::f32::consts::FRAC_PI_2;
@@ -29,6 +34,7 @@ use crate::{AureaError, AureaResult};
 use file::Input;
 use mp4::Gpu;
 use player::Shared;
+use sound::Track;
 
 /// How often a draw looks for a frame when no [`WakeHandle`] was given.
 const POLL: Duration = Duration::from_millis(16);
@@ -177,7 +183,7 @@ impl Drop for Handle {
     }
 }
 
-/// A video, without sound. It reads:
+/// A video. It reads:
 ///
 /// - WebM files with VP8 video.
 /// - MP4 files with H.264 video, decoded on the GPU: progressive and 8-bit, with the `zengpu`
@@ -185,8 +191,12 @@ impl Drop for Handle {
 ///   [`AureaError::Unsupported`].
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
+/// Files play their sound, AAC in MP4 and Opus in WebM, with the `sound` feature. The picture
+/// follows it.
+///
 /// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not
-/// decoded in time it plays slower rather than skip some. Clones are the same video.
+/// decoded in time, one with sound skips some and one without plays slower. Clones are the same
+/// video.
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{Ui, Video};
@@ -279,9 +289,12 @@ impl Video {
         let gpu = self.gpu().take().unwrap_or_else(Gpu::of_this_thread);
         let shared = Arc::clone(&self.handle.shared);
         let worker = thread::Builder::new().name("aurea-video".into());
-        let started = worker.spawn(move || match origin.open(gpu) {
-            Ok(source) => shared.run(source),
-            Err(error) => shared.fail(error),
+        let started = worker.spawn(move || {
+            let track = Track::open(&origin);
+            match origin.open(gpu) {
+                Ok(source) => shared.run(source, track),
+                Err(error) => shared.fail(error),
+            }
         });
         if started.is_err() {
             self.shared().fail(AureaError::ElementOperationFailed);
@@ -362,6 +375,16 @@ impl Video {
     pub fn restart(&self) {
         self.seek(Duration::ZERO);
         self.play();
+    }
+
+    /// How loud its sound is, from 0 to 1. 1 at the start.
+    pub fn volume(&self) -> f32 {
+        self.shared().lock().volume()
+    }
+
+    /// Makes its sound louder or quieter. 0 is silent.
+    pub fn set_volume(&self, volume: f32) {
+        self.shared().lock().set_volume(volume);
     }
 
     /// Draws the frame that is due, fitted and centred in `rect`. Before the first one: the surface
@@ -598,5 +621,39 @@ mod tests {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(matches!(video.state(), VideoState::Failed(_)));
+    }
+
+    #[cfg(feature = "sound")]
+    #[test]
+    fn the_picture_follows_the_sound() {
+        const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/sound.webm");
+        let mut rig = Rig::new(100, 100);
+        let video = Video::from_bytes(CLIP).looping(true);
+        video.set_volume(0.0);
+        let heard = || {
+            let state = video.shared().lock();
+            state.track.as_ref().and_then(Track::position)
+        };
+        let end = Instant::now() + Duration::from_secs(10);
+        let mut follows = 0;
+        while follows < 20 {
+            assert!(Instant::now() < end, "the picture went its own way");
+            let before = heard();
+            draw(&mut rig, &video);
+            let at = video.position();
+            // a slow machine may have no frame ready
+            if !at.is_zero() && before <= Some(at) && Some(at) <= heard() {
+                follows += 1;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        video.pause();
+        let at = video.position();
+        thread::sleep(Duration::from_millis(100));
+        draw(&mut rig, &video);
+        assert_eq!(video.position(), at);
+        let stopped = heard();
+        thread::sleep(Duration::from_millis(20));
+        assert_eq!(heard(), stopped);
     }
 }

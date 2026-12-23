@@ -24,6 +24,7 @@
 //! - [`input`]: keys and shortcuts, pens, touch and gamepads.
 //! - [`menu`], [`tray`], [`dialog`], [`mod@print`], [`clipboard`], [`files`]: the rest of the desktop.
 //! - [`platform`]: the device, its screen and settings, and what it supports.
+//! - [`sound`]: files and samples on the speaker.
 //! - [`task`]: futures, blocking work, timers and calls from other threads.
 //! - [`integration`]: native handles and other renderers.
 //! - [`prelude`]: the types most apps need, to glob-import. [`prelude::native`] adds the native
@@ -73,12 +74,14 @@
 //! - `embed`: SwiftUI hosts on macOS and the C embedding API.
 //! - `widgets`: the native controls in [`elements`]. Layout and canvases stay without it.
 //! - `ui`: the canvas widget toolkit, [`app::run`] and [`animation`]. Its parts are `ui-core`,
-//!   `ui-graph`, `ui-dock`, `ui-color` and `ui-text-edit`; `ui` is all of them.
+//!   `ui-graph`, `ui-dock`, `ui-color`, `ui-text-edit` and `ui-video`; `ui` is all of them.
 //! - `ui-core`: the toolkit without the parts below.
 //! - `ui-graph`: plots and scope views, [`ui::graph`].
 //! - `ui-dock`: docking panels, [`ui::Dock`].
 //! - `ui-color`: colour picker, colour wheel and swatches.
 //! - `ui-text-edit`: multiline [`ui::TextArea`].
+//! - `ui-video`: videos, [`ui::Video`].
+//! - `sound`: playing sound, [`sound::Sound`], and the sound of a video.
 //! - `effects`: backdrop blur, frost and other filters on the CPU renderer; off, a backdrop draws
 //!   nothing.
 //! - `system-fonts`: installed fonts by name and for fallback; off, only fonts the app registers,
@@ -133,6 +136,27 @@ struct ReadmeDoctests;
 
 #[cfg(feature = "ui-core")]
 pub use aurea_animation as animation;
+
+/// Plays sound: files, samples in memory, and samples the app makes as it goes.
+///
+/// ```no_run
+/// use aurea::sound::Sound;
+///
+/// # fn f() -> aurea::AureaResult<()> {
+/// let click = Sound::from_path("click.wav")?;
+/// click.play();
+/// let music = Sound::from_path("music.m4a")?.looping(true).volume(0.4).play();
+/// music.pause();
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Sounds play at once, on the speaker the user chose. Without one they play on unheard, so what
+/// waits for them goes on.
+#[cfg(feature = "sound")]
+pub mod sound {
+    pub use aurea_audio::play::{Error, Playback, Sound, Stream, set_volume, volume};
+}
 
 pub mod app;
 mod appearance;

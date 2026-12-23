@@ -16,6 +16,7 @@ enum Id {
     Open,
     Play,
     Place,
+    Volume,
 }
 
 #[derive(Default)]
@@ -63,11 +64,17 @@ impl App<Id> for Player {
         }
         if let Some(length) = video.duration() {
             let mut place = video.position().as_secs_f32();
-            let at = Rect::new(216.0, row, area.width - 228.0, tall);
+            let at = Rect::new(216.0, row, area.width - 330.0, tall);
             let slider = Slider::new(&mut place, 0.0..=length.as_secs_f32());
             if slider.show(ui, Id::Place, at)?.changed {
                 video.seek(Duration::from_secs_f32(place));
             }
+        }
+        let mut volume = video.volume();
+        let at = Rect::new(area.width - 102.0, row, 90.0, tall);
+        let slider = Slider::new(&mut volume, 0.0..=1.0);
+        if slider.show(ui, Id::Volume, at)?.changed {
+            video.set_volume(volume);
         }
         Ok(())
     }
