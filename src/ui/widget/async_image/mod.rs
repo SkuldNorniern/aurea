@@ -37,8 +37,8 @@ pub enum ImageState {
 /// An image read and decoded on a worker thread, drawn as a placeholder meanwhile.
 ///
 /// Handles of the same source, and of the same [`fit`](Self::fit), share one decode, kept while a
-/// handle holds it and for a while after, up to a budget of pixel bytes. PNG, JPEG, GIF, WebP and
-/// BMP are read, told apart by their signatures.
+/// handle holds it and for a while after, up to a budget of pixel bytes. PNG, JPEG, GIF, WebP, AVIF
+/// and BMP are read, told apart by their signatures.
 ///
 /// An animated GIF, PNG or WebP plays, as often as the file asks, and asks for frames only while it
 /// is drawn. Reduced motion does not stop it, as in browsers; [`animated`](Self::animated) does.
