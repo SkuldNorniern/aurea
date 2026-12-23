@@ -16,6 +16,7 @@ extern crate std;
 mod clock;
 pub mod flac;
 pub mod h264;
+pub mod hls;
 pub mod mp3;
 pub mod mp4;
 pub mod ogg;
