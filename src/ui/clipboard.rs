@@ -40,10 +40,23 @@ pub(crate) fn held_text() -> Option<Option<String>> {
     held::active().then(|| held::text().filter(|text| !text.is_empty()))
 }
 
-/// Puts `text` on the held clipboard; false while no harness holds one.
+/// The names of what the held clipboard has, `None` while no harness holds one.
+#[cfg(all(feature = "test-harness", feature = "clipboard"))]
+pub(crate) fn held_formats() -> Option<Vec<String>> {
+    held::active().then(held::formats)
+}
+
+/// What the held clipboard has as `format`, `None` while no harness holds one.
+#[cfg(all(feature = "test-harness", feature = "clipboard"))]
+pub(crate) fn held_data(format: &str) -> Option<Option<Vec<u8>>> {
+    held::active().then(|| held::data(format))
+}
+
+/// Replaces the held clipboard with `items`; false while no harness holds one.
 #[cfg(feature = "test-harness")]
-pub(crate) fn set_held(text: &str) -> bool {
-    held::active().then(|| held::set(text)).is_some()
+pub(crate) fn hold(items: &[clipboard::ClipboardData<'_>]) -> bool {
+    let items = items.iter().map(|item| (item.format, item.bytes));
+    held::active().then(|| held::replace(items)).is_some()
 }
 
 /// A clipboard in memory that a harness puts in place of the system's, per thread.
@@ -52,8 +65,10 @@ mod held {
     use std::cell::{Cell, RefCell};
     use std::marker::PhantomData;
 
+    const TEXT: &str = "text/plain";
+
     thread_local! {
-        static TEXT: RefCell<Option<String>> = const { RefCell::new(None) };
+        static ITEMS: RefCell<Vec<(String, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
         static HOLDERS: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -62,11 +77,29 @@ mod held {
     }
 
     pub(super) fn text() -> Option<String> {
-        TEXT.with_borrow(Clone::clone)
+        data(TEXT).and_then(|text| String::from_utf8(text).ok())
     }
 
     pub(super) fn set(text: &str) {
-        TEXT.with_borrow_mut(|held| *held = Some(text.to_owned()));
+        replace([(TEXT, text.as_bytes())]);
+    }
+
+    pub(super) fn data(format: &str) -> Option<Vec<u8>> {
+        ITEMS.with_borrow(|items| {
+            let item = items.iter().find(|(name, _)| name == format);
+            item.map(|(_, bytes)| bytes.clone())
+        })
+    }
+
+    #[cfg(all(feature = "test-harness", feature = "clipboard"))]
+    pub(super) fn formats() -> Vec<String> {
+        ITEMS.with_borrow(|items| items.iter().map(|(name, _)| name.clone()).collect())
+    }
+
+    pub(super) fn replace<'a>(items: impl IntoIterator<Item = (&'a str, &'a [u8])>) {
+        let items = items.into_iter();
+        let items = items.map(|(name, bytes)| (name.to_owned(), bytes.to_vec()));
+        ITEMS.set(items.collect());
     }
 
     /// Keeps the system clipboard out of reach on this thread until dropped. Holds nest and share
@@ -76,7 +109,7 @@ mod held {
     impl Hold {
         pub(crate) fn new() -> Self {
             if HOLDERS.get() == 0 {
-                TEXT.with_borrow_mut(Option::take);
+                ITEMS.take();
             }
             HOLDERS.set(HOLDERS.get() + 1);
             Self(PhantomData)

@@ -16,7 +16,7 @@ use crate::ffi::{
     ng_platform_free_clipboard_text, ng_platform_get_clipboard_text, ng_platform_set_clipboard_text,
 };
 #[cfg(feature = "test-harness")]
-use crate::ui::clipboard::{held_text, set_held};
+use crate::ui::clipboard::{held_data, held_formats, held_text, hold};
 use crate::window::require_ui_for_clipboard as require_ui;
 use crate::{AureaError, AureaResult};
 use std::collections::HashSet;
@@ -101,6 +101,10 @@ fn format_name(format: &str) -> AureaResult<CString> {
 
 /// Clears every representation on the clipboard. UI thread only.
 pub fn clear() -> AureaResult<()> {
+    #[cfg(feature = "test-harness")]
+    if hold(&[]) {
+        return Ok(());
+    }
     require_ui()?;
     #[cfg(any(windows, target_os = "linux", target_os = "macos", target_os = "ios"))]
     {
@@ -115,6 +119,10 @@ pub fn clear() -> AureaResult<()> {
 /// Lists the clipboard's format names. Fails when they need more than `max_bytes`, or a name is
 /// not UTF-8.
 pub fn formats(max_bytes: usize) -> AureaResult<Vec<String>> {
+    #[cfg(feature = "test-harness")]
+    if let Some(held) = held_formats() {
+        return Ok(held);
+    }
     require_ui()?;
     let bytes = native_bytes(None, max_bytes)?.unwrap_or_default();
     bytes
@@ -143,6 +151,13 @@ pub fn formats(max_bytes: usize) -> AureaResult<Vec<String>> {
 /// - a name without `/` is an operating system name, such as `CF_DIB` or `public.png`, and goes
 ///   through as it is.
 pub fn data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
+    #[cfg(feature = "test-harness")]
+    if let Some(held) = held_data(format) {
+        return match held {
+            Some(bytes) if bytes.len() > max_bytes => Err(image::limit_error()),
+            held => Ok(held),
+        };
+    }
     require_ui()?;
     #[cfg(target_os = "android")]
     if format == TEXT_PLAIN {
@@ -165,6 +180,10 @@ pub fn data(format: &str, max_bytes: usize) -> AureaResult<Option<Vec<u8>>> {
 /// Android takes `text/plain` alone.
 pub fn set_data(items: &[ClipboardData<'_>]) -> AureaResult<()> {
     let names = validated_names(items)?;
+    #[cfg(feature = "test-harness")]
+    if hold(items) {
+        return Ok(());
+    }
     require_ui()?;
     #[cfg(target_os = "android")]
     if let [item] = items
@@ -345,7 +364,10 @@ pub fn set_text(text: &str) -> AureaResult<()> {
 #[cfg(not(target_os = "android"))]
 pub fn set_text(text: &str) -> AureaResult<()> {
     #[cfg(feature = "test-harness")]
-    if set_held(text) {
+    if hold(&[ClipboardData {
+        format: TEXT_PLAIN,
+        bytes: text.as_bytes(),
+    }]) {
         return Ok(());
     }
     require_ui()?;

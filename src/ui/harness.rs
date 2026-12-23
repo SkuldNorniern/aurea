@@ -3,7 +3,7 @@
 //! accessibility tree to find controls by role and name.
 //!
 //! Input takes effect on the next frame, as it does in an app. Every [`Harness`] holds the time and
-//! the text clipboard on its thread until it is dropped, so tooltips, carets, toasts, eased values
+//! the clipboard on its thread until it is dropped, so tooltips, carets, toasts, eased values
 //! and [`Keymap::dispatch`](crate::input::keymap::Keymap::dispatch) all read the harness's [`Harness::now`].
 //!
 //! Needs the `test-harness` feature, which turns on `accessibility` for the tree.
@@ -651,6 +651,23 @@ mod tests {
             ),
             "too late to finish it"
         );
+    }
+
+    #[cfg(all(feature = "clipboard", feature = "test-harness"))]
+    #[test]
+    fn every_clipboard_call_stays_in_the_harness() {
+        use crate::window::clipboard as calls;
+        const APP: &str = "application/x-test";
+        let mut h = Harness::<u8>::new(10, 10);
+        h.set_clipboard("held");
+        let text = || calls::data("text/plain", 100).expect("data");
+        assert_eq!(text().as_deref(), Some(&b"held"[..]));
+        assert_eq!(calls::formats(100).expect("formats"), ["text/plain"]);
+        calls::set_data(&[calls::ClipboardData::new(APP, b"own")]).expect("set_data");
+        assert_eq!((text(), h.clipboard()), (None, None));
+        assert_eq!(calls::formats(100).expect("formats"), [APP]);
+        calls::clear().expect("clear");
+        assert_eq!(calls::data(APP, 100).expect("data"), None);
     }
 
     #[test]

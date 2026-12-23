@@ -2,7 +2,7 @@
 
 use super::ClipboardData;
 #[cfg(feature = "test-harness")]
-use crate::ui::clipboard::{held_text, set_held};
+use crate::ui::clipboard::{held_text, hold};
 use crate::{AureaError, AureaResult, image::ClipboardImage};
 
 fn unsupported() -> AureaError {
@@ -51,7 +51,10 @@ pub fn text() -> AureaResult<Option<String>> {
 /// Unsupported without `clipboard`.
 pub fn set_text(_text: &str) -> AureaResult<()> {
     #[cfg(feature = "test-harness")]
-    if set_held(_text) {
+    if hold(&[ClipboardData {
+        format: "text/plain",
+        bytes: _text.as_bytes(),
+    }]) {
         return Ok(());
     }
     Err(unsupported())
