@@ -114,16 +114,7 @@ impl Window {
 
     fn set_icon_pixels(&self, rgba: &[u8], width: u32, height: u32) -> AureaResult<()> {
         ui_thread::check("Window::set_icon");
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or(AureaError::ElementOperationFailed)?;
-        if width == 0
-            || height == 0
-            || width > i32::MAX as u32
-            || height > i32::MAX as u32
-            || rgba.len() != expected
-        {
+        if !is_icon(rgba, width, height) {
             return Err(AureaError::ElementOperationFailed);
         }
         self.shared.set_icon(rgba, width, height)
@@ -132,8 +123,15 @@ impl Window {
     /// Sets the window's icon from `set`: on Windows a size chosen for the title bar and one for
     /// Alt+Tab at the window's scale, each with its own pixels, picked again when the scale
     /// changes. Elsewhere the largest, which the system scales itself.
+    ///
+    /// # Errors
+    ///
+    /// [`AureaError::ElementOperationFailed`] for an empty set, or when one of its images is
+    /// refused as in [`Self::set_icon`].
     pub fn set_icon_set(&self, set: &ImageSet) -> AureaResult<()> {
-        if set.images().is_empty() {
+        ui_thread::check("Window::set_icon_set");
+        let mut images = set.images().iter();
+        if images.len() == 0 || !images.all(|i| is_icon(&i.data, i.width, i.height)) {
             return Err(AureaError::ElementOperationFailed);
         }
         #[cfg(windows)]
@@ -151,4 +149,13 @@ impl Window {
             self.set_icon(largest)
         }
     }
+}
+
+/// Whether `rgba` holds all pixels of an icon the systems can take.
+fn is_icon(rgba: &[u8], width: u32, height: u32) -> bool {
+    const MAX: u32 = i32::MAX as u32;
+    let len = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4));
+    (1..=MAX).contains(&width) && (1..=MAX).contains(&height) && len == Some(rgba.len())
 }
