@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime};
 
 use super::dash::{Clock, Manifest, read_now};
 use super::line::{Line, Timed, timed};
-use crate::hls::{Key, Main, Media, Part, Place, Playlist, Variant, is_playable};
+use crate::hls::{Key, Main, Media, Part, Place, Playlist, Variant, is_playable, is_rare};
 use crate::seal::Aes;
 use crate::stream::{Buffer, MediaSource, WeakSource};
 use crate::{Error, Loader, Request, Response, Track};
@@ -829,9 +829,9 @@ fn renew(line: &mut Line, told: Told) -> bool {
 }
 
 /// Drops the variants with codecs that are not read, and those without a picture when others have
-/// one.
+/// one. AV1 stays only when it is all there is.
 fn keep_playable(variants: &mut Vec<Variant>) {
-    const VIDEO: [&str; 3] = ["avc", "vp09", "vp9"];
+    const VIDEO: [&str; 4] = ["avc", "vp09", "vp9", "av01"];
     variants.retain(|variant| is_playable(&variant.codecs));
     let has_picture = |variant: &Variant| {
         let mut codecs = variant.codecs.split(',').map(str::trim);
@@ -840,5 +840,8 @@ fn keep_playable(variants: &mut Vec<Variant>) {
     };
     if variants.iter().any(has_picture) {
         variants.retain(has_picture);
+    }
+    if variants.iter().any(|variant| !is_rare(&variant.codecs)) {
+        variants.retain(|variant| !is_rare(&variant.codecs));
     }
 }

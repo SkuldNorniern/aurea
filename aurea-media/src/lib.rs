@@ -15,6 +15,7 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
+mod av1;
 mod clock;
 pub mod flac;
 pub mod h264;
@@ -61,6 +62,8 @@ pub enum Codec {
     Vp8,
     /// VP9 video.
     Vp9,
+    /// AV1 video, with the units that go before its first packet. There may be none.
+    Av1(Vec<u8>),
     /// H.264 video, its units cut out by the [`Config`](h264::Config).
     H264(h264::Config),
     /// AAC sound, with the `AudioSpecificConfig` its decoder needs.

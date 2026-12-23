@@ -3,7 +3,7 @@
 use super::Size;
 use super::boxes::{Boxes, find, find_in, u16_at};
 use super::seal::plain_name;
-use crate::{Codec, Error, Track, h264};
+use crate::{Codec, Error, Track, av1, h264};
 
 /// The codec and size of a track, `None` when it is not a `wanted` one in a codec read here.
 pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>, Error> {
@@ -14,6 +14,7 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
         match (wanted, &plain_name(name, data, wanted)) {
             (Track::Video, b"avc1" | b"avc3") => return read_h264(data).map(Some),
             (Track::Video, b"vp09") => return Ok(Some((Codec::Vp9, picture_size(data)))),
+            (Track::Video, b"av01") => return read_av1(data).map(Some),
             (Track::Sound, b"mp4a") => {
                 // the same name holds other codecs too
                 if let Some(config) = read_aac(data)? {
@@ -32,6 +33,12 @@ fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {
     let record = find(inner, b"avcC").ok_or(Error::Damaged)?;
     let codec = Codec::H264(h264::Config::read(record)?);
     Ok((codec, picture_size(data)))
+}
+
+fn read_av1(data: &[u8]) -> Result<(Codec, Size), Error> {
+    let inner = inner_boxes(data, Track::Video)?;
+    let units = find(inner, b"av1C").and_then(av1::header);
+    Ok((Codec::Av1(units.ok_or(Error::Damaged)?), picture_size(data)))
 }
 
 /// The size in a picture's description.

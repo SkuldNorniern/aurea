@@ -327,14 +327,29 @@ impl Reader<'_> {
     }
 }
 
+/// Whether `codecs` has one that few graphics cards decode, so another is better when there is one.
+#[cfg(feature = "std")]
+pub(crate) fn is_rare(codecs: &str) -> bool {
+    codecs.contains("av01")
+}
+
 /// Whether all of `codecs`, as in a MIME type, have a decoder.
 #[cfg(feature = "std")]
 pub(crate) fn is_playable(codecs: &str) -> bool {
+    /// AV1 is named with its profile, level and bits: `av01.0.04M.08`.
+    fn is_av1(codec: &str) -> bool {
+        let mut fields = codec.split('.');
+        fields.next() == Some("av01")
+            && fields.next().is_none_or(|profile| profile == "0")
+            && fields.nth(1).is_none_or(|bits| bits == "08")
+    }
     const KNOWN: [&str; 8] = [
         "avc1", "avc3", "vp09", "vp9", "mp4a", "opus", "Opus", "vorbis",
     ];
     let mut codecs = codecs.split(',').map(str::trim);
-    codecs.all(|codec| codec.is_empty() || KNOWN.iter().any(|known| codec.starts_with(known)))
+    codecs.all(|codec| {
+        codec.is_empty() || is_av1(codec) || KNOWN.iter().any(|known| codec.starts_with(known))
+    })
 }
 
 fn read_variant(value: &str) -> Variant {
@@ -432,6 +447,15 @@ mod tests {
     use super::*;
 
     const BASE: &str = "https://example.com/live/main.m3u8?token=a/b";
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn av1_is_played_with_8_bits_only() {
+        assert!(is_playable("av01.0.04M.08, mp4a.40.2"));
+        assert!(is_playable("av01.0.04M.08.0.110"));
+        assert!(!is_playable("av01.0.04M.10"));
+        assert!(!is_playable("av01.1.04M.08"));
+    }
 
     #[test]
     fn a_main_playlist_tells_its_variants_and_their_sound() {

@@ -11,7 +11,7 @@ use core::time::Duration;
 use crate::ogg::read_opus;
 use crate::seal::KeyId;
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Codec, Error, Track};
+use crate::{Codec, Error, Track, av1};
 
 #[cfg(feature = "std")]
 pub(crate) use cues::read_index;
@@ -112,8 +112,8 @@ impl BlockHead {
     }
 }
 
-/// Reads one track of a WebM file: VP8 or VP9 video, or Opus or Vorbis sound. Other tracks are
-/// passed over.
+/// Reads one track of a WebM file: VP8, VP9 or AV1 video, or Opus or Vorbis sound. Other tracks
+/// are passed over.
 ///
 /// ```no_run
 /// use aurea_media::{Track, webm::Reader};
@@ -167,6 +167,11 @@ impl Description {
             let codec = match (wanted, name) {
                 (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
                 (Track::Video, Some(b"V_VP9")) => Codec::Vp9,
+                (Track::Video, Some(b"V_AV1")) => {
+                    // the oldest files have none
+                    let header = child(CODEC_PRIVATE).map(|(_, config)| av1::header(config));
+                    Codec::Av1(header.unwrap_or(Some(Vec::new())).ok_or(Error::Damaged)?)
+                }
                 (Track::Sound, Some(b"A_OPUS")) => {
                     let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
                     read_opus(head.1)?
@@ -482,6 +487,7 @@ fn is_key(codec: &Codec, first: u8) -> bool {
         // no frame shown again, and no frame predicted from others; profile 3 has a bit more
         Codec::Vp9 if first >> 4 & 3 == 3 => first & 0b110 == 0,
         Codec::Vp9 => first & 0b1100 == 0,
+        Codec::Av1(_) => av1::is_key(first),
         _ => true,
     }
 }

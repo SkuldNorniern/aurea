@@ -27,7 +27,7 @@ pub(crate) use stream::Stream;
 /// The most the description of a file may take: a day of video stays below.
 const MAX_DESCRIPTION: u64 = 64 << 20;
 
-/// Reads one track of an MP4 file: H.264 or VP9 video, or AAC or Opus sound. Other tracks are passed over.
+/// Reads one track of an MP4 file: H.264, VP9 or AV1 video, or AAC or Opus sound. Other tracks are passed over.
 /// Files in fragments are read a fragment at a time.
 ///
 /// ```no_run

@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use super::line::Timed;
-use crate::hls::{Main, Part, Place, Rendition, Variant, is_playable};
+use crate::hls::{Main, Part, Place, Rendition, Variant, is_playable, is_rare};
 use crate::{Error, Track, url};
 use segments::{FAR, Live, Planned, Segments, Span, nanoseconds};
 use time::{read_date, read_length};
@@ -187,6 +187,7 @@ impl Manifest {
             let best = of(track).min_by_key(|kind| {
                 (
                     !kind.is_main,
+                    is_rare(&kind.codecs),
                     track == Track::Video && !kind.codecs.starts_with("avc"),
                     kind.set,
                 )
