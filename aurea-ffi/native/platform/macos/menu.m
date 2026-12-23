@@ -113,6 +113,8 @@ NSMenu* ng_macos_standard_menu_bar(void) {
         add_standard(window, @"Minimize", @selector(performMiniaturize:), @"m", cmd);
         add_standard(window, @"Zoom", @selector(performZoom:), @"", 0);
         add_standard(window, @"Close", @selector(performClose:), @"w", cmd);
+        add_standard(window, @"Enter Full Screen", @selector(toggleFullScreen:), @"f",
+                     cmd | NSEventModifierFlagControl);
         [window addItem:[NSMenuItem separatorItem]];
         add_standard(window, @"Bring All to Front", @selector(arrangeInFront:), @"", 0);
         [NSApp setWindowsMenu:window];
