@@ -23,6 +23,7 @@ pub(super) struct Input {
     touches: Touches,
     down: bool,
     /// Where a Ctrl press landed, while its two fingers are down.
+    #[cfg(feature = "gestures")]
     pinch: Option<Point>,
 }
 
