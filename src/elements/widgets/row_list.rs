@@ -148,7 +148,7 @@ impl RowList {
         let native = element.native();
         let child = native.live()?;
         status("RowList", unsafe {
-            ng_platform_row_list_insert(self.handle.handle(), c_index(at)?, child)
+            ng_platform_row_list_insert(self.handle.live()?, c_index(at)?, child)
         })?;
         native.released_to_parent();
         self.rows.borrow_mut().insert(at, row);
@@ -160,7 +160,7 @@ impl RowList {
     pub fn remove_row(&mut self, row: u64) -> AureaResult<()> {
         let at = self.index_of(row)?;
         status("RowList", unsafe {
-            ng_platform_row_list_remove(self.handle.handle(), c_index(at)?)
+            ng_platform_row_list_remove(self.handle.live()?, c_index(at)?)
         })?;
         self.rows.borrow_mut().remove(at);
         self.elements.remove(at);
@@ -170,7 +170,7 @@ impl RowList {
     /// Removes every row.
     pub fn clear(&mut self) -> AureaResult<()> {
         status("RowList", unsafe {
-            ng_platform_row_list_clear(self.handle.handle())
+            ng_platform_row_list_clear(self.handle.live()?)
         })?;
         self.rows.borrow_mut().clear();
         self.elements.clear();
@@ -197,7 +197,7 @@ impl RowList {
             None => -1,
         };
         status("RowList", unsafe {
-            ng_platform_row_list_set_selected(self.handle.handle(), at)
+            ng_platform_row_list_set_selected(self.handle.live()?, at)
         })
     }
 }

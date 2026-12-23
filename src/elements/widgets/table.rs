@@ -163,7 +163,7 @@ impl Table {
         let index = c_index(index)?;
         let count = c_index(pointers.len())?;
         status("Table", unsafe {
-            op(self.handle.handle(), index, pointers.as_ptr(), count)
+            op(self.handle.live()?, index, pointers.as_ptr(), count)
         })
     }
 
@@ -199,7 +199,7 @@ impl Table {
         let index = self.index_of(row)?;
         let at = c_index(index)?;
         status("Table", unsafe {
-            ng_platform_table_remove_row(self.handle.handle(), at)
+            ng_platform_table_remove_row(self.handle.live()?, at)
         })?;
         self.rows.borrow_mut().remove(index);
         Ok(())
@@ -208,7 +208,7 @@ impl Table {
     /// Removes every row.
     pub fn clear(&mut self) -> AureaResult<()> {
         status("Table", unsafe {
-            ng_platform_table_clear(self.handle.handle())
+            ng_platform_table_clear(self.handle.live()?)
         })?;
         self.rows.borrow_mut().clear();
         Ok(())
@@ -234,7 +234,7 @@ impl Table {
             None => -1,
         };
         status("Table", unsafe {
-            ng_platform_table_set_selected(self.handle.handle(), index)
+            ng_platform_table_set_selected(self.handle.live()?, index)
         })
     }
 }

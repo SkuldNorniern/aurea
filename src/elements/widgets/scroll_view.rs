@@ -71,7 +71,7 @@ impl ScrollView {
     pub fn set_content<E: Element + 'static>(&mut self, content: E) -> AureaResult<()> {
         let native = content.native();
         let child = native.live()?;
-        let result = unsafe { ng_platform_scroll_view_set_content(self.handle.handle(), child) };
+        let result = unsafe { ng_platform_scroll_view_set_content(self.handle.live()?, child) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -86,7 +86,7 @@ impl ScrollView {
             ScrollbarPolicy::Auto => NG_SCROLLBAR_AUTO,
             ScrollbarPolicy::Always => NG_SCROLLBAR_ALWAYS,
         };
-        let result = unsafe { ng_platform_scroll_view_set_scrollbar(self.handle.handle(), code) };
+        let result = unsafe { ng_platform_scroll_view_set_scrollbar(self.handle.live()?, code) };
         status("ScrollView::set_scrollbar", result)
     }
 }

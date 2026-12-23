@@ -57,7 +57,7 @@ impl SplitView {
         }
         let result = unsafe {
             ng_platform_split_view_set_divider_position(
-                self.handle.handle(),
+                self.handle.live()?,
                 c_index(index)?,
                 position,
             )
@@ -93,7 +93,7 @@ impl Element for SplitView {
 impl Container for SplitView {
     fn add_weighted<E: Element + 'static>(&mut self, element: E, _weight: f32) -> AureaResult<()> {
         let native = element.native();
-        let result = unsafe { ng_platform_split_view_add(self.handle.handle(), native.live()?) };
+        let result = unsafe { ng_platform_split_view_add(self.handle.live()?, native.live()?) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);

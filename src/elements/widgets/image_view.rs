@@ -93,7 +93,7 @@ impl ImageView {
     pub fn load_from_path(&mut self, path: &str) -> AureaResult<()> {
         let path = c_text(path)?;
         let result =
-            unsafe { ng_platform_image_view_load_from_path(self.handle.handle(), path.as_ptr()) };
+            unsafe { ng_platform_image_view_load_from_path(self.handle.live()?, path.as_ptr()) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -107,7 +107,7 @@ impl ImageView {
     pub fn load_from_data(&mut self, data: &[u8]) -> AureaResult<()> {
         let result = unsafe {
             ng_platform_image_view_load_from_data(
-                self.handle.handle(),
+                self.handle.live()?,
                 data.as_ptr(),
                 u32::try_from(data.len()).map_err(|_| AureaError::ElementOperationFailed)?,
             )
@@ -132,7 +132,7 @@ impl ImageView {
     /// Sets how the image is scaled to the view.
     pub fn set_scaling(&mut self, scaling: ImageScaling) -> AureaResult<()> {
         unsafe {
-            ng_platform_image_view_set_scaling(self.handle.handle(), scaling as i32);
+            ng_platform_image_view_set_scaling(self.handle.live()?, scaling as i32);
         }
         Ok(())
     }

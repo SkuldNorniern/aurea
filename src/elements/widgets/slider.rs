@@ -74,7 +74,7 @@ impl Slider {
         if value.is_nan() {
             return Err(AureaError::ElementOperationFailed);
         }
-        let result = unsafe { ng_platform_slider_set_value(self.handle.handle(), value) };
+        let result = unsafe { ng_platform_slider_set_value(self.handle.live()?, value) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -86,7 +86,7 @@ impl Slider {
     /// Calls `on_change` with the value while the user drags, in place of the one before.
     /// [`Slider::set_value`] does not call it.
     pub fn set_on_change(&mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<()> {
-        let handle = self.handle.handle();
+        let handle = self.handle.live()?;
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
             on_change(unsafe { ng_platform_slider_get_value(handle) });
@@ -108,7 +108,7 @@ impl Slider {
     /// Greys the slider out and stops its input, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
-            ng_platform_slider_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
+            ng_platform_slider_set_enabled(self.handle.live()?, if enabled { 1 } else { 0 })
         };
 
         if result != 0 {

@@ -43,6 +43,15 @@ fn report(handler: &Handler<usize>) -> impl Fn(i32) + 'static {
     }
 }
 
+/// `handler` of an old constructor, which takes the index as the native side reports it.
+fn with_c_index(handler: impl Fn(i32) + 'static) -> impl Fn(usize) + 'static {
+    move |index| {
+        if let Ok(index) = i32::try_from(index) {
+            handler(index);
+        }
+    }
+}
+
 impl TabBar {
     /// An empty tab bar. Errors off the UI thread or when the platform makes none.
     pub fn new() -> AureaResult<Self> {
@@ -119,9 +128,9 @@ impl TabBar {
         F: Fn(i32) + 'static,
         G: Fn(i32) + 'static,
     {
-        let bar = Self::new()?;
-        register_tab_callbacks(bar.id, on_selected, on_detach);
-        Ok(bar)
+        Self::new()?
+            .on_select(with_c_index(on_selected))?
+            .on_detach(with_c_index(on_detach))
     }
 
     /// A tab bar holding `titles`.
@@ -150,15 +159,14 @@ impl TabBar {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let bar = Self::new()?;
-        register_tab_callbacks(bar.id, on_selected, on_detach);
-        bar.tabs(titles)
+        #[allow(deprecated)]
+        Self::with_callbacks(on_selected, on_detach)?.tabs(titles)
     }
 
     /// Appends one tab. Errors on a title with a NUL.
     pub fn add_tab(&mut self, title: &str) -> AureaResult<()> {
         let title = c_title(title)?;
-        let result = unsafe { ng_platform_tab_bar_add_tab(self.handle.handle(), title.as_ptr()) };
+        let result = unsafe { ng_platform_tab_bar_add_tab(self.handle.live()?, title.as_ptr()) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -180,7 +188,7 @@ impl TabBar {
     /// Removes the tab at `index`. Errors when there is none.
     pub fn remove_tab(&mut self, index: usize) -> AureaResult<()> {
         let index = c_index(index)?;
-        let result = unsafe { ng_platform_tab_bar_remove_tab(self.handle.handle(), index) };
+        let result = unsafe { ng_platform_tab_bar_remove_tab(self.handle.live()?, index) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -191,7 +199,7 @@ impl TabBar {
     /// such tab.
     pub fn set_selected(&mut self, index: usize) -> AureaResult<()> {
         let index = c_index(index)?;
-        let result = unsafe { ng_platform_tab_bar_set_selected(self.handle.handle(), index) };
+        let result = unsafe { ng_platform_tab_bar_set_selected(self.handle.live()?, index) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }

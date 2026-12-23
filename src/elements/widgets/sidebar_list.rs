@@ -121,7 +121,7 @@ impl SidebarList {
     pub fn add_section(&mut self, title: &str) -> AureaResult<()> {
         let title = c_title(title)?;
         let result =
-            unsafe { ng_platform_sidebar_list_add_section(self.handle.handle(), title.as_ptr()) };
+            unsafe { ng_platform_sidebar_list_add_section(self.handle.live()?, title.as_ptr()) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -133,7 +133,7 @@ impl SidebarList {
         let title = c_title(title)?;
         let result = unsafe {
             ng_platform_sidebar_list_add_item(
-                self.handle.handle(),
+                self.handle.live()?,
                 title.as_ptr(),
                 i32::from(indent),
             )
@@ -162,7 +162,7 @@ impl SidebarList {
             Some(index) => c_index(index)?,
             None => -1,
         };
-        let result = unsafe { ng_platform_sidebar_list_set_selected(self.handle.handle(), index) };
+        let result = unsafe { ng_platform_sidebar_list_set_selected(self.handle.live()?, index) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -182,7 +182,7 @@ impl SidebarList {
 
     /// Removes all sections and items.
     pub fn clear(&mut self) -> AureaResult<()> {
-        let result = unsafe { ng_platform_sidebar_list_clear(self.handle.handle()) };
+        let result = unsafe { ng_platform_sidebar_list_clear(self.handle.live()?) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }

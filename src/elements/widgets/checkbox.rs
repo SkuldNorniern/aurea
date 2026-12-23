@@ -63,7 +63,7 @@ impl Checkbox {
     /// Calls `on_change` with the new state when the user toggles the box, in place of the one
     /// before. [`Checkbox::set_checked`] does not call it.
     pub fn set_on_change(&mut self, on_change: impl Fn(bool) + 'static) -> AureaResult<()> {
-        let handle = self.handle.handle();
+        let handle = self.handle.live()?;
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
             on_change(unsafe { ng_platform_checkbox_get_checked(handle) } != 0);
@@ -74,7 +74,7 @@ impl Checkbox {
     /// Checks or unchecks the box.
     pub fn set_checked(&mut self, checked: bool) -> AureaResult<()> {
         let result = unsafe {
-            ng_platform_checkbox_set_checked(self.handle.handle(), if checked { 1 } else { 0 })
+            ng_platform_checkbox_set_checked(self.handle.live()?, if checked { 1 } else { 0 })
         };
 
         if result != 0 {
@@ -98,7 +98,7 @@ impl Checkbox {
     /// Greys the box out and stops its input, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
-            ng_platform_checkbox_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
+            ng_platform_checkbox_set_enabled(self.handle.live()?, if enabled { 1 } else { 0 })
         };
 
         if result != 0 {

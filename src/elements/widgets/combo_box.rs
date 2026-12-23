@@ -68,7 +68,7 @@ impl ComboBox {
     /// Calls `on_change` with the new index when the user picks an item, in place of the one
     /// before. [`ComboBox::set_selected`] does not call it.
     pub fn set_on_change(&mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<()> {
-        let handle = self.handle.handle();
+        let handle = self.handle.live()?;
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
             if let Some(index) = picked(unsafe { ng_platform_combo_box_get_selected(handle) }) {
@@ -105,7 +105,7 @@ impl ComboBox {
     /// Appends one item. Errors on text with a NUL.
     pub fn add_item(&mut self, item: &str) -> AureaResult<()> {
         let item = c_text(item)?;
-        let result = unsafe { ng_platform_combo_box_add_item(self.handle.handle(), item.as_ptr()) };
+        let result = unsafe { ng_platform_combo_box_add_item(self.handle.live()?, item.as_ptr()) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -129,7 +129,7 @@ impl ComboBox {
     /// Selects the item at `index`. Errors when there is none.
     pub fn set_selected(&mut self, index: usize) -> AureaResult<()> {
         let index = c_index(index)?;
-        let result = unsafe { ng_platform_combo_box_set_selected(self.handle.handle(), index) };
+        let result = unsafe { ng_platform_combo_box_set_selected(self.handle.live()?, index) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -151,7 +151,7 @@ impl ComboBox {
 
     /// Removes every item.
     pub fn clear(&mut self) -> AureaResult<()> {
-        let result = unsafe { ng_platform_combo_box_clear(self.handle.handle()) };
+        let result = unsafe { ng_platform_combo_box_clear(self.handle.live()?) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -163,7 +163,7 @@ impl ComboBox {
     /// Greys the box out and stops its input, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
-            ng_platform_combo_box_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
+            ng_platform_combo_box_set_enabled(self.handle.live()?, if enabled { 1 } else { 0 })
         };
 
         if result != 0 {

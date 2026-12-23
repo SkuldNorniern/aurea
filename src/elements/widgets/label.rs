@@ -73,7 +73,7 @@ impl Label {
             TextStyle::Small => NG_TEXT_STYLE_SMALL,
             TextStyle::Heading => NG_TEXT_STYLE_HEADING,
         };
-        let result = unsafe { ng_platform_label_set_style(self.handle.handle(), style) };
+        let result = unsafe { ng_platform_label_set_style(self.handle.live()?, style) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -83,7 +83,7 @@ impl Label {
     /// Replaces the text; the layout makes room for it.
     pub fn set_text(&mut self, text: &str) -> AureaResult<()> {
         let text = c_text(text)?;
-        let result = unsafe { ng_platform_label_set_text(self.handle.handle(), text.as_ptr()) };
+        let result = unsafe { ng_platform_label_set_text(self.handle.live()?, text.as_ptr()) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }

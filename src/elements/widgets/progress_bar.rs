@@ -182,7 +182,7 @@ impl ProgressBar {
             state.enabled = false;
         }
 
-        let result = unsafe { ng_platform_progress_bar_set_value(self.handle.handle(), value) };
+        let result = unsafe { ng_platform_progress_bar_set_value(self.handle.live()?, value) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
@@ -249,7 +249,7 @@ impl ProgressBar {
 
         let result = unsafe {
             ng_platform_progress_bar_set_indeterminate(
-                self.handle.handle(),
+                self.handle.live()?,
                 if indeterminate { 1 } else { 0 },
             )
         };
@@ -264,7 +264,7 @@ impl ProgressBar {
     /// Greys the bar out, or brings it back.
     pub fn set_enabled(&self, enabled: bool) -> AureaResult<()> {
         let result = unsafe {
-            ng_platform_progress_bar_set_enabled(self.handle.handle(), if enabled { 1 } else { 0 })
+            ng_platform_progress_bar_set_enabled(self.handle.live()?, if enabled { 1 } else { 0 })
         };
 
         if result != 0 {

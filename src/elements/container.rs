@@ -63,7 +63,7 @@ impl Stack {
     /// Sets the gap between children, in logical pixels.
     pub fn set_spacing(&mut self, spacing: u16) -> AureaResult<()> {
         let result =
-            unsafe { ng_platform_box_set_spacing(self.handle.handle(), c_int::from(spacing)) };
+            unsafe { ng_platform_box_set_spacing(self.handle.live()?, c_int::from(spacing)) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -73,7 +73,7 @@ impl Stack {
     /// Sets the margin inside the edges, in logical pixels.
     pub fn set_padding(&mut self, padding: u16) -> AureaResult<()> {
         let result =
-            unsafe { ng_platform_box_set_padding(self.handle.handle(), c_int::from(padding)) };
+            unsafe { ng_platform_box_set_padding(self.handle.live()?, c_int::from(padding)) };
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);
         }
@@ -103,7 +103,7 @@ impl Container for Stack {
     fn add_weighted<E: Element + 'static>(&mut self, element: E, weight: f32) -> AureaResult<()> {
         // one reference, so what is attached is what is released
         let native = element.native();
-        let result = unsafe { ng_platform_box_add(self.handle.handle(), native.live()?, weight) };
+        let result = unsafe { ng_platform_box_add(self.handle.live()?, native.live()?, weight) };
 
         if result != 0 {
             return Err(AureaError::ElementOperationFailed);

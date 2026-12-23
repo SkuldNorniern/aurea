@@ -62,13 +62,13 @@ impl SpinBox {
     /// Sets the value, kept in range; the change handler does not hear it.
     pub fn set_value(&mut self, value: f64) -> AureaResult<()> {
         status("SpinBox::set_value", unsafe {
-            ng_platform_spin_box_set_value(self.handle.handle(), value)
+            ng_platform_spin_box_set_value(self.handle.live()?, value)
         })
     }
 
     /// Calls `on_change` with the value when the user changes it, in place of the one before.
     pub fn set_on_change(&mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<()> {
-        let handle = self.handle.handle();
+        let handle = self.handle.live()?;
         self.change = None;
         self.change = Some(self.handle.watch_change(move || {
             on_change(unsafe { ng_platform_spin_box_get_value(handle) });
