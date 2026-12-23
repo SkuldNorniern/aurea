@@ -53,6 +53,13 @@ static HMENU bar_of(HWND hwnd) {
     return w && w->hidden_menu && IsMenu(w->hidden_menu) ? w->hidden_menu : NULL;
 }
 
+/* The rows of `menu` changed. The bar of a window is drawn again, which Windows leaves to the app. */
+static void rows_changed(HMENU menu) {
+    for (NGWindow* w = ng_windows_windows(); w; w = w->next) {
+        if (GetMenu(w->hwnd) == menu) DrawMenuBar(w->hwnd);
+    }
+}
+
 /* The bar came or went, so the client area changed: the content refits and Rust hears the resize. */
 static void bar_changed(HWND hwnd) {
     DrawMenuBar(hwnd);
@@ -232,6 +239,7 @@ NGMenuHandle ng_windows_create_submenu(NGMenuHandle parent_menu, const char* tit
         return NULL;
     }
     
+    rows_changed((HMENU)parent_menu);
     ng_menu_table_set_root(submenu, ng_menu_table_root(parent_menu));
     return (NGMenuHandle)submenu;
 }
@@ -248,6 +256,7 @@ int ng_windows_add_menu_item(NGMenuHandle menu, const char* title, unsigned int 
     if (!added) {
         return NG_ERROR_PLATFORM_SPECIFIC;
     }
+    rows_changed((HMENU)menu);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;
 }
@@ -268,7 +277,9 @@ int ng_windows_menu_move_last(NGMenuHandle menu, unsigned int index) {
     /* RemoveMenu keeps a submenu alive for the row put back below. */
     if (!RemoveMenu(handle, (UINT)(count - 1), MF_BYPOSITION)) return NG_ERROR_PLATFORM_SPECIFIC;
     info.cch = 0;
-    return InsertMenuItemW(handle, index, TRUE, &info) ? NG_SUCCESS : NG_ERROR_PLATFORM_SPECIFIC;
+    BOOL inserted = InsertMenuItemW(handle, index, TRUE, &info);
+    rows_changed(handle);
+    return inserted ? NG_SUCCESS : NG_ERROR_PLATFORM_SPECIFIC;
 }
 
 int ng_windows_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu, const char* title) {
@@ -289,10 +300,7 @@ int ng_windows_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu,
     }
     free(wide);
     if (result != NG_SUCCESS) return result;
-    /* A top-level title sits in the window's bar, which is to be drawn again. */
-    for (NGWindow* w = ng_windows_windows(); w; w = w->next) {
-        if (GetMenu(w->hwnd) == (HMENU)parent) DrawMenuBar(w->hwnd);
-    }
+    rows_changed((HMENU)parent);
     return NG_SUCCESS;
 }
 
@@ -436,6 +444,7 @@ int ng_windows_menu_item_remove(NGMenuHandle menu, unsigned int id) {
     HBITMAP bitmap = item_bitmap((HMENU)menu, id + 1, FALSE);
     if (!DeleteMenu((HMENU)menu, id + 1, MF_BYCOMMAND)) return NG_ERROR_INVALID_PARAMETER;
     free_bitmap(bitmap);
+    rows_changed((HMENU)menu);
     ng_menu_table_forget_item(id);
     return NG_SUCCESS;
 }
@@ -453,6 +462,7 @@ int ng_windows_menu_clear(NGMenuHandle menu) {
         free_bitmap(item_bitmap((HMENU)menu, (UINT)i, TRUE));
         DeleteMenu((HMENU)menu, (UINT)i, MF_BYPOSITION);
     }
+    rows_changed((HMENU)menu);
     return NG_SUCCESS;
 }
 
