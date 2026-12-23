@@ -7,8 +7,9 @@
     clippy::cast_lossless
 )]
 
-use crate::{Animation, Error, Frame, Image, Limits};
+use crate::{Error, Frame, Image, Limits, copied};
 use alloc::vec::Vec;
+use core::mem::take;
 
 mod lzw;
 
@@ -46,148 +47,182 @@ pub(crate) fn decode(
     limits: &Limits,
     rgba: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
-    walk(bytes, limits, rgba, |_, _| Ok(false))?;
-    let (width, height) = screen(bytes)?;
-    Ok((width as u32, height as u32))
+    let mut reader = Reader::over(bytes, limits, take(rgba))?;
+    reader.draw_next()?.ok_or(Error::Damaged)?;
+    *rgba = reader.canvas;
+    Ok((reader.size.0 as u32, reader.size.1 as u32))
 }
 
-pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
-    let (width, height) = screen(bytes)?;
-    let mut canvas = Vec::new();
-    let mut frames = Vec::new();
-    let loop_count = walk(bytes, limits, &mut canvas, |pixels, delay_ms| {
-        if frames.len() == limits.max_frames {
-            return Err(Error::TooManyFrames);
+/// Draws the frames of a GIF one after another.
+pub(crate) struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    max_pixels: u64,
+    size: (usize, usize),
+    global: &'a [u8],
+    canvas: Vec<u8>,
+    saved: Vec<u8>,
+    control: Control,
+    /// The frame drawn last and its disposal, done before the next one is drawn.
+    shown: Option<(Placement, u8)>,
+    pub loop_count: Option<u16>,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(bytes: &'a [u8], limits: &Limits) -> Result<Self, Error> {
+        Self::over(bytes, limits, Vec::new())
+    }
+
+    /// Draws on `canvas`, reusing its allocation.
+    fn over(bytes: &'a [u8], limits: &Limits, mut canvas: Vec<u8>) -> Result<Self, Error> {
+        let size = screen(bytes)?;
+        let count = limits.rgba_len(size.0 as u32, size.1 as u32)?;
+        let flags = *bytes.get(10).ok_or(Error::Damaged)?;
+        let mut at = 13;
+        let global = palette(bytes, &mut at, flags)?;
+        canvas.clear();
+        canvas
+            .try_reserve_exact(count)
+            .map_err(|_| Error::TooLarge)?;
+        canvas.resize(count, 0);
+        Ok(Self {
+            bytes,
+            at,
+            max_pixels: limits.max_pixels,
+            size,
+            global,
+            canvas,
+            saved: Vec::new(),
+            control: Control::default(),
+            shown: None,
+            loop_count: None,
+        })
+    }
+
+    pub fn next_frame(&mut self) -> Result<Option<Frame>, Error> {
+        let Some(delay_ms) = self.draw_next()? else {
+            return Ok(None);
+        };
+        let pixels = copied(&self.canvas)?;
+        let image = Image::new(self.size.0 as u32, self.size.1 as u32, pixels);
+        Ok(Some(Frame { image, delay_ms }))
+    }
+
+    /// Draws the next frame on the canvas and gives its delay, or `None` after the last.
+    fn draw_next(&mut self) -> Result<Option<u32>, Error> {
+        loop {
+            match *self.bytes.get(self.at).ok_or(Error::Damaged)? {
+                0x21 => self.extension()?,
+                0x2C => return self.frame().map(Some),
+                0x3B if self.shown.is_some() => return Ok(None),
+                _ => return Err(Error::Damaged),
+            }
         }
-        if pixels.len().saturating_mul(frames.len() + 1) > limits.max_total_bytes {
+    }
+
+    fn extension(&mut self) -> Result<(), Error> {
+        let (bytes, at) = (self.bytes, self.at);
+        let label = *bytes.get(at + 1).ok_or(Error::Damaged)?;
+        let identity = bytes.get(at + 3..at + 14);
+        let netscape = identity == Some(b"NETSCAPE2.0".as_slice())
+            || identity == Some(b"ANIMEXTS1.0".as_slice());
+        if let Some(&[low, high]) = bytes.get(at + 16..at + 18)
+            && label == 0xFF
+            && netscape
+            && bytes.get(at + 14..at + 16) == Some(&[3, 1][..])
+        {
+            self.loop_count = Some(u16::from_le_bytes([low, high]));
+        }
+        if label == 0xF9 && bytes.get(at + 2).copied() == Some(4) {
+            let packed = *bytes.get(at + 3).ok_or(Error::Damaged)?;
+            self.control = Control {
+                delay_ms: le16(bytes, at + 4)? as u32 * 10,
+                disposal: (packed >> 2) & 7,
+                transparent: if packed & 1 != 0 {
+                    Some(*bytes.get(at + 6).ok_or(Error::Damaged)?)
+                } else {
+                    None
+                },
+            };
+        }
+        self.at = skip_blocks(bytes, at + 2)?;
+        Ok(())
+    }
+
+    fn frame(&mut self) -> Result<u32, Error> {
+        let (bytes, at) = (self.bytes, self.at);
+        let packed = *bytes.get(at + 9).ok_or(Error::Damaged)?;
+        let place = Placement {
+            left: le16(bytes, at + 1)?,
+            top: le16(bytes, at + 3)?,
+            width: le16(bytes, at + 5)?,
+            height: le16(bytes, at + 7)?,
+            interlaced: packed & 0x40 != 0,
+        };
+        self.at += 10;
+        let local = palette(bytes, &mut self.at, packed)?;
+        let colours = if packed & 0x80 != 0 {
+            local
+        } else {
+            self.global
+        };
+        let min_code = u32::from(*bytes.get(self.at).ok_or(Error::Damaged)?);
+        if !(1..=11).contains(&min_code) {
+            return Err(Error::Damaged);
+        }
+        self.at += 1;
+        let data = read_blocks(bytes, &mut self.at)?;
+        let pixels = place
+            .width
+            .checked_mul(place.height)
+            .ok_or(Error::Damaged)?;
+        if pixels as u64 > self.max_pixels {
             return Err(Error::TooLarge);
         }
-        frames.push(Frame {
-            image: Image {
-                width: width as u32,
-                height: height as u32,
-                pixels: pixels.to_vec(),
-            },
-            delay_ms,
-        });
-        Ok(true)
-    })?;
-    Ok(Animation { frames, loop_count })
+        let indices = lzw::decode(&data, min_code, pixels)?;
+        if let Some((place, disposal)) = self.shown.take() {
+            dispose(&mut self.canvas, self.size, place, disposal, &self.saved);
+        }
+        let control = take(&mut self.control);
+        if control.disposal == 3 {
+            self.saved.clear();
+            self.saved.extend_from_slice(&self.canvas);
+        }
+        draw(
+            &mut self.canvas,
+            self.size,
+            place,
+            &indices,
+            colours,
+            control.transparent,
+        );
+        self.shown = Some((place, control.disposal));
+        Ok(control.delay_ms)
+    }
 }
 
-#[allow(clippy::cognitive_complexity)]
-fn walk(
-    bytes: &[u8],
-    limits: &Limits,
-    canvas: &mut Vec<u8>,
-    mut on_frame: impl FnMut(&[u8], u32) -> Result<bool, Error>,
-) -> Result<Option<u16>, Error> {
-    let (width, height) = screen(bytes)?;
-    let count = limits.rgba_len(width as u32, height as u32)?;
-    let flags = *bytes.get(10).ok_or(Error::Damaged)?;
-    let mut at = 13;
-    let mut global: &[u8] = &[];
-    if flags & 0x80 != 0 {
-        let size = 3 << ((flags & 7) + 1);
-        global = bytes.get(at..at + size).ok_or(Error::Damaged)?;
-        at += size;
+/// The colour table at `at`, moved past it, or an empty one when `flags` has none.
+fn palette<'a>(bytes: &'a [u8], at: &mut usize, flags: u8) -> Result<&'a [u8], Error> {
+    if flags & 0x80 == 0 {
+        return Ok(&[]);
     }
-    canvas.clear();
-    canvas
-        .try_reserve_exact(count)
-        .map_err(|_| Error::TooLarge)?;
-    canvas.resize(count, 0);
-    let mut control = Control::default();
-    let mut delivered = false;
-    let mut saved = Vec::new();
-    let mut loop_count = None;
+    let end = *at + (3 << ((flags & 7) + 1));
+    let table = bytes.get(*at..end).ok_or(Error::Damaged)?;
+    *at = end;
+    Ok(table)
+}
+
+/// The data of the blocks at `at`, joined, moved past them.
+fn read_blocks(bytes: &[u8], at: &mut usize) -> Result<Vec<u8>, Error> {
+    let mut data = Vec::new();
     loop {
-        match *bytes.get(at).ok_or(Error::Damaged)? {
-            0x21 => {
-                let label = *bytes.get(at + 1).ok_or(Error::Damaged)?;
-                let identity = bytes.get(at + 3..at + 14);
-                let netscape = identity == Some(b"NETSCAPE2.0".as_slice())
-                    || identity == Some(b"ANIMEXTS1.0".as_slice());
-                if let Some(&[low, high]) = bytes.get(at + 16..at + 18)
-                    && label == 0xFF
-                    && netscape
-                    && bytes.get(at + 14..at + 16) == Some(&[3, 1][..])
-                {
-                    loop_count = Some(u16::from_le_bytes([low, high]));
-                }
-                if label == 0xF9 && bytes.get(at + 2).copied() == Some(4) {
-                    let packed = *bytes.get(at + 3).ok_or(Error::Damaged)?;
-                    control.delay_ms = le16(bytes, at + 4)? as u32 * 10;
-                    control.disposal = (packed >> 2) & 7;
-                    control.transparent = if packed & 1 != 0 {
-                        Some(*bytes.get(at + 6).ok_or(Error::Damaged)?)
-                    } else {
-                        None
-                    };
-                }
-                at = skip_blocks(bytes, at + 2)?;
-            }
-            0x2C => {
-                let packed = *bytes.get(at + 9).ok_or(Error::Damaged)?;
-                let place = Placement {
-                    left: le16(bytes, at + 1)?,
-                    top: le16(bytes, at + 3)?,
-                    width: le16(bytes, at + 5)?,
-                    height: le16(bytes, at + 7)?,
-                    interlaced: packed & 0x40 != 0,
-                };
-                at += 10;
-                let mut palette = global;
-                if packed & 0x80 != 0 {
-                    let size = 3 << ((packed & 7) + 1);
-                    palette = bytes.get(at..at + size).ok_or(Error::Damaged)?;
-                    at += size;
-                }
-                let min_code = u32::from(*bytes.get(at).ok_or(Error::Damaged)?);
-                if !(1..=11).contains(&min_code) {
-                    return Err(Error::Damaged);
-                }
-                at += 1;
-                let mut data = Vec::new();
-                loop {
-                    let size = usize::from(*bytes.get(at).ok_or(Error::Damaged)?);
-                    at += 1;
-                    if size == 0 {
-                        break;
-                    }
-                    data.extend_from_slice(bytes.get(at..at + size).ok_or(Error::Damaged)?);
-                    at += size;
-                }
-                let pixels = place
-                    .width
-                    .checked_mul(place.height)
-                    .ok_or(Error::Damaged)?;
-                if pixels as u64 > limits.max_pixels {
-                    return Err(Error::TooLarge);
-                }
-                let indices = lzw::decode(&data, min_code, pixels)?;
-                if control.disposal == 3 {
-                    saved.clear();
-                    saved.extend_from_slice(canvas);
-                }
-                draw(
-                    canvas,
-                    (width, height),
-                    place,
-                    &indices,
-                    palette,
-                    control.transparent,
-                );
-                delivered = true;
-                if !on_frame(canvas, control.delay_ms)? {
-                    return Ok(loop_count);
-                }
-                dispose(canvas, (width, height), place, control.disposal, &saved);
-                control = Control::default();
-            }
-            0x3B if delivered => return Ok(loop_count),
-            _ => return Err(Error::Damaged),
+        let size = usize::from(*bytes.get(*at).ok_or(Error::Damaged)?);
+        *at += 1;
+        if size == 0 {
+            return Ok(data);
         }
+        data.extend_from_slice(bytes.get(*at..*at + size).ok_or(Error::Damaged)?);
+        *at += size;
     }
 }
 

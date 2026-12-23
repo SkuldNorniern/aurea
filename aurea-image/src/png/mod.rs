@@ -11,13 +11,12 @@ mod apng;
 mod encode;
 mod filter;
 
-pub(crate) use apng::decode_animation;
+pub(crate) use apng::Reader;
 pub use encode::encode;
 
 use crate::{Error, Limits};
 use alloc::vec::Vec;
 use aurea_compress::zlib::inflate;
-use core::iter::from_fn;
 use core::mem;
 
 #[derive(Clone, Copy)]
@@ -114,28 +113,33 @@ fn raw_len(header: Header) -> Option<usize> {
 }
 
 /// The chunks of a PNG file as tag and body, up to IEND. A chunk cut short is `Damaged`.
-fn chunks(bytes: &[u8]) -> impl Iterator<Item = Result<(&[u8], &[u8]), Error>> {
-    let mut at = 8;
-    from_fn(move || {
-        if at + 8 > bytes.len() {
-            return None;
-        }
-        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        let tag = &bytes[at + 4..at + 8];
-        let body = bytes
-            .get(at + 8..)
-            .and_then(|rest| rest.get(..length as usize));
-        let Some(body) = body else {
-            at = bytes.len();
+struct Chunks<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+fn chunks(bytes: &[u8]) -> Chunks<'_> {
+    Chunks { bytes, at: 8 }
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = Result<(&'a [u8], &'a [u8]), Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (head, rest) = self.bytes.get(self.at..)?.split_first_chunk::<8>()?;
+        let tag = &self.bytes[self.at + 4..self.at + 8];
+        let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let Some(body) = rest.get(..length) else {
+            self.at = self.bytes.len();
             return Some(Err(Error::Damaged));
         };
-        at += 12 + length as usize;
         if tag == b"IEND" {
-            at = bytes.len();
+            self.at = self.bytes.len();
             return None;
         }
+        self.at += 12 + length;
         Some(Ok((tag, body)))
-    })
+    }
 }
 
 pub(crate) fn decode(

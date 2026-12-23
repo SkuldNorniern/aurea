@@ -1,7 +1,7 @@
 //! The canvas an animation is drawn on, shared by APNG and animated WebP: each frame is placed
 //! at an offset, blended or copied, and disposed of before the next one.
 
-use crate::{Error, Limits, filled};
+use crate::{Error, Frame, Image, Limits, copied, filled};
 use alloc::vec::Vec;
 
 /// A frame's place on the canvas, in pixels.
@@ -42,10 +42,6 @@ impl Canvas {
             saved: Vec::new(),
             pending: None,
         })
-    }
-
-    pub fn len(&self) -> usize {
-        self.pixels.len()
     }
 
     /// Disposes of the previous frame, then draws `src`, a `rect.width` by `rect.height` RGBA8
@@ -101,13 +97,13 @@ impl Canvas {
         Ok(())
     }
 
-    /// The canvas as it stands, copied for a frame.
-    pub fn snapshot(&self) -> Result<Vec<u8>, Error> {
-        let mut out = Vec::new();
-        out.try_reserve_exact(self.pixels.len())
-            .map_err(|_| Error::TooLarge)?;
-        out.extend_from_slice(&self.pixels);
-        Ok(out)
+    /// The canvas as it stands, copied for a frame shown for `delay_ms`.
+    // the sides came from u32
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn frame(&self, delay_ms: u32) -> Result<Frame, Error> {
+        let pixels = copied(&self.pixels)?;
+        let image = Image::new(self.width as u32, self.height as u32, pixels);
+        Ok(Frame { image, delay_ms })
     }
 
     fn offset(&self, rect: Rect, row: usize) -> usize {
@@ -131,17 +127,6 @@ impl Canvas {
             }
         }
     }
-}
-
-/// Checks that one more frame of `frame_bytes` fits, with `count` already held.
-pub(crate) fn admit(limits: &Limits, count: usize, frame_bytes: usize) -> Result<(), Error> {
-    if count >= limits.max_frames {
-        return Err(Error::TooManyFrames);
-    }
-    if frame_bytes.saturating_mul(count + 1) > limits.max_total_bytes {
-        return Err(Error::TooLarge);
-    }
-    Ok(())
 }
 
 /// The crate's loop count for a file that plays `plays` times, `0` being forever: repeats after
@@ -210,17 +195,5 @@ mod tests {
             canvas.draw(rect(0, 0, 2, 1), &px[..4], false, Dispose::Keep),
             Err(Error::Damaged)
         );
-    }
-
-    #[test]
-    fn admit_counts_frames_and_bytes() {
-        let limits = Limits {
-            max_frames: 2,
-            max_total_bytes: 100,
-            ..Limits::default()
-        };
-        assert_eq!(admit(&limits, 1, 50), Ok(()));
-        assert_eq!(admit(&limits, 1, 51), Err(Error::TooLarge));
-        assert_eq!(admit(&limits, 2, 1), Err(Error::TooManyFrames));
     }
 }

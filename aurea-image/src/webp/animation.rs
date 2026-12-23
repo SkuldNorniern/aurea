@@ -2,9 +2,9 @@
 //! VP8 or VP8L image drawn on the canvas. The background colour in ANIM is a hint a viewer may
 //! ignore, and is: the canvas starts and clears to transparent black, as GIF does here.
 
-use super::{chunks, decode_still, image_in, le16, riff_body};
-use crate::anim::{Canvas, Dispose, Rect, admit, repeats};
-use crate::{Animation, Error, Frame, Image, Limits};
+use super::{Chunks, chunks, decode_still, image_in, le16, riff_body};
+use crate::anim::{Canvas, Dispose, Rect, repeats};
+use crate::{Error, Frame, Limits};
 use alloc::vec::Vec;
 
 /// A 24-bit little-endian value.
@@ -13,87 +13,83 @@ fn le24(bytes: &[u8], at: usize) -> Result<u32, Error> {
     Ok(u32::from(b[0]) | u32::from(b[1]) << 8 | u32::from(b[2]) << 16)
 }
 
-/// The frames of an animated file, or only the first with `first_only`.
-pub(crate) fn decode(bytes: &[u8], limits: &Limits, first_only: bool) -> Result<Animation, Error> {
-    let mut canvas = None;
-    let mut size = None;
-    let mut plays = None;
-    let mut frames = Vec::new();
-    let mut pixels = Vec::new();
-    for chunk in chunks(riff_body(bytes)?) {
-        match chunk? {
-            (b"VP8X", _) if size.is_some() => return Err(Error::Damaged),
-            (b"VP8X", data) => {
-                size = Some((le24(data, 4)? + 1, le24(data, 7)? + 1));
-            }
-            (b"ANIM", data) => plays = Some(u32::from(le16(data, 4).ok_or(Error::Damaged)?)),
-            (b"ANMF", data) => {
-                let (width, height) = size.ok_or(Error::Damaged)?;
-                if canvas.is_none() {
-                    canvas = Some(Canvas::new(width, height, limits)?);
-                }
-                let canvas = canvas.as_mut().ok_or(Error::Damaged)?;
-                admit(limits, frames.len(), canvas.len())?;
-                frames.push(frame(data, canvas, limits, &mut pixels, (width, height))?);
-                if first_only {
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    if frames.is_empty() {
-        return Err(Error::Damaged);
-    }
-    Ok(Animation {
-        frames,
-        loop_count: plays.and_then(repeats),
-    })
+/// Draws the frames of an animated file one after another.
+pub(crate) struct Reader<'a> {
+    chunks: Chunks<'a>,
+    limits: Limits,
+    size: Option<(u32, u32)>,
+    plays: Option<u32>,
+    canvas: Option<Canvas>,
+    pixels: Vec<u8>,
 }
 
-/// Draws one ANMF payload on `canvas` and returns the canvas as that frame.
-fn frame(
-    data: &[u8],
-    canvas: &mut Canvas,
-    limits: &Limits,
-    pixels: &mut Vec<u8>,
-    (width, height): (u32, u32),
-) -> Result<Frame, Error> {
-    let rect = Rect {
-        x: 2 * le24(data, 0)? as usize,
-        y: 2 * le24(data, 3)? as usize,
-        width: le24(data, 6)? as usize + 1,
-        height: le24(data, 9)? as usize + 1,
-    };
-    let delay_ms = le24(data, 12)?;
-    let flags = *data.get(15).ok_or(Error::Damaged)?;
-    let still = image_in(&data[16..])?.ok_or(Error::Damaged)?;
-    if still.width as usize != rect.width || still.height as usize != rect.height {
-        return Err(Error::Damaged);
+impl<'a> Reader<'a> {
+    pub fn new(bytes: &'a [u8], limits: &Limits) -> Result<Self, Error> {
+        Ok(Self {
+            chunks: chunks(riff_body(bytes)?),
+            limits: *limits,
+            size: None,
+            plays: None,
+            canvas: None,
+            pixels: Vec::new(),
+        })
     }
-    decode_still(&still, limits, pixels)?;
-    let dispose = if flags & 1 != 0 {
-        Dispose::Background
-    } else {
-        Dispose::Keep
-    };
-    canvas.draw(rect, pixels, flags & 2 == 0, dispose)?;
-    Ok(Frame {
-        image: Image {
-            width,
-            height,
-            pixels: canvas.snapshot()?,
-        },
-        delay_ms,
-    })
+
+    pub fn loop_count(&self) -> Option<u16> {
+        self.plays.and_then(repeats)
+    }
+
+    pub fn next_frame(&mut self) -> Result<Option<Frame>, Error> {
+        while let Some(chunk) = self.chunks.next() {
+            match chunk? {
+                (b"VP8X", _) if self.size.is_some() => return Err(Error::Damaged),
+                (b"VP8X", data) => self.size = Some((le24(data, 4)? + 1, le24(data, 7)? + 1)),
+                (b"ANIM", data) => {
+                    self.plays = Some(u32::from(le16(data, 4).ok_or(Error::Damaged)?));
+                }
+                (b"ANMF", data) => return self.draw(data).map(Some),
+                _ => {}
+            }
+        }
+        // a file without frames is damaged
+        self.canvas.as_ref().map(|_| None).ok_or(Error::Damaged)
+    }
+
+    /// Draws one ANMF payload on the canvas and returns the canvas as that frame.
+    fn draw(&mut self, data: &[u8]) -> Result<Frame, Error> {
+        let (width, height) = self.size.ok_or(Error::Damaged)?;
+        let rect = Rect {
+            x: 2 * le24(data, 0)? as usize,
+            y: 2 * le24(data, 3)? as usize,
+            width: le24(data, 6)? as usize + 1,
+            height: le24(data, 9)? as usize + 1,
+        };
+        let delay_ms = le24(data, 12)?;
+        let flags = *data.get(15).ok_or(Error::Damaged)?;
+        let still = image_in(&data[16..])?.ok_or(Error::Damaged)?;
+        if still.width as usize != rect.width || still.height as usize != rect.height {
+            return Err(Error::Damaged);
+        }
+        let mut canvas = match self.canvas.take() {
+            Some(canvas) => canvas,
+            None => Canvas::new(width, height, &self.limits)?,
+        };
+        decode_still(&still, &self.limits, &mut self.pixels)?;
+        let dispose = if flags & 1 != 0 {
+            Dispose::Background
+        } else {
+            Dispose::Keep
+        };
+        canvas.draw(rect, &self.pixels, flags & 2 == 0, dispose)?;
+        self.canvas.insert(canvas).frame(delay_ms)
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::cast_possible_truncation)]
 mod tests {
-    use super::super::decode_animation;
     use super::*;
-    use crate::decode;
+    use crate::{decode, decode_animation};
     use alloc::vec;
 
     const RED: [u8; 4] = [255, 0, 0, 255];

@@ -2,9 +2,8 @@
 //! decoders for lossless (VP8L) and lossy (VP8) data read what this module hands them, and
 //! `animation` draws the frames of an animated file.
 
-use crate::{Animation, Error, Frame, Image, Limits};
+use crate::{Error, Limits};
 use alloc::vec::Vec;
-use core::iter::from_fn;
 
 mod alpha;
 mod animation;
@@ -16,6 +15,8 @@ mod wrap;
 // rows as RFC 6386 lays them out
 #[rustfmt::skip]
 mod vp8_tables;
+
+pub(crate) use animation::Reader;
 
 /// How an image's pixels are coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,27 +48,42 @@ fn le32(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// The chunks of a RIFF body as tag and payload. One cut short is `Damaged`.
-fn chunks(body: &[u8]) -> impl Iterator<Item = Result<(&[u8], &[u8]), Error>> {
-    let mut at = 0;
-    from_fn(move || {
-        if at >= body.len() {
+struct Chunks<'a> {
+    body: &'a [u8],
+    at: usize,
+}
+
+fn chunks(body: &[u8]) -> Chunks<'_> {
+    Chunks { body, at: 0 }
+}
+
+impl<'a> Chunks<'a> {
+    fn read(&mut self) -> Result<(&'a [u8], &'a [u8]), Error> {
+        let start = self.at + 8;
+        let header = self.body.get(self.at..start).ok_or(Error::Damaged)?;
+        let size =
+            usize::try_from(le32(header, 4).ok_or(Error::Damaged)?).map_err(|_| Error::Damaged)?;
+        let end = start.checked_add(size).ok_or(Error::Damaged)?;
+        let data = self.body.get(start..end).ok_or(Error::Damaged)?;
+        // Chunk payloads are padded to an even length.
+        self.at = end + (size & 1);
+        Ok((&header[..4], data))
+    }
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = Result<(&'a [u8], &'a [u8]), Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.at >= self.body.len() {
             return None;
         }
-        let chunk = (|| {
-            let header = body.get(at..at + 8).ok_or(Error::Damaged)?;
-            let size = usize::try_from(le32(header, 4).ok_or(Error::Damaged)?)
-                .map_err(|_| Error::Damaged)?;
-            let data_end = (at + 8).checked_add(size).ok_or(Error::Damaged)?;
-            let data = body.get(at + 8..data_end).ok_or(Error::Damaged)?;
-            // Chunk payloads are padded to an even length.
-            at = data_end + (size & 1);
-            Ok((&header[..4], data))
-        })();
+        let chunk = self.read();
         if chunk.is_err() {
-            at = body.len();
+            self.at = self.body.len();
         }
         Some(chunk)
-    })
+    }
 }
 
 /// The RIFF body after the `WEBP` tag, or `NotAnImage` / `Damaged`.
@@ -169,9 +185,9 @@ pub(crate) fn decode(
         Ok(still) => decode_still(&still, limits, pixels),
         // only an animation has no still image to read
         Err(Error::Unsupported) => {
-            let frame = animation::decode(bytes, limits, true)?
-                .frames
-                .swap_remove(0);
+            let frame = Reader::new(bytes, limits)?
+                .next_frame()?
+                .ok_or(Error::Damaged)?;
             *pixels = frame.image.pixels;
             Ok((frame.image.width, frame.image.height))
         }
@@ -179,26 +195,9 @@ pub(crate) fn decode(
     }
 }
 
-/// Decodes every frame of the file; a still image is one frame.
-pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
-    match parse(bytes) {
-        Err(Error::Unsupported) => animation::decode(bytes, limits, false),
-        _ => {
-            let mut pixels = Vec::new();
-            let (width, height) = decode(bytes, limits, &mut pixels)?;
-            Ok(Animation {
-                frames: alloc::vec![Frame {
-                    image: Image {
-                        width,
-                        height,
-                        pixels,
-                    },
-                    delay_ms: 0,
-                }],
-                loop_count: None,
-            })
-        }
-    }
+/// Whether the file is an animation, which holds no still image.
+pub(crate) fn is_animated(bytes: &[u8]) -> bool {
+    matches!(parse(bytes), Err(Error::Unsupported))
 }
 
 /// Decodes one VP8 or VP8L image, with its alpha, into `pixels`.

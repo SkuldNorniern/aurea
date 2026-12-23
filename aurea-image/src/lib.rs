@@ -2,7 +2,7 @@
 //! straight RGBA8 under caps the caller states.
 //!
 //! [`decode`] reads a still image, [`decode_animation`] reads every frame of a GIF, APNG or
-//! animated WebP, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
+//! animated WebP, [`Frames`] reads them one at a time, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
 //! and [`encode_bmp`] write an [`Image`] back out. Set the caps in [`Limits`].
 //!
 //! Sizes are checked against [`Limits`] before memory is reserved for them, so a file cannot
@@ -17,6 +17,7 @@ extern crate std;
 
 mod anim;
 mod bmp;
+mod frames;
 mod gif;
 mod ico;
 mod jpeg;
@@ -29,6 +30,7 @@ mod webp;
 use alloc::vec::Vec;
 use aurea_compress::Error as Compress;
 
+pub use frames::Frames;
 pub use ico::IconEntry;
 
 /// Caps applied before an image is decoded. The default allows a 32 MiB file, sides up to 16384
@@ -141,6 +143,15 @@ pub(crate) fn filled<T: Clone>(n: usize, fill: T) -> Result<Vec<T>, Error> {
     let mut out = Vec::new();
     out.try_reserve_exact(n).map_err(|_| Error::TooLarge)?;
     out.resize(n, fill);
+    Ok(out)
+}
+
+/// A copy of `pixels`, or `TooLarge` when the memory is not there.
+pub(crate) fn copied(pixels: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(pixels.len())
+        .map_err(|_| Error::TooLarge)?;
+    out.extend_from_slice(pixels);
     Ok(out)
 }
 
@@ -409,6 +420,9 @@ pub fn decode_into(
 /// with a delay of zero. A frame that clears its area leaves it transparent black, not the
 /// file's background colour. An APNG's default image is skipped when it is not its first frame.
 ///
+/// [`Frames`] gives them one at a time instead, for a file whose frames together take too much
+/// memory.
+///
 /// ```
 /// use aurea_image::{decode_animation, Limits};
 ///
@@ -422,21 +436,21 @@ pub fn decode_into(
 /// assert_eq!(animation.loop_count, None);
 /// ```
 pub fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
-    if bytes.len() > limits.max_bytes {
-        return Err(Error::TooLarge);
+    let mut reader = Frames::new(bytes, limits)?;
+    let mut frames = Vec::new();
+    let mut held = 0usize;
+    for frame in &mut reader {
+        let frame: Frame = frame?;
+        held = held.saturating_add(frame.image.pixels.len());
+        if held > limits.max_total_bytes {
+            return Err(Error::TooLarge);
+        }
+        frames.push(frame);
     }
-    match sniff(bytes).ok_or(Error::NotAnImage)? {
-        Format::Gif => gif::decode_animation(bytes, limits),
-        Format::Png => png::decode_animation(bytes, limits),
-        Format::WebP => webp::decode_animation(bytes, limits),
-        Format::Jpeg | Format::Bmp | Format::Ico | Format::Wmf | Format::Emf => Ok(Animation {
-            frames: alloc::vec![Frame {
-                image: decode(bytes, limits)?,
-                delay_ms: 0,
-            }],
-            loop_count: None,
-        }),
-    }
+    Ok(Animation {
+        frames,
+        loop_count: reader.loop_count(),
+    })
 }
 
 #[cfg(feature = "metafile")]

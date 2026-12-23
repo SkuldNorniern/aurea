@@ -1,10 +1,11 @@
 //! APNG: the acTL, fcTL and fdAT chunks. Each frame's data goes through the still decoder, then
 //! the frame is drawn on the canvas.
 
-use super::{Header, chunks, decode_pixels, parse_header};
-use crate::anim::{Canvas, Dispose, Rect, admit, repeats};
-use crate::{Animation, Error, Frame, Image, Limits};
+use super::{Chunks, Header, chunks, decode_pixels, parse_header};
+use crate::anim::{Canvas, Dispose, Rect, repeats};
+use crate::{Error, Frame, Image, Limits};
 use alloc::vec::Vec;
+use core::mem::take;
 
 /// An fcTL chunk: where a frame goes and how it is drawn.
 struct Control {
@@ -50,136 +51,138 @@ fn control(body: &[u8]) -> Result<Control, Error> {
     })
 }
 
-/// Every frame of a PNG, as full canvases. A PNG without animation is one frame of no delay.
-pub(crate) fn decode_animation(bytes: &[u8], limits: &Limits) -> Result<Animation, Error> {
-    let mut header: Option<Header> = None;
-    let mut palette: &[u8] = &[];
-    let mut transparency: &[u8] = &[];
-    let mut plays = None;
-    // the default image, shown only when no fcTL comes before its IDAT
-    let mut default = Vec::new();
-    let mut current: Option<(Control, Vec<u8>)> = None;
-    let mut canvas: Option<Canvas> = None;
-    let mut frames = Vec::new();
-    let mut pixels = Vec::new();
-    for chunk in chunks(bytes) {
-        let (tag, body) = chunk?;
-        match tag {
-            b"IHDR" if header.is_some() => return Err(Error::Damaged),
-            b"IHDR" => header = Some(parse_header(body, limits)?),
-            b"PLTE" => palette = body,
-            b"tRNS" => transparency = body,
-            b"acTL" => plays = Some(be32(body, 4)?),
-            b"fcTL" => {
-                let (Some(header), true) = (header, plays.is_some()) else {
-                    return Err(Error::Damaged);
-                };
-                if let Some((done, data)) = current.take() {
-                    push_frame(
-                        header,
-                        (palette, transparency),
-                        limits,
-                        &mut canvas,
-                        &mut frames,
-                        &mut pixels,
-                        done,
-                        &data,
-                    )?;
-                }
-                current = Some((control(body)?, Vec::new()));
+/// Draws the frames of a PNG one after another. A PNG without animation is one frame of no delay.
+pub(crate) struct Reader<'a> {
+    chunks: Chunks<'a>,
+    limits: Limits,
+    header: Option<Header>,
+    palette: &'a [u8],
+    transparency: &'a [u8],
+    plays: Option<u32>,
+    /// The default image, shown only when no fcTL comes before its IDAT.
+    default: Vec<u8>,
+    /// The frame being read.
+    current: Option<(Control, Vec<u8>)>,
+    canvas: Option<Canvas>,
+    pixels: Vec<u8>,
+    shown: bool,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(bytes: &'a [u8], limits: &Limits) -> Self {
+        Self {
+            chunks: chunks(bytes),
+            limits: *limits,
+            header: None,
+            palette: &[],
+            transparency: &[],
+            plays: None,
+            default: Vec::new(),
+            current: None,
+            canvas: None,
+            pixels: Vec::new(),
+            shown: false,
+        }
+    }
+
+    pub fn loop_count(&self) -> Option<u16> {
+        self.plays.and_then(repeats)
+    }
+
+    pub fn next_frame(&mut self) -> Result<Option<Frame>, Error> {
+        while let Some(chunk) = self.chunks.next() {
+            let (tag, body) = chunk?;
+            if let Some((control, data)) = self.read(tag, body)? {
+                return self.draw(&control, &data).map(Some);
             }
-            b"IDAT" => match &mut current {
+        }
+        if let Some((control, data)) = self.current.take() {
+            return self.draw(&control, &data).map(Some);
+        }
+        if self.shown {
+            return Ok(None);
+        }
+        // not animated, or no frame follows its acTL: the default image alone
+        self.shown = true;
+        let header = self.header.ok_or(Error::Damaged)?;
+        let data = take(&mut self.default);
+        self.decode(header, &data)?;
+        let image = Image::new(header.width, header.height, take(&mut self.pixels));
+        Ok(Some(Frame { image, delay_ms: 0 }))
+    }
+
+    /// Takes one chunk in, and gives the frame it ends.
+    fn read(&mut self, tag: &[u8], body: &'a [u8]) -> Result<Option<(Control, Vec<u8>)>, Error> {
+        match tag {
+            b"IHDR" if self.header.is_some() => return Err(Error::Damaged),
+            b"IHDR" => self.header = Some(parse_header(body, &self.limits)?),
+            b"PLTE" => self.palette = body,
+            b"tRNS" => self.transparency = body,
+            b"acTL" => self.plays = Some(be32(body, 4)?),
+            b"fcTL" => {
+                if self.header.is_none() || self.plays.is_none() {
+                    return Err(Error::Damaged);
+                }
+                return Ok(self.current.replace((control(body)?, Vec::new())));
+            }
+            b"IDAT" => match &mut self.current {
                 Some((_, data)) => data.extend_from_slice(body),
-                None => default.extend_from_slice(body),
+                None => self.default.extend_from_slice(body),
             },
             b"fdAT" => {
-                let (_, data) = current.as_mut().ok_or(Error::Damaged)?;
+                let (_, data) = self.current.as_mut().ok_or(Error::Damaged)?;
                 data.extend_from_slice(body.get(4..).ok_or(Error::Damaged)?);
             }
             _ => {}
         }
+        Ok(None)
     }
-    let header = header.ok_or(Error::Damaged)?;
-    if let Some((done, data)) = current.take() {
-        push_frame(
-            header,
-            (palette, transparency),
-            limits,
-            &mut canvas,
-            &mut frames,
-            &mut pixels,
-            done,
-            &data,
-        )?;
-    }
-    if frames.is_empty() {
-        // not animated, or no frame follows its acTL: the default image alone
-        decode_pixels(header, palette, transparency, &default, limits, &mut pixels)?;
-        frames.push(Frame {
-            image: Image {
-                width: header.width,
-                height: header.height,
-                pixels,
-            },
-            delay_ms: 0,
-        });
-    }
-    let loop_count = plays.and_then(repeats);
-    Ok(Animation { frames, loop_count })
-}
 
-#[allow(clippy::too_many_arguments)]
-fn push_frame(
-    header: Header,
-    (palette, transparency): (&[u8], &[u8]),
-    limits: &Limits,
-    canvas: &mut Option<Canvas>,
-    frames: &mut Vec<Frame>,
-    pixels: &mut Vec<u8>,
-    control: Control,
-    data: &[u8],
-) -> Result<(), Error> {
-    if canvas.is_none() {
-        *canvas = Some(Canvas::new(header.width, header.height, limits)?);
+    /// Decodes `data` into `pixels`.
+    fn decode(&mut self, header: Header, data: &[u8]) -> Result<(), Error> {
+        let (palette, transparency) = (self.palette, self.transparency);
+        let pixels = &mut self.pixels;
+        decode_pixels(header, palette, transparency, data, &self.limits, pixels)?;
+        Ok(())
     }
-    let canvas = canvas.as_mut().ok_or(Error::Damaged)?;
-    admit(limits, frames.len(), canvas.len())?;
-    let sub = Header {
-        width: control.width,
-        height: control.height,
-        ..header
-    };
-    if control.width == 0 || control.height == 0 {
-        return Err(Error::Damaged);
+
+    fn draw(&mut self, control: &Control, data: &[u8]) -> Result<Frame, Error> {
+        let header = self.header.ok_or(Error::Damaged)?;
+        // a frame larger than the canvas is damaged, not too large
+        if control.width == 0
+            || control.height == 0
+            || control.width > header.width
+            || control.height > header.height
+        {
+            return Err(Error::Damaged);
+        }
+        let sub = Header {
+            width: control.width,
+            height: control.height,
+            ..header
+        };
+        self.decode(sub, data)?;
+        let mut canvas = match self.canvas.take() {
+            Some(canvas) => canvas,
+            None => Canvas::new(header.width, header.height, &self.limits)?,
+        };
+        let rect = Rect {
+            x: control.x as usize,
+            y: control.y as usize,
+            width: control.width as usize,
+            height: control.height as usize,
+        };
+        canvas.draw(rect, &self.pixels, control.blend, control.dispose)?;
+        self.shown = true;
+        self.canvas.insert(canvas).frame(control.delay_ms)
     }
-    let rect = Rect {
-        x: control.x as usize,
-        y: control.y as usize,
-        width: control.width as usize,
-        height: control.height as usize,
-    };
-    // a frame larger than the canvas is damaged, not too large
-    if control.width > header.width || control.height > header.height {
-        return Err(Error::Damaged);
-    }
-    decode_pixels(sub, palette, transparency, data, limits, pixels)?;
-    canvas.draw(rect, pixels, control.blend, control.dispose)?;
-    frames.push(Frame {
-        image: Image {
-            width: header.width,
-            height: header.height,
-            pixels: canvas.snapshot()?,
-        },
-        delay_ms: control.delay_ms,
-    });
-    Ok(())
 }
 
 #[cfg(test)]
 #[allow(clippy::cast_possible_truncation)]
 mod tests {
     use super::*;
-    use crate::{decode, encode_png};
+    use crate::{decode, decode_animation, encode_png};
     use alloc::vec;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
