@@ -246,6 +246,17 @@ pub fn say_farewell(handle: *mut c_void) {
     }
 }
 
+/// Ends the events of a window that closed but lives on until it is dropped: what is queued is still
+/// heard and read, and nothing comes after it.
+pub fn end_events(handle: *mut c_void) {
+    say_farewell(handle);
+    WINDOW_QUEUE_BY_HANDLE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&handle_key(handle));
+    unregister_event_callbacks(handle);
+}
+
 /// Dispatches the last events of the windows destroyed since the last call. A window the app
 /// dropped meanwhile is past hearing them.
 pub fn dispatch_farewells() {
@@ -414,6 +425,25 @@ mod tests {
             run_without_reader(dispatch_farewells);
             assert_eq!(heard.get(), 1);
         }
+    }
+
+    #[test]
+    fn a_closed_window_hears_what_was_queued_and_nothing_after() {
+        let window = 0xd163 as *mut c_void;
+        let queue = Arc::new(EventQueue::new());
+        register_event_queue(window, &queue);
+        let heard = Rc::new(Cell::new(0));
+        let counter = heard.clone();
+        register_event_callback(
+            window,
+            Rc::new(move |_: &WindowEvent| counter.set(counter.get() + 1)),
+        );
+        push_window_event(window, WindowEvent::Closed);
+        end_events(window);
+        push_window_event(window, WindowEvent::Unfocused);
+        run_without_reader(dispatch_farewells);
+        assert_eq!(heard.get(), 1);
+        assert!(queue.pop_all().is_empty());
     }
 
     #[test]
