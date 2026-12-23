@@ -451,9 +451,11 @@ mod tests {
                 ctx.draw_image_rect(image, at).unwrap();
             }
         }
+        #[cfg(not(target_vendor = "apple"))]
         let before = context.device().upload_stats().submits;
         assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
-        // queued uploads of the frame share one submit
+        // queued uploads of the frame share one submit, which Metal does not count
+        #[cfg(not(target_vendor = "apple"))]
         assert_eq!(context.device().upload_stats().submits - before, 1);
         let out = gpu.frame_output().expect("pixels");
         let bytes = out.bytes();
