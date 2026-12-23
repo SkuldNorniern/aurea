@@ -718,9 +718,14 @@ mod tests {
         thread::sleep(Duration::from_millis(100));
         draw(&mut rig, &video);
         assert_eq!(video.position(), at);
-        let stopped = heard();
-        thread::sleep(Duration::from_millis(20));
-        assert_eq!(heard(), stopped);
+        // what the device has already plays on for a moment
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut last = None;
+        while last.is_none() || last != heard() {
+            assert!(Instant::now() < end, "the sound goes on");
+            last = heard();
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
