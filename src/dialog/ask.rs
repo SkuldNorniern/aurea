@@ -38,7 +38,7 @@ fn deliver(id: u64, answer: AureaResult<MessageChoice>) {
 }
 
 /// Drops the callback kept as `id` without calling it.
-#[cfg(any(windows, test))]
+#[cfg(all(any(windows, test), not(any(target_os = "ios", target_os = "android"))))]
 fn forget(id: u64) {
     WAITING.with_borrow_mut(|(_, waiting)| waiting.remove(&id));
 }
@@ -173,7 +173,7 @@ fn show(dialog: MessageDialog, answered: Answered) -> AureaResult<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(any(target_os = "ios", target_os = "android"))))]
 mod tests {
     use super::*;
     use std::cell::Cell;

@@ -201,6 +201,7 @@ impl Error for WindowClosed {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     use crate::AureaResult;
     use std::os::raw::c_void;
     use std::sync::Arc;

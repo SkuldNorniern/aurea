@@ -793,7 +793,7 @@ mod checks {
                 let theme = Theme::light();
                 let mut ui = state.frame(ctx, &theme);
                 Button::new("Behind").show(&mut ui, 1, Rect::new(10.0, 10.0, 100.0, 32.0))?;
-                Dialog::new("Save changes?")
+                let _answer = Dialog::new("Save changes?")
                     .message("Your edits go away otherwise.")
                     .buttons(&["Discard", "Save"])
                     .show(&mut ui, |button| 10 + u32::try_from(button).unwrap_or(0))?;
