@@ -5,9 +5,12 @@ __stdio_common_vsprintf_s
 _stricmp
 _wcsicmp
 ActivateActCtx
+AddFontMemResourceEx
+AlphaBlend
 AppendMenuW
 atoi
 BeginPaint
+BitBlt
 calloc
 AbortDoc
 ceil
@@ -19,6 +22,7 @@ ClientToScreen
 ClipCursor
 CloseClipboard
 CloseHandle
+CloseThemeData
 CoCreateInstance
 CoInitializeEx
 CombineRgn
@@ -28,6 +32,7 @@ CoUninitialize
 CountClipboardFormats
 CreateActCtxW
 CreateBitmap
+CreateCompatibleBitmap
 CreateCompatibleDC
 CreateDCW
 CreateDIBSection
@@ -58,8 +63,10 @@ DestroyWindow
 DispatchMessageW
 DragQueryFileW
 DrawFocusRect
+DrawFrameControl
 DrawMenuBar
 DrawTextW
+DrawThemeBackground
 EmptyClipboard
 EnableMenuItem
 EnableWindow
@@ -105,6 +112,7 @@ GetLastError
 GetLayeredWindowAttributes
 GetLocaleInfoW
 GetMenu
+GetMenuCheckMarkDimensions
 GetMenuItemCount
 GetMenuItemID
 GetMenuItemInfoW
@@ -118,8 +126,10 @@ GetModuleHandleW
 GetMonitorInfoW
 GetNextDlgTabItem
 GetObjectA
+GetObjectW
 GetOpenFileNameW
 GetParent
+GetPixel
 GetProcAddress
 GetPropA
 GetPropW
@@ -136,6 +146,7 @@ GetSystemMenu
 GetSystemMetrics
 GetTextExtentPoint32W
 GetTextMetricsW
+GetThemeColor
 GetTickCount
 GetWindow
 GetWindowLongPtrA
@@ -186,6 +197,7 @@ NotifyWinEvent
 OffsetRect
 OleInitialize
 OpenClipboard
+OpenThemeData
 PeekMessageW
 PostMessageA
 PostMessageW
@@ -234,6 +246,7 @@ SetFocus
 SetForegroundWindow
 SetLastError
 SetMenu
+SetMenuInfo
 SetMenuItemInfoW
 SetParent
 SetPropA
