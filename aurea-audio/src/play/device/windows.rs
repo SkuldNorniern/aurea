@@ -25,7 +25,7 @@ use crate::play::{Frame, RATE};
 const LOOK: Duration = Duration::from_millis(500);
 
 /// How long a device that works makes room at the latest, in ms.
-const LIMIT: u32 = 2000;
+const LIMIT: u32 = 1000;
 
 /// The bytes of a frame.
 const SIZE: u16 = 8;
@@ -123,6 +123,7 @@ impl Speaker {
                 return Err(Lost);
             }
         }
+        let mut full = Instant::now();
         loop {
             // SAFETY: a plain COM call.
             let held = unsafe { self.client.GetCurrentPadding()? };
@@ -132,6 +133,10 @@ impl Speaker {
             }
             let room = self.size.saturating_sub(held);
             if room == 0 {
+                // a device that hangs can go on setting the event
+                if full.elapsed().as_millis() >= LIMIT.into() {
+                    return Err(Lost);
+                }
                 self.wait()?;
                 continue;
             }
@@ -144,6 +149,7 @@ impl Speaker {
                 self.render.ReleaseBuffer(count, 0)?;
             }
             frames = later;
+            full = Instant::now();
         }
     }
 
