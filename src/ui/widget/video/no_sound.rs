@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use super::Origin;
 
+pub(super) type Given = Infallible;
+
 pub(super) struct Track(Infallible);
 
 impl Track {
-    pub(super) fn open(_: &Origin) -> Option<Self> {
+    pub(super) fn open(_: Option<Given>, _: &Origin) -> Option<Self> {
         None
     }
 

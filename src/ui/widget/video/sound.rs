@@ -8,11 +8,18 @@ use crate::sound::{Playback, Sound};
 /// How far the sound may run ahead of a picture that is late, or not drawn.
 const LEAD: Duration = Duration::from_millis(250);
 
+/// What the app gives for the sound.
+pub(super) type Given = Sound;
+
 pub(super) struct Track(Playback);
 
 impl Track {
-    /// The sound of `origin`, standing at its start, when there is one that plays.
-    pub(super) fn open(origin: &Origin) -> Option<Self> {
+    /// The sound the app gave, or that of `origin` when there is one that plays. It stands at its
+    /// start.
+    pub(super) fn open(given: Option<Given>, origin: &Origin) -> Option<Self> {
+        if let Some(sound) = given {
+            return Some(Self(sound.looping(false).prepare()));
+        }
         let sound = match origin {
             Origin::Path(path) => Sound::from_path(path),
             Origin::Bytes(bytes) => Sound::from_bytes(bytes.clone()),

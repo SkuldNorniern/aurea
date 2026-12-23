@@ -25,6 +25,8 @@ use crate::clock;
 #[cfg(feature = "zengpu")]
 use crate::render::ZenGpuContext;
 use crate::render::{Image, Rect, Size, YuvImage};
+#[cfg(feature = "sound")]
+use crate::sound::Sound;
 use crate::task::WakeHandle;
 use crate::ui::accessibility::Role;
 use crate::ui::frame::{Response, Ui};
@@ -34,7 +36,7 @@ use crate::{AureaError, AureaResult};
 use file::Input;
 use mp4::Gpu;
 use player::Shared;
-use sound::Track;
+use sound::{Given, Track};
 
 /// How often a draw looks for a frame when no [`WakeHandle`] was given.
 const POLL: Duration = Duration::from_millis(16);
@@ -175,6 +177,8 @@ struct Handle {
     origin: Mutex<Option<Origin>>,
     /// The device to decode on, when the app gave one.
     gpu: Mutex<Option<Gpu>>,
+    /// The sound the app gave.
+    sound: Mutex<Option<Given>>,
 }
 
 impl Drop for Handle {
@@ -245,6 +249,7 @@ impl Video {
                 shared: Arc::new(Shared::new()),
                 origin: Mutex::new(Some(origin)),
                 gpu: Mutex::new(None),
+                sound: Mutex::new(None),
             }),
         }
     }
@@ -271,6 +276,21 @@ impl Video {
         self
     }
 
+    /// Plays `sound` with it, in place of what is in the file: a track of its own, or the sound for
+    /// a [`VideoSource`]. The picture follows it. Does nothing once it was shown.
+    ///
+    /// Its volume is the video's from then on, and it starts over when the video does.
+    #[cfg(feature = "sound")]
+    pub fn with_sound(self, sound: Sound) -> Self {
+        *self.sound() = Some(sound);
+        self
+    }
+
+    fn sound(&self) -> MutexGuard<'_, Option<Given>> {
+        let sound = self.handle.sound.lock();
+        sound.unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn gpu(&self) -> MutexGuard<'_, Option<Gpu>> {
         let gpu = self.handle.gpu.lock();
         gpu.unwrap_or_else(PoisonError::into_inner)
@@ -287,10 +307,11 @@ impl Video {
             return;
         };
         let gpu = self.gpu().take().unwrap_or_else(Gpu::of_this_thread);
+        let sound = self.sound().take();
         let shared = Arc::clone(&self.handle.shared);
         let worker = thread::Builder::new().name("aurea-video".into());
         let started = worker.spawn(move || {
-            let track = Track::open(&origin);
+            let track = Track::open(sound, &origin);
             match origin.open(gpu) {
                 Ok(source) => shared.run(source, track),
                 Err(error) => shared.fail(error),
@@ -621,6 +642,23 @@ mod tests {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(matches!(video.state(), VideoState::Failed(_)));
+    }
+
+    #[cfg(feature = "sound")]
+    #[test]
+    fn a_source_plays_the_sound_given() -> AureaResult<()> {
+        let sound = Sound::from_samples(vec![0.0; 48_000], 48_000, 1)?;
+        let mut rig = Rig::new(100, 100);
+        let video = steps(10).with_sound(sound);
+        let end = Instant::now() + Duration::from_secs(10);
+        while video.position() < STAY * 2 {
+            assert!(Instant::now() < end, "it stands still");
+            draw(&mut rig, &video);
+            thread::sleep(Duration::from_millis(1));
+        }
+        let state = video.shared().lock();
+        assert!(state.track.as_ref().and_then(Track::position) >= Some(state.position()));
+        Ok(())
     }
 
     #[cfg(feature = "sound")]
