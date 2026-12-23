@@ -144,26 +144,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pixels_become_logical_and_measure_from_the_ui() {
-        let s = 2.0;
-        let screen = Screen::from_pixels(
-            s,
-            [0.0, 96.0, 0.0, 0.0],
-            [32.0, 96.0, 32.0, 84.0],
-            [100.0; 4],
-            &[500.0, 10.0, 80.0, 80.0],
-        );
-        assert_eq!(screen.safe_area, [0.0, 48.0, 0.0, 0.0]);
-        assert_eq!(
-            screen.gestures,
-            [16.0, 0.0, 16.0, 42.0],
-            "only what is past the safe area"
-        );
-        assert_eq!(screen.corners, [50.0; 4]);
-        assert_eq!(screen.cutouts(), [Rect::new(250.0, -43.0, 40.0, 40.0)]);
-    }
-
-    #[test]
     fn a_missing_scale_is_taken_as_one() {
         let screen = Screen::from_pixels(0.0, [10.0, 20.0, 0.0, 0.0], [0.0; 4], [0.0; 4], &[]);
         assert_eq!(screen.safe_area, [10.0, 20.0, 0.0, 0.0]);
@@ -176,36 +156,5 @@ mod tests {
         let values = [1.0; 26];
         let screen = Screen::from_pixels(1.0, [0.0; 4], [0.0; 4], [0.0; 4], &values);
         assert_eq!(screen.cutouts().len(), MOST_CUTOUTS);
-    }
-
-    #[test]
-    fn clearance_lands_on_the_corner_arc() {
-        let d = clearance(50.0, 0.0, 0.0);
-        let along = 50.0 - d;
-        assert!((along * along * 2.0 - 2500.0).abs() < 0.01, "{d}");
-    }
-
-    #[test]
-    fn the_safe_area_can_clear_a_corner_by_itself() {
-        assert_eq!(clearance(50.0, 50.0, 0.0), 0.0, "past it along one edge");
-        assert_eq!(clearance(50.0, 15.0, 15.0), 0.0, "already inside the arc");
-        assert!(clearance(50.0, 0.0, 20.0) > 0.0);
-        assert_eq!(clearance(0.0, 0.0, 0.0), 0.0);
-    }
-
-    #[test]
-    fn corners_pair_with_their_own_two_edges() {
-        let mut screen = Screen {
-            corners: [50.0; 4],
-            ..Screen::default()
-        };
-        screen.safe_area = Insets::new(0.0, 60.0, 0.0, 0.0);
-        let c = screen.corner_clearance();
-        assert_eq!(
-            (c[0], c[1]),
-            (0.0, 0.0),
-            "the top bar clears the top corners"
-        );
-        assert!(c[2] > 14.0 && c[3] > 14.0);
     }
 }

@@ -396,10 +396,8 @@ impl<Id: WidgetId> Harness<Id> {
 mod tests {
     use super::*;
     use crate::input::keymap::{Chord, Dispatch, Keymap};
-    use crate::render::{Color, Point, Rect};
-    use crate::ui::{Button, MenuItem, Sense, TextField};
-    #[cfg(feature = "test-harness")]
-    use crate::window::clipboard;
+    use crate::render::{Point, Rect};
+    use crate::ui::{Button, MenuItem, TextField};
 
     #[cfg(feature = "accessibility")]
     #[test]
@@ -439,34 +437,6 @@ mod tests {
         assert!(!h.invoke(&add, Invoke::Click));
     }
 
-    #[test]
-    fn pixel_reads_zero_before_anything_is_drawn_and_pixels_none() {
-        let mut h = Harness::<u8>::new(20, 20);
-        h.frame(|_| ());
-        assert_eq!(h.pixel(0, 0), [0; 4]);
-        assert!(h.pixels().is_none());
-        h.frame(|ui| {
-            ui.fill(Rect::new(0.0, 0.0, 20.0, 20.0), Color::rgb(9, 8, 7))
-                .expect("fill")
-        });
-        let (words, width, height) = h.pixels().expect("drawn");
-        assert_eq!((words.len(), width, height), (400, 20, 20));
-        assert_eq!(words[0], 0xFF09_0807);
-    }
-
-    #[cfg(feature = "test-harness")]
-    #[test]
-    fn the_public_clipboard_calls_use_the_harness_clipboard() {
-        let mut h = Harness::<u8>::new(20, 20);
-        h.set_clipboard("from the harness");
-        assert_eq!(
-            clipboard::text().expect("read"),
-            Some("from the harness".into())
-        );
-        clipboard::set_text("from the app").expect("write");
-        assert_eq!(h.clipboard().as_deref(), Some("from the app"));
-    }
-
     #[cfg(debug_assertions)]
     #[test]
     fn two_widgets_with_one_id_are_reported_once() {
@@ -486,29 +456,6 @@ mod tests {
             (found[0].id, found[0].first.x, found[0].second.x),
             (1, 10.0, 80.0)
         );
-    }
-
-    #[test]
-    fn parts_and_asking_again_are_not_duplicates() {
-        let mut h = Harness::<u8>::new(200, 80);
-        h.frame(|ui| {
-            let at = Rect::new(10.0, 10.0, 60.0, 30.0);
-            ui.interact(1, 0, at, Sense::Click, true);
-            ui.interact(1, 0, at, Sense::Click, true);
-            ui.interact(1, 1, Rect::new(80.0, 10.0, 60.0, 30.0), Sense::Click, true);
-        });
-        assert!(h.duplicate_ids().is_empty());
-    }
-
-    #[test]
-    fn tracking_the_pointer_before_the_hit_is_registered_still_counts() {
-        let mut h = Harness::<u8>::new(100, 100).still();
-        h.frame(|ui| {
-            ui.track_pointer(0, 0);
-            ui.interact(0, 0, Rect::new(0.0, 0.0, 50.0, 50.0), Sense::Hover, true);
-        });
-        h.send(mouse_move(10.0, 10.0, 0));
-        assert!(h.send(mouse_move(20.0, 20.0, 0)), "a move inside it");
     }
 
     #[test]

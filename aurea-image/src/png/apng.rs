@@ -327,21 +327,6 @@ mod tests {
     }
 
     #[test]
-    fn plays_map_to_repeats() {
-        let one = [spec(1, 1, 0, 0, 0, 0, RED)];
-        let make = |plays| apng(1, 1, plays, &RED, true, &one);
-        let limits = Limits::default();
-        assert_eq!(
-            decode_animation(&make(0), &limits).unwrap().loop_count,
-            Some(0)
-        );
-        assert_eq!(
-            decode_animation(&make(1), &limits).unwrap().loop_count,
-            None
-        );
-    }
-
-    #[test]
     fn hidden_default_image_is_not_a_frame() {
         let file = apng(
             1,

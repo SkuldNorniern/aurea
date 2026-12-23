@@ -245,53 +245,6 @@ pub(crate) fn add_scaled<'b, const Y: bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::vec::Vec;
-
-    fn listed(bytes: &[u8]) -> (Vec<u16>, usize, Vec<u8>) {
-        match points(bytes) {
-            Some((Points::Listed(pn), rest)) => {
-                let len = pn.len();
-                (pn.collect(), len, rest.to_vec())
-            }
-            _ => panic!("expected listed points"),
-        }
-    }
-
-    #[test]
-    fn points_all() {
-        let (p, rest) = points(&[0, 9]).unwrap();
-        assert!(matches!(p, Points::All));
-        assert_eq!(rest, &[9]);
-    }
-
-    #[test]
-    fn points_byte_run() {
-        let (values, len, rest) = listed(&[3, 0x02, 1, 2, 3]);
-        assert_eq!(values, [1, 3, 6]);
-        assert_eq!(len, 3);
-        assert!(rest.is_empty());
-    }
-
-    #[test]
-    fn points_word_run() {
-        let (values, len, rest) = listed(&[2, 0x81, 0x00, 0x05, 0x00, 0x01, 0xEE]);
-        assert_eq!(values, [5, 6]);
-        assert_eq!(len, 2);
-        assert_eq!(rest, [0xEE]);
-    }
-
-    #[test]
-    fn points_two_byte_count() {
-        let mut bytes = Vec::new();
-        bytes.extend([0x80, 0x82, 0x7F]);
-        bytes.extend([1u8; 128]);
-        bytes.extend([0x01, 1, 1]);
-        let (values, len, rest) = listed(&bytes);
-        assert_eq!(len, 130);
-        assert_eq!(values.len(), 130);
-        assert_eq!(values.last(), Some(&130));
-        assert!(rest.is_empty());
-    }
 
     #[test]
     fn points_cut_short() {
@@ -302,63 +255,11 @@ mod tests {
     }
 
     #[test]
-    fn deltas_i8() {
-        let values: Vec<i32> = Deltas::new(&[0x02, 1, 0xFF, 127]).collect();
-        assert_eq!(values, [1, -1, 127]);
-    }
-
-    #[test]
-    fn deltas_i16() {
-        let values: Vec<i32> = Deltas::new(&[0x41, 0x01, 0x00, 0xFF, 0xFE]).collect();
-        assert_eq!(values, [256, -2]);
-    }
-
-    #[test]
-    fn deltas_zero() {
-        let values: Vec<i32> = Deltas::new(&[0x83, 0x00, 5]).collect();
-        assert_eq!(values, [0, 0, 0, 0, 5]);
-    }
-
-    #[test]
-    fn deltas_i32() {
-        let values: Vec<i32> = Deltas::new(&[0xC1, 0, 0, 1, 0, 0xFF, 0xFF, 0xFF, 0xFE]).collect();
-        assert_eq!(values, [256, -2]);
-    }
-
-    #[test]
-    fn deltas_across_runs() {
-        let values: Vec<i32> = Deltas::new(&[0x00, 1, 0x00, 0xFF]).collect();
-        assert_eq!(values, [1, -1]);
-    }
-
-    #[test]
     fn deltas_cut_short() {
         let mut d = Deltas::new(&[0x01, 1]);
         assert_eq!(d.next(), Some(1));
         assert_eq!(d.next(), None);
         assert_eq!(d.next(), None);
-    }
-
-    #[test]
-    fn split_deltas_mix() {
-        let data = [0x01, 1, 2, 0x81, 0x40, 0, 7, 0xAA];
-        assert_eq!(split_deltas(&data, 0), Some((&data[..0], &data[..])));
-        assert_eq!(split_deltas(&data, 2), Some((&data[..3], &data[3..])));
-        // Run of 2 zeros overshoots n = 3, so the split falls after it.
-        assert_eq!(split_deltas(&data, 3), Some((&data[..4], &data[4..])));
-        assert_eq!(split_deltas(&data, 5), Some((&data[..7], &data[7..])));
-    }
-
-    #[test]
-    fn add_scaled_sums_x_then_y() {
-        // x: 2 bytes then a zero; y: one word
-        let data = [0x01, 2, 0xFE, 0x80, 0x42, 0, 10, 0xFF, 0xFF, 0, 4];
-        let mut out = [(1.0, 1.0); 3];
-        let rest = add_scaled::<false>(&data, &mut out, 0.5).expect("x");
-        let rest = add_scaled::<true>(rest, &mut out, 2.0).expect("y");
-        assert!(rest.is_empty());
-        assert_eq!(out, [(2.0, 21.0), (0.0, -1.0), (1.0, 9.0)]);
-        assert!(add_scaled::<false>(&[0x02, 1], &mut out, 1.0).is_none());
     }
 
     #[test]

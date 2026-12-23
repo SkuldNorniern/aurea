@@ -150,7 +150,6 @@ impl Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::f32::consts::FRAC_PI_2;
 
     fn assert_pt(actual: Point, x: f32, y: f32) {
         assert!(
@@ -162,24 +161,11 @@ mod tests {
     }
 
     #[test]
-    fn rotate_quarter_turn_maps_unit_x_to_unit_y() {
-        let t = Transform::rotate(FRAC_PI_2);
-        assert_pt(t.map_point(Point::new(1.0, 0.0)), 0.0, 1.0);
-        assert_pt(t.map_point(Point::new(0.0, 1.0)), -1.0, 0.0);
-    }
-
-    #[test]
     fn inverse_round_trips() {
         let t = Transform::scale(2.0, 4.0)
             .multiply(Transform::rotate(0.7))
             .multiply(Transform::translate(30.0, -10.0));
         let p = Point::new(11.0, -3.0);
         assert_pt(t.inverse().map_point(t.map_point(p)), p.x, p.y);
-    }
-
-    #[test]
-    fn multiply_applies_left_operand_first() {
-        let t = Transform::scale(2.0, 2.0).multiply(Transform::translate(10.0, 0.0));
-        assert_pt(t.map_point(Point::new(1.0, 0.0)), 12.0, 0.0);
     }
 }

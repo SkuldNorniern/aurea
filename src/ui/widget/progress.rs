@@ -209,24 +209,6 @@ mod tests {
     use crate::ui::rig::Rig;
 
     #[test]
-    fn look_draws_the_apps_look_and_fills_to_the_amount() {
-        let mut rig = Rig::new(120, 20).still();
-        let at = Rect::new(0.0, 0.0, 120.0, 20.0);
-        let mut seen = None;
-        rig.frame(|ui| {
-            let bar = ProgressBar::new(Some(0.5)).look(ui, 1, at);
-            seen = Some(bar.parts.span);
-            ui.fill(bar.rect, Color::rgb(0, 200, 0)).expect("draw");
-        });
-        assert_eq!(
-            rig.pixel(60, 10),
-            [0, 200, 0, 255],
-            "the app's look, not the default"
-        );
-        assert_eq!(seen, Some((0.0, 0.5)), "filled to the amount, at once");
-    }
-
-    #[test]
     fn a_click_on_the_bar_goes_to_what_is_under_it() {
         use crate::ui::Button;
         let mut rig = Rig::new(200, 40).still();

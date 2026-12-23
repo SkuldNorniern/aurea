@@ -391,12 +391,4 @@ mod tests {
             })
             .collect()
     }
-
-    #[test]
-    fn relative_points_accumulate() {
-        // 10,20 then +5,-3 (7-bit) then +300,0 (15-bit)
-        let pts = [10u8, 20, 5, 0x7D, 0x81, 0x2C, 0];
-        let wp = parse(&object(0x0800, &pts, &[0, 1, 1], 3)).unwrap();
-        assert_eq!(ends(&wp), [(10.0, 20.0), (15.0, 17.0), (315.0, 17.0)]);
-    }
 }

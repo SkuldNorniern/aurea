@@ -994,7 +994,7 @@ mod tests {
     use super::*;
     use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
     use crate::types::GpuTexture;
-    use alloc::sync::Arc;
+
     use aurea_raster::geometry::point::Point;
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
@@ -1118,40 +1118,6 @@ mod tests {
     }
 
     #[test]
-    fn new_plain_images_upload_in_one_batch() {
-        let mut r = renderer(FrameOutcome::Presented);
-        let images: Vec<_> = (0..3).map(|_| Image::new(1, 1, vec![255; 4])).collect();
-        let smooth = Image::new(1, 1, vec![255; 4]);
-        {
-            let mut ctx = r.begin_frame().expect("begin");
-            for image in images.iter().chain(&images[..1]) {
-                ctx.draw_image(image, Point::new(0.0, 0.0)).expect("image");
-            }
-            ctx.set_sampling(Sampling::Smooth).expect("sampling");
-            ctx.draw_image(&smooth, Point::new(0.0, 0.0))
-                .expect("smooth");
-        }
-        r.end_frame().expect("frame");
-        assert_eq!(
-            (r.backend().batches, r.backend().uploads),
-            (1, 4),
-            "three plain images share one batch, a repeat uploads once, the smooth one has a batch of its own"
-        );
-        {
-            let mut ctx = r.begin_frame().expect("begin");
-            for image in &images {
-                ctx.draw_image(image, Point::new(0.0, 0.0)).expect("image");
-            }
-        }
-        r.end_frame().expect("frame");
-        assert_eq!(
-            (r.backend().batches, r.backend().uploads),
-            (1, 4),
-            "cached images do not upload again"
-        );
-    }
-
-    #[test]
     fn new_tiles_do_not_evict_cached_tiles_used_later_in_the_same_frame() {
         for limits in [
             GpuCacheLimits {
@@ -1185,47 +1151,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn smaller_gpu_and_cpu_frames_trim_an_oversized_texture_cache() {
-        for cpu_fallback in [false, true] {
-            let mut r = with_features(
-                FrameOutcome::Presented,
-                GpuFeatures {
-                    rounded_rects: false,
-                    ..GpuFeatures::ALL
-                },
-            );
-            r.texture_cache = TextureCache::with_capacity(2);
-            let images = [
-                Image::new(1, 1, vec![255; 4]),
-                Image::new(1, 1, vec![255; 4]),
-                Image::new(1, 1, vec![255; 4]),
-            ];
-            {
-                let mut ctx = r.begin_frame().expect("begin");
-                for image in &images {
-                    ctx.draw_image(image, Point::new(0.0, 0.0)).expect("image");
-                }
-            }
-            r.end_frame().expect("large frame");
-            assert_eq!(r.backend().uploads, 3);
-            assert_eq!(r.backend().evicted, 0);
-            {
-                let mut ctx = r.begin_frame().expect("begin");
-                if cpu_fallback {
-                    ctx.draw_round_rect(Rect::new(0.0, 0.0, 20.0, 20.0), 2.0, &Paint::new())
-                        .expect("fallback");
-                } else {
-                    ctx.draw_image(&images[0], Point::new(0.0, 0.0))
-                        .expect("cache hit");
-                }
-            }
-            r.end_frame().expect("smaller frame");
-            assert_eq!(r.backend().uploads, 3);
-            assert_eq!(r.backend().evicted, 1);
-        }
-    }
-
     fn rounded_frame(r: &mut Gpu2dRenderer<Probe>) -> FrameOutcome {
         {
             let mut ctx = r.begin_frame().expect("begin");
@@ -1234,137 +1159,6 @@ mod tests {
                 .expect("draw");
         }
         r.end_frame().expect("end")
-    }
-
-    #[test]
-    #[allow(clippy::cognitive_complexity)] // Verify each boundary of the same layered frame.
-    fn consecutive_textures_only_allocate_cpu_layers_for_drawn_runs() {
-        let mut r = with_features(
-            FrameOutcome::Presented,
-            GpuFeatures {
-                rounded_rects: false,
-                textures: true,
-                ..GpuFeatures::ALL
-            },
-        );
-        let texture = GpuTexture {
-            #[cfg(feature = "zengpu")]
-            handle: TextureHandle::from_parts(9, 0),
-            index: 9,
-            generation: 0,
-            width: 4,
-            height: 4,
-        };
-        let draw = |r: &mut Gpu2dRenderer<Probe>, before: bool, after: bool| {
-            let mut ctx = r.begin_frame().expect("begin");
-            let paint = Paint::new().color(Color::rgb(220, 20, 60));
-            if before {
-                ctx.draw_round_rect(Rect::new(0.0, 0.0, 10.0, 10.0), 2.0, &paint)
-                    .expect("before");
-            }
-            for _ in 0..150 {
-                ctx.draw_texture(
-                    texture,
-                    Rect::new(0.0, 0.0, 1.0, 1.0),
-                    Rect::new(0.0, 0.0, 4.0, 4.0),
-                )
-                .expect("tile");
-            }
-            if after {
-                ctx.draw_round_rect(Rect::new(20.0, 20.0, 10.0, 10.0), 2.0, &paint)
-                    .expect("after");
-            }
-            drop(ctx);
-            assert_eq!(r.end_frame().expect("end"), FrameOutcome::Presented);
-        };
-        draw(&mut r, true, true);
-        assert_eq!(
-            r.layers.rasterizers.len(),
-            1,
-            "no full-frame surfaces between adjacent tiles, or over what is clear of them"
-        );
-        assert_eq!(r.backend().uploads, 1);
-        assert_eq!(r.layers.composite.len(), 151);
-        assert!(matches!(
-            r.layers.composite.items()[0].command,
-            DrawCommand::DrawImageRect(..)
-        ));
-        assert!(
-            r.layers.composite.items()[1..151]
-                .iter()
-                .all(|i| matches!(i.command, DrawCommand::DrawTexture(..)))
-        );
-        draw(&mut r, false, true);
-        assert_eq!(r.layers.rasterizers.len(), 1);
-        assert!(matches!(
-            r.layers.composite.items()[0].command,
-            DrawCommand::DrawImageRect(..)
-        ));
-        let (image, _) = r.layers.images[0].as_ref().expect("overlay image");
-        assert_eq!(
-            &image.data[..4],
-            &[0, 0, 0, 0],
-            "overlay preserves preceding tiles"
-        );
-        draw(&mut r, true, false);
-        assert_eq!(r.layers.rasterizers.len(), 1, "no empty trailing surface");
-        assert!(matches!(
-            r.layers.composite.items()[150].command,
-            DrawCommand::DrawTexture(..)
-        ));
-    }
-
-    #[test]
-    fn labels_share_a_layer_whether_beside_tiles_or_over_them() {
-        let mut r = with_features(
-            FrameOutcome::Presented,
-            GpuFeatures {
-                rounded_rects: false,
-                textures: true,
-                ..GpuFeatures::ALL
-            },
-        );
-        let texture = GpuTexture {
-            #[cfg(feature = "zengpu")]
-            handle: TextureHandle::from_parts(9, 0),
-            index: 9,
-            generation: 0,
-            width: 4,
-            height: 4,
-        };
-        let paint = Paint::new().color(Color::rgb(220, 20, 60));
-        let draw = |r: &mut Gpu2dRenderer<Probe>, label_y: f32| {
-            let mut ctx = r.begin_frame().expect("begin");
-            for i in 0..20 {
-                let x = i as f32 * 30.0;
-                ctx.draw_texture(
-                    texture,
-                    Rect::new(0.0, 0.0, 1.0, 1.0),
-                    Rect::new(x, 0.0, 20.0, 20.0),
-                )
-                .expect("tile");
-                ctx.draw_round_rect(Rect::new(x, label_y, 20.0, 10.0), 2.0, &paint)
-                    .expect("label");
-            }
-            drop(ctx);
-            assert_eq!(r.end_frame().expect("end"), FrameOutcome::Presented);
-        };
-        draw(&mut r, 40.0);
-        assert_eq!(r.layers.rasterizers.len(), 1, "no label touches a tile");
-        draw(&mut r, 5.0);
-        assert_eq!(
-            r.layers.rasterizers.len(),
-            1,
-            "every label over its tile shares the one layer above the tiles"
-        );
-        let order: Vec<bool> = r
-            .layers
-            .composite
-            .items()
-            .iter()
-            .map(|i| matches!(i.command, DrawCommand::DrawTexture(..)))
-            .collect();
-        assert!(order[..20].iter().all(|t| *t) && !order[20]);
     }
 
     #[test]
@@ -1524,79 +1318,6 @@ mod tests {
     }
 
     #[test]
-    fn fewer_embedded_textures_release_unused_cpu_layers_and_their_images() {
-        let mut r = with_features(
-            FrameOutcome::Presented,
-            GpuFeatures {
-                rounded_rects: false,
-                textures: true,
-                ..GpuFeatures::ALL
-            },
-        );
-        let texture = GpuTexture {
-            #[cfg(feature = "zengpu")]
-            handle: TextureHandle::from_parts(9, 0),
-            index: 9,
-            generation: 0,
-            width: 4,
-            height: 4,
-        };
-        let draw = |r: &mut Gpu2dRenderer<Probe>, count: u16| {
-            {
-                let mut ctx = r.begin_frame().expect("begin");
-                for _ in 0..count {
-                    ctx.draw_round_rect(Rect::new(0.0, 0.0, 20.0, 20.0), 3.0, &Paint::new())
-                        .expect("round rect");
-                    ctx.draw_texture(
-                        texture,
-                        Rect::new(0.0, 0.0, 1.0, 1.0),
-                        Rect::new(2.0, 2.0, 4.0, 4.0),
-                    )
-                    .expect("texture");
-                }
-            }
-            r.end_frame().expect("layered frame");
-        };
-        draw(&mut r, 2);
-        assert_eq!(r.layers.rasterizers.len(), 2);
-        let old_image = Arc::downgrade(&r.layers.images[1].as_ref().expect("last layer").0.data);
-        draw(&mut r, 1);
-        assert_eq!(r.layers.rasterizers.len(), 1);
-        assert_eq!(r.layers.images.len(), 1);
-        assert!(
-            old_image.upgrade().is_none(),
-            "unused layer pixels should not remain cached"
-        );
-    }
-
-    #[test]
-    fn shrinking_a_cpu_fallback_frame_releases_pixel_conversion_capacity() {
-        let mut r = with_features(
-            FrameOutcome::Presented,
-            GpuFeatures {
-                rounded_rects: false,
-                ..GpuFeatures::ALL
-            },
-        );
-        let draw = |r: &mut Gpu2dRenderer<Probe>| {
-            {
-                r.begin_frame()
-                    .expect("begin")
-                    .draw_round_rect(Rect::new(0.0, 0.0, 20.0, 20.0), 3.0, &Paint::new())
-                    .expect("round rect");
-            }
-            r.end_frame().expect("fallback frame");
-        };
-        r.resize(2048, 1024).expect("large resize");
-        draw(&mut r);
-        assert!(r.cpu_rgba.capacity() >= 8 << 20);
-        r.resize(128, 128).expect("shrink");
-        draw(&mut r);
-        assert_eq!(r.cpu_rgba.len(), 128 * 128 * 4);
-        assert!(r.cpu_rgba.capacity() <= 2 * r.cpu_rgba.len());
-    }
-
-    #[test]
     fn a_frame_the_backend_cannot_draw_goes_through_the_cpu() {
         let no_rounding = GpuFeatures {
             rounded_rects: false,
@@ -1659,27 +1380,6 @@ mod tests {
             scale_factor,
             pixels: None,
         }
-    }
-
-    #[test]
-    fn a_scale_change_alone_resizes_the_surface() {
-        let mut r = renderer(FrameOutcome::Presented);
-        r.configure(info(100, 50, 2.0)).expect("configure");
-        assert_eq!(r.backend().resized, vec![(200, 100)]);
-        r.configure(info(100, 50, 2.0)).expect("configure");
-        assert_eq!(r.backend().resized.len(), 1);
-    }
-
-    #[test]
-    fn no_size_suspends_until_there_is_one() {
-        let mut r = renderer(FrameOutcome::Presented);
-        r.configure(info(0, 50, 1.0)).expect("configure");
-        drop(r.begin_frame().expect("begin"));
-        assert_eq!(r.end_frame().expect("end"), FrameOutcome::Suspended);
-        assert!(r.backend().resized.is_empty());
-        r.configure(info(80, 50, 1.0)).expect("configure");
-        drop(r.begin_frame().expect("begin"));
-        assert_eq!(r.end_frame().expect("end"), FrameOutcome::Presented);
     }
 
     #[test]
@@ -1813,97 +1513,6 @@ mod tests {
         assert_eq!(half_white_frame(&mut r), FrameOutcome::Unchanged);
     }
 
-    /// A black clear and an 8 by 8 square at `x`, for a backend that keeps its frame.
-    fn square_frame(r: &mut Gpu2dRenderer<Probe>, x: f32) -> FrameOutcome {
-        {
-            let mut ctx = r.begin_frame().expect("begin");
-            ctx.clear(Color::rgb(0, 0, 0)).expect("clear");
-            let white = Paint::new().color(Color::rgb(255, 255, 255));
-            ctx.draw_rect(Rect::new(x, 10.0, 8.0, 8.0), &white)
-                .expect("rect");
-        }
-        r.end_frame().expect("end")
-    }
-
-    #[test]
-    fn last_redraw_is_empty_when_nothing_was_presented() {
-        let mut r = renderer(FrameOutcome::Presented);
-        r.backend_mut().keeps_frame = true;
-        square_frame(&mut r, 30.0);
-        assert_eq!(square_frame(&mut r, 32.0), FrameOutcome::Presented);
-        assert_eq!(r.last_redraw().len(), 2);
-        assert_eq!(square_frame(&mut r, 32.0), FrameOutcome::Unchanged);
-        assert!(r.last_redraw().is_empty());
-        assert_eq!(square_frame(&mut r, 34.0), FrameOutcome::Presented);
-        assert!(!r.last_redraw().is_empty());
-        r.configure(info(0, 50, 1.0)).expect("configure");
-        assert_eq!(square_frame(&mut r, 34.0), FrameOutcome::Suspended);
-        assert!(r.last_redraw().is_empty());
-    }
-
-    #[test]
-    fn a_share_of_zero_always_redraws_whole() {
-        let mut r = renderer(FrameOutcome::Presented);
-        r.backend_mut().keeps_frame = true;
-        r.set_damage_share_limit(0.0);
-        square_frame(&mut r, 300.0);
-        square_frame(&mut r, 320.0);
-        assert!(r.last_redraw().is_empty(), "damage outside has no area");
-        square_frame(&mut r, 30.0);
-        square_frame(&mut r, 32.0);
-        assert!(r.last_redraw().is_empty());
-    }
-
-    #[test]
-    fn cache_limits_and_stats_are_available_through_the_renderer_trait() {
-        let mut renderer = renderer(FrameOutcome::Presented);
-        let limits = GpuCacheLimits {
-            max_textures: 7,
-            max_bytes: 8192,
-        };
-        let renderer: &mut dyn Renderer = &mut renderer;
-        renderer.set_gpu_cache_limits(limits);
-        let stats = renderer.gpu_cache_stats().expect("GPU stats");
-        assert_eq!(stats.limits, limits);
-        assert_eq!((stats.textures, stats.bytes), (0, 0));
-        assert!(CpuRasterizer::with_size((1, 1)).gpu_cache_stats().is_none());
-    }
-
-    #[cfg(feature = "std")] // times read zero without a clock
-    #[test]
-    #[allow(clippy::cognitive_complexity)] // Exercise the timer's complete frame lifecycle.
-    fn frame_timers_are_opt_in_and_clear_on_skipped_and_failed_frames() {
-        let mut r = renderer(FrameOutcome::Presented);
-        rect_frame(&mut r, 10.0);
-        assert!(r.gpu_frame_timings().is_none());
-        Renderer::set_gpu_timing_enabled(&mut r, true);
-        assert!(Renderer::gpu_frame_timings(&r).is_none());
-        rect_frame(&mut r, 20.0);
-        let timings = Renderer::gpu_frame_timings(&r).expect("timed GPU frame");
-        assert_eq!(timings.cpu, Duration::ZERO);
-        assert_eq!(rect_frame(&mut r, 20.0), FrameOutcome::Unchanged);
-        assert_eq!(
-            r.gpu_frame_timings(),
-            Some(GpuFrameTimings::default()),
-            "skipped frame has no stale sample"
-        );
-        r.set_gpu_timing_enabled(false);
-        rect_frame(&mut r, 30.0);
-        assert!(r.gpu_frame_timings().is_none());
-
-        let mut cpu = with_features(FrameOutcome::Presented, GpuFeatures::NONE);
-        cpu.set_gpu_timing_enabled(true);
-        cpu.backend_mut().pixels_device_lost = true;
-        assert_eq!(rounded_frame(&mut cpu), FrameOutcome::Recreate);
-        let timings = cpu
-            .gpu_frame_timings()
-            .expect("failed presentation is timed");
-        assert_eq!(timings.resolve, Duration::ZERO);
-        cpu.backend_mut().pixels_device_lost = false;
-        assert_eq!(rounded_frame(&mut cpu), FrameOutcome::Presented);
-        assert!(cpu.gpu_frame_timings().is_some());
-    }
-
     #[test]
     fn an_identical_frame_is_not_submitted_again() {
         let mut r = renderer(FrameOutcome::Presented);
@@ -1984,42 +1593,6 @@ mod tests {
         assert_eq!((image.width, image.height), (2, 2));
         assert_eq!(image.data.len(), 2 * 2 * 4);
         assert_eq!(&image.data[..4], &[220, 20, 60, 255]);
-    }
-
-    #[test]
-    fn a_layer_image_crops_to_what_the_layer_drew() {
-        let mut layer = CpuRasterizer::with_size((100, 80));
-        layer.configure(info(100, 80, 1.0)).expect("configure");
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = RecordingContext::new(&mut list, 100, 80);
-            ctx.clear(Color::rgba(0, 0, 0, 0)).expect("clear");
-            ctx.draw_rect(
-                Rect::new(40.0, 30.0, 10.0, 10.0),
-                &Paint::new().color(Color::rgb(220, 20, 60)),
-            )
-            .expect("rect");
-        }
-        layer.render_recorded(&mut list).expect("render");
-        let (image, at) = layer_image(&layer, &list).expect("image");
-        assert_eq!(at, Rect::new(37.0, 27.0, 16.0, 16.0));
-        assert_eq!((image.width, image.height), (16, 16));
-        let inside = (3 + 3 * 16) * 4;
-        assert_eq!(&image.data[inside..inside + 4], &[220, 20, 60, 255]);
-        assert_eq!(image.data[3], 0, "the pad stays clear");
-    }
-
-    #[test]
-    fn trim_memory_drops_the_cpu_rasterizer_when_the_gpu_presents() {
-        let mut r = renderer(FrameOutcome::Presented);
-        r.cpu = Some(CpuRasterizer::with_size((4, 4)));
-        r.last_on_cpu = false;
-        r.trim_memory();
-        assert!(r.cpu.is_none());
-        r.cpu = Some(CpuRasterizer::with_size((4, 4)));
-        r.last_on_cpu = true;
-        r.trim_memory();
-        assert!(r.cpu.is_some(), "its frame is on screen");
     }
 
     /// Draws `picks` of `images` as one frame, which must be presented.

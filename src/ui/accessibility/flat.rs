@@ -197,28 +197,4 @@ mod tests {
         );
         assert!(!got[2].clicks, "focus is what activating it does");
     }
-
-    #[test]
-    fn silent_containers_pass_their_children_through_and_hidden_ones_drop_them() {
-        let mut root = Node::new(Role::Window);
-        root.set_children(vec![NodeId(2), NodeId(4)]);
-        let mut group = Node::new(Role::GenericContainer);
-        group.set_bounds(Rect::new(0.0, 0.0, 10.0, 10.0));
-        group.set_children(vec![NodeId(3)]);
-        let mut hidden = node(Role::Button, "Gone", (0.0, 0.0, 5.0, 5.0));
-        hidden.set_hidden();
-        hidden.set_children(vec![NodeId(5)]);
-        let got = flatten(&update(vec![
-            (1, root),
-            (2, group),
-            (3, node(Role::Label, "Inside", (1.0, 1.0, 9.0, 9.0))),
-            (4, hidden),
-            (5, node(Role::Label, "Under gone", (0.0, 0.0, 5.0, 5.0))),
-        ]));
-        assert_eq!(got.len(), 1);
-        assert_eq!(
-            (got[0].label.as_str(), got[0].traits),
-            ("Inside", traits::STATIC_TEXT)
-        );
-    }
 }

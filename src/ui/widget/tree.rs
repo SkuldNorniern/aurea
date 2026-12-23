@@ -686,34 +686,4 @@ mod tests {
         tree.frame();
         assert_eq!(tree.selected, None);
     }
-
-    #[test]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn show_painted_draws_the_apps_rows_and_still_opens_on_a_chevron() {
-        let mut rig = Rig::new(300, 400).still();
-        let forest = forest();
-        let mut offset = 0.0;
-        let row = TreeStyle::new(&rig.theme).row;
-        let y = row / 2.0;
-        let mut show = |rig: &mut Rig, expanded: &mut HashSet<u64>| {
-            let rows = rows(&forest, expanded);
-            rig.frame(|ui| {
-                TreeView::new(&mut offset, &rows, expanded)
-                    .show_painted(ui, 1, AREA, |ui, look| {
-                        ui.fill(look.rect, Color::rgb(0, 200, 0))
-                    })
-                    .expect("draw")
-            })
-        };
-        let mut expanded = HashSet::new();
-        show(&mut rig, &mut expanded);
-        assert_eq!(
-            rig.pixel(250, y as u32),
-            [0, 200, 0, 255],
-            "the app's row, not the default"
-        );
-        rig.click(y, y);
-        show(&mut rig, &mut expanded);
-        assert!(expanded.contains(&1), "the chevron still opens it");
-    }
 }

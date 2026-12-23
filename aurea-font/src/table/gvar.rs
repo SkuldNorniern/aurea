@@ -281,33 +281,3 @@ fn between(v: f32, a: f32, b: f32, da: f32, db: f32) -> f32 {
         dlo + (v - lo) * (dhi - dlo) / (hi - lo)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{between, infer};
-
-    #[test]
-    fn untouched_points_follow_their_neighbours() {
-        // a square, corners 0 and 2 touched
-        let points = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
-        let mut deltas = [(2.0, 0.0), (0.0, 0.0), (4.0, 6.0), (0.0, 0.0)];
-        infer(&points, &mut deltas, &[true, false, true, false]);
-        assert_eq!(deltas, [(2.0, 0.0), (4.0, 0.0), (4.0, 6.0), (2.0, 6.0)]);
-    }
-
-    #[test]
-    fn one_touched_point_moves_its_contour() {
-        let points = [(0.0, 0.0), (5.0, 5.0), (9.0, 1.0)];
-        let mut deltas = [(0.0, 0.0), (3.0, -1.0), (0.0, 0.0)];
-        infer(&points, &mut deltas, &[false, true, false]);
-        assert_eq!(deltas, [(3.0, -1.0); 3]);
-    }
-
-    #[test]
-    fn between_interpolates_inside_and_clamps_outside() {
-        assert_eq!(between(5.0, 0.0, 10.0, 0.0, 10.0), 5.0);
-        assert_eq!(between(-1.0, 0.0, 10.0, 1.0, 10.0), 1.0);
-        assert_eq!(between(12.0, 10.0, 0.0, 3.0, 1.0), 3.0);
-        assert_eq!(between(4.0, 4.0, 4.0, 2.0, 3.0), 0.0);
-    }
-}

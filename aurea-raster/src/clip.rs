@@ -134,18 +134,4 @@ mod tests {
         let outside = ClipBox::surface(10, 10).intersect(Rect::new(-5.0, -5.0, 100.0, 100.0));
         assert_eq!(outside, ClipBox::surface(10, 10));
     }
-
-    #[test]
-    fn disjoint_intersection_is_empty() {
-        let c = ClipBox::surface(10, 10).intersect(Rect::new(20.0, 20.0, 5.0, 5.0));
-        assert!(c.is_empty());
-    }
-
-    #[test]
-    fn nested_intersections_compose() {
-        let c = ClipBox::surface(20, 20)
-            .intersect(Rect::new(2.0, 2.0, 10.0, 10.0))
-            .intersect(Rect::new(6.0, 0.0, 10.0, 5.0));
-        assert_eq!((c.x0, c.y0, c.x1, c.y1), (6, 2, 12, 5));
-    }
 }

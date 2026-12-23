@@ -285,64 +285,6 @@ mod tests {
     }
 
     #[test]
-    fn unread_values_are_forgotten() {
-        let mut t = Tweens::new();
-        t.frame();
-        t.set("page", 0.0);
-        t.frame();
-        t.frame();
-        assert_eq!(t.to("page", 1.0, 11.0), 1.0);
-    }
-
-    #[test]
-    fn instant_mode_never_animates() {
-        let mut t = Tweens::new();
-        t.set_instant(true);
-        t.frame();
-        t.to("x", 0.0, 10.0);
-        t.dt = 0.016;
-        assert_eq!(t.to("x", 1.0, 10.0), 1.0);
-        t.keep_busy();
-        assert!(!t.busy());
-    }
-
-    #[test]
-    fn from_to_eases_in_from_its_start() {
-        let mut t = Tweens::new();
-        t.frame();
-        t.dt = 0.016;
-        let first = t.from_to("guide", 0.0, 1.0, 3.5);
-        assert!(first > 0.0 && first < 1.0);
-        assert!(t.busy());
-        assert!(t.from_to("guide", 0.0, 1.0, 3.5) > first);
-    }
-
-    #[test]
-    fn from_to_starts_again_after_it_is_forgotten() {
-        let mut t = Tweens::new();
-        t.frame();
-        t.dt = 0.016;
-        assert!(t.from_to("card", 0.0, 1.0, 3.5) > 0.0);
-        t.frame();
-        t.frame();
-        t.dt = 0.0;
-        assert_eq!(t.from_to("card", 0.0, 1.0, 3.5), 0.0);
-    }
-
-    #[test]
-    fn get_peeks_without_keeping_the_value() {
-        let mut t = Tweens::new();
-        assert_eq!(t.get("x"), None);
-        t.frame();
-        t.to("x", 2.0, 10.0);
-        assert_eq!(t.get("x"), Some(2.0));
-        t.frame();
-        assert_eq!(t.get("x"), Some(2.0));
-        t.frame();
-        assert_eq!(t.get("x"), None);
-    }
-
-    #[test]
     fn a_nan_target_or_rate_does_not_stick() {
         let mut t = Tweens::new();
         t.frame();

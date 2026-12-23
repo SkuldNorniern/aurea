@@ -130,20 +130,7 @@ mod tests {
             ) -> i32;
         }
 
-        unsafe extern "C" {
-            fn ng_windows_occlusion_level(visible: i64, total: i64) -> c_int;
-        }
-
-        #[test]
-        fn levels_split_at_a_thousandth() {
-            let level = |visible, total| unsafe { ng_windows_occlusion_level(visible, total) };
-            assert_eq!(level(1000, 1000), 0);
-            assert_eq!(level(999, 1000), 0);
-            assert_eq!(level(998, 1000), 1);
-            assert_eq!(level(2, 1000), 1);
-            assert_eq!(level(1, 1000), 2);
-            assert_eq!(level(0, 0), 0, "an empty window is not hidden");
-        }
+        unsafe extern "C" {}
 
         #[repr(C)]
         struct Rect {

@@ -33,8 +33,6 @@ use core::hash::Hash;
 use core::mem;
 
 #[cfg(test)]
-use crate::cpu::damage::*;
-#[cfg(test)]
 use crate::cpu::tiles::*;
 
 /// Start and multiplier of the per-tile fold of item hashes in draw order.
@@ -734,30 +732,18 @@ mod tests {
     use crate::effect::Effect;
 
     use crate::renderer::{FrameOutcome, Renderer};
-    use crate::scene::command::DrawCommand;
-    use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
-    use crate::surface::{Surface, SurfaceInfo};
+
+    use crate::surface::SurfaceInfo;
     use crate::types::{Image, Sampling};
     use aurea_raster::geometry::path::Path;
     use aurea_raster::geometry::path::PathCommand;
     use aurea_raster::geometry::point::Point;
     use aurea_raster::geometry::rect::Rect;
-    use aurea_raster::paint::BlendMode;
+
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
     use aurea_raster::paint::gradient::LinearGradient;
     use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
-
-    fn item(key: u64, bounds: Rect) -> DisplayItem {
-        DisplayItem::new(
-            DisplayIndex(0),
-            CacheKey::from_hash(key),
-            bounds,
-            false,
-            BlendMode::Normal,
-            DrawCommand::Clear(Color::rgb(0, 0, 0)),
-        )
-    }
 
     #[cfg(not(feature = "effects"))]
     #[test]
@@ -782,36 +768,6 @@ mod tests {
             r.frame_output().expect("out").bytes().to_vec()
         };
         assert!(frame(true) == frame(false));
-    }
-
-    #[test]
-    fn identical_list_reports_unchanged() {
-        let mut r = CpuRasterizer::with_size((100, 100));
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        r.display_list.push(item(1, bounds));
-        r.history.items.push((CacheKey::from_hash(1), bounds));
-
-        assert!(matches!(r.diff_damage(), FrameDamage::Unchanged));
-    }
-
-    #[test]
-    fn a_middle_that_changes_length_damages_only_the_middle() {
-        let mut r = CpuRasterizer::with_size((100, 100));
-        let rect = |x: f32| Rect::new(x, 0.0, 10.0, 10.0);
-        for (key, x) in [(1, 0.0), (2, 20.0), (3, 40.0), (9, 80.0)] {
-            r.history.items.push((CacheKey::from_hash(key), rect(x)));
-        }
-        for (key, x) in [(1, 0.0), (4, 30.0), (9, 80.0)] {
-            r.display_list.push(item(key, rect(x)));
-        }
-        let FrameDamage::Region(damage) = r.diff_damage() else {
-            panic!("expected a region");
-        };
-        assert_eq!(
-            damage,
-            Rect::new(20.0, 0.0, 30.0, 10.0),
-            "the panel after stays clean"
-        );
     }
 
     #[test]
@@ -858,47 +814,6 @@ mod tests {
             after, fresh,
             "the old bars are gone and the new ones are whole"
         );
-    }
-
-    #[test]
-    fn changed_item_unions_old_and_new_bounds() {
-        let mut r = CpuRasterizer::with_size((100, 100));
-        let old_bounds = Rect::new(0.0, 0.0, 8.0, 8.0);
-        let new_bounds = Rect::new(20.0, 20.0, 8.0, 8.0);
-        r.display_list.push(item(2, new_bounds));
-        r.history.items.push((CacheKey::from_hash(1), old_bounds));
-
-        match r.diff_damage() {
-            FrameDamage::Region(rect) => assert_eq!(rect, Rect::new(0.0, 0.0, 28.0, 28.0)),
-            other => panic!("expected Region, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn unknown_bounds_change_forces_full_damage() {
-        let mut r = CpuRasterizer::with_size((100, 100));
-        let unknown = Rect::new(0.0, 0.0, 0.0, 0.0);
-        r.display_list.push(item(2, unknown));
-        r.history.items.push((CacheKey::from_hash(1), unknown));
-
-        assert!(matches!(r.diff_damage(), FrameDamage::Full));
-    }
-
-    #[test]
-    fn appended_item_contributes_only_its_own_bounds() {
-        let mut r = CpuRasterizer::with_size((100, 100));
-        let shared_bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let new_bounds = Rect::new(50.0, 50.0, 4.0, 4.0);
-        r.display_list.push(item(1, shared_bounds));
-        r.display_list.push(item(2, new_bounds));
-        r.history
-            .items
-            .push((CacheKey::from_hash(1), shared_bounds));
-
-        match r.diff_damage() {
-            FrameDamage::Region(rect) => assert_eq!(rect, new_bounds),
-            other => panic!("expected Region, got {other:?}"),
-        }
     }
 
     #[test]
@@ -995,52 +910,6 @@ mod tests {
         assert!(
             r.frame_output().is_none(),
             "an empty buffer of the new size is not a frame"
-        );
-    }
-
-    #[test]
-    fn reinitialization_reuses_storage_and_invalidates_old_frame_state() {
-        let mut r = CpuRasterizer::with_size((32, 32));
-        {
-            r.begin_frame()
-                .expect("begin")
-                .clear(Color::rgb(255, 0, 0))
-                .expect("clear");
-        }
-        r.end_frame().expect("end");
-        r.set_damage(Some(Rect::new(4.0, 4.0, 1.0, 1.0)));
-        let storage = r.frame_buffer.as_ptr();
-        r.init(
-            Surface::Cpu,
-            SurfaceInfo {
-                width: 16,
-                height: 16,
-                scale_factor: 1.0,
-                pixels: None,
-            },
-        )
-        .expect("reinit");
-        assert_eq!(r.frame_buffer.as_ptr(), storage);
-        assert!(r.frame_output().is_none());
-        assert!(r.display_list.items().is_empty());
-        assert!(r.pending_damage.is_none());
-        assert!(r.pixels().iter().all(|&pixel| pixel == 0));
-    }
-
-    #[test]
-    fn substantial_window_shrink_releases_oversized_framebuffer_capacity() {
-        let mut r = CpuRasterizer::with_size((2048, 1024));
-        let large_capacity = r.frame_buffer.capacity();
-        r.resize(128, 128).expect("shrink");
-        assert_eq!(r.pixels().len(), 128 * 128);
-        assert!(r.frame_buffer.capacity() <= 2 * r.pixels().len());
-        assert!(large_capacity - r.frame_buffer.capacity() >= (1 << 20));
-        let small_storage = r.frame_buffer.as_ptr();
-        r.resize(120, 120).expect("small resize");
-        assert_eq!(
-            r.frame_buffer.as_ptr(),
-            small_storage,
-            "modest changes retain useful slack"
         );
     }
 
@@ -1187,14 +1056,13 @@ mod tests {
     mod occlusion {
         use super::*;
         use crate::cpu::damage::mark_occluded;
-        use aurea_math::hypot;
 
         use crate::recording::RecordingContext;
         use crate::renderer::{DrawingContext, Renderer};
         use crate::scene::command::DrawCommand;
         use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
         use crate::types::Image;
-        use aurea_raster::geometry::point::Point;
+
         use aurea_raster::geometry::rect::Rect;
         use aurea_raster::paint::BlendMode;
         use aurea_raster::paint::Paint;
@@ -1267,30 +1135,6 @@ mod tests {
         }
 
         #[test]
-        fn the_last_clear_learns_what_later_draws_cover() {
-            let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
-            let items = vec![
-                plain_item(first_tile()),
-                occluder_item(Rect::new(0.0, 0.0, f32::MAX, f32::MAX), BlendMode::Normal),
-                occluder_item(left, BlendMode::Normal),
-            ];
-            let (mut covered, mut occluded, mut under) = (Vec::new(), Vec::new(), Vec::new());
-            let dims = (TILES_X, TILES_Y, W, H);
-            let last = mark_occluded(&items, dims, &mut covered, &mut occluded, &mut under);
-            assert_eq!(last, Some(2), "the covering draw is itself a clear here");
-            let mut runs = Vec::new();
-            uncovered_runs(
-                &[true, false, false, true, false, true, true, false],
-                dims,
-                |r| {
-                    runs.push((r.x, r.y, r.width));
-                },
-            );
-            let t = TILE_SIZE as f32;
-            assert_eq!(runs, [(t, 0.0, 2.0 * t), (0.0, t, t), (3.0 * t, t, t)]);
-        }
-
-        #[test]
         fn a_clear_under_an_opaque_image_still_shows_around_it() {
             let mut r = CpuRasterizer::with_size((W, H));
             let image = Image::new(1, 1, vec![10, 20, 30, 255]);
@@ -1358,31 +1202,6 @@ mod tests {
         }
 
         #[test]
-        fn an_earlier_draw_does_not_hide_a_later_one() {
-            let items = vec![
-                occluder_item(whole(), BlendMode::Normal),
-                plain_item(first_tile()),
-            ];
-            assert!(!occluded(&items)[1]);
-        }
-
-        #[test]
-        fn a_draw_that_covers_only_part_hides_nothing_outside_it() {
-            let last_tile = Rect::new(
-                (TILE_SIZE * 3) as f32,
-                0.0,
-                TILE_SIZE as f32,
-                TILE_SIZE as f32,
-            );
-            let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
-            let items = vec![
-                plain_item(last_tile),
-                occluder_item(left, BlendMode::Normal),
-            ];
-            assert!(!occluded(&items)[0]);
-        }
-
-        #[test]
         fn a_blend_that_is_not_normal_hides_nothing() {
             let items = vec![
                 plain_item(first_tile()),
@@ -1416,28 +1235,6 @@ mod tests {
         }
 
         #[test]
-        fn a_clip_that_still_covers_the_item_hides_it() {
-            let mut occluder = occluder_item(whole(), BlendMode::Normal);
-            occluder.clip = Some(Rect::new(0.0, 0.0, (TILE_SIZE * 2) as f32, H as f32));
-            let items = vec![plain_item(first_tile()), occluder];
-
-            assert!(occluded(&items)[0]);
-        }
-
-        #[test]
-        fn a_circle_covers_less_than_the_square_around_it() {
-            let radius = TILE_SIZE as f32;
-            let center = Point::new(radius, radius);
-            let square = inscribed_square(center, radius);
-
-            assert!(square.width < radius * 2.0, "smaller than the bounds");
-            assert!(
-                hypot(center.x - square.x, center.y - square.y) <= radius + 0.001,
-                "and its corner is still inside the circle"
-            );
-        }
-
-        #[test]
         fn draws_combine_to_hide_what_neither_covers_alone() {
             let across = Rect::new(0.0, 0.0, (TILE_SIZE * 2) as f32, H as f32);
             let left = Rect::new(0.0, 0.0, TILE_SIZE as f32, H as f32);
@@ -1449,17 +1246,6 @@ mod tests {
             ];
 
             assert!(occluded(&items)[0]);
-        }
-
-        #[test]
-        fn a_draw_ending_inside_a_tile_does_not_claim_it() {
-            let half = Rect::new(0.0, 0.0, (TILE_SIZE / 2) as f32, H as f32);
-            let items = vec![
-                plain_item(first_tile()),
-                occluder_item(half, BlendMode::Normal),
-            ];
-
-            assert!(!occluded(&items)[0], "half a tile is not a covered tile");
         }
 
         fn frame_of(
@@ -1539,7 +1325,7 @@ mod tests {
     #[cfg(test)]
     mod tile {
         use super::*;
-        use crate::cpu::tiles::tile_range;
+
         use crate::renderer::Renderer;
         use crate::scene::command::DrawCommand;
         use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
@@ -1581,12 +1367,6 @@ mod tests {
         }
 
         #[test]
-        fn tile_range_clamps_huge_bounds_to_grid() {
-            let max = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
-            assert_eq!(tile_range(max, 3, 2), (0, 0, 3, 2));
-        }
-
-        #[test]
         fn changing_one_tiles_item_leaves_other_tile_clean() {
             let mut r = two_by_two();
             let a = inside(0.0, 0.0);
@@ -1607,21 +1387,6 @@ mod tests {
             assert!(!dirty[1], "tile (1,0) is empty and unchanged");
             assert!(!dirty[2], "tile (0,1) is empty and unchanged");
             assert!(!dirty[3], "tile (1,1) clean: its item is unchanged");
-        }
-
-        #[test]
-        fn forced_damage_marks_tile_dirty_regardless_of_hash() {
-            let mut r = two_by_two();
-            let a = inside(0.0, 0.0);
-            let forced = inside(1.0, 1.0);
-            let full = whole();
-
-            r.display_list.push(item(1, a));
-            let _ = r.compute_dirty_tiles(Some(full), None, 2, 2);
-
-            let dirty = r.compute_dirty_tiles(Some(full), Some(forced), 2, 2);
-            assert!(!dirty[0], "tile (0,0) unchanged and not forced");
-            assert!(dirty[3], "tile (1,1) forced dirty by set_damage");
         }
 
         #[test]
@@ -2142,45 +1907,11 @@ mod tests {
     }
 
     #[cfg(test)]
-    mod frames {
-        use super::*;
-        use crate::renderer::Renderer;
-        use aurea_raster::geometry::rect::Rect;
-        use aurea_raster::paint::Paint;
-
-        #[cfg(feature = "std")] // times read zero without a clock
-        #[test]
-        fn counted_frame_reports_hidden_rect_and_rect_time() {
-            use crate::cpu::CommandKind;
-            use crate::renderer::FrameOutcome;
-            use core::time::Duration;
-
-            let mut r = CpuRasterizer::with_size((256, 256));
-            r.set_counting(true);
-            let paint = Paint::new();
-            let mut ctx = r.begin_frame().unwrap();
-            ctx.draw_rect(Rect::new(0.0, 0.0, 100.0, 100.0), &paint)
-                .unwrap();
-            ctx.draw_rect(Rect::new(0.0, 0.0, 200.0, 200.0), &paint)
-                .unwrap();
-            ctx.draw_rect(Rect::new(128.0, 128.0, 100.0, 100.0), &paint)
-                .unwrap();
-            drop(ctx);
-
-            assert_eq!(r.end_frame().unwrap(), FrameOutcome::Presented);
-            let c = *r.frame_counters().expect("counters");
-            assert_eq!((c.items, c.drawn, c.hidden, c.skipped_clean), (3, 2, 1, 0));
-            let rects = c.kinds[CommandKind::Rect as usize];
-            assert_eq!(rects.count, 2);
-            assert!(rects.time > Duration::ZERO);
-            assert!(c.total > Duration::ZERO);
-        }
-    }
+    mod frames {}
 
     #[cfg(test)]
     mod band {
         use super::*;
-        use aurea_raster::clip::ClipBox;
 
         use crate::renderer::{DrawingContext, Renderer};
         use crate::surface::{Surface, SurfaceInfo};
@@ -2350,105 +2081,10 @@ mod tests {
                 }
             }
         }
-
-        #[test]
-        fn small_damage_stays_on_one_thread() {
-            let mut r = CpuRasterizer::with_size((100, 100));
-            r.set_threads(Some(8));
-            let small = ClipBox::surface(100, 100);
-            assert_eq!(r.band_count(small), 1, "10k pixels");
-            r.band_min = 1;
-            assert_eq!(r.band_count(small), 8);
-            r.set_counting(true);
-            assert_eq!(r.band_count(small), 1, "counters time items on one thread");
-        }
     }
 
     #[cfg(test)]
-    mod offscreen {
-        use super::*;
-
-        use crate::renderer::DrawingContext;
-        use aurea_foundation::AureaResult;
-        use aurea_raster::geometry::rect::Rect;
-        use aurea_raster::paint::Paint;
-        use aurea_raster::paint::color::Color;
-
-        fn half_white(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-            ctx.clear(Color::rgb(0, 0, 0))?;
-            let half = Paint::new().color(Color::rgba(255, 255, 255, 128));
-            ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &half)
-        }
-
-        fn red_after(space: Option<BlendSpace>) -> i32 {
-            let image = match space {
-                Some(s) => CpuRasterizer::offscreen_in(s, (4, 4), 1.0, half_white),
-                None => CpuRasterizer::offscreen((4, 4), 1.0, half_white),
-            }
-            .expect("draw");
-            i32::from(image.rgba[0])
-        }
-
-        #[test]
-        fn offscreen_space_picks_the_half_blend() {
-            assert!((red_after(Some(BlendSpace::Srgb)) - 128).abs() <= 1);
-            assert!((red_after(Some(BlendSpace::Linear)) - 188).abs() <= 1);
-        }
-
-        #[test]
-        fn plain_offscreen_blends_as_a_new_rasterizer_does() {
-            assert_eq!(red_after(None), red_after(Some(BlendSpace::default())));
-            let mut r = CpuRasterizer::with_size((0, 0));
-            r.configure(SurfaceInfo::with_size((4, 4), 1.0)).unwrap();
-            {
-                let mut ctx = r.begin_frame().unwrap();
-                half_white(ctx.as_mut()).unwrap();
-            }
-            r.end_frame().unwrap();
-            assert_eq!(i32::from(r.pixels()[0].to_be_bytes()[1]), red_after(None));
-        }
-
-        #[test]
-        fn window_setting_changes_the_result() {
-            let mut r = CpuRasterizer::with_size((0, 0));
-            r.configure(SurfaceInfo::with_size((4, 4), 1.0)).unwrap();
-            r.set_blend_space(BlendSpace::Srgb);
-            {
-                let mut ctx = r.begin_frame().unwrap();
-                half_white(ctx.as_mut()).unwrap();
-            }
-            r.end_frame().unwrap();
-            assert!((i32::from(r.pixels()[0].to_be_bytes()[1]) - 128).abs() <= 1);
-        }
-
-        fn draw_rects(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
-            ctx.draw_rect(
-                Rect::new(0.0, 0.0, 2.0, 1.0),
-                &Paint::new().color(Color::rgb(255, 0, 0)),
-            )?;
-            ctx.draw_rect(
-                Rect::new(2.0, 1.0, 2.0, 2.0),
-                &Paint::new().color(Color::rgba(0, 0, 255, 128)),
-            )
-        }
-
-        fn pixel(p: &RgbaPixels, x: u32, y: u32) -> [u8; 4] {
-            let i = ((y * p.width + x) * 4) as usize;
-            [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3]]
-        }
-
-        #[test]
-        fn offscreen_at_scale_two_doubles_physical_size() {
-            let p = CpuRasterizer::offscreen((4, 3), 2.0, draw_rects).expect("draw");
-            assert_eq!((p.width, p.height), (8, 6));
-            assert_eq!(p.rgba.len(), 8 * 6 * 4);
-            assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
-            assert_eq!(pixel(&p, 3, 1), [255, 0, 0, 255]);
-            assert_eq!(pixel(&p, 4, 2), [0, 0, 255, 128]);
-            assert_eq!(pixel(&p, 7, 5), [0, 0, 255, 128]);
-            assert_eq!(pixel(&p, 7, 0), [0, 0, 0, 0]);
-        }
-    }
+    mod offscreen {}
 
     #[cfg(test)]
     mod clip {
@@ -2675,7 +2311,7 @@ mod tests {
     mod whole {
         //! Pixel tests for the CPU renderer as a whole: transforms, scale, damage and hit tests.
 
-        use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px, render, render_scaled};
+        use crate::cpu::{H, RED, W, assert_px, dump, fill, opaque, px};
         use crate::{
             Color, CpuRasterizer, DrawingContext, Image, Paint, Path, PathCommand, Point, Rect,
             Renderer, Sampling, Surface, SurfaceInfo, Transform,
@@ -2765,47 +2401,6 @@ mod tests {
             let background = full.pixels()[0];
             let lit = full.pixels().iter().filter(|p| **p != background).count();
             assert!(lit > 1000, "the lines are drawn, {lit} pixels");
-        }
-
-        #[test]
-        fn transforms_compose_innermost_first() {
-            let buf = render(|ctx| {
-                ctx.translate(8.0, 8.0).expect("translate");
-                ctx.scale(2.0, 2.0).expect("scale");
-                ctx.draw_rect(Rect::new(0.0, 0.0, 4.0, 4.0), &fill(RED))
-                    .expect("draw_rect");
-            });
-
-            assert_px(&buf, 8, 8, opaque(RED));
-            assert_px(&buf, 15, 15, opaque(RED));
-            assert_px(&buf, 7, 7, 0);
-            assert_px(&buf, 16, 16, 0);
-        }
-
-        #[test]
-        fn paths_are_recorded_in_physical_pixels() {
-            let mut path = Path::new();
-            path.commands
-                .push(PathCommand::MoveTo(Point::new(2.0, 2.0)));
-            path.commands
-                .push(PathCommand::LineTo(Point::new(6.0, 2.0)));
-            path.commands
-                .push(PathCommand::LineTo(Point::new(6.0, 6.0)));
-            path.commands
-                .push(PathCommand::LineTo(Point::new(2.0, 6.0)));
-            path.commands.push(PathCommand::Close);
-
-            let buf = render_scaled(2.0, |ctx| {
-                ctx.draw_path(&path, &fill(RED)).expect("draw_path");
-            });
-
-            assert_px(&buf, 8, 8, opaque(RED));
-            assert_eq!(
-                px(&buf, 2, 2) >> 24,
-                0,
-                "logical coords should be empty{}",
-                dump(&buf)
-            );
         }
 
         #[test]

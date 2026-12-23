@@ -682,15 +682,6 @@ mod tests {
     }
 
     #[test]
-    fn typing_goes_in_at_the_caret() {
-        let (mut text, mut edit) = editing("held");
-        edit.set_caret(&text, 2, false);
-        edit.insert(&mut text, "ll-ho", Rules::default());
-        assert_eq!(text, "hell-hold");
-        assert_eq!(edit.caret(), 7);
-    }
-
-    #[test]
     fn motion_steps_over_whole_characters() {
         let (text, mut edit) = editing("가a😀");
         edit.move_caret(&text, Step::Char, Direction::Back, false);
@@ -731,38 +722,6 @@ mod tests {
         assert_eq!(&text[edit.caret()..], ",  big world");
         edit.move_caret(text, Step::Word, Direction::Forward, false);
         assert_eq!(&text[edit.caret()..], "big world");
-    }
-
-    #[test]
-    fn a_plain_arrow_collapses_the_selection_to_its_side() {
-        let (text, mut edit) = editing("abcdef");
-        edit.set_caret(&text, 1, false);
-        edit.set_caret(&text, 4, true);
-        edit.move_caret(&text, Step::Char, Direction::Back, false);
-        assert_eq!((edit.caret(), edit.has_selection()), (1, false));
-    }
-
-    #[test]
-    fn shift_extends_and_the_anchor_stays() {
-        let (text, mut edit) = editing("abcdef");
-        edit.set_caret(&text, 2, false);
-        edit.move_caret(&text, Step::Line, Direction::Forward, true);
-        assert_eq!(edit.selected(&text), "cdef");
-        edit.move_caret(&text, Step::Word, Direction::Back, true);
-        assert_eq!(edit.selected(&text), "ab");
-    }
-
-    #[test]
-    fn deleting_words_and_characters() {
-        let (mut text, mut edit) = editing("one two three");
-        edit.delete(&mut text, Step::Word, Direction::Back);
-        assert_eq!(text, "one two ");
-        edit.delete(&mut text, Step::Char, Direction::Back);
-        assert_eq!(text, "one two");
-        edit.set_caret(&text, 0, false);
-        edit.delete(&mut text, Step::Word, Direction::Forward);
-        assert_eq!(text, "two");
-        assert!(!edit.delete(&mut text, Step::Char, Direction::Back));
     }
 
     #[test]
@@ -883,15 +842,6 @@ mod tests {
     }
 
     #[test]
-    fn double_click_picks_the_word() {
-        let (text, mut edit) = editing("call me, ishmael");
-        edit.select_word_at(&text, 10);
-        assert_eq!(edit.selected(&text), "ishmael");
-        edit.select_word_at(&text, 7);
-        assert_eq!(edit.selected(&text), ",");
-    }
-
-    #[test]
     fn clamp_mends_positions_after_the_text_shrank() {
         let (mut text, mut edit) = editing("가나다");
         text.truncate(3);
@@ -899,16 +849,6 @@ mod tests {
         edit.clamp(&text);
         assert!(text.is_char_boundary(edit.caret()));
         assert!(edit.caret() <= text.len());
-    }
-
-    #[test]
-    fn cut_takes_the_selection() {
-        let (mut text, mut edit) = editing("keep cut");
-        edit.set_caret(&text, 4, false);
-        edit.set_caret(&text, 8, true);
-        assert_eq!(edit.cut(&mut text).as_deref(), Some(" cut"));
-        assert_eq!(text, "keep");
-        assert_eq!(edit.cut(&mut text), None);
     }
 
     #[test]

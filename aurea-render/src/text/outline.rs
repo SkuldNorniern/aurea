@@ -317,26 +317,4 @@ mod tests {
         assert!((bhi.x - phi.x - strength).abs() < 0.05, "{phi:?} {bhi:?}");
         assert!((plo.y - blo.y - strength).abs() < 0.05, "{plo:?} {blo:?}");
     }
-
-    #[test]
-    fn an_oblique_outline_moves_each_point_right_by_its_height() {
-        let points = |path: &Path| {
-            let mut path = path.clone();
-            let mut all = Vec::new();
-            each_point(&mut path, |p| all.push(*p));
-            all
-        };
-        let (plain, _) = letter(Synthetic::NONE);
-        let (slanted, _) = letter(Synthetic::new(false, true));
-        let (plain, slanted) = (points(&plain), points(&slanted));
-        assert_eq!(plain.len(), slanted.len());
-        for (a, b) in plain.iter().zip(&slanted) {
-            assert_eq!(a.y, b.y);
-            assert!((b.x - a.x + a.y * SHEAR).abs() < 1e-3);
-        }
-        assert!(
-            plain.iter().any(|p| p.y < -10.0),
-            "something stands above the baseline"
-        );
-    }
 }

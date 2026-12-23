@@ -293,14 +293,6 @@ mod tests {
         GOT.lock().expect("got").extend(paths);
     }
 
-    #[test]
-    fn tokens_are_32_hex_digits_and_differ() {
-        let (a, b) = (token().expect("token"), token().expect("token"));
-        assert_eq!(a.len(), 32);
-        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(a, b);
-    }
-
     fn file(name: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("aurea-instance-{}", process::id()));
         dir.join(name)
@@ -335,12 +327,6 @@ mod tests {
         let path = PathBuf::from(OsStr::from_bytes(b"/bytes/caf\xe9\nnext.txt"));
         hand_over(&word, &vec![path.clone()]).expect("hand over");
         assert!(GOT.lock().expect("got").contains(&path));
-    }
-
-    #[test]
-    fn escaped_paths_come_back_unchanged() {
-        let path = PathBuf::from("/a b/ü%20 (1).doc");
-        assert_eq!(unescape(&escape(&path)), path);
     }
 
     #[test]

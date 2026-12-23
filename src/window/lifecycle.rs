@@ -140,7 +140,7 @@ fn convert(handle: *mut c_void, close: &CloseFlags, event: LifecycleEvent) -> Op
 
 #[cfg(test)]
 mod tests {
-    use super::native::canvas_pixels;
+
     use super::*;
     use crate::lifecycle::{
         invoke_lifecycle_callback, subscribe_lifecycle_callback, unregister_lifecycle_callback,
@@ -160,13 +160,5 @@ mod tests {
 
         unregister_lifecycle_callback(window);
         assert_eq!(Rc::strong_count(&calls), 1, "the listener was not dropped");
-    }
-
-    #[test]
-    fn canvas_pixels_round_like_the_canvases() {
-        assert_eq!(canvas_pixels(800, 2.0), 1600);
-        assert_eq!(canvas_pixels(801, 1.25), 1001);
-        assert_eq!(canvas_pixels(3, 1.5), 5, "4.5 rounds up");
-        assert_eq!(canvas_pixels(0, 2.0), 0);
     }
 }

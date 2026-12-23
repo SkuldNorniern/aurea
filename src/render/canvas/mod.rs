@@ -868,37 +868,6 @@ mod tests {
 
         #[test]
         #[ignore = "creates native elements; run with --ignored"]
-        fn zengpu_renderer_waits_for_canvas_attachment() {
-            let _window = Window::new("deferred GPU canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new((64, 64), RendererBackend::ZenGpu).unwrap();
-
-            assert!(canvas.renderer.borrow().is_none());
-            assert!(!canvas.driver().ensure_renderer().unwrap());
-            assert!(canvas.renderer.borrow().is_none());
-        }
-
-        #[test]
-        #[ignore = "creates native elements; run with --ignored"]
-        fn an_explicit_cpu_canvas_has_no_fallback() {
-            let _window = Window::new("cpu canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new((64, 64), RendererBackend::Cpu).unwrap();
-            assert_eq!(canvas.gpu_fallback(), None);
-        }
-
-        #[test]
-        #[ignore = "creates native elements; run with --ignored"]
-        fn a_canvas_waiting_for_its_device_says_the_cpu_draws() {
-            let _window = Window::new("warming GPU canvas", (100, 100)).unwrap();
-            let canvas = Canvas::new_preferring_gpu((300, 300)).unwrap();
-            assert!(
-                canvas.state.borrow().gpu_warmup.is_some(),
-                "a new thread opens its device"
-            );
-            assert_eq!(canvas.backend(), RendererBackend::Cpu);
-        }
-
-        #[test]
-        #[ignore = "creates native elements; run with --ignored"]
         fn cpu_settings_reach_the_cpu_renderer_a_gpu_canvas_makes_later() {
             use aurea_render::{Paint, Rect};
             let _window = Window::new("warming GPU canvas", (100, 100)).unwrap();

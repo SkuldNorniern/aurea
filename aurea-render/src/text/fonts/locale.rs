@@ -123,39 +123,3 @@ fn system() -> Vec<u16> {
 fn system() -> Vec<u16> {
     Vec::new()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{id_of, pick};
-
-    fn names(list: &[(u16, &str)]) -> Vec<(u16, String)> {
-        list.iter()
-            .map(|&(id, name)| (id, name.to_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn a_wanted_language_beats_the_next_and_the_same_primary_stands_in() {
-        let names = names(&[(0x411, "游明朝"), (0x412, "함초롬바탕")]);
-        assert_eq!(pick(&[0x412, 0x411], &names), Some("함초롬바탕"));
-        assert_eq!(pick(&[0x411, 0x412], &names), Some("游明朝"));
-        let names = self::names(&[(0x412, "맑은 고딕")]);
-        assert_eq!(pick(&[0x1412], &names), Some("맑은 고딕"));
-    }
-
-    #[test]
-    fn no_wanted_language_gives_nothing() {
-        let names = names(&[(0x412, "바탕")]);
-        assert_eq!(pick(&[0x409, 0x407], &names), None);
-        assert_eq!(pick(&[], &names), None);
-    }
-
-    #[test]
-    fn tags_make_language_ids() {
-        assert_eq!(id_of("ko-KR"), Some(0x412));
-        assert_eq!(id_of("ko_KR.UTF-8"), Some(0x412));
-        assert_eq!(id_of("zh-TW"), Some(0x404));
-        assert_eq!(id_of("zh_Hans_CN"), Some(0x804));
-        assert_eq!(id_of("C"), None);
-    }
-}

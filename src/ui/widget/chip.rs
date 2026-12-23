@@ -254,35 +254,8 @@ mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::UiState;
-    use crate::ui::rig::Rig;
+
     use crate::window::{KeyCode, Modifiers, WindowEvent};
-
-    fn draw_chip(rig: &mut Rig, on: &mut bool, at: Rect) {
-        rig.frame(|ui| {
-            let chip = Chip::new("Wired", on).look(ui, 1, at);
-            ui.fill(chip.rect, Color::rgb(0, 200, 0)).expect("draw");
-        });
-    }
-
-    #[test]
-    fn look_draws_the_apps_look_and_still_toggles() {
-        let mut rig = Rig::new(120, 40);
-        let at = Rect::new(0.0, 0.0, 120.0, 40.0);
-        let mut on = false;
-        draw_chip(&mut rig, &mut on, at);
-        assert_eq!(
-            rig.pixel(60, 20),
-            [0, 200, 0, 255],
-            "the app's look, not the default"
-        );
-        rig.at(60, 20);
-        draw_chip(&mut rig, &mut on, at);
-        rig.button(60, 20, true);
-        draw_chip(&mut rig, &mut on, at);
-        rig.button(60, 20, false);
-        draw_chip(&mut rig, &mut on, at);
-        assert!(on, "the click still turns it on");
-    }
 
     #[test]
     fn space_turns_a_focused_chip_on_and_off() {

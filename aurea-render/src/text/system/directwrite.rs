@@ -565,6 +565,6 @@ mod tests {
         }
         let glyphs = r.glyphs.lock().unwrap_or_else(PoisonError::into_inner);
         assert!(glyphs.len() <= 512);
-        assert!(glyphs.bytes() <= GLYPH_BYTES);
+        assert!(glyphs.bytes <= GLYPH_BYTES);
     }
 }

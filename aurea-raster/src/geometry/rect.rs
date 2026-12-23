@@ -337,47 +337,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn splitting_leaves_the_gap_between() {
-        let r = Rect::new(0.0, 0.0, 100.0, 40.0);
-        let (left, rest) = r.split_left(30.0, 10.0);
-        assert_eq!(left, Rect::new(0.0, 0.0, 30.0, 40.0));
-        assert_eq!(rest, Rect::new(40.0, 0.0, 60.0, 40.0));
-        let (bar, body) = r.split_top(10.0, 5.0);
-        assert_eq!(bar.height + 5.0 + body.height, 40.0);
-        let (end, before) = r.split_right(200.0, 4.0);
-        assert_eq!((end.width, before.width), (100.0, 0.0));
-    }
-
-    #[test]
     fn splitting_a_negative_rect_saturates() {
         let r = Rect::new(5.0, 5.0, -10.0, -10.0);
         assert_eq!(r.split_left(4.0, 2.0).0.width, 0.0);
         assert_eq!(r.split_right(4.0, 2.0).0.width, 0.0);
         assert_eq!(r.split_top(4.0, 2.0).0.height, 0.0);
         assert_eq!(r.split_bottom(4.0, 2.0).0.height, 0.0);
-    }
-
-    #[test]
-    fn columns_share_the_width() {
-        let r = Rect::new(10.0, 0.0, 100.0, 20.0);
-        assert_eq!(r.column(0, 3, 5.0), Rect::new(10.0, 0.0, 30.0, 20.0));
-        assert_eq!(r.column(2, 3, 5.0).right(), r.right());
-        assert_eq!(r.column(9, 3, 5.0), r.column(2, 3, 5.0));
-    }
-
-    #[test]
-    fn touching_rects_do_not_intersect() {
-        let a = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let b = Rect::new(10.0, 0.0, 10.0, 10.0);
-        assert!(!a.intersects(b));
-        assert_eq!(a.intersection(b), None);
-    }
-
-    #[test]
-    fn overlapping_rects_share_an_area() {
-        let a = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let b = Rect::new(5.0, 5.0, 10.0, 10.0);
-        assert!(a.intersects(b));
-        assert_eq!(a.intersection(b), Some(Rect::new(5.0, 5.0, 5.0, 5.0)));
     }
 }

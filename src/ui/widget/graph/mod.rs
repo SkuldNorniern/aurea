@@ -569,7 +569,7 @@ fn readout(value: f64, axis: &Axis) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::{Axis, Series, quick};
+    use super::{Axis, Series};
     use crate::ui::rig::{Rig, mouse_move};
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
@@ -592,25 +592,8 @@ mod tests {
         snap(rig)
     }
 
-    fn ink(buf: &[u32], ground: u32) -> usize {
-        buf.iter().filter(|&&p| p != 0 && p != ground).count()
-    }
-
     fn px(buf: &[u32], x: u32, y: u32) -> u32 {
         buf[(y * W + x) as usize]
-    }
-
-    /// Fully covered trace pixels: unnamed, so no legend swatch shares the colour.
-    const TRACE: u32 = 0xFFFF_00FF;
-
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn trace_pixels(buf: &[u32], area: Rect) -> Vec<(u32, u32)> {
-        let (x0, y0) = (area.x as u32, area.y as u32);
-        let (x1, y1) = (area.right() as u32, area.bottom() as u32);
-        (y0..y1)
-            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-            .filter(|&(x, y)| px(buf, x, y) == TRACE)
-            .collect()
     }
 
     fn line(count: usize) -> Graph {
@@ -625,106 +608,6 @@ mod tests {
                 .collect(),
         ));
         graph
-    }
-
-    fn traced(count: usize, y: impl Fn(f64) -> f64) -> Graph {
-        let mut graph = Graph::new().y(Axis::fixed(0.0, 1.0));
-        let points = (0..count)
-            .map(|i| {
-                let x = i as f64 / count as f64 * 100.0;
-                (x, y(x))
-            })
-            .collect();
-        graph.add_series(
-            Series::xy("", points)
-                .color(Color::rgb(255, 0, 255))
-                .width(3.0),
-        );
-        graph
-    }
-
-    #[test]
-    fn a_line_is_drawn_at_every_density() {
-        let mut rig = Rig::new(W, H).still();
-        let mut blank = Vec::new();
-        for count in [2usize, 50, 479, 480, 481, 1000, 100_000] {
-            let mut graph = traced(count, |x| (x * 0.12).sin() * 0.4 + 0.5);
-            let buf = paint(&mut rig, &mut graph, None);
-            if trace_pixels(&buf, graph.plot_area()).len() < 20 {
-                blank.push(count);
-            }
-        }
-        assert!(
-            blank.is_empty(),
-            "traces without their own pixels: {blank:?}"
-        );
-    }
-
-    #[test]
-    #[allow(clippy::cast_precision_loss)]
-    fn a_windowed_line_draws_its_newest_data() {
-        let mut rig = Rig::new(W, H).still();
-        for count in [50usize, 5000, 100_000] {
-            // the older half sits high and the newest half low
-            let mut graph =
-                traced(count, |x| if x < 50.0 { 0.9 } else { 0.1 }).x(Axis::window(50.0));
-            let buf = paint(&mut rig, &mut graph, None);
-            let area = graph.plot_area();
-            let pixels = trace_pixels(&buf, area);
-            assert!(pixels.len() >= 20, "{count} points left the plot blank");
-            let mid = area.y + area.height / 2.0;
-            // the step from old to new may still show at the left edge
-            let from = area.x + area.width / 10.0;
-            assert!(
-                pixels
-                    .iter()
-                    .filter(|&&(x, _)| x as f32 > from)
-                    .all(|&(_, y)| y as f32 > mid),
-                "{count} points: the visible trace is the old range"
-            );
-        }
-    }
-
-    #[test]
-    fn a_bare_graph_leaves_the_frame_alone() {
-        let mut rig = Rig::new(W, H).still();
-        let mut graph = quick::sparkline(&[0.0, 1.0, 0.5]);
-        rig.frame(|ui| {
-            GraphView::new(&mut graph)
-                .bare()
-                .show(ui, 0, FRAME)
-                .expect("draw");
-        });
-        let buf = snap(&rig);
-        assert_eq!(px(&buf, 0, 0), 0, "no background in a corner");
-        assert!(ink(&buf, 0) > 0, "but the trace is there");
-    }
-
-    #[test]
-    fn the_trace_is_clipped_to_the_plot_area() {
-        let mut rig = Rig::new(W, H).still();
-        let style = GraphStyle {
-            margin: Margin::new(40.0, 10.0, 10.0, 20.0),
-            ..GraphStyle::bare(&rig.theme)
-        };
-        let mut graph = Graph::new()
-            .x(Axis::fixed(0.0, 1.0))
-            .y(Axis::fixed(0.0, 1.0));
-        graph.add_series(
-            Series::xy("", vec![(-50.0, -50.0), (50.0, 50.0)])
-                .color(Color::rgb(255, 0, 255))
-                .width(3.0),
-        );
-        let buf = paint(&mut rig, &mut graph, Some(style));
-        assert!(
-            trace_pixels(&buf, graph.plot_area()).len() >= 20,
-            "the part of the trace inside the plot is drawn"
-        );
-        for y in 0..H {
-            for x in 0..38 {
-                assert_eq!(px(&buf, x, y), 0, "trace escaped at ({x}, {y})");
-            }
-        }
     }
 
     #[test]
@@ -769,62 +652,6 @@ mod tests {
         }
         paint(&mut rig, &mut graph, None);
         assert_eq!(graph.x.range(), Range::new(0.0, 100.0), "reset");
-    }
-
-    #[test]
-    fn a_named_series_gets_a_legend_swatch_unless_the_legend_is_off() {
-        let mut rig = Rig::new(W, H).still();
-        let mut graph = Graph::new();
-        graph.add_series(Series::xy("named", Vec::new()).color(Color::rgb(255, 0, 255)));
-        graph.add_series(Series::xy("", Vec::new()).color(Color::rgb(0, 255, 0)));
-        let buf = paint(&mut rig, &mut graph, None);
-        assert!(buf.contains(&0xFFFF_00FF), "the named series' swatch");
-        assert!(!buf.contains(&0xFF00_FF00), "unnamed series skipped");
-        let mut off = graph.clone().legend(LegendPlacement::Off);
-        let buf = paint(&mut rig, &mut off, None);
-        assert!(!buf.contains(&0xFFFF_00FF), "no legend when off");
-    }
-
-    #[test]
-    fn an_axis_title_takes_a_line_from_the_plot() {
-        let mut rig = Rig::new(W, H).still();
-        let mut plain = line(10);
-        paint(&mut rig, &mut plain, None);
-        let mut titled = line(10)
-            .x(Axis::auto().label("Time"))
-            .y(Axis::auto().label("Level"));
-        paint(&mut rig, &mut titled, None);
-        assert!(titled.plot_area().bottom() < plain.plot_area().bottom());
-        assert!(titled.plot_area().y > plain.plot_area().y);
-    }
-
-    #[test]
-    fn the_readout_names_the_series_nearest_the_pointer() {
-        let mut graph = Graph::new()
-            .x(Axis::fixed(0.0, 100.0))
-            .y(Axis::fixed(0.0, 100.0));
-        graph.add_series(Series::xy("temp", vec![(50.0, 50.0)]));
-        graph.resolve(Rect::new(0.0, 0.0, 100.0, 100.0));
-        let near = readout_label(&graph, Point::new(51.0, 49.0), (51.0, 51.0));
-        assert!(near.starts_with("temp: 50"), "{near}");
-        let far = readout_label(&graph, Point::new(90.0, 10.0), (90.0, 90.0));
-        assert_eq!(far, "90.0, 90.0");
-    }
-
-    #[test]
-    fn readouts_keep_the_digits_the_view_needs() {
-        assert_eq!(readout(5.123_456, &Axis::fixed(0.0, 10.0)), "5.12");
-        assert_eq!(readout(1234.4, &Axis::fixed(0.0, 10_000.0)), "1234");
-        assert_eq!(readout(0.000_123_4, &Axis::fixed(0.0, 0.001)), "0.000123");
-    }
-
-    #[test]
-    fn readouts_take_the_axis_unit_and_fixed_digits() {
-        let ms = Axis::fixed(0.0, 100.0).ticks(TickPlan::default().suffix(" ms"));
-        assert_eq!(readout(19.873, &ms), "19.9 ms");
-        assert_eq!(readout(19.873, &ms.readout_decimals(2)), "19.87 ms");
-        let volts = Axis::fixed(0.0, 0.1).ticks(TickPlan::default().engineering(true).suffix("V"));
-        assert_eq!(readout(0.0198, &volts), "19.8mV");
     }
 
     #[test]

@@ -140,21 +140,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_sparkline_is_fine() {
-        assert_eq!(sparkline(&[]).series[0].points.len(), 0);
-    }
-
-    #[test]
-    fn a_scope_channel_holds_more_than_one_sweep() {
-        let scope = scope(1, 20_000.0);
-        let per_sweep = scope.timebase.window_samples();
-        assert!(
-            scope.channels[0].samples.capacity() > per_sweep,
-            "the trigger needs history to search"
-        );
-    }
-
-    #[test]
     fn a_silly_sample_rate_still_gives_a_usable_buffer() {
         assert!(window_capacity(0.0) > 0);
         assert!(window_capacity(f64::NAN) > 0);

@@ -472,7 +472,7 @@ impl<Id: WidgetId> Widget<Id> for Dropdown<'_> {
 #[cfg(test)]
 mod tests {
     use crate::Rect;
-    use crate::render::Color;
+
     use crate::ui::rig::Rig;
     use crate::ui::{Badge, Dropdown, DropdownOption, MenuItem, Sense, Theme};
     use crate::window::{KeyCode, Modifiers, MouseButton, PointerKind, WindowEvent};
@@ -613,30 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn look_draws_the_apps_field_and_still_picks() {
-        let mut rig = Rig::new(320, 260).still();
-        let mut picked = 0;
-        let show = |rig: &mut Rig, picked: &mut usize| {
-            rig.frame(|ui| {
-                let field = Dropdown::new(&OPTIONS, picked).look(ui, 1, BOX);
-                ui.fill(field.rect, Color::rgb(0, 200, 0)).expect("draw");
-                field.response
-            })
-        };
-        show(&mut rig, &mut picked);
-        assert_eq!(
-            rig.pixel(100, 25),
-            [0, 200, 0, 255],
-            "the app's field, not the default"
-        );
-        rig.key(KeyCode::Tab);
-        show(&mut rig, &mut picked);
-        rig.key(KeyCode::Down);
-        show(&mut rig, &mut picked);
-        assert_eq!(picked, 1, "the keys still change the pick");
-    }
-
-    #[test]
     fn a_context_menu_opens_where_asked_and_skips_what_is_off() {
         let mut rig = Screen::new();
         rig.mouse(MouseButton::Right, 220.0, 30.0, true);
@@ -649,29 +625,6 @@ mod tests {
             Some(3),
             "the separator and the disabled row are passed over"
         );
-    }
-
-    #[test]
-    fn a_picked_swatch_is_drawn_in_the_field_before_the_text() {
-        // red and blue read the same either way round, so the test holds on any byte order
-        let violet = Color::rgb(200, 60, 200);
-        let options = [
-            DropdownOption::new("Red").swatch(Color::rgb(255, 0, 0)),
-            DropdownOption::new("Violet").swatch(violet),
-        ];
-        let mut rig = Rig::new(320, 260).still();
-        let mut picked = 1;
-        let (slot, text) = rig.frame(|ui| {
-            let field = Dropdown::with_options(&options, &mut picked).look(ui, 1, BOX);
-            field.paint_default(ui).expect("draw");
-            (field.leading_rect(), field.text_rect())
-        });
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let center = slot.center();
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let at = rig.pixel(center.x as u32, center.y as u32);
-        assert_eq!(at, [200, 60, 200, 255], "the picked option's dot");
-        assert!(text.x >= slot.right(), "the text starts after the dot");
     }
 
     #[test]

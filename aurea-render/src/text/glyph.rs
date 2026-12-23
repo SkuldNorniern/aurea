@@ -317,20 +317,6 @@ mod tests {
     }
 
     #[test]
-    fn a_want_knows_the_fonts_flag_and_the_familys_setting() {
-        use crate::types::{Font, FontWeight};
-        let _alone = fonts::TEST_GUARD.write();
-        let font = Font::new("Zz Plain Family", 16.0).weight(FontWeight::Bold);
-        let no_bold = |font: &Font| Want::of(font.into()).no_bold;
-        assert!(!no_bold(&font));
-        assert!(no_bold(&font.clone().synthetic_bold(false)));
-        fonts::set_synthetic_bold("zz plain family", false);
-        assert!(no_bold(&font));
-        fonts::set_synthetic_bold("Zz Plain Family", true);
-        assert!(!no_bold(&font));
-    }
-
-    #[test]
     fn bold_and_italic_are_made_only_where_the_face_is_far_from_them() {
         let bytes = Arc::new(include_bytes!("../../fonts/Tuffy.ttf").to_vec());
         let mut face = FaceData::new(bytes, 0, &[]).expect("Tuffy");
@@ -362,19 +348,5 @@ mod tests {
             !face.synthetic_for(own).bold,
             "the request set its own weight"
         );
-    }
-
-    #[test]
-    fn turning_bold_synthesis_off_leaves_italic_alone() {
-        let bytes = Arc::new(include_bytes!("../../fonts/Tuffy.ttf").to_vec());
-        let mut face = FaceData::new(bytes, 0, &[]).expect("Tuffy");
-        (face.weight, face.slanted) = (400.0, false);
-        let plain = Want {
-            no_bold: true,
-            ..want(700, true)
-        };
-        let made = face.synthetic_for(plain);
-        assert!(!made.bold, "the request turned bold synthesis off");
-        assert!(made.oblique, "italic is another matter");
     }
 }

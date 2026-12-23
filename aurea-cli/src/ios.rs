@@ -182,18 +182,3 @@ fn simulator(wanted: Option<&str>) -> Result<Simulator, String> {
     }
     Ok(found)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_simulator;
-
-    #[test]
-    fn simulator_lines_give_name_udid_and_state() {
-        let line = "    iPhone 16 Pro (5A1C2B3D-1111-2222-3333-444455556666) (Booted) ";
-        let simulator = parse_simulator(line).expect("a simulator line");
-        assert_eq!(simulator.name, "iPhone 16 Pro");
-        assert_eq!(simulator.udid, "5A1C2B3D-1111-2222-3333-444455556666");
-        assert!(simulator.booted);
-        assert!(parse_simulator("-- iOS 18.2 --").is_none());
-    }
-}

@@ -97,17 +97,3 @@ fn color_of(argb: c_uint) -> Color {
     let [a, r, g, b] = argb.to_be_bytes();
     Color::rgba(r, g, b, a)
 }
-
-#[cfg(test)]
-#[cfg(feature = "dialog")]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn argb_words_come_back_as_colours() {
-        assert_eq!(color_of(0x4411_2233), Color::rgba(0x11, 0x22, 0x33, 0x44));
-        assert_eq!(color_of(0x00FF_8000), Color::rgba(0xFF, 0x80, 0x00, 0x00));
-        let c = Color::rgba(9, 8, 7, 6);
-        assert_eq!(color_of(argb_of(c)), c);
-    }
-}

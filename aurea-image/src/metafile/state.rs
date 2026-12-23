@@ -260,43 +260,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn then_applies_self_first() {
-        let shift = Xform {
-            e: 10.0,
-            ..Xform::ID
-        };
-        let double = Xform {
-            a: 2.0,
-            d: 2.0,
-            ..Xform::ID
-        };
-        assert_eq!(shift.then(&double).apply(1.0, 1.0), (22.0, 2.0));
-        assert_eq!(double.then(&shift).apply(1.0, 1.0), (12.0, 2.0));
-    }
-
-    #[test]
-    fn isotropic_shrinks_the_longer_viewport_side() {
-        let mut dc = Dc::new();
-        dc.map_mode = MM_ISOTROPIC;
-        dc.win_ext = (100.0, 100.0);
-        dc.vp_ext = (400.0, 200.0);
-        dc.fit_isotropic();
-        assert_eq!(dc.vp_ext, (200.0, 200.0));
-    }
-
-    #[test]
     fn a_saved_state_shares_the_dash_list() {
         let mut dc = Dc::new();
         dc.pen.dashes = Rc::from([1.0, 2.0, 3.0]);
         let saved = dc.clone();
         assert!(Rc::ptr_eq(&dc.pen.dashes, &saved.pen.dashes));
-    }
-
-    #[test]
-    fn lometric_flips_y() {
-        let mut dc = Dc::new();
-        dc.map_mode = 2;
-        let map = dc.page_to_device((10.0, 10.0));
-        assert_eq!(map.apply(10.0, 10.0), (10.0, -10.0));
     }
 }

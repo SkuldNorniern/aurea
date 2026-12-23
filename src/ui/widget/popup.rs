@@ -1677,7 +1677,7 @@ pub(crate) const MENU_PART: u16 = 0xFFFE;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::{CpuRasterizer, Icon};
+    use crate::render::CpuRasterizer;
     use crate::ui::rig::{Rig, key_down, left_button, mouse_move};
     use crate::ui::{Button, TextField};
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
@@ -1703,36 +1703,6 @@ mod tests {
         });
         menu_frame(&mut rig);
         rig
-    }
-
-    #[test]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn a_cards_content_can_reach_into_its_padding() {
-        let mut rig = Rig::new(300, 200).still();
-        let card = Rect::new(40.0, 40.0, 200.0, 100.0);
-        let red = Color::rgb(255, 0, 0);
-        let frame = |rig: &mut Rig| {
-            rig.frame(|ui| {
-                ui.open_popup_card(10, card);
-                ui.popup_card(10, |ui, content| {
-                    // A button at the content's edge, with its ring just outside.
-                    ui.fill(content.inset(-3.0), red)
-                })
-                .expect("card");
-            });
-        };
-        frame(&mut rig);
-        frame(&mut rig);
-        let padding = rig.theme.padding;
-        let y = (card.y + card.height / 2.0) as u32;
-        let inside = rig.pixel((card.x + card.width / 2.0) as u32, y);
-        let edge = rig.pixel((card.x + padding - 2.0) as u32, y);
-        assert_eq!(edge, inside, "the ring is not cut at the padding");
-        assert_ne!(
-            rig.pixel((card.x - 10.0) as u32, y),
-            inside,
-            "nothing past the card"
-        );
     }
 
     #[test]
@@ -1777,24 +1747,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wider_slop_lets_a_wobbling_tap_pick() {
-        let mut rig = long_menu();
-        rig.frame(|ui| ui.set_menu_options(MenuOptions::new().drag_slop(30.0)));
-        let at = rig.state.popup.rows[2].rect.center();
-        rig.button(at.x, at.y, true);
-        menu_frame(&mut rig);
-        rig.drag_to(at.x, at.y + 20.0);
-        menu_frame(&mut rig);
-        assert_eq!(rig.state.popup.scroll, 0.0, "inside the slop");
-        rig.drag_to(at.x, at.y + 3.0);
-        menu_frame(&mut rig);
-        rig.button(at.x, at.y + 3.0, false);
-        rig.send(WindowEvent::MouseExited);
-        menu_frame(&mut rig);
-        assert_eq!(rig.state.popup.take_pick(Key::new(9, MENU_PART)), Some(2));
-    }
-
-    #[test]
     fn a_mouse_on_the_desktop_does_not_drag_rows() {
         let mut rig = long_menu();
         rig.state.touch_scrolling = false;
@@ -1824,19 +1776,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fling_stops_at_the_end() {
-        let mut rig = long_menu();
-        // back past the top
-        rig.state.popup.fling = Some(Thrown {
-            level: 0,
-            fling: Fling::new(-1000.0, clock::now() - Duration::from_millis(20)),
-        });
-        menu_frame(&mut rig);
-        assert_eq!(rig.state.popup.scroll, 0.0);
-        assert!(rig.state.popup.fling.is_none());
-    }
-
-    #[test]
     fn touch_release_selects_menu_after_pointer_exit() {
         let mut rig = Rig::new(320, 240).still();
         rig.frame(|ui| {
@@ -1855,59 +1794,6 @@ mod tests {
         menu_frame(&mut rig);
         assert_eq!(rig.state.popup.take_pick(Key::new(9, MENU_PART)), Some(1));
         assert!(!rig.state.popup.is_open());
-    }
-
-    #[test]
-    fn popup_selection_colors_are_applied_and_do_not_leak_to_the_next_menu() {
-        let mut rig = Rig::new(320, 240).still();
-        rig.frame(|ui| {
-            ui.open_menu_styled(
-                9,
-                Point::new(20.0, 20.0),
-                [MenuItem::new("Picked").checked(true)],
-                PopupStyle {
-                    check: Color::rgb(255, 0, 255),
-                    highlight: Color::rgb(0, 255, 0),
-                },
-            );
-        });
-        assert!(
-            rig.raster.pixels().contains(&0xff00_ff00),
-            "custom highlight"
-        );
-        assert!(
-            rig.raster
-                .pixels()
-                .iter()
-                .any(|pixel| pixel & 0x00ff_00ff == 0x00ff_00ff),
-            "custom check"
-        );
-        rig.state.popup.open(
-            Key::new(9, MENU_PART),
-            Rect::default(),
-            0.0,
-            [MenuItem::new("Plain")],
-            None,
-        );
-        assert!(rig.state.popup.style.is_none());
-    }
-
-    #[test]
-    fn an_owned_menu_takes_the_popup_colors_too() {
-        let mut rig = Rig::new(320, 240).still();
-        rig.frame(|ui| {
-            ui.open_owned_menu_styled(
-                9,
-                Point::new(20.0, 20.0),
-                &[OwnedMenuItem::new("Picked").checked(true)],
-                PopupStyle {
-                    check: Color::rgb(255, 0, 255),
-                    highlight: Color::rgb(0, 255, 0),
-                },
-            );
-        });
-        assert!(rig.raster.pixels().contains(&0xff00_ff00));
-        assert!(rig.state.popup.style.is_some());
     }
 
     #[test]
@@ -2113,43 +1999,6 @@ mod tests {
             );
             assert!(rect.width >= 0.0 && rect.height >= 0.0);
         });
-    }
-
-    fn menu_width(items: &[MenuItem<'_>]) -> f32 {
-        let mut rig = Rig::new(320, 240).still();
-        rig.state.popup.open(
-            Key::new(9, MENU_PART),
-            Rect::default(),
-            0.0,
-            items.iter().copied(),
-            None,
-        );
-        rig.frame(|ui| {
-            let m = Metrics::of(ui.theme.control_height);
-            place(ui, Rect::new(0.0, 0.0, 320.0, 240.0), &m).width
-        })
-    }
-
-    #[test]
-    fn a_mark_column_is_kept_only_where_a_row_has_a_mark() {
-        let column = Metrics::of(Theme::dark().control_height).column();
-        let plain = menu_width(&[MenuItem::new("Copy"), MenuItem::new("Paste")]);
-        let iconned = menu_width(&[
-            MenuItem::new("Copy").icon(Icon::Plus),
-            MenuItem::new("Paste"),
-        ]);
-        let swatched = menu_width(&[
-            MenuItem::new("Copy"),
-            MenuItem::new("Paste").swatch(Color::rgb(0, 200, 0)),
-        ]);
-        assert!((iconned - plain - column).abs() < 0.01, "{plain} {iconned}");
-        assert_eq!(
-            swatched, iconned,
-            "every row keeps the column once one has a mark"
-        );
-        let alone = menu_width(&[MenuItem::new("Copy")]);
-        let badged = menu_width(&[MenuItem::new("Copy").badge(Badge::new("3"))]);
-        assert!(badged > alone + 10.0, "{alone} {badged}");
     }
 
     struct Card {

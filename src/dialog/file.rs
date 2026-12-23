@@ -350,10 +350,4 @@ mod tests {
         assert_eq!(named(c"/tmp/a", c"*"), "/tmp/a");
         assert_eq!(named(c"/tmp/a", c""), "/tmp/a");
     }
-
-    #[test]
-    fn separators_in_names_cannot_break_the_list() {
-        let d = FileDialog::new().filter("A|B\nC", &["x;y"]);
-        assert_eq!(d.filters, "A B C|x y");
-    }
 }

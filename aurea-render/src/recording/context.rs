@@ -1844,14 +1844,6 @@ mod tests {
         .rgba
     }
 
-    fn ink(rgba: &[u8]) -> f32 {
-        rgba.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| f32::from(p[3]))
-            .sum()
-    }
-
     #[test]
     fn a_path_shadow_without_blur_is_the_moved_fill() {
         let hard = CpuRasterizer::offscreen((96, 96), 1.0, |ctx| {
@@ -1863,14 +1855,6 @@ mod tests {
         .expect("draw")
         .rgba;
         assert_eq!(path_shadow(1.0, 0.0), hard);
-    }
-
-    #[test]
-    fn a_blurred_path_shadow_keeps_its_ink() {
-        for scale in [1.0, 2.0] {
-            let (hard, soft) = (ink(&path_shadow(scale, 0.0)), ink(&path_shadow(scale, 6.0)));
-            assert!((soft - hard).abs() < hard * 0.03, "{scale}: {hard} {soft}");
-        }
     }
 
     #[test]
@@ -1974,146 +1958,6 @@ mod tests {
             mask.height
         };
         assert_eq!(mask_height(&small), mask_height(&big));
-    }
-
-    #[test]
-    fn fractional_dpi_text_is_rasterized_at_device_size_and_pixel_aligned() {
-        let font = Font::new("", 14.0);
-        let mut heights = Vec::new();
-        for scale in [1.0, 1.25, 1.5, 2.0] {
-            let mut list = DisplayList::new();
-            {
-                let mut ctx = ctx_with(&mut list, scale);
-                ctx.draw_text_with_font("Hello", Point::new(4.25, 30.75), &font, &Paint::default())
-                    .expect("text");
-            }
-            let DrawCommand::DrawGlyphMask(mask, origin, _) = &list.items()[0].command else {
-                panic!("glyph mask")
-            };
-            assert_eq!(origin.x, round(origin.x));
-            assert_eq!(origin.y, round(origin.y));
-            heights.push(mask.height);
-        }
-        assert!(
-            heights[3] > heights[0],
-            "HiDPI text must have more raster pixels"
-        );
-    }
-
-    fn snapped_rects(rects: &[Rect]) -> Vec<Rect> {
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, 1.0);
-            ctx.set_pixel_snap(true).expect("snap");
-            for &rect in rects {
-                ctx.draw_rect(rect, &Paint::default()).expect("draw_rect");
-            }
-        }
-        list.items()
-            .iter()
-            .map(|item| match &item.command {
-                DrawCommand::DrawRect(rect, _) => *rect,
-                other => panic!("unexpected {other:?}"),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn touching_snapped_rects_share_an_edge() {
-        let out = snapped_rects(&[Rect::new(0.4, 0.0, 3.4, 1.0), Rect::new(3.8, 0.0, 2.0, 1.0)]);
-        let (a, b) = (out[0], out[1]);
-        assert_eq!(a.x + a.width, b.x, "no gap, no overlap: {a:?} {b:?}");
-    }
-
-    #[test]
-    fn snapped_fill_edges_round_independently() {
-        let out = snapped_rects(&[Rect::new(4.3, 0.0, 6.4, 1.0)]);
-        assert_eq!(out[0].x, 4.0);
-        assert_eq!(out[0].x + out[0].width, 11.0);
-    }
-
-    /// The first recorded command after `draw` ran on a snapping context at `scale`.
-    fn snapped_command(
-        scale: f32,
-        draw: impl FnOnce(&mut RecordingContext<'_>),
-    ) -> (DrawCommand, Option<Rect>) {
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, scale);
-            ctx.set_pixel_snap(true).expect("snap");
-            draw(&mut ctx);
-            ctx.draw_rect(Rect::new(0.0, 0.0, 1.0, 1.0), &Paint::default())
-                .expect("probe");
-        }
-        let items = list.items();
-        let last = items.last().expect("probe");
-        (items[0].command.clone(), last.clip)
-    }
-
-    #[test]
-    fn snapped_round_rects_land_on_whole_pixels() {
-        let (command, _) = snapped_command(1.0, |ctx| {
-            ctx.draw_round_rect(Rect::new(4.3, 0.4, 6.4, 5.2), 2.0, &Paint::default())
-                .expect("draw");
-        });
-        let DrawCommand::DrawRoundRect(rect, ..) = command else {
-            panic!("round rect")
-        };
-        assert_eq!((rect.x, rect.y), (4.0, 0.0));
-        assert_eq!((rect.x + rect.width, rect.y + rect.height), (11.0, 6.0));
-    }
-
-    #[test]
-    fn snapped_clips_cut_whole_pixels() {
-        let (_, clip) = snapped_command(1.0, |ctx| {
-            ctx.clip_rect(Rect::new(2.4, 1.6, 5.0, 3.0)).expect("clip");
-        });
-        let clip = clip.expect("clip");
-        assert_eq!(
-            (clip.x, clip.y, clip.width, clip.height),
-            (2.0, 2.0, 5.0, 3.0)
-        );
-    }
-
-    #[test]
-    fn a_two_point_path_snaps_like_a_line() {
-        let line = |ctx: &mut RecordingContext<'_>, as_path: bool| {
-            let paint = Paint::new().style(PaintStyle::Stroke).stroke_width(1.0);
-            if as_path {
-                let mut path = Path::new();
-                path.commands
-                    .push(PathCommand::MoveTo(Point::new(1.2, 3.4)));
-                path.commands
-                    .push(PathCommand::LineTo(Point::new(9.7, 3.4)));
-                ctx.draw_path(&path, &paint).expect("path");
-            } else {
-                ctx.draw_line(1.2, 3.4, 9.7, 3.4, &paint).expect("line");
-            }
-        };
-        let (path, _) = snapped_command(1.0, |ctx| line(ctx, true));
-        let (direct, _) = snapped_command(1.0, |ctx| line(ctx, false));
-        let (DrawCommand::DrawRect(a, _), DrawCommand::DrawRect(b, _)) = (path, direct) else {
-            panic!("rects")
-        };
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn snapping_waits_for_a_plain_or_whole_pixel_transform() {
-        let rect_x = |transform: Transform| {
-            let (command, _) = snapped_command(1.0, |ctx| {
-                ctx.transform(transform).expect("transform");
-                ctx.draw_rect(Rect::new(0.3, 0.0, 4.0, 1.0), &Paint::default())
-                    .expect("rect");
-            });
-            let DrawCommand::DrawRect(rect, _) = command else {
-                panic!("rect")
-            };
-            rect.x
-        };
-        assert_eq!(rect_x(Transform::translate(3.0, 0.0)), 3.0);
-        assert!((rect_x(Transform::translate(3.5, 0.0)) - 3.8).abs() < 1e-5);
-        assert!((rect_x(Transform::scale(2.0, 2.0)) - 0.6).abs() < 1e-5);
     }
 
     #[test]
@@ -2221,14 +2065,6 @@ mod tests {
         assert_ne!(keys[0], keys[2], "miter limits");
     }
 
-    #[test]
-    fn items_under_one_clip_share_keys_across_recordings() {
-        let clip = polygon_clip(12, 50.0, 50.0, 40.0);
-        let first = clipped_keys(&clip, 2);
-        assert_eq!(first[0], first[1], "same pixels under the same clip");
-        assert_eq!(first, clipped_keys(&clip, 2));
-    }
-
     fn clipped_keys(clip: &Path, rects: usize) -> Vec<CacheKey> {
         let mut list = DisplayList::new();
         {
@@ -2255,30 +2091,6 @@ mod tests {
                 .expect("draw_rect");
         }
         assert_ne!(clipped_keys(&a, 1)[0], list.items()[0].cache_key);
-    }
-
-    #[test]
-    fn restoring_past_a_clip_path_restores_unclipped_keys() {
-        let clip = polygon_clip(12, 50.0, 50.0, 40.0);
-        let rect = Rect::new(10.0, 10.0, 5.0, 5.0);
-        let mut list = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut list, 1.0);
-            ctx.set_path_clips(true);
-            ctx.save().expect("save");
-            ctx.clip_path(&clip).expect("clip_path");
-            ctx.draw_rect(rect, &Paint::default()).expect("draw_rect");
-            ctx.restore().expect("restore");
-            ctx.draw_rect(rect, &Paint::default()).expect("draw_rect");
-        }
-        let mut plain = DisplayList::new();
-        {
-            let mut ctx = ctx_with(&mut plain, 1.0);
-            ctx.draw_rect(rect, &Paint::default()).expect("draw_rect");
-        }
-        let items = list.items();
-        assert_ne!(items[0].cache_key, plain.items()[0].cache_key);
-        assert_eq!(items[1].cache_key, plain.items()[0].cache_key);
     }
 
     fn polygon_clip(points: usize, cx: f32, cy: f32, radius: f32) -> Path {

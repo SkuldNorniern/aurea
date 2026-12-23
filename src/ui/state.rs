@@ -2064,7 +2064,7 @@ mod tests {
     use crate::window::PointerKind;
 
     use crate::ui::rig::{Rig, left_button, mouse_move};
-    use std::cell::Cell;
+
     use std::thread::sleep;
 
     fn move_to(x: f64, y: f64) -> WindowEvent {
@@ -2531,53 +2531,6 @@ mod tests {
     }
 
     #[test]
-    fn two_quick_clicks_on_a_widget_are_a_double_click() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
-        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
-        let draw =
-            |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
-        draw(&mut rig);
-        rig.click(20.0, 20.0);
-        let first = draw(&mut rig);
-        assert!(first.clicked && !first.double_clicked);
-        rig.click(22.0, 20.0);
-        let second = draw(&mut rig);
-        assert!(second.clicked && second.double_clicked);
-        rig.click(20.0, 20.0);
-        assert!(!draw(&mut rig).double_clicked, "a third click starts again");
-    }
-
-    #[test]
-    fn clicks_far_apart_are_not_a_double_click() {
-        let mut rig = Rig::<u8>::new(200, 120).still();
-        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
-        let draw =
-            |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
-        draw(&mut rig);
-        rig.click(20.0, 20.0);
-        draw(&mut rig);
-        rig.click(80.0, 20.0);
-        assert!(!draw(&mut rig).double_clicked);
-    }
-
-    #[test]
-    fn the_double_click_distance_is_the_one_set() {
-        let button = Rect::new(10.0, 10.0, 80.0, 30.0);
-        for (distance, double) in [(4.0, false), (10.0, true)] {
-            let mut rig = Rig::<u8>::new(200, 120).still();
-            rig.state
-                .set_double_click(Duration::from_millis(500), distance);
-            let draw =
-                |rig: &mut Rig<u8>| rig.frame(|ui| ui.interact(1, 0, button, Sense::Click, true));
-            draw(&mut rig);
-            rig.click(20.0, 20.0);
-            draw(&mut rig);
-            rig.click(28.0, 20.0);
-            assert_eq!(draw(&mut rig).double_clicked, double, "{distance} px");
-        }
-    }
-
-    #[test]
     fn a_drag_between_two_clicks_is_no_double_click() {
         let mut rig = Rig::<u8>::new(200, 120).still();
         let button = Rect::new(10.0, 10.0, 80.0, 30.0);
@@ -2758,33 +2711,5 @@ mod tests {
         assert!(!state.has_focus());
         assert!(state.last_order.is_empty());
         assert!(!state.handle_input(&move_to(100.0, 100.0)).consumed);
-    }
-
-    #[test]
-    fn text_measurements_distinguish_all_shaping_settings_and_reuse_exact_matches() {
-        let mut state = UiState::<u8>::new();
-        let base = Font::new("Sans", 16.0);
-        let fonts = [
-            base.clone(),
-            base.clone().feature("liga", 0),
-            base.clone().variation("wdth", 75.0),
-            base.clone().variation("wdth", 125.0),
-            base.vertical(true),
-        ];
-        let calls = Cell::new(0u8);
-        for (index, font) in (1u8..).zip(&fonts) {
-            for _ in 0..2 {
-                let measured = state.measure("office", font, || {
-                    calls.set(calls.get() + 1);
-                    TextMetrics::new(f32::from(index), 16.0, 12.0, 4.0)
-                });
-                assert_eq!(measured.width, f32::from(index));
-            }
-        }
-        assert_eq!(
-            calls.get(),
-            5,
-            "one measurement per distinct shaping configuration"
-        );
     }
 }

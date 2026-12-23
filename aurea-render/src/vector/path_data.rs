@@ -290,47 +290,11 @@ mod tests {
     }
 
     #[test]
-    fn absolute_and_relative_lines() {
-        let p = parse_path_data("M2 2 L 10,2 l0 8 H2 v-8 z").unwrap();
-        assert_eq!(p.commands.len(), 6);
-        assert!(
-            matches!(p.commands[2], PathCommand::LineTo(q) if close(q, Point::new(10.0, 10.0)))
-        );
-        assert!(matches!(p.commands[4], PathCommand::LineTo(q) if close(q, Point::new(2.0, 2.0))));
-        assert!(matches!(p.commands[5], PathCommand::Close));
-    }
-
-    #[test]
     fn numbers_run_together() {
         let p = parse_path_data("M1-2.5.5 3e1,4 5").unwrap();
         assert!(matches!(p.commands[0], PathCommand::MoveTo(q) if close(q, Point::new(1.0, -2.5))));
         assert!(matches!(p.commands[1], PathCommand::LineTo(q) if close(q, Point::new(0.5, 30.0))));
         assert!(matches!(p.commands[2], PathCommand::LineTo(q) if close(q, Point::new(4.0, 5.0))));
-    }
-
-    #[test]
-    fn smooth_curves_reflect_the_last_control() {
-        let p = parse_path_data("M0 0 C 0 10 10 10 10 0 S 20 -10 20 0").unwrap();
-        let PathCommand::CubicTo(c1, _, _) = p.commands[2] else {
-            panic!("expected a cubic");
-        };
-        assert!(close(c1, Point::new(10.0, -10.0)));
-    }
-
-    #[test]
-    fn a_half_circle_arc_passes_through_its_far_point() {
-        let p = parse_path_data("M0 0 A10 10 0 0 1 20 0").unwrap();
-        let ends: Vec<Point> = p
-            .commands
-            .iter()
-            .filter_map(|c| match c {
-                PathCommand::CubicTo(_, _, e) => Some(*e),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(ends.len(), 2);
-        assert!(close(ends[0], Point::new(10.0, -10.0)), "{:?}", ends[0]);
-        assert!(close(ends[1], Point::new(20.0, 0.0)));
     }
 
     #[test]

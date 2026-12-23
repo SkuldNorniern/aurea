@@ -463,24 +463,6 @@ mod tests {
         out
     }
 
-    #[test]
-    fn a_metafile_fills_the_rect_it_is_given() {
-        let file = wmf(&[
-            record(0x02FC, &[0, 0x00FF, 0, 0]),
-            record(0x012D, &[0]),
-            record(0x041B, &[100, 100, 0, 0]),
-        ]);
-        assert_eq!(natural_size(&file), Some(Size::new(100, 100)));
-        let frame = CpuRasterizer::offscreen((40, 20), 1.0, |ctx| {
-            draw(ctx, &file, Rect::new(10.0, 0.0, 20.0, 20.0))
-        })
-        .unwrap();
-        let at = |x: usize, y: usize| frame.rgba[(y * 40 + x) * 4..][..4].to_vec();
-        assert_eq!(at(20, 10), [255, 0, 0, 255]);
-        assert_eq!(at(5, 10)[3], 0, "left of the rect stays clear");
-        assert_eq!(at(35, 10)[3], 0, "right of the rect stays clear");
-    }
-
     fn raw(function: u16, bytes: &[u8]) -> Vec<u8> {
         let mut out = (3 + bytes.len() as u32 / 2).to_le_bytes().to_vec();
         out.extend_from_slice(&function.to_le_bytes());

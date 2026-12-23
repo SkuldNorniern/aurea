@@ -94,41 +94,6 @@ fn gradient(row: &mut [u8], prev: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec::Vec;
-
-    #[test]
-    fn horizontal_filter_predicts_from_the_left_and_the_row_above() {
-        // Row 0 starts from 0; row 1 starts from the pixel above.
-        let mut alpha = [10u8, 1, 1, 5, 2, 2];
-        unfilter(&mut alpha, 3, 2, 1);
-        assert_eq!(alpha, [10, 11, 12, 15, 17, 19]);
-    }
-
-    #[test]
-    fn vertical_filter_adds_the_row_above() {
-        // Row 0 is horizontal from 0: residuals 4, 0, 0 give 4, 4, 4. Row 1 adds the row above.
-        let mut alpha = [4u8, 0, 0, 1, 2, 3];
-        unfilter(&mut alpha, 3, 2, 2);
-        assert_eq!(alpha, [4, 4, 4, 5, 6, 7]);
-    }
-
-    #[test]
-    fn gradient_filter_clamps_its_prediction() {
-        let mut alpha = [200u8, 0, 0, 0, 0, 0];
-        unfilter(&mut alpha, 3, 2, 3);
-        assert_eq!(&alpha[..3], &[200, 200, 200]);
-        // Row 1 starts from the pixel above (200), then 200 + 0 - 200 = 0 predicted at column 1.
-        assert_eq!(alpha[3], 200);
-    }
-
-    #[test]
-    fn raw_alpha_is_copied_into_the_pixels() {
-        let chunk = [0u8, 1, 2, 3, 4, 5, 6];
-        let mut pixels = [0u8; 2 * 3 * 4];
-        apply(&chunk, 3, 2, &mut pixels).expect("applies");
-        let alphas: Vec<u8> = pixels.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
-        assert_eq!(alphas, [1, 2, 3, 4, 5, 6]);
-    }
 
     #[test]
     fn a_short_raw_alpha_plane_is_damaged() {

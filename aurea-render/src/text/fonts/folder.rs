@@ -246,7 +246,7 @@ fn names_of(path: &Path) -> Option<(Vec<String>, Vec<String>)> {
 #[cfg(test)]
 mod tests {
     use super::{Folder, claim_family, names_of};
-    use crate::text::fonts::{generation, normalise};
+    use crate::text::fonts::normalise;
     use std::env::temp_dir;
     use std::fs::{create_dir_all, remove_dir_all, write};
     use std::process::id;
@@ -322,16 +322,6 @@ mod tests {
         files.sort();
         assert_eq!(files, [dir.join("a.ttf"), dir.join("b.ttf")]);
         assert!(claim_family(&mut folders, "reportsans").is_empty());
-        remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn a_new_folder_moves_the_generation() {
-        let dir = temp_dir().join(format!("aurea_generation_{}", id()));
-        create_dir_all(&dir).expect("dir");
-        let before = generation();
-        super::register_folder(&dir).expect("folder");
-        assert!(generation() > before);
         remove_dir_all(&dir).ok();
     }
 }

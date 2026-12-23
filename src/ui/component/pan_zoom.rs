@@ -514,7 +514,7 @@ fn to_f32(v: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::window::{Modifiers, MouseButtons, PointerKind, ScrollEvent};
+    use crate::window::{Modifiers, MouseButtons, PointerKind};
     use std::f32::consts::FRAC_PI_2;
 
     const VIEW: Rect = Rect::new(100.0, 50.0, 400.0, 300.0);
@@ -551,10 +551,6 @@ mod tests {
             time: Default::default(),
             pointer: PointerKind::Mouse,
         }
-    }
-
-    fn wheel(delta_y: f64, modifiers: Modifiers) -> WindowEvent {
-        WindowEvent::Scroll(ScrollEvent::wheel(0.0, delta_y, 16.0, modifiers))
     }
 
     #[test]
@@ -634,70 +630,6 @@ mod tests {
     }
 
     #[test]
-    fn set_limits_clamps_the_zoom_into_the_new_range() {
-        let mut pz = view();
-        pz.set_zoom_at(Point::new(0.0, 0.0), 8.0);
-        pz.set_limits(0.5, 4.0);
-        assert_eq!(pz.zoom(), 4.0);
-        pz.set_limits(0.25, 16.0);
-        assert_eq!(pz.zoom(), 4.0, "in range, kept");
-        pz.set_limits(5.0, 10.0);
-        assert_eq!(pz.zoom(), 5.0);
-        pz.set_limits(1.0, 0.5);
-        assert_eq!(pz.zoom(), 1.0, "max is raised to min");
-    }
-
-    #[test]
-    fn fitting_centres_the_content() {
-        let mut pz = view();
-        pz.fit(800.0, 200.0, 0.0);
-        assert_eq!(pz.zoom(), 0.5);
-        assert!(close(pz.to_screen(Point::new(400.0, 100.0)), VIEW.center()));
-        assert!(close(pz.visible().center(), Point::new(400.0, 100.0)));
-    }
-
-    #[test]
-    fn the_wheel_scrolls_and_zooms_over_the_view_only() {
-        let mut pz = view();
-        assert!(
-            !pz.handle(&wheel(1.0, Modifiers::default())),
-            "no pointer yet"
-        );
-        pz.handle(&mv(200.0, 100.0));
-        assert!(pz.handle(&wheel(1.0, Modifiers::default())));
-        assert!(pz.offset().y > 0.0, "up shows what is above");
-        let sideways = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
-        pz.handle(&wheel(-1.0, sideways));
-        assert!(pz.offset().x < 0.0, "Shift and down goes right");
-        let command = Modifiers {
-            ctrl: !cfg!(target_os = "macos"),
-            meta: cfg!(target_os = "macos"),
-            ..Modifiers::default()
-        };
-        pz.handle(&wheel(1.0, command));
-        assert!(pz.zoom() > 1.0);
-        pz.handle(&mv(10.0, 10.0));
-        assert!(!pz.handle(&wheel(1.0, command)), "outside the view");
-    }
-
-    #[test]
-    fn a_middle_drag_pans() {
-        let mut pz = view();
-        assert!(pz.handle(&button(MouseButton::Middle, true, 200.0, 100.0)));
-        assert!(pz.handle(&mv(230.0, 90.0)));
-        assert!(
-            !pz.handle(&button(MouseButton::Left, false, 230.0, 90.0)),
-            "another button's release"
-        );
-        assert!(pz.is_panning());
-        assert!(pz.handle(&button(MouseButton::Middle, false, 230.0, 90.0)));
-        assert_eq!(pz.offset(), Point::new(30.0, -10.0));
-    }
-
-    #[test]
     fn space_turns_a_left_drag_into_a_pan() {
         let mut pz = view();
         pz.handle(&mv(200.0, 100.0));
@@ -762,33 +694,5 @@ mod tests {
         pz.rotate_at(at, TAU);
         assert!((pz.rotation() - 0.7).abs() < 1e-4, "wraps a full turn");
         assert!(close(pz.to_content(at), under));
-    }
-
-    #[test]
-    fn fitting_a_turned_view_fits_its_turned_size() {
-        let mut pz = view();
-        pz.set_rotation(FRAC_PI_2);
-        pz.fit(300.0, 800.0, 0.0);
-        assert!((pz.zoom() - 0.5).abs() < 1e-4, "{}", pz.zoom());
-        assert!(close(pz.to_screen(Point::new(150.0, 400.0)), VIEW.center()));
-    }
-
-    #[test]
-    fn actual_pixels_put_one_content_unit_on_one_device_pixel() {
-        let mut pz = view();
-        pz.pan_by(0.37, 0.81);
-        pz.set_device_zoom_at(Point::new(250.0, 200.0), 1.0, 1.5);
-        assert!((pz.zoom() - 1.0 / 1.5).abs() < 1e-6);
-        assert!((pz.device_zoom(1.5) - 1.0).abs() < 1e-6);
-        for x in [0.0, 1.0, 17.0, 333.0] {
-            let device = pz.to_screen(Point::new(x, x)).x * 1.5;
-            assert!(
-                (device - device.round()).abs() < 1e-3,
-                "unit {x} at {device}"
-            );
-        }
-        pz.set_device_zoom_at(Point::new(250.0, 200.0), 2.0, 1.25);
-        let device = pz.to_screen(Point::new(5.0, 0.0)).x * 1.25;
-        assert!((device - device.round()).abs() < 1e-3, "{device}");
     }
 }

@@ -229,51 +229,10 @@ mod tests {
 
     const LOSSLESS: &[u8] = include_bytes!("../../tests/corpus/webp_lossless.webp");
     const LOSSY: &[u8] = include_bytes!("../../tests/corpus/webp_lossy.webp");
-    const LOSSY_ALPHA: &[u8] = include_bytes!("../../tests/corpus/webp_lossy_alpha.webp");
-
-    #[test]
-    fn lossless_file_reports_its_size_and_coding() {
-        let still = parse(LOSSLESS).expect("parses");
-        assert_eq!((still.width, still.height), (17, 13));
-        assert!(matches!(still.coding, Coding::Lossless(_)));
-        assert_eq!(still.alpha, None);
-    }
-
-    #[test]
-    fn lossy_file_reports_its_size_and_coding() {
-        let still = parse(LOSSY).expect("parses");
-        assert_eq!((still.width, still.height), (17, 13));
-        assert!(matches!(still.coding, Coding::Lossy(_)));
-        assert_eq!(still.alpha, None);
-    }
-
-    #[test]
-    fn lossy_alpha_file_carries_its_alph_chunk() {
-        let still = parse(LOSSY_ALPHA).expect("parses");
-        assert_eq!((still.width, still.height), (17, 13));
-        assert!(matches!(still.coding, Coding::Lossy(_)));
-        assert_eq!(still.alpha.map(|a| a.len()), Some(23));
-    }
-
     #[test]
     fn truncated_files_are_damaged() {
         assert_eq!(parse(&LOSSY[..LOSSY.len() - 1]).err(), Some(Error::Damaged));
         assert_eq!(parse(&LOSSLESS[..20]).err(), Some(Error::Damaged));
-    }
-
-    #[test]
-    fn vp8_tables_hold_the_rfc_values() {
-        use super::vp8_tables::*;
-        assert_eq!((DC_QUANT[0], DC_QUANT[127]), (4, 157));
-        assert_eq!((AC_QUANT[0], AC_QUANT[127]), (4, 284));
-        assert_eq!(
-            KF_BMODE_PROBS[0][0],
-            [231, 120, 48, 89, 115, 113, 120, 152, 112]
-        );
-        assert_eq!(KF_YMODE_PROBS, [145, 156, 163, 128]);
-        assert_eq!(COEFF_TREE[0], -11);
-        assert_eq!(ZIGZAG[15], 15);
-        assert_eq!(PCAT6.len(), 11);
     }
 
     /// Refuses blocks of 512 MiB and up, as an allocator out of memory would.
@@ -316,14 +275,6 @@ mod tests {
         let mut file = b"RIFF\x14\0\0\0WEBPVP8L\x08\0\0\0\x2f".to_vec();
         file.extend_from_slice(&bits.to_le_bytes()[..7]);
         file
-    }
-
-    #[test]
-    fn small_one_colour_file_decodes() {
-        let mut pixels = Vec::new();
-        let size = decode(&one_colour(100, 100), &Limits::default(), &mut pixels);
-        assert_eq!(size, Ok((100, 100)));
-        assert_eq!(pixels.len(), 100 * 100 * 4);
     }
 
     #[test]

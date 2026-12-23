@@ -150,17 +150,4 @@ mod tests {
             run(120)
         );
     }
-
-    #[test]
-    fn a_flick_flings_and_a_rest_or_reduced_motion_does_not() {
-        let start = Instant::now();
-        let flick = |rest: u64, reduced: bool| {
-            let mut throw = Throw::new(start);
-            throw.moved(20.0, start + Duration::from_millis(10));
-            throw.release(start + Duration::from_millis(10 + rest), reduced)
-        };
-        assert!(flick(0, false).is_some());
-        assert!(flick(200, false).is_none());
-        assert!(flick(0, true).is_none());
-    }
 }

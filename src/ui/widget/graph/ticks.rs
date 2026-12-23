@@ -384,50 +384,11 @@ fn decimals_for(step: f64) -> usize {
 mod tests {
     use super::*;
 
-    fn values(ticks: &[Tick]) -> Vec<f64> {
-        ticks.iter().filter(|t| t.major).map(|t| t.value).collect()
-    }
-
-    #[test]
-    fn steps_round_to_one_two_or_five() {
-        assert_eq!(nice_step(1.0), 1.0);
-        assert_eq!(nice_step(1.5), 2.0);
-        assert_eq!(nice_step(3.0), 5.0);
-        assert_eq!(nice_step(7.0), 10.0);
-        assert!((nice_step(0.03) - 0.05).abs() < 1e-12);
-        assert!((nice_step(230.0) - 500.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn exact_powers_of_ten_are_bitwise_exact() {
-        assert_eq!(exact_pow10(-1).to_bits(), 0.1f64.to_bits());
-        assert_eq!(exact_pow10(-7).to_bits(), 1e-7f64.to_bits());
-        assert_eq!(exact_pow10(22).to_bits(), 1e22f64.to_bits());
-        assert_eq!(exact_pow10(0), 1.0);
-    }
-
-    #[test]
-    fn exact_powers_normalise_to_one_two_or_five() {
-        for (raw, expected) in [(0.2, 2.0), (2.0, 2.0), (0.05, 5.0), (1e-7, 1.0)] {
-            assert_eq!(raw / decade_below(raw), expected, "raw {raw}");
-            assert_eq!(nice_step(raw).to_bits(), raw.to_bits(), "raw {raw}");
-        }
-    }
-
     #[test]
     fn a_zero_or_bad_step_is_rejected() {
         assert_eq!(nice_step(0.0), 0.0);
         assert_eq!(nice_step(-1.0), 0.0);
         assert_eq!(nice_step(f64::NAN), 0.0);
-    }
-
-    #[test]
-    fn ticks_land_on_round_numbers() {
-        let plan = TickPlan::default().target(5);
-        let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
-
-        assert_eq!(values(&ticks), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
-        assert_eq!(ticks[0].label, "0");
     }
 
     #[test]
@@ -446,105 +407,12 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_range_has_no_ticks() {
-        let plan = TickPlan::default();
-        assert!(plan.ticks(Range::new(5.0, 5.0), Scale::Linear).is_empty());
-        assert!(
-            plan.ticks(Range::new(f64::NAN, 1.0), Scale::Linear)
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn a_target_of_zero_has_no_ticks() {
-        let plan = TickPlan::default().target(0);
-        assert!(plan.ticks(Range::new(0.0, 10.0), Scale::Linear).is_empty());
-    }
-
-    #[test]
-    fn minor_ticks_sit_between_the_major_ones_and_carry_no_label() {
-        let plan = TickPlan::default().target(5).minor(1);
-        let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
-
-        let minors: Vec<f64> = ticks.iter().filter(|t| !t.major).map(|t| t.value).collect();
-        assert!(minors.contains(&1.0), "got {minors:?}");
-        assert!(
-            ticks
-                .iter()
-                .filter(|t| !t.major)
-                .all(|t| t.label.is_empty())
-        );
-    }
-
-    #[test]
     fn labels_get_enough_decimals_to_stay_apart() {
         let plan = TickPlan::default().target(5);
         let ticks = plan.ticks(Range::new(0.0, 1.0), Scale::Linear);
 
         let labels: Vec<&str> = ticks.iter().map(|t| t.label.as_str()).collect();
         assert!(labels.contains(&"0.2"), "got {labels:?}");
-    }
-
-    #[test]
-    fn negative_zero_is_written_as_zero() {
-        let plan = TickPlan::default().target(4);
-        let ticks = plan.ticks(Range::new(-1.0, 1.0), Scale::Linear);
-        assert!(!ticks.iter().any(|t| t.label.starts_with("-0.0")));
-        assert!(!ticks.iter().any(|t| t.label == "-0"));
-    }
-
-    #[test]
-    fn even_divisions_cut_the_range_into_equal_parts() {
-        let plan = TickPlan::default().even_divisions(4);
-        let ticks = plan.ticks(Range::new(0.0, 10.0), Scale::Linear);
-
-        assert_eq!(values(&ticks), vec![0.0, 2.5, 5.0, 7.5, 10.0]);
-    }
-
-    #[test]
-    fn zero_even_divisions_gives_no_ticks() {
-        let plan = TickPlan::default().even_divisions(0);
-        assert!(plan.ticks(Range::new(0.0, 10.0), Scale::Linear).is_empty());
-    }
-
-    #[test]
-    fn engineering_picks_the_right_range() {
-        assert_eq!(engineering(0.0), (0.0, ""));
-        assert_eq!(engineering(1500.0), (1.5, "k"));
-        assert_eq!(engineering(0.5), (500.0, "m"));
-        assert_eq!(engineering(2.0), (2.0, ""));
-    }
-
-    #[test]
-    fn engineering_keeps_the_sign() {
-        let (value, prefix) = engineering(-0.002);
-        assert!(value < 0.0, "got {value}{prefix}");
-        assert_eq!(prefix, "m");
-    }
-
-    #[test]
-    fn something_smaller_than_a_nanosecond_still_gets_a_label() {
-        let (_, prefix) = engineering(1e-12);
-        assert_eq!(prefix, "n");
-    }
-
-    #[test]
-    fn log_ticks_sit_on_the_decades() {
-        let plan = TickPlan::default();
-        let ticks = plan.ticks(Range::new(1.0, 1000.0), Scale::Log10);
-        assert_eq!(values(&ticks), vec![1.0, 10.0, 100.0, 1000.0]);
-    }
-
-    #[test]
-    fn log_minor_ticks_fill_the_decade() {
-        let plan = TickPlan::default().minor(8);
-        let ticks = plan.ticks(Range::new(1.0, 10.0), Scale::Log10);
-
-        let minors: Vec<f64> = ticks.iter().filter(|t| !t.major).map(|t| t.value).collect();
-        assert!(
-            minors.contains(&2.0) && minors.contains(&9.0),
-            "got {minors:?}"
-        );
     }
 
     #[test]

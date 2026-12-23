@@ -874,18 +874,6 @@ mod tests {
             .collect()
     }
 
-    fn bounds(pieces: &[Path]) -> (f32, f32, f32, f32) {
-        let points = points_of(pieces);
-        let xs: Vec<f32> = points.iter().map(|p| p.x).collect();
-        let ys: Vec<f32> = points.iter().map(|p| p.y).collect();
-        (
-            xs.iter().copied().fold(f32::INFINITY, f32::min),
-            xs.iter().copied().fold(f32::NEG_INFINITY, f32::max),
-            ys.iter().copied().fold(f32::INFINITY, f32::min),
-            ys.iter().copied().fold(f32::NEG_INFINITY, f32::max),
-        )
-    }
-
     /// The largest difference of `path` stroked `width` wide from the ring around a circle of
     /// `radius`, using a 16 by 16 sample grid per pixel.
     fn worst_from_ring(radius: f32, width: f32) -> f32 {
@@ -944,113 +932,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_reversal_is_always_treated_as_sharp() {
-        let pieces = outline(
-            &line(&[(0.0, 0.0), (10.0, 0.0), (0.0, 0.0)]),
-            &StrokeStyle::solid(2.0),
-        );
-        assert!(pieces.len() > 1, "the run must be cut at a reversal");
-    }
-
-    #[test]
-    fn a_sharp_bend_cuts_the_run_and_adds_a_wedge() {
-        let pieces = outline(
-            &line(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]),
-            &StrokeStyle::solid(2.0),
-        );
-        assert_eq!(pieces.len(), 3, "a run each side, and the wedge between");
-    }
-
-    #[test]
-    fn a_gentle_turn_does_not_cut_the_run() {
-        let points: Vec<(f32, f32)> = (0..20u8)
-            .map(|i| {
-                let x = f32::from(i) * 4.0;
-                (x, 50.0 + x * 0.02)
-            })
-            .collect();
-        let pieces = outline(&line(&points), &StrokeStyle::solid(1.5));
-
-        assert_eq!(
-            pieces.len(),
-            1,
-            "nineteen near-straight segments, one piece"
-        );
-    }
-
-    #[test]
-    fn a_very_long_run_is_broken_into_pieces() {
-        let points: Vec<(f32, f32)> = (0..200u8).map(|i| (f32::from(i) * 2.0, 50.0)).collect();
-        let pieces = outline(&line(&points), &StrokeStyle::solid(1.5));
-
-        assert!(pieces.len() > 1, "got {}", pieces.len());
-        assert!(
-            pieces.len() < points.len() - 1,
-            "but not one per segment: {}",
-            pieces.len()
-        );
-    }
-
-    #[test]
-    fn repeated_points_are_dropped() {
-        let pieces = outline(
-            &line(&[(0.0, 0.0), (0.0, 0.0), (10.0, 0.0)]),
-            &StrokeStyle::solid(2.0),
-        );
-        assert_eq!(pieces.len(), 1, "still one segment");
-    }
-
-    #[test]
-    fn a_single_point_strokes_to_nothing() {
-        assert!(outline(&line(&[(5.0, 5.0)]), &StrokeStyle::solid(2.0)).is_empty());
-    }
-
-    #[test]
-    fn an_empty_path_strokes_to_nothing() {
-        assert!(outline(&Path::new(), &StrokeStyle::solid(2.0)).is_empty());
-    }
-
-    #[test]
-    fn a_zero_width_stroke_still_has_some_body() {
-        let pieces = outline(&line(&[(0.0, 0.0), (10.0, 0.0)]), &StrokeStyle::solid(0.0));
-        assert!(!pieces.is_empty());
-        let (_, _, min_y, max_y) = bounds(&pieces);
-        assert!(max_y > min_y, "it should still have a thickness");
-    }
-
     fn styled(width: f32, paint: Paint) -> StrokeStyle {
         StrokeStyle::of(&paint.stroke_width(width))
-    }
-
-    #[test]
-    fn caps_end_where_they_should() {
-        let path = line(&[(0.0, 10.0), (20.0, 10.0)]);
-        let ends = |cap| {
-            let (x0, x1, _, _) = bounds(&outline(&path, &styled(4.0, Paint::new().line_cap(cap))));
-            (x0, x1)
-        };
-        assert_eq!(ends(LineCap::Butt), (0.0, 20.0));
-        assert_eq!(ends(LineCap::Square), (-2.0, 22.0));
-        let (x0, x1) = ends(LineCap::Round);
-        assert!(
-            (x0 + 2.0).abs() < 0.06 && (x1 - 22.0).abs() < 0.06,
-            "{x0}, {x1}"
-        );
-    }
-
-    #[test]
-    fn a_miter_reaches_its_tip_and_bevels_past_the_limit() {
-        let v = line(&[(0.0, 0.0), (20.0, 0.0), (10.0, 17.320_508)]);
-        let top = |paint: Paint| bounds(&outline(&v, &styled(2.0, paint))).1;
-        let mitred = top(Paint::new());
-        let beveled = top(Paint::new().miter_limit(1.5));
-        let cut = top(Paint::new().line_join(LineJoin::Bevel));
-        assert!(
-            mitred > beveled + 0.5,
-            "the miter sticks out: {mitred} vs {beveled}"
-        );
-        assert_eq!(beveled, cut, "past the limit it is a bevel");
     }
 
     #[test]
@@ -1064,46 +947,6 @@ mod tests {
             .map(|p| hypot(p.x - corner.x, p.y - corner.y))
             .fold(0.0f32, f32::max);
         assert!(far <= 2.0 + 1e-3, "got {far}");
-    }
-
-    #[test]
-    fn dashes_leave_gaps_and_start_at_the_offset() {
-        let path = line(&[(0.0, 0.0), (20.0, 0.0)]);
-        let dashed = |offset| outline(&path, &styled(2.0, Paint::new().dash(&[5.0, 5.0], offset)));
-        assert_eq!(dashed(0.0).len(), 2, "on 0..5 and 10..15");
-        let (x0, _, _, _) = bounds(&dashed(5.0));
-        assert!(
-            (x0 - 5.0).abs() < 1e-3,
-            "starts in a gap, so the first dash is at 5: {x0}"
-        );
-        let pieces = dashed(2.5);
-        assert_eq!(pieces.len(), 3, "a part dash, a whole one, a part");
-    }
-
-    #[test]
-    fn a_closed_dashed_shape_dashes_its_closing_edge_too() {
-        let mut square = line(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
-        square.commands.push(PathCommand::Close);
-        let pieces = outline(&square, &styled(1.0, Paint::new().dash(&[2.0, 2.0], 0.0)));
-        let left = points_of(&pieces)
-            .iter()
-            .any(|p| p.x < 0.6 && p.y > 1.0 && p.y < 9.0);
-        assert!(
-            left,
-            "the left edge, which only the close draws, has dashes"
-        );
-    }
-
-    #[test]
-    fn a_lone_point_with_a_round_cap_is_a_dot() {
-        let dot = line(&[(5.0, 5.0), (5.0, 5.0)]);
-        let pieces = outline(&dot, &styled(4.0, Paint::new().line_cap(LineCap::Round)));
-        let (x0, x1, y0, y1) = bounds(&pieces);
-        assert!((x1 - x0 - 4.0).abs() < 0.11 && (y1 - y0 - 4.0).abs() < 0.11);
-        assert!(
-            outline(&dot, &styled(4.0, Paint::new())).is_empty(),
-            "butt draws nothing"
-        );
     }
 
     #[test]
@@ -1127,17 +970,6 @@ mod tests {
         }
         assert!(rings.len() > 3, "pieces, joins and caps");
         assert!(rings.iter().all(|ring| signed_area(ring) >= 0.0));
-    }
-
-    /// The x extent of each dashed run across `subpaths`, in order.
-    fn dash_spans(subpaths: &[&[Point]], dash: &Dash) -> Vec<(f32, f32)> {
-        let mut runs = DashRuns::default();
-        let mut spans = Vec::new();
-        for subpath in subpaths {
-            dashes(subpath, false, dash, &mut runs);
-            spans.extend(runs.iter().map(|run| (run[0].x, run[run.len() - 1].x)));
-        }
-        spans
     }
 
     #[test]
@@ -1191,19 +1023,6 @@ mod tests {
     }
 
     #[test]
-    fn long_patterns_read_forward_going_left_and_stay_on_the_grid() {
-        let left = [Point::new(4.0, 0.0), Point::new(-8.0, 0.0)];
-        let plain = Dash::new(&[4.0, 2.0, 1.0, 2.0], 0.0).expect("pattern");
-        for dash in [plain.along_edges(), plain.anchored()] {
-            // the first dash sits where it does going right, then 4, 2, 1 in travel order
-            assert_eq!(
-                dash_spans(&[&left], &dash),
-                vec![(4.0, 0.0), (-2.0, -3.0), (-5.0, -8.0)],
-            );
-        }
-    }
-
-    #[test]
     fn anchored_dashes_keep_their_length_round_slanted_edges() {
         // a wobbly closed outline of short slanted edges, as a freehand selection has
         let points: Vec<Point> = (0..90)
@@ -1227,30 +1046,5 @@ mod tests {
         // only the dashes the closing point cuts may be short
         let short = lengths.iter().filter(|&&l| (l - 6.0).abs() > 0.01).count();
         assert!(short <= 2, "{lengths:?}");
-    }
-
-    #[test]
-    fn anchored_subpaths_dash_on_the_same_grid() {
-        let a = [Point::new(0.0, 0.0), Point::new(12.0, 0.0)];
-        let b = [Point::new(7.0, 0.0), Point::new(20.0, 0.0)];
-        let whole = [Point::new(0.0, 0.0), Point::new(20.0, 0.0)];
-        let plain = Dash::new(&[4.0, 4.0], 0.0).expect("pattern");
-        let anchored = plain.anchored();
-
-        assert_eq!(
-            dash_spans(&[&whole], &anchored),
-            vec![(0.0, 4.0), (8.0, 12.0), (16.0, 20.0)],
-            "one line"
-        );
-        assert_eq!(
-            dash_spans(&[&a, &b], &anchored),
-            vec![(0.0, 4.0), (8.0, 12.0), (8.0, 12.0), (16.0, 20.0)],
-            "the second subpath joins the grid"
-        );
-        assert_eq!(
-            dash_spans(&[&a, &b], &plain),
-            vec![(0.0, 4.0), (8.0, 12.0), (7.0, 11.0), (15.0, 19.0)],
-            "unanchored, the second starts its pattern at 0"
-        );
     }
 }

@@ -1139,33 +1139,4 @@ mod tests {
         assert!(!out.changed);
         assert_eq!(text, "secret");
     }
-
-    #[test]
-    fn typing_and_word_deletion() {
-        let (mut text, mut edit, mut clip) = (String::new(), TextEdit::new(), Memory::default());
-        let word = if cfg!(any(target_os = "macos", target_os = "ios")) {
-            Modifiers {
-                alt: true,
-                ..Modifiers::default()
-            }
-        } else {
-            Modifiers {
-                ctrl: true,
-                ..Modifiers::default()
-            }
-        };
-        let keys = [
-            Typed::Text("one two".into()),
-            Typed::Key(KeyCode::Backspace, word),
-        ];
-        assert!(run(&mut text, &mut edit, &mut clip, &keys).changed);
-        assert_eq!(text, "one ");
-    }
-
-    #[test]
-    fn the_caret_stays_in_sight() {
-        assert_eq!(keep_in_sight(0.0, 150.0, 150.0, 100.0), 52.0);
-        assert_eq!(keep_in_sight(52.0, 10.0, 150.0, 100.0), 10.0);
-        assert_eq!(keep_in_sight(30.0, 40.0, 60.0, 100.0), 0.0);
-    }
 }

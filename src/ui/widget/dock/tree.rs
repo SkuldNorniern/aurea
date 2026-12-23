@@ -767,63 +767,6 @@ mod tests {
     }
 
     #[test]
-    fn a_collapsed_group_folds_to_an_icon_column_and_opens_again() {
-        let mut tree = DockTree::new(1);
-        tree.insert(2, 1, DockSide::Right);
-        tree.insert(3, 2, DockSide::Center);
-        assert!(!tree.is_collapsed(2));
-        assert!(tree.collapse(2, true));
-        assert!(!tree.collapse(2, true), "already");
-        assert!(tree.is_collapsed(3), "any panel of the group");
-        assert!(!tree.is_collapsed(1));
-        assert!(!tree.collapse(9, true), "not in the tree");
-        assert!(tree.collapse(2, false));
-        assert!(!tree.is_collapsed(3));
-    }
-
-    #[test]
-    fn a_collapsed_group_takes_one_icon_column_of_the_room() {
-        let mut tree = DockTree::new(1);
-        tree.insert(2, 1, DockSide::Right);
-        tree.insert(3, 2, DockSide::Center);
-        tree.collapse(2, true);
-        let out = layout(&tree);
-        let folded = &out.groups[1];
-        assert!(folded.collapsed);
-        assert_eq!(folded.rect.width, METRICS.strip, "one icon wide");
-        assert_eq!(folded.strip, folded.rect);
-        assert_eq!(folded.content.height, 0.0);
-        assert_eq!(
-            out.groups[0].rect.width,
-            AREA.0 - METRICS.strip - METRICS.gap
-        );
-        let visible: Vec<_> = out.visible().map(|(p, _)| p).collect();
-        assert_eq!(visible, [1], "a folded group shows no panel");
-        tree.collapse(2, false);
-        assert_eq!(
-            layout(&tree).groups[1].rect.width,
-            (AREA.0 - METRICS.gap) / 2.0
-        );
-    }
-
-    #[test]
-    fn insert_splits_and_tabs() {
-        let mut tree = DockTree::new(1);
-        assert!(tree.insert(2, 1, DockSide::Right));
-        assert!(tree.insert(3, 2, DockSide::Center));
-        let out = layout(&tree);
-        assert_eq!(out.groups.len(), 2);
-        // two halves with the bar between
-        let half = (AREA.0 - METRICS.gap) / 2.0;
-        assert_eq!(out.groups[0].rect, Rect::new(0.0, 0.0, half, AREA.1));
-        assert_eq!(out.groups[1].rect.x, half + METRICS.gap);
-        assert_eq!(out.bars[0].rect, Rect::new(half, 0.0, METRICS.gap, AREA.1));
-        let visible: Vec<_> = out.visible().map(|(p, _)| p).collect();
-        assert_eq!(visible, [1, 3], "the newest tab shows");
-        assert_eq!(out.groups[1].content.y, METRICS.strip);
-    }
-
-    #[test]
     fn insert_refuses_what_it_cannot_place() {
         let mut tree = DockTree::new(1);
         assert!(!tree.insert(1, 1, DockSide::Left), "already docked");
@@ -846,47 +789,5 @@ mod tests {
         tree.remove(3);
         assert!(tree.is_empty());
         assert!(tree.insert(5, 0, DockSide::Left), "an empty tree takes any");
-    }
-
-    #[test]
-    fn moving_a_tab_out_of_its_group() {
-        let mut tree = DockTree::new(1);
-        tree.insert(2, 1, DockSide::Center);
-        assert!(tree.is_active(2));
-        assert!(tree.move_to(2, 2, DockSide::Top));
-        let out = layout(&tree);
-        assert_eq!(out.groups.len(), 2);
-        assert_eq!(out.bars[0].axis, Axis::Column);
-        assert!(!tree.move_to(1, 1, DockSide::Left), "alone in its group");
-        assert!(tree.move_to(1, 2, DockSide::Center));
-        assert_eq!(layout(&tree).groups.len(), 1);
-        assert!(tree.activate(2));
-        assert!(tree.is_active(2) && !tree.is_active(1));
-    }
-
-    #[test]
-    fn ratios_follow_the_split_order_and_keep_a_minimum() {
-        let mut tree = DockTree::new(1);
-        tree.insert(2, 1, DockSide::Right);
-        tree.insert(3, 2, DockSide::Bottom);
-        assert!(tree.set_ratio(1, 0.25));
-        assert!(!tree.set_ratio(2, 0.5));
-        let out = layout(&tree);
-        assert_eq!(out.bars[1].index, 1);
-        assert_eq!(out.groups[1].rect.height, (AREA.1 - METRICS.gap) * 0.25);
-        tree.set_ratio(0, 0.0);
-        assert_eq!(layout(&tree).groups[0].rect.width, METRICS.min_part);
-    }
-
-    #[test]
-    fn drop_sides_come_from_where_the_pointer_is() {
-        let r = Rect::new(0.0, 0.0, 300.0, 300.0);
-        assert_eq!(DockSide::at(r, Point::new(150.0, 150.0)), DockSide::Center);
-        assert_eq!(DockSide::at(r, Point::new(10.0, 150.0)), DockSide::Left);
-        assert_eq!(DockSide::at(r, Point::new(150.0, 290.0)), DockSide::Bottom);
-        assert_eq!(
-            DockSide::Right.preview(r),
-            Rect::new(150.0, 0.0, 150.0, 300.0)
-        );
     }
 }

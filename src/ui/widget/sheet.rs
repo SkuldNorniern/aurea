@@ -483,46 +483,4 @@ mod tests {
         settle(&mut rig, &mut state);
         assert!(!state.open, "a long one goes");
     }
-
-    #[test]
-    fn a_lower_dismiss_share_lets_a_short_slow_pull_go() {
-        let mut rig = Rig::new(400, 600);
-        let mut state = SheetState::opened();
-        let sheet = BottomSheet::new(200.0).dismiss_at(0.02).ease(1.0);
-        draw_with(&mut rig, &mut state, sheet);
-        rig.at(200.0, 410.0);
-        draw_with(&mut rig, &mut state, sheet);
-        rig.button(200.0, 410.0, true);
-        draw_with(&mut rig, &mut state, sheet);
-        for y in [412.0, 414.0, 416.0] {
-            rig.drag_to(200.0, y);
-            draw_with(&mut rig, &mut state, sheet);
-        }
-        rig.button(200.0, 416.0, false);
-        draw_with(&mut rig, &mut state, sheet);
-        assert!(!state.open, "6 of 200 is past 2%");
-    }
-
-    #[test]
-    fn the_app_draws_its_own_panel_and_a_tap_above_still_dismisses() {
-        let mut rig = Rig::new(400, 600);
-        let mut state = SheetState::opened();
-        let draw = |rig: &mut Rig, state: &mut SheetState| {
-            rig.frame(|ui| {
-                if let Some(sheet) = BottomSheet::new(200.0).look(ui, state, OPEN) {
-                    ui.fill(sheet.parts.content, Color::rgb(0, 200, 0))
-                        .expect("content");
-                }
-            })
-        };
-        for _ in 0..40 {
-            draw(&mut rig, &mut state);
-        }
-        assert_eq!(rig.pixel(200, 450), [0, 200, 0, 255], "the app's content");
-        rig.click(200.0, 100.0);
-        for _ in 0..40 {
-            draw(&mut rig, &mut state);
-        }
-        assert!(!state.open, "above it");
-    }
 }

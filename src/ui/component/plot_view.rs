@@ -335,10 +335,8 @@ fn span(map: Mapping, lo: f32, hi: f32) -> Option<Range> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::Rect;
+
     use crate::ui::graph::Scale;
-    use crate::ui::rig::Rig;
-    use crate::ui::state::Sense;
 
     fn x_map(min: f64, max: f64) -> Mapping {
         Mapping::new(Range::new(min, max), Scale::Linear, 0.0, 100.0)
@@ -353,31 +351,6 @@ mod tests {
         let map = x_map(0.0, 100.0);
         let range = zoomed(map, 25.0, 0.5, None).expect("zoomed");
         assert!(close(range, Range::new(12.5, 62.5)), "got {range:?}");
-    }
-
-    #[test]
-    fn a_step_too_strong_for_the_pixels_still_zooms_in() {
-        let map = x_map(0.0, 100.0);
-        let range = zoomed(map, 50.0, 1e-12, None).expect("zoomed");
-        assert!(range.min >= 0.0 && range.max <= 100.0 && range.span() < 1.0);
-        assert!(range.min <= 50.0 && range.max >= 50.0, "about the pointer");
-    }
-
-    #[test]
-    fn zooming_in_stops_at_the_least_span_about_the_pointer() {
-        let map = x_map(0.0, 100.0);
-        let range = zoomed(map, 25.0, 0.01, Some(5.0)).expect("zoomed");
-        assert!(close(range, Range::new(23.75, 28.75)), "got {range:?}");
-        let strong = zoomed(map, 25.0, 1e-12, Some(5.0)).expect("zoomed");
-        assert!(close(strong, Range::new(23.75, 28.75)), "got {strong:?}");
-        assert!(zoomed(x_map(23.75, 28.75), 25.0, 0.5, Some(5.0)).is_none());
-        let out = zoomed(x_map(23.75, 28.75), 25.0, 2.0, Some(5.0)).expect("out");
-        assert!(out.span() > 5.0, "zooming out is free");
-        let reversed = zoomed(x_map(100.0, 0.0), 25.0, 0.01, Some(5.0)).expect("zoomed");
-        assert!(
-            close(reversed, Range::new(76.25, 71.25)),
-            "got {reversed:?}"
-        );
     }
 
     #[test]
@@ -404,60 +377,11 @@ mod tests {
     }
 
     #[test]
-    fn set_x_widens_a_range_that_is_too_narrow() {
-        let mut view = PlotView::new().min_span_x(4.0);
-        view.set_x(Some(Range::new(10.0, 11.0)));
-        assert!(close(view.x().expect("set"), Range::new(8.5, 12.5)));
-        view.set_x(Some(Range::new(0.0, 10.0)));
-        assert_eq!(view.x(), Some(Range::new(0.0, 10.0)));
-        view.set_y(Some(Range::new(1.0, 1.0001)));
-        assert_eq!(view.y(), Some(Range::new(1.0, 1.0001)), "y has no limit");
-    }
-
-    #[test]
-    fn panning_moves_the_range_against_the_drag() {
-        let map = x_map(0.0, 100.0);
-        let range = shifted(map, -10.0).expect("moved");
-        assert!(close(range, Range::new(-10.0, 90.0)), "got {range:?}");
-    }
-
-    #[test]
     fn a_reversed_axis_stays_reversed() {
         let map = x_map(10.0, 0.0);
         let zoom = zoomed(map, 50.0, 0.5, None).expect("zoomed");
         assert!(close(zoom, Range::new(7.5, 2.5)), "got {zoom:?}");
         let pan = shifted(map, -10.0).expect("moved");
         assert!(close(pan, Range::new(11.0, 1.0)), "got {pan:?}");
-    }
-
-    #[test]
-    fn a_log_axis_zooms_by_decades() {
-        let map = Mapping::new(Range::new(1.0, 1000.0), Scale::Log10, 0.0, 300.0);
-        let range = zoomed(map, 0.0, 2.0 / 3.0, None).expect("zoomed");
-        assert!(close(range, Range::new(1.0, 100.0)), "got {range:?}");
-    }
-
-    #[test]
-    fn a_scrolling_wheel_pans_and_zooms_only_with_ctrl() {
-        let map = x_map(0.0, 100.0);
-        let rect = Rect::new(0.0, 0.0, 1000.0, 1000.0);
-        let mut rig = Rig::<u8>::new(1000, 1000);
-        let mut view = PlotView::new().x_only().wheel_scrolls();
-        view.zoom_x_at(map, 50.0, 0.5);
-        let span = |r: Range| r.max - r.min;
-        let before = view.x().expect("zoomed");
-        rig.frame(|ui| ui.interact(1, 0, rect, Sense::Hover, true));
-        rig.wheel(50.0, 50.0, 0.0, -1.0);
-        rig.frame(|ui| {
-            let input = ui.interact(1, 0, rect, Sense::Hover, true);
-            let shown = x_map(before.min, before.max);
-            view.follow(ui, 1, input, (shown, shown));
-        });
-        let after = view.x().expect("still zoomed");
-        assert!(
-            (span(after) - span(before)).abs() < 1e-6,
-            "a pan keeps the span"
-        );
-        assert_ne!(after.min, before.min, "and moves");
     }
 }

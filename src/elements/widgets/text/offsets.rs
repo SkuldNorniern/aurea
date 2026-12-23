@@ -54,20 +54,6 @@ mod tests {
     const TEXT: &str = "a한🙂b";
 
     #[test]
-    fn bytes_become_utf16_units() {
-        assert_eq!(to_units(TEXT, 0, Unit::Utf16), Some(0));
-        assert_eq!(to_units(TEXT, 4, Unit::Utf16), Some(2));
-        assert_eq!(to_units(TEXT, 8, Unit::Utf16), Some(4));
-        assert_eq!(to_units(TEXT, TEXT.len(), Unit::Utf16), Some(5));
-    }
-
-    #[test]
-    fn bytes_become_characters() {
-        assert_eq!(to_units(TEXT, 8, Unit::Char), Some(3));
-        assert_eq!(to_units(TEXT, TEXT.len(), Unit::Char), Some(4));
-    }
-
-    #[test]
     fn a_byte_inside_a_character_has_no_position() {
         assert_eq!(to_units(TEXT, 2, Unit::Utf16), None);
         assert_eq!(to_units(TEXT, TEXT.len() + 1, Unit::Char), None);

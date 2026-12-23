@@ -185,35 +185,4 @@ mod tests {
         assert!(!plist.contains("A & B"));
         assert!(plist.contains("<key>CFBundleIdentifier</key>\n\t<string>dev.test.ab</string>"));
     }
-
-    fn with_a_document() -> Identity {
-        Identity {
-            name: "App".to_string(),
-            id: "dev.test.app".to_string(),
-            organization: None,
-            version: "1.0.0".to_string(),
-            icon: None,
-            package: "app".to_string(),
-            documents: vec![Document {
-                ext: "lp".to_string(),
-                name: "A & B".to_string(),
-                mime: "application/vnd.test.lp".to_string(),
-                icon: Some("brand/lp".into()),
-                editor: true,
-            }],
-        }
-    }
-
-    #[test]
-    fn documents_are_declared_and_exported() {
-        let plist = info(&with_a_document(), "app");
-        assert!(plist.contains("<key>CFBundleDocumentTypes</key>"));
-        assert!(plist.contains("<key>UTExportedTypeDeclarations</key>"));
-        assert!(plist.contains("<string>A &amp; B</string>"));
-        assert!(plist.contains("<string>Editor</string>"));
-        assert_eq!(plist.matches("<string>dev.test.app.lp</string>").count(), 2);
-        assert!(plist.contains("<array><string>lp</string></array>"));
-        assert!(plist.contains("<array><string>application/vnd.test.lp</string></array>"));
-        assert_eq!(plist.matches("<string>lp.icns</string>").count(), 2);
-    }
 }

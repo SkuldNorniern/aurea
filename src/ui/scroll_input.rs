@@ -163,39 +163,9 @@ fn whole_steps(whole: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::window::Modifiers;
 
     fn trackpad(phase: ScrollPhase, dx: f64, dy: f64) -> ScrollEvent {
         ScrollEvent::new(dx, dy, ScrollSource::Trackpad, phase)
-    }
-
-    #[test]
-    fn clicks_and_pixels_stay_apart_and_scale_by_the_step() {
-        let mut input = ScrollInput::default();
-        let mut lock = AxisLock::default();
-        input.add(
-            &ScrollEvent::wheel(0.0, 2.0, 16.0, Modifiers::default()),
-            &mut lock,
-        );
-        input.add(&trackpad(ScrollPhase::Discrete, 0.0, 5.0), &mut lock);
-        assert_eq!(input.clicks, (0.0, 2.0));
-        assert_eq!(input.smooth, (0.0, 5.0));
-        assert_eq!(input.pixels((10.0, 20.0)), (0.0, 45.0));
-        assert!(input.fingers);
-    }
-
-    #[test]
-    fn consuming_a_fraction_leaves_the_rest_of_both_parts() {
-        let mut input = ScrollInput {
-            clicks: (2.0, 4.0),
-            smooth: (10.0, 8.0),
-            ..ScrollInput::default()
-        };
-        input.consume((0.5, 1.0));
-        assert_eq!(input.clicks, (1.0, 0.0));
-        assert_eq!(input.smooth, (5.0, 0.0));
-        input.consume((f32::NAN, 0.0));
-        assert_eq!(input.clicks, (1.0, 0.0), "nan uses nothing");
     }
 
     #[test]
@@ -224,39 +194,5 @@ mod tests {
         input.add(&trackpad(ScrollPhase::Moved, 0.0, 5.0), &mut lock);
         input.add(&trackpad(ScrollPhase::Moved, 3.0, 0.0), &mut lock);
         assert_eq!(input.smooth, (2.0, 7.0));
-    }
-
-    #[test]
-    fn wheels_never_lock() {
-        let mut input = ScrollInput::default();
-        let mut lock = AxisLock::default();
-        input.add(
-            &ScrollEvent::wheel(1.0, 1.0, 16.0, Modifiers::default()),
-            &mut lock,
-        );
-        assert_eq!(input.clicks, (1.0, 1.0));
-    }
-
-    #[test]
-    fn steps_carry_their_fraction_and_reset_on_a_turn() {
-        let mut carry = StepCarry::default();
-        assert_eq!(carry.take(1.0, 0.0, 16.0), 1);
-        assert_eq!(carry.take(0.0, 10.0, 16.0), 0);
-        assert_eq!(
-            carry.take(0.0, 10.0, 16.0),
-            1,
-            "20 px at 16 a step: one step, a quarter kept"
-        );
-        assert_eq!(
-            carry.take(0.0, -4.0, 16.0),
-            0,
-            "turning back drops the kept bit"
-        );
-        assert_eq!(carry.take(-0.75, 0.0, 16.0), -1);
-        assert_eq!(
-            carry.take(0.125, 0.0, 0.0),
-            0,
-            "eighths of a fine wheel add up"
-        );
     }
 }

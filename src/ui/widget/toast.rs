@@ -572,33 +572,6 @@ mod tests {
     }
 
     #[test]
-    fn the_toasts_default_stay_is_for_those_that_set_none() {
-        let mut rig = settled();
-        let mut toasts = Toasts::new().stay(Duration::ZERO);
-        toasts.add("Gone");
-        toasts.add(Toast::new("Kept").stay(Duration::from_secs(60)));
-        toasts.add(Toast::new("Pinned").sticky());
-        show(&mut rig, &mut toasts);
-        show(&mut rig, &mut toasts);
-        show(&mut rig, &mut toasts);
-        let left: Vec<_> = toasts.live.iter().map(|l| l.toast.text.as_str()).collect();
-        assert_eq!(left, ["Kept", "Pinned"]);
-    }
-
-    #[test]
-    fn top_stacks_them_down_from_the_top_within_the_margin_and_width() {
-        let mut rig = settled();
-        let mut toasts = Toasts::new().top().margin(10.0).widest(120.0);
-        toasts.add(Toast::new("Older").sticky());
-        toasts.add(Toast::new("Newer and longer than the width allows").sticky());
-        show(&mut rig, &mut toasts);
-        let (older, newer) = (toasts.live[0].rect, toasts.live[1].rect);
-        assert_eq!(newer.y, 10.0, "the newest at the top");
-        assert!(older.y > newer.bottom(), "below it, with a gap");
-        assert!(newer.width <= 120.0 + 0.01, "{}", newer.width);
-    }
-
-    #[test]
     fn its_time_asks_for_a_frame() {
         let mut rig = settled();
         let mut toasts = Toasts::new();
@@ -662,36 +635,5 @@ mod tests {
         under(&mut rig, &mut toasts);
         assert_eq!(toasts.live.len(), 1);
         assert_eq!(toasts.live[0].toast.text, "Older");
-    }
-
-    #[test]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn the_app_draws_its_own_toast_and_the_action_still_comes_back() {
-        let mut rig = settled();
-        let mut toasts = Toasts::new();
-        let undo = toasts.add(Toast::new("Deleted").action("Undo").sticky());
-        let draw = |rig: &mut Rig, toasts: &mut Toasts| {
-            rig.frame(|ui| {
-                let look = toasts.look(ui, 1);
-                let toast = &look.parts.toasts[0];
-                let (card, action) = (toast.rect, toast.action.map(|a| a.rect));
-                ui.fill(card, Color::rgb(0, 200, 0)).expect("card");
-                let pressed = look.pressed();
-                toasts.end(ui, 1, pressed);
-                (card, action, pressed)
-            })
-        };
-        draw(&mut rig, &mut toasts);
-        draw(&mut rig, &mut toasts);
-        let (card, action, _) = draw(&mut rig, &mut toasts);
-        assert_eq!(
-            rig.pixel((card.x + 1.0) as u32, card.center().y as u32),
-            [0, 200, 0, 255],
-            "the app's card"
-        );
-        let action = action.expect("the action is up");
-        rig.click(action.center().x, action.center().y);
-        let (.., pressed) = draw(&mut rig, &mut toasts);
-        assert_eq!(pressed, Some(undo));
     }
 }

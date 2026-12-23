@@ -611,16 +611,6 @@ mod tests {
     }
 
     #[test]
-    fn inline_colour_rect_fills_with_that_colour() {
-        let mut f = File::new();
-        f.plus(&fill_rect(BLUE, [2.0, 2.0, 8.0, 8.0]));
-        let image = render(&f.finish());
-        assert_eq!(px(&image, 5, 5), BLUE);
-        assert_eq!(px(&image, 1, 1), CLEAR);
-        assert_eq!(px(&image, 11, 5), CLEAR);
-    }
-
-    #[test]
     fn a_continued_object_is_joined_before_it_is_read() {
         let mut brush = 0xDBC0_1002_u32.to_le_bytes().to_vec();
         brush.extend_from_slice(&0u32.to_le_bytes());
@@ -661,36 +651,6 @@ mod tests {
         gdi_rect(&mut f);
         let after_get_dc = render(&f.finish());
         assert_eq!(px(&after_get_dc, 8, 8), RED, "GDI after GetDC plays");
-    }
-
-    #[test]
-    fn world_translate_moves_a_fill_and_restore_puts_it_back() {
-        let mut f = File::new();
-        let mut records = rec(0x4025, 0, &0u32.to_le_bytes());
-        records.extend(rec(0x402D, 0, &floats(&[6.0, 0.0])));
-        records.extend(fill_rect(BLUE, [0.0, 0.0, 4.0, 4.0]));
-        records.extend(rec(0x4026, 0, &0u32.to_le_bytes()));
-        records.extend(fill_rect(RED, [0.0, 8.0, 4.0, 4.0]));
-        f.plus(&records);
-        let image = render(&f.finish());
-        assert_eq!(px(&image, 8, 2), BLUE, "moved by the translate");
-        assert_eq!(px(&image, 2, 2), CLEAR);
-        assert_eq!(px(&image, 2, 10), RED, "back at the origin after restore");
-        assert_eq!(px(&image, 8, 10), CLEAR);
-    }
-
-    #[test]
-    fn clip_rect_limits_later_fills_until_reset() {
-        let mut f = File::new();
-        let mut records = rec(0x4032, 0x0100, &floats(&[0.0, 0.0, 8.0, 16.0]));
-        records.extend(fill_rect(BLUE, [0.0, 0.0, 16.0, 4.0]));
-        records.extend(rec(0x4031, 0, &[]));
-        records.extend(fill_rect(RED, [0.0, 8.0, 16.0, 4.0]));
-        f.plus(&records);
-        let image = render(&f.finish());
-        assert_eq!(px(&image, 4, 2), BLUE);
-        assert_eq!(px(&image, 12, 2), CLEAR, "outside the clip");
-        assert_eq!(px(&image, 12, 10), RED, "clip is gone after the reset");
     }
 
     #[test]

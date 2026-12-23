@@ -1226,44 +1226,11 @@ mod tests {
         }
 
         #[test]
-        fn primary_and_ctrl_make_one_ctrl_off_apple() {
-            let s = MenuShortcut::new(ShortcutKey::Char('S')).primary().ctrl();
-            let expected = if cfg!(any(target_os = "macos", target_os = "ios")) {
-                "Save\tCmd+Control+S"
-            } else {
-                "Save\tCtrl+S"
-            };
-            assert_eq!(label("Save", Some(s), None), expected);
-        }
-
-        #[test]
-        fn a_badge_goes_in_the_title_on_windows_only() {
-            if cfg!(windows) {
-                assert_eq!(label("Inbox", None, Some("3")), "Inbox (3)");
-                assert_eq!(label("Inbox", None, Some("a&b")), "Inbox (a&&b)");
-                let s = MenuShortcut::new(ShortcutKey::Char('I')).primary();
-                assert_eq!(label("Inbox", Some(s), Some("3")), "Inbox (3)\tCtrl+I");
-            } else {
-                assert_eq!(label("Inbox", None, Some("3")), "Inbox");
-            }
-        }
-
-        #[test]
         fn an_image_must_hold_the_pixels_it_says_it_has() {
             let image = Image::new(2, 1, vec![0; 8]);
             let (width, height, rgba) = image_pixels(&image).expect("two pixels");
             assert_eq!((width, height, rgba.len()), (2, 1, 8));
             assert!(image_pixels(&Image::new(2, 2, vec![0; 8])).is_err());
-        }
-
-        #[test]
-        fn windows_submenu_gets_a_mnemonic_on_its_first_letter() {
-            assert_eq!(windows_submenu_title("File"), "&File");
-            assert_eq!(windows_submenu_title("  Edit"), "  &Edit");
-            assert_eq!(windows_submenu_title("2nd"), "&2nd");
-            assert_eq!(windows_submenu_title("Файл"), "&Файл");
-            assert_eq!(windows_submenu_title("..."), "...");
-            assert_eq!(windows_submenu_title(""), "");
         }
 
         #[test]

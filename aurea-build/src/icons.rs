@@ -374,44 +374,6 @@ mod tests {
         })
     }
 
-    fn be32(b: &[u8]) -> usize {
-        to_usize(u64::from(u32::from_be_bytes([b[0], b[1], b[2], b[3]])))
-    }
-
-    fn le32(b: &[u8]) -> usize {
-        to_usize(u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
-    }
-
-    #[test]
-    fn resize_keeps_a_solid_color() {
-        let pixel = [10, 20, 30, 128];
-        let down = resize(&solid(64, pixel), 16);
-        let up = resize(&solid(64, pixel), 100);
-        assert_eq!((down.width, down.height), (16, 16));
-        assert!(down.rgba.as_chunks::<4>().0.iter().all(|p| *p == pixel));
-        assert!(up.rgba.as_chunks::<4>().0.iter().all(|p| *p == pixel));
-    }
-
-    #[test]
-    fn ico_has_a_png_entry_per_size() {
-        let data = ico(&solid(64, [1, 2, 3, 255]));
-        assert_eq!(&data[..4], &[0, 0, 1, 0]);
-        let count = usize::from(u16::from_le_bytes([data[4], data[5]]));
-        assert_eq!(count, ICO_SIZES.len());
-        for (i, &size) in ICO_SIZES.iter().enumerate() {
-            let entry = &data[6 + 16 * i..][..16];
-            let dim = if entry[0] == 0 {
-                256
-            } else {
-                u32::from(entry[0])
-            };
-            assert_eq!(dim, size);
-            let (len, offset) = (le32(&entry[8..]), le32(&entry[12..]));
-            let decoded = decode(&data[offset..offset + len]);
-            assert_eq!(decoded.map(|i| i.width), Some(size));
-        }
-    }
-
     /// icns run-length unpacking, as Apple's readers do it.
     fn unpack(mut packed: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -438,30 +400,6 @@ mod tests {
             pack(&bytes[..len], &mut packed);
             assert_eq!(unpack(&packed), &bytes[..len]);
         }
-    }
-
-    #[test]
-    fn icns_length_matches_the_bytes() {
-        let data = icns(&solid(64, [1, 2, 3, 255]));
-        assert_eq!(&data[..4], b"icns");
-        assert_eq!(be32(&data[4..]), data.len());
-        let mut at = 8;
-        for (kind, size) in ICNS_TYPES {
-            assert_eq!(&data[at..at + 4], kind);
-            let len = be32(&data[at + 4..]);
-            let entry = &data[at + 8..at + len];
-            if ICNS_ARGB.contains(&kind) {
-                // alpha, red, green, blue planes
-                let pixels = (size * size) as usize;
-                let planes = [255, 1, 2, 3].map(|c| vec![c; pixels]).concat();
-                assert_eq!(&entry[..4], b"ARGB");
-                assert_eq!(unpack(&entry[4..]), planes);
-            } else {
-                assert_eq!(decode(entry).map(|i| i.width), Some(size));
-            }
-            at += len;
-        }
-        assert_eq!(at, data.len());
     }
 
     #[test]

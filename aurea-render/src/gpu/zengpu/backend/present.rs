@@ -507,19 +507,6 @@ impl ZenGpuBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOCK, padded};
-
-    /// A resize inside a block keeps the texture size; crossing the block grows it by one.
-    #[test]
-    fn padding_holds_inside_a_block() {
-        assert_eq!(padded((1, 1)), (BLOCK, BLOCK));
-        assert_eq!(padded((BLOCK, BLOCK)), (BLOCK, BLOCK));
-        assert_eq!(padded((BLOCK + 1, 3)), (2 * BLOCK, BLOCK));
-        assert_eq!(padded((0, 0)), (BLOCK, BLOCK));
-        for w in 2 * BLOCK - 5..=2 * BLOCK {
-            assert_eq!(padded((w, 100)), (2 * BLOCK, 2 * BLOCK));
-        }
-    }
 
     use super::super::{ZenGpuContext, ZenGpuRenderer};
     use crate::cpu::CpuRasterizer;

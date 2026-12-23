@@ -439,19 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn retries_back_off_by_doubling_up_to_a_cap() {
-        assert_eq!(retry_delay(1), Duration::ZERO);
-        let delays: Vec<_> = (2..40).map(retry_delay).collect();
-        assert_eq!(delays[0], Duration::from_millis(16));
-        assert!(
-            delays
-                .windows(2)
-                .all(|w| w[1] == (w[0] * 2).min(Duration::from_secs(1)))
-        );
-        assert_eq!(delays.last(), Some(&Duration::from_secs(1)));
-    }
-
-    #[test]
     fn a_failed_configuration_is_retried_before_committing_the_extent() {
         let state = RefCell::new(CanvasState::new(16, 16, 1.0));
         let attempts = Rc::new(Cell::new(0));

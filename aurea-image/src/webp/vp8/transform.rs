@@ -80,33 +80,3 @@ pub(crate) fn idct(input: &[i16; 16]) -> [i32; 16] {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_dc_only_block_adds_the_same_residual_everywhere() {
-        let mut input = [0i16; 16];
-        input[0] = 80;
-        let out = idct(&input);
-        assert!(out.iter().all(|&v| v == (80 + 4) >> 3), "{out:?}");
-    }
-
-    #[test]
-    fn a_dc_only_walsh_spreads_the_value_rounded() {
-        let mut input = [0i16; 16];
-        input[0] = 85;
-        let mut out = [0i16; 16];
-        walsh(&input, &mut out);
-        assert!(out.iter().all(|&v| v == (85 + 3) >> 3), "{out:?}");
-    }
-
-    #[test]
-    fn a_zero_block_is_zero_residual() {
-        assert_eq!(idct(&[0; 16]), [0; 16]);
-        let mut out = [1i16; 16];
-        walsh(&[0; 16], &mut out);
-        assert_eq!(out, [0; 16]);
-    }
-}

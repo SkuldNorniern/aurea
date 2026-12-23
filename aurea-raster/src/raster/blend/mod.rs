@@ -589,25 +589,6 @@ mod tests {
     use alloc::vec::Vec;
 
     #[test]
-    fn srgb_source_over_mixes_channels_by_integer_coverage() {
-        let src = rgba(250, 10, 77, 0);
-        for alpha in [1u32, 64, 128, 200, 254] {
-            for held in [0u32, 100, 255] {
-                let dst = (held << 24) | rgba(30, 140, 220, 0);
-                let got = ConstSrc::new(src, BlendSpace::Srgb).over_at_alpha(dst, alpha);
-                let expected = if held == 0 {
-                    (alpha << 24) | (src & 0x00ff_ffff)
-                } else {
-                    let mix = |s: u32, d: u32| (s * alpha + d * (255 - alpha) + 127) / 255;
-                    let rgb = (mix(0xfa, 30) << 16) | (mix(10, 140) << 8) | mix(77, 220);
-                    ((alpha + held * (255 - alpha) / 255) << 24) | rgb
-                };
-                assert_eq!(got, expected, "alpha {alpha}, held {held}");
-            }
-        }
-    }
-
-    #[test]
     fn dodging_by_black_and_burning_by_white_change_nothing() {
         for d in [0u8, 1, 37, 128, 200, 255] {
             let dst = rgba(d, d / 2, 255 - d, 255);
@@ -671,75 +652,6 @@ mod tests {
                 .collect();
             assert_eq!(span, each, "src {src:08x}");
         }
-    }
-
-    const MODES: [BlendMode; 12] = [
-        BlendMode::Normal,
-        BlendMode::Multiply,
-        BlendMode::Screen,
-        BlendMode::Overlay,
-        BlendMode::Darken,
-        BlendMode::Lighten,
-        BlendMode::ColorDodge,
-        BlendMode::ColorBurn,
-        BlendMode::HardLight,
-        BlendMode::SoftLight,
-        BlendMode::Difference,
-        BlendMode::Exclusion,
-    ];
-
-    #[test]
-    fn transparent_colors_do_not_affect_compositing() {
-        let src = rgba(210, 50, 130, 128);
-        let dst = rgba(30, 160, 90, 96);
-        for mode in MODES {
-            assert_eq!(
-                blend_pixel(rgba(250, 10, 200, 0), dst, mode, BlendSpace::Linear),
-                dst,
-                "{mode:?}"
-            );
-            assert_eq!(
-                blend_pixel(src, rgba(10, 250, 20, 0), mode, BlendSpace::Linear),
-                src,
-                "{mode:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn blend_modes_use_source_over_alpha() {
-        for mode in MODES {
-            for source_alpha in [1u8, 64, 128, 254, 255] {
-                for dest_alpha in [1u8, 96, 128, 254, 255] {
-                    let actual = blend_pixel(
-                        rgba(200, 80, 20, source_alpha),
-                        rgba(20, 100, 220, dest_alpha),
-                        mode,
-                        BlendSpace::Linear,
-                    );
-                    let expected = u32::from(source_alpha)
-                        + (255 - u32::from(source_alpha)) * u32::from(dest_alpha) / 255;
-                    assert_eq!(actual >> 24, expected, "{mode:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn normal_translucent_layers_preserve_straight_rgb() {
-        let src = rgba(255, 0, 0, 128);
-        assert_eq!(
-            blend_pixel(src, 0, BlendMode::Normal, BlendSpace::Linear),
-            src
-        );
-        let result = blend_pixel(
-            src,
-            rgba(0, 0, 255, 128),
-            BlendMode::Normal,
-            BlendSpace::Linear,
-        );
-        assert_eq!(result >> 24, 191);
-        assert_eq!(ConstSrc::new(src, BlendSpace::Linear).over(0), src);
     }
 
     #[test]

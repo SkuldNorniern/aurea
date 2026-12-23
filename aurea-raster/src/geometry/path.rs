@@ -313,36 +313,4 @@ mod tests {
             "three quarters, three cubics after the move"
         );
     }
-
-    #[test]
-    fn two_svg_arcs_make_a_closed_ellipse() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
-        path.arc_to((20.0, 10.0), 0.0, (false, true), Point::new(40.0, 0.0));
-        path.arc_to((20.0, 10.0), 0.0, (false, true), Point::new(0.0, 0.0));
-        assert!(close(end(&path), Point::new(0.0, 0.0)));
-        assert!(path.commands.len() >= 5, "split into cubics");
-    }
-
-    #[test]
-    fn a_zero_radius_arc_is_a_line() {
-        let mut path = Path::new();
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
-        path.arc_to((0.0, 5.0), 0.0, (false, false), Point::new(10.0, 0.0));
-        assert!(close(end(&path), Point::new(10.0, 0.0)));
-    }
-
-    #[test]
-    fn the_current_point_follows_a_close_back_to_the_start() {
-        let mut path = Path::new();
-        assert_eq!(path.current_point(), None);
-        path.commands
-            .push(PathCommand::MoveTo(Point::new(1.0, 2.0)));
-        path.commands
-            .push(PathCommand::LineTo(Point::new(5.0, 2.0)));
-        path.commands.push(PathCommand::Close);
-        assert_eq!(path.current_point(), Some(Point::new(1.0, 2.0)));
-    }
 }

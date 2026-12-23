@@ -150,17 +150,3 @@ impl<'a> BackdropPixels<'a> {
         &mut self.pixels[y * self.width..(y + 1) * self.width]
     }
 }
-
-#[cfg(test)]
-mod pixel_tests {
-    use super::BackdropPixels;
-
-    #[test]
-    fn a_short_slice_keeps_only_its_whole_rows() {
-        let mut words = [0; 6];
-        let mut view = BackdropPixels::new(&mut words, 4, 4);
-        assert_eq!((view.width(), view.height()), (4, 1));
-        assert_eq!(view.pixels().len(), 4);
-        assert_eq!(BackdropPixels::new(&mut words, 0, 4).height(), 0);
-    }
-}

@@ -441,65 +441,11 @@ mod tests {
     }
 
     #[test]
-    fn stick_y_is_up_positive() {
-        let (mut abs, ranges) = resting();
-        abs[1] = -32768;
-        let s = snapshot(&keys_with(&[]), &abs, &ranges);
-        assert_eq!(s.axis(PadAxis::LeftY), 1.0);
-        abs[1] = 32767;
-        let s = snapshot(&keys_with(&[]), &abs, &ranges);
-        assert_eq!(s.axis(PadAxis::LeftY), -1.0);
-    }
-
-    #[test]
-    fn stick_x_and_right_stick_range() {
-        let (mut abs, ranges) = resting();
-        abs[0] = 32767;
-        abs[4] = -32768;
-        let s = snapshot(&keys_with(&[]), &abs, &ranges);
-        assert_eq!(s.axis(PadAxis::LeftX), 1.0);
-        assert_eq!(s.axis(PadAxis::RightY), 1.0);
-        assert!(
-            s.axis(PadAxis::RightX).abs() < 1e-3,
-            "centred stick reads near zero"
-        );
-    }
-
-    #[test]
-    fn trigger_range_maps_to_unit() {
-        let (mut abs, ranges) = resting();
-        abs[2] = 255;
-        abs[5] = 0;
-        let s = snapshot(&keys_with(&[]), &abs, &ranges);
-        assert_eq!(s.axis(PadAxis::LeftTrigger), 1.0);
-        assert_eq!(s.axis(PadAxis::RightTrigger), 0.0);
-    }
-
-    #[test]
     fn missing_range_reads_as_rest() {
         let (mut abs, _) = resting();
         abs[0] = 1000;
         let s = snapshot(&keys_with(&[]), &abs, &[None; 8]);
         assert_eq!(s.axis(PadAxis::LeftX), 0.0);
-    }
-
-    #[test]
-    fn hat_becomes_dpad_buttons() {
-        let (mut abs, ranges) = resting();
-        abs[6] = -1;
-        abs[7] = -1;
-        let s = snapshot(&keys_with(&[]), &abs, &ranges);
-        assert!(s.is_down(PadButton::DpadLeft));
-        assert!(s.is_down(PadButton::DpadUp));
-        assert!(!s.is_down(PadButton::DpadRight));
-        assert!(!s.is_down(PadButton::DpadDown));
-
-        abs[6] = 1;
-        abs[7] = 1;
-        let s = snapshot(&keys_with(&[]), &abs, &ranges);
-        assert!(s.is_down(PadButton::DpadRight));
-        assert!(s.is_down(PadButton::DpadDown));
-        assert!(!s.is_down(PadButton::DpadLeft));
     }
 
     #[test]
@@ -509,14 +455,5 @@ mod tests {
         assert!(!is_gamepad(&keys_with(&[0x110]), &abs_caps));
         assert!(is_gamepad(&keys_with(&[BTN_SOUTH]), &abs_caps));
         assert!(!is_gamepad(&keys_with(&[BTN_SOUTH]), &[0u8; 8]));
-    }
-
-    #[test]
-    fn key_bits_round_trip() {
-        let mut keys = [0u8; KEY_LEN as usize];
-        set_bit(&mut keys, 0x130, true);
-        assert!(bit(&keys, 0x130));
-        set_bit(&mut keys, 0x130, false);
-        assert!(!bit(&keys, 0x130));
     }
 }

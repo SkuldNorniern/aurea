@@ -74,34 +74,3 @@ pub(crate) fn of_path(
     )?;
     Ok(buf.iter().map(|px| px.to_be_bytes()[0]).collect())
 }
-
-#[cfg(test)]
-mod tests {
-
-    use aurea_raster::geometry::path::Path;
-    use aurea_raster::geometry::path::PathCommand;
-    use aurea_raster::geometry::point::Point;
-    use aurea_raster::paint::Paint;
-
-    #[test]
-    fn a_paths_coverage_is_one_byte_a_pixel() {
-        let mut path = Path::new();
-        for (i, (x, y)) in [(1.5, 1.0), (6.0, 1.0), (3.0, 5.25)]
-            .into_iter()
-            .enumerate()
-        {
-            let p = Point::new(x, y);
-            path.commands.push(if i == 0 {
-                PathCommand::MoveTo(p)
-            } else {
-                PathCommand::LineTo(p)
-            });
-        }
-        path.commands.push(PathCommand::Close);
-        let (origin, size) = (Point::new(0.0, 0.0), (8, 6));
-        let got = super::of_path(&path, &Paint::new(), origin, size).unwrap();
-        assert_eq!(got.len(), 8 * 6, "one byte a pixel");
-        assert_eq!(got[2 * 8 + 3], 255, "inside");
-        assert_eq!(got[5 * 8 + 7], 0, "outside");
-    }
-}

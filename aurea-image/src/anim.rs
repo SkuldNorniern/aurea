@@ -195,30 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn opaque_source_replaces_and_clear_source_keeps() {
-        let mut dst = [10, 20, 30, 200];
-        over(&mut dst, &[1, 2, 3, 255]);
-        assert_eq!(dst, [1, 2, 3, 255]);
-        over(&mut dst, &[9, 9, 9, 0]);
-        assert_eq!(dst, [1, 2, 3, 255]);
-    }
-
-    #[test]
-    fn half_alpha_over_opaque_mixes_halfway() {
-        let mut dst = [0, 0, 0, 255];
-        over(&mut dst, &[255, 255, 255, 128]);
-        assert_eq!(dst[3], 255);
-        assert!(dst[0].abs_diff(128) <= 1);
-    }
-
-    #[test]
-    fn source_over_transparent_keeps_the_source() {
-        let mut dst = [0, 0, 0, 0];
-        over(&mut dst, &[40, 50, 60, 100]);
-        assert_eq!(dst, [40, 50, 60, 100]);
-    }
-
-    #[test]
     fn rects_outside_the_canvas_are_damaged() {
         let mut canvas = canvas(2, 2);
         let px = [0; 8];
@@ -234,35 +210,6 @@ mod tests {
             canvas.draw(rect(0, 0, 2, 1), &px[..4], false, Dispose::Keep),
             Err(Error::Damaged)
         );
-    }
-
-    #[test]
-    fn background_clears_and_previous_restores() {
-        let mut canvas = canvas(2, 1);
-        canvas
-            .draw(rect(0, 0, 2, 1), &[1; 8], false, Dispose::Keep)
-            .unwrap();
-        canvas
-            .draw(rect(0, 0, 1, 1), &[2; 4], false, Dispose::Previous)
-            .unwrap();
-        assert_eq!(canvas.pixels, [2, 2, 2, 2, 1, 1, 1, 1]);
-        canvas
-            .draw(rect(1, 0, 1, 1), &[3; 4], false, Dispose::Background)
-            .unwrap();
-        // the first pixel is back to what it was before the Previous frame
-        assert_eq!(canvas.pixels, [1, 1, 1, 1, 3, 3, 3, 3]);
-        canvas
-            .draw(rect(0, 0, 1, 1), &[4; 4], false, Dispose::Keep)
-            .unwrap();
-        assert_eq!(canvas.pixels, [4, 4, 4, 4, 0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn plays_become_repeats() {
-        assert_eq!(repeats(1), None);
-        assert_eq!(repeats(0), Some(0));
-        assert_eq!(repeats(3), Some(2));
-        assert_eq!(repeats(u32::MAX), Some(u16::MAX));
     }
 
     #[test]

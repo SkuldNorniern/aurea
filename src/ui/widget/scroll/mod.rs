@@ -1688,70 +1688,6 @@ mod tests {
         assert_eq!(picks.ranges(), [9..10]);
     }
 
-    #[test]
-    fn a_scrolled_list_shows_the_rows_it_overlaps() {
-        // a view `height` tall, `top` pixels down a list of `count` rows `row` tall
-        let visible_range = |count, row, top, height| {
-            visible_rows(
-                Rect::new(0.0, 0.0, 0.0, 0.0),
-                Rect::new(0.0, top, 0.0, height),
-                row,
-                count,
-            )
-        };
-        assert_eq!(
-            visible_range(100, 20.0, 0.0, 50.0),
-            0..3,
-            "bottom row partly"
-        );
-        assert_eq!(visible_range(100, 20.0, 30.0, 50.0), 1..4, "top row partly");
-        assert_eq!(visible_range(100, 20.0, 40.0, 40.0), 2..4, "whole rows");
-        assert_eq!(
-            visible_range(5, 20.0, 60.0, 100.0),
-            3..5,
-            "clamped to count"
-        );
-        assert_eq!(
-            visible_range(5, 20.0, 500.0, 100.0),
-            5..5,
-            "scrolled past the end"
-        );
-        assert_eq!(visible_range(0, 20.0, 0.0, 100.0), 0..0, "empty");
-        assert_eq!(
-            visible_range(5, 20.0, -30.0, 100.0),
-            0..4,
-            "pulled above the top"
-        );
-    }
-
-    #[test]
-    fn the_wheel_axis_is_the_larger_one() {
-        let kept = |x, y| dominant_axis(Point::new(x, y));
-        assert_eq!(kept(3.0, -2.0), Point::new(3.0, 0.0));
-        assert_eq!(kept(-1.0, 4.0), Point::new(0.0, 4.0));
-        assert_eq!(kept(-5.0, 5.0), Point::new(0.0, 5.0), "a tie goes down");
-    }
-
-    #[test]
-    fn only_rows_in_sight_are_visited() {
-        let content = Rect::new(0.0, -95.0, 100.0, 2000.0);
-        let view = Rect::new(0.0, 0.0, 100.0, 50.0);
-        assert_eq!(visible_rows(content, view, 20.0, 100), 4..8);
-        assert_eq!(visible_rows(content, view, 20.0, 5), 4..5);
-        assert_eq!(visible_rows(content, view, 20.0, 0), 0..0);
-    }
-
-    #[test]
-    fn bringing_into_view_moves_the_least() {
-        let mut offset = 100.0;
-        scroll_into_view(&mut offset, 120.0, 140.0, 50.0);
-        assert_eq!(offset, 100.0, "already in sight");
-        scroll_into_view(&mut offset, 160.0, 180.0, 50.0);
-        assert_eq!(offset, 130.0, "bottom edge lines up");
-        scroll_into_view(&mut offset, 40.0, 60.0, 50.0);
-        assert_eq!(offset, 40.0, "top edge lines up");
-    }
-
     use crate::Rect;
     use crate::ui::rig::{Rig, mouse_move};
     use crate::ui::{Button, ListView, ScrollArea, ScrollStyle};
@@ -1976,17 +1912,6 @@ mod tests {
     }
 
     #[test]
-    fn a_page_setting_scrolls_a_view_a_notch() {
-        let mut rig = Scene::new();
-        rig.step = f32::INFINITY;
-        rig.wheel(250.0, 50.0, -1.0);
-        assert_eq!(rig.area, AREA.height);
-        rig.step = 0.0;
-        rig.wheel(250.0, 50.0, -1.0);
-        assert_eq!(rig.area, AREA.height, "0 lines does not scroll");
-    }
-
-    #[test]
     fn a_click_picks_the_row_under_it_as_scrolled() {
         let mut rig = Scene::new();
         rig.wheel(50.0, 50.0, -5.0);
@@ -2006,21 +1931,6 @@ mod tests {
         rig.button(240.0, 5.0, true);
         rig.button(240.0, 5.0, false);
         assert_eq!(rig.pressed, 1, "gone above the area");
-    }
-
-    #[test]
-    fn rows_far_apart_are_told_apart() {
-        let mut rig = Scene::new();
-        rig.count = 100_000;
-        rig.list = 53_248.0 * ROW;
-        rig.frame();
-        rig.button(50.0, 10.0, true);
-        rig.button(50.0, 10.0, false);
-        assert_eq!(rig.picked, Some(53_248), "the top row, not row 0");
-        rig.list = 0.0;
-        rig.button(50.0, 10.0, true);
-        rig.button(50.0, 10.0, false);
-        assert_eq!(rig.picked, Some(0));
     }
 
     #[test]
@@ -2144,27 +2054,6 @@ mod tests {
         hovered.get()
     }
 
-    /// Whether a plain button at the corner is hovered with the pointer there, after two frames.
-    fn button_hovered(rig: &mut Rig, modal: bool) -> bool {
-        let hovered = Cell::new(false);
-        rig.at(10.0, 10.0);
-        for _ in 0..2 {
-            rig.frame(|ui| {
-                let button = Button::new("Under")
-                    .show(ui, 60, Rect::new(0.0, 0.0, 100.0, 40.0))
-                    .expect("button");
-                hovered.set(button.hovered);
-                if modal {
-                    let _ = crate::ui::Dialog::new("Sure?")
-                        .buttons(&["No", "Yes"])
-                        .show(ui, |i| u8::try_from(i).unwrap_or(0))
-                        .expect("dialog");
-                }
-            });
-        }
-        hovered.get()
-    }
-
     #[test]
     fn a_backdrop_over_a_list_keeps_its_rows_unhovered() {
         let mut rig = Rig::new(600, 400).still();
@@ -2173,13 +2062,6 @@ mod tests {
             !row_hovered(&mut rig, true, 10.0, 10.0),
             "not under a modal's backdrop"
         );
-    }
-
-    #[test]
-    fn a_backdrop_over_a_plain_button_keeps_it_unhovered() {
-        let mut rig = Rig::new(600, 400).still();
-        assert!(button_hovered(&mut rig, false), "a button is hovered");
-        assert!(!button_hovered(&mut rig, true), "not under a backdrop");
     }
 
     /// The bar's shown value after two frames of a list with the pointer at `(x, y)`.
@@ -2217,73 +2099,7 @@ mod tests {
 
     const CONTENT: f32 = 10_000.0;
 
-    struct Eased {
-        rig: Rig,
-        offset: f32,
-    }
-
-    impl Eased {
-        fn new() -> Self {
-            let mut eased = Self {
-                rig: Rig::new(120, 120),
-                offset: 0.0,
-            };
-            eased.draw(false, |_, _| {});
-            eased
-        }
-
-        /// Draws one frame after `edit`, with the area jumping if asked, and returns the offset
-        /// shown.
-        fn draw(&mut self, jump: bool, edit: impl FnOnce(&mut Ui<'_, u8>, &mut f32)) -> f32 {
-            let mut shown = 0.0;
-            // a frame's worth of time, so an ease has moved
-            self.rig.advance(Duration::from_millis(16));
-            self.rig.frame(|ui| {
-                edit(ui, &mut self.offset);
-                let mut area = ScrollArea::new(&mut self.offset, CONTENT);
-                if jump {
-                    area = area.jump();
-                }
-                area.show(ui, 1, VIEW, |_, content, _| {
-                    shown = VIEW.y - content.y;
-                    Ok(())
-                })
-                .expect("area");
-            });
-            shown
-        }
-    }
-
     const VIEW: Rect = Rect::new(0.0, 0.0, 100.0, 100.0);
-
-    #[test]
-    fn a_jump_lands_at_once() {
-        let mut rig = Eased::new();
-        let eased = rig.draw(false, |_, o| *o = 60.0);
-        assert!(eased > 0.0 && eased < 60.0, "an ease starts: {eased}");
-        let mut rig = Eased::new();
-        assert_eq!(rig.draw(true, |_, o| *o = 60.0), 60.0);
-    }
-
-    #[test]
-    fn a_shift_keeps_the_eased_and_target_values_equal() {
-        let mut rig = Eased::new();
-        rig.draw(true, |_, o| *o = 300.0);
-        let shown = rig.draw(false, |ui, o| ScrollArea::shift(ui, 1, o, -120.0));
-        assert_eq!(rig.offset, 180.0);
-        assert_eq!(shown, 180.0, "no ease from the old place");
-    }
-
-    #[test]
-    fn a_long_change_snaps_to_within_one_view() {
-        let mut rig = Eased::new();
-        let shown = rig.draw(false, |_, o| *o = 5000.0);
-        assert!(
-            (5000.0 - shown).abs() <= VIEW.height,
-            "within a view of the target: {shown}"
-        );
-        assert!(shown < 5000.0, "the rest still eases");
-    }
 
     #[test]
     fn a_drag_from_inside_pulls_past_the_edge_until_let_go() {

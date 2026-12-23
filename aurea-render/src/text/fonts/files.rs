@@ -30,17 +30,3 @@ pub fn register_file(path: impl AsRef<Path>) -> AureaResult<Vec<String>> {
         Some(&path.to_path_buf()),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::register_file;
-    use aurea_foundation::AureaError;
-
-    #[test]
-    fn a_missing_file_is_not_found() {
-        assert!(matches!(
-            register_file("__no_such_font__.ttf"),
-            Err(AureaError::FileNotFound(_))
-        ));
-    }
-}

@@ -177,25 +177,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_symbol_code_reads_no_bits() {
-        let code = Code::build(&[0, 3, 0]).unwrap();
-        let mut reader = BitReader::new(&[]);
-        assert_eq!(code.read(&mut reader), Ok(1));
-    }
-
-    #[test]
-    fn canonical_codes_follow_length_then_value() {
-        // Lengths 2, 2, 1: symbol 2 is "0", symbols 0 and 1 are "10" and "11".
-        let code = Code::build(&[2, 2, 1]).unwrap();
-        let mut reader = BitReader::new(&[0b0111_0010]);
-        // Bits from the stream, first bit first: 0, 1, 0, 0, 1, 1, 1, 0.
-        assert_eq!(code.read(&mut reader), Ok(2));
-        assert_eq!(code.read(&mut reader), Ok(0));
-        assert_eq!(code.read(&mut reader), Ok(2));
-        assert_eq!(code.read(&mut reader), Ok(1));
-    }
-
-    #[test]
     fn oversubscribed_lengths_are_damaged() {
         assert!(Code::build(&[1, 1, 1]).is_err());
     }

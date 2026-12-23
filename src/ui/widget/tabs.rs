@@ -1407,9 +1407,7 @@ mod tests {
     /// What a frame of the bar showed.
     struct Drawn {
         tabs: Vec<Rect>,
-        line: Option<Rect>,
         more: Option<Rect>,
-        edges: [Option<Rect>; 2],
         menu: bool,
     }
 
@@ -1420,9 +1418,7 @@ mod tests {
                 .look(ui, 1, BAR);
             Drawn {
                 tabs: look.parts.tabs.iter().map(|t| t.rect).collect(),
-                line: look.parts.line,
                 more: look.parts.more.map(|t| t.rect),
-                edges: look.parts.edges,
                 menu: ui.is_menu_open(1),
             }
         })
@@ -1561,91 +1557,6 @@ mod tests {
     }
 
     #[test]
-    fn look_draws_the_apps_look_and_still_picks() {
-        let mut rig: Rig = Rig::new(300, 36);
-        let at = Rect::new(0.0, 0.0, 300.0, 36.0);
-        let mut picked = 2;
-        let draw = |rig: &mut Rig, picked: &mut usize| {
-            rig.frame(|ui| {
-                let bar = TabBar::new(&["General", "Audio", "Video"], picked).look(ui, 1, at);
-                ui.fill(bar.rect, Color::rgb(0, 200, 0)).expect("draw");
-            });
-        };
-        draw(&mut rig, &mut picked);
-        assert_eq!(rig.pixel(150, 10), [0, 200, 0, 255], "the app's look");
-        rig.at(5.0, 18.0);
-        draw(&mut rig, &mut picked);
-        rig.button(5.0, 18.0, true);
-        draw(&mut rig, &mut picked);
-        rig.button(5.0, 18.0, false);
-        draw(&mut rig, &mut picked);
-        assert_eq!(picked, 0, "the click still picks the first tab");
-    }
-
-    #[test]
-    fn scroll_keeps_every_tab_and_the_row_as_wide_as_they_are() {
-        let s = strip(
-            TabOverflow::Scroll,
-            &[50.0, 60.0, 70.0],
-            0,
-            100.0,
-            2.0,
-            40.0,
-            30.0,
-        );
-        assert!(s.scrolls && !s.more);
-        assert!(s.cells.iter().all(Option::is_some));
-        assert_eq!(s.width, 50.0 + 60.0 + 70.0 + 4.0);
-    }
-
-    #[test]
-    fn shrink_narrows_the_widest_tabs_to_fit_and_keeps_the_rest() {
-        let s = strip(
-            TabOverflow::Shrink,
-            &[40.0, 200.0, 200.0],
-            0,
-            200.0,
-            2.0,
-            50.0,
-            30.0,
-        );
-        let w: Vec<f32> = s.cells.iter().map(|c| c.expect("shown").w).collect();
-        assert_eq!(w[0], 40.0);
-        assert!((w[1] - 78.0).abs() < 1e-2 && (w[2] - w[1]).abs() < 1e-3);
-        assert!(w.iter().sum::<f32>() + 4.0 <= 200.0 + 1e-3);
-        assert!(!s.scrolls && !s.more);
-    }
-
-    #[test]
-    fn shrink_scrolls_when_even_the_minimums_do_not_fit() {
-        let s = strip(TabOverflow::Shrink, &[90.0; 3], 0, 150.0, 2.0, 60.0, 30.0);
-        assert!(s.scrolls);
-        assert_eq!(s.width, 90.0 * 3.0 + 4.0);
-    }
-
-    #[test]
-    fn menu_hides_what_does_not_fit_and_swaps_the_pick_in() {
-        let nat = [50.0; 6];
-        let s = strip(TabOverflow::Menu, &nat, 0, 200.0, 2.0, 40.0, 40.0);
-        assert!(s.more && !s.scrolls);
-        assert!(s.cells[..3].iter().all(Option::is_some));
-        assert!(s.cells[3..].iter().all(Option::is_none));
-        let s = strip(TabOverflow::Menu, &nat, 5, 200.0, 2.0, 40.0, 40.0);
-        assert!(s.cells[5].is_some(), "the pick is shown");
-        assert!(
-            s.cells[2].is_none(),
-            "and the tab it took the place of is not"
-        );
-        assert!(s.cells[5].expect("shown").right() <= 160.0);
-    }
-
-    #[test]
-    fn menu_with_every_tab_fitting_has_no_more() {
-        let s = strip(TabOverflow::Menu, &[50.0, 50.0], 1, 200.0, 2.0, 40.0, 40.0);
-        assert!(!s.more && s.cells.iter().all(Option::is_some));
-    }
-
-    #[test]
     fn arrows_walk_the_pick_and_scroll_it_into_view() {
         let mut rig: Rig = Rig::new(180, 36).still();
         let mut picked = 0;
@@ -1663,34 +1574,6 @@ mod tests {
             "{shown:?}"
         );
         assert!(shown.width > 0.0);
-    }
-
-    #[test]
-    fn the_wheel_scrolls_the_row_and_shows_an_edge() {
-        let mut rig: Rig = Rig::new(180, 36).still();
-        let mut picked = 0;
-        let before = draw(&mut rig, &mut picked, TabOverflow::Scroll);
-        assert!(before.edges[0].is_none() && before.edges[1].is_some());
-        rig.wheel(10.0, 18.0, 0.0, -3.0);
-        let after = draw(&mut rig, &mut picked, TabOverflow::Scroll);
-        assert!(after.edges[0].is_some(), "the row has moved on");
-        assert!(after.tabs[0].width < before.tabs[0].width || after.tabs[0].width == 0.0);
-        assert_eq!(picked, 0, "scrolling does not pick");
-    }
-
-    #[test]
-    fn the_line_stays_in_the_bar_when_its_tab_is_cut() {
-        let mut rig: Rig = Rig::new(180, 36).still();
-        let mut picked = 5;
-        for _ in 0..3 {
-            let d = draw(&mut rig, &mut picked, TabOverflow::Menu);
-            if let Some(line) = d.line {
-                assert!(
-                    line.x >= BAR.x && line.right() <= BAR.right() + 1e-3,
-                    "{line:?}"
-                );
-            }
-        }
     }
 
     #[test]

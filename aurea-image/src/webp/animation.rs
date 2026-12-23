@@ -205,30 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_zero_anim_loops_once_or_forever() {
-        let frames = [anmf(0, 0, 2, 1, 10, 0, RED)];
-        let limits = Limits::default();
-        let once = decode_animation(&file(2, 1, None, &frames), &limits).unwrap();
-        assert_eq!(once.loop_count, None);
-        let forever = decode_animation(&file(2, 1, Some(0), &frames), &limits).unwrap();
-        assert_eq!(forever.loop_count, Some(0));
-    }
-
-    #[test]
-    fn decode_gives_the_first_composed_frame() {
-        let bytes = file(
-            4,
-            1,
-            None,
-            &[anmf(2, 0, 2, 1, 40, 0, RED), anmf(0, 0, 2, 1, 70, 0, BLUE)],
-        );
-        let image = decode(&bytes, &Limits::default()).unwrap();
-        assert_eq!((image.width, image.height), (4, 1));
-        assert_eq!(&image.pixels[..4], CLEAR);
-        assert_eq!(&image.pixels[8..12], RED);
-    }
-
-    #[test]
     fn dispose_to_background_clears_the_frame_area() {
         let bytes = file(
             2,

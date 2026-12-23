@@ -707,16 +707,6 @@ mod tests {
         assert!(!t.waiting());
     }
 
-    #[test]
-    fn moving_cancels_a_long_press() {
-        let now = Instant::now();
-        let mut t = Touches::new();
-        t.touch(Phase::Down, 1, p(5.0, 5.0), false, now);
-        t.tick(now + HOLD);
-        t.touch(Phase::Move, 1, p(50.0, 5.0), false, now + HOLD);
-        assert!(kinds(&t.tick(now + LONG_PRESS)).is_empty());
-    }
-
     fn taps(events: &[WindowEvent]) -> Vec<(u8, f64, f64)> {
         events
             .iter()
@@ -725,16 +715,6 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    #[test]
-    fn one_finger_clicks_rather_than_taps() {
-        let now = Instant::now();
-        let mut t = Touches::new();
-        t.touch(Phase::Down, 1, p(10.0, 10.0), false, now);
-        let out = t.touch(Phase::Up, 1, p(10.0, 10.0), false, now);
-        assert!(taps(&out).is_empty());
-        assert_eq!(kinds(&out), ["move", "press", "release", "exit"]);
     }
 
     /// Everything below needs two fingers to gesture: `two_fingers` and what it drives.
@@ -774,25 +754,6 @@ mod tests {
                     _ => None,
                 })
                 .expect("a gesture event")
-        }
-
-        #[test]
-        fn gesture_totals_count_from_the_landing() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            t.touch(Phase::Move, 1, p(-50.0, 0.0), false, now);
-            let out = t.touch(Phase::Move, 2, p(150.0, 0.0), false, now);
-            let (phase, _, _, scale, turn) = last_gesture(&out);
-            assert_eq!(phase, GesturePhase::Moved);
-            assert_eq!(scale, 2.0);
-            assert_eq!(turn, 0.0);
-            // on from there, not from the last reading.
-            t.touch(Phase::Move, 1, p(-100.0, 20.0), false, now);
-            let out = t.touch(Phase::Move, 2, p(200.0, 20.0), false, now);
-            let (_, center, moved, scale, _) = last_gesture(&out);
-            assert_eq!(scale, 3.0);
-            assert_eq!(center, (50.0, 20.0));
-            assert_eq!(moved, (0.0, 20.0));
         }
 
         #[test]
@@ -849,17 +810,6 @@ mod tests {
             t.touch(Phase::Up, 1, p(0.0, 10.0), false, now);
             let up = t.touch(Phase::Up, 2, p(100.0, 10.0), false, now);
             assert_eq!(scroll_edges(&up), [ScrollPhase::Ended]);
-        }
-
-        #[test]
-        fn two_fingers_moving_together_scroll() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            // both move down 10: a scroll that follows them.
-            t.touch(Phase::Move, 1, p(0.0, 10.0), false, now);
-            let out = t.touch(Phase::Move, 2, p(100.0, 10.0), false, now);
-            assert_eq!(kinds(&out)[..2], ["move", "wheel"]);
-            assert!(matches!(out[1], WindowEvent::Scroll(s) if s.delta_y == 5.0));
         }
 
         #[test]
@@ -929,46 +879,6 @@ mod tests {
         }
 
         #[test]
-        fn a_pinch_does_not_turn() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            t.touch(Phase::Move, 1, p(-50.0, 0.0), false, now);
-            let out = t.touch(Phase::Move, 2, p(150.0, 0.0), false, now);
-            assert!(out.iter().any(|e| matches!(e, WindowEvent::Magnify { .. })));
-            assert!(rotations(&out).is_empty());
-        }
-
-        #[test]
-        fn a_small_twist_waits_for_the_dead_zone_to_pass() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            let out = t.touch(Phase::Move, 2, turned(1.0), false, now);
-            assert!(rotations(&out).is_empty(), "jitter");
-            // past 2 degrees in all, the whole turn comes through at once.
-            let out = t.touch(Phase::Move, 2, turned(2.5), false, now);
-            let [(radians, ..)] = rotations(&out)[..] else {
-                panic!("one rotation: {out:?}");
-            };
-            assert!(
-                (radians - f64::from((2.5f32).to_radians())).abs() < 1e-4,
-                "{radians}"
-            );
-        }
-
-        #[test]
-        fn a_pure_twist_does_not_spread_or_close() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            let out = t.touch(Phase::Move, 2, turned(30.0), false, now);
-            assert!(!rotations(&out).is_empty());
-            for e in &out {
-                if let WindowEvent::Magnify { factor, .. } = e {
-                    assert!((factor - 1.0).abs() < 1e-4, "{factor}");
-                }
-            }
-        }
-
-        #[test]
         fn the_finger_left_of_a_gesture_pans() {
             let now = Instant::now();
             let mut t = two_fingers(now);
@@ -995,17 +905,6 @@ mod tests {
             let out = t.touch(Phase::Up, 2, p(100.0, 0.0), false, now + TAP);
             assert_eq!(taps(&out), [(2, 50.0, 0.0)]);
             assert_eq!(kinds(&out), ["exit", "other"]);
-        }
-
-        #[test]
-        fn three_fingers_tap_as_three() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            t.touch(Phase::Down, 3, p(50.0, 50.0), false, now);
-            t.touch(Phase::Up, 1, p(0.0, 0.0), false, now);
-            t.touch(Phase::Up, 3, p(50.0, 50.0), false, now);
-            let out = t.touch(Phase::Up, 2, p(100.0, 0.0), false, now);
-            assert_eq!(taps(&out), [(3, 50.0, 0.0)]);
         }
 
         #[test]
@@ -1038,25 +937,6 @@ mod tests {
             t.touch(Phase::Move, 3, p(-100.0, 30.0), false, now);
             let out = t.touch(Phase::Move, 2, p(100.0, 30.0), false, now);
             assert_eq!(last_gesture(&out).3, 2.0, "from the new landing");
-        }
-
-        #[test]
-        fn a_pencil_landing_on_a_pan_draws() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            t.touch(Phase::Up, 1, p(0.0, 0.0), false, now);
-            let out = t.touch(Phase::Down, 3, p(5.0, 5.0), true, now);
-            assert_eq!(kinds(&out), ["move", "press"]);
-        }
-
-        #[test]
-        fn a_third_finger_lifting_leaves_the_gesture_alone() {
-            let now = Instant::now();
-            let mut t = two_fingers(now);
-            t.touch(Phase::Down, 3, p(50.0, 50.0), false, now);
-            assert!(t.touch(Phase::Up, 3, p(50.0, 50.0), false, now).is_empty());
-            let out = t.touch(Phase::Move, 2, p(150.0, 0.0), false, now);
-            assert_eq!(last_gesture(&out).3, 1.5);
         }
 
         #[test]

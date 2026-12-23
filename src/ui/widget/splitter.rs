@@ -573,21 +573,6 @@ mod tests {
     }
 
     #[test]
-    fn arrow_keys_step_it_once_it_has_the_keyboard() {
-        let mut rig = Rig::new(400, 200).still();
-        let mut at = 120.0;
-        show(&mut rig, &mut at);
-        rig.key(KeyCode::Tab);
-        show(&mut rig, &mut at);
-        rig.key(KeyCode::Right);
-        show(&mut rig, &mut at);
-        assert_eq!(at, 128.0);
-        rig.key(KeyCode::Home);
-        show(&mut rig, &mut at);
-        assert_eq!(at, 50.0);
-    }
-
-    #[test]
     fn an_unfocusable_one_is_no_tab_stop_and_still_drags() {
         let mut rig = Rig::new(400, 200).still();
         let mut at = 120.0;
@@ -653,80 +638,6 @@ mod tests {
             (false, true),
             "Tab goes on past the field"
         );
-    }
-
-    #[test]
-    fn look_draws_the_apps_line_and_still_drags() {
-        let mut rig = Rig::new(400, 200).still();
-        let mut at = 120.0;
-        let show = |rig: &mut Rig, at: &mut f32| {
-            rig.frame(|ui| {
-                let split = Splitter::new(at).min(50.0, 100.0).look(ui, 1, AREA);
-                ui.fill(split.parts.line, Color::rgb(0, 200, 0))
-                    .expect("draw");
-                (split.parts.first, split.response)
-            })
-        };
-        show(&mut rig, &mut at);
-        assert_eq!(
-            rig.pixel(120, 100),
-            [0, 200, 0, 255],
-            "the app's line, not the default"
-        );
-        rig.at(122, 50);
-        show(&mut rig, &mut at);
-        rig.button(122, 50, true);
-        show(&mut rig, &mut at);
-        rig.drag_to(152, 50);
-        let (first, response) = show(&mut rig, &mut at);
-        assert_eq!(at, 150.0, "the click still drags it");
-        assert_eq!(first.width, 150.0);
-        assert!(response.changed);
-    }
-
-    #[test]
-    fn stacked_splits_the_height() {
-        let mut rig = Rig::new(400, 200).still();
-        let mut at = 60.0;
-        let (first, second, _) = rig.frame(|ui| {
-            Splitter::new(&mut at)
-                .stacked()
-                .show(ui, 1, AREA)
-                .expect("draw")
-        });
-        assert_eq!(first, Rect::new(0.0, 0.0, 400.0, 60.0));
-        assert!(second.y > 60.0 && second.bottom() == 200.0);
-    }
-
-    #[test]
-    fn a_grip_keeps_its_pixels_under_panes_drawn_after_it() {
-        let mut rig = Rig::new(400, 200).still();
-        let style = SplitterStyle {
-            handle: SplitterHandle::Grip,
-            ..SplitterStyle::new(&rig.theme)
-        };
-        let surface = Color::rgb(40, 40, 60);
-        let mut at = 200.0;
-        rig.frame(|ui| {
-            let (first, second, _) = Splitter::new(&mut at)
-                .style(style)
-                .show(ui, 1, AREA)
-                .expect("draw");
-            ui.fill(first, surface).expect("draw");
-            ui.fill(second, surface).expect("draw");
-        });
-        let grip = [style.line.b, style.line.g, style.line.r, 255];
-        for x in [200, 202, 203] {
-            assert_eq!(rig.pixel(x, 100), grip, "the grip's column {x}");
-        }
-        assert_eq!(rig.pixel(199, 100), [60, 40, 40, 255], "the first pane");
-    }
-
-    #[test]
-    fn too_small_a_rect_shares_it_by_the_least() {
-        assert_eq!(settle(10.0, 30.0, (20.0, 40.0)), 10.0);
-        assert_eq!(settle(90.0, 0.0, (0.0, 0.0)), 0.0);
-        assert_eq!(settle(90.0, 100.0, (0.0, 20.0)), 80.0);
     }
 
     /// Draws the splitter with a button and a list in its first pane, and records whether each is

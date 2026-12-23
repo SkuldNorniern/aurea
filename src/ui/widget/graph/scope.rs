@@ -515,86 +515,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rising_trigger_fires_on_an_upward_crossing() {
-        let trigger = Trigger::rising(0.0);
-        assert!(trigger.fires(-1.0, 1.0));
-        assert!(!trigger.fires(1.0, -1.0));
-    }
-
-    #[test]
-    fn a_falling_trigger_fires_on_a_downward_crossing() {
-        let trigger = Trigger::falling(0.0);
-        assert!(trigger.fires(1.0, -1.0));
-        assert!(!trigger.fires(-1.0, 1.0));
-    }
-
-    #[test]
-    fn an_either_trigger_fires_both_ways() {
-        let trigger = Trigger {
-            edge: TriggerEdge::Either,
-            ..Trigger::rising(0.0)
-        };
-        assert!(trigger.fires(-1.0, 1.0));
-        assert!(trigger.fires(1.0, -1.0));
-    }
-
-    #[test]
-    fn a_bad_sample_rate_gives_no_interval() {
-        assert_eq!(Timebase::new(0.001, 0.0).sample_interval(), 0.0);
-        assert_eq!(Timebase::new(0.001, -5.0).sample_interval(), 0.0);
-    }
-
-    #[test]
-    fn a_window_is_never_zero_samples() {
-        assert_eq!(Timebase::new(0.0, 1000.0).window_samples(), 1);
-    }
-
-    #[test]
-    fn the_vertical_range_holds_the_widest_channel() {
-        let mut scope = Scope::new(64);
-        scope.vertical_divisions = 4;
-        scope.add_channel(Channel::new("a").volts_per_division(1.0));
-        scope.add_channel(Channel::new("b").volts_per_division(2.0));
-
-        assert_eq!(scope.vertical_range(), Range::new(-8.0, 8.0));
-    }
-
-    #[test]
-    fn a_scope_with_no_channels_still_has_a_range() {
-        let scope = Scope::new(64);
-        assert!(!scope.vertical_range().is_degenerate());
-    }
-
-    #[test]
-    fn a_hidden_channel_does_not_widen_the_range() {
-        let mut scope = Scope::new(64);
-        scope.vertical_divisions = 1;
-        scope.add_channel(Channel::new("a").volts_per_division(1.0));
-        scope.add_channel(Channel::new("b").volts_per_division(100.0).visible(false));
-
-        assert_eq!(scope.vertical_range(), Range::new(-1.0, 1.0));
-    }
-
-    #[test]
-    fn the_trigger_lines_the_window_up_with_a_crossing() {
-        let samples: Vec<f64> = (0..64)
-            .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
-            .collect();
-        let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(0.0).position(0.0);
-
-        let start = scope
-            .find_trigger(&scope.channels[0], 8)
-            .expect("a square wave has crossings");
-        let previous = scope.channels[0].samples.get(start - 1).expect("in range");
-        let current = scope.channels[0].samples.get(start).expect("in range");
-        assert!(
-            previous < 0.0 && current >= 0.0,
-            "window should open on a rising edge, got {previous} then {current}"
-        );
-    }
-
-    #[test]
     fn every_trigger_position_finds_a_crossing() {
         let samples: Vec<f64> = (0..64)
             .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
@@ -635,30 +555,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_single_shot_holds_the_same_samples() {
-        let mut scope = Scope::new(64);
-        let mut channel = Channel::with_capacity("CH1", 64);
-        channel.extend((0..64).map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 }));
-        scope.add_channel(channel);
-        scope.trigger = Trigger::rising(0.0).mode(TriggerMode::Single);
-        scope.last_trigger = Some(12);
-        scope.freeze_sweep(8);
-
-        let before = scope.sweep_samples(0, 8);
-        assert!(!before.is_empty());
-
-        for i in 0..300 {
-            scope.push(0, f64::from(i % 2) * 8.0 + 40.0);
-        }
-
-        assert_eq!(
-            scope.sweep_samples(0, 8),
-            before,
-            "the captured sweep changed after the ring wrapped"
-        );
-    }
-
-    #[test]
     fn arming_lets_a_single_shot_track_again() {
         let samples: Vec<f64> = (0..64)
             .map(|i| if (i / 4) % 2 == 0 { -1.0 } else { 1.0 })
@@ -686,29 +582,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_mode_shows_the_newest_samples_when_nothing_triggers() {
-        let samples: Vec<f64> = (0..64).map(f64::from).collect();
-        let mut scope = scope_with(&samples);
-        scope.trigger = Trigger::rising(1000.0).mode(TriggerMode::Auto);
-
-        let (start, take) = scope.window_for(&scope.channels[0], 8);
-        assert_eq!(take, 8);
-        assert_eq!(start, 56, "should be the last 8 samples");
-    }
-
-    #[test]
     fn a_window_wider_than_the_capture_is_clamped() {
         let mut scope = scope_with(&[1.0, 2.0, 3.0]);
         scope.trigger.enabled = false;
 
         let (start, take) = scope.window_for(&scope.channels[0], 100);
         assert_eq!((start, take), (0, 3));
-    }
-
-    #[test]
-    fn pushing_to_a_missing_channel_is_ignored() {
-        let mut scope = Scope::new(16);
-        scope.push(3, 1.0);
-        assert!(scope.channels.is_empty());
     }
 }

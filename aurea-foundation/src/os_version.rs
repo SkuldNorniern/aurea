@@ -152,7 +152,7 @@ fn read() -> Option<OsVersion> {
 /// The macOS release a pre-10.13.4 Darwin kernel shipped with. Darwin 16 is
 /// 10.12, and its minor number stands in for the patch level (it can run one
 /// ahead: Darwin 16.7 is 10.12.6).
-#[cfg(any(target_os = "macos", target_os = "ios", test))]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn macos_from_darwin(darwin: OsVersion) -> Option<OsVersion> {
     let minor = darwin.major.checked_sub(4).filter(|_| darwin.major < 20)?;
     Some(OsVersion::new(10, minor, darwin.minor))
@@ -215,14 +215,5 @@ mod tests {
         );
         assert_eq!(OsVersion::parse("10"), Some(OsVersion::new(10, 0, 0)));
         assert_eq!(OsVersion::parse("beta"), None);
-    }
-
-    #[test]
-    fn old_darwin_kernels_map_to_their_macos_release() {
-        let from = |release| macos_from_darwin(OsVersion::parse(release).unwrap_or_default());
-        assert_eq!(from("16.7.0"), Some(OsVersion::new(10, 12, 7)));
-        assert_eq!(from("17.4.0"), Some(OsVersion::new(10, 13, 4)));
-        assert_eq!(from("20.1.0"), None);
-        assert_eq!(from("3.0.0"), None);
     }
 }

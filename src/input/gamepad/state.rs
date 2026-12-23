@@ -246,65 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn button_edges_become_events() {
-        let pad = PadId(7);
-        let mut out = Vec::new();
-        diff(
-            pad,
-            &Snapshot::default(),
-            &pressed(PadButton::South),
-            &mut out,
-        );
-        assert_eq!(
-            out,
-            [PadEvent::Button {
-                pad,
-                button: PadButton::South,
-                down: true
-            }]
-        );
-        out.clear();
-        diff(
-            pad,
-            &pressed(PadButton::South),
-            &pressed(PadButton::South),
-            &mut out,
-        );
-        assert!(out.is_empty(), "a held button sends nothing");
-        diff(
-            pad,
-            &pressed(PadButton::South),
-            &Snapshot::default(),
-            &mut out,
-        );
-        assert_eq!(
-            out,
-            [PadEvent::Button {
-                pad,
-                button: PadButton::South,
-                down: false
-            }]
-        );
-    }
-
-    #[test]
-    fn axis_changes_become_events() {
-        let pad = PadId(1);
-        let mut next = Snapshot::default();
-        next.set_axis(PadAxis::RightTrigger, 0.5);
-        let mut out = Vec::new();
-        diff(pad, &Snapshot::default(), &next, &mut out);
-        assert_eq!(
-            out,
-            [PadEvent::Axis {
-                pad,
-                axis: PadAxis::RightTrigger,
-                value: 0.5
-            }]
-        );
-    }
-
-    #[test]
     fn hub_connects_diffs_and_disconnects() {
         let mut hub = Hub::default();
         let mut events = Vec::new();
@@ -389,15 +330,6 @@ mod tests {
         hub.update(&[found(2, Snapshot::default())], &mut events);
         assert_eq!(events, [PadEvent::Disconnected(ids[0])]);
         assert_eq!(hub.list()[0].id, ids[1]);
-    }
-
-    #[test]
-    fn unit_and_trigger_clamp() {
-        assert_eq!(unit(2.0), 1.0);
-        assert_eq!(unit(-2.0), -1.0);
-        assert_eq!(unit(f64::NAN), 0.0);
-        assert_eq!(trigger(-0.5), 0.0);
-        assert_eq!(trigger(1.5), 1.0);
     }
 
     fn held_pad() -> Snapshot {

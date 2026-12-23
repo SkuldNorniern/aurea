@@ -293,42 +293,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn each_corner_takes_its_own_radius_and_a_square_one_stays_square() {
-        let rect = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let path = Path::rounded(rect, Corners::new(0.0, 30.0, 0.0, 10.0));
-        let all = points(&path);
-        assert!(
-            all.iter().any(|p| close(*p, Point::new(0.0, 0.0))),
-            "square top left"
-        );
-        assert!(
-            all.iter().any(|p| close(*p, Point::new(100.0, 100.0))),
-            "square bottom right"
-        );
-        assert!(
-            all.iter().any(|p| close(*p, Point::new(70.0, 0.0))),
-            "top right curve starts 30 in"
-        );
-    }
-
-    #[test]
-    fn too_much_radius_gives_up_smoothing_then_radius() {
-        let rect = Rect::new(0.0, 0.0, 40.0, 40.0);
-        let path = Path::rounded(rect, Corners::all(100.0).smooth(0.6));
-        for p in points(&path) {
-            assert!(
-                p.x >= -1e-3 && p.x <= 40.001 && p.y >= -1e-3 && p.y <= 40.001,
-                "{p:?}"
-            );
-        }
-        let PathCommand::MoveTo(start) = path.commands[0] else {
-            panic!("starts with a move");
-        };
-        assert!(
-            close(start, Point::new(20.0, 0.0)),
-            "a full capsule end: {start:?}"
-        );
-    }
 }

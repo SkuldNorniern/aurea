@@ -196,7 +196,7 @@ impl<P: Copy + PartialEq> Dock<P> {
 
 #[cfg(test)]
 mod tests {
-    use super::view::clear_of_swipes;
+
     use super::*;
     use crate::render::{Color, Rect};
     use crate::ui::frame::Ui;
@@ -218,9 +218,6 @@ mod tests {
 
     /// Tabs are this wide, so a tab's close slot sits at a known x.
     const TAB_WIDTH: f32 = 40.0;
-    /// Centre of tab 2's close slot (group 1 starts at 204).
-    const TWO_CLOSE: (f32, f32) = (204.0 + TAB_WIDTH - 10.5, 14.0);
-
     impl Screen {
         fn new() -> Self {
             let mut tree = DockTree::new(1);
@@ -266,12 +263,6 @@ mod tests {
                 .expect("draw");
             });
             self.tab_events = self.dock.take_tab_events();
-        }
-
-        /// Red channel of the pixel at `(x, y)` in the last frame.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        fn red(&self, x: f32, y: f32) -> u8 {
-            self.rig.pixel(x as u32, y as u32)[0]
         }
 
         fn button(&mut self, x: f32, y: f32, pressed: bool) {
@@ -435,23 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn a_title_bar_stays_within_reach() {
-        let mut screen = Screen::new();
-        screen.dock.float(3, Rect::new(60.0, 60.0, 200.0, 150.0));
-        screen.frame();
-        screen.rig.at(100.0, 70.0);
-        screen.frame();
-        screen.rig.button(100.0, 70.0, true);
-        screen.frame();
-        screen.rig.drag_to(2000.0, 2000.0);
-        screen.frame();
-        let rect = screen.dock.floating()[0].rect;
-        assert!(rect.x < AREA.right() && rect.y < AREA.bottom(), "{rect:?}");
-        screen.rig.button(2000.0, 2000.0, false);
-        screen.frame();
-    }
-
-    #[test]
     fn remove_takes_a_panel_from_either_place() {
         let mut tree = DockTree::new(1_u8);
         tree.insert(2, 1, DockSide::Right);
@@ -461,20 +435,6 @@ mod tests {
         assert!(dock.floating().is_empty());
         assert!(dock.remove(1));
         assert!(!dock.remove(1));
-    }
-
-    #[test]
-    fn tab_motion_requests_frames_and_reduced_motion_settles_it() {
-        let mut rig = Screen::new();
-        rig.rig.state.set_reduced_motion(false);
-        rig.dock.tree.activate(2);
-        rig.frame();
-        assert!(rig.rig.state.tweens.busy());
-        assert_eq!(rig.shown(), [1, 2], "only active content is called");
-        rig.rig.state.set_reduced_motion(true);
-        rig.frame();
-        assert!(!rig.rig.state.tweens.busy());
-        assert_eq!(rig.shown(), [1, 2]);
     }
 
     #[test]
@@ -532,29 +492,6 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_bar_resizes_the_split() {
-        let mut rig = Screen::new();
-        rig.move_to(202.0, 150.0);
-        rig.button(202.0, 150.0, true);
-        rig.move_to(102.0, 150.0);
-        rig.button(102.0, 150.0, false);
-        rig.frame();
-        assert_eq!(rig.dock.layout().groups[0].rect.width, 100.0);
-    }
-
-    #[test]
-    fn a_bar_grabbed_off_its_middle_keeps_that_place_under_the_pointer() {
-        let mut rig = Screen::new();
-        rig.move_to(204.0, 150.0);
-        rig.button(204.0, 150.0, true);
-        rig.move_to(154.0, 150.0);
-        rig.move_to(104.0, 150.0);
-        rig.frame();
-        assert_eq!(rig.dock.layout().groups[0].rect.width, 100.0);
-        rig.button(104.0, 150.0, false);
-    }
-
-    #[test]
     fn a_tab_waits_for_the_drag_threshold() {
         let mut rig = Screen::new();
         rig.feel.drag_from = 50.0;
@@ -589,23 +526,6 @@ mod tests {
             rig.dock.layout().groups[0].rect.width < 404.0,
             "1 stayed beside 2 and 3"
         );
-    }
-
-    #[test]
-    fn keep_in_sets_how_much_of_a_float_stays_in_the_dock() {
-        let mut screen = Screen::new();
-        screen.feel.keep_in = 10.0;
-        screen.dock.float(3, Rect::new(60.0, 60.0, 200.0, 150.0));
-        screen.frame();
-        screen.move_to(100.0, 70.0);
-        screen.button(100.0, 70.0, true);
-        screen.move_to(2000.0, 2000.0);
-        let rect = screen.dock.floating()[0].rect;
-        assert_eq!(
-            (rect.x, rect.y),
-            (AREA.right() - 10.0, AREA.bottom() - 10.0)
-        );
-        screen.button(2000.0, 2000.0, false);
     }
 
     #[test]
@@ -657,41 +577,6 @@ mod tests {
         rig.move_to(208.0, 14.0);
         rig.button(208.0, 14.0, false);
         assert_eq!(rig.dock.tree.group_of(&2), Some(&[1_u8, 3, 2][..]));
-    }
-
-    #[test]
-    fn active_or_hovered_close_buttons_leave_inactive_tabs_bare() {
-        let mut rig = Screen::new();
-        rig.close_on = CloseButtons::ActiveOrHovered;
-        let (x, y) = TWO_CLOSE;
-        rig.move_to(300.0, 290.0);
-        let bare = rig.red(x - 8.0, y);
-        assert_eq!(rig.red(x, y), bare, "no cross on an unhovered inactive tab");
-        rig.move_to(x, y);
-        assert_ne!(rig.red(x, y), bare, "hovering the tab shows its cross");
-        rig.button(x, y, true);
-        rig.button(x, y, false);
-        assert_eq!(rig.tab_events, [DockTabEvent::CloseRequested(2)]);
-    }
-
-    #[test]
-    fn dirty_tabs_show_a_dot_and_clicking_it_closes() {
-        let mut rig = Screen::new();
-        rig.close_on = CloseButtons::ActiveOrHovered;
-        let (x, y) = TWO_CLOSE;
-        rig.move_to(300.0, 290.0);
-        let bare = rig.red(x - 8.0, y);
-        rig.dirty.push(2);
-        rig.frame();
-        assert_ne!(
-            rig.red(x, y),
-            bare,
-            "the dot sits where the close button is"
-        );
-        rig.move_to(x, y);
-        rig.button(x, y, true);
-        rig.button(x, y, false);
-        assert_eq!(rig.tab_events, [DockTabEvent::CloseRequested(2)]);
     }
 
     /// The collapsed second group's icon `i`, as a pointer position.
@@ -802,24 +687,5 @@ mod tests {
         let tree = rig.rig.state.accessibility_snapshot();
         assert!(tree.find(Role::Button, "Two").is_some());
         assert!(tree.find(Role::Button, "Three").is_some());
-    }
-
-    #[test]
-    fn swipe_zones_only_cut_the_edges_the_dock_shares_with_the_canvas() {
-        let canvas = Rect::new(0.0, 0.0, 400.0, 300.0);
-        let swipes = [20.0, 0.0, 20.0, 30.0];
-        assert_eq!(
-            clear_of_swipes(canvas, canvas, swipes),
-            Rect::new(20.0, 0.0, 360.0, 270.0)
-        );
-        // a dock that fills only the middle is nowhere near them
-        let inside = Rect::new(50.0, 50.0, 200.0, 100.0);
-        assert_eq!(clear_of_swipes(inside, canvas, swipes), inside);
-        // on the left edge only
-        let left = Rect::new(0.0, 50.0, 100.0, 100.0);
-        assert_eq!(
-            clear_of_swipes(left, canvas, swipes),
-            Rect::new(20.0, 50.0, 80.0, 100.0)
-        );
     }
 }

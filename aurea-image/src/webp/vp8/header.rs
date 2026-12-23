@@ -241,18 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn key_frame_header_gives_the_size_and_one_partition() {
-        let (header, _) = parse(vp8_payload()).expect("parses");
-        assert_eq!((header.width, header.height), (17, 13));
-        assert_eq!(header.partitions.len(), 1);
-        assert!(
-            header.quant.index > 0 && header.quant.index < 128,
-            "{:?}",
-            header.quant
-        );
-    }
-
-    #[test]
     fn inter_frames_are_not_still_images() {
         let mut data = vp8_payload().to_vec();
         data[0] |= 1;

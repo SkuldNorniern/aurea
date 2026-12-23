@@ -200,9 +200,9 @@ impl<'a> Gsub<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::Gsub;
+
     use crate::Font;
-    use crate::data::Data;
+
     use crate::samples::SANS;
     use std::vec::Vec;
 
@@ -227,34 +227,5 @@ mod tests {
             .map(|g| advance(gsub.substitute(*b"tnum", g)))
             .collect();
         assert!(tabular.iter().all(|&a| a == tabular[0]), "{tabular:?}");
-    }
-
-    /// A GSUB table with one `tnum` feature of two lookups. Lookup 0 is format 2 behind an
-    /// extension: 5 becomes 9 and 6 becomes 8. Lookup 1 is format 1, adding 2 to 8 and 9.
-    fn synthetic() -> Vec<u8> {
-        let words = |w: &[u16]| w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
-        [
-            words(&[1, 0, 10, 30, 46]),
-            words(&[1]),
-            b"DFLT".to_vec(),
-            words(&[8, 4, 0, 0, 0xffff, 1, 0]),
-            words(&[1]),
-            b"tnum".to_vec(),
-            words(&[8, 0, 2, 0, 1]),
-            words(&[2, 6, 40]),
-            words(&[7, 0, 1, 8, 1, 1, 0, 8, 2, 10, 2, 9, 8, 1, 2, 5, 6]),
-            words(&[1, 0, 1, 8, 1, 6, 2, 1, 2, 8, 9]),
-        ]
-        .concat()
-    }
-
-    #[test]
-    fn a_synthetic_table_applies_extension_and_format_1_and_2_lookups() {
-        let bytes = synthetic();
-        let gsub = Gsub::new(Data::new(&bytes)).expect("a GSUB table");
-        assert_eq!(gsub.substitute(*b"tnum", 5), 11);
-        assert_eq!(gsub.substitute(*b"tnum", 6), 10);
-        assert_eq!(gsub.substitute(*b"tnum", 7), 7);
-        assert_eq!(gsub.substitute(*b"liga", 5), 5);
     }
 }

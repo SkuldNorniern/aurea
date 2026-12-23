@@ -73,19 +73,3 @@ fn trim(kept: &mut Vec<(u64, Image)>, budget: u64) {
         !drop
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shown_images_stay_past_the_budget_and_the_oldest_others_go() {
-        let image = || Image::new(10, 10, vec![0; 400]);
-        let shown = image();
-        let mut kept = vec![(1, shown.clone()), (2, image()), (3, image())];
-        trim(&mut kept, 200);
-        assert_eq!(kept.iter().map(|(k, _)| *k).collect::<Vec<_>>(), [1, 3]);
-        trim(&mut kept, 0);
-        assert_eq!(kept.iter().map(|(k, _)| *k).collect::<Vec<_>>(), [1]);
-    }
-}

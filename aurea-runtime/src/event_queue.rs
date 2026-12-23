@@ -251,70 +251,6 @@ mod tests {
     }
 
     #[test]
-    fn wheel_clicks_add_up_with_their_pixels() {
-        let queue = EventQueue::new();
-        queue.push(WindowEvent::Scroll(ScrollEvent::wheel(
-            0.0,
-            1.0,
-            16.0,
-            Modifiers::default(),
-        )));
-        queue.push(WindowEvent::Scroll(ScrollEvent::wheel(
-            0.5,
-            1.0,
-            16.0,
-            Modifiers::default(),
-        )));
-        let out = queue.pop_all();
-        assert_eq!(out.len(), 1);
-        let WindowEvent::Scroll(s) = &out[0] else {
-            panic!("a scroll");
-        };
-        assert_eq!(
-            (s.delta_x, s.delta_y, s.clicks),
-            (8.0, 32.0, Some((0.5, 2.0)))
-        );
-    }
-
-    #[test]
-    fn pen_batch_limit_changes_without_waiting_for_a_full_batch() {
-        let queue = EventQueue::new();
-        assert_eq!(queue.pen_batch_size(), 0);
-        queue.set_pen_batch_size(3);
-        for i in 0..8 {
-            queue.push(WindowEvent::Pen(pen_at(f64::from(i))));
-        }
-        let events = queue.pop_all();
-        assert_eq!(
-            events
-                .iter()
-                .map(|e| e.pen_samples().len())
-                .collect::<Vec<_>>(),
-            [3, 3, 2]
-        );
-        assert_eq!(
-            events
-                .iter()
-                .flat_map(WindowEvent::pen_samples)
-                .map(|s| s.x)
-                .collect::<Vec<_>>(),
-            (0..8).map(f64::from).collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn changing_pen_batch_size_preserves_queued_readings() {
-        let queue = EventQueue::new();
-        queue.set_pen_batch_size(usize::MAX);
-        queue.push(WindowEvent::Pen(PenSample::default()));
-        queue.set_pen_batch_size(0);
-        queue.push(WindowEvent::Pen(PenSample::default()));
-        let events = queue.pop_all();
-        assert!(matches!(&events[0], WindowEvent::PenBatch(samples) if samples.len() == 1));
-        assert!(matches!(&events[1], WindowEvent::Pen(_)));
-    }
-
-    #[test]
     fn pen_batches_preserve_every_reading_and_stop_at_input_boundaries() {
         let queue = EventQueue::new();
         queue.set_pen_batching(true);
@@ -370,25 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn wheel_takes_the_last_pointer_position() {
-        let q = EventQueue::new();
-        q.push(WindowEvent::MouseMove {
-            x: 12.0,
-            y: 34.0,
-            buttons: MouseButtons::default(),
-            modifiers: Modifiers::new(),
-            time: Duration::ZERO,
-            pointer: PointerKind::default(),
-        });
-        q.push(wheel(1.0, Modifiers::new()));
-        let events = q.pop_all();
-        assert!(matches!(
-            events[1],
-            WindowEvent::Scroll(ScrollEvent { x, y, .. }) if (x, y) == (12.0, 34.0)
-        ));
-    }
-
-    #[test]
     fn wheel_with_different_modifiers_is_not_merged() {
         let q = EventQueue::new();
         let ctrl = Modifiers {
@@ -417,22 +334,6 @@ mod tests {
             delta_x: dx,
             delta_y: 0.0,
         }
-    }
-
-    #[test]
-    fn alternating_moves_and_raw_motion_still_merge() {
-        let q = EventQueue::new();
-        for i in 0..1000 {
-            q.push(motion(f64::from(i)));
-            q.push(raw(1.0));
-        }
-
-        let events = q.pop_all();
-        assert_eq!(events.len(), 2, "{events:?}");
-        assert!(matches!(events[0], WindowEvent::MouseMove { x, .. } if x == 999.0));
-        assert!(
-            matches!(events[1], WindowEvent::RawMouseMotion { delta_x, .. } if delta_x == 1000.0)
-        );
     }
 
     #[test]

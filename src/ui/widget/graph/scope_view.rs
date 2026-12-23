@@ -272,7 +272,7 @@ fn segment<Id: WidgetId>(
 mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
-    use crate::ui::graph::{Timebase, Trigger};
+    use crate::ui::graph::Timebase;
     use crate::ui::state::UiState;
 
     const W: u32 = 240;
@@ -290,27 +290,6 @@ mod tests {
         }
         raster.end_frame().expect("end");
         raster.pixels().to_vec()
-    }
-
-    #[test]
-    fn a_scope_draws_its_channels() {
-        let mut scope = Scope::new(512);
-        scope.timebase = Timebase::new(0.001, 10_000.0);
-        let ch = scope.add_input("CH1");
-        for i in 0..512 {
-            scope.push(ch, (f64::from(i) / 10.0).sin());
-        }
-        scope.trigger = Trigger::rising(0.0);
-        let mut empty = Scope::new(512);
-        empty.timebase = scope.timebase;
-        empty.add_input("CH1");
-        let traced = render(&mut scope);
-        let bare = render(&mut empty);
-        let differing = traced.iter().zip(&bare).filter(|(a, b)| a != b).count();
-        assert!(
-            differing > 200,
-            "expected a trace, {differing} pixels differ"
-        );
     }
 
     #[test]

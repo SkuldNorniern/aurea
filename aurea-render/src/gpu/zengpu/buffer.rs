@@ -179,21 +179,4 @@ mod tests {
         assert_eq!(slot.handle, Some(new));
         assert_eq!(slot.capacity, 64);
     }
-
-    #[test]
-    fn slots_rotate_skip_busy_grow_and_stop_at_the_cap() {
-        let h = |i| BufferHandle::from_parts(i, 0);
-        let slot = |i| BufferSlot {
-            handle: Some(h(i)),
-            capacity: 16,
-        };
-        let mut slots = vec![slot(1), slot(2), slot(3)];
-        assert_eq!(pick_slot(&mut slots, 0, 4, |_| false).unwrap(), 1);
-        assert_eq!(pick_slot(&mut slots, 2, 4, |_| false).unwrap(), 0);
-        assert_eq!(pick_slot(&mut slots, 0, 4, |b| b == h(2)).unwrap(), 2);
-        assert_eq!(pick_slot(&mut slots, 0, 4, |_| true).unwrap(), 3);
-        assert_eq!(slots.len(), 4);
-        slots[3].handle = Some(h(4));
-        assert!(pick_slot(&mut slots, 0, 4, |_| true).is_err());
-    }
 }

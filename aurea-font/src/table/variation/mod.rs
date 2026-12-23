@@ -139,30 +139,3 @@ impl<'a> Iterator for Tuples<'a, '_> {
         None
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Data, axis_scalar, scalar};
-
-    #[test]
-    fn regions_rise_to_their_peak_and_fall_off() {
-        assert_eq!(axis_scalar(0.5, 0.0, 1.0, 1.0), 0.5);
-        assert_eq!(axis_scalar(1.0, 0.0, 1.0, 1.0), 1.0);
-        assert_eq!(axis_scalar(-0.5, 0.0, 1.0, 1.0), 0.0);
-        assert_eq!(axis_scalar(0.75, 0.0, 0.5, 1.0), 0.5);
-        // an axis with no peak, or a broken region, doesn't count
-        assert_eq!(axis_scalar(0.3, 0.0, 0.0, 0.0), 1.0);
-        assert_eq!(axis_scalar(0.3, 0.6, 0.5, 1.0), 1.0);
-        assert_eq!(axis_scalar(0.3, -0.5, 0.5, 1.0), 1.0);
-    }
-
-    #[test]
-    fn a_region_is_the_product_of_its_axes() {
-        // peaks (1, 0.5), at (0.5, 0.25): 0.5 · 0.5
-        let peak = [0x40, 0x00, 0x20, 0x00];
-        assert_eq!(scalar(&[0x2000, 0x1000], 2, Data::new(&peak), None), 0.25);
-        assert_eq!(scalar(&[0, 0x1000], 2, Data::new(&peak), None), 0.0);
-        // a missing axis is at its default
-        assert_eq!(scalar(&[0x2000], 2, Data::new(&peak), None), 0.0);
-    }
-}

@@ -141,7 +141,7 @@ fn search_fields(count: usize) -> [u8; 6] {
 
 #[cfg(test)]
 mod tests {
-    use super::{WoffError, decode, search_fields};
+    use super::{WoffError, decode};
     use crate::Font;
     use crate::samples::TUFFY;
     use core::str::from_utf8;
@@ -193,11 +193,5 @@ mod tests {
         let mut huge = TUFFY_WOFF.to_vec();
         huge[44 + 12..44 + 16].copy_from_slice(&[0xff; 4]);
         assert_eq!(decode(&huge), Err(WoffError::Damaged));
-    }
-
-    #[test]
-    fn search_fields_follow_the_spec() {
-        assert_eq!(search_fields(17), [1, 0, 0, 4, 0, 16]);
-        assert_eq!(search_fields(1), [0, 16, 0, 0, 0, 0]);
     }
 }

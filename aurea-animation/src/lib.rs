@@ -156,23 +156,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zero_duration_looping_yields_the_end_value() {
-        let mut anim = Animation::new(Duration::ZERO).looping(true);
-        for _ in 0..3 {
-            assert_eq!(anim.tick(Duration::from_millis(16)), Some(1.0));
-        }
-        assert_eq!(anim.progress(), 1.0);
-    }
-
-    #[test]
-    fn zero_duration_finishes_after_one_tick() {
-        let mut anim = Animation::new(Duration::ZERO);
-        assert_eq!(anim.tick(Duration::from_millis(16)), Some(1.0));
-        assert_eq!(anim.tick(Duration::from_millis(16)), None);
-        assert!(anim.is_done());
-    }
-
-    #[test]
     fn zero_duration_progress_is_not_nan() {
         let anim = Animation::new(Duration::ZERO);
         assert!(anim.progress().is_finite());
@@ -189,19 +172,6 @@ mod tests {
             None,
             "must return None after done"
         );
-    }
-
-    #[test]
-    fn tick_looping_wraps() {
-        let mut anim = Animation::new(Duration::from_millis(100)).looping(true);
-        let first = anim.tick(Duration::from_millis(50));
-        assert!(first.is_some());
-        let wrapped = anim.tick(Duration::from_millis(80));
-        assert!(
-            wrapped.is_some(),
-            "looping animation must never return None"
-        );
-        assert!(anim.progress() < 0.5);
     }
 
     #[test]

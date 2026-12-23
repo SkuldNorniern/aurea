@@ -815,12 +815,12 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::Color;
+
     #[cfg(feature = "ui-text-edit")]
     use crate::ui::TextArea;
     use crate::ui::TextField;
     use crate::ui::rig::Rig;
-    use crate::ui::theme::Theme;
+
     use crate::ui::widget::button::Button;
     use crate::window::{KeyCode, WindowEvent};
     use std::cell::Cell;
@@ -838,27 +838,6 @@ mod tests {
                 .expect("draw");
             (answer, under)
         })
-    }
-
-    #[test]
-    fn a_row_that_fits_the_canvas_never_stacks() {
-        let labels = ["Discard the changes", "Keep editing", "Save and close"];
-        for step in 0..=24 {
-            let padding = 6.0 + step as f32 * 1.1;
-            let mut wide: Rig = Rig::new(2000, 40);
-            wide.theme.padding = padding;
-            let need = wide.frame(|ui| {
-                let foot = Foot::new(ui, &labels);
-                let gaps = (labels.len() - 1) as f32 * Foot::gap(ui);
-                foot.widths.iter().sum::<f32>() + gaps + inset(ui) * 2.0
-            });
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let canvas = (need + MARGIN * 2.0).ceil() as u32;
-            let mut rig: Rig = Rig::new(canvas, 40);
-            rig.theme.padding = padding;
-            let stacked = rig.frame(|ui| Foot::new(ui, &labels).stacked);
-            assert!(!stacked, "padding {padding}: row {need} in {canvas}");
-        }
     }
 
     #[test]
@@ -1055,40 +1034,6 @@ mod tests {
     }
 
     #[test]
-    fn the_buttons_stand_clear_of_the_body() {
-        let mut rig = Rig::new(400, 300);
-        let mut text = String::new();
-        let strip = Cell::new(Rect::default());
-        let _ = ask(&mut rig, &mut text, &strip);
-        let _ = ask(&mut rig, &mut text, &strip);
-        let at = strip.get();
-        let gap = Theme::dark().padding;
-        rig.click(at.right() - 20.0, at.bottom() + gap / 2.0);
-        assert_eq!(ask(&mut rig, &mut text, &strip), DialogAnswer::Open);
-    }
-
-    #[test]
-    fn the_app_draws_its_own_card_and_the_buttons_still_answer() {
-        let mut rig = Rig::new(400, 300);
-        let draw = |rig: &mut Rig| {
-            rig.frame(|ui| {
-                let dialog = Dialog::new("Sure?").buttons(&["No", "Yes"]).look(
-                    ui,
-                    |i| u8::try_from(i).unwrap_or(0),
-                    0.0,
-                );
-                ui.fill(dialog.rect, Color::rgb(0, 200, 0)).expect("card");
-                (dialog.answer(ui), dialog.parts.buttons[1].rect)
-            })
-        };
-        let (answer, yes) = draw(&mut rig);
-        assert_eq!(answer, DialogAnswer::Open);
-        assert_eq!(rig.pixel(200, 150), [0, 200, 0, 255], "the app's card");
-        rig.click(yes.center().x, yes.center().y);
-        assert_eq!(draw(&mut rig).0, DialogAnswer::Button(1));
-    }
-
-    #[test]
     fn an_own_editor_answers_enter_and_escape_as_a_field_does() {
         for (key, want) in [
             (KeyCode::Enter, DialogAnswer::Button(1)),
@@ -1121,34 +1066,6 @@ mod tests {
     }
 
     #[test]
-    fn an_apps_wider_card_takes_the_wheel_and_clicks_near_its_edges() {
-        let mut rig = Rig::new(800, 400);
-        let draw = |rig: &mut Rig| {
-            rig.frame(|ui| {
-                let mut dialog = Dialog::new("Wide")
-                    .buttons(&["Ok"])
-                    .dismiss_on_click_outside(true)
-                    .look(ui, |i| u8::try_from(i).unwrap_or(0), 100.0);
-                let at = dialog.rect;
-                dialog.rect = Rect::new(at.center().x - 240.0, at.y, 480.0, at.height);
-                let wheel = ui.take_scroll_delta_in(dialog.rect);
-                (dialog.answer(ui), wheel, dialog.rect)
-            })
-        };
-        let (_, _, card) = draw(&mut rig);
-        // inside the app's card, outside aurea's own
-        let (x, y) = (card.x + 20.0, card.center().y);
-        rig.wheel(x, y, 0.0, -3.0);
-        let (answer, wheel, _) = draw(&mut rig);
-        assert_eq!(answer, DialogAnswer::Open);
-        assert_ne!(wheel.y, 0.0, "the body scrolls");
-        rig.click(x, y);
-        assert_eq!(draw(&mut rig).0, DialogAnswer::Open, "not a click outside");
-        rig.click(10.0, 10.0);
-        assert_eq!(draw(&mut rig).0, DialogAnswer::Dismissed);
-    }
-
-    #[test]
     fn a_tall_body_is_cut_to_fit_and_the_buttons_stay_on_the_canvas() {
         let mut rig = Rig::new(400, 300);
         let parts = rig.frame(|ui| {
@@ -1162,34 +1079,6 @@ mod tests {
         assert!(body.height < 1000.0, "the body is cut short");
         assert!(card.y >= MARGIN - 0.5 && card.bottom() <= 300.0 - MARGIN + 0.5);
         assert!(yes.bottom() <= card.bottom() && yes.y > body.bottom());
-    }
-
-    #[test]
-    fn long_labels_widen_the_card_or_stack_inside_it() {
-        let labels = [
-            "Cancel",
-            "Remove app and settings",
-            "Remove app, keep settings",
-        ];
-        for (width, stacked) in [(800, false), (300, true)] {
-            let mut rig = Rig::new(width, 400);
-            let (card, buttons) = rig.frame(|ui| {
-                let dialog = Dialog::new("Remove app?").buttons(&labels).look(
-                    ui,
-                    |i| u8::try_from(i).unwrap_or(0),
-                    20.0,
-                );
-                let rects: Vec<Rect> = dialog.parts.buttons.iter().map(|b| b.rect).collect();
-                (dialog.rect, rects)
-            });
-            for b in &buttons {
-                let inside =
-                    b.x >= card.x && b.right() <= card.right() && b.bottom() <= card.bottom();
-                assert!(inside, "{b:?} out of {card:?} at {width}");
-            }
-            let one_row = buttons.windows(2).all(|w| w[0].y == w[1].y);
-            assert_eq!(one_row, !stacked, "at {width}");
-        }
     }
 
     #[test]

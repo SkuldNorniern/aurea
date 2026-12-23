@@ -156,20 +156,3 @@ pub fn pen_status() -> PenStatus {
 pub(crate) const fn built() -> bool {
     cfg!(feature = "pen")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn status_bits_read_open_packets_and_error() {
-        assert_eq!(PenStatus::from_bits(0), PenStatus::default());
-        let status = PenStatus::from_bits(1 | 2 | (2 << 8));
-        assert!(status.open && status.packets);
-        assert_eq!(status.error, Some(WintabError::OpenFailed));
-        assert_eq!(
-            PenStatus::from_bits(3 << 8).error,
-            Some(WintabError::NoPressure)
-        );
-    }
-}

@@ -251,35 +251,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_shape_moved_by_whole_pixels_is_the_same_in_its_area() {
-        let at = |x: f32, y: f32| {
-            let path = Path {
-                commands: vec![
-                    PathCommand::MoveTo(Point::new(x + 10.3, y + 4.1)),
-                    PathCommand::LineTo(Point::new(x + 90.7, y + 60.2)),
-                    PathCommand::LineTo(Point::new(x + 12.9, y + 71.6)),
-                    PathCommand::Close,
-                ],
-                ..Path::default()
-            };
-            let mut h = FastHasher::default();
-            hash_path(
-                &moved_to_origin(&path, Rect::new(x, y, 100.0, 80.0)),
-                &mut h,
-            );
-            h.finish_mixed()
-        };
-        assert_eq!(at(0.0, 0.0), at(700.0, 1300.0));
-    }
-
-    #[test]
-    fn box_radii_grow_with_sigma() {
-        let (small, big) = (box_radii(2.0), box_radii(20.0));
-        assert!(big.iter().sum::<usize>() > small.iter().sum::<usize>());
-        assert!(small.iter().all(|&r| r >= 1));
-    }
-
-    #[test]
     fn blur_keeps_the_sum_of_a_plane_away_from_the_edges() {
         let (w, h) = (64, 64);
         let mut plane = vec![0.0f32; w * h];

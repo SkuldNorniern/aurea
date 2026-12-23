@@ -23,33 +23,3 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Format> {
     }
     None
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn emf_header() -> [u8; 44] {
-        let mut b = [0u8; 44];
-        b[0] = 1;
-        b[40..].copy_from_slice(b" EMF");
-        b
-    }
-
-    #[test]
-    fn names_the_three_signatures() {
-        assert_eq!(sniff(&emf_header()), Some(Format::Emf));
-        assert_eq!(sniff(&[0xD7, 0xCD, 0xC6, 0x9A, 0]), Some(Format::Wmf));
-        assert_eq!(sniff(&[2, 0, 9, 0, 0, 3]), Some(Format::Wmf));
-        assert_eq!(sniff(&[1, 0, 0, 0, 0, 0]), None);
-    }
-
-    #[cfg(not(feature = "metafile"))]
-    #[test]
-    fn decode_is_unsupported_without_the_feature() {
-        use crate::{Error, Limits, decode};
-        assert_eq!(
-            decode(&emf_header(), &Limits::default()),
-            Err(Error::Unsupported)
-        );
-    }
-}

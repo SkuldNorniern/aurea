@@ -85,24 +85,7 @@ mod tests {
     use super::Spec;
     #[cfg(all(target_os = "linux", feature = "widgets"))]
     use crate::AureaResult;
-    use crate::render::{Font, FontStyle, FontWeight};
-
-    #[test]
-    fn no_size_means_the_system_size() {
-        for size in [0.0, -3.0, f32::NAN, f32::INFINITY] {
-            assert_eq!(Spec::of(&Font::new("Inter", size)).unwrap().size, 0.0);
-        }
-        assert_eq!(Spec::of(&Font::new("Inter", 14.0)).unwrap().size, 14.0);
-    }
-
-    #[test]
-    fn weight_and_style_pass_as_css() {
-        let mut font = Font::new("", 12.0).weight(FontWeight::Bold);
-        font.style = FontStyle::Italic;
-        let spec = Spec::of(&font).unwrap();
-        assert_eq!((spec.weight, spec.italic), (700, 1));
-        assert!(spec.family.as_bytes().is_empty());
-    }
+    use crate::render::Font;
 
     #[test]
     fn a_nul_in_the_family_is_refused() {

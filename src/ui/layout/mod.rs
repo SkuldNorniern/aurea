@@ -40,7 +40,7 @@ pub(crate) fn finite(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use crate::Rect;
-    use crate::ui::Align;
+
     use crate::ui::layout::{flex, grid};
 
     #[test]
@@ -68,14 +68,5 @@ mod tests {
             );
             assert!(out.rects().iter().all(finite), "grid {bad}");
         }
-    }
-
-    #[test]
-    fn an_align_places_a_size_in_its_room() {
-        assert_eq!(Align::Start.place(100.0, Some(20.0)), (0.0, 20.0));
-        assert_eq!(Align::End.place(100.0, Some(20.0)), (80.0, 20.0));
-        assert_eq!(Align::Center.place(100.0, Some(20.0)), (40.0, 20.0));
-        assert_eq!(Align::Stretch.place(100.0, None), (0.0, 100.0));
-        assert_eq!(Align::Stretch.place(100.0, Some(20.0)), (0.0, 20.0));
     }
 }

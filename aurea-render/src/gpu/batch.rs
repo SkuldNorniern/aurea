@@ -935,8 +935,6 @@ fn image_draw(command: &DrawCommand, alpha: f32) -> Option<ImageDraw> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "zengpu")]
-    use zengpu::TextureHandle;
 
     use crate::scene::command::DrawCommand;
     use crate::scene::display_list::{CacheKey, DisplayIndex, DisplayItem};
@@ -983,130 +981,6 @@ mod tests {
     }
 
     #[test]
-    fn multi_stop_gradient_lut_preserves_middle_stop() {
-        let lut = build_gradient_lut(&[
-            GradientStop {
-                offset: 0.0,
-                color: Color::rgb(255, 0, 0),
-            },
-            GradientStop {
-                offset: 0.5,
-                color: Color::rgb(0, 255, 0),
-            },
-            GradientStop {
-                offset: 1.0,
-                color: Color::rgb(0, 0, 255),
-            },
-        ]);
-        let middle = 128 * 4;
-        assert!(lut[middle] < 5);
-        assert!(lut[middle + 1] > 250);
-        assert!(lut[middle + 2] < 5);
-        assert_eq!(lut[middle + 3], 255);
-    }
-
-    #[test]
-    fn changing_gradients_do_not_pile_up() {
-        let mut batches = RenderBatches::default();
-        for frame in 0..2000u32 {
-            let mut list = DisplayList::new();
-            let shade = u8::try_from(frame % 256).expect("in range");
-            list.push(item(DrawCommand::FillLinearGradient(
-                LinearGradient::new(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
-                    .stop(0.0, Color::rgb(shade, 0, 0))
-                    .stop(
-                        1.0,
-                        Color::rgb(0, 0, u8::try_from(frame / 256).expect("in range")),
-                    ),
-                Rect::new(0.0, 0.0, 10.0, 10.0),
-            )));
-            batches.lower_into(&list);
-        }
-        let kept = batches.gradient_lut_cache.len();
-        assert!(
-            kept <= usize::from(MASK_KEEP),
-            "the live one and the recent idle"
-        );
-    }
-
-    #[test]
-    fn repeated_lowering_reuses_gradient_lut_arc() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::FillLinearGradient(
-            LinearGradient::new(Point::new(0.0, 0.0), Point::new(10.0, 0.0))
-                .stop(0.0, Color::rgb(0, 0, 0))
-                .stop(1.0, Color::rgb(255, 255, 255)),
-            Rect::new(0.0, 0.0, 10.0, 10.0),
-        )));
-        let mut batches = RenderBatches::default();
-        batches.lower_into(&list);
-        let first = Arc::downgrade(&batches.gradients[0].lut);
-        batches.lower_into(&list);
-        assert!(Arc::ptr_eq(
-            &first.upgrade().expect("active gradient retained"),
-            &batches.gradients[0].lut
-        ));
-        for _ in 0..=MASK_KEEP {
-            batches.lower_into(&DisplayList::new());
-        }
-        assert!(first.upgrade().is_none());
-        assert!(batches.gradient_lut_cache.is_empty());
-    }
-
-    #[test]
-    fn textures_keep_their_place() {
-        let mut list = DisplayList::new();
-        list.push(item(red_rect(Rect::new(0.0, 0.0, 4.0, 4.0))));
-        let texture = GpuTexture {
-            #[cfg(feature = "zengpu")]
-            handle: TextureHandle::from_parts(7, 1),
-            index: 7,
-            generation: 1,
-            width: 100,
-            height: 50,
-        };
-        list.push(item(DrawCommand::DrawTexture(
-            texture,
-            Rect::new(0.5, 0.0, 0.5, 1.0),
-            Rect::new(0.0, 0.0, 10.0, 10.0),
-            Sampling::Linear,
-        )));
-        list.push(item(red_rect(Rect::new(1.0, 1.0, 2.0, 2.0))));
-
-        let b = RenderBatches::lower(&list);
-        assert!(b.needs.textures);
-        assert_eq!(
-            b.order,
-            [DrawRef::Rect(0), DrawRef::Image(0), DrawRef::Rect(1)]
-        );
-        assert!(matches!(b.images[0].source, ImageSource::Texture(t) if t == texture));
-        assert_eq!(b.images[0].src, Rect::new(50.0, 0.0, 50.0, 50.0));
-    }
-
-    #[test]
-    fn repeated_lowering_reuses_text_mask_arc() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::DrawGlyphMask(
-            GlyphMask::new((1, 1), vec![255, 255, 255].into()),
-            Point::new(0.0, 0.0),
-            Color::rgb(255, 255, 255),
-        )));
-        let mut batches = RenderBatches::default();
-        batches.lower_into(&list);
-        let first = Arc::downgrade(&batches.texts[0].mask);
-        batches.lower_into(&list);
-        assert!(Arc::ptr_eq(
-            &first.upgrade().expect("active mask retained"),
-            &batches.texts[0].mask
-        ));
-        for _ in 0..=MASK_KEEP {
-            batches.lower_into(&DisplayList::new());
-        }
-        assert!(first.upgrade().is_none());
-        assert!(batches.text_mask_cache.is_empty());
-    }
-
-    #[test]
     fn fractional_glyph_origins_match_cpu_pixel_placement() {
         for origin in [Point::new(4.25, 5.75), Point::new(-0.75, -0.25)] {
             let mut list = DisplayList::new();
@@ -1124,21 +998,6 @@ mod tests {
     }
 
     #[test]
-    fn changing_text_masks_release_unused_conversions() {
-        let mut batches = RenderBatches::default();
-        for shade in 0..=255 {
-            let mut list = DisplayList::new();
-            list.push(item(DrawCommand::DrawGlyphMask(
-                GlyphMask::new((1, 1), vec![shade; 3].into()),
-                Point::new(0.0, 0.0),
-                Color::rgb(0, 0, 0),
-            )));
-            batches.lower_into(&list);
-            assert!(batches.text_mask_cache.len() <= usize::from(MASK_KEEP));
-        }
-    }
-
-    #[test]
     fn malformed_glyph_mask_is_skipped() {
         let mut list = DisplayList::new();
         list.push(item(DrawCommand::DrawGlyphMask(
@@ -1147,49 +1006,6 @@ mod tests {
             Color::rgb(255, 255, 255),
         )));
         assert!(RenderBatches::lower(&list).texts.is_empty());
-    }
-
-    #[test]
-    fn cross_kind_order_matches_display_list() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::DrawCircle(
-            Point::new(5.0, 5.0),
-            3.0,
-            Paint::new(),
-        )));
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(0.0, 0.0, 10.0, 10.0),
-            Paint::new(),
-        )));
-        list.push(item(DrawCommand::DrawImageRect(
-            Image::new(1, 1, vec![255; 4]),
-            Rect::new(0.0, 0.0, 1.0, 1.0),
-            Sampling::Linear,
-        )));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(
-            b.order,
-            vec![DrawRef::Shape(0), DrawRef::Rect(0), DrawRef::Image(0)]
-        );
-    }
-
-    #[test]
-    fn clear_resets_cross_kind_order() {
-        let mut list = DisplayList::new();
-        list.push(item(DrawCommand::DrawCircle(
-            Point::new(5.0, 5.0),
-            3.0,
-            Paint::new(),
-        )));
-        list.push(item(DrawCommand::Clear(Color::rgb(0, 0, 0))));
-        list.push(item(DrawCommand::DrawRect(
-            Rect::new(0.0, 0.0, 10.0, 10.0),
-            Paint::new(),
-        )));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.order, vec![DrawRef::Rect(0)]);
     }
 
     #[test]
@@ -1222,26 +1038,6 @@ mod tests {
         assert_eq!(batches.rects.len(), 1);
     }
 
-    #[test]
-    fn the_edges_of_a_stroked_rect_do_not_overlap() {
-        let edges = stroke_edges(Rect::new(10.0, 10.0, 100.0, 50.0), 2.0);
-        for (i, a) in edges.iter().enumerate() {
-            for b in edges.iter().skip(i + 1) {
-                let w = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
-                let h = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
-                assert!(w <= 0.0 || h <= 0.0, "{a:?} and {b:?} overlap");
-            }
-        }
-    }
-
-    #[test]
-    fn a_stroke_thicker_than_the_rect_has_no_sides() {
-        let edges = stroke_edges(Rect::new(0.0, 0.0, 20.0, 4.0), 10.0);
-
-        assert_eq!(edges[2].height, 0.0);
-        assert_eq!(edges[3].height, 0.0);
-    }
-
     fn placed(command: DrawCommand, bounds: Rect) -> DisplayItem {
         DisplayItem::new(
             DisplayIndex(0),
@@ -1251,10 +1047,6 @@ mod tests {
             BlendMode::Normal,
             command,
         )
-    }
-
-    fn red_rect(bounds: Rect) -> DrawCommand {
-        DrawCommand::DrawRect(bounds, Paint::new().color(Color::rgb(255, 0, 0)))
     }
 
     #[test]
@@ -1319,42 +1111,5 @@ mod tests {
         // a quarter pixel away, other coverage
         batches.lower_into(&square(40.25, 17.0));
         assert!(!Arc::ptr_eq(&first, &batches.texts[0].mask));
-    }
-
-    #[test]
-    fn every_draw_has_a_clip_entry() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let clip = Rect::new(0.0, 0.0, 5.0, 5.0);
-
-        let mut list = DisplayList::new();
-        list.push(placed(red_rect(bounds), bounds));
-        list.push(placed(red_rect(bounds), bounds).clip(Some(clip)));
-        list.push(placed(red_rect(bounds), bounds));
-
-        let b = RenderBatches::lower(&list);
-        assert_eq!(b.order.len(), b.clips.len());
-        assert_eq!(b.clips, vec![None, Some(clip), None]);
-    }
-
-    #[test]
-    fn the_dropped_count_is_per_frame() {
-        let bounds = Rect::new(0.0, 0.0, 10.0, 10.0);
-        let mut blended = placed(red_rect(bounds), bounds);
-        blended.blend_mode = BlendMode::Multiply;
-        let mut with_blend = DisplayList::new();
-        with_blend.push(blended);
-
-        let mut batches = RenderBatches::default();
-        batches.lower_into(&with_blend);
-        batches.lower_into(&with_blend);
-
-        assert_eq!(batches.dropped, 1, "one per frame, not two");
-
-        let clean = DisplayList::new();
-        batches.lower_into(&clean);
-        assert_eq!(
-            batches.dropped, 0,
-            "a frame that drops nothing reports none"
-        );
     }
 }

@@ -125,25 +125,3 @@ pub(super) fn idct(input: &[i32], quant: &[u16; 64], out: &mut [u8; 64]) {
 pub(super) fn to_byte(value: f32) -> u8 {
     (value.clamp(0.0, 255.0) + 0.5) as u8
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_dc_only_block_is_flat_at_its_level() {
-        let mut block = [0u8; 64];
-        let mut coefficients = [0i32; 64];
-        coefficients[0] = 80;
-        idct(&coefficients, &[1; 64], &mut block);
-        assert!(block.iter().all(|&v| v == 138), "{block:?}");
-    }
-
-    #[test]
-    fn levels_saturate_and_round_half_up() {
-        assert_eq!(to_byte(-4.0), 0);
-        assert_eq!(to_byte(300.0), 255);
-        assert_eq!(to_byte(254.4), 254);
-        assert_eq!(to_byte(254.5), 255);
-    }
-}

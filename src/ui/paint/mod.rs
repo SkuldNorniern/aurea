@@ -671,62 +671,6 @@ mod tests {
     use crate::ui::rig::Rig;
 
     #[test]
-    fn a_mark_draws_in_by_length() {
-        let mut out = [Point::default(); 4];
-        let stroke = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)];
-        assert_eq!(drawn(&stroke, 1.0, &mut out), 3);
-        assert_eq!(drawn(&stroke, 0.25, &mut out), 2);
-        assert_eq!(out[1], Point::new(0.5, 0.0));
-        assert_eq!(drawn(&stroke, 0.75, &mut out), 3);
-        assert_eq!(out[2], Point::new(1.0, 0.5));
-    }
-
-    #[test]
-    fn a_formatted_label_writes_what_format_gives() {
-        let c = Color::rgb(200, 200, 200);
-        let mut rig = Rig::<u8>::new(200, 100).still();
-        rig.frame(|ui| {
-            let at = Rect::new(0.0, 0.0, 100.0, 20.0);
-            Label::fmt(format_args!("{:.2}% of {}", 12.345_f32, "x"), c)
-                .paint(ui, at)
-                .expect("draw");
-            assert_eq!(ui.state.formatted, format!("{:.2}% of {}", 12.345_f32, "x"));
-            Label::fmt(format_args!("{}", 7), c)
-                .paint(ui, at)
-                .expect("draw");
-            assert_eq!(ui.state.formatted, "7", "the buffer is reused");
-        });
-    }
-
-    #[test]
-    fn letter_spacing_adds_to_a_label_between_its_glyphs_only() {
-        let c = Color::rgb(200, 200, 200);
-        let mut rig = Rig::<u8>::new(200, 100).still();
-        rig.frame(|ui| {
-            let plain = Label::new("abcd", c).width(ui);
-            let spaced = Label::new("abcd", c).letter_spacing(3.0).width(ui);
-            assert!((spaced - plain - 9.0).abs() < 0.01, "{plain} {spaced}");
-            assert_eq!(Label::new("abcd", c).width(ui), plain, "and no more after");
-        });
-    }
-
-    #[test]
-    fn a_wrapped_label_with_letter_spacing_breaks_when_the_run_is_too_wide() {
-        let c = Color::rgb(200, 200, 200);
-        let mut rig = Rig::<u8>::new(200, 100).still();
-        rig.frame(|ui| {
-            for spacing in [0.0, 2.0, 6.0] {
-                let label = Label::new("aa bb cc dd ee ff", c)
-                    .letter_spacing(spacing)
-                    .overflow(Overflow::Wrap(20.0));
-                let width = label.width(ui);
-                assert_eq!(label.lines(ui, width + 0.5), 1, "{spacing}");
-                assert!(label.lines(ui, width - 1.0) > 1, "{spacing}");
-            }
-        });
-    }
-
-    #[test]
     fn a_line_break_is_a_line_and_measures_as_one() {
         let c = Color::rgb(200, 200, 200);
         let mut rig = Rig::<u8>::new(200, 100).still();

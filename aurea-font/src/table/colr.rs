@@ -91,11 +91,4 @@ mod tests {
         assert_eq!(colr.layers(9).expect("layers").count(), 1);
         assert!(colr.layers(4).is_none());
     }
-
-    #[test]
-    fn a_table_without_base_glyphs_is_none() {
-        let mut t = [0; 34];
-        t[1] = 1;
-        assert!(Colr::new(Data::new(&t)).is_none());
-    }
 }

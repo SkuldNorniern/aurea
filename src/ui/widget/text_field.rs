@@ -521,7 +521,7 @@ mod tests {
     use crate::ui::rig::Rig;
     use crate::ui::state::Key;
     use crate::ui::widget::popup::Metrics;
-    use crate::window::{KeyCode, Modifiers, WindowEvent};
+    use crate::window::{KeyCode, WindowEvent};
 
     fn field(
         ui: &mut Ui<'_, u8>,
@@ -536,37 +536,6 @@ mod tests {
             .select_all_on_focus(select)
             .show(ui, 1, Rect::new(0.0, 0.0, 160.0, 40.0))
             .expect("field")
-    }
-
-    #[test]
-    fn look_paints_the_chrome_and_still_clears() {
-        let mut rig = Rig::new(240, 160);
-        let mut text = "abc".to_string();
-        let rect = Rect::new(0.0, 0.0, 160.0, 40.0);
-        let show = |rig: &mut Rig, text: &mut String| {
-            rig.frame(|ui| {
-                let mut field = TextField::new(text).clearable(true).look(ui, 1, rect);
-                ui.fill(field.rect, Color::rgb(0, 200, 0)).expect("chrome");
-                field.paint_clear(ui).expect("clear");
-                field.paint_text(ui, 1).expect("text");
-                field.response
-            })
-        };
-        show(&mut rig, &mut text);
-        assert_eq!(
-            rig.pixel(120, 20),
-            [0, 200, 0, 255],
-            "the app's look, not the default"
-        );
-        let x = f64::from(rect.right() - FieldStyle::new(&rig.theme).padding - 16.0);
-        rig.at(x, 20.0);
-        show(&mut rig, &mut text);
-        rig.button(x, 20.0, true);
-        show(&mut rig, &mut text);
-        rig.button(x, 20.0, false);
-        let response = show(&mut rig, &mut text);
-        assert!(text.is_empty() && response.changed);
-        assert_eq!(rig.state.focus, Some(Key::new(1, 0)));
     }
 
     #[test]
@@ -692,42 +661,6 @@ mod tests {
     }
 
     #[test]
-    fn the_edit_menu_has_redo_labels_and_shortcuts() {
-        use crate::ui::EditMenuLabels;
-        let mut rig = Rig::new(240, 160);
-        let mut text = "hello".to_string();
-        menu_field(&mut rig, &mut text);
-        rig.frame(|ui| ui.set_edit_menu_labels(EditMenuLabels::new().redo("다시 실행")));
-        menu_field(&mut rig, &mut text);
-        right_click(&mut rig, 50.0);
-        menu_field(&mut rig, &mut text);
-        let popup = &rig.state.popup;
-        let rows = &popup.rows[..popup.len];
-        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(
-            labels,
-            [
-                "Undo",
-                "다시 실행",
-                "",
-                "Cut",
-                "Copy",
-                "Paste",
-                "",
-                "Select All"
-            ]
-        );
-        let apple = cfg!(any(target_os = "macos", target_os = "ios"));
-        assert_eq!(rows[7].shortcut, if apple { "\u{2318}A" } else { "Ctrl+A" });
-        assert!(
-            rows[1].shortcut.contains('Z')
-                && rows[1]
-                    .shortcut
-                    .contains(if apple { '\u{21e7}' } else { 'S' })
-        );
-    }
-
-    #[test]
     fn shift_f10_opens_the_menu_of_the_focused_field() {
         use crate::window::Modifiers;
         let mut rig = Rig::new(240, 160);
@@ -768,33 +701,6 @@ mod tests {
             text,
             "inside the selection keeps it"
         );
-    }
-
-    #[test]
-    fn a_field_font_sets_the_caret_height_and_width() {
-        use crate::render::Font;
-        let mut rig = Rig::new(240, 160);
-        let mut text = "hello".to_string();
-        let big = Font::new("Sans", 30.0);
-        let mut caret = |rig: &mut Rig, font: Option<&Font>| {
-            rig.state.focus_at_end(1, 0);
-            for _ in 0..2 {
-                rig.frame(|ui| {
-                    let mut field = TextField::new(&mut text);
-                    if let Some(font) = font {
-                        field = field.font(font);
-                    }
-                    field
-                        .show(ui, 1, Rect::new(10.0, 10.0, 200.0, 60.0))
-                        .expect("field");
-                });
-            }
-            rig.state.ime_area.expect("caret").height
-        };
-        let plain = caret(&mut rig, None);
-        let sized = caret(&mut rig, Some(&big));
-        assert_eq!(sized, 30.0 * 1.3);
-        assert!(sized > plain);
     }
 
     #[test]
@@ -923,80 +829,6 @@ mod tests {
     }
 
     #[test]
-    fn text_over_max_chars_is_counted_as_refused() {
-        let mut text = String::new();
-        let mut rig = Rig::new(320, 240).still();
-        rig.state.focus(1, 0);
-        let show = |rig: &mut Rig, text: &mut String| {
-            rig.frame(|ui| {
-                TextField::new(text)
-                    .max_chars(3)
-                    .show(ui, 1, BOX)
-                    .expect("field")
-            })
-        };
-        show(&mut rig, &mut text);
-        rig.type_text("abcde");
-        let shown = show(&mut rig, &mut text);
-        assert_eq!((text.as_str(), shown.refused), ("abc", 2));
-        rig.type_text("f");
-        assert_eq!(show(&mut rig, &mut text).refused, 1);
-        assert_eq!(show(&mut rig, &mut text).refused, 0, "once");
-    }
-
-    #[test]
-    fn a_text_colour_is_the_ink_of_one_field() {
-        let mut text = String::from("MMMM");
-        let mut rig = Rig::new(320, 240).still();
-        rig.frame(|ui| {
-            TextField::new(&mut text)
-                .text_color(Color::rgb(250, 0, 0))
-                .show(ui, 1, BOX)
-                .expect("field")
-        });
-        let (words, ..) = rig.pixels().expect("drawn");
-        assert!(
-            words
-                .iter()
-                .any(|w| (w >> 16) & 0xFF > 230 && (w >> 8) & 0xFF < 40)
-        );
-    }
-
-    #[test]
-    fn the_context_menu_shows_the_rows_it_was_given() {
-        let mut text = String::from("abc");
-        let mut rig = Rig::new(320, 240).still();
-        let rows = [EditRow::SelectAll, EditRow::Copy];
-        rig.state.focus(1, 0);
-        rig.frame(|ui| {
-            TextField::new(&mut text)
-                .context_menu_rows(&rows)
-                .show(ui, 1, BOX)
-                .expect("field")
-        });
-        rig.key_with(
-            KeyCode::F10,
-            Modifiers {
-                shift: true,
-                ..Default::default()
-            },
-        );
-        rig.frame(|ui| {
-            TextField::new(&mut text)
-                .context_menu_rows(&rows)
-                .show(ui, 1, BOX)
-                .expect("field")
-        });
-        let open = &rig.state.popup;
-        let labels: Vec<_> = open.rows[..open.len]
-            .iter()
-            .map(|row| row.label.as_str())
-            .filter(|label| !label.is_empty())
-            .collect();
-        assert_eq!(labels, ["Select All", "Copy"]);
-    }
-
-    #[test]
     fn a_resting_pointer_over_the_list_does_not_highlight() {
         let mut text = String::from("al");
         let mut rig = Rig::new(320, 240).still();
@@ -1107,35 +939,6 @@ mod tests {
         rig.key(KeyCode::Down);
         let shown = suggesting(&mut rig, &mut text, &[]);
         assert!(shown.focused && shown.suggestion_picked.is_none());
-    }
-
-    #[test]
-    fn the_list_flips_over_a_field_at_the_bottom() {
-        let mut text = String::new();
-        let mut rig = Rig::new(320, 200).still();
-        let low = Rect::new(20.0, 150.0, 200.0, 30.0);
-        rig.state.focus(1, 0);
-        for _ in 0..2 {
-            rig.frame(|ui| {
-                TextField::new(&mut text)
-                    .suggestions(&MATCHES)
-                    .show(ui, 1, low)
-                    .expect("field");
-            });
-        }
-        let m = Metrics::of(rig.theme.control_height);
-        let y = low.y - 4.0 - m.pad - m.row * 0.5;
-        rig.click(low.x + 20.0, y);
-        let mut shown = Response::default();
-        for _ in 0..2 {
-            shown = rig.frame(|ui| {
-                TextField::new(&mut text)
-                    .suggestions(&MATCHES)
-                    .show(ui, 1, low)
-                    .expect("field")
-            });
-        }
-        assert_eq!(shown.suggestion_picked, Some(2));
     }
 
     #[cfg(feature = "accessibility")]

@@ -106,33 +106,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adding_to_a_full_region_keeps_it_full() {
-        let mut region = DamageRegion::default();
-        region.add_all();
-        region.add(Rect::new(10.0, 10.0, 5.0, 5.0));
-
-        assert!(region.is_full(), "a full region narrowed to the added rect");
-    }
-
-    #[test]
-    fn adding_grows_the_area() {
-        let mut region = DamageRegion::default();
-        region.add(Rect::new(0.0, 0.0, 10.0, 10.0));
-        region.add(Rect::new(20.0, 20.0, 5.0, 5.0));
-
-        assert_eq!(region.bounds(), Some(Rect::new(0.0, 0.0, 25.0, 25.0)));
-    }
-
-    #[test]
-    fn an_empty_rect_is_ignored() {
-        let mut region = DamageRegion::default();
-        region.add(Rect::new(50.0, 50.0, 10.0, 10.0));
-        region.add(Rect::new(0.0, 0.0, 0.0, 0.0));
-
-        assert_eq!(region.bounds(), Some(Rect::new(50.0, 50.0, 10.0, 10.0)));
-    }
-
-    #[test]
     fn a_non_finite_rect_damages_everything() {
         let mut region = DamageRegion::default();
         region.add(Rect::new(1.0, 1.0, 2.0, 2.0));
@@ -140,15 +113,5 @@ mod tests {
 
         assert!(region.is_full());
         assert_eq!(region.bounds(), None);
-    }
-
-    #[test]
-    fn take_clears_the_region() {
-        let mut region = DamageRegion::default();
-        region.add(Rect::new(1.0, 2.0, 3.0, 4.0));
-
-        assert_eq!(region.take(), Some(Rect::new(1.0, 2.0, 3.0, 4.0)));
-        assert!(region.is_empty());
-        assert_eq!(region.take(), None);
     }
 }

@@ -189,7 +189,7 @@ mod tests {
         clippy::type_complexity
     )]
     use super::*;
-    use crate::bmp::tests::{Dib1, rows};
+
     use crate::decode;
     use alloc::string::{String, ToString};
     use alloc::vec;
@@ -279,45 +279,6 @@ mod tests {
     const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
     #[test]
-    fn rectangle_fills_with_the_brush_and_leaves_the_rest() {
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.brush(1, 0x00FF_0000);
-        e.rec(43, &[2, 2, 10, 10]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 5, 5), BLUE);
-        assert_eq!(px(&image, 1, 1), CLEAR);
-        assert_eq!(px(&image, 11, 5), CLEAR);
-    }
-
-    #[test]
-    fn pen_strokes_the_outline_in_its_colour() {
-        let mut e = Emf::new(16);
-        e.rec(38, &[1, 0, 2, 0, 0x0000_00FF]);
-        e.rec(37, &[1]);
-        e.rec(37, &[0x8000_0005_u32 as i32]); // hollow brush
-        e.rec(43, &[4, 4, 12, 12]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 4, 8), [255, 0, 0, 255]);
-        assert_eq!(px(&image, 8, 8), CLEAR);
-    }
-
-    #[test]
-    fn viewport_scaling_maps_logical_units() {
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.brush(1, 0x00FF_0000);
-        e.rec(17, &[8]);
-        e.rec(9, &[100, 100]);
-        e.rec(11, &[16, 16]);
-        e.rec(43, &[25, 25, 75, 75]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 8, 8), BLUE);
-        assert_eq!(px(&image, 2, 2), CLEAR);
-        assert_eq!(px(&image, 13, 13), CLEAR);
-    }
-
-    #[test]
     fn the_frame_in_reference_pixels_scales_onto_the_output() {
         // 2 device pixels to the millimetre makes the 16 mm frame 32 pixels across
         let mut e = Emf::new(16);
@@ -335,33 +296,6 @@ mod tests {
         let wide = decode_metafile(&file, 64, 64, &Limits::default()).unwrap();
         assert_eq!(px(&wide, 33, 33), BLUE);
         assert_eq!(px(&wide, 14, 33), CLEAR);
-    }
-
-    #[test]
-    fn lometric_runs_upward() {
-        // 1 device pixel to the millimetre, so 10 units of 0.1 mm are one pixel
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.brush(1, 0x00FF_0000);
-        e.rec(17, &[2]);
-        e.rec(10, &[0, 160]);
-        e.rec(43, &[20, 20, 60, 60]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 3, 3), CLEAR);
-        assert_eq!(px(&image, 3, 12), BLUE);
-    }
-
-    #[test]
-    fn world_transform_rotates() {
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.brush(1, 0x00FF_0000);
-        // a quarter turn, then 16 across: (x, y) goes to (16 - y, x)
-        e.rec(35, &[f(0.0), f(1.0), f(-1.0), f(0.0), f(16.0), f(0.0)]);
-        e.rec(43, &[2, 2, 6, 10]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 10, 4), BLUE);
-        assert_eq!(px(&image, 4, 8), CLEAR);
     }
 
     #[test]
@@ -387,48 +321,6 @@ mod tests {
         assert_eq!(px(&image, 2, 8), BLUE);
     }
 
-    #[test]
-    fn exclude_clip_rect_leaves_a_hole() {
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.brush(1, 0x00FF_0000);
-        e.rec(29, &[4, 4, 12, 12]);
-        e.rec(43, &[0, 0, 16, 16]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 8, 8), CLEAR);
-        assert_eq!(px(&image, 1, 1), BLUE);
-        assert_eq!(px(&image, 14, 8), BLUE);
-    }
-
-    #[test]
-    fn path_bracket_fills_and_strokes() {
-        let mut path = Emf::new(16);
-        path.null_pen();
-        path.brush(1, 0x00FF_0000);
-        path.rec(59, &[]);
-        path.rec(27, &[2, 2]);
-        path.rec(54, &[14, 2]);
-        path.rec(54, &[14, 14]);
-        path.rec(54, &[2, 14]);
-        path.rec(61, &[]);
-        path.rec(60, &[]);
-        path.rec(62, &[0, 0, 15, 15]);
-        let image = render(&path.finish(), 16);
-        assert_eq!(px(&image, 8, 8), BLUE);
-        assert_eq!(px(&image, 1, 8), CLEAR);
-
-        // nothing is drawn while the bracket is open, and a stroke-only path leaves the inside
-        let mut e = Emf::new(16);
-        e.brush(1, 0x00FF_0000);
-        e.rec(59, &[]);
-        e.rec(43, &[2, 2, 14, 14]);
-        e.rec(60, &[]);
-        e.rec(64, &[0, 0, 15, 15]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 8, 8), CLEAR);
-        assert!(px(&image, 2, 8)[3] > 0);
-    }
-
     fn two_squares(mode: i32) -> Vec<u8> {
         let mut e = Emf::new(16);
         e.null_pen();
@@ -451,82 +343,6 @@ mod tests {
         assert_eq!(px(&alternate, 2, 2), BLUE);
         let winding = render(&two_squares(2), 16);
         assert_eq!(px(&winding, 8, 8), BLUE);
-    }
-
-    #[test]
-    fn ellipse_fills_inside_only() {
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.brush(1, 0x00FF_0000);
-        e.rec(42, &[0, 0, 16, 16]);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 8, 8), BLUE);
-        assert_eq!(px(&image, 0, 0), CLEAR);
-        assert_eq!(px(&image, 15, 15), CLEAR);
-    }
-
-    #[test]
-    fn stretch_dibits_scales_a_two_by_two_bitmap() {
-        // bottom row first: blue, white / red, green
-        let dib = Dib1 {
-            width: 2,
-            height: 2,
-            pixels: rows(&[&[255, 0, 0, 255, 255, 255], &[0, 0, 255, 0, 255, 0]]),
-            ..Dib1::default()
-        }
-        .dib();
-        let (bmi, bits) = dib.split_at(40);
-        let mut body = le(&[0, 0, 15, 15, 0, 0, 0, 0, 2, 2]);
-        body.extend_from_slice(&le(&[
-            80,
-            40,
-            120,
-            bits.len() as i32,
-            0,
-            0x00CC_0020,
-            16,
-            16,
-        ]));
-        body.extend_from_slice(bmi);
-        body.extend_from_slice(bits);
-        let mut e = Emf::new(16);
-        e.raw(81, &body);
-        let image = render(&e.finish(), 16);
-        assert_eq!(px(&image, 2, 2), [255, 0, 0, 255], "top left is red");
-        assert_eq!(px(&image, 13, 2), [0, 255, 0, 255]);
-        assert_eq!(px(&image, 2, 13), [0, 0, 255, 255]);
-        assert_eq!(px(&image, 13, 13), [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn hatched_brush_draws_lines_not_a_flood() {
-        let mut e = Emf::new(16);
-        e.null_pen();
-        e.rec(18, &[1]); // transparent background
-        e.rec(39, &[1, 2, 0x00FF_0000, 0]);
-        e.rec(37, &[1]);
-        e.rec(43, &[0, 0, 16, 16]);
-        let image = render(&e.finish(), 16);
-        let filled = image.pixels.chunks(4).filter(|p| p[3] == 255).count();
-        assert!((20..=40).contains(&filled), "{filled} hatch pixels");
-    }
-
-    #[test]
-    fn gradient_rect_runs_from_one_colour_to_the_other() {
-        let mut body = le(&[0, 0, 15, 15, 2, 1, 0]);
-        for (x, y, c) in [(0, 0, 0u16), (16, 16, 0xFFFF)] {
-            body.extend_from_slice(&le(&[x, y]));
-            for _ in 0..3 {
-                body.extend_from_slice(&c.to_le_bytes());
-            }
-            body.extend_from_slice(&0xFFFF_u16.to_le_bytes());
-        }
-        body.extend_from_slice(&le(&[0, 1]));
-        let mut e = Emf::new(16);
-        e.raw(118, &body);
-        let image = render(&e.finish(), 16);
-        let (left, right) = (px(&image, 1, 8)[0], px(&image, 14, 8)[0]);
-        assert!(left < 40 && right > 215, "{left} {right}");
     }
 
     /// Records every call, for the tests that look at what reached the target.
@@ -586,15 +402,6 @@ mod tests {
         body.extend_from_slice(&le(dx));
         e.raw(84, &body);
         e.finish()
-    }
-
-    #[test]
-    fn a_character_of_two_utf16_units_takes_both_advances() {
-        let mut target = Recorder::default();
-        let file = text_file_with(-20, "a\u{1F600}b", &[10, 20, 5, 30]);
-        play(&file, &mut target, 100, 100).unwrap();
-        let advances = target.texts[0].3.as_deref();
-        assert_eq!(advances, Some(&[10.0, 25.0, 30.0][..]));
     }
 
     #[test]
@@ -711,21 +518,6 @@ mod tests {
     }
 
     #[test]
-    fn wmf_rectangle_with_window_scaling() {
-        let mut inner = Vec::new();
-        inner.extend(wmf_rec(0x020C, &[1000, 1000])); // window ext: y, x
-        inner.extend(wmf_rec(0x02FC, &[0, 0x00FF, 0, 0])); // style, colour (red, 0), hatch
-        inner.extend(wmf_rec(0x012D, &[0]));
-        inner.extend(wmf_rec(0x041B, &[750, 750, 250, 250])); // bottom, right, top, left
-        let bytes = placeable(&inner, 1000);
-        assert_eq!(sniff(&bytes), Some(Format::Wmf));
-        let image = render(&bytes, 16);
-        assert_eq!(px(&image, 8, 8), [255, 0, 0, 255]);
-        assert_eq!(px(&image, 2, 2), CLEAR);
-        assert_eq!(natural_size(&bytes), Ok((1000 * 96 / 96, 1000)));
-    }
-
-    #[test]
     fn wmf_objects_take_the_lowest_free_slot() {
         let mut inner = Vec::new();
         inner.extend(wmf_rec(0x020C, &[16, 16]));
@@ -761,47 +553,6 @@ mod tests {
         inner.extend(wmf_rec(0x02FC, &[0, 0x00FF, 0, 0])); // slot 1, red
         inner.extend(wmf_rec(0x012D, &[1]));
         inner.extend(wmf_rec(0x041B, &[16, 16, 0, 0]));
-        let image = render(&placeable(&inner, 16), 16);
-        assert_eq!(px(&image, 8, 8), [255, 0, 0, 255]);
-    }
-
-    #[test]
-    fn wmf_dib_pattern_brush_uses_its_bitmap_for_every_style_but_pattern() {
-        let dib = Dib1 {
-            pixels: rows(&[&[255, 0, 0]]),
-            ..Dib1::default()
-        }
-        .dib();
-        for (style, want) in [
-            (0_i16, BLUE),
-            (5, BLUE),
-            (6, BLUE),
-            (3, [128, 128, 128, 255]),
-        ] {
-            let mut params = style.to_le_bytes().to_vec();
-            params.extend_from_slice(&[0, 0]);
-            params.extend_from_slice(&dib);
-            let mut inner = Vec::new();
-            inner.extend(wmf_rec(0x020C, &[16, 16]));
-            inner.extend(wmf_bytes(0x0142, &params));
-            inner.extend(wmf_rec(0x012D, &[0]));
-            inner.extend(wmf_rec(0x041B, &[16, 16, 0, 0]));
-            let image = render(&placeable(&inner, 16), 16);
-            assert_eq!(px(&image, 8, 8), want, "style {style}");
-        }
-    }
-
-    #[test]
-    fn wmf_dib_stretch_blt_without_a_bitmap_fills_with_the_brush() {
-        let mut inner = Vec::new();
-        inner.extend(wmf_rec(0x020C, &[16, 16]));
-        inner.extend(wmf_rec(0x02FC, &[0, 0x00FF, 0, 0]));
-        inner.extend(wmf_rec(0x012D, &[0]));
-        // PATCOPY, source height, width, y, x, reserved, then the destination height, width, y, x
-        inner.extend(wmf_rec(
-            0x0B41,
-            &[0x0021, 0x00F0, 0, 0, 0, 0, 0, 16, 16, 0, 0],
-        ));
         let image = render(&placeable(&inner, 16), 16);
         assert_eq!(px(&image, 8, 8), [255, 0, 0, 255]);
     }

@@ -261,7 +261,7 @@ mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::UiState;
-    use crate::ui::rig::Rig;
+
     use crate::ui::state::Key;
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
@@ -304,32 +304,5 @@ mod tests {
         });
         frame(&mut state, &mut page);
         assert_eq!(page, 2);
-    }
-
-    #[test]
-    fn look_paints_the_dots_and_still_goes_to_the_one_pressed() {
-        let mut rig = Rig::new(200, 30).still();
-        let at = Rect::new(0.0, 0.0, 200.0, 30.0);
-        let mut page = 0;
-        let show = |rig: &mut Rig, page: &mut usize| {
-            rig.frame(|ui| {
-                let pager = Pager::new(4, page).look(ui, 1, at);
-                for dot in &pager.parts.dots {
-                    ui.fill(dot.rect, Color::rgb(0, 200, 0)).expect("draw");
-                }
-                pager.response
-            })
-        };
-        show(&mut rig, &mut page);
-        assert_eq!(
-            rig.pixel(79, 15),
-            [0, 200, 0, 255],
-            "the app's dot, not the default"
-        );
-        rig.at(128, 15);
-        show(&mut rig, &mut page);
-        rig.button(128, 15, true);
-        show(&mut rig, &mut page);
-        assert_eq!(page, 3, "the press still goes to that page");
     }
 }

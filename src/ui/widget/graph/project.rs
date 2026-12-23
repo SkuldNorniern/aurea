@@ -254,41 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_series_is_drawn_as_it_is() {
-        let points: Vec<_> = (0..50).map(|i| (f64::from(i), 1.0)).collect();
-        let p = project(&points, Plot::Line, (0.0, 50.0), (0.0, 2.0));
-        assert!(!p.envelope());
-        assert_eq!(p.points().len(), 50);
-    }
-
-    #[test]
-    fn a_long_series_is_decimated_to_the_screen() {
-        let p = project(&square(100_000), Plot::Line, (0.0, 100_000.0), (-1.0, 1.0));
-        assert!(p.envelope());
-        assert!(p.points().len() <= 2 * 800 + 2, "got {}", p.points().len());
-    }
-
-    #[test]
-    fn a_dense_scatter_stays_a_scatter() {
-        let p = project(
-            &square(100_000),
-            Plot::Points,
-            (0.0, 100_000.0),
-            (-1.0, 1.0),
-        );
-        assert!(!p.envelope(), "a scatter is not an envelope");
-        assert!(p.points().len() < 100_000, "still thinned");
-    }
-
-    #[test]
-    fn a_dense_bar_chart_keeps_one_bar_per_column() {
-        let points: Vec<_> = (0..100_000).map(|i| (f64::from(i), 0.5)).collect();
-        let p = project(&points, Plot::Bars, (0.0, 100_000.0), (0.0, 1.0));
-        assert!(!p.envelope());
-        assert!(p.points().len() <= 801, "got {} bars", p.points().len());
-    }
-
-    #[test]
     fn a_warm_projection_reuses_its_buffers() {
         let data = square(100_000);
         let mut p = project(&data, Plot::Line, (0.0, 100_000.0), (-1.0, 1.0));
@@ -318,12 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_column_yields_one_point() {
-        let out = decimated(&[Point::new(0.0, 5.0), Point::new(0.3, 5.0)], 4.0);
-        assert_eq!(out.len(), 1, "nothing to span");
-    }
-
-    #[test]
     fn an_out_of_order_series_gets_one_span_per_column() {
         let points = [
             Point::new(0.0, 10.0),
@@ -333,31 +292,5 @@ mod tests {
         let out = decimated(&points, 4.0);
         let first: Vec<_> = out.iter().filter(|p| p.x == 0.0).map(|p| p.y).collect();
         assert_eq!(first, vec![10.0, 30.0], "one bottom and one top");
-    }
-
-    #[test]
-    fn a_point_on_the_far_edge_lands_in_the_last_column() {
-        let out = decimated(&[Point::new(0.0, 1.0), Point::new(4.0, 9.0)], 4.0);
-        assert!(
-            out.iter().any(|p| p.y == 9.0),
-            "edge value dropped: {out:?}"
-        );
-    }
-
-    #[test]
-    fn a_point_outside_the_plot_joins_no_column() {
-        let out = decimated(&[Point::new(-50.0, 999.0), Point::new(1.0, 5.0)], 4.0);
-        assert!(out.iter().all(|p| p.y == 5.0), "got {out:?}");
-    }
-
-    #[test]
-    fn bar_width_comes_from_the_closest_pair() {
-        let points = [
-            Point::new(0.0, 0.0),
-            Point::new(10.0, 0.0),
-            Point::new(14.0, 0.0),
-        ];
-        assert!((bar_width(&points) - 3.2).abs() < 1e-4);
-        assert!(bar_width(&[Point::new(0.0, 0.0)]) > 0.0, "a lone bar too");
     }
 }

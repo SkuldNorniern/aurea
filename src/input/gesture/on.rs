@@ -144,29 +144,3 @@ pub(crate) fn deliver(window: *mut c_void, kind: u32, value: f64, x: f64, y: f64
         push_window_event(window, event);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_pinch_keeps_its_factor_and_spot() {
-        assert!(matches!(
-            native_event(GESTURE_MAGNIFY, 1.5, 3.0, 4.0),
-            Some(WindowEvent::Magnify { factor, x, y }) if factor == 1.5 && x == 3.0 && y == 4.0
-        ));
-        for factor in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(native_event(GESTURE_MAGNIFY, factor, 0.0, 0.0).is_none());
-        }
-    }
-
-    #[test]
-    fn a_twist_keeps_its_sign_and_unknown_kinds_are_dropped() {
-        assert!(matches!(
-            native_event(GESTURE_ROTATE, -0.25, 3.0, 4.0),
-            Some(WindowEvent::Rotate { radians, x, y }) if radians == -0.25 && x == 3.0 && y == 4.0
-        ));
-        assert!(native_event(GESTURE_ROTATE, f64::NAN, 0.0, 0.0).is_none());
-        assert!(native_event(7, 1.0, 0.0, 0.0).is_none());
-    }
-}

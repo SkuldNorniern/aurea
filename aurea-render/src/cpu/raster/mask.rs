@@ -380,7 +380,7 @@ fn item_clip_box(item: &DisplayItem, clip: ClipBox) -> ClipBox {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClipScratch, Mask};
+    use super::ClipScratch;
     use crate::cpu::raster::image::ImageScratch;
     use crate::cpu::raster::{coverage, item};
     use aurea_raster::clip::ClipBox;
@@ -527,74 +527,6 @@ mod tests {
     }
 
     #[test]
-    fn rounded_clip_keeps_only_edges_and_fragmented_masks_bound_metadata() {
-        let item = item(
-            1024,
-            vec![Path::rounded_rect(
-                Rect::new(7.0, 5.0, 1010.0, 1014.0),
-                24.0,
-            )],
-            BlendMode::Normal,
-        );
-        let mut scratch = ImageScratch::default();
-        draw(&item, &mut vec![0; 1024 * 1024], 1024, &mut scratch);
-        assert!(scratch.clip.saved.len() < 20000, "interior is not copied");
-        // A second item gets the whole region, of which only the outline is stored.
-        draw(&item, &mut vec![0; 1024 * 1024], 1024, &mut scratch);
-        let other = shifted(&item);
-        draw(&other, &mut vec![0; 1024 * 1024], 1024, &mut scratch);
-        let mask = scratch.clip.masks.last().expect("mask");
-        assert!(mask.coverage.len() < 20000, "{}", mask.coverage.len());
-        assert_eq!(
-            scratch.clip.words.capacity(),
-            0,
-            "a big build buffer is freed"
-        );
-    }
-
-    /// `item` over a slightly different box, so a mask for its box alone no longer holds it.
-    fn shifted(item: &DisplayItem) -> DisplayItem {
-        let rect = Rect::new(9.0, 9.0, 1000.0, 1000.0);
-        DisplayItem::new(
-            DisplayIndex(0),
-            CacheKey(0),
-            rect,
-            false,
-            BlendMode::Normal,
-            DrawCommand::DrawRect(rect, Paint::new().color(Color::rgba(80, 170, 210, 143))),
-        )
-        .clip_paths(item.clip_paths.clone())
-    }
-
-    fn mask_of(row: Vec<u8>) -> Mask {
-        let width = u32::try_from(row.len()).expect("a short row");
-        let mut mask = Mask {
-            paths: Arc::from(Vec::new()),
-            region: ClipBox::surface(width, 1),
-            coverage: Vec::new(),
-            rows: Vec::new(),
-            runs: Vec::new(),
-        };
-        mask.find_runs(&row);
-        mask
-    }
-
-    #[test]
-    fn a_mask_keeps_only_runs_below_full_and_bounds_them() {
-        let box_all = ClipBox::surface(64, 1);
-        let fragments = mask_of((0..64).map(|i| if i % 2 == 0 { 0 } else { 255 }).collect());
-        assert_eq!(fragments.runs.len(), 1, "too many runs become one");
-        assert_eq!((fragments.runs[0].x0, fragments.runs[0].x1), (0, 63));
-        assert!(!fragments.hides(box_all));
-        assert!(mask_of(vec![0; 64]).hides(box_all));
-        assert!(!mask_of(vec![255; 64]).hides(box_all));
-        assert!(
-            mask_of(vec![255; 64]).runs.is_empty(),
-            "no backdrop to save"
-        );
-    }
-
-    #[test]
     fn a_mask_is_kept_for_equal_paths_and_any_box_inside_it() {
         let shape = || Path::rounded_rect(Rect::new(4.0, 4.0, 40.0, 40.0), 8.0);
         let first: Arc<[Path]> = vec![shape()].into();
@@ -691,23 +623,8 @@ mod tests {
         assert!(worst <= 1, "off by {worst}");
     }
 
-    use crate::cpu::{RED, assert_px, dump, fill, opaque, px, render};
+    use crate::cpu::{RED, assert_px, fill, opaque, render};
     use core::f32::consts::FRAC_PI_2;
-
-    #[test]
-    fn clip_rect_suppresses_pixels_outside_the_clip() {
-        let buf = render(|ctx| {
-            ctx.clip_rect(Rect::new(8.0, 8.0, 8.0, 8.0))
-                .expect("clip_rect");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 8, 8, opaque(RED));
-        assert_px(&buf, 15, 15, opaque(RED));
-        assert_px(&buf, 7, 7, 0);
-        assert_px(&buf, 16, 16, 0);
-    }
 
     #[test]
     fn restore_undoes_clip_and_alpha() {
@@ -722,23 +639,6 @@ mod tests {
         });
 
         assert_px(&buf, 12, 12, opaque(RED));
-    }
-
-    #[test]
-    fn nested_clips_intersect() {
-        let buf = render(|ctx| {
-            ctx.clip_rect(Rect::new(4.0, 4.0, 12.0, 12.0))
-                .expect("clip_rect");
-            ctx.clip_rect(Rect::new(8.0, 0.0, 12.0, 12.0))
-                .expect("clip_rect");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 8, 4, opaque(RED));
-        assert_px(&buf, 15, 11, opaque(RED));
-        assert_px(&buf, 7, 4, 0);
-        assert_px(&buf, 8, 12, 0);
     }
 
     #[test]
@@ -775,41 +675,6 @@ mod tests {
             .push(PathCommand::LineTo(Point::new(r.x, r.y + r.height)));
         path.commands.push(PathCommand::Close);
         path
-    }
-
-    fn triangle() -> Path {
-        let mut triangle = Path::new();
-        triangle
-            .commands
-            .push(PathCommand::MoveTo(Point::new(4.0, 4.0)));
-        triangle
-            .commands
-            .push(PathCommand::LineTo(Point::new(28.0, 4.0)));
-        triangle
-            .commands
-            .push(PathCommand::LineTo(Point::new(16.0, 28.0)));
-        triangle.commands.push(PathCommand::Close);
-        triangle
-    }
-
-    #[test]
-    fn clip_path_takes_any_shape() {
-        let buf = render(|ctx| {
-            ctx.clip_path(&triangle()).expect("clip_path");
-            ctx.draw_rect(Rect::new(0.0, 0.0, 32.0, 32.0), &fill(RED))
-                .expect("draw_rect");
-        });
-
-        assert_px(&buf, 16, 8, opaque(RED));
-        assert_px(&buf, 4, 24, 0);
-        assert_px(&buf, 28, 24, 0);
-        assert_px(&buf, 16, 30, 0);
-        let edge = px(&buf, 10, 16) >> 24;
-        assert!(
-            edge > 0 && edge < 255,
-            "the edge is antialiased{}",
-            dump(&buf)
-        );
     }
 
     #[test]

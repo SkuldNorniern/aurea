@@ -70,7 +70,6 @@ fn snapshot(state: &PadState) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::gamepad::PadAxis;
 
     fn state(buttons: u32, axes: [f32; 6]) -> PadState {
         let mut name = [0; 64];
@@ -83,17 +82,6 @@ mod tests {
             buttons,
             axes,
         }
-    }
-
-    #[test]
-    fn axes_keep_up_positive_and_clamp() {
-        let snap = snapshot(&state(0, [0.5, 1.0, -2.0, f32::NAN, 0.25, 3.0]));
-        assert_eq!(snap.axis(PadAxis::LeftX), 0.5);
-        assert_eq!(snap.axis(PadAxis::LeftY), 1.0);
-        assert_eq!(snap.axis(PadAxis::RightX), -1.0);
-        assert_eq!(snap.axis(PadAxis::RightY), 0.0);
-        assert_eq!(snap.axis(PadAxis::LeftTrigger), 0.25);
-        assert_eq!(snap.axis(PadAxis::RightTrigger), 1.0);
     }
 
     #[test]

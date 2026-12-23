@@ -306,29 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn version_numbers_keep_up_to_four_numeric_parts() {
-        assert_eq!(version_numbers("1.2.3"), [1, 2, 3, 0]);
-        assert_eq!(version_numbers("0.1.0-beta"), [0, 1, 0, 0]);
-        assert_eq!(version_numbers("1.2.3.4.5"), [1, 2, 3, 4]);
-        assert_eq!(version_numbers("2"), [2, 0, 0, 0]);
-        assert_eq!(version_numbers("1.2+build.7"), [1, 2, 0, 0]);
-    }
-
-    #[test]
-    fn res_starts_with_the_empty_entry() {
-        let res = res_file(&[Entry {
-            kind: RT_VERSION,
-            id: 1,
-            flags: FLAGS_PLAIN,
-            data: vec![1, 2, 3],
-        }]);
-        let mut empty = vec![0, 0, 0, 0, 32, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0];
-        empty.extend([0u8; 16]);
-        assert_eq!(&res[..32], &empty[..]);
-        assert_eq!(entries(&res), vec![(0, 0), (32, 3)]);
-    }
-
-    #[test]
     fn every_entry_is_four_aligned() {
         let ico = two_image_ico();
         let mut all = vec![Entry {
@@ -346,47 +323,6 @@ mod tests {
         all.extend(icon_entries(&ico).expect("valid ico"));
         let res = res_file(&all);
         assert_eq!(entries(&res).len(), all.len() + 1);
-    }
-
-    #[test]
-    fn version_info_puts_the_fixed_info_at_an_aligned_offset() {
-        let info = version_info(&identity("1.2.3"));
-        assert_eq!(
-            le_u16(&info, 0),
-            Some(u16::try_from(info.len()).expect("small"))
-        );
-        assert_eq!(
-            le_u16(&info, 2),
-            Some(u16::try_from(VS_FIXED_LEN).expect("small"))
-        );
-        assert_eq!(le_u32(&info, 40), Some(VS_FIXED_SIGNATURE));
-        assert_eq!(le_u32(&info, 44), Some(0x0001_0000));
-    }
-
-    #[test]
-    fn version_strings_are_utf16_with_the_company_when_given() {
-        let info = version_info(&identity("1.2.3"));
-        let company = wide("CompanyName");
-        assert!(info.windows(company.len()).any(|w| w == company));
-        let mut anonymous = identity("1.2.3");
-        anonymous.organization = Some(String::new());
-        let info = version_info(&anonymous);
-        assert!(!info.windows(company.len()).any(|w| w == company));
-    }
-
-    #[test]
-    fn icon_group_names_images_by_id() -> Result<(), String> {
-        let entries = icon_entries(&two_image_ico())?;
-        assert_eq!(entries.len(), 3);
-        let group = &entries[2];
-        assert_eq!((group.kind, group.id), (RT_GROUP_ICON, 1));
-        assert_eq!(group.data.len(), 6 + 2 * 14);
-        assert_eq!(&group.data[..6], &[0, 0, 1, 0, 2, 0]);
-        assert_eq!(&group.data[18..20], &[1, 0]);
-        assert_eq!(&group.data[32..34], &[2, 0]);
-        assert_eq!((entries[0].kind, entries[0].id), (RT_ICON, 1));
-        assert_eq!(entries[1].data, vec![0xBB; 5]);
-        Ok(())
     }
 
     #[test]

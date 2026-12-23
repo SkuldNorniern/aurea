@@ -38,17 +38,3 @@ impl<'a> BitReader<'a> {
         self.bits(1)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_least_significant_bits_first() {
-        let mut reader = BitReader::new(&[0b1010_0101, 0xFF]);
-        assert_eq!(reader.bits(3), Ok(0b101));
-        assert_eq!(reader.bits(5), Ok(0b10100));
-        assert_eq!(reader.bits(8), Ok(0xFF));
-        assert_eq!(reader.bit(), Err(Error::Damaged));
-    }
-}

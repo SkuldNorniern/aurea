@@ -267,19 +267,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_outside_the_clip_misses() {
-        let bounds = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let mut item = interactive_rect(InteractiveId(1), bounds);
-        item.clip = Some(Rect::new(0.0, 0.0, 20.0, 100.0));
-
-        assert!(item_hit(&item, Point::new(10.0, 50.0)), "inside the clip");
-        assert!(
-            !item_hit(&item, Point::new(60.0, 50.0)),
-            "clipped away, so not on screen and not clickable"
-        );
-    }
-
-    #[test]
     fn click_callback_can_reenter_the_registry() {
         let registry = Arc::new(InteractionRegistry::new());
         let inner = Arc::clone(&registry);

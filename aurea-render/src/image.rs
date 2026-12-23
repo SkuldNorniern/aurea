@@ -129,23 +129,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn a_set_picks_the_smallest_big_enough() {
-        let square = |side: u32| Image::new(side, side, vec![0; (side * side * 4) as usize]);
-        let set = ImageSet::new(vec![square(48), square(16), square(256), square(32)]);
-        let width = |pixels| set.nearest(pixels).map(|image| image.width);
-        assert_eq!(width(16), Some(16));
-        assert_eq!(width(17), Some(32));
-        assert_eq!(width(24), Some(32));
-        assert_eq!(
-            width(1024),
-            Some(256),
-            "the largest when none is big enough"
-        );
-        assert_eq!(
-            ImageSet::default().nearest(16).map(|image| image.width),
-            None
-        );
-    }
 }

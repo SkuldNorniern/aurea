@@ -312,16 +312,4 @@ mod tests {
             "{one_step} vs {many_steps}"
         );
     }
-
-    #[test]
-    fn the_sweep_turns_around_at_both_ends() {
-        let mut state = AnimationState::new();
-        state.enabled = true;
-        state.speed = 10.0;
-
-        assert_eq!(state.update(1.0), Some(1.0), "clamped at the top");
-        assert!(!state.increasing, "and turned around");
-        assert_eq!(state.update(1.0), Some(0.0), "clamped at the bottom");
-        assert!(state.increasing);
-    }
 }

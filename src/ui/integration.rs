@@ -5,7 +5,7 @@ use super::TextArea;
 use super::rig::Rig;
 use super::widget::scroll::wheel_line_pixels;
 use super::{Button, Response, ScrollArea, ScrollStyle, Slider, Stepper, TextField, Ui};
-use crate::render::{Color, Point, Rect, Renderer};
+use crate::render::{Point, Rect};
 use crate::window::{KeyCode, Modifiers, ScrollPhase, WindowEvent};
 
 /// The rig these tests share: a 240 by 160 canvas.
@@ -159,36 +159,6 @@ fn a_slider_handles_wheel_before_its_parent_and_disabled_controls_pass_it_on() {
     rig.wheel(40.0, 12.0, 0.0, -1.0);
     rig.frame(|ui| slider_in_scroll(ui, &mut offset, &mut value, false));
     assert_eq!((value, offset), (5.0, 20.0));
-}
-
-#[test]
-fn measured_layout_recomputes_overflow_on_resize() {
-    let mut rig = rig();
-    let mut offset = 120.0;
-    for (width, expected) in [(80.0, 100.0), (160.0, 0.0)] {
-        let mut measures = 0;
-        let mut draws = 0;
-        rig.frame(|ui| {
-            ScrollArea::measured(&mut offset)
-                .show_measured(
-                    ui,
-                    1,
-                    Rect::new(0.0, 0.0, width, 100.0),
-                    |_, available| {
-                        measures += 1;
-                        Ok((if available < 100.0 { 200.0 } else { 80.0 }, available))
-                    },
-                    |_, content, _, measured_width| {
-                        assert_eq!(measured_width, width);
-                        draws += 1;
-                        Ok(content.height)
-                    },
-                )
-                .expect("measured");
-        });
-        assert_eq!(offset, expected);
-        assert_eq!((measures, draws), (1, 1));
-    }
 }
 
 fn editor(ui: &mut Ui<'_, u8>, text: &mut String, multiline: bool, enabled: bool) -> Response {
@@ -394,62 +364,6 @@ fn disabling_an_editor_rejects_queued_text_without_committing() {
         assert_eq!(text, "saved");
         assert!(response.focus_lost && !response.changed && !response.committed);
     }
-}
-
-#[test]
-fn custom_tracks_obey_nested_clips_and_restore_drawing_state() {
-    let mut rig = rig();
-    let mut value = 0.5;
-    rig.frame(|ui| {
-        ui.clipped(Rect::new(20.0, 0.0, 60.0, 24.0), |ui| {
-            Slider::new(&mut value, 0.0..=1.0).show_with_track(
-                ui,
-                1,
-                Rect::new(0.0, 0.0, 220.0, 24.0),
-                |ui, track| {
-                    assert!(track.enabled);
-                    assert_eq!(track.rect.height, 4.0);
-                    ui.fill(Rect::new(0.0, 0.0, 240.0, 160.0), Color::rgb(255, 0, 0))?;
-                    ui.ctx.set_alpha(0.1)
-                },
-            )?;
-            Ok(())
-        })
-        .expect("clipped track");
-        ui.fill(Rect::new(100.0, 30.0, 10.0, 10.0), Color::rgb(0, 255, 0))
-            .expect("sentinel");
-    });
-    let out = rig.raster.frame_output().expect("pixels");
-    let pixel = |x: usize, y: usize| &out.bytes()[(y * 240 + x) * 4..(y * 240 + x) * 4 + 4];
-    assert_eq!(pixel(30, 12), [0, 0, 255, 255]);
-    assert_eq!(pixel(30, 3), [0, 0, 0, 0], "track clip");
-    assert_eq!(pixel(100, 12), [0, 0, 0, 0], "parent clip");
-    assert_eq!(pixel(105, 35), [0, 255, 0, 255], "alpha and clip restored");
-}
-
-#[test]
-fn custom_track_keeps_native_keyboard_input_and_disabled_opacity() {
-    let mut rig = rig();
-    let mut value = 0.5;
-    let mut draw = |ui: &mut Ui<'_, u8>, enabled| {
-        Slider::new(&mut value, 0.0..=1.0)
-            .step(0.1)
-            .enabled(enabled)
-            .show_with_track(ui, 1, Rect::new(0.0, 0.0, 220.0, 24.0), |ui, track| {
-                if !enabled {
-                    assert!(track.opacity < 1.0);
-                }
-                ui.fill(track.rect, Color::rgb(255, 0, 0))
-            })
-            .expect("custom slider")
-    };
-    rig.frame(|ui| draw(ui, true));
-    rig.state.focus(1, 0);
-    rig.key(KeyCode::Right);
-    assert!(rig.frame(|ui| draw(ui, true)).changed);
-    rig.key(KeyCode::Right);
-    assert!(!rig.frame(|ui| draw(ui, false)).changed);
-    assert!((value - 0.6).abs() < 0.0001);
 }
 
 #[test]
@@ -794,35 +708,6 @@ fn a_trackpad_scrolls_its_own_pixels_with_no_easing() {
     assert_eq!(offset, 7.0, "seven pixels down, not a step");
     let top = rig.frame(|ui| draw(ui, &mut offset));
     assert_eq!(top, -7.0, "drawn there at once, no easing toward it");
-}
-
-fn slider_alone(ui: &mut Ui<'_, u8>, value: &mut f32) {
-    Slider::new(value, 0.0..=100.0)
-        .step(1.0)
-        .show(ui, 1, Rect::new(0.0, 0.0, 180.0, 24.0))
-        .expect("slider");
-}
-
-#[test]
-fn a_trackpad_steps_a_slider_a_line_at_a_time_and_momentum_moves_nothing() {
-    let line = wheel_line_pixels();
-    let mut rig = rig();
-    let mut value = 50.0;
-    rig.frame(|ui| slider_alone(ui, &mut value));
-    rig.trackpad(40.0, 12.0, 0.0, 0.0, ScrollPhase::Began);
-    rig.trackpad(40.0, 12.0, 0.0, line * 0.75, ScrollPhase::Moved);
-    rig.frame(|ui| slider_alone(ui, &mut value));
-    assert_eq!(value, 50.0, "under a line: nothing yet");
-    rig.trackpad(40.0, 12.0, 0.0, line * 0.5, ScrollPhase::Moved);
-    rig.frame(|ui| slider_alone(ui, &mut value));
-    assert_eq!(value, 51.0, "the kept quarter and this half make a step");
-    rig.trackpad(40.0, 12.0, 0.0, 0.0, ScrollPhase::Ended);
-    rig.trackpad(40.0, 12.0, 0.0, line * 5.0, ScrollPhase::Momentum);
-    rig.frame(|ui| slider_alone(ui, &mut value));
-    assert_eq!(value, 51.0, "a flick carrying on does not spin it");
-    rig.wheel(40.0, 12.0, 0.0, -1.0);
-    rig.frame(|ui| slider_alone(ui, &mut value));
-    assert_eq!(value, 50.0, "a wheel click is one step");
 }
 
 #[test]

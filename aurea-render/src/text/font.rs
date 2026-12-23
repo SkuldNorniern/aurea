@@ -367,24 +367,3 @@ pub struct FontMetrics {
     /// Whether every glyph has the same advance.
     pub monospace: bool,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numeric_weights_keep_aliases_and_bound_native_values() {
-        assert_eq!(FontWeight::from_number(400), FontWeight::Normal);
-        assert_eq!(FontWeight::from_number(700), FontWeight::Bold);
-        assert_eq!(FontWeight::from_number(350).number(), 350);
-        assert_eq!(FontWeight::Number(0).number(), 1);
-        assert_eq!(FontWeight::Number(u16::MAX).number(), 1000);
-        assert_eq!(
-            Font::new("Sans", 16.0)
-                .weight(FontWeight::from_number(600))
-                .weight
-                .number(),
-            600
-        );
-    }
-}

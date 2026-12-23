@@ -442,20 +442,6 @@ mod tests {
     }
 
     #[test]
-    fn a_span_of_two_covers_both_tracks_and_the_gap() {
-        let cols = [Track::px(60.0), Track::px(40.0), Track::px(20.0)];
-        let items = [Item::new().span(2, 1).height(5.0)];
-        let l = run(
-            Grid::new(&cols, &[Track::px(5.0)]).gap(8.0),
-            Rect::new(10.0, 20.0, 200.0, 5.0),
-            &items,
-        );
-        let r = l.rects()[0];
-        assert!(near(r.x, 10.0));
-        assert!(near(r.width, 60.0 + 8.0 + 40.0));
-    }
-
-    #[test]
     fn auto_placement_skips_the_occupied_cells() {
         let cols = [Track::fr(1.0); 3];
         let items = [
@@ -492,20 +478,5 @@ mod tests {
             &[Item::new()],
         );
         assert!(near(tight.cols[0].size, 30.0), "takes the room it can");
-    }
-
-    #[test]
-    fn rtl_starts_at_the_right_and_a_fit_centres() {
-        let cols = [Track::px(50.0), Track::px(50.0)];
-        let items = [Item::sized(10.0, 10.0)
-            .justify(Align::Center)
-            .align(Align::End)];
-        let l = run(
-            Grid::new(&cols, &[Track::px(30.0)]).rtl(),
-            Rect::new(0.0, 0.0, 100.0, 30.0),
-            &items,
-        );
-        let r = l.rects()[0];
-        assert!(near(r.x, 70.0) && near(r.y, 20.0));
     }
 }

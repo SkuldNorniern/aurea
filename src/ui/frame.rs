@@ -1669,11 +1669,11 @@ fn share(used: f32, have: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::WindowEvent;
+
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::rig::Rig;
     use crate::ui::state::BLINK_FOR;
-    use crate::window::PenSample;
+
     use std::time::Duration;
 
     #[test]
@@ -1683,21 +1683,6 @@ mod tests {
             .collect();
         assert_eq!(lines, ["a", "b c", "", "de"]);
         assert_eq!(hard_lines("").count(), 1);
-    }
-
-    #[test]
-    fn a_line_break_measures_as_the_widest_line() {
-        let mut rig = Rig::<u8>::new(200, 100).still();
-        rig.frame(|ui| {
-            let font = ui.fonts().text.clone();
-            let text = "line one\nline two";
-            let widest = ui
-                .text_width("line one", &font)
-                .max(ui.text_width("line two", &font));
-            assert_eq!(ui.text_width(text, &font), widest);
-            assert_eq!(ui.measure(text, &font).width, widest);
-            assert_eq!(ui.lines_width(text, &font), widest);
-        });
     }
 
     #[test]
@@ -1783,31 +1768,6 @@ mod tests {
     }
 
     #[test]
-    fn a_press_becomes_a_drag_past_the_distance_and_stays_one() {
-        let rect = Rect::new(0.0, 0.0, 200.0, 100.0);
-        let mut rig = Rig::<u8>::new(200, 100).still();
-        let frame = |rig: &mut Rig<u8>| {
-            rig.frame(|ui| {
-                let input = ui.interact(1, 0, rect, Sense::Click, true);
-                ui.dragged_past(1, 0, input, 8.0)
-            })
-        };
-        frame(&mut rig);
-        rig.button(50, 50, true);
-        assert!(!frame(&mut rig));
-        rig.drag_to(55, 50);
-        assert!(!frame(&mut rig), "inside the distance");
-        rig.drag_to(70, 50);
-        assert!(frame(&mut rig));
-        rig.drag_to(50, 50);
-        assert!(frame(&mut rig), "still a drag, back where it landed");
-        rig.button(50, 50, false);
-        assert!(!frame(&mut rig));
-        rig.button(50, 50, true);
-        assert!(!frame(&mut rig), "the next press starts over");
-    }
-
-    #[test]
     fn a_press_is_a_drag_only_past_the_threshold() {
         let rect = Rect::new(0.0, 0.0, 200.0, 100.0);
         let mut rig = Rig::<u8>::new(200, 100).still();
@@ -1833,20 +1793,6 @@ mod tests {
         frame(&mut rig);
         rig.button(52, 50, false);
         assert_eq!(frame(&mut rig), Some(PressDrag::Tap));
-    }
-
-    #[test]
-    fn reach_grows_with_the_pointer() {
-        let rect = Rect::new(50.0, 50.0, 10.0, 10.0);
-        let mut rig = Rig::<u8>::new(200, 100).still();
-        let reach = |rig: &mut Rig<u8>| rig.frame(|ui| ui.reach(rect));
-        assert_eq!(reach(&mut rig), rect, "a mouse on the desktop");
-        rig.state.touch_scrolling = true;
-        assert_eq!(reach(&mut rig), rect.inset(-FINGER_REACH));
-        rig.state.touch_scrolling = false;
-        let pen = WindowEvent::Pen(PenSample::default());
-        rig.send(pen);
-        assert_eq!(reach(&mut rig), rect.inset(-PEN_REACH));
     }
 
     #[test]

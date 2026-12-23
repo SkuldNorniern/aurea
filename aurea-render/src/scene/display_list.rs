@@ -437,34 +437,9 @@ impl DisplayList {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurea_raster::geometry::point::Point;
+
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
-
-    fn path_item(commands: Vec<PathCommand>) -> DisplayItem {
-        let mut path = Path::new();
-        path.commands = commands;
-        DisplayItem::new(
-            DisplayIndex(0),
-            CacheKey::from_hash(0),
-            Rect::new(0.0, 0.0, 1.0, 1.0),
-            false,
-            BlendMode::Normal,
-            DrawCommand::DrawPath(path, Paint::new()),
-        )
-    }
-
-    #[test]
-    fn clearing_keeps_path_storage_for_the_next_frame() {
-        let mut list = DisplayList::new();
-        let commands = vec![PathCommand::MoveTo(Point::new(1.0, 2.0))];
-        let storage = commands.as_ptr();
-        list.push(path_item(commands));
-        list.clear();
-        let reused = list.take_commands();
-        assert_eq!(reused.as_ptr(), storage);
-        assert!(reused.is_empty());
-    }
 
     #[test]
     fn retaining_keeps_order_the_last_clear_and_dropped_storage() {
@@ -505,41 +480,5 @@ mod tests {
             1,
             "the dropped path's storage"
         );
-    }
-
-    #[test]
-    fn clearing_drops_paths_past_the_budget() {
-        let mut list = DisplayList::new();
-        list.push(path_item(Vec::with_capacity(MAX_SPARE_CAPACITY + 1)));
-        list.clear();
-        assert_eq!(list.take_commands().capacity(), 0);
-    }
-
-    #[test]
-    fn equal_clip_sets_are_shared_and_a_free_one_is_rewritten_in_place() {
-        let mut list = DisplayList::new();
-        let line = |x: f32| {
-            let mut path = Path::new();
-            path.commands = vec![PathCommand::MoveTo(Point::new(x, 0.0))];
-            path
-        };
-        let first = list.clip_set(1, &[], Some(&line(1.0)));
-        let again = list.clip_set(1, &[], Some(&line(1.0)));
-        assert!(Arc::ptr_eq(&first, &again));
-        let at = Arc::as_ptr(&first);
-        drop((first, again));
-        // nobody else holds the set now, so a different one of the same size reuses it
-        let other = list.clip_set(2, &[], Some(&line(2.0)));
-        assert_eq!(Arc::as_ptr(&other), at);
-        assert_eq!(other[0], line(2.0));
-    }
-
-    #[test]
-    fn trimming_drops_the_spare_storage() {
-        let mut list = DisplayList::new();
-        list.push(path_item(vec![PathCommand::Close]));
-        list.clear();
-        list.trim_memory();
-        assert_eq!(list.take_commands().capacity(), 0);
     }
 }

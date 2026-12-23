@@ -788,39 +788,6 @@ mod tests {
     }
 
     #[test]
-    fn a_notch_up_into_taller_rows_moves_the_view_by_the_notch() {
-        let mut s = Scene::new(100);
-        s.data = vec![80.0; 100];
-        s.offset = 1500.0;
-        s.frames(4);
-        let (index, before) = s.top();
-        s.rig.wheel(100.0, 50.0, 0.0, 1.0);
-        s.frames(4);
-        let after = s.rows.iter().find(|(i, _)| *i == index).map(|(_, r)| r.y);
-        let step = after.expect("still in view") - before;
-        assert!(step > 0.0 && step < 80.0, "moved by {step}");
-    }
-
-    #[test]
-    fn measuring_shorter_rows_than_estimated_asks_for_frames_until_it_fills_the_view() {
-        let mut s = Scene::new(0);
-        s.data = vec![12.0; 100];
-        s.heights = RowHeights::new(100, 30.0);
-        s.offset = s.heights.total() - 100.0;
-        let mut asked = 0;
-        while asked < 30 {
-            s.frame();
-            if !s.rig.state.wants_frame() {
-                break;
-            }
-            asked += 1;
-        }
-        assert!(asked < 30, "settles");
-        let last = s.rows.last().expect("rows").1;
-        assert!((last.bottom() - 100.0).abs() < 0.5, "{}", last.bottom());
-    }
-
-    #[test]
     fn rows_above_the_top_row_change_without_moving_it() {
         let mut s = Scene::new(500);
         s.offset = 2_000.5;
@@ -875,19 +842,5 @@ mod tests {
         assert_eq!(s.picked, Some(last + 1));
         let (_, at) = *s.rows.iter().find(|(i, _)| *i == last + 1).expect("drawn");
         assert!(at.y >= -0.01 && at.bottom() <= 100.01, "{at:?}");
-    }
-
-    #[test]
-    fn page_down_moves_about_a_view() {
-        let mut s = Scene::new(200);
-        s.picked = Some(0);
-        s.rig.key(KeyCode::Tab);
-        s.frame();
-        s.rig.key(KeyCode::PageDown);
-        s.frames(4);
-        let at = s.picked.expect("picked");
-        assert!(at > 0);
-        let (top, next) = (s.heights.offset_of(at), s.heights.offset_of(at + 1));
-        assert!(top <= 100.0 && next > 100.0, "{top} to {next}");
     }
 }

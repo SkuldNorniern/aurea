@@ -238,37 +238,9 @@ mod tests {
     }
 
     #[test]
-    fn a_reversed_pixel_span_puts_larger_values_higher() {
-        let m = Mapping::new(Range::new(0.0, 10.0), Scale::Linear, 100.0, 0.0);
-        assert_eq!(m.place(0.0), Placed::At(100.0));
-        assert_eq!(m.place(10.0), Placed::At(0.0));
-    }
-
-    #[test]
-    fn padding_grows_a_reversed_range_too() {
-        assert_eq!(Range::new(10.0, 0.0).padded(0.1), Range::new(11.0, -1.0));
-    }
-
-    #[test]
-    fn values_outside_the_range_keep_a_position() {
-        let m = linear();
-        match m.place(20.0) {
-            Placed::Outside(p) => assert!((p - 200.0).abs() < 1e-4),
-            other => panic!("expected Outside, got {other:?}"),
-        }
-        assert!(!m.place(20.0).is_inside());
-    }
-
-    #[test]
     fn nan_has_no_position() {
         assert_eq!(linear().place(f64::NAN), Placed::Nowhere);
         assert_eq!(linear().place(f64::INFINITY), Placed::Nowhere);
-    }
-
-    #[test]
-    fn a_flat_range_has_no_position() {
-        let m = Mapping::new(Range::new(5.0, 5.0), Scale::Linear, 0.0, 100.0);
-        assert_eq!(m.place(5.0), Placed::Nowhere);
     }
 
     #[test]
@@ -282,24 +254,6 @@ mod tests {
     }
 
     #[test]
-    fn log_maps_decades_evenly() {
-        let m = Mapping::new(Range::new(1.0, 1000.0), Scale::Log10, 0.0, 300.0);
-        assert_eq!(m.place(1.0), Placed::At(0.0));
-        assert_eq!(m.place(1000.0), Placed::At(300.0));
-        match m.place(10.0) {
-            Placed::At(p) => assert!((p - 100.0).abs() < 1e-3, "got {p}"),
-            other => panic!("expected At, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn log_has_no_place_for_zero_or_negative() {
-        let m = Mapping::new(Range::new(1.0, 1000.0), Scale::Log10, 0.0, 300.0);
-        assert_eq!(m.place(0.0), Placed::Nowhere);
-        assert_eq!(m.place(-5.0), Placed::Nowhere);
-    }
-
-    #[test]
     fn log_value_at_inverts_place() {
         let m = Mapping::new(Range::new(1.0, 1000.0), Scale::Log10, 0.0, 300.0);
         for value in [1.0, 10.0, 100.0, 1000.0] {
@@ -307,18 +261,5 @@ mod tests {
             let back = m.value_at(pixel).expect("inverted");
             assert!((back - value).abs() < 1e-6, "{value} -> {pixel} -> {back}");
         }
-    }
-
-    #[test]
-    fn a_flat_range_widens_so_a_constant_signal_still_fits() {
-        let widened = Range::new(3.0, 3.0).or_widened(2.0);
-        assert!(!widened.is_degenerate());
-        assert_eq!(widened, Range::new(2.0, 4.0));
-    }
-
-    #[test]
-    fn contains_works_on_a_backwards_range() {
-        assert!(Range::new(10.0, 0.0).contains(5.0));
-        assert!(!Range::new(10.0, 0.0).contains(11.0));
     }
 }

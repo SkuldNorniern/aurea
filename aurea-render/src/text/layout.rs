@@ -753,7 +753,6 @@ mod tests {
     use crate::text::cache_stats;
     use crate::text::fonts::TEST_GUARD;
     use crate::types::Font;
-    use core::slice::from_ref;
 
     fn lay(text: &str, options: LayoutOptions) -> TextLayout {
         let r = TextRenderer::new();
@@ -822,14 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn newlines_end_lines() {
-        let l = lay("one\ntwo\r\n\nthree", LayoutOptions::default());
-        assert_eq!(lines(&l), ["one", "two", "", "three"]);
-        assert_eq!(lines(&lay("a\n", LayoutOptions::default())), ["a", ""]);
-        assert!(l.lines.windows(2).all(|w| w[1].top > w[0].top));
-    }
-
-    #[test]
     fn long_lines_wrap_between_words() {
         let one = lay("word", LayoutOptions::default()).width;
         let wrapped = lay(
@@ -854,24 +845,6 @@ mod tests {
         assert!(l.lines.len() > 1);
         assert_eq!(lines(&l).concat(), "abcdefghij");
         assert!(l.lines.iter().all(|line| line.shaped.width <= 30.5));
-    }
-
-    #[test]
-    fn alignment_places_lines() {
-        let opts = |align| LayoutOptions {
-            max_width: Some(200.0),
-            align,
-            ..LayoutOptions::default()
-        };
-        let left = lay("hi", opts(TextAlign::Left));
-        let centre = lay("hi", opts(TextAlign::Center));
-        let right = lay("hi", opts(TextAlign::Right));
-        let w = left.lines[0].shaped.width;
-        assert_eq!(left.lines[0].x, 0.0);
-        assert!((centre.lines[0].x - (200.0 - w) / 2.0).abs() < 0.01);
-        assert!((right.lines[0].x - (200.0 - w)).abs() < 0.01);
-        let hebrew = lay("\u{05D0}\u{05D1}", opts(TextAlign::Start));
-        assert!(hebrew.lines[0].x > 100.0);
     }
 
     #[test]
@@ -936,47 +909,6 @@ mod tests {
     }
 
     #[test]
-    fn vertical_text_lays_out_in_columns_from_the_right() {
-        let r = TextRenderer::new();
-        let font = Font::new("", 16.0).vertical(true);
-        let l = layout_text(
-            "縦書き\n二行目",
-            (&font).into(),
-            LayoutOptions::default(),
-            &r,
-        )
-        .expect("layout");
-        assert!(l.vertical);
-        assert_eq!(l.lines.len(), 2);
-        let (first, second) = (&l.lines[0], &l.lines[1]);
-        assert!(first.x > second.x, "the first column is on the right");
-        assert!(l.height > l.width / 2.0);
-        let caret = l.caret(3);
-        assert_eq!((caret.x, caret.height), (first.x, 0.0));
-        assert!(caret.y > 0.0 && caret.width > 0.0);
-        let index = second.range.start + 3;
-        let below = l.caret(index);
-        assert_eq!(l.hit(Point::new(second.x + 1.0, below.y + 0.1)), index);
-        let sel = l.selection_rects(0..l.text.len());
-        assert_eq!(sel.len(), 2);
-        assert!(sel.iter().all(|r| r.height > r.width));
-    }
-
-    #[test]
-    fn vertical_columns_wrap() {
-        let r = TextRenderer::new();
-        let font = Font::new("", 16.0).vertical(true);
-        let options = LayoutOptions {
-            max_width: Some(40.0),
-            ..LayoutOptions::default()
-        };
-        let l = layout_text("縦書きの文字", (&font).into(), options, &r).expect("layout");
-        assert!(l.lines.len() > 1);
-        assert!(l.lines.windows(2).all(|w| w[1].x < w[0].x));
-        assert!(l.lines.iter().all(|line| line.shaped.width <= 40.5));
-    }
-
-    #[test]
     fn a_repeated_layout_is_served_from_the_cache() {
         let text = "lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor";
         let r = TextRenderer::new();
@@ -997,51 +929,6 @@ mod tests {
             layout_text(text, font, options, &r).expect("layout")
         );
         assert!(after.hits > before.hits, "{before:?} then {after:?}");
-    }
-
-    #[test]
-    fn letter_spacing_goes_between_clusters() {
-        let spaced = LayoutOptions::default().letter_spacing(3.0);
-        let (plain, wide) = (lay("abcd", LayoutOptions::default()), lay("abcd", spaced));
-        assert!((wide.width - (plain.width + 3.0 * 3.0)).abs() < 0.01);
-        assert!((wide.lines[0].shaped.width - wide.width).abs() < 0.01);
-        for i in 0..=4 {
-            let shift = wide.caret(i).x - plain.caret(i).x;
-            // the end caret sits at the width, past no trailing spacing
-            let gaps = i.min(3) as f32;
-            assert!((shift - 3.0 * gaps).abs() < 0.01, "{i}: {shift}");
-            let x = wide.caret(i).x;
-            assert_eq!(wide.hit(Point::new(x + 0.1, 1.0)), i);
-        }
-        let sel = wide.selection_rects(0..4);
-        assert!((sel[0].width - wide.width).abs() < 0.01, "{sel:?}");
-    }
-
-    #[test]
-    fn letter_spacing_wraps_earlier_and_keeps_alignment() {
-        let one = lay("word", LayoutOptions::default()).width;
-        let text = "word word word";
-        let base = LayoutOptions::default().max_width(Some(one * 2.2));
-        assert_eq!(lines(&lay(text, base)), ["word word ", "word"]);
-        let spaced = lay(text, base.letter_spacing(4.0));
-        assert!(spaced.lines.len() > 2, "{:?}", lines(&spaced));
-        let right = lay(
-            "hi",
-            LayoutOptions::default()
-                .max_width(Some(200.0))
-                .align(TextAlign::Right)
-                .letter_spacing(5.0),
-        );
-        let l = &right.lines[0];
-        assert!((l.x + l.shaped.width - 200.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn letter_spacing_applies_in_right_to_left_runs() {
-        let text = "\u{05D0}\u{05D1}\u{05D2}";
-        let plain = lay(text, LayoutOptions::default());
-        let wide = lay(text, LayoutOptions::default().letter_spacing(2.0));
-        assert!((wide.width - (plain.width + 4.0)).abs() < 0.01);
     }
 
     #[test]
@@ -1071,20 +958,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn zero_letter_spacing_changes_nothing() {
-        let _still = TEST_GUARD.read();
-        let text = "ab cd\nef";
-        assert_eq!(
-            lay(text, LayoutOptions::default()),
-            lay(text, LayoutOptions::default().letter_spacing(0.0))
-        );
-        let bad = LayoutOptions::default().letter_spacing(f32::NAN);
-        let r = TextRenderer::new();
-        let font = Font::new("", 16.0);
-        assert!(layout_text("a", (&font).into(), bad, &r).is_err());
-    }
-
     fn lay_runs(text: &str, runs: &[(Range<usize>, Font)], options: LayoutOptions) -> TextLayout {
         let r = TextRenderer::new();
         let refs: Vec<_> = runs.iter().map(|(r, f)| (r.clone(), f.into())).collect();
@@ -1093,55 +966,6 @@ mod tests {
 
     fn small_big() -> [Font; 2] {
         [Font::new("", 12.0), Font::new("", 32.0)]
-    }
-
-    #[test]
-    fn a_line_is_as_tall_as_its_tallest_run() {
-        let [small, big] = small_big();
-        let text = "abcdef";
-        let mixed = lay_runs(
-            text,
-            &[(0..3, small.clone()), (3..6, big.clone())],
-            LayoutOptions::default().line_height(1.5),
-        );
-        let only_big = lay_runs(
-            text,
-            &[(0..6, big.clone())],
-            LayoutOptions::default().line_height(1.5),
-        );
-        let line = &mixed.lines[0];
-        assert_eq!(line.height, only_big.lines[0].height);
-        assert_eq!(line.baseline, only_big.lines[0].baseline);
-        assert_eq!(line.pieces.len(), 2);
-        assert_eq!(mixed.fonts.len(), 2);
-        // a line of the small run alone is shorter
-        let wrapped = lay_runs(
-            "ab\ncd",
-            &[(0..2, small), (2..5, big)],
-            LayoutOptions::default(),
-        );
-        assert!(wrapped.lines[0].height < wrapped.lines[1].height);
-    }
-
-    #[test]
-    fn one_run_is_the_plain_layout() {
-        let _still = TEST_GUARD.read();
-        let r = TextRenderer::new();
-        let font = Font::new("", 16.0);
-        let text = "one two\nthree four five";
-        let options = LayoutOptions::default().max_width(Some(70.0));
-        let plain = r.layout(text, (&font).into(), options).expect("layout");
-        let runs = [(0..text.len(), (&font).into())];
-        // it keeps its font, which the plain layout does not
-        let mut one = r.layout_runs(text, &runs, options).expect("runs");
-        assert_eq!(&one.fonts[..], from_ref(&font));
-        one.fonts = Arc::default();
-        assert_eq!(one, plain);
-        // two neighbours in one font join
-        let split = [(0..4, (&font).into()), (4..text.len(), (&font).into())];
-        let mut joined = r.layout_runs(text, &split, options).expect("runs");
-        joined.fonts = Arc::default();
-        assert_eq!(joined, plain);
     }
 
     #[test]

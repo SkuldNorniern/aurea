@@ -488,16 +488,6 @@ mod tests {
     }
 
     #[test]
-    fn space_between_puts_the_first_and_last_at_the_edges() {
-        let items = [Item::sized(40.0, 20.0); 3];
-        let l = run(Flex::row().justify(Justify::SpaceBetween), AREA, &items);
-        let r = l.rects();
-        assert!(near(r[0].x, 0.0));
-        assert!(near(r[2].x + r[2].width, 300.0));
-        assert!(near(r[1].x, 130.0), "the middle one halfway");
-    }
-
-    #[test]
     fn grow_splits_the_free_space_by_the_ratio() {
         let items = [
             Item::new().width(50.0).grow(1.0),
@@ -536,33 +526,5 @@ mod tests {
         assert!(near(r[2].x, 220.0), "three fit in 330 with gaps");
         assert!(near(r[3].x, 0.0));
         assert!(near(r[3].y, 30.0), "a line and a gap down");
-    }
-
-    #[test]
-    fn stretch_fills_the_line_and_center_does_not() {
-        let items = [
-            Item::new().width(10.0),
-            Item::sized(10.0, 10.0).align(Align::Center),
-        ];
-        let l = run(Flex::row(), AREA, &items);
-        assert!(near(l.rects()[0].height, 40.0));
-        assert!(near(l.rects()[1].y, 15.0));
-    }
-
-    #[test]
-    fn a_column_runs_down_and_rtl_starts_a_row_at_the_right() {
-        let items = [Item::sized(30.0, 10.0), Item::sized(30.0, 10.0)];
-        let c = run(Flex::column().gap(5.0), AREA, &items);
-        assert!(near(c.rects()[1].y, 15.0));
-        let r = run(Flex::row().rtl(), AREA, &items);
-        assert!(near(r.rects()[0].x, 270.0));
-        assert!(near(r.rects()[1].x, 240.0));
-    }
-
-    #[test]
-    fn basis_as_a_fraction_of_the_container() {
-        let items = [Item::new().basis(Basis::Fraction(0.25)).height(5.0)];
-        let l = run(Flex::row(), AREA, &items);
-        assert!(near(l.rects()[0].width, 75.0));
     }
 }

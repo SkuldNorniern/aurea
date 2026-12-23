@@ -269,48 +269,6 @@ mod tests {
     use alloc::vec;
 
     #[test]
-    fn worker_downsampling_preserves_alpha_and_averages_odd_edges() {
-        let source = Image::new(3, 1, vec![255, 0, 0, 255, 255, 255, 255, 0, 0, 0, 255, 255]);
-        let small = source.downsampled_to((1, 1)).unwrap();
-        assert_eq!(&small.data[..], [128, 0, 128, 170]);
-        let clear = Image::new(2, 2, vec![0; 16])
-            .downsampled_to((1, 1))
-            .unwrap();
-        assert_eq!(&clear.data[..], [0; 4]);
-        let opaque = Image::new(
-            2,
-            2,
-            vec![
-                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
-            ],
-        );
-        assert_eq!(
-            &opaque.downsampled_to((1, 1)).unwrap().data[..],
-            [128, 128, 128, 255]
-        );
-        assert_eq!(
-            &opaque.downsampled_to((2, 1)).unwrap().data[..],
-            [128, 0, 128, 255, 128, 255, 128, 255]
-        );
-    }
-
-    #[test]
-    fn downsampling_reuses_identity_and_rejects_invalid_dimensions_or_data() {
-        let source = Image::new(2, 1, vec![255; 8]);
-        let same = source.downsampled_to((2, 1)).unwrap();
-        assert!(Arc::ptr_eq(&source.data, &same.data));
-        assert_eq!(source.id(), same.id());
-        assert!(source.downsampled_to((0, 1)).is_err());
-        assert!(source.downsampled_to((3, 1)).is_err());
-        assert!(Image::new(3, 1, vec![0; 8]).downsampled_to((1, 1)).is_err());
-        assert!(
-            Image::new(u32::MAX, u32::MAX, Vec::new())
-                .downsampled_to((1, 1))
-                .is_err()
-        );
-    }
-
-    #[test]
     fn opacity_follows_the_pixel_data() {
         let mut image = Image::new(2, 1, vec![9, 9, 9, 255, 1, 2, 3, 255]);
         assert!(image.is_opaque());

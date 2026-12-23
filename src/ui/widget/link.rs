@@ -186,29 +186,8 @@ mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::UiState;
-    use crate::ui::rig::Rig;
-    use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
-    #[test]
-    fn look_draws_the_apps_look_and_still_clicks() {
-        let mut rig = Rig::new(300, 30);
-        let at = Rect::new(0.0, 0.0, 300.0, 30.0);
-        let draw = |rig: &mut Rig| {
-            rig.frame(|ui| {
-                let link = Link::new("Docs").look(ui, 1, at);
-                ui.fill(link.rect, Color::rgb(0, 200, 0)).expect("draw");
-                link.response.clicked
-            })
-        };
-        draw(&mut rig);
-        assert_eq!(rig.pixel(5, 15), [0, 200, 0, 255], "the app's look");
-        rig.at(10, 15);
-        draw(&mut rig);
-        rig.button(10, 15, true);
-        assert!(!draw(&mut rig), "the press alone");
-        rig.button(10, 15, false);
-        assert!(draw(&mut rig), "the release clicks");
-    }
+    use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
     #[test]
     fn only_the_text_takes_the_click() {

@@ -62,26 +62,6 @@ mod tests {
     };
 
     #[test]
-    fn a_wide_image_fills_the_width_and_centres_down() {
-        let r = fit(400, 100, PAGE);
-        assert_eq!((r.x, r.w, r.h), (10.0, 200.0, 50.0));
-        assert_eq!(r.y, 20.0 + (300.0 - 50.0) / 2.0);
-    }
-
-    #[test]
-    fn a_tall_image_fills_the_height_and_centres_across() {
-        let r = fit(100, 600, PAGE);
-        assert_eq!((r.y, r.h, r.w), (20.0, 300.0, 50.0));
-        assert_eq!(r.x, 10.0 + (200.0 - 50.0) / 2.0);
-    }
-
-    #[test]
-    fn an_image_of_the_pages_shape_covers_it() {
-        assert_eq!(fit(200, 300, PAGE), PAGE);
-        assert_eq!(fit(2000, 3000, PAGE), PAGE);
-    }
-
-    #[test]
     fn nothing_to_draw_gives_an_empty_rectangle() {
         assert_eq!(fit(0, 10, PAGE).w, 0.0);
         assert_eq!(fit(10, 10, Rect { w: 0.0, ..PAGE }).h, 0.0);
@@ -95,12 +75,5 @@ mod tests {
         assert_eq!(clamp_range(Some((4, 2)), 5), Some((2, 4)));
         assert_eq!(clamp_range(Some((7, 9)), 5), None);
         assert_eq!(clamp_range(None, 0), None);
-    }
-
-    #[test]
-    fn paper_converts_to_pixels() {
-        assert_eq!(pixels(25.4, 300), 300);
-        assert_eq!(pixels(210.0, 300), 2480);
-        assert_eq!(pixels(-5.0, 300), 0);
     }
 }

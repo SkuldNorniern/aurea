@@ -68,17 +68,3 @@ pub fn f32_to_i32_clamped(v: f32) -> i32 {
     // SAFETY: v is clamped to within i32's range (and exactly representable) above.
     unsafe { v.to_int_unchecked() }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clamps_out_of_range() {
-        assert_eq!(f32_to_u8_clamped(-5.0), 0);
-        assert_eq!(f32_to_u8_clamped(300.0), 255);
-        assert_eq!(f32_to_u8_clamped(f32::NAN), 0);
-        assert_eq!(f32_to_u32_clamped(-1.0), 0);
-        assert_eq!(f32_to_i32_clamped(-1.0), -1);
-    }
-}

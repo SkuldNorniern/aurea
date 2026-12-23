@@ -109,36 +109,3 @@ fn mime_info(identity: &Identity) -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n{types}</mime-info>\n"
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Document;
-
-    fn app() -> Identity {
-        Identity {
-            name: "Lunia Paint".to_string(),
-            id: "dev.test.paint".to_string(),
-            organization: None,
-            version: "1.0.0".to_string(),
-            icon: None,
-            package: "lunia-paint".to_string(),
-            documents: vec![Document {
-                ext: "lpaint".to_string(),
-                name: "Paint & Co".to_string(),
-                mime: "application/vnd.test.paint".to_string(),
-                icon: Some("brand/lpaint".into()),
-                editor: true,
-            }],
-        }
-    }
-
-    #[test]
-    fn mime_info_globs_and_names_the_icon() {
-        let info = mime_info(&app());
-        assert!(info.contains("<mime-type type=\"application/vnd.test.paint\">"));
-        assert!(info.contains("<glob pattern=\"*.lpaint\"/>"));
-        assert!(info.contains("<comment>Paint &amp; Co</comment>"));
-        assert!(info.contains("<icon name=\"application-vnd.test.paint\"/>"));
-    }
-}

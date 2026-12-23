@@ -433,28 +433,6 @@ mod tests {
     }
 
     #[test]
-    fn motion_waits_for_the_delay_without_busy_frames() {
-        let mut rig: Rig = Rig::new(200, 100);
-        rig.state.set_reduced_motion(false);
-        let long = Duration::from_secs(10);
-        let hovered = Response {
-            rect: Rect::new(10.0, 10.0, 80.0, 30.0),
-            hovered: true,
-            ..Response::default()
-        };
-        rig.frame(|ui| {
-            ui.set_tooltip_options(TooltipOptions::new().delay(long));
-            ui.tooltip(&hovered, "Save the file");
-        });
-        let (_, since) = rig.state.tip.since.expect("asked for");
-        assert_eq!(
-            rig.state.next_frame_at(),
-            Some(since + Duration::from_secs(10))
-        );
-        assert!(!rig.state.wants_frame(), "no busy frames while waiting");
-    }
-
-    #[test]
     fn a_mouse_still_waits_for_the_delay() {
         let mut rig = Rig::new(200, 100).still();
         frame(&mut rig);

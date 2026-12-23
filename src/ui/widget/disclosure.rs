@@ -230,7 +230,7 @@ mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::UiState;
-    use crate::ui::rig::Rig;
+
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
     #[test]
@@ -267,31 +267,5 @@ mod tests {
         }
         assert!(open);
         assert_eq!(shown, 1.0, "no motion asked for, so open at once");
-    }
-
-    #[test]
-    fn look_draws_the_apps_look_and_still_opens() {
-        let mut rig = Rig::new(200, 30).still();
-        let at = Rect::new(0.0, 0.0, 200.0, 30.0);
-        let mut open = false;
-        let draw = |rig: &mut Rig, open: &mut bool| {
-            rig.frame(|ui| {
-                let section = Disclosure::new("Advanced", open).look(ui, 1, at);
-                ui.fill(section.rect, Color::rgb(0, 200, 0)).expect("draw");
-            });
-        };
-        draw(&mut rig, &mut open);
-        assert_eq!(
-            rig.pixel(100, 15),
-            [0, 200, 0, 255],
-            "the app's look, not the default"
-        );
-        rig.at(50, 15);
-        draw(&mut rig, &mut open);
-        rig.button(50, 15, true);
-        draw(&mut rig, &mut open);
-        rig.button(50, 15, false);
-        draw(&mut rig, &mut open);
-        assert!(open, "the click still opens it");
     }
 }

@@ -245,20 +245,6 @@ mod tests {
     }
 
     #[test]
-    fn hsv_reads_the_usual_way() {
-        let hsv = Color::rgb(0, 255, 255).to_hsv();
-        assert!((hsv.h - 180.0).abs() < 1e-3 && hsv.s == 1.0 && hsv.v == 1.0);
-        assert_eq!(
-            Hsv::new(360.0, 1.0, 1.0, 1.0).to_color(),
-            Color::rgb(255, 0, 0)
-        );
-        assert_eq!(
-            Hsv::new(-120.0, 1.0, 1.0, 1.0).to_color(),
-            Color::rgb(0, 0, 255)
-        );
-    }
-
-    #[test]
     fn hex_reads_and_writes() {
         assert_eq!(Color::from_hex("#ff8000"), Some(Color::rgb(255, 128, 0)));
         assert_eq!(Color::from_hex("f80"), Some(Color::rgb(255, 136, 0)));

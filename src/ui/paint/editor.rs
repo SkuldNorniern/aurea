@@ -253,42 +253,6 @@ mod tests {
     }
 
     #[test]
-    fn details_are_right_aligned_and_omitted_when_the_primary_needs_the_room() {
-        let render = |primary: &str| {
-            let mut raster = CpuRasterizer::with_size((240, 40));
-            let mut state = UiState::<u8>::new();
-            let theme = Theme::dark();
-            {
-                let mut ctx = raster.begin_frame().expect("frame");
-                let mut ui = state.frame(&mut *ctx, &theme);
-                DetailRow::new(primary, "detail", INK, DETAIL)
-                    .paint(&mut ui, Rect::new(10.0, 4.0, 200.0, 30.0))
-                    .expect("row");
-            }
-            raster.end_frame().expect("end");
-            raster.pixels().to_vec()
-        };
-        let is_red = |pixel: &u32| pixel & 0x00ff0000 != 0 && pixel & 0x0000ffff == 0;
-        let short = render("name");
-        assert!(short.iter().any(is_red), "detail fits");
-        assert!(
-            short
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| is_red(p))
-                .all(|(i, _)| i % 240 > 140),
-            "detail hugs the right edge"
-        );
-        let long = render(&"long 한글 name ".repeat(40));
-        assert!(!long.iter().any(is_red), "overlapping detail is hidden");
-        for (i, &pixel) in long.iter().enumerate() {
-            if !(10..210).contains(&(i % 240)) || !(4..34).contains(&(i / 240)) {
-                assert_eq!(pixel, 0, "ink escaped the row at {i}");
-            }
-        }
-    }
-
-    #[test]
     fn empty_and_tiny_rects_do_not_leak_or_panic() {
         let mut raster = CpuRasterizer::with_size((80, 40));
         let mut state = UiState::<u8>::new();

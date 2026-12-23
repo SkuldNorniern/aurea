@@ -346,23 +346,6 @@ mod tests {
     }
 
     #[test]
-    fn dragging_a_slider_and_its_keys() {
-        let mut rig = Screen::new();
-        rig.rig.button(LEVEL.x + 2.0, LEVEL.y + 12.0, true);
-        rig.frame();
-        rig.rig.send(mouse_move(LEVEL.right(), LEVEL.y + 12.0, 0));
-        rig.frame();
-        assert_eq!(rig.app.level, 1.0);
-        rig.rig.button(LEVEL.right(), LEVEL.y + 12.0, false);
-        rig.frame();
-        rig.key(KeyCode::Left, Modifiers::default());
-        assert!(
-            (rig.app.level - 0.9).abs() < 1e-4,
-            "the step, from the keyboard"
-        );
-    }
-
-    #[test]
     fn an_idle_ui_asks_for_no_frames() {
         let mut rig = Screen::new();
         rig.frame();

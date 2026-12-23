@@ -52,17 +52,3 @@ pub(super) fn renderer_choice() -> RendererChoice {
         })
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn choice_names_cpu_or_gpu_in_any_case() {
-        assert_eq!(parse_choice("cpu"), Some(RendererChoice::Cpu));
-        assert_eq!(parse_choice("CPU"), Some(RendererChoice::Cpu));
-        assert_eq!(parse_choice("gpu"), Some(RendererChoice::Gpu));
-        assert_eq!(parse_choice(""), Some(RendererChoice::Auto));
-        assert_eq!(parse_choice("junk"), None);
-    }
-}

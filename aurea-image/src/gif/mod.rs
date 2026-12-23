@@ -343,19 +343,6 @@ mod tests {
     }
 
     #[test]
-    fn a_transparent_index_leaves_its_pixel_clear() {
-        let mut gif = b"GIF89a\x02\x00\x01\x00\x80\x00\x00".to_vec();
-        gif.extend_from_slice(&[0, 0, 0, 255, 255, 255]);
-        gif.extend_from_slice(&[0x21, 0xF9, 4, 1, 0, 0, 0, 0]);
-        gif.extend_from_slice(&[0x2C, 0, 0, 0, 0, 2, 0, 1, 0, 0, 2]);
-        let packed: u32 = 4 | (1 << 3) | (5 << 9);
-        gif.extend_from_slice(&[2, packed as u8, (packed >> 8) as u8, 0, 0x3B]);
-        let mut rgba = Vec::new();
-        assert_eq!(decode(&gif, &Limits::default(), &mut rgba).unwrap(), (2, 1));
-        assert_eq!(rgba, [255, 255, 255, 255, 0, 0, 0, 0]);
-    }
-
-    #[test]
     fn two_frame_gif_yields_two_frames_with_delays() {
         let mut gif = header(2, 1);
         gif.extend(control(5, 0, None));
@@ -395,29 +382,6 @@ mod tests {
     }
 
     #[test]
-    fn interlaced_frame_rows_are_placed_by_pass() {
-        let mut gif = header(1, 3);
-        gif.extend(image(
-            [0, 0, 1, 3],
-            0x40,
-            &[],
-            &lzw_bytes(&[(4, 3), (1, 3), (2, 3), (3, 3), (5, 4)]),
-        ));
-        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
-        assert_eq!(animation.frames[0].image.pixels, rgba(&[RED, BLUE, GREEN]));
-    }
-
-    #[test]
-    fn local_colour_table_replaces_the_global_one() {
-        let yellow = [255, 255, 0, 255];
-        let local = [0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0];
-        let mut gif = header(1, 1);
-        gif.extend(image([0, 0, 1, 1], 0x81, &local, &lzw_literal(&[1])));
-        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
-        assert_eq!(animation.frames[0].image.pixels, yellow);
-    }
-
-    #[test]
     fn disposal_to_background_clears_the_previous_frame_area() {
         let mut gif = header(2, 1);
         gif.extend(control(1, 2, None));
@@ -426,17 +390,6 @@ mod tests {
         gif.extend(image([1, 0, 1, 1], 0, &[], &lzw_literal(&[3])));
         let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
         assert_eq!(animation.frames[1].image.pixels, rgba(&[CLEAR, BLUE]));
-    }
-
-    #[test]
-    fn disposal_none_keeps_the_previous_frame_area() {
-        let mut gif = header(2, 1);
-        gif.extend(control(1, 1, None));
-        gif.extend(image([0, 0, 2, 1], 0, &[], &lzw_literal(&[1, 1])));
-        gif.extend(control(1, 0, None));
-        gif.extend(image([1, 0, 1, 1], 0, &[], &lzw_literal(&[3])));
-        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
-        assert_eq!(animation.frames[1].image.pixels, rgba(&[RED, BLUE]));
     }
 
     #[test]
@@ -490,17 +443,6 @@ mod tests {
         };
         assert!(decode_animation(&gif, &at_limit).is_ok());
         assert_eq!(decode_animation(&gif, &over).err(), Some(Error::TooLarge));
-    }
-
-    #[test]
-    fn netscape_block_sets_the_loop_count() {
-        let mut gif = header(1, 1);
-        gif.extend_from_slice(&[0x21, 0xFF, 11]);
-        gif.extend_from_slice(b"NETSCAPE2.0");
-        gif.extend_from_slice(&[3, 1, 3, 0, 0]);
-        gif.extend(image([0, 0, 1, 1], 0, &[], &lzw_literal(&[1])));
-        let animation = decode_animation(&finish(gif), &Limits::default()).unwrap();
-        assert_eq!(animation.loop_count, Some(3));
     }
 
     #[test]

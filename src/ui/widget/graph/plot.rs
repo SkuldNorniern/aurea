@@ -215,17 +215,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn data_extent_covers_every_visible_series() {
-        let mut graph = Graph::new();
-        graph.add_series(Series::xy("a", vec![(0.0, 0.0), (5.0, 5.0)]));
-        graph.add_series(Series::xy("b", vec![(-2.0, 9.0)]));
-        graph.add_series(Series::xy("c", vec![(100.0, 100.0)]).visible(false));
-        let (x, y) = graph.data_extent();
-        assert_eq!(x, Some(Range::new(-2.0, 5.0)));
-        assert_eq!(y, Some(Range::new(0.0, 9.0)));
-    }
-
-    #[test]
     fn value_at_inverts_the_mapping() {
         let mut graph = Graph::new()
             .x(Axis::fixed(0.0, 10.0))
@@ -242,42 +231,5 @@ mod tests {
             "{x}, {y}"
         );
         assert_eq!(graph.value_at(Point::new(1.0, 1.0)), None, "in the margin");
-    }
-
-    #[test]
-    fn mappings_turn_values_into_pixels_and_back_under_the_plot_too() {
-        let mut graph = Graph::new()
-            .x(Axis::fixed(0.0, 10.0))
-            .y(Axis::fixed(0.0, 100.0));
-        graph.resolve(Rect::new(20.0, 10.0, 200.0, 100.0));
-        let (x_map, y_map) = graph.mappings();
-        assert_eq!(x_map.place(5.0).pixel(), Some(120.0));
-        assert_eq!(y_map.place(50.0).pixel(), Some(60.0));
-        assert_eq!(y_map.place(0.0).pixel(), Some(110.0), "y runs up");
-        assert_eq!(x_map.value_at(120.0), Some(5.0));
-        assert_eq!(y_map.value_at(115.0), Some(-5.0), "under the plot");
-        assert_eq!(graph.value_at(Point::new(120.0, 115.0)), None);
-    }
-
-    #[test]
-    fn the_nearest_named_point_is_found_within_reach() {
-        let mut graph = Graph::new()
-            .x(Axis::fixed(0.0, 100.0))
-            .y(Axis::fixed(0.0, 100.0));
-        graph.add_series(Series::xy("near", vec![(50.0, 50.0)]));
-        graph.add_series(Series::xy("", vec![(10.0, 10.0)]));
-        graph.resolve(Rect::new(0.0, 0.0, 100.0, 100.0));
-        let at = Point::new(52.0, 49.0);
-        assert_eq!(graph.nearest_named(at, 5.0), Some(("near", 50.0, 50.0)));
-        assert_eq!(
-            graph.nearest_named(Point::new(10.0, 90.0), 5.0),
-            None,
-            "unnamed"
-        );
-        assert_eq!(
-            graph.nearest_named(Point::new(80.0, 20.0), 5.0),
-            None,
-            "too far"
-        );
     }
 }

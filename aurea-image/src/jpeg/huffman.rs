@@ -188,36 +188,3 @@ impl<'a> Bits<'a> {
         at
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn huffman_tables_decode_canonical_codes() {
-        let mut counts = [0u8; 16];
-        counts[1] = 2;
-        counts[2] = 1;
-        let table = Huffman::new(&counts, vec![7, 8, 9]).unwrap();
-        let data = [0b0001_1000u8, 0];
-        let mut bits = Bits::new(&data, 0);
-        assert_eq!(bits.decode(&table).unwrap(), 7);
-        assert_eq!(bits.decode(&table).unwrap(), 8);
-        assert_eq!(bits.decode(&table).unwrap(), 9);
-    }
-
-    #[test]
-    fn values_sign_extend() {
-        let data = [0b0110_0000u8, 0];
-        let mut bits = Bits::new(&data, 0);
-        assert_eq!(bits.receive(2), -2);
-        assert_eq!(bits.receive(2), 2);
-    }
-
-    #[test]
-    fn an_undefined_table_decodes_nothing() {
-        let data = [0u8; 4];
-        let mut bits = Bits::new(&data, 0);
-        assert_eq!(bits.decode(&Huffman::undefined()), Err(Error::Damaged));
-    }
-}

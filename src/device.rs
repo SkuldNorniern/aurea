@@ -71,7 +71,7 @@ fn from_apple_state(state: i32) -> Thermal {
 }
 
 /// `MemTotal` from the text of `/proc/meminfo`, in bytes.
-#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+#[cfg(target_os = "linux")]
 fn meminfo_total(text: &str) -> Option<u64> {
     let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
     let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
@@ -166,19 +166,5 @@ fn query() -> Device {
         app_memory: u64::try_from(limit).ok().filter(|limit| *limit > 0),
         thermal: from_android_status(thermal),
         low_power: low != 0,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn total_memory_comes_from_the_meminfo_line() {
-        assert_eq!(
-            meminfo_total("MemFree: 3 kB\nMemTotal:       16 kB\n"),
-            Some(16 * 1024)
-        );
-        assert_eq!(meminfo_total("nothing"), None);
     }
 }

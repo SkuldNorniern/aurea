@@ -1,6 +1,8 @@
 //! Decodes the committed fixtures. Each `.rgba` beside a fixture is the reference: ImageMagick's
 //! RGBA for PNG and GIF (GIF transparent pixels cleared), libjpeg's output for JPEG.
 
+use std::thread;
+
 use aurea_image::{Error, Format, Image, Limits, decode, decode_into, sniff};
 
 struct Case {
@@ -227,15 +229,20 @@ fn no_truncation_of_any_fixture_panics() {
 
 #[test]
 fn no_single_changed_byte_of_any_fixture_panics() {
-    for case in CASES {
-        for at in 0..case.file.len() {
-            for value in [0x00u8, 0x7f, 0xff] {
+    thread::scope(|scope| {
+        for case in CASES {
+            scope.spawn(|| {
                 let mut damaged = case.file.to_vec();
-                damaged[at] = value;
-                let _ = decode(&damaged, &Limits::default());
-            }
+                for at in 0..damaged.len() {
+                    for value in [0x00u8, 0x7f, 0xff] {
+                        damaged[at] = value;
+                        let _ = decode(&damaged, &Limits::default());
+                    }
+                    damaged[at] = case.file[at];
+                }
+            });
         }
-    }
+    });
 }
 
 #[test]

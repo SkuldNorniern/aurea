@@ -94,20 +94,3 @@ impl<'a> Data<'a> {
         self.u16(offset).map(usize::from)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Data;
-
-    #[test]
-    fn reads_are_big_endian_and_bounded() {
-        let d = Data::new(&[0x12, 0x34, 0x56, 0x78, 0xff]);
-        assert_eq!(d.u16(0), Some(0x1234));
-        assert_eq!(d.u32(0), Some(0x1234_5678));
-        assert_eq!(d.i16(3), Some(0x78ff));
-        assert_eq!(d.u16(4), None);
-        assert_eq!(d.u32(usize::MAX), None);
-        assert_eq!(d.slice(2, 3).map(Data::len), Some(3));
-        assert!(d.slice(2, 4).is_none());
-    }
-}

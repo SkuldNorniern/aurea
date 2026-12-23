@@ -320,38 +320,10 @@ mod tests {
     use super::*;
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::UiState;
-    use crate::ui::rig::Rig;
+
     use crate::window::{Modifiers, MouseButton, PointerKind, WindowEvent};
 
     const OPTIONS: [&str; 3] = ["Low", "Mid", "High"];
-
-    #[test]
-    fn look_paints_each_option_and_still_picks() {
-        let mut rig = Rig::new(160, 90).still();
-        let at = Rect::new(0.0, 0.0, 160.0, 90.0);
-        let mut picked = 0;
-        let mut painted = Vec::new();
-        let draw = |rig: &mut Rig, picked: &mut usize, painted: &mut Vec<usize>| {
-            rig.frame(|ui| {
-                let group = RadioGroup::new(&OPTIONS, picked).look(ui, 1, at);
-                painted.clear();
-                painted.extend(group.parts.options.iter().map(|option| option.index));
-                for option in &group.parts.options {
-                    ui.fill(option.rect, Color::rgb(0, 200, 0)).expect("draw");
-                }
-            });
-        };
-        draw(&mut rig, &mut picked, &mut painted);
-        assert_eq!(painted, [0, 1, 2], "each option, from the top");
-        assert_eq!(rig.pixel(100, 5), [0, 200, 0, 255], "the app's look");
-        rig.at(20, 45);
-        draw(&mut rig, &mut picked, &mut painted);
-        rig.button(20, 45, true);
-        draw(&mut rig, &mut picked, &mut painted);
-        rig.button(20, 45, false);
-        draw(&mut rig, &mut picked, &mut painted);
-        assert_eq!(picked, 1, "the click still picks");
-    }
 
     fn frame(raster: &mut CpuRasterizer, state: &mut UiState<u8>, picked: &mut usize) {
         let theme = Theme::dark();

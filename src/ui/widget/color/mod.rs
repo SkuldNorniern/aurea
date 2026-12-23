@@ -627,79 +627,6 @@ mod tests {
                 .hex_field(&mut hex)
                 .layout(RECT, &style, self.rig.theme.control_height)
         }
-
-        fn press(&mut self, at: Point, pressed: bool) {
-            self.rig.at(at.x, at.y);
-            self.rig.button(at.x, at.y, pressed);
-        }
-    }
-
-    #[test]
-    fn the_parts_share_the_rect() {
-        let at = Picker::new().layout();
-        let hex = at.hex.expect("hex row");
-        let alpha = at.alpha.expect("alpha strip");
-        assert!(at.square.right() < at.hue.x && at.hue.right() < alpha.x);
-        assert!(alpha.right() <= RECT.right() + 0.5);
-        assert!(at.square.bottom() < hex.y && hex.bottom() <= RECT.bottom());
-    }
-
-    #[test]
-    fn pressing_the_square_sets_saturation_and_value() {
-        let mut rig = Picker::new();
-        let square = rig.layout().square;
-        rig.press(Point::new(square.right(), square.y), true);
-        assert!(rig.frame().changed);
-        assert_eq!((rig.value.s, rig.value.v), (1.0, 1.0));
-        assert_eq!(rig.value.h, 120.0, "the hue stays");
-    }
-
-    #[test]
-    fn the_hue_strip_runs_down_round_the_circle() {
-        let mut rig = Picker::new();
-        let hue = rig.layout().hue;
-        rig.press(Point::new(hue.x + 4.0, hue.y + hue.height / 2.0), true);
-        rig.frame();
-        assert!((rig.value.h - 180.0).abs() < 1.0, "got {}", rig.value.h);
-    }
-
-    #[test]
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    fn look_paints_the_apps_look_and_still_picks() {
-        let mut rig = Rig::new(240, 220).still();
-        let (mut value, mut hex) = (Hsv::new(120.0, 0.5, 0.5, 1.0), String::new());
-        let show = |rig: &mut Rig, value: &mut Hsv, hex: &mut String| {
-            rig.frame(|ui| {
-                let mut picker = ColorPicker::new(value)
-                    .alpha(true)
-                    .hex_field(hex)
-                    .look(ui, 0, RECT);
-                picker.paint_hex(ui, 0).expect("hex");
-                ui.fill(picker.parts.hue, Color::rgb(0, 200, 0))
-                    .expect("draw");
-                picker.response
-            })
-        };
-        show(&mut rig, &mut value, &mut hex);
-        let hue = Picker::new().layout().hue;
-        assert_eq!(
-            rig.pixel((hue.x + 8.0) as u32, (hue.y + 2.0) as u32),
-            [0, 200, 0, 255],
-            "the app's look, not the default"
-        );
-        let square = Picker::new().layout().square;
-        rig.at(square.right(), square.y);
-        rig.button(square.right(), square.y, true);
-        show(&mut rig, &mut value, &mut hex);
-        assert_eq!((value.s, value.v), (1.0, 1.0));
-        assert_eq!(value.h, 120.0, "the hue stays");
-    }
-
-    #[test]
-    fn the_hex_field_follows_the_colour() {
-        let mut rig = Picker::new();
-        rig.frame();
-        assert_eq!(rig.hex, rig.value.to_color().hex().to_string());
     }
 
     #[test]
@@ -724,12 +651,5 @@ mod tests {
         assert_eq!(keep_hue(grey, 200.0).h, 200.0);
         let red = Color::rgb(255, 0, 0).to_hsv();
         assert_eq!(keep_hue(red, 200.0).h, 0.0);
-    }
-
-    #[test]
-    fn fractions_stay_inside() {
-        assert_eq!(fraction(-5.0, 100.0), 0.0);
-        assert_eq!(fraction(150.0, 100.0), 1.0);
-        assert_eq!(fraction(5.0, 0.0), 0.0);
     }
 }

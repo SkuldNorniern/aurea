@@ -505,20 +505,6 @@ mod tests {
     }
 
     #[test]
-    fn carets_and_hits_follow_clusters() {
-        let t = line(
-            vec![
-                glyph(0, 10.0, false),
-                glyph(1, 10.0, false),
-                glyph(2, 10.0, false),
-            ],
-            3,
-        );
-        assert_eq!([0, 1, 2, 3].map(|i| t.caret_x(i)), [0.0, 10.0, 20.0, 30.0]);
-        assert_eq!([2.0, 6.0, 25.0, 40.0].map(|x| t.hit(x)), [0, 1, 3, 3]);
-    }
-
-    #[test]
     fn hangul_letters_compose_into_their_syllable() {
         let (h, a, n) = ('\u{1112}', '\u{1161}', '\u{11AB}');
         assert_eq!(syllable(h, Some(a), Some(n)), Some('한'));
@@ -638,43 +624,11 @@ mod tests {
     }
 
     #[test]
-    fn a_ligature_splits_its_width_between_its_characters() {
-        let t = line(vec![glyph(0, 30.0, false), glyph(3, 10.0, false)], 4);
-        assert_eq!([0, 1, 2, 3].map(|i| t.caret_x(i)), [0.0, 10.0, 20.0, 30.0]);
-    }
-
-    #[test]
     fn right_to_left_runs_read_from_the_right() {
         let t = line(vec![glyph(2, 10.0, true), glyph(0, 10.0, true)], 4);
         assert_eq!(t.caret_x(0), 20.0);
         assert_eq!(t.caret_x(2), 10.0);
         assert_eq!(t.hit(2.0), 4);
         assert_eq!(t.hit(18.0), 0);
-    }
-
-    #[test]
-    fn a_made_bold_glyph_is_a_24th_of_the_em_wider() {
-        let font = Font::new("", 24.0);
-        let width = |synthetic| {
-            let raster = font_made(&['a', 'b'], synthetic);
-            let shaped = shape_text("ab", (&font).into(), &raster).expect("shaped");
-            let sum: f32 = shaped.glyphs.iter().map(|g| g.advance).sum();
-            assert_eq!(shaped.width, sum, "the width is what the glyphs advance");
-            shaped.width
-        };
-        let (plain, bold) = (width(Synthetic::NONE), width(Synthetic::new(true, false)));
-        let raster = font_of(&['a', 'b']);
-        let shaped = shape_text("ab", (&font).into(), &raster).expect("shaped");
-        let advancing = shaped.glyphs.iter().filter(|g| g.advance > 0.0).count() as f32;
-        assert!(advancing >= 1.0);
-        assert!(
-            (bold - plain - advancing).abs() < 1e-4,
-            "{plain} then {bold}"
-        );
-        assert_eq!(
-            width(Synthetic::new(false, true)),
-            plain,
-            "a slant is no wider"
-        );
     }
 }

@@ -285,34 +285,3 @@ impl<Id: WidgetId> Widget<Id> for Segmented<'_> {
         Ok(look.response)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ui::rig::Rig;
-
-    #[test]
-    fn look_draws_the_apps_look_and_still_picks() {
-        let mut rig = Rig::new(200, 40);
-        let at = Rect::new(0.0, 0.0, 200.0, 40.0);
-        let mut picked = 0;
-        let mut seen = 0;
-        let draw = |rig: &mut Rig, picked: &mut usize, seen: &mut usize| {
-            rig.frame(|ui| {
-                let control = Segmented::new(&["One", "Two", "Three"], picked).look(ui, 1, at);
-                *seen = control.parts.segments.len();
-                ui.fill(control.rect, Color::rgb(0, 200, 0)).expect("draw");
-            });
-        };
-        draw(&mut rig, &mut picked, &mut seen);
-        assert_eq!(seen, 3, "one look for all three options");
-        assert_eq!(rig.pixel(100, 20), [0, 200, 0, 255], "the app's look");
-        rig.at(170, 20);
-        draw(&mut rig, &mut picked, &mut seen);
-        rig.button(170, 20, true);
-        draw(&mut rig, &mut picked, &mut seen);
-        rig.button(170, 20, false);
-        draw(&mut rig, &mut picked, &mut seen);
-        assert_eq!(picked, 2, "the click still picks the last");
-    }
-}

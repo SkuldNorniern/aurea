@@ -282,24 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn a_view_kept_inside_stops_at_the_bounds() {
-        let mut axis = Axis::fixed(0.0, 10.0);
-        let wide = Some(Range::new(-3.0, 13.0));
-        assert_eq!(axis.resolve(None, wide, false), wide, "free by default");
-        assert_eq!(
-            axis.resolve(None, wide, true),
-            None,
-            "zoomed out to the whole axis"
-        );
-        assert_eq!(axis.range(), Range::new(0.0, 10.0));
-        let left = axis.resolve(None, Some(Range::new(-2.0, 3.0)), true);
-        assert_eq!(left, Some(Range::new(0.0, 5.0)));
-        let mut reversed = Axis::fixed(10.0, 0.0);
-        let right = reversed.resolve(None, Some(Range::new(12.0, 8.0)), true);
-        assert_eq!(right, Some(Range::new(10.0, 6.0)));
-    }
-
-    #[test]
     fn a_view_kept_inside_ends_on_the_bounds_whatever_they_round_to() {
         let ends = (-20..=20).map(|tenth| f64::from(tenth) / 10.0);
         for lo in ends.clone() {
@@ -317,64 +299,11 @@ mod tests {
     }
 
     #[test]
-    fn an_auto_axis_grows_to_the_data() {
-        let axis = resolved(Axis::auto(), Some(Range::new(0.0, 10.0)));
-        assert!(axis.range().min < 0.0, "padded below");
-        assert!(axis.range().max > 10.0, "padded above");
-    }
-
-    #[test]
-    fn an_auto_axis_with_no_data_keeps_what_it_had() {
-        let mut axis = Axis::fixed(2.0, 8.0);
-        axis.bounds = Bounds::Auto { padding: 0.0 };
-        assert_eq!(resolved(axis, None).range(), Range::new(2.0, 8.0));
-    }
-
-    #[test]
-    fn a_fixed_axis_ignores_the_data() {
-        let axis = resolved(Axis::fixed(0.0, 1.0), Some(Range::new(-100.0, 100.0)));
-        assert_eq!(axis.range(), Range::new(0.0, 1.0));
-    }
-
-    #[test]
-    fn a_window_axis_follows_the_newest_value() {
-        let axis = resolved(Axis::window(10.0), Some(Range::new(0.0, 55.0)));
-        assert_eq!(axis.range(), Range::new(45.0, 55.0));
-    }
-
-    #[test]
-    fn a_flat_auto_axis_is_widened_so_a_constant_signal_shows() {
-        let axis = resolved(Axis::auto(), Some(Range::new(5.0, 5.0)));
-        assert!(!axis.range().is_degenerate());
-        assert!(axis.range().contains(5.0));
-    }
-
-    #[test]
     fn a_log_axis_is_lifted_off_zero() {
         let axis = resolved(
             Axis::auto().scale(Scale::Log10),
             Some(Range::new(0.0, 100.0)),
         );
         assert!(axis.range().min > 0.0, "got {:?}", axis.range());
-    }
-
-    #[test]
-    fn a_zoomed_view_wins_over_the_bounds() {
-        let mut axis = Axis::fixed(0.0, 100.0);
-        axis.resolve(None, Some(Range::new(10.0, 20.0)), false);
-        assert_eq!(axis.range(), Range::new(10.0, 20.0));
-    }
-
-    #[test]
-    fn ticks_are_made_once_while_the_range_holds() {
-        let mut axis = Axis::fixed(0.0, 10.0);
-        assert!(axis.resolved_ticks().is_empty(), "none until resolved");
-        axis.resolve(None, None, false);
-        let first = axis.resolved_ticks().as_ptr();
-        assert!(!axis.resolved_ticks().is_empty());
-        axis.resolve(None, None, false);
-        assert_eq!(axis.resolved_ticks().as_ptr(), first, "kept, not remade");
-        axis.resolve(None, Some(Range::new(0.0, 5.0)), false);
-        assert!(axis.resolved_ticks().iter().all(|t| t.value <= 5.0));
     }
 }

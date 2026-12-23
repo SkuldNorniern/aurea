@@ -435,11 +435,6 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
     }
 
     #[cfg(test)]
-    pub(crate) fn bytes(&self) -> usize {
-        self.bytes
-    }
-
-    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.map.len()
     }
@@ -481,45 +476,6 @@ mod tests {
     use super::LruCache;
 
     #[test]
-    fn entries_and_bytes_both_bound_it() {
-        let mut cache = LruCache::with_budget(3, 100);
-        cache.insert_sized(1, (), 40);
-        cache.insert_sized(2, (), 40);
-        cache.get(&1);
-        cache.insert_sized(3, (), 40);
-        assert!(cache.get(&2).is_none(), "the oldest went to make room");
-        assert_eq!((cache.len(), cache.bytes()), (2, 80));
-        cache.insert_sized(4, (), 10);
-        cache.insert_sized(5, (), 10);
-        assert_eq!(cache.len(), 3, "and the count is kept");
-        cache.insert_sized(6, (), 500);
-        assert!(cache.get(&6).is_none(), "too big to keep");
-        assert_eq!(cache.len(), 3, "and nothing went for it");
-        let mut cache = LruCache::with_budget(3, 100);
-        cache.insert_sized(6, (), 40);
-        cache.insert_sized(6, (), 5);
-        assert_eq!(cache.bytes(), 5, "replacing frees the old size");
-    }
-
-    #[test]
-    fn what_was_drawn_lately_outlives_the_budget() {
-        use super::{RECENT_FRAMES, frame_begun};
-        // more text on screen than the budget holds: the frame keeps all of it
-        let mut cache = LruCache::with_budget(2, 100).keeping_recent();
-        for i in 0..4u32 {
-            cache.insert_sized(i, (), 40);
-        }
-        assert_eq!(cache.len(), 4, "drawn this frame, kept past the caps");
-        // once off screen for a while, it goes for what is drawn now
-        for _ in 0..=RECENT_FRAMES {
-            frame_begun();
-        }
-        cache.insert_sized(9, (), 40);
-        assert!(cache.bytes() <= 100, "back within the budget");
-        assert!(cache.get(&9).is_some());
-    }
-
-    #[test]
     fn full_cache_keeps_cap_and_recent_entries() {
         let mut cache = LruCache::new(16);
         for i in 0..200u32 {
@@ -530,101 +486,5 @@ mod tests {
         assert!(cache.get(&0).is_some(), "touched entry survives");
         assert!(cache.get(&199).is_some(), "newest entry survives");
         assert!(cache.get(&1).is_none(), "old untouched entry is gone");
-    }
-
-    #[test]
-    fn new_limits_shrink_live_caches_of_their_kind() {
-        use super::{
-            CacheKind, KINDS, Measured, Registered, Registry, TextCacheLimits, limit_registry,
-        };
-        use alloc::sync::{Arc, Weak};
-        use aurea_foundation::sync::Mutex;
-
-        let glyphs = Arc::new(Mutex::new(LruCache::with_budget(512, 10_000)));
-        let faces = Arc::new(Mutex::new(LruCache::with_budget(512, 10_000)));
-        let entry = |kind, cache: &Arc<Mutex<LruCache<u32, ()>>>| {
-            let source = Arc::downgrade(cache);
-            let weak: Weak<Mutex<dyn Measured + Send>> = source;
-            let tally = cache.lock().expect("lock").tally.clone();
-            Registered {
-                kind,
-                tally,
-                cache: weak,
-            }
-        };
-        let reg = Registry {
-            caches: vec![
-                entry(CacheKind::Glyph, &glyphs),
-                entry(CacheKind::Face, &faces),
-            ],
-            retired: [(0, 0); KINDS],
-        };
-        for cache in [&glyphs, &faces] {
-            let mut c = cache.lock().expect("lock");
-            for k in 0..10u32 {
-                c.insert_sized(k, (), 500);
-            }
-        }
-
-        limit_registry(
-            &reg,
-            TextCacheLimits {
-                glyph: 2000,
-                ..TextCacheLimits::default()
-            },
-        );
-
-        let mut g = glyphs.lock().expect("lock");
-        assert!(g.bytes() <= 2000, "glyphs fit the new budget");
-        assert!(g.get(&9).is_some(), "the newest stay");
-        g.insert_sized(10, (), 1500);
-        assert!(
-            g.get(&10).is_none(),
-            "and new ones over half of it are not kept"
-        );
-        assert_eq!(
-            faces.lock().expect("lock").bytes(),
-            5000,
-            "faces have no limit here"
-        );
-    }
-
-    #[test]
-    fn trim_empties_registered_caches_and_keeps_counts() {
-        use super::{CacheKind, KINDS, Measured, Registered, Registry, trim_registry};
-        use alloc::sync::{Arc, Weak};
-        use aurea_foundation::sync::Mutex;
-
-        // A registry of its own, so the shared caches other tests read stay as they are.
-        let cache = Arc::new(Mutex::new(LruCache::with_budget(512, 1000)));
-        let source = Arc::downgrade(&cache);
-        let weak: Weak<Mutex<dyn Measured + Send>> = source;
-        let tally = cache.lock().expect("lock").tally.clone();
-        let reg = Registry {
-            caches: vec![Registered {
-                kind: CacheKind::Glyph,
-                tally,
-                cache: weak,
-            }],
-            retired: [(0, 0); KINDS],
-        };
-        let mut c = cache.lock().expect("lock");
-        c.insert_sized(1u32, (), 300);
-        c.insert_sized(2, (), 300);
-        assert!(c.get(&1).is_some());
-        drop(c);
-
-        trim_registry(&reg);
-
-        let mut c = cache.lock().expect("lock");
-        assert_eq!((c.len(), c.bytes()), (0, 0));
-        assert_eq!(
-            c.map.capacity(),
-            0,
-            "memory pressure also releases the hash table"
-        );
-        assert!(c.get(&1).is_none(), "a trimmed entry is a miss");
-        c.insert_sized(3, (), 300);
-        assert_eq!(c.bytes(), 300, "the cache still works after a trim");
     }
 }

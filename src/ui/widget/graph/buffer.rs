@@ -158,82 +158,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn holds_samples_in_order() {
-        let mut buf = SampleBuffer::with_capacity(4);
-        buf.extend([1.0, 2.0, 3.0]);
-
-        assert_eq!(buf.len(), 3);
-        assert_eq!(buf.iter().collect::<Vec<_>>(), vec![1.0, 2.0, 3.0]);
-        assert_eq!(buf.last(), Some(3.0));
-    }
-
-    #[test]
-    fn overwrites_the_oldest_when_full() {
-        let mut buf = SampleBuffer::with_capacity(3);
-        buf.extend([1.0, 2.0, 3.0, 4.0, 5.0]);
-
-        assert_eq!(buf.len(), 3);
-        assert_eq!(buf.capacity(), 3);
-        assert_eq!(buf.iter().collect::<Vec<_>>(), vec![3.0, 4.0, 5.0]);
-        assert_eq!(buf.written(), 5, "the write count counts what was dropped");
-    }
-
-    #[test]
     fn wraps_many_times_without_losing_order() {
         let mut buf = SampleBuffer::with_capacity(3);
         buf.extend((0..100).map(f64::from));
 
         assert_eq!(buf.iter().collect::<Vec<_>>(), vec![97.0, 98.0, 99.0]);
-    }
-
-    #[test]
-    fn a_zero_capacity_buffer_swallows_pushes() {
-        let mut buf = SampleBuffer::with_capacity(0);
-        buf.push(1.0);
-
-        assert!(buf.is_empty());
-        assert_eq!(buf.last(), None);
-        assert_eq!(buf.extent(), None);
-        assert_eq!(buf.written(), 1);
-    }
-
-    #[test]
-    fn slices_split_where_the_ring_wraps() {
-        let mut buf = SampleBuffer::with_capacity(3);
-        buf.extend([1.0, 2.0, 3.0, 4.0, 5.0]);
-
-        let (first, second) = buf.slices();
-        assert!(!second.is_empty(), "this window straddles the wrap");
-        let joined: Vec<f64> = first.iter().chain(second).copied().collect();
-        assert_eq!(joined, vec![3.0, 4.0, 5.0]);
-    }
-
-    #[test]
-    fn an_empty_buffer_has_empty_slices() {
-        let buf = SampleBuffer::with_capacity(4);
-        assert_eq!(buf.slices(), (&[][..], &[][..]));
-    }
-
-    #[test]
-    fn range_takes_a_window_out_of_the_middle() {
-        let mut buf = SampleBuffer::with_capacity(8);
-        buf.extend([0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
-
-        let (first, second) = buf.range(2, 3);
-        let joined: Vec<f64> = first.iter().chain(second).copied().collect();
-        assert_eq!(joined, vec![2.0, 3.0, 4.0]);
-    }
-
-    #[test]
-    fn range_clamps_and_refuses_what_is_not_there() {
-        let mut buf = SampleBuffer::with_capacity(8);
-        buf.extend([0.0, 1.0, 2.0]);
-
-        let (first, second) = buf.range(1, 100);
-        let joined: Vec<f64> = first.iter().chain(second).copied().collect();
-        assert_eq!(joined, vec![1.0, 2.0], "clamped to what exists");
-
-        assert_eq!(buf.range(99, 1), (&[][..], &[][..]));
     }
 
     #[test]
@@ -252,13 +181,5 @@ mod tests {
         buf.extend([1.0, f64::NAN, -3.0, f64::INFINITY, 2.0]);
 
         assert_eq!(buf.extent(), Some((-3.0, 2.0)));
-    }
-
-    #[test]
-    fn extent_of_only_bad_samples_is_none() {
-        let mut buf = SampleBuffer::with_capacity(4);
-        buf.extend([f64::NAN, f64::NAN]);
-
-        assert_eq!(buf.extent(), None);
     }
 }

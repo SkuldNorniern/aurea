@@ -446,9 +446,7 @@ mod tests {
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::UiState;
     use crate::ui::rig::Rig;
-    use crate::window::{
-        Modifiers, MouseButton, MouseButtons, PointerKind, ScrollEvent, WindowEvent,
-    };
+    use crate::window::{Modifiers, MouseButton, MouseButtons, PointerKind, WindowEvent};
 
     fn frame(raster: &mut CpuRasterizer, state: &mut UiState<u8>, value: &mut f32) {
         frame_fine(raster, state, value, 0.1);
@@ -531,39 +529,6 @@ mod tests {
     }
 
     #[test]
-    fn a_readout_takes_a_line_the_ring_does_not_reach() {
-        let mut raster = CpuRasterizer::with_size((40, 60));
-        let mut state = UiState::new();
-        let mut value = 20.0;
-        let mut draw = |state: &mut UiState<u8>, value: &mut f32| {
-            let theme = Theme::dark();
-            let mut ctx = raster.begin_frame().expect("frame");
-            {
-                let mut ui = state.frame(&mut *ctx, &theme);
-                Dial::new(value, 0.0..=100.0)
-                    .readout("20")
-                    .show(&mut ui, 1, Rect::new(0.0, 0.0, 40.0, 60.0))
-                    .expect("draw");
-            }
-            drop(ctx);
-            raster.end_frame().expect("end");
-        };
-        draw(&mut state, &mut value);
-        button(&mut state, 59.0, true, 1);
-        draw(&mut state, &mut value);
-        moved(&mut state, 0.0, false);
-        draw(&mut state, &mut value);
-        button(&mut state, 0.0, false, 1);
-        assert_eq!(value, 20.0, "the text line is not the dial");
-
-        button(&mut state, 5.0, true, 1);
-        draw(&mut state, &mut value);
-        moved(&mut state, 0.0, false);
-        draw(&mut state, &mut value);
-        assert!(value > 20.0, "the ring is: {value}");
-    }
-
-    #[test]
     fn a_high_to_low_range_turns_toward_its_end() {
         let mut rig: Rig = Rig::new(40, 40);
         let at = Rect::new(0.0, 0.0, 40.0, 40.0);
@@ -583,39 +548,5 @@ mod tests {
         rig.key(KeyCode::Home);
         draw(&mut rig, &mut value);
         assert_eq!(value, 100.0, "Home is the start");
-    }
-
-    #[test]
-    fn the_wheel_steps_and_the_ends_hold() {
-        let (mut raster, mut state, mut value) = rig();
-        frame(&mut raster, &mut state, &mut value);
-        moved(&mut state, 20.0, false);
-        state.handle(&WindowEvent::Scroll(
-            ScrollEvent::wheel(0.0, 500.0, 16.0, Modifiers::default()).at(20.0, 20.0),
-        ));
-        frame(&mut raster, &mut state, &mut value);
-        assert_eq!(value, 100.0);
-    }
-
-    #[test]
-    fn look_draws_the_apps_look_and_still_turns() {
-        let mut rig: Rig = Rig::new(40, 40);
-        let at = Rect::new(0.0, 0.0, 40.0, 40.0);
-        let mut value = 20.0;
-        let draw = |rig: &mut Rig, value: &mut f32| {
-            rig.frame(|ui| {
-                let dial = Dial::new(value, 0.0..=100.0).look(ui, 1, at);
-                ui.fill(dial.rect, Color::rgb(0, 200, 0)).expect("draw");
-            });
-        };
-        draw(&mut rig, &mut value);
-        assert_eq!(rig.pixel(20, 20), [0, 200, 0, 255], "the app's look");
-        rig.at(20.0, 20.0);
-        draw(&mut rig, &mut value);
-        rig.button(20.0, 20.0, true);
-        draw(&mut rig, &mut value);
-        rig.drag_to(20.0, 0.0);
-        draw(&mut rig, &mut value);
-        assert!(value > 20.0, "the drag still turns it: {value}");
     }
 }

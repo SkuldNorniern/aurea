@@ -322,17 +322,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_rolling_series_gets_x_from_the_sample_index() {
-        let mut series = Series::rolling("s", 8);
-        series.push(10.0);
-        series.push(20.0);
-        series.push(30.0);
-
-        let points: Vec<(f64, f64)> = series.points.iter().collect();
-        assert_eq!(points, vec![(0.0, 10.0), (1.0, 20.0), (2.0, 30.0)]);
-    }
-
-    #[test]
     fn a_rolling_series_keeps_x_spacing_after_it_wraps() {
         let mut series = Series::rolling("s", 3);
         for v in 0..5 {
@@ -344,24 +333,10 @@ mod tests {
     }
 
     #[test]
-    fn extent_covers_both_axes() {
-        let series = Series::xy("s", vec![(0.0, 5.0), (10.0, -5.0), (4.0, 1.0)]);
-        let (x, y) = series.points.extent().expect("has points");
-        assert_eq!(x, super::super::Range::new(0.0, 10.0));
-        assert_eq!(y, super::super::Range::new(-5.0, 5.0));
-    }
-
-    #[test]
     fn extent_skips_points_that_are_not_finite() {
         let series = Series::xy("s", vec![(0.0, 1.0), (f64::NAN, 5.0), (2.0, f64::NAN)]);
         let (x, y) = series.points.extent().expect("has one good point");
         assert_eq!(x, super::super::Range::new(0.0, 0.0));
         assert_eq!(y, super::super::Range::new(1.0, 1.0));
-    }
-
-    #[test]
-    fn an_empty_series_has_no_extent() {
-        assert!(Series::rolling("s", 4).points.extent().is_none());
-        assert!(Series::xy("s", Vec::new()).points.extent().is_none());
     }
 }

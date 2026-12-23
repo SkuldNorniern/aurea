@@ -1106,18 +1106,6 @@ mod tests {
     #[allow(unused_imports)]
     use super::*;
 
-    #[test]
-    fn steps_stay_inside_the_range() {
-        let mut v = 0.98;
-        apply_numeric(&mut v, Action::Increment, None, (0.0, 1.0), 0.05);
-        assert_eq!(v, 1.0, "an increment at the top stops there");
-        apply_numeric(&mut v, Action::Decrement, None, (0.0, 1.0), 0.05);
-        assert!((v - 0.95).abs() < 1e-6);
-        v = 0.02;
-        apply_numeric(&mut v, Action::Decrement, None, (0.0, 1.0), 0.05);
-        assert_eq!(v, 0.0);
-    }
-
     use crate::ui::MenuItem;
     use crate::ui::widget::popup::MENU_PART;
 

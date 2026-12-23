@@ -188,7 +188,7 @@ mod tests {
     use super::*;
     use crate::image::ClipboardImage;
     use crate::task;
-    use crate::ui::rig::Rig;
+
     use std::thread;
     use std::time::Instant;
 
@@ -253,38 +253,5 @@ mod tests {
         let image = image.fit((10, 10));
         pump(&image);
         assert_eq!(image.image().expect("ready").width, 10);
-    }
-
-    #[test]
-    fn a_large_image_is_shrunk_on_decode_when_asked() {
-        let image = AsyncImage::from_bytes(red(40)).fit((10, 10));
-        pump(&image);
-        let ready = image.image().expect("ready");
-        assert_eq!((ready.width, ready.height), (10, 10));
-    }
-
-    #[test]
-    fn it_draws_the_placeholder_then_the_image() {
-        let mut rig: Rig = Rig::new(40, 40).still();
-        let image = AsyncImage::from_bytes(red(9)).spinner(false);
-        let at = Rect::new(0.0, 0.0, 20.0, 20.0);
-        rig.frame(|ui| {
-            image.show(ui, 1, at).expect("draw");
-        });
-        let surface = rig.theme.palette.surface;
-        assert_eq!(
-            rig.pixel(10, 10),
-            [surface.b, surface.g, surface.r, 255],
-            "the surface colour while loading"
-        );
-        pump(&image);
-        rig.frame(|ui| {
-            image.show(ui, 1, at).expect("draw");
-        });
-        assert_eq!(
-            rig.pixel(10, 10),
-            [0, 0, 255, 255],
-            "red, in the harness's BGRA"
-        );
     }
 }

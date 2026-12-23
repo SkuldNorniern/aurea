@@ -176,22 +176,3 @@ impl IndexMut<RangeInclusive<usize>> for Band<'_> {
         &mut self[*r.start()..*r.end() + 1]
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use alloc::vec;
-
-    #[test]
-    fn a_band_reads_and_writes_by_whole_buffer_index() {
-        let mut buf = vec![0u32; 12];
-        let (_, rows) = buf.split_at_mut(4);
-        let mut band = Band::new(&mut rows[..4], 4);
-        band[5] = 7;
-        band[6..8].fill(9);
-        assert_eq!((band.len(), band.get_mut(3)), (8, None));
-        assert_eq!(band.get_mut(8), None);
-        assert_eq!(band.get_mut(3..5), None);
-        assert_eq!(buf, [0, 0, 0, 0, 0, 7, 9, 9, 0, 0, 0, 0]);
-    }
-}

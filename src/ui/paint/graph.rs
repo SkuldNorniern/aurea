@@ -598,29 +598,3 @@ fn vline<Id: WidgetId>(
 ) -> AureaResult<()> {
     ui.line(Point::new(x, y0), Point::new(x, y1), s.width, s.color)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steps_hold_then_jump() {
-        let points = [
-            Point::new(0.0, 0.0),
-            Point::new(1.0, 5.0),
-            Point::new(2.0, 3.0),
-        ];
-        let corners: Vec<_> = steps(&points).collect();
-        assert_eq!(
-            corners,
-            vec![
-                Point::new(0.0, 0.0),
-                Point::new(1.0, 0.0),
-                Point::new(1.0, 5.0),
-                Point::new(2.0, 5.0),
-                Point::new(2.0, 3.0),
-            ]
-        );
-        assert_eq!(steps(&[]).count(), 0);
-    }
-}

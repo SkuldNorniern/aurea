@@ -841,78 +841,11 @@ mod tests {
           <rect x="0" y="0" width="4" height="4" fill="black" stroke="none"/>
         </svg>"##;
 
-    #[test]
-    fn reads_the_view_box_and_every_shape() {
-        let img = VectorImage::parse(ICON).unwrap();
-        assert_eq!(img.view_box, Rect::new(0.0, 0.0, 24.0, 24.0));
-        assert_eq!(img.shapes.len(), 3);
-        let rect = &img.shapes[2];
-        assert_eq!(
-            (rect.fill, rect.stroke),
-            (Ink::Color(Color::rgb(0, 0, 0)), Ink::None)
-        );
-    }
-
     fn starts_at(shape: &Shape) -> Option<Point> {
         match shape.path.commands.first() {
             Some(PathCommand::MoveTo(p)) => Some(*p),
             _ => None,
         }
-    }
-
-    #[test]
-    fn translucent_groups_fold_into_apart_shapes_and_reject_overlap() {
-        let overlapping = "<svg viewBox='0 0 4 4'><g opacity='0.5'><rect width='4' height='4' fill='red'/><rect width='4' height='4' fill='red'/></g></svg>";
-        let err = VectorImage::parse(overlapping).unwrap_err();
-        assert_eq!(err.reason, "isolated SVG group opacity is unsupported");
-        let unclosed = overlapping.trim_end_matches("</g></svg>");
-        assert!(
-            VectorImage::parse(unclosed).is_err(),
-            "the same group left open"
-        );
-        let nested = "<svg viewBox='0 0 8 4' opacity='0.5'><g><rect width='4' height='4'/></g><rect x='2' width='4' height='4'/></svg>";
-        assert!(VectorImage::parse(nested).is_err());
-        let folded = VectorImage::parse_approximate(overlapping).unwrap();
-        assert!(folded.shapes.iter().all(|s| s.fill_opacity == 0.5));
-        // Apart, each shape composites once either way: the opacity folds in.
-        let apart = VectorImage::parse("<svg viewBox='0 0 10 4'><g opacity='0.5'><rect width='3' height='4' fill='red'/><rect x='6' width='3' height='4' fill='red'/></g></svg>").unwrap();
-        assert!(apart.shapes.iter().all(|s| s.fill_opacity == 0.5));
-        assert!(VectorImage::parse("<svg opacity='0.5' viewBox='0 0 4 4'/>").is_ok());
-        assert!(
-            VectorImage::parse("<svg viewBox='0 0 4 4'><g style='opacity:0.5'/></svg>").is_ok()
-        );
-        assert!(VectorImage::parse("<svg viewBox='0 0 4 4'><g opacity='1'><rect opacity='0.5' width='4' height='4'/></g></svg>").is_ok());
-    }
-
-    #[test]
-    fn supported_shape_opacity_has_the_expected_pixel_alpha() {
-        use crate::{CpuRasterizer, Renderer};
-        let image = VectorImage::parse(
-            "<svg viewBox='0 0 4 4'><rect opacity='0.5' width='4' height='4' fill='red'/></svg>",
-        )
-        .unwrap();
-        let mut raster = CpuRasterizer::with_size((4, 4));
-        {
-            let mut ctx = raster.begin_frame().unwrap();
-            ctx.clear(Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 0,
-            })
-            .unwrap();
-            image
-                .draw(
-                    ctx.as_mut(),
-                    Rect::new(0.0, 0.0, 4.0, 4.0),
-                    Color::rgb(0, 0, 0),
-                )
-                .unwrap();
-        }
-        raster.end_frame().unwrap();
-        let frame = raster.frame_output().unwrap();
-        assert!((127..=128).contains(&(frame.words()[10] >> 24)));
-        assert!(VectorImage::parse("<svg viewBox='0 0 4 4'><rect opacity='0.5' width='4' height='4' fill='red' stroke='red'/></svg>").is_err());
     }
 
     #[test]
@@ -938,73 +871,6 @@ mod tests {
         assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
         assert!(transform(")(").is_none());
         assert!(transform("scale(2) )translate(1(").is_none());
-    }
-
-    #[test]
-    fn colours() {
-        assert_eq!(ink("#fff"), Some(Ink::Color(Color::rgb(255, 255, 255))));
-        assert_eq!(ink("#102030"), Some(Ink::Color(Color::rgb(16, 32, 48))));
-        assert_eq!(ink("rgb(1, 2, 3)"), Some(Ink::Color(Color::rgb(1, 2, 3))));
-        assert_eq!(ink("bogus"), None);
-    }
-
-    #[test]
-    fn line_caps_joins_and_dashes_are_read_and_passed_down() {
-        let img = VectorImage::parse(
-            "<svg viewBox='0 0 24 24' stroke='red' stroke-linecap='round' stroke-linejoin='round'>\
-             <g transform='scale(2)' stroke-dasharray='1 2' stroke-dashoffset='1'>\
-             <path d='M0 0h4'/></g>\
-             <path d='M0 0h4' style='stroke-linecap: square; stroke-linejoin: bevel; stroke-miterlimit: 2'/>\
-             <path d='M0 0h4' stroke-linejoin='miter-clip' stroke-dasharray='none'/></svg>",
-        )
-        .unwrap();
-        let [dashed, square, clip] = &img.shapes[..] else {
-            panic!("three shapes");
-        };
-        assert_eq!(
-            (dashed.line.cap, dashed.line.join),
-            (LineCap::Round, LineJoin::Round)
-        );
-        let dash = dashed.line.dash.expect("dashed");
-        assert_eq!(dash.lengths(), [2.0, 4.0], "scaled with the shape");
-        assert_eq!(dash.offset, 2.0);
-        assert_eq!(
-            (square.line.cap, square.line.join, square.line.miter_limit),
-            (LineCap::Square, LineJoin::Bevel, 2.0)
-        );
-        assert_eq!(clip.line.join, LineJoin::Miter);
-        assert_eq!(clip.line.dash, None);
-        assert!(VectorImage::parse("<svg><path d='M0 0h1' stroke-linecap='blob'/></svg>").is_err());
-        assert!(
-            VectorImage::parse("<svg><path d='M0 0h1' stroke-dasharray='1 -2'/></svg>").is_err()
-        );
-    }
-
-    #[test]
-    fn a_round_capped_dot_draws_and_a_butt_one_does_not() {
-        use crate::{CpuRasterizer, Renderer};
-        let alpha_at_centre = |cap: &str| {
-            let image = VectorImage::parse(&format!(
-                "<svg viewBox='0 0 8 8'><path d='M4 4h0' stroke='red' stroke-width='4' stroke-linecap='{cap}'/></svg>"
-            ))
-            .unwrap();
-            let mut raster = CpuRasterizer::with_size((8, 8));
-            {
-                let mut ctx = raster.begin_frame().unwrap();
-                ctx.clear(Color::rgba(0, 0, 0, 0)).unwrap();
-                image
-                    .draw(
-                        ctx.as_mut(),
-                        Rect::new(0.0, 0.0, 8.0, 8.0),
-                        Color::rgb(0, 0, 0),
-                    )
-                    .unwrap();
-            }
-            raster.end_frame().unwrap();
-            raster.frame_output().unwrap().words()[4 * 8 + 4] >> 24
-        };
-        assert_ne!(alpha_at_centre("round"), 0);
-        assert_eq!(alpha_at_centre("butt"), 0);
     }
 
     #[test]

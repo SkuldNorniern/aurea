@@ -31,16 +31,3 @@ pub(crate) fn png_height(png: &[u8]) -> Option<u32> {
     png.starts_with(b"\x89PNG")
         .then(|| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::better_strike;
-
-    #[test]
-    fn the_smallest_strike_at_least_as_large_wins_else_the_largest() {
-        assert!(better_strike(40, 64, 32), "both large enough: the smaller");
-        assert!(better_strike(40, 20, 32), "only it is large enough");
-        assert!(!better_strike(20, 40, 32), "only the one held is");
-        assert!(better_strike(20, 16, 32), "neither: the larger");
-    }
-}

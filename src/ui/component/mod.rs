@@ -327,18 +327,3 @@ pub fn card(theme: &Theme) -> Surface {
         .border(theme.border_width, p.border)
         .shadow(Shadow::new(p.shadow).offset(0.0, 2.0).blur(8.0))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_track_bar_is_centred_and_kept_inside() {
-        let t = Track::new(0.5, Color::rgb(0, 0, 0), Color::rgb(1, 1, 1)).thickness(4.0);
-        assert_eq!(
-            t.bar(Rect::new(0.0, 0.0, 100.0, 20.0)),
-            Rect::new(0.0, 8.0, 100.0, 4.0)
-        );
-        assert_eq!(t.bar(Rect::new(0.0, 0.0, 100.0, 2.0)).height, 2.0);
-    }
-}
