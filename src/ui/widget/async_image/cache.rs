@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
-use std::fs;
+use std::fs::File;
 use std::hash::Hasher;
+use std::io::Read;
 use std::mem::take;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ use aurea_image::{Format, Frames, sniff};
 
 use super::reel::Reel;
 use crate::AureaError;
-use crate::image::{ClipboardImage, file_error, image_error, limits};
+use crate::image::{ClipboardImage, file_error, image_error, limit_error, limits};
 use crate::render::Image;
 use crate::task;
 use crate::task::WakeHandle;
@@ -242,7 +243,7 @@ fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, Aure
     let read;
     let bytes: &[u8] = match source {
         Source::Path(path) => {
-            read = fs::read(path).map_err(|error| file_error(path, &error))?;
+            read = read_file(path)?;
             &read
         }
         Source::Bytes(bytes) => bytes,
@@ -254,6 +255,24 @@ fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, Aure
     let pixels = ClipboardImage::decode(bytes, MAX_BYTES)?;
     let image = Image::new(pixels.width, pixels.height, pixels.rgba);
     Ok(Reel::still(shrunk(image, options.fit)))
+}
+
+/// The bytes of a file, if they are not more than `MAX_BYTES`.
+fn read_file(path: &Path) -> Result<Vec<u8>, AureaError> {
+    let mut bytes = Vec::new();
+    let read = File::open(path).and_then(|file| {
+        let len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
+        if len <= MAX_BYTES {
+            bytes.try_reserve_exact(len)?;
+        }
+        // a file can grow, or not tell its length
+        file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)
+    });
+    match read {
+        Ok(len) if len > MAX_BYTES => Err(limit_error()),
+        Ok(_) => Ok(bytes),
+        Err(error) => Err(file_error(path, &error)),
+    }
 }
 
 /// Every frame, or the first alone when they take more than `MAX_BYTES`. A file cut short or
