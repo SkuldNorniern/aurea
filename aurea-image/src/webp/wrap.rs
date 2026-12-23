@@ -18,11 +18,6 @@ pub(crate) trait Low: Copy {
         u16::from_le_bytes([a, b])
     }
 
-    fn low_i16(self) -> i16 {
-        let [a, b, ..] = self.bytes();
-        i16::from_le_bytes([a, b])
-    }
-
     fn low_u32(self) -> u32 {
         let [a, b, c, d, ..] = self.bytes();
         u32::from_le_bytes([a, b, c, d])

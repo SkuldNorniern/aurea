@@ -4,17 +4,14 @@
 
 use crate::{Error, Limits};
 use alloc::vec::Vec;
+use aurea_video::vp8::Decoder;
 
 mod alpha;
 mod animation;
 mod bits;
 mod huffman;
 mod lossless;
-mod vp8;
 mod wrap;
-// rows as RFC 6386 lays them out
-#[rustfmt::skip]
-mod vp8_tables;
 
 pub(crate) use animation::Reader;
 
@@ -200,6 +197,15 @@ pub(crate) fn is_animated(bytes: &[u8]) -> bool {
     matches!(parse(bytes), Err(Error::Unsupported))
 }
 
+/// Decodes a VP8 key frame, opaque.
+fn lossy(data: &[u8], limits: &Limits, pixels: &mut Vec<u8>) -> Result<(u32, u32), Error> {
+    let frame = Decoder::new(limits.max_pixels)
+        .decode(data)?
+        .ok_or(Error::Damaged)?;
+    frame.to_rgba(pixels)?;
+    Ok((frame.width(), frame.height()))
+}
+
 /// Decodes one VP8 or VP8L image, with its alpha, into `pixels`.
 fn decode_still(
     still: &Still<'_>,
@@ -210,7 +216,7 @@ fn decode_still(
     match still.coding {
         Coding::Lossless(data) => lossless::decode(data, still.width, still.height, pixels)?,
         Coding::Lossy(data) => {
-            let size = vp8::decode(data, limits, pixels)?;
+            let size = lossy(data, limits, pixels)?;
             if let Some(alpha) = still.alpha {
                 alpha::apply(alpha, still.width as usize, still.height as usize, pixels)?;
             }

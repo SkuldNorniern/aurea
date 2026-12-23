@@ -29,6 +29,7 @@ mod webp;
 
 use alloc::vec::Vec;
 use aurea_compress::Error as Compress;
+use aurea_video::Error as Video;
 
 pub use frames::Frames;
 pub use ico::IconEntry;
@@ -185,6 +186,17 @@ impl From<Compress> for Error {
         match error {
             Compress::Unsupported => Self::Unsupported,
             Compress::TooLarge => Self::TooLarge,
+            // a kind added later reads as damaged input
+            _ => Self::Damaged,
+        }
+    }
+}
+
+impl From<Video> for Error {
+    fn from(error: Video) -> Self {
+        match error {
+            Video::Unsupported => Self::Unsupported,
+            Video::TooLarge => Self::TooLarge,
             // a kind added later reads as damaged input
             _ => Self::Damaged,
         }

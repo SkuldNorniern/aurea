@@ -18,6 +18,7 @@ metafile = ["dep:aurea-raster"]
 
 [dependencies]
 aurea-compress = { path = "../aurea-compress", version = "0.1.0" }
+aurea-video = { path = "../aurea-video", version = "0.1.0" }
 aurea-raster = { path = "../aurea-raster", version = "0.1.0", optional = true }
 
 [[bench]]

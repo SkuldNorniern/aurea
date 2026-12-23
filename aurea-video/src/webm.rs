@@ -1,0 +1,453 @@
+//! WebM: the VP8 packets of a file and when each shows. Read as it plays, so a long file is never
+//! held in memory.
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::time::Duration;
+
+use crate::{Error, vp8};
+
+const EBML: u32 = 0x1A45_DFA3;
+const SEGMENT: u32 = 0x1853_8067;
+const INFO: u32 = 0x1549_A966;
+const TIMECODE_SCALE: u32 = 0x2A_D7B1;
+const DURATION: u32 = 0x4489;
+const TRACKS: u32 = 0x1654_AE6B;
+const TRACK: u32 = 0xAE;
+const TRACK_NUMBER: u32 = 0xD7;
+const CODEC: u32 = 0x86;
+const VIDEO: u32 = 0xE0;
+const WIDTH: u32 = 0xB0;
+const HEIGHT: u32 = 0xBA;
+const CLUSTER: u32 = 0x1F43_B675;
+const TIMECODE: u32 = 0xE7;
+const BLOCK_GROUP: u32 = 0xA0;
+const BLOCK: u32 = 0xA1;
+const SIMPLE_BLOCK: u32 = 0xA3;
+
+/// The most the description of a file's tracks may take.
+const MAX_DESCRIPTION: u64 = 1 << 20;
+/// The largest packet taken: raw frames of 16383 pixels a side do not come near it.
+const MAX_PACKET: u64 = 64 << 20;
+
+/// The bytes of a file, read from any place.
+pub trait Source {
+    /// Reads the bytes from `at` into `out`, and gives how many there were: fewer than asked only
+    /// at the end of the file.
+    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error>;
+}
+
+impl Source for &[u8] {
+    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
+        let rest = usize::try_from(at)
+            .ok()
+            .and_then(|at| self.get(at..))
+            .unwrap_or(&[]);
+        let len = rest.len().min(out.len());
+        out[..len].copy_from_slice(&rest[..len]);
+        Ok(len)
+    }
+}
+
+impl Source for Vec<u8> {
+    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
+        (&self[..]).read_at(at, out)
+    }
+}
+
+impl Source for Arc<[u8]> {
+    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
+        (&self[..]).read_at(at, out)
+    }
+}
+
+/// An element's identity, where its data starts, and its length when the file gives one.
+#[derive(Clone, Copy, Debug)]
+struct Element {
+    id: u32,
+    data: u64,
+    len: Option<u64>,
+}
+
+impl Element {
+    /// Where the next element starts. Only elements that contain others may have no length.
+    fn end(self) -> Result<u64, Error> {
+        self.len
+            .and_then(|len| self.data.checked_add(len))
+            .ok_or(Error::Damaged)
+    }
+}
+
+/// Where reading goes on, and the time of the cluster around it.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    at: u64,
+    cluster: u64,
+}
+
+/// A block of the video track.
+struct Block {
+    /// In ticks of the file.
+    time: u64,
+    data: u64,
+    len: u64,
+}
+
+/// Reads the first VP8 track of a WebM file. Other tracks, sound among them, are passed over.
+///
+/// ```no_run
+/// use aurea_video::{vp8::Decoder, webm::Reader};
+///
+/// # fn f(file: Vec<u8>) -> Result<(), aurea_video::Error> {
+/// let mut reader = Reader::new(file)?;
+/// let mut decoder = Decoder::new(1 << 24);
+/// let mut packet = Vec::new();
+/// while let Some(time) = reader.next_packet(&mut packet)? {
+///     if let Some(frame) = decoder.decode(&packet)? {
+///         println!("{time:?}: {} by {}", frame.width(), frame.height());
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct Reader<S> {
+    source: S,
+    track: u64,
+    size: (u32, u32),
+    /// Nanoseconds in a tick.
+    scale: u64,
+    duration: Option<Duration>,
+    first_cluster: u64,
+    place: Place,
+}
+
+impl<S: Source> Reader<S> {
+    /// Reads the file's description. [`Error::Unsupported`] when it has no VP8 track.
+    pub fn new(source: S) -> Result<Self, Error> {
+        let mut reader = Self {
+            source,
+            track: 0,
+            size: (0, 0),
+            scale: 1_000_000,
+            duration: None,
+            first_cluster: 0,
+            place: Place { at: 0, cluster: 0 },
+        };
+        let first = reader.element(0)?.ok_or(Error::Damaged)?;
+        if first.id != EBML {
+            return Err(Error::Damaged);
+        }
+        let mut at = first.end()?;
+        let mut length = None;
+        loop {
+            let element = reader.element(at)?.ok_or(Error::Damaged)?;
+            match element.id {
+                SEGMENT => {
+                    at = element.data;
+                    continue;
+                }
+                CLUSTER => break,
+                INFO => length = reader.read_info(element)?,
+                TRACKS => reader.read_tracks(element)?,
+                _ => {}
+            }
+            at = element.end()?;
+        }
+        if reader.track == 0 {
+            return Err(Error::Unsupported);
+        }
+        reader.first_cluster = at;
+        reader.place.at = at;
+        reader.duration = length.and_then(|ticks| {
+            #[allow(clippy::cast_precision_loss)]
+            let seconds = ticks * reader.scale as f64 / 1e9;
+            Duration::try_from_secs_f64(seconds).ok()
+        });
+        Ok(reader)
+    }
+
+    /// Width and height in pixels, as the file describes the track.
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// How long the file plays, when it gives a duration.
+    pub fn duration(&self) -> Option<Duration> {
+        self.duration
+    }
+
+    /// Reads the next packet into `packet`, and gives when it shows. `None` after the last one, or
+    /// where the file is cut short.
+    pub fn next_packet(&mut self, packet: &mut Vec<u8>) -> Result<Option<Duration>, Error> {
+        packet.clear();
+        let Some(block) = self.next_block()? else {
+            return Ok(None);
+        };
+        if !self.load(block.data, block.len, MAX_PACKET, packet)? {
+            return Ok(None);
+        }
+        Ok(Some(self.time(block.time)))
+    }
+
+    /// Goes to the last key frame at or before `time`, or to the first frame. The packets from
+    /// there up to `time` have to be decoded, though not shown.
+    pub fn seek(&mut self, time: Duration) -> Result<(), Error> {
+        let target = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX) / self.scale;
+        for cluster in self.clusters_until(target)?.into_iter().rev() {
+            if let Some(place) = self.last_key(cluster, target)? {
+                self.place = place;
+                return Ok(());
+            }
+        }
+        self.place = Place {
+            at: self.first_cluster,
+            cluster: 0,
+        };
+        Ok(())
+    }
+
+    fn time(&self, ticks: u64) -> Duration {
+        Duration::from_nanos(ticks.saturating_mul(self.scale))
+    }
+
+    /// The element at `at`, or `None` at the end of the file.
+    fn element(&mut self, at: u64) -> Result<Option<Element>, Error> {
+        let mut head = [0; 12];
+        let len = self.source.read_at(at, &mut head)?;
+        let Some((id, len, used)) = header(&head[..len]) else {
+            // a header cut off by the end of the file ends it too
+            return if len < head.len() {
+                Ok(None)
+            } else {
+                Err(Error::Damaged)
+            };
+        };
+        let data = at.checked_add(used as u64).ok_or(Error::Damaged)?;
+        Ok(Some(Element { id, data, len }))
+    }
+
+    /// Reads `len` bytes at `at` into `out`, or gives `false` when the file ends before.
+    fn load(&mut self, at: u64, len: u64, most: u64, out: &mut Vec<u8>) -> Result<bool, Error> {
+        let len = usize::try_from(len.min(most + 1)).map_err(|_| Error::TooLarge)?;
+        if len as u64 > most {
+            return Err(Error::TooLarge);
+        }
+        out.clear();
+        out.try_reserve(len).map_err(|_| Error::TooLarge)?;
+        out.resize(len, 0);
+        Ok(self.source.read_at(at, out)? == len)
+    }
+
+    fn description(&mut self, element: Element) -> Result<Vec<u8>, Error> {
+        let mut out = Vec::new();
+        let len = element.len.ok_or(Error::Damaged)?;
+        if self.load(element.data, len, MAX_DESCRIPTION, &mut out)? {
+            Ok(out)
+        } else {
+            Err(Error::Damaged)
+        }
+    }
+
+    /// Takes the file's tick, and gives its length in ticks.
+    fn read_info(&mut self, element: Element) -> Result<Option<f64>, Error> {
+        let info = self.description(element)?;
+        let mut length = None;
+        for (id, data) in Children(&info) {
+            match id {
+                TIMECODE_SCALE => self.scale = uint(data).max(1),
+                DURATION => length = float(data),
+                _ => {}
+            }
+        }
+        Ok(length)
+    }
+
+    fn read_tracks(&mut self, element: Element) -> Result<(), Error> {
+        let tracks = self.description(element)?;
+        for (id, track) in Children(&tracks) {
+            if id != TRACK || self.track != 0 {
+                continue;
+            }
+            let child = |wanted| Children(track).find(|(id, _)| *id == wanted);
+            if child(CODEC).is_none_or(|(_, codec)| codec != b"V_VP8") {
+                continue;
+            }
+            self.track = child(TRACK_NUMBER).map_or(0, |(_, data)| uint(data));
+            let video = child(VIDEO).map_or(&[][..], |(_, data)| data);
+            let side = |wanted| {
+                let side = Children(video).find(|(id, _)| *id == wanted);
+                side.map_or(0, |(_, data)| u32::try_from(uint(data)).unwrap_or(0))
+            };
+            self.size = (side(WIDTH), side(HEIGHT));
+        }
+        Ok(())
+    }
+
+    /// The next block of the track, moving past it.
+    fn next_block(&mut self) -> Result<Option<Block>, Error> {
+        while let Some(element) = self.element(self.place.at)? {
+            match element.id {
+                SEGMENT | CLUSTER | BLOCK_GROUP => {
+                    self.place.at = element.data;
+                    continue;
+                }
+                TIMECODE => self.place.cluster = self.read_uint(element)?,
+                BLOCK | SIMPLE_BLOCK => {
+                    self.place.at = element.end()?;
+                    if let Some(block) = self.block(element)? {
+                        return Ok(Some(block));
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            self.place.at = element.end()?;
+        }
+        Ok(None)
+    }
+
+    fn read_uint(&mut self, element: Element) -> Result<u64, Error> {
+        let mut bytes = [0; 8];
+        let len = element.len.and_then(|len| usize::try_from(len).ok());
+        let bytes = len
+            .and_then(|len| bytes.get_mut(..len))
+            .ok_or(Error::Damaged)?;
+        self.source.read_at(element.data, bytes)?;
+        Ok(uint(bytes))
+    }
+
+    /// The block in `element`, when it is of the track.
+    fn block(&mut self, element: Element) -> Result<Option<Block>, Error> {
+        let mut head = [0; 11];
+        let read = self.source.read_at(element.data, &mut head)?;
+        let len = element.len.ok_or(Error::Damaged)?;
+        let Some((track, used)) = vint(&head[..read]) else {
+            return Ok(None);
+        };
+        if track != self.track {
+            return Ok(None);
+        }
+        let Some([high, low, flags]) = head.get(used..used + 3) else {
+            return Err(Error::Damaged);
+        };
+        // several frames in one block, which is for sound
+        if flags & 0x06 != 0 {
+            return Err(Error::Unsupported);
+        }
+        let used = used as u64 + 3;
+        let offset = i16::from_be_bytes([*high, *low]);
+        Ok(Some(Block {
+            time: self.place.cluster.saturating_add_signed(offset.into()),
+            data: element.data + used,
+            len: len.checked_sub(used).ok_or(Error::Damaged)?,
+        }))
+    }
+
+    /// Where each cluster starts that begins at or before `target`.
+    fn clusters_until(&mut self, target: u64) -> Result<Vec<u64>, Error> {
+        let mut out = Vec::new();
+        let mut at = self.first_cluster;
+        while let Some(element) = self.element(at)? {
+            if element.id != CLUSTER {
+                at = if element.id == BLOCK_GROUP {
+                    element.data
+                } else {
+                    element.end()?
+                };
+                continue;
+            }
+            // its time comes first, or it counts as early
+            if let Some(first) = self.element(element.data)?
+                && first.id == TIMECODE
+                && self.read_uint(first)? > target
+            {
+                break;
+            }
+            out.push(at);
+            at = element.end().unwrap_or(element.data);
+        }
+        Ok(out)
+    }
+
+    /// The last key frame at or before `target` in the cluster at `at`.
+    fn last_key(&mut self, at: u64, target: u64) -> Result<Option<Place>, Error> {
+        let Some(cluster) = self.element(at)? else {
+            return Ok(None);
+        };
+        self.place = Place {
+            at: cluster.data,
+            cluster: 0,
+        };
+        let end = cluster.end().unwrap_or(u64::MAX);
+        let mut found = None;
+        loop {
+            let place = self.place;
+            if place.at >= end {
+                break;
+            }
+            match self.next_block()? {
+                Some(block) if block.time <= target => {
+                    let mut first = [0];
+                    let read = self.source.read_at(block.data, &mut first)?;
+                    if vp8::is_key(&first[..read]) {
+                        found = Some(place);
+                    }
+                }
+                _ => break,
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// The elements in the data of another, up to the first damaged one.
+struct Children<'a>(&'a [u8]);
+
+impl<'a> Iterator for Children<'a> {
+    type Item = (u32, &'a [u8]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (id, len, used) = header(self.0)?;
+        let rest = &self.0[used..];
+        let (data, rest) = rest.split_at_checked(usize::try_from(len?).ok()?)?;
+        self.0 = rest;
+        Some((id, data))
+    }
+}
+
+/// An element's identity, its length when the file gives one, and the bytes they took.
+fn header(bytes: &[u8]) -> Option<(u32, Option<u64>, usize)> {
+    let id_len = bytes.first()?.leading_zeros() as usize + 1;
+    if id_len > 4 {
+        return None;
+    }
+    // the marker bit stays part of an identity
+    let id = bytes.get(..id_len)?;
+    let id = id.iter().fold(0, |id, byte| id << 8 | u32::from(*byte));
+    let (len, len_used) = vint(&bytes[id_len..])?;
+    let open = (1 << (7 * len_used)) - 1;
+    Some((id, (len != open).then_some(len), id_len + len_used))
+}
+
+/// A number whose first byte encodes its length, and that length.
+fn vint(bytes: &[u8]) -> Option<(u64, usize)> {
+    let first = *bytes.first()?;
+    let len = first.leading_zeros() as usize + 1;
+    let rest = bytes.get(1..len)?;
+    // no byte holds more than eight zeros, and nine bytes are too many
+    let value = u64::from(first) & (0xFF >> len.min(8));
+    (len <= 8).then(|| (rest.iter().fold(value, |v, b| v << 8 | u64::from(*b)), len))
+}
+
+fn uint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0, |v, byte| v << 8 | u64::from(*byte))
+}
+
+fn float(bytes: &[u8]) -> Option<f64> {
+    if let Ok(four) = bytes.try_into() {
+        Some(f32::from_be_bytes(four).into())
+    } else {
+        bytes.try_into().ok().map(f64::from_be_bytes)
+    }
+}
