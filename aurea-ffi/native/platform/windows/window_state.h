@@ -86,6 +86,11 @@ typedef struct NGWindow {
     /* The input method is detached, and the context it had to put back. */
     BOOL ime_blocked;
     HIMC ime_saved;
+    /* The text around the caret and the selection in it, in UTF-16 units; NULL without any. */
+    wchar_t* ime_text;
+    int ime_text_length;
+    int ime_text_start;
+    int ime_text_end;
 
     /* Takes file drops once the first frame is out. */
     BOOL drops_waiting;

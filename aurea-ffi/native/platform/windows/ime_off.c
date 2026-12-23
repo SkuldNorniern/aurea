@@ -21,6 +21,15 @@ int ng_windows_window_end_ime_composition(NGHandle window) {
     return NG_SUCCESS;
 }
 
+int ng_windows_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end) {
+    (void)window;
+    (void)text;
+    (void)length;
+    (void)start;
+    (void)end;
+    return NG_SUCCESS;
+}
+
 int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LRESULT* result) {
     (void)hwnd;
     (void)msg;

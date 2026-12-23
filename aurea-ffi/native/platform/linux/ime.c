@@ -1,5 +1,6 @@
 #include "ime.h"
 #include <math.h>
+#include <string.h>
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
 
@@ -10,6 +11,10 @@ typedef struct {
     gboolean composing;
     /* Kept out: keys skip the input method and type as they are. */
     gboolean blocked;
+    /* The text around the caret and the selection in it, in bytes; NULL without any. */
+    GString* text;
+    int start;
+    int end;
 } NgIme;
 
 #define AUREA_IME_KEY "aurea-ime"
@@ -17,6 +22,7 @@ typedef struct {
 static void ime_free(gpointer data) {
     NgIme* ime = data;
     g_object_unref(ime->context);
+    if (ime->text) g_string_free(ime->text, TRUE);
     g_free(ime);
 }
 
@@ -24,10 +30,46 @@ static NgIme* ime_of(GtkWidget* window) {
     return GTK_IS_WINDOW(window) ? g_object_get_data(G_OBJECT(window), AUREA_IME_KEY) : NULL;
 }
 
+/* Puts `with` in place of bytes `from` to `to`, so the next key's correction reads what the last one
+   did before the app has drawn it. */
+static void ime_replace(NgIme* ime, int from, int to, const gchar* with) {
+    if (!ime->text) return;
+    g_string_erase(ime->text, from, to - from);
+    g_string_insert(ime->text, from, with);
+    ime->start = ime->end = from + (int)strlen(with);
+}
+
+static gboolean on_im_retrieve_surrounding(GtkIMContext* context, gpointer data) {
+    NgIme* ime = data;
+    if (!ime->text) return FALSE;
+    gtk_im_context_set_surrounding(context, ime->text->str, (gint)ime->text->len, ime->end);
+    return TRUE;
+}
+
+/* `offset` and `count` are characters, from the caret */
+static gboolean on_im_delete_surrounding(GtkIMContext* context, gint offset, gint count, gpointer data) {
+    (void)context;
+    NgIme* ime = data;
+    if (!ime->text || count <= 0) return FALSE;
+    glong caret = g_utf8_strlen(ime->text->str, ime->end);
+    glong length = g_utf8_strlen(ime->text->str, (gssize)ime->text->len);
+    glong from = caret + offset;
+    if (from < 0 || from > length || count > length - from) return FALSE;
+
+    const gchar* text = ime->text->str;
+    int first = (int)(g_utf8_offset_to_pointer(text, from) - text);
+    int last = (int)(g_utf8_offset_to_pointer(text, from + count) - text);
+    ime_replace(ime, first, last, "");
+    ng_invoke_ime_select(ime->window, offset, offset + count, 1);
+    return TRUE;
+}
+
 static void on_im_commit(GtkIMContext* context, const gchar* text, gpointer data) {
     (void)context;
     NgIme* ime = data;
-    if (text && text[0] != '\0') ng_invoke_text_input(ime->window, text);
+    if (!text || text[0] == '\0') return;
+    ime_replace(ime, ime->start, ime->end, text);
+    ng_invoke_text_input(ime->window, text);
 }
 
 static void on_im_preedit_changed(GtkIMContext* context, gpointer data) {
@@ -74,6 +116,8 @@ void ng_linux_ime_attach(GtkWidget* window) {
     g_signal_connect(ime->context, "commit", G_CALLBACK(on_im_commit), ime);
     g_signal_connect(ime->context, "preedit-changed", G_CALLBACK(on_im_preedit_changed), ime);
     g_signal_connect(ime->context, "preedit-end", G_CALLBACK(on_im_preedit_end), ime);
+    g_signal_connect(ime->context, "retrieve-surrounding", G_CALLBACK(on_im_retrieve_surrounding), ime);
+    g_signal_connect(ime->context, "delete-surrounding", G_CALLBACK(on_im_delete_surrounding), ime);
     g_signal_connect(window, "realize", G_CALLBACK(on_window_realize), ime);
     g_signal_connect(window, "unrealize", G_CALLBACK(on_window_unrealize), ime);
     if (gtk_widget_get_realized(window)) on_window_realize(window, ime);
@@ -126,6 +170,17 @@ int ng_linux_window_set_ime_allowed(NGHandle window, int allowed) {
     } else if (gtk_window_has_toplevel_focus(GTK_WINDOW(ime->window))) {
         gtk_im_context_focus_in(ime->context);
     }
+    return NG_SUCCESS;
+}
+
+int ng_linux_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end) {
+    NgIme* ime = ime_of((GtkWidget*)window);
+    if (!ime) return NG_ERROR_INVALID_HANDLE;
+    if (text && (start < 0 || end < start || length < end)) return NG_ERROR_INVALID_PARAMETER;
+    if (ime->text) g_string_free(ime->text, TRUE);
+    ime->text = text ? g_string_new_len(text, length) : NULL;
+    ime->start = start;
+    ime->end = end;
     return NG_SUCCESS;
 }
 

@@ -54,6 +54,9 @@ void ng_invoke_scroll(void* window, double delta_x, double delta_y, int has_clic
 void ng_invoke_gesture(void* window, unsigned int kind, double value, double x, double y);
 void ng_invoke_text_input(void* window, const char* text);
 void ng_invoke_ime_preedit(void* window, const char* text, int cursor);
+/* The input method selects text, from and to in characters from the end of the selection; `remove`
+   1 also deletes it. */
+void ng_invoke_ime_select(void* window, int from, int to, int remove);
 void ng_invoke_focus_changed(void* window, int focused);
 void ng_invoke_cursor_entered(void* window, int entered);
 void ng_invoke_raw_mouse_motion(void* window, double delta_x, double delta_y);

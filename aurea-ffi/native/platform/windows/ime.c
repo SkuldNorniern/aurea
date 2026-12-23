@@ -6,6 +6,7 @@
 #include "common/rust_callbacks.h"
 #include <imm.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* A commit clears the preedit and then ends the composition; the app hears the clear once. */
 static void ng_windows_ime_preedit(HWND hwnd, const char* text, int cursor) {
@@ -107,6 +108,88 @@ int ng_windows_window_end_ime_composition(NGHandle window) {
     return NG_SUCCESS;
 }
 
+static int ng_windows_ime_units(const char* text, int length) {
+    return length > 0 ? MultiByteToWideChar(CP_UTF8, 0, text, length, NULL, 0) : 0;
+}
+
+int ng_windows_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end) {
+    if (!window) return NG_ERROR_INVALID_HANDLE;
+    NGWindow* w = ng_windows_window_state((HWND)window);
+    if (!w) return NG_ERROR_INVALID_HANDLE;
+    if (text && (start < 0 || end < start || length < end)) return NG_ERROR_INVALID_PARAMETER;
+
+    free(w->ime_text);
+    w->ime_text = NULL;
+    if (!text) return NG_SUCCESS;
+
+    int units = ng_windows_ime_units(text, length);
+    wchar_t* wide = (wchar_t*)malloc(((size_t)units + 1) * sizeof(wchar_t));
+    if (!wide) return NG_ERROR_PLATFORM_SPECIFIC;
+    if (units > 0) MultiByteToWideChar(CP_UTF8, 0, text, length, wide, units);
+    wide[units] = L'\0';
+    w->ime_text = wide;
+    w->ime_text_length = units;
+    w->ime_text_start = ng_windows_ime_units(text, start);
+    w->ime_text_end = ng_windows_ime_units(text, end);
+    return NG_SUCCESS;
+}
+
+/* Characters from the end of the selection to unit `at`, negative before it. */
+static int ng_windows_ime_chars(const NGWindow* w, int at) {
+    int from = at < w->ime_text_end ? at : w->ime_text_end;
+    int to = at < w->ime_text_end ? w->ime_text_end : at;
+    int chars = 0;
+    for (int i = from; i < to; i++) {
+        if (!IS_LOW_SURROGATE(w->ime_text[i])) chars++;
+    }
+    return at < w->ime_text_end ? -chars : chars;
+}
+
+/* Fills `out` with the text and its selection; without `out`, only the size it needs. */
+static LRESULT ng_windows_ime_reconvert(const NGWindow* w, RECONVERTSTRING* out) {
+    DWORD size = (DWORD)(sizeof(RECONVERTSTRING) + ((size_t)w->ime_text_length + 1) * sizeof(wchar_t));
+    if (!out) return (LRESULT)size;
+    if (out->dwSize < size) return 0;
+    out->dwVersion = 0;
+    out->dwStrLen = (DWORD)w->ime_text_length;
+    out->dwStrOffset = sizeof(RECONVERTSTRING);
+    out->dwCompStrLen = (DWORD)(w->ime_text_end - w->ime_text_start);
+    out->dwCompStrOffset = (DWORD)((size_t)w->ime_text_start * sizeof(wchar_t));
+    out->dwTargetStrLen = out->dwCompStrLen;
+    out->dwTargetStrOffset = out->dwCompStrOffset;
+    memcpy((char*)out + out->dwStrOffset, w->ime_text, ((size_t)w->ime_text_length + 1) * sizeof(wchar_t));
+    return (LRESULT)size;
+}
+
+/* The input method picked what to convert, such as the word at the caret. */
+static LRESULT ng_windows_ime_picked(HWND hwnd, const NGWindow* w, const RECONVERTSTRING* pick) {
+    if (!pick) return FALSE;
+    DWORD start = pick->dwCompStrOffset / sizeof(wchar_t);
+    DWORD length = (DWORD)w->ime_text_length;
+    if (start > length || pick->dwCompStrLen > length - start) return FALSE;
+    int from = (int)start;
+    int to = from + (int)pick->dwCompStrLen;
+    ng_invoke_ime_select((void*)hwnd, ng_windows_ime_chars(w, from), ng_windows_ime_chars(w, to), 0);
+    return TRUE;
+}
+
+/* 1 when answered; without text the system answers. */
+static int ng_windows_ime_request(HWND hwnd, WPARAM request, LPARAM lParam, LRESULT* result) {
+    NGWindow* w = ng_windows_window_state(hwnd);
+    if (!w || !w->ime_text) return 0;
+    switch (request) {
+        case IMR_RECONVERTSTRING:
+        case IMR_DOCUMENTFEED:
+            *result = ng_windows_ime_reconvert(w, (RECONVERTSTRING*)lParam);
+            return 1;
+        case IMR_CONFIRMRECONVERTSTRING:
+            *result = ng_windows_ime_picked(hwnd, w, (const RECONVERTSTRING*)lParam);
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 static char* ng_windows_ime_string(HIMC imc, DWORD kind, LONG* units) {
     LONG bytes = ImmGetCompositionStringW(imc, kind, NULL, 0);
     if (units) *units = 0;
@@ -183,6 +266,8 @@ int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LR
             ng_windows_ime_place(hwnd);
             *result = 0;
             return 1;
+        case WM_IME_REQUEST:
+            return ng_windows_ime_request(hwnd, wParam, lParam, result);
         case WM_IME_ENDCOMPOSITION:
             ng_windows_ime_preedit(hwnd, "", -1);
             *result = 0;

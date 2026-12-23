@@ -379,6 +379,15 @@ unsafe extern "C" {
     pub fn ng_platform_window_set_ime_allowed(window: *mut c_void, allowed: c_int) -> c_int;
     /// Drops the input method's composition in a window. The composed text is not committed.
     pub fn ng_platform_window_end_ime_composition(window: *mut c_void) -> c_int;
+    /// Gives a window's input method the UTF-8 text around the caret, with the selection at bytes
+    /// `start` to `end`; null for none.
+    pub fn ng_platform_window_set_ime_text(
+        window: *mut c_void,
+        text: *const c_char,
+        length: c_int,
+        start: c_int,
+        end: c_int,
+    ) -> c_int;
     /// Sets the IME candidate area for a window.
     pub fn ng_platform_window_set_ime_cursor_area(
         window: *mut c_void,

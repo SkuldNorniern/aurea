@@ -1,5 +1,7 @@
 //! Input method: where its candidate window sits and whether it is on.
 
+use std::ops::Range;
+
 use super::Window;
 use crate::AureaResult;
 use crate::input::ime;
@@ -21,6 +23,22 @@ impl Window {
         ui_thread::check("Window::set_ime_allowed");
         ime::set_allowed(self.handle, allowed)
     }
+
+    /// Gives the input method `text`, the text around the caret without what is being composed, and
+    /// the `selection` in it in bytes, empty at the caret. It can then convert text that is already
+    /// typed, and asks for the change with [`WindowEvent::ImeSelect`](crate::WindowEvent::ImeSelect).
+    /// A paragraph is enough. Never pass a password. Windows and Linux use it; elsewhere it does
+    /// nothing.
+    pub fn set_ime_text(&self, text: &str, selection: Range<usize>) -> AureaResult<()> {
+        ui_thread::check("Window::set_ime_text");
+        ime::set_text(self.handle, Some((text, selection)))
+    }
+
+    /// Takes back the text of [`set_ime_text`](Self::set_ime_text), as when no field has focus.
+    pub fn clear_ime_text(&self) -> AureaResult<()> {
+        ui_thread::check("Window::clear_ime_text");
+        ime::set_text(self.handle, None)
+    }
 }
 
 #[cfg(test)]
@@ -39,6 +57,17 @@ mod tests {
             const WM_IME_COMPOSITION: u32 = 0x010F;
             const WM_CHAR: u32 = 0x0102;
             const GCS_RESULTSTR: isize = 0x0800;
+            const WM_IME_REQUEST: u32 = 0x0288;
+            const IMR_RECONVERTSTRING: usize = 0x0004;
+            const IMR_CONFIRMRECONVERTSTRING: usize = 0x0005;
+
+            /// A `RECONVERTSTRING` and the text after it. In `head`, 4 and 5 are the length and the
+            /// byte offset of what is selected.
+            #[repr(C)]
+            struct Reconvert {
+                head: [u32; 8],
+                text: [u16; 6],
+            }
 
             #[link(name = "user32")]
             unsafe extern "system" {
@@ -102,6 +131,40 @@ mod tests {
                     .filter(|event| matches!(event, WindowEvent::ImePreedit { .. }))
                     .count();
                 assert_eq!(clears, 1);
+                Ok(())
+            }
+
+            #[test]
+            #[ignore = "creates a native window; run with --ignored"]
+            fn the_input_method_reads_typed_text_and_picks_part_of_it() -> AureaResult<()> {
+                let window = opened()?;
+                let text = "a😀한글";
+                window.set_ime_text(text, text.len()..text.len())?;
+                let ask = |request: usize, to: isize| unsafe {
+                    SendMessageW(window.handle(), WM_IME_REQUEST, request, to)
+                };
+                assert_eq!(ask(IMR_RECONVERTSTRING, 0), 44, "the size it needs");
+                let mut answer = Reconvert {
+                    head: [44, 0, 0, 0, 0, 0, 0, 0],
+                    text: [0; 6],
+                };
+                let held = &raw mut answer;
+                let at = held as isize;
+                assert_eq!(ask(IMR_RECONVERTSTRING, at), 44);
+                assert_eq!(String::from_utf16_lossy(&answer.text[..5]), text);
+                assert_eq!(answer.head[4..6], [0, 10], "nothing selected, at the end");
+
+                // the emoji and the syllable after it, in units and bytes
+                unsafe { ((*held).head[4], (*held).head[5]) = (3, 2) };
+                assert_eq!(ask(IMR_CONFIRMRECONVERTSTRING, at), 1);
+                let picked = window
+                    .poll_events()
+                    .into_iter()
+                    .find_map(|event| match event {
+                        WindowEvent::ImeSelect { from, to } => Some((from, to)),
+                        _ => None,
+                    });
+                assert_eq!(picked, Some((-3, -1)));
                 Ok(())
             }
 
@@ -302,6 +365,12 @@ mod tests {
             fn gtk_main_do_event(event: *mut GdkEventKey);
             fn g_object_ref(object: *mut c_void) -> *mut c_void;
             fn g_strdup(text: *const c_char) -> *mut c_char;
+            fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
+            fn gtk_im_context_delete_surrounding(
+                context: *mut c_void,
+                offset: c_int,
+                count: c_int,
+            ) -> c_int;
         }
 
         #[test]
@@ -391,6 +460,32 @@ mod tests {
                 0,
                 "nothing composes"
             );
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
+        fn deleting_typed_text_counts_from_what_was_deleted_before() -> AureaResult<()> {
+            let window = opened()?;
+            let text = "a한글";
+            window.set_ime_text(text, text.len()..text.len())?;
+            // the window's input method: its widget, then its context
+            let context = unsafe {
+                let ime = g_object_get_data(window.handle(), c"aurea-ime".as_ptr());
+                *ime.cast::<*mut c_void>().add(1)
+            };
+            let delete =
+                |count: c_int| unsafe { gtk_im_context_delete_surrounding(context, -count, count) };
+            assert_eq!([delete(2), delete(2), delete(1)], [1, 0, 1]);
+            let picked: Vec<_> = window
+                .poll_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    WindowEvent::ImeSelect { from, to } => Some((from, to)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(picked, [(-2, 0), (-1, 0)]);
             Ok(())
         }
 

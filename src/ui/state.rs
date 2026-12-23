@@ -38,10 +38,12 @@ use crate::window::placement::under_pointer;
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
+use ime_text::ImeText;
 use window_bar::BarState;
 
 mod duplicates;
 mod hit_grid;
+mod ime_text;
 pub(crate) mod window_bar;
 
 #[cfg(any(test, feature = "test-harness"))]
@@ -231,6 +233,7 @@ pub(crate) enum Typed {
     Key(KeyCode, Modifiers),
     Text(String),
     Preedit(String, Option<usize>),
+    Select(i32, i32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -482,6 +485,7 @@ pub struct UiState<Id: WidgetId = u32> {
     pub(crate) ime_secure: bool,
     /// The focused field is read-only: no composing, no on-screen keyboard.
     pub(crate) ime_read_only: bool,
+    pub(crate) ime_text: ImeText,
     /// A field took its composition as focus left: the window's input method drops its copy.
     pub(crate) ime_finish: bool,
     /// What a field took that way, where ending the input method's composition commits its copy
@@ -607,6 +611,7 @@ impl<Id: WidgetId> UiState<Id> {
             ime_area: None,
             ime_secure: false,
             ime_read_only: false,
+            ime_text: ImeText::default(),
             trap_focus: false,
             modal_back: None,
             modal_live: false,
@@ -771,7 +776,9 @@ impl<Id: WidgetId> UiState<Id> {
             matches!(event, WindowEvent::KeyInput { .. }) && self.pending_focus().is_some();
         let text_focused = matches!(
             event,
-            WindowEvent::TextInput { .. } | WindowEvent::ImePreedit { .. }
+            WindowEvent::TextInput { .. }
+                | WindowEvent::ImePreedit { .. }
+                | WindowEvent::ImeSelect { .. }
         ) && takes_text(self.pending_sense());
         let captured = self.active.is_some()
             || self.pointer_events.last().is_some_and(
@@ -797,7 +804,9 @@ impl<Id: WidgetId> UiState<Id> {
                             && !mods.alt
                             && !self.last_order.is_empty()))
             }
-            WindowEvent::TextInput { .. } | WindowEvent::ImePreedit { .. } => popup || text_focused,
+            WindowEvent::TextInput { .. }
+            | WindowEvent::ImePreedit { .. }
+            | WindowEvent::ImeSelect { .. } => popup || text_focused,
             WindowEvent::Pen(sample) => {
                 popup || captured || self.hit_at(point(sample.x, sample.y)).is_some()
             }
@@ -826,6 +835,7 @@ impl<Id: WidgetId> UiState<Id> {
                 WindowEvent::KeyInput { .. }
                     | WindowEvent::TextInput { .. }
                     | WindowEvent::ImePreedit { .. }
+                    | WindowEvent::ImeSelect { .. }
             )
         {
             return false;
@@ -921,6 +931,7 @@ impl<Id: WidgetId> UiState<Id> {
             WindowEvent::ImePreedit { text, cursor } => {
                 self.text_input(Typed::Preedit(text.clone(), *cursor))
             }
+            WindowEvent::ImeSelect { from, to } => self.text_input(Typed::Select(*from, *to)),
             WindowEvent::Unfocused => {
                 self.pointer_down = false;
                 self.scroll_drag = None;
@@ -1025,6 +1036,7 @@ impl<Id: WidgetId> UiState<Id> {
         {
             return false;
         }
+        self.ime_text.renew();
         self.typed.push(typed);
         true
     }
@@ -1301,7 +1313,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Tells `window` the pointer shape, the caret area for an input method and whether one may
-    /// compose, when any changed since it was last told, and does what a
+    /// compose, the text around the caret, when any changed since the last call, and does what a
     /// [`WindowBar`](crate::ui::WindowBar) asked.
     pub fn sync_window(&mut self, window: &Window) {
         if self.cursor != self.sent.0 {
@@ -1318,6 +1330,7 @@ impl<Id: WidgetId> UiState<Id> {
             }
             self.sent.1 = self.ime_area;
         }
+        self.ime_text.sync(window);
         self.sync_ime(window);
         self.sync_bar(window);
         self.sync_drag(window);
@@ -1450,6 +1463,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.ime_area = None;
         self.ime_secure = false;
         self.ime_read_only = false;
+        self.ime_text.begin();
         self.tip.anchor = None;
         self.tip.held_off = false;
         self.clip = None;

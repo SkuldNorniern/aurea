@@ -450,6 +450,9 @@ impl<'v> EditableText<'v> {
         // a password keeps the input method out, empty or not
         ui.state.ime_secure |= editing && self.password;
         ui.state.ime_read_only |= editing && self.rules.read_only;
+        if editing && !self.password && !self.rules.read_only {
+            ui.state.ime_text.set(self.text, ui.state.edit.selection());
+        }
         let preedit = if editing {
             ui.state.edit.preedit().to_string()
         } else {
@@ -913,7 +916,16 @@ pub(crate) fn apply(
     clip: &mut dyn Clipboard,
 ) -> Typing {
     match typed {
+        // an input method deletes what it selected with empty text
+        Typed::Text(s) if s.is_empty() => {
+            let deletes = edit.has_selection() && !rules.read_only;
+            Typing::changed(deletes && edit.delete(text, Step::Char, Direction::Back))
+        }
         Typed::Text(s) => Typing::changed(edit.insert(text, s, rules)),
+        Typed::Select(from, to) => {
+            edit.select_near(text, *from, *to);
+            Typing::moved()
+        }
         Typed::Preedit(..) if rules.read_only => Typing::default(),
         Typed::Preedit(s, caret) => {
             edit.set_preedit(text, s, *caret);

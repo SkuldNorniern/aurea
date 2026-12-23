@@ -7,6 +7,7 @@ use aurea_unicode::grapheme;
 use std::borrow::Cow;
 use std::fmt::{self, Write};
 use std::mem;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -175,10 +176,14 @@ impl Eased {
 pub enum TypedInput<'a> {
     /// A key pressed, with the modifiers held.
     Key(KeyCode, Modifiers),
-    /// Text to insert.
+    /// Text to insert in place of the selection; empty text deletes it.
     Text(&'a str),
     /// Text an input method is still composing, and the cursor in it.
     Preedit(&'a str, Option<usize>),
+    /// The input method asks to select this text, counted in characters from the end of the
+    /// selection; the text or composition after it takes its place. [`TextEdit::select_near`]
+    /// does it.
+    Select(i32, i32),
 }
 
 /// A press that landed on a widget this frame.
@@ -661,6 +666,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
                 Typed::Key(key, mods) => TypedInput::Key(*key, *mods),
                 Typed::Text(text) => TypedInput::Text(text),
                 Typed::Preedit(text, cursor) => TypedInput::Preedit(text, *cursor),
+                Typed::Select(from, to) => TypedInput::Select(*from, *to),
             })
     }
 
@@ -668,6 +674,34 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     /// it; aurea's own fields set it themselves. Pass it on with [`UiState::sync_window`].
     pub fn set_ime_area(&mut self, area: Rect) {
         self.state.ime_area = Some(area);
+    }
+
+    /// Gives the input method the `text` of a widget being typed into, without what is being
+    /// composed, and the `selection` in it. It can then convert or correct text already typed, and
+    /// asks for it with [`TypedInput::Select`]. Call it each frame next to
+    /// [`set_ime_area`](Self::set_ime_area); aurea's own fields do it themselves. Only the part
+    /// near the selection is kept, so `text` may be one paragraph or all of it. Never pass a
+    /// password.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{TypedInput, Ui, text_edit::{Rules, TextEdit}};
+    /// # fn f(ui: &mut Ui<'_, u8>, edit: &mut TextEdit, text: &mut String, caret: aurea::Rect) {
+    /// for input in ui.typed() {
+    ///     match input {
+    ///         TypedInput::Select(from, to) => edit.select_near(text, from, to),
+    ///         TypedInput::Text(typed) => {
+    ///             edit.insert(text, typed, Rules::default());
+    ///         }
+    ///         TypedInput::Preedit(composing, at) => edit.set_preedit(text, composing, at),
+    ///         _ => {}
+    ///     }
+    /// }
+    /// ui.set_ime_area(caret);
+    /// ui.set_ime_text(text, edit.selection());
+    /// # }
+    /// ```
+    pub fn set_ime_text(&mut self, text: &str, selection: Range<usize>) {
+        self.state.ime_text.set(text, selection);
     }
 
     /// For an app's own editor (`Sense::Typing`) that typed its composition `composed` in as keyboard

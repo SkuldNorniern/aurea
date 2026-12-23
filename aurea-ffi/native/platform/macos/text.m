@@ -83,11 +83,24 @@
     if (type) [self typeText:held];
 }
 
+static NSUInteger ng_macos_chars(NSString* text) {
+    return [text lengthOfBytesUsingEncoding:NSUTF32StringEncoding] / 4;
+}
+
 static BOOL ng_macos_is_hangul(NSString* text) {
     if (text.length != 1) return NO;
     unichar c = [text characterAtIndex:0];
     return (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3131 && c <= 0x318E) ||
            (c >= 0xAC00 && c <= 0xD7A3);
+}
+
+/* The input method retypes the end of what it typed, as the accent popup does with a held key: the
+   app selects it, and the text typed next replaces it. */
+- (void)replaceTyped:(NSRange)range {
+    if (!self.windowHandle) return;
+    NSUInteger chars = ng_macos_chars([typedRun substringFromIndex:range.location]);
+    ng_invoke_ime_select(self.windowHandle, -(int)chars, 0, 0);
+    [typedRun deleteCharactersInRange:range];
 }
 
 /* Text the input method typed without composing. A Hangul letter is held, since the next key
@@ -104,6 +117,8 @@ static BOOL ng_macos_is_hangul(NSString* text) {
         heldText = nil;
         ng_macos_ime_preedit(self, nil, NSMakeRange(NSNotFound, 0));
         [self typeText:held];
+    } else if (range.location < typedRun.length && NSMaxRange(range) == typedRun.length) {
+        [self replaceTyped:range];
     }
     [typedRun appendString:text];
     if (ng_macos_is_hangul(text)) {

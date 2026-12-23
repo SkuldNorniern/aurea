@@ -298,6 +298,15 @@ pub extern "C" fn ng_invoke_ime_preedit(window: *mut c_void, text: *const c_char
     });
 }
 
+/// Queues the input method's request to select, and with `remove` delete, the characters `from` to
+/// `to`, counted from the end of the selection.
+#[unsafe(no_mangle)]
+pub extern "C" fn ng_invoke_ime_select(window: *mut c_void, from: c_int, to: c_int, remove: c_int) {
+    guard("ng_invoke_ime_select", || {
+        ime::select(window, from, to, remove != 0);
+    });
+}
+
 /// Queues a focus gain or loss for `window`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ng_invoke_focus_changed(window: *mut c_void, focused: c_int) {

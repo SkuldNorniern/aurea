@@ -488,6 +488,15 @@ int ng_platform_window_set_ime_allowed(NGHandle window, int allowed) {
     return NG_SUCCESS;
 }
 
+int ng_platform_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end) {
+    (void)window;
+    (void)text;
+    (void)length;
+    (void)start;
+    (void)end;
+    return NG_SUCCESS;
+}
+
 int ng_platform_window_set_ime_cursor_area(NGHandle window, float x, float y, float width, float height) {
     (void)window;
     (void)x;

@@ -30,6 +30,9 @@ int ng_linux_window_set_ime_cursor_area(NGHandle window, float x, float y, float
 /* Lets the input method take keys in `window`, or keeps it out so keys type as they are. */
 int ng_linux_window_set_ime_allowed(NGHandle window, int allowed);
 
+/* Keeps the text around the caret, for the input method to read and correct. */
+int ng_linux_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end);
+
 /* Ends a composition in flight in `window`, as a press does. */
 int ng_linux_window_end_ime_composition(NGHandle window);
 

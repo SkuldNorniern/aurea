@@ -217,6 +217,26 @@ impl TextEdit {
         self.last = Kind::None;
     }
 
+    /// Selects the characters `from` to `to`, counted from the end of the selection and negative
+    /// before it, as an input method asks with
+    /// [`TypedInput::Select`](crate::ui::TypedInput::Select).
+    ///
+    /// ```
+    /// use aurea::ui::text_edit::TextEdit;
+    ///
+    /// let mut edit = TextEdit::new();
+    /// let text = "한글 ok";
+    /// edit.set_caret(text, 6, false);
+    /// edit.select_near(text, -1, 0);
+    /// assert_eq!(edit.selected(text), "글");
+    /// ```
+    pub fn select_near(&mut self, text: &str, from: i32, to: i32) {
+        let near = floor_boundary(text, self.selection().end);
+        self.anchor = chars_from(text, near, from.min(to));
+        self.caret = chars_from(text, near, from.max(to));
+        self.last = Kind::None;
+    }
+
     /// Moves the caret by `step` in `direction`.
     ///
     /// ```
@@ -629,7 +649,21 @@ fn word_forward(text: &str, at: usize) -> usize {
     at + word_end + if class == Class::Space { 0 } else { spaces }
 }
 
-fn floor_boundary(text: &str, at: usize) -> usize {
+/// The offset `count` characters from `at`, stopping at the ends of `text`.
+fn chars_from(text: &str, at: usize, count: i32) -> usize {
+    let steps = count.unsigned_abs() as usize;
+    if steps == 0 {
+        return at;
+    }
+    if count < 0 {
+        let mut before = text[..at].char_indices().rev();
+        return before.nth(steps - 1).map_or(0, |(i, _)| i);
+    }
+    let mut after = text[at..].char_indices();
+    after.nth(steps).map_or(text.len(), |(i, _)| at + i)
+}
+
+pub(crate) fn floor_boundary(text: &str, at: usize) -> usize {
     let mut at = at.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;

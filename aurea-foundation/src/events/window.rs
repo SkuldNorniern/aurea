@@ -182,6 +182,16 @@ pub enum WindowEvent {
         /// Cursor position within `text`, if shown.
         cursor: Option<usize>,
     },
+    /// The input method asks the focused editor to select text, to convert or correct it. The next
+    /// [`TextInput`](Self::TextInput) or [`ImePreedit`](Self::ImePreedit) takes its place; an
+    /// empty `TextInput` deletes it. Both ends count characters from the end of the selection,
+    /// negative before it.
+    ImeSelect {
+        /// Where the text to select starts.
+        from: i32,
+        /// Where it ends.
+        to: i32,
+    },
     /// A pen on or over a tablet or a pen display. Every host also sends the pen's contact as
     /// mouse events, and those are what widgets react to; this carries what a drawing needs on top
     /// (pressure, tilt, every sample between frames), so a `UiState` fed only `Pen` events never

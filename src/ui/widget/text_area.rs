@@ -502,6 +502,7 @@ impl Editing<'_> {
                 (input, self.text_color),
             )
         })?;
+        self.offer_text(ui, input, edit);
         if self.text.is_empty() && edit.preedit().is_empty() {
             let faint = ui.theme.palette.faint;
             // spaced like typed text: a multiple of ascent plus descent, not of the size
@@ -512,6 +513,13 @@ impl Editing<'_> {
             })?;
         }
         Ok(outcome)
+    }
+
+    /// Gives the input method the text it may convert.
+    fn offer_text<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, input: Interaction, edit: &TextEdit) {
+        if input.focused && !self.rules.read_only {
+            ui.state.ime_text.set(self.text, edit.selection());
+        }
     }
 
     fn prepare_display(

@@ -67,6 +67,9 @@ int ng_platform_window_set_ime_allowed(NGHandle window, int allowed);
 /* Drops the input method's composition in `window`, without a result: the app has taken the text
    already. A system with no composition to drop does nothing. */
 int ng_platform_window_end_ime_composition(NGHandle window);
+/* Gives the input method the UTF-8 text around the caret, with the selection at bytes `start` to
+   `end`; NULL when there is none. A system that cannot use it does nothing. */
+int ng_platform_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end);
 int ng_platform_window_set_shortcuts(NGHandle window, const unsigned int* keycodes, const unsigned int* modifiers, int count);
 NGHandle ng_platform_window_get_content_view(NGHandle window);
 void ng_platform_window_show(NGHandle window);

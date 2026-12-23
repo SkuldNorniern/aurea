@@ -32,6 +32,7 @@ void ng_windows_window_state_free(HWND hwnd) {
     if (w->small_icon) DestroyIcon(w->small_icon);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     RemovePropA(hwnd, "AureaWindow");
+    free(w->ime_text);
     free(w);
 }
 

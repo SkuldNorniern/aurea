@@ -326,10 +326,36 @@ fn a_typing_widget_gets_text_and_keeps_shortcuts() {
                 TypedInput::Key(key, _) => format!("{key:?}"),
                 TypedInput::Text(text) => format!("text {text}"),
                 TypedInput::Preedit(text, _) => format!("preedit {text}"),
+                TypedInput::Select(from, to) => format!("select {from} {to}"),
             })
             .collect()
     });
     assert_eq!(typed, ["Left", "preedit ㅎ", "text 한"]);
+}
+
+#[test]
+fn an_input_method_replaces_and_deletes_typed_text() {
+    for multiline in [false, true] {
+        let mut rig = rig();
+        let mut text = "나는 한국".to_string();
+        rig.frame(|ui| editor(ui, &mut text, multiline, true));
+        rig.state.focus(1, 0);
+        rig.frame(|ui| editor(ui, &mut text, multiline, true));
+        rig.key(KeyCode::End);
+        rig.state
+            .handle(&WindowEvent::ImeSelect { from: -2, to: 0 });
+        rig.state.handle(&WindowEvent::TextInput {
+            text: "韓國".into(),
+        });
+        rig.frame(|ui| editor(ui, &mut text, multiline, true));
+        assert_eq!(text, "나는 韓國");
+        rig.state
+            .handle(&WindowEvent::ImeSelect { from: -1, to: 0 });
+        rig.state
+            .handle(&WindowEvent::TextInput { text: "".into() });
+        rig.frame(|ui| editor(ui, &mut text, multiline, true));
+        assert_eq!(text, "나는 韓");
+    }
 }
 
 #[test]

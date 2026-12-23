@@ -36,6 +36,15 @@ int ng_linux_window_set_ime_allowed(NGHandle window, int allowed) {
     return NG_SUCCESS;
 }
 
+int ng_linux_window_set_ime_text(NGHandle window, const char* text, int length, int start, int end) {
+    (void)window;
+    (void)text;
+    (void)length;
+    (void)start;
+    (void)end;
+    return NG_SUCCESS;
+}
+
 int ng_linux_window_end_ime_composition(NGHandle window) {
     (void)window;
     return NG_SUCCESS;
