@@ -1,12 +1,16 @@
-//! Plays a WebM or MP4 file. VP9 and H.264 need `--features zengpu`.
-//! Run with `cargo run --release --example video_player -- clip.webm`.
+//! Plays a WebM or MP4 file, or an HLS stream. VP9 and H.264 need `--features zengpu`.
+//! Run with `cargo run --release --example video_player -- clip.webm`, or the address of an
+//! `.m3u8`, which is loaded with `curl`.
 
 use std::env;
 use std::mem::take;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
 use aurea::app::{self, App, WindowOptions};
+use aurea::media::hls::Stream;
+use aurea::media::{Error, Loader, Request, Response};
 use aurea::task::Task;
 use aurea::ui::{Button, Label, Slider, Ui, Video, VideoState};
 use aurea::{AureaResult, Rect, files};
@@ -103,8 +107,29 @@ fn seek_bar(
     Ok(())
 }
 
+struct Curl;
+
+impl Loader for Curl {
+    fn load(&mut self, request: &Request) -> Result<Response, Error> {
+        let mut curl = Command::new("curl");
+        curl.args(["--silent", "--fail", "--max-time", "20"]);
+        if let Some(range) = &request.range {
+            curl.arg("--range")
+                .arg(format!("{}-{}", range.start, range.end - 1));
+        }
+        let output = curl.arg("--url").arg(&request.url).output();
+        match output {
+            Ok(output) if output.status.success() => Ok(Response::new(output.stdout)),
+            _ => Err(Error::NotLoaded),
+        }
+    }
+}
+
 fn main() -> AureaResult<()> {
-    let video = env::args_os().nth(1).map(Video::from_path);
+    let video = env::args_os().nth(1).map(|name| match name.to_str() {
+        Some(url) if url.contains(".m3u8") => Video::from_media(Stream::open(url, Curl).source()),
+        _ => Video::from_path(name),
+    });
     app::run(Player {
         video,
         picking: None,

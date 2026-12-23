@@ -148,6 +148,7 @@ impl Packets for InStream {
         let packet = match self.reader.poll(waker) {
             stream::Next::Packet(packet) => packet,
             stream::Next::End => return Ok(Next::End),
+            stream::Next::Failed(error) => return Err(error),
             _ => return Ok(Next::Waiting),
         };
         self.packet = packet.data;

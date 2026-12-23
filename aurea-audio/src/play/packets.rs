@@ -41,6 +41,7 @@ impl Packets {
         match self.reader.poll(waker) {
             Next::Packet(packet) => self.decode(&packet, out),
             Next::End => Ok(Part::Over),
+            Next::Failed(error) => Err(error.into()),
             _ => Ok(Part::Waiting),
         }
     }
