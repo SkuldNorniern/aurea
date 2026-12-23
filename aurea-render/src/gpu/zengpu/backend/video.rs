@@ -22,8 +22,8 @@ const SD_ROWS: u32 = 576;
 /// How long a picture may take to come back from the GPU.
 const READ_TIME: Duration = Duration::from_secs(5);
 
-/// Decodes H.264 or VP9 on the GPU of a [`ZenGpuContext`]. Renderers on that context draw the pictures
-/// where they are, and others read them back first.
+/// Decodes H.264, VP9 or AV1 on the GPU of a [`ZenGpuContext`]. Renderers on that context draw the
+/// pictures where they are, and others read them back first.
 ///
 /// Progressive 8-bit 4:2:0 video, on a GPU that decodes it. Anything else is
 /// [`AureaError::Unsupported`].
@@ -57,6 +57,13 @@ impl ZenGpuVideoDecoder {
         Self::open(context, VideoCodec::Vp9, &[first])
     }
 
+    /// A decoder for the AV1 stream that starts with the packet `first`, which it only reads the
+    /// format from. `header` has the units that MP4 and WebM files keep apart from the packets. It
+    /// may be empty.
+    pub fn av1(context: &Arc<ZenGpuContext>, header: &[u8], first: &[u8]) -> AureaResult<Self> {
+        Self::open(context, VideoCodec::Av1, &[header, first])
+    }
+
     fn open(context: &Arc<ZenGpuContext>, codec: VideoCodec, units: &[&[u8]]) -> AureaResult<Self> {
         let device = context.device();
         let decoder = device
@@ -77,8 +84,8 @@ impl ZenGpuVideoDecoder {
         }
     }
 
-    /// Decodes one picture, from its NAL units in decoding order or one VP9 packet. It does not wait
-    /// for the GPU.
+    /// Decodes one picture, from its NAL units in decoding order or one VP9 or AV1 packet. It does
+    /// not wait for the GPU, so a picture that fails there may be told by a later call.
     pub fn decode(&mut self, units: &[&[u8]]) -> AureaResult<YuvImage> {
         let planes = self.pool.take().map_err(video_err)?;
         let first = self.submit(units, planes);

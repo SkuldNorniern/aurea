@@ -301,6 +301,8 @@ mod tests {
     #[cfg(feature = "zengpu")]
     const VP9: &[u8] = include_bytes!("../../../../aurea-video/tests/vp9.webm");
     #[cfg(feature = "zengpu")]
+    const AV1: &[u8] = include_bytes!("../../../../aurea-video/tests/av1.webm");
+    #[cfg(feature = "zengpu")]
     const H264: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.mp4");
 
     fn rgba(frame: &VideoFrame) -> AureaResult<Image> {
@@ -406,7 +408,7 @@ mod tests {
     #[cfg(feature = "zengpu")]
     #[test]
     fn a_seek_on_the_gpu_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
-        for mut clip in [H264, VP9].into_iter().filter_map(on_gpu) {
+        for mut clip in [H264, VP9, AV1].into_iter().filter_map(on_gpu) {
             seeks_as_it_plays(&mut clip)?;
         }
         Ok(())
@@ -415,7 +417,7 @@ mod tests {
     #[cfg(all(feature = "zengpu", not(target_vendor = "apple")))]
     #[test]
     fn it_goes_on_where_it_was_after_the_device_is_lost() -> AureaResult<()> {
-        for mut clip in [H264, VP9].into_iter().filter_map(on_gpu) {
+        for mut clip in [H264, VP9, AV1].into_iter().filter_map(on_gpu) {
             let mut last = Duration::ZERO;
             for _ in 0..5 {
                 last = next(&mut clip)?.expect("a frame").time;

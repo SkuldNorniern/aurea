@@ -28,6 +28,10 @@ enum Start {
     H264(Config),
     /// The first packet.
     Vp9(Vec<u8>),
+    Av1 {
+        header: Vec<u8>,
+        first: Vec<u8>,
+    },
 }
 
 impl Start {
@@ -38,6 +42,7 @@ impl Start {
                 ZenGpuVideoDecoder::h264(context, &sets)
             }
             Self::Vp9(first) => ZenGpuVideoDecoder::vp9(context, first),
+            Self::Av1 { header, first } => ZenGpuVideoDecoder::av1(context, header, first),
         }
     }
 }
@@ -53,6 +58,10 @@ impl Decoder {
         let start = match codec {
             Codec::H264(config) => Start::H264(config.clone()),
             Codec::Vp9 => Start::Vp9(first.to_vec()),
+            Codec::Av1(header) => Start::Av1 {
+                header: header.clone(),
+                first: first.to_vec(),
+            },
             _ => return Err(AureaError::unsupported("video_codec")),
         };
         let context = gpu.0.and_then(DefaultGpu::wait);
@@ -71,7 +80,7 @@ impl Decoder {
                 let units: Vec<&[u8]> = config.units(packet).collect();
                 self.decoder.decode(&units)
             }
-            Start::Vp9(_) => self.decoder.decode(&[packet]),
+            Start::Vp9(_) | Start::Av1 { .. } => self.decoder.decode(&[packet]),
         }
     }
 

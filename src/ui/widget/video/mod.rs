@@ -203,12 +203,12 @@ impl Drop for Handle {
 
 /// A video. It reads:
 ///
-/// - WebM files with VP8 or VP9 video.
-/// - MP4 files with H.264 or VP9 video.
+/// - WebM files with VP8, VP9 or AV1 video.
+/// - MP4 files with H.264, VP9 or AV1 video.
 /// - Those as a stream, from a [`MediaSource`].
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
-/// VP9 and H.264 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
+/// All but VP8 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
 /// it, or on a GPU that cannot decode them, they fail as [`AureaError::Unsupported`].
 ///
 /// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture

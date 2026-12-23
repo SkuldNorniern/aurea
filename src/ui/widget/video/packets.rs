@@ -107,7 +107,7 @@ impl Packets for InFile<webm::Reader<Input>> {
         }))
     }
 
-    /// VP8 and VP9 pictures show in the order they are decoded.
+    /// Pictures of the codecs in WebM show in the order they are decoded.
     fn earliest(&self) -> Option<Duration> {
         None
     }
