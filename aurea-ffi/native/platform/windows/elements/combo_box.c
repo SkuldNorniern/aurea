@@ -43,11 +43,11 @@ int ng_windows_combo_box_set_selected(NGHandle combo_box, int index) {
     HWND hwnd = (HWND)combo_box;
     int count = (int)SendMessage(hwnd, CB_GETCOUNT, 0, 0);
     
-    if (index < 0 || index >= count) {
+    if (index < -1 || index >= count) {
         return NG_ERROR_INVALID_PARAMETER;
     }
     
-    SendMessage(hwnd, CB_SETCURSEL, index, 0);
+    SendMessage(hwnd, CB_SETCURSEL, (WPARAM)index, 0); /* -1 shows no item */
     return NG_SUCCESS;
 }
 

@@ -412,7 +412,7 @@ pub(in crate::elements::widgets) mod tests {
             let mut slider = Slider::new(0.0, 1.0)?.on_change(on_move)?;
 
             check.set_checked(true)?;
-            combo.set_selected(1)?;
+            combo.set_selected(Some(1))?;
             slider.set_value(0.5)?;
             assert!(
                 checks.borrow().is_empty()

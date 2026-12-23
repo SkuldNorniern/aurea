@@ -28,11 +28,11 @@ int ng_macos_combo_box_set_selected(NGHandle combo_box, int index) {
     NSPopUpButton* comboBox = (__bridge NSPopUpButton*)combo_box;
     NSInteger itemCount = [comboBox numberOfItems];
     
-    if (index < 0 || index >= itemCount) {
+    if (index < -1 || index >= itemCount) {
         return NG_ERROR_INVALID_PARAMETER;
     }
     
-    [comboBox selectItemAtIndex:index];
+    [comboBox selectItemAtIndex:index]; /* -1 shows no item */
     return NG_SUCCESS;
 }
 

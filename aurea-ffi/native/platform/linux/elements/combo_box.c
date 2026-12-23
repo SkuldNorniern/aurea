@@ -26,10 +26,10 @@ int ng_linux_combo_box_set_selected(NGHandle combo_box, int index) {
     if (!NG_COMBO_TEXT_CHECK(combo_box)) return NG_ERROR_INVALID_HANDLE;
     GtkComboBox* combo = GTK_COMBO_BOX(combo_box);
     int count = gtk_tree_model_iter_n_children(gtk_combo_box_get_model(combo), NULL);
-    if (index < 0 || index >= count) return NG_ERROR_INVALID_PARAMETER;
+    if (index < -1 || index >= count) return NG_ERROR_INVALID_PARAMETER;
 
     ng_linux_set_quiet(combo_box, 1);
-    gtk_combo_box_set_active(combo, index);
+    gtk_combo_box_set_active(combo, index); /* -1 shows no item */
     ng_linux_set_quiet(combo_box, 0);
     return NG_SUCCESS;
 }

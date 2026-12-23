@@ -55,11 +55,11 @@ impl ComboBox {
 
     /// Builder form of [`Self::set_selected`]. Add the items first.
     pub fn initial_selected(mut self, index: usize) -> AureaResult<Self> {
-        self.set_selected(index)?;
+        self.set_selected(Some(index))?;
         Ok(self)
     }
 
-    /// Builder form of [`Self::set_on_change`].
+    /// Builder form of [`Self::set_on_change`], which a widget already made takes.
     pub fn on_change(mut self, on_change: impl Fn(usize) + 'static) -> AureaResult<Self> {
         self.set_on_change(on_change)?;
         Ok(self)
@@ -126,9 +126,10 @@ impl ComboBox {
         Ok(())
     }
 
-    /// Selects the item at `index`. Errors when there is none.
-    pub fn set_selected(&mut self, index: usize) -> AureaResult<()> {
-        let index = c_index(index)?;
+    /// Selects the item at `index`, or with `None` no item. Errors when there is no such item, and
+    /// on iOS for `None`: its picker always shows a row.
+    pub fn set_selected(&mut self, index: Option<usize>) -> AureaResult<()> {
+        let index = index.map_or(Ok(-1), c_index)?;
         let result = unsafe { ng_platform_combo_box_set_selected(self.handle.live()?, index) };
 
         if result != 0 {
@@ -149,7 +150,7 @@ impl ComboBox {
         unsafe { ng_platform_combo_box_get_selected(self.handle.handle()) }
     }
 
-    /// Removes every item.
+    /// Removes every item. [`Self::set_selected`] with `None` keeps them.
     pub fn clear(&mut self) -> AureaResult<()> {
         let result = unsafe { ng_platform_combo_box_clear(self.handle.live()?) };
 
@@ -190,10 +191,12 @@ mod tests {
     fn an_index_past_the_items_is_an_error() -> AureaResult<()> {
         let _window = Window::new("test", (200, 100))?;
         let mut combo = ComboBox::new()?.items(["a", "b"])?;
-        combo.set_selected(1)?;
-        assert!(combo.set_selected(2).is_err());
-        assert!(combo.set_selected(usize::MAX).is_err());
+        combo.set_selected(Some(1))?;
+        assert!(combo.set_selected(Some(2)).is_err());
+        assert!(combo.set_selected(Some(usize::MAX)).is_err());
         assert_eq!(combo.selected(), Some(1));
+        combo.set_selected(None)?;
+        assert_eq!(combo.selected(), None);
         combo.clear()?;
         assert_eq!(combo.selected(), None);
         Ok(())
