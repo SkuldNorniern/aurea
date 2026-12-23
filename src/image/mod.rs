@@ -60,7 +60,8 @@ impl ClipboardImage {
     }
 
     /// Decodes PNG, JPEG, GIF, WebP or AVIF (the first frame of an animation), told apart by their
-    /// signatures, on any thread. `max_bytes` limits the input and the decoded pixels.
+    /// signatures, on any thread. `max_bytes` limits the input and the decoded pixels. A photo stays
+    /// as it is stored: `aurea_image::decode_upright` also turns it as its EXIF data says.
     pub fn decode(bytes: &[u8], max_bytes: usize) -> AureaResult<Self> {
         let mut rgba = Vec::new();
         let (width, height) = decode_pixels(bytes, max_bytes, &mut rgba)?;

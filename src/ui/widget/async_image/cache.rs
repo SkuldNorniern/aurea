@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
-use aurea_image::{Format, Frames, sniff};
+use aurea_image::{Format, Frames, Image as Pixels, Orientation, decode_upright, sniff};
 
 use super::reel::Reel;
 use crate::AureaError;
-use crate::image::{ClipboardImage, file_error, image_error, limit_error, limits};
+use crate::image::{file_error, image_error, limit_error, limits};
 use crate::render::Image;
 use crate::task;
 use crate::task::WakeHandle;
@@ -252,9 +252,8 @@ fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, Aure
     if options.animated && can_move {
         return decode_frames(bytes, options.fit, entry);
     }
-    let pixels = ClipboardImage::decode(bytes, MAX_BYTES)?;
-    let image = Image::new((pixels.width, pixels.height), pixels.rgba);
-    Ok(Reel::still(shrunk(image, options.fit)))
+    let pixels = decode_upright(bytes, &limits(MAX_BYTES)).map_err(image_error)?;
+    Ok(Reel::still(shrunk(pixels, options.fit)))
 }
 
 /// The bytes of a file, if they are not more than `MAX_BYTES`.
@@ -279,6 +278,7 @@ fn read_file(path: &Path) -> Result<Vec<u8>, AureaError> {
 /// damaged after its first frame plays what is before that.
 fn decode_frames(bytes: &[u8], fit: Option<(u32, u32)>, entry: &Entry) -> Result<Reel, AureaError> {
     let mut reader = Frames::new(bytes, &limits(MAX_BYTES)).map_err(image_error)?;
+    let orientation = Orientation::read(bytes);
     let mut frames: Vec<(Image, u32)> = Vec::new();
     let mut held = 0;
     for next in &mut reader {
@@ -288,8 +288,9 @@ fn decode_frames(bytes: &[u8], fit: Option<(u32, u32)>, entry: &Entry) -> Result
             Err(_) => break,
         };
         let delay_ms = frame.delay_ms;
-        let frame = frame.image;
-        let image = shrunk(Image::new((frame.width, frame.height), frame.pixels), fit);
+        let mut pixels = frame.image;
+        orientation.apply(&mut pixels).map_err(image_error)?;
+        let image = shrunk(pixels, fit);
         held += image.data.len();
         if held > MAX_BYTES {
             frames.truncate(1);
@@ -303,8 +304,9 @@ fn decode_frames(bytes: &[u8], fit: Option<(u32, u32)>, entry: &Entry) -> Result
     Ok(Reel::animated(frames, reader.loop_count()))
 }
 
-/// `image` shrunk to `fit`, off the UI thread, so the frames draw less.
-fn shrunk(image: Image, fit: Option<(u32, u32)>) -> Image {
+/// `pixels` shrunk to `fit`, off the UI thread, so the frames draw less.
+fn shrunk(pixels: Pixels, fit: Option<(u32, u32)>) -> Image {
+    let image = Image::new((pixels.width, pixels.height), pixels.pixels);
     fit.and_then(|fit| fitted((image.width, image.height), fit))
         .and_then(|target| image.downsampled_to(target).ok())
         .unwrap_or(image)
