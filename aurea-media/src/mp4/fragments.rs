@@ -1,6 +1,7 @@
 //! Files in fragments: each has the tables of its own packets, some seconds of all tracks.
 
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use super::boxes::{Boxes, HEADER, find, find_in, header, u16_at, u32_at, u64_at};
 use super::samples::{Sample, Samples};
@@ -9,7 +10,7 @@ use crate::Error;
 use crate::source::{Source, load};
 
 /// The most packets of a track in a fragment.
-const MAX_SAMPLES: usize = 1 << 20;
+pub(super) const MAX_SAMPLES: usize = 1 << 20;
 
 /// What holds for a packet that does not tell it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,11 +39,31 @@ impl Place {
     }
 }
 
+/// A packet in the table of a fragment, its times in ticks of the track.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Packet {
+    pub(super) at: u64,
+    pub(super) len: u32,
+    pub(super) decode: i64,
+    pub(super) show: i64,
+    pub(super) length: u32,
+    pub(super) is_key: bool,
+}
+
+/// Takes the packets of a table one by one.
+type Take<'a> = &'a mut dyn FnMut(Packet) -> Result<(), Error>;
+
+/// What the tables of fragments need to know of a track.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Layout {
+    track: u32,
+    defaults: Defaults,
+}
+
 /// The fragments of one track.
 #[derive(Debug)]
 pub(super) struct Fragments {
-    track: u32,
-    defaults: Defaults,
+    layout: Layout,
     /// The packets the description of the file has.
     first: Samples,
     /// The next one.
@@ -69,28 +90,15 @@ impl Fragments {
         rate: u32,
         first: &Samples,
     ) -> Result<Option<Self>, Error> {
-        let Some(extended) = find(&movie.data, b"mvex") else {
+        let Some(layout) = Layout::read(&movie.data, track)? else {
             return Ok(None);
         };
-        let track = find(track, b"tkhd").and_then(|data| {
-            let is_wide = *data.first()? == 1;
-            u32_at(data, if is_wide { 20 } else { 12 })
-        });
-        let track = track.ok_or(Error::Damaged)?;
-        let mut defaults = Boxes(extended)
-            .filter(|(name, data)| name == b"trex" && u32_at(data, 4) == Some(track));
-        let defaults = defaults.next().map(|(_, data)| Defaults {
-            length: u32_at(data, 12).unwrap_or(0),
-            size: u32_at(data, 16).unwrap_or(0),
-            flags: u32_at(data, 20).unwrap_or(0),
-        });
         let next = Place {
             at: movie.end,
             start: first.end,
         };
         let mut fragments = Self {
-            track,
-            defaults: defaults.unwrap_or_default(),
+            layout,
             first: first.clone(),
             next,
             known: Vec::new(),
@@ -182,7 +190,7 @@ impl Fragments {
     /// another track or lists other tables.
     fn index(&self, data: &[u8], after: u64, rate: u32) -> Option<(Vec<Place>, Place)> {
         let is_wide = *data.first()? == 1;
-        if u32_at(data, 4)? != self.track || u32_at(data, 8)? != rate {
+        if u32_at(data, 4)? != self.layout.track || u32_at(data, 8)? != rate {
             return None;
         }
         let (start, skipped, rest) = if is_wide {
@@ -230,6 +238,62 @@ impl Fragments {
     /// The packets of the track in the `moof` at `at`, which start at `start` unless it tells.
     fn samples(&self, data: &[u8], at: u64, start: i64) -> Result<Samples, Error> {
         let mut out = Samples::empty(start);
+        let mut take = |packet: Packet| {
+            if out.all.len() >= MAX_SAMPLES {
+                return Err(Error::TooLarge);
+            }
+            if packet.is_key {
+                out.add_key(u32::try_from(out.all.len()).map_err(|_| Error::TooLarge)?);
+            }
+            out.all.push(Sample {
+                at: packet.at,
+                time: packet.show,
+                earliest: 0,
+                len: packet.len,
+            });
+            Ok(())
+        };
+        let Range { start, end } = self.layout.packets(data, at, start, &mut take)?;
+        (out.start, out.end) = (start, end);
+        out.find_earliest();
+        Ok(out)
+    }
+}
+
+impl Layout {
+    /// `None` when the file has no fragments. `track` is the data of the track in `movie`.
+    pub(super) fn read(movie: &[u8], track: &[u8]) -> Result<Option<Self>, Error> {
+        let Some(extended) = find(movie, b"mvex") else {
+            return Ok(None);
+        };
+        let track = find(track, b"tkhd").and_then(|data| {
+            let is_wide = *data.first()? == 1;
+            u32_at(data, if is_wide { 20 } else { 12 })
+        });
+        let track = track.ok_or(Error::Damaged)?;
+        let mut defaults = Boxes(extended)
+            .filter(|(name, data)| name == b"trex" && u32_at(data, 4) == Some(track));
+        let defaults = defaults.next().map(|(_, data)| Defaults {
+            length: u32_at(data, 12).unwrap_or(0),
+            size: u32_at(data, 16).unwrap_or(0),
+            flags: u32_at(data, 20).unwrap_or(0),
+        });
+        Ok(Some(Self {
+            track,
+            defaults: defaults.unwrap_or_default(),
+        }))
+    }
+
+    /// Gives `take` the packets of the track in the `moof` at `at`, and gives the ticks they are
+    /// decoded in. They start at `start` unless it tells.
+    pub(super) fn packets(
+        &self,
+        data: &[u8],
+        at: u64,
+        start: i64,
+        take: Take<'_>,
+    ) -> Result<Range<i64>, Error> {
+        let mut ticks = start..start;
         let mut is_first = true;
         for (_, part) in Boxes(data).filter(|(name, _)| name == b"traf") {
             let head = find(part, b"tfhd").ok_or(Error::Damaged)?;
@@ -239,18 +303,17 @@ impl Fragments {
             if let Some(time) = find(part, b"tfdt").and_then(read_time)
                 && is_first
             {
-                (out.start, out.end) = (time, time);
+                ticks = time..time;
             }
             is_first = false;
             let (base, defaults) = self.read_head(head).ok_or(Error::Damaged)?;
             let base = base.unwrap_or(at);
             let mut next = base;
             for (_, run) in Boxes(part).filter(|(name, _)| name == b"trun") {
-                next = read_run(run, base, next, defaults, &mut out)?;
+                next = read_run(run, (base, next), defaults, &mut ticks.end, take)?;
             }
         }
-        out.find_earliest();
-        Ok(out)
+        Ok(ticks)
     }
 
     /// Where the offsets of a `tfhd` count from, when it tells, and what holds in it.
@@ -293,14 +356,15 @@ impl Fields<'_> {
     }
 }
 
-/// Adds the packets of a `trun`, which lie after each other from `next` on unless it tells another
-/// place, and gives where they end.
+/// Gives `each` the packets of a `trun`, which lie after each other from `next` on unless it tells another
+/// place, counted from `base`, and gives where they end. The first is decoded at `tick`, which
+/// moves on.
 fn read_run(
     run: &[u8],
-    base: u64,
-    next: u64,
+    (base, next): (u64, u64),
     defaults: Defaults,
-    out: &mut Samples,
+    tick: &mut i64,
+    each: Take<'_>,
 ) -> Result<u64, Error> {
     /// The bit of packets that need others.
     const NEEDS_OTHERS: u32 = 1 << 16;
@@ -315,7 +379,7 @@ fn read_run(
         base.saturating_add_signed(offset.into())
     };
     let first = take(4, defaults.flags)?;
-    if out.all.len().saturating_add(count) > MAX_SAMPLES {
+    if count > MAX_SAMPLES {
         return Err(Error::TooLarge);
     }
     for nth in 0..count {
@@ -323,17 +387,15 @@ fn read_run(
         let len = take(0x200, defaults.size)?;
         let flags = take(0x400, if nth == 0 { first } else { defaults.flags })?;
         let later = take(0x800, 0)?.cast_signed();
-        let index = u32::try_from(out.all.len()).map_err(|_| Error::TooLarge)?;
-        if flags & NEEDS_OTHERS == 0 {
-            out.add_key(index);
-        }
-        out.all.push(Sample {
+        each(Packet {
             at,
-            time: out.end.saturating_add(later.into()),
-            earliest: 0,
             len,
-        });
-        out.end = out.end.saturating_add(length.into());
+            decode: *tick,
+            show: tick.saturating_add(later.into()),
+            length,
+            is_key: flags & NEEDS_OTHERS == 0,
+        })?;
+        *tick = tick.saturating_add(length.into());
         at = at.saturating_add(len.into());
     }
     Ok(at)

@@ -1,6 +1,8 @@
 //! WebM: the packets of a track and when each plays. Read as it plays, so a long file is never held
 //! in memory.
 
+mod stream;
+
 use alloc::vec::Vec;
 use core::time::Duration;
 
@@ -8,7 +10,12 @@ use crate::ogg::read_opus;
 use crate::source::{MAX_PACKET, Source, load};
 use crate::{Codec, Error, Track};
 
-const EBML: u32 = 0x1A45_DFA3;
+pub(crate) use stream::Stream;
+
+/// What a file starts with.
+pub(crate) const START: [u8; 4] = [0x1A, 0x45, 0xDF, 0xA3];
+
+const EBML: u32 = u32::from_be_bytes(START);
 const SEGMENT: u32 = 0x1853_8067;
 const INFO: u32 = 0x1549_A966;
 const TIMECODE_SCALE: u32 = 0x2A_D7B1;
@@ -19,6 +26,7 @@ const TRACK_NUMBER: u32 = 0xD7;
 const CODEC: u32 = 0x86;
 const CODEC_PRIVATE: u32 = 0x63A2;
 const CODEC_DELAY: u32 = 0x56AA;
+const DEFAULT_DURATION: u32 = 0x23_E383;
 const VIDEO: u32 = 0xE0;
 const WIDTH: u32 = 0xB0;
 const HEIGHT: u32 = 0xBA;
@@ -63,6 +71,34 @@ struct Block {
     len: u64,
 }
 
+/// The start of a block.
+struct BlockHead {
+    /// How many ticks after its cluster it shows.
+    offset: i16,
+    /// The bytes before its packet.
+    used: u64,
+}
+
+impl BlockHead {
+    /// `None` when the block is of another track than `track`.
+    fn read(bytes: &[u8], track: u64) -> Result<Option<Self>, Error> {
+        let Some((_, used)) = vint(bytes).filter(|(found, _)| *found == track) else {
+            return Ok(None);
+        };
+        let Some([high, low, flags]) = bytes.get(used..used + 3) else {
+            return Err(Error::Damaged);
+        };
+        // several packets in one block, which writers of Opus do not do
+        if flags & 0x06 != 0 {
+            return Err(Error::Unsupported);
+        }
+        Ok(Some(Self {
+            offset: i16::from_be_bytes([*high, *low]),
+            used: used as u64 + 3,
+        }))
+    }
+}
+
 /// Reads one track of a WebM file: VP8 or VP9 video, or Opus or Vorbis sound. Other tracks are
 /// passed over.
 ///
@@ -92,6 +128,58 @@ pub struct Reader<S> {
     early: Duration,
     first_cluster: u64,
     place: Place,
+}
+
+/// What a file tells of a track.
+#[derive(Debug)]
+struct Description {
+    /// Its number, not 0.
+    track: u64,
+    codec: Codec,
+    size: (u32, u32),
+    delay: Duration,
+    /// Nanoseconds of a packet, 0 when not told.
+    length: u64,
+}
+
+impl Description {
+    /// The first `wanted` track in a codec read here.
+    fn read(tracks: &[u8], wanted: Track) -> Result<Option<Self>, Error> {
+        for (_, track) in Children(tracks).filter(|(id, _)| *id == TRACK) {
+            let child = |wanted| Children(track).find(|(id, _)| *id == wanted);
+            let number = |wanted| child(wanted).map_or(0, |(_, data)| uint(data));
+            let name = child(CODEC).map(|(_, name)| name);
+            let codec = match (wanted, name) {
+                (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
+                (Track::Video, Some(b"V_VP9")) => Codec::Vp9,
+                (Track::Sound, Some(b"A_OPUS")) => {
+                    let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
+                    read_opus(head.1)?
+                }
+                (Track::Sound, Some(b"A_VORBIS")) => {
+                    let headers = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
+                    read_vorbis(headers.1).ok_or(Error::Damaged)?
+                }
+                _ => continue,
+            };
+            let video = child(VIDEO).map_or(&[][..], |(_, data)| data);
+            let side = |wanted| {
+                let side = Children(video).find(|(id, _)| *id == wanted);
+                side.map_or(0, |(_, data)| u32::try_from(uint(data)).unwrap_or(0))
+            };
+            let track = number(TRACK_NUMBER);
+            if track != 0 {
+                return Ok(Some(Self {
+                    track,
+                    codec,
+                    size: (side(WIDTH), side(HEIGHT)),
+                    delay: Duration::from_nanos(number(CODEC_DELAY)),
+                    length: number(DEFAULT_DURATION),
+                }));
+            }
+        }
+        Ok(None)
+    }
 }
 
 impl<S: Source> Reader<S> {
@@ -249,34 +337,13 @@ impl<S: Source> Reader<S> {
 
     fn read_tracks(&mut self, element: Element, wanted: Track) -> Result<(), Error> {
         let tracks = self.description(element)?;
-        for (id, track) in Children(&tracks) {
-            if id != TRACK || self.track != 0 {
-                continue;
-            }
-            let child = |wanted| Children(track).find(|(id, _)| *id == wanted);
-            let name = child(CODEC).map(|(_, name)| name);
-            self.codec = match (wanted, name) {
-                (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
-                (Track::Video, Some(b"V_VP9")) => Codec::Vp9,
-                (Track::Sound, Some(b"A_OPUS")) => {
-                    let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
-                    read_opus(head.1)?
-                }
-                (Track::Sound, Some(b"A_VORBIS")) => {
-                    let headers = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
-                    read_vorbis(headers.1).ok_or(Error::Damaged)?
-                }
-                _ => continue,
-            };
-            let delay = child(CODEC_DELAY).map_or(0, |(_, data)| uint(data));
-            self.delay = Duration::from_nanos(delay);
-            self.track = child(TRACK_NUMBER).map_or(0, |(_, data)| uint(data));
-            let video = child(VIDEO).map_or(&[][..], |(_, data)| data);
-            let side = |wanted| {
-                let side = Children(video).find(|(id, _)| *id == wanted);
-                side.map_or(0, |(_, data)| u32::try_from(uint(data)).unwrap_or(0))
-            };
-            self.size = (side(WIDTH), side(HEIGHT));
+        if self.track == 0
+            && let Some(about) = Description::read(&tracks, wanted)?
+        {
+            self.track = about.track;
+            self.codec = about.codec;
+            self.size = about.size;
+            self.delay = about.delay;
         }
         Ok(())
     }
@@ -319,25 +386,13 @@ impl<S: Source> Reader<S> {
         let mut head = [0; 11];
         let read = self.source.read_at(element.data, &mut head)?;
         let len = element.len.ok_or(Error::Damaged)?;
-        let Some((track, used)) = vint(&head[..read]) else {
+        let Some(head) = BlockHead::read(&head[..read], self.track)? else {
             return Ok(None);
         };
-        if track != self.track {
-            return Ok(None);
-        }
-        let Some([high, low, flags]) = head.get(used..used + 3) else {
-            return Err(Error::Damaged);
-        };
-        // several packets in one block, which writers of Opus do not do
-        if flags & 0x06 != 0 {
-            return Err(Error::Unsupported);
-        }
-        let used = used as u64 + 3;
-        let offset = i16::from_be_bytes([*high, *low]);
         Ok(Some(Block {
-            time: self.place.cluster.saturating_add_signed(offset.into()),
-            data: element.data + used,
-            len: len.checked_sub(used).ok_or(Error::Damaged)?,
+            time: self.place.cluster.saturating_add_signed(head.offset.into()),
+            data: element.data + head.used,
+            len: len.checked_sub(head.used).ok_or(Error::Damaged)?,
         }))
     }
 
@@ -367,17 +422,6 @@ impl<S: Source> Reader<S> {
         Ok(out)
     }
 
-    /// Whether the packet that starts with `first` holds a key frame.
-    fn is_key(&self, first: u8) -> bool {
-        match self.codec {
-            Codec::Vp8 => first & 1 == 0,
-            // no frame shown again, and no frame predicted from others; profile 3 has a bit more
-            Codec::Vp9 if first >> 4 & 3 == 3 => first & 0b110 == 0,
-            Codec::Vp9 => first & 0b1100 == 0,
-            _ => true,
-        }
-    }
-
     /// The last key frame at or before `target` in the cluster at `at`.
     fn last_key(&mut self, at: u64, target: u64) -> Result<Option<Place>, Error> {
         let Some(cluster) = self.element(at)? else {
@@ -398,7 +442,7 @@ impl<S: Source> Reader<S> {
                 Some(block) if block.time <= target => {
                     let mut first = [0];
                     let read = self.source.read_at(block.data, &mut first)?;
-                    if read == 1 && self.is_key(first[0]) {
+                    if read == 1 && is_key(&self.codec, first[0]) {
                         found = Some(place);
                     }
                 }
@@ -406,6 +450,17 @@ impl<S: Source> Reader<S> {
             }
         }
         Ok(found)
+    }
+}
+
+/// Whether the packet of `codec` that starts with `first` holds a key frame.
+fn is_key(codec: &Codec, first: u8) -> bool {
+    match codec {
+        Codec::Vp8 => first & 1 == 0,
+        // no frame shown again, and no frame predicted from others; profile 3 has a bit more
+        Codec::Vp9 if first >> 4 & 3 == 3 => first & 0b110 == 0,
+        Codec::Vp9 => first & 0b1100 == 0,
+        _ => true,
     }
 }
 

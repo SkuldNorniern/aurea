@@ -5,6 +5,7 @@ mod boxes;
 mod codec;
 mod fragments;
 mod samples;
+mod stream;
 
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -14,6 +15,8 @@ use crate::{Codec, Error, Track};
 use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
 use fragments::{Fragments, told_length};
 use samples::{Sample, Samples};
+
+pub(crate) use stream::Stream;
 
 /// The most the description of a file may take: a day of video stays below.
 const MAX_DESCRIPTION: u64 = 64 << 20;
@@ -77,6 +80,16 @@ impl Clock {
         span(ticks, self.rate)
     }
 
+    /// The nanosecond `tick` is at, before 0 for what comes before the start.
+    fn nanos(&self, tick: i64) -> i64 {
+        let ticks = i128::from(tick) - i128::from(self.start);
+        let nanos = ticks * 1_000_000_000 / i128::from(self.rate);
+        let delay = i64::try_from(self.delay.as_nanos()).unwrap_or(i64::MAX);
+        i64::try_from(nanos)
+            .unwrap_or(i64::MAX)
+            .saturating_add(delay)
+    }
+
     fn tick(&self, time: Duration) -> i64 {
         let time = time.saturating_sub(self.delay);
         let ticks = time.as_nanos().saturating_mul(self.rate.into()) / 1_000_000_000;
@@ -97,30 +110,20 @@ impl<S: Source> Reader<S> {
     pub fn new(mut source: S, wanted: Track) -> Result<Self, Error> {
         let movie = read_movie(&mut source)?;
         let rate = find(&movie.data, b"mvhd").and_then(read_rate);
+        let rate = rate.map(|(rate, _)| rate);
         for (name, track) in Boxes(&movie.data) {
             if name != *b"trak" {
                 continue;
             }
-            let Some((codec, size)) = codec::read(track, wanted)? else {
+            let Some(about) = Description::read(track, wanted, rate)? else {
                 continue;
             };
-            let media = find_in(track, &[b"mdia", b"mdhd"]).and_then(read_rate);
-            let (ticks, length) = media.ok_or(Error::Damaged)?;
-            let edits = find_in(track, &[b"edts", b"elst"]);
-            let edit = match edits {
-                Some(edits) => read_edits(edits)?,
-                None => Edit::default(),
-            };
-            let (movie_ticks, _) = rate.unwrap_or((ticks, None));
+            let Description { clock, length, .. } = about;
+            let (ticks, movie_ticks) = (clock.rate, about.movie_rate);
             let table = find_in(track, &[b"mdia", b"minf", b"stbl"]).ok_or(Error::Damaged)?;
-            let clock = Clock {
-                rate: ticks,
-                start: edit.start,
-                delay: span(edit.delay, movie_ticks),
-            };
             let samples = Samples::read(table)?;
             let mut fragments = Fragments::read(&mut source, &movie, track, ticks, &samples)?;
-            let duration = match (&mut fragments, edit.length) {
+            let duration = match (&mut fragments, about.plays) {
                 // the other lengths are without the fragments
                 (Some(fragments), _) => Some(match told_length(&movie.data) {
                     Some(length) => span(length, movie_ticks),
@@ -131,9 +134,9 @@ impl<S: Source> Reader<S> {
             };
             let mut reader = Self {
                 source,
-                codec,
-                size,
-                quarter_turns: find(track, b"tkhd").and_then(read_turns).unwrap_or(0),
+                codec: about.codec,
+                size: about.size,
+                quarter_turns: about.quarter_turns,
                 duration,
                 samples,
                 fragments,
@@ -224,6 +227,49 @@ impl<S: Source> Reader<S> {
             self.next = self.samples.key_before(tick);
             Ok(())
         }
+    }
+}
+
+/// What a file tells of a track, but for its packets.
+struct Description {
+    codec: Codec,
+    size: Size,
+    quarter_turns: u8,
+    clock: Clock,
+    /// The ticks of the file in a second.
+    movie_rate: u32,
+    /// Its length in its ticks.
+    length: Option<u64>,
+    /// How long it plays, in ticks of the file.
+    plays: Option<u64>,
+}
+
+impl Description {
+    /// `None` when `track` is no `wanted` one in a codec read here.
+    fn read(track: &[u8], wanted: Track, movie_rate: Option<u32>) -> Result<Option<Self>, Error> {
+        let Some((codec, size)) = codec::read(track, wanted)? else {
+            return Ok(None);
+        };
+        let media = find_in(track, &[b"mdia", b"mdhd"]).and_then(read_rate);
+        let (rate, length) = media.ok_or(Error::Damaged)?;
+        let edit = match find_in(track, &[b"edts", b"elst"]) {
+            Some(edits) => read_edits(edits)?,
+            None => Edit::default(),
+        };
+        let movie_rate = movie_rate.unwrap_or(rate);
+        Ok(Some(Self {
+            codec,
+            size,
+            quarter_turns: find(track, b"tkhd").and_then(read_turns).unwrap_or(0),
+            clock: Clock {
+                rate,
+                start: edit.start,
+                delay: span(edit.delay, movie_rate),
+            },
+            movie_rate,
+            length,
+            plays: edit.length,
+        }))
     }
 }
 
@@ -411,7 +457,7 @@ mod tests {
     }
 
     /// The packets of [`file`] in two fragments of three, without a table of them.
-    fn fragments() -> Vec<u8> {
+    pub(super) fn fragments() -> Vec<u8> {
         let head = numbers(&[0, 0, 0, 7]);
         let rate = numbers(&[0, 0, 0, SECOND, 0]);
         let none = numbers(&[0, 0]);

@@ -1,6 +1,7 @@
 //! Reads the packets of media files. [`mp4::Reader`] and [`webm::Reader`] each follow one [`Track`]
 //! of a file. Those of sound files are in [`wav`], [`mp3`], [`flac`] and [`ogg`]. The [`Codec`]
 //! tells what decodes the packets.
+//! [`stream::Buffer`] takes MP4 and WebM in pieces, as they are downloaded.
 //!
 //! The crate is `no_std` and needs `alloc`.
 
@@ -19,6 +20,7 @@ pub mod mp4;
 pub mod ogg;
 pub mod pcm;
 mod source;
+pub mod stream;
 pub mod wav;
 pub mod webm;
 

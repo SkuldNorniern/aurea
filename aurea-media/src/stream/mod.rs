@@ -1,0 +1,217 @@
+//! Media that comes in pieces, as an app downloads it: MP4 in fragments, or WebM.
+
+mod parts;
+mod store;
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::ops::Range;
+use core::time::Duration;
+
+use crate::{Codec, Error, Track};
+use parts::Parts;
+use store::Store;
+
+pub(crate) use parts::{Found, Piece, Step};
+
+/// What the packets of a track are, from the start of a stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Format {
+    /// What the packets hold.
+    pub codec: Codec,
+    /// Width and height in pixels, 0 for sound.
+    pub size: (u32, u32),
+    /// How often to turn the pictures by 90 degrees clockwise to show them, 0 to 3.
+    pub quarter_turns: u8,
+}
+
+/// A packet of a [`Buffer`].
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Packet {
+    /// When it shows.
+    pub time: Duration,
+    /// How much of it comes before the start. It is decoded for what follows, not played.
+    pub early: Duration,
+    /// Whether decoding can start at it.
+    pub is_key: bool,
+    /// The packet.
+    pub data: Arc<[u8]>,
+    /// The same one for all packets up to a change.
+    pub format: Arc<Format>,
+}
+
+/// What [`Buffer::next`] has.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum Next {
+    /// The next packet.
+    Packet(Packet),
+    /// It has not come yet.
+    Waiting,
+    /// There are no more.
+    End,
+}
+
+/// A place in a track of a [`Buffer`]. It stays right while parts come and go.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cursor {
+    /// The last packet read.
+    last: Option<store::Place>,
+    /// Where reading starts when there is none, in nanoseconds.
+    goal: i64,
+}
+
+impl Cursor {
+    /// Reads from the last key frame at or before `time`.
+    pub fn at(time: Duration) -> Self {
+        Self {
+            last: None,
+            goal: nanos(time),
+        }
+    }
+}
+
+/// The packets of a stream whose parts the app adds in any order: the start of the stream, then
+/// fragments of MP4 or clusters of WebM. It is what a browser calls a `SourceBuffer`.
+///
+/// A part takes the place of what was there at its time, so a stream goes on in another quality
+/// after the start of that one is added.
+///
+/// ```no_run
+/// use std::time::Duration;
+/// use aurea_media::{Track, stream::{Buffer, Cursor, Next}};
+///
+/// # fn f(start: &[u8], part: &[u8]) -> Result<(), aurea_media::Error> {
+/// let mut buffer = Buffer::new();
+/// buffer.append(start)?;
+/// buffer.append(part)?;
+/// let mut cursor = Cursor::at(Duration::ZERO);
+/// while let Next::Packet(packet) = buffer.next(Track::Video, &mut cursor) {
+///     println!("{:?}: {} bytes", packet.time, packet.data.len());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Default)]
+pub struct Buffer {
+    parts: Parts,
+    video: Store,
+    sound: Store,
+    offset: i64,
+    is_over: bool,
+}
+
+impl Buffer {
+    /// An empty one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds the next bytes, cut anywhere. Packets are there as soon as they are whole.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a stream with neither a picture nor sound in a codec read here,
+    /// and [`Error::Damaged`] when the bytes make no sense. [`abort`](Self::abort) goes on after
+    /// it.
+    pub fn append(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        self.is_over = false;
+        self.parts.add(bytes)?;
+        while let Some(found) = self.parts.next()? {
+            match found {
+                Found::Format(track, format) => self.store_mut(track).set_format(format),
+                Found::Packet(track, packet) => {
+                    let offset = self.offset;
+                    self.store_mut(track).push(packet, offset)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Forgets the part that is not whole. The next bytes start another.
+    pub fn abort(&mut self) {
+        self.parts.abort();
+        self.video.end_group();
+        self.sound.end_group();
+    }
+
+    /// Adds this many nanoseconds to the times in the parts that follow. 0 at the start.
+    pub fn set_offset(&mut self, nanoseconds: i64) {
+        self.offset = nanoseconds;
+        self.video.end_group();
+        self.sound.end_group();
+    }
+
+    /// No more parts follow, unless one is added.
+    pub fn finish(&mut self) {
+        self.is_over = true;
+    }
+
+    /// Drops what shows from `range.start` up to `range.end`, and the pictures that need it.
+    pub fn remove(&mut self, range: Range<Duration>) {
+        let (start, end) = (nanos(range.start), nanos(range.end));
+        self.video.remove(start, end);
+        self.sound.remove(start, end);
+    }
+
+    /// What there is of a track, in order. Empty before its first packet.
+    pub fn buffered(&self, track: Track) -> Vec<Range<Duration>> {
+        self.store(track).buffered()
+    }
+
+    /// The bytes all packets take.
+    pub fn len(&self) -> usize {
+        self.video.len() + self.sound.len()
+    }
+
+    /// Whether it has no packets.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The format of the last start that was added, `None` when no such track was in it.
+    pub fn format(&self, track: Track) -> Option<&Arc<Format>> {
+        self.store(track).format()
+    }
+
+    /// The packet after the last one read at `cursor`, in the order to decode.
+    ///
+    /// After a change to what was read, it is the key frame before that packet: pictures from
+    /// there up to it have been seen.
+    pub fn next(&self, track: Track, cursor: &mut Cursor) -> Next {
+        self.store(track).next(cursor, self.is_over)
+    }
+
+    /// The earliest time that packets not read yet may have. A picture that shows before can be
+    /// shown. `None` when there are no more.
+    pub fn earliest(&self, track: Track, cursor: &Cursor) -> Option<Duration> {
+        self.store(track).earliest(cursor, self.is_over)
+    }
+
+    fn store(&self, track: Track) -> &Store {
+        match track {
+            Track::Video => &self.video,
+            Track::Sound => &self.sound,
+        }
+    }
+
+    fn store_mut(&mut self, track: Track) -> &mut Store {
+        match track {
+            Track::Video => &mut self.video,
+            Track::Sound => &mut self.sound,
+        }
+    }
+}
+
+/// `time` in nanoseconds, 292 years at most.
+fn nanos(time: Duration) -> i64 {
+    i64::try_from(time.as_nanos()).unwrap_or(i64::MAX)
+}
+
+/// The time at `nanos`, or the start when it is before.
+fn duration(nanos: i64) -> Duration {
+    Duration::from_nanos(u64::try_from(nanos).unwrap_or(0))
+}
