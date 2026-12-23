@@ -25,7 +25,7 @@ use self::inter::Filters;
 use self::modes::{Modes, Motion};
 use self::tokens::{Coeffs, Context, Factors, Y2_BLOCK};
 use crate::frame::Planes;
-use crate::{Error, Frame};
+use crate::{Error, Frame, YuvColors};
 
 /// Whether `packet` is a key frame, which decodes without the frames before it.
 #[must_use]
@@ -109,6 +109,7 @@ impl Decoder {
             planes,
             width,
             height,
+            colors: YuvColors::default(),
         }))
     }
 

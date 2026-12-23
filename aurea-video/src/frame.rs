@@ -1,6 +1,6 @@
 //! A decoded picture: a luma plane and two chroma planes of half the size.
 
-use crate::{Error, rgba};
+use crate::{Error, YuvColors, rgba};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -50,6 +50,7 @@ pub struct Frame {
     pub(crate) planes: Arc<Planes>,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) colors: YuvColors,
 }
 
 impl Frame {
@@ -86,7 +87,18 @@ impl Frame {
             planes,
             width,
             height,
+            colors: YuvColors::default(),
         })
+    }
+
+    /// The picture with its samples taken as `colors`.
+    pub fn with_colors(self, colors: YuvColors) -> Self {
+        Self { colors, ..self }
+    }
+
+    /// How its samples give colours.
+    pub fn colors(&self) -> YuvColors {
+        self.colors
     }
 
     /// Width in pixels.
@@ -99,7 +111,7 @@ impl Frame {
         self.height
     }
 
-    /// Luma, one sample a pixel, 16 (black) to 235 (white).
+    /// Luma, one sample a pixel.
     pub fn y(&self) -> Plane<'_> {
         Plane {
             data: &self.planes.y,
@@ -123,7 +135,7 @@ impl Frame {
         }
     }
 
-    /// Converts the picture to RGBA8 (BT.601), opaque, replacing what `pixels` holds and reusing
+    /// Converts the picture to RGBA8, opaque, replacing what `pixels` holds and reusing
     /// its allocation when it is large enough.
     pub fn to_rgba(&self, pixels: &mut Vec<u8>) -> Result<(), Error> {
         let len = self.rgba_len();
@@ -140,7 +152,7 @@ impl Frame {
     pub fn write_rgba(&self, pixels: &mut [u8]) -> Result<(), Error> {
         let pixels = pixels.get_mut(..self.rgba_len()).ok_or(Error::TooLarge)?;
         let (width, height) = (self.width as usize, self.height as usize);
-        rgba::convert(&self.planes, width, height, pixels);
+        rgba::convert(&self.planes, self.colors, (width, height), pixels);
         Ok(())
     }
 

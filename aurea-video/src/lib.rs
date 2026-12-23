@@ -14,6 +14,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod colors;
 mod frame;
 pub mod h264;
 pub mod mp4;
@@ -25,6 +26,7 @@ pub mod webm;
 use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
+pub use colors::{YuvColors, YuvMatrix, YuvWeights};
 pub use frame::{Frame, Plane};
 pub use source::Source;
 
