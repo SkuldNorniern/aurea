@@ -1,6 +1,8 @@
 //! Media that comes in pieces, as an app downloads it: MP4 in fragments, or WebM.
 
 mod parts;
+#[cfg(feature = "std")]
+mod source;
 mod store;
 
 use alloc::sync::Arc;
@@ -13,6 +15,8 @@ use parts::Parts;
 use store::Store;
 
 pub(crate) use parts::{Found, Piece, Step};
+#[cfg(feature = "std")]
+pub use source::{MediaBuffer, MediaReader, MediaSource};
 
 /// What the packets of a track are, from the start of a stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +65,8 @@ pub struct Cursor {
     last: Option<store::Place>,
     /// Where reading starts when there is none, in nanoseconds.
     goal: i64,
+    /// How much earlier than that it may start.
+    lead: i64,
 }
 
 impl Cursor {
@@ -69,7 +75,15 @@ impl Cursor {
         Self {
             last: None,
             goal: nanos(time),
+            lead: 0,
         }
+    }
+
+    /// Starts this much earlier where that is there, for a decoder that takes a while to settle.
+    #[must_use]
+    pub fn with_lead(mut self, lead: Duration) -> Self {
+        self.lead = nanos(lead);
+        self
     }
 }
 

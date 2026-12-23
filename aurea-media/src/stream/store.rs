@@ -288,7 +288,7 @@ impl Store {
         let missing = if is_over { Next::End } else { Next::Waiting };
         let found = match &cursor.last {
             Some(last) => self.following(last, is_over),
-            None => self.start(cursor.goal, is_over),
+            None => self.start(cursor, is_over),
         };
         let Some(packet) = found.map(|at| &self.packets[at]) else {
             return missing;
@@ -319,8 +319,10 @@ impl Store {
             .find(|&at| self.packets[at].is_key && self.packets[at].run == run)
     }
 
-    /// The last key frame that shows at or before `goal`, when all between them is there.
-    fn start(&self, goal: i64, is_over: bool) -> Option<usize> {
+    /// The last key frame that shows at or before where `cursor` starts, when all between them is
+    /// there.
+    fn start(&self, cursor: &Cursor, is_over: bool) -> Option<usize> {
+        let goal = cursor.goal;
         let ranges = self.ranges();
         let holds = |range: &&Range<i64>| {
             range.start <= goal.saturating_add(GAP) && (range.end > goal || is_over)
@@ -331,7 +333,7 @@ impl Store {
             None if is_over => ranges.first()?,
             None => return None,
         };
-        let goal = goal.max(range.start);
+        let goal = goal.saturating_sub(cursor.lead).max(range.start);
         let is_early = |packet: &Stored| packet.is_key && range.contains(&packet.show);
         let key = self
             .packets

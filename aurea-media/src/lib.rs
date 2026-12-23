@@ -3,13 +3,14 @@
 //! tells what decodes the packets.
 //! [`stream::Buffer`] takes MP4 and WebM in pieces, as they are downloaded.
 //!
-//! The crate is `no_std` and needs `alloc`.
+//! The crate is `no_std` and needs `alloc`. The `std` feature adds `stream::MediaSource`, which
+//! plays while an app fills it.
 
 #![no_std]
 
 extern crate alloc;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "std"))]
 extern crate std;
 
 mod clock;
@@ -27,6 +28,9 @@ pub mod webm;
 use alloc::vec::Vec;
 use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
+
+#[cfg(feature = "aurea")]
+use aurea_foundation::AureaError;
 
 pub use source::Source;
 
@@ -101,3 +105,14 @@ impl Display for Error {
 }
 
 impl CoreError for Error {}
+
+#[cfg(feature = "aurea")]
+impl From<Error> for AureaError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Damaged => Self::ElementOperationFailed,
+            Error::Unsupported => Self::unsupported("media_codec"),
+            Error::TooLarge => Self::ReadLimitExceeded,
+        }
+    }
+}

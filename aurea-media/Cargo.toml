@@ -11,3 +11,12 @@ categories = ["multimedia::encoding", "no-std"]
 
 [lints]
 workspace = true
+
+[features]
+# `stream::MediaSource`, which plays while an app fills it.
+std = []
+# The errors as `AureaError`.
+aurea = ["dep:aurea-foundation"]
+
+[dependencies]
+aurea-foundation = { path = "../aurea-foundation", version = "0.1.0", optional = true }

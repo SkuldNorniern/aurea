@@ -14,6 +14,8 @@ while let Some(time) = reader.next_packet(&mut packet)? {
 
 A reader of MP4 or WebM follows one track, so open two for picture and sound. `Source` reads a file in parts. `no_std` with `alloc`.
 
+`stream::Buffer` takes fragmented MP4 and WebM as they download, cut anywhere. With the `std` feature, `stream::MediaSource` shares such buffers with a player.
+
 ## License
 
 Apache-2.0
