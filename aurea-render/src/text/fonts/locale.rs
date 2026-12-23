@@ -4,7 +4,7 @@
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use aurea_font::table::name::{Name, NameId};
-use aurea_foundation::sync::LazyLock;
+use std::sync::{Mutex, PoisonError};
 
 /// The English primary language.
 const ENGLISH: u16 = 0x09;
@@ -33,14 +33,23 @@ pub(super) fn pick<'a>(wanted: &[u16], names: &'a [(u16, String)]) -> Option<&'a
     })
 }
 
-/// The UI languages as language ids, most preferred first. Empty when the system does not say.
-pub(super) fn wanted() -> &'static [u16] {
-    static WANTED: LazyLock<Vec<u16>> = LazyLock::new(system);
-    &WANTED
+/// The languages `aurea` last named, as language ids; `None` before it has.
+static SET: Mutex<Option<Vec<u16>>> = Mutex::new(None);
+
+/// Sets the UI languages from tags such as `ko-KR`, most preferred first.
+pub(crate) fn set_wanted(tags: &[String]) {
+    let mut ids: Vec<u16> = tags.iter().filter_map(|tag| id_of(tag)).collect();
+    ids.dedup();
+    *SET.lock().unwrap_or_else(PoisonError::into_inner) = Some(ids);
+}
+
+/// The UI languages as language ids, most preferred first. Empty when nobody has said.
+pub(crate) fn wanted() -> Vec<u16> {
+    let set = SET.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    set.unwrap_or_else(system)
 }
 
 /// The language id of a BCP 47 or POSIX tag such as `ko-KR` or `zh_TW.UTF-8`.
-#[cfg(any(all(unix, not(target_os = "android"), not(target_os = "ios")), test))]
 pub(super) fn id_of(tag: &str) -> Option<u16> {
     let tag = tag.split(['.', '@']).next()?.to_ascii_lowercase();
     let mut parts = tag.split(['-', '_']);
@@ -109,25 +118,8 @@ fn system() -> Vec<u16> {
     }
 }
 
-#[cfg(all(unix, not(target_os = "android"), not(target_os = "ios")))]
-fn system() -> Vec<u16> {
-    use std::env::var;
-    let set = |name: &str| var(name).ok().filter(|value| !value.is_empty());
-    let mut tags: Vec<String> = Vec::new();
-    if let Some(list) = set("LANGUAGE") {
-        tags.extend(list.split(':').map(str::to_owned));
-    }
-    tags.extend(
-        ["LC_ALL", "LC_MESSAGES", "LANG"]
-            .iter()
-            .filter_map(|name| set(name)),
-    );
-    let mut ids: Vec<u16> = tags.iter().filter_map(|tag| id_of(tag)).collect();
-    ids.dedup();
-    ids
-}
-
-#[cfg(not(any(windows, all(unix, not(target_os = "android"), not(target_os = "ios")))))]
+/// Elsewhere only `aurea` knows, and says so with [`set_wanted`].
+#[cfg(not(windows))]
 fn system() -> Vec<u16> {
     Vec::new()
 }

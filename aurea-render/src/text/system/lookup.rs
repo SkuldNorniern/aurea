@@ -8,14 +8,14 @@ use std::env::var_os;
 use std::fs::read_dir;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use aurea_font::Font as OurFont;
 
 use crate::collections::HashMap;
 use crate::text::color::has_color_table;
-use crate::text::fonts::{FaceInfo, InstalledFace, normalise};
+use crate::text::fonts::{FaceInfo, InstalledFace, locale, normalise};
 use crate::text::platform::FontRef;
 use crate::text::system::{Located, file_bytes};
 use crate::types::{Font, FontStyle, FontWeight};
@@ -419,7 +419,8 @@ pub(crate) struct Installed {
     dirs: Vec<PathBuf>,
     files: OnceLock<Vec<FontFile>>,
     system_faces: OnceLock<Vec<SystemFace>>,
-    listed: OnceLock<Vec<InstalledFace>>,
+    /// The faces as listed, and the UI languages they were named in.
+    listed: Mutex<Option<(Vec<u16>, Vec<InstalledFace>)>>,
     fallbacks: OnceLock<Vec<PathBuf>>,
     text_faces: OnceLock<HashMap<char, usize>>,
 }
@@ -519,12 +520,19 @@ impl Installed {
     }
 
     /// The installed faces, by family, weight, width and style.
-    pub(crate) fn faces(&self) -> &[InstalledFace] {
-        self.listed.get_or_init(|| {
+    pub(crate) fn faces(&self) -> Vec<InstalledFace> {
+        let wanted = locale::wanted();
+        let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((named_in, faces)) = &*listed
+            && *named_in == wanted
+        {
+            return faces.clone();
+        }
+        let faces = {
             let mut faces: Vec<InstalledFace> = self
                 .system_faces()
                 .iter()
-                .map(|face| face.info.describe())
+                .map(|face| face.info.describe_in(&wanted))
                 .filter(|face| !face.family.starts_with('.'))
                 .collect();
             faces.sort_by(|a, b| {
@@ -537,7 +545,9 @@ impl Installed {
                     .then_with(|| a.style.cmp(&b.style))
             });
             faces
-        })
+        };
+        *listed = Some((wanted, faces.clone()));
+        faces
     }
 
     /// Files of the fallback faces the system has, in `fallback_stems` order.

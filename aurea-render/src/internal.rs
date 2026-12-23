@@ -3,6 +3,7 @@
 #[cfg(feature = "zengpu")]
 pub use crate::gpu::zengpu::PreparedPipelines;
 use crate::text;
+use alloc::string::String;
 
 /// Empties the text caches of the whole process, for a host told that memory is low.
 ///
@@ -18,4 +19,13 @@ use crate::text;
 /// ```
 pub fn trim_caches() {
     text::trim_caches();
+}
+
+/// Sets the user's UI languages, as tags such as `ko-KR`, for the names
+/// [`text::fonts::system_faces`] gives.
+pub fn set_languages(tags: &[String]) {
+    #[cfg(feature = "system-fonts")]
+    text::fonts::locale::set_wanted(tags);
+    #[cfg(not(feature = "system-fonts"))]
+    let _ = tags;
 }

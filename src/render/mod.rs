@@ -2,6 +2,7 @@
 //! each shape is drawn with a [`Paint`].
 
 mod canvas;
+pub mod fonts;
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) use canvas::register_host_canvas;
@@ -11,7 +12,6 @@ pub(crate) use canvas::{
 
 #[doc(hidden)]
 pub use aurea_foundation::{AureaError, AureaResult};
-pub use aurea_render::text::fonts;
 pub use aurea_render::text::{
     FaceData, FaceId, FontBytes, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph,
     ShapedText, Synthetic, TextAlign, TextCacheLimits, TextCacheStats, TextCacheStatsSet,

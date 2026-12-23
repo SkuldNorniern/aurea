@@ -29,7 +29,7 @@ mod files;
 mod folder;
 mod gdi;
 #[cfg(feature = "system-fonts")]
-mod locale;
+pub(crate) mod locale;
 #[cfg(feature = "std")]
 mod source;
 #[cfg(feature = "std")]
@@ -228,16 +228,10 @@ impl FaceInfo {
         self.variant && self.legacy.as_deref().map(normalise).as_deref() != Some(want)
     }
 
-    /// What the face is called to pick it from a list, and how it looks.
+    /// What the face is called to pick it from a list, and how it looks, with the family named in
+    /// the first of the language ids `wanted` it has.
     #[cfg(feature = "system-fonts")]
-    pub(crate) fn describe(&self) -> InstalledFace {
-        self.describe_in(locale::wanted())
-    }
-
-    /// As [`describe`](Self::describe), naming the family in the first of the language ids `wanted`
-    /// it has.
-    #[cfg(feature = "system-fonts")]
-    fn describe_in(&self, wanted: &[u16]) -> InstalledFace {
+    pub(crate) fn describe_in(&self, wanted: &[u16]) -> InstalledFace {
         let range = |axis: Option<(f32, f32)>, one: f32| axis.map_or(one..=one, |(a, b)| a..=b);
         let shown = self.legacy.clone().unwrap_or_else(|| self.family.clone());
         InstalledFace {
@@ -672,7 +666,7 @@ pub struct InstalledFace {
 /// }
 /// ```
 pub fn system_faces() -> Vec<InstalledFace> {
-    Installed::shared().faces().to_vec()
+    Installed::shared().faces()
 }
 
 /// Counts changes to the registered fonts and default family. It moves when text may draw
@@ -1163,14 +1157,16 @@ pub(crate) mod tests {
     #[test]
     fn an_installed_faces_ranges_come_from_os2_or_fvar() {
         let fixed = sfnt(&[(1, "Fixed Bold"), (16, "Fixed")], 700, &[]);
-        let fixed = FaceInfo::read(&fixed, 0).expect("names").describe();
+        let fixed = FaceInfo::read(&fixed, 0).expect("names").describe_in(&[]);
         assert_eq!(fixed.family, "Fixed Bold");
         assert_eq!(fixed.typographic_family, "Fixed");
         assert_eq!((fixed.weight, fixed.width), (700.0..=700.0, 1.0..=1.0));
 
         let axes = [(WGHT, 100 << 16, 900 << 16), (WDTH, 75 << 16, 125 << 16)];
         let variable = sfnt(&[(1, "Var")], 400, &axes);
-        let variable = FaceInfo::read(&variable, 0).expect("names").describe();
+        let variable = FaceInfo::read(&variable, 0)
+            .expect("names")
+            .describe_in(&[]);
         assert_eq!(variable.weight, 100.0..=900.0);
         assert_eq!(variable.width, 0.75..=1.25);
         assert_eq!(variable.style, FaceStyle::Normal);

@@ -16,8 +16,8 @@ impl Installed {
         &Self
     }
 
-    pub(crate) fn faces(&self) -> &[InstalledFace] {
-        &[]
+    pub(crate) fn faces(&self) -> Vec<InstalledFace> {
+        Vec::new()
     }
 
     pub(crate) fn find(&self, _font: FontRef) -> Option<Located> {
