@@ -158,6 +158,35 @@ pub mod sound {
     pub use aurea_audio::play::{Error, Playback, Sound, Stream, set_volume, volume};
 }
 
+/// Media that plays while the app downloads it, as MP4 in fragments or WebM.
+///
+/// ```no_run
+/// use aurea::media::MediaSource;
+/// # #[cfg(feature = "ui-video")]
+/// use aurea::ui::Video;
+///
+/// # fn download(part: u32) -> Vec<u8> { Vec::new() }
+/// # fn f() -> aurea::AureaResult<()> {
+/// let source = MediaSource::new();
+/// let buffer = source.add_buffer();
+/// # #[cfg(feature = "ui-video")]
+/// let video = Video::from_media(&source);
+/// // on a thread of the app's own, while the video plays:
+/// for part in 0..20 {
+///     buffer.append(&download(part))?;
+/// }
+/// source.finish();
+/// # Ok(())
+/// # }
+/// ```
+///
+/// `Sound::from_media` plays one without a picture.
+#[cfg(any(feature = "sound", feature = "ui-video"))]
+pub mod media {
+    pub use aurea_media::stream::{MediaBuffer, MediaReader, MediaSource, Next, Packet};
+    pub use aurea_media::{Codec, Error, Track};
+}
+
 pub mod app;
 mod appearance;
 mod clock;

@@ -24,6 +24,10 @@ impl Decoder {
         match *self {}
     }
 
+    pub(super) fn gpu(&self) -> Gpu {
+        match *self {}
+    }
+
     pub(super) fn reset(&mut self) -> AureaResult<()> {
         match *self {}
     }

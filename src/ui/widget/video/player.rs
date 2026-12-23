@@ -3,11 +3,15 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
+use super::VideoPicture;
+use super::frames::Frames;
+use super::packets::Next;
 use super::sound::Track;
-use super::{VideoPicture, VideoSource};
 use crate::AureaError;
+use crate::media::MediaSource;
 use crate::task::WakeHandle;
 
 /// Frames kept, the one shown among them.
@@ -49,6 +53,10 @@ pub(super) struct State {
     /// Whether the last draw had no next frame to wait for.
     waiting: bool,
     closed: bool,
+    /// Whether the next frame has not come to the app, and whether something came since the worker
+    /// asked for it.
+    starved: bool,
+    arrived: bool,
     /// The sound of the file, when it has one.
     pub(super) track: Option<Track>,
     volume: f32,
@@ -82,6 +90,8 @@ impl State {
             converts: false,
             waiting: false,
             closed: false,
+            starved: false,
+            arrived: false,
             track: None,
             volume: 1.0,
         }
@@ -98,6 +108,13 @@ impl State {
 
     pub(super) fn is_ended(&self) -> bool {
         self.end.is_some_and(|end| self.clock >= end)
+    }
+
+    /// Whether it stands still until more of it comes.
+    pub(super) fn is_waiting(&self) -> bool {
+        let is_silent = self.track.as_ref().is_some_and(Track::is_waiting);
+        let is_open = self.error.is_none() && self.end.is_none();
+        is_open && (self.starved && self.queue.len() <= 1 || is_silent)
     }
 
     #[cfg(test)]
@@ -229,6 +246,7 @@ impl State {
         self.clock = self.duration.map_or(time, |end| time.min(end));
         self.since = None;
         self.end = None;
+        self.starved = false;
         self.seek = Some(self.clock);
         // the frame shown stays until the first one from there
         self.queue.truncate(1);
@@ -256,6 +274,8 @@ enum Job {
 /// Whether the source goes on.
 enum Step {
     More,
+    /// Its next frame has not come yet.
+    Waiting,
     /// It ended with this frame over, on the clock.
     Over(Duration),
 }
@@ -281,6 +301,7 @@ impl Shared {
         let mut state = self.lock();
         state.closed = true;
         state.track = None;
+        state.queue.clear();
         drop(state);
         self.notify();
     }
@@ -301,7 +322,7 @@ impl Shared {
                 return Job::Seek(time);
             }
             let room = state.stale || state.queue.len() < QUEUE;
-            if room && state.end.is_none() {
+            if room && state.end.is_none() && !state.starved {
                 return Job::Frame;
             }
             if state.track.is_some() && state.since.is_some() {
@@ -345,41 +366,79 @@ impl Shared {
         }
     }
 
-    /// Plays `source` until the handle is gone. Runs on a thread of its own.
-    pub(super) fn run(self: &Arc<Self>, mut source: Box<dyn VideoSource>, track: Option<Track>) {
-        {
-            let mut state = self.lock();
-            state.opened = true;
-            state.duration = source.duration();
-            state.quarter_turns = source.quarter_turns() % 4;
-            if !state.closed {
-                state.track = track;
-                let volume = state.volume;
-                state.set_volume(volume);
-                // a seek may have come before
-                let clock = state.clock;
-                if let Some(track) = state.track.as_ref().filter(|_| !clock.is_zero()) {
-                    track.seek(clock);
-                }
-            }
+    /// Has the picture follow `track`.
+    fn join(&self, track: Track) {
+        let mut state = self.lock();
+        if state.closed {
+            return;
         }
+        // a seek may have come before
+        let time = state.time();
+        if !time.is_zero() {
+            track.seek(time);
+        }
+        state.track = Some(track);
+        let volume = state.volume;
+        state.set_volume(volume);
+    }
+
+    /// Plays `frames` until the handle is gone, with `track` or the sound that `media` gets. Runs
+    /// on a thread of its own.
+    pub(super) fn run(
+        self: &Arc<Self>,
+        mut frames: Box<dyn Frames>,
+        track: Option<Track>,
+        mut media: Option<MediaSource>,
+    ) {
+        if let Some(track) = track {
+            self.join(track);
+        }
+        let waker = Waker::from(Arc::clone(self));
         let mut reel = Reel::default();
         loop {
+            {
+                let mut state = self.lock();
+                state.opened = true;
+                state.duration = frames.duration();
+                state.quarter_turns = frames.quarter_turns() % 4;
+            }
+            if let Some(track) = media.as_ref().and_then(Track::of) {
+                media = None;
+                self.join(track);
+            }
             match self.job() {
                 Job::Close => return,
                 Job::Seek(time) => {
                     reel = Reel::default();
-                    if let Err(error) = source.seek(time) {
+                    if let Err(error) = frames.seek(time) {
                         return self.fail(error);
                     }
                 }
-                Job::Frame => match reel.step(self, &mut *source) {
+                Job::Frame => match reel.step(self, &mut *frames, &waker) {
                     Ok(Step::More) => {}
+                    Ok(Step::Waiting) => self.starve(),
                     Ok(Step::Over(at)) => self.end(at),
                     Err(error) => return self.fail(error),
                 },
             }
         }
+    }
+
+    /// The worker waits until something comes, unless it did by now.
+    fn starve(&self) {
+        let mut state = self.lock();
+        state.starved = !state.arrived;
+    }
+}
+
+impl Wake for Shared {
+    /// Something came for the source.
+    fn wake(self: Arc<Self>) {
+        let mut state = self.lock();
+        state.arrived = true;
+        state.starved = false;
+        drop(state);
+        self.notify();
     }
 }
 
@@ -406,9 +465,17 @@ struct Reel {
 }
 
 impl Reel {
-    fn step(&mut self, shared: &Shared, source: &mut dyn VideoSource) -> Result<Step, AureaError> {
-        let frame = match source.next_frame() {
-            Ok(frame) => frame,
+    fn step(
+        &mut self,
+        shared: &Shared,
+        frames: &mut dyn Frames,
+        waker: &Waker,
+    ) -> Result<Step, AureaError> {
+        shared.lock().arrived = false;
+        let frame = match frames.next(waker) {
+            Ok(Next::Some(frame)) => Some(frame),
+            Ok(Next::Waiting) => return Ok(Step::Waiting),
+            Ok(Next::End) => None,
             // damaged later on: what was decoded plays
             Err(_) if self.any => None,
             Err(error) => return Err(error),
@@ -434,7 +501,7 @@ impl Reel {
         if !(self.any && shared.lock().looping) {
             return Ok(Step::Over(over));
         }
-        source.seek(Duration::ZERO)?;
+        frames.seek(Duration::ZERO)?;
         self.start = over;
         self.any = false;
         Ok(Step::More)

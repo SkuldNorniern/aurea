@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::Origin;
+use crate::media::{self, MediaSource};
 use crate::sound::{Playback, Sound};
 
 /// How far the sound may run ahead of a picture that is late, or not drawn.
@@ -23,9 +24,20 @@ impl Track {
         let sound = match origin {
             Origin::Path(path) => Sound::from_path(path),
             Origin::Bytes(bytes) => Sound::from_bytes(bytes.clone()),
-            Origin::Source(_) => return None,
+            Origin::Source(_) | Origin::Media(_) => return None,
         };
         sound.ok().map(|sound| Self(sound.prepare()))
+    }
+
+    /// The sound of a stream, once it has some.
+    pub(super) fn of(source: &MediaSource) -> Option<Self> {
+        let has_sound = source.has(media::Track::Sound);
+        has_sound.then(|| Self(Sound::from_media(source).prepare()))
+    }
+
+    /// Whether it is silent until more of it comes.
+    pub(super) fn is_waiting(&self) -> bool {
+        self.0.is_waiting()
     }
 
     /// The time in the file of what is heard, until it is over.

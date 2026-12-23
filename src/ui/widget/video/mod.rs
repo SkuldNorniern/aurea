@@ -1,19 +1,19 @@
 //! A video, decoded on a worker thread a few frames ahead.
 
 mod file;
+mod frames;
 #[cfg(feature = "zengpu")]
 mod gpu;
 #[cfg(not(feature = "zengpu"))]
 #[path = "no_gpu.rs"]
 mod gpu;
-mod mp4;
+mod packets;
 mod player;
 #[cfg(feature = "sound")]
 mod sound;
 #[cfg(not(feature = "sound"))]
 #[path = "no_sound.rs"]
 mod sound;
-mod webm;
 
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -23,6 +23,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::clock;
+use crate::media::MediaSource;
 #[cfg(feature = "zengpu")]
 use crate::render::ZenGpuContext;
 use crate::render::{Image, Rect, Size, YuvImage};
@@ -35,7 +36,9 @@ use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner, fitted};
 use crate::ui::state::{Key, WidgetId};
 use crate::{AureaError, AureaResult};
 use file::Input;
+use frames::{Decoded, Frames};
 use gpu::Gpu;
+use packets::InStream;
 use player::Shared;
 use sound::{Given, Track};
 
@@ -157,17 +160,27 @@ pub enum VideoState {
 enum Origin {
     Path(PathBuf),
     Bytes(Arc<[u8]>),
+    Media(MediaSource),
     Source(Box<dyn VideoSource>),
 }
 
 impl Origin {
-    fn open(self, gpu: Gpu) -> AureaResult<Box<dyn VideoSource>> {
-        let input = match self {
-            Self::Path(path) => Input::file(&path)?,
-            Self::Bytes(bytes) => Input::Bytes(bytes),
-            Self::Source(source) => return Ok(source),
+    fn open(self, gpu: Gpu) -> AureaResult<Box<dyn Frames>> {
+        let packets = match self {
+            Self::Path(path) => packets::open(Input::file(&path)?)?,
+            Self::Bytes(bytes) => packets::open(Input::Bytes(bytes))?,
+            Self::Media(source) => Box::new(InStream::new(&source)),
+            Self::Source(source) => return Ok(Box::new(frames::Given::new(source))),
         };
-        file::open(input, gpu)
+        Ok(Box::new(Decoded::new(packets, gpu)))
+    }
+
+    /// The stream it is, when that can still get a sound.
+    fn media(&self) -> Option<MediaSource> {
+        match self {
+            Self::Media(source) => Some(source.clone()),
+            _ => None,
+        }
     }
 }
 
@@ -192,6 +205,7 @@ impl Drop for Handle {
 ///
 /// - WebM files with VP8 or VP9 video.
 /// - MP4 files with H.264 or VP9 video.
+/// - Those as a stream, from a [`MediaSource`].
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
 /// VP9 and H.264 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
@@ -238,6 +252,11 @@ impl Video {
     /// A video in `bytes`, a whole file.
     pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Self {
         Self::new(Origin::Bytes(bytes.into()))
+    }
+
+    /// A video that plays while the app adds to `source`. Where a part is missing it waits for it.
+    pub fn from_media(source: &MediaSource) -> Self {
+        Self::new(Origin::Media(source.clone()))
     }
 
     /// A video with the frames of `source`.
@@ -313,9 +332,10 @@ impl Video {
         let shared = Arc::clone(&self.handle.shared);
         let worker = thread::Builder::new().name("aurea-video".into());
         let started = worker.spawn(move || {
+            let media = origin.media().filter(|_| sound.is_none());
             let track = Track::open(sound, &origin);
             match origin.open(gpu) {
-                Ok(source) => shared.run(source, track),
+                Ok(frames) => shared.run(frames, track, media),
                 Err(error) => shared.fail(error),
             }
         });
@@ -381,6 +401,11 @@ impl Video {
     /// Whether it is over. A looping one never is.
     pub fn is_ended(&self) -> bool {
         self.shared().lock().is_ended()
+    }
+
+    /// Whether it stands still because its [`MediaSource`] lacks the next part.
+    pub fn is_waiting(&self) -> bool {
+        self.shared().lock().is_waiting()
     }
 
     /// Stops it at the frame it shows. Before the first [`show`](Self::show), it stops at the first
@@ -696,5 +721,36 @@ mod tests {
         let stopped = heard();
         thread::sleep(Duration::from_millis(20));
         assert_eq!(heard(), stopped);
+    }
+
+    #[test]
+    fn a_stream_waits_for_its_next_part() -> AureaResult<()> {
+        const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/sound.webm");
+        let mut rig = Rig::new((100, 100));
+        let source = MediaSource::new();
+        let buffer = source.add_buffer();
+        let video = Video::from_media(&source);
+        video.set_volume(0.0);
+        let until = |rig: &mut Rig, is_so: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(10);
+            while !is_so() {
+                assert!(Instant::now() < end, "never: {video:?}");
+                draw(rig, &video);
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let (first, rest) = CLIP.split_at(CLIP.len() / 2);
+        buffer.append(first)?;
+        until(&mut rig, &|| {
+            video.is_waiting() && !video.position().is_zero()
+        });
+        let stopped = video.position();
+        assert!(!video.is_ended() && stopped < Duration::from_millis(900));
+        buffer.append(rest)?;
+        source.finish();
+        until(&mut rig, &|| video.is_ended());
+        assert!(video.position() > stopped && !video.is_waiting());
+        assert_eq!(video.duration(), source.duration());
+        Ok(())
     }
 }

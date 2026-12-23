@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use super::Origin;
+use crate::media::MediaSource;
 
 pub(super) type Given = Infallible;
 
@@ -12,6 +13,14 @@ pub(super) struct Track(Infallible);
 impl Track {
     pub(super) fn open(_: Option<Given>, _: &Origin) -> Option<Self> {
         None
+    }
+
+    pub(super) fn of(_: &MediaSource) -> Option<Self> {
+        None
+    }
+
+    pub(super) fn is_waiting(&self) -> bool {
+        match self.0 {}
     }
 
     pub(super) fn position(&self) -> Option<Duration> {

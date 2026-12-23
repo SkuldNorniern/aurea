@@ -75,6 +75,11 @@ impl Decoder {
         }
     }
 
+    /// The device it decodes on.
+    pub(super) fn gpu(&self) -> Gpu {
+        Gpu::given(Arc::clone(self.decoder.context()))
+    }
+
     /// Has it wait for a key frame, after a seek.
     pub(super) fn reset(&mut self) -> AureaResult<()> {
         self.decoder.reset()
