@@ -2,14 +2,15 @@
 
 use std::time::Duration;
 
+use aurea_media::Track;
+use aurea_media::webm::Reader;
+use aurea_video::Frame;
 use aurea_video::vp8::Decoder;
-use aurea_video::webm::Reader;
-use aurea_video::{Error, Frame};
 
-use super::file::{Input, video_error};
+use super::file::{Input, decode_error, video_error};
 use super::{VideoFrame, VideoSource};
-use crate::AureaResult;
 use crate::render::YuvImage;
+use crate::{AureaError, AureaResult};
 
 /// The largest picture decoded, twice an 8K one.
 const MAX_PIXELS: u64 = 1 << 26;
@@ -24,13 +25,13 @@ pub(super) struct Webm {
     /// The frame a seek went to.
     found: Option<(Duration, Frame)>,
     /// Why the last packet did not decode, until one does.
-    error: Option<Error>,
+    error: Option<AureaError>,
 }
 
 impl Webm {
     pub(super) fn new(input: Input) -> AureaResult<Self> {
         Ok(Self {
-            reader: Reader::new(input).map_err(video_error)?,
+            reader: Reader::new(input, Track::Video).map_err(video_error)?,
             decoder: Decoder::new(MAX_PIXELS),
             packet: Vec::new(),
             unread: None,
@@ -40,9 +41,10 @@ impl Webm {
     }
 
     /// Reads the next packet, unless one is waiting, and gives when it shows.
-    fn load(&mut self) -> Result<Option<Duration>, Error> {
+    fn load(&mut self) -> AureaResult<Option<Duration>> {
         if self.unread.is_none() {
-            self.unread = self.reader.next_packet(&mut self.packet)?;
+            let read = self.reader.next_packet(&mut self.packet);
+            self.unread = read.map_err(video_error)?;
         }
         Ok(self.unread)
     }
@@ -56,13 +58,13 @@ impl Webm {
                 frame
             }
             Err(error) => {
-                self.error = Some(error);
+                self.error = Some(decode_error(error));
                 None
             }
         }
     }
 
-    fn next(&mut self) -> Result<Option<(Duration, Frame)>, Error> {
+    fn next(&mut self) -> AureaResult<Option<(Duration, Frame)>> {
         if let Some(found) = self.found.take() {
             return Ok(Some(found));
         }
@@ -71,12 +73,12 @@ impl Webm {
                 return Ok(Some((time, frame)));
             }
         }
-        self.error.map_or(Ok(None), Err)
+        self.error.take().map_or(Ok(None), Err)
     }
 
     /// Goes to the frame shown at `time`.
-    fn go(&mut self, time: Duration) -> Result<(), Error> {
-        self.reader.seek(time)?;
+    fn go(&mut self, time: Duration) -> AureaResult<()> {
+        self.reader.seek(time).map_err(video_error)?;
         self.unread = None;
         self.found = None;
         while let Some(at) = self.load()? {
@@ -93,14 +95,14 @@ impl Webm {
 
 impl VideoSource for Webm {
     fn next_frame(&mut self) -> AureaResult<Option<VideoFrame>> {
-        let Some((time, frame)) = self.next().map_err(video_error)? else {
+        let Some((time, frame)) = self.next()? else {
             return Ok(None);
         };
         Ok(Some(VideoFrame::new(time, YuvImage::from(frame))))
     }
 
     fn seek(&mut self, time: Duration) -> AureaResult<()> {
-        self.go(time).map_err(video_error)
+        self.go(time)
     }
 
     fn duration(&self) -> Option<Duration> {

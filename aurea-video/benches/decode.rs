@@ -1,7 +1,8 @@
 //! Decode time per frame. `cargo bench -p aurea-video -- file.webm` measures another file.
 
+use aurea_media::Track;
+use aurea_media::webm::Reader;
 use aurea_video::vp8::Decoder;
-use aurea_video::webm::Reader;
 use std::env::args;
 use std::error::Error;
 use std::fs::read;
@@ -12,7 +13,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(path) => read(path)?,
         None => include_bytes!("../tests/clip.webm").to_vec(),
     };
-    let mut reader = Reader::new(file)?;
+    let mut reader = Reader::new(file, Track::Video)?;
     let (mut packet, mut pixels) = (Vec::new(), Vec::new());
     let (mut decode, mut convert) = (Vec::new(), Vec::new());
     let start = Instant::now();

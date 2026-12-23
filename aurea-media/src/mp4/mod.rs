@@ -1,39 +1,32 @@
-//! MP4: the video packets of a file and when each shows. The description is read at once, the
-//! packets as they play.
+//! MP4: the packets of a track and when each plays. The description is read at once, the packets as
+//! they play.
 
 mod boxes;
+mod codec;
 mod samples;
 
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Error, h264};
-use boxes::{Boxes, HEADER, entries, find, find_in, header, u16_at, u32_at, u64_at};
+use crate::{Codec, Error, Track};
+use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
 use samples::{Sample, Samples};
 
 /// The most the description of a file may take: a day of video stays below.
 const MAX_DESCRIPTION: u64 = 64 << 20;
 
-/// What the packets of a track hold.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Codec {
-    /// H.264, its units cut out by the [`Config`](h264::Config).
-    H264(h264::Config),
-}
-
-/// Reads the first H.264 track of an MP4 file. Other tracks, sound among them, are passed over.
+/// Reads one track of an MP4 file: H.264 video, or AAC or Opus sound. Other tracks are passed over.
 /// Files in fragments are [`Error::Unsupported`].
 ///
 /// ```no_run
-/// use aurea_video::mp4::{Codec, Reader};
+/// use aurea_media::{Codec, Track, mp4::Reader};
 ///
 /// # fn decode(units: &[&[u8]]) {}
-/// # fn f(file: Vec<u8>) -> Result<(), aurea_video::Error> {
-/// let mut reader = Reader::new(file)?;
+/// # fn f(file: Vec<u8>) -> Result<(), aurea_media::Error> {
+/// let mut reader = Reader::new(file, Track::Video)?;
 /// let Codec::H264(config) = reader.codec().clone() else {
-///     return Err(aurea_video::Error::Unsupported);
+///     return Err(aurea_media::Error::Unsupported);
 /// };
 /// let mut packet = Vec::new();
 /// while let Some(time) = reader.next_packet(&mut packet)? {
@@ -53,6 +46,7 @@ pub struct Reader<S> {
     duration: Option<Duration>,
     samples: Samples,
     next: usize,
+    early: Duration,
     clock: Clock,
 }
 
@@ -73,6 +67,12 @@ impl Clock {
         self.delay.saturating_add(span(ticks, self.rate))
     }
 
+    /// How much of what starts at `tick` comes before the start.
+    fn early(&self, tick: i64) -> Duration {
+        let ticks = u64::try_from(self.start.saturating_sub(tick)).unwrap_or(0);
+        span(ticks, self.rate)
+    }
+
     fn tick(&self, time: Duration) -> i64 {
         let time = time.saturating_sub(self.delay);
         let ticks = time.as_nanos().saturating_mul(self.rate.into()) / 1_000_000_000;
@@ -89,15 +89,15 @@ fn span(ticks: u64, rate: u32) -> Duration {
 }
 
 impl<S: Source> Reader<S> {
-    /// Reads the file's description. [`Error::Unsupported`] when it has no H.264 track.
-    pub fn new(mut source: S) -> Result<Self, Error> {
+    /// Reads the file's description. [`Error::Unsupported`] when it has no such track.
+    pub fn new(mut source: S, wanted: Track) -> Result<Self, Error> {
         let movie = read_movie(&mut source)?;
         let rate = find(&movie, b"mvhd").and_then(read_rate);
         for (name, track) in Boxes(&movie) {
             if name != *b"trak" {
                 continue;
             }
-            let Some((codec, size)) = read_codec(track)? else {
+            let Some((codec, size)) = codec::read(track, wanted)? else {
                 continue;
             };
             if find(&movie, b"mvex").is_some() {
@@ -123,6 +123,7 @@ impl<S: Source> Reader<S> {
                 },
                 samples: Samples::read(table)?,
                 next: 0,
+                early: Duration::ZERO,
                 clock: Clock {
                     rate: ticks,
                     start: edit.start,
@@ -138,7 +139,7 @@ impl<S: Source> Reader<S> {
         &self.codec
     }
 
-    /// Width and height in pixels, as the file describes the track.
+    /// Width and height in pixels, as the file describes the track. 0 for sound.
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
@@ -154,7 +155,7 @@ impl<S: Source> Reader<S> {
         self.duration
     }
 
-    /// Reads the next packet into `packet`, and gives when it shows. `None` after the last one, or
+    /// Reads the next packet into `packet`, and gives when it plays. `None` after the last one, or
     /// where the file is cut short.
     ///
     /// Packets come in the order to decode, which need not be the one they show in. A picture can
@@ -170,7 +171,14 @@ impl<S: Source> Reader<S> {
             return Ok(None);
         }
         self.next += 1;
+        self.early = self.clock.early(time);
         Ok(Some(self.clock.time(time)))
+    }
+
+    /// How much of the last packet comes before the start of the file. In sound, it is decoded for
+    /// what follows and not played.
+    pub fn early(&self) -> Duration {
+        self.early
     }
 
     /// The earliest time among the packets not read yet, `None` when all are.
@@ -180,7 +188,8 @@ impl<S: Source> Reader<S> {
     }
 
     /// Goes to the last key frame at or before `time`, or to the first frame. The packets from
-    /// there up to `time` have to be decoded, though not shown.
+    /// there up to `time` have to be decoded, though not played. In sound each packet is a key
+    /// frame.
     pub fn seek(&mut self, time: Duration) {
         self.next = self.samples.key_before(self.clock.tick(time));
     }
@@ -250,26 +259,6 @@ fn read_turns(data: &[u8]) -> Option<u8> {
 
 /// Width and height in pixels.
 type Size = (u32, u32);
-
-/// The codec and size of a track, `None` for one this crate does not read.
-fn read_codec(track: &[u8]) -> Result<Option<(Codec, Size)>, Error> {
-    /// The fields of a picture's description, before the boxes in it.
-    const FIELDS: usize = 78;
-    let Some(kinds) = find_in(track, &[b"mdia", b"minf", b"stbl", b"stsd"]) else {
-        return Ok(None);
-    };
-    for (name, data) in Boxes(kinds.get(8..).unwrap_or(&[])) {
-        if !matches!(&name, b"avc1" | b"avc3") {
-            continue;
-        }
-        let inner = data.get(FIELDS..).ok_or(Error::Damaged)?;
-        let record = find(inner, b"avcC").ok_or(Error::Damaged)?;
-        let side = |at| u16_at(data, at).map_or(0, u32::from);
-        let codec = Codec::H264(h264::Config::read(record)?);
-        return Ok(Some((codec, (side(24), side(26)))));
-    }
-    Ok(None)
-}
 
 /// The part of a track that plays. More than one is played as one.
 #[derive(Clone, Copy, Debug, Default)]
@@ -398,7 +387,7 @@ mod tests {
 
     #[test]
     fn packets_come_in_decoding_order_with_the_time_each_shows() {
-        let mut reader = Reader::new(file()).expect("a file");
+        let mut reader = Reader::new(file(), Track::Video).expect("a file");
         assert_eq!(reader.size(), (64, 48));
         assert_eq!(reader.duration(), Some(Duration::from_millis(600)));
         let times = [(1, 0), (2, 200), (3, 100), (4, 300), (5, 500), (6, 400)];
@@ -428,7 +417,7 @@ mod tests {
 
     #[test]
     fn earliest_waits_for_a_picture_that_shows_before_one_decoded() {
-        let mut reader = Reader::new(file()).expect("a file");
+        let mut reader = Reader::new(file(), Track::Video).expect("a file");
         let mut packet = Vec::new();
         let earliest = [0, 100, 100, 300, 400, 400].map(|ms| Some(Duration::from_millis(ms)));
         for time in earliest {
@@ -439,7 +428,7 @@ mod tests {
 
     #[test]
     fn a_seek_goes_to_the_key_frame_before() {
-        let mut reader = Reader::new(file()).expect("a file");
+        let mut reader = Reader::new(file(), Track::Video).expect("a file");
         for (ms, first) in [(299, 1), (300, 4), (9000, 4), (0, 1)] {
             reader.seek(Duration::from_millis(ms));
             assert_eq!(rest(&mut reader)[0].0, first, "at {ms} ms");
@@ -450,7 +439,10 @@ mod tests {
     fn a_file_cut_anywhere_is_an_error_or_ends_early() {
         let file = file();
         for len in 0..file.len() {
-            assert!(Reader::new(file[..len].to_vec()).is_err(), "{len} bytes");
+            assert!(
+                Reader::new(file[..len].to_vec(), Track::Video).is_err(),
+                "{len} bytes"
+            );
         }
     }
 }

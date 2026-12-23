@@ -1,11 +1,12 @@
 # aurea-video
 
-Decodes VP8 in software, and reads WebM and MP4 files. Frames are YUV 4:2:0, `Frame::to_rgba` converts them.
+Decodes VP8 in software. Frames are YUV 4:2:0, `Frame::to_rgba` converts them.
 
 ```rust
-use aurea_video::{vp8::Decoder, webm::Reader};
+use aurea_media::{Track, webm::Reader};
+use aurea_video::vp8::Decoder;
 
-let mut reader = Reader::new(file)?;
+let mut reader = Reader::new(file, Track::Video)?;
 let mut decoder = Decoder::new(1 << 24);
 let mut packet = Vec::new();
 while let Some(time) = reader.next_packet(&mut packet)? {
@@ -15,8 +16,7 @@ while let Some(time) = reader.next_packet(&mut packet)? {
 }
 ```
 
-`mp4::Reader` gives H.264 packets, for a decoder of your own. `Source` reads a file in parts,
-`Reader::seek` goes to a key frame. No sound. `no_std` with `alloc`.
+`aurea-media` reads the packets out of files. `no_std` with `alloc`.
 
 ## License
 

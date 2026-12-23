@@ -5,7 +5,8 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-use aurea_video::{Error, Source};
+use aurea_media::{Error, Source};
+use aurea_video::Error as DecodeError;
 
 use super::VideoSource;
 use super::mp4::{self, Gpu};
@@ -62,6 +63,14 @@ pub(super) fn video_error(error: Error) -> AureaError {
     match error {
         Error::TooLarge => limit_error(),
         Error::Unsupported => AureaError::unsupported("video_codec"),
+        _ => AureaError::ElementOperationFailed,
+    }
+}
+
+pub(super) fn decode_error(error: DecodeError) -> AureaError {
+    match error {
+        DecodeError::TooLarge => limit_error(),
+        DecodeError::Unsupported => AureaError::unsupported("video_codec"),
         _ => AureaError::ElementOperationFailed,
     }
 }

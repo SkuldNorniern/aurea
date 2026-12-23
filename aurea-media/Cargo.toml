@@ -1,0 +1,13 @@
+[package]
+name = "aurea-media"
+description = "Reads the video and sound packets of MP4 and WebM files, no_std with alloc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["mp4", "webm", "demuxer", "audio", "no_std"]
+categories = ["multimedia::encoding", "no-std"]
+
+[lints]
+workspace = true

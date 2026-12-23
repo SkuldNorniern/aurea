@@ -44,7 +44,7 @@ workspace = true
 
 [workspace]
 resolver = "3"
-members = ["aurea-compress", "aurea-foundation", "aurea-ffi", "aurea-font", "aurea-math", "aurea-math/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-unicode", "aurea-video", "aurea-cli"]
+members = ["aurea-compress", "aurea-foundation", "aurea-ffi", "aurea-font", "aurea-math", "aurea-math/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "aurea-unicode", "aurea-video", "aurea-cli"]
 exclude = ["ZenGPU"]
 
 # The published crates move together. They are one library split for build
@@ -82,6 +82,7 @@ aurea-render = { path = "aurea-render", version = "0.1.0", default-features = fa
 aurea-runtime = { path = "aurea-runtime", version = "0.1.0" }
 log = "0.4.29"
 aurea-image = { path = "aurea-image", version = "0.1.0" }
+aurea-media = { path = "aurea-media", version = "0.1.0", optional = true }
 aurea-video = { path = "aurea-video", version = "0.1.0", optional = true }
 aurea-unicode = { path = "aurea-unicode", version = "0.1.0" }
 accesskit = { version = "0.25", optional = true }
@@ -177,7 +178,7 @@ ui-color = ["ui-core"]
 # Multiline `TextArea`.
 ui-text-edit = ["ui-core"]
 # `Video`, with the VP8 decoder and the WebM and MP4 readers.
-ui-video = ["ui-core", "dep:aurea-video"]
+ui-video = ["ui-core", "dep:aurea-media", "dep:aurea-video"]
 # The whole canvas widget toolkit: `ui-core` and every part above.
 ui = ["ui-core", "ui-graph", "ui-dock", "ui-color", "ui-text-edit", "ui-video"]
 # Backdrop blur, frost and the other filter effects on the CPU renderer. Off: a backdrop draws

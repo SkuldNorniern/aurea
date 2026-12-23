@@ -1,0 +1,131 @@
+//! What a track holds, from its `stsd`.
+
+use super::Size;
+use super::boxes::{Boxes, find, find_in, u16_at};
+use crate::{Codec, Error, Track, h264};
+
+/// The codec and size of a track, `None` when it is not a `wanted` one in a codec read here.
+pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>, Error> {
+    let Some(kinds) = find_in(track, &[b"mdia", b"minf", b"stbl", b"stsd"]) else {
+        return Ok(None);
+    };
+    for (name, data) in Boxes(kinds.get(8..).unwrap_or(&[])) {
+        match (wanted, &name) {
+            (Track::Video, b"avc1" | b"avc3") => return read_h264(data).map(Some),
+            (Track::Sound, b"mp4a") => {
+                // the same name holds other codecs too
+                if let Some(config) = read_aac(data)? {
+                    return Ok(Some((Codec::Aac(config.to_vec()), (0, 0))));
+                }
+            }
+            (Track::Sound, b"Opus") => return Ok(Some((read_opus(data)?, (0, 0)))),
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {
+    /// The fields of a picture's description, before the boxes in it.
+    const FIELDS: usize = 78;
+    let inner = data.get(FIELDS..).ok_or(Error::Damaged)?;
+    let record = find(inner, b"avcC").ok_or(Error::Damaged)?;
+    let side = |at| u16_at(data, at).map_or(0, u32::from);
+    let codec = Codec::H264(h264::Config::read(record)?);
+    Ok((codec, (side(24), side(26))))
+}
+
+/// The boxes in a sound's description, after its fields.
+fn sound_boxes(data: &[u8]) -> Result<&[u8], Error> {
+    // QuickTime has more fields in its later versions
+    let fields = match u16_at(data, 8) {
+        Some(1) => 44,
+        Some(2) => 64,
+        _ => 28,
+    };
+    data.get(fields..).ok_or(Error::Damaged)
+}
+
+/// The `AudioSpecificConfig` in an `mp4a`, `None` when it is another codec than AAC.
+fn read_aac(data: &[u8]) -> Result<Option<&[u8]>, Error> {
+    /// The kinds of descriptor on the way, each in the one before.
+    const STREAM: u8 = 3;
+    const DECODER: u8 = 4;
+    const SPECIFIC: u8 = 5;
+    /// The codec number of MPEG-4 sound.
+    const MPEG4: u8 = 0x40;
+    let inner = sound_boxes(data)?;
+    let esds = find(inner, b"esds").or_else(|| find_in(inner, &[b"wave", b"esds"]));
+    let Some(esds) = esds else {
+        return Ok(None);
+    };
+    let config = || {
+        let stream = descriptor(esds.get(4..)?, STREAM)?;
+        let flags = *stream.get(2)?;
+        let mut at = 3 + usize::from(flags >> 7) * 2;
+        if flags & 0x40 != 0 {
+            at += 1 + usize::from(*stream.get(at)?);
+        }
+        at += usize::from(flags >> 5 & 1) * 2;
+        let decoder = descriptor(stream.get(at..)?, DECODER)?;
+        if *decoder.first()? != MPEG4 {
+            return Some(None);
+        }
+        descriptor(decoder.get(13..)?, SPECIFIC).map(Some)
+    };
+    config().ok_or(Error::Damaged)
+}
+
+/// The data of the descriptor at the start of `data`, when it is of this `kind`.
+fn descriptor(data: &[u8], kind: u8) -> Option<&[u8]> {
+    let (&found, mut rest) = data.split_first()?;
+    let mut len = 0;
+    // seven bits a byte, at most four of them, the top bit set on all but the last
+    for _ in 0..4 {
+        let (&byte, after) = rest.split_first()?;
+        rest = after;
+        len = len << 7 | usize::from(byte & 0x7F);
+        if byte & 0x80 == 0 {
+            break;
+        }
+    }
+    rest.get(..len).filter(|_| found == kind)
+}
+
+fn read_opus(data: &[u8]) -> Result<Codec, Error> {
+    let head = find(sound_boxes(data)?, b"dOps").ok_or(Error::Damaged)?;
+    let head: &[u8; 11] = head.first_chunk().ok_or(Error::Damaged)?;
+    // how the channels are laid out: 0 is mono or stereo in one stream
+    if head[10] != 0 {
+        return Err(Error::Unsupported);
+    }
+    Ok(Codec::Opus {
+        channels: head[1],
+        gain: i16::from_be_bytes([head[8], head[9]]),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aac_config_is_found_in_its_descriptors_with_long_and_short_lengths() {
+        let mut data = [0; 28].to_vec();
+        let specific = [5, 0x80, 0x80, 0x80, 2, 0x12, 0x10];
+        let mut decoder = [4, 20, 0x40, 0x15].to_vec();
+        decoder.extend([0; 11]);
+        decoder.extend(specific);
+        let mut esds = [0, 0, 0, 0, 3, 25, 0, 1, 0].to_vec();
+        esds.extend(&decoder);
+        data.extend(u32::try_from(esds.len() + 8).expect("small").to_be_bytes());
+        data.extend(b"esds");
+        data.extend(&esds);
+        assert_eq!(read_aac(&data), Ok(Some(&[0x12, 0x10][..])));
+        // MP3 has the same box
+        data[28 + 8 + 9 + 2] = 0x6B;
+        assert_eq!(read_aac(&data), Ok(None));
+        data.pop();
+        assert_eq!(read_aac(&data), Ok(None));
+    }
+}

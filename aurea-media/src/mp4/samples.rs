@@ -5,6 +5,9 @@ use alloc::vec::Vec;
 use super::boxes::{entries, find, pair, u32_at};
 use crate::Error;
 
+/// The most samples taken when no table lists them: four days of AAC.
+const MAX_SAMPLES: usize = 1 << 24;
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Sample {
     pub(super) at: u64,
@@ -58,20 +61,31 @@ impl Samples {
     /// Reads the tables in `stbl`.
     pub(super) fn read(table: &[u8]) -> Result<Self, Error> {
         let sizes = find(table, b"stsz").ok_or(Error::Unsupported)?;
-        // one size for all is for sound
-        if u32_at(sizes, 4) != Some(0) {
-            return Err(Error::Unsupported);
-        }
-        let sizes: &[[u8; 4]] = entries(sizes, 8)?;
-        let mut all = Vec::new();
-        all.try_reserve_exact(sizes.len())
-            .map_err(|_| Error::TooLarge)?;
-        all.extend(sizes.iter().map(|len| Sample {
+        let sample = |len| Sample {
             at: 0,
             time: 0,
             earliest: 0,
-            len: u32::from_be_bytes(*len),
-        }));
+            len,
+        };
+        let mut all = Vec::new();
+        let mut reserve = |count| all.try_reserve_exact(count).map_err(|_| Error::TooLarge);
+        match u32_at(sizes, 4).ok_or(Error::Damaged)? {
+            0 => {
+                let sizes: &[[u8; 4]] = entries(sizes, 8)?;
+                reserve(sizes.len())?;
+                all.extend(sizes.iter().map(|len| sample(u32::from_be_bytes(*len))));
+            }
+            // one size for all
+            len => {
+                let count = u32_at(sizes, 8).ok_or(Error::Damaged)?;
+                let count = usize::try_from(count).unwrap_or(usize::MAX);
+                if count > MAX_SAMPLES {
+                    return Err(Error::TooLarge);
+                }
+                reserve(count)?;
+                all.resize(count, sample(len));
+            }
+        }
         place(&mut all, table)?;
         time(&mut all, table)?;
         let keys = match find(table, b"stss") {

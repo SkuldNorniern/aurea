@@ -1,8 +1,10 @@
 //! Reads and decodes `clip.webm`: 45 frames of 178 by 130 at 30 a second.
 
+use aurea_media::Track;
+use aurea_media::webm::Reader;
 use aurea_video::vp8::{Decoder, is_key};
-use aurea_video::webm::Reader;
 use aurea_video::{Error, Frame};
+use std::error::Error as StdError;
 use std::time::Duration;
 
 const CLIP: &[u8] = include_bytes!("clip.webm");
@@ -20,8 +22,8 @@ fn luma(frame: &Frame) -> impl Iterator<Item = &[u8]> {
 }
 
 #[test]
-fn every_frame_matches_libvpx() -> Result<(), Error> {
-    let mut reader = Reader::new(CLIP)?;
+fn every_frame_matches_libvpx() -> Result<(), Box<dyn StdError>> {
+    let mut reader = Reader::new(CLIP, Track::Video)?;
     assert_eq!(reader.size(), (178, 130));
     let mut decoder = Decoder::new(1 << 20);
     let (mut packet, mut count) = (Vec::new(), 0);
@@ -38,8 +40,8 @@ fn every_frame_matches_libvpx() -> Result<(), Error> {
 }
 
 #[test]
-fn seeking_goes_to_the_last_key_frame_before() -> Result<(), Error> {
-    let mut reader = Reader::new(CLIP)?;
+fn seeking_goes_to_the_last_key_frame_before() -> Result<(), Box<dyn StdError>> {
+    let mut reader = Reader::new(CLIP, Track::Video)?;
     let mut packet = Vec::new();
     let mut keys = Vec::new();
     while let Some(time) = reader.next_packet(&mut packet)? {
@@ -57,8 +59,8 @@ fn seeking_goes_to_the_last_key_frame_before() -> Result<(), Error> {
 }
 
 #[test]
-fn a_frame_without_its_key_frame_is_damaged() -> Result<(), Error> {
-    let mut reader = Reader::new(CLIP)?;
+fn a_frame_without_its_key_frame_is_damaged() -> Result<(), Box<dyn StdError>> {
+    let mut reader = Reader::new(CLIP, Track::Video)?;
     let mut packet = Vec::new();
     reader.next_packet(&mut packet)?;
     reader.next_packet(&mut packet)?;
@@ -68,8 +70,8 @@ fn a_frame_without_its_key_frame_is_damaged() -> Result<(), Error> {
 }
 
 #[test]
-fn a_frame_over_the_cap_is_too_large() -> Result<(), Error> {
-    let mut reader = Reader::new(CLIP)?;
+fn a_frame_over_the_cap_is_too_large() -> Result<(), Box<dyn StdError>> {
+    let mut reader = Reader::new(CLIP, Track::Video)?;
     let mut packet = Vec::new();
     reader.next_packet(&mut packet)?;
     let decoded = Decoder::new(178 * 130 - 1).decode(&packet);
@@ -79,7 +81,7 @@ fn a_frame_over_the_cap_is_too_large() -> Result<(), Error> {
 
 /// Reads the start of a file, going on past frames that do not decode.
 fn play(file: &[u8]) {
-    let Ok(mut reader) = Reader::new(file) else {
+    let Ok(mut reader) = Reader::new(file, Track::Video) else {
         return;
     };
     let _ = reader.seek(Duration::from_millis(700));

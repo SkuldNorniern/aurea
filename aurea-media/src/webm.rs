@@ -1,11 +1,11 @@
-//! WebM: the VP8 packets of a file and when each shows. Read as it plays, so a long file is never
-//! held in memory.
+//! WebM: the packets of a track and when each plays. Read as it plays, so a long file is never held
+//! in memory.
 
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Error, vp8};
+use crate::{Codec, Error, Track};
 
 const EBML: u32 = 0x1A45_DFA3;
 const SEGMENT: u32 = 0x1853_8067;
@@ -16,6 +16,8 @@ const TRACKS: u32 = 0x1654_AE6B;
 const TRACK: u32 = 0xAE;
 const TRACK_NUMBER: u32 = 0xD7;
 const CODEC: u32 = 0x86;
+const CODEC_PRIVATE: u32 = 0x63A2;
+const CODEC_DELAY: u32 = 0x56AA;
 const VIDEO: u32 = 0xE0;
 const WIDTH: u32 = 0xB0;
 const HEIGHT: u32 = 0xBA;
@@ -52,7 +54,7 @@ struct Place {
     cluster: u64,
 }
 
-/// A block of the video track.
+/// A block of the track.
 struct Block {
     /// In ticks of the file.
     time: u64,
@@ -60,19 +62,16 @@ struct Block {
     len: u64,
 }
 
-/// Reads the first VP8 track of a WebM file. Other tracks, sound among them, are passed over.
+/// Reads one track of a WebM file: VP8 video or Opus sound. Other tracks are passed over.
 ///
 /// ```no_run
-/// use aurea_video::{vp8::Decoder, webm::Reader};
+/// use aurea_media::{Track, webm::Reader};
 ///
-/// # fn f(file: Vec<u8>) -> Result<(), aurea_video::Error> {
-/// let mut reader = Reader::new(file)?;
-/// let mut decoder = Decoder::new(1 << 24);
+/// # fn f(file: Vec<u8>) -> Result<(), aurea_media::Error> {
+/// let mut reader = Reader::new(file, Track::Video)?;
 /// let mut packet = Vec::new();
 /// while let Some(time) = reader.next_packet(&mut packet)? {
-///     if let Some(frame) = decoder.decode(&packet)? {
-///         println!("{time:?}: {} by {}", frame.width(), frame.height());
-///     }
+///     println!("{time:?}: {} bytes of {:?}", packet.len(), reader.codec());
 /// }
 /// # Ok(())
 /// # }
@@ -81,23 +80,30 @@ struct Block {
 pub struct Reader<S> {
     source: S,
     track: u64,
+    codec: Codec,
     size: (u32, u32),
     /// Nanoseconds in a tick.
     scale: u64,
     duration: Option<Duration>,
+    /// What the packets start with that is not played.
+    delay: Duration,
+    early: Duration,
     first_cluster: u64,
     place: Place,
 }
 
 impl<S: Source> Reader<S> {
-    /// Reads the file's description. [`Error::Unsupported`] when it has no VP8 track.
-    pub fn new(source: S) -> Result<Self, Error> {
+    /// Reads the file's description. [`Error::Unsupported`] when it has no such track.
+    pub fn new(source: S, track: Track) -> Result<Self, Error> {
         let mut reader = Self {
             source,
             track: 0,
+            codec: Codec::Vp8,
             size: (0, 0),
             scale: 1_000_000,
             duration: None,
+            delay: Duration::ZERO,
+            early: Duration::ZERO,
             first_cluster: 0,
             place: Place { at: 0, cluster: 0 },
         };
@@ -116,7 +122,7 @@ impl<S: Source> Reader<S> {
                 }
                 CLUSTER => break,
                 INFO => length = reader.read_info(element)?,
-                TRACKS => reader.read_tracks(element)?,
+                TRACKS => reader.read_tracks(element, track)?,
                 _ => {}
             }
             at = element.end()?;
@@ -134,7 +140,12 @@ impl<S: Source> Reader<S> {
         Ok(reader)
     }
 
-    /// Width and height in pixels, as the file describes the track.
+    /// What the packets hold.
+    pub fn codec(&self) -> &Codec {
+        &self.codec
+    }
+
+    /// Width and height in pixels, as the file describes the track. 0 for sound.
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
@@ -144,7 +155,7 @@ impl<S: Source> Reader<S> {
         self.duration
     }
 
-    /// Reads the next packet into `packet`, and gives when it shows. `None` after the last one, or
+    /// Reads the next packet into `packet`, and gives when it plays. `None` after the last one, or
     /// where the file is cut short.
     pub fn next_packet(&mut self, packet: &mut Vec<u8>) -> Result<Option<Duration>, Error> {
         packet.clear();
@@ -154,12 +165,22 @@ impl<S: Source> Reader<S> {
         if !load(&mut self.source, block.data, block.len, MAX_PACKET, packet)? {
             return Ok(None);
         }
-        Ok(Some(self.time(block.time)))
+        let time = self.time(block.time);
+        self.early = self.delay.saturating_sub(time);
+        Ok(Some(time.saturating_sub(self.delay)))
+    }
+
+    /// How much of the last packet comes before the start of the file. It is decoded for what
+    /// follows, not played.
+    pub fn early(&self) -> Duration {
+        self.early
     }
 
     /// Goes to the last key frame at or before `time`, or to the first frame. The packets from
-    /// there up to `time` have to be decoded, though not shown.
+    /// there up to `time` have to be decoded, though not played. In sound each packet is a key
+    /// frame.
     pub fn seek(&mut self, time: Duration) -> Result<(), Error> {
+        let time = time.saturating_add(self.delay);
         let target = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX) / self.scale;
         for cluster in self.clusters_until(target)?.into_iter().rev() {
             if let Some(place) = self.last_key(cluster, target)? {
@@ -224,16 +245,24 @@ impl<S: Source> Reader<S> {
         Ok(length)
     }
 
-    fn read_tracks(&mut self, element: Element) -> Result<(), Error> {
+    fn read_tracks(&mut self, element: Element, wanted: Track) -> Result<(), Error> {
         let tracks = self.description(element)?;
         for (id, track) in Children(&tracks) {
             if id != TRACK || self.track != 0 {
                 continue;
             }
             let child = |wanted| Children(track).find(|(id, _)| *id == wanted);
-            if child(CODEC).is_none_or(|(_, codec)| codec != b"V_VP8") {
-                continue;
-            }
+            let name = child(CODEC).map(|(_, name)| name);
+            self.codec = match (wanted, name) {
+                (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
+                (Track::Sound, Some(b"A_OPUS")) => {
+                    let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
+                    read_opus(head.1)?
+                }
+                _ => continue,
+            };
+            let delay = child(CODEC_DELAY).map_or(0, |(_, data)| uint(data));
+            self.delay = Duration::from_nanos(delay);
             self.track = child(TRACK_NUMBER).map_or(0, |(_, data)| uint(data));
             let video = child(VIDEO).map_or(&[][..], |(_, data)| data);
             let side = |wanted| {
@@ -292,7 +321,7 @@ impl<S: Source> Reader<S> {
         let Some([high, low, flags]) = head.get(used..used + 3) else {
             return Err(Error::Damaged);
         };
-        // several frames in one block, which is for sound
+        // several packets in one block, which writers of Opus do not do
         if flags & 0x06 != 0 {
             return Err(Error::Unsupported);
         }
@@ -351,7 +380,8 @@ impl<S: Source> Reader<S> {
                 Some(block) if block.time <= target => {
                     let mut first = [0];
                     let read = self.source.read_at(block.data, &mut first)?;
-                    if vp8::is_key(&first[..read]) {
+                    // the first bit of a VP8 key frame is 0
+                    if self.codec != Codec::Vp8 || (read == 1 && first[0] & 1 == 0) {
                         found = Some(place);
                     }
                 }
@@ -399,6 +429,22 @@ fn vint(bytes: &[u8]) -> Option<(u64, usize)> {
     // no byte holds more than eight zeros, and nine bytes are too many
     let value = u64::from(first) & (0xFF >> len.min(8));
     (len <= 8).then(|| (rest.iter().fold(value, |v, b| v << 8 | u64::from(*b)), len))
+}
+
+/// Reads an `OpusHead`.
+fn read_opus(head: &[u8]) -> Result<Codec, Error> {
+    let head: &[u8; 19] = head.first_chunk().ok_or(Error::Damaged)?;
+    // the last byte is how the channels are laid out: 0 is mono or stereo in one stream
+    if !head.starts_with(b"OpusHead") {
+        return Err(Error::Damaged);
+    }
+    if head[18] != 0 {
+        return Err(Error::Unsupported);
+    }
+    Ok(Codec::Opus {
+        channels: head[9],
+        gain: i16::from_le_bytes([head[16], head[17]]),
+    })
 }
 
 fn uint(bytes: &[u8]) -> u64 {

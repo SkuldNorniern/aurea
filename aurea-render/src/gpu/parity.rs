@@ -384,7 +384,8 @@ mod srgb_space {
 mod yuv {
     use super::*;
     use crate::gpu::zengpu::ZenGpuVideoDecoder;
-    use aurea_video::mp4::{Codec, Reader};
+    use aurea_media::mp4::Reader;
+    use aurea_media::{Codec, Track};
     use aurea_video::{YuvColors, YuvMatrix};
 
     /// A picture of odd sides whose colours change slowly, `shift` samples along.
@@ -447,7 +448,7 @@ mod yuv {
     /// The first pictures of a clip decoded on `context`, or `None` when its GPU decodes no video.
     fn decoded(context: &Arc<ZenGpuContext>, count: usize) -> Option<Vec<YuvImage>> {
         const CLIP: &[u8] = include_bytes!("../../../aurea-video/tests/clip.mp4");
-        let mut reader = Reader::new(CLIP).expect("a clip");
+        let mut reader = Reader::new(CLIP, Track::Video).expect("a clip");
         let Codec::H264(config) = reader.codec().clone() else {
             return None;
         };

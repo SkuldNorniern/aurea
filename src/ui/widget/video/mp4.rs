@@ -3,9 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use aurea_media::h264::Config;
+use aurea_media::mp4::Reader;
+use aurea_media::{Codec, Track};
 use aurea_render::ZenGpuVideoDecoder;
-use aurea_video::h264::Config;
-use aurea_video::mp4::{Codec, Reader};
 
 use super::file::{Input, video_error};
 use super::{VideoFrame, VideoSource};
@@ -31,7 +32,7 @@ impl Gpu {
 
 pub(super) fn open(input: Input, gpu: Gpu) -> AureaResult<Box<dyn VideoSource>> {
     // the file first, for its own error and no device opened for nothing
-    let reader = Reader::new(input).map_err(video_error)?;
+    let reader = Reader::new(input, Track::Video).map_err(video_error)?;
     let context = gpu.0.and_then(DefaultGpu::wait);
     let context = context.ok_or(AureaError::unsupported("video_codec"))?;
     Ok(Box::new(Mp4::new(reader, &context)?))
@@ -200,7 +201,7 @@ mod tests {
     /// The clip, or `None` when no GPU here decodes it.
     fn clip() -> Option<(Arc<ZenGpuContext>, Mp4)> {
         let context = Arc::new(ZenGpuContext::new().ok()?);
-        let reader = Reader::new(Input::Bytes(CLIP.into())).expect("a clip");
+        let reader = Reader::new(Input::Bytes(CLIP.into()), Track::Video).expect("a clip");
         let clip = Mp4::new(reader, &context).ok()?;
         Some((context, clip))
     }
