@@ -1,6 +1,8 @@
 //! WebM: the packets of a track and when each plays. Read as it plays, so a long file is never held
 //! in memory.
 
+#[cfg(feature = "std")]
+mod cues;
 mod stream;
 
 use alloc::vec::Vec;
@@ -10,6 +12,8 @@ use crate::ogg::read_opus;
 use crate::source::{MAX_PACKET, Source, load};
 use crate::{Codec, Error, Track};
 
+#[cfg(feature = "std")]
+pub(crate) use cues::read_index;
 pub(crate) use stream::Stream;
 
 /// What a file starts with.

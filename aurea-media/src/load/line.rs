@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 
-use super::{Media, Part, Place};
+use crate::hls::{Media, Part, Place};
 
 /// Parts told to follow each other may be this far off.
 const OFF: Duration = Duration::from_millis(50);
@@ -19,6 +19,8 @@ const SOON: Duration = Duration::from_secs(2);
 pub(super) struct Timed {
     pub(super) start: Duration,
     pub(super) part: Part,
+    /// What to add to the times in its packets, when that is told.
+    pub(super) offset: Option<i64>,
 }
 
 impl Timed {
@@ -36,6 +38,7 @@ pub(super) fn timed(media: &Media, first: u64, start: Duration) -> Vec<Timed> {
         let timed = Timed {
             start,
             part: part.clone(),
+            offset: None,
         };
         start = timed.end();
         timed
@@ -102,6 +105,21 @@ impl Line {
     /// Whether the next part does not follow the last one loaded.
     pub(super) fn jumps(&self) -> bool {
         self.loaded.is_none()
+    }
+
+    /// What plays without a hole when `part`, the next one to load, is there.
+    pub(super) fn reach(&self, part: &Timed, place: Duration) -> Range<Duration> {
+        let is_first = self
+            .parts
+            .first()
+            .is_some_and(|first| first.start >= part.start);
+        let start = match &self.loaded {
+            // parts between them can be gone
+            Some(loaded) => loaded.end.min(part.start),
+            None if is_first => place.min(part.start),
+            None => part.start,
+        };
+        start..part.end()
     }
 
     /// Where the next part to load starts.

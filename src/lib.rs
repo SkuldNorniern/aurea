@@ -180,17 +180,12 @@ pub mod sound {
 /// # }
 /// ```
 ///
-/// `Sound::from_media` plays one without a picture. [`hls::Stream`](media::hls::Stream) fills one
-/// from an HLS playlist.
+/// `Sound::from_media` plays one without a picture. [`Stream`](media::Stream) fills one from HLS or
+/// DASH.
 #[cfg(any(feature = "sound", feature = "ui-video"))]
 pub mod media {
     pub use aurea_media::stream::{MediaBuffer, MediaReader, MediaSource, Next, Packet};
-    pub use aurea_media::{Codec, Error, Loader, Request, Response, Track};
-
-    /// HLS streams, loaded as they play.
-    pub mod hls {
-        pub use aurea_media::hls::{Quality, Stream};
-    }
+    pub use aurea_media::{Codec, Error, Loader, Quality, Request, Response, Stream, Track};
 }
 
 pub mod app;

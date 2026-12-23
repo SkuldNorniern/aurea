@@ -1,10 +1,19 @@
-//! What an app does to load the parts of a stream.
+//! Streams that load as they play, with what an app does for it.
+
+mod aes;
+mod dash;
+mod indexed;
+mod line;
+mod player;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::Error;
+
+pub(crate) use indexed::Indexed;
+pub use player::{Quality, Stream};
 
 /// Bytes to load.
 #[derive(Clone, Debug, PartialEq, Eq)]

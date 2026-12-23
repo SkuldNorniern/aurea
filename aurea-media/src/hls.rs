@@ -1,4 +1,4 @@
-//! The playlists of HLS, as RFC 8216 has them.
+//! HLS: the playlists that tell where the parts of a stream are, as RFC 8216 has them.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -7,8 +7,7 @@ use core::iter::from_fn;
 use core::ops::Range;
 use core::time::Duration;
 
-use super::url;
-use crate::{Error, Track};
+use crate::{Error, Track, url};
 
 /// A playlist: the qualities there are, or the parts of one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +35,7 @@ pub struct Main {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Variant {
-    /// Its [`Media`] playlist.
+    /// Where its [`Media`] is told.
     pub url: String,
     /// The most bits a second it takes.
     pub bandwidth: u64,
@@ -62,7 +61,7 @@ pub struct Rendition {
     pub language: Option<String>,
     /// Whether it plays when nothing else is chosen.
     pub is_default: bool,
-    /// Its [`Media`] playlist. `None` when it is in the parts of the variant.
+    /// Where its [`Media`] is told. `None` when it is in the parts of the variant.
     pub url: Option<String>,
 }
 
@@ -298,6 +297,16 @@ impl Reader<'_> {
             key: self.key.as_ref().map(|key| key.of(self.number)),
         }))
     }
+}
+
+/// Whether all of `codecs`, as in a MIME type, have a decoder.
+#[cfg(feature = "std")]
+pub(crate) fn is_playable(codecs: &str) -> bool {
+    const KNOWN: [&str; 8] = [
+        "avc1", "avc3", "vp09", "vp9", "mp4a", "opus", "Opus", "vorbis",
+    ];
+    let mut codecs = codecs.split(',').map(str::trim);
+    codecs.all(|codec| codec.is_empty() || KNOWN.iter().any(|known| codec.starts_with(known)))
 }
 
 fn read_variant(value: &str) -> Variant {

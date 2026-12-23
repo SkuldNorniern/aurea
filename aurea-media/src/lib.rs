@@ -5,7 +5,8 @@
 //! [`hls::Playlist`] tells where the pieces of an HLS stream are.
 //!
 //! The crate is `no_std` and needs `alloc`. The `std` feature adds `stream::MediaSource`, which
-//! plays while an app fills it, and `hls::Stream`, which fills one.
+//! plays while an app fills it, and `Stream`, which fills one from the address of an HLS or
+//! DASH stream.
 
 #![no_std]
 
@@ -27,6 +28,7 @@ pub mod pcm;
 mod source;
 pub mod stream;
 mod ts;
+mod url;
 pub mod wav;
 pub mod webm;
 
@@ -38,7 +40,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 use aurea_foundation::AureaError;
 
 #[cfg(feature = "std")]
-pub use load::{Loader, Request, Response};
+pub use load::{Loader, Quality, Request, Response, Stream};
 pub use source::Source;
 
 /// Which track of a file a reader follows: the first of its kind in a codec this crate knows.

@@ -6,17 +6,18 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::convert::Infallible;
-use core::slice;
 use core::task::Waker;
 use core::time::Duration;
+use core::{mem, slice};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::Wake;
 use std::thread::{self, Thread};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use super::aes::Aes;
+use super::dash::{Clock, Manifest, read_now};
 use super::line::{Line, Timed, timed};
-use super::{Main, Media, Part, Place, Playlist, Variant};
+use crate::hls::{Main, Media, Part, Place, Playlist, Variant, is_playable};
 use crate::stream::{Buffer, MediaSource, WeakSource};
 use crate::{Error, Loader, Request, Response, Track};
 
@@ -34,19 +35,21 @@ const LIVE: usize = 3;
 const FIRST_TRIES: u32 = 3;
 const TRIES: u32 = 6;
 const REST: Duration = Duration::from_millis(500);
+/// The bits a second that a connection is thought to have at first.
+const GUESS: u64 = 1_500_000;
 /// The bytes that tell how fast loading is.
 const TELLING: usize = 32 << 10;
 
-/// A stream that loads as it plays, from the address of an HLS playlist.
+/// A stream that loads as it plays, from the address of an HLS playlist or a DASH manifest.
 ///
 /// It takes the best quality that the connection is fast enough for. A live stream starts near its
-/// end. It reads parts in MPEG-TS, fragmented MP4, AAC and MP3, also when encrypted with AES-128.
+/// end. It reads parts in fragmented MP4, WebM, MPEG-TS, AAC and MP3. Those of HLS can be encrypted
+/// with AES-128.
 ///
 /// Loading goes on as long as there is a player or another clone of the [`source`](Self::source).
 ///
 /// ```no_run
-/// use aurea_media::hls::Stream;
-/// use aurea_media::{Error, Loader, Request, Response};
+/// use aurea_media::{Error, Loader, Request, Response, Stream};
 ///
 /// # struct Http;
 /// # impl Http { fn get(&self, _: &str, _: Option<(u64, u64)>) -> Option<Vec<u8>> { None } }
@@ -90,7 +93,7 @@ pub struct Quality {
 }
 
 impl Stream {
-    /// Loads the playlist at `url` and what it tells, on a thread of its own. A failure is the
+    /// Loads the playlist or manifest at `url` and what it tells, on a thread of its own. A failure is the
     /// [`error`](MediaSource::error) of the source.
     pub fn open(url: impl Into<String>, loader: impl Loader) -> Self {
         let stream = Self {
@@ -102,6 +105,7 @@ impl Stream {
             source: stream.source.downgrade(),
             menu: Arc::clone(&stream.menu),
             main: Main::default(),
+            dash: None,
             lines: Vec::new(),
             keys: Vec::new(),
             offsets: Vec::new(),
@@ -111,7 +115,7 @@ impl Stream {
             looked: Instant::now(),
         };
         let url = url.into();
-        let thread = thread::Builder::new().name("aurea-hls".into());
+        let thread = thread::Builder::new().name("aurea-stream".into());
         if thread.spawn(move || player.run(&url)).is_err() {
             stream.source.fail(Error::NotLoaded);
         }
@@ -123,7 +127,7 @@ impl Stream {
         &self.source
     }
 
-    /// The qualities there are. Empty until the playlist is loaded.
+    /// The qualities there are. Empty until the stream is open.
     pub fn qualities(&self) -> Vec<Quality> {
         lock(&self.menu).qualities.clone()
     }
@@ -158,6 +162,7 @@ struct Player {
     source: WeakSource,
     menu: Arc<Mutex<Menu>>,
     main: Main,
+    dash: Option<Dash>,
     /// The one for each buffer. The last is that of the variant.
     lines: Vec<Line>,
     /// Keys loaded so far, and where from.
@@ -171,6 +176,58 @@ struct Player {
     failed: Vec<usize>,
     /// When the playlists were loaded.
     looked: Instant,
+}
+
+/// A stream whose parts are told by one manifest.
+struct Dash {
+    manifest: Manifest,
+    url: String,
+    /// When it was loaded.
+    loaded: Instant,
+    /// What time it was for the server, since the start of 1970, and when.
+    clock: (Duration, Instant),
+    /// The time that the player starts at.
+    base: Duration,
+}
+
+impl Dash {
+    fn now(&self) -> Duration {
+        self.clock.0 + self.clock.1.elapsed()
+    }
+}
+
+/// The parts of a line as they are told.
+enum Told {
+    /// Numbered, one after the other.
+    Media(Media),
+    /// With their times, and whether no more follow.
+    Timed(Vec<Timed>, bool),
+}
+
+impl Told {
+    fn is_over(&self) -> bool {
+        match self {
+            Self::Media(media) => media.is_over,
+            Self::Timed(_, is_over) => *is_over,
+        }
+    }
+
+    fn is_independent(&self) -> bool {
+        matches!(self, Self::Media(media) if media.is_independent)
+    }
+
+    /// The number of the part to start with.
+    fn first(&self) -> u64 {
+        let Self::Media(media) = self else {
+            return 0;
+        };
+        let first = if media.is_over {
+            0
+        } else {
+            media.parts.len().saturating_sub(LIVE)
+        };
+        media.parts.get(first).map_or(0, |part| part.number)
+    }
 }
 
 /// Nobody has the source any more, or it does not load.
@@ -213,27 +270,18 @@ impl Player {
 
     /// Loads the playlists that are needed to start.
     fn open(&mut self, url: &str) -> Result<(), Stop> {
-        let (playlist, url) = self.load_playlist(url)?;
-        let media = match playlist {
-            Playlist::Main(main) => {
-                self.main = main;
-                keep_playable(&mut self.main.variants);
-                None
-            }
-            Playlist::Media(media) => {
-                self.main.variants.push(Variant {
-                    url: url.clone(),
-                    bandwidth: 0,
-                    size: None,
-                    codecs: String::new(),
-                    sound: None,
-                });
-                Some(media)
-            }
-        };
+        let media = self.open_main(url)?;
         if self.main.variants.is_empty() {
             return Err(Error::Unsupported.into());
         }
+        // HLS puts the one to start with first
+        let first = if self.dash.is_some() {
+            let light = |variant: &&Variant| variant.bandwidth <= GUESS;
+            let light = self.main.variants.iter().filter(light).count();
+            light.saturating_sub(1)
+        } else {
+            0
+        };
         {
             let mut menu = lock(&self.menu);
             let qualities = self.main.variants.iter().map(|variant| Quality {
@@ -242,29 +290,26 @@ impl Player {
             });
             menu.qualities = qualities.collect();
             let last = menu.qualities.len() - 1;
-            self.current = menu.picked.unwrap_or(0).min(last);
+            self.current = menu.picked.unwrap_or(first).min(last);
             menu.current = self.current;
         }
         let media = match media {
             Some(media) => media,
             None => self.load_first()?,
         };
-        let first = if media.is_over {
-            0
-        } else {
-            media.parts.len().saturating_sub(LIVE)
-        };
-        let first = media.parts.get(first).map_or(0, |part| part.number);
+        let media = self.set_base(media);
+        let first = media.first();
         let source = self.source()?;
         if let Some(url) = self.sound_url(self.current) {
-            let sound = self.load_media(&url)?;
-            self.lines.push(line(url, &sound, first));
+            let sound = self.load_told(&url)?;
+            self.lines.push(line(url, sound, first));
             source.add_buffer();
         }
         let url = self.main.variants[self.current].url.clone();
-        self.lines.push(line(url, &media, first));
+        let is_over = media.is_over();
+        self.lines.push(line(url, media, first));
         source.add_buffer();
-        if media.is_over {
+        if is_over {
             let end = self.lines.last().and_then(|line| line.parts.last());
             source.set_duration(end.map(Timed::end));
         }
@@ -272,11 +317,78 @@ impl Player {
         Ok(())
     }
 
-    /// The playlist of the current variant, or of another when it does not load.
-    fn load_first(&mut self) -> Result<Media, Stop> {
+    /// Loads what is at `url` and learns what there is to choose from. Gives the parts when there
+    /// is just one quality, and they are what is there.
+    fn open_main(&mut self, url: &str) -> Result<Option<Told>, Stop> {
+        let (text, url) = self.load_text(url)?;
+        if Manifest::is_in(&text) {
+            let manifest = Manifest::read(&text, &url)?;
+            self.main = manifest.main();
+            let clock = self.load_clock(manifest.clock.as_ref())?;
+            self.dash = Some(Dash {
+                manifest,
+                url,
+                loaded: Instant::now(),
+                clock: (clock, Instant::now()),
+                base: Duration::ZERO,
+            });
+            return Ok(None);
+        }
+        match Playlist::read(&text, &url)? {
+            Playlist::Main(main) => {
+                self.main = main;
+                keep_playable(&mut self.main.variants);
+                Ok(None)
+            }
+            Playlist::Media(media) => {
+                self.main.variants.push(Variant {
+                    url,
+                    bandwidth: 0,
+                    size: None,
+                    codecs: String::new(),
+                    sound: None,
+                });
+                Ok(Some(Told::Media(media)))
+            }
+        }
+    }
+
+    /// The time since the start of 1970, as the server has it when it tells.
+    fn load_clock(&mut self, clock: Option<&Clock>) -> Result<Duration, Stop> {
+        let told = match clock {
+            Some(Clock::Now(now)) => Some(*now),
+            Some(Clock::At(url)) => {
+                let file = self.loader.load(&Request::new(url)).ok();
+                file.and_then(|file| read_now(&String::from_utf8_lossy(&file.data)))
+            }
+            None => None,
+        };
+        let here = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        Ok(told.unwrap_or_else(|| here().unwrap_or_default()))
+    }
+
+    /// Lets the player start where `told` does, or near the end of a live stream.
+    fn set_base(&mut self, told: Told) -> Told {
+        let Some(dash) = &mut self.dash else {
+            return told;
+        };
+        let Told::Timed(parts, is_over) = told else {
+            return told;
+        };
+        dash.base = if is_over {
+            dash.manifest.start()
+        } else {
+            let first = parts.get(parts.len().saturating_sub(LIVE));
+            first.map_or(Duration::ZERO, |first| first.start)
+        };
+        Told::Timed(from_base(parts, dash.base), is_over)
+    }
+
+    /// The parts of the current variant, or of another when it does not load.
+    fn load_first(&mut self) -> Result<Told, Stop> {
         loop {
             let url = self.main.variants[self.current].url.clone();
-            let error = match self.load_media(&url) {
+            let error = match self.load_told(&url) {
                 Err(Stop::Failed(error)) => error,
                 done => return done,
             };
@@ -309,17 +421,19 @@ impl Player {
         for (at, (line, place)) in self.lines.iter_mut().zip(places).enumerate() {
             let ahead = line.ahead(place);
             let is_needed = line.next(place).is_some() && ahead < AHEAD;
-            if is_needed && most.is_none_or(|(_, least)| ahead < least) {
-                most = Some((at, ahead));
+            // with about as much ahead of both, the one that is behind comes first
+            let order = |ahead: Duration, place| (ahead.as_secs(), place);
+            let is_first = |(_, least, first)| order(ahead, place) < order(least, first);
+            if is_needed && most.is_none_or(is_first) {
+                most = Some((at, ahead, place));
             }
         }
-        let Some((at, ahead)) = most else {
+        let Some((at, ahead, place)) = most else {
             if !source.is_finished() && self.lines.iter().all(Line::is_full) {
                 source.finish();
             }
             return Ok(false);
         };
-        let place = places[at];
         if at + 1 == self.lines.len() {
             self.change_quality(place, ahead)?;
         }
@@ -350,7 +464,7 @@ impl Player {
             return Ok(());
         };
         let buffer = source.buffer(at);
-        let span = next.start..next.end();
+        let span = self.lines[at].reach(&next, place);
         if next.part.is_missing {
             self.lines[at].add(&span, slice::from_ref(&span), place);
             buffer.skip(span);
@@ -358,7 +472,7 @@ impl Player {
         }
         let is_new = self.lines[at].start != next.part.start;
         let start = match &next.part.start {
-            Some(start) if is_new || !self.has_offset(next.part.era) => Some(self.load(start)?),
+            Some(start) if is_new || !self.has_offset(&next) => Some(self.load(start)?),
             _ => None,
         };
         let begun = Instant::now();
@@ -391,12 +505,16 @@ impl Player {
         Ok(())
     }
 
-    fn has_offset(&self, era: u64) -> bool {
-        self.offsets.iter().any(|(other, _)| *other == era)
+    fn has_offset(&self, part: &Timed) -> bool {
+        let is_known = |(era, _): &(u64, i64)| *era == part.part.era;
+        part.offset.is_some() || self.offsets.iter().any(is_known)
     }
 
     /// What to add to the times in a part, the same for all parts of an era.
     fn offset(&mut self, next: &Timed, start: &[u8], data: &[u8]) -> Result<i64, Stop> {
+        if let Some(offset) = next.offset {
+            return Ok(offset);
+        }
         let known = self.offsets.iter().find(|(era, _)| *era == next.part.era);
         if let Some((_, offset)) = known {
             return Ok(*offset);
@@ -485,10 +603,10 @@ impl Player {
 
     /// Takes the parts of a line from the playlist at `url` from now on.
     fn change_line(&mut self, at: usize, url: String, place: Duration) -> Result<(), Stop> {
-        let media = self.load_media(&url)?;
+        let told = self.load_told(&url)?;
+        let is_independent = told.is_independent() || self.main.is_independent;
         self.lines[at].change(url);
-        renew(&mut self.lines[at], &media);
-        let is_independent = media.is_independent || self.main.is_independent;
+        renew(&mut self.lines[at], told);
         // every packet of sound is a key frame
         if at + 1 == self.lines.len() && !is_independent {
             self.lines[at].go_back(place);
@@ -512,9 +630,10 @@ impl Player {
         if self.lines.iter().all(|line| line.is_over) || self.looked.elapsed() < wait {
             return Ok(());
         }
+        self.renew_manifest()?;
         for at in 0..self.lines.len() {
-            let media = self.load_media(&self.lines[at].url.clone())?;
-            if !renew(&mut self.lines[at], &media) {
+            let told = self.load_told(&self.lines[at].url.clone())?;
+            if !renew(&mut self.lines[at], told) {
                 self.offsets.clear();
             }
         }
@@ -522,19 +641,55 @@ impl Player {
         Ok(())
     }
 
-    fn load_media(&mut self, url: &str) -> Result<Media, Stop> {
-        match self.load_playlist(url)? {
-            (Playlist::Media(media), _) => Ok(media),
-            (Playlist::Main(_), _) => Err(Error::Damaged.into()),
+    /// Loads the manifest again when that is due.
+    fn renew_manifest(&mut self) -> Result<(), Stop> {
+        let due = self.dash.as_ref().and_then(|dash| {
+            let wait = dash.manifest.update?;
+            let url = dash.manifest.location.as_ref().unwrap_or(&dash.url);
+            (dash.loaded.elapsed() >= wait).then(|| url.clone())
+        });
+        let Some(url) = due else {
+            return Ok(());
+        };
+        let (text, url) = self.load_text(&url)?;
+        let manifest = Manifest::read(&text, &url)?;
+        if let Some(dash) = &mut self.dash {
+            let old = mem::replace(&mut dash.manifest, manifest);
+            dash.manifest.follow(old);
+            dash.url = url;
+            dash.loaded = Instant::now();
+        }
+        Ok(())
+    }
+
+    /// The parts that the playlist at `url` tells, or the manifest of the representation called
+    /// that.
+    fn load_told(&mut self, url: &str) -> Result<Told, Stop> {
+        let needed = self.dash.as_ref().map(|dash| dash.manifest.needs(url));
+        for place in needed.unwrap_or_default() {
+            let bytes = self.load(&place)?;
+            if let Some(dash) = &mut self.dash {
+                dash.manifest.add(place, bytes);
+            }
+        }
+        if let Some(dash) = &self.dash {
+            let now = dash.now();
+            let parts = dash.manifest.parts(url, now)?;
+            let is_over = dash.manifest.is_over(now);
+            return Ok(Told::Timed(from_base(parts, dash.base), is_over));
+        }
+        let (text, url) = self.load_text(url)?;
+        match Playlist::read(&text, &url)? {
+            Playlist::Media(media) => Ok(Told::Media(media)),
+            Playlist::Main(_) => Err(Error::Damaged.into()),
         }
     }
 
-    /// The playlist at `url`, and where it was in the end.
-    fn load_playlist(&mut self, url: &str) -> Result<(Playlist, String), Stop> {
+    /// The text at `url`, and where it was in the end.
+    fn load_text(&mut self, url: &str) -> Result<(String, String), Stop> {
         let response = self.ask(&Request::new(url))?;
         let url = response.url.unwrap_or_else(|| url.to_owned());
-        let text = String::from_utf8_lossy(&response.data);
-        Ok((Playlist::read(&text, &url)?, url))
+        Ok((String::from_utf8_lossy(&response.data).into_owned(), url))
     }
 
     /// The bytes at `place`, decrypted.
@@ -586,8 +741,26 @@ impl Player {
     }
 }
 
+/// `parts` on the clock of a player that starts at `base`.
+fn from_base(parts: Vec<Timed>, base: Duration) -> Vec<Timed> {
+    let parts = parts.into_iter().filter(|part| part.end() > base);
+    let parts = parts.map(|mut part| {
+        let end = part.end() - base;
+        part.start = part.start.saturating_sub(base);
+        part.part.duration = end - part.start;
+        let base = i64::try_from(base.as_nanos()).unwrap_or(i64::MAX);
+        part.offset = part.offset.map(|offset| offset.saturating_sub(base));
+        part
+    });
+    parts.collect()
+}
+
 /// A line of the parts from the number `first` on. When there is no such part, it is the last ones.
-fn line(url: String, media: &Media, first: u64) -> Line {
+fn line(url: String, told: Told, first: u64) -> Line {
+    let media = match told {
+        Told::Media(media) => media,
+        Told::Timed(parts, is_over) => return Line::new(url, parts, is_over),
+    };
     let has_first = media.parts.iter().any(|part| part.number == first);
     let from = if media.is_over {
         0
@@ -600,12 +773,19 @@ fn line(url: String, media: &Media, first: u64) -> Line {
     } else {
         from
     };
-    Line::new(url, timed(media, first, Duration::ZERO), media.is_over)
+    Line::new(url, timed(&media, first, Duration::ZERO), media.is_over)
 }
 
-/// Takes the parts of the playlist from `media`, which can be of another quality. Gives `false`
+/// Takes the parts that are `told` now, which can be of another quality. Gives `false`
 /// when some that are not loaded are gone, and the first one there is now follows what is loaded.
-fn renew(line: &mut Line, media: &Media) -> bool {
+fn renew(line: &mut Line, told: Told) -> bool {
+    let media = match told {
+        Told::Media(media) => media,
+        Told::Timed(parts, is_over) => {
+            (line.parts, line.is_over) = (parts, is_over);
+            return true;
+        }
+    };
     let first = media.parts.first().map_or(0, |part| part.number);
     let known = |part: &Part| {
         let old = line
@@ -624,28 +804,19 @@ fn renew(line: &mut Line, media: &Media) -> bool {
     let end = line.end();
     let anchor = anchor.filter(|(_, start)| *start <= end.saturating_add(REST));
     let (first, start) = anchor.unwrap_or((first, end));
-    line.parts = timed(media, first, start);
+    line.parts = timed(&media, first, start);
     anchor.is_some()
 }
 
 /// Drops the variants with codecs that are not read, and those without a picture when others have
 /// one.
 fn keep_playable(variants: &mut Vec<Variant>) {
-    const VIDEO: [&str; 4] = ["avc1", "avc3", "vp09", "vp9"];
-    const SOUND: [&str; 4] = ["mp4a", "opus", "Opus", "vorbis"];
-    let is_one_of = |codec: &str, names: &[&str]| names.iter().any(|name| codec.starts_with(name));
-    let codecs = |variant: &Variant| -> Vec<String> {
-        let all = variant.codecs.split(',').map(str::trim);
-        all.filter(|codec| !codec.is_empty())
-            .map(ToOwned::to_owned)
-            .collect()
-    };
-    variants.retain(|variant| {
-        let mut codecs = codecs(variant).into_iter();
-        codecs.all(|codec| is_one_of(&codec, &VIDEO) || is_one_of(&codec, &SOUND))
-    });
+    const VIDEO: [&str; 3] = ["avc", "vp09", "vp9"];
+    variants.retain(|variant| is_playable(&variant.codecs));
     let has_picture = |variant: &Variant| {
-        variant.size.is_some() || codecs(variant).iter().any(|codec| is_one_of(codec, &VIDEO))
+        let mut codecs = variant.codecs.split(',').map(str::trim);
+        let is_picture = |codec: &str| VIDEO.iter().any(|name| codec.starts_with(name));
+        variant.size.is_some() || codecs.any(is_picture)
     };
     if variants.iter().any(has_picture) {
         variants.retain(has_picture);

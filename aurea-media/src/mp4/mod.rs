@@ -4,6 +4,8 @@
 mod boxes;
 mod codec;
 mod fragments;
+#[cfg(feature = "std")]
+mod index;
 mod samples;
 mod stream;
 
@@ -16,6 +18,8 @@ use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
 use fragments::{Fragments, told_length};
 use samples::{Sample, Samples};
 
+#[cfg(feature = "std")]
+pub(crate) use index::read_index;
 pub(crate) use stream::Stream;
 
 /// The most the description of a file may take: a day of video stays below.
