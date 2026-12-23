@@ -12,7 +12,7 @@ use crate::render::canvas::Canvas;
 use crate::{AureaError, AureaResult};
 use aurea_render::{DrawingContext, FrameOutcome, Rect, RendererBackend};
 use aurea_runtime::FrameScheduler;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem;
 use std::os::raw::c_void;
 use std::ptr::null;
@@ -20,6 +20,19 @@ use std::rc::Rc;
 #[cfg(feature = "zengpu")]
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+thread_local! {
+    static AGAIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Has the draw callback draw this frame once more before it is shown, for a widget that finds out
+/// where things go only while it draws them.
+#[cfg(feature = "ui")]
+pub(crate) fn draw_again() {
+    AGAIN.set(true);
+}
+
+type Draw<'a> = &'a mut dyn FnMut(&mut dyn DrawingContext) -> AureaResult<()>;
 
 /// What a frame needs of a canvas, borrowed from the canvas or its scheduler entry.
 pub(super) struct Driver<'a> {
@@ -106,12 +119,26 @@ impl Driver<'_> {
         damage: Option<Rect>,
         draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
     ) -> AureaResult<()> {
+        let mut draw = Some(draw);
+        self.paint_with(damage, false, &mut |ctx| match draw.take() {
+            Some(draw) => draw(ctx),
+            None => Ok(()),
+        })
+    }
+
+    /// [`Self::paint`] with a `draw` that can run a second time when `can_repeat`.
+    fn paint_with(
+        &self,
+        damage: Option<Rect>,
+        can_repeat: bool,
+        draw: Draw<'_>,
+    ) -> AureaResult<()> {
         // a draw from inside a draw finds the renderer taken, and fails rather than drawing again
         let mut slot = self
             .renderer
             .try_borrow_mut()
             .map_err(|_| AureaError::RenderingFailed)?;
-        let result = self.paint_frame(&mut slot, damage, draw);
+        let result = self.paint_frame(&mut slot, damage, can_repeat, draw);
         drop(slot);
         let (outcome, drawn) = self.retrying(result)?;
         self.state.borrow_mut().failed_frames = 0;
@@ -140,17 +167,23 @@ impl Driver<'_> {
         &self,
         slot: &mut MaybeRenderer,
         damage: Option<Rect>,
-        draw: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>,
+        can_repeat: bool,
+        draw: Draw<'_>,
     ) -> AureaResult<(FrameOutcome, Option<Rect>)> {
         let background = self.state.borrow().background_color;
         let Some(renderer) = slot.as_mut() else {
             return Ok((FrameOutcome::Retry, None));
         };
-        renderer.set_damage(damage);
-        {
+        let mut record = |damage| {
+            renderer.set_damage(damage);
             let mut ctx = renderer.begin_frame()?;
             ctx.clear(background)?;
-            draw(ctx.as_mut())?;
+            draw(ctx.as_mut())
+        };
+        AGAIN.set(false);
+        record(damage)?;
+        if AGAIN.take() && can_repeat && canvas_id_is_live(self.id) {
+            record(None)?;
         }
         // the draw may have dropped the canvas
         if !canvas_id_is_live(self.id) {
@@ -185,7 +218,7 @@ impl Driver<'_> {
             }
             return self.paint(damage, |_| Ok(()));
         };
-        self.paint(damage, |ctx| match callback.try_borrow_mut() {
+        self.paint_with(damage, true, &mut |ctx| match callback.try_borrow_mut() {
             Ok(mut callback) => callback(ctx),
             Err(_) => Ok(()),
         })

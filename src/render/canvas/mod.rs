@@ -39,6 +39,8 @@ mod weak;
 
 #[cfg(all(feature = "zengpu", feature = "ui-video"))]
 pub(crate) use backend::DefaultGpu;
+#[cfg(feature = "ui")]
+pub(crate) use driver::draw_again;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) use lifecycle::register_host_canvas;
 pub(crate) use lifecycle::{
@@ -1101,6 +1103,27 @@ mod tests {
             before,
             "invalidate_all wiped an immediate-mode canvas"
         );
+        Ok(())
+    }
+
+    #[cfg(feature = "ui")]
+    #[test]
+    #[ignore = "creates a native window; run with --ignored"]
+    fn a_frame_drawn_again_is_drawn_twice_before_it_shows() -> AureaResult<()> {
+        use crate::render::draw_again;
+
+        let (_window, canvas) = window_with_canvas("draw_again")?;
+        let draws = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&draws);
+        canvas.set_draw_callback(move |ctx| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            draw_again();
+            ctx.clear(Color::rgb(0, 0, 0))
+        })?;
+        assert!(canvas.driver().ensure_renderer()?);
+        draws.store(0, Ordering::Relaxed);
+        canvas.driver().render()?;
+        assert_eq!(draws.load(Ordering::Relaxed), 2);
         Ok(())
     }
 

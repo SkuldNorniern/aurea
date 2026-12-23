@@ -4,6 +4,8 @@
 mod canvas;
 pub mod fonts;
 
+#[cfg(feature = "ui")]
+pub(crate) use canvas::draw_again;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) use canvas::register_host_canvas;
 pub(crate) use canvas::{

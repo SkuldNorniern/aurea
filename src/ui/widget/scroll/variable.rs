@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::{Layout, ListRow, Pick, Reveal, RowList, ScrollArea, ScrollStyle, scroll_into_view};
 use crate::AureaResult;
-use crate::render::Rect;
+use crate::render::{Rect, draw_again};
 use crate::ui::frame::{Response, Ui};
 use crate::ui::state::{Key, Sense, WidgetId};
 use crate::ui::widget::scroll::Picks;
@@ -348,6 +348,7 @@ fn keep_place<Id: WidgetId>(
         if by.abs() > SAME {
             ScrollArea::shift(ui, id, offset, by);
             shifted = true;
+            draw_again();
         }
         carried = keep;
     }
