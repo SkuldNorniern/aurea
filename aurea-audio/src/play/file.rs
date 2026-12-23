@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aurea_media::pcm::{Format, Layout};
-use aurea_media::{Codec, Error as MediaError, Source, Track, mp4, wav, webm};
+use aurea_media::{Codec, Error as MediaError, Source, Track, flac, mp3, mp4, ogg, wav, webm};
 
 use super::convert::Converter;
 use super::feed::frame_at;
 use super::{Error, Frame};
-use crate::{aac, opus};
+use crate::{aac, flac as flac_sound, mp3 as mp3_sound, opus, vorbis};
 
-/// How long a decoder takes to settle after a jump.
-const SETTLE: Duration = Duration::from_millis(80);
+/// How long a decoder takes to settle after a jump. Opus needs the longest, for steady tones.
+const SETTLE: Duration = Duration::from_millis(200);
 
 #[derive(Clone)]
 pub(super) enum Input {
@@ -53,42 +53,57 @@ enum Reader {
     Mp4(mp4::Reader<Bytes>),
     Webm(webm::Reader<Bytes>),
     Wav(wav::Reader<Bytes>),
+    Flac(flac::Reader<Bytes>),
+    Ogg(ogg::Reader<Bytes>),
+    Mp3(mp3::Reader<Bytes>),
+}
+
+/// Does the same with the reader of any kind.
+macro_rules! with {
+    ($reader:expr, $inner:ident => $done:expr) => {
+        match $reader {
+            Reader::Mp4($inner) => $done,
+            Reader::Webm($inner) => $done,
+            Reader::Wav($inner) => $done,
+            Reader::Flac($inner) => $done,
+            Reader::Ogg($inner) => $done,
+            Reader::Mp3($inner) => $done,
+        }
+    };
 }
 
 impl Reader {
     /// Reads the kind of the file from its first bytes.
     fn new(mut bytes: Bytes) -> Result<Self, Error> {
-        let mut head = [0; 4];
+        let mut head = [0; 8];
         bytes.read_at(0, &mut head)?;
         Ok(match &head {
-            b"RIFF" => Self::Wav(wav::Reader::new(bytes)?),
-            [0x1A, 0x45, 0xDF, 0xA3] => Self::Webm(webm::Reader::new(bytes, Track::Sound)?),
+            [b'R', b'I', b'F', b'F', ..] => Self::Wav(wav::Reader::new(bytes)?),
+            [0x1A, 0x45, 0xDF, 0xA3, ..] => Self::Webm(webm::Reader::new(bytes, Track::Sound)?),
+            [b'f', b'L', b'a', b'C', ..] => Self::Flac(flac::Reader::new(bytes)?),
+            [b'O', b'g', b'g', b'S', ..] => Self::Ogg(ogg::Reader::new(bytes)?),
+            [_, _, _, _, b'f', b't', b'y', b'p'] => {
+                Self::Mp4(mp4::Reader::new(bytes, Track::Sound)?)
+            }
+            // a tag of titles, which can be before both
+            [b'I', b'D', b'3', ..] if flac::Reader::new(&mut bytes).is_ok() => {
+                Self::Flac(flac::Reader::new(bytes)?)
+            }
+            [b'I', b'D', b'3', ..] | [0xFF, 0xE0..=0xFF, ..] => Self::Mp3(mp3::Reader::new(bytes)?),
             _ => Self::Mp4(mp4::Reader::new(bytes, Track::Sound)?),
         })
     }
 
     fn codec(&self) -> &Codec {
-        match self {
-            Self::Mp4(reader) => reader.codec(),
-            Self::Webm(reader) => reader.codec(),
-            Self::Wav(reader) => reader.codec(),
-        }
+        with!(self, reader => reader.codec())
     }
 
     fn duration(&self) -> Option<Duration> {
-        match self {
-            Self::Mp4(reader) => reader.duration(),
-            Self::Webm(reader) => reader.duration(),
-            Self::Wav(reader) => reader.duration(),
-        }
+        with!(self, reader => reader.duration())
     }
 
     fn next_packet(&mut self, packet: &mut Vec<u8>) -> Result<Option<Duration>, MediaError> {
-        match self {
-            Self::Mp4(reader) => reader.next_packet(packet),
-            Self::Webm(reader) => reader.next_packet(packet),
-            Self::Wav(reader) => reader.next_packet(packet),
-        }
+        with!(self, reader => reader.next_packet(packet))
     }
 
     /// How much of the last packet comes before the start of the file.
@@ -96,15 +111,20 @@ impl Reader {
         match self {
             Self::Mp4(reader) => reader.early(),
             Self::Webm(reader) => reader.early(),
-            Self::Wav(_) => Duration::ZERO,
+            Self::Ogg(reader) => reader.early(),
+            Self::Mp3(reader) => reader.early(),
+            Self::Wav(_) | Self::Flac(_) => Duration::ZERO,
         }
     }
 
     fn seek(&mut self, time: Duration) -> Result<(), MediaError> {
         match self {
             Self::Mp4(reader) => reader.seek(time),
-            Self::Webm(reader) => return reader.seek(time),
             Self::Wav(reader) => reader.seek(time),
+            Self::Webm(reader) => return reader.seek(time),
+            Self::Flac(reader) => return reader.seek(time),
+            Self::Ogg(reader) => return reader.seek(time),
+            Self::Mp3(reader) => return reader.seek(time),
         }
         Ok(())
     }
@@ -116,6 +136,9 @@ enum Decoder {
         decoder: Box<opus::Decoder>,
         gain: f32,
     },
+    Vorbis(Box<vorbis::Decoder>),
+    Mp3(Box<mp3_sound::Decoder>),
+    Flac(flac_sound::Decoder),
     Pcm(Format),
 }
 
@@ -133,6 +156,20 @@ impl Decoder {
                 let gain = 10_f32.powf(f32::from(*gain) / 256.0 / 20.0);
                 (Self::Opus { decoder, gain }, 48_000, *channels)
             }
+            Codec::Vorbis { info, setup } => {
+                let decoder = Box::new(vorbis::Decoder::new(info, setup)?);
+                let (rate, channels) = (decoder.rate(), decoder.channels());
+                (Self::Vorbis(decoder), rate, channels)
+            }
+            Codec::Mp3 { rate, channels } => {
+                let decoder = mp3_sound::Decoder::new(*channels)?;
+                (Self::Mp3(Box::new(decoder)), *rate, *channels)
+            }
+            Codec::Flac(info) => {
+                let decoder = flac_sound::Decoder::new(info)?;
+                let (rate, channels) = (decoder.rate(), decoder.channels());
+                (Self::Flac(decoder), rate, channels)
+            }
             Codec::Pcm(Layout {
                 rate,
                 channels,
@@ -146,6 +183,9 @@ impl Decoder {
     fn decode(&mut self, packet: &[u8], samples: &mut Vec<f32>) -> Result<(), Error> {
         match self {
             Self::Aac(decoder) => decoder.decode(packet, samples)?,
+            Self::Vorbis(decoder) => decoder.decode(packet, samples)?,
+            Self::Mp3(decoder) => decoder.decode(packet, samples)?,
+            Self::Flac(decoder) => decoder.decode(packet, samples)?,
             Self::Opus { decoder, gain } => {
                 decoder.decode(packet, samples)?;
                 for x in samples {
@@ -163,8 +203,10 @@ impl Decoder {
     fn reset(&mut self) {
         match self {
             Self::Aac(decoder) => decoder.reset(),
+            Self::Vorbis(decoder) => decoder.reset(),
+            Self::Mp3(decoder) => decoder.reset(),
             Self::Opus { decoder, .. } => decoder.reset(),
-            Self::Pcm(_) => {}
+            Self::Flac(_) | Self::Pcm(_) => {}
         }
     }
 }
@@ -279,7 +321,8 @@ impl File {
         let samples = skip(&self.samples, early, self.channels);
         let count = (samples.len() / self.channels) as u64;
         let start = self.at.unwrap_or_else(|| frame_at(time, self.rate));
-        self.at = Some(start + count);
+        // the first packet of some codecs only prepares the next, which tells the time then
+        self.at = (count > 0 || self.at.is_some()).then_some(start + count);
         let before = usize::try_from(self.from.saturating_sub(start)).unwrap_or(usize::MAX);
         let kept = usize::try_from(self.end.saturating_sub(start)).unwrap_or(usize::MAX);
         let samples = &samples[..samples.len().min(kept.saturating_mul(self.channels))];
@@ -304,4 +347,40 @@ impl File {
 /// Leaves out the first `count` samples of each channel.
 fn skip(samples: &[f32], count: usize, channels: usize) -> &[f32] {
     samples.get(count.saturating_mul(channels)..).unwrap_or(&[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // not WebM, whose times are whole milliseconds
+    const FILES: [&[u8]; 4] = [
+        include_bytes!("../../tests/tone.mp4"),
+        include_bytes!("../../tests/tone.ogg"),
+        include_bytes!("../../tests/tone.mp3"),
+        include_bytes!("../../tests/tone.flac"),
+    ];
+
+    fn rest(file: &mut File) -> Result<Vec<Frame>, Error> {
+        let mut frames = Vec::new();
+        while file.next(&mut frames)? {}
+        Ok(frames)
+    }
+
+    #[test]
+    fn a_jump_leads_to_the_sound_that_plays_there() -> Result<(), Error> {
+        for bytes in FILES {
+            let mut file = File::open(&Input::Bytes(bytes.into()))?;
+            let whole = rest(&mut file)?;
+            file.converter().reset();
+            file.go(Duration::from_millis(250))?;
+            let later = rest(&mut file)?;
+            // up to where the encoders blur the end
+            for (was, is) in whole[12_000..].iter().zip(&later).take(9600) {
+                let off = (was[0] - is[0]).abs().max((was[1] - is[1]).abs());
+                assert!(off < 0.02, "{was:?} and {is:?}");
+            }
+        }
+        Ok(())
+    }
 }

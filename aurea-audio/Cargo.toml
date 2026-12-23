@@ -1,12 +1,12 @@
 [package]
 name = "aurea-audio"
-description = "AAC and Opus sound decoding in software, no_std with alloc, and sound output"
+description = "AAC, MP3, Opus, Vorbis and FLAC sound decoding in software, no_std with alloc, and sound output"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["audio", "aac", "opus", "decoder", "no_std"]
+keywords = ["audio", "mp3", "aac", "decoder", "no_std"]
 categories = ["multimedia::audio", "no-std"]
 
 [lints]

@@ -34,6 +34,16 @@ impl<'a> Bits<'a> {
         self.at = self.at.saturating_add(count);
     }
 
+    /// How many bits were read.
+    pub(crate) fn place(&self) -> usize {
+        self.at
+    }
+
+    /// Goes to the bit `place`.
+    pub(crate) fn go(&mut self, place: usize) {
+        self.at = place;
+    }
+
     /// The next `count` bits as a number, 1 to 32.
     pub(crate) fn take(&mut self, count: u32) -> u32 {
         let value = self.peek() >> (32 - count);

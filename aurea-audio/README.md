@@ -1,7 +1,7 @@
 # aurea-audio
 
-Decodes AAC (low complexity, up to 7.1) and Opus (mono and stereo) in software, to `f32` samples
-from -1 to 1.
+Decodes sound in software, to `f32` samples from -1 to 1: AAC (low complexity, up to 7.1), MP3,
+Opus (mono and stereo), Vorbis and FLAC (up to 24 bits).
 
 ```rust
 use aurea_audio::aac::Decoder;
@@ -14,7 +14,7 @@ while let Some(packet) = next_packet() {
 }
 ```
 
-`opus::Decoder` works the same. It takes the number of channels, and always gives 48 kHz.
+The others work the same. `opus::Decoder` always gives 48 kHz.
 
 `aurea-media` reads the packets out of files. `no_std` with `alloc`.
 
@@ -35,7 +35,8 @@ let synth = Stream::new(48_000, 1)?;
 synth.write(&samples);
 ```
 
-Files are WAV, MP4 or M4A with AAC, and WebM with Opus. All that plays is mixed.
+Files are WAV, MP3, FLAC, Ogg (Vorbis, Opus, FLAC), MP4 or M4A with AAC, and WebM with Opus or
+Vorbis. All that plays is mixed.
 
 ## License
 
