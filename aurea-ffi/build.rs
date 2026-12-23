@@ -709,6 +709,23 @@ fn widget_source(source: &str) -> bool {
     )
 }
 
+/// Adds the headers of the pkg-config package `name`, one that comes with GTK's. Exits the process
+/// when it is missing.
+fn include_gtk_part(build: &mut Build, name: &str) {
+    match PkgConfig::new().probe(name) {
+        Ok(library) => {
+            for include in library.include_paths {
+                build.include(include);
+            }
+        }
+        Err(error) => {
+            println!("cargo:warning={name} development files not found: {error}");
+            println!("cargo:warning=They come with libgtk-3-dev (apt) and gtk3-devel (dnf).");
+            process::exit(1);
+        }
+    }
+}
+
 /// Probes for GTK3 (and optionally X11-XCB) via pkg-config and configures
 /// `build`'s include paths / defines accordingly. Exits the process with an
 /// actionable message if pkg-config or GTK3 dev files are missing.
@@ -749,20 +766,12 @@ fn configure_linux_build(build: &mut Build) {
         }
     }
 
-    // GtkPrintUnixDialog's header lives in its own pkg-config package.
+    // Fontconfig and its part of Pango, which GTK draws with.
+    include_gtk_part(build, "pangoft2");
+    include_gtk_part(build, "fontconfig");
     if feature_on("CARGO_FEATURE_PRINT") {
-        match PkgConfig::new().probe("gtk+-unix-print-3.0") {
-            Ok(print) => {
-                for include in print.include_paths {
-                    build.include(include);
-                }
-            }
-            Err(error) => {
-                println!("cargo:warning=GTK unix print development files not found: {error}");
-                println!("cargo:warning=They come with libgtk-3-dev (apt) and gtk3-devel (dnf).");
-                process::exit(1);
-            }
-        }
+        // GtkPrintUnixDialog's header lives in its own pkg-config package.
+        include_gtk_part(build, "gtk+-unix-print-3.0");
     }
 
     if PkgConfig::new().probe("x11-xcb").is_ok() {

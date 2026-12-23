@@ -28,6 +28,7 @@ void ng_macos_double_click(unsigned int* ms, float* distance);
 int ng_macos_prefers_dark(void);
 void ng_macos_beep(void);
 int ng_macos_set_native_font(const char* family, float size, int weight, int italic);
+int ng_macos_add_native_font(const unsigned char* data, size_t len);
 void ng_macos_activate(void);
 void ng_macos_watch_appearance(void);
 int ng_macos_locales(char* buf, int cap);

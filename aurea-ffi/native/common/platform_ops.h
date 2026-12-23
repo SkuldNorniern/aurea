@@ -15,6 +15,7 @@ typedef struct ng_platform_ops {
     int (*wheel_lines)(void);
     void (*beep)(void);
     int (*set_native_font)(const char* family, float size, int weight, int italic);
+    int (*add_native_font)(const unsigned char* data, size_t len);
     int (*locales)(char* buf, int cap);
     void (*cleanup)(void);
     int (*run)(void);

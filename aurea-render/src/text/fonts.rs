@@ -27,7 +27,6 @@
 mod files;
 #[cfg(feature = "std")]
 mod folder;
-mod gdi;
 #[cfg(feature = "system-fonts")]
 pub(crate) mod locale;
 #[cfg(feature = "std")]
@@ -393,7 +392,6 @@ impl Registry {
             return Err(AureaError::InvalidFont);
         }
         self.faces.append(&mut added);
-        gdi::expose((**bytes).as_ref());
         Ok(families)
     }
 
@@ -486,6 +484,19 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 /// [`AureaError::InvalidFont`] when the bytes hold no font.
 pub fn register(data: impl Into<Cow<'static, [u8]>>) -> AureaResult<Vec<String>> {
     add(&(Arc::new(data.into()) as FontBytes), None)
+}
+
+/// The files of the registered faces called `family`.
+pub(crate) fn registered(family: &str) -> Vec<FontBytes> {
+    let want = normalise(family);
+    let registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut files: Vec<FontBytes> = Vec::new();
+    for face in registry.faces.iter().filter(|f| f.info.is_named(&want)) {
+        if !files.iter().any(|file| Arc::ptr_eq(file, &face.bytes)) {
+            files.push(face.bytes.clone());
+        }
+    }
+    files
 }
 
 fn add(bytes: &FontBytes, path: Option<&PathBuf>) -> AureaResult<Vec<String>> {

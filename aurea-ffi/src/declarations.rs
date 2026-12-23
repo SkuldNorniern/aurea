@@ -413,6 +413,8 @@ unsafe extern "C" {
         weight: c_int,
         italic: c_int,
     ) -> c_int;
+    /// Lets native widgets find the font file at `data` by its families. The bytes stay for good.
+    pub fn ng_platform_add_native_font(data: *const u8, len: usize) -> c_int;
     /// Writes the system locales into `buf`.
     pub fn ng_platform_locales(buf: *mut c_char, cap: c_int) -> c_int;
     /// Sets a window's keyboard shortcuts.

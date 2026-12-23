@@ -31,6 +31,8 @@ void ng_platform_beep(void);
    in logical px, 0 for the system's; `weight` is CSS 1..1000. NG_ERROR_UNSUPPORTED where there is
    none. */
 int ng_platform_set_native_font(const char* family, float size, int weight, int italic);
+/* Lets this process find the families of a font file in memory by name. `data` stays for good. */
+int ng_platform_add_native_font(const unsigned char* data, size_t len);
 int ng_platform_locales(char* buf, int cap);
 void ng_platform_cleanup(void);
 int ng_platform_run(void);

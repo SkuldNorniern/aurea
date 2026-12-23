@@ -69,6 +69,12 @@ int ng_platform_set_native_font(const char* family, float size, int weight, int 
     return NG_ERROR_UNSUPPORTED;
 }
 
+int ng_platform_add_native_font(const unsigned char* data, size_t len) {
+    (void)data;
+    (void)len;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 int ng_platform_prefers_dark(void) {
     return activity_flag("darkFromNative");
 }

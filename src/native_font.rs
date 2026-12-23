@@ -2,20 +2,25 @@
 
 use std::ffi::CString;
 use std::ptr::null;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::AureaResult;
-use crate::ffi::{c_text, ng_platform_set_native_font, status};
+use crate::ffi::{c_text, ng_platform_add_native_font, ng_platform_set_native_font, status};
 use crate::platform::ui_thread;
 use crate::render::{Font, FontStyle};
+use aurea_render::internal::registered_fonts;
+use aurea_render::text::FontBytes;
 
 /// Sets the font of native menus and native widgets, or with `None` goes back to the system's.
 /// Call it on the UI thread. Before the first window it only stores the font.
 ///
 /// Uses the family, size (logical pixels), weight and style of `font`. An empty family or a size
-/// of zero or less keeps the system's. A missing family gets the system's substitute.
+/// of zero or less keeps the system's. The family is one the system has, or one that
+/// [`fonts::register`](crate::render::fonts::register) added before. Another one gets the system's
+/// substitute.
 ///
 /// Existing widgets change too:
-/// - Windows: widgets. Menus keep the system font.
+/// - Windows: widgets and menus, except the one of the title bar.
 /// - macOS: widgets and menus, except the titles in the menu bar.
 /// - Linux: menus, widgets and GTK dialogs. A file dialog from the desktop portal keeps its font.
 /// - iOS and Android: [`AureaError::Unsupported`](crate::AureaError::Unsupported).
@@ -43,6 +48,9 @@ use crate::render::{Font, FontStyle};
 pub fn set_native_font(font: Option<&Font>) -> AureaResult<()> {
     ui_thread::require()?;
     let spec = font.map(Spec::of).transpose()?;
+    if let Some(font) = font {
+        hand_over(&font.family);
+    }
     let code = unsafe {
         match &spec {
             Some(spec) => ng_platform_set_native_font(
@@ -55,6 +63,24 @@ pub fn set_native_font(font: Option<&Font>) -> AureaResult<()> {
         }
     };
     status("set a native font", code)
+}
+
+/// Gives the registered fonts called `family` to the system, which only knows its own.
+fn hand_over(family: &str) {
+    static GIVEN: Mutex<Vec<FontBytes>> = Mutex::new(Vec::new());
+    let mut given = GIVEN.lock().unwrap_or_else(PoisonError::into_inner);
+    for font in registered_fonts(family) {
+        if given.iter().any(|old| Arc::ptr_eq(old, &font)) {
+            continue;
+        }
+        let bytes = (*font).as_ref();
+        // SAFETY: the bytes are readable, and `given` keeps them for good.
+        let code = unsafe { ng_platform_add_native_font(bytes.as_ptr(), bytes.len()) };
+        if let Err(error) = status("add a native font", code) {
+            log::debug!("the system does not take the font {family}: {error}");
+        }
+        given.push(font);
+    }
 }
 
 /// What the native layer takes: `size` 0 for the system's, `weight` as a CSS number.
@@ -86,6 +112,99 @@ mod tests {
     #[cfg(all(target_os = "linux", feature = "widgets"))]
     use crate::AureaResult;
     use crate::render::Font;
+    #[cfg(any(windows, target_os = "linux"))]
+    use crate::render::fonts;
+
+    /// The family the system gives for `family`: itself, or a substitute.
+    #[cfg(windows)]
+    fn system_family(family: &str) -> String {
+        use std::ffi::c_void;
+        use std::ptr::null_mut;
+
+        #[link(name = "gdi32")]
+        #[allow(non_snake_case)]
+        unsafe extern "system" {
+            fn CreateCompatibleDC(dc: *mut c_void) -> *mut c_void;
+            fn DeleteDC(dc: *mut c_void) -> i32;
+            fn DeleteObject(object: *mut c_void) -> i32;
+            fn SelectObject(dc: *mut c_void, object: *mut c_void) -> *mut c_void;
+            fn GetTextFaceW(dc: *mut c_void, count: i32, name: *mut u16) -> i32;
+            fn CreateFontIndirectW(font: *const LogFont) -> *mut c_void;
+        }
+
+        /// `LOGFONTW`, all 0 but the name.
+        #[repr(C)]
+        struct LogFont {
+            rest: [i32; 7],
+            face: [u16; 32],
+        }
+
+        let mut font = LogFont {
+            rest: [0; 7],
+            face: [0; 32],
+        };
+        for (to, from) in font.face.iter_mut().zip(family.encode_utf16()) {
+            *to = from;
+        }
+        let mut name = [0u16; 32];
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            let made = CreateFontIndirectW(&font);
+            let old = SelectObject(dc, made);
+            GetTextFaceW(dc, 32, name.as_mut_ptr());
+            SelectObject(dc, old);
+            DeleteObject(made);
+            DeleteDC(dc);
+        }
+        let len = name.iter().position(|unit| *unit == 0).unwrap_or(32);
+        String::from_utf16_lossy(&name[..len])
+    }
+
+    #[cfg(target_os = "linux")]
+    fn system_family(family: &str) -> String {
+        use std::ffi::{CStr, CString, c_char, c_int, c_void};
+        use std::ptr::{null, null_mut};
+
+        #[link(name = "fontconfig")]
+        unsafe extern "C" {
+            fn FcNameParse(name: *const c_char) -> *mut c_void;
+            fn FcConfigSubstitute(config: *mut c_void, pattern: *mut c_void, kind: c_int) -> c_int;
+            fn FcDefaultSubstitute(pattern: *mut c_void);
+            fn FcFontMatch(
+                config: *mut c_void,
+                pattern: *mut c_void,
+                result: *mut c_int,
+            ) -> *mut c_void;
+            fn FcPatternGetString(
+                pattern: *mut c_void,
+                object: *const c_char,
+                nth: c_int,
+                out: *mut *const c_char,
+            ) -> c_int;
+        }
+
+        let family = CString::new(family).expect("no NUL");
+        let (mut result, mut name) = (0, null());
+        unsafe {
+            let pattern = FcNameParse(family.as_ptr());
+            FcConfigSubstitute(null_mut(), pattern, 0);
+            FcDefaultSubstitute(pattern);
+            let font = FcFontMatch(null_mut(), pattern, &mut result);
+            FcPatternGetString(font, c"family".as_ptr(), 0, &mut name);
+            CStr::from_ptr(name).to_string_lossy().into_owned()
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    #[ignore = "needs the fonts of a desktop system; run with --ignored"]
+    fn the_system_finds_a_registered_font() {
+        let font = include_bytes!("../aurea-render/fonts/Tuffy.ttf");
+        fonts::register(font.as_slice()).expect("Tuffy");
+        assert_ne!(system_family("Tuffy"), "Tuffy");
+        super::set_native_font(Some(&Font::new("Tuffy", 0.0))).expect("set");
+        assert_eq!(system_family("Tuffy"), "Tuffy");
+    }
 
     #[test]
     fn a_nul_in_the_family_is_refused() {

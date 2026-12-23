@@ -81,6 +81,10 @@ int ng_platform_set_native_font(const char* family, float size, int weight, int 
     DISPATCH_INT(set_native_font, family, size, weight, italic);
 }
 
+int ng_platform_add_native_font(const unsigned char* data, size_t len) {
+    DISPATCH_INT(add_native_font, data, len);
+}
+
 int ng_platform_prefers_dark(void) {
     ENTER();
     return (g_ops && g_ops->prefers_dark) ? g_ops->prefers_dark() : -1;

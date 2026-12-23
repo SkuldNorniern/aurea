@@ -73,6 +73,7 @@ void ng_windows_beep(void);
 /* Whether ng_windows_set_native_font gave one. */
 BOOL ng_windows_has_native_font(void);
 int ng_windows_set_native_font(const char* family, float size, int weight, int italic);
+int ng_windows_add_native_font(const unsigned char* data, size_t len);
 int ng_windows_wheel_lines(void);
 int ng_windows_locales(char* buf, int cap);
 

@@ -4,10 +4,15 @@
 #include "window.h"
 #include "window_state.h"
 #include <dlfcn.h>
+#include <errno.h>
+#include <fontconfig/fontconfig.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
+#include <pango/pangofc-fontmap.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 static gboolean gtk_initialized = FALSE;
 static void ng_linux_watch_theme(void);
@@ -132,6 +137,32 @@ void ng_linux_apply_native_font(void) {
     gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_native_provider = provider;
+}
+
+/* Fontconfig takes only files, so the font goes to one in memory. It stays open, as fontconfig and
+   Pango open it by its path. */
+int ng_linux_add_native_font(const unsigned char* data, size_t len) {
+    int fd = (int)syscall(SYS_memfd_create, "aurea-font", 1u /* MFD_CLOEXEC */);
+    if (fd < 0) return NG_ERROR_PLATFORM_SPECIFIC;
+    for (size_t at = 0; at < len;) {
+        ssize_t wrote = write(fd, data + at, len - at);
+        if (wrote < 0 && errno == EINTR) continue;
+        if (wrote <= 0) {
+            close(fd);
+            return NG_ERROR_PLATFORM_SPECIFIC;
+        }
+        at += (size_t)wrote;
+    }
+    gchar* path = g_strdup_printf("/proc/self/fd/%d", fd);
+    FcBool added = FcConfigAppFontAddFile(NULL, (const FcChar8*)path);
+    g_free(path);
+    if (!added) {
+        close(fd);
+        return NG_ERROR_PLATFORM_SPECIFIC;
+    }
+    PangoFontMap* map = pango_cairo_font_map_get_default();
+    if (PANGO_IS_FC_FONT_MAP(map)) pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(map));
+    return NG_SUCCESS;
 }
 
 int ng_linux_set_native_font(const char* family, float size, int weight, int italic) {

@@ -239,6 +239,12 @@ BOOL ng_windows_has_native_font(void) {
     return g_native.active;
 }
 
+int ng_windows_add_native_font(const unsigned char* data, size_t len) {
+    if (len > MAXDWORD) return NG_ERROR_INVALID_PARAMETER;
+    DWORD count = 0;
+    return AddFontMemResourceEx((void*)data, (DWORD)len, NULL, &count) ? NG_SUCCESS : NG_ERROR_PLATFORM_SPECIFIC;
+}
+
 static BOOL CALLBACK ng_windows_refont_child(HWND child, LPARAM dpi) {
     HFONT current = (HFONT)SendMessageW(child, WM_GETFONT, 0, 0);
     int kind = current ? ng_windows_font_kind(current) : -1;

@@ -2,6 +2,7 @@
 #import "../../common/errors.h"
 #import "../../common/rust_callbacks.h"
 #import <Cocoa/Cocoa.h>
+#import <CoreText/CoreText.h>
 #import <objc/runtime.h>
 #include <string.h>
 #include <limits.h>
@@ -127,6 +128,21 @@ void ng_macos_style_menu(NSMenu* menu) {
 static void ng_macos_style_tree(NSView* view) {
     ng_macos_style_view(view);
     for (NSView* child in view.subviews) ng_macos_style_tree(child);
+}
+
+int ng_macos_add_native_font(const unsigned char* data, size_t len) {
+    @autoreleasepool {
+        CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, data, len, NULL);
+        CGFontRef font = provider ? CGFontCreateWithDataProvider(provider) : NULL;
+        CGDataProviderRelease(provider);
+        if (!font) return NG_ERROR_PLATFORM_SPECIFIC;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        bool added = CTFontManagerRegisterGraphicsFont(font, NULL);
+#pragma clang diagnostic pop
+        CGFontRelease(font);
+        return added ? NG_SUCCESS : NG_ERROR_PLATFORM_SPECIFIC;
+    }
 }
 
 /* Controls and menus made later take the font as they are made; the ones there are get it now. The

@@ -29,6 +29,7 @@ static const ng_platform_ops_t macos_ops = {
     .prefers_dark = ng_macos_prefers_dark,
     .beep = ng_macos_beep,
     .set_native_font = ng_macos_set_native_font,
+    .add_native_font = ng_macos_add_native_font,
     .locales = ng_macos_locales,
     .cleanup = ng_macos_cleanup,
     .run = ng_macos_run,

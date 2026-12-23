@@ -339,6 +339,12 @@ int ng_platform_set_native_font(const char* family, float size, int weight, int 
     return NG_ERROR_UNSUPPORTED;
 }
 
+int ng_platform_add_native_font(const unsigned char* data, size_t len) {
+    (void)data;
+    (void)len;
+    return NG_ERROR_UNSUPPORTED;
+}
+
 NGHandle ng_platform_create_sheet(NGHandle parent, const char* title, int width, int height) {
     (void)parent;
     (void)title;
