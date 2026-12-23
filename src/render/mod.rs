@@ -27,7 +27,7 @@ pub use aurea_render::{
     HoverCallback, Hsv, Image, ImageSet, Insets, InteractionRegistry, InteractiveId, KindTiming,
     LineCap, LineJoin, LinearGradient, NullContext, Paint, PaintStyle, Path, PathCommand, Point,
     PresentMode, RadialGradient, Rect, Renderer, RendererBackend, Sampling, Size, Surface,
-    SurfaceInfo, TextMetrics, Transform, Viewport, YuvImage,
+    SurfaceInfo, TextMetrics, Transform, Viewport, YuvColors, YuvImage, YuvMatrix,
 };
 pub use aurea_render::{Picture, RgbaPixels};
 pub use aurea_render::{
@@ -49,4 +49,8 @@ pub mod metafile {
 #[cfg(feature = "wgpu")]
 pub use aurea_render::WgpuRenderer;
 #[cfg(feature = "zengpu")]
-pub use aurea_render::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
+pub use aurea_render::{
+    GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer, ZenGpuVideoDecoder,
+};
+#[cfg(all(feature = "zengpu", feature = "ui-video"))]
+pub(crate) use canvas::DefaultGpu;

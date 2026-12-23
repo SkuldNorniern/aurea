@@ -1,15 +1,23 @@
 //! A video, decoded on a worker thread a few frames ahead.
 
+mod file;
+#[cfg(feature = "zengpu")]
+mod mp4;
+#[cfg(not(feature = "zengpu"))]
+#[path = "no_mp4.rs"]
+mod mp4;
 mod player;
 mod webm;
 
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use crate::clock;
+#[cfg(feature = "zengpu")]
+use crate::render::ZenGpuContext;
 use crate::render::{Image, Rect, Size, YuvImage};
 use crate::task::WakeHandle;
 use crate::ui::accessibility::Role;
@@ -17,8 +25,9 @@ use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner, fitted};
 use crate::ui::state::{Key, WidgetId};
 use crate::{AureaError, AureaResult};
+use file::Input;
+use mp4::Gpu;
 use player::Shared;
-use webm::Webm;
 
 /// How often a draw looks for a frame when no [`WakeHandle`] was given.
 const POLL: Duration = Duration::from_millis(16);
@@ -110,12 +119,13 @@ enum Origin {
 }
 
 impl Origin {
-    fn open(self) -> AureaResult<Box<dyn VideoSource>> {
-        Ok(match self {
-            Self::Path(path) => Box::new(Webm::open(&path)?),
-            Self::Bytes(bytes) => Box::new(Webm::from_bytes(bytes)?),
-            Self::Source(source) => source,
-        })
+    fn open(self, gpu: Gpu) -> AureaResult<Box<dyn VideoSource>> {
+        let input = match self {
+            Self::Path(path) => Input::file(&path)?,
+            Self::Bytes(bytes) => Input::Bytes(bytes),
+            Self::Source(source) => return Ok(source),
+        };
+        file::open(input, gpu)
     }
 }
 
@@ -124,6 +134,8 @@ struct Handle {
     shared: Arc<Shared>,
     /// Taken when the worker starts.
     origin: Mutex<Option<Origin>>,
+    /// The device to decode on, when the app gave one.
+    gpu: Mutex<Option<Gpu>>,
 }
 
 impl Drop for Handle {
@@ -132,8 +144,12 @@ impl Drop for Handle {
     }
 }
 
-/// A video, without sound. Reads WebM files with VP8 video, and frames of the app's own decoder
-/// through [`VideoSource`].
+/// A video, without sound. It reads:
+///
+/// - WebM files with VP8 video.
+/// - MP4 files with H.264 video, decoded on the GPU: progressive and 8-bit, with the `zengpu`
+///   feature on Vulkan. Elsewhere they fail as [`AureaError::Unsupported`].
+/// - Frames of the app's own decoder, through [`VideoSource`].
 ///
 /// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not
 /// decoded in time it plays slower rather than skip some. Clones are the same video.
@@ -142,7 +158,7 @@ impl Drop for Handle {
 /// # use aurea::ui::{Ui, Video};
 /// # fn f(ui: &mut Ui<'_, u8>, clip: &Video) -> aurea::AureaResult<()> {
 /// // once, keeping it between frames:
-/// let clip = Video::from_path("clip.webm").looping(true);
+/// let clip = Video::from_path("clip.mp4").looping(true);
 /// // each frame:
 /// clip.show(ui, 1, aurea::Rect::new(10.0, 10.0, 640.0, 360.0))?;
 /// # Ok(())
@@ -184,6 +200,7 @@ impl Video {
             handle: Arc::new(Handle {
                 shared: Arc::new(Shared::new()),
                 origin: Mutex::new(Some(origin)),
+                gpu: Mutex::new(None),
             }),
         }
     }
@@ -202,6 +219,19 @@ impl Video {
         self
     }
 
+    /// Decodes on `context`, for a canvas [made with it](crate::render::Canvas::with_gpu_context).
+    /// Without this it is the device canvases share by default. Does nothing once it was shown.
+    #[cfg(feature = "zengpu")]
+    pub fn with_gpu_context(self, context: Arc<ZenGpuContext>) -> Self {
+        *self.gpu() = Some(Gpu::given(context));
+        self
+    }
+
+    fn gpu(&self) -> MutexGuard<'_, Option<Gpu>> {
+        let gpu = self.handle.gpu.lock();
+        gpu.unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn shared(&self) -> &Shared {
         &self.handle.shared
     }
@@ -212,9 +242,10 @@ impl Video {
         let Some(origin) = origin.unwrap_or_else(PoisonError::into_inner).take() else {
             return;
         };
+        let gpu = self.gpu().take().unwrap_or_else(Gpu::of_this_thread);
         let shared = Arc::clone(&self.handle.shared);
         let worker = thread::Builder::new().name("aurea-video".into());
-        let started = worker.spawn(move || match origin.open() {
+        let started = worker.spawn(move || match origin.open(gpu) {
             Ok(source) => shared.run(source),
             Err(error) => shared.fail(error),
         });

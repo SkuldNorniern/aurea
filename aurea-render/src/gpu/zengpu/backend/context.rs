@@ -63,6 +63,8 @@ pub struct ZenGpuContext {
     layer_views: Mutex<Vec<LayerViews>>,
     /// Textures with writes queued on the device and not yet tracked, until the next flush.
     queued: Mutex<HashSet<TextureHandle>>,
+    /// What [`Self::replacement`] opened.
+    replacement: Mutex<Weak<Self>>,
     instance: NativeInstance,
     device: NativeDevice,
     info: GpuInfo,
@@ -509,6 +511,22 @@ impl ZenGpuContext {
         Self::on_adapter(self.info.uuid)
     }
 
+    /// The context to go on with once this one [`is_lost`](Self::is_lost), the same for everyone who
+    /// asks. The first call opens it, on the same GPU.
+    pub fn replacement(&self) -> AureaResult<Arc<Self>> {
+        let mut replacement = locked(&self.replacement);
+        if let Some(context) = replacement.upgrade() {
+            return if context.is_lost() {
+                context.replacement()
+            } else {
+                Ok(context)
+            };
+        }
+        let context = Arc::new(self.reopen()?);
+        *replacement = Arc::downgrade(&context);
+        Ok(context)
+    }
+
     /// Whether the device is gone, after a driver reset or a GPU removal.
     pub fn is_lost(&self) -> bool {
         self.device.is_lost()
@@ -543,6 +561,7 @@ impl ZenGpuContext {
             landings: AtomicU64::new(0),
             layer_views: Mutex::new(Vec::new()),
             queued: Mutex::new(HashSet::new()),
+            replacement: Mutex::default(),
             info,
             instance,
             device,

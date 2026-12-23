@@ -176,7 +176,7 @@ ui-dock = ["ui-core"]
 ui-color = ["ui-core"]
 # Multiline `TextArea`.
 ui-text-edit = ["ui-core"]
-# `Video`, with the VP8 decoder.
+# `Video`, with the VP8 decoder and the WebM and MP4 readers.
 ui-video = ["ui-core", "dep:aurea-video"]
 # The whole canvas widget toolkit: `ui-core` and every part above.
 ui = ["ui-core", "ui-graph", "ui-dock", "ui-color", "ui-text-edit", "ui-video"]

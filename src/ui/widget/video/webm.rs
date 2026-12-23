@@ -1,47 +1,18 @@
 //! WebM files as a [`VideoSource`].
 
-use std::fs::File;
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use aurea_video::vp8::Decoder;
 use aurea_video::webm::Reader;
-use aurea_video::{Error, Frame, Source};
+use aurea_video::{Error, Frame};
 
+use super::file::{Input, video_error};
 use super::{VideoFrame, VideoSource};
-use crate::image::{file_error, limit_error};
+use crate::AureaResult;
 use crate::render::YuvImage;
-use crate::{AureaError, AureaResult};
 
 /// The largest picture decoded, twice an 8K one.
 const MAX_PIXELS: u64 = 1 << 26;
-
-enum Input {
-    File(File),
-    Bytes(Arc<[u8]>),
-}
-
-impl Source for Input {
-    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
-        let file = match self {
-            Self::Bytes(bytes) => return bytes.read_at(at, out),
-            Self::File(file) => file,
-        };
-        file.seek(SeekFrom::Start(at)).map_err(|_| Error::Damaged)?;
-        let mut len = 0;
-        while len < out.len() {
-            match file.read(&mut out[len..]) {
-                Ok(0) => break,
-                Ok(read) => len += read,
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(_) => return Err(Error::Damaged),
-            }
-        }
-        Ok(len)
-    }
-}
 
 /// The VP8 track of a WebM file.
 pub(super) struct Webm {
@@ -57,16 +28,7 @@ pub(super) struct Webm {
 }
 
 impl Webm {
-    pub(super) fn open(path: &Path) -> AureaResult<Self> {
-        let file = File::open(path).map_err(|error| file_error(path, &error))?;
-        Self::new(Input::File(file))
-    }
-
-    pub(super) fn from_bytes(bytes: Arc<[u8]>) -> AureaResult<Self> {
-        Self::new(Input::Bytes(bytes))
-    }
-
-    fn new(input: Input) -> AureaResult<Self> {
+    pub(super) fn new(input: Input) -> AureaResult<Self> {
         Ok(Self {
             reader: Reader::new(input).map_err(video_error)?,
             decoder: Decoder::new(MAX_PIXELS),
@@ -146,14 +108,6 @@ impl VideoSource for Webm {
     }
 }
 
-fn video_error(error: Error) -> AureaError {
-    match error {
-        Error::TooLarge => limit_error(),
-        Error::Unsupported => AureaError::unsupported("video_codec"),
-        _ => AureaError::ElementOperationFailed,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,12 +125,12 @@ mod tests {
 
     #[test]
     fn a_seek_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
-        let mut played = Webm::from_bytes(CLIP.into())?;
+        let mut played = Webm::new(Input::Bytes(CLIP.into()))?;
         let mut frames = Vec::new();
         while let Some(frame) = played.next_frame()? {
             frames.push((frame.time, rgba(&frame)?));
         }
-        let mut sought = Webm::from_bytes(CLIP.into())?;
+        let mut sought = Webm::new(Input::Bytes(CLIP.into()))?;
         for ms in [1400, 0, 500, 733, 9000] {
             let time = Duration::from_millis(ms);
             sought.seek(time)?;

@@ -9,6 +9,12 @@ use crate::AureaError;
 use crate::AureaResult;
 #[cfg(feature = "zengpu")]
 use crate::ffi::*;
+#[cfg(all(
+    feature = "zengpu",
+    feature = "ui-video",
+    any(target_os = "android", target_os = "ios")
+))]
+use crate::gpu_ready;
 #[cfg(all(feature = "zengpu", target_os = "macos"))]
 use crate::platform::handles::NativeWindowHandle;
 #[cfg(all(feature = "zengpu", not(target_os = "macos")))]
@@ -28,6 +34,8 @@ use std::thread;
 
 #[cfg(feature = "zengpu")]
 use super::fallback::GpuFallback;
+#[cfg(all(feature = "zengpu", feature = "ui-video"))]
+use super::fallback::{RendererChoice, renderer_choice};
 #[cfg(feature = "zengpu")]
 use super::lifecycle::request_canvas_redraw;
 #[cfg(feature = "zengpu")]
@@ -101,6 +109,13 @@ impl GpuWarmup {
             .map(|opened| opened.as_ref().map(|(context, _)| Arc::clone(context)))
     }
 
+    /// The device, waiting for it to open. `None` when none opened.
+    #[cfg(feature = "ui-video")]
+    fn device_when_open(&self) -> Option<Arc<ZenGpuContext>> {
+        let opened = self.ready.wait().as_ref();
+        opened.map(|(context, _)| Arc::clone(context))
+    }
+
     /// Redraws canvas `id` once the device is open.
     fn redraw_when_open(&self, id: CanvasId) {
         self.waiting
@@ -133,18 +148,21 @@ pub(super) fn gpu_warmup() -> Option<Arc<GpuWarmup>> {
 }
 
 #[cfg(feature = "zengpu")]
-pub(super) fn default_gpu_context(adapter: Option<[u8; 16]>) -> AureaResult<Arc<ZenGpuContext>> {
+pub(super) fn default_gpu_context() -> AureaResult<Arc<ZenGpuContext>> {
     DEFAULT_GPU_CONTEXT.with(|slot| {
-        if let Some(context) = slot.borrow().upgrade()
-            && !context.is_lost()
-            && adapter.is_none_or(|uuid| context.adapter_uuid() == uuid)
-        {
-            return Ok(context);
+        let context = slot.borrow().upgrade();
+        if let Some(context) = context {
+            if !context.is_lost() {
+                return Ok(context);
+            }
+            if let Ok(context) = context.replacement() {
+                *slot.borrow_mut() = Arc::downgrade(&context);
+                return Ok(context);
+            }
         }
         // a device still opening is the default one: wait for it rather than open another
         let warming = WARMUP.with(|warm| warm.borrow().clone());
-        if adapter.is_none()
-            && let Some(warmup) = warming
+        if let Some(warmup) = warming
             && let Some((context, _)) = {
                 warmup.start();
                 warmup.ready.wait()
@@ -155,13 +173,53 @@ pub(super) fn default_gpu_context(adapter: Option<[u8; 16]>) -> AureaResult<Arc<
             *slot.borrow_mut() = Arc::downgrade(&context);
             return Ok(context);
         }
-        let context = Arc::new(match adapter {
-            Some(uuid) => ZenGpuContext::on_adapter(uuid)?,
-            None => ZenGpuContext::new()?,
-        });
+        let context = Arc::new(ZenGpuContext::new()?);
         *slot.borrow_mut() = Arc::downgrade(&context);
         Ok(context)
     })
+}
+
+/// The default device after `lost`, which was it.
+#[cfg(feature = "zengpu")]
+pub(super) fn replace_default(lost: &ZenGpuContext) -> AureaResult<Arc<ZenGpuContext>> {
+    let context = lost.replacement()?;
+    DEFAULT_GPU_CONTEXT.with(|slot| *slot.borrow_mut() = Arc::downgrade(&context));
+    Ok(context)
+}
+
+/// The default device of a UI thread, for another thread to take.
+#[cfg(all(feature = "zengpu", feature = "ui-video"))]
+pub(crate) enum DefaultGpu {
+    Open(Arc<ZenGpuContext>),
+    Opening(Arc<GpuWarmup>),
+}
+
+#[cfg(all(feature = "zengpu", feature = "ui-video"))]
+impl DefaultGpu {
+    /// That of this thread. `None` when the GPU is switched off.
+    pub(crate) fn of_this_thread() -> Option<Self> {
+        if renderer_choice() == RendererChoice::Cpu {
+            return None;
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if let Some(context) = gpu_ready::current() {
+            return Some(Self::Open(context));
+        }
+        let open = DEFAULT_GPU_CONTEXT.with(|slot| slot.borrow().upgrade());
+        open.map(Self::Open)
+            .or_else(|| gpu_warmup().map(Self::Opening))
+    }
+
+    /// The device, waiting for it to open. `None` when none does.
+    pub(crate) fn wait(self) -> Option<Arc<ZenGpuContext>> {
+        match self {
+            Self::Open(context) => Some(context),
+            Self::Opening(warmup) => {
+                warmup.start();
+                warmup.device_when_open()
+            }
+        }
+    }
 }
 
 #[cfg(feature = "zengpu")]
@@ -366,7 +424,7 @@ fn gpu_parts(
     let context = match given {
         Some(context) => context,
         None => {
-            let context = default_gpu_context(None).map_err(|e| {
+            let context = default_gpu_context().map_err(|e| {
                 let reason = GpuFallback::NoDevice(e.to_string());
                 (e, reason)
             })?;
@@ -444,10 +502,10 @@ mod tests {
 
     #[test]
     fn default_context_is_shared_without_a_permanent_owner() {
-        let Ok(first) = default_gpu_context(None) else {
+        let Ok(first) = default_gpu_context() else {
             return;
         };
-        let second = default_gpu_context(None).expect("same device");
+        let second = default_gpu_context().expect("same device");
         assert!(Arc::ptr_eq(&first, &second));
         let weak = Arc::downgrade(&first);
         drop(first);
@@ -461,12 +519,12 @@ mod tests {
     #[cfg(not(target_vendor = "apple"))]
     #[test]
     fn shared_context_loss_reopens_once_on_the_same_adapter() {
-        let Ok(lost) = default_gpu_context(None) else {
+        let Ok(lost) = default_gpu_context() else {
             return;
         };
         lost.device().simulate_loss();
-        let first = default_gpu_context(Some(lost.adapter_uuid())).expect("replacement");
-        let second = default_gpu_context(Some(lost.adapter_uuid())).expect("shared replacement");
+        let first = replace_default(&lost).expect("replacement");
+        let second = default_gpu_context().expect("shared replacement");
         assert!(Arc::ptr_eq(&first, &second));
         assert!(!Arc::ptr_eq(&first, &lost));
         assert!(!first.is_lost());

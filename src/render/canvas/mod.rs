@@ -37,6 +37,8 @@ mod painter;
 mod state;
 mod weak;
 
+#[cfg(all(feature = "zengpu", feature = "ui-video"))]
+pub(crate) use backend::DefaultGpu;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) use lifecycle::register_host_canvas;
 pub(crate) use lifecycle::{
@@ -384,7 +386,7 @@ impl Canvas {
                 // the default device is open and in use already; if it is gone the first frame
                 // opens one, or falls back
                 None => {
-                    if let Ok(context) = backend::default_gpu_context(None) {
+                    if let Ok(context) = backend::default_gpu_context() {
                         st.gpu_context = Some(context);
                         st.gpu_context_default = true;
                     }
@@ -517,6 +519,10 @@ impl Canvas {
     /// It changes when the device is lost. A texture of an older context is drawn as nothing:
     /// compare with [`ZenGpuImage::context`](crate::render::ZenGpuImage::context) each frame and
     /// upload again on a mismatch, as [`Self::on_gpu_lost`] shows.
+    ///
+    /// `None` until its device is open, a few frames in. Hand it to a
+    /// [`ZenGpuVideoDecoder`](crate::render::ZenGpuVideoDecoder) and this canvas draws the pictures
+    /// where they were decoded.
     #[cfg(feature = "zengpu")]
     pub fn gpu_context(&self) -> Option<Arc<ZenGpuContext>> {
         self.state.borrow().gpu_context.clone()
@@ -547,7 +553,7 @@ impl Canvas {
     /// # use std::sync::Arc;
     /// # use aurea::render::{Canvas, Image, Sampling, ZenGpuImage};
     /// # fn f(canvas: &Canvas, art: &Image, image: &mut ZenGpuImage) -> Option<()> {
-    /// canvas.on_gpu_lost(|lost| lost.reopen().ok().map(Arc::new));
+    /// canvas.on_gpu_lost(|lost| lost.replacement().ok());
     /// // each frame, before drawing `image.texture()`
     /// let context = canvas.gpu_context()?;
     /// if !Arc::ptr_eq(image.context(), &context) {
@@ -935,7 +941,7 @@ mod tests {
         #[test]
         #[ignore = "creates native canvases and needs a GPU; run with --ignored"]
         fn default_canvases_share_their_replacement_after_device_loss() {
-            let Ok(context) = backend::default_gpu_context(None) else {
+            let Ok(context) = backend::default_gpu_context() else {
                 return;
             };
             let _window = Window::new("shared default GPU recovery", (100, 100)).unwrap();

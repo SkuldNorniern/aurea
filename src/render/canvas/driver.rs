@@ -303,9 +303,9 @@ pub(super) fn replace_lost_context(state: &RefCell<CanvasState>) {
             if no_recovery {
                 None
             } else if default_context {
-                super::backend::default_gpu_context(Some(lost.adapter_uuid())).ok()
+                super::backend::replace_default(&lost).ok()
             } else {
-                lost.reopen().ok().map(Arc::new)
+                lost.replacement().ok()
             }
         })
     };
