@@ -1,42 +1,48 @@
 //! GIF's variable-width LZW, decoded to palette indices. Stops at the pixel limit or at the end
 //! of the data.
 
-use crate::Error;
+use crate::{Error, filled};
 use alloc::vec::Vec;
 
+/// Codes have 12 bits at most.
+const MOST: usize = 1 << 12;
+
+/// The strings codes stand for, from the first one after the single indices. Each is one string
+/// put out before and the index after it, so it lies in the output already.
+struct Strings {
+    /// Where each starts in the output, and how long it is.
+    places: [(u32, u32); MOST],
+    count: usize,
+}
+
 pub(super) fn decode(data: &[u8], min_code: u32, limit: usize) -> Result<Vec<u8>, Error> {
-    let clear = 1u32 << min_code;
+    let clear = 1usize << min_code;
     let end = clear + 1;
-    let mut table: Vec<(u32, u8, u32)> = Vec::with_capacity(4096);
-    let reset = |table: &mut Vec<(u32, u8, u32)>| {
-        table.clear();
-        for i in 0..clear {
-            table.push((u32::MAX, i as u8, 1));
-        }
-        table.push((u32::MAX, 0, 0));
-        table.push((u32::MAX, 0, 0));
+    let mut strings = Strings {
+        places: [(0, 0); MOST],
+        count: end + 1,
     };
-    reset(&mut table);
-    let mut out: Vec<u8> = Vec::new();
-    out.try_reserve_exact(limit).map_err(|_| Error::TooLarge)?;
+    // both sides of an image have 16 bits
+    let limit = u32::try_from(limit).map_err(|_| Error::TooLarge)?;
+    let mut out = filled(limit as usize, 0)?;
+    let mut at = 0;
     let mut size = min_code + 1;
-    let mut previous: Option<u32> = None;
-    let (mut buffer, mut bits, mut at) = (0u32, 0u32, 0usize);
-    let mut scratch = Vec::new();
-    while out.len() < limit {
+    let mut previous: Option<(u32, u32)> = None;
+    let (mut buffer, mut bits, mut input) = (0u32, 0u32, data.iter());
+    while at < limit {
         while bits < size {
-            let Some(&byte) = data.get(at) else {
+            let Some(&byte) = input.next() else {
+                out.truncate(at as usize);
                 return Ok(out);
             };
             buffer |= u32::from(byte) << bits;
             bits += 8;
-            at += 1;
         }
-        let code = buffer & ((1 << size) - 1);
+        let code = (buffer & ((1 << size) - 1)) as usize;
         buffer >>= size;
         bits -= size;
         if code == clear {
-            reset(&mut table);
+            strings.count = end + 1;
             size = min_code + 1;
             previous = None;
             continue;
@@ -44,53 +50,44 @@ pub(super) fn decode(data: &[u8], min_code: u32, limit: usize) -> Result<Vec<u8>
         if code == end {
             break;
         }
-        let first_of = |table: &Vec<(u32, u8, u32)>, mut c: u32| {
-            while table[c as usize].0 != u32::MAX {
-                c = table[c as usize].0;
-            }
-            table[c as usize].1
-        };
-        let known = (code as usize) < table.len();
-        let emit = if known {
-            code
-        } else if let Some(p) = previous {
-            if code as usize != table.len() {
-                return Err(Error::Damaged);
-            }
-            let first = first_of(&table, p);
-            let length = table[p as usize].2 + 1;
-            table.push((p, first, length));
-            code
+        // the index after the last string is the first of this one, wherever it is put
+        if let Some((start, len)) = previous
+            && strings.count < MOST
+        {
+            strings.places[strings.count] = (start, len + 1);
+            strings.count += 1;
+        }
+        let len = if code < clear {
+            out[at as usize] = code as u8;
+            1
+        } else if code < strings.count {
+            let (start, len) = strings.places[code];
+            let len = len.min(limit - at);
+            copy(&mut out, start as usize, at as usize, len as usize);
+            len
         } else {
             return Err(Error::Damaged);
         };
-        if known
-            && let Some(p) = previous
-            && table.len() < 4096
-        {
-            let first = first_of(&table, code);
-            let length = table[p as usize].2 + 1;
-            table.push((p, first, length));
-        }
-        scratch.clear();
-        let mut c = emit;
-        loop {
-            let (prefix, byte, _) = table[c as usize];
-            scratch.push(byte);
-            if prefix == u32::MAX {
-                break;
-            }
-            c = prefix;
-        }
-        for &byte in scratch.iter().rev() {
-            if out.len() < limit {
-                out.push(byte);
-            }
-        }
-        previous = Some(code);
-        if table.len() as u32 == 1 << size && size < 12 {
+        previous = Some((at, len));
+        at += len;
+        if strings.count == 1 << size && size < 12 {
             size += 1;
         }
     }
+    out.truncate(at as usize);
     Ok(out)
+}
+
+/// Copies `len` indices to `to`. The last can be the first of those written.
+#[inline(always)]
+fn copy(out: &mut [u8], from: usize, to: usize, len: usize) {
+    let (before, after) = out.split_at_mut(to);
+    let whole = before[from..].len().min(len);
+    // most are short, and are done without a call
+    for (to, from) in after[..whole].iter_mut().zip(&before[from..]) {
+        *to = *from;
+    }
+    if whole < len {
+        after[whole] = after[0];
+    }
 }
