@@ -1,5 +1,5 @@
 //! Alerts, the share sheet, Quick Look and handing things to other apps. None of them blocks, as a
-//! desktop message box does: the app keeps drawing, and `done` hears any answer on the main thread.
+//! desktop message box does: the app keeps drawing, and `done` gets any answer on the main thread.
 
 use crate::sheets::in_turn;
 use std::ffi::CStr;
@@ -29,7 +29,7 @@ type Answered = Box<dyn FnOnce(c_int)>;
 /// The plain form is [`crate::dialog::ask`].
 ///
 /// Asks `title` and `message` with `buttons`, worded in the user's language where iOS has the
-/// words; `done` hears which was tapped.
+/// words; `done` gets which was tapped.
 ///
 /// # Errors
 ///
@@ -74,8 +74,8 @@ fn show_alert(
 /// The plain form is [`crate::files::share_paths`].
 ///
 /// The share sheet for `paths`: to other apps, AirDrop, Photos and the like. On an iPad it points
-/// at `from`, in points from the safe area's top left, such as the button that asked; `done` hears
-/// whether the files went somewhere.
+/// at `from`, in points from the safe area's top left, such as the button that opened it. `done`
+/// gets whether the files went somewhere.
 ///
 /// # Errors
 ///

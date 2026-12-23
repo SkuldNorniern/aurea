@@ -180,7 +180,7 @@ impl<'t> Tooltip<'t> {
     }
 }
 
-/// What the tip asked for says, kept until the frame ends.
+/// Content of the requested tooltip, kept until the frame ends.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Said {
     title: String,

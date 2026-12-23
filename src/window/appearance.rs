@@ -20,7 +20,7 @@ impl Window {
 
     /// Hides or shows the menu bar [`create_menu_bar`](Self::create_menu_bar) made, without
     /// dropping it: its shortcuts keep working and its menus keep their items. The content grows
-    /// or shrinks by the bar's height, and the window hears a resize.
+    /// or shrinks by the bar's height, and the window gets a resize.
     ///
     /// On Windows a hidden bar shows for a moment when Alt is pressed and released on its own, or
     /// Alt and a menu's letter are pressed, with the keyboard focus in it, and hides again when

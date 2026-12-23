@@ -2,7 +2,7 @@
 //!
 //! Input arrives as [`crate::WindowEvent`]s, from [`crate::Window::on_event`] or
 //! [`crate::Window::poll_events`]. Each input feature in `Cargo.toml` builds one part.
-//! [`supported`] says whether a part is built in on this platform.
+//! [`supported`] tells whether a part is built in on this platform.
 //!
 //! ```rust,no_run
 //! use aurea::input::{Feature, supported};

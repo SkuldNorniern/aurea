@@ -47,7 +47,7 @@ pub trait Renderer {
     /// Starts a frame and hands back a context to record into. Drop the context before
     /// [`end_frame`](Self::end_frame).
     fn begin_frame(&mut self) -> AureaResult<Box<dyn DrawingContext + '_>>;
-    /// Draws the recorded frame and presents it. The outcome says whether it reached the target;
+    /// Draws the recorded frame and presents it. The outcome tells whether it reached the target;
     /// see [`FrameOutcome::needs_redraw`].
     fn end_frame(&mut self) -> AureaResult<FrameOutcome>;
     /// Releases resources held by the renderer.

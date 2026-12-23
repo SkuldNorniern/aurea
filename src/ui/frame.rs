@@ -553,8 +553,8 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
         (input.clicked && !far).then_some(PressDrag::Tap)
     }
 
-    /// Marks `rect` as chrome this frame, so [`UiState::shielded`] says a press there isn't the
-    /// app's own: a canvas stroke shouldn't start under an edge slider. Widgets are unaffected.
+    /// Marks `rect` as covered this frame, and [`UiState::shielded`] is true for a press there. Use it
+    /// to not start a canvas stroke under an edge slider. Widgets are unaffected.
     pub fn shield(&mut self, rect: Rect) {
         self.state.shields.push(rect);
     }
@@ -783,8 +783,8 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
         self.state.pointer_kind()
     }
 
-    /// Shows `icon` over the canvas this frame, for a part whose pointer says more than a hand: a
-    /// splitter's arrows, a crosshair for a tool. Call it after [`Self::interact`] for that part:
+    /// Sets the pointer to `icon` this frame, such as a splitter's arrows or a tool's crosshair. Call it
+    /// after [`Self::interact`] for that part:
     /// a part registered later sets its own shape when the pointer is on it.
     pub fn set_cursor(&mut self, icon: CursorIcon) {
         self.state.cursor = icon;
@@ -1030,8 +1030,8 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     }
 
     /// Shows `text` under `response`'s rect while the pointer rests on it or the keyboard focus
-    /// is on it, after a short delay. Escape puts it away. [`Tooltip`] has room for more than a
-    /// line.
+    /// is on it, after a short delay. Escape hides it. Use
+    /// [`Tooltip`] to add a shortcut, body text or an image.
     pub fn tooltip(&mut self, response: &Response, text: &str) {
         Tooltip::new(text).show(self, response);
     }

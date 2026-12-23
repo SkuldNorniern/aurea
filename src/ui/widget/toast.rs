@@ -85,7 +85,8 @@ impl Toast {
         self
     }
 
-    /// A button in the toast, such as `Undo`; [`Toasts::show`] says when it is pressed.
+    /// A button in the toast, such as `Undo`; [`Toasts::show`] returns the
+    /// toast's handle when it is pressed.
     pub fn action(mut self, label: impl Into<String>) -> Self {
         self.action = Some(label.into());
         self
@@ -226,7 +227,7 @@ impl Toasts {
     /// Takes the input for each toast and works out what each would draw, without drawing: the app
     /// draws them, or [`Look::paint_default`] does, newest at the bottom. Then [`Look::pressed`]
     /// gives the handle of one whose action was pressed, and [`Toasts::end`] takes it down and
-    /// lets go the ones that have faded out. [`Toasts::show`] does all of it.
+    /// removes the ones that have faded out. [`Toasts::show`] does all of it.
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Toasts, Ui};
@@ -287,7 +288,7 @@ impl Toasts {
         }
     }
 
-    /// Takes down the toast `pressed` names, if any, and lets go the ones that have faded out.
+    /// Takes down the toast `pressed` names, if any, and removes the ones that have faded out.
     /// Call it after the frame's toasts are drawn, with the `pressed` of their look, as
     /// [`Toasts::show`] does.
     pub fn end<Id: WidgetId>(&mut self, ui: &mut Ui<'_, Id>, id: Id, pressed: Option<u64>) {

@@ -1,5 +1,5 @@
 //! The system document picker: files to open, and copies of files to save elsewhere, such as
-//! iCloud Drive. Neither blocks: the app keeps drawing, and `done` hears the paths on the main
+//! iCloud Drive. Neither blocks: the app keeps drawing, and `done` gets the paths on the main
 //! thread once the user is through, with none when they cancelled.
 
 use crate::sheets::in_turn;
@@ -58,7 +58,7 @@ fn show_pick_files(
 
 /// The plain form is [`crate::files::export`].
 ///
-/// Lets the user save copies of `paths` somewhere outside the app; `done` hears where they went.
+/// Lets the user save copies of `paths` somewhere outside the app; `done` gets where they went.
 ///
 /// # Errors
 ///

@@ -1,13 +1,13 @@
 //! What the device can spare: memory, heat and battery saving, so an app can size its caches and
-//! back off. On iOS and Android, [`crate::WindowEvent::DeviceChanged`] says when heat or battery
-//! saving moved.
+//! back off. On iOS and Android, [`crate::WindowEvent::DeviceChanged`] comes when heat or battery
+//! saving changed.
 
 #[cfg(target_os = "android")]
 use crate::android;
 #[cfg(target_os = "linux")]
 use std::fs;
 
-/// How hot the device says it is running.
+/// The device's thermal state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Thermal {

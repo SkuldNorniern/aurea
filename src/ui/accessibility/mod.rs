@@ -101,12 +101,12 @@ impl AccessibleNode {
         self.role
     }
 
-    /// What a screen reader says first; empty when the node has none.
+    /// The name a screen reader reads first; empty when the node has none.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The text a screen reader says after the name.
+    /// The description, read after the name.
     pub fn description(&self) -> &str {
         &self.description
     }

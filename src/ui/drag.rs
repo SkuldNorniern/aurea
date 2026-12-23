@@ -1,6 +1,5 @@
 //! Typed drag and drop between widgets: a source starts a drag with a payload, a target of that
-//! payload's type says it takes it and receives it on release. The two may be in different windows
-//! of the app.
+//! payload's type accepts it and gets it on release. They can be in different windows of the app.
 
 mod across;
 
@@ -341,8 +340,8 @@ impl<Id: WidgetId> Drag<Id> {
 
 impl<Id: WidgetId> Ui<'_, Id> {
     /// Starts dragging `payload` from that part, once the press on it is held. Call it where
-    /// [`Ui::press_drag`] says `Drag`; a drag already going makes it a no-op. Returns whether it
-    /// started.
+    /// [`Ui::press_drag`] returns `Drag`. Does nothing while another drag is going.
+    /// Returns whether it started.
     ///
     /// A target in another of the app's windows can take it too, where both windows call
     /// [`UiState::sync_window`](crate::ui::UiState::sync_window) after each frame, as

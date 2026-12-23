@@ -33,7 +33,7 @@ impl ScreenRect {
 }
 
 /// A connected monitor, as it was when listed. [`Monitor::all`] gives a fresh list; a
-/// [`WindowEvent::MonitorsChanged`](crate::WindowEvent::MonitorsChanged) says to ask again.
+/// [`WindowEvent::MonitorsChanged`](crate::WindowEvent::MonitorsChanged) is sent when they change.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Monitor {
@@ -117,7 +117,7 @@ pub(super) fn is_fullscreen(handle: *mut c_void) -> bool {
 impl Window {
     /// Fills the screen the window is on, without a frame, or gives the frame and the old place
     /// back. Where the system takes a moment (macOS animates into its own space), the window
-    /// is not fullscreen yet when this returns; [`WindowEvent::FullscreenChanged`] says when.
+    /// is not fullscreen yet when this returns; [`WindowEvent::FullscreenChanged`] comes later.
     /// Errors where there is no such mode (mobile), and on an X11 display with no window manager,
     /// which is what makes a window fullscreen there.
     ///

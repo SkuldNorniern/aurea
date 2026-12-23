@@ -26,11 +26,11 @@ use crate::render::CanvasId;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::rc::Rc;
 
-/// An app: a struct that draws its UI each frame and hears what happens. [`run`](super::run) runs
+/// An app: a struct that draws its UI each frame and handles events. [`run`](super::run) runs
 /// it on the desktop, iOS and Android.
 ///
-/// Only [`draw`](Self::draw) has to be written. `Id` names the widgets; the default `u32` will do
-/// for a small app, and an enum of your own reads better in a larger one.
+/// Only [`draw`](Self::draw) is required. `Id` is the widget id type, `u32` by default. An enum
+/// also works.
 ///
 #[cfg_attr(feature = "test-harness", doc = "```")]
 #[cfg_attr(not(feature = "test-harness"), doc = "```ignore")]
@@ -448,7 +448,7 @@ impl<Id: WidgetId> HostState for UiState<Id> {
 #[derive(Clone, Copy)]
 pub(crate) enum Call<'e> {
     Start,
-    /// The UI takes the event, then the app hears it.
+    /// The UI takes the event first, then the app.
     Event(&'e WindowEvent),
     /// Android has no menu or tray to pick from.
     #[cfg_attr(target_os = "android", allow(dead_code))]

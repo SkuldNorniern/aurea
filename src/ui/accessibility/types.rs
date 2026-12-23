@@ -145,7 +145,7 @@ impl Node {
         self.role = role;
     }
 
-    /// What a screen reader says first.
+    /// The name, read first by a screen reader.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
@@ -167,7 +167,7 @@ impl Node {
         self.value = None;
     }
 
-    /// What a screen reader says after the label.
+    /// The description, read after the label.
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }

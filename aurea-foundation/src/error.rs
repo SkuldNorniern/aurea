@@ -100,7 +100,7 @@ pub enum AureaError {
 pub type AureaResult<T> = StdResult<T, AureaError>;
 
 impl AureaError {
-    /// Whether this says the platform lacks the operation, not that the operation failed.
+    /// Whether the platform lacks the operation, instead of the operation failing.
     pub fn is_unsupported(&self) -> bool {
         matches!(self, Self::Unsupported { .. })
     }

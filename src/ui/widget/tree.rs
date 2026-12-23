@@ -66,7 +66,7 @@ pub struct TreeRow<'t> {
     pub key: u64,
     /// How deep it is; a root is 0.
     pub depth: u16,
-    /// What it says.
+    /// Its label.
     pub label: &'t str,
     /// It can open: the node has children.
     pub branch: bool,

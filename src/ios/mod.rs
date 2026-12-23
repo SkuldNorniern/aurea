@@ -214,11 +214,11 @@ pub(crate) fn run_hosted(app: Rc<RefCell<dyn Hosted>>, theme: Theme) -> ! {
 
 /// Calls `listener` with each touch, as mouse events, and each Apple Pencil sample, as
 /// [`WindowEvent::Pen`] with pressure and tilt, the way a desktop window reports a pen, with the
-/// samples iOS predicts ahead of it as [`WindowEvent::PenPredicted`]. It also hears the app's
+/// samples iOS predicts ahead of it as [`WindowEvent::PenPredicted`]. It also gets the app's
 /// lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save there; iOS may
 /// stop the app after), [`WindowEvent::MemoryWarning`], and [`WindowEvent::ThemeChanged`] when
 /// the system switches between light and dark.
-/// Every listener added hears every event, in the order they were added. Call on the main thread,
+/// Every listener gets every event, in the order they were added. Call on the main thread,
 /// where listeners also run; elsewhere this logs and adds nothing.
 pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
     if ui_thread::allowed("ios::on_event") {

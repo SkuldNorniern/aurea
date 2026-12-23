@@ -227,7 +227,7 @@ impl<'v> TextField<'v> {
         self
     }
 
-    /// Only characters `accept` says yes to go in, as for a number field.
+    /// Only characters `accept` returns true for go in, as for a number field.
     pub fn accept(mut self, accept: &'v dyn Fn(char) -> bool) -> Self {
         self.rules.accept = Some(accept);
         self

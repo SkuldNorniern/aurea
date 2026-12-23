@@ -26,7 +26,7 @@ static LOCK: OnceLock<File> = OnceLock::new();
 
 /// Whether this is the one running copy of the app. False means a copy was running and has this
 /// launch's files, with [`crate::WindowEvent::OpenRequested`], so exit. Call it early in `main`,
-/// after [`set_identity`](super::set_identity). When it cannot tell, it says true: two copies beat
+/// after [`set_identity`](super::set_identity). Returns true when it cannot tell: two copies beat
 /// none.
 ///
 /// ```no_run

@@ -11,20 +11,14 @@ use crate::render::{Font, FontStyle};
 /// Sets the font of native menus and native widgets, or with `None` goes back to the system's.
 /// Call it on the UI thread. Before the first window it only stores the font.
 ///
-/// The family, size (logical pixels), weight and style of `font` are used; features, variations
-/// and vertical text are not. An empty family keeps the system's family, and a size of zero or
-/// less keeps the system's size. A family the system does not have is replaced by the system's
-/// own substitute, as it is for any text there.
+/// Uses the family, size (logical pixels), weight and style of `font`. An empty family or a size
+/// of zero or less keeps the system's. A missing family gets the system's substitute.
 ///
-/// Where it applies:
-/// - Windows: widgets (`Label`, `Button`, `TextField` and the rest of the `widgets` feature), the
-///   ones made before the call too. Menus keep the system font: Windows draws the menu bar and
-///   popup menus itself, and Aurea does not owner-draw them.
-/// - macOS: the same widgets, and the drop-down of every menu and popup menu, the ones made before
-///   the call too. The titles in the menu bar are always the system font.
-/// - Linux: menus, widgets and the dialogs GTK draws, the ones made before the call too. A file
-///   dialog the desktop portal opens is drawn by the portal and keeps its own font.
-/// - iOS and Android: [`AureaError::Unsupported`](crate::AureaError::Unsupported), nothing changes.
+/// Existing widgets change too:
+/// - Windows: widgets. Menus keep the system font.
+/// - macOS: widgets and menus, except the titles in the menu bar.
+/// - Linux: menus, widgets and GTK dialogs. A file dialog from the desktop portal keeps its font.
+/// - iOS and Android: [`AureaError::Unsupported`](crate::AureaError::Unsupported).
 ///
 /// A widget's text style (strong, small, heading) keeps its weight and size relative to `font`. On
 /// Linux a fixed-width text widget keeps its fixed-width family. The canvas keeps the fonts of

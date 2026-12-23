@@ -1,5 +1,5 @@
 //! The system alert. It does not block, as a desktop message box does: the app keeps drawing, and
-//! `done` hears the answer on the UI thread, with a frame requested after. Call on the UI thread.
+//! `done` gets the answer on the UI thread, with a frame requested after. Call on the UI thread.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ thread_local! {
 
 /// The plain form is [`crate::dialog::ask`].
 ///
-/// Asks `title` and `message` with `buttons`; `done` hears which was tapped. The alert cannot be
+/// Asks `title` and `message` with `buttons`; `done` gets which was tapped. The alert cannot be
 /// dismissed without an answer.
 ///
 /// # Errors

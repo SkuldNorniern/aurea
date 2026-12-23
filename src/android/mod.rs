@@ -85,9 +85,9 @@ pub(crate) fn run_hosted(app: Rc<RefCell<dyn Hosted>>, theme: Theme) {
 
 /// Calls `listener` with each finger, as mouse events, and each pen reading, as
 /// [`WindowEvent::Pen`] with pressure and tilt, the way a desktop window reports a pen. It also
-/// hears the app's lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save
+/// gets the app's lifecycle: focus, [`WindowEvent::Minimized`] on going to the background (save
 /// there; Android may stop the app after), and [`WindowEvent::MemoryWarning`].
-/// Every listener added hears every event, in the order they were added. Call it on the UI thread,
+/// Every listener gets every event, in the order they were added. Call it on the UI thread,
 /// as from `aurea_main`: listeners are kept per thread, so one added elsewhere never runs.
 pub fn on_event(listener: impl FnMut(&WindowEvent) + 'static) {
     host::add_listener(Box::new(listener));

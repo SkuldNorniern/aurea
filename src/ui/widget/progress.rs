@@ -60,7 +60,7 @@ pub struct ProgressBar<'v> {
 }
 
 impl<'v> ProgressBar<'v> {
-    /// `amount` done, `0..=1`, clamped to it; `None` while it cannot be told. NaN and infinity
+    /// `amount` done, `0..=1`, clamped to it; `None` when unknown. NaN and infinity
     /// count as nothing done.
     pub fn new(amount: Option<f32>) -> Self {
         Self {
@@ -103,7 +103,7 @@ impl<'v> ProgressBar<'v> {
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct ProgressParts {
-    /// The amount done, clamped to `0..=1`; `None` while it cannot be told.
+    /// The amount done, clamped to `0..=1`; `None` when unknown.
     pub amount: Option<f32>,
     /// The filled part as shares of the length: eased towards the amount, or sweeping when unknown.
     pub span: (f32, f32),

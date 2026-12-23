@@ -1,5 +1,5 @@
-//! An empty state: what a view says when it has nothing to show yet, with a mark, a title, a line
-//! of help and, if given, a button to start.
+//! An empty state, shown in a view with no content yet: a mark, a title, a line of help and an
+//! optional button.
 
 use super::Widget;
 use super::button::{Button, ButtonParts};

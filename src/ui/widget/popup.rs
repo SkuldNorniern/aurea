@@ -400,7 +400,7 @@ pub(crate) struct Popup<Id> {
     pub(crate) reveal: bool,
     pub(crate) card: bool,
     card_drawn: bool,
-    /// The card closes only when the app says; Escape and a press outside set `close_asked`.
+    /// Only the app closes the card. Escape and a press outside set `close_asked`.
     pub(crate) held: bool,
     pub(crate) close_asked: bool,
     under: Option<Under<Id>>,

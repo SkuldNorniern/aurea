@@ -1,4 +1,4 @@
-//! The system document picker and share sheet. Neither blocks: `done` hears the paths on the UI
+//! The system document picker and share sheet. Neither blocks: `done` gets the paths on the UI
 //! thread once the user is through, with none when they cancelled. Call on the UI thread.
 
 use std::cell::RefCell;
@@ -57,7 +57,7 @@ fn show_pick_files(
 /// The plain form is [`crate::files::export`].
 ///
 /// Saves copies of `paths` outside the app: one file picks its name, several pick a folder. `done`
-/// hears where they went, as `content:` URIs, on the UI thread; a frame is requested after it.
+/// gets where they went, as `content:` URIs, on the UI thread; a frame is requested after it.
 ///
 /// # Errors
 ///
@@ -90,7 +90,7 @@ fn show_export_files(
 /// The plain form is [`crate::files::share_paths`].
 ///
 /// The share sheet for `paths`. `from` is for the iPad and ignored here. Android does not say
-/// whether the files went anywhere, so `done` hears true once the sheet is up.
+/// whether the files went anywhere, so `done` gets true once the sheet is up.
 ///
 /// # Errors
 ///
