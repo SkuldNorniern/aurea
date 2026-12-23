@@ -118,8 +118,24 @@ fn system() -> Vec<u16> {
     }
 }
 
+/// `LANGUAGE`, then the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set.
+#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+fn system() -> Vec<u16> {
+    use std::env::var;
+    let set = |name: &str| var(name).ok().filter(|value| !value.is_empty());
+    let list = set("LANGUAGE").unwrap_or_default();
+    let current = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(set);
+    let tags = list.split(':').chain(current.as_deref());
+    let mut ids: Vec<u16> = tags.filter_map(id_of).collect();
+    ids.dedup();
+    ids
+}
+
 /// Elsewhere only `aurea` knows, and says so with [`set_wanted`].
-#[cfg(not(windows))]
+#[cfg(not(any(
+    windows,
+    all(unix, not(any(target_vendor = "apple", target_os = "android")))
+)))]
 fn system() -> Vec<u16> {
     Vec::new()
 }
