@@ -147,12 +147,18 @@ pub(crate) fn decode(
     let mut palette: &[u8] = &[];
     let mut transparency: &[u8] = &[];
     let mut compressed = Vec::new();
+    let mut animated = false;
     for chunk in chunks(bytes) {
+        // the frames after an APNG's default image are not this call's to read
+        if animated && !compressed.is_empty() && !matches!(chunk, Ok((b"IDAT", _))) {
+            break;
+        }
         let (tag, body) = chunk?;
         match tag {
             b"IHDR" => header = Some(parse_header(body, limits)?),
             b"PLTE" => palette = body,
             b"tRNS" => transparency = body,
+            b"acTL" => animated = true,
             b"IDAT" => compressed.extend_from_slice(body),
             _ => {}
         }

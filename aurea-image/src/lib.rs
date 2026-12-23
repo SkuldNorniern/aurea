@@ -343,7 +343,8 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
 }
 
 /// Decodes `bytes` into a new [`Image`]. For a GIF or animated WebP this is the first frame, and
-/// for an APNG the default image.
+/// for an APNG the default image. The frames after it are not read, so damage there shows only in
+/// [`decode_animation`].
 ///
 /// Errors are the same as [`decode_into`].
 ///

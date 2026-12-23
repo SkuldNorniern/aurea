@@ -317,6 +317,16 @@ mod tests {
     }
 
     #[test]
+    fn a_still_decode_does_not_read_later_frames() {
+        let limits = Limits::default();
+        let frames = [spec(1, 1, 0, 0, 0, 0, RED), spec(1, 1, 0, 0, 0, 0, BLUE)];
+        let mut file = apng(1, 1, 0, &RED, true, &frames);
+        file.truncate(file.len() - 20); // inside the second frame's fdAT
+        assert_eq!(decode(&file, &limits).unwrap().pixels, RED);
+        assert_eq!(decode_animation(&file, &limits), Err(Error::Damaged));
+    }
+
+    #[test]
     fn plays_map_to_repeats() {
         let one = [spec(1, 1, 0, 0, 0, 0, RED)];
         let make = |plays| apng(1, 1, plays, &RED, true, &one);
