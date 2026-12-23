@@ -366,7 +366,8 @@ impl Video {
     }
 
     /// Goes to `time`, or to the end when that is earlier. The frame it shows stays until the one
-    /// there is decoded.
+    /// there is decoded. [Pause](Self::pause) while a slider that seeks is held: a playing video
+    /// moves on from under it.
     pub fn seek(&self, time: Duration) {
         self.shared().lock().seek(time);
         self.shared().notify();

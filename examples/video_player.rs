@@ -2,6 +2,7 @@
 //! Run with `cargo run --release --example video_player -- clip.webm`.
 
 use std::env;
+use std::mem::take;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -23,6 +24,8 @@ enum Id {
 struct Player {
     video: Option<Video>,
     picking: Option<Task<Vec<PathBuf>>>,
+    /// Plays on when the slider is let go.
+    resume: bool,
 }
 
 impl App<Id> for Player {
@@ -63,12 +66,8 @@ impl App<Id> for Player {
             if stopped { video.play() } else { video.pause() }
         }
         if let Some(length) = video.duration() {
-            let mut place = video.position().as_secs_f32();
             let at = Rect::new(216.0, row, area.width - 330.0, tall);
-            let slider = Slider::new(&mut place, 0.0..=length.as_secs_f32());
-            if slider.show(ui, Id::Place, at)?.changed {
-                video.seek(Duration::from_secs_f32(place));
-            }
+            seek_bar(ui, at, video, length, &mut self.resume)?;
         }
         let mut volume = video.volume();
         let at = Rect::new(area.width - 102.0, row, 90.0, tall);
@@ -80,10 +79,35 @@ impl App<Id> for Player {
     }
 }
 
+/// `resume` keeps whether the video plays on when the knob is let go.
+fn seek_bar(
+    ui: &mut Ui<'_, Id>,
+    at: Rect,
+    video: &Video,
+    length: Duration,
+    resume: &mut bool,
+) -> AureaResult<()> {
+    let mut place = video.position().as_secs_f32();
+    let slider = Slider::new(&mut place, 0.0..=length.as_secs_f32()).show(ui, Id::Place, at)?;
+    // a playing video moves on from under the knob
+    if slider.held && !video.is_paused() && !video.is_ended() {
+        video.pause();
+        *resume = true;
+    }
+    if slider.changed {
+        video.seek(Duration::from_secs_f32(place));
+    }
+    if !slider.held && take(resume) {
+        video.play();
+    }
+    Ok(())
+}
+
 fn main() -> AureaResult<()> {
     let video = env::args_os().nth(1).map(Video::from_path);
     app::run(Player {
         video,
         picking: None,
+        resume: false,
     })
 }
