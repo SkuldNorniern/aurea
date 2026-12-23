@@ -9,6 +9,7 @@ mod mp4;
 mod player;
 mod webm;
 
+use std::f32::consts::FRAC_PI_2;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -82,6 +83,33 @@ impl VideoPicture {
             Self::Yuv(image) => image.size(),
         }
     }
+
+    /// Draws it turned by `turns` quarters, fitted and centred in `rect`.
+    fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, turns: u8, rect: Rect) -> AureaResult<()> {
+        if turns == 0 {
+            return self.paint_upright(ui, rect);
+        }
+        let (width, height) = if turns.is_multiple_of(2) {
+            (rect.width, rect.height)
+        } else {
+            (rect.height, rect.width)
+        };
+        let middle = Rect::new(-width / 2.0, -height / 2.0, width, height);
+        ui.ctx.save()?;
+        ui.ctx
+            .translate(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)?;
+        ui.ctx.rotate(f32::from(turns) * FRAC_PI_2)?;
+        let painted = self.paint_upright(ui, middle);
+        ui.ctx.restore()?;
+        painted
+    }
+
+    fn paint_upright<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
+        match self {
+            Self::Rgba(image) => IconMark::new(image, ui.theme.palette.text).paint(ui, rect),
+            Self::Yuv(image) => ui.ctx.draw_yuv(image, fitted(image.size(), rect)),
+        }
+    }
 }
 
 /// Where a [`Video`] takes its frames from: a decoder of the app's own. Called on a worker thread.
@@ -97,6 +125,11 @@ pub trait VideoSource: Send + 'static {
     /// How long the video is, when known. Asked once, at the start.
     fn duration(&self) -> Option<Duration> {
         None
+    }
+
+    /// How often to turn the frames by 90 degrees clockwise to show them. Asked once, at the start.
+    fn quarter_turns(&self) -> u8 {
+        0
     }
 }
 
@@ -269,14 +302,20 @@ impl Video {
         }
     }
 
-    /// The frame it shows, once there is one.
+    /// The frame it shows, once there is one, as decoded: not [turned](VideoSource::quarter_turns).
     pub fn picture(&self) -> Option<VideoPicture> {
         self.shared().lock().picture().cloned()
     }
 
     /// Width and height of the frame it shows, once there is one.
     pub fn size(&self) -> Option<Size<u32>> {
-        self.shared().lock().picture().map(VideoPicture::size)
+        let state = self.shared().lock();
+        let size = state.picture()?.size();
+        Some(if state.quarter_turns.is_multiple_of(2) {
+            size
+        } else {
+            Size::new(size.height, size.width)
+        })
     }
 
     /// How long it is, once read and when the source gives a duration.
@@ -349,9 +388,14 @@ impl Video {
 
     fn show_frame<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
         let now = clock::now();
-        let (look, failed, has_wake) = {
+        let (look, turns, failed, has_wake) = {
             let mut state = self.shared().lock();
-            (state.look(now), state.error.is_some(), state.wake.is_some())
+            (
+                state.look(now),
+                state.quarter_turns,
+                state.error.is_some(),
+                state.wake.is_some(),
+            )
         };
         // frames that are over made room
         self.shared().notify();
@@ -361,14 +405,8 @@ impl Video {
             ui.wake_at(now + POLL);
         }
         let palette = ui.theme.palette;
-        match &look.picture {
-            Some(VideoPicture::Rgba(image)) => {
-                return IconMark::new(image, palette.text).paint(ui, rect);
-            }
-            Some(VideoPicture::Yuv(image)) => {
-                return ui.ctx.draw_yuv(image, fitted(image.size(), rect));
-            }
-            None => {}
+        if let Some(picture) = &look.picture {
+            return picture.paint(ui, turns, rect);
         }
         ui.fill(rect, palette.surface)?;
         let side = rect.width.min(rect.height);
@@ -386,6 +424,7 @@ impl Video {
 mod tests {
     use super::*;
     use crate::ui::rig::Rig;
+    use std::mem;
     use std::time::Instant;
 
     const STAY: Duration = Duration::from_millis(100);
@@ -514,6 +553,39 @@ mod tests {
         draw(&mut rig, &video);
         assert_eq!(video.size().map(|size| size.width), Some(1));
         assert_eq!(video.position(), Duration::ZERO);
+    }
+
+    /// One frame, red on the left and blue on the right, to turn once.
+    struct Lying(bool);
+
+    impl VideoSource for Lying {
+        fn next_frame(&mut self) -> AureaResult<Option<VideoFrame>> {
+            let pixels = vec![255, 0, 0, 255, 0, 0, 255, 255];
+            let frame = VideoFrame::new(Duration::ZERO, Image::new(2, 1, pixels));
+            Ok(mem::take(&mut self.0).then_some(frame))
+        }
+
+        fn seek(&mut self, _: Duration) -> AureaResult<()> {
+            self.0 = true;
+            Ok(())
+        }
+
+        fn quarter_turns(&self) -> u8 {
+            1
+        }
+    }
+
+    #[test]
+    fn a_turned_one_is_shown_upright() {
+        let mut rig = Rig::new(50, 50);
+        let video = Video::from_source(Lying(true));
+        shows(&mut rig, &video, 1);
+        assert_eq!(video.size(), Some(Size::new(1, 2)));
+        let (pixels, width, _) = rig.pixels().expect("pixels");
+        let at = |x: usize, y: usize| pixels[y * width as usize + x] & 0xFF_FFFF;
+        assert_eq!((at(25, 5), at(25, 45)), (0xFF_0000, 0x00_00FF));
+        assert_eq!(at(16, 5), 0xFF_0000, "it fills its half of the width");
+        assert_ne!(at(8, 5), 0xFF_0000, "and no more");
     }
 
     #[test]

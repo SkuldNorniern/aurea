@@ -183,6 +183,10 @@ impl VideoSource for Mp4 {
     fn duration(&self) -> Option<Duration> {
         self.reader.duration()
     }
+
+    fn quarter_turns(&self) -> u8 {
+        self.reader.quarter_turns()
+    }
 }
 
 #[cfg(test)]

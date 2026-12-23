@@ -26,6 +26,7 @@ pub(super) struct State {
     pub(super) opened: bool,
     pub(super) error: Option<AureaError>,
     pub(super) duration: Option<Duration>,
+    pub(super) quarter_turns: u8,
     pub(super) paused: bool,
     pub(super) wake: Option<WakeHandle>,
     pub(super) looping: bool,
@@ -62,6 +63,7 @@ impl State {
             opened: false,
             error: None,
             duration: None,
+            quarter_turns: 0,
             paused: false,
             wake: None,
             looping: false,
@@ -276,6 +278,7 @@ impl Shared {
             let mut state = self.lock();
             state.opened = true;
             state.duration = source.duration();
+            state.quarter_turns = source.quarter_turns() % 4;
         }
         let mut reel = Reel::default();
         loop {
