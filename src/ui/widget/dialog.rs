@@ -21,6 +21,7 @@ const BACKDROP: u16 = 0xEF00;
 const CARD: u16 = 0xEF01;
 const TITLE: u16 = 0xEF02;
 const MESSAGE: u16 = 0xEF03;
+const MESSAGE_SCROLL: u16 = 0xEF05;
 /// The offset of a message that scrolls, kept between frames under the scroll's own id.
 const SCROLL: Channel = Channel::Custom(0xEF04);
 const WIDTH: f32 = 380.0;
@@ -120,7 +121,7 @@ pub enum DialogAnswer {
 ///     let answer = Dialog::new("Save changes?")
 ///         .message("Your edits go away otherwise.")
 ///         .buttons(&["Discard", "Save"])
-///         .ask(ui, &[9, 10, 11])?;
+///         .ask(ui, &[9, 10])?;
 ///     if answer != DialogAnswer::Open {
 ///         *asking = false;
 ///     }
@@ -184,8 +185,7 @@ impl<'t> Dialog<'t> {
     }
 
     /// Shows it centred on the canvas. `ids` names the buttons, left to right, and the first also
-    /// names the dialog. One id past the buttons names the message, which scrolls only with it.
-    /// A button with no id is left out.
+    /// names the dialog. A button with no id is left out.
     ///
     /// # Errors
     ///
@@ -193,7 +193,7 @@ impl<'t> Dialog<'t> {
     pub fn ask<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, ids: &[Id]) -> AureaResult<DialogAnswer> {
         let dialog = self.named(ids)?;
         let id_of = |i: usize| ids[i.min(ids.len() - 1)];
-        dialog.say(ui, id_of, ids.get(dialog.buttons.len()).copied())
+        dialog.say(ui, id_of)
     }
 
     /// Begins it with a body where the message goes, in a strip `body_height` tall, cut short
@@ -249,23 +249,20 @@ impl<'t> Dialog<'t> {
         Ok(self)
     }
 
-    /// [`Self::ask`] with the buttons named by a closure, which also names the message once past
-    /// the last.
+    /// [`Self::ask`] with the buttons named by a closure.
     pub fn show<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
         id_of: impl Fn(usize) -> Id,
     ) -> AureaResult<DialogAnswer> {
-        let scroll = id_of(self.buttons.len());
-        self.say(ui, id_of, Some(scroll))
+        self.say(ui, id_of)
     }
 
-    /// The message dialog; `scroll` names the message's scroll area, if it may have one.
+    /// The message dialog.
     fn say<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
         id_of: impl Fn(usize) -> Id,
-        scroll: Option<Id>,
     ) -> AureaResult<DialogAnswer> {
         let message = self.message;
         let text = Label::new(message, ui.theme.palette.dim)
@@ -283,17 +280,19 @@ impl<'t> Dialog<'t> {
                 return Ok(());
             }
             ui.accessible_text(id, MESSAGE, rect, message);
-            let Some(scroll) = scroll.filter(|_| full > rect.height) else {
+            if full <= rect.height {
                 let mut clip = ui.begin_clip(rect)?;
                 text.paint(clip.ui(), rect)?;
                 return clip.end();
-            };
-            let mut offset = ui.animated(scroll, MESSAGE, SCROLL).unwrap_or(0.0);
-            let mut area = ScrollArea::new(&mut offset, full).begin(ui, scroll, rect)?;
+            }
+            let mut offset = ui.animated(id, MESSAGE, SCROLL).unwrap_or(0.0);
+            let mut area = ScrollArea::new(&mut offset, full)
+                .part(MESSAGE_SCROLL)
+                .begin(ui, id, rect)?;
             let content = area.content();
             text.paint(area.ui(), content)?;
             area.end()?;
-            ui.set_animated(scroll, MESSAGE, SCROLL, offset);
+            ui.set_animated(id, MESSAGE, SCROLL, offset);
             Ok(())
         })
     }
@@ -1111,15 +1110,14 @@ mod tests {
     fn the_wheel_over_a_long_message_scrolls_it() {
         let mut rig = Rig::new(400, 300).still();
         let long = "a long line of text that wraps and wraps again. ".repeat(40);
-        // the message's scroll is the button after the last: id 2.
         let show_long = |rig: &mut Rig| {
             rig.frame(|ui| {
                 let answer = Dialog::new("Terms")
                     .message(&long)
                     .buttons(&["No", "Yes"])
-                    .show(ui, |i| u8::try_from(i).unwrap_or(0))
+                    .ask(ui, &[0, 1])
                     .expect("draw");
-                (answer, ui.animated(2, MESSAGE, SCROLL).unwrap_or(0.0))
+                (answer, ui.animated(0, MESSAGE, SCROLL).unwrap_or(0.0))
             })
         };
         assert_eq!(show_long(&mut rig), (DialogAnswer::Open, 0.0));

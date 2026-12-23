@@ -169,6 +169,7 @@ pub struct ScrollArea<'v> {
     style: Option<ScrollStyle>,
     jump: bool,
     reveal: Reveal,
+    part: u16,
 }
 
 impl<'v> ScrollArea<'v> {
@@ -182,7 +183,14 @@ impl<'v> ScrollArea<'v> {
             style: None,
             jump: false,
             reveal: Reveal::default(),
+            part: 0,
         }
+    }
+
+    /// Scrolls as part `part` of its id, for a widget with several.
+    pub(crate) fn part(mut self, part: u16) -> Self {
+        self.part = part;
+        self
     }
 
     /// Sets the look; defaults to the theme's.
@@ -308,32 +316,33 @@ impl<'v> ScrollArea<'v> {
     ) -> AureaResult<Scroll<'u, 'a, 'v, Id>> {
         let style = self.style.unwrap_or_else(|| ScrollStyle::new(ui.theme));
         let start = ui.state.scroll_begin();
-        let input = ui.interact(id, 0, rect, Sense::Hover, true);
+        let key = Key::new(id, self.part);
+        let input = ui.interact(id, self.part, rect, Sense::Hover, true);
         let over = ui
             .pointer()
-            .is_some_and(|at| rect.contains(at) && ui.state.hovers(Key::new(id, 0), at));
+            .is_some_and(|at| rect.contains(at) && ui.state.hovers(key, at));
         let wheel_here = ui
             .pointer()
-            .is_some_and(|at| over && ui.state.wheel_reaches(Key::new(id, 0), at));
+            .is_some_and(|at| over && ui.state.wheel_reaches(key, at));
         let room = (self.content - rect.height).max(0.0);
-        let touched = touch_drag(ui, id, rect, room, self.offset);
+        let touched = touch_drag(ui, key, rect, room, self.offset);
         // a trackpad is smooth already; easing it again only lags
         let smooth_input = wheel_here && ui.is_scroll_smooth();
         let ease = style.smooth && !self.jump && !touched && !smooth_input;
-        let (pull_y, pull_x) = pull(ui, id, rect, self.sideways.is_some());
+        let (pull_y, pull_x) = pull(ui, key, rect, self.sideways.is_some());
         if pull_y != 0.0 || pull_x != 0.0 {
             ui.state.pulling = true;
         }
         let down = Axis::DOWN;
         let pulled_y = down.pulled(rect, self.content, self.offset, pull_y);
-        let y = down.begin(ui, id, rect, self.content, self.offset, ease && !pulled_y);
+        let y = down.begin(ui, key, rect, self.content, self.offset, ease && !pulled_y);
         let pulled_x = match &mut self.sideways {
             Some((offset, width)) => Axis::ACROSS.pulled(rect, *width, offset, pull_x),
             None => false,
         };
         let (x, width) = match self.sideways {
             Some((offset, width)) => {
-                let x = Axis::ACROSS.begin(ui, id, rect, width, offset, ease && !pulled_x);
+                let x = Axis::ACROSS.begin(ui, key, rect, width, offset, ease && !pulled_x);
                 (Some((x, offset)), width.max(rect.width))
             }
             None => (None, rect.width),
@@ -345,7 +354,7 @@ impl<'v> ScrollArea<'v> {
             ui,
             offset: self.offset,
             outer: Some(outer),
-            id,
+            key,
             rect,
             content,
             input,
@@ -409,7 +418,7 @@ pub struct Scroll<'u, 'a, 'v, Id: WidgetId = u32> {
     offset: &'v mut f32,
     /// The clip from before; `None` once ended.
     outer: Option<Option<Rect>>,
-    id: Id,
+    key: Key<Id>,
     rect: Rect,
     content: Rect,
     input: Interaction,
@@ -458,7 +467,7 @@ impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
             offset,
             x,
             y,
-            id,
+            key,
             rect,
             content,
             style,
@@ -472,7 +481,7 @@ impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
             start,
             ..
         } = self;
-        let (id, rect) = (*id, *rect);
+        let (key, rect) = (*key, *rect);
         ui.pop_clip(outer)?;
         let canvas = ui.ctx.height() as f32;
         if let Some(by) = ui.state.keyboard_lift(rect, canvas, keyboard_height()) {
@@ -485,18 +494,18 @@ impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
             style.step
         };
         if *wheel_here && step.is_finite() && step > 0.0 {
-            scroll_both(ui, id, (step, *smooth_input), (y, offset), x.as_mut());
+            scroll_both(ui, key, (step, *smooth_input), (y, offset), x.as_mut());
         }
-        y.end(ui, id, rect, content.height, *over, *style, *reveal)?;
+        y.end(ui, key, rect, content.height, *over, *style, *reveal)?;
         response.changed = y.moved || *pulled_y || *touched;
         response.held = y.dragged || *touched;
         if let Some((x, _)) = x {
-            x.end(ui, id, rect, content.width, *over, *style, *reveal)?;
+            x.end(ui, key, rect, content.width, *over, *style, *reveal)?;
             response.changed |= x.moved || *pulled_x;
             response.held |= x.dragged;
         }
         if *scrolls {
-            ui.state.scroll_end(Key::new(id, 0), *start);
+            ui.state.scroll_end(key, *start);
         }
         if *pulled_y || *pulled_x {
             ui.keep_animating();
@@ -525,7 +534,7 @@ impl<Id: WidgetId> Drop for Scroll<'_, '_, '_, Id> {
 
 fn touch_drag<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
-    id: Id,
+    key: Key<Id>,
     rect: Rect,
     room: f32,
     offset: &mut f32,
@@ -537,8 +546,7 @@ fn touch_drag<Id: WidgetId>(
     if pointer_is_pencil() {
         return false;
     }
-    let key = Key::new(id, 0);
-    if ui.state.active == Some(Key::new(id, THUMB_PART)) {
+    if ui.state.active == Some(Key::new(key.id, THUMB_PART)) {
         return false;
     }
     if let Some(at) = ui.state.scroll_origin(key, rect) {
@@ -636,7 +644,7 @@ impl Axis {
     fn begin<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
-        id: Id,
+        key: Key<Id>,
         rect: Rect,
         content: f32,
         offset: &mut f32,
@@ -645,20 +653,26 @@ impl Axis {
         let (view, _) = self.span(rect);
         let room = (content - view).max(0.0);
         let before = *offset;
-        let dragged = self.thumb_drag(ui, id, rect, room, content, offset);
+        let dragged = self.thumb_drag(ui, key, rect, room, content, offset);
         *offset = offset.clamp(0.0, room);
         let shown = if ease && !dragged {
             // More than two views behind, the eased value first jumps to one view short of the
             // target.
-            if let Some(now) = ui.state.tweens.get((Key::new(id, 0), self.offset)) {
+            if let Some(now) = ui.state.tweens.get((key, self.offset)) {
                 let gap = *offset - now;
                 if gap.abs() > 2.0 * view {
-                    ui.set_animated(id, 0, self.offset, *offset - gap.signum() * view);
+                    ui.set_animated(key.id, key.part, self.offset, *offset - gap.signum() * view);
                 }
             }
-            ui.animate(id, 0, self.offset, *offset, ui.theme.motion.slide * 1.4)
+            ui.animate(
+                key.id,
+                key.part,
+                self.offset,
+                *offset,
+                ui.theme.motion.slide * 1.4,
+            )
         } else {
-            ui.set_animated(id, 0, self.offset, *offset);
+            ui.set_animated(key.id, key.part, self.offset, *offset);
             *offset
         };
         Scrolled {
@@ -673,13 +687,13 @@ impl Axis {
     fn thumb_drag<Id: WidgetId>(
         self,
         ui: &mut Ui<'_, Id>,
-        id: Id,
+        key: Key<Id>,
         rect: Rect,
         room: f32,
         content: f32,
         offset: &mut f32,
     ) -> bool {
-        if room <= 0.0 || ui.state.active != Some(Key::new(id, self.part)) {
+        if room <= 0.0 || ui.state.active != Some(Key::new(key.id, self.part)) {
             return false;
         }
         let Some(at) = ui.pointer() else {
@@ -728,20 +742,20 @@ impl Axis {
 
 /// How far a drag that began inside `rect` pulls the area this frame, down and across (across
 /// only when `sideways`). Nothing unless the pointer is past an edge.
-fn pull<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, rect: Rect, sideways: bool) -> (f32, f32) {
+fn pull<Id: WidgetId>(ui: &mut Ui<'_, Id>, key: Key<Id>, rect: Rect, sideways: bool) -> (f32, f32) {
     if ui.state.active.is_none() {
         return (0.0, 0.0);
     }
     // The flag lapses unless set each frame, so it is kept while the drag is held.
     let press_inside = ui.state.press.is_some_and(|press| {
         rect.contains(press.at)
-            && press.key != Key::new(id, THUMB_PART)
-            && press.key != Key::new(id, THUMB_X_PART)
+            && press.key != Key::new(key.id, THUMB_PART)
+            && press.key != Key::new(key.id, THUMB_X_PART)
     });
-    if !press_inside && ui.animated(id, 0, PULL).is_none() {
+    if !press_inside && ui.animated(key.id, key.part, PULL).is_none() {
         return (0.0, 0.0);
     }
-    ui.set_animated(id, 0, PULL, 1.0);
+    ui.set_animated(key.id, key.part, PULL, 1.0);
     let Some(at) = ui.pointer() else {
         return (0.0, 0.0);
     };
@@ -779,7 +793,7 @@ struct Scrolled {
 /// y is up positive and x right positive: up lowers the offset, right raises it.
 fn scroll_both<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
-    id: Id,
+    key: Key<Id>,
     (step, smooth_input): (f32, bool),
     (y, y_offset): (&mut Scrolled, &mut f32),
     x: Option<&mut (Scrolled, &mut f32)>,
@@ -791,14 +805,14 @@ fn scroll_both<Id: WidgetId>(
     if let Some((x, offset)) = x {
         dx = x.wheel(offset, -px);
         if smooth_input && dx != 0.0 {
-            ui.set_animated(id, 0, x.axis.offset, **offset);
+            ui.set_animated(key.id, key.part, x.axis.offset, **offset);
         }
     }
     let used = |moved: f32, had: f32| if had == 0.0 { 0.0 } else { moved / had };
     ui.consume_scroll((used(dx, px), used(-dy, py)));
     // fingers already move smoothly: the drawn offset follows them, not a tween
     if smooth_input && dy != 0.0 {
-        ui.set_animated(id, 0, y.axis.offset, *y_offset);
+        ui.set_animated(key.id, key.part, y.axis.offset, *y_offset);
     }
     if dx != 0.0 || dy != 0.0 {
         ui.mark_changed();
@@ -826,7 +840,7 @@ impl Scrolled {
     fn end<Id: WidgetId>(
         &self,
         ui: &mut Ui<'_, Id>,
-        id: Id,
+        key: Key<Id>,
         rect: Rect,
         content: f32,
         over: bool,
@@ -837,18 +851,18 @@ impl Scrolled {
             return Ok(());
         }
         let axis = self.axis;
-        ui.interact(id, axis.part, axis.track(rect), Sense::Hover, true);
+        ui.interact(key.id, axis.part, axis.track(rect), Sense::Hover, true);
         // the track tells a screen reader how far along the area is
         let (shown, room) = (f64::from(self.shown), f64::from(self.room));
-        ui.with_accessible(id, axis.part, |node| {
+        ui.with_accessible(key.id, axis.part, |node| {
             node.set_role(Role::ScrollBar);
             set_numeric(node, shown, (0.0, room));
         });
         let rate = 1.0 / reveal.linger.as_secs_f32().max(0.001);
-        let since = ui.animate(id, 0, axis.linger, 0.0, rate);
+        let since = ui.animate(key.id, key.part, axis.linger, 0.0, rate);
         let moving = self.moved || self.dragged;
         if moving {
-            ui.set_animated(id, 0, axis.linger, 1.0);
+            ui.set_animated(key.id, key.part, axis.linger, 1.0);
         }
         let near = over && axis.near(ui, rect);
         let target = if reveal.always || moving || near || since > 0.05 {
@@ -856,7 +870,7 @@ impl Scrolled {
         } else {
             0.0
         };
-        let lit = ui.animate(id, 0, axis.shown, target, ui.theme.motion.hover);
+        let lit = ui.animate(key.id, key.part, axis.shown, target, ui.theme.motion.hover);
         if lit <= 0.01 {
             return Ok(());
         }
@@ -1175,7 +1189,7 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
             area.ui
                 .state
                 .clicked
-                .contains(&Key::new(area.id, 0))
+                .contains(&Key::new(area.key.id, 0))
                 .then_some(area.ui.state.click_at)
                 .flatten()
                 .map(|at| (at, 1, Modifiers::default()))
@@ -1225,7 +1239,7 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
 
     /// Takes the click, after the area ended.
     fn pick(&mut self, mut response: Response) -> AureaResult<Response> {
-        let id = self.area.id;
+        let id = self.area.key.id;
         let rect = self.area.rect;
         let ui = &mut *self.area.ui;
         ui.state.track_rows(Key::new(id, 0), self.under);
