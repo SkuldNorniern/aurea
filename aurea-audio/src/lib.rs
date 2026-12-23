@@ -1,6 +1,7 @@
-//! Decodes AAC sound in software.
+//! Decodes AAC and Opus sound in software.
 //!
-//! [`aac::Decoder`] turns packets into samples from -1 to 1, one of each channel in turn.
+//! [`aac::Decoder`] and [`opus::Decoder`] turn packets into samples from -1 to 1, one of each
+//! channel in turn.
 //! `aurea-media` takes the packets out of a file.
 //!
 //! The crate is `no_std` and needs `alloc`.
@@ -15,6 +16,7 @@ extern crate std;
 pub mod aac;
 mod bits;
 mod mdct;
+pub mod opus;
 
 use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};

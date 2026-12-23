@@ -1,6 +1,7 @@
 # aurea-audio
 
-Decodes AAC (low complexity, up to 7.1) in software, to `f32` samples from -1 to 1.
+Decodes AAC (low complexity, up to 7.1) and Opus (mono and stereo) in software, to `f32` samples
+from -1 to 1.
 
 ```rust
 use aurea_audio::aac::Decoder;
@@ -12,6 +13,8 @@ while let Some(packet) = next_packet() {
     play(&samples, decoder.rate(), decoder.channels());
 }
 ```
+
+`opus::Decoder` works the same. It takes the number of channels, and always gives 48 kHz.
 
 `aurea-media` reads the packets out of files. `no_std` with `alloc`.
 
