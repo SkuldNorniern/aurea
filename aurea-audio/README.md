@@ -1,0 +1,20 @@
+# aurea-audio
+
+Decodes AAC (low complexity, up to 7.1) in software, to `f32` samples from -1 to 1.
+
+```rust
+use aurea_audio::aac::Decoder;
+
+let mut decoder = Decoder::new(&config)?;
+let mut samples = Vec::new();
+while let Some(packet) = next_packet() {
+    decoder.decode(&packet, &mut samples)?;
+    play(&samples, decoder.rate(), decoder.channels());
+}
+```
+
+`aurea-media` reads the packets out of files. `no_std` with `alloc`.
+
+## License
+
+Apache-2.0

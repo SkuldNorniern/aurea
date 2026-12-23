@@ -44,7 +44,7 @@ workspace = true
 
 [workspace]
 resolver = "3"
-members = ["aurea-compress", "aurea-foundation", "aurea-ffi", "aurea-font", "aurea-math", "aurea-math/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "aurea-unicode", "aurea-video", "aurea-cli"]
+members = ["aurea-audio", "aurea-compress", "aurea-foundation", "aurea-ffi", "aurea-font", "aurea-math", "aurea-math/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "aurea-unicode", "aurea-video", "aurea-cli"]
 exclude = ["ZenGPU"]
 
 # The published crates move together. They are one library split for build
@@ -417,6 +417,9 @@ opt-level = 3
 
 # decoders: overflow checks stay on
 [profile.dev.package.aurea-image]
+opt-level = 2
+
+[profile.dev.package.aurea-audio]
 opt-level = 2
 
 [profile.dev.package.aurea-video]

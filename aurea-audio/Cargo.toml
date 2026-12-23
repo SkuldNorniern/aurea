@@ -1,0 +1,19 @@
+[package]
+name = "aurea-audio"
+description = "AAC sound decoding in software, no_std with alloc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["audio", "aac", "decoder", "no_std"]
+categories = ["multimedia::audio", "no-std"]
+
+[lints]
+workspace = true
+
+[dependencies]
+aurea-math = { path = "../aurea-math", version = "0.1.0" }
+
+[dev-dependencies]
+aurea-media = { path = "../aurea-media" }
