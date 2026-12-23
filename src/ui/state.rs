@@ -34,6 +34,7 @@ use crate::input::keymap::Scope;
 use crate::platform::{double_click, is_touch, is_touch_active, reduced_motion};
 use crate::render::fonts;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
+use crate::window::placement::under_pointer;
 use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
@@ -945,6 +946,7 @@ impl<Id: WidgetId> UiState<Id> {
                 self.follow_system_motion();
                 false
             }
+            WindowEvent::DragPassing => true,
             _ => false,
         }
     }
@@ -1318,6 +1320,15 @@ impl<Id: WidgetId> UiState<Id> {
         }
         self.sync_ime(window);
         self.sync_bar(window);
+        self.sync_drag(window);
+    }
+
+    /// Lets a drag go on over the app's other windows.
+    fn sync_drag(&mut self, window: &Window) {
+        self.drag.join(window.handle());
+        if self.drag.is_carried() {
+            self.wants_frame |= self.drag.carry(under_pointer());
+        }
     }
 
     /// Whether an input method may compose in `window`, and whether it must drop its composition

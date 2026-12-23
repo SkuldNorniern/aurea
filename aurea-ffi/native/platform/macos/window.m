@@ -1040,6 +1040,18 @@ static BOOL ng_macos_window_maximized(NSWindow* window) {
     return ng_macos_window_unsized(window);
 }
 
+NGHandle ng_macos_window_under_pointer(double* x, double* y) {
+    if (!x || !y) return NULL;
+    NSInteger number = [NSWindow windowNumberAtPoint:[NSEvent mouseLocation] belowWindowWithWindowNumber:0];
+    NSWindow* window = [NSApp windowWithWindowNumber:number];
+    if (!window || !ng_macos_delegate(window)) return NULL;
+    NSView* content = [window contentView];
+    NSPoint at = [content convertPoint:[window mouseLocationOutsideOfEventStream] fromView:nil];
+    *x = at.x;
+    *y = [content bounds].size.height - at.y;
+    return (__bridge NGHandle)window;
+}
+
 int ng_macos_window_get_placement(NGHandle window, int* rect) {
     if (!window || !rect) return NG_ERROR_INVALID_HANDLE;
     NSWindow* nsWindow = (__bridge NSWindow*)window;

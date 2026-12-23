@@ -291,6 +291,10 @@ int ng_platform_window_set_maximize_area(NGHandle w, const float* rect) {
     DISPATCH_INIT_DEFAULT(int, NG_SUCCESS, window_set_maximize_area, w, rect);
 }
 
+NGHandle ng_platform_window_under_pointer(double* x, double* y) {
+    DISPATCH_INIT_DEFAULT(NGHandle, NULL, window_under_pointer, x, y);
+}
+
 int ng_platform_window_move_to_monitor(NGHandle w, int monitor) {
     DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, window_move_to_monitor, w, monitor);
 }

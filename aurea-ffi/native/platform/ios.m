@@ -390,6 +390,12 @@ int ng_platform_window_set_maximize_area(NGHandle window, const float* rect) {
     return NG_SUCCESS;
 }
 
+NGHandle ng_platform_window_under_pointer(double* x, double* y) {
+    (void)x;
+    (void)y;
+    return NULL;
+}
+
 int ng_platform_window_move_to_monitor(NGHandle window, int monitor) {
     (void)window;
     (void)monitor;

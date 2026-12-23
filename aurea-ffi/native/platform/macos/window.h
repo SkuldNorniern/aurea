@@ -64,6 +64,7 @@ void ng_macos_window_focus(NGHandle window);
 void ng_macos_window_hide(NGHandle window);
 int ng_macos_window_is_visible(NGHandle window);
 int ng_macos_window_occlusion(NGHandle window);
+NGHandle ng_macos_window_under_pointer(double* x, double* y);
 int ng_macos_window_get_placement(NGHandle window, int* rect);
 int ng_macos_window_request_attention(NGHandle window, int critical);
 int ng_macos_window_refresh_rate(NGHandle window);

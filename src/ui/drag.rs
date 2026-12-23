@@ -1,9 +1,13 @@
 //! Typed drag and drop between widgets: a source starts a drag with a payload, a target of that
-//! payload's type says it takes it and receives it on release.
+//! payload's type says it takes it and receives it on release. The two may be in different windows
+//! of the app.
+
+mod across;
 
 use std::any::Any;
 use std::fmt;
 use std::mem;
+use std::rc::Rc;
 
 use crate::AureaResult;
 use crate::CursorIcon;
@@ -12,6 +16,7 @@ use crate::ui::component::card;
 use crate::ui::frame::Ui;
 use crate::ui::paint::{Component, Label};
 use crate::ui::state::{Key, WidgetId};
+use across::{Handle, Link, Note};
 
 /// How a drag that began on a part ended, from [`Ui::drag_ended`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +34,35 @@ enum Phase {
     /// Let go at the point; targets may take the payload this frame.
     Released(Point),
     Cancelled,
+    /// Let go over another window, which has not said yet whether it took it.
+    Handed,
+}
+
+/// The app's window a drag that began in this one is over.
+#[derive(Clone, Copy, Debug)]
+struct Away {
+    window: Handle,
+    at: Point,
+    accepted: bool,
+}
+
+#[derive(Debug)]
+enum Place<Id> {
+    Home {
+        source: Key<Id>,
+        away: Option<Away>,
+    },
+    /// It began in the window `home`, whose pointer is `at` here. `told` is the answer it has.
+    Guest {
+        home: Handle,
+        at: Point,
+        told: bool,
+    },
 }
 
 struct Session<Id> {
-    payload: Box<dyn Any>,
-    source: Key<Id>,
+    payload: Rc<dyn Any>,
+    place: Place<Id>,
     phase: Phase,
     taken: bool,
     accepted: bool,
@@ -45,6 +74,7 @@ pub(crate) struct Drag<Id> {
     session: Option<Session<Id>>,
     /// How a drag ended, kept for the frame after.
     ended: Option<(Key<Id>, DragEnd)>,
+    link: Link,
 }
 
 impl<Id> fmt::Debug for Drag<Id> {
@@ -60,64 +90,252 @@ impl<Id> Default for Drag<Id> {
         Self {
             session: None,
             ended: None,
+            link: Link::default(),
         }
     }
 }
 
 impl<Id: WidgetId> Drag<Id> {
+    /// The drag that began in this window, with the other one it is over.
+    fn home(&self) -> Option<(&Session<Id>, Option<Away>)> {
+        let session = self.session.as_ref()?;
+        match session.place {
+            Place::Home { away, .. } => Some((session, away)),
+            Place::Guest { .. } => None,
+        }
+    }
+
     pub(crate) fn live(&self) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|session| session.phase == Phase::Live)
+        self.home()
+            .is_some_and(|(session, _)| session.phase == Phase::Live)
     }
 
     pub(crate) fn begin_frame(&mut self) {
+        // let go last frame, and no window was synced to say what it was over
+        if let Some((session, _)) = self.home()
+            && matches!(session.phase, Phase::Released(_))
+        {
+            self.end(DragEnd::Cancelled);
+        }
         if let Some(session) = &mut self.session {
             session.accepted = false;
+        }
+        for note in self.link.take() {
+            self.hear(note);
+        }
+    }
+
+    fn hear(&mut self, note: Note) {
+        match (note, &mut self.session) {
+            (
+                Note::Over {
+                    payload,
+                    label,
+                    at,
+                    home,
+                },
+                None,
+            ) => {
+                self.session = Some(Session {
+                    payload,
+                    place: Place::Guest {
+                        home,
+                        at,
+                        told: false,
+                    },
+                    phase: Phase::Live,
+                    taken: false,
+                    accepted: false,
+                    label,
+                });
+            }
+            (Note::Over { label, at: to, .. }, Some(session)) => {
+                if let Place::Guest { at, .. } = &mut session.place {
+                    *at = to;
+                    session.label = label;
+                }
+            }
+            (Note::Left, Some(session)) => {
+                if matches!(session.place, Place::Guest { .. }) {
+                    self.session = None;
+                }
+            }
+            (Note::LetGo(at), Some(session)) => {
+                if matches!(session.place, Place::Guest { .. }) {
+                    session.phase = Phase::Released(at);
+                }
+            }
+            (Note::Answer(answer), Some(session)) => {
+                if let Place::Home {
+                    away: Some(away), ..
+                } = &mut session.place
+                {
+                    away.accepted = answer;
+                }
+            }
+            (Note::Ended(end), Some(session)) => {
+                if session.phase == Phase::Handed {
+                    self.end(end);
+                }
+            }
+            (_, None) => {}
+        }
+    }
+
+    /// Ends a drag that began here.
+    fn end(&mut self, end: DragEnd) {
+        if let Some(Session {
+            place: Place::Home { source, .. },
+            ..
+        }) = self.session.take()
+        {
+            self.ended = Some((source, end));
         }
     }
 
     pub(crate) fn release(&mut self, at: Point) {
-        if let Some(session) = &mut self.session
-            && session.phase == Phase::Live
+        if self.live()
+            && let Some(session) = &mut self.session
         {
             session.phase = Phase::Released(at);
         }
     }
 
     pub(crate) fn cancel(&mut self) {
-        if let Some(session) = &mut self.session {
+        if let Some((session, _)) = self.home()
+            && session.phase != Phase::Handed
+            && let Some(session) = &mut self.session
+        {
             session.phase = Phase::Cancelled;
         }
     }
 
-    /// Whether the pointer shows a drop: `Some(accepted)` while a drag is live.
+    /// Whether the pointer shows a drop: `Some(accepted)` while a drag of this window is live.
     pub(crate) fn accepted(&self) -> Option<bool> {
-        self.session
-            .as_ref()
-            .filter(|session| session.phase == Phase::Live)
-            .map(|session| session.accepted)
+        self.home()
+            .filter(|(session, _)| session.phase == Phase::Live)
+            .map(|(session, away)| away.map_or(session.accepted, |away| away.accepted))
     }
 
-    /// Ends a drag that was let go or cancelled, and forgets the end before it.
+    /// Where the live drag is in this window, `pointer` being the window's own: nowhere while it
+    /// is over another.
+    fn point(&self, pointer: Option<Point>) -> Option<Point> {
+        let session = self.session.as_ref()?;
+        if session.phase != Phase::Live {
+            return None;
+        }
+        match session.place {
+            Place::Home { away: None, .. } => pointer,
+            Place::Home { .. } => None,
+            Place::Guest { at, .. } => Some(at),
+        }
+    }
+
+    /// Ends a drag that was let go or cancelled, and forgets the end before it. Whether anything
+    /// ended.
     pub(crate) fn finish_frame(&mut self) -> bool {
         self.ended = None;
-        let over = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.phase != Phase::Live);
-        if !over {
+        let linked = self.link.window.is_some();
+        let Some(session) = &mut self.session else {
             return false;
+        };
+        let end = if session.taken {
+            DragEnd::Dropped
+        } else {
+            DragEnd::Cancelled
+        };
+        match (&mut session.place, session.phase) {
+            (Place::Guest { home, told, .. }, Phase::Live) => {
+                if *told != session.accepted {
+                    *told = session.accepted;
+                    across::send(*home, Note::Answer(session.accepted));
+                }
+                false
+            }
+            (Place::Guest { home, .. }, _) => {
+                across::send(*home, Note::Ended(end));
+                self.session = None;
+                true
+            }
+            (Place::Home { .. }, Phase::Live | Phase::Handed) => false,
+            // another window may be under the pointer: `carry` finds out
+            (Place::Home { .. }, Phase::Released(_)) if linked && !session.taken => false,
+            (Place::Home { away, .. }, _) => {
+                if let Some(away) = away {
+                    across::send(away.window, Note::Left);
+                }
+                self.end(end);
+                true
+            }
         }
-        if let Some(session) = self.session.take() {
-            let end = if session.taken {
-                DragEnd::Dropped
-            } else {
-                DragEnd::Cancelled
-            };
-            self.ended = Some((session.source, end));
+    }
+
+    /// Takes part in drags between windows from here on, as `window`.
+    pub(crate) fn join(&mut self, window: Handle) {
+        self.link.join(window);
+    }
+
+    /// Whether a drag of this window needs to know what is under the pointer.
+    pub(crate) fn is_carried(&self) -> bool {
+        self.home().is_some()
+    }
+
+    /// Tells the window `under` the pointer, at a place in it, of this window's drag, and the one
+    /// it left. Whether the drag ended.
+    pub(crate) fn carry(&mut self, under: Option<(Handle, Point)>) -> bool {
+        let own = self.link.window;
+        let Some(session) = &mut self.session else {
+            return false;
+        };
+        let Place::Home { away, .. } = &mut session.place else {
+            return false;
+        };
+        let was = *away;
+        if session.phase == Phase::Handed {
+            let waiting = was.is_some_and(|away| across::is_open(away.window));
+            if !waiting {
+                self.end(DragEnd::Cancelled);
+            }
+            return !waiting;
         }
-        true
+        *away = under
+            .filter(|(window, _)| Some(*window) != own && across::is_open(*window))
+            .map(|(window, at)| Away {
+                window,
+                at,
+                accepted: was.is_some_and(|was| was.window == window && was.accepted),
+            });
+        if let Some(was) = was
+            && away.is_none_or(|away| away.window != was.window)
+        {
+            across::send(was.window, Note::Left);
+        }
+        let let_go = matches!(session.phase, Phase::Released(_));
+        let (Some(away), Some(home)) = (*away, own) else {
+            if let_go {
+                self.end(DragEnd::Cancelled);
+            }
+            return let_go;
+        };
+        let moved = was.is_none_or(|was| was.window != away.window || was.at != away.at);
+        if moved {
+            across::send(
+                away.window,
+                Note::Over {
+                    payload: Rc::clone(&session.payload),
+                    label: session.label.clone(),
+                    at: away.at,
+                    home,
+                },
+            );
+        }
+        if let_go {
+            // the other window is to hold the only one, to hand it out
+            session.payload = Rc::new(());
+            session.phase = Phase::Handed;
+            across::send(away.window, Note::LetGo(away.at));
+        }
+        false
     }
 }
 
@@ -125,6 +343,11 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// Starts dragging `payload` from that part, once the press on it is held. Call it where
     /// [`Ui::press_drag`] says `Drag`; a drag already going makes it a no-op. Returns whether it
     /// started.
+    ///
+    /// A target in another of the app's windows can take it too, where both windows call
+    /// [`UiState::sync_window`](crate::ui::UiState::sync_window) after each frame, as
+    /// [`app::run`](crate::app::run) does. Not on Wayland, where a window can not tell what is
+    /// under the pointer outside it.
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{PressDrag, Sense, Ui};
@@ -139,12 +362,18 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// ```
     pub fn start_drag<T: Any>(&mut self, id: Id, part: u16, payload: T) -> bool {
         let key = Key::new(id, part);
-        if self.state.drag.session.is_some() || self.state.active != Some(key) {
+        let going = self.state.drag.session.as_ref();
+        if going.is_some_and(|session| session.phase != Phase::Handed)
+            || self.state.active != Some(key)
+        {
             return false;
         }
         self.state.drag.session = Some(Session {
-            payload: Box::new(payload),
-            source: key,
+            payload: Rc::new(payload),
+            place: Place::Home {
+                source: key,
+                away: None,
+            },
             phase: Phase::Live,
             taken: false,
             accepted: false,
@@ -155,7 +384,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     }
 
     /// A label the library draws as a chip by the pointer while the drag is live. Without one
-    /// nothing is drawn: read [`Self::drag_payload`] and [`Self::pointer`] to draw your own.
+    /// nothing is drawn: read [`Self::drag_payload`] and [`Self::drag_point`] to draw your own.
     /// Does nothing without a drag going, so call it after [`Self::start_drag`].
     pub fn drag_label(&mut self, text: &str) {
         if let Some(session) = &mut self.state.drag.session
@@ -169,11 +398,10 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// Whether a drag that began on that part is going and the pointer still holds it.
     pub fn is_dragging(&self, id: Id, part: u16) -> bool {
         let key = Key::new(id, part);
-        self.state
-            .drag
-            .session
-            .as_ref()
-            .is_some_and(|session| session.source == key && session.phase == Phase::Live)
+        self.state.drag.session.as_ref().is_some_and(|session| {
+            session.phase == Phase::Live
+                && matches!(session.place, Place::Home { source, .. } if source == key)
+        })
     }
 
     /// See [`is_dragging`](Self::is_dragging).
@@ -191,11 +419,16 @@ impl<Id: WidgetId> Ui<'_, Id> {
         session.payload.downcast_ref()
     }
 
+    /// Where the drag going is in this window, also one that began in another of the app's windows,
+    /// which leaves [`Self::pointer`] alone. `None` while it is over another window.
+    pub fn drag_point(&self) -> Option<Point> {
+        self.state.drag.point(self.pointer())
+    }
+
     /// The payload of the drag going, when it is a `T` and the pointer is over `rect`: what a
     /// target asks to know whether it could take the drop. Answer with [`Self::accept_drop`].
     pub fn drag_over<T: Any>(&self, rect: Rect) -> Option<&T> {
-        let at = self.pointer()?;
-        if !rect.contains(at) {
+        if !rect.contains(self.drag_point()?) {
             return None;
         }
         self.drag_payload()
@@ -205,13 +438,12 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// move. Only counts with the pointer inside `rect`. Drops that nothing accepts show a
     /// not-allowed pointer. Draws on top, so call it after the target's own drawing.
     pub fn accept_drop(&mut self, rect: Rect) -> AureaResult<()> {
-        let inside = self.pointer().is_some_and(|at| rect.contains(at));
+        if !self.drag_point().is_some_and(|at| rect.contains(at)) {
+            return Ok(());
+        }
         let Some(session) = &mut self.state.drag.session else {
             return Ok(());
         };
-        if session.phase != Phase::Live || !inside {
-            return Ok(());
-        }
         session.accepted = true;
         let accent = self.theme.palette.accent;
         self.border(
@@ -231,12 +463,13 @@ impl<Id: WidgetId> Ui<'_, Id> {
         let Phase::Released(at) = session.phase else {
             return None;
         };
-        if session.taken || !rect.contains(at) || !session.payload.is::<T>() {
+        let elsewhere = matches!(session.place, Place::Home { away: Some(_), .. });
+        if elsewhere || session.taken || !rect.contains(at) || !session.payload.is::<T>() {
             return None;
         }
         session.taken = true;
-        let payload = mem::replace(&mut session.payload, Box::new(()));
-        payload.downcast().ok().map(|payload| *payload)
+        let payload = mem::replace(&mut session.payload, Rc::new(()));
+        payload.downcast().ok().and_then(Rc::into_inner)
     }
 
     /// How a drag that began on that part ended, on the frame after it did: the source puts back
@@ -253,10 +486,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
 
 /// The label chip by the pointer, drawn over everything as the frame ends.
 pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
-    if ui.state.drag.accepted().is_none() {
-        return Ok(());
-    }
-    let Some(at) = ui.pointer() else {
+    let Some(at) = ui.drag_point() else {
         return Ok(());
     };
     let text = match &ui.state.drag.session {
@@ -405,5 +635,83 @@ mod tests {
         rig.send(WindowEvent::Unfocused);
         frame(&mut rig, true);
         assert_eq!(frame(&mut rig, true).ended, Some(DragEnd::Cancelled));
+    }
+
+    /// Two windows: the first holds the source, the second the target.
+    struct Pair {
+        source: Rig,
+        target: Rig,
+    }
+
+    const FIRST: Handle = 0x10 as Handle;
+    const SECOND: Handle = 0x20 as Handle;
+
+    impl Pair {
+        fn dragging() -> Self {
+            let mut target = Rig::new(200, 60).still();
+            target.state.drag.join(SECOND);
+            let mut source = Rig::new(200, 60).still();
+            source.state.drag.join(FIRST);
+            frame(&mut source, false);
+            source.button(20, 20, true);
+            frame(&mut source, false);
+            source.drag_to(60, 20);
+            assert!(frame(&mut source, false).started);
+            Self { source, target }
+        }
+
+        fn over(&mut self, at: Point) -> Seen {
+            self.source.state.drag.carry(Some((SECOND, at)));
+            frame(&mut self.target, true)
+        }
+    }
+
+    #[test]
+    fn a_target_in_another_window_takes_the_drop() {
+        let mut pair = Pair::dragging();
+        let seen = pair.over(Point::new(120.0, 20.0));
+        assert!(seen.over_number);
+        frame(&mut pair.source, false);
+        assert_eq!(pair.source.state.cursor(), CursorIcon::Move);
+
+        pair.source.button(300, 20, false);
+        frame(&mut pair.source, true);
+        let seen = pair.over(Point::new(120.0, 20.0));
+        assert_eq!(seen.dropped, Some(7));
+        assert_eq!(frame(&mut pair.source, false).ended, Some(DragEnd::Dropped));
+        assert!(!frame(&mut pair.target, true).over_number);
+    }
+
+    #[test]
+    fn a_drag_that_leaves_the_other_window_is_gone_from_it() {
+        let mut pair = Pair::dragging();
+        pair.over(Point::new(120.0, 20.0));
+        pair.source.state.drag.carry(None);
+        assert!(!frame(&mut pair.target, true).over_number);
+        pair.source.button(300, 20, false);
+        frame(&mut pair.source, false);
+        assert!(pair.source.state.drag.carry(None));
+        assert_eq!(
+            frame(&mut pair.source, false).ended,
+            Some(DragEnd::Cancelled)
+        );
+    }
+
+    #[test]
+    fn a_window_closed_after_the_drop_cancels_it() {
+        let mut pair = Pair::dragging();
+        pair.over(Point::new(120.0, 20.0));
+        pair.source.button(300, 20, false);
+        frame(&mut pair.source, false);
+        pair.source
+            .state
+            .drag
+            .carry(Some((SECOND, Point::new(120.0, 20.0))));
+        drop(pair.target);
+        assert!(pair.source.state.drag.carry(None));
+        assert_eq!(
+            frame(&mut pair.source, false).ended,
+            Some(DragEnd::Cancelled)
+        );
     }
 }

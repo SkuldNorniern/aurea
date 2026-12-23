@@ -394,6 +394,20 @@ static void ng_linux_content_point(GtkWidget* window, GdkWindow* from, double* x
     *y -= oy;
 }
 
+/* Wayland tells only of the window that holds the pointer. */
+NGHandle ng_linux_window_under_pointer(double* x, double* y) {
+    GdkDisplay* display = gdk_display_get_default();
+    GdkSeat* seat = display ? gdk_display_get_default_seat(display) : NULL;
+    GdkDevice* pointer = seat ? gdk_seat_get_pointer(seat) : NULL;
+    if (!x || !y || !pointer) return NULL;
+    GdkWindow* under = gdk_device_get_window_at_position_double(pointer, x, y);
+    gpointer widget = NULL;
+    if (under) gdk_window_get_user_data(gdk_window_get_toplevel(under), &widget);
+    if (!widget || !GTK_IS_WINDOW(widget) || !ng_linux_window_find(widget)) return NULL;
+    ng_linux_content_point(widget, under, x, y);
+    return (NGHandle)widget;
+}
+
 static int ng_linux_click_count(GtkWidget* widget, GdkEventButton* event) {
     NgLinuxPointer* p = ng_linux_pointer(widget);
 

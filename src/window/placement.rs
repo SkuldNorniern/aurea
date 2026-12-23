@@ -4,7 +4,18 @@ use super::{Window, WindowPlacement};
 use crate::AureaResult;
 use crate::ffi::*;
 use crate::platform::ui_thread;
-use std::os::raw::c_int;
+use crate::render::Point;
+use std::os::raw::{c_int, c_void};
+
+/// The app's window under the pointer, and where the pointer is in its content. On Wayland the one
+/// that holds the pointer, wherever it is.
+pub(crate) fn under_pointer() -> Option<(*mut c_void, Point)> {
+    let (mut x, mut y) = (0.0, 0.0);
+    let window = unsafe { ng_platform_window_under_pointer(&raw mut x, &raw mut y) };
+    #[allow(clippy::cast_possible_truncation)]
+    let at = Point::new(x as f32, y as f32);
+    (!window.is_null()).then_some((window, at))
+}
 
 impl Window {
     /// Where the window sits, for [`Window::set_placement`] on the next start. A maximized or

@@ -32,7 +32,7 @@ mod lifecycle;
 mod manager;
 mod monitor;
 pub(crate) mod native;
-mod placement;
+pub(crate) mod placement;
 pub(crate) mod proxy;
 mod run_state;
 mod shared;

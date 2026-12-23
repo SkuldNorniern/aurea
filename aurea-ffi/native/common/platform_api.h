@@ -114,6 +114,9 @@ int ng_platform_window_command(NGHandle window, int command);
 /* Where the app draws its maximize button, x y width height in logical pixels of the content, or
  * NULL for none: Windows 11 shows its snap layouts there. Nothing elsewhere. */
 int ng_platform_window_set_maximize_area(NGHandle window, const float* rect);
+/* The app's window under the pointer, NULL when another app's or none is, and where the pointer is
+ * in its content, in logical pixels. A window that holds the pointer may still get another one. */
+NGHandle ng_platform_window_under_pointer(double* x, double* y);
 /* Moves the window to the monitor at that index, keeping its size where it fits; a fullscreen window
  * fills that monitor instead. */
 int ng_platform_window_move_to_monitor(NGHandle window, int monitor);

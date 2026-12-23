@@ -288,6 +288,10 @@ pub enum WindowEvent {
         /// True when the system now prefers dark.
         dark: bool,
     },
+    /// A drag from another of the app's windows came over this one, moved, left or was let go, or
+    /// one of this window's was answered there. `UiState::handle_event` reads the rest: draw a
+    /// frame.
+    DragPassing,
 }
 
 /// Where a [`WindowEvent::Gesture`] is.

@@ -91,6 +91,7 @@ static const ng_platform_ops_t macos_ops = {
     .window_set_fullscreen = ng_macos_window_set_fullscreen,
     .window_set_title_bar = ng_macos_window_set_title_bar,
     .window_command = ng_macos_window_command,
+    .window_under_pointer = ng_macos_window_under_pointer,
     .window_is_fullscreen = ng_macos_window_is_fullscreen,
     .window_move_to_monitor = ng_macos_window_move_to_monitor,
     .window_monitor = ng_macos_window_monitor,

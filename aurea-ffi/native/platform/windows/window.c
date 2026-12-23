@@ -320,6 +320,17 @@ int ng_windows_window_request_attention(NGHandle window, int critical) {
     return NG_SUCCESS;
 }
 
+NGHandle ng_windows_window_under_pointer(double* x, double* y) {
+    POINT at;
+    if (!x || !y || !GetCursorPos(&at)) return NULL;
+    HWND under = WindowFromPoint(at);
+    HWND window = under ? ng_windows_root_window(under) : NULL;
+    if (!window || !ScreenToClient(window, &at)) return NULL;
+    *x = ng_windows_logical(window, at.x);
+    *y = ng_windows_logical(window, at.y);
+    return (NGHandle)window;
+}
+
 int ng_windows_window_get_placement(NGHandle window, int* rect) {
     HWND hwnd = (HWND)window;
     if (!hwnd || !IsWindow(hwnd) || !rect) return NG_ERROR_INVALID_HANDLE;

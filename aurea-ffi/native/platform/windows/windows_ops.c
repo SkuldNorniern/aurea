@@ -73,6 +73,7 @@ static const ng_platform_ops_t windows_ops = {
     .window_set_fullscreen = ng_windows_window_set_fullscreen,
     .window_set_title_bar = ng_windows_window_set_title_bar,
     .window_command = ng_windows_window_command,
+    .window_under_pointer = ng_windows_window_under_pointer,
     .window_set_maximize_area = ng_windows_window_set_maximize_area,
     .window_is_fullscreen = ng_windows_window_is_fullscreen,
     .window_move_to_monitor = ng_windows_window_move_to_monitor,

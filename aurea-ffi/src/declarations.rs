@@ -481,6 +481,8 @@ unsafe extern "C" {
     pub fn ng_platform_window_command(window: *mut c_void, command: c_int) -> c_int;
     /// Tells where the app's own maximize button is; null for none.
     pub fn ng_platform_window_set_maximize_area(window: *mut c_void, rect: *const f32) -> c_int;
+    /// The app's window under the pointer, and where the pointer is in it.
+    pub fn ng_platform_window_under_pointer(x: *mut f64, y: *mut f64) -> *mut c_void;
     /// Moves a window to a monitor.
     pub fn ng_platform_window_move_to_monitor(window: *mut c_void, monitor: c_int) -> c_int;
     /// The monitor a window is mostly on.
