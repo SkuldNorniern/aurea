@@ -134,6 +134,7 @@ impl ZenGpuRenderer {
             image_instances: Vec::new(),
             text_instances: Vec::new(),
             slot_textures: HashMap::new(),
+            yuv_looks: HashMap::new(),
             tiles: Default::default(),
             cpu_frame: None,
             backdrop_targets: None,

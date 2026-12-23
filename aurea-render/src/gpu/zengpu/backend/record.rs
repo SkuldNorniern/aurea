@@ -178,7 +178,7 @@ impl ZenGpuBackend {
                 DrawRef::Image(_) if slot & TILE_BIT != 0 => {
                     (pipelines.image_array, buffers.image, 2)
                 }
-                DrawRef::Image(_) if slot & YUV_BIT != 0 => (pipelines.image_yuv, buffers.image, 2),
+                DrawRef::Image(_) if slot & YUV_BIT != 0 => (pipelines.image_yuv, buffers.image, 3),
                 DrawRef::Image(_) => (pipelines.image, buffers.image, 2),
                 DrawRef::Text(_) => (pipelines.text, buffers.text, 2),
                 DrawRef::Backdrop(_) => (pipelines.image, buffers.image, 2),
@@ -190,13 +190,21 @@ impl ZenGpuBackend {
             let pipeline = pipeline.ok_or(AureaError::RenderingFailed)?;
             self.draw_runs.fetch_add(1, Ordering::Relaxed);
             // Rects and shapes take only the clip mask; the other kinds also take their texture.
-            let textures = [binding.slot, slot & !(TILE_BIT | YUV_BIT)];
+            let own = slot & !(TILE_BIT | YUV_BIT);
+            let look = (slot & YUV_BIT != 0).then(|| self.yuv_looks.get(&own));
+            let (scalars, chroma) = match look.flatten() {
+                Some(look) => (
+                    &[&viewport_scalars[..], &look.scalars()].concat()[..],
+                    look.chroma,
+                ),
+                None => (&viewport_scalars[..], own),
+            };
             Self::draw_run(
                 cmd,
                 pipeline,
                 buffer,
-                &viewport_scalars,
-                &textures[..width],
+                scalars,
+                &[binding.slot, own, chroma][..width],
                 start,
                 count,
             );

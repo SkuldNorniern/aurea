@@ -66,6 +66,7 @@ mod yuv;
 pub mod internal;
 
 pub use aurea_raster::raster::blend::BlendSpace;
+pub use aurea_video::{YuvColors, YuvMatrix};
 pub use capabilities::{Fallback, GpuFeatures};
 pub use cpu::{CommandKind, CpuRasterizer, FrameCounters, KindTiming, RgbaPixels};
 pub use effect::{BackdropFilter, BackdropPixels, Effect};
@@ -94,7 +95,9 @@ pub use viewport::Viewport;
 pub use yuv::YuvImage;
 
 #[cfg(feature = "zengpu")]
-pub use gpu::zengpu::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
+pub use gpu::zengpu::{
+    GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer, ZenGpuVideoDecoder,
+};
 
 #[cfg(feature = "wgpu")]
 pub use gpu::wgpu::WgpuRenderer;

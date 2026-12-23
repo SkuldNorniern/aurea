@@ -9,11 +9,14 @@ mod record;
 mod renderer;
 mod target;
 mod tiles;
+mod video;
 mod yuv;
 
 pub use context::{GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext};
 pub use image::ZenGpuImage;
 pub use renderer::ZenGpuRenderer;
+pub(crate) use video::DevicePicture;
+pub use video::ZenGpuVideoDecoder;
 
 use std::collections::HashMap;
 use std::mem::{self, size_of, size_of_val};
@@ -35,7 +38,7 @@ use self::mip::{Mips, mip_levels, upload_levels};
 use self::present::CpuFrame;
 use self::target::{Offscreen, Target, offscreen_format};
 use self::tiles::{TILE_BIT, Tiles};
-use self::yuv::YUV_BIT;
+use self::yuv::{YUV_BIT, YuvLook};
 use super::buffer::GrowableBuffer;
 use super::clips::ClipMasks;
 use super::pipelines::{GradientInstance, ImageInstance, TextInstance};
@@ -69,6 +72,8 @@ pub struct ZenGpuBackend {
     image_instances: Vec<ImageInstance>,
     text_instances: Vec<TextInstance>,
     slot_textures: HashMap<u32, TextureHandle>,
+    /// How the pictures at slots with [`YUV_BIT`] are drawn.
+    yuv_looks: HashMap<u32, YuvLook>,
     /// Images drawn from array layers, named by slots with [`TILE_BIT`] set.
     tiles: Tiles,
     cpu_frame: Option<CpuFrame>,
@@ -305,6 +310,10 @@ impl Gpu2dBackend for ZenGpuBackend {
     fn draws_yuv(&self) -> bool {
         let transfers = self.context.device().capabilities().transfers;
         transfers.texture_region_write
+    }
+
+    fn device_yuv(&mut self, image: &YuvImage) -> Option<u32> {
+        self.find_device_yuv(image)
     }
 
     fn create_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {

@@ -391,11 +391,11 @@ pub const IMAGE_ARRAY_FRAG: ZslShader = zsl!(
     }
 );
 
-/// Draws a YUV picture: Y in the top two thirds of the texture at `pc.slot`, U and V side by side
-/// under it. `sampling.zw` are the texels a pixel covers. Its samples are averaged when more than
-/// one, up to eight a side. BT.601, 16 to 235.
+/// Draws a YUV picture: Y at `pc.slot`, and U and V in the texture at `pc.chroma`, or when that is
+/// the same one, side by side under Y. `sampling.zw` are the texels a pixel covers. Its samples are
+/// averaged when more than one, up to eight a side. The factors are those of `YuvWeights`.
 pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, black: f32, luma: f32, red_v: f32, green_u: f32, green_v: f32, blue_u: f32, mask_slot: u32, slot: u32, chroma: u32 }
     fragment image_yuv_fs(
         @location(0) uv: f32x2,
         @location(1) tint: f32x4,
@@ -413,7 +413,8 @@ pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
         if clip_cov <= 0.0 { discard }
         let size = sampling.xy
         let chroma = ceil(size * 0.5)
-        let whole = f32x2(chroma.x * 2.0, size.y + chroma.y)
+        let whole = size
+        if pc.chroma == pc.slot { whole = f32x2(chroma.x * 2.0, size.y + chroma.y) }
         let taps = clamp(ceil(sampling.zw - 0.01), 1.0, 8.0)
         let across = u32(taps.x)
         let down = u32(taps.y)
@@ -424,17 +425,23 @@ pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
             for i in 0..across {
                 let off = (f32x2(f32(i), f32(j)) + 0.5) / taps - 0.5
                 let p = clamp(uv * size + off * sampling.zw, f32x2(0.5, 0.5), size - 0.5)
-                let c = clamp(p * 0.5, f32x2(0.5, 0.5), chroma - 0.5) + f32x2(0.0, size.y)
+                let c = clamp(p * 0.5, f32x2(0.5, 0.5), chroma - 0.5)
                 y = y + tex[pc.slot].sample_level(p / whole, 0.0).r
-                u = u + tex[pc.slot].sample_level(c / whole, 0.0).r
-                v = v + tex[pc.slot].sample_level((c + f32x2(chroma.x, 0.0)) / whole, 0.0).r
+                if pc.chroma != pc.slot {
+                    let pair = tex[pc.chroma].sample_level(c / chroma, 0.0)
+                    u = u + pair.r
+                    v = v + pair.g
+                } else {
+                    u = u + tex[pc.slot].sample_level((c + f32x2(0.0, size.y)) / whole, 0.0).r
+                    v = v + tex[pc.slot].sample_level((c + f32x2(chroma.x, size.y)) / whole, 0.0).r
+                }
             }
         }
         let count = taps.x * taps.y
-        let luma = (y / count - 0.0627451) * 1.1643836
+        let luma = (y / count - pc.black) * pc.luma
         let cb = u / count - 0.5019608
         let cr = v / count - 0.5019608
-        let color = f32x3(luma + 1.5960268 * cr, luma - 0.3917623 * cb - 0.8129676 * cr, luma + 2.0172321 * cb)
+        let color = f32x3(luma + pc.red_v * cr, luma - pc.green_u * cb - pc.green_v * cr, luma + pc.blue_u * cb)
         let rgb = clamp(color, f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0)) * tint.rgb
         if pc.linear != 0 {
             rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))

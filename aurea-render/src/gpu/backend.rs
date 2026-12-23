@@ -200,6 +200,12 @@ pub trait Gpu2dBackend {
         false
     }
 
+    /// The shader slot of a YUV picture whose samples are on the backend's device already.
+    fn device_yuv(&mut self, image: &YuvImage) -> Option<u32> {
+        let _ = image;
+        None
+    }
+
     /// Uploads a YUV picture and returns its shader slot, freed with
     /// [`evict_image`](Self::evict_image).
     fn create_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {

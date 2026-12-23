@@ -158,7 +158,7 @@ pub(crate) fn render(
             );
         }
         DrawCommand::DrawYuv(image, dest, quad) => {
-            let image = &image.image()?;
+            let image = &image.image_to_draw()?;
             let src = Rect::new(0.0, 0.0, image.width as f32, image.height as f32);
             let (mode, scratch) = (item.blend_mode, &mut scratch_row.draw);
             let smooth = Sampling::Smooth;

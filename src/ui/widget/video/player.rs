@@ -132,7 +132,7 @@ impl State {
         }
         if let Some(VideoPicture::Yuv(image)) = self.picture() {
             // when the last draw had to convert it, the worker does the next ones
-            self.converts |= image.is_converted();
+            self.converts = image.is_drawn_as_image();
         }
         self.advance(now);
         let until = self.queue.get(1).map(|next| next.at).or(self.end);

@@ -12,7 +12,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use zengpu::DeviceContext;
 use zengpu::native::{NativeAdapter, NativeDevice, NativeInstance};
 use zengpu::{
-    DeviceRequest, DeviceType, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
+    DeviceRequest, DeviceType, Features, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
     TextureHandle, TextureWrite,
 };
 use zengpu::{GpuSubmission, Submission, SubmissionStatus};
@@ -31,6 +31,14 @@ fn unavailable(e: GpuError) -> AureaError {
     match e {
         GpuError::DeviceLost => AureaError::DeviceLost,
         e => AureaError::GpuUnavailable(e.to_string()),
+    }
+}
+
+/// What a context asks of its device: video decoding when the GPU has it.
+fn device_request() -> DeviceRequest {
+    DeviceRequest {
+        optional: Features::VIDEO_DECODE,
+        ..DeviceRequest::default()
     }
 }
 
@@ -448,7 +456,7 @@ impl ZenGpuContext {
         let mut skipped = Vec::new();
         let mut first_error = None;
         for adapter in &order {
-            match adapter.open_graphics(DeviceRequest::default()) {
+            match adapter.open_graphics(device_request()) {
                 Ok(device) => {
                     let fallback = fallback_reason(&pick, adapter, first_uuid, &skipped);
                     let info = info_of(adapter, fallback);
@@ -519,7 +527,7 @@ impl ZenGpuContext {
 
     fn open(instance: NativeInstance, adapter: &NativeAdapter) -> AureaResult<Self> {
         let device = adapter
-            .open_graphics(DeviceRequest::default())
+            .open_graphics(device_request())
             .map_err(unavailable)?;
         Ok(Self::with(instance, info_of(adapter, None), device))
     }

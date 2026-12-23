@@ -10,7 +10,10 @@ use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::size::Size;
 use aurea_raster::id;
 use aurea_raster::image::Image;
-use aurea_video::Frame;
+use aurea_video::{Frame, YuvColors};
+
+#[cfg(feature = "zengpu")]
+use crate::gpu::zengpu::DevicePicture;
 
 /// A picture in YUV 4:2:0, drawn with [`DrawingContext::draw_yuv`]. ZenGPU converts it to RGB as it
 /// draws; for the other renderers it is converted to an [`Image`] once. Clones share both.
@@ -18,9 +21,25 @@ use aurea_video::Frame;
 /// [`DrawingContext::draw_yuv`]: crate::DrawingContext::draw_yuv
 #[derive(Clone)]
 pub struct YuvImage {
-    frame: Frame,
-    converted: Arc<Mutex<Option<Image>>>,
+    samples: Samples,
+    converted: Arc<Mutex<Converted>>,
     id: u64,
+}
+
+/// Where the samples are.
+#[derive(Clone)]
+enum Samples {
+    Memory(Frame),
+    /// Decoded there, and read back only for a renderer that is not on that device.
+    #[cfg(feature = "zengpu")]
+    Device(Arc<DevicePicture>),
+}
+
+#[derive(Default)]
+struct Converted {
+    image: Option<Image>,
+    /// Whether a renderer took it.
+    drawn: bool,
 }
 
 impl Debug for YuvImage {
@@ -34,18 +53,28 @@ impl Debug for YuvImage {
 
 impl From<Frame> for YuvImage {
     fn from(frame: Frame) -> Self {
-        Self {
-            frame,
-            converted: Arc::default(),
-            id: id::next(),
-        }
+        Self::new(Samples::Memory(frame))
     }
 }
 
 impl YuvImage {
+    fn new(samples: Samples) -> Self {
+        Self {
+            samples,
+            converted: Arc::default(),
+            id: id::next(),
+        }
+    }
+
+    #[cfg(feature = "zengpu")]
+    pub(crate) fn on_device(picture: DevicePicture) -> Self {
+        Self::new(Samples::Device(Arc::new(picture)))
+    }
+
     /// A picture of `size` from its planes: `y` with a sample for each pixel, `u` and `v` with one
     /// for each two by two, sides rounded up. The strides are the bytes from one row to the next,
-    /// in `y` and in the other two. Samples are BT.601, 16 to 235, as in most video.
+    /// in `y` and in the other two. [`with_colors`](Self::with_colors) tells how samples give
+    /// colours, else they are BT.601 in the limited range.
     ///
     /// Fails when a side is 0 or a plane is too short.
     ///
@@ -69,7 +98,46 @@ impl YuvImage {
 
     /// Width and height in pixels.
     pub fn size(&self) -> Size<u32> {
-        Size::new(self.frame.width(), self.frame.height())
+        match &self.samples {
+            Samples::Memory(frame) => Size::new(frame.width(), frame.height()),
+            #[cfg(feature = "zengpu")]
+            Samples::Device(picture) => picture.size(),
+        }
+    }
+
+    /// The picture with its samples taken as `colors`. One a GPU decoded keeps its own.
+    pub fn with_colors(self, colors: YuvColors) -> Self {
+        match self.samples {
+            Samples::Memory(frame) => frame.with_colors(colors).into(),
+            #[cfg(feature = "zengpu")]
+            Samples::Device(_) => self,
+        }
+    }
+
+    /// How its samples give colours.
+    pub fn colors(&self) -> YuvColors {
+        match &self.samples {
+            Samples::Memory(frame) => frame.colors(),
+            #[cfg(feature = "zengpu")]
+            Samples::Device(picture) => picture.colors(),
+        }
+    }
+
+    /// Its samples in memory, read back from the GPU when they are there.
+    pub(crate) fn frame(&self) -> AureaResult<Frame> {
+        match &self.samples {
+            Samples::Memory(frame) => Ok(frame.clone()),
+            #[cfg(feature = "zengpu")]
+            Samples::Device(picture) => picture.frame(),
+        }
+    }
+
+    #[cfg(feature = "zengpu")]
+    pub(crate) fn device_picture(&self) -> Option<&DevicePicture> {
+        match &self.samples {
+            Samples::Memory(_) => None,
+            Samples::Device(picture) => Some(picture),
+        }
     }
 
     /// The picture as RGBA. The first call converts it, and later ones give the same image.
@@ -78,37 +146,45 @@ impl YuvImage {
             .converted
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some(image) = &*converted {
+        if let Some(image) = &converted.image {
             return Ok(image.clone());
         }
-        let mut pixels: Arc<[u8]> = repeat_n(0, self.frame.rgba_len()).collect();
+        let frame = self.frame()?;
+        let mut pixels: Arc<[u8]> = repeat_n(0, frame.rgba_len()).collect();
         // new, so not shared yet
         Arc::get_mut(&mut pixels)
-            .and_then(|pixels| self.frame.write_rgba(pixels).ok())
+            .and_then(|pixels| frame.write_rgba(pixels).ok())
             .ok_or(AureaError::ElementOperationFailed)?;
         let size = self.size();
         let image = Image::from_shared(size.width, size.height, pixels).opaque(true);
-        *converted = Some(image.clone());
+        converted.image = Some(image.clone());
         Ok(image)
     }
 
-    /// Whether it was converted to RGBA, as a renderer that cannot draw YUV does.
-    pub fn is_converted(&self) -> bool {
+    /// As [`image`](Self::image), for a renderer that draws it.
+    pub(crate) fn image_to_draw(&self) -> AureaResult<Image> {
+        let image = self.image()?;
+        let mut converted = self
+            .converted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        converted.drawn = true;
+        Ok(image)
+    }
+
+    /// Whether a renderer that cannot draw YUV drew it as RGBA. A player then has the next ones
+    /// converted ahead, with [`image`](Self::image).
+    pub fn is_drawn_as_image(&self) -> bool {
         let converted = self
             .converted
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        converted.is_some()
+        converted.drawn
     }
 
     /// Identity of the picture; stable across clones.
     pub fn id(&self) -> u64 {
         self.id
-    }
-
-    #[cfg(feature = "zengpu")]
-    pub(crate) fn frame(&self) -> &Frame {
-        &self.frame
     }
 
     /// Whether another clone is held.

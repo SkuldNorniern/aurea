@@ -41,6 +41,9 @@ impl YuvCache {
         backend: &mut B,
         frame: u64,
     ) -> AureaResult<u32> {
+        if let Some(slot) = backend.device_yuv(image) {
+            return Ok(slot);
+        }
         if let Some(entry) = self.find(image) {
             entry.frame = frame;
             return Ok(entry.slot);

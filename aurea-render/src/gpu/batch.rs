@@ -916,7 +916,7 @@ fn image_draw(command: &DrawCommand, alpha: f32, yuv: bool) -> Option<ImageDraw>
                 source: if yuv {
                     ImageSource::Yuv(image.clone())
                 } else {
-                    ImageSource::Pixels(image.image().ok()?)
+                    ImageSource::Pixels(image.image_to_draw().ok()?)
                 },
                 dest: *dest,
                 src: Rect::new(0.0, 0.0, size.width as f32, size.height as f32),

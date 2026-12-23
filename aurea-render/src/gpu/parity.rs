@@ -383,6 +383,9 @@ mod srgb_space {
 
 mod yuv {
     use super::*;
+    use crate::gpu::zengpu::ZenGpuVideoDecoder;
+    use aurea_video::mp4::{Codec, Reader};
+    use aurea_video::{YuvColors, YuvMatrix};
 
     /// A picture of odd sides whose colours change slowly, `shift` samples along.
     fn picture((width, height): (u32, u32), shift: u32) -> YuvImage {
@@ -421,7 +424,74 @@ mod yuv {
             };
             assert!(worst(&got, &want) <= 3, "{space:?}: {}", worst(&got, &want));
         }
-        assert!(image.is_converted(), "by the cpu renderer");
+        assert!(image.is_drawn_as_image(), "by the cpu renderer");
+    }
+
+    #[test]
+    fn the_colours_of_other_standards_match_the_cpu() {
+        for matrix in [YuvMatrix::Bt709, YuvMatrix::Bt2020] {
+            for full_range in [false, true] {
+                let colors = YuvColors::new(matrix, full_range);
+                let image = picture((32, 20), 30).with_colors(colors);
+                let Some((got, want)) = frames(1.0, |ctx| {
+                    ctx.draw_yuv(&image, Rect::new(0.0, 0.0, 32.0, 20.0))
+                        .unwrap();
+                }) else {
+                    return;
+                };
+                assert!(worst(&got, &want) <= 3, "{colors:?}");
+            }
+        }
+    }
+
+    /// The first pictures of a clip decoded on `context`, or `None` when its GPU decodes no video.
+    fn decoded(context: &Arc<ZenGpuContext>, count: usize) -> Option<Vec<YuvImage>> {
+        const CLIP: &[u8] = include_bytes!("../../../aurea-video/tests/clip.mp4");
+        let mut reader = Reader::new(CLIP).expect("a clip");
+        let Codec::H264(config) = reader.codec().clone() else {
+            return None;
+        };
+        let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
+        let mut decoder = ZenGpuVideoDecoder::new(context, &sets).ok()?;
+        let mut packet = Vec::new();
+        let mut picture = || {
+            reader.next_packet(&mut packet).expect("read");
+            let units: Vec<_> = config.units(&packet).collect();
+            decoder.decode(&units).expect("decoded")
+        };
+        Some((0..count).map(|_| picture()).collect())
+    }
+
+    #[test]
+    fn a_picture_the_gpu_decoded_is_drawn_from_there_and_as_the_cpu_does() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let context = Arc::new(context);
+        let Some(pictures) = decoded(&context, 4) else {
+            return;
+        };
+        let last = pictures.last().expect("a picture");
+        assert_eq!((last.size().width, last.size().height), (160, 120));
+        let rect = Rect::new(0.0, 0.0, 160.0, 120.0);
+
+        let mut cpu = CpuRasterizer::with_size((W, H));
+        let surface = SurfaceInfo::with_size((W, H), 1.0);
+        cpu.init(RenderSurface::Cpu, surface).unwrap();
+        cpu.begin_frame().unwrap().draw_yuv(last, rect).unwrap();
+        cpu.end_frame().unwrap();
+        let want = cpu.frame_output().expect("cpu").words().to_vec();
+
+        // where it was decoded, and a device it has to be sent to
+        let other = Arc::new(ZenGpuContext::new().expect("opened before"));
+        for (context, textures) in [(context, 0), (other, 1)] {
+            let mut gpu = ZenGpuRenderer::offscreen(context, (W, H), 1.0).unwrap();
+            gpu.begin_frame().unwrap().draw_yuv(last, rect).unwrap();
+            assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+            assert_eq!(gpu.backend().device_textures(), textures);
+            let got = gpu.frame_output().expect("gpu").words().to_vec();
+            assert!(worst(&got, &want) <= 3, "{}", worst(&got, &want));
+        }
     }
 
     #[test]
@@ -439,7 +509,7 @@ mod yuv {
             drop(ctx);
             assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
             assert_eq!(gpu.backend().device_textures(), 1);
-            assert!(!image.is_converted());
+            assert!(!image.is_drawn_as_image());
             shown.push(gpu.frame_output().expect("gpu").words()[0]);
         }
         assert!(shown[0] != shown[1] && shown[1] != shown[2]);

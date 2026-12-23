@@ -1,9 +1,10 @@
-//! YUV pictures: one R8 texture for all three planes, U and V side by side under Y.
+//! YUV pictures. One in memory gets an R8 texture for all three planes, U and V side by side under
+//! Y. One the GPU decoded has a texture for Y and one for U and V.
 
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_video::Plane;
+use aurea_video::{Plane, YuvColors, YuvWeights};
 use zengpu::{
-    Format, GpuDevice, TexDim, TextureDesc, TextureHandle, TextureRegion, TextureUsage,
+    Format, GpuDevice, Scalar, TexDim, TextureDesc, TextureHandle, TextureRegion, TextureUsage,
     TextureWrite,
 };
 
@@ -13,7 +14,38 @@ use crate::yuv::YuvImage;
 /// Set in the slot of a YUV texture, which another pipeline draws.
 pub(super) const YUV_BIT: u32 = 1 << 30;
 
+/// How a YUV picture is drawn, besides its slot.
+#[derive(Clone, Copy)]
+pub(super) struct YuvLook {
+    /// The slot of its chroma, the picture's own when all is in one texture.
+    pub(super) chroma: u32,
+    colors: YuvColors,
+}
+
+impl YuvLook {
+    /// The factors to RGB, as the shader takes them.
+    pub(super) fn scalars(self) -> [Scalar; 6] {
+        let YuvWeights {
+            black,
+            luma,
+            red_v,
+            green_u,
+            green_v,
+            blue_u,
+            ..
+        } = self.colors.weights();
+        [black, luma, red_v, green_u, green_v, blue_u].map(Scalar::F32)
+    }
+}
+
 impl ZenGpuBackend {
+    pub(super) fn find_device_yuv(&mut self, image: &YuvImage) -> Option<u32> {
+        let [slot, chroma] = image.device_picture()?.slots_on(&self.context)?;
+        let colors = image.colors();
+        self.yuv_looks.insert(slot, YuvLook { chroma, colors });
+        Some(slot | YUV_BIT)
+    }
+
     pub(super) fn make_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {
         let size = image.size();
         let texture = self
@@ -40,16 +72,28 @@ impl ZenGpuBackend {
             return Err(AureaError::RenderingFailed);
         };
         self.slot_textures.insert(slot, texture);
+        self.look_plain(slot, image);
         Ok(slot | YUV_BIT)
     }
 
-    pub(super) fn replace_yuv(&self, slot: u32, image: &YuvImage) -> AureaResult<()> {
-        let texture = self.slot_textures.get(&(slot & !YUV_BIT));
+    fn look_plain(&mut self, slot: u32, image: &YuvImage) {
+        let colors = image.colors();
+        let look = YuvLook {
+            chroma: slot,
+            colors,
+        };
+        self.yuv_looks.insert(slot, look);
+    }
+
+    pub(super) fn replace_yuv(&mut self, slot: u32, image: &YuvImage) -> AureaResult<()> {
+        let slot = slot & !YUV_BIT;
+        self.look_plain(slot, image);
+        let texture = self.slot_textures.get(&slot);
         self.fill_yuv(*texture.ok_or(AureaError::RenderingFailed)?, image)
     }
 
     fn fill_yuv(&self, texture: TextureHandle, image: &YuvImage) -> AureaResult<()> {
-        let frame = image.frame();
+        let frame = image.frame()?;
         let (width, height) = (frame.width(), frame.height());
         let (half_width, half_height) = (width.div_ceil(2), height.div_ceil(2));
         let half = |x| TextureRegion::rect(x, height, half_width, half_height);
