@@ -2,9 +2,10 @@
 
 mod file;
 #[cfg(feature = "zengpu")]
-mod mp4;
+mod gpu;
 #[cfg(not(feature = "zengpu"))]
-#[path = "no_mp4.rs"]
+#[path = "no_gpu.rs"]
+mod gpu;
 mod mp4;
 mod player;
 #[cfg(feature = "sound")]
@@ -34,7 +35,7 @@ use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner, fitted};
 use crate::ui::state::{Key, WidgetId};
 use crate::{AureaError, AureaResult};
 use file::Input;
-use mp4::Gpu;
+use gpu::Gpu;
 use player::Shared;
 use sound::{Given, Track};
 
@@ -189,11 +190,12 @@ impl Drop for Handle {
 
 /// A video. It reads:
 ///
-/// - WebM files with VP8 video.
-/// - MP4 files with H.264 video, decoded on the GPU: progressive and 8-bit, with the `zengpu`
-///   feature. Without it, or on a GPU that cannot decode them, they fail as
-///   [`AureaError::Unsupported`].
+/// - WebM files with VP8 or VP9 video.
+/// - MP4 files with H.264 or VP9 video.
 /// - Frames of the app's own decoder, through [`VideoSource`].
+///
+/// VP9 and H.264 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
+/// it, or on a GPU that cannot decode them, they fail as [`AureaError::Unsupported`].
 ///
 /// Files play their sound, AAC in MP4 and Opus in WebM, with the `sound` feature. The picture
 /// follows it.

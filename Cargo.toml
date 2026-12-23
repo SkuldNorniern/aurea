@@ -399,15 +399,15 @@ required-features = ["widgets", "menu"]
 [patch.crates-io]
 core_maths = { path = "aurea-math/core_maths" }
 # zengpu 0.2.0 from git until it is on crates.io
-zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-video = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
-zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0df80a4e68919047c4f5f37acd273c6ee53d2f4a" }
+zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-video = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
+zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "33de0e7cef701a8896b71c523d70ed47b2d33487" }
 
 # aurea-font's tests check every installed font against skrifa; unoptimized they take minutes.
 [profile.dev.package.aurea-font]

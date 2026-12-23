@@ -453,7 +453,7 @@ mod yuv {
             return None;
         };
         let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
-        let mut decoder = ZenGpuVideoDecoder::new(context, &sets).ok()?;
+        let mut decoder = ZenGpuVideoDecoder::h264(context, &sets).ok()?;
         let mut packet = Vec::new();
         let mut picture = || {
             reader.next_packet(&mut packet).expect("read");

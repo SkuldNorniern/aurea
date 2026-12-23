@@ -22,7 +22,7 @@ const SD_ROWS: u32 = 576;
 /// How long a picture may take to come back from the GPU.
 const READ_TIME: Duration = Duration::from_secs(5);
 
-/// Decodes H.264 on the GPU of a [`ZenGpuContext`]. Renderers on that context draw the pictures
+/// Decodes H.264 or VP9 on the GPU of a [`ZenGpuContext`]. Renderers on that context draw the pictures
 /// where they are, and others read them back first.
 ///
 /// Progressive 8-bit 4:2:0 video, on a GPU that decodes it. Anything else is
@@ -34,7 +34,7 @@ const READ_TIME: Duration = Duration::from_secs(5);
 ///
 /// # fn f(sets: &[&[u8]], packet: &[&[u8]]) -> aurea_foundation::AureaResult<()> {
 /// let context = Arc::new(ZenGpuContext::new()?);
-/// let mut decoder = ZenGpuVideoDecoder::new(&context, sets)?;
+/// let mut decoder = ZenGpuVideoDecoder::h264(&context, sets)?;
 /// let picture: YuvImage = decoder.decode(packet)?;
 /// # Ok(())
 /// # }
@@ -45,11 +45,22 @@ pub struct ZenGpuVideoDecoder {
 }
 
 impl ZenGpuVideoDecoder {
-    /// A decoder for the stream whose parameter sets are `sets`, as NAL units without start codes.
-    pub fn new(context: &Arc<ZenGpuContext>, sets: &[&[u8]]) -> AureaResult<Self> {
+    /// A decoder for the H.264 stream whose parameter sets are `sets`, as NAL units without start
+    /// codes.
+    pub fn h264(context: &Arc<ZenGpuContext>, sets: &[&[u8]]) -> AureaResult<Self> {
+        Self::open(context, VideoCodec::H264, sets)
+    }
+
+    /// A decoder for the VP9 stream that starts with the packet `first`, which it only reads the
+    /// format from.
+    pub fn vp9(context: &Arc<ZenGpuContext>, first: &[u8]) -> AureaResult<Self> {
+        Self::open(context, VideoCodec::Vp9, &[first])
+    }
+
+    fn open(context: &Arc<ZenGpuContext>, codec: VideoCodec, units: &[&[u8]]) -> AureaResult<Self> {
         let device = context.device();
         let decoder = device
-            .create_video_decoder(VideoCodec::H264, sets)
+            .create_video_decoder(codec, units)
             .map_err(video_err)?;
         let pool = device
             .video_info(decoder)
@@ -66,7 +77,8 @@ impl ZenGpuVideoDecoder {
         }
     }
 
-    /// Decodes one picture from its NAL units, in decoding order. It does not wait for the GPU.
+    /// Decodes one picture, from its NAL units in decoding order or one VP9 packet. It does not wait
+    /// for the GPU.
     pub fn decode(&mut self, units: &[&[u8]]) -> AureaResult<YuvImage> {
         let planes = self.pool.take().map_err(video_err)?;
         let first = self.submit(units, planes);

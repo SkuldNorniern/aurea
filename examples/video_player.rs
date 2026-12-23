@@ -1,4 +1,4 @@
-//! Plays a WebM (VP8) or MP4 (H.264, with `--features zengpu`) file.
+//! Plays a WebM or MP4 file. VP9 and H.264 need `--features zengpu`.
 //! Run with `cargo run --release --example video_player -- clip.webm`.
 
 use std::env;

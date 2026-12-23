@@ -1,0 +1,102 @@
+//! Video decoded on the GPU, packet by packet.
+
+use std::sync::Arc;
+
+use aurea_media::Codec;
+use aurea_media::h264::Config;
+use aurea_render::ZenGpuVideoDecoder;
+
+use crate::render::{DefaultGpu, YuvImage, ZenGpuContext};
+use crate::{AureaError, AureaResult};
+
+/// The device to decode on.
+pub(super) struct Gpu(Option<DefaultGpu>);
+
+impl Gpu {
+    /// The one the canvases of this thread draw with.
+    pub(super) fn of_this_thread() -> Self {
+        Self(DefaultGpu::of_this_thread())
+    }
+
+    pub(super) fn given(context: Arc<ZenGpuContext>) -> Self {
+        Self(Some(DefaultGpu::Open(context)))
+    }
+}
+
+/// What tells a decoder its stream.
+enum Start {
+    H264(Config),
+    /// The first packet.
+    Vp9(Vec<u8>),
+}
+
+impl Start {
+    fn open(&self, context: &Arc<ZenGpuContext>) -> AureaResult<ZenGpuVideoDecoder> {
+        match self {
+            Self::H264(config) => {
+                let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
+                ZenGpuVideoDecoder::h264(context, &sets)
+            }
+            Self::Vp9(first) => ZenGpuVideoDecoder::vp9(context, first),
+        }
+    }
+}
+
+pub(super) struct Decoder {
+    decoder: ZenGpuVideoDecoder,
+    start: Start,
+}
+
+impl Decoder {
+    /// A decoder for the stream that starts with the packet `first`.
+    pub(super) fn new(gpu: Gpu, codec: &Codec, first: &[u8]) -> AureaResult<Self> {
+        let start = match codec {
+            Codec::H264(config) => Start::H264(config.clone()),
+            Codec::Vp9 => Start::Vp9(first.to_vec()),
+            _ => return Err(AureaError::unsupported("video_codec")),
+        };
+        let context = gpu.0.and_then(DefaultGpu::wait);
+        let context = context.ok_or(AureaError::unsupported("video_codec"))?;
+        let decoder = if context.is_lost() {
+            start.open(&context.replacement()?)?
+        } else {
+            start.open(&context)?
+        };
+        Ok(Self { decoder, start })
+    }
+
+    pub(super) fn decode(&mut self, packet: &[u8]) -> AureaResult<YuvImage> {
+        match &self.start {
+            Start::H264(config) => {
+                let units: Vec<&[u8]> = config.units(packet).collect();
+                self.decoder.decode(&units)
+            }
+            Start::Vp9(_) => self.decoder.decode(&[packet]),
+        }
+    }
+
+    /// Has it wait for a key frame, after a seek.
+    pub(super) fn reset(&mut self) -> AureaResult<()> {
+        self.decoder.reset()
+    }
+
+    pub(super) fn is_lost(&self) -> bool {
+        self.decoder.context().is_lost()
+    }
+
+    /// Whether the device was lost. The decoder is then a new one, on the device the canvases go on
+    /// with.
+    pub(super) fn renew(&mut self) -> AureaResult<bool> {
+        let lost = self.is_lost();
+        if lost {
+            let replacement = self.decoder.context().replacement()?;
+            self.decoder = self.start.open(&replacement)?;
+        }
+        Ok(lost)
+    }
+
+    #[cfg(all(test, not(target_vendor = "apple")))]
+    pub(super) fn context(&self) -> &Arc<ZenGpuContext> {
+        self.decoder.context()
+    }
+}

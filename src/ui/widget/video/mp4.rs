@@ -1,50 +1,25 @@
-//! MP4 files as a [`VideoSource`], decoded on the GPU.
+//! MP4 files as a [`VideoSource`].
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use aurea_media::h264::Config;
+use aurea_media::Track;
 use aurea_media::mp4::Reader;
-use aurea_media::{Codec, Track};
-use aurea_render::ZenGpuVideoDecoder;
 
 use super::file::{Input, video_error};
+use super::gpu::{Decoder, Gpu};
 use super::{VideoFrame, VideoSource};
-use crate::render::{DefaultGpu, YuvImage, ZenGpuContext};
+use crate::render::YuvImage;
 use crate::{AureaError, AureaResult};
 
 /// Pictures held back for one that shows before them. H.264 needs no more.
 const HELD: usize = 16;
 
-/// The device to decode on.
-pub(super) struct Gpu(Option<DefaultGpu>);
-
-impl Gpu {
-    /// The one the canvases of this thread draw with.
-    pub(super) fn of_this_thread() -> Self {
-        Self(DefaultGpu::of_this_thread())
-    }
-
-    pub(super) fn given(context: Arc<ZenGpuContext>) -> Self {
-        Self(Some(DefaultGpu::Open(context)))
-    }
-}
-
-pub(super) fn open(input: Input, gpu: Gpu) -> AureaResult<Box<dyn VideoSource>> {
-    // the file first, for its own error and no device opened for nothing
-    let reader = Reader::new(input, Track::Video).map_err(video_error)?;
-    let context = gpu.0.and_then(DefaultGpu::wait);
-    let context = context.ok_or(AureaError::unsupported("video_codec"))?;
-    Ok(Box::new(Mp4::new(reader, &context)?))
-}
-
 type Picture = (Duration, YuvImage);
 
-/// The H.264 track of an MP4 file.
-struct Mp4 {
+/// The video track of an MP4 file.
+pub(super) struct Mp4 {
     reader: Reader<Input>,
-    config: Config,
-    decoder: ZenGpuVideoDecoder,
+    decoder: Decoder,
     packet: Vec<u8>,
     /// Decoded, for later.
     held: Vec<Picture>,
@@ -56,24 +31,16 @@ struct Mp4 {
     error: Option<AureaError>,
 }
 
-fn decoder_for(config: &Config, context: &Arc<ZenGpuContext>) -> AureaResult<ZenGpuVideoDecoder> {
-    let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
-    if context.is_lost() {
-        return ZenGpuVideoDecoder::new(&context.replacement()?, &sets);
-    }
-    ZenGpuVideoDecoder::new(context, &sets)
-}
-
 impl Mp4 {
-    fn new(reader: Reader<Input>, context: &Arc<ZenGpuContext>) -> AureaResult<Self> {
-        let Codec::H264(config) = reader.codec().clone() else {
-            return Err(AureaError::unsupported("video_codec"));
-        };
+    pub(super) fn new(input: Input, gpu: Gpu) -> AureaResult<Self> {
+        let mut reader = Reader::new(input, Track::Video).map_err(video_error)?;
+        let mut packet = Vec::new();
+        reader.next_packet(&mut packet).map_err(video_error)?;
+        reader.seek(Duration::ZERO);
         Ok(Self {
-            decoder: decoder_for(&config, context)?,
+            decoder: Decoder::new(gpu, reader.codec(), &packet)?,
             reader,
-            config,
-            packet: Vec::new(),
+            packet,
             held: Vec::new(),
             found: None,
             last: Duration::ZERO,
@@ -89,13 +56,12 @@ impl Mp4 {
         let Some(time) = read.map_err(video_error)? else {
             return Ok(false);
         };
-        let units: Vec<&[u8]> = self.config.units(&self.packet).collect();
-        match self.decoder.decode(&units) {
+        match self.decoder.decode(&self.packet) {
             Ok(image) => {
                 self.held.push((time, image));
                 self.error = None;
             }
-            Err(error) if error.is_unsupported() || self.decoder.context().is_lost() => {
+            Err(error) if error.is_unsupported() || self.decoder.is_lost() => {
                 return Err(error);
             }
             Err(error) => self.error = Some(error),
@@ -147,22 +113,12 @@ impl Mp4 {
         }
         Ok(())
     }
-
-    /// Whether the device was lost. The decoder is then a new one, on the device the canvases go on
-    /// with.
-    fn renew(&mut self) -> AureaResult<bool> {
-        let lost = self.decoder.context().is_lost();
-        if lost {
-            self.decoder = decoder_for(&self.config, self.decoder.context())?;
-        }
-        Ok(lost)
-    }
 }
 
 impl VideoSource for Mp4 {
     fn next_frame(&mut self) -> AureaResult<Option<VideoFrame>> {
         let mut next = self.next_shown();
-        if self.renew()? {
+        if self.decoder.renew()? {
             self.go(self.last)?;
             next = self.next_shown();
         }
@@ -175,7 +131,7 @@ impl VideoSource for Mp4 {
     fn seek(&mut self, time: Duration) -> AureaResult<()> {
         self.last = time;
         let gone = self.go(time);
-        if self.renew()? {
+        if self.decoder.renew()? {
             return self.go(time);
         }
         gone
@@ -190,10 +146,12 @@ impl VideoSource for Mp4 {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "zengpu"))]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::render::Image;
+    use crate::render::{Image, ZenGpuContext};
     use crate::ui::widget::video::VideoPicture;
 
     const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.mp4");
@@ -201,8 +159,8 @@ mod tests {
     /// The clip, or `None` when no GPU here decodes it.
     fn clip() -> Option<(Arc<ZenGpuContext>, Mp4)> {
         let context = Arc::new(ZenGpuContext::new().ok()?);
-        let reader = Reader::new(Input::Bytes(CLIP.into()), Track::Video).expect("a clip");
-        let clip = Mp4::new(reader, &context).ok()?;
+        let gpu = Gpu::given(Arc::clone(&context));
+        let clip = Mp4::new(Input::Bytes(CLIP.into()), gpu).ok()?;
         Some((context, clip))
     }
 

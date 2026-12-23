@@ -9,7 +9,8 @@ use aurea_media::{Error, Source};
 use aurea_video::Error as DecodeError;
 
 use super::VideoSource;
-use super::mp4::{self, Gpu};
+use super::gpu::Gpu;
+use super::mp4::Mp4;
 use super::webm::Webm;
 use crate::image::{file_error, limit_error};
 use crate::{AureaError, AureaResult};
@@ -53,9 +54,9 @@ pub(super) fn open(mut input: Input, gpu: Gpu) -> AureaResult<Box<dyn VideoSourc
     let mut head = [0; 4];
     input.read_at(0, &mut head).map_err(video_error)?;
     if head == EBML {
-        Ok(Box::new(Webm::new(input)?))
+        Ok(Box::new(Webm::new(input, gpu)?))
     } else {
-        mp4::open(input, gpu)
+        Ok(Box::new(Mp4::new(input, gpu)?))
     }
 }
 
