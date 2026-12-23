@@ -189,7 +189,8 @@ mod native {
     pub(super) fn hold_text(_text: &str) {}
 }
 
-#[cfg(test)]
+// libtest is off the main thread, which Apple needs
+#[cfg(all(test, not(target_vendor = "apple")))]
 mod tests {
     use super::*;
     #[cfg(any(windows, target_os = "linux"))]

@@ -217,6 +217,8 @@ mod tests {
         events
     }
 
+    // libtest is off the main thread, which Apple needs
+    #[cfg(not(target_vendor = "apple"))]
     #[test]
     fn monitor_rects_hold_their_work_area() {
         for monitor in Monitor::all() {

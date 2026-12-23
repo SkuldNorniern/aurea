@@ -163,7 +163,6 @@ pub(crate) fn batch_size(queue: &EventQueue) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::pen::{PenMode, PenSource, pen_mode, pen_source, set_pen_mode};
 
     #[test]
     fn a_barrel_press_in_the_air_is_a_tap() {
@@ -221,8 +220,12 @@ mod tests {
         }
     }
 
+    // libtest is off the main thread, which Apple needs
+    #[cfg(not(target_vendor = "apple"))]
     #[test]
     fn the_source_starts_over_with_the_mode_and_follows_samples() {
+        use crate::input::pen::{PenMode, PenSource, pen_mode, pen_source, set_pen_mode};
+
         note_source(true);
         assert_eq!(pen_source(), PenSource::Wintab);
         note_source(false);
