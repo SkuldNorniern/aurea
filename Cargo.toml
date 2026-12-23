@@ -343,6 +343,10 @@ name = "app_tour"
 required-features = ["ui", "menu", "files", "dialog"]
 
 [[example]]
+name = "image_viewer"
+required-features = ["ui", "files", "dialog"]
+
+[[example]]
 name = "one_entry"
 required-features = ["ui", "widgets"]
 

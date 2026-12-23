@@ -7,11 +7,14 @@ use std::hash::Hasher;
 use std::io::ErrorKind;
 use std::mem::take;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Instant;
 
-use super::ImageState;
+use aurea_image::{Format, Frames, sniff};
+
+use super::reel::Reel;
 use crate::AureaError;
-use crate::image::ClipboardImage;
+use crate::image::{ClipboardImage, image_error, limits};
 use crate::render::Image;
 use crate::task;
 use crate::task::WakeHandle;
@@ -28,42 +31,61 @@ pub(super) enum Source {
     Bytes(Arc<[u8]>),
 }
 
+/// How an image is decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Options {
+    pub(super) fit: Option<(u32, u32)>,
+    /// Every frame, not only the first.
+    pub(super) animated: bool,
+}
+
 /// What makes two requests the same image.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Key {
-    Path(PathBuf, Option<(u32, u32)>),
-    Bytes(u64, usize, Option<(u32, u32)>),
+    Path(PathBuf, Options),
+    Bytes(u64, usize, Options),
 }
 
 impl Source {
-    pub(super) fn key(&self, fit: Option<(u32, u32)>) -> Key {
+    pub(super) fn key(&self, options: Options) -> Key {
         match self {
-            Self::Path(path) => Key::Path(path.clone(), fit),
+            Self::Path(path) => Key::Path(path.clone(), options),
             Self::Bytes(bytes) => {
                 let mut hash = DefaultHasher::new();
                 hash.write(bytes);
-                Key::Bytes(hash.finish(), bytes.len(), fit)
+                Key::Bytes(hash.finish(), bytes.len(), options)
             }
         }
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) enum State {
+    /// With the first frame of an animation once it is there.
+    Loading(Option<Image>),
+    Ready(Arc<Reel>),
+    Failed(AureaError),
+}
+
 /// One image's state, shared by clones of the handle.
 #[derive(Debug)]
 pub(super) struct Entry {
-    state: Mutex<ImageState>,
+    state: Mutex<State>,
     wakes: Mutex<Vec<WakeHandle>>,
+    /// When the animation was first drawn, the start for every handle of it.
+    started: OnceLock<Instant>,
 }
 
 impl Entry {
     fn loading() -> Self {
         Self {
-            state: Mutex::new(ImageState::Loading),
+            state: Mutex::new(State::Loading(None)),
             wakes: Mutex::new(Vec::new()),
+            started: OnceLock::new(),
         }
     }
 
-    pub(super) fn state(&self) -> ImageState {
+    pub(super) fn state(&self) -> State {
         self.state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -73,7 +95,7 @@ impl Entry {
     /// Wakes `wake` when the image is done, or at once when it already is.
     pub(super) fn notify(&self, wake: WakeHandle) {
         let mut wakes = self.wakes.lock().unwrap_or_else(PoisonError::into_inner);
-        if matches!(self.state(), ImageState::Loading) {
+        if matches!(self.state(), State::Loading(_)) {
             wakes.push(wake);
         } else {
             drop(wakes);
@@ -81,7 +103,26 @@ impl Entry {
         }
     }
 
-    fn finish(&self, state: ImageState) {
+    /// Since when the animation plays.
+    pub(super) fn started(&self) -> Option<Instant> {
+        self.started.get().copied()
+    }
+
+    /// Starts the animation, when it has not started.
+    pub(super) fn start(&self, now: Instant) {
+        let _ = self.started.set(now);
+    }
+
+    /// Shows the first frame while the others are decoded.
+    fn preview(&self, first: &Image) {
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner) =
+            State::Loading(Some(first.clone()));
+        for wake in &*self.wakes.lock().unwrap_or_else(PoisonError::into_inner) {
+            wake.wake();
+        }
+    }
+
+    fn finish(&self, state: State) {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = state;
         let wakes = take(&mut *self.wakes.lock().unwrap_or_else(PoisonError::into_inner));
         for wake in wakes {
@@ -92,7 +133,7 @@ impl Entry {
     /// Pixel bytes the entry holds.
     fn bytes(&self) -> usize {
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
-            ImageState::Ready(image) => image.data.len(),
+            State::Ready(reel) => reel.bytes(),
             _ => 0,
         }
     }
@@ -100,7 +141,7 @@ impl Entry {
     fn failed(&self) -> bool {
         matches!(
             *self.state.lock().unwrap_or_else(PoisonError::into_inner),
-            ImageState::Failed(_)
+            State::Failed(_)
         )
     }
 }
@@ -178,17 +219,18 @@ impl Cache {
 }
 
 /// The entry for `source`, decoding it in the background when no other holds it.
-pub(super) fn acquire(source: &Source, fit: Option<(u32, u32)>) -> Arc<Entry> {
-    let key = source.key(fit);
+pub(super) fn acquire(source: &Source, options: Options) -> Arc<Entry> {
+    let key = source.key(options);
     let (entry, fresh) = lock().find(&key);
     if fresh {
         let (source, mine) = (source.clone(), Arc::clone(&entry));
-        let job = task::spawn_blocking(move || decode(&source, fit));
+        let shared = Arc::clone(&entry);
+        let job = task::spawn_blocking(move || decode(&source, options, &shared));
         // detached: the entry is what the result goes to
         drop(task::spawn(async move {
             let state = match job.await {
-                Ok(image) => ImageState::Ready(image),
-                Err(error) => ImageState::Failed(error),
+                Ok(reel) => State::Ready(Arc::new(reel)),
+                Err(error) => State::Failed(error),
             };
             mine.finish(state);
             lock().evict();
@@ -197,7 +239,7 @@ pub(super) fn acquire(source: &Source, fit: Option<(u32, u32)>) -> Arc<Entry> {
     entry
 }
 
-fn decode(source: &Source, fit: Option<(u32, u32)>) -> Result<Image, AureaError> {
+fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, AureaError> {
     let read;
     let bytes: &[u8] = match source {
         Source::Path(path) => {
@@ -209,13 +251,48 @@ fn decode(source: &Source, fit: Option<(u32, u32)>) -> Result<Image, AureaError>
         }
         Source::Bytes(bytes) => bytes,
     };
+    let can_move = matches!(sniff(bytes), Some(Format::Gif | Format::Png | Format::WebP));
+    if options.animated && can_move {
+        return decode_frames(bytes, options.fit, entry);
+    }
     let pixels = ClipboardImage::decode(bytes, MAX_BYTES)?;
     let image = Image::new(pixels.width, pixels.height, pixels.rgba);
-    let Some(target) = fit.and_then(|fit| fitted((image.width, image.height), fit)) else {
-        return Ok(image);
-    };
-    // shrunk here, off the UI thread, so the frames draw less
-    Ok(image.downsampled_to((target.0, target.1)).unwrap_or(image))
+    Ok(Reel::still(shrunk(image, options.fit)))
+}
+
+/// Every frame, or the first alone when they take more than `MAX_BYTES`. A file cut short or
+/// damaged after its first frame plays what is before that.
+fn decode_frames(bytes: &[u8], fit: Option<(u32, u32)>, entry: &Entry) -> Result<Reel, AureaError> {
+    let mut reader = Frames::new(bytes, &limits(MAX_BYTES)).map_err(image_error)?;
+    let mut frames: Vec<(Image, u32)> = Vec::new();
+    let mut held = 0;
+    for next in &mut reader {
+        let frame = match next {
+            Ok(frame) => frame,
+            Err(error) if frames.is_empty() => return Err(image_error(error)),
+            Err(_) => break,
+        };
+        let delay_ms = frame.delay_ms;
+        let frame = frame.image;
+        let image = shrunk(Image::new(frame.width, frame.height, frame.pixels), fit);
+        held += image.data.len();
+        if held > MAX_BYTES {
+            frames.truncate(1);
+            break;
+        }
+        if let [(first, _)] = &frames[..] {
+            entry.preview(first);
+        }
+        frames.push((image, delay_ms));
+    }
+    Ok(Reel::animated(frames, reader.loop_count()))
+}
+
+/// `image` shrunk to `fit`, off the UI thread, so the frames draw less.
+fn shrunk(image: Image, fit: Option<(u32, u32)>) -> Image {
+    fit.and_then(|fit| fitted((image.width, image.height), fit))
+        .and_then(|target| image.downsampled_to(target).ok())
+        .unwrap_or(image)
 }
 
 /// The size to shrink `from` to so it fits in `fit`, keeping its shape; `None` when it already does.
@@ -238,15 +315,21 @@ fn fitted(from: (u32, u32), fit: (u32, u32)) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
 
+    const PLAIN: Options = Options {
+        fit: None,
+        animated: true,
+    };
+
     fn ready(side: u32) -> Arc<Entry> {
         let entry = Arc::new(Entry::loading());
         let pixels = vec![0; (side * side * 4) as usize];
-        entry.finish(ImageState::Ready(Image::new(side, side, pixels)));
+        let reel = Reel::still(Image::new(side, side, pixels));
+        entry.finish(State::Ready(Arc::new(reel)));
         entry
     }
 
     fn put(cache: &mut Cache, name: &str, entry: &Arc<Entry>) {
-        let key = Key::Path(name.into(), None);
+        let key = Key::Path(name.into(), PLAIN);
         cache.tick += 1;
         let used = cache.tick;
         let entry = Arc::clone(entry);
@@ -289,10 +372,10 @@ mod tests {
     #[test]
     fn a_failure_nobody_holds_is_tried_again() {
         let mut cache = Cache::new(BUDGET);
-        let key = Key::Path("x".into(), None);
+        let key = Key::Path("x".into(), PLAIN);
         let (first, fresh) = cache.find(&key);
         assert!(fresh);
-        first.finish(ImageState::Failed(AureaError::ElementOperationFailed));
+        first.finish(State::Failed(AureaError::ElementOperationFailed));
         let (again, fresh) = cache.find(&key);
         assert!(!fresh, "someone holds the failure");
         drop((first, again));

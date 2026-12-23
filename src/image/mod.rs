@@ -95,11 +95,14 @@ impl ClipboardImage {
 /// Decodes any format `aurea_image` reads into `rgba`. `max_bytes` caps the file and the RGBA
 /// output alike, so the output is at most `max_bytes` long.
 fn decode_pixels(bytes: &[u8], max_bytes: usize, rgba: &mut Vec<u8>) -> AureaResult<(u32, u32)> {
-    let limits = Limits::default()
+    decode_into(bytes, &limits(max_bytes), rgba).map_err(image_error)
+}
+
+pub(crate) fn limits(max_bytes: usize) -> Limits {
+    Limits::default()
         .max_bytes(max_bytes)
         .max_side(u32::MAX)
-        .max_pixels(u64::try_from(max_bytes / 4).unwrap_or(u64::MAX));
-    decode_into(bytes, &limits, rgba).map_err(image_error)
+        .max_pixels(u64::try_from(max_bytes / 4).unwrap_or(u64::MAX))
 }
 
 /// Decodes PNG only, the format of `from_png`.
@@ -114,7 +117,7 @@ fn decode_png_pixels(
     decode_pixels(bytes, max_bytes, rgba)
 }
 
-fn image_error(error: ImageError) -> AureaError {
+pub(crate) fn image_error(error: ImageError) -> AureaError {
     match error {
         ImageError::TooLarge => limit_error(),
         _ => AureaError::ElementOperationFailed,
