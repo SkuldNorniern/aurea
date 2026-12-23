@@ -1,7 +1,8 @@
-//! Decodes VP8 video and reads WebM files, in software.
+//! Decodes VP8 video in software, and reads WebM and MP4 files.
 //!
 //! [`vp8::Decoder`] turns packets into [`Frame`]s, and [`webm::Reader`] takes the packets out of a
-//! WebM file. A [`Frame`] is YUV 4:2:0, and [`Frame::to_rgba`] converts it.
+//! WebM file. A [`Frame`] is YUV 4:2:0, and [`Frame::to_rgba`] converts it. [`mp4::Reader`] takes
+//! the H.264 packets out of an MP4 file, for a decoder of the caller's.
 //!
 //! Sizes are checked against a cap the caller states before memory is reserved for them. The crate
 //! is `no_std` and needs `alloc`.
@@ -14,6 +15,8 @@ extern crate alloc;
 extern crate std;
 
 mod frame;
+pub mod h264;
+pub mod mp4;
 mod rgba;
 mod source;
 pub mod vp8;

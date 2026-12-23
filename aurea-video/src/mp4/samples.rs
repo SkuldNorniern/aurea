@@ -1,0 +1,170 @@
+//! Where each packet of a track is and when it shows, from the tables that describe it.
+
+use alloc::vec::Vec;
+
+use super::boxes::{entries, find, pair, u32_at};
+use crate::Error;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Sample {
+    pub(super) at: u64,
+    /// When it shows, in ticks of the track.
+    pub(super) time: i64,
+    /// The earliest such time from this one on.
+    pub(super) earliest: i64,
+    pub(super) len: u32,
+}
+
+/// The packets of a track, in decoding order.
+#[derive(Debug)]
+pub(super) struct Samples {
+    pub(super) all: Vec<Sample>,
+    /// Those decoding can start at, `None` when it can at each.
+    keys: Option<Vec<u32>>,
+}
+
+/// Values that each hold for a number of samples.
+struct Runs<'a> {
+    entries: &'a [[u8; 8]],
+    left: u32,
+    value: u32,
+}
+
+impl<'a> Runs<'a> {
+    fn new(entries: &'a [[u8; 8]]) -> Self {
+        Self {
+            entries,
+            left: 0,
+            value: 0,
+        }
+    }
+}
+
+impl Iterator for Runs<'_> {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        while self.left == 0 {
+            let (entry, rest) = self.entries.split_first()?;
+            (self.left, self.value) = pair(*entry);
+            self.entries = rest;
+        }
+        self.left -= 1;
+        Some(self.value)
+    }
+}
+
+impl Samples {
+    /// Reads the tables in `stbl`.
+    pub(super) fn read(table: &[u8]) -> Result<Self, Error> {
+        let sizes = find(table, b"stsz").ok_or(Error::Unsupported)?;
+        // one size for all is for sound
+        if u32_at(sizes, 4) != Some(0) {
+            return Err(Error::Unsupported);
+        }
+        let sizes: &[[u8; 4]] = entries(sizes, 8)?;
+        let mut all = Vec::new();
+        all.try_reserve_exact(sizes.len())
+            .map_err(|_| Error::TooLarge)?;
+        all.extend(sizes.iter().map(|len| Sample {
+            at: 0,
+            time: 0,
+            earliest: 0,
+            len: u32::from_be_bytes(*len),
+        }));
+        place(&mut all, table)?;
+        time(&mut all, table)?;
+        let keys = match find(table, b"stss") {
+            Some(keys) => {
+                let keys: &[[u8; 4]] = entries(keys, 4)?;
+                // counted from 1
+                let keys = keys.iter().map(|key| u32::from_be_bytes(*key));
+                Some(keys.filter_map(|key| key.checked_sub(1)).collect())
+            }
+            None => None,
+        };
+        Ok(Self { all, keys })
+    }
+
+    /// The last sample decoding can start at that shows at or before `time`, or the first.
+    pub(super) fn key_before(&self, time: i64) -> usize {
+        let early = |at: usize| self.all.get(at).is_some_and(|sample| sample.time <= time);
+        match &self.keys {
+            Some(keys) => {
+                let index = |key: u32| usize::try_from(key).unwrap_or(usize::MAX);
+                let count = keys.partition_point(|&key| early(index(key)));
+                count.checked_sub(1).map_or(0, |at| index(keys[at]))
+            }
+            // the first that shows later, or one before it: what they show may be out of order
+            None => {
+                let next = self.all.partition_point(|sample| sample.earliest <= time);
+                (0..next).rev().find(|&at| early(at)).unwrap_or(0)
+            }
+        }
+    }
+}
+
+/// Fills in where each sample is: they lie one after the other in chunks.
+fn place(all: &mut [Sample], table: &[u8]) -> Result<(), Error> {
+    let per_chunk = find(table, b"stsc").ok_or(Error::Damaged)?;
+    let per_chunk: &[[u8; 12]] = entries(per_chunk, 4)?;
+    let mut per_chunk = per_chunk
+        .iter()
+        .filter_map(|entry| entry.first_chunk().map(|entry| pair(*entry)))
+        .peekable();
+    let mut samples = all.iter_mut();
+    let mut count = 0;
+    let mut fill = |chunk: usize, start: u64| {
+        // chunks count from 1, and an entry holds up to the first chunk of the next
+        while let Some((_, new)) =
+            per_chunk.next_if(|(first, _)| usize::try_from(*first).is_ok_and(|at| at <= chunk + 1))
+        {
+            count = new;
+        }
+        let mut at = start;
+        for _ in 0..count {
+            let Some(sample) = samples.next() else { break };
+            sample.at = at;
+            at = at.saturating_add(sample.len.into());
+        }
+    };
+    if let Some(chunks) = find(table, b"stco") {
+        let chunks: &[[u8; 4]] = entries(chunks, 4)?;
+        for (chunk, at) in chunks.iter().enumerate() {
+            fill(chunk, u32::from_be_bytes(*at).into());
+        }
+    } else {
+        let chunks: &[[u8; 8]] = entries(find(table, b"co64").ok_or(Error::Damaged)?, 4)?;
+        for (chunk, at) in chunks.iter().enumerate() {
+            fill(chunk, u64::from_be_bytes(*at));
+        }
+    }
+    if samples.next().is_some() {
+        return Err(Error::Damaged);
+    }
+    Ok(())
+}
+
+/// Fills in when each sample shows.
+fn time(all: &mut [Sample], table: &[u8]) -> Result<(), Error> {
+    let steps = find(table, b"stts").ok_or(Error::Damaged)?;
+    let mut steps = Runs::new(entries(steps, 4)?);
+    // how much later than decoded, for pictures sent ahead of those that need them
+    let offsets = match find(table, b"ctts") {
+        Some(offsets) => entries(offsets, 4)?,
+        None => &[],
+    };
+    let mut offsets = Runs::new(offsets);
+    let mut decoded = 0_i64;
+    for sample in &mut *all {
+        let offset = offsets.next().unwrap_or(0);
+        sample.time = decoded.saturating_add(offset.cast_signed().into());
+        decoded = decoded.saturating_add(steps.next().unwrap_or(0).into());
+    }
+    let mut earliest = i64::MAX;
+    for sample in all.iter_mut().rev() {
+        earliest = earliest.min(sample.time);
+        sample.earliest = earliest;
+    }
+    Ok(())
+}
