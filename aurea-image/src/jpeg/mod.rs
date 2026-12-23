@@ -10,13 +10,16 @@
 
 mod huffman;
 mod idct;
+mod output;
 mod scan;
 
-use crate::{Error, Limits};
+use crate::{Error, Limits, filled};
 use alloc::vec::Vec;
 use core::array;
+use core::mem::take;
 use huffman::{Bits, Huffman};
-use idct::{idct, to_byte};
+use idct::{idct, idct_flat};
+use output::output;
 use scan::{ScanParams, Tables};
 
 /// Natural order index of each zigzag position.
@@ -34,10 +37,41 @@ struct Component {
     /// Blocks per line and per column, padded to whole MCUs.
     blocks_w: usize,
     blocks_h: usize,
-    coefficients: Vec<i32>,
+    /// Of a progressive frame, whose scans add to them. A baseline one has its samples at once.
+    coefficients: Vec<i16>,
+    /// Samples, a row after the other.
+    plane: Vec<u8>,
     dc_table: usize,
     ac_table: usize,
     predictor: i32,
+}
+
+impl Component {
+    fn stride(&self) -> usize {
+        self.blocks_w * 8
+    }
+
+    /// Writes the samples of a block. `flat` when only its first coefficient is not 0.
+    fn put(&mut self, (x, y): (usize, usize), block: &[i16; 64], quant: &[u16; 64], flat: bool) {
+        let stride = self.stride();
+        let out = &mut self.plane[(y * stride + x) * 8..];
+        if flat {
+            idct_flat(block[0], quant[0], out, stride);
+        } else {
+            idct(block, quant, out, stride);
+        }
+    }
+
+    /// Writes the samples of all blocks, and drops the coefficients.
+    fn finish(&mut self, quant: &[u16; 64]) -> Result<(), Error> {
+        self.plane = filled(self.blocks_w * self.blocks_h * 64, 0)?;
+        let coefficients = take(&mut self.coefficients);
+        for (at, block) in coefficients.as_chunks().0.iter().enumerate() {
+            let flat = block[1..].iter().all(|&value| value == 0);
+            self.put((at % self.blocks_w, at / self.blocks_w), block, quant, flat);
+        }
+        Ok(())
+    }
 }
 
 struct Frame {
@@ -179,6 +213,7 @@ pub(crate) fn decode(
                 let tables = Tables {
                     dc: &dc_tables,
                     ac: &ac_tables,
+                    quant: &quant,
                 };
                 let mut bits = Bits::new(bytes, end);
                 scan::decode_scan(frame, &scan, &params, &tables, &mut bits, restart_interval)?;
@@ -189,11 +224,19 @@ pub(crate) fn decode(
         }
         at = end;
     }
-    let frame = frame.ok_or(Error::Damaged)?;
-    output(&frame, &quant, adobe_transform, limits, rgba)
+    let mut frame = frame.ok_or(Error::Damaged)?;
+    if frame.progressive {
+        for component in &mut frame.components {
+            component.finish(&quant[component.quant])?;
+        }
+    }
+    let (width, height) = (frame.width as u32, frame.height as u32);
+    let len = limits.rgba_len(width, height)?;
+    output(&frame, adobe_transform, len, rgba)?;
+    Ok((width, height))
 }
 
-/// Reads a start-of-frame segment and reserves the coefficient storage it implies.
+/// Reads a start-of-frame segment and reserves the storage it implies.
 fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Frame, Error> {
     if segment.len() < 6 {
         return Err(Error::Damaged);
@@ -218,6 +261,7 @@ fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Fra
             blocks_w: 0,
             blocks_h: 0,
             coefficients: Vec::new(),
+            plane: Vec::new(),
             dc_table: 0,
             ac_table: 0,
             predictor: 0,
@@ -236,11 +280,12 @@ fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Fra
         component.blocks_w = mcus_x * component.h;
         component.blocks_h = mcus_y * component.v;
         let size = component.blocks_w * component.blocks_h * 64;
-        component
-            .coefficients
-            .try_reserve_exact(size)
-            .map_err(|_| Error::TooLarge)?;
-        component.coefficients.resize(size, 0);
+        if progressive {
+            component.coefficients = filled(size, 0)?;
+        } else {
+            // grey where no scan comes
+            component.plane = filled(size, 128)?;
+        }
     }
     Ok(Frame {
         width,
@@ -252,108 +297,6 @@ fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Fra
         mcus_x,
         mcus_y,
     })
-}
-
-#[allow(clippy::cognitive_complexity)]
-fn output(
-    frame: &Frame,
-    quant: &[[u16; 64]; 4],
-    adobe: Option<u8>,
-    limits: &Limits,
-    rgba: &mut Vec<u8>,
-) -> Result<(u32, u32), Error> {
-    let (width, height) = (frame.width, frame.height);
-    let count = limits.rgba_len(width as u32, height as u32)?;
-    let mut planes: Vec<(Vec<u8>, usize)> = Vec::new();
-    for component in &frame.components {
-        let stride = component.blocks_w * 8;
-        let mut plane = Vec::new();
-        plane
-            .try_reserve_exact(stride * component.blocks_h * 8)
-            .map_err(|_| Error::TooLarge)?;
-        plane.resize(stride * component.blocks_h * 8, 0);
-        let mut block = [0u8; 64];
-        let q = &quant[component.quant];
-        for by in 0..component.blocks_h {
-            for bx in 0..component.blocks_w {
-                let at = (by * component.blocks_w + bx) * 64;
-                idct(&component.coefficients[at..at + 64], q, &mut block);
-                for y in 0..8 {
-                    let row = (by * 8 + y) * stride + bx * 8;
-                    plane[row..row + 8].copy_from_slice(&block[y * 8..y * 8 + 8]);
-                }
-            }
-        }
-        planes.push((plane, stride));
-    }
-    rgba.clear();
-    rgba.try_reserve_exact(count).map_err(|_| Error::TooLarge)?;
-    rgba.resize(count, 255);
-    let sample = |c: usize, x: usize, y: usize| -> f32 {
-        let component = &frame.components[c];
-        let (plane, stride) = &planes[c];
-        if component.h == frame.h_max && component.v == frame.v_max {
-            return f32::from(plane[y * stride + x]);
-        }
-        let rows = plane.len() / stride;
-        let at = |px: f32, scale: f32, limit: usize| -> (usize, usize, f32) {
-            let p = ((px + 0.5) * scale - 0.5).max(0.0);
-            let lo = (p as usize).min(limit - 1);
-            let hi = (lo + 1).min(limit - 1);
-            (lo, hi, p - lo as f32)
-        };
-        let real_w = (frame.width * component.h)
-            .div_ceil(frame.h_max)
-            .max(1)
-            .min(*stride);
-        let real_h = (frame.height * component.v)
-            .div_ceil(frame.v_max)
-            .max(1)
-            .min(rows);
-        let (x0, x1, fx) = at(x as f32, component.h as f32 / frame.h_max as f32, real_w);
-        let (y0, y1, fy) = at(y as f32, component.v as f32 / frame.v_max as f32, real_h);
-        let get = |sx: usize, sy: usize| f32::from(plane[sy * stride + sx]);
-        let top = get(x0, y0) * (1.0 - fx) + get(x1, y0) * fx;
-        let bottom = get(x0, y1) * (1.0 - fx) + get(x1, y1) * fx;
-        top * (1.0 - fy) + bottom * fy
-    };
-    let components = frame.components.len();
-    let transform = adobe.unwrap_or(if components == 3 { 1 } else { 0 });
-    for y in 0..height {
-        for x in 0..width {
-            let (r, g, b) = match components {
-                1 | 2 => {
-                    let v = sample(0, x, y);
-                    (v, v, v)
-                }
-                3 if transform == 0 => (sample(0, x, y), sample(1, x, y), sample(2, x, y)),
-                3 => ycc(sample(0, x, y), sample(1, x, y), sample(2, x, y)),
-                _ => {
-                    let (c, m, ye) = if transform == 2 {
-                        ycc(sample(0, x, y), sample(1, x, y), sample(2, x, y))
-                    } else {
-                        (sample(0, x, y), sample(1, x, y), sample(2, x, y))
-                    };
-                    let k = sample(3, x, y);
-                    (c * k / 255.0, m * k / 255.0, ye * k / 255.0)
-                }
-            };
-            let at = (y * width + x) * 4;
-            rgba[at] = to_byte(r);
-            rgba[at + 1] = to_byte(g);
-            rgba[at + 2] = to_byte(b);
-        }
-    }
-    Ok((width as u32, height as u32))
-}
-
-fn ycc(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
-    let (cb, cr) = (cb - 128.0, cr - 128.0);
-    (
-        y + 1.402 * cr,
-        y - 0.344_136 * cb - 0.714_136 * cr,
-        y + 1.772 * cb,
-    )
 }
 
 #[cfg(test)]

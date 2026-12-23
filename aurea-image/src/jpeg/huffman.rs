@@ -9,14 +9,14 @@
 )]
 
 use crate::Error;
-use alloc::vec;
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 const FAST_BITS: u32 = 9;
 
 pub(super) struct Huffman {
     /// Lookup of the first `FAST_BITS` bits: (code length, symbol), length 0 if the code is longer.
-    fast: Vec<(u8, u8)>,
+    fast: Box<[(u8, u8); 1 << FAST_BITS]>,
     /// Per length 1..=16: the largest code of that length, or -1.
     max_code: [i32; 17],
     /// Per length: index of the first symbol of that length minus its first code.
@@ -29,7 +29,7 @@ impl Huffman {
     /// through this and is refused.
     pub(super) fn undefined() -> Self {
         Self {
-            fast: vec![(0, 0); 1 << FAST_BITS],
+            fast: Box::new([(0, 0); 1 << FAST_BITS]),
             max_code: [-1; 17],
             offset: [0; 17],
             symbols: Vec::new(),
@@ -38,7 +38,7 @@ impl Huffman {
 
     pub(super) fn new(counts: &[u8; 16], symbols: Vec<u8>) -> Result<Self, Error> {
         let mut table = Self {
-            fast: vec![(0, 0); 1 << FAST_BITS],
+            fast: Box::new([(0, 0); 1 << FAST_BITS]),
             max_code: [-1; 17],
             offset: [0; 17],
             symbols,
@@ -77,7 +77,8 @@ impl Huffman {
 pub(super) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
-    buffer: u32,
+    /// Bits to come from the top, zeros after `count` of them.
+    buffer: u64,
     count: u32,
     /// A marker was reached; zeros are fed from here on.
     marker: bool,
@@ -94,36 +95,65 @@ impl<'a> Bits<'a> {
         }
     }
 
+    /// Makes sure of 32 bits, enough for a code and the value after it.
+    #[inline(always)]
     fn fill(&mut self) {
-        while self.count <= 24 {
-            let mut byte = 0u32;
-            if !self.marker && self.at < self.data.len() {
-                byte = u32::from(self.data[self.at]);
-                if byte == 0xFF {
-                    let next = self.data.get(self.at + 1).copied().unwrap_or(0);
-                    if next == 0 {
-                        self.at += 2;
-                    } else {
-                        self.marker = true;
-                        byte = 0;
-                    }
-                } else {
-                    self.at += 1;
-                }
+        if self.count >= 32 {
+            return;
+        }
+        // four bytes at once when none of them can be a marker
+        let next = self.data.get(self.at..).and_then(|rest| rest.first_chunk());
+        match next {
+            Some(&next) if !self.marker && !next.contains(&0xFF) => {
+                self.buffer |= u64::from(u32::from_be_bytes(next)) << (32 - self.count);
+                self.count += 32;
+                self.at += 4;
             }
-            self.buffer |= byte << (24 - self.count);
+            _ => self.fill_by_byte(),
+        }
+    }
+
+    #[cold]
+    fn fill_by_byte(&mut self) {
+        while self.count < 32 {
+            let byte = self.next_byte();
+            self.buffer |= u64::from(byte) << (56 - self.count);
             self.count += 8;
         }
     }
 
-    pub(super) fn bits(&mut self, n: u32) -> u32 {
-        if n == 0 {
+    /// The next byte of the scan, 0 from a marker on.
+    fn next_byte(&mut self) -> u8 {
+        let Some(&byte) = self.data.get(self.at).filter(|_| !self.marker) else {
+            return 0;
+        };
+        if byte != 0xFF {
+            self.at += 1;
+            return byte;
+        }
+        if self.data.get(self.at + 1).is_some_and(|&next| next != 0) {
+            self.marker = true;
             return 0;
         }
-        self.fill();
-        let value = self.buffer >> (32 - n);
+        self.at += 2;
+        byte
+    }
+
+    #[inline(always)]
+    fn skip(&mut self, n: u32) {
         self.buffer <<= n;
         self.count -= n;
+    }
+
+    /// `n` bits, 16 at most.
+    #[inline(always)]
+    pub(super) fn bits(&mut self, n: u32) -> u32 {
+        if self.count < n {
+            self.fill();
+        }
+        // in two steps, `n` can be 0
+        let value = (self.buffer >> 32 >> (32 - n)) as u32;
+        self.skip(n);
         value
     }
 
@@ -131,19 +161,25 @@ impl<'a> Bits<'a> {
         self.bits(1)
     }
 
+    #[inline(always)]
     pub(super) fn decode(&mut self, table: &Huffman) -> Result<u8, Error> {
         self.fill();
-        let (length, symbol) = table.fast[(self.buffer >> (32 - FAST_BITS)) as usize];
+        let (length, symbol) = table.fast[(self.buffer >> (64 - FAST_BITS)) as usize];
         if length > 0 {
-            self.buffer <<= length;
-            self.count -= u32::from(length);
+            self.skip(length.into());
             return Ok(symbol);
         }
-        let mut code = 0i32;
-        for length in 1..=16usize {
-            code = (code << 1) | self.bit() as i32;
-            if code <= table.max_code[length] {
-                let index = (code + table.offset[length]) as usize;
+        self.decode_long(table)
+    }
+
+    #[cold]
+    fn decode_long(&mut self, table: &Huffman) -> Result<u8, Error> {
+        for length in FAST_BITS + 1..=16 {
+            let code = (self.buffer >> (64 - length)) as i32;
+            let at = length as usize;
+            if code <= table.max_code[at] {
+                self.skip(length);
+                let index = (code + table.offset[at]) as usize;
                 return table.symbols.get(index).copied().ok_or(Error::Damaged);
             }
         }

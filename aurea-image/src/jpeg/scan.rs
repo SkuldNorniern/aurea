@@ -1,5 +1,5 @@
-//! Decoding of one scan into the frame's coefficients: baseline, or the four progressive passes
-//! (DC first and refinement, AC first and refinement) with their end-of-band runs.
+//! Decoding of one scan: baseline into samples, or the four progressive passes (DC
+//! first and refinement, AC first and refinement) with their end-of-band runs into coefficients.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -22,6 +22,7 @@ pub(super) struct ScanParams {
 pub(super) struct Tables<'a> {
     pub(super) dc: &'a [Huffman; 4],
     pub(super) ac: &'a [Huffman; 4],
+    pub(super) quant: &'a [[u16; 64]; 4],
 }
 
 #[allow(clippy::cognitive_complexity)]
@@ -67,16 +68,20 @@ pub(super) fn decode_scan(
                         } else {
                             (ux * component.h + bx, uy * component.v + by)
                         };
-                        let at = (block_y * component.blocks_w + block_x) * 64;
+                        let at = block_y * component.blocks_w + block_x;
                         let dc = &tables.dc[component.dc_table];
                         let ac = &tables.ac[component.ac_table];
-                        let Some(block) = component.coefficients.get_mut(at..at + 64) else {
-                            return Err(Error::Damaged);
-                        };
                         let predictor = &mut component.predictor;
                         if !params.progressive {
-                            decode_baseline(block, dc, ac, bits, predictor)?;
-                        } else if params.start == 0 {
+                            let mut block = [0; 64];
+                            let flat = decode_baseline(&mut block, dc, ac, bits, predictor)?;
+                            let quant = &tables.quant[component.quant];
+                            component.put((block_x, block_y), &block, quant, flat);
+                            continue;
+                        }
+                        let blocks = component.coefficients.as_chunks_mut().0;
+                        let block = blocks.get_mut(at).ok_or(Error::Damaged)?;
+                        if params.start == 0 {
                             decode_dc(block, dc, bits, predictor, params)?;
                         } else if params.high == 0 {
                             decode_ac_first(block, ac, bits, params, &mut eob_run)?;
@@ -91,16 +96,18 @@ pub(super) fn decode_scan(
     Ok(())
 }
 
+/// Gives whether only the first coefficient is there.
 fn decode_baseline(
-    block: &mut [i32],
+    block: &mut [i16; 64],
     dc: &Huffman,
     ac: &Huffman,
     bits: &mut Bits<'_>,
     predictor: &mut i32,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let t = u32::from(bits.decode(dc)?);
     *predictor = predictor.wrapping_add(bits.receive(t));
-    block[0] = *predictor;
+    block[0] = *predictor as i16;
+    let mut flat = true;
     let mut k = 1;
     while k < 64 {
         let rs = bits.decode(ac)?;
@@ -116,14 +123,15 @@ fn decode_baseline(
         if k > 63 {
             break;
         }
-        block[ZIGZAG[k]] = bits.receive(size);
+        block[ZIGZAG[k]] = bits.receive(size) as i16;
+        flat = false;
         k += 1;
     }
-    Ok(())
+    Ok(flat)
 }
 
 fn decode_dc(
-    block: &mut [i32],
+    block: &mut [i16; 64],
     dc: &Huffman,
     bits: &mut Bits<'_>,
     predictor: &mut i32,
@@ -132,15 +140,15 @@ fn decode_dc(
     if params.high == 0 {
         let t = u32::from(bits.decode(dc)?);
         *predictor = predictor.wrapping_add(bits.receive(t));
-        block[0] = *predictor << params.low;
+        block[0] = (*predictor << params.low) as i16;
     } else if bits.bit() == 1 {
-        block[0] |= 1 << params.low;
+        block[0] |= (1 << params.low) as i16;
     }
     Ok(())
 }
 
 fn decode_ac_first(
-    block: &mut [i32],
+    block: &mut [i16; 64],
     ac: &Huffman,
     bits: &mut Bits<'_>,
     params: &ScanParams,
@@ -166,7 +174,7 @@ fn decode_ac_first(
         if k > 63 {
             break;
         }
-        block[ZIGZAG[k]] = bits.receive(size) * (1 << params.low);
+        block[ZIGZAG[k]] = (bits.receive(size) << params.low) as i16;
         k += 1;
     }
     Ok(())
@@ -174,16 +182,21 @@ fn decode_ac_first(
 
 #[allow(clippy::cognitive_complexity)]
 fn decode_ac_refine(
-    block: &mut [i32],
+    block: &mut [i16; 64],
     ac: &Huffman,
     bits: &mut Bits<'_>,
     params: &ScanParams,
     eob_run: &mut u32,
 ) -> Result<(), Error> {
-    let bit = 1i32 << params.low;
-    let refine = |block: &mut [i32], z: usize, bits: &mut Bits<'_>| {
+    let bit = (1_i32 << params.low) as i16;
+    let refine = |block: &mut [i16; 64], z: usize, bits: &mut Bits<'_>| {
         if block[z] != 0 && bits.bit() == 1 && block[z] & bit == 0 {
-            block[z] += if block[z] >= 0 { bit } else { -bit };
+            let by = if block[z] >= 0 {
+                bit
+            } else {
+                bit.wrapping_neg()
+            };
+            block[z] = block[z].wrapping_add(by);
         }
     };
     let mut k = params.start;
@@ -198,7 +211,11 @@ fn decode_ac_refine(
                     break;
                 }
             } else {
-                value = if bits.bit() == 1 { bit } else { -bit };
+                value = if bits.bit() == 1 {
+                    bit
+                } else {
+                    bit.wrapping_neg()
+                };
             }
             while k <= params.end {
                 let z = ZIGZAG[k];
