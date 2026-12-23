@@ -48,7 +48,7 @@ impl SpinBox {
         Ok(self)
     }
 
-    /// Builder form of [`Self::set_on_change`].
+    /// Builder form of [`Self::set_on_change`], which a widget already made takes.
     pub fn on_change(mut self, on_change: impl Fn(f64) + 'static) -> AureaResult<Self> {
         self.set_on_change(on_change)?;
         Ok(self)

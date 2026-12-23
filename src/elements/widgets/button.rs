@@ -46,7 +46,7 @@ impl Button {
         })
     }
 
-    /// Builder form of [`Self::set_on_click`].
+    /// Builder form of [`Self::set_on_click`], which a widget already made takes.
     pub fn on_click(mut self, on_click: impl Fn() + 'static) -> AureaResult<Self> {
         self.set_on_click(on_click)?;
         Ok(self)

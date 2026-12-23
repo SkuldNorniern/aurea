@@ -93,13 +93,13 @@ impl TabBar {
         Ok(self)
     }
 
-    /// Builder form of [`Self::set_on_select`].
+    /// Builder form of [`Self::set_on_select`], which a widget already made takes.
     pub fn on_select(mut self, handler: impl Fn(usize) + 'static) -> AureaResult<Self> {
         self.set_on_select(handler)?;
         Ok(self)
     }
 
-    /// Builder form of [`Self::set_on_detach`].
+    /// Builder form of [`Self::set_on_detach`], which a widget already made takes.
     pub fn on_detach(mut self, handler: impl Fn(usize) + 'static) -> AureaResult<Self> {
         self.set_on_detach(handler)?;
         Ok(self)

@@ -94,13 +94,13 @@ impl RowList {
         Ok(self)
     }
 
-    /// Builder form of [`Self::set_on_select`].
+    /// Builder form of [`Self::set_on_select`], which a widget already made takes.
     pub fn on_select(self, handler: impl Fn(Option<u64>) + 'static) -> AureaResult<Self> {
         self.set_on_select(handler)?;
         Ok(self)
     }
 
-    /// Builder form of [`Self::set_on_activate`].
+    /// Builder form of [`Self::set_on_activate`], which a widget already made takes.
     pub fn on_activate(self, handler: impl Fn(u64) + 'static) -> AureaResult<Self> {
         self.set_on_activate(handler)?;
         Ok(self)

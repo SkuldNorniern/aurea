@@ -4,6 +4,19 @@
 //! `self` and return [`AureaResult`](crate::AureaResult), so `?` chains them. A builder whose name
 //! a getter already has starts with `initial_`. Live changes are `set_*`.
 //!
+//! In 0.1 `on_change`, `on_select` and `on_activate` set the handler of a live widget. They are
+//! builders now and take the widget, so a live one needs `set_on_change` and the like:
+//!
+//! ```no_run
+//! # fn f() -> aurea::AureaResult<()> {
+//! use aurea::elements::ComboBox;
+//!
+//! let mut sizes = ComboBox::new()?.on_change(|i| println!("picked {i}"))?;
+//! sizes.set_on_change(|i| println!("now {i}"))?;
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! A call here errors with [`ElementDestroyed`](crate::AureaError::ElementDestroyed) once the
 //! platform tore the control down, or
 //! [`ElementOperationFailed`](crate::AureaError::ElementOperationFailed) when it refuses.
