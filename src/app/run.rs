@@ -161,8 +161,9 @@ pub fn close() {
     }
 }
 
-/// [`run`] for a draw closure, given the area's width and height. An app is usually a struct with
-/// [`App`] instead.
+/// [`run`] for a draw closure, given the area's width and height. It ends with `Ok(())`, or with a
+/// [`FrameAsk`] such as `Ok(FrameAsk::new().animate(true))` for another frame. An app is usually a
+/// struct with [`App`] instead.
 ///
 /// # Errors
 ///

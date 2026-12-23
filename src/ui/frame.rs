@@ -261,6 +261,13 @@ impl<Id: WidgetId> UiState<Id> {
 
 /// What a frame asks of its host when it is done. A draw closure may end with this, or with
 /// `Ok(())` for neither.
+///
+/// ```
+/// use aurea::ui::FrameAsk;
+///
+/// let ask = FrameAsk::new().animate(true);
+/// assert!(ask.animate && !ask.busy);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FrameAsk {
@@ -268,6 +275,30 @@ pub struct FrameAsk {
     pub animate: bool,
     /// Work runs elsewhere with no way to wake the UI: look again soon.
     pub busy: bool,
+}
+
+impl FrameAsk {
+    /// Asks for nothing.
+    pub const fn new() -> Self {
+        Self {
+            animate: false,
+            busy: false,
+        }
+    }
+
+    /// Sets [`Self::animate`](field@Self::animate).
+    #[must_use]
+    pub const fn animate(mut self, on: bool) -> Self {
+        self.animate = on;
+        self
+    }
+
+    /// Sets [`Self::busy`](field@Self::busy).
+    #[must_use]
+    pub const fn busy(mut self, on: bool) -> Self {
+        self.busy = on;
+        self
+    }
 }
 
 impl From<()> for FrameAsk {

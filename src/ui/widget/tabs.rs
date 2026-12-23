@@ -72,6 +72,11 @@ pub struct TabMove {
 }
 
 impl TabMove {
+    /// The move of the tab at `from` to `to`.
+    pub const fn new(from: usize, to: usize) -> Self {
+        Self { from, to }
+    }
+
     /// Does the move on `items`, in the order the tabs are: the ones between shift over. Nothing
     /// when either end is past the items.
     pub fn apply<T>(self, items: &mut [T]) {

@@ -786,12 +786,7 @@ fn reduced_motion_holds_decor_still_but_not_what_the_app_animates() {
     use super::{Component, FrameAsk, Spinner};
     let mut rig = rig();
     rig.state.set_reduced_motion(true);
-    rig.frame(|ui| {
-        ui.ask(FrameAsk {
-            animate: true,
-            busy: false,
-        })
-    });
+    rig.frame(|ui| ui.ask(FrameAsk::new().animate(true)));
     assert!(rig.state.wants_frame(), "the app's own animation goes on");
     rig.frame(|ui| {
         let theme = ui.theme;
