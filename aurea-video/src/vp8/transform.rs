@@ -26,6 +26,7 @@ pub(super) fn walsh(input: &[i16; 16]) -> [i16; 16] {
 const COS: i32 = 20091;
 const SIN: i32 = 35468;
 
+#[inline(always)]
 fn dct_pass(i: [i32; 4]) -> [i32; 4] {
     let (a, b) = (i[0] + i[2], i[0] - i[2]);
     let c = ((i[1] * SIN) >> 16) - (i[3] + ((i[3] * COS) >> 16));
@@ -49,12 +50,18 @@ pub(super) fn add(plane: &mut [u8], stride: usize, at: usize, coeffs: &[i16; 16]
 fn idct(coeffs: &[i16; 16]) -> [[i32; 4]; 4] {
     let mut rows = [[0; 4]; 4];
     for column in 0..4 {
-        let out = dct_pass([0, 4, 8, 12].map(|row| i32::from(coeffs[row + column])));
+        let [a, b, c, d] = [column, column + 4, column + 8, column + 12];
+        let [a, b, c, d] = [coeffs[a], coeffs[b], coeffs[c], coeffs[d]];
+        let out = dct_pass([a.into(), b.into(), c.into(), d.into()]);
         for (row, value) in rows.iter_mut().zip(out) {
             row[column] = i32::from(value as i16);
         }
     }
-    rows.map(|row| dct_pass(row).map(|value| (value + 4) >> 3))
+    for row in &mut rows {
+        let [a, b, c, d] = dct_pass(*row);
+        *row = [(a + 4) >> 3, (b + 4) >> 3, (c + 4) >> 3, (d + 4) >> 3];
+    }
+    rows
 }
 
 #[allow(clippy::cast_sign_loss)]

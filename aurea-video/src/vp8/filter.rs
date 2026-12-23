@@ -197,6 +197,7 @@ impl Strength {
         edge.scatter(&lanes, block, stride);
     }
 
+    #[inline(always)]
     fn step(p1: i16, p0: i16, q0: i16, q1: i16) -> i16 {
         (p0 - q0).abs() * 2 + ((p1 - q1).abs() >> 1)
     }
@@ -204,7 +205,11 @@ impl Strength {
     /// Whether place `n` is smooth enough on both sides to be filtered.
     #[inline(always)]
     fn smooth<const N: usize>(self, lanes: &Lanes<N>, n: usize, limit: i16) -> bool {
-        let [p3, p2, p1, p0, q0, q1, q2, q3] = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| lanes[i][n]);
+        // written out: a closure over the lanes is not always inlined, and then none of this is
+        // done for many places at once
+        let [p3, p2, p1, p0, q0, q1, q2, q3] = lanes;
+        let (p3, p2, p1, p0) = (p3[n], p2[n], p1[n], p0[n]);
+        let (q0, q1, q2, q3) = (q0[n], q1[n], q2[n], q3[n]);
         let most = (p3 - p2)
             .abs()
             .max((p2 - p1).abs())
@@ -224,7 +229,7 @@ impl Strength {
     fn simple<const N: usize>(self, lanes: &mut Lanes<N>, outer: bool) {
         let limit = if outer { self.outer } else { self.inner };
         for n in 0..N {
-            let [p1, p0, q0, q1] = [2, 3, 4, 5].map(|i| lanes[i][n]);
+            let (p1, p0, q0, q1) = (lanes[2][n], lanes[3][n], lanes[4][n], lanes[5][n]);
             let on = Self::step(p1, p0, q0, q1) <= limit;
             let by = only(on, sat8(sat8(p1 - q1) + 3 * (q0 - p0)));
             let (up, down) = halves(by);
@@ -238,7 +243,8 @@ impl Strength {
         for n in 0..N {
             let on = self.smooth(lanes, n, self.outer);
             let detailed = self.detailed(lanes, n);
-            let [p2, p1, p0, q0, q1, q2] = [1, 2, 3, 4, 5, 6].map(|i| lanes[i][n]);
+            let (p2, p1, p0) = (lanes[1][n], lanes[2][n], lanes[3][n]);
+            let (q0, q1, q2) = (lanes[4][n], lanes[5][n], lanes[6][n]);
             let by = only(on, sat8(sat8(p1 - q1) + 3 * (q0 - p0)));
             let (up, down) = halves(only(detailed, by));
             let wide = only(!detailed, by);
@@ -259,7 +265,7 @@ impl Strength {
         for n in 0..N {
             let on = self.smooth(lanes, n, self.inner);
             let detailed = self.detailed(lanes, n);
-            let [p1, p0, q0, q1] = [2, 3, 4, 5].map(|i| lanes[i][n]);
+            let (p1, p0, q0, q1) = (lanes[2][n], lanes[3][n], lanes[4][n], lanes[5][n]);
             let by = only(on, sat8(only(detailed, sat8(p1 - q1)) + 3 * (q0 - p0)));
             let (up, down) = halves(by);
             let beside = only(on & !detailed, (down + 1) >> 1);
