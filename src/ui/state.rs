@@ -238,6 +238,8 @@ enum Pointer {
     Release(Point, bool, Instant),
     /// The secondary button went down, for a context menu.
     Secondary(Point),
+    /// The middle button went down.
+    Middle(Point),
     /// The platform took the press back: it neither clicks nor drags.
     Cancel,
     /// A long press at the point: the press is gone and a context menu is asked for.
@@ -443,6 +445,8 @@ pub struct UiState<Id: WidgetId = u32> {
     pub(crate) let_go: Option<(Key<Id>, Point)>,
     pub(crate) press: Option<Press<Id>>,
     pub(crate) secondary: Option<(Key<Id>, Point)>,
+    /// What the middle button went down on this frame.
+    pub(crate) middle: Option<Key<Id>>,
     pub(crate) popup: Popup<Id>,
     pub(crate) beside: Beside<Id>,
     pub(crate) edit_labels: EditMenuLabels,
@@ -573,6 +577,7 @@ impl<Id: WidgetId> UiState<Id> {
             let_go: None,
             press: None,
             secondary: None,
+            middle: None,
             popup: Popup::default(),
             beside: Beside::default(),
             edit_labels: EditMenuLabels::default(),
@@ -873,6 +878,18 @@ impl<Id: WidgetId> UiState<Id> {
                 self.queue_pointer(Pointer::Secondary(at));
                 true
             }
+            WindowEvent::MouseButton {
+                button: MouseButton::Middle,
+                pressed: true,
+                x,
+                y,
+                ..
+            } => {
+                let at = point(*x, *y);
+                self.pointer = Some(at);
+                self.queue_pointer(Pointer::Middle(at));
+                self.hit_at(at).is_some()
+            }
             WindowEvent::PressCancelled => {
                 self.pointer_down = false;
                 self.queue_pointer(Pointer::Cancel);
@@ -935,7 +952,7 @@ impl<Id: WidgetId> UiState<Id> {
 
     /// The press under the pointer is gone: nothing it began is still held, dragged, clicked or
     /// paired into a double click.
-    fn cancel_press(&mut self) {
+    pub(crate) fn cancel_press(&mut self) {
         self.active = None;
         self.press = None;
         self.drag_from = None;
@@ -1447,6 +1464,9 @@ impl<Id: WidgetId> UiState<Id> {
                     .filter(|hit| hit.enabled)
                     .map(|hit| (hit.key, at));
             }
+            Pointer::Middle(at) => {
+                self.middle = self.hit_at(at).filter(|hit| hit.enabled).map(|hit| hit.key);
+            }
             Pointer::Cancel => {
                 self.drag.cancel();
                 self.cancel_press();
@@ -1818,6 +1838,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.text_cancelled = false;
         self.press = None;
         self.secondary = None;
+        self.middle = None;
         self.scroll = ScrollInput::default();
     }
 

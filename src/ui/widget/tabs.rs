@@ -1,32 +1,40 @@
 //! A tab bar: labels in a row, each sized to its text, and a line under the picked one that slides
 //! to the next. Tabs that do not fit follow the bar's [`TabOverflow`].
 
+use std::cmp::Ordering;
+
 use super::Widget;
 use super::look::Look;
 use super::scroll::{dominant_axis, scroll_into_view};
 use crate::AureaResult;
-use crate::render::{Color, Point, Rect};
+use crate::render::{Color, Icon, Point, Rect};
 use crate::ui::MenuItem;
 use crate::ui::accessibility::Role;
 use crate::ui::component::{FocusRing, StateColors};
 use crate::ui::frame::{Eased, Response, Ui};
-use crate::ui::paint::{Component, Label, Mark, MarkShape, Surface, TextSize};
+use crate::ui::paint::{Component, IconMark, Label, Mark, MarkShape, Surface, TextSize};
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
-use crate::window::KeyCode;
+use crate::window::{KeyCode, PointerKind};
 
 const LINE_X: u16 = u16::MAX;
 const LINE_W: u16 = u16::MAX - 1;
 const MORE_PART: u16 = u16::MAX - 2;
 const LEFT_PART: u16 = u16::MAX - 3;
 const RIGHT_PART: u16 = u16::MAX - 4;
-/// Tabs take parts up to here; the bar's own state sits past them.
-const TABS_END: u16 = u16::MAX - 5;
+/// First part of the tabs' close buttons, in the order of the tabs.
+const CLOSE_PART: u16 = 0x8000;
+/// Tabs take parts up to here, and their close buttons as many from [`CLOSE_PART`]; the bar's own
+/// state sits past them.
+const TABS_END: u16 = 0x7FF0;
 /// Part id for the bar's stored values: scroll, drag anchor and the pick last seen.
 const STATE_PART: u16 = u16::MAX - 6;
 const SCROLL: Channel = Channel::Custom(0x7AB0);
 const ANCHOR: Channel = Channel::Custom(0x7AB1);
 const SEEN: Channel = Channel::Custom(0x7AB2);
+/// How far a tab has made way for a dragged one.
+const SHIFT: Channel = Channel::Custom(0x7AB3);
+const EDGE_SCROLL: Channel = Channel::Custom(0x7AB4);
 const MORE_LABEL: &str = "More";
 /// Side of the More button's drop-down mark.
 const MORE_MARK: f32 = 8.0;
@@ -51,6 +59,46 @@ pub enum TabOverflow {
     /// Picking one shows it in place of the last tab shown. A bar no wider than the button scrolls
     /// as with [`Self::Scroll`].
     Menu,
+}
+
+/// A tab the user put in another place, from [`TabBar::reorder`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TabMove {
+    /// Where it was.
+    pub from: usize,
+    /// Where it is now.
+    pub to: usize,
+}
+
+impl TabMove {
+    /// Does the move on `items`, in the order the tabs are: the ones between shift over. Nothing
+    /// when either end is past the items.
+    pub fn apply<T>(self, items: &mut [T]) {
+        let Self { from, to } = self;
+        if from.max(to) >= items.len() {
+            return;
+        }
+        match from.cmp(&to) {
+            Ordering::Less => items[from..=to].rotate_left(1),
+            Ordering::Greater => items[to..=from].rotate_right(1),
+            Ordering::Equal => {}
+        }
+    }
+
+    /// Where the tab at `i` is after the move.
+    fn follow(self, i: usize) -> usize {
+        let Self { from, to } = self;
+        if i == from {
+            to
+        } else if from < i && i <= to {
+            i - 1
+        } else if to <= i && i < from {
+            i + 1
+        } else {
+            i
+        }
+    }
 }
 
 /// How a tab bar looks.
@@ -79,6 +127,8 @@ pub struct TabStyle {
     pub text_size: TextSize,
     /// The narrowest a tab shrinks to under [`TabOverflow::Shrink`], padding included.
     pub min_width: f32,
+    /// Side of a tab's close button, see [`TabBar::close`].
+    pub close_size: f32,
 }
 
 crate::ui::builders::builders!(TabStyle {
@@ -93,6 +143,7 @@ crate::ui::builders::builders!(TabStyle {
     radius: f32,
     text_size: TextSize,
     min_width: f32,
+    close_size: f32,
 });
 
 impl TabStyle {
@@ -111,6 +162,7 @@ impl TabStyle {
             radius: theme.radius.min(6.0),
             text_size: TextSize::Strong,
             min_width: 56.0,
+            close_size: 16.0,
         }
     }
 }
@@ -128,6 +180,10 @@ pub struct Tab<'v> {
     pub state: Eased,
     /// How far it is picked, 0 unpicked to 1 picked, eased.
     pub picked: f32,
+    /// Its close button, when it has one and all of the tab is shown.
+    pub close: Option<Rect>,
+    /// The close button's hover and press, eased.
+    pub close_state: Eased,
 }
 
 /// What a [`TabBar`] draws, from [`TabBar::look`].
@@ -149,6 +205,8 @@ pub struct TabBarParts<'v> {
     pub more_mark: Option<Rect>,
     /// The zones at the left and right edge that step a scrolled row, when it can go that way.
     pub edges: [Option<Rect>; 2],
+    /// The tab being dragged, which goes over the others.
+    pub dragged: Option<usize>,
     /// Whether tabs take input; the default look fades when not.
     pub enabled: bool,
     /// The style it draws with, the theme's unless one was given.
@@ -175,6 +233,31 @@ pub struct TabBarParts<'v> {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// Tabs the user can close and put in another order:
+///
+/// ```rust,no_run
+/// # use aurea::ui::{TabBar, Ui};
+/// # fn f(ui: &mut Ui<'_, u8>, files: &mut Vec<String>, tab: &mut usize) -> aurea::AureaResult<()> {
+/// let at = aurea::Rect::new(0.0, 0.0, 400.0, 32.0);
+/// let (mut closed, mut moved) = (None, None);
+/// let labels: Vec<&str> = files.iter().map(String::as_str).collect();
+/// TabBar::new(&labels, tab)
+///     .close(&mut closed)
+///     .reorder(&mut moved)
+///     .show(ui, 1, at)?;
+/// if let Some(moved) = moved {
+///     moved.apply(files);
+/// }
+/// if let Some(i) = closed {
+///     files.remove(i);
+///     if *tab > i || *tab == files.len() {
+///         *tab = tab.saturating_sub(1);
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug)]
 #[must_use = "a widget does nothing until it is shown"]
 pub struct TabBar<'v> {
@@ -185,6 +268,8 @@ pub struct TabBar<'v> {
     overflow: TabOverflow,
     more_label: &'v str,
     more_mark: bool,
+    close: Option<&'v mut Option<usize>>,
+    reorder: Option<&'v mut Option<TabMove>>,
 }
 
 impl<'v> TabBar<'v> {
@@ -198,6 +283,8 @@ impl<'v> TabBar<'v> {
             overflow: TabOverflow::default(),
             more_label: MORE_LABEL,
             more_mark: false,
+            close: None,
+            reorder: None,
         }
     }
 
@@ -231,6 +318,25 @@ impl<'v> TabBar<'v> {
         self
     }
 
+    /// Gives each tab a close button, and puts the tab the user asked to close in `closed`: with
+    /// the button, a middle click, or Delete on the focused tab. The bar only asks. The app takes
+    /// the tab away, or keeps it, and moves its pick.
+    pub fn close(mut self, closed: &'v mut Option<usize>) -> Self {
+        *closed = None;
+        self.close = Some(closed);
+        self
+    }
+
+    /// Lets the user drag a tab to another place, or move the focused one with Ctrl+Shift+PageUp
+    /// and PageDown, and puts the move in `moved`. The pick follows it at once, so the app does
+    /// [`TabMove::apply`] on what the labels came from before the next frame. Escape puts a dragged
+    /// tab back. A finger scrolls a row that does not fit instead.
+    pub fn reorder(mut self, moved: &'v mut Option<TabMove>) -> Self {
+        *moved = None;
+        self.reorder = Some(moved);
+        self
+    }
+
     /// Draws the tab bar in `rect`.
     pub fn show<Id: WidgetId>(
         self,
@@ -249,39 +355,21 @@ impl<'v> TabBar<'v> {
     /// The tabs show the pick as it stood when the frame began, so a click shows on them from the
     /// next frame. The line goes to the new pick in this frame.
     pub fn look<Id: WidgetId>(
-        self,
+        mut self,
         ui: &mut Ui<'_, Id>,
         id: Id,
         rect: Rect,
     ) -> Look<TabBarParts<'v>> {
         let style = self.style.unwrap_or_else(|| TabStyle::new(ui.theme));
         let n = self.labels.len();
-        let nat: Vec<f32> = self
-            .labels
-            .iter()
-            .map(|&label| {
-                Label::new(label, style.text)
-                    .size(style.text_size)
-                    .width(ui)
-                    + style.padding * 2.0
-            })
-            .collect();
-        let mark_w = if self.more_mark {
-            MORE_MARK + style.padding * 0.5
-        } else {
-            0.0
-        };
-        let more_w = Label::new(self.more_label, style.text)
-            .size(style.text_size)
-            .width(ui)
-            + style.padding * 2.0
-            + mark_w;
+        let (nat, more_w) = self.widths(ui, style);
         let mut response = Response {
             rect,
             ..Response::default()
         };
 
         let mut selected = *self.selected;
+        let asked = tab_keys(ui, id, n);
         let (picked, keyed) = pick_by_keys(ui, id, n, &mut selected);
         if picked {
             response.changed = true;
@@ -290,10 +378,10 @@ impl<'v> TabBar<'v> {
         // a pick that moved since the last frame, by keys or by the app, is scrolled to, as is the
         // tab a key landed on
         let seen = ui.animated(id, STATE_PART, SEEN);
-        let moved = keyed || seen != Some(index_f32(selected));
+        let pick_moved = keyed || seen != Some(index_f32(selected));
         ui.set_animated(id, STATE_PART, SEEN, index_f32(selected));
 
-        let strip = strip(
+        let mut strip = strip(
             self.overflow,
             &nat,
             selected,
@@ -308,7 +396,16 @@ impl<'v> TabBar<'v> {
             0.0
         };
         let to = strip.cells.get(selected).copied().flatten();
-        let (offset, scrolling) = scroll(ui, id, n, rect, max, moved.then_some(to).flatten());
+        let drag = (self.reorder.is_some() && self.enabled && (max <= 0.0 || !by_finger(ui)))
+            .then(|| TabDrag::now(ui, id, &strip))
+            .flatten();
+        let to = to.filter(|_| pick_moved);
+        let (mut offset, scrolling) = scroll(ui, id, n, rect, max, to, drag.is_none());
+        let dropped = drag.and_then(|drag| {
+            offset = drag.scroll_at_edges(ui, id, rect, offset, max);
+            drag.make_way(ui, id, &mut strip, offset, style.gap)
+        });
+        let dragged = drag.map(|drag| drag.tab);
 
         let more_at = strip
             .more
@@ -324,8 +421,8 @@ impl<'v> TabBar<'v> {
         );
         response.hovered |= flags.0;
         response.focused |= flags.1;
-        // a drag that scrolled the row is not a click on the tab it began on
-        if let Some(i) = clicked.filter(|_| !scrolling)
+        // a drag that moved the tab or the row is not a click on the tab it began on
+        if let Some(i) = clicked.filter(|_| !scrolling && dragged.is_none())
             && i != selected
         {
             selected = i;
@@ -336,6 +433,15 @@ impl<'v> TabBar<'v> {
             }
         }
 
+        let closes = close_buttons(
+            ui,
+            id,
+            self.labels,
+            &strip,
+            (rect, offset),
+            style,
+            self.enabled && self.close.is_some(),
+        );
         let mut more = None;
         let mut more_mark = None;
         if let Some(at) = more_at {
@@ -368,6 +474,21 @@ impl<'v> TabBar<'v> {
             response.changed = true;
             ui.mark_changed();
         }
+        let asked = Asked {
+            close: asked
+                .close
+                .or(closes.iter().position(|close| close.clicked)),
+            moved: asked.moved.or(dropped),
+        };
+        if self.answer(ui, id, asked, &mut selected) {
+            response.changed = true;
+            ui.mark_changed();
+        }
+        // a tab that moved still sits where it was in this frame's strip
+        let lined = match dropped {
+            Some(_) => *self.selected,
+            None => selected,
+        };
         if selected != *self.selected {
             *self.selected = selected;
         }
@@ -378,19 +499,22 @@ impl<'v> TabBar<'v> {
             ui,
             id,
             rect,
-            strip.cells.get(selected).copied().flatten(),
+            strip.cells.get(lined).copied().flatten(),
             offset,
             style,
         );
 
         let tabs = states
             .into_iter()
+            .zip(closes)
             .enumerate()
-            .map(|(i, (label, state, picked))| Tab {
+            .map(|(i, ((label, state, picked), close))| Tab {
                 label,
                 rect: visible(rect, strip.cells[i], offset),
                 state,
                 picked,
+                close: close.rect,
+                close_state: close.state,
             })
             .collect();
         Look {
@@ -409,11 +533,288 @@ impl<'v> TabBar<'v> {
                 more,
                 more_mark,
                 edges,
+                dragged,
                 enabled: self.enabled,
                 style,
             },
         }
     }
+}
+
+impl TabBar<'_> {
+    /// How wide each tab is by itself, and the More button.
+    fn widths<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, style: TabStyle) -> (Vec<f32>, f32) {
+        let close_w = if self.close.is_some() {
+            style.close_size
+        } else {
+            0.0
+        };
+        let nat = self
+            .labels
+            .iter()
+            .map(|&label| {
+                Label::new(label, style.text)
+                    .size(style.text_size)
+                    .width(ui)
+                    + style.padding * 2.0
+                    + close_w
+            })
+            .collect();
+        let mark_w = if self.more_mark {
+            MORE_MARK + style.padding * 0.5
+        } else {
+            0.0
+        };
+        let more_w = Label::new(self.more_label, style.text)
+            .size(style.text_size)
+            .width(ui)
+            + style.padding * 2.0
+            + mark_w;
+        (nat, more_w)
+    }
+
+    /// Hands what was asked to the app's slots, where it gave them, and lets the pick follow a tab
+    /// that moved. Whether it asked for anything.
+    fn answer<Id: WidgetId>(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        asked: Asked,
+        selected: &mut usize,
+    ) -> bool {
+        let mut any = false;
+        if let Some(slot) = &mut self.close {
+            **slot = asked.close;
+            any |= asked.close.is_some();
+        }
+        if let Some(slot) = &mut self.reorder {
+            **slot = asked.moved;
+            if let Some(moved) = asked.moved {
+                *selected = moved.follow(*selected);
+                settle(ui, id, self.labels.len(), *selected, moved);
+                any = true;
+            }
+        }
+        any
+    }
+}
+
+/// Whether the pointer scrolls what it drags, as a finger does.
+fn by_finger<Id: WidgetId>(ui: &Ui<'_, Id>) -> bool {
+    match ui.pointer_kind() {
+        PointerKind::Touch => true,
+        PointerKind::Pen => false,
+        _ => ui.state.touch_scrolling,
+    }
+}
+
+/// What the keyboard and the middle button ask of a tab, beyond picking it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Asked {
+    close: Option<usize>,
+    moved: Option<TabMove>,
+}
+
+fn tab_keys<Id: WidgetId>(ui: &Ui<'_, Id>, id: Id, n: usize) -> Asked {
+    let mut asked = Asked {
+        close: (0..n).find(|&i| ui.state.middle == Some(Key::new(id, tab_part(i)))),
+        moved: None,
+    };
+    let Some(from) = (0..n).find(|&i| ui.state.focus == Some(Key::new(id, tab_part(i)))) else {
+        return asked;
+    };
+    let mut to = from;
+    for (key, mods) in ui.keys() {
+        match key {
+            KeyCode::Delete => asked.close = Some(from),
+            KeyCode::PageUp if mods.ctrl && mods.shift => to = to.saturating_sub(1),
+            KeyCode::PageDown if mods.ctrl && mods.shift => to = (to + 1).min(n - 1),
+            _ => {}
+        }
+    }
+    asked.moved = (to != from).then_some(TabMove { from, to });
+    asked
+}
+
+/// Puts the eased values of tabs that just changed places where they belong, since they are kept
+/// by place: nothing makes way any more and only `selected` is lit. The keyboard follows too.
+fn settle<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, n: usize, selected: usize, moved: TabMove) {
+    let focus = (0..n).find(|&i| ui.state.focus == Some(Key::new(id, tab_part(i))));
+    for i in 0..n {
+        ui.set_animated(id, tab_part(i), SHIFT, 0.0);
+        let lit = f32::from(u8::from(i == selected));
+        ui.set_animated(id, tab_part(i), Channel::Value, lit);
+    }
+    ui.set_animated(id, STATE_PART, SEEN, index_f32(selected));
+    if let Some(i) = focus {
+        ui.state
+            .give_focus(Some(Key::new(id, tab_part(moved.follow(i)))));
+    }
+}
+
+/// A tab the pointer drags along the row.
+#[derive(Clone, Copy, Debug)]
+struct TabDrag {
+    tab: usize,
+    at: Point,
+    /// How far into the tab the press landed.
+    grab: f32,
+    /// Let go this frame.
+    dropped: bool,
+}
+
+impl TabDrag {
+    /// The drag going, or let go, on a tab of the bar. Escape ends one and drops nothing.
+    fn now<Id: WidgetId>(ui: &mut Ui<'_, Id>, id: Id, strip: &Strip) -> Option<Self> {
+        let tabs = 0..strip.cells.len();
+        let (tab, at, dropped) = tabs.into_iter().find_map(|i| {
+            let part = tab_part(i);
+            match ui.held_at(id, part) {
+                Some(_) => Some((i, ui.pointer()?, false)),
+                None => Some((i, ui.let_go_at(id, part)?, true)),
+            }
+        })?;
+        let (_, from, past) = ui.state.drag_from.as_mut()?;
+        *past = *past || at.distance_to(*from) > DRAG_SLOP;
+        if !*past {
+            return None;
+        }
+        if ui.is_escape_pressed() {
+            ui.state.cancel_press();
+            return None;
+        }
+        let anchor = ui
+            .animated(id, STATE_PART, ANCHOR)
+            .filter(|anchor| !anchor.is_nan())?;
+        Some(Self {
+            tab,
+            at,
+            grab: anchor - strip.cells[tab]?.x,
+            dropped,
+        })
+    }
+
+    /// The row's offset, moving on while the tab is held at an end of the bar.
+    fn scroll_at_edges<Id: WidgetId>(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+        offset: f32,
+        max: f32,
+    ) -> f32 {
+        let step = if self.at.x < rect.x + EDGE {
+            -EDGE_STEP
+        } else if self.at.x > rect.right() - EDGE {
+            EDGE_STEP
+        } else {
+            0.0
+        };
+        let to = (offset + step).clamp(0.0, max);
+        if self.dropped || to == offset {
+            return offset;
+        }
+        ui.set_animated(id, STATE_PART, EDGE_SCROLL, offset);
+        let rate = ui.theme.motion.slide;
+        ui.keep_easing();
+        ui.animate(id, STATE_PART, EDGE_SCROLL, to, rate)
+    }
+
+    /// Moves the tab's cell to the pointer and the ones it passed out of its way. The
+    /// move, once let go in another place.
+    fn make_way<Id: WidgetId>(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        strip: &mut Strip,
+        offset: f32,
+        gap: f32,
+    ) -> Option<TabMove> {
+        let mine = strip.cells[self.tab]?;
+        let end = strip
+            .cells
+            .iter()
+            .flatten()
+            .fold(0.0, |end: f32, cell| end.max(cell.right()));
+        // `grab` holds the bar's left too, as the anchor does
+        let x = (self.at.x + offset - self.grab).clamp(0.0, (end - mine.w).max(0.0));
+        let rate = ui.theme.motion.slide;
+        let mut to = self.tab;
+        let mut slot = mine.x;
+        for (i, cell) in strip.cells.iter_mut().enumerate() {
+            let Some(cell) = cell.as_mut().filter(|_| i != self.tab) else {
+                continue;
+            };
+            let middle = cell.x + cell.w / 2.0;
+            let shift = if i > self.tab && x + mine.w > middle {
+                to = i;
+                slot = cell.right() - mine.w;
+                -(mine.w + gap)
+            } else if i < self.tab && x < middle {
+                if to >= self.tab {
+                    to = i;
+                    slot = cell.x;
+                }
+                mine.w + gap
+            } else {
+                0.0
+            };
+            let shown = ui.animate(id, tab_part(i), SHIFT, shift, rate);
+            cell.x += if self.dropped { shift } else { shown };
+        }
+        strip.cells[self.tab] = Some(Span {
+            x: if self.dropped { slot } else { x },
+            w: mine.w,
+        });
+        (self.dropped && to != self.tab).then_some(TabMove { from: self.tab, to })
+    }
+}
+
+/// A tab's close button this frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct Close {
+    rect: Option<Rect>,
+    state: Eased,
+    clicked: bool,
+}
+
+/// The close button of each tab all of which is shown, when `on`.
+fn close_buttons<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    id: Id,
+    labels: &[&str],
+    strip: &Strip,
+    (rect, offset): (Rect, f32),
+    style: TabStyle,
+    on: bool,
+) -> Vec<Close> {
+    let mut closes = vec![Close::default(); labels.len()];
+    if !on {
+        return closes;
+    }
+    for (i, close) in closes.iter_mut().enumerate() {
+        let Some(cell) = strip.cells[i] else { continue };
+        let shown = visible(rect, Some(cell), offset);
+        let side = style.close_size;
+        if shown.width < cell.w - 0.5 || shown.width < side * 2.0 {
+            continue;
+        }
+        let at = Rect::new(
+            shown.right() - style.padding * 0.5 - side,
+            shown.center().y - side / 2.0,
+            side,
+            side,
+        );
+        let part = CLOSE_PART + tab_part(i);
+        let input = ui.interact_without_focus(id, part, at, Sense::Click, true);
+        ui.accessible_description(id, part, Role::Button, "Close", Some(labels[i]));
+        *close = Close {
+            rect: Some(at),
+            state: ui.eased(id, part, input),
+            clicked: input.clicked,
+        };
+    }
+    closes
 }
 
 /// Moves `selected` by the arrow keys, Home and End from the focused tab, and gives the keyboard to
@@ -454,7 +855,7 @@ fn pick_by_keys<Id: WidgetId>(
 
 /// The row's offset into its strip, moved by the wheel, by a drag from a tab, and to bring
 /// `to` into view when the pick moved. Also whether a drag scrolled it, so the press is no
-/// click.
+/// click. Off with `drags` unset, for a drag that moves a tab.
 fn scroll<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     id: Id,
@@ -462,6 +863,7 @@ fn scroll<Id: WidgetId>(
     rect: Rect,
     max: f32,
     to: Option<Span>,
+    drags: bool,
 ) -> (f32, bool) {
     let mut offset = ui
         .animated(id, STATE_PART, SCROLL)
@@ -478,7 +880,8 @@ fn scroll<Id: WidgetId>(
     let mut scrolling = false;
     match (0..n).find_map(|i| ui.held_at(id, tab_part(i))) {
         Some(from) => {
-            // the content point under the press stays under the pointer
+            // the content point under the press stays under the pointer; a tab dragged keeps it as
+            // where it was taken
             let anchor = ui
                 .animated(id, STATE_PART, ANCHOR)
                 .filter(|a| !a.is_nan())
@@ -486,6 +889,7 @@ fn scroll<Id: WidgetId>(
             ui.set_animated(id, STATE_PART, ANCHOR, anchor);
             if let Some(at) = ui.pointer()
                 && max > 0.0
+                && drags
                 && (at.x - from.x).abs() > DRAG_SLOP
             {
                 offset = anchor - at.x;
@@ -580,6 +984,8 @@ fn more_button<'v, Id: WidgetId>(
         rect: at,
         state,
         picked: f32::from(u8::from(ui.is_menu_open(id))),
+        close: None,
+        close_state: Eased::default(),
     };
     (tab, input)
 }
@@ -656,7 +1062,11 @@ impl Look<TabBarParts<'_>> {
     /// edge zones.
     pub fn paint_default<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         self.paint_rule(ui)?;
-        for i in 0..self.parts.tabs.len() {
+        let dragged = self.parts.dragged;
+        for i in (0..self.parts.tabs.len()).filter(|&i| Some(i) != dragged) {
+            self.paint_tab(ui, i)?;
+        }
+        if let Some(i) = dragged {
             self.paint_tab(ui, i)?;
         }
         self.paint_line(ui)?;
@@ -669,13 +1079,34 @@ impl Look<TabBarParts<'_>> {
         ui.fill(self.parts.rule, self.parts.style.rule)
     }
 
-    /// Tab `i`'s face, focus ring and label. The label fades to the picked colour as the tab is
+    /// Tab `i`'s face, focus ring, label and close button. The label fades to the picked colour as the tab is
     /// picked. Nothing for a tab that is not shown.
     pub fn paint_tab<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, i: usize) -> AureaResult<()> {
-        match self.parts.tabs.get(i) {
-            Some(tab) if tab.rect.width > 0.0 => self.paint_face(ui, tab, None),
-            _ => Ok(()),
+        let Some(tab) = self.parts.tabs.get(i).filter(|tab| tab.rect.width > 0.0) else {
+            return Ok(());
+        };
+        if self.parts.dragged == Some(i) {
+            let face = tab.rect.inset_xy(0.0, 3.0);
+            Surface::new(ui.theme.palette.raised)
+                .radius(self.parts.style.radius)
+                .paint(ui, face)?;
         }
+        self.paint_face(ui, tab, None)?;
+        self.paint_close(ui, tab)
+    }
+
+    fn paint_close<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, tab: &Tab<'_>) -> AureaResult<()> {
+        let Some(close) = tab.close else {
+            return Ok(());
+        };
+        let style = &self.parts.style;
+        Surface::new(style.tab.at(tab.close_state))
+            .radius(style.radius.min(close.width / 2.0))
+            .paint(ui, close)?;
+        let color = style
+            .text
+            .mix(style.picked_text, tab.close_state.hover.max(tab.picked));
+        IconMark::new(Icon::Close, color).paint(ui, close.inset(close.width * 0.2))
     }
 
     /// The More button, when tabs are behind it.
@@ -744,7 +1175,7 @@ impl Look<TabBarParts<'_>> {
             .text
             .mix(style.picked_text, tab.picked)
             .fade(tab.state.enabled);
-        let label = match mark {
+        let label = match mark.or(tab.close) {
             Some(mark) => Rect::new(tab.rect.x, tab.rect.y, mark.x - tab.rect.x, tab.rect.height),
             None => tab.rect,
         };
@@ -1043,6 +1474,90 @@ mod tests {
             frame(&mut raster, &mut state, &mut picked);
         }
         assert_eq!(picked, 1);
+    }
+
+    /// A bar over `names` that closes and reorders them, as an app does. Gives the tabs' rects and
+    /// close buttons as drawn.
+    fn edit(rig: &mut Rig, names: &mut Vec<&str>, picked: &mut usize) -> Vec<(Rect, Option<Rect>)> {
+        let (mut closed, mut moved) = (None, None);
+        let labels = names.clone();
+        let tabs = rig.frame(|ui| {
+            TabBar::new(&labels, picked)
+                .close(&mut closed)
+                .reorder(&mut moved)
+                .look(ui, 1, Rect::new(0.0, 0.0, 500.0, 36.0))
+                .parts
+                .tabs
+                .iter()
+                .map(|tab| (tab.rect, tab.close))
+                .collect()
+        });
+        if let Some(moved) = moved {
+            moved.apply(names);
+        }
+        if let Some(i) = closed {
+            names.remove(i);
+        }
+        tabs
+    }
+
+    #[test]
+    fn a_tab_dragged_past_the_others_lands_there_and_stays_picked() {
+        let mut rig: Rig = Rig::new(500, 36).still();
+        let (mut names, mut picked) = (vec!["one", "two", "three"], 0);
+        let tabs = edit(&mut rig, &mut names, &mut picked);
+        let last = tabs[2].0;
+        rig.button(tabs[0].0.x + 8.0, 18.0, true);
+        edit(&mut rig, &mut names, &mut picked);
+        rig.drag_to(last.right(), 18.0);
+        edit(&mut rig, &mut names, &mut picked);
+        assert_eq!(names, ["one", "two", "three"], "only once let go");
+        rig.button(last.right(), 18.0, false);
+        edit(&mut rig, &mut names, &mut picked);
+        assert_eq!(names, ["two", "three", "one"]);
+        assert_eq!(picked, 2);
+        edit(&mut rig, &mut names, &mut picked);
+        assert_eq!(names, ["two", "three", "one"], "moved once");
+    }
+
+    #[test]
+    fn escape_puts_a_dragged_tab_back() {
+        let mut rig: Rig = Rig::new(500, 36).still();
+        let (mut names, mut picked) = (vec!["one", "two", "three"], 2);
+        let tabs = edit(&mut rig, &mut names, &mut picked);
+        rig.button(tabs[0].0.x + 8.0, 18.0, true);
+        edit(&mut rig, &mut names, &mut picked);
+        rig.drag_to(400.0, 18.0);
+        edit(&mut rig, &mut names, &mut picked);
+        rig.key(KeyCode::Escape);
+        edit(&mut rig, &mut names, &mut picked);
+        rig.button(400.0, 18.0, false);
+        edit(&mut rig, &mut names, &mut picked);
+        assert_eq!((names, picked), (vec!["one", "two", "three"], 2));
+    }
+
+    #[test]
+    fn a_close_button_closes_its_tab_and_picks_nothing() {
+        let mut rig: Rig = Rig::new(500, 36).still();
+        let (mut names, mut picked) = (vec!["one", "two", "three"], 0);
+        let tabs = edit(&mut rig, &mut names, &mut picked);
+        let close = tabs[1].1.expect("a close button").center();
+        rig.click(close.x, close.y);
+        edit(&mut rig, &mut names, &mut picked);
+        assert_eq!((names, picked), (vec!["one", "three"], 0));
+    }
+
+    #[test]
+    fn a_move_takes_its_item_and_shifts_the_ones_between() {
+        for (from, to) in [(0, 3), (3, 0), (1, 2), (2, 1), (2, 2)] {
+            let old = [0, 1, 2, 3];
+            let (mut new, moved) = (old, TabMove { from, to });
+            moved.apply(&mut new);
+            assert_eq!(new[to], old[from]);
+            for (i, name) in old.iter().enumerate() {
+                assert_eq!(new[moved.follow(i)], *name, "{moved:?}");
+            }
+        }
     }
 
     #[test]

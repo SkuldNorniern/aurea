@@ -86,7 +86,7 @@ pub use widget::sheet::{BottomSheet, SheetBody, SheetParts, SheetState};
 pub use widget::slider::{Slider, SliderParts, SliderStyle, SliderTrack};
 pub use widget::splitter::{Split, Splitter, SplitterHandle, SplitterParts, SplitterStyle};
 pub use widget::stepper::{Stepper, StepperParts, StepperStyle};
-pub use widget::tabs::{Tab, TabBar, TabBarParts, TabOverflow, TabStyle};
+pub use widget::tabs::{Tab, TabBar, TabBarParts, TabMove, TabOverflow, TabStyle};
 #[cfg(feature = "ui-text-edit")]
 pub use widget::text_area::{TextArea, TextAreaParts};
 pub use widget::text_field::{FieldStyle, TextField, TextFieldParts};
