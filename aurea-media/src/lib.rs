@@ -22,6 +22,7 @@ pub mod ogg;
 pub mod pcm;
 mod source;
 pub mod stream;
+mod ts;
 pub mod wav;
 pub mod webm;
 

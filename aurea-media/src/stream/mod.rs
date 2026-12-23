@@ -1,4 +1,4 @@
-//! Media that comes in pieces, as an app downloads it: MP4 in fragments, or WebM.
+//! Media that comes in pieces, as an app downloads it: MP4 in fragments, WebM, or MPEG-TS.
 
 mod parts;
 #[cfg(feature = "std")]
@@ -88,7 +88,8 @@ impl Cursor {
 }
 
 /// The packets of a stream whose parts the app adds in any order: the start of the stream, then
-/// fragments of MP4 or clusters of WebM. It is what a browser calls a `SourceBuffer`.
+/// fragments of MP4 or clusters of WebM. MPEG-TS, and AAC or MP3 with the time in a tag before it, as
+/// HLS has them, need no start. It is what a browser calls a `SourceBuffer`.
 ///
 /// A part takes the place of what was there at its time, so a stream goes on in another quality
 /// after the start of that one is added.
@@ -133,16 +134,32 @@ impl Buffer {
     pub fn append(&mut self, bytes: &[u8]) -> Result<(), Error> {
         self.is_over = false;
         self.parts.add(bytes)?;
+        self.store()
+    }
+
+    /// Puts the packets found in what was added where they belong.
+    fn store(&mut self) -> Result<(), Error> {
         while let Some(found) = self.parts.next()? {
             match found {
-                Found::Format(track, format) => self.store_mut(track).set_format(format),
+                Found::Format(track, format) => self.track_mut(track).set_format(format),
                 Found::Packet(track, packet) => {
                     let offset = self.offset;
-                    self.store_mut(track).push(packet, offset)?;
+                    self.track_mut(track).push(packet, offset)?;
                 }
             }
         }
         Ok(())
+    }
+
+    /// What was added ends a part, and the next bytes start another. Only MPEG-TS needs this: its
+    /// last packets do not tell that they are whole.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`append`](Self::append).
+    pub fn end_part(&mut self) -> Result<(), Error> {
+        self.parts.finish()?;
+        self.store()
     }
 
     /// Forgets the part that is not whole. The next bytes start another.
@@ -161,6 +178,8 @@ impl Buffer {
 
     /// No more parts follow, unless one is added.
     pub fn finish(&mut self) {
+        // what is before a damaged end still plays
+        let _ = self.end_part();
         self.is_over = true;
     }
 
@@ -173,7 +192,7 @@ impl Buffer {
 
     /// What there is of a track, in order. Empty before its first packet.
     pub fn buffered(&self, track: Track) -> Vec<Range<Duration>> {
-        self.store(track).buffered()
+        self.track(track).buffered()
     }
 
     /// The bytes all packets take.
@@ -188,7 +207,7 @@ impl Buffer {
 
     /// The format of the last start that was added, `None` when no such track was in it.
     pub fn format(&self, track: Track) -> Option<&Arc<Format>> {
-        self.store(track).format()
+        self.track(track).format()
     }
 
     /// The packet after the last one read at `cursor`, in the order to decode.
@@ -196,23 +215,23 @@ impl Buffer {
     /// After a change to what was read, it is the key frame before that packet: pictures from
     /// there up to it have been seen.
     pub fn next(&self, track: Track, cursor: &mut Cursor) -> Next {
-        self.store(track).next(cursor, self.is_over)
+        self.track(track).next(cursor, self.is_over)
     }
 
     /// The earliest time that packets not read yet may have. A picture that shows before can be
     /// shown. `None` when there are no more.
     pub fn earliest(&self, track: Track, cursor: &Cursor) -> Option<Duration> {
-        self.store(track).earliest(cursor, self.is_over)
+        self.track(track).earliest(cursor, self.is_over)
     }
 
-    fn store(&self, track: Track) -> &Store {
+    fn track(&self, track: Track) -> &Store {
         match track {
             Track::Video => &self.video,
             Track::Sound => &self.sound,
         }
     }
 
-    fn store_mut(&mut self, track: Track) -> &mut Store {
+    fn track_mut(&mut self, track: Track) -> &mut Store {
         match track {
             Track::Video => &mut self.video,
             Track::Sound => &mut self.sound,

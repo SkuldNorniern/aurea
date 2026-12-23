@@ -1,6 +1,8 @@
 //! H.264 as MP4 files hold it. This crate has no decoder for it: hand the units to one, such as
 //! the GPU's.
 
+mod size;
+
 use alloc::vec::Vec;
 
 use crate::Error;
@@ -30,6 +32,16 @@ impl Config {
             }
         }
         Ok(Self { length, sets })
+    }
+
+    /// For packets with a length of four bytes before each unit.
+    pub(crate) fn of_units(sets: Vec<Vec<u8>>) -> Self {
+        Self { length: 4, sets }
+    }
+
+    /// Width and height of the pictures, as the first set tells.
+    pub(crate) fn size(&self) -> Option<(u32, u32)> {
+        size::read(self.sets.first()?)
     }
 
     /// The sequence and picture parameter sets, as NAL units.

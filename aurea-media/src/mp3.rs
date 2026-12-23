@@ -23,19 +23,19 @@ const SETTLE: u64 = 10;
 
 /// What a frame's header tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Frame {
-    rate: u32,
-    channels: u8,
+pub(crate) struct Frame {
+    pub(crate) rate: u32,
+    pub(crate) channels: u8,
     /// The samples of each channel.
-    len: u32,
+    pub(crate) len: u32,
     /// The bytes with the header.
-    size: usize,
+    pub(crate) size: usize,
 }
 
 impl Frame {
     /// `None` when no frame of the third layer starts with `head`, or one that does not tell its
     /// size.
-    fn read(head: [u8; HEAD]) -> Option<Self> {
+    pub(crate) fn read(head: [u8; HEAD]) -> Option<Self> {
         const FIRST: [u32; 14] = [
             32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
         ];
