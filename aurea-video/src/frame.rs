@@ -59,15 +59,19 @@ impl Frame {
     /// each pixel, `u` and `v` one for each two by two, sides rounded up.
     ///
     /// [`Error::Damaged`] when a side is 0, a row is longer than its stride, or a plane has fewer
-    /// than all its rows.
+    /// than all its rows, the last of which can end with its samples.
     pub fn from_planes(
         (width, height): (u32, u32),
         [y, u, v]: [Vec<u8>; 3],
         (y_stride, uv_stride): (usize, usize),
     ) -> Result<Self, Error> {
         let holds = |plane: &[u8], stride: usize, width: u32, height: u32| {
-            let rows = plane.len().checked_div(stride).unwrap_or(0);
-            width > 0 && stride >= width as usize && height > 0 && rows >= height as usize
+            let (width, height) = (width as usize, height as usize);
+            // the last row can end with its samples
+            let needed = height
+                .checked_sub(1)
+                .and_then(|rows| rows.checked_mul(stride)?.checked_add(width));
+            width > 0 && stride >= width && needed.is_some_and(|needed| plane.len() >= needed)
         };
         let (half_width, half_height) = (width.div_ceil(2), height.div_ceil(2));
         let whole = holds(&y, y_stride, width, height)
