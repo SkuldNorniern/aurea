@@ -38,6 +38,8 @@ pub enum Track {
 pub enum Codec {
     /// VP8 video.
     Vp8,
+    /// VP9 video.
+    Vp9,
     /// H.264 video, its units cut out by the [`Config`](h264::Config).
     H264(h264::Config),
     /// AAC sound, with the `AudioSpecificConfig` its decoder needs.

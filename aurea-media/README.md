@@ -1,6 +1,6 @@
 # aurea-media
 
-Reads the packets of MP4, WebM and WAV files, for a decoder such as `aurea-video` or `aurea-audio`. H.264, VP8, AAC, Opus and plain samples.
+Reads the packets of MP4, WebM and WAV files, for a decoder such as `aurea-video` or `aurea-audio`. H.264, VP8, VP9, AAC, Opus and plain samples.
 
 ```rust
 use aurea_media::{Track, webm::Reader};

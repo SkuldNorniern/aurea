@@ -62,7 +62,7 @@ struct Block {
     len: u64,
 }
 
-/// Reads one track of a WebM file: VP8 video or Opus sound. Other tracks are passed over.
+/// Reads one track of a WebM file: VP8 or VP9 video, or Opus sound. Other tracks are passed over.
 ///
 /// ```no_run
 /// use aurea_media::{Track, webm::Reader};
@@ -255,6 +255,7 @@ impl<S: Source> Reader<S> {
             let name = child(CODEC).map(|(_, name)| name);
             self.codec = match (wanted, name) {
                 (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
+                (Track::Video, Some(b"V_VP9")) => Codec::Vp9,
                 (Track::Sound, Some(b"A_OPUS")) => {
                     let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
                     read_opus(head.1)?
@@ -360,6 +361,17 @@ impl<S: Source> Reader<S> {
         Ok(out)
     }
 
+    /// Whether the packet that starts with `first` holds a key frame.
+    fn is_key(&self, first: u8) -> bool {
+        match self.codec {
+            Codec::Vp8 => first & 1 == 0,
+            // no frame shown again, and no frame predicted from others; profile 3 has a bit more
+            Codec::Vp9 if first >> 4 & 3 == 3 => first & 0b110 == 0,
+            Codec::Vp9 => first & 0b1100 == 0,
+            _ => true,
+        }
+    }
+
     /// The last key frame at or before `target` in the cluster at `at`.
     fn last_key(&mut self, at: u64, target: u64) -> Result<Option<Place>, Error> {
         let Some(cluster) = self.element(at)? else {
@@ -380,8 +392,7 @@ impl<S: Source> Reader<S> {
                 Some(block) if block.time <= target => {
                     let mut first = [0];
                     let read = self.source.read_at(block.data, &mut first)?;
-                    // the first bit of a VP8 key frame is 0
-                    if self.codec != Codec::Vp8 || (read == 1 && first[0] & 1 == 0) {
+                    if read == 1 && self.is_key(first[0]) {
                         found = Some(place);
                     }
                 }

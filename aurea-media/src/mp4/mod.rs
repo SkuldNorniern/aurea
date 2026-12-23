@@ -16,7 +16,7 @@ use samples::{Sample, Samples};
 /// The most the description of a file may take: a day of video stays below.
 const MAX_DESCRIPTION: u64 = 64 << 20;
 
-/// Reads one track of an MP4 file: H.264 video, or AAC or Opus sound. Other tracks are passed over.
+/// Reads one track of an MP4 file: H.264 or VP9 video, or AAC or Opus sound. Other tracks are passed over.
 /// Files in fragments are [`Error::Unsupported`].
 ///
 /// ```no_run

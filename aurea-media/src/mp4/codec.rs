@@ -12,6 +12,7 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
     for (name, data) in Boxes(kinds.get(8..).unwrap_or(&[])) {
         match (wanted, &name) {
             (Track::Video, b"avc1" | b"avc3") => return read_h264(data).map(Some),
+            (Track::Video, b"vp09") => return Ok(Some((Codec::Vp9, picture_size(data)))),
             (Track::Sound, b"mp4a") => {
                 // the same name holds other codecs too
                 if let Some(config) = read_aac(data)? {
@@ -30,9 +31,14 @@ fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {
     const FIELDS: usize = 78;
     let inner = data.get(FIELDS..).ok_or(Error::Damaged)?;
     let record = find(inner, b"avcC").ok_or(Error::Damaged)?;
-    let side = |at| u16_at(data, at).map_or(0, u32::from);
     let codec = Codec::H264(h264::Config::read(record)?);
-    Ok((codec, (side(24), side(26))))
+    Ok((codec, picture_size(data)))
+}
+
+/// The size in a picture's description.
+fn picture_size(data: &[u8]) -> Size {
+    let side = |at| u16_at(data, at).map_or(0, u32::from);
+    (side(24), side(26))
 }
 
 /// The boxes in a sound's description, after its fields.
