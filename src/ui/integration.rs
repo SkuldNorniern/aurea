@@ -359,6 +359,27 @@ fn an_input_method_replaces_and_deletes_typed_text() {
 }
 
 #[test]
+fn tab_follows_the_order_the_app_set() {
+    use super::Sense;
+    let mut rig = rig();
+    let draw = |ui: &mut Ui<'_, u8>| {
+        for (id, place) in [(1, 2), (2, 1), (3, 1), (4, 0)] {
+            ui.set_tab_order(place);
+            let rect = Rect::new(20.0 * f32::from(id), 0.0, 10.0, 10.0);
+            ui.interact(id, 0, rect, Sense::Click, true);
+        }
+    };
+    rig.frame(draw);
+    let mut visited = Vec::new();
+    for _ in 0..5 {
+        rig.key(KeyCode::Tab);
+        rig.frame(draw);
+        visited.extend(rig.state.focus.map(|key| key.id));
+    }
+    assert_eq!(visited, [4, 2, 3, 1, 4]);
+}
+
+#[test]
 fn disabling_an_editor_rejects_queued_text_without_committing() {
     for multiline in [false, true] {
         let mut rig = rig();

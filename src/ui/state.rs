@@ -39,11 +39,13 @@ use crate::window::{
     CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
 use ime_text::ImeText;
+use tab_places::TabPlaces;
 use window_bar::BarState;
 
 mod duplicates;
 mod hit_grid;
 mod ime_text;
+mod tab_places;
 pub(crate) mod window_bar;
 
 #[cfg(any(test, feature = "test-harness"))]
@@ -415,6 +417,7 @@ pub struct UiState<Id: WidgetId = u32> {
     hit_grid: HitGrid,
     pub(crate) order: Vec<Key<Id>>,
     last_order: Vec<Key<Id>>,
+    pub(crate) tab_places: TabPlaces<Id>,
     hot: Option<Key<Id>>,
     pub(crate) active: Option<Key<Id>>,
     pub(crate) focus: Option<Key<Id>>,
@@ -561,6 +564,7 @@ impl<Id: WidgetId> UiState<Id> {
             hit_grid: HitGrid::default(),
             order: Vec::new(),
             last_order: Vec::new(),
+            tab_places: TabPlaces::default(),
             hot: None,
             active: None,
             focus: None,
@@ -1451,6 +1455,7 @@ impl<Id: WidgetId> UiState<Id> {
             self.hot = self.hit_at(at).map(|hit| hit.key);
         }
         self.order.clear();
+        self.tab_places.begin();
         self.hits.clear();
         self.track_early.clear();
         self.duplicates.begin();
@@ -1796,6 +1801,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     pub(crate) fn end(&mut self) {
+        self.tab_places.arrange(&mut self.order);
         self.trap_sheet();
         mem::swap(&mut self.shields, &mut self.last_shields);
         self.shields.clear();
@@ -1946,6 +1952,7 @@ impl<Id: WidgetId> UiState<Id> {
         });
         if enabled && focusable {
             self.order.push(key);
+            self.tab_places.add(key);
         }
         if self.focus == Some(key) {
             self.focus_seen = enabled;

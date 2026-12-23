@@ -342,6 +342,25 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
             .interact_with_focus(Key::new(id, part), rect, sense, enabled, false, true)
     }
 
+    /// Sets where the widgets drawn from here on come in the Tab order: a lower place first, and in
+    /// drawing order within a place. Every frame starts at 0. For a panel drawn before what Tab
+    /// should visit first. A dialog or a card keeps its own order.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::Rect;
+    /// # use aurea::ui::{Button, Ui};
+    /// # fn f(ui: &mut Ui<'_, u8>, side: Rect, page: Rect) -> aurea::AureaResult<()> {
+    /// ui.set_tab_order(1);
+    /// Button::new("Settings").show(ui, 1, side)?;
+    /// ui.set_tab_order(0);
+    /// Button::new("Save").show(ui, 2, page)?; // Tab comes here first
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_tab_order(&mut self, place: i32) {
+        self.state.tab_places.now = place;
+    }
+
     /// Asks for a frame on every pointer move over part `part` of widget `id`, for a readout or a
     /// crosshair that follows the pointer. Call it in the frame that draws the part, before or
     /// after [`Ui::interact`]; it does nothing if the part is not drawn that frame. Other hits ask

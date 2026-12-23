@@ -1424,6 +1424,7 @@ impl<Id: WidgetId> OpenCard<Id> {
         };
         order.clear();
         order.extend_from_slice(&state.order[start..]);
+        state.tab_places.arrange(order);
         if state.popup.is_card()
             && state.popup.is_open_for(owner)
             && !state.popup.owns_focus(state.focus)
