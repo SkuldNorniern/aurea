@@ -85,6 +85,26 @@ struct Frame {
     mcus_y: usize,
 }
 
+/// The EXIF data of a JPEG, which lies before its first scan.
+pub(crate) fn exif(bytes: &[u8]) -> Option<&[u8]> {
+    let mut rest = bytes.get(2..)?;
+    loop {
+        rest = match rest {
+            [0xFF, 0xFF, ..] => &rest[1..],
+            [0xFF, 0xD9 | 0xDA, ..] => return None,
+            [0xFF, marker, high, low, ..] => {
+                let end = 2 + usize::from(u16::from_be_bytes([*high, *low]));
+                let segment = rest.get(4..end)?;
+                if *marker == 0xE1 && segment.starts_with(b"Exif\0\0") {
+                    return Some(segment);
+                }
+                &rest[end..]
+            }
+            _ => return None,
+        };
+    }
+}
+
 #[allow(clippy::cognitive_complexity)]
 pub(crate) fn decode(
     bytes: &[u8],

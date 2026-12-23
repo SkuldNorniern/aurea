@@ -98,6 +98,13 @@ fn riff_body(bytes: &[u8]) -> Result<&[u8], Error> {
     Ok(&bytes[12..riff_end])
 }
 
+/// The EXIF data of a WebP.
+pub(crate) fn exif(bytes: &[u8]) -> Option<&[u8]> {
+    chunks(riff_body(bytes).ok()?)
+        .map_while(Result::ok)
+        .find_map(|(tag, body)| (tag == b"EXIF").then_some(body))
+}
+
 /// The image in a run of chunks: the ALPH chunk, if any, and the VP8 or VP8L chunk after it.
 /// `None` when the chunks hold no image.
 fn image_in(body: &[u8]) -> Result<Option<Still<'_>>, Error> {

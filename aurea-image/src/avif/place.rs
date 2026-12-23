@@ -1,7 +1,8 @@
 //! What is done to a decoded picture before it is shown: cut, turned or mirrored.
 
 use super::boxes::Reader;
-use crate::{Error, filled};
+use crate::Error;
+use crate::turn::{mirror, turned};
 use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,39 +59,9 @@ impl Place {
                 pixels.truncate(columns * rows * 4);
                 Ok((columns, rows))
             }
-            Self::Turned(0) => Ok((width, height)),
-            Self::Turned(2) => {
-                pixels.as_chunks_mut::<4>().0.reverse();
-                Ok((width, height))
-            }
-            Self::Turned(turns) => {
-                let mut turned = filled(pixels.len(), 0)?;
-                let from = pixels.as_chunks::<4>().0;
-                let to = turned.as_chunks_mut::<4>().0;
-                for (y, row) in to.chunks_exact_mut(height).enumerate() {
-                    for (x, pixel) in row.iter_mut().enumerate() {
-                        *pixel = if turns == 1 {
-                            from[x * width + width - 1 - y]
-                        } else {
-                            from[(height - 1 - x) * width + y]
-                        };
-                    }
-                }
-                *pixels = turned;
-                Ok((height, width))
-            }
-            Self::Mirrored { across: true } => {
-                for row in pixels.as_chunks_mut::<4>().0.chunks_exact_mut(width) {
-                    row.reverse();
-                }
-                Ok((width, height))
-            }
-            Self::Mirrored { across: false } => {
-                let (top, bottom) = pixels.split_at_mut(height / 2 * width * 4);
-                let bottom = bottom.rchunks_exact_mut(width * 4);
-                for (above, below) in top.chunks_exact_mut(width * 4).zip(bottom) {
-                    above.swap_with_slice(below);
-                }
+            Self::Turned(turns) => turned(pixels, (width, height), turns),
+            Self::Mirrored { across } => {
+                mirror(pixels, (width, height), across);
                 Ok((width, height))
             }
         }

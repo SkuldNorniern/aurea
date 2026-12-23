@@ -142,6 +142,13 @@ impl<'a> Iterator for Chunks<'a> {
     }
 }
 
+/// The EXIF data of a PNG.
+pub(crate) fn exif(bytes: &[u8]) -> Option<&[u8]> {
+    chunks(bytes)
+        .map_while(Result::ok)
+        .find_map(|(tag, body)| (tag == b"eXIf").then_some(body))
+}
+
 pub(crate) fn decode(
     bytes: &[u8],
     limits: &Limits,

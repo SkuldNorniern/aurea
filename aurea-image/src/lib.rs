@@ -1,7 +1,8 @@
 //! Decodes PNG, JPEG, GIF, WebP, AVIF, BMP, ICO/CUR and, with the `metafile` feature, WMF and EMF
 //! into straight RGBA8 under caps the caller states.
 //!
-//! [`decode`] reads a still image, [`decode_animation`] reads every frame of a GIF, APNG or
+//! [`decode`] reads a still image, [`decode_upright`] also turns a photo as its EXIF data says,
+//! [`decode_animation`] reads every frame of a GIF, APNG or
 //! animated WebP, [`Frames`] reads them one at a time, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
 //! and [`encode_bmp`] write an [`Image`] back out. Set the caps in [`Limits`].
 //!
@@ -25,7 +26,9 @@ mod jpeg;
 #[cfg(feature = "metafile")]
 pub mod metafile;
 mod metasniff;
+mod orientation;
 mod png;
+mod turn;
 mod webp;
 
 use alloc::vec::Vec;
@@ -34,6 +37,7 @@ use aurea_video::Error as Video;
 
 pub use frames::Frames;
 pub use ico::IconEntry;
+pub use orientation::Orientation;
 
 /// Caps applied before an image is decoded. The default allows a 32 MiB file, sides up to 16384
 /// pixels, and 16384 x 16384 pixels, which is 1 GiB of RGBA8. An animation may also hold 4096
@@ -395,6 +399,25 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
         height,
         pixels,
     })
+}
+
+/// Decodes `bytes` like [`decode`], then turns the image as the [`Orientation`] in its EXIF data
+/// says. For photos from a phone or camera.
+///
+/// Errors are the same as [`decode_into`].
+///
+/// ```
+/// use aurea_image::{decode_upright, encode_png, Image, Limits};
+///
+/// // no EXIF data, so it stays as it is
+/// let image = Image::new((2, 1), vec![255, 0, 0, 255, 0, 0, 255, 128]);
+/// let png = encode_png(&image).unwrap();
+/// assert_eq!(decode_upright(&png, &Limits::default()).unwrap(), image);
+/// ```
+pub fn decode_upright(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
+    let mut image = decode(bytes, limits)?;
+    Orientation::read(bytes).apply(&mut image)?;
+    Ok(image)
 }
 
 /// Decodes `bytes` into `pixels`, reusing its allocation when it is large enough. A WMF, an EMF and
