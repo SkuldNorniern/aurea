@@ -1,6 +1,8 @@
 #ifndef NATIVE_GUI_MACOS_UTILS_H
 #define NATIVE_GUI_MACOS_UTILS_H
 
+#include <stddef.h>
+
 #ifdef __OBJC__
 @class NSString;
 @class NSBitmapImageRep;

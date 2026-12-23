@@ -532,6 +532,7 @@ fn link_macos_frameworks() {
         "UserNotifications",
         "ImageIO",
         "CoreServices",
+        "CoreText",
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
