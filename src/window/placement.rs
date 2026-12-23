@@ -4,11 +4,15 @@ use super::{Window, WindowPlacement};
 use crate::AureaResult;
 use crate::ffi::*;
 use crate::platform::ui_thread;
+#[cfg(feature = "ui-core")]
 use crate::render::Point;
-use std::os::raw::{c_int, c_void};
+use std::os::raw::c_int;
+#[cfg(feature = "ui-core")]
+use std::os::raw::c_void;
 
 /// The app's window under the pointer, and where the pointer is in its content. On Wayland the one
 /// that holds the pointer, wherever it is.
+#[cfg(feature = "ui-core")]
 pub(crate) fn under_pointer() -> Option<(*mut c_void, Point)> {
     let (mut x, mut y) = (0.0, 0.0);
     let window = unsafe { ng_platform_window_under_pointer(&raw mut x, &raw mut y) };
