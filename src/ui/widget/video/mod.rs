@@ -197,7 +197,7 @@ impl Drop for Handle {
 /// VP9 and H.264 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
 /// it, or on a GPU that cannot decode them, they fail as [`AureaError::Unsupported`].
 ///
-/// Files play their sound, AAC in MP4 and Opus in WebM, with the `sound` feature. The picture
+/// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture
 /// follows it.
 ///
 /// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not
