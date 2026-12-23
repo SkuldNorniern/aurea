@@ -14,23 +14,42 @@ impl<'a> BitReader<'a> {
         Self { data, pos: 0 }
     }
 
-    /// The next `n` bits (at most 32), first bit in the least significant place.
-    pub(crate) fn bits(&mut self, n: u32) -> Result<u32, Error> {
-        if n > 32 || self.pos + n as usize > self.data.len() * 8 {
+    /// The next 57 bits or more, first bit in the least significant place, zeros past the end.
+    #[inline(always)]
+    pub(crate) fn peek(&self) -> u64 {
+        let at = self.pos >> 3;
+        let word = match self.data.get(at..).and_then(|rest| rest.first_chunk()) {
+            Some(word) => u64::from_le_bytes(*word),
+            None => self.last(at),
+        };
+        word >> (self.pos & 7)
+    }
+
+    #[cold]
+    fn last(&self, at: usize) -> u64 {
+        let rest = self.data.get(at..).unwrap_or_default();
+        rest.iter()
+            .rev()
+            .fold(0, |word, &byte| word << 8 | u64::from(byte))
+    }
+
+    /// Goes on by `n` bits, of those [`peek`](Self::peek) gave.
+    #[inline(always)]
+    pub(crate) fn skip(&mut self, n: u32) -> Result<(), Error> {
+        self.pos += n as usize;
+        if self.pos > self.data.len() * 8 {
             return Err(Error::Damaged);
         }
-        let mut value = 0u64;
-        let mut done = 0u32;
-        while done < n {
-            let byte = self.data[self.pos >> 3];
-            let offset = (self.pos & 7).low_u32();
-            let take = (8 - offset).min(n - done);
-            let chunk = (u32::from(byte) >> offset) & ((1u32 << take) - 1);
-            value |= u64::from(chunk) << done;
-            done += take;
-            self.pos += take as usize;
+        Ok(())
+    }
+
+    /// The next `n` bits (at most 32), first bit in the least significant place.
+    pub(crate) fn bits(&mut self, n: u32) -> Result<u32, Error> {
+        if n > 32 {
+            return Err(Error::Damaged);
         }
-        // at most 32 bits were read
+        let value = self.peek() & ((1 << n) - 1);
+        self.skip(n)?;
         Ok(value.low_u32())
     }
 

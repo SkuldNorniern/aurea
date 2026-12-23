@@ -240,16 +240,17 @@ fn decode_entropy(
     let mut out = filled(total, 0u32)?;
     let mut cache = filled(cache_size, 0u32)?;
     let mut i = 0;
+    let mut group = codes.first().ok_or(Error::Damaged)?;
+    // where the group was looked up last ends
+    let mut until = 0;
     while i < total {
-        let x = i % width;
-        let y = i / width;
-        let group = match &meta {
-            Some(image) => {
-                let index = (image[(y >> meta_bits) * meta_width + (x >> meta_bits)] >> 8) & 0xFFFF;
-                codes.get(index as usize).ok_or(Error::Damaged)?
-            }
-            None => &codes[0],
-        };
+        if let Some(image) = meta.as_ref().filter(|_| i >= until) {
+            let (x, y) = (i % width, i / width);
+            let index = (image[(y >> meta_bits) * meta_width + (x >> meta_bits)] >> 8) & 0xFFFF;
+            group = codes.get(index as usize).ok_or(Error::Damaged)?;
+            let end = ((x >> meta_bits) + 1) << meta_bits;
+            until = i - x + end.min(width);
+        }
         let symbol = usize::from(group.green.read(reader)?);
         if symbol < 256 {
             let red = u32::from(group.red.read(reader)?);

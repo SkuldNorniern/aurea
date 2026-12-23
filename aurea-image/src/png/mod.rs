@@ -17,7 +17,7 @@ pub use encode::encode;
 use crate::{Error, Limits};
 use alloc::vec::Vec;
 use aurea_compress::zlib::inflate;
-use core::mem;
+use core::{array, mem};
 
 #[derive(Clone, Copy)]
 struct Header {
@@ -235,6 +235,9 @@ fn whole_rows(
     let stride = (width * header.channels() * usize::from(header.depth)).div_ceil(8);
     let bpp = header.bytes_per_pixel();
     let blank = alloc::vec![0u8; stride];
+    // one byte a pixel: all it can be, once
+    let colors: Option<[[u8; 4]; 256]> = matches!((header.colour, header.depth), (0 | 3, 8))
+        .then(|| array::from_fn(|value| expand(&[value as u8], 0, header, palette, transparency)));
     let mut done = 0;
     for (y, target) in out.chunks_exact_mut(width * 4).enumerate() {
         let (before, line) = raw.split_at_mut(done);
@@ -246,9 +249,14 @@ fn whole_rows(
         };
         let (kind, row) = line.split_first_mut().ok_or(Error::Damaged)?;
         filter::unfilter(*kind, row, above, bpp)?;
-        match (header.colour, header.depth) {
-            (6, 8) => target.copy_from_slice(row),
-            (2, 8) if transparency.is_empty() => {
+        match (&colors, header.colour, header.depth) {
+            (Some(colors), ..) => {
+                for (pixel, &value) in target.as_chunks_mut::<4>().0.iter_mut().zip(&*row) {
+                    *pixel = colors[usize::from(value)];
+                }
+            }
+            (_, 6, 8) => target.copy_from_slice(row),
+            (_, 2, 8) if transparency.is_empty() => {
                 let (pixels, _) = target.as_chunks_mut::<4>();
                 let (rgb, _) = row.as_chunks::<3>();
                 for (pixel, &[r, g, b]) in pixels.iter_mut().zip(rgb) {

@@ -6,17 +6,21 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::bits::BitReader;
-use crate::Error;
+use crate::{Error, filled};
 
-/// A canonical prefix code. Decoding walks the lengths one bit at a time, so the code takes
-/// memory proportional to its alphabet, not to its longest code.
+/// Most bits looked up at once. A picture can have thousands of codes, so tables stay small.
+const TABLE_BITS: usize = 8;
+
+/// A canonical prefix code. Codes of up to [`TABLE_BITS`] are looked up, longer ones are walked one
+/// bit at a time.
 pub(crate) struct Code {
     /// How many symbols have each code length, lengths 1 to 15.
     counts: [u16; 16],
     /// The symbols ordered by code length, then by value.
     symbols: Vec<u16>,
-    /// The only symbol of a one-symbol code, which takes no bits to read.
-    single: Option<u16>,
+    /// The length and symbol of the code each run of bits starts with, 0 for a longer one. As many
+    /// as a power of two, one for a code of one symbol, which takes no bits to read.
+    table: Vec<(u8, u16)>,
 }
 
 impl Code {
@@ -38,7 +42,7 @@ impl Code {
                 return Ok(Self {
                     counts,
                     symbols: vec![last],
-                    single: Some(last),
+                    table: vec![(0, last)],
                 });
             }
             _ => {}
@@ -63,25 +67,38 @@ impl Code {
                 *slot += 1;
             }
         }
+        let table = table(&counts, &symbols)?;
         Ok(Self {
             counts,
             symbols,
-            single: None,
+            table,
         })
     }
 
     /// The next symbol of the code.
+    #[inline(always)]
     pub(crate) fn read(&self, reader: &mut BitReader<'_>) -> Result<u16, Error> {
-        if let Some(symbol) = self.single {
+        let bits = reader.peek();
+        let place = bits.low_u32() as usize & (self.table.len() - 1);
+        let (length, symbol) = self.table[place];
+        if length > 0 || self.table.len() == 1 {
+            reader.skip(length.into())?;
             return Ok(symbol);
         }
+        self.walk(reader, bits)
+    }
+
+    #[cold]
+    fn walk(&self, reader: &mut BitReader<'_>, mut bits: u64) -> Result<u16, Error> {
         let mut code: i32 = 0;
         let mut first: i32 = 0;
         let mut index: i32 = 0;
         for length in 1..16 {
-            code |= reader.bit()? as i32;
+            code |= (bits & 1) as i32;
+            bits >>= 1;
             let count = i32::from(self.counts[length]);
             if code < first + count {
+                reader.skip(length.low_u32())?;
                 // `code` is at least `first` here, so the index is not negative
                 return Ok(self.symbols[(index + code - first).unsigned_abs() as usize]);
             }
@@ -91,6 +108,27 @@ impl Code {
         }
         Err(Error::Damaged)
     }
+}
+
+/// The lookup table of a code with two symbols or more.
+fn table(counts: &[u16; 16], symbols: &[u16]) -> Result<Vec<(u8, u16)>, Error> {
+    let longest = counts.iter().rposition(|&count| count > 0).unwrap_or(1);
+    let bits = longest.min(TABLE_BITS);
+    let mut table = filled(1 << bits, (0, 0))?;
+    let mut symbols = symbols.iter();
+    let mut code = 0_usize;
+    for (length, &count) in counts.iter().enumerate().take(bits + 1).skip(1) {
+        code <<= 1;
+        for &symbol in symbols.by_ref().take(count.into()) {
+            // the first bit of a code is its highest, but the lowest of those read
+            let start = code.reverse_bits() >> (usize::BITS - length.low_u32());
+            for slot in table.iter_mut().skip(start).step_by(1 << length) {
+                *slot = (length.low_u8(), symbol);
+            }
+            code += 1;
+        }
+    }
+    Ok(table)
 }
 
 /// The order in which a normal code stores the lengths of its code-length code.
