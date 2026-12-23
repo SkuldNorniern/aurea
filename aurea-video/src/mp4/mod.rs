@@ -49,6 +49,7 @@ pub struct Reader<S> {
     source: S,
     codec: Codec,
     size: Size,
+    quarter_turns: u8,
     duration: Option<Duration>,
     samples: Samples,
     next: usize,
@@ -115,6 +116,7 @@ impl<S: Source> Reader<S> {
                 source,
                 codec,
                 size,
+                quarter_turns: find(track, b"tkhd").and_then(read_turns).unwrap_or(0),
                 duration: match edit.length {
                     Some(length) => Some(span(length, movie_ticks)),
                     None => length.map(|length| span(length, ticks)),
@@ -139,6 +141,12 @@ impl<S: Source> Reader<S> {
     /// Width and height in pixels, as the file describes the track.
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// How often to turn the pictures by 90 degrees clockwise to show them, 0 to 3. Phones store
+    /// upright video lying on its side.
+    pub fn quarter_turns(&self) -> u8 {
+        self.quarter_turns
     }
 
     /// How long the file plays, when it gives a duration.
@@ -225,6 +233,19 @@ fn read_rate(data: &[u8]) -> Option<(u32, Option<u64>)> {
     };
     // a length of 0 is one not known
     (rate > 0).then_some((rate, length.filter(|&length| length > 0)))
+}
+
+/// The quarter turns of a `tkhd`, `None` when its matrix is something else.
+fn read_turns(data: &[u8]) -> Option<u8> {
+    let matrix: usize = if *data.first()? == 1 { 52 } else { 40 };
+    let sign = |at: usize| Some(u32_at(data, matrix + at * 4)?.cast_signed().signum());
+    match (sign(0)?, sign(1)?, sign(3)?, sign(4)?) {
+        (1, 0, 0, 1) => Some(0),
+        (0, 1, -1, 0) => Some(1),
+        (-1, 0, 0, -1) => Some(2),
+        (0, -1, 1, 0) => Some(3),
+        _ => None,
+    }
 }
 
 /// Width and height in pixels.
@@ -383,6 +404,26 @@ mod tests {
         let times = [(1, 0), (2, 200), (3, 100), (4, 300), (5, 500), (6, 400)];
         assert_eq!(rest(&mut reader), times);
         assert_eq!(reader.earliest(), None);
+    }
+
+    #[test]
+    fn the_matrix_of_a_track_gives_its_quarter_turns() {
+        const ONE: u32 = 0x1_0000;
+        let minus = ONE.wrapping_neg();
+        let turned = [
+            [ONE, 0, 0, ONE],
+            [0, ONE, minus, 0],
+            [minus, 0, 0, minus],
+            [0, minus, ONE, 0],
+        ];
+        for (turns, [a, b, c, d]) in (0..).zip(turned) {
+            for (version, before) in [(0, 9), (1, 12)] {
+                let mut fields = vec![0; before];
+                fields.extend([a, b, 0, c, d, 0, 0, 0, 1 << 30]);
+                let data = [numbers(&[version << 24]), numbers(&fields)].concat();
+                assert_eq!(read_turns(&data), Some(turns));
+            }
+        }
     }
 
     #[test]
