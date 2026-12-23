@@ -550,6 +550,9 @@ int ng_windows_set_window_content(NGHandle window_handle, NGHandle content_handl
     SetWindowLongPtrA(content, GWL_STYLE, style | WS_CHILD | WS_VISIBLE);
     NGWindow* state = ng_windows_window_state(window);
     if (state) state->content = content;
+    if (!is_box(content) && !SendMessageA(content, WM_GETFONT, 0, 0)) {
+        ng_windows_set_font(content, ng_windows_ui_font(window), FALSE, TRUE);
+    }
     ShowWindow(content, SW_SHOWNA);
 
     /* fonts and spacing for the window's dpi first, then the content fills the client area,
