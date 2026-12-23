@@ -75,18 +75,17 @@ pub(crate) fn is_linux_main_thread() -> bool {
     gettid().cast_unsigned() == process::id()
 }
 
-/// Whether the calling thread owns the native UI. Before the UI is claimed, every thread counts.
+/// Whether the calling thread owns the native UI. Before the UI is claimed every thread counts,
+/// and on Apple only the main one.
 pub fn is_ui_thread() -> bool {
-    UI_THREAD.is_current().unwrap_or(true)
-}
-
-/// [`AureaError::NotMainThread`] on a thread that may not touch the UI. Before the UI is claimed
-/// that is any thread but, on Apple, the main one.
-pub(crate) fn require() -> AureaResult<()> {
-    if UI_THREAD
+    UI_THREAD
         .is_current()
         .unwrap_or_else(is_process_main_thread)
-    {
+}
+
+/// [`AureaError::NotMainThread`] where [`is_ui_thread`] is false.
+pub(crate) fn require() -> AureaResult<()> {
+    if is_ui_thread() {
         Ok(())
     } else {
         Err(AureaError::NotMainThread)
@@ -94,25 +93,22 @@ pub(crate) fn require() -> AureaResult<()> {
 }
 
 /// For a call that can return no error: false off the UI thread, after logging it, and the caller
-/// does nothing. Debug builds panic.
+/// gives its default.
 pub(crate) fn allowed(operation: &str) -> bool {
-    if require().is_ok() {
+    if is_ui_thread() {
         return true;
     }
     error!(
         "aurea: {operation} was called from a non-UI thread; native window \
          systems require UI calls on the thread that initialised the platform"
     );
-    debug_assert!(
-        false,
-        "{operation} called off the UI thread, see aurea::platform::ui_thread"
-    );
     false
 }
 
-/// [`allowed`] for methods of types that cannot leave the UI thread.
+/// [`allowed`] for methods of types that cannot leave the UI thread. Debug builds panic.
 pub(crate) fn check(operation: &str) {
-    let _ = allowed(operation);
+    let allowed = allowed(operation);
+    debug_assert!(allowed, "{operation} called off the UI thread");
 }
 
 #[cfg(test)]

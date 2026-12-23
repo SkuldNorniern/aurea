@@ -31,7 +31,7 @@ use super::widget::tooltip::{Said, TooltipOptions};
 use crate::clock;
 use crate::input::ime;
 use crate::input::keymap::Scope;
-use crate::platform::{double_click, is_touch, is_touch_active, reduced_motion};
+use crate::platform::{double_click, is_touch, is_touch_active, is_ui_thread, reduced_motion};
 use crate::render::fonts;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::placement::under_pointer;
@@ -519,8 +519,8 @@ impl<Id: WidgetId> UiState<Id> {
     /// assert!(!state.has_focus());
     /// ```
     pub fn new() -> Self {
-        // tests ease the same on every machine
-        let follow = !cfg!(test);
+        // tests ease the same on every machine, and headless drawing may be on any thread
+        let follow = !cfg!(test) && is_ui_thread();
         let mut tweens = Tweens::new();
         tweens.set_instant(follow && reduced_motion());
         let (double_click_time, double_click_slop) = if follow {
@@ -679,6 +679,9 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     fn follow_system_motion(&mut self) {
+        if !is_ui_thread() {
+            return;
+        }
         if self.motion_follows_system {
             self.tweens.set_instant(reduced_motion());
         }
