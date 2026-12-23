@@ -1,10 +1,14 @@
 //! Where the samples of a voice come from, part by part.
 
 use std::sync::Arc;
+use std::task::Waker;
 use std::time::Duration;
+
+use aurea_media::stream::MediaSource;
 
 use super::convert::Converter;
 use super::file::{File, Input};
+use super::packets::Packets;
 use super::{Error, Frame};
 
 /// What a sound is made of.
@@ -16,6 +20,7 @@ pub(super) enum Origin {
         rate: u32,
         channels: u8,
     },
+    Stream(MediaSource),
 }
 
 impl Origin {
@@ -33,28 +38,44 @@ impl Origin {
                 channels: (*channels).into(),
                 at: 0,
             }),
+            Self::Stream(source) => Feed::Packets(Box::new(Packets::new(source))),
         })
     }
+}
+
+/// What [`Feed::next`] has.
+pub(super) enum Part {
+    More,
+    /// More, which starts at this time and not where the last part ended.
+    Jump(Duration),
+    /// It has not come yet.
+    Waiting,
+    /// There are no more. Then either [`Feed::rewind`] or [`Feed::finish`] follows.
+    Over,
 }
 
 pub(super) enum Feed {
     File(Box<File>),
     Samples(Samples),
+    Packets(Box<Packets>),
 }
 
 impl Feed {
-    /// Adds the next part to `out`, or gives `false` after the last. Then either
-    /// [`rewind`](Self::rewind) or [`finish`](Self::finish) follows.
-    pub(super) fn next(&mut self, out: &mut Vec<Frame>) -> Result<bool, Error> {
-        match self {
-            Self::File(file) => file.next(out),
-            Self::Samples(samples) => Ok(samples.next(out)),
-        }
+    /// Adds the next part to `out`. When it has not come yet, `waker` is woken once it may have.
+    pub(super) fn next(&mut self, waker: &Waker, out: &mut Vec<Frame>) -> Result<Part, Error> {
+        let has_more = match self {
+            Self::File(file) => file.next(out)?,
+            Self::Samples(samples) => samples.next(out),
+            Self::Packets(packets) => return packets.next(waker, out),
+        };
+        Ok(if has_more { Part::More } else { Part::Over })
     }
 
     /// Adds what is still to come of the last parts.
     pub(super) fn finish(&mut self, out: &mut Vec<Frame>) {
-        self.converter().finish(out);
+        if let Some(converter) = self.converter() {
+            converter.finish(out);
+        }
     }
 
     /// Starts over, as if the start followed the end.
@@ -63,14 +84,18 @@ impl Feed {
     }
 
     pub(super) fn seek(&mut self, time: Duration) -> Result<(), Error> {
-        self.converter().reset();
+        if let Some(converter) = self.converter() {
+            converter.reset();
+        }
         self.go(time)
     }
 
-    fn converter(&mut self) -> &mut Converter {
+    /// None before the first packet of a stream.
+    fn converter(&mut self) -> Option<&mut Converter> {
         match self {
-            Self::File(file) => file.converter(),
-            Self::Samples(samples) => &mut samples.converter,
+            Self::File(file) => Some(file.converter()),
+            Self::Samples(samples) => Some(&mut samples.converter),
+            Self::Packets(packets) => packets.converter(),
         }
     }
 
@@ -78,6 +103,7 @@ impl Feed {
         match self {
             Self::File(file) => file.go(time)?,
             Self::Samples(samples) => samples.go(time),
+            Self::Packets(packets) => packets.go(time),
         }
         Ok(())
     }
@@ -85,6 +111,7 @@ impl Feed {
     pub(super) fn duration(&self) -> Option<Duration> {
         match self {
             Self::File(file) => file.duration(),
+            Self::Packets(packets) => packets.duration(),
             Self::Samples(samples) => {
                 let count = (samples.samples.len() / samples.channels) as f64;
                 Some(Duration::from_secs_f64(count / f64::from(samples.rate)))

@@ -37,6 +37,8 @@ pub(super) struct State {
     seek: Option<Duration>,
     /// Whether no more frames come.
     is_over: bool,
+    /// Whether the next ones have not come to the app yet.
+    is_starved: bool,
     /// Ended for good.
     pub(super) is_closed: bool,
     /// Whether nobody holds it any more.
@@ -83,6 +85,7 @@ impl Voice {
                 gain: volume,
                 seek: None,
                 is_over: false,
+                is_starved: false,
                 is_closed: false,
                 is_alone: false,
                 error: None,
@@ -114,6 +117,7 @@ impl State {
             self.mark(time);
             self.gain = 0.0;
             self.is_over = false;
+            self.is_starved = false;
             return Job::Seek(time);
         }
         if self.is_over || self.frames.len() >= AHEAD {
@@ -140,9 +144,20 @@ impl State {
 
     /// Adds frames, unless a jump makes them useless.
     pub(super) fn add(&mut self, frames: &[Frame]) {
+        self.is_starved = false;
         if self.seek.is_none() {
             self.frames.extend(frames);
         }
+    }
+
+    /// The next frames have not come yet.
+    pub(super) fn starve(&mut self) {
+        self.is_starved = true;
+    }
+
+    /// Whether it is silent until more comes.
+    pub(super) fn is_waiting(&self) -> bool {
+        self.is_starved && self.frames.is_empty()
     }
 
     pub(super) fn finish(&mut self) {

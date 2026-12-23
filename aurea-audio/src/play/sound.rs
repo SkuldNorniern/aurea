@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use aurea_media::stream::MediaSource;
+
 use super::feed::Origin;
 use super::file::Input;
 use super::voice::Voice;
@@ -16,8 +18,8 @@ const SMALL: u64 = 1 << 20;
 
 /// A sound that can be played, any number of times and over itself. Clones are cheap.
 ///
-/// It reads WAV files, MP4 and M4A files with AAC, and WebM files with Opus. Large ones are read
-/// as they play.
+/// It reads WAV, MP3, FLAC and Ogg files, MP4 and M4A files with AAC, and WebM files with Opus or
+/// Vorbis. Large ones are read as they play.
 #[derive(Clone)]
 pub struct Sound {
     origin: Origin,
@@ -29,7 +31,7 @@ pub struct Sound {
 impl Debug for Sound {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("Sound")
-            .field("duration", &self.duration)
+            .field("duration", &self.duration())
             .field("volume", &self.volume)
             .field("is_looping", &self.is_looping)
             .finish_non_exhaustive()
@@ -66,6 +68,18 @@ impl Sound {
         })
     }
 
+    /// The sound of a stream, which can play before all of it is there. Where a part is missing it
+    /// waits for it.
+    #[must_use]
+    pub fn from_media(source: &MediaSource) -> Self {
+        Self {
+            origin: Origin::Stream(source.clone()),
+            duration: None,
+            volume: 1.0,
+            is_looping: false,
+        }
+    }
+
     fn new(origin: Origin) -> Result<Self, Error> {
         let duration = origin.open()?.duration();
         Ok(Self {
@@ -93,7 +107,10 @@ impl Sound {
     /// How long it is, when the file says so.
     #[must_use]
     pub fn duration(&self) -> Option<Duration> {
-        self.duration
+        match &self.origin {
+            Origin::Stream(source) => source.duration(),
+            _ => self.duration,
+        }
     }
 
     /// Plays it from the start. It goes on when the [`Playback`] is dropped.
@@ -111,6 +128,6 @@ impl Sound {
     }
 
     fn voice(&self) -> Voice {
-        Voice::new(self.volume, self.is_looping, self.duration)
+        Voice::new(self.volume, self.is_looping, self.duration())
     }
 }

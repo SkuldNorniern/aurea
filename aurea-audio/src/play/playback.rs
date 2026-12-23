@@ -115,6 +115,12 @@ impl Playback {
         self.voice().lock().is_paused
     }
 
+    /// Whether it is silent because its `MediaSource` lacks the next part.
+    #[must_use]
+    pub fn is_waiting(&self) -> bool {
+        self.voice().lock().is_waiting()
+    }
+
     /// Whether it is over, stopped, or [failed](Self::error).
     #[must_use]
     pub fn is_ended(&self) -> bool {

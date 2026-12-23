@@ -16,10 +16,12 @@
 //! Without a speaker they play on unheard, so what waits for them goes on.
 
 mod convert;
+mod decoding;
 mod device;
 mod engine;
 mod feed;
 mod file;
+mod packets;
 mod playback;
 mod rate;
 mod sound;

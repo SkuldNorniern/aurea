@@ -14,7 +14,7 @@ workspace = true
 
 [features]
 # Playing on the speaker: files, samples in memory, and samples made as they play. Needs std.
-play = ["dep:aurea-media", "dep:windows"]
+play = ["dep:aurea-media", "aurea-media/std", "dep:windows"]
 # The errors of `play` as `AureaError`.
 aurea = ["play", "dep:aurea-foundation"]
 

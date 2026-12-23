@@ -3,11 +3,12 @@
 
 use std::mem::take;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::task::{Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::device::Device;
-use super::feed::{Feed, Origin};
+use super::feed::{Feed, Origin, Part};
 use super::voice::{Job, Voice};
 use super::{Error, Frame, RATE};
 
@@ -62,6 +63,15 @@ pub(super) fn get() -> &'static Engine {
     engine
 }
 
+/// Has the feeder look again, when a stream got a part.
+struct Stir;
+
+impl Wake for Stir {
+    fn wake(self: Arc<Self>) {
+        get().stir();
+    }
+}
+
 impl Engine {
     fn lock(&self) -> MutexGuard<'_, Room> {
         self.room.lock().unwrap_or_else(PoisonError::into_inner)
@@ -97,11 +107,12 @@ impl Engine {
     fn feed(&self) {
         let mut fed: Vec<(Arc<Voice>, Feed)> = Vec::new();
         let mut frames = Vec::new();
+        let waker = Waker::from(Arc::new(Stir));
         loop {
             fed.retain(|(voice, _)| !voice.lock().is_done());
             let mut is_working = false;
             for (voice, feed) in &mut fed {
-                is_working |= step(voice, feed, &mut frames);
+                is_working |= step(voice, feed, &waker, &mut frames);
             }
             let mut room = self.lock();
             if is_working {
@@ -178,38 +189,55 @@ impl Engine {
 }
 
 /// Does what `voice` needs next, and gives whether it needed something.
-fn step(voice: &Voice, feed: &mut Feed, frames: &mut Vec<Frame>) -> bool {
+fn step(voice: &Voice, feed: &mut Feed, waker: &Waker, frames: &mut Vec<Frame>) -> bool {
     let job = voice.lock().job();
     let done = match job {
         Job::Nothing => return false,
-        Job::Seek(time) => feed.seek(time),
+        Job::Seek(time) => feed.seek(time).map(|()| true),
         Job::Frames => {
             frames.clear();
-            fill(voice, feed, frames)
+            fill(voice, feed, waker, frames)
         }
     };
-    if let Err(error) = done {
+    done.unwrap_or_else(|error| {
         voice.lock().fail(error);
-    }
-    true
+        true
+    })
 }
 
-/// Adds the next part of `feed` to `voice`, which can be the first one again.
-fn fill(voice: &Voice, feed: &mut Feed, frames: &mut Vec<Frame>) -> Result<(), Error> {
-    let has_more = feed.next(frames)?;
+/// Adds the next part of `feed` to `voice`, which can be the first one again. Gives `false` when
+/// it has not come yet.
+fn fill(
+    voice: &Voice,
+    feed: &mut Feed,
+    waker: &Waker,
+    frames: &mut Vec<Frame>,
+) -> Result<bool, Error> {
+    let part = feed.next(waker, frames)?;
     let mut state = voice.lock();
-    if has_more {
-        state.add(frames);
-    } else if state.is_looping && state.has_frames() {
-        state.mark(Duration::ZERO);
-        drop(state);
-        feed.rewind()?;
-    } else {
-        feed.finish(frames);
-        state.add(frames);
-        state.finish();
+    state.duration = feed.duration();
+    match part {
+        Part::More => state.add(frames),
+        Part::Jump(time) => {
+            state.mark(time);
+            state.add(frames);
+        }
+        Part::Waiting => {
+            state.starve();
+            return Ok(false);
+        }
+        Part::Over if state.is_looping && state.has_frames() => {
+            state.mark(Duration::ZERO);
+            drop(state);
+            feed.rewind()?;
+        }
+        Part::Over => {
+            feed.finish(frames);
+            state.add(frames);
+            state.finish();
+        }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Brings all to the volume asked for, and within what a device plays.
