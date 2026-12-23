@@ -203,9 +203,11 @@ mod checks {
     use aurea::platform::device;
     use aurea::render::Image;
     use aurea::window::WindowPlacement;
-    use aurea::{AureaError, AureaResult, CursorIcon, Element, Window};
+    use aurea::{AureaError, AureaResult, CursorIcon, Element, Size, Window, WindowEvent};
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::thread::sleep;
+    use std::time::{Duration, Instant};
 
     fn settle(window: &Window) {
         for _ in 0..5 {
@@ -1079,7 +1081,7 @@ mod checks {
     pub fn radios_and_ticks_keep_their_size_in_a_stack() -> AureaResult<()> {
         let mut window = Window::new("radios", (420, 340))?;
         let mut root = Stack::new(Axis::Column)?;
-        let group = RadioGroup::new(&["Low", "Medium", "High"])?;
+        let group = RadioGroup::new(["Low", "Medium", "High"])?;
         let radios = appkit::id(group.handle(), c"arrangedSubviews");
         root.add(group)?;
         let tick = Checkbox::new("Share usage data")?;
@@ -1152,17 +1154,17 @@ mod checks {
         let mut view = ImageView::new()?;
         assert_eq!(view.image_size(), None);
         view.load_from_data(PNG_3X2)?;
-        assert_eq!(view.image_size(), Some(aurea::Size::new(3, 2)));
+        assert_eq!(view.image_size(), Some(Size::new(3, 2)));
         view.load_from_data(JPEG_4X2_TURNED)?;
-        assert_eq!(view.image_size(), Some(aurea::Size::new(2, 4)));
+        assert_eq!(view.image_size(), Some(Size::new(2, 4)));
         assert!(view.load_from_data(b"not an image").is_err());
-        assert_eq!(view.image_size(), Some(aurea::Size::new(2, 4)));
+        assert_eq!(view.image_size(), Some(Size::new(2, 4)));
         Ok(())
     }
 
     pub fn one_radio_is_picked_at_a_time() -> AureaResult<()> {
         let _window = Window::new("radios", (200, 100))?;
-        let mut group = RadioGroup::new(&["Low", "Mid", "High"])?;
+        let mut group = RadioGroup::new(["Low", "Mid", "High"])?;
         assert_eq!(group.selected(), Some(0));
         group.set_selected(1)?;
         assert_eq!(group.selected(), Some(1));
@@ -1176,7 +1178,7 @@ mod checks {
     pub fn selecting_a_radio_stays_quiet() -> AureaResult<()> {
         let _window = Window::new("radios", (200, 100))?;
         let heard = Rc::new(RefCell::new(Vec::new()));
-        let mut group = RadioGroup::new(&["Low", "Mid"])?;
+        let mut group = RadioGroup::new(["Low", "Mid"])?;
         let sink = Rc::clone(&heard);
         group.set_on_change(move |i| sink.borrow_mut().push(i))?;
         group.set_selected(1)?;
@@ -1550,30 +1552,30 @@ mod checks {
         Ok(())
     }
 
+    /// Pumps until `FullscreenChanged(full)` comes; false after 10 seconds.
+    fn hears_fullscreen(window: &Window, full: bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            let events = window.poll_events();
+            if events
+                .iter()
+                .any(|e| matches!(e, WindowEvent::FullscreenChanged(now) if *now == full))
+            {
+                return true;
+            }
+            sleep(Duration::from_millis(25));
+        }
+        false
+    }
+
     /// The macOS side of the library's fullscreen test, which libtest runs off the main thread.
-    pub fn fullscreen_fills_the_screen_and_a_leave_asked_early_is_met() -> AureaResult<()> {
-        use aurea::WindowEvent;
-        use std::thread::sleep;
-        use std::time::Duration;
+    pub fn fullscreen_fills_the_screen_and_leaving_restores_it() -> AureaResult<()> {
         let window = Window::new("fullscreen", (420, 300))?;
         window.show();
         settle(&window);
         let before = window.size();
         assert!(!window.is_fullscreen());
-        // pumps until `FullscreenChanged(full)` comes or 10 seconds pass
-        let told = |full: bool| {
-            for _ in 0..400 {
-                let events = window.poll_events();
-                if events
-                    .iter()
-                    .any(|e| matches!(e, WindowEvent::FullscreenChanged(now) if *now == full))
-                {
-                    return true;
-                }
-                sleep(Duration::from_millis(25));
-            }
-            false
-        };
+        let told = |full: bool| hears_fullscreen(&window, full);
 
         window.set_fullscreen(true)?;
         assert!(told(true), "no FullscreenChanged(true)");
@@ -1593,12 +1595,21 @@ mod checks {
         assert!(!window.is_fullscreen());
         animate(&window, 500);
         assert_eq!(window.size(), before);
+        Ok(())
+    }
 
-        // a leave asked while the window is still going in is met when it is in
+    /// A leave asked while the window is still going in is met when it is in.
+    pub fn an_early_leave_of_fullscreen_is_met() -> AureaResult<()> {
+        let window = Window::new("early leave", (420, 300))?;
+        window.show();
+        settle(&window);
         window.set_fullscreen(true)?;
         animate(&window, 100);
         window.set_fullscreen(false)?;
-        assert!(told(false), "the early leave was dropped");
+        assert!(
+            hears_fullscreen(&window, false),
+            "the early leave was dropped"
+        );
         assert!(!window.is_fullscreen());
         Ok(())
     }
@@ -1680,7 +1691,8 @@ fn main() {
         a_press_commits_what_an_input_method_composes,
         korean_retyped_in_place_still_composes,
         a_window_keeps_its_minimum_size,
-        fullscreen_fills_the_screen_and_a_leave_asked_early_is_met,
+        fullscreen_fills_the_screen_and_leaving_restores_it,
+        an_early_leave_of_fullscreen_is_met,
         a_styled_text_view_keeps_its_look_when_attached,
         a_window_with_a_filling_canvas_shrinks_both_ways,
         the_input_method_can_be_kept_out_and_let_back,
