@@ -203,6 +203,21 @@ impl<Id: WidgetId> Beside<Id> {
         }
     }
 
+    /// The field whose list is open.
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn listed_owner(&self) -> Option<Id> {
+        self.open.filter(|open| open.listed).map(|open| open.owner)
+    }
+
+    /// The keys of the list of field `id`, and of its rows.
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn keys(&self, id: Id) -> Vec<Key<Id>> {
+        let rows = (ROW_PART..CARD_PART).take(self.list.len);
+        rows.chain([CARD_PART])
+            .map(|part| Key::new(id, part))
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn listed(&self) -> bool {
         self.open.is_some_and(|open| open.listed)

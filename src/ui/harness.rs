@@ -395,6 +395,9 @@ impl<Id: WidgetId> Harness<Id> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "accessibility")]
+    use std::mem::take;
+
     use crate::input::keymap::{Chord, Dispatch, Keymap};
     use crate::render::{Point, Rect};
     use crate::ui::{Button, MenuItem, TextField};
@@ -668,6 +671,28 @@ mod tests {
         assert_eq!(calls::formats(100).expect("formats"), [APP]);
         calls::clear().expect("clear");
         assert_eq!(calls::data(APP, 100).expect("data"), None);
+    }
+
+    #[cfg(feature = "accessibility")]
+    #[test]
+    fn a_screen_reader_finds_the_suggestions_of_a_field_in_a_card() {
+        let mut h = Harness::<u8>::new(320, 240).still();
+        let mut text = String::new();
+        let mut open = true;
+        for _ in 0..4 {
+            h.frame(|ui| {
+                if take(&mut open) {
+                    ui.open_popup_card(9, Rect::new(10.0, 10.0, 260.0, 60.0));
+                }
+                ui.popup_card(9, |ui, rect| {
+                    let at = Rect::new(rect.x, rect.y, rect.width, 30.0);
+                    let field = TextField::new(&mut text).suggestions(&["Seoul", "Busan"]);
+                    field.show(ui, 1, at).map(|_| ())
+                })
+                .expect("card");
+            });
+        }
+        assert!(h.find(Role::MenuItem, "Busan").is_some());
     }
 
     #[test]

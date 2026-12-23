@@ -742,7 +742,12 @@ impl<Id: WidgetId> UiState<Id> {
         if let Some(bridge) = &mut self.accessibility {
             let dialog = bridge.modal.clone();
             let popup = self.popup.is_open().then(|| self.popup.focus_order());
-            let modal = modal_keys(dialog.as_deref(), popup);
+            let beside = self.beside.listed_owner().filter(|id| {
+                let mut keys = dialog.iter().flatten();
+                self.popup.card_holds(*id) || keys.any(|key| key.id == *id)
+            });
+            let listed = beside.map_or_else(Vec::new, |id| self.beside.keys(id));
+            let modal = modal_keys(dialog.as_deref(), popup, &listed);
             bridge.finish(
                 self.focus,
                 modal.as_deref(),
@@ -752,17 +757,22 @@ impl<Id: WidgetId> UiState<Id> {
     }
 }
 
-/// What the tree keeps while something is modal: a dialog's keys and an open popup's, together.
-/// `None` when neither is up, so the whole tree shows.
+/// What the tree keeps while something is modal: a dialog's keys, an open popup's and those of the
+/// list beside a field in it. `None` when neither is up, so the whole tree shows.
 fn modal_keys<'k, Id: WidgetId>(
     dialog: Option<&'k [Key<Id>]>,
     popup: Option<&'k [Key<Id>]>,
+    listed: &[Key<Id>],
 ) -> Option<Cow<'k, [Key<Id>]>> {
-    match (dialog, popup) {
-        (None, popup) => popup.map(Cow::Borrowed),
-        (Some(keys), None) => Some(Cow::Borrowed(keys)),
-        (Some(keys), Some(popup)) => Some(Cow::Owned(keys.iter().chain(popup).copied().collect())),
-    }
+    let (first, second) = match (dialog, popup) {
+        (None, None) => return None,
+        (Some(keys), None) | (None, Some(keys)) if listed.is_empty() => {
+            return Some(Cow::Borrowed(keys));
+        }
+        (dialog, popup) => (dialog.unwrap_or_default(), popup.unwrap_or_default()),
+    };
+    let all = first.iter().chain(second).chain(listed);
+    Some(Cow::Owned(all.copied().collect()))
 }
 
 impl<Id: WidgetId> Popup<Id> {
@@ -1138,16 +1148,16 @@ mod tests {
     #[test]
     fn a_dialog_and_an_open_popup_keep_their_keys_together() {
         let (dialog, popup) = ([Key::new(1u8, 0)], [Key::new(2u8, 0), Key::new(3u8, 0)]);
-        assert_eq!(modal_keys::<u8>(None, None), None);
+        assert_eq!(modal_keys::<u8>(None, None, &[]), None);
         assert_eq!(
-            modal_keys(None, Some(&popup[..])).as_deref(),
+            modal_keys(None, Some(&popup[..]), &[]).as_deref(),
             Some(&popup[..])
         );
         assert_eq!(
-            modal_keys(Some(&dialog[..]), None).as_deref(),
+            modal_keys(Some(&dialog[..]), None, &[]).as_deref(),
             Some(&dialog[..])
         );
-        let both = modal_keys(Some(&dialog[..]), Some(&popup[..]));
+        let both = modal_keys(Some(&dialog[..]), Some(&popup[..]), &[]);
         assert_eq!(both.as_deref().map(<[_]>::len), Some(3));
     }
 
