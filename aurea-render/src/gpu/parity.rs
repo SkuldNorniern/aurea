@@ -1,5 +1,6 @@
 //! ZenGPU against the CPU renderer on all four channels, split by what is drawn: opaque,
-//! degenerate and transparent. Each case skips without a GPU.
+//! degenerate and transparent. Each case skips without a GPU, and on a software
+//! one, which rounds its own way.
 
 use super::zengpu::{ZenGpuContext, ZenGpuRenderer};
 use crate::cpu::CpuRasterizer;
@@ -15,7 +16,7 @@ use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
 use aurea_raster::raster::blend::BlendSpace;
 use core::f32::consts::FRAC_PI_2;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 const W: u32 = 64;
 const H: u32 = 48;
@@ -31,13 +32,15 @@ fn frames_in(
     scale: f32,
     draw: impl Fn(&mut dyn DrawingContext),
 ) -> Option<(Vec<u32>, Vec<u32>)> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    // llvmpipe crashed with several contexts opening at once
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let context = ZenGpuContext::new().ok()?;
-    let uuid = context.adapter_uuid();
-    let adapter = ZenGpuContext::adapters()
-        .ok()
-        .and_then(|all| all.into_iter().find(|a| a.uuid == uuid))
-        .map_or_else(|| "unknown".into(), |a| a.name);
-    eprintln!("parity: backend zengpu, adapter {adapter}");
+    let info = context.info();
+    eprintln!("parity: backend zengpu, adapter {}", info.name);
+    if info.software {
+        return None;
+    }
     let mut cpu = CpuRasterizer::with_size((W, H));
     cpu.set_blend_space(space);
     cpu.init(RenderSurface::Cpu, SurfaceInfo::with_size((W, H), scale))
