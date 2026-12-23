@@ -9,9 +9,10 @@ use crate::ui::{FrameAsk, Theme, Ui, WidgetId};
 #[cfg(any(target_os = "ios", target_os = "android"))]
 use super::host::Runner;
 #[cfg(any(target_os = "ios", target_os = "android"))]
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
+use std::rc::Rc;
 
-#[cfg(all(not(any(target_os = "ios", target_os = "android")), feature = "files"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) use desktop::current_window;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) use desktop::{command, redraw_here};
@@ -123,6 +124,43 @@ pub fn open<Id: WidgetId + 'static, A: App<Id>>(app: A) {
     });
 }
 
+/// Closes the window of the app that calls it, from [`App::draw`] or any hook but
+/// [`App::start`], once the frame in hand is done. It closes even while it asks before closing. A
+/// phone's app stays open, so there the call is logged.
+///
+/// ```no_run
+/// use aurea::app::{self, App};
+/// use aurea::ui::{Button, Ui};
+/// use aurea::{AureaResult, Rect};
+///
+/// struct Main;
+///
+/// impl App for Main {
+///     fn draw(&mut self, ui: &mut Ui<'_>, _: Rect) -> AureaResult<()> {
+///         if Button::new("Quit").show(ui, 1, Rect::new(8.0, 8.0, 80.0, 32.0))?.clicked {
+///             app::close();
+///         }
+///         Ok(())
+///     }
+/// }
+/// ```
+pub fn close() {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    log::warn!("app: a phone's app stays open, so `close` does nothing");
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        let Some(window) = current_window().map(|window| Rc::downgrade(&window)) else {
+            log::warn!("app: `close` was called outside an app's frame or hook");
+            return;
+        };
+        after_frame(move || {
+            if let Some(window) = window.upgrade() {
+                window.close();
+            }
+        });
+    }
+}
+
 /// [`run`] for a draw closure, given the area's width and height. An app is usually a struct with
 /// [`App`] instead.
 ///
@@ -175,7 +213,6 @@ mod desktop {
     }
 
     /// The window of the app whose frame or hook is running.
-    #[cfg(feature = "files")]
     pub(crate) fn current_window() -> Option<Rc<Window>> {
         CURRENT.with_borrow(Weak::upgrade)
     }
@@ -448,7 +485,7 @@ mod desktop {
     #[cfg(all(test, windows, feature = "menu"))]
     mod tests {
         use super::super::super::host::{App, Context};
-        use super::super::open;
+        use super::super::{close, open};
         use crate::menu::{self, MenuEntry};
         use crate::registry::menu::invoke_menu_callback;
         use crate::ui::Ui;
@@ -473,6 +510,16 @@ mod desktop {
             seen: Rc<RefCell<Seen>>,
         }
 
+        impl Picker {
+            fn is_done(&self) -> bool {
+                self.seen
+                    .borrow()
+                    .heard
+                    .iter()
+                    .all(|heard| !heard.is_empty())
+            }
+        }
+
         impl App for Picker {
             fn start(&mut self, cx: &mut Context<'_>) -> AureaResult<()> {
                 let mut file = cx.menu_bar()?.add_submenu("File")?;
@@ -483,6 +530,9 @@ mod desktop {
             }
 
             fn draw(&mut self, _: &mut Ui<'_>, _: Rect) -> AureaResult<()> {
+                if self.own == 1 && self.is_done() {
+                    close();
+                }
                 Ok(())
             }
 
@@ -492,13 +542,7 @@ mod desktop {
             }
 
             fn after_frame(&mut self, cx: &mut Context<'_>) -> AureaResult<()> {
-                let done = self
-                    .seen
-                    .borrow()
-                    .heard
-                    .iter()
-                    .all(|heard| !heard.is_empty());
-                if done {
+                if self.own == 0 && self.is_done() {
                     return cx.close();
                 }
                 let items = self.seen.borrow().items;

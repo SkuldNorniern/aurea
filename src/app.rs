@@ -68,7 +68,7 @@ pub(crate) use run::current_window;
 ))]
 pub(crate) use run::redraw_here;
 #[cfg(feature = "ui-core")]
-pub use run::{open, run, run_with};
+pub use run::{close, open, run, run_with};
 
 #[cfg(target_os = "android")]
 use crate::android::{self, open_requested};

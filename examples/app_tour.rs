@@ -18,6 +18,7 @@ enum Id {
     Add,
     Open,
     About,
+    Quit,
     Item(usize),
 }
 
@@ -58,24 +59,37 @@ impl App<Id> for Tour {
 
         let tall = ui.theme.control_height;
         let row = |n: f32| Rect::new(16.0, 16.0 + n * (tall + 8.0), area.width - 32.0, tall);
-        let half = |n: f32| {
+        let half = |n: f32, line: f32| {
             let width = (area.width - 40.0) / 2.0;
-            Rect::new(16.0 + n * (width + 8.0), row(1.0).y, width, tall)
+            Rect::new(16.0 + n * (width + 8.0), row(line).y, width, tall)
         };
         TextField::new(&mut self.name)
             .placeholder("Name")
             .show(ui, Id::Name, row(0.0))?;
-        if Button::new("Add").show(ui, Id::Add, half(0.0))?.clicked && !self.name.is_empty() {
+        if Button::new("Add")
+            .show(ui, Id::Add, half(0.0, 1.0))?
+            .clicked
+            && !self.name.is_empty()
+        {
             self.items.push(mem::take(&mut self.name));
         }
         if Button::new("Open...")
-            .show(ui, Id::Open, half(1.0))?
+            .show(ui, Id::Open, half(1.0, 1.0))?
             .clicked
         {
             self.pick()?;
         }
-        if Button::new("About").show(ui, Id::About, row(2.0))?.clicked {
+        if Button::new("About")
+            .show(ui, Id::About, half(0.0, 2.0))?
+            .clicked
+        {
             app::open(About);
+        }
+        if Button::new("Quit")
+            .show(ui, Id::Quit, half(1.0, 2.0))?
+            .clicked
+        {
+            app::close();
         }
 
         let mut removed = None;
