@@ -1270,7 +1270,12 @@ int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximize
         return NG_SUCCESS;
     }
     w->later = FALSE;
-    place_window(widget, rect, maximized);
+    /* not every window manager holds a window to its minimum */
+    int least_width = 0, least_height = 0;
+    GtkWidget* vbox = main_vbox_of(widget);
+    if (vbox) gtk_widget_get_size_request(vbox, &least_width, &least_height);
+    int placed[4] = {rect[0], rect[1], MAX(rect[2], least_width), MAX(rect[3], least_height)};
+    place_window(widget, placed, maximized);
     return NG_SUCCESS;
 }
 
