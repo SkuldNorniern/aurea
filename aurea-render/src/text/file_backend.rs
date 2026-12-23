@@ -25,6 +25,9 @@ struct FontKey {
     weight: FontWeight,
     style: FontStyle,
     variations: u64,
+    /// Whether a bold the family lacks may be made up: two fonts that differ only here get
+    /// different faces.
+    synthetic_bold: bool,
     generation: u64,
 }
 
@@ -42,6 +45,7 @@ impl FontKey {
             weight: font.weight,
             style: font.style,
             variations: font.variation_hash(),
+            synthetic_bold: font.synthetic_bold,
             generation: fonts::generation(),
         }
     }

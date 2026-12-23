@@ -22,6 +22,7 @@ struct FaceKey {
     weight: FontWeight,
     style: FontStyle,
     variations: u64,
+    synthetic_bold: bool,
     generation: u64,
 }
 
@@ -36,6 +37,7 @@ impl FaceKey {
             weight: font.weight,
             style: font.style,
             variations: font.variation_hash(),
+            synthetic_bold: font.synthetic_bold,
             generation: fonts::generation(),
         }
     }

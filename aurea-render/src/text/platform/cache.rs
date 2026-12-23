@@ -70,6 +70,7 @@ fn hash_font(font: FontRef, hasher: &mut impl Hasher) {
     font.features.hash(hasher);
     font.variation_hash().hash(hasher);
     font.vertical.hash(hasher);
+    font.synthetic_bold.hash(hasher);
     fonts::generation().hash(hasher);
 }
 

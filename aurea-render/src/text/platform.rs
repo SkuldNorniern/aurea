@@ -631,6 +631,28 @@ mod tests {
     use crate::text::{cache_stats, fonts};
 
     #[test]
+    fn a_fonts_own_synthetic_bold_is_kept_apart_in_the_caches() {
+        let _still = fonts::TEST_GUARD.read();
+        let renderer = TextRenderer::new();
+        let made = Font::new("Tuffy", 16.0).weight(FontWeight::Bold);
+        let plain = made.clone().synthetic_bold(false);
+        let bold = |font: &Font| renderer.font_synthetic(font.into()).expect("face").bold;
+        let width = |font: &Font| {
+            let shaped = renderer
+                .shape("Hamburgefonstiv", font.into())
+                .expect("shaped");
+            shaped.glyphs.iter().map(|g| g.advance).sum::<f32>()
+        };
+        // either order: the second font must not get the first one's face or shaped run
+        for (first, second) in [(&made, &plain), (&plain, &made)] {
+            let (a, b) = (bold(first), bold(second));
+            assert_ne!(a, b, "one is made bold, the other is not");
+            assert_ne!(width(first), width(second), "a made bold is wider");
+        }
+        assert!(bold(&made) && !bold(&plain));
+    }
+
+    #[test]
     fn an_emoji_draws_from_a_color_font_in_its_place() {
         let _still = fonts::TEST_GUARD.read();
         let renderer = TextRenderer::new();
