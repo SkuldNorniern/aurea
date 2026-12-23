@@ -103,6 +103,14 @@ fn hash_command(command: &DrawCommand, h: &mut impl Hasher) {
             hash_rect(*src, h);
             hash_quad(quad, h);
         }
+        DrawCommand::DrawYuv(image, dest, quad) => {
+            "DrawYuv".hash(h);
+            image.id().hash(h);
+            hash_rect(*dest, h);
+            if let Some(quad) = quad {
+                hash_quad(quad, h);
+            }
+        }
         DrawCommand::DrawTexture(texture, src, dest, sampling) => {
             "DrawTexture".hash(h);
             texture.hash(h);

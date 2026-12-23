@@ -59,6 +59,7 @@ pub mod text;
 mod types;
 pub mod vector;
 mod viewport;
+mod yuv;
 
 /// What the `aurea` crate needs from this one. No stability promise: it may change in any release.
 #[doc(hidden)]
@@ -90,6 +91,7 @@ pub use types::{
     Transform,
 };
 pub use viewport::Viewport;
+pub use yuv::YuvImage;
 
 #[cfg(feature = "zengpu")]
 pub use gpu::zengpu::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};

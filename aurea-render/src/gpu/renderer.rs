@@ -36,6 +36,7 @@ use super::backend::{Gpu2dBackend, PixelFormat};
 use super::frame_plan::FramePlan;
 use super::resolve::{ResolveTimes, resolve_frame};
 use super::texture_cache::TextureCache;
+use super::yuv_cache::YuvCache;
 use super::{GpuCacheLimits, GpuCacheStats};
 
 /// Host wall time of each renderer stage in the last `end_frame`. A stage that did not run is zero.
@@ -65,6 +66,7 @@ pub struct Gpu2dRenderer<B: Gpu2dBackend> {
     display_list: DisplayList,
     batches: RenderBatches,
     texture_cache: TextureCache,
+    yuv_cache: YuvCache,
     atlas: MaskAtlas,
     frame_plan: FramePlan,
     frame_counter: u64,
@@ -322,6 +324,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
             display_list: DisplayList::new(),
             batches: RenderBatches::default(),
             texture_cache: TextureCache::new(),
+            yuv_cache: YuvCache::default(),
             atlas: MaskAtlas::default(),
             frame_plan: FramePlan::new(),
             frame_counter: 0,
@@ -590,7 +593,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         let started = self.timer.start();
         let resolved = resolve_frame(
             &self.batches,
-            &mut self.texture_cache,
+            (&mut self.texture_cache, &mut self.yuv_cache),
             &mut self.atlas,
             &mut self.backend,
             fc,
@@ -643,6 +646,7 @@ impl<B: Gpu2dBackend> Gpu2dRenderer<B> {
         self.texture_cache.prune_dropped(&mut self.backend);
         self.texture_cache
             .trim_unpinned(&mut self.backend, self.frame_counter);
+        self.yuv_cache.trim(&mut self.backend, self.frame_counter);
         self.atlas.release(&mut self.backend, self.frame_counter);
         if !self.last_on_cpu {
             self.cpu = None;
@@ -737,6 +741,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         self.frame_counter += 1;
         self.region = self.redraw_region();
         self.batches.blend_modes = self.backend.features().blend_modes;
+        self.batches.yuv = self.backend.draws_yuv();
         self.batches.lower_region(&self.display_list, &self.region);
         let missing = self.backend.features().missing(self.batches.needs);
         let presented = if !missing.is_empty() && self.fallback == Fallback::CpuFrame {
@@ -751,6 +756,8 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         if presented.is_ok() {
             self.texture_cache.prune_dropped(&mut self.backend);
             self.texture_cache
+                .finish_frame(&mut self.backend, self.frame_counter);
+            self.yuv_cache
                 .finish_frame(&mut self.backend, self.frame_counter);
         }
         match &presented {

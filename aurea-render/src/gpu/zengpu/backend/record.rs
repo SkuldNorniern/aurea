@@ -19,6 +19,7 @@ use zengpu::{
 use super::super::pipelines::Pipelines;
 use super::ZenGpuBackend;
 use super::tiles::TILE_BIT;
+use super::yuv::YUV_BIT;
 use crate::gpu::FramePlan;
 use crate::gpu::batch::{BackdropDraw, BlendRun, DrawRef};
 use aurea_raster::paint::BlendMode;
@@ -73,11 +74,12 @@ impl ZenGpuBackend {
             .map_or(0, |g| g.slot)
     }
 
-    /// The slot an image samples, with [`TILE_BIT`] set for the array table's.
+    /// The slot an image samples, with [`TILE_BIT`] set for the array table's and [`YUV_BIT`] for
+    /// a YUV picture's.
     fn image_slot(&self, idx: u32) -> u32 {
         self.image_instances
             .get(idx as usize)
-            .map_or(0, |i| i.slot | if i.array != 0 { TILE_BIT } else { 0 })
+            .map_or(0, |i| i.slot | i.kind)
     }
 
     fn text_slot(&self, idx: u32) -> u32 {
@@ -176,6 +178,7 @@ impl ZenGpuBackend {
                 DrawRef::Image(_) if slot & TILE_BIT != 0 => {
                     (pipelines.image_array, buffers.image, 2)
                 }
+                DrawRef::Image(_) if slot & YUV_BIT != 0 => (pipelines.image_yuv, buffers.image, 2),
                 DrawRef::Image(_) => (pipelines.image, buffers.image, 2),
                 DrawRef::Text(_) => (pipelines.text, buffers.text, 2),
                 DrawRef::Backdrop(_) => (pipelines.image, buffers.image, 2),
@@ -187,7 +190,7 @@ impl ZenGpuBackend {
             let pipeline = pipeline.ok_or(AureaError::RenderingFailed)?;
             self.draw_runs.fetch_add(1, Ordering::Relaxed);
             // Rects and shapes take only the clip mask; the other kinds also take their texture.
-            let textures = [binding.slot, slot & !TILE_BIT];
+            let textures = [binding.slot, slot & !(TILE_BIT | YUV_BIT)];
             Self::draw_run(
                 cmd,
                 pipeline,

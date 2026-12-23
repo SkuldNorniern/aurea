@@ -53,10 +53,11 @@ pub struct ImageInstance {
     /// Skew in x and y, then 1 when the texels are already linear and need no decoding.
     pub affine: [f32; 4],
     pub slot: u32,
-    /// The layer of an array texture, for an instance with `array` set.
+    /// The layer of an array texture, when `kind` is `TILE_BIT`.
     pub layer: f32,
-    /// 1 when `slot` is a slot of the array table, not the texture table.
-    pub array: u32,
+    /// The bit of the slot's kind: 0 for a texture of its own, `TILE_BIT` when `slot` is of the
+    /// array table, `YUV_BIT` for a YUV picture.
+    pub kind: u32,
     pub _pad: u32,
 }
 
@@ -169,6 +170,8 @@ pub struct Pipelines {
     pub image: Option<PipelineHandle>,
     /// Draws images from the layers of array textures.
     pub image_array: Option<PipelineHandle>,
+    /// Draws YUV pictures.
+    pub image_yuv: Option<PipelineHandle>,
     pub text: Option<PipelineHandle>,
     /// Backdrop blur passes, and the copy of a scene onto a window it was drawn off.
     pub box_blur: Option<PipelineHandle>,
@@ -216,6 +219,21 @@ impl Pipelines {
                 &IMAGE_ARRAY_VERT,
                 &IMAGE_ARRAY_FRAG,
                 &[IMAGE_ARRAY_LAYOUT],
+                BlendMode::AlphaBlend,
+                color_format,
+            )?);
+        }
+        Ok(())
+    }
+
+    /// Creates the pipeline that draws YUV pictures if it is not there yet.
+    pub fn ensure_image_yuv(&mut self, device: &NativeDevice, color_format: Format) -> Result<()> {
+        if self.image_yuv.is_none() {
+            self.image_yuv = Some(create_pipeline(
+                device,
+                &IMAGE_VERT,
+                &IMAGE_YUV_FRAG,
+                &[IMAGE_LAYOUT],
                 BlendMode::AlphaBlend,
                 color_format,
             )?);
@@ -345,6 +363,7 @@ impl Pipelines {
             self.gradient,
             self.image,
             self.image_array,
+            self.image_yuv,
             self.text,
             self.clip_mask,
             self.box_blur,

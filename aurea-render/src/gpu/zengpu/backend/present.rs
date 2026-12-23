@@ -14,6 +14,7 @@ use zengpu::{Frame, GraphicsDevice, RenderCommands, Surface, TargetHandle};
 use super::ZenGpuBackend;
 use super::target::Target;
 use super::tiles::TILE_BIT;
+use super::yuv::YUV_BIT;
 use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, PixelFormat};
@@ -69,6 +70,11 @@ impl ZenGpuBackend {
         if plan.images.iter().any(|i| i.slot & TILE_BIT != 0) {
             pipelines
                 .ensure_image_array(device, format)
+                .map_err(gpu_err)?;
+        }
+        if plan.images.iter().any(|i| i.slot & YUV_BIT != 0) {
+            pipelines
+                .ensure_image_yuv(device, format)
                 .map_err(gpu_err)?;
         }
         if plan.path_clips.iter().any(Option::is_some) {
@@ -207,9 +213,9 @@ impl ZenGpuBackend {
                 tint: i.tint,
                 sampling: i.sampling,
                 affine: i.affine,
-                slot: tile.map_or(i.slot, |(slot, _)| slot),
+                slot: tile.map_or(i.slot & !YUV_BIT, |(slot, _)| slot),
                 layer: tile.map_or(0.0, |(_, layer)| layer as f32),
-                array: u32::from(tile.is_some()),
+                kind: i.slot & (TILE_BIT | YUV_BIT),
                 _pad: 0,
             }
         }));
@@ -232,7 +238,7 @@ impl ZenGpuBackend {
                 affine: [0.0, 0.0, 1.0, 0.0],
                 slot: 0,
                 layer: 0.0,
-                array: 0,
+                kind: 0,
                 _pad: 0,
             }
         }));

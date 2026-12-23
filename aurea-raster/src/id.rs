@@ -10,14 +10,14 @@ use core::sync::atomic::Ordering;
 ///
 /// Targets without 64-bit atomics count in 32 bits, so ids repeat after 2^32 allocations.
 #[cfg(target_has_atomic = "64")]
-pub(crate) fn next() -> u64 {
+pub fn next() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// A new id, never returned before in this process; see the 64-bit variant.
 #[cfg(not(target_has_atomic = "64"))]
-pub(crate) fn next() -> u64 {
+pub fn next() -> u64 {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     u64::from(NEXT.fetch_add(1, Ordering::Relaxed))
 }

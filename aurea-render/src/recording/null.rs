@@ -6,6 +6,7 @@ use crate::effect::Effect;
 use crate::scene::hit_test::hit_test_path;
 use crate::text::TextLayout;
 use crate::types::{Font, GpuTexture, Image, Sampling, TextMetrics, Transform};
+use crate::yuv::YuvImage;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::point::Point;
@@ -120,6 +121,10 @@ impl DrawingContext for NullContext {
     }
 
     fn draw_image_region(&mut self, _: &Image, _: Rect, _: Rect) -> AureaResult<()> {
+        Ok(())
+    }
+
+    fn draw_yuv(&mut self, _: &YuvImage, _: Rect) -> AureaResult<()> {
         Ok(())
     }
 

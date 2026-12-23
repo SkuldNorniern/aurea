@@ -9,6 +9,7 @@ use aurea_foundation::AureaResult;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
+use aurea_raster::image::Sampling;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
@@ -155,6 +156,21 @@ pub(crate) fn render(
                 bw,
                 clip,
             );
+        }
+        DrawCommand::DrawYuv(image, dest, quad) => {
+            let image = &image.image()?;
+            let src = Rect::new(0.0, 0.0, image.width as f32, image.height as f32);
+            let (mode, scratch) = (item.blend_mode, &mut scratch_row.draw);
+            let smooth = Sampling::Smooth;
+            if let Some(quad) = quad {
+                image::draw_quad(
+                    image, src, *quad, *dest, smooth, mode, alpha, buf, scratch, true, bw, clip,
+                );
+            } else {
+                image::draw(
+                    image, src, *dest, smooth, mode, alpha, buf, scratch, bw, clip,
+                );
+            }
         }
         DrawCommand::DrawImageRegion(image, src, dest, sampling) => {
             image::draw(

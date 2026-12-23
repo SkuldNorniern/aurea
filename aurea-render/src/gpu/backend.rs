@@ -7,6 +7,7 @@ use crate::capabilities::GpuFeatures;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::renderer::{FrameOutcome, FrameWaker};
 use crate::types::{GpuTexture, PresentMode};
+use crate::yuv::YuvImage;
 use aurea_raster::raster::blend::BlendSpace;
 
 use super::frame_plan::{FramePlan, ImagePlanEntry};
@@ -191,6 +192,25 @@ pub trait Gpu2dBackend {
     /// [`pools_mipmapped_tiles`](Self::pools_mipmapped_tiles) accepts: each with its mip chain.
     fn upload_tiles_mipmapped(&mut self, images: &[(u32, u32, &[u8])]) -> AureaResult<Vec<u32>> {
         let _ = images;
+        Err(AureaError::RenderingFailed)
+    }
+
+    /// Whether YUV pictures are drawn as they are. False, the default, has them converted first.
+    fn draws_yuv(&self) -> bool {
+        false
+    }
+
+    /// Uploads a YUV picture and returns its shader slot, freed with
+    /// [`evict_image`](Self::evict_image).
+    fn create_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {
+        let _ = image;
+        Err(AureaError::RenderingFailed)
+    }
+
+    /// Replaces the picture at `slot`, from [`create_yuv`](Self::create_yuv), with one of the same
+    /// size.
+    fn write_yuv(&mut self, slot: u32, image: &YuvImage) -> AureaResult<()> {
+        let _ = (slot, image);
         Err(AureaError::RenderingFailed)
     }
 

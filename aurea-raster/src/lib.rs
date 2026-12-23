@@ -34,7 +34,8 @@ extern crate alloc;
 pub mod clip;
 /// Points, rectangles and paths.
 pub mod geometry;
-mod id;
+#[doc(hidden)]
+pub mod id;
 pub mod image;
 /// Float math, from `aurea-math`.
 pub use aurea_math as math;

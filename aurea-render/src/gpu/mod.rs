@@ -15,6 +15,7 @@ mod parity;
 mod renderer;
 mod resolve;
 mod texture_cache;
+mod yuv_cache;
 
 #[cfg(feature = "wgpu")]
 pub mod wgpu;

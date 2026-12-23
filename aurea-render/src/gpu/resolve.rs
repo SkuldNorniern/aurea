@@ -16,6 +16,9 @@ use crate::gpu::atlas::MaskAtlas;
 use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::frame_plan::{FramePlan, GradientPlanEntry, ImagePlanEntry, TextPlanEntry};
 use crate::gpu::texture_cache::TextureCache;
+use crate::gpu::yuv_cache::YuvCache;
+use aurea_math::hypot;
+use aurea_raster::geometry::point::Point;
 
 /// Where [`resolve_frame`]'s time went, read only when asked for.
 #[derive(Clone, Copy, Default)]
@@ -30,7 +33,7 @@ pub struct ResolveTimes {
 /// times of its two parts come back.
 pub fn resolve_frame<B: Gpu2dBackend>(
     batches: &RenderBatches,
-    cache: &mut TextureCache,
+    (cache, yuv): (&mut TextureCache, &mut YuvCache),
     atlas: &mut MaskAtlas,
     backend: &mut B,
     frame: u64,
@@ -53,8 +56,12 @@ pub fn resolve_frame<B: Gpu2dBackend>(
         cache.pin(&g.lut, 256, 1, frame);
     }
     for draw in &batches.images {
-        if let ImageSource::Pixels(image) = &draw.source {
-            cache.pin(image.data.shared_bytes(), image.width, image.height, frame);
+        match &draw.source {
+            ImageSource::Pixels(image) => {
+                cache.pin(image.data.shared_bytes(), image.width, image.height, frame);
+            }
+            ImageSource::Yuv(image) => yuv.pin(image, frame),
+            ImageSource::Texture(_) => {}
         }
     }
 
@@ -66,7 +73,13 @@ pub fn resolve_frame<B: Gpu2dBackend>(
         &mut plan.gradients,
     )?;
     upload_plain_images(&batches.images, cache, backend, frame)?;
-    resolve_images(&batches.images, cache, backend, frame, &mut plan.images)?;
+    resolve_images(
+        &batches.images,
+        (cache, yuv),
+        backend,
+        frame,
+        &mut plan.images,
+    )?;
     if let Some(from) = started {
         times.images = from.elapsed();
     }
@@ -126,7 +139,7 @@ fn upload_plain_images<B: Gpu2dBackend>(
                     draw.sampling == Sampling::Smooth,
                 ))
             }
-            ImageSource::Texture(_) => None,
+            ImageSource::Texture(_) | ImageSource::Yuv(_) => None,
         })
         .collect();
     cache.upload_pictures(&pending, backend, frame)
@@ -134,7 +147,7 @@ fn upload_plain_images<B: Gpu2dBackend>(
 
 fn resolve_images<B: Gpu2dBackend>(
     images: &[ImageDraw],
-    cache: &mut TextureCache,
+    (cache, yuv): (&mut TextureCache, &mut YuvCache),
     backend: &mut B,
     frame: u64,
     out: &mut Vec<ImagePlanEntry>,
@@ -160,6 +173,7 @@ fn resolve_images<B: Gpu2dBackend>(
                     frame,
                 )?
             }
+            ImageSource::Yuv(image) => yuv.resolve(image, backend, frame)?,
             ImageSource::Texture(texture) => match cache.bind_texture(*texture, backend) {
                 Some(slot) => slot,
                 None => {
@@ -169,10 +183,15 @@ fn resolve_images<B: Gpu2dBackend>(
             },
         };
         let (iwf, ihf) = (iw as f32, ih as f32);
-        let nearest = if draw.sampling == Sampling::Nearest {
-            1.0
+        let filter = if let ImageSource::Yuv(_) = &draw.source {
+            let (wide, high) = drawn_size(draw);
+            [iwf / wide.max(1.0), ihf / high.max(1.0)]
         } else {
-            0.0
+            let flag = |on: bool| f32::from(u8::from(on));
+            [
+                flag(draw.sampling == Sampling::Nearest),
+                flag(draw.sampling == Sampling::Smooth && shrinks(draw)),
+            ]
         };
         let (rect, affine) = if let Some(q) = draw.quad {
             (
@@ -200,12 +219,7 @@ fn resolve_images<B: Gpu2dBackend>(
                 f32::from(draw.tint.b) / 255.0,
                 f32::from(draw.tint.a) / 255.0,
             ],
-            sampling: [
-                iwf,
-                ihf,
-                nearest,
-                f32::from(u8::from(draw.sampling == Sampling::Smooth && shrinks(draw))),
-            ],
+            sampling: [iwf, ihf, filter[0], filter[1]],
             slot,
         });
     }
@@ -215,20 +229,19 @@ fn resolve_images<B: Gpu2dBackend>(
 /// Whether `draw` packs more than one source texel into a pixel along either edge: a smooth
 /// draw reads the mips then, and filters as linear when enlarging, as the CPU.
 fn shrinks(draw: &ImageDraw) -> bool {
-    let (sx, sy) = match draw.quad {
-        Some(q) => {
-            let (ex, ey) = (
-                (q[1].x - q[0].x, q[1].y - q[0].y),
-                (q[2].x - q[0].x, q[2].y - q[0].y),
-            );
-            (ex.0 * ex.0 + ex.1 * ex.1, ey.0 * ey.0 + ey.1 * ey.1)
+    let (wide, high) = drawn_size(draw);
+    draw.src.width.abs() > wide || draw.src.height.abs() > high
+}
+
+/// How long the top and left edges of `draw` are on screen, in pixels.
+fn drawn_size(draw: &ImageDraw) -> (f32, f32) {
+    match draw.quad {
+        Some([origin, right, bottom]) => {
+            let length = |to: Point| hypot(to.x - origin.x, to.y - origin.y);
+            (length(right), length(bottom))
         }
-        None => (
-            draw.dest.width * draw.dest.width,
-            draw.dest.height * draw.dest.height,
-        ),
-    };
-    draw.src.width * draw.src.width > sx || draw.src.height * draw.src.height > sy
+        None => (draw.dest.width.abs(), draw.dest.height.abs()),
+    }
 }
 
 /// Uploads this frame's new text and path masks in one batch, so `resolve_texts` hits them.

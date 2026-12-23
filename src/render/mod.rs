@@ -27,7 +27,7 @@ pub use aurea_render::{
     HoverCallback, Hsv, Image, ImageSet, Insets, InteractionRegistry, InteractiveId, KindTiming,
     LineCap, LineJoin, LinearGradient, NullContext, Paint, PaintStyle, Path, PathCommand, Point,
     PresentMode, RadialGradient, Rect, Renderer, RendererBackend, Sampling, Size, Surface,
-    SurfaceInfo, TextMetrics, Transform, Viewport,
+    SurfaceInfo, TextMetrics, Transform, Viewport, YuvImage,
 };
 pub use aurea_render::{Picture, RgbaPixels};
 pub use aurea_render::{

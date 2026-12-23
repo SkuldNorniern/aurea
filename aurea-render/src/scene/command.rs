@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use crate::effect::Effect;
 use crate::types::{GlyphMask, GpuTexture, Image, Sampling};
+use crate::yuv::YuvImage;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
@@ -44,6 +45,8 @@ pub enum DrawCommand {
     DrawImageQuad(Image, Rect, [Point; 3], Sampling),
     /// GPU texture, source UV, physical origin/right/bottom corners, sampling.
     DrawTextureQuad(GpuTexture, Rect, [Point; 3], Sampling),
+    /// YUV picture, destination, and for a turned one its physical origin/right/bottom corners.
+    DrawYuv(YuvImage, Rect, Option<[Point; 3]>),
     /// Subpixel-antialiased text: coverage mask, top-left position, text colour.
     DrawGlyphMask(GlyphMask, Point, Color),
     /// Linear gradient filling a rect.

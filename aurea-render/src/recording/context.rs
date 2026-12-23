@@ -14,7 +14,7 @@ pub use warm::warm_text;
 use crate::drawing::sealed::Sealed;
 use crate::effect::Effect;
 use crate::renderer::DrawingContext;
-use crate::scene::command::DrawCommand;
+use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::display_list::{DisplayIndex, DisplayItem, DisplayList};
 use crate::scene::hit_test::{hit_test_path, path_bounds};
 use crate::text::{
@@ -22,6 +22,7 @@ use crate::text::{
     TextRenderer, frame_begun,
 };
 use crate::types::*;
+use crate::yuv::YuvImage;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::LazyLock;
@@ -288,6 +289,7 @@ fn is_opaque(command: &DrawCommand) -> bool {
             paint.color.a == 255 && paint.style == PaintStyle::Fill
         }
         DrawCommand::DrawImageRect(image, ..) => image.is_opaque(),
+        DrawCommand::DrawYuv(_, _, quad) => quad.is_none(),
         // A source reaching past the image leaves its edge pixels unwritten when shrinking.
         DrawCommand::DrawImageRegion(image, src, ..) => {
             src.width > 0.0
@@ -1259,6 +1261,18 @@ impl DrawingContext for RecordingContext<'_> {
                 self.image_quad(dest),
                 self.state.sampling,
             )
+        };
+        self.add_command(command);
+        Ok(())
+    }
+
+    fn draw_yuv(&mut self, image: &YuvImage, dest: Rect) -> AureaResult<()> {
+        self.ensure_image_transform()?;
+        let command = if self.upright_image() {
+            DrawCommand::DrawYuv(image.clone(), self.s_rect(dest), None)
+        } else {
+            let quad = self.image_quad(dest);
+            DrawCommand::DrawYuv(image.clone(), quad_bounds(&quad), Some(quad))
         };
         self.add_command(command);
         Ok(())

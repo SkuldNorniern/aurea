@@ -45,7 +45,8 @@ impl CommandKind {
             DrawCommand::DrawGlyphMask(..) => Self::Glyphs,
             DrawCommand::DrawImageRect(..)
             | DrawCommand::DrawImageRegion(..)
-            | DrawCommand::DrawImageQuad(..) => Self::Image,
+            | DrawCommand::DrawImageQuad(..)
+            | DrawCommand::DrawYuv(..) => Self::Image,
             DrawCommand::FillLinearGradient(..) | DrawCommand::FillRadialGradient(..) => {
                 Self::Gradient
             }

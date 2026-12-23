@@ -274,6 +274,7 @@ pub(super) fn command_bounds(command: &DrawCommand) -> Rect {
         }
         DrawCommand::DrawImageRect(_, dest, _)
         | DrawCommand::DrawImageRegion(_, _, dest, _)
+        | DrawCommand::DrawYuv(_, dest, _)
         | DrawCommand::DrawTexture(_, _, dest, _) => *dest,
         DrawCommand::DrawImageQuad(_, _, quad, _) | DrawCommand::DrawTextureQuad(_, _, quad, _) => {
             quad_bounds(quad)

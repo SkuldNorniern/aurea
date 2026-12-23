@@ -9,6 +9,7 @@ mod record;
 mod renderer;
 mod target;
 mod tiles;
+mod yuv;
 
 pub use context::{GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext};
 pub use image::ZenGpuImage;
@@ -34,6 +35,7 @@ use self::mip::{Mips, mip_levels, upload_levels};
 use self::present::CpuFrame;
 use self::target::{Offscreen, Target, offscreen_format};
 use self::tiles::{TILE_BIT, Tiles};
+use self::yuv::YUV_BIT;
 use super::buffer::GrowableBuffer;
 use super::clips::ClipMasks;
 use super::pipelines::{GradientInstance, ImageInstance, TextInstance};
@@ -45,6 +47,7 @@ use crate::gpu::{FramePlan, Gpu2dBackend, PixelFormat};
 use crate::memory::smaller_buffer;
 use crate::renderer::{FrameOutcome, FrameWaker};
 use crate::types::{GpuTexture, PresentMode};
+use crate::yuv::YuvImage;
 use aurea_raster::raster::blend::BlendSpace;
 
 const _: () = assert!(size_of::<RectInstance>() == size_of::<super::pipelines::RectInstance>());
@@ -299,10 +302,23 @@ impl Gpu2dBackend for ZenGpuBackend {
         write_page(&self.context, texture, writes)
     }
 
+    fn draws_yuv(&self) -> bool {
+        let transfers = self.context.device().capabilities().transfers;
+        transfers.texture_region_write
+    }
+
+    fn create_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {
+        self.make_yuv(image)
+    }
+
+    fn write_yuv(&mut self, slot: u32, image: &YuvImage) -> AureaResult<()> {
+        self.replace_yuv(slot, image)
+    }
+
     fn evict_image(&mut self, shader_slot: u32) {
         if shader_slot & TILE_BIT != 0 {
             self.evict_tile(shader_slot);
-        } else if let Some(texture) = self.slot_textures.remove(&shader_slot) {
+        } else if let Some(texture) = self.slot_textures.remove(&(shader_slot & !YUV_BIT)) {
             self.context.destroy_image(texture);
         }
     }

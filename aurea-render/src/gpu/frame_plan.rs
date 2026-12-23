@@ -35,7 +35,7 @@ pub struct ImagePlanEntry {
     /// Tint colour, RGBA, each channel in `0.0..=1.0`.
     pub tint: [f32; 4],
     /// Source width and height in texels, then 1 for nearest filtering else 0, then 1 for smooth
-    /// else 0.
+    /// else 0. For a YUV picture the last two are the texels a pixel covers, across and down.
     pub sampling: [f32; 4],
     /// Texture slot.
     pub slot: u32,

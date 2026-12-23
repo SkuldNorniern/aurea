@@ -3,6 +3,7 @@
 use crate::effect::Effect;
 use crate::text::TextLayout;
 use crate::types::{Font, GpuTexture, Image, Sampling, TextMetrics, Transform};
+use crate::yuv::YuvImage;
 use aurea_foundation::AureaResult;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
@@ -134,6 +135,11 @@ pub trait DrawingContext: sealed::Sealed {
 
     /// Draws `src`, a rect in image pixels, scaled to fill `dest`.
     fn draw_image_region(&mut self, image: &Image, src: Rect, dest: Rect) -> AureaResult<()>;
+
+    /// Draws all of `image` scaled to fill `dest`, always with [`Sampling::Smooth`].
+    fn draw_yuv(&mut self, image: &YuvImage, dest: Rect) -> AureaResult<()> {
+        self.draw_image_rect(&image.image()?, dest)
+    }
 
     /// Sets how the image and texture draws that follow are filtered. Restored by `restore`.
     fn set_sampling(&mut self, sampling: Sampling) -> AureaResult<()>;

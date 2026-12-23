@@ -8,6 +8,7 @@ use crate::effect::Effect;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::display_list::{DisplayItem, DisplayList};
 use crate::types::{GlyphMask, GpuTexture, Image, Sampling};
+use crate::yuv::YuvImage;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::FastHasher;
@@ -230,6 +231,8 @@ pub enum ImageSource {
     Pixels(Image),
     /// A texture the app made on the device.
     Texture(GpuTexture),
+    /// A YUV picture, for a backend that draws them.
+    Yuv(YuvImage),
 }
 
 impl ImageSource {
@@ -238,6 +241,7 @@ impl ImageSource {
         match self {
             Self::Pixels(image) => (image.width, image.height),
             Self::Texture(texture) => (texture.width, texture.height),
+            Self::Yuv(image) => image.size().into(),
         }
     }
 }
@@ -288,7 +292,8 @@ fn needs_of(item: &DisplayItem) -> GpuFeatures {
         },
         DrawCommand::DrawImageRect(..)
         | DrawCommand::DrawImageRegion(..)
-        | DrawCommand::DrawImageQuad(..) => GpuFeatures {
+        | DrawCommand::DrawImageQuad(..)
+        | DrawCommand::DrawYuv(..) => GpuFeatures {
             images: true,
             ..GpuFeatures::NONE
         },
@@ -482,6 +487,8 @@ pub struct RenderBatches {
     pub blends: Vec<BlendRun>,
     /// Whether the backend blends with the modes. Without, such items are left out.
     pub blend_modes: bool,
+    /// Whether the backend draws YUV pictures. Without, they are drawn as images.
+    pub yuv: bool,
     /// Draws this frame has no form for. They are left out of it.
     pub dropped: usize,
     /// The kinds of drawing this frame uses. Checked against what a backend supports before the
@@ -766,7 +773,7 @@ impl RenderBatches {
                 }
             }
             DrawCommand::DrawPath(path, paint) => self.lower_path(item, path, paint, alpha),
-            command => match image_draw(command, alpha) {
+            command => match image_draw(command, alpha, self.yuv) {
                 Some(image) => self.push_image(image),
                 None => self.dropped += 1,
             },
@@ -864,7 +871,7 @@ fn texture_src(texture: &GpuTexture, uv: Rect) -> Rect {
 
 /// The image draw a display command makes, or `None` when it is not an image command or its
 /// pixels or texture are unusable.
-fn image_draw(command: &DrawCommand, alpha: f32) -> Option<ImageDraw> {
+fn image_draw(command: &DrawCommand, alpha: f32, yuv: bool) -> Option<ImageDraw> {
     let tint = fade(Color::rgb(255, 255, 255), alpha);
     let draw = match command {
         DrawCommand::DrawImageRect(image, dest, sampling)
@@ -901,6 +908,21 @@ fn image_draw(command: &DrawCommand, alpha: f32) -> Option<ImageDraw> {
                 tint,
                 sampling: *sampling,
                 quad: Some(*quad),
+            }
+        }
+        DrawCommand::DrawYuv(image, dest, quad) => {
+            let size = image.size();
+            ImageDraw {
+                source: if yuv {
+                    ImageSource::Yuv(image.clone())
+                } else {
+                    ImageSource::Pixels(image.image().ok()?)
+                },
+                dest: *dest,
+                src: Rect::new(0.0, 0.0, size.width as f32, size.height as f32),
+                tint,
+                sampling: Sampling::Smooth,
+                quad: *quad,
             }
         }
         DrawCommand::DrawTexture(texture, uv, dest, sampling)

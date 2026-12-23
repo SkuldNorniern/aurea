@@ -5,7 +5,8 @@ use super::zengpu::{ZenGpuContext, ZenGpuRenderer};
 use crate::cpu::CpuRasterizer;
 use crate::renderer::{DrawingContext, FrameOutcome, Renderer};
 use crate::surface::{Surface as RenderSurface, SurfaceInfo};
-use crate::types::Image;
+use crate::types::{Image, Transform};
+use crate::yuv::YuvImage;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
@@ -377,5 +378,73 @@ mod srgb_space {
             };
             assert!(worst(&got, &want) <= 4, "{space:?}: {}", worst(&got, &want));
         }
+    }
+}
+
+mod yuv {
+    use super::*;
+
+    /// A picture of odd sides whose colours change slowly, `shift` samples along.
+    fn picture((width, height): (u32, u32), shift: u32) -> YuvImage {
+        let plane = |width: u32, height: u32, step: u32, base: u32| {
+            let at = |i: u32| base + (i % width) * step + (i / width) * 2 + shift;
+            let bytes = (0..width * height).map(|i| u8::try_from(at(i)).expect("a byte"));
+            bytes.collect::<Vec<u8>>()
+        };
+        let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
+        let planes = [
+            plane(width, height, 1, 60),
+            plane(cw, ch, 1, 70),
+            plane(cw, ch, 0, 90),
+        ];
+        let image = YuvImage::from_planes((width, height), planes, (width as usize, cw as usize));
+        image.expect("planes of its size")
+    }
+
+    #[test]
+    fn a_yuv_picture_matches_the_cpu_at_its_size_enlarged_shrunk_and_turned() {
+        let image = picture((33, 21), 0);
+        for space in [BlendSpace::Srgb, BlendSpace::Linear] {
+            let Some((got, want)) = frames_in(space, 1.0, |ctx| {
+                ctx.clear(Color::rgb(30, 35, 60)).unwrap();
+                ctx.draw_yuv(&image, Rect::new(0.0, 0.0, 33.0, 21.0))
+                    .unwrap();
+                ctx.draw_yuv(&image, Rect::new(34.0, 0.0, 30.0, 40.0))
+                    .unwrap();
+                ctx.draw_yuv(&image, Rect::new(0.0, 22.0, 16.5, 10.5))
+                    .unwrap();
+                ctx.transform(Transform::rotate(0.3)).unwrap();
+                ctx.draw_yuv(&image, Rect::new(28.3, 24.2, 20.0, 12.0))
+                    .unwrap();
+            }) else {
+                return;
+            };
+            assert!(worst(&got, &want) <= 3, "{space:?}: {}", worst(&got, &want));
+        }
+        assert!(image.is_converted(), "by the cpu renderer");
+    }
+
+    #[test]
+    fn a_playing_video_keeps_one_texture_and_is_not_converted() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (W, H), 1.0).unwrap();
+        let mut shown = Vec::new();
+        for shift in [0, 40, 80] {
+            let image = picture((32, 20), shift);
+            let mut ctx = gpu.begin_frame().unwrap();
+            ctx.draw_yuv(&image, Rect::new(0.0, 0.0, 32.0, 20.0))
+                .unwrap();
+            drop(ctx);
+            assert_eq!(gpu.end_frame().unwrap(), FrameOutcome::Presented);
+            assert_eq!(gpu.backend().device_textures(), 1);
+            assert!(!image.is_converted());
+            shown.push(gpu.frame_output().expect("gpu").words()[0]);
+        }
+        assert!(shown[0] != shown[1] && shown[1] != shown[2]);
+        drop(gpu.begin_frame().unwrap());
+        gpu.end_frame().unwrap();
+        assert_eq!(gpu.backend().device_textures(), 0);
     }
 }
