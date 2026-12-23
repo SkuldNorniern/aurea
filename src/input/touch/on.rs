@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "gestures")]
 use crate::input::gesture::{Pose, gesture, pose, scroll_edge, totals, wheel, wrap};
-#[cfg(feature = "gestures")]
 use crate::input::press_on_hold;
+#[cfg(feature = "gestures")]
 use crate::window::{GesturePhase, ScrollPhase};
 use crate::{Point, WindowEvent};
 
