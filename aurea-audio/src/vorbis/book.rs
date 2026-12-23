@@ -13,6 +13,8 @@ const FAST: u32 = 10;
 /// The most amplitudes in a book. Encoders stay far below.
 const MAX_VALUES: usize = 1 << 20;
 const MAX_ENTRIES: usize = 1 << 18;
+/// The largest amplitude taken, so that no sum of them overflows. Encoders stay far below.
+const LOUDEST: f64 = 1e15;
 const START: u32 = 0x56_4342;
 
 /// The bits a number takes.
@@ -183,6 +185,9 @@ fn read_values(bits: &mut Bits<'_>, dims: usize, entries: usize) -> Result<Vec<f
                 entry * dims + dim
             };
             let value = f64::from(steps[place]) * step + least + last;
+            if value.abs() > LOUDEST {
+                return Err(Error::Damaged);
+            }
             if adds_up {
                 last = value;
             }
