@@ -53,6 +53,42 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// A picture from planes of the caller's own, such as another decoder's: `y`, `u` and `v`,
+    /// with the bytes from one row to the next in `y`, then in the other two. `y` has a sample for
+    /// each pixel, `u` and `v` one for each two by two, sides rounded up.
+    ///
+    /// [`Error::Damaged`] when a side is 0, a row is longer than its stride, or a plane has fewer
+    /// than all its rows.
+    pub fn from_planes(
+        (width, height): (u32, u32),
+        [y, u, v]: [Vec<u8>; 3],
+        (y_stride, uv_stride): (usize, usize),
+    ) -> Result<Self, Error> {
+        let holds = |plane: &[u8], stride: usize, width: u32, height: u32| {
+            let rows = plane.len().checked_div(stride).unwrap_or(0);
+            width > 0 && stride >= width as usize && height > 0 && rows >= height as usize
+        };
+        let (half_width, half_height) = (width.div_ceil(2), height.div_ceil(2));
+        let whole = holds(&y, y_stride, width, height)
+            && holds(&u, uv_stride, half_width, half_height)
+            && holds(&v, uv_stride, half_width, half_height);
+        if !whole {
+            return Err(Error::Damaged);
+        }
+        let planes = Arc::new(Planes {
+            y,
+            u,
+            v,
+            y_stride,
+            uv_stride,
+        });
+        Ok(Self {
+            planes,
+            width,
+            height,
+        })
+    }
+
     /// Width in pixels.
     pub fn width(&self) -> u32 {
         self.width
@@ -90,7 +126,26 @@ impl Frame {
     /// Converts the picture to RGBA8 (BT.601), opaque, replacing what `pixels` holds and reusing
     /// its allocation when it is large enough.
     pub fn to_rgba(&self, pixels: &mut Vec<u8>) -> Result<(), Error> {
+        let len = self.rgba_len();
+        pixels.truncate(len);
+        pixels
+            .try_reserve_exact(len - pixels.len())
+            .map_err(|_| Error::TooLarge)?;
+        pixels.resize(len, 0);
+        self.write_rgba(pixels)
+    }
+
+    /// As [`to_rgba`](Self::to_rgba), into the first [`rgba_len`](Self::rgba_len) bytes of
+    /// `pixels`. [`Error::TooLarge`] when it has fewer.
+    pub fn write_rgba(&self, pixels: &mut [u8]) -> Result<(), Error> {
+        let pixels = pixels.get_mut(..self.rgba_len()).ok_or(Error::TooLarge)?;
         let (width, height) = (self.width as usize, self.height as usize);
-        rgba::convert(&self.planes, width, height, pixels)
+        rgba::convert(&self.planes, width, height, pixels);
+        Ok(())
+    }
+
+    /// The bytes of the picture as RGBA8.
+    pub fn rgba_len(&self) -> usize {
+        self.width as usize * self.height as usize * 4
     }
 }

@@ -2,23 +2,12 @@
 //! BT.601 conversion, in the integer steps of libwebp.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
-use crate::Error;
 use crate::frame::Planes;
 use alloc::vec;
-use alloc::vec::Vec;
 
-/// The `width` by `height` picture at the top left of the planes, as RGBA8 with opaque alpha.
-pub(crate) fn convert(
-    planes: &Planes,
-    width: usize,
-    height: usize,
-    out: &mut Vec<u8>,
-) -> Result<(), Error> {
-    let len = width * height * 4;
-    out.truncate(len);
-    out.try_reserve_exact(len - out.len())
-        .map_err(|_| Error::TooLarge)?;
-    out.resize(len, 0);
+/// The `width` by `height` picture at the top left of the planes, as RGBA8 with opaque alpha, in
+/// `out` of its size.
+pub(crate) fn convert(planes: &Planes, width: usize, height: usize, out: &mut [u8]) {
     let span = width.div_ceil(2);
     let rows = height.div_ceil(2);
     // each chroma row, a pair of samples wider than the picture at most
@@ -43,7 +32,6 @@ pub(crate) fn convert(
             *pixel = rgb(*y, *u, *v);
         }
     }
-    Ok(())
 }
 
 /// One row of chroma, two samples for each of `near`, the row it lies in. `far` is the row on its
