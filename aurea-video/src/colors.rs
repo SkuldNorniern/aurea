@@ -15,7 +15,7 @@ pub enum YuvMatrix {
 
 impl YuvMatrix {
     /// The parts of red and blue in luma.
-    const fn luma_parts(self) -> (f32, f32) {
+    pub(crate) const fn luma_parts(self) -> (f32, f32) {
         match self {
             Self::Bt601 => (0.299, 0.114),
             Self::Bt709 => (0.2126, 0.0722),

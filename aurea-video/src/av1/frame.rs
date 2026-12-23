@@ -1,0 +1,216 @@
+//! What is known about a frame while its tiles are decoded.
+
+use alloc::vec::Vec;
+
+use super::Layout;
+use super::header::FrameHeader;
+use super::mode::Mode;
+use super::picture::{Plane, filled};
+use super::sequence::Sequence;
+use super::sizes::{Block, Transform};
+use crate::Error;
+
+/// What the headers tell.
+#[derive(Debug)]
+pub(super) struct Settings {
+    pub(super) sequence: Sequence,
+    pub(super) header: FrameHeader,
+    /// Units of 4 samples across, always even.
+    pub(super) columns: usize,
+    pub(super) rows: usize,
+}
+
+impl Settings {
+    pub(super) fn new(sequence: Sequence, header: FrameHeader) -> Self {
+        let units = |pixels: u32| 2 * pixels.div_ceil(8) as usize;
+        Self {
+            columns: units(header.size.coded_width),
+            rows: units(header.size.height),
+            sequence,
+            header,
+        }
+    }
+
+    pub(super) fn planes(&self) -> usize {
+        self.sequence.layout.planes()
+    }
+
+    /// How much less samples `plane` has, across and down, as powers of two.
+    #[inline(always)]
+    pub(super) fn shifts(&self, plane: usize) -> (u8, u8) {
+        if plane == 0 {
+            (0, 0)
+        } else {
+            self.sequence.layout.shifts()
+        }
+    }
+
+    /// Units of 4 samples in `plane`.
+    pub(super) fn units(&self, plane: usize) -> (usize, usize) {
+        let (across, down) = self.shifts(plane);
+        (self.columns >> across, self.rows >> down)
+    }
+
+    /// The largest sample.
+    pub(super) fn most(&self) -> i32 {
+        (1 << self.sequence.depth) - 1
+    }
+
+    /// The samples `plane` shows, in the width it is coded in.
+    pub(super) fn coded_size(&self, plane: usize) -> (usize, usize) {
+        let size = self.header.size;
+        self.plane_size(plane, size.coded_width)
+    }
+
+    /// The samples `plane` shows.
+    pub(super) fn size(&self, plane: usize) -> (usize, usize) {
+        self.plane_size(plane, self.header.size.width)
+    }
+
+    fn plane_size(&self, plane: usize, width: u32) -> (usize, usize) {
+        let (across, down) = self.shifts(plane);
+        let height = self.header.size.height;
+        (
+            width.div_ceil(1 << across) as usize,
+            height.div_ceil(1 << down) as usize,
+        )
+    }
+
+    /// Restoration units of `plane`, across and down.
+    pub(super) fn restoration_units(&self, plane: usize) -> (usize, usize) {
+        let Some(restoration) = &self.header.restoration else {
+            return (0, 0);
+        };
+        let unit = restoration.units[plane] as usize;
+        let (width, height) = self.size(plane);
+        let count = |side: usize| ((side + unit / 2) / unit).max(1);
+        (count(width), count(height))
+    }
+}
+
+/// What a block leaves for those after it and for the filters, for each 4 by 4 samples.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Cell {
+    /// Whether its block was read.
+    pub(super) known: bool,
+    pub(super) block: Block,
+    pub(super) skip: bool,
+    /// Whether it is copied from elsewhere in the frame.
+    pub(super) copied: bool,
+    pub(super) segment: u8,
+    pub(super) luma_mode: Mode,
+    pub(super) chroma_mode: Mode,
+    /// Colours of the palettes of luma and chroma, 0 without.
+    pub(super) palettes: [u8; 2],
+    pub(super) transform: Transform,
+    /// What is added to the loop filter's levels.
+    pub(super) filter: [i8; 4],
+    pub(super) vector: Vector,
+}
+
+/// How far a copied block moved, in samples of luma.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Vector {
+    pub(super) down: i32,
+    pub(super) across: i32,
+}
+
+/// How a unit is restored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Unit {
+    #[default]
+    None,
+    /// Taps of the filter down, then across.
+    Wiener([[i32; 3]; 2]),
+    SelfGuided {
+        set: usize,
+        weights: [i32; 2],
+    },
+}
+
+/// Values for each unit of 4 samples, or larger ones.
+#[derive(Debug, Default)]
+pub(super) struct Grid<T> {
+    pub(super) values: Vec<T>,
+    pub(super) columns: usize,
+}
+
+impl<T: Copy> Grid<T> {
+    fn new((columns, rows): (usize, usize), value: T) -> Result<Self, Error> {
+        Ok(Self {
+            values: filled(columns * rows, value)?,
+            columns,
+        })
+    }
+
+    #[inline(always)]
+    pub(super) fn at(&self, column: usize, row: usize) -> &T {
+        &self.values[row * self.columns + column]
+    }
+
+    #[inline(always)]
+    pub(super) fn at_mut(&mut self, column: usize, row: usize) -> &mut T {
+        &mut self.values[row * self.columns + column]
+    }
+
+    pub(super) fn rows(&self) -> usize {
+        self.values.len().checked_div(self.columns).unwrap_or(0)
+    }
+
+    /// Puts `value` on a part, as far as it is on the grid.
+    pub(super) fn fill(
+        &mut self,
+        (column, row): (usize, usize),
+        (columns, rows): (usize, usize),
+        value: T,
+    ) {
+        let end = (column + columns).min(self.columns);
+        for row in row..(row + rows).min(self.rows()) {
+            let line = row * self.columns;
+            self.values[line + column..line + end].fill(value);
+        }
+    }
+}
+
+/// What the tiles leave.
+#[derive(Debug)]
+pub(super) struct Frame {
+    pub(super) planes: Vec<Plane>,
+    pub(super) cells: Grid<Cell>,
+    /// Transform sizes of luma, then chroma, in units of 4 of their samples.
+    pub(super) transforms: [Grid<Transform>; 2],
+    /// Which strengths each 64 by 64 samples take, `None` if all of it was skipped.
+    pub(super) directional: Grid<Option<u8>>,
+    pub(super) units: [Grid<Unit>; 3],
+}
+
+impl Frame {
+    pub(super) fn new(settings: &Settings) -> Result<Self, Error> {
+        /// Samples across the largest block.
+        const LARGEST: usize = 128;
+        let (columns, rows) = (settings.columns, settings.rows);
+        let mut planes = Vec::new();
+        let mut units: [Grid<Unit>; 3] = Default::default();
+        for plane in 0..settings.planes() {
+            let (across, down) = settings.shifts(plane);
+            let whole = |units: usize| (4 * units).next_multiple_of(LARGEST);
+            planes.push(Plane::new(whole(columns) >> across, whole(rows) >> down)?);
+            units[plane] = Grid::new(settings.restoration_units(plane), Unit::None)?;
+        }
+        let chroma = if settings.sequence.layout == Layout::Mono {
+            (0, 0)
+        } else {
+            settings.units(1)
+        };
+        Ok(Self {
+            planes,
+            cells: Grid::new((columns, rows), Cell::default())?,
+            transforms: [
+                Grid::new((columns, rows), Transform::T4)?,
+                Grid::new(chroma, Transform::T4)?,
+            ],
+            directional: Grid::new((columns.div_ceil(16), rows.div_ceil(16)), None)?,
+            units,
+        })
+    }
+}

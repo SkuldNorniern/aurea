@@ -1,0 +1,373 @@
+//! Restores what quantizing took, unit by unit (7.17 of the specification).
+
+use alloc::vec::Vec;
+
+use super::frame::{Frame, Settings, Unit};
+use super::picture::{Plane, filled};
+use crate::Error;
+
+/// Samples around a part its filters read.
+const AROUND: usize = 3;
+/// Most samples of a part: one and a half units across, 64 down.
+const WIDEST: usize = 384;
+const HIGHEST: usize = 64;
+/// Samples in a row of the buffers, with those around it.
+const STRIDE: usize = WIDEST + 2 * AROUND + 2;
+
+/// Of the self guided filter: how strong its passes are, 0 without one.
+const GUIDES: [[u32; 2]; 16] = [
+    [12, 4],
+    [15, 6],
+    [18, 8],
+    [21, 9],
+    [24, 10],
+    [29, 11],
+    [36, 12],
+    [45, 13],
+    [56, 14],
+    [68, 15],
+    [0, 5],
+    [0, 8],
+    [0, 11],
+    [0, 14],
+    [30, 0],
+    [75, 0],
+];
+
+/// Whether the self guided filter of `set` has the pass `at`.
+pub(super) fn has_pass(set: usize, at: usize) -> bool {
+    GUIDES[set][at] > 0
+}
+
+/// Restores `frame`, whose planes were `before` before the directional filter.
+pub(super) fn restore(
+    settings: &Settings,
+    before: &[Plane],
+    frame: &mut Frame,
+) -> Result<(), Error> {
+    let Some(restoration) = &settings.header.restoration else {
+        return Ok(());
+    };
+    let mut buffers = Buffers::new()?;
+    for (at, before) in before.iter().enumerate() {
+        let units = &frame.units[at];
+        if units.values.iter().all(|&unit| unit == Unit::None) {
+            continue;
+        }
+        let unit = restoration.units[at] as usize;
+        let (width, height) = settings.size(at);
+        let down = settings.shifts(at).1;
+        let from = frame.planes[at].clone();
+        // rows of 64 of luma, 8 higher than those of blocks
+        let stripe = HIGHEST >> down;
+        let offset = 8 >> down;
+        for (number, end) in (stripe - offset..height + stripe)
+            .step_by(stripe)
+            .enumerate()
+        {
+            let top = end.saturating_sub(stripe);
+            let part = Part {
+                before,
+                from: &from,
+                size: (width, height),
+                rows: [top, end.min(height)],
+                stripe: [end as isize - stripe as isize, end as isize],
+            };
+            if top >= height {
+                break;
+            }
+            let row = (number * stripe / unit).min(units.rows() - 1);
+            for column in 0..units.columns {
+                let left = column * unit;
+                let right = if column + 1 == units.columns {
+                    width
+                } else {
+                    left + unit
+                };
+                let unit = *units.at(column, row);
+                if unit != Unit::None {
+                    part.load(&mut buffers, [left, right]);
+                    let out = &mut frame.planes[at];
+                    buffers.filter(unit, settings, out, (left, top));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Rows that are restored together.
+struct Part<'a> {
+    before: &'a Plane,
+    from: &'a Plane,
+    size: (usize, usize),
+    rows: [usize; 2],
+    /// The same rows where they would go on out of the plane.
+    stripe: [isize; 2],
+}
+
+impl Part<'_> {
+    /// Takes the samples between two columns, and those around them.
+    fn load(&self, buffers: &mut Buffers, [left, right]: [usize; 2]) {
+        let [top, bottom] = self.rows;
+        (buffers.width, buffers.height) = (right - left, bottom - top);
+        let around = AROUND as isize;
+        let last = self.size.1 as isize - 1;
+        let [first, end] = self.stripe;
+        for (at, out) in (top as isize - around..bottom as isize + around)
+            .zip(buffers.samples.as_chunks_mut::<STRIDE>().0)
+        {
+            let row = at.clamp(0, last);
+            // beyond the stripe two rows from before the directional filter
+            let (plane, row) = if row < first {
+                (self.before, row.max(first - 2))
+            } else if row >= end {
+                (self.before, row.min(end + 1))
+            } else {
+                (self.from, row)
+            };
+            let inside = left.min(AROUND);
+            let seen = (right + AROUND).min(self.size.0);
+            let from = plane.row(left - inside, row as usize, seen + inside - left);
+            let out = &mut out[..right - left + 2 * AROUND];
+            let (start, rest) = out.split_at_mut(AROUND - inside);
+            start.fill(from[0]);
+            let (middle, rest) = rest.split_at_mut(from.len());
+            middle.copy_from_slice(from);
+            rest.fill(from[from.len() - 1]);
+        }
+    }
+}
+
+struct Buffers {
+    width: usize,
+    height: usize,
+    /// The samples, [`AROUND`] more on each side.
+    samples: Vec<u16>,
+    /// Of the Wiener filter: rows filtered across.
+    across: Vec<i32>,
+    /// Of the self guided filter: a factor for each sample and what is added, one more on each
+    /// side, then what each pass gives.
+    factors: Vec<u32>,
+    sums: Vec<u32>,
+    passes: [Vec<i32>; 2],
+}
+
+impl Buffers {
+    fn new() -> Result<Self, Error> {
+        let rows = HIGHEST + 2 * AROUND;
+        Ok(Self {
+            width: 0,
+            height: 0,
+            samples: filled(STRIDE * rows, 0)?,
+            across: filled(STRIDE * rows, 0)?,
+            factors: filled(STRIDE * rows, 0)?,
+            sums: filled(STRIDE * rows, 0)?,
+            passes: [filled(STRIDE * HIGHEST, 0)?, filled(STRIDE * HIGHEST, 0)?],
+        })
+    }
+
+    fn filter(&mut self, unit: Unit, settings: &Settings, out: &mut Plane, at: (usize, usize)) {
+        let depth = settings.sequence.depth;
+        match unit {
+            Unit::None => {}
+            Unit::Wiener([down, across]) => self.wiener(whole(down), whole(across), depth, out, at),
+            Unit::SelfGuided { set, weights } => {
+                let guides = GUIDES[set];
+                if guides[0] > 0 {
+                    self.guide::<2>(guides[0], depth);
+                }
+                if guides[1] > 0 {
+                    self.guide::<1>(guides[1], depth);
+                }
+                self.mix(guides, weights, settings.most(), out, at);
+            }
+        }
+    }
+
+    fn wiener(
+        &mut self,
+        down: [i32; 7],
+        across: [i32; 7],
+        depth: u8,
+        out: &mut Plane,
+        (x, y): (usize, usize),
+    ) {
+        let (first, second) = if depth == 12 { (5, 9) } else { (3, 11) };
+        let offset = 1 << (u32::from(depth) + 6 - first);
+        let limit = (1 << (u32::from(depth) + 8 - first)) - 1;
+        let width = self.width;
+        let rows = self.samples.as_chunks::<STRIDE>().0.iter();
+        let lines = self.across.as_chunks_mut::<STRIDE>().0;
+        for (from, to) in rows.zip(lines).take(self.height + 6) {
+            let near: [&[u16]; 7] = [0, 1, 2, 3, 4, 5, 6].map(|at| &from[at..at + width]);
+            for (at, to) in to[..width].iter_mut().enumerate() {
+                let mut sum = 1 << (first - 1);
+                for (tap, near) in across.iter().zip(near) {
+                    sum += tap * i32::from(near[at]);
+                }
+                *to = (sum >> first).clamp(-offset, limit - offset);
+            }
+        }
+        let most = (1 << depth) - 1;
+        for row in 0..self.height {
+            let near: [&[i32]; 7] =
+                [0, 1, 2, 3, 4, 5, 6].map(|at| &self.across[(row + at) * STRIDE..][..width]);
+            let to = out.row_mut(x, y + row, width);
+            for (at, to) in to.iter_mut().enumerate() {
+                let mut sum = 1 << (second - 1);
+                for (tap, near) in down.iter().zip(near) {
+                    sum += tap * near[at];
+                }
+                *to = (sum >> second).clamp(0, most) as u16;
+            }
+        }
+    }
+
+    /// A pass of the self guided filter over squares `R` samples each way.
+    fn guide<const R: usize>(&mut self, strength: u32, depth: u8) {
+        // the wide pass has only every other row of squares
+        let every = R;
+        let more = u32::from(depth - 8);
+        for row in (0..self.height + 2).step_by(every) {
+            self.measure::<R>(row, strength, more);
+        }
+        for row in 0..self.height {
+            self.apply::<R>(row);
+        }
+    }
+
+    /// Measures the square around each sample of a row, the first of them the one before.
+    fn measure<const R: usize>(&mut self, row: usize, strength: u32, more: u32) {
+        let count = ((2 * R + 1) * (2 * R + 1)) as u32;
+        let scaled = count * count * strength;
+        let scale = ((1 << 20) + scaled / 2) / scaled;
+        let share = ((1 << 12) + count / 2) / count;
+        let width = self.width + 2;
+        // sums down, then across
+        let mut squares = [0_u32; STRIDE];
+        let mut sums = [0_u32; STRIDE];
+        let len = width + 2 * R;
+        let first = row + AROUND - 1 - R;
+        let left = AROUND - 1 - R;
+        for row in first..=first + 2 * R {
+            let from = &self.samples[row * STRIDE + left..][..len];
+            for ((&sample, square), sum) in from.iter().zip(&mut squares).zip(&mut sums) {
+                let sample = u32::from(sample);
+                *square += sample * sample;
+                *sum += sample;
+            }
+        }
+        let factors = &mut self.factors[row * STRIDE..][..width];
+        let added = &mut self.sums[row * STRIDE..][..width];
+        for at in 0..width {
+            let (mut square, mut sum) = (0, 0);
+            for near in at..=at + 2 * R {
+                square += squares[near];
+                sum += sums[near];
+            }
+            let half = (1 << more) >> 1;
+            let square = (square + ((half * half) << 1)) >> (2 * more);
+            let mean = (sum + half) >> more;
+            let spread = (square * count).saturating_sub(mean * mean);
+            let level = (spread * scale + (1 << 19)) >> 20;
+            let factor = FACTORS[level.min(255) as usize];
+            factors[at] = factor.into();
+            added[at] = ((256 - u32::from(factor)) * sum * share + (1 << 11)) >> 12;
+        }
+    }
+
+    /// Weighs what was measured around each sample of a row.
+    fn apply<const R: usize>(&mut self, row: usize) {
+        let width = self.width;
+        let rows = |values: &[u32], row: usize| -> [u32; STRIDE] {
+            let mut out = [0; STRIDE];
+            let from = &values[row * STRIDE..][..width + 2];
+            // the outer ones, then the middle, 5 and 6 or 3 and 4 times
+            let (outer, middle) = if R == 2 { (5, 6) } else { (3, 4) };
+            for (at, out) in out[..width].iter_mut().enumerate() {
+                *out = outer * (from[at] + from[at + 2]) + middle * from[at + 1];
+            }
+            out
+        };
+        let sum = |values: &[u32]| -> [u32; STRIDE] {
+            let mut out = rows(values, row + 1);
+            if R == 2 {
+                if row % 2 == 1 {
+                    return out;
+                }
+                out = rows(values, row);
+                let below = rows(values, row + 2);
+                for (out, below) in out.iter_mut().zip(below) {
+                    *out += below;
+                }
+                return out;
+            }
+            // 4 for all of the middle row
+            let from = &values[(row + 1) * STRIDE..][..width + 2];
+            for (at, out) in out[..width].iter_mut().enumerate() {
+                *out += from[at] + from[at + 2];
+            }
+            for other in [rows(values, row), rows(values, row + 2)] {
+                for (out, other) in out.iter_mut().zip(other) {
+                    *out += other;
+                }
+            }
+            out
+        };
+        let (factors, added) = (sum(&self.factors), sum(&self.sums));
+        let shift = if R == 2 && row % 2 == 1 { 8 } else { 9 };
+        let from = &self.samples[(row + AROUND) * STRIDE + AROUND..][..width];
+        let out = &mut self.passes[2 - R][row * STRIDE..][..width];
+        for (at, out) in out.iter_mut().enumerate() {
+            let value = factors[at] * u32::from(from[at]) + added[at];
+            *out = ((value + (1 << (shift - 1))) >> shift) as i32;
+        }
+    }
+
+    /// Weighs the samples and both passes.
+    fn mix(
+        &self,
+        guides: [u32; 2],
+        weights: [i32; 2],
+        most: i32,
+        out: &mut Plane,
+        (x, y): (usize, usize),
+    ) {
+        let last = 128 - weights[0] - weights[1];
+        let first = if guides[0] > 0 { weights[0] } else { 0 };
+        let second = if guides[1] > 0 { last } else { 0 };
+        for row in 0..self.height {
+            let from = &self.samples[(row + AROUND) * STRIDE + AROUND..][..self.width];
+            let [wide, narrow] = [0, 1].map(|at| &self.passes[at][row * STRIDE..][..self.width]);
+            let to = out.row_mut(x, y + row, self.width);
+            for (at, to) in to.iter_mut().enumerate() {
+                let sample = i32::from(from[at]) << 4;
+                // all three weigh 128
+                let more = first * (wide[at] - sample) + second * (narrow[at] - sample);
+                let value = (sample * 128 + more + (1 << 10)) >> 11;
+                *to = value.clamp(0, most) as u16;
+            }
+        }
+    }
+}
+
+/// All seven taps from the first three. They add up to 128.
+fn whole([a, b, c]: [i32; 3]) -> [i32; 7] {
+    [a, b, c, 128 - 2 * (a + b + c), c, b, a]
+}
+
+/// How much of a sample stays, in 256ths, by how much its square spreads.
+static FACTORS: [u16; 256] = {
+    let mut factors = [0; 256];
+    let mut at = 0;
+    while at < 256 {
+        factors[at] = match at {
+            0 => 1,
+            255 => 256,
+            _ => ((at << 8) + at / 2) / (at + 1),
+        } as u16;
+        at += 1;
+    }
+    factors
+};

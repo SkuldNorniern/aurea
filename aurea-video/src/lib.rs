@@ -1,7 +1,8 @@
-//! Decodes VP8 video in software.
+//! Decodes VP8 video and AV1 stills in software.
 //!
 //! [`vp8::Decoder`] turns packets into [`Frame`]s, YUV 4:2:0, and [`Frame::to_rgba`] converts them.
-//! `aurea-media` takes the packets out of a WebM file.
+//! `aurea-media` takes the packets out of a WebM file. [`av1::decode_still`] reads the picture of an
+//! AVIF file, which `aurea-image` opens.
 //!
 //! Sizes are checked against a cap the caller states before memory is reserved for them. The crate
 //! is `no_std` and needs `alloc`.
@@ -13,6 +14,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod av1;
 mod colors;
 mod frame;
 mod rgba;

@@ -1,12 +1,12 @@
 [package]
 name = "aurea-video"
-description = "VP8 video decoding in software, no_std with alloc"
+description = "VP8 video and AV1 still decoding in software, no_std with alloc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["video", "vp8", "decoder", "no_std"]
+keywords = ["video", "vp8", "av1", "decoder", "no_std"]
 categories = ["multimedia::video", "no-std"]
 
 [lints]
