@@ -31,8 +31,8 @@ const BAR_PART: u16 = 0x4000;
 const CLOSE_PART: u16 = 0x8000;
 /// First widget id of the icons of a collapsed group, one per panel.
 const ICON_PART: u16 = 0xC000;
-/// The last panel index that gets an icon id of its own, below the popup parts.
-const ICON_LAST: u16 = 0x1FFF;
+/// The last panel index that gets an icon id of its own, below the floating panels.
+const ICON_LAST: u16 = 0x0FFF;
 /// Press offset from a bar's middle, along its axis.
 const BAR_GRAB: Channel = Channel::Custom(0xD0C0);
 /// Diameter of the unsaved-changes dot.

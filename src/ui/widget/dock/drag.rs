@@ -7,7 +7,7 @@ use super::{BAR_GRAB, BAR_PART, Dock, DockBar, DockLayout, DockSide, DockStyle};
 use crate::AureaResult;
 use crate::render::{Point, Rect, Size};
 use crate::ui::frame::{Response, Ui};
-use crate::ui::layout::Axis;
+use crate::ui::layout::{Axis, clamp};
 use crate::ui::paint::{Component, IconMark, Label, Surface};
 use crate::ui::state::{Sense, WidgetId};
 use crate::window::CursorIcon;
@@ -198,7 +198,7 @@ fn strip_slot<P: Copy + PartialEq>(dock: &Dock<P>, dragged: P, at: Point) -> Opt
         x = cell.right();
     }
     let strip = group.strip;
-    let x = (x - 1.0).clamp(strip.x, strip.right() - 2.0);
+    let x = clamp(x - 1.0, strip.x, strip.right() - 2.0);
     Some((slot, Rect::new(x, strip.y, 2.0, strip.height)))
 }
 
