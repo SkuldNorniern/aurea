@@ -320,6 +320,33 @@ mod tests {
 
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
+        fn a_first_size_put_back_late_does_not_stay() -> AureaResult<()> {
+            use crate::window::WindowPlacement;
+            let title = "put_back";
+            let window = Window::new(title, (800, 560))?;
+            window.set_placement(&WindowPlacement {
+                x: 40,
+                y: 40,
+                width: 920,
+                height: 620,
+                maximized: false,
+                minimized: false,
+            })?;
+            window.show();
+            let start = Instant::now();
+            while sway_size(title) != Some((920, 620)) && start.elapsed() < LIMIT {
+                window.poll_events();
+            }
+            sway(&format!("[title=\"{title}\"] resize set 800 560"));
+            // the app is busy meanwhile
+            sleep(Duration::from_millis(1200));
+            settle_at(&window, (920, 620));
+            assert_eq!(window.size(), (920, 620));
+            Ok(())
+        }
+
+        #[test]
+        #[ignore = "creates a native window; run with --ignored"]
         fn placement_after_show_follows_moves_when_the_size_was_clamped() -> AureaResult<()> {
             use crate::window::WindowPlacement;
             let window = Window::new("placed clamped", (800, 560))?;

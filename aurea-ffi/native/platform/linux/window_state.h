@@ -45,8 +45,9 @@ typedef struct {
     int pending_width, pending_height;
     int pending_from_width, pending_from_height;
     gint64 pending_deadline;
-    /* until when a window back at the size before the ask is asked again */
-    gint64 reassert_deadline;
+    /* how many more times a window back at the size before the ask is asked again, and the timer */
+    int reasserts;
+    guint reassert_timer;
     /* the app wants fullscreen; a watch that asks again stops once this is FALSE */
     gboolean fullscreen_wanted;
     /* a fullscreen asked again: its leave and re-enter are not told to the app */

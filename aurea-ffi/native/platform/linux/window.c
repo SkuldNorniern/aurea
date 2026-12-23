@@ -565,8 +565,9 @@ static gboolean on_leave(GtkWidget* widget, GdkEventCrossing* event, gpointer da
 /* How long a placement made after show waits for the compositor to answer. */
 #define NG_LINUX_PLACEMENT_WAIT_US (200 * 1000)
 
-/* How long a placement is asked again after the compositor undoes it. */
-#define NG_LINUX_REASSERT_US (1000 * 1000)
+/* How often a placement is looked at after the compositor may have undone it: for a second, or
+   longer when the app is too busy to look. */
+#define NG_LINUX_REASSERTS 40
 #define NG_LINUX_REASSERT_TICK_MS 25
 
 /* Whether a configure of `width` x `height` ends a pending placement. Before show, any configure
@@ -935,7 +936,7 @@ static gboolean held_by_compositor(GtkWidget* window) {
 void ng_linux_window_set_size(NGHandle window, int width, int height) {
     if (!GTK_IS_WINDOW(window) || held_by_compositor((GtkWidget*)window)) return;
     /* the size asked now replaces the placement's */
-    ng_linux_window_state((GtkWidget*)window)->reassert_deadline = 0;
+    ng_linux_window_state((GtkWidget*)window)->reasserts = 0;
     /* a canvas's first size would hold the window larger than asked */
     ng_linux_canvases_drop_first_size(window);
     gtk_window_resize(GTK_WINDOW(window), width, height);
@@ -1187,19 +1188,25 @@ int ng_linux_window_move_to_monitor(NGHandle window, int monitor) {
 static gboolean reassert_placement(gpointer data) {
     GtkWidget* widget = GTK_WIDGET(data);
     NgLinuxWindow* w = ng_linux_window_state(widget);
-    gboolean again = w && g_get_monotonic_time() < w->reassert_deadline;
-    if (again) {
+    if (w && w->reasserts > 0) {
+        w->reasserts--;
         int width = 0, height = 0;
         gtk_window_get_size(GTK_WINDOW(widget), &width, &height);
         if (!held_by_compositor(widget) && width == w->pending_from_width &&
             height == w->pending_from_height &&
             (width != w->pending_width || height != w->pending_height)) {
-            gtk_window_resize(GTK_WINDOW(widget), w->pending_width, w->pending_height);
+            /* GTK drops a request that is the same as its last one, so it goes to GDK */
+            GdkWindow* gdk = gtk_widget_get_window(widget);
+            if (gdk) {
+                gdk_window_resize(gdk, gdk_window_get_width(gdk) + w->pending_width - width,
+                                  gdk_window_get_height(gdk) + w->pending_height - height);
+            }
         }
-    } else {
-        g_object_unref(widget);
+        return G_SOURCE_CONTINUE;
     }
-    return again;
+    if (w) w->reassert_timer = 0;
+    g_object_unref(widget);
+    return G_SOURCE_REMOVE;
 }
 
 /* Puts the window at `rect`, maximized or not, and keeps `rect` as the restored one. */
@@ -1249,8 +1256,10 @@ static void place_window(GtkWidget* widget, const int* rect, int maximized) {
     w->pending_from_width = from_width;
     w->pending_from_height = from_height;
     w->pending_deadline = g_get_monotonic_time() + NG_LINUX_PLACEMENT_WAIT_US;
-    w->reassert_deadline = g_get_monotonic_time() + NG_LINUX_REASSERT_US;
-    if (mapped) g_timeout_add(NG_LINUX_REASSERT_TICK_MS, reassert_placement, g_object_ref(widget));
+    w->reasserts = mapped ? NG_LINUX_REASSERTS : 0;
+    if (mapped && !w->reassert_timer) {
+        w->reassert_timer = g_timeout_add(NG_LINUX_REASSERT_TICK_MS, reassert_placement, g_object_ref(widget));
+    }
 }
 
 int ng_linux_window_set_placement(NGHandle window, const int* rect, int maximized) {
