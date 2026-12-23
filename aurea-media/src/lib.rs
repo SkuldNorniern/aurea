@@ -1,5 +1,5 @@
-//! Reads the packets of MP4 and WebM files. [`mp4::Reader`] and [`webm::Reader`] each follow one
-//! [`Track`] of a file, and the [`Codec`] tells what decodes its packets.
+//! Reads the packets of MP4, WebM and WAV files. [`mp4::Reader`] and [`webm::Reader`] each follow
+//! one [`Track`] of a file, [`wav::Reader`] its sound. The [`Codec`] tells what decodes the packets.
 //!
 //! The crate is `no_std` and needs `alloc`.
 
@@ -12,7 +12,9 @@ extern crate std;
 
 pub mod h264;
 pub mod mp4;
+pub mod pcm;
 mod source;
+pub mod wav;
 pub mod webm;
 
 use alloc::vec::Vec;
@@ -47,6 +49,8 @@ pub enum Codec {
         /// How much louder to play it, in 1/256 dB.
         gain: i16,
     },
+    /// Sound that is not compressed.
+    Pcm(pcm::Layout),
 }
 
 /// Why a file was not read.
