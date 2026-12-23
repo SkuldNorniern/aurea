@@ -104,8 +104,8 @@ fn later(at: Instant, by: Duration) -> Instant {
     at + by.min(Duration::from_secs(365 * 24 * 60 * 60))
 }
 
-/// A tip with more to say than [`Ui::tooltip`]'s line: a title and its shortcut, a text under them
-/// and a picture over them. It shows and leaves as that one does.
+/// A tooltip with a title, and optionally a shortcut, body text and an image. Same delay and fade
+/// as [`Ui::tooltip`].
 ///
 /// ```rust,no_run
 /// # use aurea::ui::{Button, Tooltip, Ui};
@@ -128,7 +128,7 @@ pub struct Tooltip<'t> {
 }
 
 impl<'t> Tooltip<'t> {
-    /// A tip saying `title`.
+    /// Creates a tooltip with `title`.
     pub fn new(title: &'t str) -> Self {
         Self {
             title,
@@ -138,26 +138,25 @@ impl<'t> Tooltip<'t> {
         }
     }
 
-    /// The keys that do the same, dim after the title.
+    /// Shortcut text, drawn dim after the title.
     pub fn shortcut(mut self, keys: &'t str) -> Self {
         self.shortcut = keys;
         self
     }
 
-    /// Text under the title, which wraps at [`TooltipOptions::widest`].
+    /// Text under the title. Wraps at [`TooltipOptions::widest`].
     pub fn body(mut self, text: &'t str) -> Self {
         self.body = text;
         self
     }
 
-    /// A picture over the title, drawn at `size`, or smaller where the tip has no room for it.
+    /// Image above the title, drawn at `size`. Shrinks if it does not fit.
     pub fn image(mut self, image: &'t Image, size: Size) -> Self {
         self.image = Some((image, size));
         self
     }
 
-    /// Shows it under `response`'s rect while the pointer rests on it or the keyboard focus is on
-    /// it.
+    /// Shows it under the widget while it is hovered or has keyboard focus.
     pub fn show<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, response: &Response) {
         let keyboard = response.focused && ui.state.focus_visible;
         if (response.hovered && !response.held) || keyboard {
@@ -165,7 +164,7 @@ impl<'t> Tooltip<'t> {
         }
     }
 
-    /// Shows it next to `at`; call it each frame it should stay.
+    /// Shows it next to `at`. Call it every frame it should stay.
     pub fn show_at<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, at: Point) {
         self.ask(ui, Rect::new(at.x, at.y, 0.0, 0.0));
     }

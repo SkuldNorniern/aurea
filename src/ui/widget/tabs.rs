@@ -61,7 +61,7 @@ pub enum TabOverflow {
     Menu,
 }
 
-/// A tab the user put in another place, from [`TabBar::reorder`].
+/// A tab the user moved, from [`TabBar::reorder`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TabMove {
