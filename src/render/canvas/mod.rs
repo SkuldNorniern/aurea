@@ -354,7 +354,7 @@ impl Canvas {
     ///
     /// The device opens on a worker thread. The first frames draw on the CPU meanwhile, and the
     /// GPU takes over once it is open, so the window shows as fast as a CPU canvas does.
-    /// [`Self::gpu_fallback`] gives the reason when it stays on the CPU.
+    /// `Canvas::gpu_fallback` gives the reason when it stays on the CPU.
     ///
     /// The `AUREA_RENDERER` environment variable, read once per process, overrides the choice:
     /// `cpu` makes every such canvas a CPU one and opens no device, and `gpu` lifts the
