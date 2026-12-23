@@ -148,6 +148,11 @@ impl TextEdit {
         self.caret != self.anchor
     }
 
+    /// Whether `rules` leave room for a character in place of the selection.
+    pub(crate) fn has_room(&self, text: &str, rules: Rules<'_>) -> bool {
+        room(text, self.selection(), rules) > 0
+    }
+
     /// What is selected in `text`.
     pub fn selected<'t>(&self, text: &'t str) -> &'t str {
         text.get(self.selection()).unwrap_or("")
@@ -555,12 +560,17 @@ fn affix(old: &str, new: &str) -> (usize, usize) {
     (prefix, suffix)
 }
 
-/// The part of `typed` the rules let in, and how many characters the length limit turned away.
-fn allowed(text: &str, replacing: Range<usize>, typed: &str, rules: Rules<'_>) -> (String, usize) {
-    let left = rules.max_chars.map_or(usize::MAX, |max| {
+/// How many characters may go in `text` in place of `replacing`.
+fn room(text: &str, replacing: Range<usize>, rules: Rules<'_>) -> usize {
+    rules.max_chars.map_or(usize::MAX, |max| {
         let staying = text.chars().count() - text[replacing].chars().count();
         max.saturating_sub(staying)
-    });
+    })
+}
+
+/// The part of `typed` the rules let in, and how many characters the length limit turned away.
+fn allowed(text: &str, replacing: Range<usize>, typed: &str, rules: Rules<'_>) -> (String, usize) {
+    let left = room(text, replacing, rules);
     let normalized;
     let typed = if typed.contains('\r') {
         normalized = typed.replace("\r\n", "\n").replace('\r', "\n");
@@ -912,6 +922,16 @@ mod tests {
         );
         assert!(edit.redo(&mut text));
         assert_eq!(text, "some 한국 😀 text!");
+    }
+
+    #[test]
+    fn a_full_text_has_room_only_in_place_of_a_selection() {
+        let rules = Rules::default().max_chars(Some(4));
+        let mut edit = TextEdit::default();
+        assert!(edit.has_room("abc", rules));
+        assert!(!edit.has_room("abcd", rules));
+        edit.select_all("abcd");
+        assert!(edit.has_room("abcd", rules));
     }
 
     #[test]

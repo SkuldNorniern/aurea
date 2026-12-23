@@ -185,7 +185,7 @@ impl<'v> EditableText<'v> {
         self
     }
 
-    /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
+    /// Opens Undo, Cut, Copy, Paste, Delete and Select All on a secondary press.
     pub fn context_menu(mut self, menu: bool) -> Self {
         self.context_menu = menu;
         self
@@ -238,7 +238,7 @@ impl<'v> EditableText<'v> {
                 let index = self.index_at(ui, font, at.x - origin);
                 caret_for_menu(&mut ui.state.edit, self.text, index);
             }
-            let flags = EditFlags::of(&ui.state.edit);
+            let flags = EditFlags::of(&ui.state.edit, self.text, self.rules);
             open_edit_menu(
                 ui,
                 key,
@@ -665,6 +665,8 @@ pub struct EditMenuLabels {
     pub copy: String,
     /// Paste.
     pub paste: String,
+    /// Delete.
+    pub delete: String,
     /// Select all.
     pub select_all: String,
 }
@@ -677,6 +679,7 @@ impl Default for EditMenuLabels {
             cut: "Cut".into(),
             copy: "Copy".into(),
             paste: "Paste".into(),
+            delete: "Delete".into(),
             select_all: "Select All".into(),
         }
     }
@@ -723,6 +726,13 @@ impl EditMenuLabels {
         self
     }
 
+    /// Sets the Delete label.
+    #[must_use]
+    pub fn delete(mut self, label: impl Into<String>) -> Self {
+        self.delete = label.into();
+        self
+    }
+
     /// Sets the Select All label.
     #[must_use]
     pub fn select_all(mut self, label: impl Into<String>) -> Self {
@@ -737,6 +747,7 @@ impl EditMenuLabels {
             2 => &self.cut,
             3 => &self.copy,
             4 => &self.paste,
+            5 => &self.delete,
             _ => &self.select_all,
         }
     }
@@ -750,12 +761,13 @@ impl<Id: WidgetId> Ui<'_, Id> {
 }
 
 /// The edit menu's rows, each as the chord that does the same by key.
-const MENU: [Chord; 6] = [
+const MENU: [Chord; 7] = [
     Chord::UNDO,
     Chord::REDO,
     Chord::command(KeyCode::X),
     Chord::command(KeyCode::C),
     Chord::command(KeyCode::V),
+    Chord::DELETE,
     Chord::SELECT_ALL,
 ];
 
@@ -772,20 +784,23 @@ pub enum EditRow {
     Cut,
     /// Copy.
     Copy,
-    /// Paste.
+    /// Paste. Grey with no text on the clipboard, or no room for any.
     Paste,
+    /// Removes the selection.
+    Delete,
     /// Select all.
     SelectAll,
 }
 
 impl EditRow {
     /// Every row, in the order of the full menu.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Undo,
         Self::Redo,
         Self::Cut,
         Self::Copy,
         Self::Paste,
+        Self::Delete,
         Self::SelectAll,
     ];
 
@@ -794,11 +809,11 @@ impl EditRow {
         self as usize
     }
 
-    /// Rows of one group are not told apart by a line: undo and redo, the clipboard, select all.
+    /// Rows of one group are not told apart by a line: undo and redo, the clipboard and delete, select all.
     fn group(self) -> u8 {
         match self {
             Self::Undo | Self::Redo => 0,
-            Self::Cut | Self::Copy | Self::Paste => 1,
+            Self::Cut | Self::Copy | Self::Paste | Self::Delete => 1,
             Self::SelectAll => 2,
         }
     }
@@ -810,14 +825,16 @@ pub(crate) struct EditFlags {
     selection: bool,
     undo: bool,
     redo: bool,
+    room: bool,
 }
 
 impl EditFlags {
-    pub(crate) fn of(edit: &TextEdit) -> Self {
+    pub(crate) fn of(edit: &TextEdit, text: &str, rules: Rules<'_>) -> Self {
         Self {
             selection: edit.has_selection(),
             undo: edit.can_undo(),
             redo: edit.can_redo(),
+            room: edit.has_room(text, rules),
         }
     }
 }
@@ -870,13 +887,15 @@ pub(crate) fn open_edit_menu<Id: WidgetId>(
         selection,
         undo,
         redo,
+        room,
     } = flags;
     let shown = [
         writes && undo,
         writes && redo,
         writes && selection && copies,
         selection && copies,
-        writes && clipboard::built(),
+        writes && room && clipboard::has_text(),
+        writes && selection,
         true,
     ];
     let keys = MENU.map(Chord::label);

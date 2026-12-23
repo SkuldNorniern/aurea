@@ -182,7 +182,7 @@ impl<'v> TextField<'v> {
         self
     }
 
-    /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
+    /// Opens Undo, Cut, Copy, Paste, Delete and Select All on a secondary press.
     pub fn context_menu(mut self, menu: bool) -> Self {
         self.context_menu = menu;
         self

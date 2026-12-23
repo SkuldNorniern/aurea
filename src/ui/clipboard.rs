@@ -21,6 +21,38 @@ pub(crate) fn text() -> Option<String> {
     }
 }
 
+/// Whether there is text to paste, without reading it: iOS asks the user before a read. True where
+/// the system does not tell.
+pub(crate) fn has_text() -> bool {
+    if held::active() {
+        return held::text().is_some_and(|text| !text.is_empty());
+    }
+    built()
+        && clipboard::formats(MAX_NAMES)
+            .map_or(true, |names| names.iter().any(|name| is_text(name)))
+}
+
+/// Whether `format` is one of the names the systems give plain text.
+fn is_text(format: &str) -> bool {
+    const NAMES: [&str; 9] = [
+        "CF_UNICODETEXT",
+        "CF_TEXT",
+        "CF_OEMTEXT",
+        "UTF8_STRING",
+        "STRING",
+        "TEXT",
+        "COMPOUND_TEXT",
+        "NSStringPboardType",
+        "public.text",
+    ];
+    format.starts_with("text/plain")
+        || format.starts_with("public.") && format.ends_with("plain-text")
+        || NAMES.contains(&format)
+}
+
+/// The most bytes of format names to read.
+const MAX_NAMES: usize = 1 << 20;
+
 /// Puts `text` on the clipboard.
 pub(crate) fn set_text(text: &str) {
     if held::active() {

@@ -194,7 +194,7 @@ impl<'a> TextArea<'a> {
         self
     }
 
-    /// Opens Undo, Cut, Copy, Paste and Select All on a secondary press.
+    /// Opens Undo, Cut, Copy, Paste, Delete and Select All on a secondary press.
     pub fn context_menu(mut self, menu: bool) -> Self {
         self.context_menu = menu;
         self
@@ -416,7 +416,7 @@ impl Editing<'_> {
             ui,
             key,
             at,
-            EditFlags::of(edit),
+            EditFlags::of(edit, self.text, self.rules),
             self.rules,
             false,
             self.menu_rows,
