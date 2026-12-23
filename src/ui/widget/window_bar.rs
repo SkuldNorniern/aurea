@@ -173,10 +173,11 @@ impl<'t> WindowBar<'t> {
             left += TRAFFIC_LIGHTS;
         }
         if self.buttons && cfg!(any(windows, target_os = "linux")) {
-            right = (right - style.button_width * 3.0).max(left);
+            let width = style.button_width.min(rect.width.max(0.0) / 3.0);
+            right -= width * 3.0;
             for (at, button) in (0u8..).zip(BarButton::ALL) {
-                let x = right + style.button_width * f32::from(at);
-                let at = Rect::new(x, rect.y, style.button_width, rect.height);
+                let x = right + width * f32::from(at);
+                let at = Rect::new(x, rect.y, width, rect.height);
                 show_button(ui, id, at, button, &style)?;
             }
         }
