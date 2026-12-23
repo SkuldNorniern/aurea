@@ -1,6 +1,6 @@
 [package]
 name = "aurea-media"
-description = "Reads the video and sound packets of MP4, WebM and WAV files, no_std with alloc"
+description = "Reads the video and sound packets of MP4, WebM, WAV, MP3, FLAC and Ogg files, no_std with alloc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

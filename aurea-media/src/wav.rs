@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use crate::clock::time_of;
 use crate::pcm::{Format, Layout};
 use crate::source::{Source, load};
 use crate::{Codec, Error};
@@ -141,9 +142,7 @@ impl<S: Source> Reader<S> {
     }
 
     fn time(&self, frames: u64) -> Duration {
-        let rate = u64::from(self.rate);
-        Duration::from_secs(frames / rate)
-            + Duration::from_nanos(frames % rate * 1_000_000_000 / rate)
+        time_of(frames, self.rate)
     }
 
     /// Reads the next packet into `packet`, and gives when it plays. `None` after the last one.

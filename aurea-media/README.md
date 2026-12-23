@@ -1,6 +1,6 @@
 # aurea-media
 
-Reads the packets of MP4, WebM and WAV files, for a decoder such as `aurea-video` or `aurea-audio`. H.264, VP8, VP9, AAC, Opus and plain samples.
+Reads the packets of MP4, WebM, WAV, MP3, FLAC and Ogg files, for a decoder such as `aurea-video` or `aurea-audio`.
 
 ```rust
 use aurea_media::{Track, webm::Reader};
@@ -12,7 +12,7 @@ while let Some(time) = reader.next_packet(&mut packet)? {
 }
 ```
 
-A reader follows one track, so open two for picture and sound. `Source` reads a file in parts. `no_std` with `alloc`.
+A reader of MP4 or WebM follows one track, so open two for picture and sound. `Source` reads a file in parts. `no_std` with `alloc`.
 
 ## License
 

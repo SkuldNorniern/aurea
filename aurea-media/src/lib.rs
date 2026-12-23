@@ -1,5 +1,6 @@
-//! Reads the packets of MP4, WebM and WAV files. [`mp4::Reader`] and [`webm::Reader`] each follow
-//! one [`Track`] of a file, [`wav::Reader`] its sound. The [`Codec`] tells what decodes the packets.
+//! Reads the packets of media files. [`mp4::Reader`] and [`webm::Reader`] each follow one [`Track`]
+//! of a file. Those of sound files are in [`wav`], [`mp3`], [`flac`] and [`ogg`]. The [`Codec`]
+//! tells what decodes the packets.
 //!
 //! The crate is `no_std` and needs `alloc`.
 
@@ -10,8 +11,12 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+mod clock;
+pub mod flac;
 pub mod h264;
+pub mod mp3;
 pub mod mp4;
+pub mod ogg;
 pub mod pcm;
 mod source;
 pub mod wav;
@@ -44,6 +49,13 @@ pub enum Codec {
     H264(h264::Config),
     /// AAC sound, with the `AudioSpecificConfig` its decoder needs.
     Aac(Vec<u8>),
+    /// MP3 sound.
+    Mp3 {
+        /// Samples in a second, of each channel.
+        rate: u32,
+        /// How many channels there are.
+        channels: u8,
+    },
     /// Opus sound.
     Opus {
         /// How many channels a packet decodes to.
@@ -51,6 +63,15 @@ pub enum Codec {
         /// How much louder to play it, in 1/256 dB.
         gain: i16,
     },
+    /// Vorbis sound, with the two headers its decoder needs.
+    Vorbis {
+        /// The first header.
+        info: Vec<u8>,
+        /// The third one.
+        setup: Vec<u8>,
+    },
+    /// FLAC sound, with the `STREAMINFO` its decoder needs.
+    Flac([u8; 34]),
     /// Sound that is not compressed.
     Pcm(pcm::Layout),
 }

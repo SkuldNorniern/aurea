@@ -4,6 +4,7 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use crate::ogg::read_opus;
 use crate::source::{MAX_PACKET, Source, load};
 use crate::{Codec, Error, Track};
 
@@ -62,7 +63,8 @@ struct Block {
     len: u64,
 }
 
-/// Reads one track of a WebM file: VP8 or VP9 video, or Opus sound. Other tracks are passed over.
+/// Reads one track of a WebM file: VP8 or VP9 video, or Opus or Vorbis sound. Other tracks are
+/// passed over.
 ///
 /// ```no_run
 /// use aurea_media::{Track, webm::Reader};
@@ -260,6 +262,10 @@ impl<S: Source> Reader<S> {
                     let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
                     read_opus(head.1)?
                 }
+                (Track::Sound, Some(b"A_VORBIS")) => {
+                    let headers = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
+                    read_vorbis(headers.1).ok_or(Error::Damaged)?
+                }
                 _ => continue,
             };
             let delay = child(CODEC_DELAY).map_or(0, |(_, data)| uint(data));
@@ -442,19 +448,22 @@ fn vint(bytes: &[u8]) -> Option<(u64, usize)> {
     (len <= 8).then(|| (rest.iter().fold(value, |v, b| v << 8 | u64::from(*b)), len))
 }
 
-/// Reads an `OpusHead`.
-fn read_opus(head: &[u8]) -> Result<Codec, Error> {
-    let head: &[u8; 19] = head.first_chunk().ok_or(Error::Damaged)?;
-    // the last byte is how the channels are laid out: 0 is mono or stereo in one stream
-    if !head.starts_with(b"OpusHead") {
-        return Err(Error::Damaged);
+/// Reads the three headers of Vorbis: how many follow the first, the lengths of two, and all.
+fn read_vorbis(bytes: &[u8]) -> Option<Codec> {
+    let mut rest = bytes.strip_prefix(&[2])?;
+    let mut lens = [0; 2];
+    for len in &mut lens {
+        // bytes of 255 up to a smaller one
+        let count = rest.iter().position(|byte| *byte != 255)? + 1;
+        let (parts, after) = rest.split_at(count);
+        *len = parts.iter().map(|byte| usize::from(*byte)).sum();
+        rest = after;
     }
-    if head[18] != 0 {
-        return Err(Error::Unsupported);
-    }
-    Ok(Codec::Opus {
-        channels: head[9],
-        gain: i16::from_le_bytes([head[16], head[17]]),
+    let (info, rest) = rest.split_at_checked(lens[0])?;
+    let setup = rest.get(lens[1]..)?;
+    Some(Codec::Vorbis {
+        info: info.to_vec(),
+        setup: setup.to_vec(),
     })
 }
 
