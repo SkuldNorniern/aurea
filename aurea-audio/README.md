@@ -18,6 +18,25 @@ while let Some(packet) = next_packet() {
 
 `aurea-media` reads the packets out of files. `no_std` with `alloc`.
 
+## Playing
+
+With the `play` feature, on Windows, macOS, iOS, Linux and Android:
+
+```rust
+use aurea_audio::play::{Sound, Stream};
+
+let click = Sound::from_path("click.wav")?;
+click.play();
+
+let music = Sound::from_path("music.m4a")?.looping(true).volume(0.4).play();
+music.pause();
+
+let synth = Stream::new(48_000, 1)?;
+synth.write(&samples);
+```
+
+Files are WAV, MP4 or M4A with AAC, and WebM with Opus. All that plays is mixed.
+
 ## License
 
 Apache-2.0

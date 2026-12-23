@@ -1,22 +1,25 @@
-//! Decodes AAC and Opus sound in software.
+//! Decodes AAC and Opus sound in software, and plays sound.
 //!
 //! [`aac::Decoder`] and [`opus::Decoder`] turn packets into samples from -1 to 1, one of each
 //! channel in turn.
 //! `aurea-media` takes the packets out of a file.
 //!
-//! The crate is `no_std` and needs `alloc`.
+//! With the `play` feature, `play` puts sound on the speaker. Without it the crate is `no_std` and
+//! needs `alloc`.
 
-#![no_std]
+#![cfg_attr(not(feature = "play"), no_std)]
 
 extern crate alloc;
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "play")))]
 extern crate std;
 
 pub mod aac;
 mod bits;
 mod mdct;
 pub mod opus;
+#[cfg(feature = "play")]
+pub mod play;
 
 use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
