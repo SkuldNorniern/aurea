@@ -50,11 +50,19 @@ features=()
 cd "$root" || exit 1
 cargo test --lib "${features[@]}" --no-run || exit 1
 
+# GitHub shows an ::error:: line on the run page
+run() {
+    env "${@:2}" cargo test --lib "${features[@]}" -- --ignored --test-threads=1 "$filter" 2>&1 |
+        tee "$work/$1.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] && return 0
+    [ -n "${GITHUB_ACTIONS:-}" ] &&
+        grep -A3 "panicked at" "$work/$1.log" | sed "s/^/::error::$1: /"
+    return 1
+}
+
 status=0
 echo "== wayland, scale $scale =="
-env -u DISPLAY GDK_BACKEND=wayland \
-    cargo test --lib "${features[@]}" -- --ignored --test-threads=1 "$filter" || status=1
+run wayland -u DISPLAY GDK_BACKEND=wayland || status=1
 echo "== xwayland, scale $scale =="
-env DISPLAY="$X_DISPLAY" GDK_BACKEND=x11 \
-    cargo test --lib "${features[@]}" -- --ignored --test-threads=1 "$filter" || status=1
+run xwayland DISPLAY="$X_DISPLAY" GDK_BACKEND=x11 || status=1
 exit $status

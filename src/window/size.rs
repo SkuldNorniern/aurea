@@ -248,7 +248,7 @@ mod tests {
         use crate::{AureaResult, Window};
         use std::process::Command;
         use std::thread::sleep;
-        use std::time::Duration;
+        use std::time::{Duration, Instant};
 
         #[test]
         #[ignore = "creates a native window; run with --ignored"]
@@ -256,15 +256,9 @@ mod tests {
             let mut window = Window::new("canvas shrink", (800, 600))?;
             window.set_content(Canvas::new((800, 600), RendererBackend::Cpu)?)?;
             window.show();
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle(&window);
             window.set_size((300, 200));
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle_at(&window, (300, 200));
             assert_eq!(window.size(), (300, 200));
             Ok(())
         }
@@ -292,10 +286,7 @@ mod tests {
                     window.set_content(Canvas::new((920, 620), RendererBackend::Cpu)?)?;
                 }
                 window.show();
-                for _ in 0..60 {
-                    let _ = window.poll_events();
-                    sleep(Duration::from_millis(5));
-                }
+                settle_at(&window, (800, 560));
                 assert_eq!(window.size(), (800, 560), "canvas first: {canvas_first}");
             }
             Ok(())
@@ -317,16 +308,10 @@ mod tests {
                 minimized: false,
             })?;
             window.show();
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle_at(&window, (920, 620));
             assert_eq!(window.size(), (920, 620), "opens at the minimum");
             window.set_size((1000, 700));
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle_at(&window, (1000, 700));
             assert_eq!(window.size(), (1000, 700));
             let placed = window.placement()?;
             assert_eq!((placed.width, placed.height), (1000, 700), "{placed:?}");
@@ -340,10 +325,7 @@ mod tests {
             let window = Window::new("placed clamped", (800, 560))?;
             window.set_min_size((400, 300))?;
             window.show();
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle(&window);
             // asked below the minimum: the size given back is the minimum, not the one asked
             window.set_placement(&WindowPlacement {
                 x: 40,
@@ -353,17 +335,11 @@ mod tests {
                 maximized: false,
                 minimized: false,
             })?;
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle_at(&window, (400, 300));
             assert_eq!(window.size(), (400, 300), "the minimum wins");
             window.set_size((700, 500));
             window.set_position((60, 80));
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle(&window);
             let placed = window.placement()?;
             assert_eq!((placed.width, placed.height), (700, 500), "{placed:?}");
             assert_eq!(window.position(), (placed.x, placed.y), "{placed:?}");
@@ -378,16 +354,10 @@ mod tests {
             let mut window = Window::new("image shrink", (400, 300))?;
             window.set_content(ImageView::new()?)?;
             window.show();
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle(&window);
             // below the 200x150 start, above GTK's own floor (122 wide on Ubuntu 26.04)
             window.set_size((160, 120));
-            for _ in 0..60 {
-                let _ = window.poll_events();
-                sleep(Duration::from_millis(5));
-            }
+            settle_at(&window, (160, 120));
             assert_eq!(window.size(), (160, 120), "the 200x150 start is no floor");
             Ok(())
         }
@@ -396,11 +366,10 @@ mod tests {
             // A native text field does not make its unweighted stack grow: the weighted canvas
             // keeps the room.
 
+            use super::settle;
             use crate::elements::{Axis, Container, Stack, TextField};
             use crate::render::{Canvas, RendererBackend};
             use crate::{AureaResult, Window};
-            use std::thread::sleep;
-            use std::time::Duration;
 
             #[test]
             #[ignore = "creates a native window; run with --ignored"]
@@ -414,15 +383,9 @@ mod tests {
                 row.add(panel)?;
                 window.set_content(row)?;
                 window.show();
-                for _ in 0..60 {
-                    let _ = window.poll_events();
-                    sleep(Duration::from_millis(5));
-                }
+                settle(&window);
                 window.set_size((1000, 400));
-                for _ in 0..60 {
-                    let _ = window.poll_events();
-                    sleep(Duration::from_millis(5));
-                }
+                settle(&window);
                 let width = canvas.size().width;
                 assert!(width >= 600, "the canvas got {width} of 1000 pixels");
                 Ok(())
@@ -496,21 +459,49 @@ mod tests {
             Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
         }
 
-        /// Lets the window's events arrive for a while, and returns them.
+        /// How long a slow machine gets.
+        const LIMIT: Duration = Duration::from_secs(10);
+
+        /// Polls until no event came for 300 ms, and returns the events.
         fn settle(window: &Window) -> Vec<WindowEvent> {
+            let start = Instant::now();
+            let mut quiet = start;
             let mut events = Vec::new();
-            for _ in 0..60 {
-                events.extend(window.poll_events());
+            while quiet.elapsed() < Duration::from_millis(300) && start.elapsed() < LIMIT {
+                let new = window.poll_events();
+                if !new.is_empty() {
+                    quiet = Instant::now();
+                }
+                events.extend(new);
                 sleep(Duration::from_millis(5));
             }
             events
+        }
+
+        /// Settles, and waits until the window titled `title` has the size sway gave it.
+        fn settle_in_sway(window: &Window, title: &str) -> Vec<WindowEvent> {
+            let start = Instant::now();
+            let mut events = settle(window);
+            while sway_size(title) != Some(window.size().into()) && start.elapsed() < LIMIT {
+                events.extend(settle(window));
+            }
+            events
+        }
+
+        /// Settles, and waits until the window is `size`.
+        fn settle_at(window: &Window, size: (u32, u32)) {
+            let start = Instant::now();
+            settle(window);
+            while window.size() != size && start.elapsed() < LIMIT {
+                settle(window);
+            }
         }
 
         /// A shown window; the launcher floats every window.
         fn shown(title: &str, width: u32, height: u32) -> AureaResult<Window> {
             let window = Window::new(title, (width, height))?;
             window.show();
-            settle(&window);
+            settle_in_sway(&window, title);
             Ok(window)
         }
 
@@ -523,7 +514,7 @@ mod tests {
 
         fn tile(window: &Window, title: &str) {
             sway(&format!("[title=\"{title}\"] floating disable"));
-            settle(window);
+            settle_in_sway(window, title);
         }
 
         /// The last `Resized` as (width, height, canvas width, canvas height).
@@ -548,7 +539,7 @@ mod tests {
             }
             let a = tiled("split-a", 600, 400)?;
             let b = tiled("split-b", 600, 400)?;
-            let events = settle(&a);
+            let events = settle_in_sway(&a, "split-a");
             let (width, height): (u32, u32) = a.size().into();
             assert_eq!(sway_size("split-a"), Some((width, height)));
             assert_eq!(sway_size("split-b"), Some(b.size().into()));
@@ -568,9 +559,9 @@ mod tests {
             }
             let a = tiled("close-a", 600, 400)?;
             let b = tiled("close-b", 600, 400)?;
-            settle(&a);
+            settle_in_sway(&a, "close-a");
             sway("[title=\"close-b\"] kill");
-            let events = settle(&a);
+            let events = settle_in_sway(&a, "close-a");
             drop(b);
             let (width, height): (u32, u32) = a.size().into();
             assert_eq!(sway_size("close-a"), Some((width, height)));
@@ -591,7 +582,7 @@ mod tests {
             let a = tiled("refused-a", 600, 400)?;
             let _b = tiled("refused-b", 600, 400)?;
             a.set_size((900, 700));
-            settle(&a);
+            settle_in_sway(&a, "refused-a");
             assert_eq!(sway_size("refused-a"), Some(a.size().into()));
             assert_ne!(a.size(), (900, 700));
             Ok(())
@@ -606,7 +597,7 @@ mod tests {
             let a = tiled("min-a", 600, 400)?;
             let _b = tiled("min-b", 600, 400)?;
             a.set_min_size((800, 300))?;
-            settle(&a);
+            settle_in_sway(&a, "min-a");
             assert_eq!(sway_size("min-a"), Some(a.size().into()));
             Ok(())
         }
@@ -619,7 +610,7 @@ mod tests {
             }
             let a = shown("place-a", 600, 400)?;
             sway("[title=\"place-a\"] floating enable");
-            settle(&a);
+            settle_in_sway(&a, "place-a");
             a.set_placement(&WindowPlacement {
                 x: 10,
                 y: 20,
@@ -628,7 +619,7 @@ mod tests {
                 maximized: false,
                 minimized: false,
             })?;
-            settle(&a);
+            settle_at(&a, (500, 300));
             assert_eq!(a.size(), (500, 300));
             assert_eq!(sway_size("place-a"), Some((500, 300)));
             let placed = a.placement()?;
@@ -644,7 +635,7 @@ mod tests {
             }
             let a = shown("max-a", 600, 400)?;
             sway("[title=\"max-a\"] floating enable");
-            settle(&a);
+            settle_in_sway(&a, "max-a");
             let rect = |width, height, maximized| WindowPlacement {
                 x: 10,
                 y: 20,
@@ -654,9 +645,9 @@ mod tests {
                 minimized: false,
             };
             a.set_placement(&rect(500, 300, false))?;
-            settle(&a);
+            settle_in_sway(&a, "max-a");
             a.set_placement(&rect(700, 500, true))?;
-            settle(&a);
+            settle_in_sway(&a, "max-a");
             // sway can ignore the maximize and keep the old size, which is then the normal size
             let want = if a.size() == (500, 300) {
                 (500, 300)
@@ -677,9 +668,9 @@ mod tests {
             let a = tiled("held-a", 600, 400)?;
             let _b = tiled("held-b", 600, 400)?;
             a.set_size((900, 700));
-            settle(&a);
+            settle_in_sway(&a, "held-a");
             sway("[title=\"held-a\"] floating enable");
-            settle(&a);
+            settle_in_sway(&a, "held-a");
             let (width, height): (u32, u32) = a.size().into();
             assert_ne!((width, height), (900, 700), "the refused request came back");
             assert_eq!(sway_size("held-a"), Some((width, height)));
@@ -696,14 +687,14 @@ mod tests {
             let mut window = Window::new("canvas-tile", (800, 600))?;
             window.set_content(Canvas::new((800, 600), RendererBackend::Cpu)?)?;
             window.show();
-            settle(&window);
+            settle_in_sway(&window, "canvas-tile");
             tile(&window, "canvas-tile");
             let _b = tiled("canvas-tile-b", 600, 400)?;
             let (a_width, _) = sway_size("canvas-tile").unwrap_or_default();
             let (b_width, _) = sway_size("canvas-tile-b").unwrap_or_default();
             sway("[title=\"canvas-tile-b\"] focus");
             sway(&format!("resize set width {} px", a_width + b_width - 400));
-            settle(&window);
+            settle_in_sway(&window, "canvas-tile");
             let (width, height): (u32, u32) = window.size().into();
             let scale = window.scale_factor().round() as u32;
             assert_eq!(sway_size("canvas-tile"), Some((width, height)));
@@ -721,11 +712,11 @@ mod tests {
             let mut window = Window::new("canvas-float", (800, 600))?;
             window.set_content(Canvas::new((800, 600), RendererBackend::Cpu)?)?;
             window.show();
-            settle(&window);
+            settle_in_sway(&window, "canvas-float");
             sway("[title=\"canvas-float\"] floating enable");
-            settle(&window);
+            settle_in_sway(&window, "canvas-float");
             sway("[title=\"canvas-float\"] resize set width 400 px height 300 px");
-            settle(&window);
+            settle_at(&window, (400, 300));
             assert_eq!(window.size(), (400, 300));
             assert_eq!(sway_size("canvas-float"), Some((400, 300)));
             Ok(())
@@ -739,7 +730,7 @@ mod tests {
             }
             let a = shown("full-a", 600, 400)?;
             sway("[title=\"full-a\"] floating enable");
-            settle(&a);
+            settle_in_sway(&a, "full-a");
             a.set_placement(&WindowPlacement {
                 x: 10,
                 y: 20,
@@ -748,15 +739,15 @@ mod tests {
                 maximized: false,
                 minimized: false,
             })?;
-            settle(&a);
+            settle_in_sway(&a, "full-a");
             sway("[title=\"full-a\"] fullscreen enable");
-            let events = settle(&a);
+            let events = settle_in_sway(&a, "full-a");
             assert_eq!(a.size(), sway_size("full-a").unwrap_or_default());
             assert_ne!(a.size(), (500, 300), "{events:?}");
             let placed = a.placement()?;
             assert_eq!((placed.width, placed.height), (500, 300), "{placed:?}");
             sway("[title=\"full-a\"] fullscreen disable");
-            settle(&a);
+            settle_at(&a, (500, 300));
             assert_eq!(a.size(), (500, 300));
             Ok(())
         }
@@ -771,10 +762,10 @@ mod tests {
             let mut window = Window::new("canvas-a", (600, 400))?;
             window.set_content(Canvas::new((200, 100), RendererBackend::Cpu)?)?;
             window.show();
-            settle(&window);
+            settle_in_sway(&window, "canvas-a");
             tile(&window, "canvas-a");
             let _b = tiled("canvas-b", 600, 400)?;
-            let events = settle(&window);
+            let events = settle_in_sway(&window, "canvas-a");
             let (width, height): (u32, u32) = window.size().into();
             let scale = window.scale_factor();
             let canvas = window.canvas_size();
@@ -803,7 +794,7 @@ mod tests {
             }
             let a = shown("border-a", 600, 400)?;
             sway("[title=\"border-a\"] border pixel 4");
-            settle(&a);
+            settle_in_sway(&a, "border-a");
             let (width, height): (u32, u32) = a.size().into();
             let (_, _, rect_width, rect_height) = sway_rect("border-a").unwrap_or_default();
             assert_eq!(
