@@ -181,7 +181,8 @@ impl Drop for Handle {
 ///
 /// - WebM files with VP8 video.
 /// - MP4 files with H.264 video, decoded on the GPU: progressive and 8-bit, with the `zengpu`
-///   feature on Vulkan. Elsewhere they fail as [`AureaError::Unsupported`].
+///   feature. Without it, or on a GPU that cannot decode them, they fail as
+///   [`AureaError::Unsupported`].
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
 /// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not

@@ -25,7 +25,7 @@ const READ_TIME: Duration = Duration::from_secs(5);
 /// Decodes H.264 on the GPU of a [`ZenGpuContext`]. Renderers on that context draw the pictures
 /// where they are, and others read them back first.
 ///
-/// Progressive 8-bit 4:2:0 video, with Vulkan on a GPU that decodes it. Anything else is
+/// Progressive 8-bit 4:2:0 video, on a GPU that decodes it. Anything else is
 /// [`AureaError::Unsupported`].
 ///
 /// ```no_run
