@@ -70,6 +70,8 @@ int ng_windows_reduced_motion(void);
 void ng_windows_double_click(unsigned int* ms, float* distance);
 int ng_windows_prefers_dark(void);
 void ng_windows_beep(void);
+/* Whether ng_windows_set_native_font gave one. */
+BOOL ng_windows_has_native_font(void);
 int ng_windows_set_native_font(const char* family, float size, int weight, int italic);
 int ng_windows_wheel_lines(void);
 int ng_windows_locales(char* buf, int cap);

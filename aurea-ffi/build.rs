@@ -99,6 +99,7 @@ fn main() {
         "native/platform/windows/chrome.c",
         "native/platform/windows/clipboard.c",
         "native/platform/windows/menu.c",
+        "native/platform/windows/menu_font.c",
         "native/platform/windows/dialog.c",
         "native/platform/windows/print.c",
         "native/platform/windows/drop.c",
@@ -434,6 +435,7 @@ fn main() {
         "native/platform/windows/utils.h",
         "native/platform/windows/window.h",
         "native/platform/windows/menu.h",
+        "native/platform/windows/menu_font.h",
         "native/platform/windows/elements.h",
     ];
 
@@ -483,6 +485,7 @@ fn gnu_cpp_flags(build: &mut Build, target: &str) {
 fn link_windows_libs() {
     for lib in [
         "user32", "gdi32", "shell32", "gdiplus", "ole32", "oleacc", "oleaut32", "uuid", "advapi32",
+        "uxtheme", "msimg32",
     ] {
         println!("cargo:rustc-link-lib={lib}");
     }

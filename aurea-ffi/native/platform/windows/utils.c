@@ -7,6 +7,7 @@
 #include "window.h"
 #include "window_state.h"
 #include "menu.h"
+#include "menu_font.h"
 #include "chrome.h"
 #include "ime.h"
 #include "pen.h"
@@ -759,6 +760,14 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
             ng_windows_modal_end(hwnd);
             ng_windows_menu_loop_exit(hwnd);
             break;
+        case WM_INITMENUPOPUP:
+        case WM_MEASUREITEM:
+        case WM_DRAWITEM:
+        case WM_MENUCHAR: {
+            LRESULT result = 0;
+            if (ng_windows_menu_font_message(hwnd, uMsg, wParam, lParam, &result)) return result;
+            break;
+        }
         case NG_WM_MENU_PEEK_END:
             ng_windows_menu_peek_end(hwnd);
             return 0;

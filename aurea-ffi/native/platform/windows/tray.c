@@ -1,5 +1,6 @@
 
 #include "tray.h"
+#include "menu_font.h"
 #include "utils.h"
 #include "window.h"
 #include "common/errors.h"
@@ -69,7 +70,7 @@ static void tray_show_menu(Tray* tray, int x, int y) {
     SetForegroundWindow(tray->hwnd);
     UINT chosen = (UINT)TrackPopupMenu(
         menu,
-        TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+        TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
         x, y, 0, tray->hwnd, NULL);
     PostMessageW(tray->hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
@@ -106,6 +107,8 @@ static LRESULT CALLBACK tray_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
         tray_add(tray);
         return 0;
     }
+    LRESULT result = 0;
+    if (ng_windows_menu_font_message(hwnd, msg, wParam, lParam, &result)) return result;
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 

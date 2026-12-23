@@ -1,6 +1,7 @@
 /* DPI, the fonts controls draw with at each DPI, and refitting them when the DPI changes. */
 
 #include "common.h"
+#include "../menu_font.h"
 #include "../utils.h"
 #include "common/errors.h"
 #include "common/platform_api.h"
@@ -234,6 +235,10 @@ void ng_windows_set_font(HWND hwnd, HFONT font, BOOL redraw, BOOL keep_format) {
     }
 }
 
+BOOL ng_windows_has_native_font(void) {
+    return g_native.active;
+}
+
 static BOOL CALLBACK ng_windows_refont_child(HWND child, LPARAM dpi) {
     HFONT current = (HFONT)SendMessageW(child, WM_GETFONT, 0, 0);
     int kind = current ? ng_windows_font_kind(current) : -1;
@@ -252,6 +257,7 @@ static BOOL CALLBACK ng_windows_relayout_child(HWND child, LPARAM unused) {
 
 void ng_windows_refresh_dpi(HWND root) {
     if (!root) return;
+    ng_windows_menu_refont(root);
     EnumChildWindows(root, ng_windows_refont_child, (LPARAM)ng_windows_dpi(root));
     EnumChildWindows(root, ng_windows_relayout_child, 0);
 }
@@ -263,7 +269,7 @@ static BOOL CALLBACK ng_windows_refresh_top(HWND top, LPARAM unused) {
 }
 
 /* The font of every control, now and later: the old fonts are swapped out of each window of this
-   thread, then freed. The menu bar and popup menus are drawn by Windows, in its own font. */
+   thread, then freed. Menus are drawn in it too, see menu_font.c. */
 int ng_windows_set_native_font(const char* family, float size, int weight, int italic) {
     WCHAR face[LF_FACESIZE] = {0};
     if (family && family[0] &&

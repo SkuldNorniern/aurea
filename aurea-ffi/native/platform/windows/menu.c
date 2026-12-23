@@ -1,4 +1,5 @@
 ﻿#include "menu.h"
+#include "menu_font.h"
 #include "utils.h"
 #include "window_state.h"
 #include "common/shortcuts.h"
@@ -31,6 +32,7 @@ void ng_windows_destroy_menu(NGMenuHandle handle) {
 int ng_windows_attach_menu(NGHandle window, NGMenuHandle menu) {
     if (!window || !menu) return NG_ERROR_INVALID_HANDLE;
 
+    ng_windows_menu_use_font_bar((HWND)window, (HMENU)menu);
     /* A bar hidden on request stays hidden; the new one waits for the show. */
     NGWindow* w = ng_windows_window_state((HWND)window);
     if (w && w->menu_hidden) {
@@ -150,15 +152,6 @@ void ng_windows_menu_peek_end(HWND hwnd) {
     }
 }
 
-/* The bitmap a row shows, or NULL. Found by command id, or by position when by_position. */
-static HBITMAP item_bitmap(HMENU menu, UINT item, BOOL by_position) {
-    MENUITEMINFOW info = {0};
-    info.cbSize = sizeof(info);
-    info.fMask = MIIM_BITMAP;
-    if (!GetMenuItemInfoW(menu, item, by_position, &info)) return NULL;
-    return info.hbmpItem;
-}
-
 /* Frees a bitmap made by ng_windows_menu_item_set_icon. The system values HBMMENU_* are 1 to 6. */
 static void free_bitmap(HBITMAP bitmap) {
     if ((INT_PTR)bitmap > 6) DeleteObject(bitmap);
@@ -239,6 +232,7 @@ NGMenuHandle ng_windows_create_submenu(NGMenuHandle parent_menu, const char* tit
         return NULL;
     }
     
+    ng_windows_menu_use_font_last((HMENU)parent_menu);
     rows_changed((HMENU)parent_menu);
     ng_menu_table_set_root(submenu, ng_menu_table_root(parent_menu));
     return (NGMenuHandle)submenu;
@@ -256,6 +250,7 @@ int ng_windows_add_menu_item(NGMenuHandle menu, const char* title, unsigned int 
     if (!added) {
         return NG_ERROR_PLATFORM_SPECIFIC;
     }
+    ng_windows_menu_use_font_last((HMENU)menu);
     rows_changed((HMENU)menu);
     ng_menu_table_add_shortcut(menu, title, id);
     return NG_SUCCESS;
@@ -300,6 +295,7 @@ int ng_windows_menu_set_submenu_title(NGMenuHandle parent, NGMenuHandle submenu,
     }
     free(wide);
     if (result != NG_SUCCESS) return result;
+    ng_windows_menu_use_font((HMENU)parent);
     rows_changed((HMENU)parent);
     return NG_SUCCESS;
 }
@@ -310,22 +306,9 @@ int ng_windows_add_menu_separator(NGMenuHandle menu) {
     if (!AppendMenuW((HMENU)menu, MF_SEPARATOR, 0, NULL)) {
         return NG_ERROR_PLATFORM_SPECIFIC;
     }
+    ng_windows_menu_use_font_last((HMENU)menu);
 
     return NG_SUCCESS;
-}
-
-static int title_access_key(const wchar_t* text, wchar_t* key) {
-    for (const wchar_t* p = text; *p; p++) {
-        if (*p != L'&') continue;
-        if (p[1] == L'&') {
-            p++;
-            continue;
-        }
-        if (!p[1]) return 0;
-        *key = p[1];
-        return 1;
-    }
-    return 0;
 }
 
 int ng_windows_menu_takes_key(NGHandle window, unsigned int key) {
@@ -339,7 +322,7 @@ int ng_windows_menu_takes_key(NGHandle window, unsigned int key) {
         wchar_t text[256];
         if (GetMenuStringW(bar, (UINT)i, text, 256, MF_BYPOSITION) <= 0) continue;
         wchar_t access = 0;
-        if (title_access_key(text, &access) && (unsigned int)towupper(access) == key) return 1;
+        if (ng_windows_menu_access_key(text, &access) && (unsigned int)towupper(access) == key) return 1;
     }
     return 0;
 }
@@ -419,12 +402,8 @@ int ng_windows_menu_item_set_icon(NGMenuHandle menu, unsigned int id, unsigned i
         bitmap = menu_bitmap(width, height, rgba);
         if (!bitmap) return NG_ERROR_PLATFORM_SPECIFIC;
     }
-    HBITMAP old = item_bitmap((HMENU)menu, id + 1, FALSE);
-    MENUITEMINFOW info = {0};
-    info.cbSize = sizeof(info);
-    info.fMask = MIIM_BITMAP;
-    info.hbmpItem = bitmap;
-    if (!SetMenuItemInfoW((HMENU)menu, id + 1, FALSE, &info)) {
+    HBITMAP old = ng_windows_menu_bitmap((HMENU)menu, id + 1, FALSE);
+    if (!ng_windows_menu_set_bitmap((HMENU)menu, id + 1, bitmap)) {
         free_bitmap(bitmap);
         return NG_ERROR_INVALID_PARAMETER;
     }
@@ -441,7 +420,7 @@ int ng_windows_menu_item_set_badge(NGMenuHandle menu, unsigned int id, const cha
 
 int ng_windows_menu_item_remove(NGMenuHandle menu, unsigned int id) {
     if (!menu) return NG_ERROR_INVALID_HANDLE;
-    HBITMAP bitmap = item_bitmap((HMENU)menu, id + 1, FALSE);
+    HBITMAP bitmap = ng_windows_menu_bitmap((HMENU)menu, id + 1, FALSE);
     if (!DeleteMenu((HMENU)menu, id + 1, MF_BYCOMMAND)) return NG_ERROR_INVALID_PARAMETER;
     free_bitmap(bitmap);
     rows_changed((HMENU)menu);
@@ -459,7 +438,7 @@ int ng_windows_menu_clear(NGMenuHandle menu) {
         }
         UINT command = GetMenuItemID((HMENU)menu, i);
         if (command != (UINT)-1 && command > 0) ng_menu_table_forget_item(command - 1);
-        free_bitmap(item_bitmap((HMENU)menu, (UINT)i, TRUE));
+        free_bitmap(ng_windows_menu_bitmap((HMENU)menu, (UINT)i, TRUE));
         DeleteMenu((HMENU)menu, (UINT)i, MF_BYPOSITION);
     }
     rows_changed((HMENU)menu);
