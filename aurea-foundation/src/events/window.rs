@@ -36,7 +36,7 @@ pub enum WindowEvent {
     /// The user asked to close the window.
     CloseRequested,
     /// The window is closing because the app called `Window::close`. A sheet over a window closed
-    /// so closes with it, and gets `Closed` too.
+    /// so closes with it, and gets `Closed` too. The last event of a window.
     Closed,
     /// The window's content size changed.
     Resized {
@@ -287,10 +287,10 @@ pub enum WindowEvent {
     /// [`Occlusion`]. An app can pause work no one sees, or warn when its window is hidden.
     OcclusionChanged(Occlusion),
     /// The window entered or left fullscreen, by `Window::set_fullscreen` or by the user or the
-    /// window manager. The size follows as [`Self::Resized`].
+    /// window manager. The new size comes as [`Self::Resized`], before this event or after it.
     FullscreenChanged(bool),
     /// A monitor was plugged in or out, or the screens were arranged or resized anew; see
-    /// `Window::monitors`. Sent to every window.
+    /// `aurea::window::Monitor::all`. Sent to every window.
     MonitorsChanged,
     /// The system switched between light and dark appearance. Sent to every window; see
     /// `aurea::platform::prefers_dark` for the current setting.
