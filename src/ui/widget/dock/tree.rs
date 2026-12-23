@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use super::plan::DockPlan;
 use crate::render::{Point, Rect};
-use crate::ui::layout::Axis;
+use crate::ui::layout::{Axis, finite};
 
 /// Where a panel goes next to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -416,13 +416,19 @@ impl<P: Copy + PartialEq> DockTree<P> {
         })
     }
 
-    /// Lays the tree out in `rect` into `out`, which is cleared first.
+    /// Lays the tree out in `rect` into `out`, which is cleared first. A NaN or infinite metric
+    /// counts as zero.
     pub fn layout(&self, rect: Rect, metrics: DockMetrics, out: &mut DockLayout<P>) {
         out.groups.clear();
         out.panels.clear();
         out.bars.clear();
         if let Some(root) = &self.root {
             let mut splits = 0;
+            let metrics = DockMetrics::new(
+                finite(metrics.strip),
+                finite(metrics.gap),
+                finite(metrics.min_part),
+            );
             lay_out(root, rect, metrics, out, &mut splits);
         }
     }
