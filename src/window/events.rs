@@ -63,7 +63,7 @@ impl Window {
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("Presenter", (800, 600))?;
     /// window.show();
-    /// aurea::after_frame(|| {
+    /// aurea::task::after_frame(|| {
     ///     if let Ok(mut show) = Window::new("Show", (1280, 720)) {
     ///         let _ = Label::new("slide 1").and_then(|label| show.set_content(label));
     ///         show.show();

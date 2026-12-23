@@ -108,7 +108,7 @@ fn wheel_step() -> f32 {
     }
 }
 
-pub(crate) use crate::wheel_line_pixels;
+pub(crate) use crate::platform::wheel_line_pixels;
 
 /// Zoom exponent and pan distance per pixel of scroll: a 16 px wheel click zooms by e^0.16. Wheel
 /// events already carry pixels scaled by the user's line setting, so this stays per pixel.

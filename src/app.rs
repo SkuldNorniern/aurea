@@ -1,5 +1,8 @@
-//! The app's identity: its name, id, organization and version, from the app crate's
-//! `[package.metadata.aurea]` table. The app's `build.rs` calls `aurea_build::identity()`, and
+//! An app that draws its own UI: a struct with [`App`], started by [`run`].
+//!
+//! # Identity
+//!
+//! The app's name, id, organization and version come from its `[package.metadata.aurea]` table. Its `build.rs` calls `aurea_build::identity()`, and
 //! its `main` hands [`identity!`](crate::identity) to [`set_identity`] before anything reads it:
 //!
 //! ```rust,no_run

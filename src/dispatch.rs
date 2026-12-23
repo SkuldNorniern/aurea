@@ -33,7 +33,7 @@ thread_local! {
 ///
 /// ```rust,no_run
 /// std::thread::spawn(|| {
-///     aurea::on_ui_thread(|| println!("on the UI thread"));
+///     aurea::task::on_ui_thread(|| println!("on the UI thread"));
 /// });
 /// ```
 pub fn on_ui_thread(call: impl FnOnce() + Send + 'static) {
@@ -51,7 +51,7 @@ pub fn on_ui_thread(call: impl FnOnce() + Send + 'static) {
 /// ```rust,no_run
 /// use std::time::Duration;
 ///
-/// aurea::run_after(Duration::from_secs(2), || println!("two seconds later"));
+/// aurea::task::run_after(Duration::from_secs(2), || println!("two seconds later"));
 /// ```
 pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
     thread::spawn(move || {
@@ -70,7 +70,7 @@ pub fn run_after(delay: Duration, call: impl FnOnce() + Send + 'static) {
 /// # let window = Rc::new(aurea::Window::new("App", (400, 300)).unwrap());
 /// // In a draw callback, when an "Open" button was clicked:
 /// let (app, window) = (Rc::clone(&app), Rc::clone(&window));
-/// aurea::after_frame(move || {
+/// aurea::task::after_frame(move || {
 ///     if let Ok(paths) = aurea::dialog::FileDialog::new().open(&window) {
 ///         app.borrow_mut().extend(paths);
 ///     }
@@ -92,7 +92,7 @@ pub fn after_frame(call: impl FnOnce() + 'static) {
 /// use aurea::render::{Canvas, RendererBackend};
 ///
 /// let canvas = Canvas::new((400, 300), RendererBackend::Cpu)?;
-/// let wake = aurea::wake_canvas(canvas.id());
+/// let wake = aurea::task::wake_canvas(canvas.id());
 /// std::thread::spawn(move || {
 ///     // Change the shared data, then ask for a frame.
 ///     wake.wake();

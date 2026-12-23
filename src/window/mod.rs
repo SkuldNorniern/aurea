@@ -15,6 +15,7 @@
 //! ```
 
 mod appearance;
+#[doc(hidden)]
 pub mod clipboard;
 mod close;
 mod content;

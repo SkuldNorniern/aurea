@@ -9,7 +9,9 @@ pub(crate) use canvas::{
     notify_canvas_destroyed, redraw_canvases_in, release_frames_in, trim_renderers,
 };
 
+#[doc(hidden)]
 pub use aurea_foundation::{AureaError, AureaResult};
+pub use aurea_render::text::fonts;
 pub use aurea_render::text::{
     FaceData, FaceId, FontBytes, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph,
     ShapedText, Synthetic, TextAlign, TextCacheLimits, TextCacheStats, TextCacheStatsSet,
@@ -32,6 +34,7 @@ pub use aurea_render::{
     face_data, face_synthetic, font_covers, font_metrics, font_synthetic, glyph_coverage,
     glyph_ink_rows, glyph_outline, layout_runs, layout_text, measure_text, shape_text, warm_text,
 };
+pub use aurea_runtime::{FrameCallbackId, FrameInfo, FrameScheduler, TickerId};
 #[cfg(feature = "zengpu")]
 pub use canvas::GpuFallback;
 pub use canvas::{

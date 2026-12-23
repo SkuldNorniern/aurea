@@ -21,7 +21,7 @@ impl Window {
     /// [`PenSampler`](crate::window::PenSampler).
     ///
     /// ```rust,no_run
-    /// use aurea::{PenSampler, PenSampling, Window, WindowEvent};
+    /// use aurea::window::{PenSampler, PenSampling, Window, WindowEvent};
     /// use std::time::Duration;
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("Brush input", (800, 600))?;
@@ -52,13 +52,13 @@ impl Window {
     }
 
     /// See [`crate::pen_source`].
-    #[deprecated(note = "use `aurea::pen_source`")]
+    #[deprecated(note = "use `aurea::input::pen_source`")]
     pub fn pen_source(&self) -> PenSource {
         pen_source()
     }
 
     /// See [`crate::pen_status`].
-    #[deprecated(note = "use `aurea::pen_status`")]
+    #[deprecated(note = "use `aurea::input::pen_status`")]
     pub fn pen_status(&self) -> PenStatus {
         pen_status()
     }

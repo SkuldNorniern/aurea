@@ -45,7 +45,7 @@ impl Window {
     /// while the window is in front.
     ///
     /// ```rust,no_run
-    /// use aurea::Attention;
+    /// use aurea::window::Attention;
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = aurea::Window::new("App", (800, 600))?;

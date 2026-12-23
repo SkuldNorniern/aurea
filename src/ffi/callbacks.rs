@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::opened;
 use crate::input::{drop, gesture, ime, pen, raw, text, touch_mode};
+use crate::platform::wheel_line_pixels;
 use crate::registry::custom::invoke_custom_callback;
 use crate::registry::elements::{
     invoke_button_callback, invoke_row_list_activated, invoke_row_list_selected,
@@ -17,7 +18,6 @@ use crate::registry::elements::{
 use crate::registry::menu::invoke_menu_callback;
 use crate::registry::window::{push_event_to_all_windows, say_farewell, scale_factor_changed};
 use crate::render::notify_canvas_destroyed;
-use crate::wheel_line_pixels;
 use crate::window::{
     KeyCode, Modifiers, MouseButton, MouseButtons, PointerKind, ScrollEvent, ScrollPhase,
     ScrollSource, WindowEvent, forget_handle, mark_closed, push_window_event,

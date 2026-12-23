@@ -206,7 +206,7 @@ impl Window {
     ///
     /// ```no_run
     /// # fn main() -> aurea::AureaResult<()> {
-    /// use aurea::{CloseAnswer, Window};
+    /// use aurea::window::{CloseAnswer, Window};
     /// let window = Window::new("Editor", (800, 600))?;
     /// window.on_close_request(|| {
     ///     // start the save here; when it is done, call answer_close(saved)

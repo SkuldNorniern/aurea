@@ -39,6 +39,7 @@ mod widgets;
 #[cfg(feature = "embed")]
 mod swiftui_host;
 
+pub use crate::native_font::set_native_font;
 #[allow(deprecated)]
 pub use aliases::{DividerOrientation, Orientation, SplitOrientation};
 pub use aurea_foundation::Axis;

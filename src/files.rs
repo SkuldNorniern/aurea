@@ -14,6 +14,7 @@
 
 mod transfer;
 
+pub use crate::sheets::sheet_presented;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub use transfer::{export, share_paths};
 pub use transfer::{open, open_many, open_one, save, save_as, share, share_file};

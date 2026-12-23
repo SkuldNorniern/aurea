@@ -260,7 +260,7 @@ pub enum WindowEvent {
         /// How long the system gives, if it says.
         time_left: Option<Duration>,
     },
-    /// Heat or battery saving moved, on iOS and Android: read `aurea::device` again.
+    /// Heat or battery saving moved, on iOS and Android: read `aurea::platform::device` again.
     DeviceChanged,
     /// The system's languages changed, noticed on iOS and Android as the app comes back: read
     /// `aurea::locales` again.
@@ -283,7 +283,7 @@ pub enum WindowEvent {
     /// `Window::monitors`. Sent to every window.
     MonitorsChanged,
     /// The system switched between light and dark appearance. Sent to every window; see
-    /// `aurea::prefers_dark` for the current setting.
+    /// `aurea::platform::prefers_dark` for the current setting.
     ThemeChanged {
         /// True when the system now prefers dark.
         dark: bool,

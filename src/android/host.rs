@@ -21,6 +21,7 @@ use crate::gpu_ready;
 use crate::input::keyboard::{KeyboardFocus, set_keyboard_connected};
 use crate::input::touch::Touches;
 use crate::input::{drop, gamepad, ime, pen, text};
+use crate::platform::{trim_memory, wheel_line_pixels};
 use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
 use crate::screen::{self, Screen};
 use crate::ui::Theme;
@@ -30,7 +31,6 @@ use crate::{
     ScrollEvent, WindowEvent,
 };
 use crate::{PenPhase, PenSample, PenTapAction, PenTool};
-use crate::{trim_memory, wheel_line_pixels};
 use aurea_render::FrameOutcome;
 #[cfg(feature = "zengpu")]
 use aurea_render::{ZenGpuContext, ZenGpuRenderer};

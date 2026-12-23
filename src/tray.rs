@@ -3,7 +3,8 @@
 //!
 //! ```rust,no_run
 //! use aurea::menu::{self, MenuEntry};
-//! use aurea::{AureaResult, TrayIcon, Window};
+//! use aurea::tray::TrayIcon;
+//! use aurea::{AureaResult, Window};
 //!
 //! const SHOW: u32 = 1;
 //! const QUIT: u32 = 2;

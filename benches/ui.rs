@@ -8,7 +8,8 @@ use aurea::ui::{
     Align, Button, ListView, RowHeights, Slider, TextField, Theme, Toggle, Ui, UiState,
     VariableList,
 };
-use aurea::{AureaResult, Modifiers, MouseButtons, PointerKind, Rect, ScrollEvent, WindowEvent};
+use aurea::window::{Modifiers, MouseButtons, PointerKind, ScrollEvent, WindowEvent};
+use aurea::{AureaResult, Rect};
 
 mod support;
 

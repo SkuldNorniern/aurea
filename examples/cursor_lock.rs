@@ -1,7 +1,7 @@
 //! Locks the cursor with a click or Space, and prints raw mouse motion while it is locked.
 //! Esc closes. Run with `cargo run --example cursor_lock`.
 
-use aurea::{CursorGrabMode, KeyCode, Window, WindowEvent};
+use aurea::window::{CursorGrabMode, KeyCode, Window, WindowEvent};
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::Rc;

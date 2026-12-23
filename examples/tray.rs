@@ -4,7 +4,8 @@
 use aurea::elements::{Axis, Container, Label, Stack};
 use aurea::menu::{self, MenuEntry};
 use aurea::render::Image;
-use aurea::{AureaResult, TrayIcon, Window};
+use aurea::tray::TrayIcon;
+use aurea::{AureaResult, Window};
 use std::time::{Duration, Instant};
 
 const OPEN: u32 = 1;

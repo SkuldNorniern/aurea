@@ -32,6 +32,7 @@ pub(crate) mod ime;
 pub(crate) mod keyboard;
 pub mod keymap;
 pub(crate) mod pen;
+mod pointer;
 pub(crate) mod raw;
 pub(crate) mod text;
 pub(crate) mod touch;
@@ -46,6 +47,8 @@ pub use pen::{
     PenMode, PenSource, PenStatus, WintabError, is_pen_prediction_on, pen_mode, pen_source,
     pen_status, set_pen_mode, set_pen_prediction,
 };
+pub use pointer::{pointer_is_pencil, press_on_hold, set_press_on_hold};
+pub use touch_mode::TouchMode;
 
 /// An input feature, for [`supported`].
 #[non_exhaustive]

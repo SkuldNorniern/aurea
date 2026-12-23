@@ -139,7 +139,7 @@ impl Window {
     /// [`WindowEvent::FullscreenChanged`]: crate::WindowEvent::FullscreenChanged
     ///
     /// ```rust,no_run
-    /// use aurea::{Monitor, Window};
+    /// use aurea::window::{Monitor, Window};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("Slides", (800, 600))?;
@@ -165,7 +165,7 @@ impl Window {
     /// fullscreen window fills that monitor instead.
     ///
     /// ```rust,no_run
-    /// use aurea::{Monitor, Window};
+    /// use aurea::window::{Monitor, Window};
     ///
     /// # fn main() -> aurea::AureaResult<()> {
     /// let window = Window::new("Tools", (400, 300))?;

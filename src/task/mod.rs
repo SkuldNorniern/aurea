@@ -1,8 +1,9 @@
-//! Futures run on the UI thread, and blocking work run beside it.
+//! Futures run on the UI thread, blocking work run beside it, and calls sent to the UI thread from
+//! others.
 //!
 //! A task is polled on the event loop's turns, so it may hold `Rc`s and touch UI state between
 //! awaits. Waking one, from any thread, queues a poll and wakes the loop the way
-//! [`on_ui_thread`](crate::on_ui_thread) does. Woken tasks are polled one at a time, and one that
+//! [`on_ui_thread`] does. Woken tasks are polled one at a time, and one that
 //! opens a dialog does not stop the others.
 //!
 //! ```rust,no_run
@@ -39,6 +40,9 @@ use crate::app::redraw;
 ))]
 use crate::app::redraw_here;
 
+pub use crate::dispatch::{
+    LateWakeHandle, WakeHandle, after_frame, on_ui_thread, run_after, wake_canvas, wake_handle,
+};
 pub(crate) use run::{ready, run_ready};
 pub use timer::Sleep;
 

@@ -60,7 +60,7 @@ The same app runs on the desktop, iOS and Android. Dialogs and file pickers retu
 
 ## Threads
 
-Widgets and canvases stay on the UI thread, the one that made the first window (the main thread on macOS and iOS). From other threads, use `aurea::on_ui_thread`, or `Window::proxy` for a `Send + Sync` handle. `App::after_frame` runs after each frame with nothing borrowed.
+Widgets and canvases stay on the UI thread, the one that made the first window (the main thread on macOS and iOS). From other threads, use `aurea::task::on_ui_thread`, or `Window::proxy` for a `Send + Sync` handle. `App::after_frame` runs after each frame with nothing borrowed.
 
 ## Support
 
@@ -132,7 +132,7 @@ Input, clipboard, files, menus, tray, dialogs and canvas widgets are on by defau
 aurea = { version = "0.1", features = ["zengpu"] }
 ```
 
-`aurea::set_native_font` sets the font of native menus and widgets. Not on iOS and Android.
+`aurea::elements::set_native_font` sets the font of native menus and widgets. Not on iOS and Android.
 
 ## Examples
 

@@ -34,9 +34,9 @@ use crate::render::{Font, FontStyle};
 /// use aurea::render::Font;
 ///
 /// # fn main() -> aurea::AureaResult<()> {
-/// aurea::set_native_font(Some(&Font::new("Noto Sans", 14.0)))?;
+/// aurea::elements::set_native_font(Some(&Font::new("Noto Sans", 14.0)))?;
 /// // later, back to the system's
-/// aurea::set_native_font(None)?;
+/// aurea::elements::set_native_font(None)?;
 /// # Ok(())
 /// # }
 /// ```
