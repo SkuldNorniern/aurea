@@ -290,10 +290,6 @@ fn place<Id: WidgetId>(
     };
     let keys = Label::new(&says.shortcut, p.dim.fade(alpha)).small();
     let body = Label::new(&says.body, p.dim.fade(alpha)).small();
-    let picture = says.image.as_ref().map(|(image, size)| {
-        let fit = (widest / size.width.max(1.0)).min(1.0);
-        (image, size.width * fit, size.height * fit)
-    });
 
     // the keys keep their width, and the title wraps in what is left
     let keys_w = if says.shortcut.is_empty() {
@@ -318,6 +314,14 @@ fn place<Id: WidgetId>(
     } else {
         body.height(ui, body_w) + 2.0
     };
+    // the picture takes the height the texts leave
+    let highest = canvas.height - gap * 3.0 - pad * 1.2 - title_h - body_h;
+    let picture = says.image.as_ref().and_then(|(image, size)| {
+        let fit = (widest / size.width.max(1.0))
+            .min(highest / size.height.max(1.0))
+            .min(1.0);
+        (fit > 0.0).then_some((image, size.width * fit, size.height * fit))
+    });
     let picture_h = picture.map_or(0.0, |(_, _, height)| height + gap);
     let inner_w = (title_w + keys_w)
         .max(body_w)
