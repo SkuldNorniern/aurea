@@ -7,7 +7,7 @@ use core::mem::take;
 use core::ops::Range;
 use core::task::Waker;
 use core::time::Duration;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, Weak};
 
 use super::{Buffer, Cursor, Next};
 use crate::{Error, Track};
@@ -45,8 +45,19 @@ struct State {
     buffers: Vec<Buffer>,
     duration: Option<Duration>,
     is_over: bool,
+    /// Why no more comes.
+    error: Option<Error>,
+    /// Where its readers are, that of the picture and that of the sound.
+    places: [Option<Duration>; 2],
     /// Those that wait for a change.
     wakers: Vec<Waker>,
+}
+
+impl Drop for State {
+    /// Who fills it can stop.
+    fn drop(&mut self) {
+        take(&mut self.wakers).into_iter().for_each(Waker::wake);
+    }
 }
 
 impl Debug for MediaSource {
@@ -81,6 +92,17 @@ impl MediaSource {
         state.buffers.iter_mut().for_each(Buffer::finish);
         drop(state);
         self.wake();
+    }
+
+    /// No more parts come, because of `error`. What is there still plays.
+    pub fn fail(&self, error: Error) {
+        self.lock().error = Some(error);
+        self.wake();
+    }
+
+    /// Why no more parts come, when they [failed](Self::fail).
+    pub fn error(&self) -> Option<Error> {
+        self.lock().error
     }
 
     /// Tells how long the whole stream is. `None` when nobody knows, as of a live one.
@@ -128,6 +150,36 @@ impl MediaSource {
         }
     }
 
+    /// For one that fills it only as long as others have it.
+    pub(crate) fn downgrade(&self) -> WeakSource {
+        WeakSource(Arc::downgrade(&self.state))
+    }
+
+    /// The buffer that was added after `at` others.
+    pub(crate) fn buffer(&self, at: usize) -> MediaBuffer {
+        MediaBuffer {
+            source: self.clone(),
+            at,
+        }
+    }
+
+    /// Where it plays: the place of the reader of `track`, or of the one that is ahead.
+    pub(crate) fn place(&self, track: Option<Track>) -> Duration {
+        let places = self.lock().places;
+        let one = track.and_then(|track| places[place_of(track)]);
+        let place = one.or_else(|| places.into_iter().flatten().max());
+        place.unwrap_or_default()
+    }
+
+    pub(crate) fn is_finished(&self) -> bool {
+        self.lock().is_over
+    }
+
+    /// Wakes `waker` at the next change, or when a reader goes elsewhere.
+    pub(crate) fn wake_later(&self, waker: &Waker) {
+        self.lock().wake_later(waker);
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -138,7 +190,23 @@ impl MediaSource {
     }
 }
 
+/// A [`MediaSource`] that others have.
+pub(crate) struct WeakSource(Weak<Mutex<State>>);
+
+impl WeakSource {
+    pub(crate) fn upgrade(&self) -> Option<MediaSource> {
+        let state = self.0.upgrade()?;
+        Some(MediaSource { state })
+    }
+}
+
 impl State {
+    fn wake_later(&mut self, waker: &Waker) {
+        if !self.wakers.iter().any(|old| old.will_wake(waker)) {
+            self.wakers.push(waker.clone());
+        }
+    }
+
     /// The first buffer with the track.
     fn buffer(&self, track: Track) -> Option<&Buffer> {
         let mut buffers = self.buffers.iter();
@@ -162,11 +230,15 @@ impl State {
         let has_start = |buffer: &Buffer| {
             buffer.format(Track::Video).is_some() || buffer.format(Track::Sound).is_some()
         };
-        match self.buffer(track) {
+        let next = match self.buffer(track) {
             Some(buffer) if self.is_over || self.buffers.iter().all(has_start) => {
                 buffer.next(track, cursor)
             }
             _ => missing,
+        };
+        match (next, self.error) {
+            (Next::Waiting, Some(error)) => Next::Failed(error),
+            (next, _) => next,
         }
     }
 }
@@ -197,10 +269,22 @@ impl MediaBuffer {
     pub fn append(&self, bytes: &[u8]) -> Result<(), Error> {
         let mut state = self.source.lock();
         state.is_over = false;
+        state.error = None;
         let added = state.buffers[self.at].append(bytes);
         drop(state);
         self.source.wake();
         added
+    }
+
+    /// What was added ends a part, as [`Buffer::end_part`] tells.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Buffer::append`].
+    pub fn end_part(&self) -> Result<(), Error> {
+        let ended = self.source.lock().buffers[self.at].end_part();
+        self.source.wake();
+        ended
     }
 
     /// Forgets the part that is not whole. The next bytes start another.
@@ -211,6 +295,13 @@ impl MediaBuffer {
     /// Adds this many nanoseconds to the times in the parts that follow. 0 at the start.
     pub fn set_offset(&self, nanoseconds: i64) {
         self.source.lock().buffers[self.at].set_offset(nanoseconds);
+    }
+
+    /// Goes past what is missing in `range`, as when a part of the stream is damaged. Without it,
+    /// it waits there.
+    pub fn skip(&self, range: Range<Duration>) {
+        self.source.lock().buffers[self.at].skip(range);
+        self.source.wake();
     }
 
     /// Drops what shows from `range.start` up to `range.end`, and the pictures that need it. What
@@ -236,7 +327,7 @@ impl MediaBuffer {
 }
 
 /// Reads a track of a [`MediaSource`].
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct MediaReader {
     source: MediaSource,
     track: Track,
@@ -258,8 +349,10 @@ impl MediaReader {
     pub fn poll(&mut self, waker: &Waker) -> Next {
         let mut state = self.source.lock();
         let next = state.next(self.track, &mut self.cursor);
-        if matches!(next, Next::Waiting) && !state.wakers.iter().any(|old| old.will_wake(waker)) {
-            state.wakers.push(waker.clone());
+        match &next {
+            Next::Waiting => state.wake_later(waker),
+            Next::Packet(packet) => state.places[place_of(self.track)] = Some(packet.time),
+            _ => {}
         }
         next
     }
@@ -273,12 +366,24 @@ impl MediaReader {
     /// Reads on from the last key frame at or before `time`.
     pub fn seek(&mut self, time: Duration) {
         self.cursor = Cursor::at(time).with_lead(self.lead);
+        self.source.lock().places[place_of(self.track)] = Some(time);
+        self.source.wake();
     }
 
     /// What it reads.
     pub fn source(&self) -> &MediaSource {
         &self.source
     }
+}
+
+impl Drop for MediaReader {
+    fn drop(&mut self) {
+        self.source.lock().places[place_of(self.track)] = None;
+    }
+}
+
+fn place_of(track: Track) -> usize {
+    usize::from(track == Track::Sound)
 }
 
 #[cfg(test)]

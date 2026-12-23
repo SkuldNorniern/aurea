@@ -2,6 +2,7 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::mem::take;
 use core::ops::Range;
 use core::time::Duration;
 
@@ -83,6 +84,8 @@ pub(super) struct Store {
     format: Option<Arc<Format>>,
     /// In the order to decode.
     packets: Vec<Stored>,
+    /// Where what is missing never comes, in order.
+    skipped: Vec<Range<i64>>,
     group: Option<Group>,
     /// The numbers given to runs and groups so far.
     runs: u64,
@@ -107,6 +110,12 @@ impl Store {
 
     pub(super) fn len(&self) -> usize {
         self.len
+    }
+
+    /// When the first one shows.
+    #[cfg(feature = "std")]
+    pub(super) fn first(&self) -> Option<i64> {
+        self.packets.iter().map(|packet| packet.show).min()
     }
 
     /// What follows starts with a key frame.
@@ -210,8 +219,23 @@ impl Store {
             .partition_point(|packet| packet.decode <= decode)
     }
 
+    /// What is missing from `from` up to `to` never comes.
+    pub(super) fn skip(&mut self, from: i64, to: i64) {
+        if from < to {
+            self.skipped.push(from..to);
+            self.skipped = join(take(&mut self.skipped));
+        }
+    }
+
     pub(super) fn remove(&mut self, from: i64, to: i64) {
         self.clear(from, to, None);
+        if from < to {
+            let left = self.skipped.iter().flat_map(|range| {
+                let before = range.start..range.end.min(from);
+                [before, range.start.max(to)..range.end]
+            });
+            self.skipped = left.filter(|range| !range.is_empty()).collect();
+        }
         let last = self.group.as_ref().map(|group| group.decode);
         if last.is_some_and(|last| {
             let at = self.after(last);
@@ -270,18 +294,17 @@ impl Store {
     }
 
     fn ranges(&self) -> Vec<Range<i64>> {
-        let mut shown: Vec<_> = self.packets.iter().map(|p| p.show..p.end()).collect();
-        shown.sort_unstable_by_key(|range| range.start);
-        let mut out: Vec<Range<i64>> = Vec::new();
-        for range in shown {
-            match out.last_mut() {
-                Some(last) if range.start <= last.end.saturating_add(GAP) => {
-                    last.end = last.end.max(range.end);
-                }
-                _ => out.push(range),
-            }
-        }
-        out
+        let shown = self.packets.iter().map(|p| p.show..p.end());
+        join(shown.chain(self.skipped.iter().cloned()).collect())
+    }
+
+    /// Whether nothing comes any more between `last` and the packet decoded at `decode`.
+    fn is_skipped(&self, last: &Place, decode: i64) -> bool {
+        let from = last.end.saturating_add(self.most).saturating_add(GAP);
+        let to = decode.saturating_add(self.least).saturating_sub(GAP);
+        self.skipped
+            .iter()
+            .any(|range| range.start <= from && range.end >= to)
     }
 
     pub(super) fn next(&self, cursor: &mut Cursor, is_over: bool) -> Next {
@@ -302,7 +325,8 @@ impl Store {
         let at = self.after(last.decode);
         let packet = self.packets.get(at)?;
         // what is missing at the end of a stream never comes
-        if packet.decode > last.end.saturating_add(GAP) && !is_over {
+        let is_gap = packet.decode > last.end.saturating_add(GAP);
+        if is_gap && !is_over && !self.is_skipped(last, packet.decode) {
             return None;
         }
         if packet.is_key || packet.run == last.run {
@@ -353,6 +377,21 @@ impl Store {
         };
         Some(duration(next.saturating_add(self.least)))
     }
+}
+
+/// The ranges in order, those that meet as one.
+fn join(mut ranges: Vec<Range<i64>>) -> Vec<Range<i64>> {
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut out: Vec<Range<i64>> = Vec::new();
+    for range in ranges {
+        match out.last_mut() {
+            Some(last) if range.start <= last.end.saturating_add(GAP) => {
+                last.end = last.end.max(range.end);
+            }
+            _ => out.push(range),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -415,6 +454,20 @@ mod tests {
         add(&mut store, 1, 600, 3);
         assert_eq!(store.buffered(), [time(0)..time(1800)]);
         assert_eq!(read(&store, &mut cursor).len(), 6);
+    }
+
+    #[test]
+    fn reading_goes_past_a_gap_that_is_skipped() {
+        let mut store = Store::default();
+        add(&mut store, 1, 0, 3);
+        add(&mut store, 1, 1200, 3);
+        store.skip(600 * MS, 1200 * MS);
+        assert_eq!(store.buffered(), [time(0)..time(1800)]);
+        assert_eq!(read(&store, &mut Cursor::at(Duration::ZERO)).len(), 6);
+        assert_eq!(read(&store, &mut Cursor::at(time(900)))[0].0, 0);
+        store.remove(0, 1000 * MS);
+        assert_eq!(read(&store, &mut Cursor::at(time(1100)))[0].0, 1200);
+        assert_eq!(read(&store, &mut Cursor::at(time(500))), []);
     }
 
     #[test]

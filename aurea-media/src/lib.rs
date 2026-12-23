@@ -1,10 +1,11 @@
 //! Reads the packets of media files. [`mp4::Reader`] and [`webm::Reader`] each follow one [`Track`]
 //! of a file. Those of sound files are in [`wav`], [`mp3`], [`flac`] and [`ogg`]. The [`Codec`]
 //! tells what decodes the packets.
-//! [`stream::Buffer`] takes MP4 and WebM in pieces, as they are downloaded.
+//! [`stream::Buffer`] takes MP4, WebM and MPEG-TS in pieces, as they are downloaded, and
+//! [`hls::Playlist`] tells where the pieces of an HLS stream are.
 //!
 //! The crate is `no_std` and needs `alloc`. The `std` feature adds `stream::MediaSource`, which
-//! plays while an app fills it.
+//! plays while an app fills it, and `hls::Stream`, which fills one.
 
 #![no_std]
 
@@ -17,6 +18,8 @@ mod clock;
 pub mod flac;
 pub mod h264;
 pub mod hls;
+#[cfg(feature = "std")]
+mod load;
 pub mod mp3;
 pub mod mp4;
 pub mod ogg;
@@ -34,6 +37,8 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 #[cfg(feature = "aurea")]
 use aurea_foundation::AureaError;
 
+#[cfg(feature = "std")]
+pub use load::{Loader, Request, Response};
 pub use source::Source;
 
 /// Which track of a file a reader follows: the first of its kind in a codec this crate knows.
@@ -94,6 +99,8 @@ pub enum Error {
     Unsupported,
     /// A part is larger than read, or its memory could not be reserved.
     TooLarge,
+    /// A part could not be loaded.
+    NotLoaded,
 }
 
 impl Display for Error {
@@ -102,6 +109,7 @@ impl Display for Error {
             Self::Damaged => "damaged media file",
             Self::Unsupported => "unsupported media file",
             Self::TooLarge => "media file too large",
+            Self::NotLoaded => "media not loaded",
         })
     }
 }
@@ -112,7 +120,7 @@ impl CoreError for Error {}
 impl From<Error> for AureaError {
     fn from(error: Error) -> Self {
         match error {
-            Error::Damaged => Self::ElementOperationFailed,
+            Error::Damaged | Error::NotLoaded => Self::ElementOperationFailed,
             Error::Unsupported => Self::unsupported("media_codec"),
             Error::TooLarge => Self::ReadLimitExceeded,
         }

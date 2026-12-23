@@ -16,6 +16,8 @@ use store::Store;
 
 pub(crate) use parts::{Found, Piece, Step};
 #[cfg(feature = "std")]
+pub(crate) use source::WeakSource;
+#[cfg(feature = "std")]
 pub use source::{MediaBuffer, MediaReader, MediaSource};
 
 /// What the packets of a track are, from the start of a stream.
@@ -56,6 +58,9 @@ pub enum Next {
     Waiting,
     /// There are no more.
     End,
+    /// It does not come, as told to [`MediaSource::fail`].
+    #[cfg(feature = "std")]
+    Failed(Error),
 }
 
 /// A place in a track of a [`Buffer`]. It stays right while parts come and go.
@@ -190,9 +195,24 @@ impl Buffer {
         self.sound.remove(start, end);
     }
 
+    /// Goes past what is missing in `range`, as when a part of the stream is damaged. Without it,
+    /// reading waits there.
+    pub fn skip(&mut self, range: Range<Duration>) {
+        let (start, end) = (nanos(range.start), nanos(range.end));
+        self.video.skip(start, end);
+        self.sound.skip(start, end);
+    }
+
     /// What there is of a track, in order. Empty before its first packet.
     pub fn buffered(&self, track: Track) -> Vec<Range<Duration>> {
         self.track(track).buffered()
+    }
+
+    /// The earliest that anything shows, in nanoseconds. It can be before 0.
+    #[cfg(feature = "std")]
+    pub(crate) fn start(&self) -> Option<i64> {
+        let starts = [self.video.first(), self.sound.first()];
+        starts.into_iter().flatten().min()
     }
 
     /// The bytes all packets take.
