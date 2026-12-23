@@ -256,15 +256,14 @@ impl Player {
         let waker = Waker::from(Arc::new(Unpark(thread::current())));
         self.open(url)?;
         loop {
-            let source = self.source()?;
-            source.wake_later(&waker);
-            if !self.step(&source)? {
-                drop(source);
+            self.source()?.wake_later(&waker);
+            if !self.step()? {
                 thread::park_timeout(LOOK);
             }
         }
     }
 
+    /// Not to be held while something loads: then it would not end when all others let go.
     fn source(&self) -> Result<MediaSource, Stop> {
         self.source.upgrade().ok_or(Stop::Alone)
     }
@@ -415,9 +414,9 @@ impl Player {
     }
 
     /// Does what is needed most, and gives whether there was something.
-    fn step(&mut self, source: &MediaSource) -> Result<bool, Stop> {
+    fn step(&mut self) -> Result<bool, Stop> {
         self.look_again()?;
-        let places = self.places(source);
+        let places = self.places()?;
         let mut most = None;
         for (at, (line, place)) in self.lines.iter_mut().zip(places).enumerate() {
             let ahead = line.ahead(place);
@@ -430,6 +429,7 @@ impl Player {
             }
         }
         let Some((at, ahead, place)) = most else {
+            let source = self.source()?;
             if !source.is_finished() && self.lines.iter().all(Line::is_full) {
                 source.finish();
             }
@@ -438,37 +438,37 @@ impl Player {
         if at + 1 == self.lines.len() {
             self.change_quality(place, ahead)?;
         }
-        match self.load_part(source, at, place) {
+        match self.load_part(at, place) {
             Ok(()) => {}
             Err(Stop::Failed(error)) => self.pass_over_variant(place, error)?,
             Err(stop) => return Err(stop),
         }
         let start = place.saturating_sub(BEHIND);
         if !start.is_zero() {
-            source.buffer(at).remove(Duration::ZERO..start);
+            self.source()?.buffer(at).remove(Duration::ZERO..start);
             self.lines[at].drop_before(start);
         }
         Ok(true)
     }
 
     /// Where each line plays. The sound can be behind the picture when each has its own.
-    fn places(&self, source: &MediaSource) -> [Duration; 2] {
+    fn places(&self) -> Result<[Duration; 2], Stop> {
+        let source = self.source()?;
         if self.lines.len() == 1 {
-            return [source.place(None); 2];
+            return Ok([source.place(None); 2]);
         }
-        [Track::Sound, Track::Video].map(|track| source.place(Some(track)))
+        Ok([Track::Sound, Track::Video].map(|track| source.place(Some(track))))
     }
 
     /// Loads the next part of a line.
-    fn load_part(&mut self, source: &MediaSource, at: usize, place: Duration) -> Result<(), Stop> {
+    fn load_part(&mut self, at: usize, place: Duration) -> Result<(), Stop> {
         let Some(next) = self.lines[at].next(place).cloned() else {
             return Ok(());
         };
-        let buffer = source.buffer(at);
         let span = self.lines[at].reach(&next, place);
         if next.part.is_missing {
             self.lines[at].add(&span, slice::from_ref(&span), place);
-            buffer.skip(span);
+            self.source()?.buffer(at).skip(span);
             return Ok(());
         }
         let is_new = self.lines[at].start != next.part.start;
@@ -480,6 +480,7 @@ impl Player {
         let data = self.load(&next.part.place)?;
         self.time(data.len(), begun.elapsed());
         let offset = self.offset(&next, start.as_deref().unwrap_or_default(), &data)?;
+        let buffer = self.source()?.buffer(at);
         let line = &mut self.lines[at];
         if line.jumps() || is_new || line.offset != Some(offset) {
             buffer.abort();
@@ -490,7 +491,9 @@ impl Player {
             buffer.append(&start)?;
             line.start.clone_from(&next.part.start);
         }
-        self.load_keys(source, next.part.place.key.as_ref())?;
+        drop(buffer);
+        self.load_keys(next.part.place.key.as_ref())?;
+        let buffer = self.source()?.buffer(at);
         let line = &mut self.lines[at];
         // a damaged part is a hole, and the next may be fine
         if buffer.append(&data).and_then(|()| buffer.end_part()) == Err(Error::Damaged) {
@@ -510,14 +513,15 @@ impl Player {
 
     /// Loads the keys that the packets of a part need, from where the playlist tells, or from the
     /// app.
-    fn load_keys(&mut self, source: &MediaSource, key: Option<&Key>) -> Result<(), Stop> {
+    fn load_keys(&mut self, key: Option<&Key>) -> Result<(), Stop> {
         let url = key.map(|key| key.url.clone()).filter(|url| !url.is_empty());
-        for id in source.missing_keys() {
+        let missing = self.source()?.missing_keys();
+        for id in missing {
             let secret = match &url {
                 Some(url) => self.load_secret(url)?,
                 None => self.loader.load_key(id)?,
             };
-            source.add_key(id, secret);
+            self.source()?.add_key(id, secret);
         }
         Ok(())
     }
@@ -754,7 +758,8 @@ impl Player {
             }
             let end = Instant::now() + REST * (1 << (tries - 1));
             while let Some(left) = end.checked_duration_since(Instant::now()) {
-                thread::park_timeout(left);
+                // a change may have used up the wake for when the source goes
+                thread::park_timeout(left.min(LOOK));
                 self.source()?;
             }
         }
@@ -843,5 +848,40 @@ fn keep_playable(variants: &mut Vec<Variant>) {
     }
     if variants.iter().any(|variant| !is_rare(&variant.codecs)) {
         variants.retain(|variant| !is_rare(&variant.codecs));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+
+    /// Has the playlist, but no part of it.
+    struct Broken(Sender<()>);
+
+    impl Loader for Broken {
+        fn load(&mut self, request: &Request) -> Result<Response, Error> {
+            if request.url.ends_with("m3u8") {
+                return Ok(Response::new(
+                    "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n",
+                ));
+            }
+            self.0.send(()).ok();
+            Err(Error::NotLoaded)
+        }
+    }
+
+    #[test]
+    fn it_ends_with_its_source_while_a_part_does_not_load() {
+        let (asked, asks) = channel();
+        let stream = Stream::open("https://host/a.m3u8", Broken(asked));
+        asks.recv().expect("asked for the part");
+        drop(stream);
+        // the loader goes with the thread, long before the last try
+        let mut next = Ok(());
+        while next.is_ok() {
+            next = asks.recv_timeout(Duration::from_secs(3));
+        }
+        assert_eq!(next, Err(RecvTimeoutError::Disconnected));
     }
 }
