@@ -15,6 +15,7 @@ extern crate std;
 
 mod frame;
 mod rgba;
+mod source;
 pub mod vp8;
 pub mod webm;
 
@@ -22,6 +23,7 @@ use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
 pub use frame::{Frame, Plane};
+pub use source::Source;
 
 /// Why a file or a packet was not read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

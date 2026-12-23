@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aurea_video::vp8::Decoder;
-use aurea_video::webm::{Reader, Source};
-use aurea_video::{Error, Frame};
+use aurea_video::webm::Reader;
+use aurea_video::{Error, Frame, Source};
 
 use super::{VideoFrame, VideoSource};
 use crate::image::{file_error, limit_error};

@@ -1,10 +1,10 @@
 //! WebM: the VP8 packets of a file and when each shows. Read as it plays, so a long file is never
 //! held in memory.
 
-use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use crate::source::{MAX_PACKET, Source, load};
 use crate::{Error, vp8};
 
 const EBML: u32 = 0x1A45_DFA3;
@@ -27,39 +27,6 @@ const SIMPLE_BLOCK: u32 = 0xA3;
 
 /// The most the description of a file's tracks may take.
 const MAX_DESCRIPTION: u64 = 1 << 20;
-/// The largest packet taken: raw frames of 16383 pixels a side do not come near it.
-const MAX_PACKET: u64 = 64 << 20;
-
-/// The bytes of a file, read from any place.
-pub trait Source {
-    /// Reads the bytes from `at` into `out`, and gives how many there were: fewer than asked only
-    /// at the end of the file.
-    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error>;
-}
-
-impl Source for &[u8] {
-    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
-        let rest = usize::try_from(at)
-            .ok()
-            .and_then(|at| self.get(at..))
-            .unwrap_or(&[]);
-        let len = rest.len().min(out.len());
-        out[..len].copy_from_slice(&rest[..len]);
-        Ok(len)
-    }
-}
-
-impl Source for Vec<u8> {
-    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
-        (&self[..]).read_at(at, out)
-    }
-}
-
-impl Source for Arc<[u8]> {
-    fn read_at(&mut self, at: u64, out: &mut [u8]) -> Result<usize, Error> {
-        (&self[..]).read_at(at, out)
-    }
-}
 
 /// An element's identity, where its data starts, and its length when the file gives one.
 #[derive(Clone, Copy, Debug)]
@@ -184,7 +151,7 @@ impl<S: Source> Reader<S> {
         let Some(block) = self.next_block()? else {
             return Ok(None);
         };
-        if !self.load(block.data, block.len, MAX_PACKET, packet)? {
+        if !load(&mut self.source, block.data, block.len, MAX_PACKET, packet)? {
             return Ok(None);
         }
         Ok(Some(self.time(block.time)))
@@ -227,22 +194,16 @@ impl<S: Source> Reader<S> {
         Ok(Some(Element { id, data, len }))
     }
 
-    /// Reads `len` bytes at `at` into `out`, or gives `false` when the file ends before.
-    fn load(&mut self, at: u64, len: u64, most: u64, out: &mut Vec<u8>) -> Result<bool, Error> {
-        let len = usize::try_from(len.min(most + 1)).map_err(|_| Error::TooLarge)?;
-        if len as u64 > most {
-            return Err(Error::TooLarge);
-        }
-        out.clear();
-        out.try_reserve(len).map_err(|_| Error::TooLarge)?;
-        out.resize(len, 0);
-        Ok(self.source.read_at(at, out)? == len)
-    }
-
     fn description(&mut self, element: Element) -> Result<Vec<u8>, Error> {
         let mut out = Vec::new();
         let len = element.len.ok_or(Error::Damaged)?;
-        if self.load(element.data, len, MAX_DESCRIPTION, &mut out)? {
+        if load(
+            &mut self.source,
+            element.data,
+            len,
+            MAX_DESCRIPTION,
+            &mut out,
+        )? {
             Ok(out)
         } else {
             Err(Error::Damaged)
