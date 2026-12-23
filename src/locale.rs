@@ -2,6 +2,9 @@
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+mod zone;
 
 /// A menu row every app has, so its name is the same across them. See [`standard_label`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -148,6 +151,29 @@ pub fn locales() -> Vec<String> {
     }
 }
 
+/// How far local time is ahead of UTC at the moment `at`, in seconds, daylight saving time
+/// included: 32400 in Seoul, negative west of Greenwich. `None` when the system does not say.
+///
+/// ```
+/// use std::time::{Duration, SystemTime, UNIX_EPOCH};
+///
+/// let now = SystemTime::now();
+/// let utc = now.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_secs() as i64;
+/// let local = utc + i64::from(aurea::locale::utc_offset(now).unwrap_or(0));
+/// println!("{:02}:{:02}", local / 3600 % 24, local / 60 % 60);
+/// ```
+pub fn utc_offset(at: SystemTime) -> Option<i32> {
+    zone::offset(match at.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_secs()).ok()?,
+        // rounds down, as after 1970
+        Err(e) => {
+            let before = e.duration();
+            let part = i64::from(before.subsec_nanos() > 0);
+            -i64::try_from(before.as_secs()).ok()? - part
+        }
+    })
+}
+
 /// The first of [`locales`], or `None` when there are none.
 pub fn locale() -> Option<String> {
     locales().into_iter().next()
@@ -244,6 +270,7 @@ fn normalize(tag: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn a_change_shows_once_and_not_the_first_time() {
@@ -252,6 +279,15 @@ mod tests {
         assert!(!moved_on(vec!["en".into()], &mut seen));
         assert!(moved_on(vec!["ko".into()], &mut seen));
         assert!(!moved_on(vec!["ko".into()], &mut seen));
+    }
+
+    #[test]
+    fn the_offset_is_a_real_zones_on_both_sides_of_1970() {
+        let day = Duration::from_secs(86_400);
+        for at in [UNIX_EPOCH + day * 20_000, UNIX_EPOCH - day * 500] {
+            let offset = utc_offset(at).expect("offset");
+            assert!((-12 * 3600..=14 * 3600).contains(&offset), "{offset}");
+        }
     }
 
     #[test]
