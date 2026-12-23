@@ -43,7 +43,7 @@ pub use crate::android::{export_files, pick_files, share_files};
 pub use crate::ios::{export_files, pick_files, share_files};
 
 /// Opens `path` the way double-clicking it in the file manager would. On iOS, Quick Look shows it
-/// over the app. Unsupported on Android.
+/// over the app. Unsupported on Android. [`AureaError::FileNotFound`] when nothing is there.
 ///
 /// ```rust,no_run
 /// # fn main() -> aurea::AureaResult<()> {
@@ -52,6 +52,7 @@ pub use crate::ios::{export_files, pick_files, share_files};
 /// # }
 /// ```
 pub fn open_path(path: &Path) -> AureaResult<()> {
+    check_exists(path)?;
     let path = &launch_path(path);
     #[cfg(target_os = "ios")]
     {
@@ -75,7 +76,7 @@ pub fn open_path(path: &Path) -> AureaResult<()> {
 
 /// Shows the folder holding `path` in the file manager, with `path` selected where the file manager
 /// can do that. On iOS the Files app opens at the folder, if it is in the app's Documents.
-/// Unsupported on Android.
+/// Unsupported on Android. [`AureaError::FileNotFound`] when nothing is there.
 ///
 /// ```rust,no_run
 /// # fn main() -> aurea::AureaResult<()> {
@@ -84,6 +85,7 @@ pub fn open_path(path: &Path) -> AureaResult<()> {
 /// # }
 /// ```
 pub fn reveal_path(path: &Path) -> AureaResult<()> {
+    check_exists(path)?;
     let path = &launch_path(path);
     #[cfg(target_os = "ios")]
     {
@@ -325,6 +327,15 @@ fn file_uri(path: &Path) -> String {
         }
     }
     uri
+}
+
+/// Checked here, since an opener is slow to fail and `explorer.exe` opens another folder instead.
+fn check_exists(path: &Path) -> AureaResult<()> {
+    match path.try_exists() {
+        Ok(false) => Err(AureaError::file_not_found(path)),
+        // one that cannot be looked at is left to the opener
+        _ => Ok(()),
+    }
 }
 
 /// `path` made absolute, since file managers do not resolve against this process's directory and
@@ -638,11 +649,15 @@ mod tests {
         assert!(took_it(Command::new("sleep").arg("5")), "still busy");
     }
 
-    #[cfg(all(unix, not(target_os = "android"), not(target_os = "ios")))]
     #[test]
     fn opening_a_missing_file_is_an_error() {
         let missing = env::temp_dir().join(format!("aurea-missing-{}.txt", process::id()));
-        assert!(open_path(&missing).is_err());
+        for opened in [open_path(&missing), reveal_path(&missing)] {
+            assert!(
+                matches!(opened, Err(AureaError::FileNotFound(_))),
+                "{opened:?}"
+            );
+        }
     }
 
     /// A unique folder under the temp dir, removed when the test ends.
