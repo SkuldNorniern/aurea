@@ -1,12 +1,15 @@
 //! The planes of a frame to RGBA8: chroma is spread to every pixel, then turned to colours.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
+use super::lane::Lane;
 use super::{Component, Frame};
 use crate::{Error, filled};
 use alloc::vec::Vec;
 
 /// Bits samples have after the point here.
 const POINT: u32 = 4;
+/// Half a sample.
+const HALF: i16 = 1 << (POINT - 1);
 
 /// How a side of a component is spread: `0` of its samples lie over `1` pixels.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,8 +40,8 @@ struct Spread<'a> {
     /// Samples that show something. The rest only fills up blocks.
     size: (usize, usize),
     /// Both rows around the pixels, by how near they are.
-    narrow: Vec<u16>,
-    row: Vec<u16>,
+    narrow: Vec<i16>,
+    row: Vec<i16>,
 }
 
 impl<'a> Spread<'a> {
@@ -54,9 +57,10 @@ impl<'a> Spread<'a> {
             across,
             down,
             size,
-            narrow: filled(size.0, 0)?,
-            // twice the samples can be one more than the pixels
-            row: filled(frame.width + 1, 0)?,
+            // whole eights, and the one after them
+            narrow: filled(size.0.next_multiple_of(8) + 1, 0)?,
+            // the first one, and two for each of those
+            row: filled(frame.width.next_multiple_of(16) + 1, 0)?,
         })
     }
 
@@ -67,36 +71,46 @@ impl<'a> Spread<'a> {
         let (near, far, by) = self.down.around(y, height);
         if self.across.0 == self.across.1 && by == 0 {
             for (out, &sample) in self.row.iter_mut().zip(line(near)) {
-                *out = u16::from(sample) << POINT;
+                *out = i16::from(sample) << POINT;
             }
             return;
         }
         let parts = self.down.parts();
         let rows = line(near).iter().zip(line(far));
         for (out, (&near, &far)) in self.narrow.iter_mut().zip(rows) {
-            *out = u16::from(near) * (parts - by) + u16::from(far) * by;
+            *out = (u16::from(near) * (parts - by) + u16::from(far) * by).cast_signed();
         }
+        // the last one goes on
+        let last = self.narrow[width - 1];
+        self.narrow[width..].fill(last);
         if self.across.1 == 2 * self.across.0 && parts <= 4 {
-            self.double(4 / parts);
+            self.double(if parts == 2 { 2 } else { 1 });
         } else {
             self.stretch();
         }
     }
 
-    /// Two pixels for each sample, 3 to 1 between it and the next. `more` makes up for rows that
-    /// were not weighed the same way.
-    fn double(&mut self, more: u16) {
+    /// Two pixels for each sample, 3 to 1 between it and the next. `more`, a power of two, makes up
+    /// for rows that were not weighed the same way.
+    fn double(&mut self, more: i16) {
         let narrow = &self.narrow[..];
-        let last = narrow.len() - 1;
         let row = &mut self.row[..];
         row[0] = narrow[0] * 4 * more;
-        if let Some(end) = row.get_mut(2 * last + 1) {
-            *end = narrow[last] * 4 * more;
-        }
-        let inner = row[1..].as_chunks_mut::<2>().0;
-        for (out, near) in inner.iter_mut().zip(narrow.windows(2)) {
-            let [a, b] = [near[0] * more, near[1] * more];
-            *out = [3 * a + b, a + 3 * b];
+        let near = narrow.as_chunks::<8>().0.iter();
+        let next = narrow[1..].as_chunks::<8>().0;
+        let out = row[1..].as_chunks_mut::<16>().0.iter_mut();
+        for (out, (near, next)) in out.zip(near.zip(next)) {
+            let mut lanes = [near, next].map(Lane::load);
+            if more == 2 {
+                lanes = lanes.map(|lane| lane.plus(lane));
+            }
+            let [near, next] = lanes;
+            let sum = near.plus(next);
+            let (first, second) = (near.plus(near), next.plus(next));
+            let pairs = Lane::pairs(sum.plus(first), sum.plus(second));
+            for (out, lane) in out.as_chunks_mut().0.iter_mut().zip(pairs) {
+                lane.store(out);
+            }
         }
     }
 
@@ -104,10 +118,11 @@ impl<'a> Spread<'a> {
         let parts = self.across.parts();
         let whole = u32::from(parts) * u32::from(self.down.parts());
         for (x, out) in self.row.iter_mut().enumerate() {
-            let (first, second, by) = self.across.around(x, self.narrow.len());
-            let [first, second] = [first, second].map(|at| u32::from(self.narrow[at]));
+            let (first, second, by) = self.across.around(x, self.size.0);
+            let [first, second] =
+                [first, second].map(|at| u32::from(self.narrow[at].cast_unsigned()));
             let sum = first * u32::from(parts - by) + second * u32::from(by);
-            *out = (((sum << POINT) + whole / 2) / whole) as u16;
+            *out = (((sum << POINT) + whole / 2) / whole) as i16;
         }
     }
 }
@@ -149,13 +164,13 @@ pub(super) fn output(
     for component in used {
         spread.push(Spread::new(frame, component)?);
     }
-    let mut line = filled(frame.width, [0; 4])?;
+    let mut line = filled(frame.width.next_multiple_of(8), [0; 4])?;
     for y in 0..frame.height {
         for spread in &mut spread {
             spread.fill(y);
         }
         colors.paint(&mut line, &spread);
-        rgba.extend_from_slice(line.as_flattened());
+        rgba.extend_from_slice(line[..frame.width].as_flattened());
     }
     Ok(())
 }
@@ -164,17 +179,12 @@ impl Colors {
     fn paint(self, pixels: &mut [[u8; 4]], spread: &[Spread<'_>]) {
         let row = |at: usize| spread.get(at).map_or(&[][..], |spread| &spread.row[..]);
         match self {
-            Self::Grey => {
-                for (pixel, &grey) in pixels.iter_mut().zip(row(0)) {
-                    let grey = to_byte(grey.cast_signed());
-                    *pixel = [grey, grey, grey, 255];
-                }
-            }
+            Self::Grey => paint(pixels, [row(0); 3], |grey| grey),
             Self::Rgb | Self::Cmyk => paint(pixels, [row(0), row(1), row(2)], |rgb| rgb),
             Self::Ycc | Self::Ycck => paint(pixels, [row(0), row(1), row(2)], ycc),
         }
         for (pixel, &black) in pixels.iter_mut().zip(row(3)) {
-            let black = u32::from(to_byte(black.cast_signed()));
+            let black = ((black + HALF) >> POINT).clamp(0, 255) as u32;
             for color in &mut pixel[..3] {
                 *color = ((u32::from(*color) * black + 127) / 255) as u8;
             }
@@ -182,48 +192,31 @@ impl Colors {
     }
 }
 
+/// Paints whole eights of pixels.
 #[inline(always)]
-fn paint(
-    pixels: &mut [[u8; 4]],
-    [first, second, third]: [&[u16]; 3],
-    colors: impl Fn([i16; 3]) -> [i16; 3],
-) {
+fn paint(pixels: &mut [[u8; 4]], rows: [&[i16]; 3], colors: impl Fn([Lane; 3]) -> [Lane; 3]) {
+    let [first, second, third] = rows.map(|row| row.as_chunks().0);
     let rows = first.iter().zip(second).zip(third);
-    for (pixel, ((&a, &b), &c)) in pixels.iter_mut().zip(rows) {
-        let [red, green, blue] = colors([a, b, c].map(u16::cast_signed)).map(to_sample);
-        // two halves, as a processor puts many together at once
-        let halves = [red | green << 8, blue | 0xFF00].map(u32::from);
-        *pixel = (halves[0] | halves[1] << 16).to_le_bytes();
+    for (pixels, ((a, b), c)) in pixels.as_chunks_mut().0.iter_mut().zip(rows) {
+        let colors = colors([a, b, c].map(Lane::load));
+        let colors = colors.map(|color| color.plus(Lane::all(HALF)).sixteenth());
+        Lane::rgba(colors, pixels);
     }
-}
-
-/// From 0 to 255.
-#[inline(always)]
-fn to_sample(value: i16) -> u16 {
-    ((value + (1 << (POINT - 1))) >> POINT)
-        .clamp(0, 255)
-        .cast_unsigned()
-}
-
-#[inline(always)]
-fn to_byte(value: i16) -> u8 {
-    to_sample(value) as u8
 }
 
 /// The colours of JFIF.
 #[inline(always)]
-fn ycc([y, cb, cr]: [i16; 3]) -> [i16; 3] {
+fn ycc([y, cb, cr]: [Lane; 3]) -> [Lane; 3] {
     /// Factors of 16384ths, times 4 times the chroma, are 65536ths. A processor has one step for
     /// those.
     const RED: i16 = 22970;
     const GREEN: [i16; 2] = [5638, 11700];
     const BLUE: i16 = 29032;
-    let part = |chroma: i16, factor: i16| ((i32::from(chroma) * i32::from(factor)) >> 16) as i16;
-    let [cb, cr] = [cb, cr].map(|chroma| (chroma - (128 << POINT)) << 2);
+    let [cb, cr] = [cb, cr].map(|chroma| chroma.minus(Lane::all(128 << POINT)).times_4());
     [
-        y + part(cr, RED),
-        y - part(cb, GREEN[0]) - part(cr, GREEN[1]),
-        y + part(cb, BLUE),
+        y.plus(cr.part(RED)),
+        y.minus(cb.part(GREEN[0])).minus(cr.part(GREEN[1])),
+        y.plus(cb.part(BLUE)),
     ]
 }
 
@@ -257,11 +250,9 @@ mod tests {
             let y = 0.299 * r + 0.587 * g + 0.114 * b;
             let sample = |value: f32| ((value + 0.5).min(255.0) as i16) << POINT;
             let [cb, cr] = [(b - y) / 1.772, (r - y) / 1.402].map(|chroma| sample(chroma + 128.0));
-            for (got, want) in ycc([sample(y), cb, cr])
-                .map(to_byte)
-                .into_iter()
-                .zip([r, g, b])
-            {
+            let mut pixels = [[0; 4]; 8];
+            paint(&mut pixels, [&[sample(y); 8], &[cb; 8], &[cr; 8]], ycc);
+            for (got, want) in pixels[7].into_iter().zip([r, g, b]) {
                 assert!(
                     (f32::from(got) - want).abs() <= 2.0,
                     "{bits:03b}: {got} for {want}"

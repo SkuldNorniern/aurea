@@ -1,21 +1,23 @@
 //! Inverse DCT of 8 by 8 samples, eight rows or columns at a time.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
+use super::lane::Lane;
 use core::array;
-
-type Lane = [i16; 8];
 
 /// Bits that coefficients and samples have after the point.
 const POINT: u32 = 4;
 
+/// Shifts samples to 0 to 255, and rounds.
+const MIDDLE: i16 = (128 << POINT) + (1 << (POINT - 1));
+
 /// Half of `cos(n pi / 16)` in 65536ths, both directions together scale by a quarter.
-const C1: i32 = 32138;
-const C2: i32 = 30274;
-const C3: i32 = 27246;
-const C4: i32 = 23170;
-const C5: i32 = 18205;
-const C6: i32 = 12540;
-const C7: i32 = 6393;
+const C1: i16 = 32138;
+const C2: i16 = 30274;
+const C3: i16 = 27246;
+const C4: i16 = 23170;
+const C5: i16 = 18205;
+const C6: i16 = 12540;
+const C7: i16 = 6393;
 
 /// A coefficient times its step, as the transforms here take it. No picture has larger ones than
 /// fit.
@@ -27,79 +29,30 @@ pub(super) fn scaled(coefficient: i32, step: u16) -> i16 {
 /// Writes the samples that the [`scaled`] coefficients in `block` stand for, one column after
 /// the other, to eight rows of `out`, `stride` apart.
 pub(super) fn idct(block: &[i16; 64], out: &mut [u8], stride: usize) {
-    let mut lanes = array::from_fn(|v| array::from_fn(|u| block[v * 8 + u]));
-    pass(&mut lanes);
-    turn(&mut lanes);
-    pass(&mut lanes);
-    for (row, lane) in out.chunks_mut(stride).zip(lanes) {
-        for (out, sample) in row[..8].iter_mut().zip(lane) {
-            *out = to_byte(sample);
+    let columns = block.as_chunks().0;
+    let columns = array::from_fn(|at| Lane::load(&columns[at]));
+    let rows = inverse(Lane::turned(inverse(columns)));
+    for (out, row) in out.chunks_mut(stride).zip(rows) {
+        if let Some(out) = out.first_chunk_mut() {
+            row.sum(Lane::all(MIDDLE)).sixteenth().bytes(out);
         }
     }
 }
 
 /// [`idct`] for a block with only its first coefficient: all samples are alike.
 pub(super) fn idct_flat(first: i16, out: &mut [u8], stride: usize) {
-    let sample = to_byte(((i32::from(first) + 4) >> 3) as i16);
+    let sample = ((i32::from(first) + 4) >> 3) as i16;
+    let sample = (sample.saturating_add(MIDDLE) >> POINT).clamp(0, 255) as u8;
     for row in out.chunks_mut(stride).take(8) {
         row[..8].fill(sample);
     }
 }
 
-/// Shifts to 0 to 255 and rounds.
-#[inline(always)]
-fn to_byte(sample: i16) -> u8 {
-    const MIDDLE: i16 = (128 << POINT) + (1 << (POINT - 1));
-    (sample.saturating_add(MIDDLE) >> POINT).clamp(0, 255) as u8
-}
-
-/// Transforms along the lanes. Compilers only find the steps for eight at once
-/// when both passes are apart.
-#[inline(never)]
-fn pass(lanes: &mut [Lane; 8]) {
-    *lanes = inverse(*lanes);
-}
-
-/// Rows become columns: each round takes both halves in turns.
-#[inline(never)]
-fn turn(lanes: &mut [Lane; 8]) {
-    for _ in 0..3 {
-        let [a, b, c, d, e, f, g, h] = *lanes;
-        let [a, b] = [mixed(a, e), mixed(b, f)];
-        let [c, d] = [mixed(c, g), mixed(d, h)];
-        *lanes = [a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]];
-    }
-}
-
-#[inline(always)]
-fn mixed(a: Lane, b: Lane) -> [Lane; 2] {
-    [
-        [a[0], b[0], a[1], b[1], a[2], b[2], a[3], b[3]],
-        [a[4], b[4], a[5], b[5], a[6], b[6], a[7], b[7]],
-    ]
-}
-
-#[inline(always)]
-fn sum(a: Lane, b: Lane) -> Lane {
-    array::from_fn(|at| a[at].saturating_add(b[at]))
-}
-
-#[inline(always)]
-fn difference(a: Lane, b: Lane) -> Lane {
-    array::from_fn(|at| a[at].saturating_sub(b[at]))
-}
-
-/// `x` times `factor`, rounded down. A processor has one step for it.
-#[inline(always)]
-fn part(x: Lane, factor: i32) -> Lane {
-    array::from_fn(|at| ((i32::from(x[at]) * factor) >> 16) as i16)
-}
-
 /// `x` and `y` times their factors. Taking the second away negated makes up for the first being
 /// rounded down.
 #[inline(always)]
-fn both(x: Lane, by: i32, y: Lane, other: i32) -> Lane {
-    difference(part(x, by), part(y, -other))
+fn both(x: Lane, by: i16, y: Lane, other: i16) -> Lane {
+    x.part(by).difference(y.part(-other))
 }
 
 /// The even coefficients give the part alike on both sides of the middle, the odd ones the part
@@ -109,22 +62,22 @@ fn inverse([a, b, c, d, e, f, g, h]: [Lane; 8]) -> [Lane; 8] {
     let (flat, bent) = (both(a, C4, e, C4), both(a, C4, e, -C4));
     let (wide, narrow) = (both(c, C2, g, C6), both(c, C6, g, -C2));
     let even = [
-        sum(flat, wide),
-        sum(bent, narrow),
-        difference(bent, narrow),
-        difference(flat, wide),
+        flat.sum(wide),
+        bent.sum(narrow),
+        bent.difference(narrow),
+        flat.difference(wide),
     ];
     let odd = [
-        sum(both(b, C1, d, C3), both(f, C5, h, C7)),
-        sum(both(b, C3, d, -C7), both(f, -C1, h, -C5)),
-        sum(both(b, C5, d, -C1), both(f, C7, h, C3)),
-        sum(both(b, C7, d, -C5), both(f, C3, h, -C1)),
+        both(b, C1, d, C3).sum(both(f, C5, h, C7)),
+        both(b, C3, d, -C7).sum(both(f, -C1, h, -C5)),
+        both(b, C5, d, -C1).sum(both(f, C7, h, C3)),
+        both(b, C7, d, -C5).sum(both(f, C3, h, -C1)),
     ];
     array::from_fn(|at| {
         if at < 4 {
-            sum(even[at], odd[at])
+            even[at].sum(odd[at])
         } else {
-            difference(even[7 - at], odd[7 - at])
+            even[7 - at].difference(odd[7 - at])
         }
     })
 }

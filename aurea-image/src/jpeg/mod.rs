@@ -10,6 +10,7 @@
 
 mod huffman;
 mod idct;
+mod lane;
 mod output;
 mod scan;
 
