@@ -688,9 +688,15 @@ impl TabDrag {
             ui.state.cancel_press();
             return None;
         }
-        let anchor = ui
-            .animated(id, STATE_PART, ANCHOR)
-            .filter(|anchor| !anchor.is_nan())?;
+        let Some(anchor) = anchor(ui, id, tab_part(tab)) else {
+            // pressed and moved within one frame: this one notes where it was taken
+            ui.mark_changed();
+            return None;
+        };
+        if dropped {
+            // it goes over the others this once more
+            ui.mark_changed();
+        }
         Some(Self {
             tab,
             at,
@@ -718,6 +724,11 @@ impl TabDrag {
         let to = (offset + step).clamp(0.0, max);
         if self.dropped || to == offset {
             return offset;
+        }
+        if ui.is_motion_reduced() {
+            // it still has to get there, in steps of its own
+            ui.keep_animating();
+            return (offset + step / 8.0).clamp(0.0, max);
         }
         ui.set_animated(id, STATE_PART, EDGE_SCROLL, offset);
         let rate = ui.theme.motion.slide;
@@ -883,27 +894,30 @@ fn scroll<Id: WidgetId>(
         offset += kept.x - kept.y;
     }
     let mut scrolling = false;
-    match (0..n).find_map(|i| ui.held_at(id, tab_part(i))) {
-        Some(from) => {
-            // the content point under the press stays under the pointer; a tab dragged keeps it as
-            // where it was taken
-            let anchor = ui
-                .animated(id, STATE_PART, ANCHOR)
-                .filter(|a| !a.is_nan())
-                .unwrap_or(from.x + offset);
-            ui.set_animated(id, STATE_PART, ANCHOR, anchor);
-            if let Some(at) = ui.pointer()
-                && max > 0.0
-                && drags
-                && (at.x - from.x).abs() > DRAG_SLOP
-            {
-                offset = anchor - at.x;
-                scrolling = true;
-            }
+    if let Some((i, from)) = (0..n).find_map(|i| Some((i, ui.held_at(id, tab_part(i))?))) {
+        // the content point under the press stays under the pointer; a tab dragged keeps it as
+        // where it was taken
+        let anchor = anchor(ui, id, tab_part(i)).unwrap_or(from.x + offset);
+        ui.set_animated(id, STATE_PART, ANCHOR, anchor);
+        if let Some(at) = ui.pointer()
+            && max > 0.0
+            && drags
+            && (at.x - from.x).abs() > DRAG_SLOP
+        {
+            offset = anchor - at.x;
+            scrolling = true;
         }
-        None => ui.set_animated(id, STATE_PART, ANCHOR, f32::NAN),
     }
     (offset.clamp(0.0, max), scrolling)
+}
+
+/// The content point tab `part` was taken at, kept from the frame of the press for as long as the tab
+/// is held and one frame more.
+fn anchor<Id: WidgetId>(ui: &Ui<'_, Id>, id: Id, part: u16) -> Option<f32> {
+    if ui.press(id, part).is_some() {
+        return None;
+    }
+    ui.animated(id, STATE_PART, ANCHOR)
 }
 
 /// A tab's label, eased look and how far it is picked.
@@ -1051,10 +1065,12 @@ fn slide_line<Id: WidgetId>(
     let rate = ui.theme.motion.slide;
     let lx = ui
         .animate(id, LINE_X, Channel::Value, left, rate)
-        .clamp(rect.x, rect.right());
+        .min(rect.right())
+        .max(rect.x);
     let lw = ui
         .animate(id, LINE_W, Channel::Value, right - left, rate)
-        .clamp(0.0, rect.right() - lx);
+        .min(rect.right() - lx)
+        .max(0.0);
     Some(Rect::new(
         lx,
         rect.bottom() - style.line_width,
@@ -1381,8 +1397,10 @@ fn cap(nat: &[f32], room: f32, min: f32) -> f32 {
 /// the tree keeps no empty node.
 fn in_bar(bar: Rect, span: Span, offset: f32) -> Rect {
     let edge = (bar.right() - 1.0).max(bar.x);
-    let left = (bar.x + span.x - offset).clamp(bar.x, edge);
-    let right = (bar.x + span.right() - offset).clamp(left + 1.0, bar.right().max(left + 1.0));
+    let left = (bar.x + span.x - offset).min(edge).max(bar.x);
+    let right = (bar.x + span.right() - offset)
+        .min(bar.right())
+        .max(left + 1.0);
     Rect::new(left, bar.y, right - left, bar.height)
 }
 
@@ -1519,6 +1537,23 @@ mod tests {
         assert_eq!(picked, 2);
         edit(&mut rig, &mut names, &mut picked);
         assert_eq!(names, ["two", "three", "one"], "moved once");
+    }
+
+    #[test]
+    fn a_dragged_tab_stays_under_the_pointer() {
+        let mut rig: Rig = Rig::new((500, 36)).still();
+        let (mut names, mut picked) = (vec!["one", "two", "three"], 0);
+        let tabs = edit(&mut rig, &mut names, &mut picked);
+        edit(&mut rig, &mut names, &mut picked);
+        let taken = tabs[1].0;
+        rig.button(taken.x + 8.0, 18.0, true);
+        edit(&mut rig, &mut names, &mut picked);
+        rig.drag_to(taken.x + 18.0, 18.0);
+        let now = edit(&mut rig, &mut names, &mut picked)[1].0;
+        assert!((now.x - taken.x - 10.0).abs() < 0.01, "{now:?}");
+        rig.button(taken.x + 18.0, 18.0, false);
+        edit(&mut rig, &mut names, &mut picked);
+        assert_eq!(names, ["one", "two", "three"]);
     }
 
     #[test]
