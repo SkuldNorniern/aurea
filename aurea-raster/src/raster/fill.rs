@@ -6,7 +6,6 @@ use crate::geometry::path::Path;
 use crate::geometry::path::PathCommand;
 use crate::math::{ceil, floor, rem_euclid, round};
 use crate::numeric::f32_to_u32_clamped;
-use crate::numeric::f32_to_usize_clamped;
 use crate::paint::BlendMode;
 use crate::paint::color::Color;
 use crate::raster::band::Band;
@@ -170,25 +169,33 @@ fn add_clipped_edge(
     );
 }
 
-fn add_edge(x0: f32, x1: f32, area: f32, coverage: &mut [f32], touched: &mut (usize, usize)) {
-    let (lo, hi) = if x0 < x1 { (x0, x1) } else { (x1, x0) };
-    let c0 = f32_to_usize_clamped(floor(lo));
-    let c1 = f32_to_usize_clamped(ceil(hi)).max(c0 + 1);
-    if c1 - c0 == 1 {
-        let mid = (lo + hi) * 0.5 - c0 as f32;
-        coverage[c0] += area * (1.0 - mid);
-        coverage[c0 + 1] += area * mid;
-    } else {
-        let per_x = area / (hi - lo);
-        for c in c0..c1 {
-            let (a, b) = ((c as f32).max(lo), (c as f32 + 1.0).min(hi));
-            let share = (b - a) * per_x;
-            let mid = (a + b) * 0.5 - c as f32;
-            coverage[c] += share * (1.0 - mid);
-            coverage[c + 1] += share * mid;
+/// Adds an edge that crosses a row from `lo` to `hi`, neither below 0, over `area` of its height.
+/// What is right of it is covered, so each pixel gets the change from the one before it.
+#[inline]
+fn add_edge(lo: f32, hi: f32, area: f32, coverage: &mut [f32], touched: &mut (usize, usize)) {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // the pixel it is in
+    let first = lo as usize;
+    let start = first as f32;
+    let mut add = |column: usize, share: f32, middle: f32| {
+        if let Some([here, next]) = coverage.get_mut(column..column + 2) {
+            *here += share * (1.0 - middle);
+            *next += share * middle;
         }
+    };
+    if hi <= start + 1.0 {
+        add(first, area, (lo + hi) * 0.5 - start);
+        *touched = (touched.0.min(first), touched.1.max(first + 1));
+        return;
     }
-    *touched = (touched.0.min(c0), touched.1.max(c1));
+    let per_x = area / (hi - lo);
+    let (mut column, mut left) = (first, start);
+    while left < hi {
+        let (a, b) = (left.max(lo), (left + 1.0).min(hi));
+        add(column, (b - a) * per_x, (a + b) * 0.5 - left);
+        column += 1;
+        left = column as f32;
+    }
+    *touched = (touched.0.min(first), touched.1.max(column));
 }
 
 fn rule_coverage(sum: f32, rule: FillRule) -> f32 {

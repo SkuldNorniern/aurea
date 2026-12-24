@@ -38,9 +38,12 @@ fn between(a: f32, b: f32, t: f64) -> f32 {
 
 /// Adds the line from `a` to `b`. What is past [`FAR`] to a side is moved to that side, where it
 /// still counts for the fill, and what is past it above or below is left out.
+#[inline]
 fn push_line(edges: &mut Vec<Edge>, a: Point, b: Point) {
     if [a.x, a.y, b.x, b.y].iter().all(|v| v.abs() <= FAR) {
-        edges.extend(Edge::new(a, b));
+        if let Some(edge) = Edge::between(a, b) {
+            edges.push(edge);
+        }
         return;
     }
     let Some((from, to)) = span(a.y, b.y) else {
@@ -84,6 +87,12 @@ impl Edge {
         if ![p1.x, p1.y, p2.x, p2.y].iter().all(|v| v.is_finite()) {
             return None;
         }
+        Self::between(p1, p2)
+    }
+
+    /// [`Self::new`] for points known to be finite.
+    #[inline]
+    fn between(p1: Point, p2: Point) -> Option<Self> {
         let dir = if p1.y <= p2.y { 1 } else { -1 };
         let (p1, p2) = if p1.y <= p2.y { (p1, p2) } else { (p2, p1) };
 

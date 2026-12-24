@@ -447,6 +447,10 @@ const SIDE: f32 = 65_536.0;
 /// How far along the line from `a` to `b`, of `length`, it comes within `reach` of a picture, and
 /// how far along it leaves. Both `length` when it never does.
 fn seen(a: Point, b: Point, length: f32, reach: f32) -> (f32, f32) {
+    let inside = -reach..=SIDE + reach;
+    if [a.x, a.y, b.x, b.y].iter().all(|v| inside.contains(v)) {
+        return (0.0, length);
+    }
     let (mut enter, mut leave) = (0.0_f32, 1.0_f32);
     for (from, to) in [(a.x, b.x), (a.y, b.y)] {
         let along = |edge: f32| (edge - from) / (to - from);
@@ -615,6 +619,10 @@ impl<'d> Dasher<'d> {
     fn segment(&mut self, a: Point, b: Point, reach: f32) {
         let length = hypot(b.x - a.x, b.y - a.y);
         let (enter, leave) = seen(a, b, length, reach);
+        if enter == 0.0 && leave == length {
+            self.walk(a, b, length);
+            return;
+        }
         let at = |along: f32| {
             let t = along / length;
             Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)

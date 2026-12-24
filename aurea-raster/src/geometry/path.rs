@@ -34,8 +34,20 @@ impl PathCommand {
 
     /// The command as it is drawn: none when a point of it is not finite, and with points further
     /// out than can be told apart brought in.
+    #[inline]
     pub(crate) fn drawn(self) -> Option<Self> {
         const FARTHEST: f32 = 1e9;
+        // false for one that is not a number too
+        let is_near = |p: Point| p.x.abs() <= FARTHEST && p.y.abs() <= FARTHEST;
+        let all_near = match self {
+            Self::MoveTo(p) | Self::LineTo(p) => is_near(p),
+            Self::QuadTo(c, p) => is_near(c) && is_near(p),
+            Self::CubicTo(c1, c2, p) => is_near(c1) && is_near(c2) && is_near(p),
+            Self::Close => true,
+        };
+        if all_near {
+            return Some(self);
+        }
         let near = |p: Point| {
             Point::new(
                 p.x.clamp(-FARTHEST, FARTHEST),
