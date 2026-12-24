@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use super::crew::{each, threads};
 use super::lane::{Lane, Samples, Short};
-use super::picture::filled;
+use super::picture::{filled, zeroed};
 use super::{Color, Layout, Still};
 use crate::{Error, YuvMatrix};
 
@@ -92,8 +92,10 @@ pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> 
     let factors = Factors::new(still)?;
     let (width, height) = still.plane_size(0);
     let len = width * height * 4;
-    pixels.clear();
-    pixels.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
+    if pixels.capacity() < len {
+        *pixels = zeroed(len)?;
+    }
+    // all of it is written over
     pixels.resize(len, 0);
     let threads = threads(width as u64 * height as u64);
     let rows = height.div_ceil(threads).max(1);

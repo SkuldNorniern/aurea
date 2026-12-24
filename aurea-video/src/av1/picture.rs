@@ -1,5 +1,6 @@
 //! The samples of a picture while it is decoded.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::Error;
@@ -14,7 +15,7 @@ pub(super) struct Plane {
 impl Plane {
     pub(super) fn new(stride: usize, rows: usize) -> Result<Self, Error> {
         Ok(Self {
-            samples: filled(stride * rows, 0)?,
+            samples: zeroed(stride * rows)?,
             stride,
         })
     }
@@ -79,4 +80,13 @@ pub(super) fn filled<T: Clone>(len: usize, value: T) -> Result<Vec<T>, Error> {
     out.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
     out.resize(len, value);
     Ok(out)
+}
+
+/// [`filled`] with zeros that cost nothing until they are used, as systems give memory that way.
+pub(super) fn zeroed<T: Clone + Default>(len: usize) -> Result<Vec<T>, Error> {
+    // `vec!` has no way to tell that there is not enough
+    let mut probe = Vec::<T>::new();
+    probe.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
+    drop(probe);
+    Ok(vec![T::default(); len])
 }
