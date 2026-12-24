@@ -106,6 +106,33 @@ pub(super) trait Samples: Lane {
     /// The sum of four times their factors of 65536ths.
     fn weigh(lanes: [Self; 4], by: [i16; 4]) -> Self;
 
+    /// The sum of eight times their factors, without the lowest `shift` bits, rounded.
+    fn weigh_8(lanes: [Self; 8], by: [i16; 8], shift: u32) -> Self;
+
+    fn times(self, by: i16) -> Self;
+
+    fn least(self, other: Self) -> Self;
+
+    fn most(self, other: Self) -> Self;
+
+    /// How much samples move those of `from`: by how far they are, but no more than `strength`, and
+    /// less the further they are.
+    fn pull(self, from: Self, strength: i16, shift: u32) -> Self;
+
+    /// Two times four samples.
+    fn load_halves(low: &[u16; 4], high: &[u16; 4]) -> Self;
+
+    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]);
+
+    /// `by` places further, up to 7, with the ones that leave it in the second.
+    fn moved(self, by: usize) -> [Self; 2];
+
+    /// The last one first.
+    fn reversed(self) -> Self;
+
+    /// The four sums of two beside each other, then zeros.
+    fn paired(self) -> Self;
+
     /// Pixels of red, green and blue, from 0 to 255.
     fn rgba(colors: [Self; 3], pixels: &mut [[u8; 4]; 8]);
 }
@@ -202,7 +229,7 @@ mod tests {
     }
 
     /// What the steps on samples give on the same ones.
-    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 14] {
+    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 36] {
         let [a, b, c, d] = samples.map(|samples| T::load(&samples));
         let meant = a.above(b);
         let sums = [a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d];
@@ -218,6 +245,15 @@ mod tests {
             });
             T::load(&pixels)
         };
+        let half = |samples: &[u16; 8]| [samples[0], samples[1], samples[2], samples[3]];
+        let pair = T::load_halves(&half(&samples[0]), &half(&samples[1]));
+        let mut halves_out = [[0; 4]; 2];
+        let [first, second] = &mut halves_out;
+        a.store_halves(first, second);
+        let moved: [[T; 2]; 8] = array::from_fn(|by| a.moved(by));
+        let [m0, m1, m2, m3, m4, m5, m6, m7] = moved;
+        let eight = [a, b, c, d, a, b, c, d];
+        let factors = [by[0], by[1], by[2], by[3], 5, -7, 128, 3].map(|by| by >> 5);
         let done = [
             a.plus(b),
             a.minus(b),
@@ -233,6 +269,28 @@ mod tests {
             T::weigh([a, b, c, d], by),
             halves(0),
             halves(4),
+            T::weigh_8(eight, factors, 11),
+            a.times(-3),
+            a.least(b),
+            a.most(b),
+            a.pull(b, 60, 3),
+            pair.plus(T::load_halves(first, second)),
+            m0[0].plus(m0[1]),
+            m1[0],
+            m1[1],
+            m2[0],
+            m2[1],
+            m3[0],
+            m3[1],
+            m4[0].minus(m4[1]),
+            m5[0],
+            m5[1],
+            m6[0],
+            m6[1],
+            m7[0],
+            m7[1],
+            a.reversed(),
+            a.paired(),
         ];
         done.map(|lane| {
             let mut out = [0; 8];

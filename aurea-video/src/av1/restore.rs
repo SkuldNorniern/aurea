@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 
 use super::crew::each;
 use super::frame::{Frame, Grid, Settings, Unit};
+use super::lane::{Lane, Samples, Short};
 use super::picture::{Plane, Rows, filled};
 use crate::Error;
 
@@ -180,7 +181,7 @@ struct Buffers {
     /// The samples, [`AROUND`] more on each side.
     samples: Vec<u16>,
     /// Of the Wiener filter: rows filtered across.
-    across: Vec<i32>,
+    across: Vec<u16>,
     /// Of the self guided filter: a factor for each sample and what is added, one more on each
     /// side, then what each pass gives.
     factors: Vec<u32>,
@@ -222,39 +223,38 @@ impl Buffers {
 
     fn wiener(
         &mut self,
-        down: [i32; 7],
-        across: [i32; 7],
+        down: [i16; 7],
+        across: [i16; 7],
         depth: u8,
         out: &mut Rows<'_>,
         (x, y): (usize, usize),
     ) {
         let (first, second) = if depth == 12 { (5, 9) } else { (3, 11) };
-        let offset = 1 << (u32::from(depth) + 6 - first);
-        let limit = (1 << (u32::from(depth) + 8 - first)) - 1;
-        let width = self.width;
+        let offset = 1_i16 << (u32::from(depth) + 6 - first);
+        // one below the end may be the largest value there is
+        let end = i32::from(offset) * 4 - 1 - i32::from(offset);
+        let (least, most) = (Short::all(-offset), Short::all(end as i16));
+        // the steps are for eight at once, and what is over does not matter
+        let width = self.width.next_multiple_of(8);
         let rows = self.samples.as_chunks::<STRIDE>().0.iter();
         let lines = self.across.as_chunks_mut::<STRIDE>().0;
         for (from, to) in rows.zip(lines).take(self.height + 6) {
-            let near: [&[u16]; 7] = [0, 1, 2, 3, 4, 5, 6].map(|at| &from[at..at + width]);
-            for (at, to) in to[..width].iter_mut().enumerate() {
-                let mut sum = 1 << (first - 1);
-                for (tap, near) in across.iter().zip(near) {
-                    sum += tap * i32::from(near[at]);
-                }
-                *to = (sum >> first).clamp(-offset, limit - offset);
+            let near = [0, 1, 2, 3, 4, 5, 6].map(|at| from[at..at + width].as_chunks().0);
+            for (at, to) in to[..width].as_chunks_mut().0.iter_mut().enumerate() {
+                let sum = weigh(near.map(|near| Short::load(&near[at])), across, first);
+                sum.within(least, most).store(to);
             }
         }
-        let most = (1 << depth) - 1;
+        let most = Short::all((1 << depth) - 1);
         for row in 0..self.height {
-            let near: [&[i32]; 7] =
-                [0, 1, 2, 3, 4, 5, 6].map(|at| &self.across[(row + at) * STRIDE..][..width]);
-            let to = out.row_mut(x, y + row, width);
-            for (at, to) in to.iter_mut().enumerate() {
-                let mut sum = 1 << (second - 1);
-                for (tap, near) in down.iter().zip(near) {
-                    sum += tap * near[at];
-                }
-                *to = (sum >> second).clamp(0, most) as u16;
+            let near = [0, 1, 2, 3, 4, 5, 6]
+                .map(|at| self.across[(row + at) * STRIDE..][..width].as_chunks().0);
+            let to = out.row_mut(x, y + row, self.width);
+            for (at, to) in to.chunks_mut(8).enumerate() {
+                let sum = weigh(near.map(|near| Short::load(&near[at])), down, second);
+                let mut samples = [0; 8];
+                sum.within(Short::zero(), most).store(&mut samples);
+                to.copy_from_slice(&samples[..to.len()]);
             }
         }
     }
@@ -388,8 +388,17 @@ impl Buffers {
 }
 
 /// All seven taps from the first three. They add up to 128.
-fn whole([a, b, c]: [i32; 3]) -> [i32; 7] {
+fn whole(taps: [i32; 3]) -> [i16; 7] {
+    let [a, b, c] = taps.map(|tap| tap as i16);
     [a, b, c, 128 - 2 * (a + b + c), c, b, a]
+}
+
+/// The sum of seven times their taps, without the lowest `shift` bits, rounded.
+#[inline(always)]
+fn weigh([a, b, c, d, e, f, g]: [Short; 7], taps: [i16; 7], shift: u32) -> Short {
+    let [ta, tb, tc, td, te, tf, tg] = taps;
+    let lanes = [a, b, c, d, e, f, g, Short::zero()];
+    Short::weigh_8(lanes, [ta, tb, tc, td, te, tf, tg, 0], shift)
 }
 
 /// How much of a sample stays, in 256ths, by how much its square spreads.

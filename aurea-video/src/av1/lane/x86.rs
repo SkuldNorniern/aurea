@@ -229,6 +229,111 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn weigh_8([a, b, c, d, e, f, g, h]: [Self; 8], by: [i16; 8], shift: u32) -> Self {
+        let by = by.map(i32::from);
+        let first = products_4([a, b, c, d], [by[0], by[1], by[2], by[3]]);
+        let second = products_4([e, f, g, h], [by[4], by[5], by[6], by[7]]);
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            let half = _mm_set1_epi32(1 << (shift - 1));
+            let shift = _mm_cvtsi32_si128(shift as i32);
+            let low = _mm_add_epi32(_mm_add_epi32(first.0, second.0), half);
+            let high = _mm_add_epi32(_mm_add_epi32(first.1, second.1), half);
+            Self(_mm_packs_epi32(
+                _mm_sra_epi32(low, shift),
+                _mm_sra_epi32(high, shift),
+            ))
+        }
+    }
+
+    #[inline(always)]
+    fn times(self, by: i16) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_mullo_epi16(self.0, _mm_set1_epi16(by)) })
+    }
+
+    #[inline(always)]
+    fn least(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_min_epi16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn most(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_max_epi16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn pull(self, from: Self, strength: i16, shift: u32) -> Self {
+        let size = self.apart(from);
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            let sign = _mm_srai_epi16::<15>(_mm_sub_epi16(self.0, from.0));
+            let less = _mm_srl_epi16(size.0, _mm_cvtsi32_si128(shift as i32));
+            let by = _mm_min_epi16(_mm_subs_epu16(_mm_set1_epi16(strength), less), size.0);
+            Self(_mm_sub_epi16(_mm_xor_si128(by, sign), sign))
+        }
+    }
+
+    #[inline(always)]
+    fn load_halves(low: &[u16; 4], high: &[u16; 4]) -> Self {
+        // SAFETY: each is 8 bytes to read, at any address.
+        Self(unsafe {
+            _mm_unpacklo_epi64(
+                _mm_loadl_epi64(low.as_ptr().cast()),
+                _mm_loadl_epi64(high.as_ptr().cast()),
+            )
+        })
+    }
+
+    #[inline(always)]
+    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]) {
+        // SAFETY: each is 8 bytes to write, at any address.
+        unsafe {
+            _mm_storel_epi64(low.as_mut_ptr().cast(), self.0);
+            _mm_storel_epi64(high.as_mut_ptr().cast(), _mm_srli_si128::<8>(self.0));
+        }
+    }
+
+    #[inline(always)]
+    fn moved(self, by: usize) -> [Self; 2] {
+        // SAFETY: SSE2 is there, or this module is not.
+        let (first, second) = unsafe {
+            match by {
+                1 => (_mm_slli_si128::<2>(self.0), _mm_srli_si128::<14>(self.0)),
+                2 => (_mm_slli_si128::<4>(self.0), _mm_srli_si128::<12>(self.0)),
+                3 => (_mm_slli_si128::<6>(self.0), _mm_srli_si128::<10>(self.0)),
+                4 => (_mm_slli_si128::<8>(self.0), _mm_srli_si128::<8>(self.0)),
+                5 => (_mm_slli_si128::<10>(self.0), _mm_srli_si128::<6>(self.0)),
+                6 => (_mm_slli_si128::<12>(self.0), _mm_srli_si128::<4>(self.0)),
+                7 => (_mm_slli_si128::<14>(self.0), _mm_srli_si128::<2>(self.0)),
+                _ => (self.0, _mm_setzero_si128()),
+            }
+        };
+        [Self(first), Self(second)]
+    }
+
+    #[inline(always)]
+    fn reversed(self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe {
+            let halves = _mm_shufflelo_epi16::<0b00_01_10_11>(self.0);
+            let halves = _mm_shufflehi_epi16::<0b00_01_10_11>(halves);
+            _mm_shuffle_epi32::<0b01_00_11_10>(halves)
+        })
+    }
+
+    #[inline(always)]
+    fn paired(self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe {
+            let sums = _mm_madd_epi16(self.0, _mm_set1_epi16(1));
+            _mm_packs_epi32(sums, _mm_setzero_si128())
+        })
+    }
+
+    #[inline(always)]
     fn rgba([red, green, blue]: [Self; 3], pixels: &mut [[u8; 4]; 8]) {
         let (low, high) = pixels.split_at_mut(4);
         // SAFETY: both halves are 16 bytes to write, at any address.

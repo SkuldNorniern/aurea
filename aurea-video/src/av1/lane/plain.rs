@@ -144,6 +144,73 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn weigh_8(lanes: [Self; 8], by: [i16; 8], shift: u32) -> Self {
+        array::from_fn(|at| {
+            let parts = lanes.iter().zip(by);
+            let sum = parts.map(|(lane, by)| i32::from(lane[at]) * i32::from(by));
+            round(sum.sum(), shift).clamp(i16::MIN.into(), i16::MAX.into()) as i16
+        })
+    }
+
+    #[inline(always)]
+    fn times(self, by: i16) -> Self {
+        self.map(|value| value.wrapping_mul(by))
+    }
+
+    #[inline(always)]
+    fn least(self, other: Self) -> Self {
+        array::from_fn(|at| self[at].min(other[at]))
+    }
+
+    #[inline(always)]
+    fn most(self, other: Self) -> Self {
+        array::from_fn(|at| self[at].max(other[at]))
+    }
+
+    #[inline(always)]
+    fn pull(self, from: Self, strength: i16, shift: u32) -> Self {
+        array::from_fn(|at| {
+            let by = self[at] - from[at];
+            let size = by.abs();
+            (strength - (size >> shift)).max(0).min(size) * by.signum()
+        })
+    }
+
+    #[inline(always)]
+    fn load_halves(low: &[u16; 4], high: &[u16; 4]) -> Self {
+        array::from_fn(|at| if at < 4 { low[at] } else { high[at - 4] }.cast_signed())
+    }
+
+    #[inline(always)]
+    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]) {
+        *low = array::from_fn(|at| self[at].cast_unsigned());
+        *high = array::from_fn(|at| self[4 + at].cast_unsigned());
+    }
+
+    #[inline(always)]
+    fn moved(self, by: usize) -> [Self; 2] {
+        let mut whole = [0; 16];
+        whole[by..by + 8].copy_from_slice(&self);
+        [0, 8].map(|half| array::from_fn(|at| whole[half + at]))
+    }
+
+    #[inline(always)]
+    fn reversed(self) -> Self {
+        array::from_fn(|at| self[7 - at])
+    }
+
+    #[inline(always)]
+    fn paired(self) -> Self {
+        array::from_fn(|at| {
+            if at < 4 {
+                self[2 * at].wrapping_add(self[2 * at + 1])
+            } else {
+                0
+            }
+        })
+    }
+
+    #[inline(always)]
     fn rgba([red, green, blue]: [Self; 3], pixels: &mut [[u8; 4]; 8]) {
         for (at, pixel) in pixels.iter_mut().enumerate() {
             *pixel = [red[at] as u8, green[at] as u8, blue[at] as u8, 255];

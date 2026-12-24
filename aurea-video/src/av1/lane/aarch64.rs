@@ -202,6 +202,106 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn weigh_8([a, b, c, d, e, f, g, h]: [Self; 8], by: [i16; 8], shift: u32) -> Self {
+        let by = by.map(i32::from);
+        let first = products_4([a, b, c, d], [by[0], by[1], by[2], by[3]]);
+        let second = products_4([e, f, g, h], [by[4], by[5], by[6], by[7]]);
+        // SAFETY: NEON is part of the target.
+        Self(unsafe {
+            let shift = vdupq_n_s32(-(shift as i32));
+            let low = vrshlq_s32(vaddq_s32(first.0, second.0), shift);
+            let high = vrshlq_s32(vaddq_s32(first.1, second.1), shift);
+            vcombine_s16(vqmovn_s32(low), vqmovn_s32(high))
+        })
+    }
+
+    #[inline(always)]
+    fn times(self, by: i16) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vmulq_n_s16(self.0, by) })
+    }
+
+    #[inline(always)]
+    fn least(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vminq_s16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn most(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vmaxq_s16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn pull(self, from: Self, strength: i16, shift: u32) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe {
+            let by = vsubq_s16(self.0, from.0);
+            let size = vabsq_s16(by);
+            let less = vshlq_s16(size, vdupq_n_s16(-(shift as i16)));
+            let less = vmaxq_s16(vsubq_s16(vdupq_n_s16(strength), less), vdupq_n_s16(0));
+            let less = vminq_s16(less, size);
+            vbslq_s16(vcltzq_s16(by), vnegq_s16(less), less)
+        })
+    }
+
+    #[inline(always)]
+    fn load_halves(low: &[u16; 4], high: &[u16; 4]) -> Self {
+        // SAFETY: each is 8 bytes to read.
+        Self(unsafe {
+            vreinterpretq_s16_u16(vcombine_u16(
+                vld1_u16(low.as_ptr()),
+                vld1_u16(high.as_ptr()),
+            ))
+        })
+    }
+
+    #[inline(always)]
+    fn store_halves(self, low: &mut [u16; 4], high: &mut [u16; 4]) {
+        // SAFETY: each is 8 bytes to write.
+        unsafe {
+            let samples = vreinterpretq_u16_s16(self.0);
+            vst1_u16(low.as_mut_ptr(), vget_low_u16(samples));
+            vst1_u16(high.as_mut_ptr(), vget_high_u16(samples));
+        }
+    }
+
+    #[inline(always)]
+    fn moved(self, by: usize) -> [Self; 2] {
+        // SAFETY: NEON is part of the target.
+        let (first, second) = unsafe {
+            let zero = vdupq_n_s16(0);
+            match by {
+                1 => (vextq_s16::<7>(zero, self.0), vextq_s16::<7>(self.0, zero)),
+                2 => (vextq_s16::<6>(zero, self.0), vextq_s16::<6>(self.0, zero)),
+                3 => (vextq_s16::<5>(zero, self.0), vextq_s16::<5>(self.0, zero)),
+                4 => (vextq_s16::<4>(zero, self.0), vextq_s16::<4>(self.0, zero)),
+                5 => (vextq_s16::<3>(zero, self.0), vextq_s16::<3>(self.0, zero)),
+                6 => (vextq_s16::<2>(zero, self.0), vextq_s16::<2>(self.0, zero)),
+                7 => (vextq_s16::<1>(zero, self.0), vextq_s16::<1>(self.0, zero)),
+                _ => (self.0, zero),
+            }
+        };
+        [Self(first), Self(second)]
+    }
+
+    #[inline(always)]
+    fn reversed(self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe {
+            let halves = vrev64q_s16(self.0);
+            vextq_s16::<4>(halves, halves)
+        })
+    }
+
+    #[inline(always)]
+    fn paired(self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vpaddq_s16(self.0, vdupq_n_s16(0)) })
+    }
+
+    #[inline(always)]
     fn rgba(colors: [Self; 3], pixels: &mut [[u8; 4]; 8]) {
         // SAFETY: `pixels` are 32 bytes to write.
         unsafe {

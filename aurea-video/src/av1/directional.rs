@@ -2,22 +2,22 @@
 //! enhancement filter (7.15 of the specification).
 
 use alloc::vec::Vec;
+use core::array;
 use core::ops::Range;
 
 use super::crew::each;
 use super::frame::{Cell, Frame, Grid, Settings};
 use super::header::CdefStrength;
-use super::picture::{Plane, Rows};
+use super::lane::{Lane, Samples, Short};
+use super::picture::{Plane, Rows, filled};
 use crate::Error;
 
 /// Stands for a sample out of the frame. So far from all others that it changes nothing.
-const NONE: i16 = 1 << 14;
-/// Samples across a [`Near`], and those before the block in it.
-const SIDE: usize = 16;
+const NONE: u16 = 1 << 14;
+/// Samples around a block that it is filtered by.
 const BEFORE: usize = 2;
-
-/// The samples of a block and two around it. 16 bits hold every sum of them, with twice the lanes.
-type Near = [i16; SIDE * 12];
+/// Samples beside the rows of a [`Band`], as many as are read at once.
+const BESIDE: usize = 8;
 
 /// How the samples of a block are filtered.
 #[derive(Clone, Copy)]
@@ -30,37 +30,55 @@ struct Strength {
     even: bool,
 }
 
-/// Rows of blocks as they were before the filter, and two rows above and below.
+/// A row of blocks as it was before the filter, with [`BEFORE`] rows above and below and [`BESIDE`]
+/// samples at both sides. What is not in the frame is [`NONE`].
 struct Band {
     plane: Plane,
+    /// Samples across and down in the frame.
+    size: (usize, usize),
     /// Rows of a block.
     height: usize,
 }
 
 impl Band {
-    fn new(stride: usize, height: usize) -> Result<Self, Error> {
+    fn new(size: (usize, usize), height: usize) -> Result<Self, Error> {
+        let stride = size.0 + 2 * BESIDE;
         Ok(Self {
-            plane: Plane::new(stride, height + 2 * BEFORE)?,
+            plane: Plane {
+                samples: filled(stride * (height + 2 * BEFORE), NONE)?,
+                stride,
+            },
+            size,
             height,
         })
     }
 
     /// Goes to the blocks at `y`. Those above are filtered already, so their rows are kept.
     fn load(&mut self, part: &Part<'_>, y: usize) {
-        let stride = part.rows.stride;
-        let rows = &mut self.plane.samples;
-        rows.copy_within(self.height * stride.., 0);
-        let mut first = 2 * BEFORE;
-        if y == part.rows.first {
-            rows[..part.above.len()].copy_from_slice(&part.above);
-            first = BEFORE;
+        let (stride, width) = (part.rows.stride, self.size.0);
+        self.plane
+            .samples
+            .copy_within(self.height * self.plane.stride.., 0);
+        let is_first = y == part.rows.first;
+        let above = part.above.chunks(stride);
+        for (at, from) in above.enumerate().filter(|_| is_first) {
+            self.plane
+                .row_mut(BESIDE, at, width)
+                .copy_from_slice(&from[..width]);
         }
-        let from = &part.rows.samples[(y + first - BEFORE - part.rows.first) * stride..];
-        let out = &mut rows[first * stride..];
-        let (out, rest) = out.split_at_mut(from.len().min(out.len()));
-        out.copy_from_slice(&from[..out.len()]);
-        let len = rest.len().min(part.below.len());
-        rest[..len].copy_from_slice(&part.below[..len]);
+        let kept = if is_first { BEFORE } else { 2 * BEFORE };
+        let first = y + kept - BEFORE - part.rows.first;
+        let from = part.rows.samples.chunks(stride).skip(first);
+        let from = from.chain(part.below.chunks(stride));
+        let from = from.take(self.size.1.saturating_sub(first + part.rows.first));
+        let mut from = from.map(|from| &from[..width]);
+        for at in kept..self.height + 2 * BEFORE {
+            let out = self.plane.row_mut(BESIDE, at, width);
+            match from.next() {
+                Some(from) => out.copy_from_slice(from),
+                None => out.fill(NONE),
+            }
+        }
     }
 }
 
@@ -129,7 +147,10 @@ fn filter_rows(
     };
     let depth = settings.sequence.depth;
     let bands = parts.iter().enumerate();
-    let bands = bands.map(|(at, part)| Band::new(part.rows.stride, 8 >> settings.shifts(at).1));
+    let bands = bands.map(|(at, _)| {
+        let (columns, rows) = settings.units(at);
+        Band::new((4 * columns, 4 * rows), 8 >> settings.shifts(at).1)
+    });
     let mut bands = bands.collect::<Result<Vec<_>, _>>()?;
     for row in rows.step_by(2) {
         for (band, part) in bands.iter_mut().zip(&*parts) {
@@ -159,15 +180,13 @@ fn filter_rows(
                     continue;
                 }
                 let shifts = settings.shifts(at);
-                let (columns, rows) = settings.units(at);
                 let block = Block {
                     x: (4 * column) >> shifts.0,
                     y: (4 * row) >> shifts.1,
                     width: 8 >> shifts.0,
                     height: 8 >> shifts.1,
                 };
-                let near = block.near(&band.plane, (4 * columns, 4 * rows));
-                block.filter(&mut parts[at].rows, &near, strength);
+                block.filter(&mut parts[at].rows, band, strength);
             }
         }
     }
@@ -223,59 +242,65 @@ struct Block {
 
 impl Block {
     /// The samples around it, from the rows of a [`Band`].
-    fn near(&self, band: &Plane, (width, height): (usize, usize)) -> Near {
-        let mut near = [NONE; SIDE * 12];
-        let left = self.x.min(BEFORE);
-        let right = (width - self.x).min(self.width + BEFORE);
-        for (at, out) in near.as_chunks_mut::<SIDE>().0.iter_mut().enumerate() {
-            let Some(row) = (self.y + at).checked_sub(BEFORE) else {
-                continue;
-            };
-            if row >= height || at >= self.height + 2 * BEFORE {
-                break;
-            }
-            let from = band.row(self.x - left, at, left + right);
-            for (out, &sample) in out[BEFORE - left..].iter_mut().zip(from) {
-                *out = sample.cast_signed();
-            }
+    fn filter(&self, plane: &mut Rows<'_>, band: &Band, strength: Strength) {
+        let (width, height) = band.size;
+        let is_whole = self.x > 0
+            && self.y > 0
+            && self.x + self.width < width
+            && self.y + self.height < height;
+        let has_both = strength.primary > 0 && strength.secondary > 0;
+        let taps = Taps::new(strength, band.plane.stride);
+        match (has_both, is_whole) {
+            // one alone never goes past the samples it goes to
+            (false, _) => self.filter_rows::<false, false>(plane, band, &taps),
+            (true, true) => self.filter_rows::<true, false>(plane, band, &taps),
+            (true, false) => self.filter_rows::<true, true>(plane, band, &taps),
         }
-        near
     }
 
-    fn filter(&self, plane: &mut Rows<'_>, near: &Near, strength: Strength) {
-        /// From one sample to the two further ones, for each direction.
-        const STEPS: [[isize; 2]; 8] = {
-            const DOWN: isize = SIDE as isize;
-            [
-                [1 - DOWN, 2 - 2 * DOWN],
-                [1, 2 - DOWN],
-                [1, 2],
-                [1, 2 + DOWN],
-                [1 + DOWN, 2 + 2 * DOWN],
-                [DOWN, 1 + 2 * DOWN],
-                [DOWN, 2 * DOWN],
-                [DOWN, 2 * DOWN - 1],
-            ]
-        };
-        let primary = Tap::new(strength.primary, strength.damping);
-        let secondary = Tap::new(strength.secondary, strength.damping);
-        let weights = if strength.even { [3, 3] } else { [4, 2] };
-        let along = STEPS[strength.direction];
-        let beside = [
-            STEPS[(strength.direction + 2) & 7],
-            STEPS[(strength.direction + 6) & 7],
-        ];
-        for y in 0..self.height {
-            let at = (y + BEFORE) * SIDE + BEFORE;
-            let mut row = Row::new(near, at);
-            for far in 0..2 {
-                row.add(near, along[far], weights[far], primary);
-                for beside in beside {
-                    row.add(near, beside[far], 2 - far as i16, secondary);
+    #[inline(always)]
+    fn filter_rows<const LIMITED: bool, const AT_EDGE: bool>(
+        &self,
+        plane: &mut Rows<'_>,
+        band: &Band,
+        taps: &Taps,
+    ) {
+        let stride = band.plane.stride;
+        let near = &band.plane.samples[..];
+        let first = BEFORE * stride + BESIDE + self.x;
+        if self.width == 8 {
+            for y in 0..self.height {
+                let load = |step: isize| {
+                    let at = (first + y * stride).wrapping_add_signed(step);
+                    near[at..].first_chunk().map_or(Short::zero(), Short::load)
+                };
+                let done = taps.filter::<LIMITED, AT_EDGE>(load);
+                let out = plane.row_mut(self.x, self.y + y, 8);
+                if let Some(out) = out.first_chunk_mut() {
+                    done.store(out);
                 }
             }
-            let out = plane.row_mut(self.x, self.y + y, self.width);
-            row.finish(out);
+            return;
+        }
+        // two rows of 4 at once
+        for y in (0..self.height).step_by(2) {
+            let load = |step: isize| {
+                let at = (first + y * stride).wrapping_add_signed(step);
+                let rows = (near[at..].first_chunk(), near[at + stride..].first_chunk());
+                match rows {
+                    (Some(low), Some(high)) => Short::load_halves(low, high),
+                    _ => Short::zero(),
+                }
+            };
+            let done = taps.filter::<LIMITED, AT_EDGE>(load);
+            let mut out = [[0; 4]; 2];
+            let [low, high] = &mut out;
+            done.store_halves(low, high);
+            for (at, out) in out.iter().enumerate() {
+                plane
+                    .row_mut(self.x, self.y + y + at, 4)
+                    .copy_from_slice(out);
+            }
         }
     }
 }
@@ -297,102 +322,105 @@ impl Tap {
     }
 }
 
-/// Eight samples and what is added to them.
-struct Row {
-    at: usize,
-    from: [i16; 8],
-    sum: [i16; 8],
-    least: [i16; 8],
-    most: [i16; 8],
+/// The samples that move one, by where they are from it.
+struct Taps {
+    primary: Tap,
+    secondary: Tap,
+    /// How much the near and the far primary ones weigh.
+    weights: [i16; 2],
+    along: [isize; 2],
+    beside: [[isize; 2]; 2],
 }
 
-impl Row {
-    fn new(near: &Near, at: usize) -> Self {
-        let from = load(near, at);
+impl Taps {
+    fn new(strength: Strength, stride: usize) -> Self {
+        /// Rows and columns to the two further samples, for each direction.
+        const STEPS: [[(isize, isize); 2]; 8] = [
+            [(-1, 1), (-2, 2)],
+            [(0, 1), (-1, 2)],
+            [(0, 1), (0, 2)],
+            [(0, 1), (1, 2)],
+            [(1, 1), (2, 2)],
+            [(1, 0), (2, 1)],
+            [(1, 0), (2, 0)],
+            [(1, 0), (2, -1)],
+        ];
+        let steps = |direction: usize| {
+            STEPS[direction & 7].map(|(down, across)| down * stride.cast_signed() + across)
+        };
         Self {
-            at,
-            from,
-            sum: [0; 8],
-            least: from,
-            most: from,
+            primary: Tap::new(strength.primary, strength.damping),
+            secondary: Tap::new(strength.secondary, strength.damping),
+            weights: if strength.even { [3, 3] } else { [4, 2] },
+            along: steps(strength.direction),
+            beside: [steps(strength.direction + 2), steps(strength.direction + 6)],
         }
     }
 
-    /// Adds the samples `step` away, before and after.
+    /// Eight samples, given those that `load` finds a step away. They stay between the ones around
+    /// them if `LIMITED`, of which some are [`NONE`] if `AT_EDGE`.
     #[inline(always)]
-    fn add(&mut self, near: &Near, step: isize, weight: i16, tap: Tap) {
-        if tap.strength == 0 {
-            // it still limits the samples
-            self.limit(near, step);
-            return;
-        }
-        for step in [step, -step] {
-            let other = load(near, self.at.wrapping_add_signed(step));
-            for at in 0..8 {
-                let by = other[at] - self.from[at];
-                let size = by.abs();
-                let less = (tap.strength - (size >> tap.shift)).max(0).min(size);
-                // negative where the difference is
-                let sign = by >> 15;
-                self.sum[at] += weight * ((less ^ sign) - sign);
+    fn filter<const LIMITED: bool, const AT_EDGE: bool>(
+        &self,
+        load: impl Fn(isize) -> Short,
+    ) -> Short {
+        let from = load(0);
+        let (mut least, mut most) = (from, from);
+        let mut pull = |step: isize, tap: Tap| {
+            let [before, after] = [load(-step), load(step)];
+            if LIMITED {
+                for near in [before, after] {
+                    least = least.least(near);
+                    let near = if AT_EDGE {
+                        Short::all(NONE.cast_signed() - 1)
+                            .above(near)
+                            .pick(near, from)
+                    } else {
+                        near
+                    };
+                    most = most.most(near);
+                }
+            }
+            let before = before.pull(from, tap.strength, tap.shift);
+            before.plus(after.pull(from, tap.strength, tap.shift))
+        };
+        let mut sum = Short::zero();
+        for far in 0..2 {
+            if self.primary.strength > 0 {
+                sum = sum.plus(pull(self.along[far], self.primary).times(self.weights[far]));
+            }
+            if self.secondary.strength > 0 {
+                let [first, second] = self.beside.map(|steps| pull(steps[far], self.secondary));
+                sum = sum.plus(first.plus(second).times(2 - far as i16));
             }
         }
-        self.limit(near, step);
-    }
-
-    #[inline(always)]
-    fn limit(&mut self, near: &Near, step: isize) {
-        for step in [step, -step] {
-            let other = load(near, self.at.wrapping_add_signed(step));
-            for at in 0..8 {
-                let known = if other[at] == NONE {
-                    self.from[at]
-                } else {
-                    other[at]
-                };
-                self.least[at] = self.least[at].min(known);
-                self.most[at] = self.most[at].max(known);
-            }
+        let by = sum.plus(sum.right::<15>()).plus(Short::all(8)).right::<4>();
+        let done = from.plus(by);
+        if LIMITED {
+            done.within(least, most)
+        } else {
+            done
         }
     }
-
-    fn finish(&self, out: &mut [u16]) {
-        for (at, out) in out.iter_mut().enumerate() {
-            let sum = self.sum[at];
-            let value = self.from[at] + ((8 + sum + (sum >> 15)) >> 4);
-            *out = value.clamp(self.least[at], self.most[at]) as u16;
-        }
-    }
-}
-
-#[inline(always)]
-fn load(near: &Near, at: usize) -> [i16; 8] {
-    let mut out = [0; 8];
-    out.copy_from_slice(&near[at..at + 8]);
-    out
 }
 
 /// The direction lines have in 8 by 8 samples of a band of luma, and how much they stand out.
 fn direction(band: &Plane, x: usize, depth: u8) -> (usize, u32) {
     // 840 over how many samples a line has
     const SHARES: [i32; 9] = [0, 840, 420, 280, 210, 168, 140, 120, 105];
-    let mut sums = [[0_i32; 15]; 8];
-    for i in 0..8 {
-        for (j, &sample) in band.row(x, BEFORE + i, 8).iter().enumerate() {
-            let sample = i32::from(sample >> (depth - 8)) - 128;
-            sums[0][i + j] += sample;
-            sums[1][i + j / 2] += sample;
-            sums[2][i] += sample;
-            sums[3][3 + i - j / 2] += sample;
-            sums[4][7 + i - j] += sample;
-            sums[5][3 - i / 2 + j] += sample;
-            sums[6][j] += sample;
-            sums[7][i / 2 + j] += sample;
-        }
-    }
+    let sums = sums(array::from_fn(|row| {
+        let samples = band.row(BESIDE + x, BEFORE + row, 8);
+        let samples = samples.first_chunk().map_or(Short::zero(), Short::load);
+        let samples = match depth {
+            8 => samples,
+            10 => samples.right::<2>(),
+            _ => samples.right::<4>(),
+        };
+        samples.minus(Short::all(128))
+    }));
     let mut costs = [0; 8];
     for (at, (cost, sums)) in costs.iter_mut().zip(&sums).enumerate() {
-        let square = |at: usize| sums[at] * sums[at];
+        let square = |at: usize| i32::from(sums[at]) * i32::from(sums[at]);
         *cost = match at {
             2 | 6 => (0..8).map(square).sum::<i32>() * SHARES[8],
             0 | 4 => {
@@ -413,4 +441,46 @@ fn direction(band: &Plane, x: usize, depth: u8) -> (usize, u32) {
     }
     let contrast = (costs[best] - costs[(best + 4) & 7]) >> 10;
     (best, contrast as u32)
+}
+
+/// The sums of 8 by 8 samples along each line, for each direction.
+fn sums(rows: [Short; 8]) -> [[i16; 16]; 8] {
+    /// Moves each line one place further than the one before.
+    #[inline(always)]
+    fn slanted<const N: usize>(lines: [Short; N]) -> [i16; 16] {
+        let mut sums = [Short::zero(); 2];
+        for (at, line) in lines.into_iter().enumerate() {
+            let [first, second] = line.moved(at);
+            sums = [sums[0].plus(first), sums[1].plus(second)];
+        }
+        stored(sums)
+    }
+    #[inline(always)]
+    fn stored(sums: [Short; 2]) -> [i16; 16] {
+        let mut out = [0; 16];
+        for (sum, out) in sums.into_iter().zip(out.as_chunks_mut().0) {
+            let mut samples = [0; 8];
+            sum.store(&mut samples);
+            *out = samples.map(u16::cast_signed);
+        }
+        out
+    }
+    let all = |lines: [Short; 8]| {
+        let sum = lines.into_iter().fold(Short::zero(), Short::plus);
+        stored([sum, Short::zero()])
+    };
+    let turned = rows.map(Short::reversed);
+    let [a, b, c, d, e, f, g, h] = rows;
+    let two = [a.plus(b), c.plus(d), e.plus(f), g.plus(h)];
+    let [a, b, c, d] = two;
+    [
+        slanted(rows),
+        slanted(rows.map(Short::paired)),
+        all(Short::turned(rows)),
+        slanted(turned.map(Short::paired)),
+        slanted(turned),
+        slanted([d, c, b, a]),
+        all(rows),
+        slanted(two),
+    ]
 }
