@@ -15,6 +15,8 @@ workspace = true
 [features]
 # Windows metafiles: WMF and EMF are parsed and replayed into a `MetaTarget`, or drawn to RGBA8.
 metafile = ["dep:aurea-raster"]
+# Large AVIF pictures are decoded on several threads. Needs `std`.
+threads = ["aurea-video/threads"]
 
 [dependencies]
 aurea-compress = { path = "../aurea-compress", version = "0.1.0" }

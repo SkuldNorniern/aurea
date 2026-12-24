@@ -12,6 +12,10 @@ categories = ["multimedia::video", "no-std"]
 [lints]
 workspace = true
 
+[features]
+# Large AV1 pictures are decoded on several threads. Needs `std`.
+threads = []
+
 [dev-dependencies]
 aurea-media = { path = "../aurea-media" }
 

@@ -96,6 +96,14 @@ impl Cuts {
         self.starts.len() - 1
     }
 
+    /// Where the tiles start among values that are for as many samples each as 2 to the `shift`, then
+    /// `end`.
+    pub(in super::super) fn places(&self, shift: u8, end: usize) -> Vec<usize> {
+        let starts = self.starts[..self.count()].iter();
+        let places = starts.map(|&at| ((4 * at as usize) >> shift).min(end));
+        places.chain([end]).collect()
+    }
+
     /// Where the tile `at` starts and ends.
     pub(in super::super) fn span(&self, at: usize) -> [usize; 2] {
         [self.starts[at] as usize, self.starts[at + 1] as usize]

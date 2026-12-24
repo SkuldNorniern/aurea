@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::cdf::{Coefficients, Modes};
-use super::frame::{Frame, Settings, Unit};
+use super::frame::{Restored, Settings, Share, Unit};
 use super::header::RestorationKind;
 use super::mode::Kernels;
 use super::palette::Palettes;
@@ -26,7 +26,7 @@ type Done = [u64; 34];
 
 pub(super) struct Tile<'a> {
     pub(super) settings: &'a Settings,
-    pub(super) frame: &'a mut Frame,
+    pub(super) frame: Share<'a>,
     pub(super) symbols: Symbols<'a>,
     pub(super) modes: Box<Modes>,
     pub(super) coefficients: Box<Coefficients>,
@@ -45,16 +45,16 @@ pub(super) struct Tile<'a> {
     pub(super) quantizer: u8,
     pub(super) filter: [i8; 4],
     /// What the next restoration unit of each plane differs from.
-    restored: [Restored; 3],
+    restored: [Before; 3],
 }
 
 #[derive(Clone, Copy)]
-struct Restored {
+struct Before {
     taps: [[i32; 3]; 2],
     weights: [i32; 2],
 }
 
-impl Restored {
+impl Before {
     const START: Self = Self {
         taps: [[3, -7, 15]; 2],
         weights: [-32, 31],
@@ -95,7 +95,7 @@ impl<'a> Tile<'a> {
     /// The tile `at` across and down, with its `data`.
     pub(super) fn new(
         settings: &'a Settings,
-        frame: &'a mut Frame,
+        frame: Share<'a>,
         at: (usize, usize),
         data: &'a [u8],
     ) -> Result<Self, Error> {
@@ -123,11 +123,12 @@ impl<'a> Tile<'a> {
             changes: false,
             quantizer: base,
             filter: [0; 4],
-            restored: [Restored::START; 3],
+            restored: [Before::START; 3],
         })
     }
 
-    pub(super) fn decode(&mut self) -> Result<(), Error> {
+    /// Reads all blocks. Gives the restoration units that are in the tile.
+    pub(super) fn decode(mut self) -> Result<Vec<Restored>, Error> {
         let block = self.superblock();
         for row in (self.rows[0]..self.rows[1]).step_by(block.rows()) {
             self.left = [[0; 32]; 3];
@@ -138,7 +139,7 @@ impl<'a> Tile<'a> {
                 self.read_part(column, row, block)?;
             }
         }
-        Ok(())
+        Ok(self.frame.units)
     }
 
     pub(super) fn superblock(&self) -> Block {
@@ -322,7 +323,7 @@ impl<'a> Tile<'a> {
             for y in first(row)..first(row + size) {
                 for x in first_across(column)..first_across(column + size) {
                     let read = self.read_unit(plane, kind);
-                    *self.frame.units[plane].at_mut(x, y) = read;
+                    self.frame.units.push((plane, (x, y), read));
                 }
             }
         }
@@ -349,7 +350,7 @@ impl<'a> Tile<'a> {
     }
 }
 
-fn read_wiener(symbols: &mut Symbols<'_>, last: &mut Restored, chroma: bool) -> Unit {
+fn read_wiener(symbols: &mut Symbols<'_>, last: &mut Before, chroma: bool) -> Unit {
     const LEAST: [i32; 3] = [-5, -23, -17];
     const MOST: [i32; 3] = [10, 8, 46];
     let first = usize::from(chroma);
@@ -363,7 +364,7 @@ fn read_wiener(symbols: &mut Symbols<'_>, last: &mut Restored, chroma: bool) -> 
     Unit::Wiener(taps)
 }
 
-fn read_self_guided(symbols: &mut Symbols<'_>, last: &mut Restored) -> Unit {
+fn read_self_guided(symbols: &mut Symbols<'_>, last: &mut Before) -> Unit {
     const LEAST: [i32; 2] = [-96, -32];
     const MOST: [i32; 2] = [31, 95];
     const BITS: u32 = 4;

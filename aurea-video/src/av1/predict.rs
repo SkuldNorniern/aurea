@@ -1,8 +1,8 @@
 //! Predicts samples from those around them (7.11.2 of the specification).
 
 use super::mode::Mode;
-use super::picture::Plane;
 use super::sizes::Transform;
+use super::window::Window;
 
 /// Where the samples beside the first are in an [`Edge`]. There are some before it.
 const START: usize = 16;
@@ -48,16 +48,16 @@ pub(super) struct Predictor<'a> {
 
 impl<'a> Predictor<'a> {
     /// Takes the samples around `area`, as many as a prediction in the direction of `angle` needs.
-    pub(super) fn new(plane: &Plane, area: &'a Area, angle: Option<i32>) -> Self {
+    pub(super) fn new(plane: &Window<'_, u16>, area: &'a Area, angle: Option<i32>) -> Self {
         let (width, height) = (area.transform.width(), area.transform.height());
         let (x, y) = (area.x, area.y);
         let middle = 1 << (area.depth - 1);
         let mut above = [0; START + 128 + 16];
         let mut left = [0; START + 128 + 16];
         let corner = match (area.above, area.left) {
-            (true, true) => plane.at(x - 1, y - 1),
-            (true, false) => plane.at(x, y - 1),
-            (false, true) => plane.at(x - 1, y),
+            (true, true) => *plane.at(x - 1, y - 1),
+            (true, false) => *plane.at(x, y - 1),
+            (false, true) => *plane.at(x - 1, y),
             (false, false) => middle,
         };
         above[START - 1] = corner;
@@ -79,9 +79,8 @@ impl<'a> Predictor<'a> {
         if area.left {
             let end = if area.below_left { 2 * height } else { height };
             let seen = end.min(area.height - y).min(len);
-            let samples = plane.samples[y * plane.stride + x - 1..].iter();
-            for (out, &sample) in out[..seen].iter_mut().zip(samples.step_by(plane.stride)) {
-                *out = sample;
+            for (out, row) in out[..seen].iter_mut().zip(plane.below(x - 1, y)) {
+                *out = row[0];
             }
             let last = out[seen - 1];
             out[seen..].fill(last);
@@ -106,16 +105,19 @@ impl<'a> Predictor<'a> {
     }
 
     /// The rows to predict, with the sample at the left of each.
-    fn rows<'b>(&'b self, plane: &'b mut Plane) -> impl Iterator<Item = (&'b mut [u16], u16)> {
-        let samples = &mut plane.samples[self.area.y * plane.stride..];
-        let rows = samples.chunks_mut(plane.stride);
-        let (x, width) = (self.area.x, self.width);
-        rows.map(move |row| &mut row[x..x + width])
+    fn rows<'b>(
+        &'b self,
+        plane: &'b mut Window<'_, u16>,
+    ) -> impl Iterator<Item = (&'b mut [u16], u16)> {
+        let width = self.width;
+        plane
+            .below_mut(self.area.x, self.area.y)
+            .map(move |row| &mut row[..width])
             .zip(self.left().iter().copied())
     }
 
     /// Predicts without a direction.
-    pub(super) fn predict(&self, plane: &mut Plane, mode: Mode) {
+    pub(super) fn predict(&self, plane: &mut Window<'_, u16>, mode: Mode) {
         match mode {
             Mode::Smooth => self.smooth(plane),
             Mode::SmoothVertical => self.smooth_vertical(plane),
@@ -125,7 +127,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn average(&self, plane: &mut Plane) {
+    fn average(&self, plane: &mut Window<'_, u16>) {
         let sum = |edge: &[u16]| edge.iter().map(|&sample| u32::from(sample)).sum::<u32>();
         let (width, height) = (self.width as u32, self.height as u32);
         let (sum, count) = match (self.area.above, self.area.left) {
@@ -140,7 +142,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn smooth(&self, plane: &mut Plane) {
+    fn smooth(&self, plane: &mut Window<'_, u16>) {
         let (above, left) = (self.above(), self.left());
         let across = weights(self.width);
         let right = u32::from(above[self.width - 1]);
@@ -156,7 +158,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn smooth_vertical(&self, plane: &mut Plane) {
+    fn smooth_vertical(&self, plane: &mut Window<'_, u16>) {
         let above = self.above();
         let below = u32::from(self.left()[self.height - 1]);
         for ((row, _), &down) in self.rows(plane).zip(weights(self.height)) {
@@ -168,7 +170,7 @@ impl<'a> Predictor<'a> {
         }
     }
 
-    fn smooth_horizontal(&self, plane: &mut Plane) {
+    fn smooth_horizontal(&self, plane: &mut Window<'_, u16>) {
         let across = weights(self.width);
         let right = u32::from(self.above()[self.width - 1]);
         for (row, left) in self.rows(plane) {
@@ -180,7 +182,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Takes the sample above, at the left or in the corner, whichever is nearest their plane.
-    fn paeth(&self, plane: &mut Plane) {
+    fn paeth(&self, plane: &mut Window<'_, u16>) {
         let above = self.above();
         let corner = i32::from(self.above[START - 1]);
         for (row, left) in self.rows(plane) {
@@ -202,7 +204,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts 4 by 2 samples from those around them, then the next from these.
-    pub(super) fn recursive(&self, plane: &mut Plane, filter: u8) {
+    pub(super) fn recursive(&self, plane: &mut Window<'_, u16>, filter: u8) {
         let taps = &RECURSIVE[usize::from(filter)];
         let most = (1 << self.area.depth) - 1;
         let (x, y) = (self.area.x, self.area.y);
@@ -237,7 +239,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts along a line.
-    pub(super) fn directional(&mut self, plane: &mut Plane, direction: Direction) {
+    pub(super) fn directional(&mut self, plane: &mut Window<'_, u16>, direction: Direction) {
         let angle = direction.angle;
         let mut finer = [false; 2];
         if let Some(smooth) = direction.filter {
@@ -305,7 +307,7 @@ impl<'a> Predictor<'a> {
     }
 
     /// Predicts from both edges, the line between them.
-    fn between(&self, plane: &mut Plane, angle: i32, [above, left]: [usize; 2]) {
+    fn between(&self, plane: &mut Window<'_, u16>, angle: i32, [above, left]: [usize; 2]) {
         let (across, down) = (slope(180 - angle), slope(angle - 90));
         for (y, (row, _)) in self.rows(plane).enumerate() {
             let back = (y + 1) * across;

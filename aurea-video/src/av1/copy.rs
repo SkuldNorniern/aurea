@@ -170,32 +170,30 @@ impl Tile<'_> {
         for plane in 0..planes {
             let shifts = self.settings.shifts(plane);
             let size = current.block.on_plane(shifts);
-            let (columns, rows) = self.settings.units(plane);
             let across = Way {
                 at: 4 * (current.column >> shifts.0),
                 len: 4 * size.columns(),
-                end: 4 * columns,
+                tile: self.columns.map(|at| (4 * at) >> shifts.0),
                 by: current.vector.across,
                 shift: shifts.0,
             };
             let down = Way {
                 at: 4 * (current.row >> shifts.1),
                 len: 4 * size.rows(),
-                end: 4 * rows,
+                tile: self.rows.map(|at| (4 * at) >> shifts.1),
                 by: current.vector.down,
                 shift: shifts.1,
             };
             let plane = &mut self.frame.planes[plane];
             for y in 0..down.len {
-                let [first, second] = down.samples(y).map(|y| y * plane.stride);
+                let [first, second] = down.samples(y);
                 let mut line = [0; 128];
                 for (x, out) in line[..across.len].iter_mut().enumerate() {
                     let [left, right] = across.samples(x);
-                    let samples = &plane.samples;
-                    let sum = u32::from(samples[first + left])
-                        + u32::from(samples[first + right])
-                        + u32::from(samples[second + left])
-                        + u32::from(samples[second + right]);
+                    let sum = u32::from(*plane.at(left, first))
+                        + u32::from(*plane.at(right, first))
+                        + u32::from(*plane.at(left, second))
+                        + u32::from(*plane.at(right, second));
                     *out = ((sum + 2) >> 2) as u16;
                 }
                 plane
@@ -210,8 +208,8 @@ impl Tile<'_> {
 struct Way {
     at: usize,
     len: usize,
-    /// Where the plane ends.
-    end: usize,
+    /// Where the tile starts and ends. Nothing is copied from out of it.
+    tile: [usize; 2],
     /// How far it moved, in samples of luma.
     by: i32,
     shift: u8,
@@ -222,7 +220,8 @@ impl Way {
     fn samples(&self, at: usize) -> [usize; 2] {
         let place = (self.at + at) as i32 + (self.by >> self.shift);
         let between = self.shift > 0 && self.by & 1 == 1;
-        [place, place + i32::from(between)].map(|at| at.clamp(0, self.end as i32 - 1) as usize)
+        let [first, end] = self.tile.map(|at| at as i32);
+        [place, place + i32::from(between)].map(|at| at.clamp(first, end - 1) as usize)
     }
 }
 

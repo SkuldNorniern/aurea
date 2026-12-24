@@ -10,6 +10,7 @@ mod bits;
 mod block;
 mod cdf;
 mod copy;
+mod crew;
 mod deblock;
 mod directional;
 mod frame;
@@ -34,6 +35,7 @@ mod symbols;
 mod tables;
 mod tile;
 mod transform;
+mod window;
 
 use alloc::vec::Vec;
 
@@ -336,7 +338,10 @@ impl Open {
             return Err(Error::Damaged);
         }
         let mut data = data.get(bits.bytes()..).ok_or(Error::Damaged)?;
-        for at in first..=last {
+        let columns = tiles.columns.count();
+        let shares = self.frame.split(&self.settings);
+        let mut jobs = Vec::with_capacity(last - first + 1);
+        for (at, share) in shares.into_iter().enumerate().take(last + 1).skip(first) {
             let mut tile = data;
             if at < last {
                 let (size, rest) = data
@@ -346,9 +351,14 @@ impl Open {
                 let size = size.fold(0, |size, &byte| size << 8 | usize::from(byte)) + 1;
                 (tile, data) = rest.split_at_checked(size).ok_or(Error::Damaged)?;
             }
-            let columns = tiles.columns.count();
-            let place = (at % columns, at / columns);
-            Tile::new(&self.settings, &mut self.frame, place, tile)?.decode()?;
+            jobs.push(((at % columns, at / columns), share, tile));
+        }
+        let settings = &self.settings;
+        let restored = crew::each(jobs, settings.threads(), |(place, share, tile)| {
+            Tile::new(settings, share, place, tile)?.decode()
+        })?;
+        for (plane, (column, row), unit) in restored.into_iter().flatten() {
+            *self.frame.units[plane].at_mut(column, row) = unit;
         }
         self.next = last + 1;
         Ok(())

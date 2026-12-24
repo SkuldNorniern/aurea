@@ -4,8 +4,8 @@ use core::array;
 
 use super::lane::{Lane, round};
 use super::mode::{Kernel, Kernels};
-use super::picture::Plane;
 use super::sizes::Transform;
+use super::window::Window;
 
 /// Room for a transform while it is done.
 pub(super) struct Room<T> {
@@ -64,7 +64,7 @@ impl Target {
 
 /// Adds what `coefficients` stand for: rows of the transform's width, 32 at most.
 pub(super) fn add<T: Lane>(
-    plane: &mut Plane,
+    plane: &mut Window<'_, u16>,
     target: Target,
     kernels: Kernels,
     coefficients: &[i32],
@@ -122,7 +122,7 @@ impl Target {
     /// Transforms 8 columns of the `used` rows there are, and adds them.
     fn down<T: Lane>(
         self,
-        plane: &mut Plane,
+        plane: &mut Window<'_, u16>,
         kernel: Kernel,
         part: usize,
         used: usize,
@@ -153,7 +153,7 @@ impl Target {
 }
 
 /// [`add`] for a DCT with only its first coefficient: all samples change alike.
-pub(super) fn add_flat(plane: &mut Plane, target: Target, coefficient: i32) {
+pub(super) fn add_flat(plane: &mut Window<'_, u16>, target: Target, coefficient: i32) {
     let limit = target.between();
     let mut value = coefficient;
     if target.is_oblong() {
@@ -169,7 +169,7 @@ pub(super) fn add_flat(plane: &mut Plane, target: Target, coefficient: i32) {
 }
 
 /// [`add`] for 4 by 4 samples coded without loss, a Walsh-Hadamard transform.
-pub(super) fn add_lossless(plane: &mut Plane, target: Target, coefficients: &[i32]) {
+pub(super) fn add_lossless(plane: &mut Window<'_, u16>, target: Target, coefficients: &[i32]) {
     let mut values = [[0; 4]; 4];
     for (row, coefficients) in values.iter_mut().zip(coefficients.as_chunks().0) {
         *row = hadamard(coefficients.map(|value| value >> 2));

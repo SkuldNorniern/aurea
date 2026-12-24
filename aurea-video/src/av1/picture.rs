@@ -29,11 +29,6 @@ impl Plane {
     pub(super) fn row_mut(&mut self, x: usize, y: usize, len: usize) -> &mut [u16] {
         &mut self.samples[y * self.stride + x..][..len]
     }
-
-    #[inline(always)]
-    pub(super) fn at(&self, x: usize, y: usize) -> u16 {
-        self.samples[y * self.stride + x]
-    }
 }
 
 /// `len` times `value`, or [`Error::TooLarge`] when there is no memory for it.

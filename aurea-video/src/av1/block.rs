@@ -302,10 +302,9 @@ impl Tile<'_> {
 
     fn put_transform(&mut self, column: usize, row: usize, block: Block, transform: Transform) {
         let cells = &mut self.frame.cells;
-        let end = (column + block.columns()).min(cells.columns);
-        for row in row..(row + block.rows()).min(cells.rows()) {
-            for column in column..end {
-                cells.at_mut(column, row).transform = transform;
+        for row in cells.below_mut(column, row).take(block.rows()) {
+            for cell in row.iter_mut().take(block.columns()) {
+                cell.transform = transform;
             }
         }
     }

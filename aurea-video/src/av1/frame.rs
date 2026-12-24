@@ -1,15 +1,17 @@
 //! What is known about a frame while its tiles are decoded.
 
 use alloc::boxed::Box;
-use alloc::vec::Vec;
+use alloc::vec::{self, Vec};
 
 use super::Layout;
-use super::header::FrameHeader;
+use super::crew::threads;
+use super::header::{FrameHeader, Tiles};
 use super::mode::Mode;
 use super::picture::{Plane, filled};
 use super::quantize::Weights;
 use super::sequence::Sequence;
 use super::sizes::{Block, Transform};
+use super::window::Window;
 use crate::Error;
 
 /// What the headers tell.
@@ -37,6 +39,12 @@ impl Settings {
             sequence,
             header,
         }
+    }
+
+    /// How many threads work on the frame.
+    pub(super) fn threads(&self) -> usize {
+        let size = self.header.size;
+        threads(u64::from(size.coded_width) * u64::from(size.height))
     }
 
     pub(super) fn planes(&self) -> usize {
@@ -161,22 +169,13 @@ impl<T: Copy> Grid<T> {
         &mut self.values[row * self.columns + column]
     }
 
-    pub(super) fn rows(&self) -> usize {
-        self.values.len().checked_div(self.columns).unwrap_or(0)
+    /// The part of each tile. A value is for as many samples as a power of two tells, both ways.
+    fn split(&mut self, tiles: &Tiles, shifts: (u8, u8)) -> vec::IntoIter<Window<'_, T>> {
+        Window::split(&mut self.values, self.columns, tiles, shifts).into_iter()
     }
 
-    /// Puts `value` on a part, as far as it is on the grid.
-    pub(super) fn fill(
-        &mut self,
-        (column, row): (usize, usize),
-        (columns, rows): (usize, usize),
-        value: T,
-    ) {
-        let end = (column + columns).min(self.columns);
-        for row in row..(row + rows).min(self.rows()) {
-            let line = row * self.columns;
-            self.values[line + column..line + end].fill(value);
-        }
+    pub(super) fn rows(&self) -> usize {
+        self.values.len().checked_div(self.columns).unwrap_or(0)
     }
 }
 
@@ -192,7 +191,47 @@ pub(super) struct Frame {
     pub(super) units: [Grid<Unit>; 3],
 }
 
+/// What one tile changes of a frame.
+#[derive(Debug)]
+pub(super) struct Share<'a> {
+    pub(super) planes: Vec<Window<'a, u16>>,
+    pub(super) cells: Window<'a, Cell>,
+    pub(super) transforms: [Window<'a, Transform>; 2],
+    pub(super) directional: Window<'a, Option<u8>>,
+    /// The restoration units it read, by plane and place. They do not end where tiles do.
+    pub(super) units: Vec<Restored>,
+}
+
+pub(super) type Restored = (usize, (usize, usize), Unit);
+
 impl Frame {
+    /// The shares of all tiles.
+    pub(super) fn split(&mut self, settings: &Settings) -> Vec<Share<'_>> {
+        let tiles = &settings.header.tiles;
+        let chroma = settings.shifts(1);
+        let planes = self.planes.iter_mut().enumerate();
+        let mut planes: Vec<_> = planes
+            .map(|(at, plane)| {
+                let shifts = settings.shifts(at);
+                Window::split(&mut plane.samples, plane.stride, tiles, shifts).into_iter()
+            })
+            .collect();
+        let [luma, below] = &mut self.transforms;
+        let luma = luma.split(tiles, (2, 2));
+        let below = below.split(tiles, (2 + chroma.0, 2 + chroma.1));
+        let grids = self.cells.split(tiles, (2, 2)).zip(luma.zip(below));
+        let shares = grids.zip(self.directional.split(tiles, (6, 6)));
+        shares
+            .map(|((cells, (luma, below)), directional)| Share {
+                planes: planes.iter_mut().filter_map(Iterator::next).collect(),
+                cells,
+                transforms: [luma, below],
+                directional,
+                units: Vec::new(),
+            })
+            .collect()
+    }
+
     pub(super) fn new(settings: &Settings) -> Result<Self, Error> {
         /// Samples across the largest block.
         const LARGEST: usize = 128;
