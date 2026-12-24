@@ -17,11 +17,10 @@ mod scan;
 use crate::{Error, Limits, filled};
 use alloc::vec::Vec;
 use core::array;
-use core::mem::take;
 use huffman::{Bits, Huffman};
 use idct::{idct, idct_flat, scaled};
-use output::output;
-use scan::{ScanParams, Tables};
+use output::Painter;
+use scan::{ScanParams, Tables, decode_scan};
 
 /// Where the coefficient at each zigzag position is in a block, which has one column after the other.
 const ZIGZAG: [usize; 64] = [
@@ -29,6 +28,22 @@ const ZIGZAG: [usize; 64] = [
     41, 48, 56, 49, 42, 35, 28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44, 37, 30, 23, 31,
     38, 45, 52, 59, 60, 53, 46, 39, 47, 54, 61, 62, 55, 63,
 ];
+
+/// The coefficients of a block in a progressive frame.
+#[derive(Clone)]
+struct Block {
+    values: [i16; 64],
+    /// The places in zigzag order that scans have put something at, but for the first.
+    used: u64,
+}
+
+impl Block {
+    #[inline(always)]
+    fn put(&mut self, k: usize, value: i16) {
+        self.values[ZIGZAG[k]] = value;
+        self.used |= 1 << k;
+    }
+}
 
 struct Component {
     id: u8,
@@ -39,9 +54,13 @@ struct Component {
     blocks_w: usize,
     blocks_h: usize,
     /// Of a progressive frame, whose scans add to them. A baseline one has its samples at once.
-    coefficients: Vec<i16>,
-    /// Samples, a row after the other.
+    blocks: Vec<Block>,
+    /// Samples, a row after the other. Those of a block row are where the ones `rows` above it were.
     plane: Vec<u8>,
+    /// Block rows that the plane has room for.
+    rows: usize,
+    /// Rows of samples that were written, from the top.
+    done: usize,
     dc_table: usize,
     ac_table: usize,
     predictor: i32,
@@ -57,7 +76,7 @@ impl Component {
     #[inline(always)]
     fn put(&mut self, (x, y): (usize, usize), block: &[i16; 64], flat: bool) {
         let stride = self.stride();
-        let out = &mut self.plane[(y * stride + x) * 8..];
+        let out = &mut self.plane[(y % self.rows * stride + x) * 8..];
         if flat {
             idct_flat(block[0], out, stride);
         } else {
@@ -65,16 +84,26 @@ impl Component {
         }
     }
 
-    /// Writes the samples of all blocks, and drops the coefficients.
-    fn finish(&mut self, quant: &[u16; 64]) -> Result<(), Error> {
-        self.plane = filled(self.blocks_w * self.blocks_h * 64, 0)?;
-        let coefficients = take(&mut self.coefficients);
-        for (at, block) in coefficients.as_chunks::<64>().0.iter().enumerate() {
-            let flat = block[1..].iter().all(|&value| value == 0);
-            let block = array::from_fn(|n| scaled(block[n].into(), quant[n]));
-            self.put((at % self.blocks_w, at / self.blocks_w), &block, flat);
+    /// A row of samples that is still there.
+    fn line(&self, row: usize) -> &[u8] {
+        &self.plane[row % (8 * self.rows) * self.stride()..][..self.stride()]
+    }
+
+    /// Writes the samples of a row of blocks.
+    fn finish(&mut self, y: usize, quant: &[u16; 64]) {
+        for x in 0..self.blocks_w {
+            let Block { values, used } = &self.blocks[y * self.blocks_w + x];
+            let mut block = [0; 64];
+            block[0] = scaled(values[0].into(), quant[0]);
+            let mut places = *used;
+            while places != 0 {
+                let place = ZIGZAG[places.trailing_zeros() as usize];
+                block[place] = scaled(values[place].into(), quant[place]);
+                places &= places - 1;
+            }
+            let flat = *used == 0;
+            self.put((x, y), &block, flat);
         }
-        Ok(())
     }
 }
 
@@ -87,6 +116,41 @@ struct Frame {
     v_max: usize,
     mcus_x: usize,
     mcus_y: usize,
+}
+
+impl Frame {
+    fn size(&self) -> (u32, u32) {
+        (self.width as u32, self.height as u32)
+    }
+
+    /// Makes room for the samples: all of them, or two rows of units when they are painted at once.
+    fn make_room(&mut self, all: bool) -> Result<(), Error> {
+        for component in &mut self.components {
+            component.rows = if all {
+                component.blocks_h
+            } else {
+                component.blocks_h.min(2 * component.v)
+            };
+            // grey where no scan comes
+            component.plane = filled(component.rows * component.blocks_w * 64, 128)?;
+        }
+        Ok(())
+    }
+
+    /// Paints what the scans of a progressive frame gave.
+    fn finish(&mut self, quant: &[[u16; 64]; 4], painter: &mut Painter<'_>) -> Result<(), Error> {
+        self.make_room(false)?;
+        for unit in 0..self.mcus_y {
+            for component in &mut self.components {
+                for y in unit * component.v..(unit + 1) * component.v {
+                    component.finish(y, &quant[component.quant]);
+                }
+                component.done = 8 * (unit + 1) * component.v;
+            }
+            painter.paint(self);
+        }
+        Ok(())
+    }
 }
 
 /// The EXIF data of a JPEG, which lies before its first scan.
@@ -240,7 +304,22 @@ pub(crate) fn decode(
                     quant: &quant,
                 };
                 let mut bits = Bits::new(bytes, end);
-                scan::decode_scan(frame, &scan, &params, &tables, &mut bits, restart_interval)?;
+                let mut decode = |frame: &mut Frame, painter: Option<&mut Painter<'_>>| {
+                    let interval = restart_interval;
+                    decode_scan(frame, &scan, &params, &tables, &mut bits, interval, painter)
+                };
+                // nothing comes after a scan that has everything
+                let is_first = !frame.progressive && frame.components[0].plane.is_empty();
+                if is_first && scan.len() == frame.components.len() {
+                    frame.make_room(false)?;
+                    let mut painter = Painter::new(frame, adobe_transform, limits, rgba)?;
+                    decode(frame, Some(&mut painter))?;
+                    return Ok(frame.size());
+                }
+                if is_first {
+                    frame.make_room(true)?;
+                }
+                decode(frame, None)?;
                 at = bits.end();
                 continue;
             }
@@ -249,15 +328,19 @@ pub(crate) fn decode(
         at = end;
     }
     let mut frame = frame.ok_or(Error::Damaged)?;
+    let mut painter = Painter::new(&frame, adobe_transform, limits, rgba)?;
     if frame.progressive {
-        for component in &mut frame.components {
-            component.finish(&quant[component.quant])?;
+        frame.finish(&quant, &mut painter)?;
+    } else {
+        if frame.components[0].plane.is_empty() {
+            frame.make_room(true)?;
         }
+        for component in &mut frame.components {
+            component.done = 8 * component.blocks_h;
+        }
+        painter.paint(&frame);
     }
-    let (width, height) = (frame.width as u32, frame.height as u32);
-    let len = limits.rgba_len(width, height)?;
-    output(&frame, adobe_transform, len, rgba)?;
-    Ok((width, height))
+    Ok(frame.size())
 }
 
 /// Reads a start-of-frame segment and reserves the storage it implies.
@@ -284,8 +367,10 @@ fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Fra
             quant: usize::from(info[2] & 3),
             blocks_w: 0,
             blocks_h: 0,
-            coefficients: Vec::new(),
+            blocks: Vec::new(),
             plane: Vec::new(),
+            rows: 0,
+            done: 0,
             dc_table: 0,
             ac_table: 0,
             predictor: 0,
@@ -303,12 +388,12 @@ fn start_frame(segment: &[u8], progressive: bool, limits: &Limits) -> Result<Fra
     for component in &mut components {
         component.blocks_w = mcus_x * component.h;
         component.blocks_h = mcus_y * component.v;
-        let size = component.blocks_w * component.blocks_h * 64;
         if progressive {
-            component.coefficients = filled(size, 0)?;
-        } else {
-            // grey where no scan comes
-            component.plane = filled(size, 128)?;
+            let block = Block {
+                values: [0; 64],
+                used: 0,
+            };
+            component.blocks = filled(component.blocks_w * component.blocks_h, block)?;
         }
     }
     Ok(Frame {

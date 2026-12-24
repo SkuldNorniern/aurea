@@ -9,7 +9,8 @@
 
 use super::huffman::{Bits, Huffman};
 use super::idct::scaled;
-use super::{Frame, ZIGZAG};
+use super::output::Painter;
+use super::{Block, Frame, ZIGZAG};
 use crate::Error;
 
 pub(super) struct ScanParams {
@@ -26,6 +27,7 @@ pub(super) struct Tables<'a> {
     pub(super) quant: &'a [[u16; 64]; 4],
 }
 
+/// Reads a scan. A `painter` paints the rows of a frame that has no other.
 #[allow(clippy::cognitive_complexity)]
 pub(super) fn decode_scan(
     frame: &mut Frame,
@@ -34,6 +36,7 @@ pub(super) fn decode_scan(
     tables: &Tables<'_>,
     bits: &mut Bits<'_>,
     restart_interval: usize,
+    mut painter: Option<&mut Painter<'_>>,
 ) -> Result<(), Error> {
     let mut eob_run = 0u32;
     let (units_x, units_y) = if scan.len() == 1 {
@@ -73,26 +76,38 @@ pub(super) fn decode_scan(
                         let dc = &tables.dc[component.dc_table];
                         let ac = &tables.ac[component.ac_table];
                         let predictor = &mut component.predictor;
+                        // a copy stays in registers
+                        let mut own = bits.clone();
                         if !params.progressive {
                             let mut block = [0; 64];
                             let quant = &tables.quant[component.quant];
                             let tables = [dc, ac];
-                            let flat = decode_baseline(&mut block, tables, quant, bits, predictor)?;
+                            let flat =
+                                decode_baseline(&mut block, tables, quant, &mut own, predictor)?;
+                            *bits = own;
                             component.put((block_x, block_y), &block, flat);
                             continue;
                         }
-                        let blocks = component.coefficients.as_chunks_mut().0;
-                        let block = blocks.get_mut(at).ok_or(Error::Damaged)?;
+                        let block = component.blocks.get_mut(at).ok_or(Error::Damaged)?;
                         if params.start == 0 {
-                            decode_dc(block, dc, bits, predictor, params)?;
+                            decode_dc(block, dc, &mut own, predictor, params)?;
                         } else if params.high == 0 {
-                            decode_ac_first(block, ac, bits, params, &mut eob_run)?;
+                            decode_ac_first(block, ac, &mut own, params, &mut eob_run)?;
                         } else {
-                            decode_ac_refine(block, ac, bits, params, &mut eob_run)?;
+                            decode_ac_refine(block, ac, &mut own, params, &mut eob_run)?;
                         }
+                        *bits = own;
                     }
                 }
             }
+        }
+        if let Some(painter) = &mut painter {
+            for &index in scan {
+                let component = &mut frame.components[index];
+                let rows = if scan.len() == 1 { 1 } else { component.v };
+                component.done = 8 * (uy + 1) * rows;
+            }
+            painter.paint(frame);
         }
     }
     Ok(())
@@ -145,8 +160,9 @@ fn decode_baseline(
     Ok(flat)
 }
 
+#[inline(always)]
 fn decode_dc(
-    block: &mut [i16; 64],
+    Block { values: block, .. }: &mut Block,
     dc: &Huffman,
     bits: &mut Bits<'_>,
     predictor: &mut i32,
@@ -162,8 +178,9 @@ fn decode_dc(
     Ok(())
 }
 
+#[inline(always)]
 fn decode_ac_first(
-    block: &mut [i16; 64],
+    block: &mut Block,
     ac: &Huffman,
     bits: &mut Bits<'_>,
     params: &ScanParams,
@@ -180,7 +197,7 @@ fn decode_ac_first(
             if k > 63 {
                 break;
             }
-            block[ZIGZAG[k]] = next.value << params.low;
+            block.put(k, next.value << params.low);
             k += 1;
             continue;
         }
@@ -198,73 +215,67 @@ fn decode_ac_first(
         if k > 63 {
             break;
         }
-        block[ZIGZAG[k]] = (bits.receive(size) << params.low) as i16;
+        block.put(k, (bits.receive(size) << params.low) as i16);
         k += 1;
     }
     Ok(())
 }
 
-#[allow(clippy::cognitive_complexity)]
+#[inline(always)]
 fn decode_ac_refine(
-    block: &mut [i16; 64],
+    block: &mut Block,
     ac: &Huffman,
     bits: &mut Bits<'_>,
     params: &ScanParams,
     eob_run: &mut u32,
 ) -> Result<(), Error> {
     let bit = (1_i32 << params.low) as i16;
-    let refine = |block: &mut [i16; 64], z: usize, bits: &mut Bits<'_>| {
-        if block[z] != 0 && bits.bit() == 1 && block[z] & bit == 0 {
-            let by = if block[z] >= 0 {
-                bit
-            } else {
-                bit.wrapping_neg()
-            };
-            block[z] = block[z].wrapping_add(by);
-        }
-    };
+    // the places from `k` up to the end of the scan
+    let from =
+        |k: usize| u64::MAX.checked_shl(k as u32).unwrap_or(0) & (u64::MAX >> (63 - params.end));
     let mut k = params.start;
-    if *eob_run == 0 {
-        while k <= params.end {
-            let rs = bits.decode(ac)?;
-            let (mut run, size) = (i32::from(rs >> 4), u32::from(rs & 15));
-            let mut value = 0;
-            if size == 0 {
-                if run < 15 {
-                    *eob_run = (1 << run) + bits.bits(run as u32);
-                    break;
-                }
-            } else {
-                value = if bits.bit() == 1 {
-                    bit
-                } else {
-                    bit.wrapping_neg()
-                };
-            }
-            while k <= params.end {
-                let z = ZIGZAG[k];
-                if block[z] != 0 {
-                    refine(block, z, bits);
-                } else {
-                    if run == 0 {
-                        if value != 0 {
-                            block[z] = value;
-                        }
-                        k += 1;
-                        break;
-                    }
-                    run -= 1;
-                }
-                k += 1;
-            }
+    while *eob_run == 0 && k <= params.end {
+        let rs = bits.decode(ac)?;
+        let (run, size) = (u32::from(rs >> 4), rs & 15);
+        if size == 0 && run < 15 {
+            *eob_run = (1 << run) + bits.bits(run);
+            break;
         }
+        let value = match size {
+            0 => 0,
+            _ if bits.bit() == 1 => bit,
+            _ => bit.wrapping_neg(),
+        };
+        // past `run` places that are zero, to the next one
+        let mut free = from(k) & !block.used;
+        for _ in 0..run {
+            free &= free.wrapping_sub(1);
+        }
+        let place = free.trailing_zeros() as usize;
+        block.refine(from(k) & !from(place), bit, bits);
+        if place <= params.end && value != 0 {
+            block.put(place, value);
+        }
+        k = place + 1;
     }
     if *eob_run > 0 {
-        while k <= params.end {
-            refine(block, ZIGZAG[k], bits);
-            k += 1;
-        }
+        block.refine(from(k), bit, bits);
         *eob_run -= 1;
     }
     Ok(())
+}
+
+impl Block {
+    /// Reads one more bit of each coefficient in `places` that is not zero.
+    #[inline(always)]
+    fn refine(&mut self, places: u64, bit: i16, bits: &mut Bits<'_>) {
+        let mut places = places & self.used;
+        while places != 0 {
+            let value = &mut self.values[ZIGZAG[places.trailing_zeros() as usize]];
+            places &= places - 1;
+            if bits.bit() == 1 && *value & bit == 0 {
+                *value = value.wrapping_add(if *value >= 0 { bit } else { bit.wrapping_neg() });
+            }
+        }
+    }
 }

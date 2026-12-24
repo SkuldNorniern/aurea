@@ -105,6 +105,22 @@ impl Huffman {
     }
 }
 
+impl Huffman {
+    /// The length of the code that `bits` start with, longer than [`FAST_BITS`], and its symbol.
+    #[cold]
+    fn long(&self, bits: u64) -> Result<(u32, u8), Error> {
+        for length in FAST_BITS + 1..=16 {
+            let code = (bits >> (64 - length)) as i32;
+            let at = length as usize;
+            if code <= self.max_code[at] {
+                let symbol = self.symbols.get((code + self.offset[at]) as usize);
+                return symbol.map(|&symbol| (length, symbol)).ok_or(Error::Damaged);
+            }
+        }
+        Err(Error::Damaged)
+    }
+}
+
 /// What the `size` bits of `value` stand for: those that start with 0 are negative.
 #[inline(always)]
 fn signed(value: u32, size: u32) -> i32 {
@@ -116,6 +132,7 @@ fn signed(value: u32, size: u32) -> i32 {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
@@ -151,17 +168,19 @@ impl<'a> Bits<'a> {
                 self.count += 32;
                 self.at += 4;
             }
-            _ => self.fill_by_byte(),
+            _ => *self = self.clone().filled_by_byte(),
         }
     }
 
+    /// Takes all of it and gives it back, so that it can stay in registers elsewhere.
     #[cold]
-    fn fill_by_byte(&mut self) {
+    fn filled_by_byte(mut self) -> Self {
         while self.count < 32 {
             let byte = self.next_byte();
             self.buffer |= u64::from(byte) << (56 - self.count);
             self.count += 8;
         }
+        self
     }
 
     /// The next byte of the scan, 0 from a marker on.
@@ -211,7 +230,9 @@ impl<'a> Bits<'a> {
             self.skip(length.into());
             return Ok(symbol);
         }
-        self.decode_long(table)
+        let (length, symbol) = table.long(self.buffer)?;
+        self.skip(length);
+        Ok(symbol)
     }
 
     /// The next coefficient, when the table has all of it.
@@ -221,20 +242,6 @@ impl<'a> Bits<'a> {
         let whole = table.whole[(self.buffer >> (64 - FAST_BITS)) as usize];
         self.skip(whole.len.into());
         (whole.len > 0).then_some(whole)
-    }
-
-    #[cold]
-    fn decode_long(&mut self, table: &Huffman) -> Result<u8, Error> {
-        for length in FAST_BITS + 1..=16 {
-            let code = (self.buffer >> (64 - length)) as i32;
-            let at = length as usize;
-            if code <= table.max_code[at] {
-                self.skip(length);
-                let index = (code + table.offset[at]) as usize;
-                return table.symbols.get(index).copied().ok_or(Error::Damaged);
-            }
-        }
-        Err(Error::Damaged)
     }
 
     /// A `size`-bit value, sign-extended as JPEG does.

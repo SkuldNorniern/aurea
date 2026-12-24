@@ -3,7 +3,7 @@
 
 use super::lane::Lane;
 use super::{Component, Frame};
-use crate::{Error, filled};
+use crate::{Error, Limits, filled};
 use alloc::vec::Vec;
 
 /// Bits samples have after the point here.
@@ -33,8 +33,9 @@ impl Ratio {
 }
 
 /// A row of a component with a value for each pixel.
-struct Spread<'a> {
-    component: &'a Component,
+struct Spread {
+    /// Which one.
+    component: usize,
     across: Ratio,
     down: Ratio,
     /// Samples that show something. The rest only fills up blocks.
@@ -44,8 +45,9 @@ struct Spread<'a> {
     row: Vec<i16>,
 }
 
-impl<'a> Spread<'a> {
-    fn new(frame: &Frame, component: &'a Component) -> Result<Self, Error> {
+impl Spread {
+    fn new(frame: &Frame, at: usize) -> Result<Self, Error> {
+        let component = &frame.components[at];
         let across = Ratio(component.h, frame.h_max);
         let down = Ratio(component.v, frame.v_max);
         let size = (
@@ -53,7 +55,7 @@ impl<'a> Spread<'a> {
             (frame.height * component.v).div_ceil(frame.v_max),
         );
         Ok(Self {
-            component,
+            component: at,
             across,
             down,
             size,
@@ -64,10 +66,9 @@ impl<'a> Spread<'a> {
         })
     }
 
-    fn fill(&mut self, y: usize) {
+    fn fill(&mut self, component: &Component, y: usize) {
         let (width, height) = self.size;
-        let stride = self.component.stride();
-        let line = |row: usize| &self.component.plane[row * stride..][..width];
+        let line = |row: usize| &component.line(row)[..width];
         let (near, far, by) = self.down.around(y, height);
         if self.across.0 == self.across.1 && by == 0 {
             for (out, &sample) in self.row.iter_mut().zip(line(near)) {
@@ -138,45 +139,65 @@ enum Colors {
     Ycck,
 }
 
-/// Writes the picture of `frame` to `rgba`, `len` bytes. `adobe` is the transform an Adobe
-/// segment names.
-pub(super) fn output(
-    frame: &Frame,
-    adobe: Option<u8>,
-    len: usize,
-    rgba: &mut Vec<u8>,
-) -> Result<(), Error> {
-    let colors = match (frame.components.len(), adobe) {
-        (1 | 2, _) => Colors::Grey,
-        (3, Some(0)) => Colors::Rgb,
-        (3, _) => Colors::Ycc,
-        (_, Some(2)) => Colors::Ycck,
-        _ => Colors::Cmyk,
-    };
-    rgba.clear();
-    rgba.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
-    let used = if matches!(colors, Colors::Grey) {
-        &frame.components[..1]
-    } else {
-        &frame.components[..]
-    };
-    let mut spread = Vec::new();
-    for component in used {
-        spread.push(Spread::new(frame, component)?);
+/// Writes the pixels of a frame, as far as there are samples for them.
+pub(super) struct Painter<'a> {
+    rgba: &'a mut Vec<u8>,
+    colors: Colors,
+    spread: Vec<Spread>,
+    line: Vec<[u8; 4]>,
+    /// The next row.
+    y: usize,
+}
+
+impl<'a> Painter<'a> {
+    /// `adobe` is the transform an Adobe segment names.
+    pub(super) fn new(
+        frame: &Frame,
+        adobe: Option<u8>,
+        limits: &Limits,
+        rgba: &'a mut Vec<u8>,
+    ) -> Result<Self, Error> {
+        let (colors, used) = match (frame.components.len(), adobe) {
+            (1 | 2, _) => (Colors::Grey, 1),
+            (3, Some(0)) => (Colors::Rgb, 3),
+            (3, _) => (Colors::Ycc, 3),
+            (_, Some(2)) => (Colors::Ycck, 4),
+            _ => (Colors::Cmyk, 4),
+        };
+        let (width, height) = frame.size();
+        let len = limits.rgba_len(width, height)?;
+        rgba.clear();
+        rgba.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
+        let spread = (0..used).map(|at| Spread::new(frame, at));
+        Ok(Self {
+            rgba,
+            colors,
+            spread: spread.collect::<Result<_, _>>()?,
+            line: filled(frame.width.next_multiple_of(8), [0; 4])?,
+            y: 0,
+        })
     }
-    let mut line = filled(frame.width.next_multiple_of(8), [0; 4])?;
-    for y in 0..frame.height {
-        for spread in &mut spread {
-            spread.fill(y);
+
+    /// Paints the rows that all samples are there for.
+    pub(super) fn paint(&mut self, frame: &Frame) {
+        let is_there = |spread: &Spread, y| {
+            let (_, far, _) = spread.down.around(y, spread.size.1);
+            far < frame.components[spread.component].done
+        };
+        while self.y < frame.height && self.spread.iter().all(|spread| is_there(spread, self.y)) {
+            for spread in &mut self.spread {
+                spread.fill(&frame.components[spread.component], self.y);
+            }
+            self.colors.paint(&mut self.line, &self.spread);
+            let line = self.line[..frame.width].as_flattened();
+            self.rgba.extend_from_slice(line);
+            self.y += 1;
         }
-        colors.paint(&mut line, &spread);
-        rgba.extend_from_slice(line[..frame.width].as_flattened());
     }
-    Ok(())
 }
 
 impl Colors {
-    fn paint(self, pixels: &mut [[u8; 4]], spread: &[Spread<'_>]) {
+    fn paint(self, pixels: &mut [[u8; 4]], spread: &[Spread]) {
         let row = |at: usize| spread.get(at).map_or(&[][..], |spread| &spread.row[..]);
         match self {
             Self::Grey => paint(pixels, [row(0); 3], |grey| grey),
