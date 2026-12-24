@@ -68,7 +68,7 @@ struct Work<'a> {
     current: &'a Current,
     /// Where luma ends, for chroma that follows it.
     luma_end: (usize, usize),
-    steps: [Steps; 3],
+    steps: [Steps<'a>; 3],
     /// Whether a smooth block is beside this one, in luma, then chroma.
     smooth: [bool; 2],
 }
@@ -489,7 +489,7 @@ impl Tile<'_> {
             };
             let [a, b, c, d, e] = N::PLACES;
             let nearest = near[a] + near[b] + near[c];
-            let mut level = symbols.read(&mut bases[start.base(nearest + near[d] + near[e])]);
+            let mut level = symbols.read_4(&mut bases[start.base(nearest + near[d] + near[e])]);
             if level > 2 {
                 level = more(symbols, &mut ranges[start.range(nearest)]);
             }
@@ -509,7 +509,7 @@ impl Tile<'_> {
         used: usize,
         part: Part,
         group: Group,
-        steps: &Steps,
+        steps: &Steps<'_>,
         kernels: Kernels,
     ) -> Result<(u8, usize), Error> {
         const LARGEST: u32 = 15;
@@ -541,7 +541,7 @@ impl Tile<'_> {
                 level = level.wrapping_add(long(symbols)?) & 0xF_FFFF;
             }
             sum = sum.saturating_add(level);
-            values[usize::from(spot)] = steps.value((row, column), level, negative);
+            values[usize::from(spot)] = steps.value(spot.into(), level, negative);
             rows = rows.max(row + 1);
         }
         self.symbols = symbols.clone();
@@ -847,7 +847,7 @@ fn place(spot: u16, shift: u8) -> (usize, usize) {
 fn more(symbols: &mut Symbols<'_>, cdf: &mut [u16; 5]) -> usize {
     let mut level = 3;
     for _ in 0..4 {
-        let read = symbols.read(cdf);
+        let read = symbols.read_4(cdf);
         level += read;
         if read < 3 {
             break;

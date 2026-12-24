@@ -2,7 +2,7 @@
 
 use core::arch::x86_64::*;
 
-use super::{Lane, Samples};
+use super::{Found, Lane, Samples};
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct Short(__m128i);
@@ -240,5 +240,45 @@ impl Samples for Short {
             let pixels = _mm_unpackhi_epi16(first, second);
             _mm_storeu_si128(high.as_mut_ptr().cast(), pixels);
         }
+    }
+}
+
+/// Finds which of four values with the statistics `cdf` is at `value` of the range.
+#[inline(always)]
+pub(in super::super) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
+    let mut bounds = [0; 9];
+    bounds[0] = range as u16;
+    let seen = cdf[4];
+    // SAFETY: SSE2 is there, or this module is not. The first four of `cdf` are 8 bytes, and `bounds`
+    // has 16 from the second one on.
+    let symbol = unsafe {
+        let chances = _mm_loadl_epi64(cdf.as_ptr().cast());
+        // where the part of each value starts, 0 for the last one
+        let above = _mm_sub_epi16(_mm_set1_epi16(i16::MIN), chances);
+        let above = _mm_and_si128(_mm_add_epi16(above, above), _mm_set1_epi16(-128));
+        let scale = _mm_set1_epi16((range & 0xFF00) as i16);
+        let starts = _mm_mulhi_epu16(above, scale);
+        let starts = _mm_add_epi16(starts, _mm_setr_epi16(12, 8, 4, 0, 0, 0, 0, 0));
+        _mm_storeu_si128(bounds.as_mut_ptr().add(1).cast(), starts);
+        // the values that start at `value` or before it: from the right one on
+        let before = _mm_subs_epu16(starts, _mm_set1_epi16(value as i16));
+        let before = _mm_cmpeq_epi16(before, _mm_setzero_si128());
+        if adapts {
+            let speed = 5 + i32::from(seen > 15) + i32::from(seen > 31);
+            let top = _mm_set1_epi16((0x8001 - (1 << speed)) as i16);
+            let far = _mm_sub_epi16(chances, _mm_and_si128(before, top));
+            let step = _mm_sra_epi16(far, _mm_cvtsi32_si128(speed));
+            _mm_storel_epi64(cdf.as_mut_ptr().cast(), _mm_sub_epi16(chances, step));
+        }
+        _mm_movemask_epi8(before).trailing_zeros() as usize / 2
+    };
+    if adapts {
+        cdf[4] = seen + u16::from(seen < 32);
+    }
+    let symbol = symbol & 3;
+    Found {
+        symbol,
+        low: bounds[symbol + 1].into(),
+        high: bounds[symbol].into(),
     }
 }

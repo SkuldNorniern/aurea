@@ -5,6 +5,8 @@
     clippy::cast_sign_loss
 )]
 
+use super::lane::{Found, four};
+
 /// Reads the values of a tile.
 #[derive(Clone)]
 pub(super) struct Symbols<'a> {
@@ -76,27 +78,25 @@ impl<'a> Symbols<'a> {
         self.read_in(cdf, &mut [0; 17][..cdf.len()])
     }
 
+    /// [`read`](Self::read) for four values, which most coefficients are read by.
+    #[inline(always)]
+    pub(super) fn read_4(&mut self, cdf: &mut [u16; 5]) -> usize {
+        let value = (self.window >> TOP) as u32;
+        let found = four(cdf, self.range, value, self.adapts);
+        self.take(found.low, found.high);
+        found.symbol
+    }
+
     /// Reads with room for where the parts of all values start.
     #[inline(always)]
     fn read_in(&mut self, cdf: &mut [u16], starts: &mut [u32]) -> usize {
-        let count = cdf.len() - 1;
         let value = (self.window >> TOP) as u32;
-        let scale = self.range >> 8;
-        // the end of the first one before
-        starts[0] = self.range;
-        let mut symbol = 0;
-        for at in 1..count {
-            let above = u32::from(ONE - cdf[at - 1]) >> 6;
-            let start = ((scale * above) >> 1) + 4 * (count - at) as u32;
-            starts[at] = start;
-            // counted without a branch, which could not be foreseen
-            symbol += usize::from(value < start);
-        }
-        self.take(starts[symbol + 1], starts[symbol]);
+        let found = find(cdf, starts, self.range, value);
+        self.take(found.low, found.high);
         if self.adapts {
-            adapt(cdf, symbol);
+            adapt(cdf, found.symbol);
         }
-        symbol
+        found.symbol
     }
 
     #[inline(always)]
@@ -144,8 +144,31 @@ fn last_bytes(data: &[u8]) -> u64 {
     u64::from_be_bytes(bytes)
 }
 
+/// Finds the value at `value` of the range, with room for where the parts of all start.
 #[inline(always)]
-fn adapt(cdf: &mut [u16], symbol: usize) {
+pub(super) fn find(cdf: &[u16], starts: &mut [u32], range: u32, value: u32) -> Found {
+    let count = cdf.len() - 1;
+    let scale = range >> 8;
+    // the end of the first one before
+    starts[0] = range;
+    let mut symbol = 0;
+    for at in 1..count {
+        let above = u32::from(ONE - cdf[at - 1]) >> 6;
+        let start = ((scale * above) >> 1) + 4 * (count - at) as u32;
+        starts[at] = start;
+        // counted without a branch, which could not be foreseen
+        symbol += usize::from(value < start);
+    }
+    Found {
+        symbol,
+        low: starts[symbol + 1],
+        high: starts[symbol],
+    }
+}
+
+/// Moves the statistics towards a value that was read.
+#[inline(always)]
+pub(super) fn adapt(cdf: &mut [u16], symbol: usize) {
     let count = cdf.len() - 1;
     let (chances, seen) = cdf.split_at_mut(count);
     let speed = 3 + u32::from(seen[0] > 15) + u32::from(seen[0] > 31) + count.ilog2().min(2);

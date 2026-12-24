@@ -19,14 +19,22 @@ use core::array;
 
 /// Values of 16 bits, enough for the transforms of 8-bit samples.
 #[cfg(target_arch = "aarch64")]
-pub(super) use aarch64::Short;
+pub(super) use aarch64::{Short, four};
 #[cfg(not(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
     target_arch = "aarch64"
 )))]
-pub(super) use plain::Short;
+pub(super) use plain::{Short, four};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-pub(super) use x86::Short;
+pub(super) use x86::{Short, four};
+
+/// One of four values that was read, by where its part of the range is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Found {
+    pub(super) symbol: usize,
+    pub(super) low: u32,
+    pub(super) high: u32,
+}
 
 /// Values of 32 bits, for deeper samples.
 pub(super) type Long = [i32; 8];
@@ -231,6 +239,28 @@ mod tests {
             lane.store(&mut out);
             out
         })
+    }
+
+    #[test]
+    fn four_is_the_same_with_and_without_a_module_for_the_processor() {
+        let mut state = 7_u32;
+        for _ in 0..5000 {
+            let mut next = |end: u32| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((state >> 8) % end) as u16
+            };
+            let mut chances: [u16; 3] = array::from_fn(|_| 1 + next((1 << 15) - 1));
+            chances.sort_unstable();
+            let [a, b, c] = chances;
+            let cdf = [a, b, c, 1 << 15, next(33)];
+            let range = (1 << 15) + u32::from(next(1 << 15));
+            let value = u32::from(next(range));
+            let adapts = next(4) > 0;
+            let (mut own, mut want) = (cdf, cdf);
+            let found = four(&mut own, range, value, adapts);
+            assert_eq!(found, plain::four(&mut want, range, value, adapts));
+            assert_eq!(own, want);
+        }
     }
 
     #[test]

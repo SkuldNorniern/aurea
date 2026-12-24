@@ -1,11 +1,13 @@
 //! What is known about a frame while its tiles are decoded.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::Layout;
 use super::header::FrameHeader;
 use super::mode::Mode;
 use super::picture::{Plane, filled};
+use super::quantize::Weights;
 use super::sequence::Sequence;
 use super::sizes::{Block, Transform};
 use crate::Error;
@@ -18,6 +20,8 @@ pub(super) struct Settings {
     /// Units of 4 samples across, always even.
     pub(super) columns: usize,
     pub(super) rows: usize,
+    /// What the steps of each plane are weighed by.
+    pub(super) weights: [Option<Box<Weights>>; 3],
 }
 
 impl Settings {
@@ -26,6 +30,10 @@ impl Settings {
         Self {
             columns: units(header.size.coded_width),
             rows: units(header.size.height),
+            weights: [0, 1, 2].map(|plane| {
+                let levels = header.quantizer.matrices?;
+                Weights::new(levels[plane], plane)
+            }),
             sequence,
             header,
         }

@@ -2,7 +2,8 @@
 
 use core::array;
 
-use super::{Lane, Samples, round};
+use super::super::symbols::{adapt, find};
+use super::{Found, Lane, Samples, round};
 
 pub(in super::super) type Short = [i16; 8];
 
@@ -148,4 +149,13 @@ impl Samples for Short {
             *pixel = [red[at] as u8, green[at] as u8, blue[at] as u8, 255];
         }
     }
+}
+
+/// Finds which of four values with the statistics `cdf` is at `value` of the range.
+pub(in super::super) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
+    let found = find(cdf, &mut [0; 5], range, value);
+    if adapts {
+        adapt(cdf, found.symbol);
+    }
+    found
 }

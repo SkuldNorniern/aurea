@@ -2,7 +2,7 @@
 
 use core::arch::aarch64::*;
 
-use super::{Lane, Samples};
+use super::{Found, Lane, Samples};
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct Short(int16x8_t);
@@ -211,5 +211,43 @@ impl Samples for Short {
                 uint8x8x4_t(red, green, blue, vdup_n_u8(255)),
             );
         }
+    }
+}
+
+/// Finds which of four values with the statistics `cdf` is at `value` of the range.
+#[inline(always)]
+pub(in super::super) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
+    const LAST: [u16; 4] = [12, 8, 4, 0];
+    let mut bounds = [0; 5];
+    bounds[0] = range as u16;
+    let seen = cdf[4];
+    // SAFETY: NEON is part of the target. The first four of `cdf` are read and written, and the four
+    // of `bounds` from the second one on.
+    let symbol = unsafe {
+        let chances = vld1_u16(cdf.as_ptr());
+        // where the part of each value starts, 0 for the last one
+        let above = vshr_n_u16::<6>(vsub_u16(vdup_n_u16(1 << 15), chances));
+        let starts = vshrn_n_u32::<1>(vmull_n_u16(above, (range >> 8) as u16));
+        let starts = vadd_u16(starts, vld1_u16(LAST.as_ptr()));
+        vst1_u16(bounds.as_mut_ptr().add(1), starts);
+        // the values that start at `value` or before it: from the right one on
+        let before = vcle_u16(starts, vdup_n_u16(value as u16));
+        if adapts {
+            let speed = 5 + i16::from(seen > 15) + i16::from(seen > 31);
+            let top = vdup_n_u16(0x8001 - (1 << speed));
+            let far = vreinterpret_s16_u16(vsub_u16(chances, vand_u16(before, top)));
+            let step = vreinterpret_u16_s16(vshl_s16(far, vdup_n_s16(-speed)));
+            vst1_u16(cdf.as_mut_ptr(), vsub_u16(chances, step));
+        }
+        vget_lane_u64::<0>(vreinterpret_u64_u16(before)).trailing_zeros() as usize / 16
+    };
+    if adapts {
+        cdf[4] = seen + u16::from(seen < 32);
+    }
+    let symbol = symbol & 3;
+    Found {
+        symbol,
+        low: bounds[symbol + 1].into(),
+        high: bounds[symbol].into(),
     }
 }
