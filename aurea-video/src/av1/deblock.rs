@@ -26,7 +26,7 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) -> Result<(), Erro
     }
     let sharpness = settings.header.filter.sharpness;
     let depth = settings.sequence.depth;
-    let threads = settings.threads();
+    let threads = settings.threads;
     let mut planes = Vec::new();
     for (at, plane) in frame.planes.iter_mut().enumerate() {
         if at > 0 && levels[at + 1] == 0 {

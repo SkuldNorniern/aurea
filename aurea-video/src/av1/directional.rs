@@ -116,7 +116,7 @@ pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error
     if settings.header.cdef.is_none() {
         return Ok(());
     }
-    let threads = settings.threads();
+    let threads = settings.threads;
     // units of all planes in each part
     let height = settings.rows.div_ceil(threads).next_multiple_of(16);
     let planes = frame.planes.iter_mut().enumerate();

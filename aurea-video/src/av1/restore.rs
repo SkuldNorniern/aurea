@@ -50,7 +50,7 @@ pub(super) fn restore(
     let Some(restoration) = &settings.header.restoration else {
         return Ok(());
     };
-    let threads = settings.threads();
+    let threads = settings.threads;
     for (at, before) in before.iter().enumerate() {
         let units = &frame.units[at];
         if units.values.iter().all(|&unit| unit == Unit::None) {

@@ -237,8 +237,32 @@ impl Still {
 /// Decodes the picture in `data`. Where it comes in layers this is the last of those that do not
 /// build on another. One of more than `max_pixels` is [`Error::TooLarge`].
 pub fn decode_still(data: &[u8], max_pixels: u64) -> Result<Still, Error> {
+    decode(data, max_pixels, usize::MAX)
+}
+
+/// [`decode_still`] for pictures that belong together, such as the parts of a larger one. Each may
+/// have `max_pixels`. With the feature `threads` several are decoded at the same time.
+pub fn decode_stills<T: AsRef<[u8]> + Sync>(
+    data: &[T],
+    max_pixels: u64,
+) -> Result<Vec<Still>, Error> {
+    /// Fewest pixels that parts of a large picture usually have.
+    const PART: u64 = 1 << 17;
+    let threads = crew::threads(data.len() as u64 * PART);
+    let most = if threads > 1 { 1 } else { usize::MAX };
+    let jobs = data.iter().enumerate().collect();
+    let mut stills = crew::each(jobs, threads, |(at, data)| {
+        decode(data.as_ref(), max_pixels, most).map(|still| (at, still))
+    })?;
+    stills.sort_unstable_by_key(|&(at, _)| at);
+    Ok(stills.into_iter().map(|(_, still)| still).collect())
+}
+
+/// [`decode_still`] on no more than `threads`.
+fn decode(data: &[u8], max_pixels: u64, threads: usize) -> Result<Still, Error> {
     let mut decoder = Decoder {
         max_pixels,
+        threads,
         sequence: None,
         open: None,
         shown: None,
@@ -271,6 +295,7 @@ pub fn decode_still(data: &[u8], max_pixels: u64) -> Result<Still, Error> {
 
 struct Decoder {
     max_pixels: u64,
+    threads: usize,
     sequence: Option<Sequence>,
     open: Option<Open>,
     shown: Option<Still>,
@@ -299,7 +324,7 @@ impl Decoder {
         if u64::from(size.width) * u64::from(size.height) > self.max_pixels {
             return Err(Error::TooLarge);
         }
-        let settings = Settings::new(sequence.clone(), header);
+        let settings = Settings::new(sequence.clone(), header, self.threads);
         let frame = Frame::new(&settings)?;
         self.open = Some(Open {
             settings,
@@ -354,7 +379,7 @@ impl Open {
             jobs.push(((at % columns, at / columns), share, tile));
         }
         let settings = &self.settings;
-        let restored = crew::each(jobs, settings.threads(), |(place, share, tile)| {
+        let restored = crew::each(jobs, settings.threads, |(place, share, tile)| {
             Tile::new(settings, share, place, tile)?.decode()
         })?;
         for (plane, (column, row), unit) in restored.into_iter().flatten() {

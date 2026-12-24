@@ -24,10 +24,14 @@ pub(super) struct Settings {
     pub(super) rows: usize,
     /// What the steps of each plane are weighed by.
     pub(super) weights: [Option<Box<Weights>>; 3],
+    /// How many threads work on the frame.
+    pub(super) threads: usize,
 }
 
 impl Settings {
-    pub(super) fn new(sequence: Sequence, header: FrameHeader) -> Self {
+    pub(super) fn new(sequence: Sequence, header: FrameHeader, most_threads: usize) -> Self {
+        let size = header.size;
+        let pixels = u64::from(size.coded_width) * u64::from(size.height);
         let units = |pixels: u32| 2 * pixels.div_ceil(8) as usize;
         Self {
             columns: units(header.size.coded_width),
@@ -36,15 +40,10 @@ impl Settings {
                 let levels = header.quantizer.matrices?;
                 Weights::new(levels[plane], plane)
             }),
+            threads: threads(pixels).min(most_threads),
             sequence,
             header,
         }
-    }
-
-    /// How many threads work on the frame.
-    pub(super) fn threads(&self) -> usize {
-        let size = self.header.size;
-        threads(u64::from(size.coded_width) * u64::from(size.height))
     }
 
     pub(super) fn planes(&self) -> usize {
