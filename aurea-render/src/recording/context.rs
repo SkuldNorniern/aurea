@@ -48,6 +48,7 @@ use core::ops::Range;
 use geom::{
     LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, near_box,
     path_box, quad_path, rounded_distance, rule_rect, snap_clip, snap_rect, snap_rule,
+    whole_pixels,
 };
 use key::{clip_paths_hash, command_key, under_clip};
 
@@ -941,7 +942,17 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn clear(&mut self, color: Color) -> AureaResult<()> {
-        self.add_command(DrawCommand::Clear(color));
+        let (state, clip) = (self.state, self.state.clip_rect);
+        self.state.opacity = 1.0;
+        self.state.blend_mode = BlendMode::Normal;
+        self.add_command(match clip {
+            // opaque paint over the clip is the same, and any backend draws it
+            Some(clip) if color.a == 255 => {
+                DrawCommand::DrawRect(whole_pixels(clip), fill_with(color))
+            }
+            _ => DrawCommand::Clear(color),
+        });
+        self.state = state;
         Ok(())
     }
 

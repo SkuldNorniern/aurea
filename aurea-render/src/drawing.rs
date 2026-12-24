@@ -58,7 +58,8 @@ pub trait DrawingContext: sealed::Sealed {
         1.0
     }
 
-    /// Fills the canvas with `color`.
+    /// Replaces every pixel inside the clip with `color`, the whole canvas without one. Opacity and
+    /// blend mode do not apply.
     fn clear(&mut self, color: Color) -> AureaResult<()>;
 
     /// Fills or strokes `rect`, as the paint's style says.

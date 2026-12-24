@@ -177,6 +177,13 @@ impl DisplayItem {
         self.opacity(opacity)
     }
 
+    /// Whether this is a clear with no clip, so nothing before it shows.
+    pub(crate) fn clears_frame(&self) -> bool {
+        matches!(self.command, DrawCommand::Clear(_))
+            && self.clip.is_none()
+            && self.clip_paths.is_none()
+    }
+
     /// Create a new interactive display item.
     pub fn new_interactive(
         index: DisplayIndex,
@@ -268,7 +275,7 @@ impl DisplayList {
 
     /// Appends an item.
     pub fn push(&mut self, item: DisplayItem) {
-        if matches!(item.command, DrawCommand::Clear(_)) {
+        if item.clears_frame() {
             self.last_clear = self.items.len();
         }
         self.items.push(item);
@@ -317,7 +324,7 @@ impl DisplayList {
         self.last_clear = 0;
         for at in 0..items.len() {
             if keep(&items[at]) {
-                if matches!(items[at].command, DrawCommand::Clear(_)) {
+                if items[at].clears_frame() {
                     self.last_clear = kept;
                 }
                 items.swap(kept, at);

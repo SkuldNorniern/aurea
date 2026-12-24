@@ -3,7 +3,7 @@
 use crate::geometry::Transform;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::hit_test::path_extent;
-use aurea_math::{round, sqrt};
+use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -151,6 +151,12 @@ fn snap_span(start: f32, len: f32, inset: f32) -> (f32, f32) {
     let end = round(start + len + inset);
     let size = (end - outer).max(1.0 + 2.0 * inset);
     (outer + inset, size - 2.0 * inset)
+}
+
+/// The whole pixels `rect` touches.
+pub(super) fn whole_pixels(rect: Rect) -> Rect {
+    let (x, y) = (floor(rect.x), floor(rect.y));
+    Rect::new(x, y, ceil(rect.right()) - x, ceil(rect.bottom()) - y)
 }
 
 /// A clip's edges rounded to whole pixels, so it never cuts a half-covered row.

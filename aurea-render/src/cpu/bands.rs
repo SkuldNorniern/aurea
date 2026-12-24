@@ -72,12 +72,11 @@ impl FramePlan<'_> {
         let (tiles_x, tiles_y, bw, bh) = self.dims;
         for i in self.range.clone() {
             let item = &self.items[i];
-            if let DrawCommand::Clear(color) = &item.command {
+            if let DrawCommand::Clear(color) = &item.command
+                && item.clears_frame()
+            {
                 let started = tally.start();
-                let (color, clip) = (
-                    pixel::color_to_u32(*color),
-                    self.clip.intersect_opt(item.clip),
-                );
+                let (color, clip) = (pixel::color_to_u32(*color), self.clip);
                 let runs = self.last_clear == Some(i) || !self.occluded[i];
                 if self.last_clear == Some(i) {
                     uncovered_runs(self.under_clear, self.dims, |run| {

@@ -38,6 +38,11 @@ pub(crate) fn render(
     if clip.is_empty() {
         return Ok(());
     }
+    // opacity does not fade a clear
+    if let DrawCommand::Clear(color) = &item.command {
+        rect::clear(&item.bounds, pixel::color_to_u32(*color), buf, bw, clip);
+        return Ok(());
+    }
     let alpha = item.opacity.clamp(0.0, 1.0);
     if alpha <= 0.0 {
         return Ok(());

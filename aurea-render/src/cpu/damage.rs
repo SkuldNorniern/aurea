@@ -175,7 +175,7 @@ pub(super) fn mark_occluded(
 
     let mut last_clear = None;
     for (i, item) in items.iter().enumerate().rev() {
-        if last_clear.is_none() && matches!(item.command, DrawCommand::Clear(_)) {
+        if last_clear.is_none() && item.clears_frame() {
             last_clear = Some(i);
             under_clear.clone_from(covered);
         }

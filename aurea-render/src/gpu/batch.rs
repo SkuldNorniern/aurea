@@ -268,7 +268,7 @@ fn drawable_alpha(item: &DisplayItem) -> Option<f32> {
 
 fn needs_of(item: &DisplayItem) -> GpuFeatures {
     if matches!(item.command, DrawCommand::Clear(_)) {
-        return GpuFeatures::NONE;
+        return GpuFeatures::NONE.clipped_clears(!item.clears_frame());
     }
     let mut needs = match &item.command {
         DrawCommand::Clear(_) | DrawCommand::DrawRect(..) | DrawCommand::DrawColumns(..) => {
@@ -610,7 +610,9 @@ impl RenderBatches {
         self.needs = GpuFeatures::NONE;
         for item in list.items_since_clear() {
             if !region.is_empty() {
-                if let DrawCommand::Clear(color) = item.command {
+                if let DrawCommand::Clear(color) = item.command
+                    && item.clears_frame()
+                {
                     for &r in region {
                         self.push_rect(r, color);
                     }
@@ -686,7 +688,12 @@ impl RenderBatches {
 
     fn lower_item(&mut self, item: &DisplayItem) {
         if let DrawCommand::Clear(color) = item.command {
-            self.clear = Some(color);
+            // a clipped one is the CPU's, as `needs_of` says
+            if item.clears_frame() {
+                self.clear = Some(color);
+            } else {
+                self.dropped += 1;
+            }
             return;
         }
         let Some(alpha) = drawable_alpha(item) else {
@@ -1043,13 +1050,27 @@ mod tests {
         let mut clear = item(DrawCommand::Clear(Color::rgba(10, 20, 30, 0)));
         clear.opacity = 0.0;
         clear.blend_mode = BlendMode::Multiply;
-        clear.clip = Some(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let mut clipped = clear.clone();
         list.push(clear);
         let batches = RenderBatches::lower(&list);
         assert_eq!(batches.clear, Some(Color::rgba(10, 20, 30, 0)));
         assert_eq!(batches.dropped, 0);
         assert_eq!(batches.needs, GpuFeatures::NONE);
         assert!(batches.order.is_empty());
+
+        // under a clip it erases only there, so what came before still counts
+        list.clear();
+        list.push(item(DrawCommand::DrawCircle(
+            Point::new(2.0, 2.0),
+            2.0,
+            Paint::new(),
+        )));
+        clipped.clip = Some(Rect::new(0.0, 0.0, 1.0, 1.0));
+        list.push(clipped);
+        let batches = RenderBatches::lower(&list);
+        assert_eq!(batches.clear, None);
+        assert_eq!(batches.shapes.len(), 1);
+        assert!(batches.needs.clipped_clears);
 
         list.clear();
         list.push(item(DrawCommand::DrawRect(

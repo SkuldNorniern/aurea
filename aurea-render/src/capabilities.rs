@@ -38,6 +38,8 @@ pub struct GpuFeatures {
     pub backdrops: bool,
     /// Backdrops with an app's own filter, which runs over CPU pixels.
     pub custom_backdrops: bool,
+    /// Translucent clears under a clip, which replace pixels instead of blending over them.
+    pub clipped_clears: bool,
 }
 
 /// Adds a setter named after each listed field.
@@ -68,7 +70,8 @@ setters!(
     stroked_circles,
     textures,
     backdrops,
-    custom_backdrops
+    custom_backdrops,
+    clipped_clears
 );
 
 impl GpuFeatures {
@@ -86,6 +89,7 @@ impl GpuFeatures {
         textures: false,
         backdrops: false,
         custom_backdrops: false,
+        clipped_clears: false,
     };
 
     /// Everything the CPU rasterizer draws.
@@ -102,6 +106,7 @@ impl GpuFeatures {
         textures: false,
         backdrops: true,
         custom_backdrops: true,
+        clipped_clears: true,
     };
 
     /// What `needed` asks for that this set does not have.
@@ -119,6 +124,7 @@ impl GpuFeatures {
             textures: needed.textures && !self.textures,
             backdrops: needed.backdrops && !self.backdrops,
             custom_backdrops: needed.custom_backdrops && !self.custom_backdrops,
+            clipped_clears: needed.clipped_clears && !self.clipped_clears,
         }
     }
 
@@ -137,6 +143,7 @@ impl GpuFeatures {
             textures: self.textures || other.textures,
             backdrops: self.backdrops || other.backdrops,
             custom_backdrops: self.custom_backdrops || other.custom_backdrops,
+            clipped_clears: self.clipped_clears || other.clipped_clears,
         }
     }
 
@@ -153,7 +160,8 @@ impl GpuFeatures {
             || self.stroked_circles
             || self.textures
             || self.backdrops
-            || self.custom_backdrops)
+            || self.custom_backdrops
+            || self.clipped_clears)
     }
 }
 
