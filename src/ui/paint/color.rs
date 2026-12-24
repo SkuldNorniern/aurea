@@ -58,19 +58,32 @@ impl Default for Checker {
 }
 
 impl Component for Checker {
+    // the counts are whole and at most MOST
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
     fn paint<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
         ui.fill(rect, self.light)?;
-        let cell = self.cell.max(1.0);
-        let (mut y, mut row) = (rect.y, 0u32);
-        while y < rect.bottom() {
+        // a rect too big for its squares gets bigger ones
+        const MOST: f32 = 500_000.0;
+        let cell = self
+            .cell
+            .max(1.0)
+            .max((rect.width / MOST * rect.height).sqrt())
+            .max(rect.width.max(rect.height) / MOST);
+        if !cell.is_finite() || rect.is_empty() {
+            return Ok(());
+        }
+        let count = |length: f32| (length / cell).ceil() as u32;
+        for row in 0..count(rect.height) {
+            let y = rect.y + row as f32 * cell;
             let h = cell.min(rect.bottom() - y);
-            let mut x = rect.x + if row % 2 == 0 { 0.0 } else { cell };
-            while x < rect.right() {
+            for column in (row % 2..count(rect.width)).step_by(2) {
+                let x = rect.x + column as f32 * cell;
                 ui.fill(Rect::new(x, y, cell.min(rect.right() - x), h), self.dark)?;
-                x += cell * 2.0;
             }
-            y += cell;
-            row += 1;
         }
         Ok(())
     }

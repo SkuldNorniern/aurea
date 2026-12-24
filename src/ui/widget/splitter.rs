@@ -454,6 +454,9 @@ fn snap(at: f32, scale: f32, room: f32, (first, second): (f32, f32)) -> f32 {
 /// ratio of the two least.
 fn settle(at: f32, room: f32, (first, second): (f32, f32)) -> f32 {
     let least = first + second;
+    if !room.is_finite() {
+        return first;
+    }
     if least > room {
         return if least > 0.0 {
             room * first / least
