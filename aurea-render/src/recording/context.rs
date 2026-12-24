@@ -971,7 +971,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_round_rect(&mut self, rect: Rect, radius: f32, paint: &Paint) -> AureaResult<()> {
-        if radius.is_nan() || radius <= 0.0 {
+        if radius.is_nan() || radius <= 0.0 || rect.is_empty() {
             // a stroke turns its corners as the paint says, not round
             return self.draw_rect(rect, paint);
         }
@@ -1008,10 +1008,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_shadow(&mut self, rect: Rect, radius: f32, blur: f32, color: Color) -> AureaResult<()> {
-        if color.a == 0 {
-            return Ok(());
-        }
-        if self.linear_map() == LinearMap::Singular {
+        if color.a == 0 || rect.is_empty() || self.linear_map() == LinearMap::Singular {
             return Ok(());
         }
         if !self.upright_similar() && !self.quarter_turn() {
@@ -1279,6 +1276,9 @@ impl DrawingContext for RecordingContext<'_> {
     fn draw_image_region(&mut self, image: &Image, src: Rect, dest: Rect) -> AureaResult<()> {
         self.ensure_image_transform()?;
         let command = if self.upright_image() {
+        if src.is_empty() {
+            return Ok(());
+        }
             DrawCommand::DrawImageRegion(image.clone(), src, self.s_rect(dest), self.state.sampling)
         } else {
             DrawCommand::DrawImageQuad(
@@ -1317,6 +1317,9 @@ impl DrawingContext for RecordingContext<'_> {
     fn draw_texture(&mut self, texture: GpuTexture, src: Rect, dest: Rect) -> AureaResult<()> {
         self.ensure_image_transform()?;
         let command = if self.upright_image() {
+        if src.is_empty() {
+            return Ok(());
+        }
             DrawCommand::DrawTexture(texture, src, self.s_rect(dest), self.state.sampling)
         } else {
             DrawCommand::DrawTextureQuad(texture, src, self.image_quad(dest), self.state.sampling)
