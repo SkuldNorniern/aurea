@@ -8,6 +8,7 @@
 )]
 
 use super::huffman::{Bits, Huffman};
+use super::idct::scaled;
 use super::{Frame, ZIGZAG};
 use crate::Error;
 
@@ -74,9 +75,10 @@ pub(super) fn decode_scan(
                         let predictor = &mut component.predictor;
                         if !params.progressive {
                             let mut block = [0; 64];
-                            let flat = decode_baseline(&mut block, dc, ac, bits, predictor)?;
                             let quant = &tables.quant[component.quant];
-                            component.put((block_x, block_y), &block, quant, flat);
+                            let tables = [dc, ac];
+                            let flat = decode_baseline(&mut block, tables, quant, bits, predictor)?;
+                            component.put((block_x, block_y), &block, flat);
                             continue;
                         }
                         let blocks = component.coefficients.as_chunks_mut().0;
@@ -96,20 +98,32 @@ pub(super) fn decode_scan(
     Ok(())
 }
 
-/// Gives whether only the first coefficient is there.
+/// Reads the coefficients and scales them. Gives whether only the first one is there.
+#[inline(always)]
 fn decode_baseline(
     block: &mut [i16; 64],
-    dc: &Huffman,
-    ac: &Huffman,
+    [dc, ac]: [&Huffman; 2],
+    quant: &[u16; 64],
     bits: &mut Bits<'_>,
     predictor: &mut i32,
 ) -> Result<bool, Error> {
     let t = u32::from(bits.decode(dc)?);
     *predictor = predictor.wrapping_add(bits.receive(t));
-    block[0] = *predictor as i16;
+    block[0] = scaled((*predictor as i16).into(), quant[0]);
     let mut flat = true;
     let mut k = 1;
     while k < 64 {
+        if let Some(next) = bits.whole(ac) {
+            k += usize::from(next.zeros);
+            if k > 63 {
+                break;
+            }
+            let place = ZIGZAG[k];
+            block[place] = scaled(next.value.into(), quant[place]);
+            flat = false;
+            k += 1;
+            continue;
+        }
         let rs = bits.decode(ac)?;
         let (run, size) = (usize::from(rs >> 4), u32::from(rs & 15));
         if size == 0 {
@@ -123,7 +137,8 @@ fn decode_baseline(
         if k > 63 {
             break;
         }
-        block[ZIGZAG[k]] = bits.receive(size) as i16;
+        let place = ZIGZAG[k];
+        block[place] = scaled(bits.receive(size), quant[place]);
         flat = false;
         k += 1;
     }
@@ -160,6 +175,15 @@ fn decode_ac_first(
     }
     let mut k = params.start;
     while k <= params.end {
+        if let Some(next) = bits.whole(ac) {
+            k += usize::from(next.zeros);
+            if k > 63 {
+                break;
+            }
+            block[ZIGZAG[k]] = next.value << params.low;
+            k += 1;
+            continue;
+        }
         let rs = bits.decode(ac)?;
         let (run, size) = (u32::from(rs >> 4), u32::from(rs & 15));
         if size == 0 {

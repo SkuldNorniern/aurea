@@ -18,15 +18,15 @@ use alloc::vec::Vec;
 use core::array;
 use core::mem::take;
 use huffman::{Bits, Huffman};
-use idct::{idct, idct_flat};
+use idct::{idct, idct_flat, scaled};
 use output::output;
 use scan::{ScanParams, Tables};
 
-/// Natural order index of each zigzag position.
+/// Where the coefficient at each zigzag position is in a block, which has one column after the other.
 const ZIGZAG: [usize; 64] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
-    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
-    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+    0, 8, 1, 2, 9, 16, 24, 17, 10, 3, 4, 11, 18, 25, 32, 40, 33, 26, 19, 12, 5, 6, 13, 20, 27, 34,
+    41, 48, 56, 49, 42, 35, 28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44, 37, 30, 23, 31,
+    38, 45, 52, 59, 60, 53, 46, 39, 47, 54, 61, 62, 55, 63,
 ];
 
 struct Component {
@@ -51,14 +51,16 @@ impl Component {
         self.blocks_w * 8
     }
 
-    /// Writes the samples of a block. `flat` when only its first coefficient is not 0.
-    fn put(&mut self, (x, y): (usize, usize), block: &[i16; 64], quant: &[u16; 64], flat: bool) {
+    /// Writes the samples of a block, whose coefficients are scaled. `flat` when only its first
+    /// one is not 0.
+    #[inline(always)]
+    fn put(&mut self, (x, y): (usize, usize), block: &[i16; 64], flat: bool) {
         let stride = self.stride();
         let out = &mut self.plane[(y * stride + x) * 8..];
         if flat {
-            idct_flat(block[0], quant[0], out, stride);
+            idct_flat(block[0], out, stride);
         } else {
-            idct(block, quant, out, stride);
+            idct(block, out, stride);
         }
     }
 
@@ -66,9 +68,10 @@ impl Component {
     fn finish(&mut self, quant: &[u16; 64]) -> Result<(), Error> {
         self.plane = filled(self.blocks_w * self.blocks_h * 64, 0)?;
         let coefficients = take(&mut self.coefficients);
-        for (at, block) in coefficients.as_chunks().0.iter().enumerate() {
+        for (at, block) in coefficients.as_chunks::<64>().0.iter().enumerate() {
             let flat = block[1..].iter().all(|&value| value == 0);
-            self.put((at % self.blocks_w, at / self.blocks_w), block, quant, flat);
+            let block = array::from_fn(|n| scaled(block[n].into(), quant[n]));
+            self.put((at % self.blocks_w, at / self.blocks_w), &block, flat);
         }
         Ok(())
     }

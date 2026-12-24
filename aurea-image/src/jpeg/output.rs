@@ -138,10 +138,8 @@ pub(super) fn output(
         (_, Some(2)) => Colors::Ycck,
         _ => Colors::Cmyk,
     };
-    rgba.truncate(len);
-    rgba.try_reserve_exact(len - rgba.len())
-        .map_err(|_| Error::TooLarge)?;
-    rgba.resize(len, 0);
+    rgba.clear();
+    rgba.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
     let used = if matches!(colors, Colors::Grey) {
         &frame.components[..1]
     } else {
@@ -151,11 +149,13 @@ pub(super) fn output(
     for component in used {
         spread.push(Spread::new(frame, component)?);
     }
-    for (y, line) in rgba.chunks_exact_mut(frame.width * 4).enumerate() {
+    let mut line = filled(frame.width, [0; 4])?;
+    for y in 0..frame.height {
         for spread in &mut spread {
             spread.fill(y);
         }
-        colors.paint(line.as_chunks_mut().0, &spread);
+        colors.paint(&mut line, &spread);
+        rgba.extend_from_slice(line.as_flattened());
     }
     Ok(())
 }
@@ -190,14 +190,24 @@ fn paint(
 ) {
     let rows = first.iter().zip(second).zip(third);
     for (pixel, ((&a, &b), &c)) in pixels.iter_mut().zip(rows) {
-        let [red, green, blue] = colors([a, b, c].map(u16::cast_signed)).map(to_byte);
-        *pixel = [red, green, blue, 255];
+        let [red, green, blue] = colors([a, b, c].map(u16::cast_signed)).map(to_sample);
+        // two halves, as a processor puts many together at once
+        let halves = [red | green << 8, blue | 0xFF00].map(u32::from);
+        *pixel = (halves[0] | halves[1] << 16).to_le_bytes();
     }
+}
+
+/// From 0 to 255.
+#[inline(always)]
+fn to_sample(value: i16) -> u16 {
+    ((value + (1 << (POINT - 1))) >> POINT)
+        .clamp(0, 255)
+        .cast_unsigned()
 }
 
 #[inline(always)]
 fn to_byte(value: i16) -> u8 {
-    ((value + (1 << (POINT - 1))) >> POINT).clamp(0, 255) as u8
+    to_sample(value) as u8
 }
 
 /// The colours of JFIF.

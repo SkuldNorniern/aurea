@@ -12,11 +12,22 @@ use crate::Error;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-const FAST_BITS: u32 = 9;
+const FAST_BITS: u32 = 10;
+
+/// A coefficient with the zeros before it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Whole {
+    pub(super) value: i16,
+    pub(super) zeros: u8,
+    /// Bits it takes, 0 when it is not one.
+    len: u8,
+}
 
 pub(super) struct Huffman {
     /// Lookup of the first `FAST_BITS` bits: (code length, symbol), length 0 if the code is longer.
     fast: Box<[(u8, u8); 1 << FAST_BITS]>,
+    /// The same with the value that follows, where the bits hold all of it.
+    whole: Box<[Whole; 1 << FAST_BITS]>,
     /// Per length 1..=16: the largest code of that length, or -1.
     max_code: [i32; 17],
     /// Per length: index of the first symbol of that length minus its first code.
@@ -30,6 +41,7 @@ impl Huffman {
     pub(super) fn undefined() -> Self {
         Self {
             fast: Box::new([(0, 0); 1 << FAST_BITS]),
+            whole: Box::new([Whole::default(); 1 << FAST_BITS]),
             max_code: [-1; 17],
             offset: [0; 17],
             symbols: Vec::new(),
@@ -39,6 +51,7 @@ impl Huffman {
     pub(super) fn new(counts: &[u8; 16], symbols: Vec<u8>) -> Result<Self, Error> {
         let mut table = Self {
             fast: Box::new([(0, 0); 1 << FAST_BITS]),
+            whole: Box::new([Whole::default(); 1 << FAST_BITS]),
             max_code: [-1; 17],
             offset: [0; 17],
             symbols,
@@ -70,7 +83,36 @@ impl Huffman {
             }
             code <<= 1;
         }
+        table.find_whole();
         Ok(table)
+    }
+
+    fn find_whole(&mut self) {
+        for (index, (whole, &(length, symbol))) in
+            self.whole.iter_mut().zip(self.fast.iter()).enumerate()
+        {
+            let (length, size) = (u32::from(length), u32::from(symbol & 15));
+            if length == 0 || size == 0 || length + size > FAST_BITS {
+                continue;
+            }
+            let value = index >> (FAST_BITS - length - size) & ((1 << size) - 1);
+            *whole = Whole {
+                value: signed(value as u32, size) as i16,
+                zeros: symbol >> 4,
+                len: (length + size) as u8,
+            };
+        }
+    }
+}
+
+/// What the `size` bits of `value` stand for: those that start with 0 are negative.
+#[inline(always)]
+fn signed(value: u32, size: u32) -> i32 {
+    let value = value as i32;
+    if value < 1 << (size - 1) {
+        value - (1 << size) + 1
+    } else {
+        value
     }
 }
 
@@ -172,6 +214,15 @@ impl<'a> Bits<'a> {
         self.decode_long(table)
     }
 
+    /// The next coefficient, when the table has all of it.
+    #[inline(always)]
+    pub(super) fn whole(&mut self, table: &Huffman) -> Option<Whole> {
+        self.fill();
+        let whole = table.whole[(self.buffer >> (64 - FAST_BITS)) as usize];
+        self.skip(whole.len.into());
+        (whole.len > 0).then_some(whole)
+    }
+
     #[cold]
     fn decode_long(&mut self, table: &Huffman) -> Result<u8, Error> {
         for length in FAST_BITS + 1..=16 {
@@ -187,16 +238,12 @@ impl<'a> Bits<'a> {
     }
 
     /// A `size`-bit value, sign-extended as JPEG does.
+    #[inline(always)]
     pub(super) fn receive(&mut self, size: u32) -> i32 {
         if size == 0 {
             return 0;
         }
-        let value = self.bits(size) as i32;
-        if value < 1 << (size - 1) {
-            value - (1 << size) + 1
-        } else {
-            value
-        }
+        signed(self.bits(size), size)
     }
 
     /// Skips to the next restart marker and past it.
