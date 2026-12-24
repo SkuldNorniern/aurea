@@ -382,10 +382,12 @@ impl<'t> Dialog<'t> {
                 answer = DialogAnswer::Button(i);
             }
         }
-        if ui.state.text_submitted && !self.buttons.is_empty() {
+        let on_top = ui.state.modal_on_top();
+        if on_top && ui.state.text_submitted && !self.buttons.is_empty() {
             answer = DialogAnswer::Button(last);
         }
-        if ui.state.escaped || ui.state.text_cancelled || (self.dismiss_outside && *outside) {
+        let cancelled = on_top && (ui.state.escaped || ui.state.text_cancelled);
+        if cancelled || (self.dismiss_outside && *outside) {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
@@ -790,7 +792,8 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
             }
         }
         let last = parts.buttons.len().saturating_sub(1);
-        if ui.state.text_submitted && !parts.buttons.is_empty() {
+        let on_top = ui.state.modal_on_top();
+        if on_top && ui.state.text_submitted && !parts.buttons.is_empty() {
             answer = DialogAnswer::Button(last);
         }
         // over the card, set to the app's own if it draws one, the body had the wheel first, and
@@ -799,7 +802,8 @@ impl<Id: WidgetId> Look<DialogParts<'_, Id>> {
         if !over_card {
             let _ = ui.take_scroll_delta();
         }
-        if ui.state.escaped || ui.state.text_cancelled || (parts.outside && !over_card) {
+        let cancelled = on_top && (ui.state.escaped || ui.state.text_cancelled);
+        if cancelled || (parts.outside && !over_card) {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
@@ -857,6 +861,32 @@ mod tests {
             }
         }
         assert_eq!(seen, DialogAnswer::Button(1));
+    }
+
+    #[test]
+    fn only_the_dialog_on_top_has_the_keyboard() {
+        let mut rig = Rig::new((400, 300)).still();
+        let show = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                let ask = |ui: &mut Ui<'_, u8>, ids: [u8; 2]| {
+                    Dialog::new("Sure?")
+                        .buttons(&["No", "Yes"])
+                        .ask(ui, &ids)
+                        .expect("draw")
+                };
+                (ask(ui, [1, 2]), ask(ui, [3, 4]))
+            })
+        };
+        let _ = show(&mut rig);
+        let _ = show(&mut rig);
+        assert_eq!(rig.state.focus, Some(Key::new(4, 0)));
+        assert!(!rig.state.wants_frame(), "they do not take turns at it");
+        rig.key(KeyCode::Tab);
+        let _ = show(&mut rig);
+        assert_eq!(rig.state.focus, Some(Key::new(3, 0)));
+        rig.escape();
+        let open = DialogAnswer::Open;
+        assert_eq!(show(&mut rig), (open, DialogAnswer::Dismissed));
     }
 
     #[test]

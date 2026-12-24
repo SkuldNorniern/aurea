@@ -200,7 +200,8 @@ impl BottomSheet {
         if !state.is_visible() {
             return None;
         }
-        let target = if state.open { 1.0 } else { 0.0 };
+        let was_open = state.open;
+        let target = if was_open { 1.0 } else { 0.0 };
         state.shown += (target - state.shown) * self.ease;
         if ui.is_motion_reduced() || (target - state.shown).abs() < 0.002 {
             state.shown = target;
@@ -236,8 +237,11 @@ impl BottomSheet {
         let grip = Rect::new(rect.x, rect.y, rect.width, self.grip);
         let input = ui.interact_without_focus(id, GRIP, grip, Sense::Adjust, true);
         self.pull(ui, state, input.held, tall);
-        if ui.state.escaped {
+        if ui.state.modal_on_top() && ui.state.escaped {
             state.open = false;
+        }
+        if was_open && !state.open {
+            ui.mark_changed();
         }
 
         let inner = Rect::new(
