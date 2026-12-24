@@ -85,6 +85,7 @@ impl TextOutcome {
         }
         session.focused = focused;
         if let Some(composed) = finished {
+            ui.mark_changed();
             ui.state.finish_composition(&composed);
         }
     }
@@ -230,7 +231,7 @@ impl<'v> EditableText<'v> {
             && input.enabled
             && let Some((at, pointer)) = menu_request(ui, key, rect)
         {
-            self.start_editing(ui, key);
+            self.take_over(ui, key);
             if pointer {
                 let origin = rect.x - ui.state.edit.scroll;
                 let fonts = ui.fonts();
@@ -252,7 +253,7 @@ impl<'v> EditableText<'v> {
         if input.enabled && (input.focused || ui.state.typed_targets.contains(&Some(key))) {
             let gained = input.focused && !ui.state.editing.get(&key).is_some_and(|s| s.focused);
             let to_end = ui.state.caret_end == Some(key);
-            self.start_editing(ui, key);
+            self.take_over(ui, key);
             if gained && self.select_all_on_focus && !to_end {
                 ui.state.edit.select_all(self.text);
             }
@@ -298,6 +299,14 @@ impl<'v> EditableText<'v> {
         );
         self.draw(ui, rect, input.focused && !outcome.cancelled, input.enabled)?;
         Ok(outcome)
+    }
+
+    /// [`Self::start_editing`] on one line, which showed its start until now.
+    fn take_over<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, key: Key<Id>) {
+        self.start_editing(ui, key);
+        if !ui.state.editing.get(&key).is_some_and(|s| s.focused) {
+            ui.state.edit.scroll = 0.0;
+        }
     }
 
     pub(crate) fn start_editing<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, key: Key<Id>) {
@@ -378,20 +387,15 @@ impl<'v> EditableText<'v> {
         let origin = rect.x - ui.state.edit.scroll;
         if let Some(press) = ui.state.press.filter(|press| press.key == key) {
             let at = self.index_at(ui, font, press.at.x - origin);
-            let edit = &mut ui.state.edit;
-            match press.clicks {
-                0 | 1 => edit.set_caret(self.text, at, press.modifiers.shift),
-                2 => edit.select_word_at(self.text, at),
-                _ => edit.select_all(self.text),
-            }
-            return true;
+            ui.state
+                .edit
+                .press(self.text, at, press.clicks, press.modifiers.shift);
         }
-        let Some(pointer) = ui.pointer().filter(|_| held) else {
-            return false;
-        };
-        let at = self.index_at(ui, font, pointer.x - origin);
-        let moved = at != ui.state.edit.caret();
-        ui.state.edit.set_caret(self.text, at, true);
+        let mut moved = ui.state.press.is_some_and(|press| press.key == key);
+        if held && let Some(pointer) = ui.dragged_to() {
+            let at = self.index_at(ui, font, pointer.x - origin);
+            moved |= ui.state.edit.drag(self.text, at);
+        }
         moved
     }
 
@@ -521,9 +525,17 @@ impl<'v> EditableText<'v> {
         let shaped = shape_text(line, font)?;
         let caret_x = shaped.caret_x(caret + in_preedit);
         let total = shaped.width;
-        let scroll = keep_in_sight(ui.state.edit.scroll, caret_x, total, rect.width);
-        ui.state.edit.scroll = if editing { scroll } else { 0.0 };
-        let x0 = rect.x - ui.state.edit.scroll;
+        // the edit is another field's when this one has no keyboard: it shows its start
+        let mut scroll = 0.0;
+        if editing {
+            scroll = keep_in_sight(ui.state.edit.scroll, caret_x, total, rect.width);
+            if scroll != ui.state.edit.scroll && ui.state.active.is_some() {
+                // the text moved under a held pointer: the selection follows next frame
+                ui.mark_changed();
+            }
+            ui.state.edit.scroll = scroll;
+        }
+        let x0 = rect.x - scroll;
 
         ui.ctx.save()?;
         ui.ctx.clip_rect(Rect::new(

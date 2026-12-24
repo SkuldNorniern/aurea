@@ -432,8 +432,8 @@ pub struct UiState<Id: WidgetId = u32> {
     /// A scroll area pulled this frame, so content inside it may skip its own pull.
     pub(crate) pulling: bool,
     /// Where the press now held began, and whether it has since gone past the click slop.
-    press_from: Option<Point>,
-    press_moved: bool,
+    pub(crate) press_from: Option<Point>,
+    pub(crate) press_moved: bool,
     /// The last click on a widget, where and when it was let go, for a double click.
     last_click: Option<(Key<Id>, Point, Instant)>,
     /// How long after a click, and how far from it, a second one still makes a double click.

@@ -60,6 +60,14 @@ enum Kind {
     Deleting,
 }
 
+/// What the press a drag began with selected: `clicks` 1, 2 and more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pressed {
+    Caret,
+    Word(Range<usize>),
+    All,
+}
+
 /// One replaced span: `removed` was at `at`, now `inserted` is. `caret` and `anchor` are the
 /// selection to restore when this step is applied.
 #[derive(Clone, Debug)]
@@ -95,6 +103,8 @@ pub struct TextEdit {
     undo: Vec<Edit>,
     redo: Vec<Edit>,
     last: Kind,
+    /// What a press selected, which a drag from it grows by.
+    pressed: Pressed,
     /// Hash of the text as the editor last left it; another text means the app changed it.
     seen: u64,
     /// Characters `max_chars` turned away since the last [`Self::take_refused`].
@@ -122,6 +132,7 @@ impl TextEdit {
             undo: Vec::new(),
             redo: Vec::new(),
             last: Kind::None,
+            pressed: Pressed::Caret,
             seen: 0,
             refused: 0,
             multiline: None,
@@ -222,6 +233,45 @@ impl TextEdit {
         self.last = Kind::None;
     }
 
+    /// A press at `at`: one click puts the caret there, two select the word and more all of it.
+    pub(crate) fn press(&mut self, text: &str, at: usize, clicks: u8, extend: bool) {
+        match clicks {
+            0 | 1 => {
+                self.set_caret(text, at, extend);
+                self.pressed = Pressed::Caret;
+            }
+            2 => {
+                self.select_word_at(text, at);
+                self.pressed = Pressed::Word(self.selection());
+            }
+            _ => {
+                self.select_all(text);
+                self.pressed = Pressed::All;
+            }
+        }
+    }
+
+    /// The pointer held at `at` since [`Self::press`]: the selection grows by characters, or by
+    /// words after a double click. Whether it changed.
+    pub(crate) fn drag(&mut self, text: &str, at: usize) -> bool {
+        let before = (self.anchor, self.caret);
+        match self.pressed.clone() {
+            Pressed::Caret => self.set_caret(text, at, true),
+            Pressed::Word(first) => {
+                self.select_word_at(text, at);
+                let under = self.selection();
+                let first = floor_boundary(text, first.start)..floor_boundary(text, first.end);
+                (self.anchor, self.caret) = if under.start < first.start {
+                    (first.end, under.start)
+                } else {
+                    (first.start, under.end.max(first.end))
+                };
+            }
+            Pressed::All => {}
+        }
+        (self.anchor, self.caret) != before
+    }
+
     /// Selects the characters `from` to `to`, counted from the end of the selection and negative
     /// before it, as an input method asks with
     /// [`TypedInput::Select`](crate::ui::TypedInput::Select).
@@ -288,6 +338,7 @@ impl TextEdit {
         if rules.read_only {
             return false;
         }
+        self.clamp(text);
         let (kept, refused) = allowed(text, self.selection(), typed, rules);
         self.refused += refused;
         if kept.is_empty() {
@@ -318,6 +369,7 @@ impl TextEdit {
     /// assert_eq!(text, "ab");
     /// ```
     pub fn delete(&mut self, text: &mut String, step: Step, direction: Direction) -> bool {
+        self.clamp(text);
         let range = if self.has_selection() {
             self.selection()
         } else {
@@ -347,6 +399,7 @@ impl TextEdit {
     /// assert_eq!(text, "");
     /// ```
     pub fn cut(&mut self, text: &mut String) -> Option<String> {
+        self.clamp(text);
         if !self.has_selection() {
             return None;
         }
@@ -849,6 +902,31 @@ mod tests {
         text.replace_range(.., "xyz");
         assert!(!edit.undo(&mut text));
         assert_eq!(text, "xyz");
+    }
+
+    #[test]
+    fn a_drag_after_a_double_click_grows_by_words() {
+        let text = "one two three";
+        let mut edit = TextEdit::new();
+        edit.press(text, 5, 2, false);
+        assert!(!edit.drag(text, 5), "held still keeps the word");
+        assert_eq!(edit.selected(text), "two");
+        edit.drag(text, 10);
+        assert_eq!(edit.selected(text), "two three");
+        edit.drag(text, 1);
+        assert_eq!(edit.selected(text), "one two");
+        edit.press(text, 5, 3, false);
+        assert!(!edit.drag(text, 1));
+        assert_eq!(edit.selected(text), text);
+    }
+
+    #[test]
+    fn typing_after_the_app_shortened_the_text_goes_at_its_end() {
+        let mut edit = TextEdit::new();
+        edit.set_caret("long text", 9, false);
+        let mut text = String::from("한");
+        assert!(edit.insert(&mut text, "a", Rules::default()));
+        assert_eq!(text, "한a");
     }
 
     #[test]

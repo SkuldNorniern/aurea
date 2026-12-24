@@ -1036,6 +1036,14 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
         self.ctx.restore()
     }
 
+    /// Where the pointer is, once it left the point the button went down at. Until then nothing is
+    /// dragged, even when what is under it scrolls away.
+    pub(crate) fn dragged_to(&self) -> Option<Point> {
+        let state = &*self.state;
+        self.pointer()
+            .filter(|at| state.press_moved || state.press_from != Some(*at))
+    }
+
     /// Where the secondary button went down on that part this frame.
     pub fn secondary_at(&self, id: Id, part: u16) -> Option<Point> {
         let key = Key::new(id, part);

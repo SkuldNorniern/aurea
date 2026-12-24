@@ -332,6 +332,10 @@ impl<'v> TextField<'v> {
             ui.accessible_label(id, CLEAR_PART, self.clear_label);
             if hit.clicked {
                 self.text.clear();
+                // what is being composed goes too
+                if let Some(edit) = ui.state.text_edit(id, 0) {
+                    edit.cancel_composition();
+                }
                 ui.state.focus(id, 0);
                 cleared = true;
             }

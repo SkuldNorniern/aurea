@@ -724,30 +724,21 @@ fn point<Id: WidgetId>(
     view: &mut EditorView,
     text: &mut String,
 ) -> bool {
+    let (dx, dy) = (edit.scroll - rect.x, view.scroll_y - rect.y);
+    let mut hit = |at: Point| view.hit(Point::new(at.x + dx, at.y + dy));
     let press = ui.state.press.filter(|press| press.key == key);
-    let pointer = press
-        .map(|press| press.at)
-        .or_else(|| ui.pointer().filter(|_| input.held));
-    let Some(pointer) = pointer else {
+    let pointer = ui.dragged_to().filter(|_| input.held);
+    if press.is_none() && pointer.is_none() {
         return false;
-    };
-    let at = view.hit(Point::new(
-        pointer.x - rect.x + edit.scroll,
-        pointer.y - rect.y + view.scroll_y,
-    ));
-    let moved = press.is_some() || at != edit.caret();
-    if let Some(press) = press {
-        edit.set_preedit(text, "", None);
-        match press.clicks {
-            0 | 1 => edit.set_caret(text, at, press.modifiers.shift),
-            2 => edit.select_word_at(text, at),
-            _ => edit.select_all(text),
-        }
-    } else {
-        edit.set_caret(text, at, true);
     }
+    if let Some(press) = press {
+        let at = hit(press.at);
+        edit.set_preedit(text, "", None);
+        edit.press(text, at, press.clicks, press.modifiers.shift);
+    }
+    let dragged = pointer.is_some_and(|to| edit.drag(text, hit(to)));
     view.desired_x = None;
-    moved
+    press.is_some() || dragged
 }
 
 fn scroll<Id: WidgetId>(
@@ -808,6 +799,10 @@ fn scroll<Id: WidgetId>(
         rect.height,
         reveal,
     );
+    if (edit.scroll, view.scroll_y) != before && ui.state.active.is_some() {
+        // the text moved under a held pointer: the selection follows next frame
+        ui.mark_changed();
+    }
 }
 
 fn viewport_scroll(
@@ -933,7 +928,7 @@ mod tests {
     use crate::render::{CpuRasterizer, Renderer};
     use crate::ui::rig::Rig;
     use crate::ui::widget::scroll::wheel_line_pixels;
-    use crate::ui::{Theme, UiState};
+    use crate::ui::{TextField, Theme, UiState};
     use crate::window::WindowEvent;
     use std::sync::Arc;
 
@@ -1194,5 +1189,31 @@ mod tests {
             (0.0, 0.0),
             "right scrolls the line"
         );
+    }
+
+    #[test]
+    fn another_field_leaves_the_sideways_scroll_alone() {
+        let mut rig: Rig = Rig::new((150, 120)).still();
+        let (mut text, mut other) = ("x".repeat(400), String::from("other"));
+        let mut draw = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                TextArea::new(&mut text)
+                    .wrap(false)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 150.0, 80.0))
+                    .expect("area");
+                TextField::new(&mut other)
+                    .show(ui, 2, Rect::new(0.0, 85.0, 150.0, 30.0))
+                    .expect("field");
+            });
+        };
+        draw(&mut rig);
+        rig.click(50.0, 20.0);
+        draw(&mut rig);
+        rig.key(KeyCode::End);
+        draw(&mut rig);
+        let shown = rig.state.edit.scroll;
+        assert!(shown > 0.0);
+        draw(&mut rig);
+        assert_eq!(rig.state.edit.scroll, shown);
     }
 }
