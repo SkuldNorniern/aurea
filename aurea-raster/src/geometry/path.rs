@@ -20,6 +20,19 @@ pub enum PathCommand {
     Close,
 }
 
+impl PathCommand {
+    /// Whether all its points are numbers. Drawing skips a command where they are not.
+    pub(crate) fn is_finite(self) -> bool {
+        let finite = |p: Point| p.x.is_finite() && p.y.is_finite();
+        match self {
+            Self::MoveTo(p) | Self::LineTo(p) => finite(p),
+            Self::QuadTo(c, p) => finite(c) && finite(p),
+            Self::CubicTo(c1, c2, p) => finite(c1) && finite(c2) && finite(p),
+            Self::Close => true,
+        }
+    }
+}
+
 /// Which points a path's outline encloses when its contours overlap.
 ///
 /// ```

@@ -1,84 +1,32 @@
 //! Hit testing for shapes and paths.
 
+use alloc::vec::Vec;
+
+use aurea_raster::geometry::path::FillRule;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
-use aurea_raster::raster::path::{cubic_steps, quad_steps};
+use aurea_raster::raster::path::tessellate_path_into;
 
-/// Returns true if the point is inside the path (odd-even rule: ray to the right, count crossings).
+/// Whether a fill of `path` covers `point`, by the path's fill rule.
 pub fn hit_test_path(path: &Path, point: Point) -> bool {
-    let bounds = path_bounds(path);
-    if !hit_test_rect(bounds, point) {
+    if !hit_test_rect(path_bounds(path), point) {
         return false;
     }
-
-    let mut intersections: u32 = 0;
-    let mut current_point = Point::new(0.0, 0.0);
-    let mut start_point = Point::new(0.0, 0.0);
-    let mut has_start = false;
-
-    for command in &path.commands {
-        match command {
-            PathCommand::MoveTo(p) => {
-                current_point = *p;
-                start_point = *p;
-                has_start = true;
-            }
-            PathCommand::LineTo(p) => {
-                if has_start {
-                    intersections += count_line_intersection(point, current_point, *p);
-                    current_point = *p;
-                }
-            }
-            PathCommand::QuadTo(p1, p2) => {
-                intersections += count_quad_intersections(point, current_point, *p1, *p2);
-                current_point = *p2;
-            }
-            PathCommand::CubicTo(p1, p2, p3) => {
-                intersections += count_cubic_intersections(point, current_point, *p1, *p2, *p3);
-                current_point = *p3;
-            }
-            PathCommand::Close => {
-                if has_start {
-                    intersections += count_line_intersection(point, current_point, start_point);
-                    current_point = start_point;
-                }
-            }
-        }
+    let mut edges = Vec::new();
+    tessellate_path_into(path, &mut edges);
+    // how often the outline winds around the point: the edges a line to the right crosses
+    let winding: i32 = edges
+        .iter()
+        .filter(|edge| edge.y_min <= point.y && point.y < edge.y_max)
+        .filter(|edge| edge.x_at_y(point.y) > point.x)
+        .map(|edge| edge.dir)
+        .sum();
+    match path.fill_rule {
+        FillRule::NonZero => winding != 0,
+        FillRule::EvenOdd => winding % 2 != 0,
     }
-
-    intersections % 2 == 1
-}
-
-fn count_line_intersection(point: Point, a: Point, b: Point) -> u32 {
-    u32::from(ray_intersects_line_segment(point, a, b))
-}
-
-fn count_quad_intersections(point: Point, p0: Point, p1: Point, p2: Point) -> u32 {
-    let steps = quad_steps(p0, p1, p2);
-    let mut prev = p0;
-    let mut count = 0;
-    for i in 1..=steps {
-        let t = f32::from(i) / f32::from(steps);
-        let p = quadratic_bezier(p0, p1, p2, t);
-        count += u32::from(ray_intersects_line_segment(point, prev, p));
-        prev = p;
-    }
-    count
-}
-
-fn count_cubic_intersections(point: Point, p0: Point, p1: Point, p2: Point, p3: Point) -> u32 {
-    let steps = cubic_steps(p0, p1, p2, p3);
-    let mut prev = p0;
-    let mut count = 0;
-    for i in 1..=steps {
-        let t = f32::from(i) / f32::from(steps);
-        let p = cubic_bezier(p0, p1, p2, p3, t);
-        count += u32::from(ray_intersects_line_segment(point, prev, p));
-        prev = p;
-    }
-    count
 }
 
 /// Returns true if the point is inside the rectangle (inclusive edges).
@@ -107,25 +55,6 @@ pub fn hit_test_circle(center: Point, radius: f32, point: Point) -> bool {
     let dy = point.y - center.y;
     let dist_squared = dx * dx + dy * dy;
     dist_squared <= radius * radius
-}
-
-fn ray_intersects_line_segment(ray_origin: Point, seg_start: Point, seg_end: Point) -> bool {
-    let y = ray_origin.y;
-    let y1 = seg_start.y;
-    let y2 = seg_end.y;
-
-    if (y1 > y && y2 > y) || (y1 < y && y2 < y) || (y1 == y2) {
-        return false;
-    }
-
-    let t = if (y2 - y1).abs() < 0.001 {
-        0.0
-    } else {
-        (y - y1) / (y2 - y1)
-    };
-
-    let x_intersect = seg_start.x + t * (seg_end.x - seg_start.x);
-    x_intersect > ray_origin.x
 }
 
 pub(crate) fn path_bounds(path: &Path) -> Rect {
@@ -180,33 +109,22 @@ pub(crate) fn path_bounds(path: &Path) -> Rect {
     Rect::new(min_x, min_y, max_x - min_x, max_y - min_y)
 }
 
-fn quadratic_bezier(p0: Point, p1: Point, p2: Point, t: f32) -> Point {
-    let mt = 1.0 - t;
-    let mt2 = mt * mt;
-    let t2 = t * t;
-
-    Point::new(
-        mt2 * p0.x + 2.0 * mt * t * p1.x + t2 * p2.x,
-        mt2 * p0.y + 2.0 * mt * t * p1.y + t2 * p2.y,
-    )
-}
-
-fn cubic_bezier(p0: Point, p1: Point, p2: Point, p3: Point, t: f32) -> Point {
-    let mt = 1.0 - t;
-    let mt2 = mt * mt;
-    let mt3 = mt2 * mt;
-    let t2 = t * t;
-    let t3 = t2 * t;
-
-    Point::new(
-        mt3 * p0.x + 3.0 * mt2 * t * p1.x + 3.0 * mt * t2 * p2.x + t3 * p3.x,
-        mt3 * p0.y + 3.0 * mt2 * t * p1.y + 3.0 * mt * t2 * p2.y + t3 * p3.y,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cubic_bezier(p0: Point, p1: Point, p2: Point, p3: Point, t: f32) -> Point {
+        let mt = 1.0 - t;
+        let mt2 = mt * mt;
+        let mt3 = mt2 * mt;
+        let t2 = t * t;
+        let t3 = t2 * t;
+
+        Point::new(
+            mt3 * p0.x + 3.0 * mt2 * t * p1.x + 3.0 * mt * t2 * p2.x + t3 * p3.x,
+            mt3 * p0.y + 3.0 * mt2 * t * p1.y + 3.0 * mt * t2 * p2.y + t3 * p3.y,
+        )
+    }
 
     #[test]
     fn a_full_round_rect_hit_survives_rounding() {
@@ -215,6 +133,28 @@ mod tests {
             let rect = Rect::new(x, x, 33.3, 33.3);
             assert!(hit_test_round_rect(rect, 99.0, rect.center()));
         }
+    }
+
+    #[test]
+    fn a_path_is_hit_where_it_is_filled() {
+        let square = |x: f32| {
+            let at = |dx: f32, y: f32| Point::new(x + dx, y);
+            [
+                PathCommand::MoveTo(at(0.0, 0.0)),
+                PathCommand::LineTo(at(10.0, 0.0)),
+                PathCommand::LineTo(at(10.0, 10.0)),
+                PathCommand::LineTo(at(0.0, 10.0)),
+            ]
+        };
+        let mut path = Path::new();
+        // both left open, and one over the other
+        path.commands.extend(square(0.0));
+        path.commands.extend(square(5.0));
+        let hit = |path: &Path, x: f32| hit_test_path(path, Point::new(x, 5.0));
+        assert!([1.0, 7.0, 14.0].iter().all(|&x| hit(&path, x)));
+        assert!(!hit(&path, 15.5));
+        path.fill_rule = FillRule::EvenOdd;
+        assert!(hit(&path, 1.0) && !hit(&path, 7.0));
     }
 
     #[test]

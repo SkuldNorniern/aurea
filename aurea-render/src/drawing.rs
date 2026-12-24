@@ -361,7 +361,7 @@ pub trait DrawingContext: sealed::Sealed {
         filled
     }
 
-    /// Whether `point` is inside `path`, by the odd-even rule whatever the path's fill rule.
+    /// Whether a fill of `path` covers `point`, by the path's fill rule.
     fn hit_test_path(&mut self, path: &Path, point: Point) -> AureaResult<bool>;
 
     /// Whether `point` is inside `rect`, edges included.

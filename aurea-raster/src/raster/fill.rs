@@ -378,6 +378,15 @@ mod tests {
     }
 
     #[test]
+    fn an_open_contour_fills_as_a_closed_one() {
+        let mut closed = polygon(&[(3.0, 2.0), (13.0, 4.0), (6.0, 14.0)]);
+        square(&mut closed, 9.0, 9.0, 4.0, true);
+        let mut open = closed.clone();
+        open.commands.retain(|c| *c != PathCommand::Close);
+        assert_eq!(fill(&open), fill(&closed));
+    }
+
+    #[test]
     fn reversed_inner_contour_is_a_hole() {
         let mut path = Path::new();
         square(&mut path, 1.0, 1.0, 14.0, true);

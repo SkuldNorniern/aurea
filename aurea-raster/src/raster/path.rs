@@ -7,6 +7,9 @@ use crate::math::{ceil, hypot, sqrt};
 use crate::numeric::f32_to_u32_clamped;
 use alloc::vec::Vec;
 
+/// The furthest out a point of an edge is, so that its slope is a number.
+const FAR: f32 = 1e9;
+
 /// One edge for path filling: y range, x at the top, and dx/dy slope.
 #[derive(Debug, Clone, Copy)]
 pub struct Edge {
@@ -23,7 +26,8 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// An edge between two points, or None when nearly horizontal or not finite.
+    /// An edge between two points, or None when horizontal or not finite. Points further out than
+    /// any picture are pulled in.
     ///
     /// ```
     /// use aurea_raster::geometry::point::Point;
@@ -37,10 +41,13 @@ impl Edge {
         if ![p1.x, p1.y, p2.x, p2.y].iter().all(|v| v.is_finite()) {
             return None;
         }
+        let near = |p: Point| Point::new(p.x.clamp(-FAR, FAR), p.y.clamp(-FAR, FAR));
+        let (p1, p2) = (near(p1), near(p2));
         let dir = if p1.y <= p2.y { 1 } else { -1 };
         let (p1, p2) = if p1.y <= p2.y { (p1, p2) } else { (p2, p1) };
 
-        if (p2.y - p1.y).abs() < 0.001 {
+        // each one dropped leaves its outline open by its height
+        if p2.y - p1.y < 1e-6 {
             return None;
         }
 
@@ -76,7 +83,9 @@ impl Edge {
 }
 
 /// Converts a path into a list of edges for the path filler (lines, quads and cubics
-/// subdivided), reusing `edges`' allocation instead of allocating a fresh `Vec`.
+/// subdivided), reusing `edges`' allocation instead of allocating a fresh `Vec`. Contours left
+/// open are closed with a line, as filling has no use for an open one, and commands with a point
+/// that is not a number are skipped.
 ///
 /// ```
 /// use aurea_raster::geometry::path::{Path, PathCommand};
@@ -95,50 +104,45 @@ impl Edge {
 /// ```
 pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
     edges.clear();
-    let mut current_point = Point::new(0.0, 0.0);
-    let mut start_point = Point::new(0.0, 0.0);
-    let mut has_start = false;
+    let mut start = None;
+    let mut at = Point::new(0.0, 0.0);
 
-    for command in &path.commands {
-        match command {
+    for command in path.commands.iter().filter(|c| c.is_finite()) {
+        match *command {
             PathCommand::MoveTo(p) => {
-                let p = *p;
-                current_point = p;
-                start_point = p;
-                has_start = true;
+                close(edges, at, start);
+                start = Some(p);
+                at = p;
             }
             PathCommand::LineTo(p) => {
-                let p = *p;
-                if has_start {
-                    if let Some(edge) = Edge::new(current_point, p) {
-                        edges.push(edge);
-                    }
-                    current_point = p;
-                }
+                let from = if start.is_some() { at } else { p };
+                start.get_or_insert(p);
+                edges.extend(Edge::new(from, p));
+                at = p;
             }
-            PathCommand::QuadTo(p1, p2) => {
-                let p1 = *p1;
-                let p2 = *p2;
-                tessellate_quad(current_point, p1, p2, edges);
-                current_point = p2;
+            PathCommand::QuadTo(c, p) => {
+                let from = if start.is_some() { at } else { c };
+                start.get_or_insert(c);
+                tessellate_quad(from, c, p, edges);
+                at = p;
             }
-            PathCommand::CubicTo(p1, p2, p3) => {
-                let p1 = *p1;
-                let p2 = *p2;
-                let p3 = *p3;
-                tessellate_cubic(current_point, p1, p2, p3, edges);
-                current_point = p3;
+            PathCommand::CubicTo(c1, c2, p) => {
+                let from = if start.is_some() { at } else { c1 };
+                start.get_or_insert(c1);
+                tessellate_cubic(from, c1, c2, p, edges);
+                at = p;
             }
             PathCommand::Close => {
-                if has_start {
-                    if let Some(edge) = Edge::new(current_point, start_point) {
-                        edges.push(edge);
-                    }
-                    current_point = start_point;
-                }
+                close(edges, at, start);
+                at = start.unwrap_or(at);
             }
         }
     }
+    close(edges, at, start);
+}
+
+fn close(edges: &mut Vec<Edge>, at: Point, start: Option<Point>) {
+    edges.extend(start.and_then(|start| Edge::new(at, start)));
 }
 
 const FLATNESS: f32 = 0.04;
