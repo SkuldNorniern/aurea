@@ -16,13 +16,17 @@ use super::tile::Tile;
 use super::transform::{Room, Target, add, add_flat, add_lossless};
 use crate::Error;
 
-/// Room after each row and the last one for values read past their ends.
-const PAD: usize = 4;
+/// Cells from one row of sizes to the next: the longest one and 4 more, which are read past its end.
+const STRIDE: usize = 32 + 4;
+/// Cells that are read from one on.
+const REACH: usize = 4 * STRIDE + 1;
 
 /// The coefficients of a transform.
 pub(super) struct Levels {
-    /// How large each is, 15 at most, in rows of the width and [`PAD`] more.
-    sizes: [u8; (32 + PAD) * (32 + PAD)],
+    /// How large each is, 15 at most, and 256 times that, 3 at most.
+    sizes: [u16; STRIDE * STRIDE],
+    /// The places of those that are not zero, the last one first.
+    used: [u16; 32 * 32],
     /// What they stand for, in rows of the width.
     values: [i32; 32 * 32],
     /// For samples of 8 bits, and for others.
@@ -33,7 +37,8 @@ pub(super) struct Levels {
 impl Levels {
     pub(super) fn new() -> Box<Self> {
         Box::new(Self {
-            sizes: [0; (32 + PAD) * (32 + PAD)],
+            sizes: [0; STRIDE * STRIDE],
+            used: [0; 32 * 32],
             values: [0; 32 * 32],
             room: Room::new(),
             wide_room: Room::new(),
@@ -399,12 +404,15 @@ impl Tile<'_> {
             coded,
             // the shape of the whole one
             transform,
-            class,
             size,
             chroma,
         };
-        self.read_sizes(places, group);
-        let (edge, rows) = self.read_values(places, part, group, &work.steps[plane], kernels)?;
+        let used = match class {
+            Class::Both => self.read_sizes::<Both>(places, group),
+            Class::Down => self.read_sizes::<Down>(places, group),
+            Class::Across => self.read_sizes::<Across>(places, group),
+        };
+        let (edge, rows) = self.read_values(used, part, group, &work.steps[plane], kernels)?;
         self.put_edges(part, edge);
         Ok(Read {
             count,
@@ -435,23 +443,22 @@ impl Tile<'_> {
         (1 << (bits + 1)) + 1 + (usize::from(high) << bits) + rest
     }
 
-    /// Reads how large the coefficients are, from the last to the first, up to 15.
-    fn read_sizes(&mut self, places: &[u16], group: Group) {
+    /// Reads how large the coefficients are, from the last to the first, up to 15. Gives how many
+    /// are not zero.
+    fn read_sizes<N: Near>(&mut self, places: &[u16], group: Group) -> usize {
         let (cdfs, symbols) = (&mut self.coefficients, &mut self.symbols);
         let Group {
             coded,
-            class,
             size,
             chroma,
             ..
         } = group;
-        let sizes = &mut self.levels.sizes[..];
+        let Levels { sizes, used, .. } = &mut *self.levels;
         let bases = &mut cdfs.base[size][chroma];
         let ranges = &mut cdfs.range[size.min(3)][chroma];
         let shift = coded.across + 2;
-        let stride = coded.width() + PAD;
         let Some((&last, before)) = places.split_last() else {
-            return;
+            return 0;
         };
         let area = coded.width() * coded.height();
         let context = match before.len() {
@@ -460,55 +467,64 @@ impl Tile<'_> {
             at if at <= area / 4 => 2,
             _ => 3,
         };
-        let near = Near {
-            class,
-            stride,
-            offsets: group.offsets(),
-        };
+        let starts = N::starts(group.transform);
         let mut level = symbols.read(&mut cdfs.last[size][chroma][context]) + 1;
         let (row, column) = place(last, shift);
-        let at = row * stride + column;
         if level > 2 {
-            level = more(symbols, &mut ranges[near.range(sizes, row, column)]);
+            // none are after it
+            let start = starts[start(row, column)];
+            level = more(symbols, &mut ranges[usize::from(start.range)]);
         }
-        sizes[at] = level as u8;
+        sizes[row * STRIDE + column] = cell(level);
+        used[0] = last;
+        let mut count = 1;
         for &spot in before.iter().rev() {
             let (row, column) = place(spot, shift);
-            let mut level = symbols.read(&mut bases[near.base(sizes, row, column)]);
+            let start = starts[start(row, column)];
+            let Some(near) = sizes[row * STRIDE + column..].first_chunk_mut::<REACH>() else {
+                break;
+            };
+            let [a, b, c, d, e] = N::PLACES.map(|at| near[at]);
+            let nearest = a + b + c;
+            let mut level = symbols.read(&mut bases[start.base(nearest + d + e)]);
             if level > 2 {
-                level = more(symbols, &mut ranges[near.range(sizes, row, column)]);
+                level = more(symbols, &mut ranges[start.range(nearest)]);
             }
-            sizes[row * stride + column] = level as u8;
+            near[0] = cell(level);
+            used[count] = spot;
+            count += usize::from(level > 0);
         }
+        count
     }
 
     /// Reads signs and the rest of large coefficients. Gives what the edges keep, and the rows
     /// that have any.
     fn read_values(
         &mut self,
-        places: &[u16],
+        used: usize,
         part: Part,
         group: Group,
         steps: &Steps,
         kernels: Kernels,
     ) -> Result<(u8, usize), Error> {
-        const LARGEST: u8 = 15;
+        const LARGEST: u32 = 15;
         let context = self.sign_context(part);
         let signs = &mut self.coefficients.dc_sign[group.chroma][context];
         let symbols = &mut self.symbols;
         let coded = group.coded;
         let shift = coded.across + 2;
-        let stride = coded.width() + PAD;
         let steps = steps.of(part.transform, kernels);
-        let Levels { sizes, values, .. } = &mut *self.levels;
+        let Levels {
+            sizes,
+            values,
+            used: places,
+            ..
+        } = &mut *self.levels;
         let (mut sum, mut sign, mut rows) = (0_u32, 0, 0);
-        for (at, &spot) in places.iter().enumerate() {
+        for &spot in places[..used].iter().rev() {
             let (row, column) = place(spot, shift);
-            let level = take(&mut sizes[row * stride + column]);
-            if level == 0 {
-                continue;
-            }
-            let negative = if at == 0 {
+            let level = take(&mut sizes[row * STRIDE + column]) & 0xFF;
+            let negative = if spot == 0 {
                 let negative = symbols.flag(signs);
                 sign = if negative { 1 } else { 2 };
                 negative
@@ -516,11 +532,11 @@ impl Tile<'_> {
                 symbols.bit()
             };
             let mut level = u32::from(level);
-            if level == u32::from(LARGEST) {
+            if level == LARGEST {
                 level = level.wrapping_add(long(symbols)?) & 0xF_FFFF;
             }
             sum = sum.saturating_add(level);
-            values[usize::from(spot)] = steps.value(spot.into(), level, negative);
+            values[usize::from(spot)] = steps.value((row, column), level, negative);
             rows = rows.max(row + 1);
         }
         Ok((sum.min(63) as u8 | sign << 6, rows))
@@ -675,38 +691,83 @@ impl Tile<'_> {
 struct Group {
     coded: Transform,
     transform: Transform,
-    class: Class,
     /// The mean of the sides, as a power of two over 4.
     size: usize,
     chroma: usize,
 }
 
-impl Group {
-    /// The statistics each place starts at, by its row, then column, up to 4.
-    fn offsets(self) -> &'static [u8; 25] {
-        const fn table(tall: bool, wide: bool) -> [u8; 25] {
-            let mut table = [21; 25];
-            let mut at = 1;
+/// Which statistics tell a coefficient when those after it are zero.
+#[derive(Clone, Copy)]
+struct Start {
+    base: u8,
+    range: u8,
+}
+
+impl Start {
+    /// The statistics of a size up to 3, by the sum of five cells after it.
+    #[inline(always)]
+    fn base(self, sum: u16) -> usize {
+        if self.base == 0 {
+            return 0;
+        }
+        usize::from(self.base) + usize::from((sum >> 8).div_ceil(2).min(4))
+    }
+
+    /// The statistics of a larger one, by the sum of the nearest three.
+    #[inline(always)]
+    fn range(self, sum: u16) -> usize {
+        usize::from(self.range) + usize::from((sum & 0xFF).div_ceil(2).min(6))
+    }
+}
+
+/// [`Start`] for each row, then column, up to 4.
+type Starts = [Start; 25];
+
+/// How the coefficients after one tell its statistics, for each [`Class`].
+trait Near {
+    /// Where they are, from the one they are for. The nearest three are first.
+    const PLACES: [usize; 5];
+
+    fn starts(transform: Transform) -> &'static Starts;
+}
+
+struct Both;
+struct Down;
+struct Across;
+
+impl Near for Both {
+    const PLACES: [usize; 5] = [1, STRIDE, STRIDE + 1, 2, 2 * STRIDE];
+
+    fn starts(transform: Transform) -> &'static Starts {
+        const fn table(tall: bool, wide: bool) -> Starts {
+            let mut table = [Start {
+                base: 21,
+                range: 14,
+            }; 25];
+            let mut at = 0;
             while at < 25 {
                 let (row, column) = (at / 5, at % 5);
                 if tall && row < 2 {
-                    table[at] = 11;
+                    table[at].base = 11;
                 } else if wide && column < 2 {
-                    table[at] = 16;
+                    table[at].base = 16;
                 } else if row + column < 2 {
-                    table[at] = 1;
+                    table[at].base = 1;
                 } else if row + column < 4 {
-                    table[at] = 6;
+                    table[at].base = 6;
+                }
+                if row < 2 && column < 2 {
+                    table[at].range = 7;
                 }
                 at += 1;
             }
-            table[0] = 0;
+            table[0] = Start { base: 0, range: 0 };
             table
         }
-        static SQUARE: [u8; 25] = table(false, false);
-        static TALL: [u8; 25] = table(true, false);
-        static WIDE: [u8; 25] = table(false, true);
-        let Transform { across, down } = self.transform;
+        static SQUARE: Starts = table(false, false);
+        static TALL: Starts = table(true, false);
+        static WIDE: Starts = table(false, true);
+        let Transform { across, down } = transform;
         if across < down {
             &TALL
         } else if across > down {
@@ -717,55 +778,55 @@ impl Group {
     }
 }
 
-/// Picks statistics by the coefficients after one.
-struct Near {
-    class: Class,
-    stride: usize,
-    offsets: &'static [u8; 25],
+/// Only how far a place is along `down` or across matters.
+const fn one_way(down: bool) -> Starts {
+    let mut table = [Start {
+        base: 36,
+        range: 14,
+    }; 25];
+    let mut at = 0;
+    while at < 25 {
+        let far = if down { at / 5 } else { at % 5 };
+        if far < 2 {
+            table[at].base = 26 + 5 * far as u8;
+        }
+        if far == 0 {
+            table[at].range = 7;
+        }
+        at += 1;
+    }
+    table[0].range = 0;
+    table
 }
 
-impl Near {
-    #[inline(always)]
-    fn base(&self, sizes: &[u8], row: usize, column: usize) -> usize {
-        let stride = self.stride;
-        let near = &sizes[row * stride + column..][..4 * stride + 1];
-        let size = |at: usize| usize::from(near[at].min(3));
-        let sum = size(1) + size(stride);
-        let (sum, offset) = match self.class {
-            Class::Both => (
-                sum + size(stride + 1) + size(2) + size(2 * stride),
-                usize::from(self.offsets[row.min(4) * 5 + column.min(4)]),
-            ),
-            Class::Across => (sum + size(2) + size(3) + size(4), 26 + 5 * column.min(2)),
-            Class::Down => (
-                sum + size(2 * stride) + size(3 * stride) + size(4 * stride),
-                26 + 5 * row.min(2),
-            ),
-        };
-        if offset == 0 {
-            return 0;
-        }
-        offset + sum.div_ceil(2).min(4)
-    }
+impl Near for Down {
+    const PLACES: [usize; 5] = [1, STRIDE, 2 * STRIDE, 3 * STRIDE, 4 * STRIDE];
 
-    #[inline(always)]
-    fn range(&self, sizes: &[u8], row: usize, column: usize) -> usize {
-        let stride = self.stride;
-        let near = &sizes[row * stride + column..][..2 * stride + 1];
-        let size = |at: usize| usize::from(near[at]);
-        let (third, first) = match self.class {
-            Class::Both => (stride + 1, row < 2 && column < 2),
-            Class::Across => (2, column == 0),
-            Class::Down => (2 * stride, row == 0),
-        };
-        let sum = size(1) + size(stride) + size(third);
-        let offset = match (row + column, first) {
-            (0, _) => 0,
-            (_, true) => 7,
-            _ => 14,
-        };
-        offset + sum.div_ceil(2).min(6)
+    fn starts(_: Transform) -> &'static Starts {
+        static STARTS: Starts = one_way(true);
+        &STARTS
     }
+}
+
+impl Near for Across {
+    const PLACES: [usize; 5] = [1, STRIDE, 2, 3, 4];
+
+    fn starts(_: Transform) -> &'static Starts {
+        static STARTS: Starts = one_way(false);
+        &STARTS
+    }
+}
+
+/// Where the [`Start`] of a place is.
+#[inline(always)]
+fn start(row: usize, column: usize) -> usize {
+    row.min(4) * 5 + column.min(4)
+}
+
+/// How a size is kept in [`Levels`].
+#[inline(always)]
+fn cell(level: usize) -> u16 {
+    (level | level.min(3) << 8) as u16
 }
 
 /// The row and column of a place.

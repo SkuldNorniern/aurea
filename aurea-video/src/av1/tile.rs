@@ -250,7 +250,7 @@ impl<'a> Tile<'a> {
             size => &mut modes.partition[usize::from(size) - 2][context],
         };
         if whole_rows && whole_columns {
-            return Cut::ALL[symbols.read(cdf)];
+            return Cut::ALL[symbols.read_any(cdf)];
         }
         let (straight, others) = if whole_columns {
             const ACROSS: [Cut; 6] = [

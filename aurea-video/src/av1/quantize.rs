@@ -19,8 +19,19 @@ pub(super) struct Steps {
 /// [`Steps`] for one size of transform.
 pub(super) struct Sized {
     steps: Steps,
-    transform: Transform,
+    /// Where the matrix is read.
+    grid: Grid,
     shift: u32,
+}
+
+/// The places of a transform in a matrix. All but two are parts of larger ones.
+struct Grid {
+    is_square: bool,
+    is_wide: bool,
+    /// How far places are apart along the long side, then the short one, as powers of two.
+    shifts: [u8; 2],
+    /// Where the first one is.
+    first: [usize; 2],
 }
 
 /// Bytes of the matrices of one level and kind: the triangle, then the oblong one.
@@ -58,19 +69,19 @@ impl Steps {
                 matrix: self.matrix.filter(|_| !plain),
                 ..self
             },
-            transform: transform.coded(),
+            grid: Grid::new(transform.coded()),
             shift: u32::from(area > 256) + u32::from(area > 1024),
         }
     }
 }
 
 impl Sized {
-    /// What the coefficient at `spot` stands for when its size is `level`.
+    /// What the coefficient at a row and column stands for when its size is `level`.
     #[inline(always)]
-    pub(super) fn value(&self, spot: usize, level: u32, negative: bool) -> i32 {
-        let mut step = self.steps.steps[usize::from(spot > 0)];
+    pub(super) fn value(&self, place: (usize, usize), level: u32, negative: bool) -> i32 {
+        let mut step = self.steps.steps[usize::from(place != (0, 0))];
         if let Some(matrix) = self.steps.matrix {
-            step = (step * weight(matrix, self.transform, spot) + 16) >> 5;
+            step = (step * u32::from(matrix[self.grid.at(place)]) + 16) >> 5;
         }
         let value = ((level.wrapping_mul(step) & 0xFF_FFFF) >> self.shift) as i32;
         let most = 1 << self.steps.range;
@@ -82,28 +93,42 @@ impl Sized {
     }
 }
 
-/// The matrix of `transform` at `spot`. All but two are parts of larger ones.
-fn weight(matrix: &[u8], transform: Transform, spot: usize) -> u32 {
-    let (row, column) = (spot / transform.width(), spot % transform.width());
-    let Transform { across, down } = transform;
-    if across == down {
-        let (step, first) = [(8, 3), (4, 1), (2, 0), (1, 0)][usize::from(across)];
-        let (row, column) = (row * step + first, column * step + first);
-        let (high, low) = (row.max(column), row.min(column));
-        return matrix[high * (high + 1) / 2 + low].into();
+impl Grid {
+    fn new(transform: Transform) -> Self {
+        let Transform { across, down } = transform;
+        let (shifts, first) = match (across.min(down), across.max(down)) {
+            (0, 0) => ([3, 3], [3, 3]),
+            (1, 1) => ([2, 2], [1, 1]),
+            (2, 2) => ([1, 1], [0, 0]),
+            (0, 1) => ([2, 2], [1, 1]),
+            (0, _) => ([1, 2], [0, 1]),
+            (1, 2) => ([1, 1], [0, 0]),
+            (1, _) => ([0, 1], [0, 0]),
+            _ => ([0, 0], [0, 0]),
+        };
+        Self {
+            is_square: across == down,
+            is_wide: across > down,
+            shifts,
+            first,
+        }
     }
-    // the wide ones are the tall ones on their side
-    let (long, short) = if across < down {
-        (row, column)
-    } else {
-        (column, row)
-    };
-    let (row, column) = match (across.min(down), across.max(down)) {
-        (0, 1) => (4 * long + 1, 4 * short + 1),
-        (0, _) => (2 * long, 4 * short + 1),
-        (1, 2) => (2 * long, 2 * short),
-        (1, _) => (long, 2 * short),
-        _ => (long, short),
-    };
-    matrix[TRIANGLE + row * 16 + column].into()
+
+    #[inline(always)]
+    fn at(&self, (row, column): (usize, usize)) -> usize {
+        // the wide ones are the tall ones on their side
+        let (long, short) = if self.is_wide {
+            (column, row)
+        } else {
+            (row, column)
+        };
+        let long = (long << self.shifts[0]) + self.first[0];
+        let short = (short << self.shifts[1]) + self.first[1];
+        if self.is_square {
+            let (high, low) = (long.max(short), long.min(short));
+            high * (high + 1) / 2 + low
+        } else {
+            TRIANGLE + long * 16 + short
+        }
+    }
 }

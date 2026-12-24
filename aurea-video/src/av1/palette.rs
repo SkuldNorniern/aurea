@@ -230,7 +230,7 @@ impl Map {
             for x in (first..=diagonal.min(seen_width - 1)).rev() {
                 let at = (diagonal - x) * SIDE + x;
                 let (order, context) = near(map, at, x > 0, diagonal > x);
-                let read = symbols.read(&mut cdfs[context][..=self.colors]);
+                let read = symbols.read_any(&mut cdfs[context][..=self.colors]);
                 map[at] = order[read];
             }
         }

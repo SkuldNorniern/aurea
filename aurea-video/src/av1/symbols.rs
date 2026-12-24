@@ -33,18 +33,21 @@ impl<'a> Symbols<'a> {
 
     #[inline(always)]
     fn fill(&mut self) {
-        while self.spare <= 40 {
-            // zeros follow the end
-            let byte = match self.data.split_first() {
-                Some((&byte, rest)) => {
-                    self.data = rest;
-                    byte
-                }
-                None => 0,
-            };
-            self.window |= u64::from(!byte) << (40 - self.spare);
-            self.spare += 8;
-        }
+        // whole bytes that there is room for, zeros after the end
+        let count = ((48 - self.spare) / 8) as usize;
+        let bytes = if let Some(&bytes) = self.data.first_chunk() {
+            self.data = &self.data[count..];
+            u64::from_be_bytes(bytes)
+        } else {
+            let mut bytes = [0; 8];
+            let (now, rest) = self.data.split_at(count.min(self.data.len()));
+            bytes[..now.len()].copy_from_slice(now);
+            self.data = rest;
+            u64::from_be_bytes(bytes)
+        };
+        let bits = 8 * count as i32;
+        self.window |= (!bytes >> (64 - bits)) << (48 - self.spare - bits);
+        self.spare += bits;
     }
 
     /// Takes the part of the range from `low` up to `high`.
@@ -64,23 +67,32 @@ impl<'a> Symbols<'a> {
     /// A value with the statistics `cdf`: for each value the chance of it or a lower one, then how
     /// often one was read.
     #[inline(always)]
-    pub(super) fn read(&mut self, cdf: &mut [u16]) -> usize {
+    pub(super) fn read<const N: usize>(&mut self, cdf: &mut [u16; N]) -> usize {
+        self.read_in(cdf, &mut [0; N])
+    }
+
+    /// [`read`](Self::read) with statistics whose length is not known before.
+    pub(super) fn read_any(&mut self, cdf: &mut [u16]) -> usize {
+        self.read_in(cdf, &mut [0; 17][..cdf.len()])
+    }
+
+    /// Reads with room for where the parts of all values start.
+    #[inline(always)]
+    fn read_in(&mut self, cdf: &mut [u16], starts: &mut [u32]) -> usize {
         let count = cdf.len() - 1;
         let value = (self.window >> TOP) as u32;
         let scale = self.range >> 8;
-        let (mut high, mut low) = (self.range, 0);
+        // the end of the first one before
+        starts[0] = self.range;
         let mut symbol = 0;
-        while symbol + 1 < count {
-            let above = u32::from(ONE - cdf[symbol]) >> 6;
-            low = ((scale * above) >> 1) + 4 * (count - symbol - 1) as u32;
-            if value >= low {
-                break;
-            }
-            high = low;
-            low = 0;
-            symbol += 1;
+        for at in 1..count {
+            let above = u32::from(ONE - cdf[at - 1]) >> 6;
+            let start = ((scale * above) >> 1) + 4 * (count - at) as u32;
+            starts[at] = start;
+            // counted without a branch, which could not be foreseen
+            symbol += usize::from(value < start);
         }
-        self.take(low, high);
+        self.take(starts[symbol + 1], starts[symbol]);
         if self.adapts {
             adapt(cdf, symbol);
         }
@@ -93,18 +105,16 @@ impl<'a> Symbols<'a> {
     }
 
     /// A value of two that has the `chance` out of 32768 to be true. No statistics follow it.
+    #[inline]
     pub(super) fn chance(&mut self, chance: u16) -> bool {
         let low = (((self.range >> 8) * u32::from(chance >> 6)) >> 1) + 4;
-        let value = (self.window >> TOP) as u32;
-        if value >= low {
-            self.take(low, self.range);
-            false
-        } else {
-            self.take(0, low);
-            true
-        }
+        let is_true = ((self.window >> TOP) as u32) < low;
+        let (from, to) = if is_true { (0, low) } else { (low, self.range) };
+        self.take(from, to);
+        is_true
     }
 
+    #[inline]
     pub(super) fn bit(&mut self) -> bool {
         self.chance(ONE / 2)
     }
@@ -132,11 +142,13 @@ fn adapt(cdf: &mut [u16], symbol: usize) {
     let (chances, seen) = cdf.split_at_mut(count);
     let speed = 3 + u32::from(seen[0] > 15) + u32::from(seen[0] > 31) + count.ilog2().min(2);
     for (at, chance) in chances[..count - 1].iter_mut().enumerate() {
-        if at >= symbol {
-            *chance += (ONE - *chance) >> speed;
+        let more = (ONE - *chance) >> speed;
+        let less = *chance >> speed;
+        *chance = if at >= symbol {
+            *chance + more
         } else {
-            *chance -= *chance >> speed;
-        }
+            *chance - less
+        };
     }
     seen[0] += u16::from(seen[0] < 32);
 }
