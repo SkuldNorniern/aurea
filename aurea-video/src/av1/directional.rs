@@ -1,9 +1,12 @@
 //! Takes away ringing along the direction of each 8 by 8 samples: the constrained directional
 //! enhancement filter (7.15 of the specification).
 
+use alloc::vec::Vec;
+
 use super::frame::{Frame, Settings};
 use super::header::CdefStrength;
 use super::picture::Plane;
+use crate::Error;
 
 /// Stands for a sample out of the frame. So far from all others that it changes nothing.
 const NONE: i16 = 1 << 14;
@@ -25,13 +28,49 @@ struct Strength {
     even: bool,
 }
 
-/// Filters `frame`, whose planes were `before`.
-pub(super) fn filter(settings: &Settings, before: &[Plane], frame: &mut Frame) {
+/// Rows of blocks as they were before the filter, and two rows above and below.
+struct Band {
+    plane: Plane,
+    /// Rows of a block.
+    height: usize,
+}
+
+impl Band {
+    fn new(plane: &Plane, height: usize) -> Result<Self, Error> {
+        Ok(Self {
+            plane: Plane::new(plane.stride, height + 2 * BEFORE)?,
+            height,
+        })
+    }
+
+    /// Goes to the blocks at `y`. Those above are filtered already, so their rows are kept.
+    fn load(&mut self, plane: &Plane, y: usize) {
+        let stride = plane.stride;
+        let kept = 2 * BEFORE;
+        let rows = &mut self.plane.samples;
+        rows.copy_within(self.height * stride.., 0);
+        // the first two are not kept from anywhere
+        let first = if y == 0 { BEFORE } else { kept };
+        let from = &plane.samples[(y + first - BEFORE) * stride..];
+        let out = &mut rows[first * stride..];
+        let len = out.len().min(from.len());
+        out[..len].copy_from_slice(&from[..len]);
+    }
+}
+
+/// Filters `frame`.
+pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error> {
     let Some(cdef) = settings.header.cdef else {
-        return;
+        return Ok(());
     };
     let depth = settings.sequence.depth;
+    let planes = frame.planes.iter().enumerate();
+    let bands = planes.map(|(at, plane)| Band::new(plane, 8 >> settings.shifts(at).1));
+    let mut bands = bands.collect::<Result<Vec<_>, _>>()?;
     for row in (0..settings.rows).step_by(2) {
+        for (band, plane) in bands.iter_mut().zip(&frame.planes) {
+            band.load(plane, row / 2 * band.height);
+        }
         for column in (0..settings.columns).step_by(2) {
             let Some(set) = *frame.directional.at(column / 16, row / 16) else {
                 continue;
@@ -44,8 +83,8 @@ pub(super) fn filter(settings: &Settings, before: &[Plane], frame: &mut Frame) {
             if skipped || strengths == [CdefStrength::default(); 2] {
                 continue;
             }
-            let (direction, contrast) = direction(&before[0], 4 * column, 4 * row, depth);
-            for (at, before) in before.iter().enumerate() {
+            let (direction, contrast) = direction(&bands[0].plane, 4 * column, depth);
+            for (at, band) in bands.iter().enumerate() {
                 let strength = strengths[usize::from(at > 0)];
                 let strength = if at == 0 {
                     Strength::of_luma(strength, cdef.damping, depth, direction, contrast)
@@ -64,11 +103,12 @@ pub(super) fn filter(settings: &Settings, before: &[Plane], frame: &mut Frame) {
                     width: 8 >> shifts.0,
                     height: 8 >> shifts.1,
                 };
-                let near = block.near(before, (4 * columns, 4 * rows));
+                let near = block.near(&band.plane, (4 * columns, 4 * rows));
                 block.filter(&mut frame.planes[at], &near, strength);
             }
         }
     }
+    Ok(())
 }
 
 /// The direction in chroma that has less samples one way.
@@ -119,7 +159,8 @@ struct Block {
 }
 
 impl Block {
-    fn near(&self, plane: &Plane, (width, height): (usize, usize)) -> Near {
+    /// The samples around it, from the rows of a [`Band`].
+    fn near(&self, band: &Plane, (width, height): (usize, usize)) -> Near {
         let mut near = [NONE; SIDE * 12];
         let left = self.x.min(BEFORE);
         let right = (width - self.x).min(self.width + BEFORE);
@@ -130,7 +171,7 @@ impl Block {
             if row >= height || at >= self.height + 2 * BEFORE {
                 break;
             }
-            let from = plane.row(self.x - left, row, left + right);
+            let from = band.row(self.x - left, at, left + right);
             for (out, &sample) in out[BEFORE - left..].iter_mut().zip(from) {
                 *out = sample.cast_signed();
             }
@@ -268,13 +309,13 @@ fn load(near: &Near, at: usize) -> [i16; 8] {
     out
 }
 
-/// The direction lines have in 8 by 8 samples of luma, and how much they stand out.
-fn direction(plane: &Plane, x: usize, y: usize, depth: u8) -> (usize, u32) {
+/// The direction lines have in 8 by 8 samples of a band of luma, and how much they stand out.
+fn direction(band: &Plane, x: usize, depth: u8) -> (usize, u32) {
     // 840 over how many samples a line has
     const SHARES: [i32; 9] = [0, 840, 420, 280, 210, 168, 140, 120, 105];
     let mut sums = [[0_i32; 15]; 8];
     for i in 0..8 {
-        for (j, &sample) in plane.row(x, y + i, 8).iter().enumerate() {
+        for (j, &sample) in band.row(x, BEFORE + i, 8).iter().enumerate() {
             let sample = i32::from(sample >> (depth - 8)) - 128;
             sums[0][i + j] += sample;
             sums[1][i + j / 2] += sample;

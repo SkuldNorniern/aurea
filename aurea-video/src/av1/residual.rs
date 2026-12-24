@@ -445,8 +445,11 @@ impl Tile<'_> {
 
     /// Reads how large the coefficients are, from the last to the first, up to 15. Gives how many
     /// are not zero.
+    #[inline(never)]
     fn read_sizes<N: Near>(&mut self, places: &[u16], group: Group) -> usize {
-        let (cdfs, symbols) = (&mut self.coefficients, &mut self.symbols);
+        let cdfs = &mut self.coefficients;
+        // a copy stays in registers
+        let symbols = &mut self.symbols.clone();
         let Group {
             coded,
             size,
@@ -484,9 +487,9 @@ impl Tile<'_> {
             let Some(near) = sizes[row * STRIDE + column..].first_chunk_mut::<REACH>() else {
                 break;
             };
-            let [a, b, c, d, e] = N::PLACES.map(|at| near[at]);
-            let nearest = a + b + c;
-            let mut level = symbols.read(&mut bases[start.base(nearest + d + e)]);
+            let [a, b, c, d, e] = N::PLACES;
+            let nearest = near[a] + near[b] + near[c];
+            let mut level = symbols.read(&mut bases[start.base(nearest + near[d] + near[e])]);
             if level > 2 {
                 level = more(symbols, &mut ranges[start.range(nearest)]);
             }
@@ -494,11 +497,13 @@ impl Tile<'_> {
             used[count] = spot;
             count += usize::from(level > 0);
         }
+        self.symbols = symbols.clone();
         count
     }
 
     /// Reads signs and the rest of large coefficients. Gives what the edges keep, and the rows
     /// that have any.
+    #[inline(never)]
     fn read_values(
         &mut self,
         used: usize,
@@ -510,7 +515,7 @@ impl Tile<'_> {
         const LARGEST: u32 = 15;
         let context = self.sign_context(part);
         let signs = &mut self.coefficients.dc_sign[group.chroma][context];
-        let symbols = &mut self.symbols;
+        let symbols = &mut self.symbols.clone();
         let coded = group.coded;
         let shift = coded.across + 2;
         let steps = steps.of(part.transform, kernels);
@@ -539,6 +544,7 @@ impl Tile<'_> {
             values[usize::from(spot)] = steps.value((row, column), level, negative);
             rows = rows.max(row + 1);
         }
+        self.symbols = symbols.clone();
         Ok((sum.min(63) as u8 | sign << 6, rows))
     }
 

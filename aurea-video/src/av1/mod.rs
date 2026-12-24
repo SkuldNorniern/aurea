@@ -363,13 +363,14 @@ impl Open {
         } = self;
         let header = &settings.header;
         deblock::deblock(&settings, &mut frame);
-        if header.cdef.is_some() || header.restoration.is_some() {
+        if header.restoration.is_some() {
             let mut before = frame.planes.clone();
-            directional::filter(&settings, &before, &mut frame);
+            directional::filter(&settings, &mut frame)?;
             superres::widen(&settings, &mut before)?;
             superres::widen(&settings, &mut frame.planes)?;
             restore::restore(&settings, &before, &mut frame)?;
         } else {
+            directional::filter(&settings, &mut frame)?;
             superres::widen(&settings, &mut frame.planes)?;
         }
         grain::add(&settings, &mut frame.planes)?;

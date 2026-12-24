@@ -1,7 +1,12 @@
 //! The arithmetic decoder (8.2 of the specification).
-#![allow(clippy::cast_possible_truncation)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss
+)]
 
 /// Reads the values of a tile.
+#[derive(Clone)]
 pub(super) struct Symbols<'a> {
     data: &'a [u8],
     /// What the next value is told by in the highest 16 bits, those that follow below, each flipped.
@@ -35,16 +40,11 @@ impl<'a> Symbols<'a> {
     fn fill(&mut self) {
         // whole bytes that there is room for, zeros after the end
         let count = ((48 - self.spare) / 8) as usize;
-        let bytes = if let Some(&bytes) = self.data.first_chunk() {
-            self.data = &self.data[count..];
-            u64::from_be_bytes(bytes)
-        } else {
-            let mut bytes = [0; 8];
-            let (now, rest) = self.data.split_at(count.min(self.data.len()));
-            bytes[..now.len()].copy_from_slice(now);
-            self.data = rest;
-            u64::from_be_bytes(bytes)
+        let bytes = match self.data.first_chunk() {
+            Some(&bytes) => u64::from_be_bytes(bytes),
+            None => last_bytes(self.data),
         };
+        self.data = &self.data[count.min(self.data.len())..];
         let bits = 8 * count as i32;
         self.window |= (!bytes >> (64 - bits)) << (48 - self.spare - bits);
         self.spare += bits;
@@ -136,19 +136,26 @@ impl<'a> Symbols<'a> {
     }
 }
 
+/// Fewer than 8 bytes, then zeros.
+#[cold]
+fn last_bytes(data: &[u8]) -> u64 {
+    let mut bytes = [0; 8];
+    bytes[..data.len()].copy_from_slice(data);
+    u64::from_be_bytes(bytes)
+}
+
 #[inline(always)]
 fn adapt(cdf: &mut [u16], symbol: usize) {
     let count = cdf.len() - 1;
     let (chances, seen) = cdf.split_at_mut(count);
     let speed = 3 + u32::from(seen[0] > 15) + u32::from(seen[0] > 31) + count.ilog2().min(2);
+    // what they move towards, so that both ways round down
+    let top = i32::from(ONE) + 1 - (1 << speed);
     for (at, chance) in chances[..count - 1].iter_mut().enumerate() {
-        let more = (ONE - *chance) >> speed;
-        let less = *chance >> speed;
-        *chance = if at >= symbol {
-            *chance + more
-        } else {
-            *chance - less
-        };
+        // all bits from the symbol on, without a branch
+        let mask = (symbol as i32 - at as i32 - 1) >> 31;
+        let now = i32::from(*chance);
+        *chance = (now - ((now - (top & mask)) >> speed)) as u16;
     }
     seen[0] += u16::from(seen[0] < 32);
 }
