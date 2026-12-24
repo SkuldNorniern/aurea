@@ -26,6 +26,7 @@ use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::GradientStop;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
+use aurea_raster::raster::columns;
 use core::hash::{Hash, Hasher};
 use core::iter;
 use core::mem;
@@ -731,9 +732,8 @@ impl RenderBatches {
             DrawCommand::DrawRect(rect, paint) => self.lower_rect(*rect, paint, alpha),
             DrawCommand::DrawColumns(x, wide, spans, color) => {
                 let color = fade(*color, alpha);
-                for (i, (top, bottom)) in spans.iter().enumerate() {
-                    let left = x + i as f32 * wide;
-                    self.push_rect(Rect::new(left, *top, *wide, bottom - top), color);
+                for (piece, cover) in columns::pieces(*x, *wide, spans) {
+                    self.push_rect(piece, fade(color, cover));
                 }
             }
             DrawCommand::DrawCircle(center, radius, paint) => {

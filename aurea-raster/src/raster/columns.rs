@@ -1,5 +1,7 @@
 //! Upright bars side by side, one colour: a waveform's min and max per column.
 
+use alloc::vec::Vec;
+
 use crate::clip::ClipBox;
 use crate::geometry::rect::Rect;
 use crate::math::{ceil, floor, round};
@@ -13,8 +15,8 @@ use crate::raster::pixel;
 use crate::raster::rect;
 
 /// Fills one bar `wide` wide per entry of `spans`, left to right from `x`; a span is
-/// `(top, bottom)`. Draws what `rect::draw` does bar by bar, quicker for bars under a pixel
-/// wide, which share their pixel columns.
+/// `(top, bottom)`. Bars that share a pixel column are blended once, with what they cover of it
+/// together, so bars side by side show no seams.
 ///
 /// ```
 /// use aurea_raster::clip::ClipBox;
@@ -53,80 +55,179 @@ pub fn draw(
     if wide <= 0.0 || wide.is_nan() {
         return;
     }
-    let paint = Paint::new().color(color);
     let src =
         (mode == BlendMode::Normal).then(|| ConstSrc::new(pixel::color_to_u32(color), buf.space()));
-    // Start at the first column the clip reaches. Stop past its right edge.
-    let first = floor((clip.left() - x) / wide).max(0.0);
+    let within = (clip.left(), clip.right());
+    split(x, wide, spans, within, &mut |piece, cover| match src {
+        Some(src) if piece.width <= 1.0 => {
+            let alpha = f32_to_u32_clamped(round(f32::from(color.a) * cover));
+            upright(&piece, src, alpha, buf, bw, clip);
+        }
+        _ => {
+            let paint = Paint::new().color(pixel::fade_color(color, cover));
+            rect::draw(&piece, &paint, mode, buf, bw, clip);
+        }
+    });
+}
+
+/// The rects of whole pixels that [`draw`] fills for these bars, none over another, each with how
+/// much of its pixels the bars cover. For a renderer that draws them elsewhere.
+///
+/// ```
+/// use aurea_raster::raster::columns;
+///
+/// // two half-pixel bars fill one pixel column
+/// let pieces = columns::pieces(3.0, 0.5, &[(0.0, 4.0), (0.0, 4.0)]);
+/// assert_eq!(pieces.len(), 1);
+/// assert_eq!(pieces[0].1, 1.0);
+/// ```
+pub fn pieces(x: f32, wide: f32, spans: &[(f32, f32)]) -> Vec<(Rect, f32)> {
+    let mut out = Vec::with_capacity(spans.len());
+    split(x, wide, spans, (f32::MIN, f32::MAX), &mut |piece, cover| {
+        out.push((piece, cover));
+    });
+    out
+}
+
+/// Rows past this are off any surface.
+const FAR: f32 = 1e6;
+/// Less cover than this changes no 8-bit channel.
+const FAINT: f32 = 1.0 / 512.0;
+
+/// Hands `put` each piece of [`pieces`] that may reach `within`, by x.
+fn split(
+    x: f32,
+    wide: f32,
+    spans: &[(f32, f32)],
+    within: (f32, f32),
+    put: &mut impl FnMut(Rect, f32),
+) {
+    if !(wide > 0.0 && wide.is_finite() && x.is_finite()) {
+        return;
+    }
+    // a bar early, as the division rounds
+    let first = (floor((within.0 - x) / wide) - 1.0).max(0.0);
+    let mut stack = Stack::default();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    for (i, &(top, bottom)) in spans.iter().enumerate().skip(first as usize) {
-        let left = x + i as f32 * wide;
-        if left >= clip.right() {
+    for (i, &span) in spans.iter().enumerate().skip(first as usize) {
+        // the next bar starts on the very same number
+        let (left, right) = (x + i as f32 * wide, x + (i + 1) as f32 * wide);
+        if left >= within.1 {
             break;
         }
-        let bar = Rect::new(left, top, wide, bottom - top);
-        match src {
-            Some(src) if floor(left + wide) < ceil(left) + 1.0 => {
-                thin(&bar, color, src, buf, bw, clip);
-            }
-            _ => rect::draw(&bar, &paint, mode, buf, bw, clip),
+        let (start, end) = (floor(left), floor(right));
+        if start == end {
+            stack.add(start, right - left, span, put);
+            continue;
+        }
+        let whole = ceil(left);
+        if left > start {
+            stack.add(start, whole - left, span, put);
+        }
+        if end > whole {
+            stack.add(whole, 1.0, span, put);
+            stack.wide = end - whole;
+            stack.flush(put);
+        }
+        if right > end {
+            stack.add(end, right - end, span, put);
+        }
+    }
+    stack.flush(put);
+}
+
+/// The bars met so far in one pixel column, as steps in how much of a row they cover.
+struct Stack {
+    x: f32,
+    wide: f32,
+    /// A row, and what the cover changes by from there down.
+    steps: Vec<(f32, f32)>,
+}
+
+impl Default for Stack {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            wide: 1.0,
+            steps: Vec::new(),
         }
     }
 }
 
-/// `bar`, which holds no whole pixel column, down each pixel column it touches. Each pixel has
-/// the coverage `rect::draw` gives it.
-fn thin(bar: &Rect, color: Color, src: ConstSrc, buf: &mut Band<'_>, bw: u32, clip: ClipBox) {
-    let x0 = f32_to_u32_clamped(floor(bar.x).max(clip.left())).min(clip.x1);
-    let y0 = f32_to_u32_clamped(floor(bar.y).max(clip.top())).min(clip.y1);
-    let x1 = f32_to_u32_clamped(ceil(bar.right()).max(clip.left())).min(clip.x1);
-    let y1 = f32_to_u32_clamped(ceil(bar.bottom()).max(clip.top())).min(clip.y1);
-    if x0 >= x1 || y0 >= y1 {
+impl Stack {
+    /// Adds a bar over `across` of the pixel column at `x`, which ends the one before.
+    fn add(
+        &mut self,
+        x: f32,
+        across: f32,
+        (top, bottom): (f32, f32),
+        put: &mut impl FnMut(Rect, f32),
+    ) {
+        if x != self.x {
+            self.flush(put);
+            self.x = x;
+        }
+        let (top, bottom) = (top.max(-FAR), bottom.min(FAR));
+        if top >= bottom {
+            return;
+        }
+        let (first, last) = (floor(top), floor(bottom));
+        if first == last {
+            let cover = across * (bottom - top);
+            self.steps.extend([(first, cover), (first + 1.0, -cover)]);
+            return;
+        }
+        let (above, below) = (top - first, bottom - last);
+        self.steps.extend([
+            (first, across * (1.0 - above)),
+            (first + 1.0, across * above),
+            (last, across * (below - 1.0)),
+            (last + 1.0, -across * below),
+        ]);
+    }
+
+    /// Hands out the column's pieces from the top down, and empties it.
+    fn flush(&mut self, put: &mut impl FnMut(Rect, f32)) {
+        self.steps.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut row, mut cover) = (0.0, 0.0);
+        for &(at, change) in self.steps.iter().filter(|(_, change)| *change != 0.0) {
+            if at > row && cover > FAINT {
+                put(Rect::new(self.x, row, self.wide, at - row), cover.min(1.0));
+            }
+            row = at;
+            cover += change;
+        }
+        self.steps.clear();
+        self.wide = 1.0;
+    }
+}
+
+/// `piece`, one pixel wide, blended at `alpha`.
+fn upright(piece: &Rect, src: ConstSrc, alpha: u32, buf: &mut Band<'_>, bw: u32, clip: ClipBox) {
+    if piece.x < clip.left() || piece.x >= clip.right() {
         return;
     }
-    // rows with every pixel of the column covered
-    let whole = f32_to_u32_clamped(ceil(bar.y)).clamp(y0, y1)
-        ..f32_to_u32_clamped(floor(bar.bottom())).clamp(y0, y1);
-    let whole = if whole.start < whole.end {
-        whole
-    } else {
-        y0..y0
-    };
-    for x in x0..x1 {
-        let across = rect::coverage(x, bar.x, bar.right());
-        if across <= 0.0 {
-            continue;
-        }
-        let alpha = |cov: f32| f32_to_u32_clamped(round(f32::from(color.a) * cov));
-        let mut last = None;
-        let mut put = |buf: &mut Band<'_>, y: u32, alpha: u32| {
-            if let Some(px) = buf.get_mut((y * bw + x) as usize) {
-                let out = match last {
-                    Some((dst, a, out)) if dst == *px && a == alpha => out,
-                    _ => src.over_at_alpha(*px, alpha),
-                };
-                last = Some((*px, alpha, out));
-                *px = out;
-            }
-        };
-        let side = alpha(across);
-        for y in whole.clone() {
-            put(buf, y, side);
-        }
-        for y in (y0..y1).filter(|y| !whole.contains(y)) {
-            let cov = across * rect::coverage(y, bar.y, bar.bottom());
-            if cov > 0.0 {
-                put(buf, y, alpha(cov));
-            }
+    let x = f32_to_u32_clamped(piece.x);
+    let rows = f32_to_u32_clamped(piece.y.max(clip.top()))
+        ..f32_to_u32_clamped(piece.bottom().min(clip.bottom()));
+    let mut last = None;
+    for y in rows {
+        if let Some(px) = buf.get_mut((y * bw + x) as usize) {
+            let out = match last {
+                Some((dst, out)) if dst == *px => out,
+                _ => src.over_at_alpha(*px, alpha),
+            };
+            last = Some((*px, out));
+            *px = out;
         }
     }
 }
 
 #[cfg(test)]
-mod same_as_rects {
+mod tests {
     use alloc::vec::Vec;
 
-    use super::draw;
+    use super::{draw, pieces};
     use crate::clip::ClipBox;
     use crate::geometry::rect::Rect;
     use crate::paint::color::Color;
@@ -138,76 +239,72 @@ mod same_as_rects {
     const W: u32 = 40;
     const H: u32 = 30;
 
-    fn spans() -> Vec<(f32, f32)> {
-        (0..90)
+    #[test]
+    fn bars_of_one_height_side_by_side_look_like_one_rect() {
+        let color = Color::rgba(250, 120, 10, 140);
+        let clip = ClipBox::surface(W, H);
+        for space in [BlendSpace::Srgb, BlendSpace::Linear] {
+            for (x, wide, n) in [
+                (0.0, 0.43, 50),
+                (2.3, 0.9, 30),
+                (0.4, 2.6, 9),
+                (3.0, 0.01, 999),
+            ] {
+                let mut bars = [0xff10_1820_u32; (W * H) as usize];
+                let mut one = bars;
+                let spans: Vec<_> = (0..n).map(|_| (3.25, 21.5)).collect();
+                let mut band = Band::whole(&mut bars).in_space(space);
+                draw(
+                    x,
+                    wide,
+                    &spans,
+                    color,
+                    BlendMode::Normal,
+                    &mut band,
+                    W,
+                    clip,
+                );
+                let whole = Rect::new(x, 3.25, wide * n as f32, 18.25);
+                let mut band = Band::whole(&mut one).in_space(space);
+                let paint = Paint::new().color(color);
+                rect::draw(&whole, &paint, BlendMode::Normal, &mut band, W, clip);
+                for (a, b) in bars.iter().zip(&one) {
+                    let off = |shift: u32| ((a >> shift) & 0xFF).abs_diff((b >> shift) & 0xFF);
+                    assert!(
+                        [0, 8, 16].iter().all(|s| off(*s) <= 2),
+                        "{x} {wide}: {a:x} {b:x}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pieces_hold_the_area_of_the_bars_and_never_overlap() {
+        let spans: Vec<_> = (0..90)
             .map(|i| {
                 let a = (i * 37 % 23) as f32 * 0.43;
                 (a + 0.2, a + 4.0 + (i % 7) as f32 * 2.1)
             })
-            .collect()
-    }
-
-    fn backdrop() -> Vec<u32> {
-        (0..W * H)
-            .map(|i| if i % 5 == 0 { 0xff30_5090 } else { 0xff10_1820 })
-            .collect()
-    }
-
-    fn by_rects(x: f32, wide: f32, color: Color, space: BlendSpace, clip: ClipBox) -> Vec<u32> {
-        let mut px = backdrop();
-        let paint = Paint::new().color(color);
-        let mut band = Band::whole(&mut px).in_space(space);
-        for (i, (top, bottom)) in spans().into_iter().enumerate() {
-            let bar = Rect::new(x + i as f32 * wide, top, wide, bottom - top);
-            rect::draw(&bar, &paint, BlendMode::Normal, &mut band, W, clip);
-        }
-        px
-    }
-
-    fn by_columns(x: f32, wide: f32, color: Color, space: BlendSpace, clip: ClipBox) -> Vec<u32> {
-        let mut px = backdrop();
-        let mut band = Band::whole(&mut px).in_space(space);
-        draw(
-            x,
-            wide,
-            &spans(),
-            color,
-            BlendMode::Normal,
-            &mut band,
-            W,
-            clip,
-        );
-        px
-    }
-
-    #[test]
-    fn columns_match_the_rects_they_stand_for() {
-        let cuts = [
-            ClipBox::surface(W, H),
-            ClipBox {
-                x0: 5,
-                y0: 3,
-                x1: 31,
-                y1: 22,
-            },
-        ];
-        let colors = [
-            Color::rgb(250, 120, 10),
-            Color::rgba(250, 120, 10, 140),
-            Color::rgba(0, 0, 0, 0),
-        ];
-        for space in [BlendSpace::Srgb, BlendSpace::Linear] {
-            for clip in cuts {
-                for color in colors {
-                    for (x, wide) in [(0.0, 0.43), (2.3, 0.9), (1.5, 1.0), (0.4, 2.6), (3.0, 0.25)]
-                    {
-                        assert_eq!(
-                            by_columns(x, wide, color, space, clip),
-                            by_rects(x, wide, color, space, clip),
-                            "{x} {wide} {color:?} {space:?}"
-                        );
-                    }
-                }
+            .collect();
+        for (x, wide) in [
+            (-3.7, 0.43),
+            (2.3, 0.9),
+            (1.5, 1.0),
+            (0.4, 2.6),
+            (3.0, 0.25),
+        ] {
+            let pieces = pieces(x, wide, &spans);
+            let area: f32 = pieces.iter().map(|(r, c)| r.width * r.height * c).sum();
+            let want: f32 = spans.iter().map(|(t, b)| (b - t) * wide).sum();
+            assert!(
+                (area - want).abs() < want * 0.001,
+                "{x} {wide}: {area} for {want}"
+            );
+            for (i, (a, _)) in pieces.iter().enumerate() {
+                assert!(pieces[..i].iter().all(|(b, _)| {
+                    a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom()
+                }));
             }
         }
     }
