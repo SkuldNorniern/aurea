@@ -360,7 +360,11 @@ impl Shrink {
             .fold((i32::MAX, i32::MIN), |(lo, hi), (x, _)| {
                 (lo.min(*x), hi.max(*x))
             });
-        let slots = f32_to_usize_clamped(ceil(step_y)).saturating_add(2);
+        // no row outside the bounds is read
+        let rows = b.y1.abs_diff(b.y0) as usize + 1;
+        let slots = f32_to_usize_clamped(ceil(step_y))
+            .saturating_add(2)
+            .min(rows);
         self.kept.clear();
         self.kept.resize(self.widths.len() * slots, [0.0; 4]);
         self.held.clear();
