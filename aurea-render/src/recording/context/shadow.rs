@@ -2,13 +2,12 @@
 //! image. The image is kept by `sampled`, so a repeat frame gets the same image back and its
 //! display item keeps its key.
 
-use super::geom::intersect_rects;
+use super::geom::{intersect_rects, path_box};
 use super::key::hash_path;
 use super::{MAX_SAMPLED, RecordingContext, sampled};
 use crate::drawing::offset_path;
 use crate::renderer::DrawingContext;
 use crate::scene::command::DrawCommand;
-use crate::scene::hit_test::path_bounds;
 use crate::types::Sampling;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -55,7 +54,7 @@ impl RecordingContext<'_> {
             commands,
             fill_rule: moved.fill_rule,
         };
-        let bounds = path_bounds(&physical);
+        let bounds = path_box(&physical);
         let reach = ceil(sigma * 3.0) + 1.0;
         // where the shadow can show: the clip and the surface, and what blurs into them
         let mut visible = Rect::new(

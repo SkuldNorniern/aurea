@@ -16,7 +16,7 @@ use crate::effect::Effect;
 use crate::renderer::DrawingContext;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::display_list::{DisplayIndex, DisplayItem, DisplayList};
-use crate::scene::hit_test::{hit_test_path, path_bounds};
+use crate::scene::hit_test::hit_test_path;
 use crate::text::{
     FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, Synthetic, TextLayout,
     TextRenderer, frame_begun,
@@ -46,8 +46,8 @@ use core::f32::consts::TAU;
 use core::hash::Hash;
 use core::ops::Range;
 use geom::{
-    LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, quad_path,
-    rounded_distance, rule_rect, snap_clip, snap_rect, snap_rule,
+    LinearMap, axis_aligned_rect, classify, command_bounds, corners, intersect_rects, near_box,
+    path_box, quad_path, rounded_distance, rule_rect, snap_clip, snap_rect, snap_rule,
 };
 use key::{clip_paths_hash, command_key, under_clip};
 
@@ -520,6 +520,16 @@ impl<'list> RecordingContext<'list> {
         )
     }
 
+    /// [`Self::s_rect`] for a shape that looks the same with its far edges brought nearer.
+    fn s_area(&self, r: Rect) -> Rect {
+        let a = self.s_pt(Point::new(r.x, r.y));
+        let b = self.s_pt(Point::new(r.x + r.width, r.y + r.height));
+        near_box(
+            Point::new(a.x.min(b.x), a.y.min(b.y)),
+            Point::new(a.x.max(b.x), a.y.max(b.y)),
+        )
+    }
+
     fn s_pt(&self, p: Point) -> Point {
         let t = self.state.transform.map_point(p);
         Point::new(t.x * self.scale_factor, t.y * self.scale_factor)
@@ -585,7 +595,7 @@ impl<'list> RecordingContext<'list> {
                 "clip_path with a non-rectangular path",
             ));
         }
-        let b = path_bounds(&physical);
+        let b = path_box(&physical);
         let (x, y) = (floor(b.x), floor(b.y));
         let rect = Rect::new(x, y, ceil(b.x + b.width) - x, ceil(b.y + b.height) - y);
         self.clips.push(self.display_list, physical);
@@ -597,10 +607,10 @@ impl<'list> RecordingContext<'list> {
     /// that outline the caller restores.
     fn device_area(&mut self, rect: Rect) -> AureaResult<Rect> {
         if self.transform_is_axis_aligned() {
-            return Ok(self.s_rect(rect));
+            return Ok(self.s_area(rect));
         }
         let outline = quad_path(self.s_corners(rect));
-        let bounds = path_bounds(&outline);
+        let bounds = path_box(&outline);
         self.clip_physical(outline)?;
         Ok(bounds)
     }
@@ -903,7 +913,7 @@ impl<'list> RecordingContext<'list> {
         if !self.snapping() {
             return self.draw_rect(rect, &fill_with(color));
         }
-        let device = self.s_rect(rect);
+        let device = self.s_area(rect);
         let rect = snap_rule(device, device.width >= device.height);
         self.add_command(DrawCommand::DrawRect(rect, fill_with(color)));
         Ok(())
@@ -950,13 +960,17 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_round_rect(&mut self, rect: Rect, radius: f32, paint: &Paint) -> AureaResult<()> {
+        if radius.is_nan() || radius <= 0.0 {
+            // a stroke turns its corners as the paint says, not round
+            return self.draw_rect(rect, paint);
+        }
         if self.linear_map() == LinearMap::Singular {
             return Ok(());
         }
         if !self.upright_similar() || paint.dash.is_some() {
             return self.draw_path(&Path::rounded_rect(rect, radius), paint);
         }
-        let (mut rect, mut paint) = (self.s_rect(rect), self.s_paint(paint));
+        let (mut rect, mut paint) = (self.s_area(rect), self.s_paint(paint));
         if self.snapping() {
             (rect, paint.stroke_width) = snap_rect(rect, &paint);
         }
@@ -974,7 +988,7 @@ impl DrawingContext for RecordingContext<'_> {
             self.add_command(DrawCommand::DrawPath(path, self.s_paint(paint)));
             return Ok(());
         }
-        let (mut rect, mut paint) = (self.s_rect(rect), self.s_paint(paint));
+        let (mut rect, mut paint) = (self.s_area(rect), self.s_paint(paint));
         if self.snapping() {
             (rect, paint.stroke_width) = snap_rect(rect, &paint);
         }
@@ -999,7 +1013,7 @@ impl DrawingContext for RecordingContext<'_> {
                 rect.width + 2.0 * reach,
                 rect.height + 2.0 * reach,
             );
-            let bounds = path_bounds(&quad_path(self.s_corners(local)));
+            let bounds = path_box(&quad_path(self.s_corners(local)));
             let mut what = FastHasher::default();
             "shadow".hash(&mut what);
             for v in [rect.x, rect.y, rect.width, rect.height, radius, blur] {
@@ -1019,7 +1033,7 @@ impl DrawingContext for RecordingContext<'_> {
             return Ok(());
         }
         self.add_command(DrawCommand::DrawShadow(
-            self.s_rect(rect),
+            self.s_area(rect),
             self.s(radius),
             self.s(blur.max(0.0)),
             color,
@@ -1053,7 +1067,7 @@ impl DrawingContext for RecordingContext<'_> {
         }
         let effects: Arc<[Effect]> = scaled.into();
         let physical = self.physical_path(shape);
-        let area = path_bounds(&physical);
+        let area = path_box(&physical);
         self.save()?;
         let recorded = self
             .clip_physical(physical)
@@ -1112,7 +1126,8 @@ impl DrawingContext for RecordingContext<'_> {
         for &(top, bottom) in spans {
             let a = self.s_pt(Point::new(x, top)).y;
             let b = self.s_pt(Point::new(x, bottom)).y;
-            physical.push((a.min(b), a.max(b)));
+            let bar = near_box(Point::new(0.0, a.min(b)), Point::new(0.0, a.max(b)));
+            physical.push((bar.y, bar.bottom()));
         }
         // Columns run left to right with a positive width; a mirror reverses their order.
         if wide < 0.0 {
@@ -1340,7 +1355,7 @@ impl DrawingContext for RecordingContext<'_> {
         if !self.transform_is_axis_aligned() {
             return self.clip_physical(quad_path(self.s_corners(rect)));
         }
-        let mut r = self.s_rect(rect);
+        let mut r = self.s_area(rect);
         if self.snapping() {
             r = snap_clip(r);
         }

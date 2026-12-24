@@ -2,7 +2,7 @@
 
 use crate::geometry::Transform;
 use crate::scene::command::{DrawCommand, quad_bounds};
-use crate::scene::hit_test::path_bounds;
+use crate::scene::hit_test::path_extent;
 use aurea_math::{round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
@@ -53,7 +53,7 @@ pub(super) fn axis_aligned_rect(path: &Path) -> Option<Rect> {
     let max_x = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let min_y = ys.iter().copied().fold(f32::INFINITY, f32::min);
     let max_y = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    Some(Rect::new(min_x, min_y, max_x - min_x, max_y - min_y))
+    Some(near_box(Point::new(min_x, min_y), Point::new(max_x, max_y)))
 }
 
 fn near(a: Point, b: Point) -> bool {
@@ -247,18 +247,43 @@ pub(super) fn rounded_distance(rect: Rect, radius: f32, p: Point) -> f32 {
     sqrt(ox * ox + oy * oy) + qx.max(qy).min(0.0) - r
 }
 
+/// The box from `low` to `high` with its edges brought within reach of a frame. An edge far out
+/// would take the digits of the one across from it, as a box keeps a corner and a size.
+pub(super) fn near_box(low: Point, high: Point) -> Rect {
+    const FAR: f32 = 131_072.0;
+    let near = |v: f32| v.clamp(-FAR, FAR);
+    let (x, y) = (near(low.x), near(low.y));
+    Rect::new(x, y, near(high.x) - x, near(high.y) - y)
+}
+
+/// The box around `path`, empty for no points.
+pub(super) fn path_box(path: &Path) -> Rect {
+    path_extent(path).map_or(Rect::new(0.0, 0.0, 0.0, 0.0), |(low, high)| {
+        near_box(low, high)
+    })
+}
+
 /// The box a recorded command can paint, for damage and hit tests.
 pub(super) fn command_bounds(command: &DrawCommand) -> Rect {
+    if matches!(command, DrawCommand::Clear(_)) {
+        return Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
+    }
+    let bounds = painted_box(command);
+    near_box(
+        Point::new(bounds.x, bounds.y),
+        Point::new(bounds.right(), bounds.bottom()),
+    )
+}
+
+fn painted_box(command: &DrawCommand) -> Rect {
     match command {
         DrawCommand::Clear(_) => Rect::new(0.0, 0.0, f32::MAX, f32::MAX),
         DrawCommand::DrawRect(rect, paint) => stroke_bounds(*rect, paint),
         DrawCommand::DrawRoundRect(rect, _, paint) => stroke_bounds(*rect, paint),
         DrawCommand::DrawCircle(center, radius, paint) => stroke_bounds(
-            Rect::new(
-                center.x - radius,
-                center.y - radius,
-                radius * 2.0,
-                radius * 2.0,
+            near_box(
+                Point::new(center.x - radius, center.y - radius),
+                Point::new(center.x + radius, center.y + radius),
             ),
             paint,
         ),
@@ -286,7 +311,7 @@ pub(super) fn command_bounds(command: &DrawCommand) -> Rect {
             *rect
         }
         DrawCommand::DrawPath(path, paint) => {
-            let bounds = path_bounds(path);
+            let bounds = path_box(path);
             if paint.style == PaintStyle::Stroke && paint.stroke_width > 0.0 {
                 outset(bounds, stroke_reach(paint))
             } else {

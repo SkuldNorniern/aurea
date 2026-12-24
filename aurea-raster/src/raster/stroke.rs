@@ -10,7 +10,7 @@ use crate::paint::Dash;
 use crate::paint::LineCap;
 use crate::paint::LineJoin;
 use crate::paint::Paint;
-use crate::raster::path::{cubic_steps, quad_steps};
+use crate::raster::path::{FAR, cubic_steps, near_part, quad_steps};
 use alloc::vec::Vec;
 use core::f32::consts::PI;
 use core::mem::take;
@@ -144,6 +144,9 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
         dash: dashed,
     } = s;
     flatten_into(path, points, runs);
+    if style.dash.is_none() {
+        cut_far(points, runs);
+    }
     dedup_runs(points, runs);
     let mut out = Out {
         sink,
@@ -186,7 +189,7 @@ fn flatten_into(path: &Path, points: &mut Vec<Point>, runs: &mut Vec<Run>) {
     // where the next command starts from, none before the first
     let mut cursor = None;
 
-    for command in path.commands.iter().filter(|c| c.is_finite()) {
+    for command in path.commands.iter().filter_map(|c| c.drawn()) {
         // drawing goes on from the start of a contour that was closed
         let from = |points: &mut Vec<Point>, first: Point| {
             let from = cursor.unwrap_or(first);
@@ -195,7 +198,7 @@ fn flatten_into(path: &Path, points: &mut Vec<Point>, runs: &mut Vec<Run>) {
             }
             from
         };
-        match *command {
+        match command {
             PathCommand::MoveTo(p) => {
                 push_run(points, runs, &mut start, false);
                 cursor = Some(p);
@@ -231,6 +234,46 @@ fn flatten_into(path: &Path, points: &mut Vec<Point>, runs: &mut Vec<Run>) {
         }
     }
     push_run(points, runs, &mut start, false);
+}
+
+/// Leaves out what is past [`FAR`], where a stroke cannot be placed well and is not seen. A run cut
+/// so becomes open ones.
+fn cut_far(points: &mut Vec<Point>, runs: &mut Vec<Run>) {
+    let is_far = |p: &Point| p.x.abs() > FAR || p.y.abs() > FAR;
+    if !points.iter().any(is_far) {
+        return;
+    }
+    let (all, whole) = (take(points), take(runs));
+    let mut start = 0;
+    for run in whole {
+        let old = &all[run.start..run.end];
+        let Some(first) = old.iter().position(is_far) else {
+            points.extend_from_slice(old);
+            push_run(points, runs, &mut start, run.closed);
+            continue;
+        };
+        // a closed one is cut open at a point that is not seen
+        let (first, lines) = if run.closed {
+            (first, old.len())
+        } else {
+            (0, old.len() - 1)
+        };
+        for i in first..first + lines {
+            let (a, b) = (old[i % old.len()], old[(i + 1) % old.len()]);
+            let part = near_part(a, b);
+            if part.is_none_or(|(from, _)| from != a) {
+                push_run(points, runs, &mut start, false);
+            }
+            let Some((from, to)) = part else {
+                continue;
+            };
+            if points.len() == start {
+                points.push(from);
+            }
+            points.push(to);
+        }
+        push_run(points, runs, &mut start, false);
+    }
 }
 
 /// Keeps the run from `start` if it has two points, otherwise drops it.
@@ -939,6 +982,30 @@ mod tests {
             });
             let front = points.fold(0.0, f32::max);
             assert!((front - 34.0).abs() < 0.1, "{turn}: {front}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_from_far_away_is_where_a_near_one_is() {
+        let filled = |to: f32| {
+            let path = line(&[(-to, -to * 0.5), (to, to * 0.5 + 8.0)]);
+            let mut px = vec![0_u32; 64 * 32];
+            fill_path(
+                &outlined(&path, &StrokeStyle::solid(3.0)),
+                Color::rgb(255, 255, 255),
+                BlendMode::Normal,
+                &mut Band::whole(&mut px),
+                64,
+                ClipBox::surface(64, 32),
+                &mut PathScratch::default(),
+            );
+            px
+        };
+        let near = filled(1e5);
+        for far in [1e6, 1e7] {
+            let worst = near.iter().zip(filled(far));
+            let worst = worst.map(|(a, b)| (a >> 24).abs_diff(b >> 24)).max();
+            assert!(worst.is_some_and(|worst| worst < 4), "{far}: {worst:?}");
         }
     }
 

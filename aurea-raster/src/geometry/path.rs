@@ -21,8 +21,8 @@ pub enum PathCommand {
 }
 
 impl PathCommand {
-    /// Whether all its points are numbers. Drawing skips a command where they are not.
-    pub(crate) fn is_finite(self) -> bool {
+    /// Whether all its points are finite numbers. Drawing skips a command where they are not.
+    pub fn is_finite(self) -> bool {
         let finite = |p: Point| p.x.is_finite() && p.y.is_finite();
         match self {
             Self::MoveTo(p) | Self::LineTo(p) => finite(p),
@@ -30,6 +30,25 @@ impl PathCommand {
             Self::CubicTo(c1, c2, p) => finite(c1) && finite(c2) && finite(p),
             Self::Close => true,
         }
+    }
+
+    /// The command as it is drawn: none when a point of it is not finite, and with points further
+    /// out than can be told apart brought in.
+    pub(crate) fn drawn(self) -> Option<Self> {
+        const FARTHEST: f32 = 1e9;
+        let near = |p: Point| {
+            Point::new(
+                p.x.clamp(-FARTHEST, FARTHEST),
+                p.y.clamp(-FARTHEST, FARTHEST),
+            )
+        };
+        self.is_finite().then(|| match self {
+            Self::MoveTo(p) => Self::MoveTo(near(p)),
+            Self::LineTo(p) => Self::LineTo(near(p)),
+            Self::QuadTo(c, p) => Self::QuadTo(near(c), near(p)),
+            Self::CubicTo(c1, c2, p) => Self::CubicTo(near(c1), near(c2), near(p)),
+            Self::Close => Self::Close,
+        })
     }
 }
 

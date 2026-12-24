@@ -57,56 +57,40 @@ pub fn hit_test_circle(center: Point, radius: f32, point: Point) -> bool {
     dist_squared <= radius * radius
 }
 
+/// The box around the points of `path`, control points too. Empty at the origin for no points.
 pub(crate) fn path_bounds(path: &Path) -> Rect {
-    if path.commands.is_empty() {
-        return Rect::new(0.0, 0.0, 0.0, 0.0);
+    match path_extent(path) {
+        Some((low, high)) => Rect::from_points(low, high),
+        None => Rect::new(0.0, 0.0, 0.0, 0.0),
     }
+}
 
-    let mut min_x = f32::MAX;
-    let mut min_y = f32::MAX;
-    let mut max_x = f32::MIN;
-    let mut max_y = f32::MIN;
-
-    let mut current_point = Point::new(0.0, 0.0);
-    let mut has_point = false;
-
-    for command in &path.commands {
-        match command {
-            PathCommand::MoveTo(p) | PathCommand::LineTo(p) => {
-                min_x = min_x.min(p.x);
-                min_y = min_y.min(p.y);
-                max_x = max_x.max(p.x);
-                max_y = max_y.max(p.y);
-                current_point = *p;
-                has_point = true;
+/// The least and most of the coordinates of `path`, `None` when it has no points.
+pub(crate) fn path_extent(path: &Path) -> Option<(Point, Point)> {
+    let mut extent: Option<(Point, Point)> = None;
+    let mut add = |p: Point| {
+        let (low, high) = extent.unwrap_or((p, p));
+        extent = Some((
+            Point::new(low.x.min(p.x), low.y.min(p.y)),
+            Point::new(high.x.max(p.x), high.y.max(p.y)),
+        ));
+    };
+    for command in path.commands.iter().filter(|c| c.is_finite()) {
+        match *command {
+            PathCommand::MoveTo(p) | PathCommand::LineTo(p) => add(p),
+            PathCommand::QuadTo(c, p) => {
+                add(c);
+                add(p);
             }
-            PathCommand::QuadTo(p1, p2) => {
-                for p in [current_point, *p1, *p2] {
-                    min_x = min_x.min(p.x);
-                    min_y = min_y.min(p.y);
-                    max_x = max_x.max(p.x);
-                    max_y = max_y.max(p.y);
-                }
-                current_point = *p2;
-            }
-            PathCommand::CubicTo(p1, p2, p3) => {
-                for p in [current_point, *p1, *p2, *p3] {
-                    min_x = min_x.min(p.x);
-                    min_y = min_y.min(p.y);
-                    max_x = max_x.max(p.x);
-                    max_y = max_y.max(p.y);
-                }
-                current_point = *p3;
+            PathCommand::CubicTo(c1, c2, p) => {
+                add(c1);
+                add(c2);
+                add(p);
             }
             PathCommand::Close => {}
         }
     }
-
-    if !has_point {
-        return Rect::new(0.0, 0.0, 0.0, 0.0);
-    }
-
-    Rect::new(min_x, min_y, max_x - min_x, max_y - min_y)
+    extent
 }
 
 #[cfg(test)]

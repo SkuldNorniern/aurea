@@ -7,8 +7,52 @@ use crate::math::{ceil, hypot, sqrt};
 use crate::numeric::f32_to_u32_clamped;
 use alloc::vec::Vec;
 
-/// The furthest out a point of an edge is, so that its slope is a number.
-const FAR: f32 = 1e9;
+/// The furthest out a point is kept, further than any picture reaches. Past it an `f32` has too few
+/// digits left to say where a line crosses a picture.
+pub(super) const FAR: f32 = 131_072.0;
+
+/// The part of the line from `a` to `b` where neither coordinate is past [`FAR`].
+pub(super) fn near_part(a: Point, b: Point) -> Option<(Point, Point)> {
+    let (x, y) = (span(a.x, b.x)?, span(a.y, b.y)?);
+    let (from, to) = (x.0.max(y.0), x.1.min(y.1));
+    let at = |t: f64| Point::new(between(a.x, b.x, t), between(a.y, b.y, t));
+    let from_a = if from > 0.0 { at(from) } else { a };
+    (from < to).then(|| (from_a, if to < 1.0 { at(to) } else { b }))
+}
+
+/// Where on the way from `a` to `b`, 0 to 1, a coordinate is not past [`FAR`].
+fn span(a: f32, b: f32) -> Option<(f64, f64)> {
+    if a == b {
+        return (a.abs() <= FAR).then_some((0.0, 1.0));
+    }
+    let along = |edge: f32| (f64::from(edge) - f64::from(a)) / (f64::from(b) - f64::from(a));
+    let (first, last) = if a < b { (-FAR, FAR) } else { (FAR, -FAR) };
+    let (from, to) = (along(first).max(0.0), along(last).min(1.0));
+    (from < to).then_some((from, to))
+}
+
+#[allow(clippy::cast_possible_truncation)] // at most FAR, or one of the ends
+fn between(a: f32, b: f32, t: f64) -> f32 {
+    (f64::from(a) + (f64::from(b) - f64::from(a)) * t) as f32
+}
+
+/// Adds the line from `a` to `b`. What is past [`FAR`] to a side is moved to that side, where it
+/// still counts for the fill, and what is past it above or below is left out.
+fn push_line(edges: &mut Vec<Edge>, a: Point, b: Point) {
+    if [a.x, a.y, b.x, b.y].iter().all(|v| v.abs() <= FAR) {
+        edges.extend(Edge::new(a, b));
+        return;
+    }
+    let Some((from, to)) = span(a.y, b.y) else {
+        return;
+    };
+    let (enter, leave) = span(a.x, b.x).unwrap_or((to, to));
+    let at = |t: f64| Point::new(between(a.x, b.x, t).clamp(-FAR, FAR), between(a.y, b.y, t));
+    let cuts = [from, enter.clamp(from, to), leave.clamp(from, to), to];
+    for pair in cuts.windows(2) {
+        edges.extend(Edge::new(at(pair[0]), at(pair[1])));
+    }
+}
 
 /// One edge for path filling: y range, x at the top, and dx/dy slope.
 #[derive(Debug, Clone, Copy)]
@@ -26,8 +70,7 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// An edge between two points, or None when horizontal or not finite. Points further out than
-    /// any picture are pulled in.
+    /// An edge between two points, or None when horizontal or not finite.
     ///
     /// ```
     /// use aurea_raster::geometry::point::Point;
@@ -41,8 +84,6 @@ impl Edge {
         if ![p1.x, p1.y, p2.x, p2.y].iter().all(|v| v.is_finite()) {
             return None;
         }
-        let near = |p: Point| Point::new(p.x.clamp(-FAR, FAR), p.y.clamp(-FAR, FAR));
-        let (p1, p2) = (near(p1), near(p2));
         let dir = if p1.y <= p2.y { 1 } else { -1 };
         let (p1, p2) = if p1.y <= p2.y { (p1, p2) } else { (p2, p1) };
 
@@ -107,8 +148,8 @@ pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
     let mut start = None;
     let mut at = Point::new(0.0, 0.0);
 
-    for command in path.commands.iter().filter(|c| c.is_finite()) {
-        match *command {
+    for command in path.commands.iter().filter_map(|c| c.drawn()) {
+        match command {
             PathCommand::MoveTo(p) => {
                 close(edges, at, start);
                 start = Some(p);
@@ -117,7 +158,7 @@ pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
             PathCommand::LineTo(p) => {
                 let from = if start.is_some() { at } else { p };
                 start.get_or_insert(p);
-                edges.extend(Edge::new(from, p));
+                push_line(edges, from, p);
                 at = p;
             }
             PathCommand::QuadTo(c, p) => {
@@ -142,7 +183,9 @@ pub fn tessellate_path_into(path: &Path, edges: &mut Vec<Edge>) {
 }
 
 fn close(edges: &mut Vec<Edge>, at: Point, start: Option<Point>) {
-    edges.extend(start.and_then(|start| Edge::new(at, start)));
+    if let Some(start) = start {
+        push_line(edges, at, start);
+    }
 }
 
 const FLATNESS: f32 = 0.04;
@@ -195,9 +238,7 @@ fn tessellate_quad(p0: Point, p1: Point, p2: Point, edges: &mut Vec<Edge>) {
     for i in 1..=steps {
         let t = f32::from(i) / f32::from(steps);
         let p = quadratic_bezier(p0, p1, p2, t);
-        if let Some(edge) = Edge::new(prev, p) {
-            edges.push(edge);
-        }
+        push_line(edges, prev, p);
         prev = p;
     }
 }
@@ -208,9 +249,7 @@ fn tessellate_cubic(p0: Point, p1: Point, p2: Point, p3: Point, edges: &mut Vec<
     for i in 1..=steps {
         let t = f32::from(i) / f32::from(steps);
         let p = cubic_bezier(p0, p1, p2, p3, t);
-        if let Some(edge) = Edge::new(prev, p) {
-            edges.push(edge);
-        }
+        push_line(edges, prev, p);
         prev = p;
     }
 }
