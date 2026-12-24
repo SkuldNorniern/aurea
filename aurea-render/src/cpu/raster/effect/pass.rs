@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 
+use crate::cpu::damage::{is_known_bounds, rect_contains};
 use crate::cpu::pool;
 use crate::effect::{BackdropPixels, Effect};
 use crate::scene::command::DrawCommand;
@@ -351,26 +352,47 @@ fn box_line(
     }
 }
 
-/// `damage` grown over every backdrop whose reach it touches: the box it writes must be drawn
-/// whole, since each pixel of it reads the pixels around.
+/// `damage` grown over every backdrop whose reach it touches, until it touches no more. The box one
+/// writes must be drawn whole, since each pixel of it reads the pixels around. Around the box too,
+/// where something drawn later would be read from the last frame.
 pub(crate) fn grow_over(items: &[DisplayItem], damage: Rect) -> Rect {
     let mut grown = damage;
-    for item in items {
-        let DrawCommand::Backdrop(bounds, effects) = &item.command else {
-            continue;
-        };
-        let reach: f32 = effects.iter().map(Effect::reach).sum();
-        let read = Rect::new(
-            bounds.x - reach,
-            bounds.y - reach,
-            bounds.width + 2.0 * reach,
-            bounds.height + 2.0 * reach,
-        );
-        if read.intersects(grown) {
-            grown = grown.union(*bounds);
+    loop {
+        let before = grown;
+        for (at, item) in items.iter().enumerate() {
+            let Some((written, read)) = reads(item) else {
+                continue;
+            };
+            if !read.intersects(grown) {
+                continue;
+            }
+            grown = grown.union(written);
+            let shows = |later: &DisplayItem| {
+                !is_known_bounds(later.bounds)
+                    || later.bounds.intersects(read) && !rect_contains(grown, later.bounds)
+            };
+            if items[at + 1..].iter().any(shows) {
+                grown = grown.union(read);
+            }
+        }
+        if grown == before {
+            return grown;
         }
     }
-    grown
+}
+
+/// The box a backdrop writes, and the one it reads.
+fn reads(item: &DisplayItem) -> Option<(Rect, Rect)> {
+    let DrawCommand::Backdrop(bounds, effects) = &item.command else {
+        return None;
+    };
+    let written = match item.clip {
+        Some(clip) => bounds.intersection(clip)?,
+        None => *bounds,
+    };
+    // one more for the edges, which snap to pixels
+    let reach = ceil(effects.iter().map(Effect::reach).sum::<f32>()) + 1.0;
+    Some((written, written.inset(-reach)))
 }
 
 /// Index of the first backdrop at or after `from`, if any.

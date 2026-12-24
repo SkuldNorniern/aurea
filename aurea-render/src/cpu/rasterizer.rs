@@ -1185,6 +1185,31 @@ mod tests {
             }
         }
 
+        #[cfg(feature = "effects")]
+        #[test]
+        fn a_backdrop_does_not_read_what_is_drawn_over_it() {
+            use crate::effect::Effect;
+            use aurea_raster::geometry::path::Path;
+            let draw = |r: &mut CpuRasterizer, under: Color| {
+                frame_of(r, |ctx| {
+                    ctx.clear(Color::rgb(0, 0, 0)).unwrap();
+                    let dot = Rect::new(60.0, 60.0, 8.0, 8.0);
+                    ctx.draw_rect(dot, &Paint::new().color(under)).unwrap();
+                    let glass = Path::rounded_rect(Rect::new(20.0, 20.0, 100.0, 100.0), 0.0);
+                    ctx.backdrop(&glass, &[Effect::Blur(12.0)]).unwrap();
+                    // beside the glass, in reach of its blur, and in another tile
+                    let near = Rect::new(128.0, 20.0, 40.0, 100.0);
+                    let white = Paint::new().color(Color::rgb(255, 255, 255));
+                    ctx.draw_rect(near, &white).unwrap();
+                })
+            };
+            let after = Color::rgb(0, 200, 0);
+            let mut kept = CpuRasterizer::with_size((256, 256));
+            draw(&mut kept, Color::rgb(200, 0, 0));
+            let partial = draw(&mut kept, after);
+            assert!(partial == draw(&mut CpuRasterizer::with_size((256, 256)), after));
+        }
+
         fn whole() -> Rect {
             Rect::new(0.0, 0.0, W as f32, H as f32)
         }

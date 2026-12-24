@@ -259,7 +259,7 @@ pub(crate) fn union_rect(a: Rect, b: Rect) -> Rect {
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
-pub(super) fn rect_contains(outer: Rect, inner: Rect) -> bool {
+pub(crate) fn rect_contains(outer: Rect, inner: Rect) -> bool {
     inner.x >= outer.x
         && inner.y >= outer.y
         && inner.x + inner.width <= outer.x + outer.width
