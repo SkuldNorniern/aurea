@@ -3,8 +3,7 @@
 use crate::clip::ClipBox;
 use crate::geometry::point::Point;
 use crate::geometry::rect::Rect;
-use crate::math::{ceil, floor, round, sqrt};
-use crate::numeric::f32_to_i32_clamped;
+use crate::math::{round, sqrt};
 use crate::numeric::f32_to_u8_clamped;
 use crate::numeric::f32_to_usize_clamped;
 use crate::paint::BlendMode;
@@ -34,9 +33,12 @@ struct LinearRamp {
 }
 
 impl LinearRamp {
-    /// Position along the ramp at the pixel whose top-left corner is `(cx, cy)`.
-    fn t_at(&self, cx: f32, cy: f32) -> f32 {
-        ((cx + 0.5 - self.start.x) * self.dx + (cy + 0.5 - self.start.y) * self.dy) / self.len_sq
+    /// The table steps of row `y` by column, each found from the column alone, so that they are
+    /// the same whatever part of the row is drawn.
+    fn row(&self, y: u32) -> impl Fn(u32) -> usize {
+        let first = (0.5 - self.start.x) * self.dx + (y as f32 + 0.5 - self.start.y) * self.dy;
+        let (first, by) = (first / self.len_sq, self.dx / self.len_sq);
+        move |x| lut_index(first + x as f32 * by)
     }
 }
 
@@ -107,7 +109,8 @@ pub fn build_lut(stops: &[GradientStop]) -> [u32; 256] {
     lut
 }
 
-/// Fills `rect` with a linear gradient, blended with `mode`, inside `clip`. `grad` is in buffer
+/// Fills `rect`, its edges snapped to the nearest pixel, with a linear gradient, blended with
+/// `mode`, inside `clip`. `grad` is in buffer
 /// pixels. `indices` is the per-column lookup of a horizontal ramp, reused from one call to the
 /// next.
 ///
@@ -155,10 +158,7 @@ pub fn fill_linear(
         return;
     }
     let lut = build_lut(grad.stops());
-    let x0 = f32_to_i32_clamped(ceil(rect.x.max(clip.left())));
-    let y0 = f32_to_i32_clamped(ceil(rect.y.max(clip.top())));
-    let x1 = f32_to_i32_clamped(floor((rect.x + rect.width).min(clip.right())));
-    let y1 = f32_to_i32_clamped(floor((rect.y + rect.height).min(clip.bottom())));
+    let ClipBox { x0, y0, x1, y1 } = clip.intersect(rect);
     if x0 >= x1 || y0 >= y1 {
         return;
     }
@@ -185,8 +185,8 @@ pub fn fill_linear(
 fn fill_vertical_ramp(
     ramp: &LinearRamp,
     lut: &[u32; 256],
-    cols: (i32, i32),
-    rows: (i32, i32),
+    cols: (u32, u32),
+    rows: (u32, u32),
     bw: u32,
     buf: &mut Band<'_>,
 ) {
@@ -194,10 +194,9 @@ fn fill_vertical_ramp(
     let steps = gradient_steps(lut, luts);
     let (x0, x1) = cols;
     for cy in rows.0..rows.1 {
-        let row = (cy.unsigned_abs() * bw) as usize;
-        let step = &steps[lut_index(ramp.t_at(x0 as f32, cy as f32))];
-        let from = row + x0.unsigned_abs() as usize;
-        let to = row + x1.unsigned_abs() as usize;
+        let row = (cy * bw) as usize;
+        let step = &steps[ramp.row(cy)(x0)];
+        let (from, to) = (row + x0 as usize, row + x1 as usize);
         gradient_over_span(step, &mut buf[from..to], luts);
     }
 }
@@ -206,8 +205,8 @@ fn fill_vertical_ramp(
 fn fill_horizontal_ramp(
     ramp: &LinearRamp,
     lut: &[u32; 256],
-    cols: (i32, i32),
-    rows: (i32, i32),
+    cols: (u32, u32),
+    rows: (u32, u32),
     bw: u32,
     buf: &mut Band<'_>,
     indices: &mut Vec<usize>,
@@ -215,24 +214,13 @@ fn fill_horizontal_ramp(
     let luts = LinearLuts::get(buf.space());
     let steps = gradient_steps(lut, luts);
     let (x0, x1) = cols;
-    let dt_x = ramp.dx / ramp.len_sq;
-    let mut t = ramp.t_at(x0 as f32, rows.0 as f32);
-    {
-        indices.clear();
-        indices.extend((x0..x1).map(|_| {
-            let idx = lut_index(t);
-            t += dt_x;
-            idx
-        }));
-        for cy in rows.0..rows.1 {
-            let row = (cy.unsigned_abs() * bw) as usize;
-            let from = row + x0.unsigned_abs() as usize;
-            for (px, &idx) in buf[from..from + indices.len()]
-                .iter_mut()
-                .zip(indices.iter())
-            {
-                *px = gradient_over(&steps[idx], *px, luts);
-            }
+    indices.clear();
+    indices.extend((x0..x1).map(ramp.row(rows.0)));
+    for cy in rows.0..rows.1 {
+        let from = (cy * bw + x0) as usize;
+        let row = &mut buf[from..from + indices.len()];
+        for (px, &idx) in row.iter_mut().zip(indices.iter()) {
+            *px = gradient_over(&steps[idx], *px, luts);
         }
     }
 }
@@ -241,45 +229,34 @@ fn fill_horizontal_ramp(
 fn fill_linear_general(
     ramp: &LinearRamp,
     lut: &[u32; 256],
-    cols: (i32, i32),
-    rows: (i32, i32),
+    cols: (u32, u32),
+    rows: (u32, u32),
     mode: BlendMode,
     bw: u32,
     buf: &mut Band<'_>,
 ) {
     let luts = LinearLuts::get(buf.space());
     let steps = (mode == BlendMode::Normal).then(|| gradient_steps(lut, luts));
-    let dt_x = ramp.dx / ramp.len_sq;
     for cy in rows.0..rows.1 {
-        let row = (cy.unsigned_abs() * bw) as usize;
-        let mut t = ramp.t_at(cols.0 as f32, cy as f32);
-        if let Some(steps) = &steps {
-            // Runs of one step, each a span.
-            let base = row + cols.0.unsigned_abs() as usize;
-            let (mut from, mut run) = (0, lut_index(t));
-            for n in 1..=(cols.1 - cols.0).unsigned_abs() as usize {
-                let next = if n < (cols.1 - cols.0).unsigned_abs() as usize {
-                    t += dt_x;
-                    lut_index(t)
-                } else {
-                    usize::MAX
-                };
-                if next != run {
-                    gradient_over_span(&steps[run], &mut buf[base + from..base + n], luts);
-                    (from, run) = (n, next);
-                }
+        let base = (cy * bw) as usize;
+        let row = &mut buf[base + cols.0 as usize..base + cols.1 as usize];
+        let step_at = ramp.row(cy);
+        let Some(steps) = &steps else {
+            for (px, cx) in row.iter_mut().zip(cols.0..) {
+                *px = blend_pixel(lut[step_at(cx)], *px, mode, luts.space());
             }
             continue;
+        };
+        // Runs of one step, each a span.
+        let (mut from, mut run) = (0, step_at(cols.0));
+        for (n, cx) in (cols.0..cols.1).enumerate() {
+            let next = step_at(cx);
+            if next != run {
+                gradient_over_span(&steps[run], &mut row[from..n], luts);
+                (from, run) = (n, next);
+            }
         }
-        for cx in cols.0..cols.1 {
-            let t_idx = lut_index(t);
-            let idx = row + cx.unsigned_abs() as usize;
-            buf[idx] = match &steps {
-                Some(steps) => gradient_over(&steps[t_idx], buf[idx], luts),
-                None => blend_pixel(lut[t_idx], buf[idx], mode, buf.space()),
-            };
-            t += dt_x;
-        }
+        gradient_over_span(&steps[run], &mut row[from..], luts);
     }
 }
 
@@ -312,7 +289,8 @@ fn radial_thresholds(inv_radius: f32) -> [f32; 255] {
     thresholds
 }
 
-/// Fills `rect` with a radial gradient, blended with `mode`, inside `clip`. Offset 0 is at the
+/// Fills `rect`, its edges snapped to the nearest pixel, with a radial gradient, blended with
+/// `mode`, inside `clip`. Offset 0 is at the
 /// centre and offset 1 at `radius`, past which the last colour holds. Draws nothing when
 /// `radius` is 0 or less.
 ///
@@ -354,10 +332,7 @@ pub fn fill_radial(
         return;
     }
     let lut = build_lut(grad.stops());
-    let x0 = f32_to_i32_clamped(ceil(rect.x.max(clip.left())));
-    let y0 = f32_to_i32_clamped(ceil(rect.y.max(clip.top())));
-    let x1 = f32_to_i32_clamped(floor((rect.x + rect.width).min(clip.right())));
-    let y1 = f32_to_i32_clamped(floor((rect.y + rect.height).min(clip.bottom())));
+    let ClipBox { x0, y0, x1, y1 } = clip.intersect(rect);
     if x0 >= x1 || y0 >= y1 {
         return;
     }
@@ -368,7 +343,7 @@ pub fn fill_radial(
     let steps = (mode == BlendMode::Normal).then(|| gradient_steps(&lut, luts));
 
     for cy in y0..y1 {
-        let row = (cy.unsigned_abs() * bw) as usize;
+        let row = (cy * bw) as usize;
         let dy = cy as f32 + 0.5 - grad.center.y;
         let dy_sq = dy * dy;
         // Each pixel's step is found by walking from the previous one. Squared distance is
@@ -384,7 +359,7 @@ pub fn fill_radial(
             while step > 0 && d2 < thresholds[step - 1] {
                 step -= 1;
             }
-            let idx = row + cx.unsigned_abs() as usize;
+            let idx = row + cx as usize;
             buf[idx] = match &steps {
                 Some(steps) => gradient_over(&steps[step], buf[idx], luts),
                 None => blend_pixel(lut[step], buf[idx], mode, buf.space()),

@@ -27,7 +27,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::LazyLock;
 use aurea_foundation::{AureaError, AureaResult, FastHasher};
-use aurea_math::{ceil, floor, round, sqrt};
+use aurea_math::{ceil, floor, hypot, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -1393,6 +1393,21 @@ impl DrawingContext for RecordingContext<'_> {
             .map(|area| self.add_command(DrawCommand::FillLinearGradient(g, area)));
         self.restore()?;
         filled
+    }
+
+    fn around(&self, rect: Rect) -> Rect {
+        let t = self.state.transform;
+        let det = (t.m11 * t.m22 - t.m12 * t.m21).abs() * self.scale_factor;
+        // two device pixels, as local lengths
+        let (x, y) = (
+            2.0 * hypot(t.m21, t.m22) / det,
+            2.0 * hypot(t.m11, t.m12) / det,
+        );
+        if x.is_finite() && y.is_finite() {
+            rect.inset_xy(-x, -y)
+        } else {
+            rect
+        }
     }
 
     fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()> {

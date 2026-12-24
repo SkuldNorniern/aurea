@@ -309,12 +309,19 @@ pub trait DrawingContext: sealed::Sealed {
         let Some(bounds) = path.bounds() else {
             return Ok(());
         };
+        let bounds = self.around(bounds);
         self.save()?;
         let filled = self
             .clip_path(path)
             .and_then(|()| self.fill_linear_gradient_stops(start, end, stops, bounds));
         self.restore()?;
         filled
+    }
+
+    /// `rect` with room for the soft edge of a shape in it.
+    #[doc(hidden)]
+    fn around(&self, rect: Rect) -> Rect {
+        rect
     }
 
     /// Fills `rect` with a radial gradient.
@@ -333,15 +340,7 @@ pub trait DrawingContext: sealed::Sealed {
         path: &Path,
         gradient: &LinearGradient,
     ) -> AureaResult<()> {
-        let Some(bounds) = path.bounds() else {
-            return Ok(());
-        };
-        self.save()?;
-        let filled = self
-            .clip_path(path)
-            .and_then(|()| self.fill_linear_gradient(gradient, bounds));
-        self.restore()?;
-        filled
+        self.fill_path_linear_gradient_stops(path, (gradient.start, gradient.end), gradient.stops())
     }
 
     /// Fills `path` with a radial gradient, clipped to its outline.
@@ -353,6 +352,7 @@ pub trait DrawingContext: sealed::Sealed {
         let Some(bounds) = path.bounds() else {
             return Ok(());
         };
+        let bounds = self.around(bounds);
         self.save()?;
         let filled = self
             .clip_path(path)

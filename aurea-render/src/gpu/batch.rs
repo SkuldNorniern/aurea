@@ -136,11 +136,12 @@ impl GradientInstance {
     }
 }
 
-/// The pixels the CPU fills for `rect`: near edges rounded up, far edges down, half-open. The
-/// ramp is sampled at the pixel position, so only the quad is snapped.
+/// The pixels the CPU fills for `rect`: those with their centre in it. The ramp is sampled at the
+/// pixel position, so only the quad is snapped.
 fn covered(rect: Rect) -> Option<[f32; 4]> {
-    let (x0, y0) = (ceil(rect.x), ceil(rect.y));
-    let (x1, y1) = (floor(rect.x + rect.width), floor(rect.y + rect.height));
+    let snap = |edge: f32| floor(edge + 0.5);
+    let (x0, y0) = (snap(rect.x), snap(rect.y));
+    let (x1, y1) = (snap(rect.x + rect.width), snap(rect.y + rect.height));
     (x0 < x1 && y0 < y1).then_some([x0, y0, x1 - x0, y1 - y0])
 }
 
