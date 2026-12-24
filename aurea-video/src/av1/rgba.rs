@@ -2,21 +2,18 @@
 
 use alloc::vec::Vec;
 
+use super::lane::{Lane, Samples, Short};
+use super::picture::filled;
 use super::{Color, Layout, Still};
 use crate::{Error, YuvMatrix};
 
-/// Bits the factors have after the point.
-const POINT: u32 = 18;
-/// Chroma is a sum of 16 samples.
-const CHROMA_POINT: u32 = 4;
+/// Bits of the samples when they are turned to colours, whatever the picture has.
+const DEPTH: u8 = 12;
+/// What the factors of [`Factors::add`] are for.
+const ADDED: i16 = 1024;
 
-/// Red, green and blue from luma, Cb and Cr, and what is added to each.
-struct Factors {
-    luma: [i32; 3],
-    cb: [i32; 3],
-    cr: [i32; 3],
-    add: [i32; 3],
-}
+/// Factors in 65536ths of luma, Cb, Cr and [`ADDED`], for red, green and blue.
+struct Factors([[i16; 4]; 3]);
 
 /// The parts of red and blue in luma.
 fn luma_parts(color: Color) -> Result<(f32, f32), Error> {
@@ -69,27 +66,24 @@ impl Factors {
         luma = luma.map(|factor: f32| factor * 255.0 / luma_range);
         cb = cb.map(|factor: f32| factor * 255.0 / chroma_range);
         cr = cr.map(|factor: f32| factor * 255.0 / chroma_range);
-        let fixed = |value: f32, bits: u32| {
-            let value = value * (1u32 << bits) as f32;
-            (value + if value < 0.0 { -0.5 } else { 0.5 }) as i32
-        };
-        Ok(Self {
-            add: [0, 1, 2]
-                .map(|at| fixed(0.5 - luma[at] * black - (cb[at] + cr[at]) * grey, POINT)),
-            luma: luma.map(|factor| fixed(factor, POINT)),
-            cb: cb.map(|factor| fixed(factor, POINT - CHROMA_POINT)),
-            cr: cr.map(|factor| fixed(factor, POINT - CHROMA_POINT)),
-        })
+        let fixed = |value: f32| (value * 65536.0 + if value < 0.0 { -0.5 } else { 0.5 }) as i16;
+        let scale = f32::from(1_u16 << (DEPTH - still.depth));
+        Ok(Self([0, 1, 2].map(|at| {
+            let add = -luma[at] * black - (cb[at] + cr[at]) * grey;
+            [
+                fixed(luma[at] / scale),
+                fixed(cb[at] / scale),
+                fixed(cr[at] / scale),
+                fixed(add / f32::from(ADDED)),
+            ]
+        })))
     }
 
     #[inline(always)]
-    fn rgba(&self, luma: u16, cb: u16, cr: u16) -> [u8; 4] {
-        let [luma, cb, cr] = [luma, cb, cr].map(i32::from);
-        let one = |at: usize| {
-            let sum = luma * self.luma[at] + cb * self.cb[at] + cr * self.cr[at] + self.add[at];
-            (sum >> POINT).clamp(0, 255) as u32
-        };
-        (one(0) | one(1) << 8 | one(2) << 16 | 0xFF << 24).to_le_bytes()
+    fn rgba(&self, [luma, cb, cr]: [Short; 3], pixels: &mut [[u8; 4]; 8]) {
+        let samples = [luma, cb, cr, Short::all(ADDED)];
+        let color = |by: [i16; 4]| Short::weigh(samples, by).within(Short::zero(), Short::all(255));
+        Short::rgba(self.0.map(color), pixels);
     }
 }
 
@@ -97,27 +91,32 @@ pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> 
     let factors = Factors::new(still)?;
     let (width, height) = still.plane_size(0);
     let len = width * height * 4;
-    pixels.truncate(len);
-    pixels
-        .try_reserve_exact(len - pixels.len())
-        .map_err(|_| Error::TooLarge)?;
-    pixels.resize(len, 0);
+    pixels.clear();
+    pixels.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
+    // eight at once, and what is over is cut off
+    let whole = width.next_multiple_of(8);
+    let mut line = filled(whole, [0; 4])?;
+    let mut luma = filled(whole, 0)?;
+    let more = DEPTH - still.depth;
     let mut chroma = [Upsampled::new(still)?, Upsampled::new(still)?];
-    for (y, line) in pixels.chunks_exact_mut(width * 4).enumerate() {
+    for y in 0..height {
         for (at, chroma) in chroma.iter_mut().enumerate() {
             chroma.fill(still, at + 1, y);
         }
-        let [cb, cr] = &chroma;
-        let samples = still.planes[0].row(0, y, width).iter();
-        let samples = samples.zip(cb.row.iter().zip(&cr.row));
-        for (pixel, (&luma, (&cb, &cr))) in line.as_chunks_mut().0.iter_mut().zip(samples) {
-            *pixel = factors.rgba(luma, cb, cr);
+        for (out, sample) in luma.iter_mut().zip(still.planes[0].row(0, y, width)) {
+            *out = sample << more;
         }
+        let [cb, cr] = [&chroma[0].row, &chroma[1].row].map(|row| row.as_chunks().0);
+        let samples = luma.as_chunks().0.iter().zip(cb.iter().zip(cr));
+        for (pixels, (luma, (cb, cr))) in line.as_chunks_mut().0.iter_mut().zip(samples) {
+            factors.rgba([luma, cb, cr].map(Short::load), pixels);
+        }
+        pixels.extend_from_slice(line[..width].as_flattened());
     }
     Ok(())
 }
 
-/// A row of chroma with a value for each pixel, 16 times the samples.
+/// A row of chroma with a value for each pixel, of [`DEPTH`] bits.
 struct Upsampled {
     row: Vec<u16>,
     /// The samples of a row before they are spread across.
@@ -130,8 +129,8 @@ impl Upsampled {
         let (across, _) = still.layout.shifts();
         Ok(Self {
             // two for each sample, one more than there are pixels when they are odd
-            row: super::picture::filled(width << across, 0)?,
-            narrow: super::picture::filled(width, 0)?,
+            row: filled((width << across).next_multiple_of(8), 0)?,
+            narrow: filled(width, 0)?,
         })
     }
 
@@ -149,9 +148,13 @@ impl Upsampled {
             _ => (near + 1).min(height - 1),
         };
         let rows = from.row(0, near, width).iter().zip(from.row(0, far, width));
+        // sums of 16 samples to the bits wanted
+        let less = still.depth + 4 - DEPTH;
+        let half = (1 << less) >> 1;
+        let cut = |sum: u16| (sum + half) >> less;
         if across == 0 {
             for (out, (near, far)) in self.row.iter_mut().zip(rows) {
-                *out = (3 * near + far) << 2;
+                *out = cut((3 * near + far) << 2);
             }
             return;
         }
@@ -159,11 +162,11 @@ impl Upsampled {
             *out = 3 * near + far;
         }
         let narrow = &self.narrow[..];
-        self.row[0] = narrow[0] << 2;
-        self.row[2 * width - 1] = narrow[width - 1] << 2;
+        self.row[0] = cut(narrow[0] << 2);
+        self.row[2 * width - 1] = cut(narrow[width - 1] << 2);
         let inner = self.row[1..2 * width - 1].as_chunks_mut::<2>().0;
         for (out, near) in inner.iter_mut().zip(narrow.windows(2)) {
-            *out = [3 * near[0] + near[1], near[0] + 3 * near[1]];
+            *out = [3 * near[0] + near[1], near[0] + 3 * near[1]].map(cut);
         }
     }
 }

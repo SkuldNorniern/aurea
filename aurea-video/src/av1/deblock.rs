@@ -1,6 +1,10 @@
 //! Smooths the edges of transforms (7.14 of the specification).
 
+use core::array;
+use core::ops::Range;
+
 use super::frame::{Cell, Frame, Grid, Settings};
+use super::lane::{Lane, Samples, Short};
 use super::picture::Plane;
 use super::sizes::Transform;
 
@@ -17,6 +21,8 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) {
     if levels[..2] == [0; 2] {
         return;
     }
+    let sharpness = settings.header.filter.sharpness;
+    let depth = settings.sequence.depth;
     for (at, plane) in frame.planes.iter_mut().enumerate() {
         if at > 0 && levels[at + 1] == 0 {
             continue;
@@ -27,6 +33,7 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) {
             transforms: &frame.transforms[usize::from(at > 0)],
             plane: at,
             shifts: settings.shifts(at),
+            limits: array::from_fn(|level| limits(level as u8, sharpness, depth)),
         };
         edges.filter(plane, Way::Across);
         edges.filter(plane, Way::Down);
@@ -39,6 +46,39 @@ struct Edges<'a> {
     transforms: &'a Grid<Transform>,
     plane: usize,
     shifts: (u8, u8),
+    /// Of each level.
+    limits: [[u16; 3]; 64],
+}
+
+/// How much samples may differ beside each other, across the edge, and where they are not smoothed
+/// further.
+fn limits(level: u8, sharpness: u8, depth: u8) -> [u16; 3] {
+    let shift = match sharpness {
+        0 => 0,
+        1..=4 => 1,
+        _ => 2,
+    };
+    let most = if sharpness > 0 { 9 - sharpness } else { 63 };
+    let near = (level >> shift).clamp(1, most);
+    let edge = 2 * (level + 2) + near;
+    [near, edge, level >> 4].map(|limit| u16::from(limit) << (depth - 8))
+}
+
+/// An edge 4 samples long.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Edge {
+    reach: Reach,
+    level: u8,
+}
+
+/// The samples on each side that an edge is filtered by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Two,
+    /// Of chroma.
+    Three,
+    Four,
+    Seven,
 }
 
 impl Edges<'_> {
@@ -48,67 +88,142 @@ impl Edges<'_> {
         let units = |side: u32, shift: u8| side.div_ceil(4 << shift) as usize;
         let columns = units(size.coded_width, self.shifts.0);
         let rows = units(size.height, self.shifts.1);
-        for row in 0..rows {
-            let mut column = 0;
-            while column < columns {
-                let transform = *self.transforms.at(column, row);
-                self.filter_edge(plane, way, (column, row), transform);
-                column += match way {
-                    Way::Across => transform.columns(),
-                    Way::Down => 1,
-                };
+        match way {
+            Way::Across => {
+                for row in (0..rows).step_by(2) {
+                    self.filter_rows(plane, row..rows.min(row + 2), columns);
+                }
+            }
+            Way::Down => {
+                for row in 1..rows {
+                    self.filter_row(plane, row, columns);
+                }
             }
         }
     }
 
-    fn filter_edge(
+    /// Filters the vertical edges of one or two rows of units, from the left to the right.
+    fn filter_rows(&self, plane: &mut Plane, rows: Range<usize>, columns: usize) {
+        // where the next edge of each row is
+        let mut next = [columns; 2];
+        next[..rows.len()].fill(0);
+        loop {
+            let column = next[0].min(next[1]);
+            if column >= columns {
+                return;
+            }
+            let mut edges = [None; 2];
+            for (at, next) in next.iter_mut().enumerate() {
+                if *next == column {
+                    let place = (column, rows.start + at);
+                    edges[at] = self.edge(place, Way::Across);
+                    *next += self.transforms.at(place.0, place.1).columns();
+                }
+            }
+            self.filter_two(
+                plane,
+                Way::Across,
+                [(column, rows.start), (column, rows.start + 1)],
+                edges,
+            );
+        }
+    }
+
+    /// Filters the horizontal edges above a row of units.
+    fn filter_row(&self, plane: &mut Plane, row: usize, columns: usize) {
+        for column in (0..columns).step_by(2) {
+            let places = [(column, row), (column + 1, row)];
+            let edge = |place: (usize, usize)| {
+                let is_inside = place.0 < columns;
+                is_inside.then(|| self.edge(place, Way::Down)).flatten()
+            };
+            self.filter_two(plane, Way::Down, places, places.map(edge));
+        }
+    }
+
+    /// Filters two edges in a line, at once when they are alike.
+    fn filter_two(
         &self,
         plane: &mut Plane,
         way: Way,
-        (column, row): (usize, usize),
-        transform: Transform,
+        places: [(usize, usize); 2],
+        edges: [Option<Edge>; 2],
     ) {
-        // the unit before, if this one is at an edge
-        let before = match way {
-            Way::Across => column.checked_sub(1).map(|column| (column, row)),
-            Way::Down if !row.is_multiple_of(transform.rows()) => None,
-            Way::Down => row.checked_sub(1).map(|row| (column, row)),
-        };
-        let Some(before) = before else {
+        if let [Some(first), Some(second)] = edges
+            && first.reach == second.reach
+        {
+            let levels = [first.level, second.level];
+            self.filter_edge(plane, way, places[0], first.reach, &levels);
             return;
+        }
+        for (place, edge) in places.into_iter().zip(edges) {
+            if let Some(edge) = edge {
+                self.filter_edge(plane, way, place, edge.reach, &[edge.level]);
+            }
+        }
+    }
+
+    /// The edge before a unit, when there is one to filter.
+    fn edge(&self, (column, row): (usize, usize), way: Way) -> Option<Edge> {
+        let transform = *self.transforms.at(column, row);
+        let before = match way {
+            Way::Across => (column.checked_sub(1)?, row),
+            Way::Down if !row.is_multiple_of(transform.rows()) => return None,
+            Way::Down => (column, row.checked_sub(1)?),
         };
         let mut level = self.level((column, row), way);
         if level == 0 {
             level = self.level(before, way);
         }
         if level == 0 {
-            return;
+            return None;
         }
         let other = self.transforms.at(before.0, before.1);
         let size = match way {
             Way::Across => transform.across.min(other.across),
             Way::Down => transform.down.min(other.down),
         };
-        let depth = self.settings.sequence.depth;
-        let limits = Limits::new(level, self.settings.header.filter.sharpness, depth);
-        let at = 4 * row * plane.stride + 4 * column;
-        let (step, along) = match way {
-            Way::Across => (1, plane.stride),
-            Way::Down => (plane.stride, 1),
+        let reach = match (size, self.plane) {
+            (0, _) => Reach::Two,
+            (_, 1..) => Reach::Three,
+            (1, _) => Reach::Four,
+            _ => Reach::Seven,
         };
-        let samples = &mut plane.samples[..];
-        for line in 0..4 {
-            let mut line = Line {
-                samples,
-                at: at + line * along,
-                step,
-            };
-            match (size, self.plane) {
-                (0, _) => line.filter_4(&limits),
-                (_, 1..) => line.filter_6(&limits),
-                (1, _) => line.filter_8(&limits),
-                _ => line.filter_14(&limits),
-            }
+        Some(Edge { reach, level })
+    }
+
+    /// Filters an edge that is 4 samples long for each of `levels`.
+    fn filter_edge(
+        &self,
+        plane: &mut Plane,
+        way: Way,
+        (column, row): (usize, usize),
+        reach: Reach,
+        levels: &[u8],
+    ) {
+        let level = |at: usize| usize::from(levels[at / 4 % levels.len()]);
+        let limit = |of: usize| Short::load(&array::from_fn(|at| self.limits[level(at)][of]));
+        let depth = self.settings.sequence.depth;
+        let limits = Limits {
+            near: limit(0),
+            edge: limit(1),
+            high: limit(2),
+            flat: Short::all(1 << (depth - 8)),
+            depth,
+        };
+        let mut line = Line {
+            stride: plane.stride,
+            at: 4 * row * plane.stride + 4 * column,
+            samples: &mut plane.samples[..],
+            count: 4 * levels.len(),
+        };
+        match (reach, way) {
+            (Reach::Seven, Way::Across) => line.across::<16>(reach, &limits),
+            (Reach::Seven, Way::Down) => line.down::<14>(reach, &limits),
+            (_, Way::Across) => line.across::<8>(reach, &limits),
+            (Reach::Four, Way::Down) => line.down::<8>(reach, &limits),
+            (Reach::Three, Way::Down) => line.down::<6>(reach, &limits),
+            (Reach::Two, Way::Down) => line.down::<4>(reach, &limits),
         }
     }
 
@@ -133,195 +248,228 @@ impl Edges<'_> {
     }
 }
 
-/// How much samples may differ.
+/// How much samples may differ, for each of 8 places along an edge.
 struct Limits {
     /// Beside each other.
-    near: i32,
+    near: Short,
     /// Across the edge.
-    edge: i32,
+    edge: Short,
     /// Where they are not smoothed further.
-    high: i32,
+    high: Short,
     /// Where they are flat.
-    flat: i32,
+    flat: Short,
     depth: u8,
 }
 
-impl Limits {
-    fn new(level: u8, sharpness: u8, depth: u8) -> Self {
-        let shift = match sharpness {
-            0 => 0,
-            1..=4 => 1,
-            _ => 2,
-        };
-        let level = i32::from(level);
-        let most = if sharpness > 0 {
-            9 - i32::from(sharpness)
-        } else {
-            63
-        };
-        let near = (level >> shift).clamp(1, most);
-        let more = depth - 8;
-        Self {
-            near: near << more,
-            edge: (2 * (level + 2) + near) << more,
-            high: (level >> 4) << more,
-            flat: 1 << more,
-            depth,
-        }
-    }
-}
-
-/// Samples in a line across an edge, `at` the first after it.
+/// Up to 8 lines of samples that cross an edge.
 struct Line<'a> {
     samples: &'a mut [u16],
+    stride: usize,
+    /// The first sample after the edge.
     at: usize,
-    step: usize,
+    /// How many there are, 4 or 8.
+    count: usize,
 }
 
 impl Line<'_> {
-    /// `N` samples, half of them before the edge.
+    /// Filters a horizontal edge by `N` rows, half of them above.
     #[inline(always)]
-    fn read<const N: usize>(&self) -> [i32; N] {
-        let first = self.at - N / 2 * self.step;
-        let mut read = [0; N];
-        for (at, out) in read.iter_mut().enumerate() {
-            *out = self.samples[first + at * self.step].into();
-        }
-        read
-    }
-
-    #[inline(always)]
-    fn write<const N: usize>(&mut self, values: [i32; N]) {
-        let first = self.at - N / 2 * self.step;
-        for (at, value) in values.into_iter().enumerate() {
-            self.samples[first + at * self.step] = value as u16;
+    fn down<const N: usize>(&mut self, reach: Reach, limits: &Limits) {
+        let first = self.at - N / 2 * self.stride;
+        let mut near = array::from_fn(|row| self.load(first + row * self.stride, self.count));
+        let changed = filter::<N>(&mut near, reach, limits);
+        for row in changed {
+            self.store(first + row * self.stride, self.count, near[row]);
         }
     }
 
+    /// Filters a vertical edge by `N` columns, half of them at the left.
     #[inline(always)]
-    fn filter_4(&mut self, limits: &Limits) {
-        let near = self.read::<4>();
-        if is_filtered(&near, limits) {
-            self.narrow(near, limits);
+    fn across<const N: usize>(&mut self, reach: Reach, limits: &Limits) {
+        let first = self.at - N / 2;
+        let mut near = [Short::zero(); N];
+        for (part, near) in near.as_chunks_mut().0.iter_mut().enumerate() {
+            *near = Short::turned(array::from_fn(|row| {
+                // the same ones again when there are fewer
+                let row = row % self.count;
+                self.load(first + 8 * part + row * self.stride, 8)
+            }));
         }
-    }
-
-    #[inline(always)]
-    fn filter_6(&mut self, limits: &Limits) {
-        let near = self.read::<6>();
-        if !is_filtered(&near, limits) {
+        if filter::<N>(&mut near, reach, limits).is_empty() {
             return;
         }
-        if is_flat(&near, limits) {
-            let [c, b, a, x, y, z] = near;
-            self.write([
-                (3 * c + 2 * b + 2 * a + x + 4) >> 3,
-                (c + 2 * b + 2 * a + 2 * x + y + 4) >> 3,
-                (b + 2 * a + 2 * x + 2 * y + z + 4) >> 3,
-                (a + 2 * x + 2 * y + 3 * z + 4) >> 3,
-            ]);
-        } else {
-            self.narrow([near[1], near[2], near[3], near[4]], limits);
+        for (part, near) in near.as_chunks().0.iter().enumerate() {
+            for (row, lane) in Short::turned(*near)
+                .into_iter()
+                .take(self.count)
+                .enumerate()
+            {
+                self.store(first + 8 * part + row * self.stride, 8, lane);
+            }
         }
     }
 
     #[inline(always)]
-    fn filter_8(&mut self, limits: &Limits) {
-        let near = self.read::<8>();
-        if !is_filtered(&near, limits) {
-            return;
+    fn load(&self, at: usize, count: usize) -> Short {
+        let samples = &self.samples[at..at + count];
+        if let Some(samples) = samples.first_chunk() {
+            return Short::load(samples);
         }
-        if is_flat(&near, limits) {
-            self.write(widened(&near));
-        } else {
-            self.narrow([near[2], near[3], near[4], near[5]], limits);
-        }
+        // the same ones again
+        Short::load(&array::from_fn(|at| samples[at % 4]))
     }
 
     #[inline(always)]
-    fn filter_14(&mut self, limits: &Limits) {
-        let near = self.read::<8>();
-        if !is_filtered(&near, limits) {
-            return;
+    fn store(&mut self, at: usize, count: usize, lane: Short) {
+        let samples = &mut self.samples[at..at + count];
+        if let Some(samples) = samples.first_chunk_mut() {
+            return lane.store(samples);
         }
-        if !is_flat(&near, limits) {
-            self.narrow([near[2], near[3], near[4], near[5]], limits);
-            return;
-        }
-        let far = self.read::<14>();
-        if is_flat(&far, limits) {
-            self.write(smoothed(&far));
-        } else {
-            self.write(widened(&near));
-        }
-    }
-
-    /// Moves the two samples beside the edge together, and the next ones where all are alike.
-    #[inline(always)]
-    fn narrow(&mut self, [b, a, x, y]: [i32; 4], limits: &Limits) {
-        let half = 1 << (limits.depth - 1);
-        let clip = |value: i32| value.clamp(-half, half - 1);
-        let uneven = (b - a).abs() > limits.high || (y - x).abs() > limits.high;
-        let outer = if uneven { clip(b - y) } else { 0 };
-        let by = clip(outer + 3 * (x - a));
-        let (after, before) = (clip(by + 4) >> 3, clip(by + 3) >> 3);
-        let most = 2 * half - 1;
-        let a = (a + before).clamp(0, most);
-        let x = (x - after).clamp(0, most);
-        if uneven {
-            self.write([a, x]);
-        } else {
-            let by = (after + 1) >> 1;
-            self.write([(b + by).clamp(0, most), a, x, (y - by).clamp(0, most)]);
-        }
+        let mut whole = [0; 8];
+        lane.store(&mut whole);
+        samples.copy_from_slice(&whole[..4]);
     }
 }
 
-/// Whether samples differ so little that the edge is not from the picture.
+/// Filters by `N` samples across an edge. Gives which of them may have changed.
 #[inline(always)]
-fn is_filtered(near: &[i32], limits: &Limits) -> bool {
-    let half = near.len() / 2;
-    let (before, after) = near.split_at(half);
-    let alike = |side: &[i32]| {
-        side.windows(2)
-            .all(|pair| (pair[0] - pair[1]).abs() <= limits.near)
+fn filter<const N: usize>(near: &mut [Short; N], reach: Reach, limits: &Limits) -> Range<usize> {
+    let middle = N / 2;
+    let sides = match reach {
+        Reach::Two => 2,
+        Reach::Three => 3,
+        Reach::Four | Reach::Seven => 4,
     };
-    let (a, x) = (before[half - 1], after[0]);
-    let (b, y) = (before[half - 2], after[1]);
-    (a - x).abs() * 2 + (b - y).abs() / 2 <= limits.edge && alike(before) && alike(after)
+    let kept = is_kept(near, sides, limits);
+    if kept.every() {
+        return 0..0;
+    }
+    let mut out = *near;
+    narrow(&mut out, limits);
+    let mut changed = middle - 2..middle + 2;
+    let mut blend = |smooth: &[Short; N], steep: Short, places: Range<usize>| {
+        for at in places.clone() {
+            out[at] = steep.pick(out[at], smooth[at]);
+        }
+        changed = places;
+    };
+    let steep = is_steep(near, 1..sides, limits);
+    if reach == Reach::Three && !steep.or(kept).every() {
+        blend(&smooth_3(near), steep, middle - 2..middle + 2);
+    }
+    if matches!(reach, Reach::Four | Reach::Seven) && !steep.or(kept).every() {
+        blend(&smooth_4(near), steep, middle - 3..middle + 3);
+        if reach == Reach::Seven {
+            let steep = steep.or(is_steep(near, 4..7, limits));
+            if !steep.or(kept).every() {
+                blend(&smooth_7(near), steep, middle - 6..middle + 6);
+            }
+        }
+    }
+    for at in changed.clone() {
+        near[at] = kept.pick(near[at], out[at]);
+    }
+    changed
 }
 
+/// Where samples differ so much that the edge is from the picture.
 #[inline(always)]
-fn is_flat(near: &[i32], limits: &Limits) -> bool {
-    let half = near.len() / 2;
-    let (before, after) = near.split_at(half);
-    let flat =
-        |side: &[i32], from: i32| side.iter().all(|value| (value - from).abs() <= limits.flat);
-    flat(before, before[half - 1]) && flat(after, after[0])
+fn is_kept<const N: usize>(near: &[Short; N], sides: usize, limits: &Limits) -> Short {
+    let [b, a, x, y] = beside(near);
+    let across = a.apart(x);
+    let far = across.plus(across).plus(b.apart(y).part::<1>());
+    (1..sides).fold(far.above(limits.edge), |kept, at| {
+        let before = near[N / 2 - at].apart(near[N / 2 - at - 1]);
+        let after = near[N / 2 + at].apart(near[N / 2 + at - 1]);
+        kept.or(before.above(limits.near))
+            .or(after.above(limits.near))
+    })
+}
+
+/// Where samples, by how far they are from the edge, are not like the one at it.
+#[inline(always)]
+fn is_steep<const N: usize>(near: &[Short; N], places: Range<usize>, limits: &Limits) -> Short {
+    let [_, a, x, _] = beside(near);
+    places.fold(Short::zero(), |steep, at| {
+        let before = near[N / 2 - 1 - at].apart(a);
+        let after = near[N / 2 + at].apart(x);
+        steep
+            .or(before.above(limits.flat))
+            .or(after.above(limits.flat))
+    })
+}
+
+/// The two samples before the edge and those after it.
+#[inline(always)]
+fn beside<const N: usize>(near: &[Short; N]) -> [Short; 4] {
+    array::from_fn(|at| near[N / 2 - 2 + at])
+}
+
+/// Moves the two samples beside the edge together, and the next ones where all are alike.
+#[inline(always)]
+fn narrow<const N: usize>(near: &mut [Short; N], limits: &Limits) {
+    let half = 1 << (limits.depth - 1);
+    let clip = |value: Short| value.within(Short::all(-half), Short::all(half - 1));
+    let sample = |value: Short| value.within(Short::zero(), Short::all(2 * half - 1));
+    let [b, a, x, y] = beside(near);
+    let uneven = b.apart(a).above(limits.high);
+    let uneven = uneven.or(y.apart(x).above(limits.high));
+    let outer = uneven.pick(clip(b.minus(y)), Short::zero());
+    let by = x.minus(a);
+    let by = clip(outer.plus(by).plus(by).plus(by));
+    let after = clip(by.plus(Short::all(4))).right::<3>();
+    let before = clip(by.plus(Short::all(3))).right::<3>();
+    let more = after.plus(Short::all(1)).right::<1>();
+    let done = [
+        uneven.pick(b, sample(b.plus(more))),
+        sample(a.plus(before)),
+        sample(x.minus(after)),
+        uneven.pick(y, sample(y.minus(more))),
+    ];
+    near[N / 2 - 2..N / 2 + 2].copy_from_slice(&done);
+}
+
+/// The means of five samples around each of the inner four, those in the middle twice.
+#[inline(always)]
+fn smooth_3<const N: usize>(near: &[Short; N]) -> [Short; N] {
+    let first = N / 2 - 3;
+    let sample = |place: usize| near[first + (place.max(1) - 1).min(5)];
+    let mut out = *near;
+    for at in 0..4 {
+        let inner = sample(at + 1).plus(sample(at + 2)).plus(sample(at + 3));
+        let sum = inner.plus(inner).plus(sample(at)).plus(sample(at + 4));
+        out[first + at + 1] = sum.plus(Short::all(4)).part::<3>();
+    }
+    out
 }
 
 /// The means of seven samples around each of the inner six, itself twice.
 #[inline(always)]
-fn widened(near: &[i32; 8]) -> [i32; 6] {
-    let mut out = [0; 6];
-    for (at, out) in out.iter_mut().enumerate() {
-        let sum: i32 = (at..at + 7)
-            .map(|place| near[(place.max(2) - 2).min(7)])
-            .sum();
-        *out = (sum + near[at + 1] + 4) >> 3;
+fn smooth_4<const N: usize>(near: &[Short; N]) -> [Short; N] {
+    let first = N / 2 - 4;
+    let sample = |place: usize| near[first + (place.max(2) - 2).min(7)];
+    let mut out = *near;
+    let mut sum = (1..7).fold(sample(0), |sum, place| sum.plus(sample(place)));
+    for at in 0..6 {
+        let own = near[first + at + 1];
+        out[first + at + 1] = sum.plus(own).plus(Short::all(4)).part::<3>();
+        sum = sum.plus(sample(at + 7)).minus(sample(at));
     }
     out
 }
 
 /// The means of 13 samples around each of the inner twelve, itself and those beside it twice.
 #[inline(always)]
-fn smoothed(near: &[i32; 14]) -> [i32; 12] {
-    let mut out = [0; 12];
-    for (at, out) in out.iter_mut().enumerate() {
-        let sum: i32 = (at..at + 13)
-            .map(|place| near[(place.max(5) - 5).min(13)])
-            .sum();
-        *out = (sum + near[at] + near[at + 1] + near[at + 2] + 8) >> 4;
+fn smooth_7<const N: usize>(near: &[Short; N]) -> [Short; N] {
+    let first = N / 2 - 7;
+    let sample = |place: usize| near[first + (place.max(5) - 5).min(13)];
+    let mut out = *near;
+    let mut sum = (1..13).fold(sample(0), |sum, place| sum.plus(sample(place)));
+    for at in 0..12 {
+        let own = &near[first + at..][..3];
+        let own = own[0].plus(own[1]).plus(own[2]);
+        out[first + at + 1] = sum.plus(own).plus(Short::all(8)).part::<4>();
+        sum = sum.plus(sample(at + 13)).minus(sample(at));
     }
     out
 }

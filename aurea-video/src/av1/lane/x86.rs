@@ -2,7 +2,7 @@
 
 use core::arch::x86_64::*;
 
-use super::Lane;
+use super::{Lane, Samples};
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct Short(__m128i);
@@ -14,14 +14,14 @@ fn factors(by: i32, other: i32) -> __m128i {
     unsafe { _mm_set1_epi32(by & 0xFFFF | other << 16) }
 }
 
-/// Sums of 4096ths, rounded and put together.
+/// Sums without the lowest `N` bits, rounded and put together.
 #[inline(always)]
-fn joined(low: __m128i, high: __m128i) -> Short {
+fn joined<const N: i32>(low: __m128i, high: __m128i) -> Short {
     // SAFETY: SSE2 is there, or this module is not.
     unsafe {
-        let half = _mm_set1_epi32(1 << 11);
-        let low = _mm_srai_epi32::<12>(_mm_add_epi32(low, half));
-        let high = _mm_srai_epi32::<12>(_mm_add_epi32(high, half));
+        let half = _mm_set1_epi32(1 << (N - 1));
+        let low = _mm_srai_epi32::<N>(_mm_add_epi32(low, half));
+        let high = _mm_srai_epi32::<N>(_mm_add_epi32(high, half));
         Short(_mm_packs_epi32(low, high))
     }
 }
@@ -34,6 +34,19 @@ fn products(a: Short, b: Short, factors: __m128i) -> (__m128i, __m128i) {
         (
             _mm_madd_epi16(_mm_unpacklo_epi16(a.0, b.0), factors),
             _mm_madd_epi16(_mm_unpackhi_epi16(a.0, b.0), factors),
+        )
+    }
+}
+
+#[inline(always)]
+fn products_4([a, b, c, d]: [Short; 4], by: [i32; 4]) -> (__m128i, __m128i) {
+    let first = products(a, b, factors(by[0], by[1]));
+    let second = products(c, d, factors(by[2], by[3]));
+    // SAFETY: SSE2 is there, or this module is not.
+    unsafe {
+        (
+            _mm_add_epi32(first.0, second.0),
+            _mm_add_epi32(first.1, second.1),
         )
     }
 }
@@ -70,20 +83,13 @@ impl Lane for Short {
     #[inline(always)]
     fn mix(self, by: i32, other: Self, other_by: i32) -> Self {
         let (low, high) = products(self, other, factors(by, other_by));
-        joined(low, high)
+        joined::<12>(low, high)
     }
 
     #[inline(always)]
-    fn mix_4([a, b, c, d]: [Self; 4], by: [i32; 4]) -> Self {
-        let first = products(a, b, factors(by[0], by[1]));
-        let second = products(c, d, factors(by[2], by[3]));
-        // SAFETY: SSE2 is there, or this module is not.
-        unsafe {
-            joined(
-                _mm_add_epi32(first.0, second.0),
-                _mm_add_epi32(first.1, second.1),
-            )
-        }
+    fn mix_4(lanes: [Self; 4], by: [i32; 4]) -> Self {
+        let (low, high) = products_4(lanes, by);
+        joined::<12>(low, high)
     }
 
     #[inline(always)]
@@ -129,5 +135,110 @@ impl Lane for Short {
             lanes = [a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]];
         }
         lanes
+    }
+}
+
+impl Samples for Short {
+    #[inline(always)]
+    fn load(samples: &[u16; 8]) -> Self {
+        // SAFETY: `samples` are 16 bytes to read, at any address.
+        Self(unsafe { _mm_loadu_si128(samples.as_ptr().cast()) })
+    }
+
+    #[inline(always)]
+    fn store(self, samples: &mut [u16; 8]) {
+        // SAFETY: `samples` are 16 bytes to write, at any address.
+        unsafe { _mm_storeu_si128(samples.as_mut_ptr().cast(), self.0) }
+    }
+
+    #[inline(always)]
+    fn all(value: i16) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_set1_epi16(value) })
+    }
+
+    #[inline(always)]
+    fn plus(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_add_epi16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn minus(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_sub_epi16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn apart(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe {
+            _mm_max_epi16(
+                _mm_sub_epi16(self.0, other.0),
+                _mm_sub_epi16(other.0, self.0),
+            )
+        })
+    }
+
+    #[inline(always)]
+    fn above(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_cmpgt_epi16(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn or(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_or_si128(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    fn every(self) -> bool {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe { _mm_movemask_epi8(self.0) == 0xFFFF }
+    }
+
+    #[inline(always)]
+    fn pick(self, yes: Self, no: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_or_si128(_mm_and_si128(self.0, yes.0), _mm_andnot_si128(self.0, no.0)) })
+    }
+
+    #[inline(always)]
+    fn right<const N: i32>(self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_srai_epi16::<N>(self.0) })
+    }
+
+    #[inline(always)]
+    fn part<const N: i32>(self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_srli_epi16::<N>(self.0) })
+    }
+
+    #[inline(always)]
+    fn within(self, least: Self, most: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_min_epi16(_mm_max_epi16(self.0, least.0), most.0) })
+    }
+
+    #[inline(always)]
+    fn weigh(lanes: [Self; 4], by: [i16; 4]) -> Self {
+        let (low, high) = products_4(lanes, by.map(i32::from));
+        joined::<16>(low, high)
+    }
+
+    #[inline(always)]
+    fn rgba([red, green, blue]: [Self; 3], pixels: &mut [[u8; 4]; 8]) {
+        let (low, high) = pixels.split_at_mut(4);
+        // SAFETY: both halves are 16 bytes to write, at any address.
+        unsafe {
+            let first = _mm_or_si128(red.0, _mm_slli_epi16::<8>(green.0));
+            let second = _mm_or_si128(blue.0, _mm_set1_epi16(-256));
+            let pixels = _mm_unpacklo_epi16(first, second);
+            _mm_storeu_si128(low.as_mut_ptr().cast(), pixels);
+            let pixels = _mm_unpackhi_epi16(first, second);
+            _mm_storeu_si128(high.as_mut_ptr().cast(), pixels);
+        }
     }
 }

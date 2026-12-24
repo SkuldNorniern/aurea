@@ -59,6 +59,49 @@ pub(super) trait Lane: Copy {
     fn turned(lanes: [Self; 8]) -> [Self; 8];
 }
 
+/// More steps on eight samples, of 12 bits at most, or on what tells which of them are meant: all bits
+/// or none.
+pub(super) trait Samples: Lane {
+    fn load(samples: &[u16; 8]) -> Self;
+
+    fn store(self, samples: &mut [u16; 8]);
+
+    fn all(value: i16) -> Self;
+
+    /// The sum of 16 bits without a sign.
+    fn plus(self, other: Self) -> Self;
+
+    fn minus(self, other: Self) -> Self;
+
+    /// How far values are from each other.
+    fn apart(self, other: Self) -> Self;
+
+    /// Which ones are above those of `other`.
+    fn above(self, other: Self) -> Self;
+
+    fn or(self, other: Self) -> Self;
+
+    /// Whether all are meant.
+    fn every(self) -> bool;
+
+    /// The values of `yes` that are meant, and the others of `no`.
+    fn pick(self, yes: Self, no: Self) -> Self;
+
+    /// Without the lowest `N` bits, rounded down.
+    fn right<const N: i32>(self) -> Self;
+
+    /// [`right`](Self::right) of a sum without a sign.
+    fn part<const N: i32>(self) -> Self;
+
+    fn within(self, least: Self, most: Self) -> Self;
+
+    /// The sum of four times their factors of 65536ths.
+    fn weigh(lanes: [Self; 4], by: [i16; 4]) -> Self;
+
+    /// Pixels of red, green and blue, from 0 to 255.
+    fn rgba(colors: [Self; 3], pixels: &mut [[u8; 4]; 8]);
+}
+
 /// `value` without the lowest `shift` bits, rounded.
 #[inline(always)]
 pub(super) fn round(value: i32, shift: u32) -> i32 {
@@ -148,6 +191,61 @@ mod tests {
             lane.round(3, MOST + 1).add_to(&mut out, 255);
             out
         })
+    }
+
+    /// What the steps on samples give on the same ones.
+    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 14] {
+        let [a, b, c, d] = samples.map(|samples| T::load(&samples));
+        let meant = a.above(b);
+        let sums = [a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d];
+        let sum = sums.into_iter().fold(T::zero(), T::plus);
+        let low = T::all(-3);
+        let mut pixels = [[0; 4]; 8];
+        let within = [a, b, c].map(|x| x.within(T::zero(), T::all(255)));
+        T::rgba(within, &mut pixels);
+        let halves = |from: usize| {
+            let pixels: [u16; 8] = array::from_fn(|at| {
+                let [low, high] = [2 * at % 4, 2 * at % 4 + 1].map(|n| pixels[from + at / 2][n]);
+                u16::from(low) | u16::from(high) << 8
+            });
+            T::load(&pixels)
+        };
+        let done = [
+            a.plus(b),
+            a.minus(b),
+            a.apart(b),
+            meant,
+            meant.or(c.above(d)),
+            T::all(i16::from(meant.every()) + i16::from(T::all(-1).every())),
+            meant.pick(a, d),
+            a.minus(b).right::<1>(),
+            a.minus(b).right::<3>(),
+            sum.part::<4>(),
+            a.minus(b).within(low, c),
+            T::weigh([a, b, c, d], by),
+            halves(0),
+            halves(4),
+        ];
+        done.map(|lane| {
+            let mut out = [0; 8];
+            lane.store(&mut out);
+            out
+        })
+    }
+
+    #[test]
+    fn samples_are_the_same_with_and_without_a_module_for_the_processor() {
+        let mut state = 7_u32;
+        for _ in 0..500 {
+            let mut next = || {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (state >> 20) as u16
+            };
+            let samples = array::from_fn(|_| array::from_fn(|_| next()));
+            let by = array::from_fn(|_| (next() << 3).cast_signed() / 2);
+            let want = sample_steps::<plain::Short>(samples, by);
+            assert_eq!(sample_steps::<Short>(samples, by), want);
+        }
     }
 
     #[test]

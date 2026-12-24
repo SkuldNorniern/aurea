@@ -2,7 +2,7 @@
 
 use core::array;
 
-use super::{Lane, round};
+use super::{Lane, Samples, round};
 
 pub(in super::super) type Short = [i16; 8];
 
@@ -58,5 +58,94 @@ impl Lane for Short {
     #[inline(always)]
     fn turned(lanes: [Self; 8]) -> [Self; 8] {
         array::from_fn(|row| array::from_fn(|column| lanes[column][row]))
+    }
+}
+
+/// All bits or none.
+#[inline(always)]
+fn mask(is_meant: bool) -> i16 {
+    if is_meant { -1 } else { 0 }
+}
+
+impl Samples for Short {
+    #[inline(always)]
+    fn load(samples: &[u16; 8]) -> Self {
+        samples.map(u16::cast_signed)
+    }
+
+    #[inline(always)]
+    fn store(self, samples: &mut [u16; 8]) {
+        *samples = self.map(i16::cast_unsigned);
+    }
+
+    #[inline(always)]
+    fn all(value: i16) -> Self {
+        [value; 8]
+    }
+
+    #[inline(always)]
+    fn plus(self, other: Self) -> Self {
+        array::from_fn(|at| self[at].wrapping_add(other[at]))
+    }
+
+    #[inline(always)]
+    fn minus(self, other: Self) -> Self {
+        array::from_fn(|at| self[at].wrapping_sub(other[at]))
+    }
+
+    #[inline(always)]
+    fn apart(self, other: Self) -> Self {
+        self.minus(other).map(i16::wrapping_abs)
+    }
+
+    #[inline(always)]
+    fn above(self, other: Self) -> Self {
+        array::from_fn(|at| mask(self[at] > other[at]))
+    }
+
+    #[inline(always)]
+    fn or(self, other: Self) -> Self {
+        array::from_fn(|at| self[at] | other[at])
+    }
+
+    #[inline(always)]
+    fn every(self) -> bool {
+        self == [-1; 8]
+    }
+
+    #[inline(always)]
+    fn pick(self, yes: Self, no: Self) -> Self {
+        array::from_fn(|at| self[at] & yes[at] | !self[at] & no[at])
+    }
+
+    #[inline(always)]
+    fn right<const N: i32>(self) -> Self {
+        self.map(|value| value >> N)
+    }
+
+    #[inline(always)]
+    fn part<const N: i32>(self) -> Self {
+        self.map(|value| (value.cast_unsigned() >> N).cast_signed())
+    }
+
+    #[inline(always)]
+    fn within(self, least: Self, most: Self) -> Self {
+        array::from_fn(|at| self[at].max(least[at]).min(most[at]))
+    }
+
+    #[inline(always)]
+    fn weigh(lanes: [Self; 4], by: [i16; 4]) -> Self {
+        array::from_fn(|at| {
+            let parts = lanes.iter().zip(by);
+            let sum = parts.map(|(lane, by)| i32::from(lane[at]) * i32::from(by));
+            round(sum.sum(), 16) as i16
+        })
+    }
+
+    #[inline(always)]
+    fn rgba([red, green, blue]: [Self; 3], pixels: &mut [[u8; 4]; 8]) {
+        for (at, pixel) in pixels.iter_mut().enumerate() {
+            *pixel = [red[at] as u8, green[at] as u8, blue[at] as u8, 255];
+        }
     }
 }
