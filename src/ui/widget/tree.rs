@@ -380,7 +380,7 @@ impl<'a, 't, Id: WidgetId> TreeRows<'_, 'a, '_, 't, Id> {
         }
         response.activated &= picked.and_then(|i| rows.get(i)).is_some_and(|r| !r.branch);
         response.changed |= toggled;
-        if toggled {
+        if response.changed {
             self.list.ui().mark_changed();
         }
         if let Some(selected) = self.selected.as_deref_mut() {

@@ -38,6 +38,8 @@ const TOUCH_SLOP: f32 = 8.0;
 
 const THUMB_PART: u16 = 0xE000;
 const THUMB_X_PART: u16 = 0xE001;
+/// Passive hits of the edges near which a bar shows, the part of its thumb and this.
+const NEAR_PART: u16 = 0x0010;
 const SHOWN: Channel = Channel::Custom(0xE001);
 const OFFSET: Channel = Channel::Custom(0xE002);
 const SHOWN_X: Channel = Channel::Custom(0xE004);
@@ -728,15 +730,18 @@ impl Axis {
         }
     }
 
-    /// Whether the pointer is close to the edge the bar runs along.
-    fn near<Id: WidgetId>(self, ui: &Ui<'_, Id>, rect: Rect) -> bool {
-        ui.pointer().is_some_and(|at| {
-            if self.vertical {
-                at.x > rect.right() - 24.0
-            } else {
-                at.y > rect.bottom() - 24.0
-            }
-        })
+    /// Whether the pointer is close to the edge the bar runs along. A move in or out of there asks
+    /// for a frame.
+    fn near<Id: WidgetId>(self, ui: &mut Ui<'_, Id>, key: Key<Id>, rect: Rect) -> bool {
+        const REACH: f32 = 24.0;
+        let edge = if self.vertical {
+            rect.split_right(REACH, 0.0).0
+        } else {
+            Rect::new(rect.x, rect.bottom() - REACH, rect.width, REACH)
+        };
+        ui.state
+            .hover_test(Key::new(key.id, self.part + NEAR_PART), edge);
+        ui.pointer().is_some_and(|at| edge.contains(at))
     }
 }
 
@@ -852,6 +857,8 @@ impl Scrolled {
         }
         let axis = self.axis;
         ui.interact(key.id, axis.part, axis.track(rect), Sense::Hover, true);
+        // the rows under it still light up
+        ui.state.track_pointer(Key::new(key.id, axis.part));
         // the track tells a screen reader how far along the area is
         let (shown, room) = (f64::from(self.shown), f64::from(self.room));
         ui.with_accessible(key.id, axis.part, |node| {
@@ -864,7 +871,7 @@ impl Scrolled {
         if moving {
             ui.set_animated(key.id, key.part, axis.linger, 1.0);
         }
-        let near = over && axis.near(ui, rect);
+        let near = axis.near(ui, key, rect) && over;
         let target = if reveal.always || moving || near || since > 0.05 {
             1.0
         } else {
@@ -1379,7 +1386,7 @@ fn list_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picked: &mut Option<usize>, layout: 
         return false;
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let page = (page.floor() as usize).max(1) * columns;
+    let page = (page.floor() as usize).max(1).saturating_mul(columns);
     let before = *picked;
     for (key, _) in ui.keys() {
         step_key(key, picked, columns, page, count - 1);
@@ -1398,11 +1405,11 @@ fn step_key(
     let at = picked.unwrap_or(0);
     *picked = Some(match key {
         KeyCode::Down | KeyCode::Right if picked.is_none() => 0,
-        KeyCode::Down => (at + columns).min(last),
+        KeyCode::Down => at.saturating_add(columns).min(last),
         KeyCode::Up => at.saturating_sub(columns),
         KeyCode::Right if columns > 1 => (at + 1).min(last),
         KeyCode::Left if columns > 1 => at.saturating_sub(1),
-        KeyCode::PageDown => (at + page).min(last),
+        KeyCode::PageDown => at.saturating_add(page).min(last),
         KeyCode::PageUp => at.saturating_sub(page),
         KeyCode::Home => 0,
         KeyCode::End => last,
@@ -1430,7 +1437,7 @@ fn many_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picks: &mut Picks, layout: Layout) -
         return *picks != before;
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let page = (page.floor() as usize).max(1) * columns;
+    let page = (page.floor() as usize).max(1).saturating_mul(columns);
     let mut cursor = picks.cursor();
     // Each key picks its row, also when the cursor stays, with its own shift.
     for (key, modifiers) in ui.keys() {

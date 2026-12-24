@@ -92,10 +92,9 @@ impl TooltipOptions {
         into.as_secs_f32() / self.fade.as_secs_f32()
     }
 
-    /// When the delay ends and the fade with it, `since` being when it was first asked for.
-    fn ends(&self, long_pressed: bool, since: Instant) -> (Instant, Instant) {
-        let delay_end = later(since, self.delay_for(long_pressed));
-        (delay_end, later(delay_end, self.fade))
+    /// When the delay ends, `since` being when it was first asked for.
+    fn delay_end(&self, long_pressed: bool, since: Instant) -> Instant {
+        later(since, self.delay_for(long_pressed))
     }
 }
 
@@ -220,18 +219,17 @@ pub(crate) fn draw<Id: WidgetId>(ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         }
     };
     let tip = &ui.state.tip;
-    let shown = tip.options.shown(tip.long_pressed, clock::since(since));
+    let mut shown = tip.options.shown(tip.long_pressed, clock::since(since));
     if shown <= 0.0 {
         // Waiting: sleep until the delay is up, no busy frames.
-        let (delay_end, _) = tip.options.ends(tip.long_pressed, since);
+        let delay_end = tip.options.delay_end(tip.long_pressed, since);
         ui.wake_at(delay_end);
         return Ok(());
     }
-    if shown < 1.0 {
-        // reduced motion stops the easing frames, so wake for the fade's end too
-        let (_, fade_end) = tip.options.ends(tip.long_pressed, since);
+    if ui.is_motion_reduced() {
+        shown = 1.0;
+    } else if shown < 1.0 {
         ui.keep_easing();
-        ui.wake_at(fade_end);
     }
     let says = mem::take(&mut ui.state.tip.says);
     let result = place(ui, anchor, &says, shown.min(1.0));

@@ -406,6 +406,12 @@ pub struct UiState<Id: WidgetId = u32> {
     modal_back: Option<Option<Key<Id>>>,
     /// A modal trapped the keyboard this frame.
     modal_live: bool,
+    /// The modal drawn last this frame trapped the keyboard, with where it goes when the modal
+    /// has it nowhere.
+    trap_to: Option<Option<Key<Id>>>,
+    /// Modals drawn so far this frame, and in the last one.
+    modals: usize,
+    last_modals: usize,
     /// Extra space after each glyph of the text being measured and drawn, set by a spaced label.
     pub(crate) tracking: f32,
     hits: Vec<Hit<Id>>,
@@ -419,6 +425,8 @@ pub struct UiState<Id: WidgetId = u32> {
     last_order: Vec<Key<Id>>,
     pub(crate) tab_places: TabPlaces<Id>,
     hot: Option<Key<Id>>,
+    /// Frames in a row asked for because other widgets came under a still pointer.
+    moved_under: u8,
     pub(crate) active: Option<Key<Id>>,
     pub(crate) focus: Option<Key<Id>>,
     pub(crate) focus_visible: bool,
@@ -566,6 +574,7 @@ impl<Id: WidgetId> UiState<Id> {
             last_order: Vec::new(),
             tab_places: TabPlaces::default(),
             hot: None,
+            moved_under: 0,
             active: None,
             focus: None,
             focus_visible: false,
@@ -619,6 +628,9 @@ impl<Id: WidgetId> UiState<Id> {
             trap_focus: false,
             modal_back: None,
             modal_live: false,
+            trap_to: None,
+            modals: 0,
+            last_modals: 0,
             tracking: 0.0,
             ime_finish: false,
             ime_echo: None,
@@ -849,7 +861,10 @@ impl<Id: WidgetId> UiState<Id> {
         }
         self.update_input_source(event);
         // keys carry the modifiers too: Shift pressed with no pointer moving since is still held
+        let mut drag_alters = false;
         if let WindowEvent::KeyInput { modifiers, .. } = event {
+            // Shift and the like change what a held drag does
+            drag_alters = self.active.is_some() && self.modifiers != *modifiers;
             self.modifiers = *modifiers;
         }
         match event {
@@ -863,7 +878,7 @@ impl<Id: WidgetId> UiState<Id> {
                 self.pointer_down = false;
                 let crossed = self.crosses_passive(self.pointer, None);
                 self.pointer = None;
-                mem::take(&mut self.hot).is_some() || crossed
+                mem::take(&mut self.hot).is_some() || crossed || self.active.is_some()
             }
             WindowEvent::MouseButton {
                 button: MouseButton::Left,
@@ -926,14 +941,16 @@ impl<Id: WidgetId> UiState<Id> {
                 true
             }
             WindowEvent::Scroll(scroll) => {
+                // the next frame reads it, over a widget or not
                 self.scroll.add(scroll, &mut self.scroll_lock);
-                self.hot.is_some()
+                true
             }
             WindowEvent::KeyInput {
                 key,
                 pressed: true,
                 modifiers,
-            } => self.key(*key, self.with_sticky(*modifiers)),
+            } => self.key(*key, self.with_sticky(*modifiers)) || drag_alters,
+            WindowEvent::KeyInput { .. } => drag_alters,
             WindowEvent::TextInput { text } => self.text_input(Typed::Text(text.clone())),
             WindowEvent::ImePreedit { text, cursor } => {
                 self.text_input(Typed::Preedit(text.clone(), *cursor))
@@ -1230,6 +1247,8 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     pub(crate) fn give_focus(&mut self, key: Option<Key<Id>>) {
+        // what was drawn before this shows the old one
+        self.changed |= self.focus != key;
         self.focus = key;
         self.focus_seen = key.is_some();
     }
@@ -1765,28 +1784,37 @@ impl<Id: WidgetId> UiState<Id> {
     /// of the modal or an open popup has it.
     pub(crate) fn trap(&mut self, first: usize, fallback: Option<Key<Id>>) {
         self.order.drain(..first);
+        self.trap_focus = false;
         self.modal_live = true;
         if self.modal_back.is_none() {
             self.modal_back = Some(self.focus.filter(|f| !self.order.contains(f)));
         }
-        let ours = self.focus.is_some_and(|f| self.order.contains(&f));
-        if let Some(key) = fallback
-            && !ours
-            && !self.is_popup_open()
-        {
-            self.give_focus(Some(key));
-        }
+        // settled at frame end: a modal drawn over this one takes it instead
+        self.trap_to = Some(fallback);
     }
 
-    /// Traps the keyboard in what a sheet drew, if one is up: its first widget has it, or none.
-    fn trap_sheet(&mut self) {
-        if !mem::take(&mut self.trap_focus) {
-            return;
+    /// Counts a modal drawn now, and says whether it is the topmost, going by the last frame:
+    /// Escape and Enter are for that one alone.
+    pub(crate) fn modal_on_top(&mut self) -> bool {
+        self.modals += 1;
+        self.modals >= self.last_modals
+    }
+
+    /// Puts the keyboard in the topmost modal, if one is up. In a sheet its first widget has it,
+    /// or none.
+    fn settle_trap(&mut self) {
+        self.last_modals = mem::take(&mut self.modals);
+        let sheet = mem::take(&mut self.trap_focus);
+        if sheet {
+            let first = self.order.first().copied();
+            self.trap(0, first);
         }
-        let first = self.order.first().copied();
-        self.trap(0, first);
-        if first.is_none() && !self.is_popup_open() {
-            self.give_focus(None);
+        let Some(fallback) = self.trap_to.take() else {
+            return;
+        };
+        let ours = self.focus.is_some_and(|f| self.order.contains(&f));
+        if !ours && !self.is_popup_open() && (sheet || fallback.is_some()) {
+            self.give_focus(fallback);
         }
     }
 
@@ -1805,7 +1833,7 @@ impl<Id: WidgetId> UiState<Id> {
 
     pub(crate) fn end(&mut self) {
         self.tab_places.arrange(&mut self.order);
-        self.trap_sheet();
+        self.settle_trap();
         mem::swap(&mut self.shields, &mut self.last_shields);
         self.shields.clear();
         self.leave_modal();
@@ -1851,6 +1879,7 @@ impl<Id: WidgetId> UiState<Id> {
         mem::swap(&mut self.hits, &mut self.last_hits);
         self.hit_grid
             .build(self.last_hits.iter().map(|hit| hit.rect));
+        self.look_under_pointer();
         mem::swap(&mut self.order, &mut self.last_order);
         self.accessibility_finish();
         if let Some(accepted) = self.drag.accepted() {
@@ -1860,6 +1889,34 @@ impl<Id: WidgetId> UiState<Id> {
         self.wants_frame |= self.tweens.busy() || self.changed || !self.clicked.is_empty();
         self.clear_input();
         self.measures.retain(|_, (_, used)| mem::take(used));
+    }
+
+    /// Asks for another frame when what this one drew put something else under the pointer, so it
+    /// shows as hovered with no move. Not for ever: a widget that leaves the pointer when hovered
+    /// would keep the app drawing.
+    fn look_under_pointer(&mut self) {
+        const MOST: u8 = 4;
+        let hot = self
+            .pointer
+            .and_then(|at| self.hit_at(at))
+            .map(|hit| hit.key);
+        // the swap left the frame before in `hits`
+        let resting = |now: &[Hit<Id>], before: &[Hit<Id>]| {
+            let at = self.pointer?;
+            let under = |hit: &&Hit<Id>| hit.passive && hit.rect.contains(at);
+            let now = now.iter().filter(under).map(|hit| hit.key);
+            Some(now.eq(before.iter().filter(under).map(|hit| hit.key)))
+        };
+        let same = resting(&self.last_hits, &self.hits).unwrap_or(true);
+        if hot == self.hot && same {
+            self.moved_under = 0;
+            return;
+        }
+        self.hot = hot;
+        if self.moved_under < MOST {
+            self.moved_under += 1;
+            self.changed = true;
+        }
     }
 
     /// Drops what this frame's input left behind: queued keys and pointer events, clicks, presses

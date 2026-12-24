@@ -296,12 +296,17 @@ impl Toasts {
             self.dismiss(handle);
             ui.mark_changed();
         }
+        let before = self.live.len();
         self.live.retain(|live| {
             !live.leaving || {
                 let part = part_of(live.handle);
                 ui.animated(id, part, SHOWN).is_some_and(|s| s > 0.01)
             }
         });
+        if self.live.len() < before {
+            // the others take its place
+            ui.mark_changed();
+        }
     }
 
     /// Draws them along the canvas's bottom, or top with [`Toasts::top`], and gives the handle of
@@ -511,8 +516,9 @@ fn expire<Id: WidgetId>(
         return;
     };
     let until = *live.until.get_or_insert(end);
-    if now >= until && !hovered {
+    if now >= until && !hovered && !live.leaving {
         live.leaving = true;
+        ui.mark_changed();
     } else if !live.leaving {
         ui.wake_at(until);
     }
