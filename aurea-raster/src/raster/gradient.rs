@@ -33,13 +33,33 @@ struct LinearRamp {
 }
 
 impl LinearRamp {
-    /// The table steps of row `y` by column, each found from the column alone, so that they are
-    /// the same whatever part of the row is drawn.
-    fn row(&self, y: u32) -> impl Fn(u32) -> usize {
+    /// The place of the pixel `(x, y)` in the table and how far on the next one is, in parts of
+    /// [`ONE`] step. Whole numbers add up without rounding, so a pixel has the same place whichever
+    /// one a row is drawn from.
+    fn row(&self, x: u32, y: u32) -> (i64, i64) {
+        // so that a row cannot run out of the numbers there are
+        const FARTHEST: f32 = 4_294_967_296.0;
+        const STEEPEST: f32 = 1024.0;
+        #[allow(clippy::cast_possible_truncation)]
+        let places = |steps: f32| (steps.clamp(-FARTHEST, FARTHEST) * ONE as f32) as i64;
         let first = (0.5 - self.start.x) * self.dx + (y as f32 + 0.5 - self.start.y) * self.dy;
-        let (first, by) = (first / self.len_sq, self.dx / self.len_sq);
-        move |x| lut_index(first + x as f32 * by)
+        let (first, by) = (first / self.len_sq * 255.0, self.dx / self.len_sq * 255.0);
+        // all of the table is in one pixel then, and where that is does not move
+        let flatter = (STEEPEST / by.abs()).min(1.0);
+        let (first, by) = (places(first * flatter), places(by * flatter));
+        (first + i64::from(x) * by, by)
     }
+}
+
+/// One step of the table in [`LinearRamp::row`].
+const ONE: i64 = 1 << 24;
+
+/// The table entry nearest to a place from [`LinearRamp::row`].
+#[inline]
+fn table_step(at: i64) -> usize {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0 to 255
+    let step = ((at + ONE / 2).clamp(0, 255 * ONE) >> 24) as usize;
+    step
 }
 
 fn color_at(stops: &[GradientStop], t: f32) -> u32 {
@@ -195,7 +215,7 @@ fn fill_vertical_ramp(
     let (x0, x1) = cols;
     for cy in rows.0..rows.1 {
         let row = (cy * bw) as usize;
-        let step = &steps[ramp.row(cy)(x0)];
+        let step = &steps[table_step(ramp.row(x0, cy).0)];
         let (from, to) = (row + x0 as usize, row + x1 as usize);
         gradient_over_span(step, &mut buf[from..to], luts);
     }
@@ -215,7 +235,12 @@ fn fill_horizontal_ramp(
     let steps = gradient_steps(lut, luts);
     let (x0, x1) = cols;
     indices.clear();
-    indices.extend((x0..x1).map(ramp.row(rows.0)));
+    let (mut at, by) = ramp.row(x0, rows.0);
+    indices.extend((x0..x1).map(|_| {
+        let step = table_step(at);
+        at += by;
+        step
+    }));
     for cy in rows.0..rows.1 {
         let from = (cy * bw + x0) as usize;
         let row = &mut buf[from..from + indices.len()];
@@ -240,23 +265,26 @@ fn fill_linear_general(
     for cy in rows.0..rows.1 {
         let base = (cy * bw) as usize;
         let row = &mut buf[base + cols.0 as usize..base + cols.1 as usize];
-        let step_at = ramp.row(cy);
+        let (mut at, by) = ramp.row(cols.0, cy);
         let Some(steps) = &steps else {
-            for (px, cx) in row.iter_mut().zip(cols.0..) {
-                *px = blend_pixel(lut[step_at(cx)], *px, mode, luts.space());
+            for px in row {
+                *px = blend_pixel(lut[table_step(at)], *px, mode, luts.space());
+                at += by;
             }
             continue;
         };
         // Runs of one step, each a span.
-        let (mut from, mut run) = (0, step_at(cols.0));
-        for (n, cx) in (cols.0..cols.1).enumerate() {
-            let next = step_at(cx);
-            if next != run {
-                gradient_over_span(&steps[run], &mut row[from..n], luts);
-                (from, run) = (n, next);
+        let mut from = 0;
+        while from < row.len() {
+            let step = table_step(at);
+            let mut end = from;
+            while end < row.len() && table_step(at) == step {
+                at += by;
+                end += 1;
             }
+            gradient_over_span(&steps[step], &mut row[from..end], luts);
+            from = end;
         }
-        gradient_over_span(&steps[run], &mut row[from..], luts);
     }
 }
 
@@ -436,12 +464,6 @@ fn gradient_over(step: &GradientStep, dst: u32, luts: LinearLuts) -> u32 {
         }
         _ => blend_pixel(step.color, dst, BlendMode::Normal, luts.space()),
     }
-}
-
-/// The LUT entry for position `t`.
-#[inline]
-fn lut_index(t: f32) -> usize {
-    f32_to_usize_clamped(round(t.clamp(0.0, 1.0) * 255.0))
 }
 
 /// [`gradient_over`] of one step across a run of pixels. A repeated destination pixel reuses the
