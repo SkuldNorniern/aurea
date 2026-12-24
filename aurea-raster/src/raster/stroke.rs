@@ -141,7 +141,7 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
         extended,
         run,
         ring,
-        dash,
+        dash: dashed,
     } = s;
     flatten_into(path, points, runs);
     dedup_runs(points, runs);
@@ -150,6 +150,10 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
         ring,
         run,
         extended,
+    };
+    let dash = match style.cap {
+        LineCap::Butt => style.dash,
+        LineCap::Round | LineCap::Square => style.dash.map(Dash::with_dots),
     };
     // how far the stroke of a line goes from it
     let reach = style.half * style.miter_limit.max(2.0);
@@ -161,13 +165,10 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
             }
             continue;
         }
-        match style
-            .dash
-            .filter(|d| dashes_fit(run_points, r.closed, d, reach))
-        {
+        match dash.filter(|d| dashes_fit(run_points, r.closed, d, reach)) {
             Some(pattern) => {
-                dashes(run_points, r.closed, &pattern, reach, dash);
-                for piece in dash.iter() {
+                dashes(run_points, r.closed, &pattern, reach, dashed);
+                for piece in dashed.iter() {
                     outline_open(&mut out, piece, style);
                 }
             }
@@ -601,7 +602,9 @@ impl<'d> Dasher<'d> {
             a = Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
             remaining -= step;
             self.left -= step;
-            if self.on() {
+            // two points this close have no direction between them
+            let last = self.runs.points.last();
+            if self.on() && !last.is_some_and(|&last| near(last, a)) {
                 self.runs.points.push(a);
             }
             if self.left <= 1e-6 {
@@ -769,13 +772,12 @@ fn push_join(
         LineJoin::Round => {
             let from = atan2(a.y - corner.y, a.x - corner.x);
             let to = atan2(b.y - corner.y, b.x - corner.x);
-            let mut sweep = to - from;
+            let mut sweep = (to - from).abs();
             if sweep > PI {
-                sweep -= 2.0 * PI;
-            } else if sweep < -PI {
-                sweep += 2.0 * PI;
+                sweep = 2.0 * PI - sweep;
             }
-            fan(out, corner, half, from, sweep);
+            // round the front of the corner, which is all that tells the sides of a turn back apart
+            fan(out, corner, half, from, -outward * sweep);
         }
         LineJoin::Miter => match miter_tip(corner, (n1, n2), half, style.miter_limit) {
             Some((tx, ty)) => send(
@@ -903,6 +905,42 @@ mod tests {
     use crate::paint::color::Color;
     use crate::raster::band::Band;
     use crate::raster::fill::{PathScratch, fill_path};
+
+    #[test]
+    fn dashes_of_no_length_are_dots_when_they_have_caps() {
+        let boxes = |cap: LineCap| {
+            let style = StrokeStyle {
+                cap,
+                dash: Dash::new(&[0.0, 10.0], 5.0),
+                ..StrokeStyle::solid(4.0)
+            };
+            outlined(&line(&[(0.0, 8.0), (40.0, 8.0)]), &style).bounds()
+        };
+        assert_eq!(boxes(LineCap::Butt), None);
+        let bounds = boxes(LineCap::Round).expect("dots");
+        // from the left side of the dot at 5 to the right side of the one at 35
+        assert!((bounds.x - 3.0).abs() < 0.1 && (bounds.right() - 37.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_round_join_goes_round_the_front_of_a_turn_back() {
+        let style = StrokeStyle {
+            join: LineJoin::Round,
+            ..StrokeStyle::solid(8.0)
+        };
+        for turn in 0..32_u8 {
+            let angle = f32::from(turn) * PI / 16.0;
+            let tip = (50.0 + 30.0 * cos(angle), 50.0 + 30.0 * sin(angle));
+            let outline = outlined(&line(&[(50.0, 50.0), tip, (50.0, 50.0)]), &style);
+            let along = |p: Point| (p.x - 50.0) * cos(angle) + (p.y - 50.0) * sin(angle);
+            let points = outline.commands.iter().map(|command| match *command {
+                PathCommand::MoveTo(p) | PathCommand::LineTo(p) => along(p),
+                _ => 0.0,
+            });
+            let front = points.fold(0.0, f32::max);
+            assert!((front - 34.0).abs() < 0.1, "{turn}: {front}");
+        }
+    }
 
     #[test]
     fn only_dashes_in_a_picture_are_cut() {

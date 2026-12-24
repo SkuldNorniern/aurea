@@ -92,6 +92,17 @@ impl Dash {
         (dash.lengths().iter().sum::<f32>() > 0.0).then_some(dash)
     }
 
+    /// The pattern with a little length, taken from the gap after it, for each dash of none, which
+    /// is a dot when it has caps. The length tells the caps which way the line goes.
+    pub(crate) fn with_dots(mut self) -> Self {
+        const DOT: f32 = 0.02;
+        for pair in self.lengths.as_chunks_mut::<2>().0 {
+            let more = (DOT - pair[0]).clamp(0.0, pair[1]);
+            *pair = [pair[0] + more, pair[1] - more];
+        }
+        self
+    }
+
     /// `length` from 0 to the longest, 0 when it is not a number.
     fn bounded(length: f32) -> f32 {
         if length > 0.0 {
