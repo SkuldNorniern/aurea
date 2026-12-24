@@ -549,23 +549,55 @@ pub const BOX_FRAG: ZslShader = zsl!(
             let sy = min(max(ay + p.dir_y * k, p.y0), p.y1 - 1.0)
             let tap = tex[p.slot].sample_level(f32x2((sx + 0.5) / p.size_x, (sy + 0.5) / p.size_y), 0.0)
             if p.srgb != 0 {
-                let e = tap.rgb
-                tap = f32x4(mix(e * 12.92, pow(e, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), e)), tap.a)
+                let e = tap.rgb / max(tap.a, 0.000001)
+                tap = f32x4(mix(e * 12.92, pow(e, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), e)) * tap.a, tap.a)
             }
             sum = sum + tap
         }
         let c = sum / f32(taps)
         if p.colour != 0 {
-            let r = p.r0 * c.r + p.r1 * c.g + p.r2 * c.b + p.r3
-            let g = p.g0 * c.r + p.g1 * c.g + p.g2 * c.b + p.g3
-            let b = p.b0 * c.r + p.b1 * c.g + p.b2 * c.b + p.b3
-            c = f32x4(r, g, b, c.a)
+            let s = c.rgb / max(c.a, 0.000001)
+            let r = p.r0 * s.r + p.r1 * s.g + p.r2 * s.b + p.r3
+            let g = p.g0 * s.r + p.g1 * s.g + p.g2 * s.b + p.g3
+            let b = p.b0 * s.r + p.b1 * s.g + p.b2 * s.b + p.b3
+            c = f32x4(clamp(f32x3(r, g, b), f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0)) * c.a, c.a)
         }
         if p.srgb != 0 {
-            let e = c.rgb
-            c = f32x4(mix(e / 12.92, pow((e + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), e)), c.a)
+            let e = c.rgb / max(c.a, 0.000001)
+            c = f32x4(mix(e / 12.92, pow((e + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), e)) * c.a, c.a)
         }
         c
+    }
+);
+
+/// A backdrop's result, which replaces what is under it as far as the clip covers: its colour and
+/// alpha as they are (premultiplied), and the cover as the second source.
+pub const BACKDROP_REPLACE_FRAG: ZslShader = zsl!(
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
+    fragment backdrop_replace_fs(@location(2) sampling: f32x4, @location(3) px: f32x2, tex: textures, pc: Pc)
+        -> (@location(0) @blend_src(0) f32x4, @location(0) @blend_src(1) f32x4)
+    {
+        let cover = 1.0
+        if pc.mask_on != 0 {
+            cover = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
+        }
+        if cover <= 0.0 { discard }
+        let color = tex[pc.slot].sample_level((floor(px) + 0.5) / sampling.xy, 0.0)
+        (color, f32x4(cover, cover, cover, cover))
+    }
+);
+
+/// As [`BACKDROP_REPLACE_FRAG`] with one source: it blends over, the same on an opaque frame.
+pub const BACKDROP_FRAG: ZslShader = zsl!(
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
+    fragment backdrop_fs(@location(2) sampling: f32x4, @location(3) px: f32x2, tex: textures, pc: Pc) -> f32x4 {
+        let cover = 1.0
+        if pc.mask_on != 0 {
+            cover = tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
+        }
+        if cover <= 0.0 { discard }
+        let color = tex[pc.slot].sample_level((floor(px) + 0.5) / sampling.xy, 0.0)
+        f32x4(color.rgb / max(color.a, 0.000001), color.a * cover)
     }
 );
 
@@ -580,7 +612,7 @@ pub const COMPOSITE_FRAG: ZslShader = zsl!(
         if top.a <= 0.0 { discard }
         let base = tex[p.under].sample_level(uv, 0.0)
         let s = clamp(top.rgb / top.a, f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0))
-        let d = base.rgb
+        let d = clamp(base.rgb / max(base.a, 0.000001), f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0))
         if p.srgb != 0 {
             s = mix(s * 12.92, pow(s, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), s))
             d = mix(d * 12.92, pow(d, f32x3(0.41666667, 0.41666667, 0.41666667)) * 1.055 - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), d))
@@ -616,7 +648,7 @@ pub const COMPOSITE_FRAG: ZslShader = zsl!(
         if p.srgb != 0 {
             c = mix(c / 12.92, pow((c + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), c))
         }
-        f32x4(c, total)
+        f32x4(c * total, total)
     }
 );
 

@@ -4,13 +4,16 @@
 
 use super::zengpu::{ZenGpuContext, ZenGpuRenderer};
 use crate::cpu::CpuRasterizer;
+use crate::effect::Effect;
 use crate::renderer::{DrawingContext, FrameOutcome, Renderer};
 use crate::surface::{Surface as RenderSurface, SurfaceInfo};
 use crate::types::{Image, Transform};
 use crate::yuv::YuvImage;
+use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
@@ -306,6 +309,50 @@ mod transparent {
             let d = worst(&over(&got, base), &over(&want, base));
             assert!(d <= 3, "over {base}: {d}");
         }
+    }
+
+    #[test]
+    fn frost_and_blend_modes_mix_with_a_translucent_frame_as_the_cpu_does() {
+        let draw = |ctx: &mut dyn DrawingContext| {
+            ctx.clear(Color::rgba(40, 90, 160, 120)).unwrap();
+            let red = Paint::new().color(Color::rgb(210, 60, 40));
+            ctx.draw_rect(Rect::new(8.0, 0.0, 10.0, 48.0), &red)
+                .unwrap();
+            let glass = Path::rounded_rect(Rect::new(4.0, 4.0, 40.0, 24.0), 6.0);
+            let tint = Effect::Tint(Color::rgba(255, 255, 255, 60));
+            ctx.backdrop(&glass, &[Effect::Blur(6.0), tint]).unwrap();
+            ctx.set_blend_mode(BlendMode::Multiply).unwrap();
+            ctx.draw_rect(Rect::new(12.0, 20.0, 44.0, 20.0), &red)
+                .unwrap();
+        };
+        let Some((got, want)) = frames(1.0, draw) else {
+            return;
+        };
+        let d = worst(&got, &want);
+        assert!(d <= 12, "differ by {d} of 255");
+    }
+
+    #[test]
+    fn a_frame_drawn_on_the_cpu_replaces_the_last_one() {
+        let Ok(context) = ZenGpuContext::new() else {
+            return;
+        };
+        let mut gpu = ZenGpuRenderer::offscreen(Arc::new(context), (W, H), 1.0).unwrap();
+        // a translucent clear under a clip is the CPU's
+        let mut frame = |shade: u8| {
+            let mut ctx = gpu.begin_frame().unwrap();
+            ctx.clear(Color::rgb(shade, 0, 0)).unwrap();
+            ctx.clip_rect(Rect::new(0.0, 0.0, 20.0, 20.0)).unwrap();
+            ctx.clear(Color::rgba(0, 0, 200, 100)).unwrap();
+            drop(ctx);
+            gpu.end_frame().unwrap();
+            let shown = gpu.frame_output().expect("gpu").words();
+            (shown[0], shown[(W * H - 1) as usize])
+        };
+        frame(10);
+        let (inside, outside) = frame(200);
+        assert_eq!(inside >> 24, 100);
+        assert_eq!(outside, 0xFFC8_0000);
     }
 
     #[test]

@@ -1077,6 +1077,8 @@ impl DrawingContext for RecordingContext<'_> {
         let physical = self.physical_path(shape);
         let area = path_box(&physical);
         self.save()?;
+        // it replaces what is under it
+        self.state.blend_mode = BlendMode::Normal;
         let recorded = self
             .clip_physical(physical)
             .map(|()| self.add_command(DrawCommand::Backdrop(area, effects)));
@@ -1274,11 +1276,11 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_image_region(&mut self, image: &Image, src: Rect, dest: Rect) -> AureaResult<()> {
-        self.ensure_image_transform()?;
-        let command = if self.upright_image() {
         if src.is_empty() {
             return Ok(());
         }
+        self.ensure_image_transform()?;
+        let command = if self.upright_image() {
             DrawCommand::DrawImageRegion(image.clone(), src, self.s_rect(dest), self.state.sampling)
         } else {
             DrawCommand::DrawImageQuad(
@@ -1315,11 +1317,11 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_texture(&mut self, texture: GpuTexture, src: Rect, dest: Rect) -> AureaResult<()> {
-        self.ensure_image_transform()?;
-        let command = if self.upright_image() {
         if src.is_empty() {
             return Ok(());
         }
+        self.ensure_image_transform()?;
+        let command = if self.upright_image() {
             DrawCommand::DrawTexture(texture, src, self.s_rect(dest), self.state.sampling)
         } else {
             DrawCommand::DrawTextureQuad(texture, src, self.image_quad(dest), self.state.sampling)

@@ -181,7 +181,7 @@ impl ZenGpuBackend {
                 DrawRef::Image(_) if slot & YUV_BIT != 0 => (pipelines.image_yuv, buffers.image, 3),
                 DrawRef::Image(_) => (pipelines.image, buffers.image, 2),
                 DrawRef::Text(_) => (pipelines.text, buffers.text, 2),
-                DrawRef::Backdrop(_) => (pipelines.image, buffers.image, 2),
+                DrawRef::Backdrop(_) => (pipelines.backdrop, buffers.image, 2),
             };
             let start = match first {
                 DrawRef::Backdrop(j) => self.backdrop_base + j,

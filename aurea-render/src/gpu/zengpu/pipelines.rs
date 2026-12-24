@@ -175,6 +175,8 @@ pub struct Pipelines {
     pub text: Option<PipelineHandle>,
     /// Backdrop blur passes, and the copy of a scene onto a window it was drawn off.
     pub box_blur: Option<PipelineHandle>,
+    /// Draws a backdrop's result over its shape.
+    pub backdrop: Option<PipelineHandle>,
     /// Blends an item drawn alone onto what is under it, for blend modes other than normal.
     pub composite: Option<PipelineHandle>,
 }
@@ -264,16 +266,14 @@ impl Pipelines {
         color_format: Format,
         order: &[DrawRef],
     ) -> Result<()> {
-        let text_dual_source = device.supports_dual_source_blending();
-        let text_frag = if text_dual_source {
-            &TEXT_DUAL_SOURCE_FRAG
+        let (text_frag, backdrop_frag, two_source) = if device.supports_dual_source_blending() {
+            (
+                &TEXT_DUAL_SOURCE_FRAG,
+                &BACKDROP_REPLACE_FRAG,
+                BlendMode::DualSourceAlpha,
+            )
         } else {
-            &TEXT_FRAG
-        };
-        let text_blend = if text_dual_source {
-            BlendMode::DualSourceAlpha
-        } else {
-            BlendMode::AlphaBlend
+            (&TEXT_FRAG, &BACKDROP_FRAG, BlendMode::AlphaBlend)
         };
 
         for draw in order {
@@ -316,9 +316,9 @@ impl Pipelines {
                 ),
                 DrawRef::Text(_) => (
                     &mut self.text,
-                    (&TEXT_VERT, text_frag, &[TEXT_LAYOUT], text_blend),
+                    (&TEXT_VERT, text_frag, &[TEXT_LAYOUT], two_source),
                 ),
-                // a backdrop blurs with box passes, then draws its result as an image
+                // a backdrop blurs with box passes, then draws its result
                 DrawRef::Backdrop(_) => {
                     if self.box_blur.is_none() {
                         self.box_blur = Some(create_pipeline(
@@ -331,13 +331,8 @@ impl Pipelines {
                         )?);
                     }
                     (
-                        &mut self.image,
-                        (
-                            &IMAGE_VERT,
-                            &IMAGE_FRAG,
-                            &[IMAGE_LAYOUT],
-                            BlendMode::AlphaBlend,
-                        ),
+                        &mut self.backdrop,
+                        (&IMAGE_VERT, backdrop_frag, &[IMAGE_LAYOUT], two_source),
                     )
                 }
             };
@@ -367,6 +362,7 @@ impl Pipelines {
             self.text,
             self.clip_mask,
             self.box_blur,
+            self.backdrop,
             self.composite,
         ]
         .into_iter()

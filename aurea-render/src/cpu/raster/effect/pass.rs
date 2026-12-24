@@ -112,7 +112,15 @@ fn run(
             // a wider box than the pixels sees no more of them, only takes longer
             #[allow(clippy::cast_precision_loss)]
             let radius = radius.min(w.max(h) as f32);
+            // colour weighs by its alpha, or clear pixels would darken their neighbours
+            let opaque = pixels.iter().all(|p| p >> 24 == 255);
+            if !opaque {
+                by_rows(pixels, w, |rows, _| rows.iter_mut().for_each(premultiply));
+            }
             blur(pixels, w, h, radius, (line, small));
+            if !opaque {
+                by_rows(pixels, w, |rows, _| rows.iter_mut().for_each(unpremultiply));
+            }
         }
         Effect::Saturate(amount) => by_rows(pixels, w, |rows, _| saturate(rows, *amount)),
         Effect::Brightness(amount) => by_rows(pixels, w, |rows, _| brightness(rows, *amount)),
@@ -132,9 +140,23 @@ fn channels(p: u32) -> [i32; 3] {
     [16, 8, 0].map(|shift| i32::try_from((p >> shift) & 0xFF).unwrap_or(0))
 }
 
+fn alpha(p: u32) -> i32 {
+    i32::try_from(p >> 24).unwrap_or(0)
+}
+
 fn pack(p: u32, [r, g, b]: [i32; 3]) -> u32 {
     let c = |v: i32| u32::try_from(v.clamp(0, 255)).unwrap_or(0);
     (p & 0xFF00_0000) | (c(r) << 16) | (c(g) << 8) | c(b)
+}
+
+fn premultiply(p: &mut u32) {
+    let a = alpha(*p);
+    *p = pack(*p, channels(*p).map(|c| (c * a + 127) / 255));
+}
+
+fn unpremultiply(p: &mut u32) {
+    let a = alpha(*p).max(1);
+    *p = pack(*p, channels(*p).map(|c| (c * 255 + a / 2) / a));
 }
 
 fn saturate(pixels: &mut [u32], amount: f32) {
