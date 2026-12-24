@@ -8,6 +8,7 @@ use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::renderer::{FrameOutcome, FrameWaker};
 use crate::types::{GpuTexture, PresentMode};
 use crate::yuv::YuvImage;
+use aurea_raster::paint::color::Color;
 use aurea_raster::raster::blend::BlendSpace;
 
 use super::frame_plan::{FramePlan, ImagePlanEntry};
@@ -26,6 +27,8 @@ pub(super) fn full_frame_plan(plan: &mut FramePlan, width: u32, height: u32, slo
     plan.reset();
     plan.viewport_width = width;
     plan.viewport_height = height;
+    // translucent pixels would blend over the last frame
+    plan.clear = Some(Color::rgba(0, 0, 0, 0));
     #[allow(clippy::cast_precision_loss)]
     plan.images.push(ImagePlanEntry {
         affine: [0.0; 4],

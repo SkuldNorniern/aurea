@@ -738,13 +738,17 @@ impl Gpu2dBackend for WgpuBackend<'_> {
                 label: Some("aurea-wgpu2d-encoder"),
             });
         {
+            // the target holds premultiplied colour
             let load = match plan.clear {
-                Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
-                    r: f64::from(c.r) / 255.0,
-                    g: f64::from(c.g) / 255.0,
-                    b: f64::from(c.b) / 255.0,
-                    a: f64::from(c.a) / 255.0,
-                }),
+                Some(c) => {
+                    let a = f64::from(c.a) / 255.0;
+                    wgpu::LoadOp::Clear(wgpu::Color {
+                        r: f64::from(c.r) / 255.0 * a,
+                        g: f64::from(c.g) / 255.0 * a,
+                        b: f64::from(c.b) / 255.0 * a,
+                        a,
+                    })
+                }
                 None => wgpu::LoadOp::Load,
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
