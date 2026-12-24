@@ -742,6 +742,7 @@ impl<B: Gpu2dBackend> Renderer for Gpu2dRenderer<B> {
         self.region = self.redraw_region();
         self.batches.blend_modes = self.backend.features().blend_modes;
         self.batches.yuv = self.backend.draws_yuv();
+        self.batches.size = Some(self.physical_size());
         self.batches.lower_region(&self.display_list, &self.region);
         let missing = self.backend.features().missing(self.batches.needs);
         let presented = if !missing.is_empty() && self.fallback == Fallback::CpuFrame {

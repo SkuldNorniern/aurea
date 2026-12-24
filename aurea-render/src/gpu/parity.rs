@@ -9,12 +9,13 @@ use crate::renderer::{DrawingContext, FrameOutcome, Renderer};
 use crate::surface::{Surface as RenderSurface, SurfaceInfo};
 use crate::types::{Image, Transform};
 use crate::yuv::YuvImage;
-use aurea_raster::geometry::path::Path;
+use aurea_raster::geometry::path::{Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
+use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
 use aurea_raster::raster::blend::BlendSpace;
@@ -155,6 +156,41 @@ mod opaque {
             };
             assert!(worst(&got, &want) <= 2, "{rect:?}: {}", worst(&got, &want));
         }
+    }
+
+    #[test]
+    fn an_infinite_radius_makes_a_pill() {
+        let pill = |radius: f32| {
+            frames(1.0, |ctx| {
+                bg(ctx);
+                let paint = Paint::new().color(Color::rgb(200, 90, 40));
+                ctx.draw_round_rect(Rect::new(8.0, 8.0, 40.0, 20.0), radius, &paint)
+                    .unwrap();
+            })
+        };
+        assert!(pill(f32::INFINITY) == pill(10.0));
+    }
+
+    #[test]
+    fn a_path_far_past_the_frame_shows_where_it_crosses() {
+        let Some((got, want)) = frames(1.0, |ctx| {
+            bg(ctx);
+            let mut line = Path::new();
+            line.commands.extend([
+                PathCommand::MoveTo(Point::new(-60_000.0, -50_000.0)),
+                PathCommand::LineTo(Point::new(60_000.0, 50_040.0)),
+            ]);
+            let stroke = Paint::new()
+                .color(Color::rgb(200, 90, 40))
+                .style(PaintStyle::Stroke)
+                .stroke_width(6.0);
+            ctx.draw_path(&line, &stroke).unwrap();
+        }) else {
+            return;
+        };
+        assert!(want.contains(&0xFFC8_5A28), "it crosses");
+        let d = worst(&got, &want);
+        assert!(d <= 12, "differ by {d} of 255");
     }
 
     #[test]

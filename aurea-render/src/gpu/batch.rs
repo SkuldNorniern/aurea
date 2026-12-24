@@ -73,7 +73,7 @@ impl ShapeInstance {
         Self {
             rect: [rect.x, rect.y, rect.width, rect.height],
             color: color_f32(color),
-            shape: [radius.max(0.0), stroke.max(0.0), 0.0, 0.0],
+            shape: [corner(rect, radius), stroke.max(0.0), 0.0, 0.0],
         }
     }
 
@@ -81,7 +81,7 @@ impl ShapeInstance {
         Self {
             rect: [rect.x, rect.y, rect.width, rect.height],
             color: color_f32(color),
-            shape: [radius.max(0.0), 0.0, blur.max(0.0), 0.0],
+            shape: [corner(rect, radius), 0.0, blur.max(0.0), 0.0],
         }
     }
 
@@ -90,6 +90,12 @@ impl ShapeInstance {
         let rect = Rect::new(center.x - radius, center.y - radius, side, side);
         Self::rounded(rect, radius, stroke, color)
     }
+}
+
+/// `radius` kept to half the shorter side: a shader cannot take an infinite one, which asks for a
+/// pill.
+fn corner(rect: Rect, radius: f32) -> f32 {
+    radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0)
 }
 
 /// One gradient fill over a rect, sampled from a 256-entry colour table.
@@ -491,6 +497,9 @@ pub struct RenderBatches {
     pub blend_modes: bool,
     /// Whether the backend draws YUV pictures. Without, they are drawn as images.
     pub yuv: bool,
+    /// The target's size in physical pixels, when known. A path larger than it is drawn only where
+    /// it shows; without a size, a path past the largest mask is left out.
+    pub size: Option<(u32, u32)>,
     /// Draws this frame has no form for. They are left out of it.
     pub dropped: usize,
     /// The kinds of drawing this frame uses. Checked against what a backend supports before the
@@ -515,6 +524,19 @@ fn touch(cache: &mut MaskCache, key: u64) -> Option<Arc<[u8]>> {
     let (value, idle) = cache.get_mut(&key)?;
     *idle = 0;
     Some(Arc::clone(value))
+}
+
+/// The part of a path's span `from..to` to draw on a target `size` long: all of it when it is no
+/// longer than that. A longer one is cut in steps from its start, so a small scroll keeps the
+/// mask.
+fn in_view(from: f32, to: f32, size: f32) -> (f32, f32) {
+    const STEP: f32 = 256.0;
+    // a NaN span is left as it is, to be dropped
+    if to - from <= size || to.is_nan() || from.is_nan() {
+        return (from, to);
+    }
+    let start = if from < 0.0 { from % STEP } else { from };
+    (start, to.min(start + ceil((size - start) / STEP) * STEP))
 }
 
 /// A path mask's key: the outline from its pixel origin, to 1/256 of a pixel, and how it is
@@ -790,10 +812,18 @@ impl RenderBatches {
 
     fn lower_path(&mut self, item: &DisplayItem, path: &Path, paint: &Paint, alpha: f32) {
         let b = item.bounds;
-        let (x0, y0) = (floor(b.x), floor(b.y));
-        let (x1, y1) = (ceil(b.x + b.width), ceil(b.y + b.height));
+        let (mut x0, mut y0) = (floor(b.x), floor(b.y));
+        let (mut x1, mut y1) = (ceil(b.x + b.width), ceil(b.y + b.height));
+        if let Some((width, height)) = self.size {
+            (x0, x1) = in_view(x0, x1, width as f32);
+            (y0, y1) = in_view(y0, y1, height as f32);
+            if x0 >= x1 || y0 >= y1 {
+                return;
+            }
+        }
         let (w, h) = (f32_to_u32_clamped(x1 - x0), f32_to_u32_clamped(y1 - y0));
-        if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_PATH_PIXELS {
+        let too_large = self.size.is_none() && u64::from(w) * u64::from(h) > MAX_PATH_PIXELS;
+        if w == 0 || h == 0 || too_large {
             self.dropped += 1;
             return;
         }
