@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use core::cmp::Reverse;
 
 use super::block::Current;
-use super::cdf::Modes;
+use super::cdf::VectorWay;
 use super::frame::{Cell, Vector};
 use super::symbols::Symbols;
 use super::tile::Tile;
@@ -50,10 +50,10 @@ impl Tile<'_> {
             }
         });
         let (modes, symbols) = (&mut self.modes, &mut self.symbols);
-        let changes = symbols.read(&mut modes.vector_joint);
+        let changes = symbols.read(&mut modes.vectors.joint);
         let mut change = |at: usize, told: bool| {
             if told {
-                read_change(symbols, modes, at)
+                read_change(symbols, &mut modes.vectors.ways[at])
             } else {
                 0
             }
@@ -238,13 +238,13 @@ fn seen(size: usize, other: usize, far: bool) -> usize {
 }
 
 /// Reads a change that is not 0, in samples.
-fn read_change(symbols: &mut Symbols<'_>, modes: &mut Modes, at: usize) -> i32 {
-    let negative = symbols.flag(&mut modes.vector_sign[at]);
-    let class = symbols.read(&mut modes.vector_class[at]);
+fn read_change(symbols: &mut Symbols<'_>, way: &mut VectorWay) -> i32 {
+    let negative = symbols.flag(&mut way.sign);
+    let class = symbols.read(&mut way.class);
     let size = if class == 0 {
-        i32::from(symbols.flag(&mut modes.vector_unit[at])) + 1
+        i32::from(symbols.flag(&mut way.low)) + 1
     } else {
-        let bits = modes.vector_bits[at][..class].iter_mut().enumerate();
+        let bits = way.bits[..class].iter_mut().enumerate();
         let size = bits.fold(0, |size, (bit, cdf)| {
             size | i32::from(symbols.flag(cdf)) << bit
         });

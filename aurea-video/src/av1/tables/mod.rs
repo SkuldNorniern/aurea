@@ -1,11 +1,13 @@
 //! Tables of the specification.
 
 mod defaults;
+mod moves;
 mod noise;
 mod scan;
 mod steps;
 
 pub(super) use defaults::{COEFFICIENTS, MODES};
+pub(super) use moves::MOVES;
 pub(super) use noise::NOISE;
 pub(super) use scan::{Order, scan};
 pub(super) use steps::{AC, DC};

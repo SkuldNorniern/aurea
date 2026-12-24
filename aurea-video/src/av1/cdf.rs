@@ -1,8 +1,13 @@
 //! What the values of a tile are read with (8.3 of the specification). Each list has, for every
 //! value, the chance of it or a lower one, then how often one was read.
 
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+
+use super::tables::{COEFFICIENTS, MODES, MOVES};
+
 /// Statistics of modes.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Modes {
     /// By the modes above and at the left.
     pub(super) luma_mode: [[[u16; 14]; 5]; 5],
@@ -47,16 +52,74 @@ pub(super) struct Modes {
     pub(super) wiener: [u16; 3],
     pub(super) self_guided: [u16; 3],
     pub(super) restoration: [u16; 4],
-    pub(super) vector_joint: [u16; 5],
-    /// Down, then across, as all of a vector.
-    pub(super) vector_sign: [[u16; 3]; 2],
-    pub(super) vector_class: [[u16; 12]; 2],
-    pub(super) vector_unit: [[u16; 3]; 2],
-    pub(super) vector_bits: [[[u16; 3]; 10]; 2],
+    /// Of blocks copied from the frame itself.
+    pub(super) vectors: Vectors,
+}
+
+/// Statistics of how far blocks moved.
+#[derive(Clone, Debug)]
+pub(super) struct Vectors {
+    pub(super) joint: [u16; 5],
+    /// Down, then across.
+    pub(super) ways: [VectorWay; 2],
+}
+
+/// Statistics of a vector in one direction.
+#[derive(Clone, Debug)]
+pub(super) struct VectorWay {
+    pub(super) sign: [u16; 3],
+    pub(super) class: [u16; 12],
+    /// Of the lowest class: the samples, then the quarters by them, and the eighths.
+    pub(super) low: [u16; 3],
+    pub(super) low_quarters: [[u16; 5]; 2],
+    pub(super) low_eighth: [u16; 3],
+    /// Of the others.
+    pub(super) bits: [[u16; 3]; 10],
+    pub(super) quarters: [u16; 5],
+    pub(super) eighth: [u16; 3],
+}
+
+/// Statistics of blocks in frames that are predicted from others.
+#[derive(Clone, Debug)]
+pub(super) struct Moves {
+    /// How luma is predicted without another frame, by the size.
+    pub(super) mode: [[u16; 14]; 4],
+    pub(super) segment_predicted: [[u16; 3]; 3],
+    pub(super) is_copied: [[u16; 3]; 4],
+    pub(super) skip_mode: [[u16; 3]; 3],
+    /// Whether the vector is another than those of blocks nearby, that of the frame, the likeliest
+    /// or a further one. The first is true for no.
+    pub(super) new: [[u16; 3]; 6],
+    pub(super) global: [[u16; 3]; 2],
+    pub(super) near: [[u16; 3]; 6],
+    pub(super) further: [[u16; 3]; 3],
+    /// The same of blocks with two references.
+    pub(super) modes_two: [[u16; 9]; 8],
+    /// Whether there are two references, and whether they are on both sides in time.
+    pub(super) two: [[u16; 3]; 5],
+    pub(super) both_ways: [[u16; 3]; 5],
+    pub(super) one_way_reference: [[[u16; 3]; 3]; 3],
+    pub(super) first: [[[u16; 3]; 3]; 3],
+    pub(super) second: [[[u16; 3]; 2]; 3],
+    pub(super) single: [[[u16; 3]; 6]; 3],
+    pub(super) filter: [[u16; 4]; 16],
+    /// The kind of motion, or only whether it overlaps, by the block's number.
+    pub(super) motion: [[u16; 4]; 22],
+    pub(super) overlapped: [[u16; 3]; 22],
+    /// Blending with a prediction from the samples around.
+    pub(super) blend_intra: [[u16; 3]; 3],
+    pub(super) blend_intra_mode: [[u16; 5]; 3],
+    pub(super) blend_intra_wedge: [[u16; 3]; 22],
+    /// How two predictions are blended: with a mask or not, evenly or by time, and the mask.
+    pub(super) masked: [[u16; 3]; 6],
+    pub(super) even: [[u16; 3]; 6],
+    pub(super) mask: [[u16; 3]; 22],
+    pub(super) wedge: [[u16; 17]; 22],
+    pub(super) vectors: Vectors,
 }
 
 /// Statistics of coefficients, most by the transform's size and whether it is of chroma.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Coefficients {
     pub(super) all_zero: [[[u16; 3]; 13]; 5],
     /// Where the coefficients end, by how many there may be.
@@ -75,3 +138,157 @@ pub(super) struct Coefficients {
     /// What is added to a high one.
     pub(super) range: [[[[u16; 5]; 21]; 2]; 5],
 }
+
+/// All that a frame's tiles start from.
+#[derive(Clone, Debug)]
+pub(super) struct Statistics {
+    pub(super) modes: Box<Modes>,
+    pub(super) moves: Box<Moves>,
+    pub(super) coefficients: Box<Coefficients>,
+}
+
+impl Statistics {
+    /// Those of a frame that starts without another, with the quantizer `base`.
+    pub(super) fn first(base: u8) -> Arc<Self> {
+        let level = usize::from(base > 20) + usize::from(base > 60) + usize::from(base > 120);
+        Arc::new(Self {
+            modes: Box::new(MODES),
+            moves: Box::new(MOVES),
+            coefficients: Box::new(COEFFICIENTS[level].clone()),
+        })
+    }
+
+    /// Forgets how often values were read, as the next frame counts anew.
+    pub(super) fn recount(&mut self) {
+        self.modes.recount();
+        // palettes of fewer colours end earlier
+        for lists in [&mut self.modes.palette_luma, &mut self.modes.palette_chroma] {
+            for (at, lists) in lists.iter_mut().enumerate() {
+                lists.iter_mut().for_each(|list| list[at + 2] = 0);
+            }
+        }
+        self.moves.recount();
+        self.coefficients.recount();
+    }
+}
+
+/// Lists that count how often they were read.
+trait Recount {
+    fn recount(&mut self);
+}
+
+impl<const N: usize> Recount for [u16; N] {
+    fn recount(&mut self) {
+        self[N - 1] = 0;
+    }
+}
+
+impl<T: Recount, const N: usize> Recount for [T; N] {
+    fn recount(&mut self) {
+        self.iter_mut().for_each(T::recount);
+    }
+}
+
+/// Recounts every field. One that is missing does not build.
+macro_rules! recount {
+    ($name:ident { $($field:ident),* $(,)? }) => {
+        impl Recount for $name {
+            fn recount(&mut self) {
+                let Self { $($field),* } = self;
+                $($field.recount();)*
+            }
+        }
+    };
+}
+
+recount!(Modes {
+    luma_mode,
+    chroma_mode,
+    chroma_mode_large,
+    angle,
+    copy,
+    partition_8,
+    partition,
+    partition_128,
+    transform_8,
+    transform,
+    transform_split,
+    recursive_mode,
+    recursive,
+    segment,
+    skip,
+    has_palette_luma,
+    has_palette_chroma,
+    palette_size_luma,
+    palette_size_chroma,
+    palette_luma,
+    palette_chroma,
+    delta_q,
+    delta_filter,
+    delta_filters,
+    intra_type_all,
+    intra_type,
+    copy_type_all,
+    copy_type_16,
+    copy_type,
+    cfl_signs,
+    cfl_alpha,
+    wiener,
+    self_guided,
+    restoration,
+    vectors,
+});
+recount!(Vectors { joint, ways });
+recount!(VectorWay {
+    sign,
+    class,
+    low,
+    low_quarters,
+    low_eighth,
+    bits,
+    quarters,
+    eighth,
+});
+recount!(Moves {
+    mode,
+    segment_predicted,
+    is_copied,
+    skip_mode,
+    new,
+    global,
+    near,
+    further,
+    modes_two,
+    two,
+    both_ways,
+    one_way_reference,
+    first,
+    second,
+    single,
+    filter,
+    motion,
+    overlapped,
+    blend_intra,
+    blend_intra_mode,
+    blend_intra_wedge,
+    masked,
+    even,
+    mask,
+    wedge,
+    vectors,
+});
+recount!(Coefficients {
+    all_zero,
+    end_16,
+    end_32,
+    end_64,
+    end_128,
+    end_256,
+    end_512,
+    end_1024,
+    end_extra,
+    dc_sign,
+    last,
+    base,
+    range,
+});
