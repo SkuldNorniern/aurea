@@ -151,6 +151,8 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
         run,
         extended,
     };
+    // how far the stroke of a line goes from it
+    let reach = style.half * style.miter_limit.max(2.0);
     for r in runs.iter() {
         let run_points = &points[r.start..r.end];
         if run_points.len() < 2 {
@@ -159,9 +161,12 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
             }
             continue;
         }
-        match style.dash.filter(|d| dashes_fit(run_points, r.closed, d)) {
+        match style
+            .dash
+            .filter(|d| dashes_fit(run_points, r.closed, d, reach))
+        {
             Some(pattern) => {
-                dashes(run_points, r.closed, &pattern, dash);
+                dashes(run_points, r.closed, &pattern, reach, dash);
                 for piece in dash.iter() {
                     outline_open(&mut out, piece, style);
                 }
@@ -177,39 +182,49 @@ fn flatten_into(path: &Path, points: &mut Vec<Point>, runs: &mut Vec<Run>) {
     points.clear();
     runs.clear();
     let mut start = 0;
-    let mut cursor = Point::new(0.0, 0.0);
+    // where the next command starts from, none before the first
+    let mut cursor = None;
 
-    for command in &path.commands {
-        match command {
+    for command in path.commands.iter().filter(|c| c.is_finite()) {
+        // drawing goes on from the start of a contour that was closed
+        let from = |points: &mut Vec<Point>, first: Point| {
+            let from = cursor.unwrap_or(first);
+            if points.len() == start {
+                points.push(from);
+            }
+            from
+        };
+        match *command {
             PathCommand::MoveTo(p) => {
                 push_run(points, runs, &mut start, false);
-                cursor = *p;
-                points.push(cursor);
+                cursor = Some(p);
+                points.push(p);
             }
             PathCommand::LineTo(p) => {
-                cursor = *p;
-                points.push(cursor);
+                from(points, p);
+                cursor = Some(p);
+                points.push(p);
             }
             PathCommand::QuadTo(c, p) => {
-                let steps = quad_steps(cursor, *c, *p);
+                let from = from(points, c);
+                let steps = quad_steps(from, c, p);
                 for i in 1..=steps {
                     let t = f32::from(i) / f32::from(steps);
-                    points.push(quadratic(cursor, *c, *p, t));
+                    points.push(quadratic(from, c, p, t));
                 }
-                cursor = *p;
+                cursor = Some(p);
             }
             PathCommand::CubicTo(c1, c2, p) => {
-                let steps = cubic_steps(cursor, *c1, *c2, *p);
+                let from = from(points, c1);
+                let steps = cubic_steps(from, c1, c2, p);
                 for i in 1..=steps {
                     let t = f32::from(i) / f32::from(steps);
-                    points.push(cubic(cursor, *c1, *c2, *p, t));
+                    points.push(cubic(from, c1, c2, p, t));
                 }
-                cursor = *p;
+                cursor = Some(p);
             }
             PathCommand::Close => {
-                if let Some(first) = points[start..].first().copied() {
-                    cursor = first;
-                }
+                cursor = points[start..].first().copied().or(cursor);
                 push_run(points, runs, &mut start, true);
             }
         }
@@ -378,21 +393,51 @@ impl DashRuns {
     }
 }
 
-/// The most pattern repeats dashed along one subpath. Past 2^24 a step no longer shortens what is
-/// left of an edge, so dashing would never end.
-const MAX_DASH_REPEATS: f32 = 1_000_000.0;
+/// The most pattern repeats dashed along one subpath.
+const MAX_DASH_REPEATS: f32 = 100_000.0;
+
+/// No picture is wider or taller, so nothing outside `0..SIDE` is seen. The same for each part of a
+/// picture, so its parts agree.
+const SIDE: f32 = 65_536.0;
+
+/// How far along the line from `a` to `b`, of `length`, it comes within `reach` of a picture, and
+/// how far along it leaves. Both `length` when it never does.
+fn seen(a: Point, b: Point, length: f32, reach: f32) -> (f32, f32) {
+    let (mut enter, mut leave) = (0.0_f32, 1.0_f32);
+    for (from, to) in [(a.x, b.x), (a.y, b.y)] {
+        let along = |edge: f32| (edge - from) / (to - from);
+        let (near, far) = (-reach, SIDE + reach);
+        if from == to {
+            if from < near || from > far {
+                return (length, length);
+            }
+            continue;
+        }
+        let (first, last) = if from < to { (near, far) } else { (far, near) };
+        enter = enter.max(along(first));
+        leave = leave.min(along(last));
+    }
+    if enter < leave {
+        (enter * length, leave * length)
+    } else {
+        (length, length)
+    }
+}
 
 /// Whether `points` is short enough to dash with `dash`; otherwise it strokes solid.
-fn dashes_fit(points: &[Point], closed: bool, dash: &Dash) -> bool {
+fn dashes_fit(points: &[Point], closed: bool, dash: &Dash, reach: f32) -> bool {
     let period: f32 = dash.lengths().iter().sum();
-    let edge = |(a, b): (&Point, &Point)| hypot(b.x - a.x, b.y - a.y);
+    let edge = |(a, b): (&Point, &Point)| {
+        let (enter, leave) = seen(*a, *b, hypot(b.x - a.x, b.y - a.y), reach);
+        leave - enter
+    };
     let open: f32 = points.iter().zip(&points[1..]).map(edge).sum();
     let last = closed.then(|| edge((&points[points.len() - 1], &points[0])));
     (open + last.unwrap_or(0.0)) / period <= MAX_DASH_REPEATS
 }
 
 /// Splits `points` into the on-runs of `dash` into `runs`, which is cleared first.
-fn dashes(points: &[Point], closed: bool, dash: &Dash, runs: &mut DashRuns) {
+fn dashes(points: &[Point], closed: bool, dash: &Dash, reach: f32, runs: &mut DashRuns) {
     runs.clear();
     let mut dasher = Dasher::new(dash, points[0], runs);
     let count = if closed {
@@ -421,7 +466,7 @@ fn dashes(points: &[Point], closed: bool, dash: &Dash, runs: &mut DashRuns) {
             }
             mirrored = backward;
         }
-        dasher.segment(a, b);
+        dasher.segment(a, b, reach);
     }
     dasher.finish();
 }
@@ -493,7 +538,11 @@ impl<'d> Dasher<'d> {
 
     /// Moves `phase` into the pattern from its start, opening a run at `at` when that is on.
     fn seat(&mut self, phase: f32, at: Point) {
-        let mut skip = rem_euclid(phase, self.period);
+        let mut skip = if phase.is_finite() {
+            rem_euclid(phase, self.period)
+        } else {
+            0.0
+        };
         while skip >= self.left {
             skip -= self.left;
             self.advance();
@@ -518,8 +567,34 @@ impl<'d> Dasher<'d> {
         self.runs.points.push(at);
     }
 
-    fn segment(&mut self, mut a: Point, b: Point) {
-        let mut remaining = hypot(b.x - a.x, b.y - a.y);
+    /// Dashes the line from `a` to `b` where it is seen, and only moves the pattern on elsewhere.
+    fn segment(&mut self, a: Point, b: Point, reach: f32) {
+        let length = hypot(b.x - a.x, b.y - a.y);
+        let (enter, leave) = seen(a, b, length, reach);
+        let at = |along: f32| {
+            let t = along / length;
+            Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+        };
+        let from = if enter > 0.0 { at(enter) } else { a };
+        let to = if leave < length { at(leave) } else { b };
+        if enter > 0.0 {
+            self.skip(enter, from);
+        }
+        if enter < leave {
+            self.walk(from, to, leave - enter);
+        }
+        if leave < length {
+            self.skip(length - leave, b);
+        }
+    }
+
+    /// Moves the pattern on by `distance`, to stand at `at`.
+    fn skip(&mut self, distance: f32, at: Point) {
+        let before: f32 = self.lengths[..=self.index].iter().sum();
+        self.restart(before - self.left + distance, at);
+    }
+
+    fn walk(&mut self, mut a: Point, b: Point, mut remaining: f32) {
         while remaining > 0.0 {
             let step = self.left.min(remaining);
             let t = step / remaining;
@@ -830,12 +905,12 @@ mod tests {
     use crate::raster::fill::{PathScratch, fill_path};
 
     #[test]
-    fn a_line_too_long_for_its_dashes_strokes_solid() {
-        let style = StrokeStyle {
-            dash: Dash::new(&[2.0, 2.0], 0.0),
-            ..StrokeStyle::solid(2.0)
-        };
-        let pieces = |to: f32| {
+    fn only_dashes_in_a_picture_are_cut() {
+        let pieces = |to: f32, length: f32| {
+            let style = StrokeStyle {
+                dash: Dash::new(&[length], 0.0),
+                ..StrokeStyle::solid(2.0)
+            };
             let outline = outlined(&line(&[(0.0, 8.0), (to, 8.0)]), &style);
             outline
                 .commands
@@ -843,9 +918,12 @@ mod tests {
                 .filter(|c| matches!(c, PathCommand::MoveTo(_)))
                 .count()
         };
-        assert_eq!(pieces(40.0), 10);
-        assert_eq!(pieces(1e30), 1);
-        assert_eq!(pieces(f32::INFINITY), 1);
+        assert_eq!(pieces(40.0, 2.0), 10);
+        let most = pieces(1e6, 2.0);
+        assert!(pieces(1e30, 2.0).abs_diff(most) <= 2);
+        // too many to tell apart, so it is solid
+        assert_eq!(pieces(40.0, 1e-6), 1);
+        assert_eq!(pieces(40.0, f32::MAX), 1);
     }
 
     fn line(points: &[(f32, f32)]) -> Path {
@@ -983,7 +1061,7 @@ mod tests {
         ];
         let dash = Dash::new(&[4.0, 3.0], 2.5).expect("pattern").along_edges();
         let mut runs = DashRuns::default();
-        dashes(&square, true, &dash, &mut runs);
+        dashes(&square, true, &dash, 2.0, &mut runs);
         // each run as its span along its edge's axis, on the given side
         let spans = |on: &dyn Fn(Point) -> bool, axis: fn(Point) -> f32| {
             let hundredths = |v: f32| round(v * 100.0) / 100.0;
@@ -1034,7 +1112,7 @@ mod tests {
             .collect();
         let dash = Dash::new(&[6.0, 4.0], 0.0).expect("pattern").anchored();
         let mut runs = DashRuns::default();
-        dashes(&points, true, &dash, &mut runs);
+        dashes(&points, true, &dash, 2.0, &mut runs);
         let lengths: Vec<f32> = runs
             .iter()
             .map(|run| {

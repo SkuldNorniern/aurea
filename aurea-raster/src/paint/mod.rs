@@ -61,6 +61,9 @@ impl Dash {
     /// The most lengths a pattern holds. The rest are dropped.
     pub const MAX: usize = 8;
 
+    /// Longer than any line that is seen, and short enough to add up.
+    const LONGEST: f32 = 1e9;
+
     /// A pattern of `lengths`, on and off in turn, starting `offset` into it.
     ///
     /// An odd count repeats to make on and off pairs. Negative lengths count as 0. Keeps the
@@ -83,10 +86,19 @@ impl Dash {
         let take = lengths.len().min(Self::MAX);
         let doubled = if take % 2 == 1 { take * 2 } else { take }.min(Self::MAX);
         for i in 0..doubled {
-            dash.lengths[i] = lengths[i % take].max(0.0);
+            dash.lengths[i] = Self::bounded(lengths[i % take]);
         }
         dash.count = u8::try_from(doubled).unwrap_or(0);
         (dash.lengths().iter().sum::<f32>() > 0.0).then_some(dash)
+    }
+
+    /// `length` from 0 to the longest, 0 when it is not a number.
+    fn bounded(length: f32) -> f32 {
+        if length > 0.0 {
+            length.min(Self::LONGEST)
+        } else {
+            0.0
+        }
     }
 
     /// The on and off lengths, starting with on.
@@ -104,7 +116,7 @@ impl Dash {
     /// ```
     pub fn scaled(mut self, factor: f32) -> Self {
         for length in &mut self.lengths {
-            *length *= factor;
+            *length = Self::bounded(*length * factor);
         }
         self.offset *= factor;
         self
