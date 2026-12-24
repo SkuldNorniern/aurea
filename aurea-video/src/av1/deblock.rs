@@ -1,12 +1,15 @@
 //! Smooths the edges of transforms (7.14 of the specification).
 
+use alloc::vec::Vec;
 use core::array;
 use core::ops::Range;
 
+use super::crew::each;
 use super::frame::{Cell, Frame, Grid, Settings};
 use super::lane::{Lane, Samples, Short};
-use super::picture::Plane;
+use super::picture::Rows;
 use super::sizes::Transform;
+use crate::Error;
 
 /// The direction edges are crossed in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,13 +19,15 @@ enum Way {
 }
 
 /// Filters every plane, all vertical edges before the horizontal ones.
-pub(super) fn deblock(settings: &Settings, frame: &mut Frame) {
+pub(super) fn deblock(settings: &Settings, frame: &mut Frame) -> Result<(), Error> {
     let levels = settings.header.filter.levels;
     if levels[..2] == [0; 2] {
-        return;
+        return Ok(());
     }
     let sharpness = settings.header.filter.sharpness;
     let depth = settings.sequence.depth;
+    let threads = settings.threads();
+    let mut planes = Vec::new();
     for (at, plane) in frame.planes.iter_mut().enumerate() {
         if at > 0 && levels[at + 1] == 0 {
             continue;
@@ -35,9 +40,30 @@ pub(super) fn deblock(settings: &Settings, frame: &mut Frame) {
             shifts: settings.shifts(at),
             limits: array::from_fn(|level| limits(level as u8, sharpness, depth)),
         };
-        edges.filter(plane, Way::Across);
-        edges.filter(plane, Way::Down);
+        // whole transforms in each part
+        let part = edges.units().1.div_ceil(threads).next_multiple_of(16);
+        planes.push((edges, plane, part));
     }
+    let mut jobs = Vec::new();
+    for (edges, plane, part) in &mut planes {
+        let rows = plane.cut(4 * *part, 4 * *part).into_iter();
+        jobs.extend(rows.map(|rows| (&*edges, rows, *part)));
+    }
+    each(jobs, threads, |(edges, mut rows, part)| {
+        edges.filter(&mut rows, part);
+        Ok(())
+    })?;
+    // the edges between the parts
+    let jobs = planes.iter_mut().collect();
+    each(jobs, threads, |(edges, plane, part)| {
+        let (columns, rows) = edges.units();
+        let mut all = plane.whole();
+        for row in (*part..rows).step_by(*part) {
+            edges.filter_row(&mut all, row, columns);
+        }
+        Ok(())
+    })?;
+    Ok(())
 }
 
 struct Edges<'a> {
@@ -82,28 +108,32 @@ enum Reach {
 }
 
 impl Edges<'_> {
-    fn filter(&self, plane: &mut Plane, way: Way) {
-        // units that start in the picture
+    /// How many units start in the picture.
+    fn units(&self) -> (usize, usize) {
         let size = self.settings.header.size;
         let units = |side: u32, shift: u8| side.div_ceil(4 << shift) as usize;
-        let columns = units(size.coded_width, self.shifts.0);
-        let rows = units(size.height, self.shifts.1);
-        match way {
-            Way::Across => {
-                for row in (0..rows).step_by(2) {
-                    self.filter_rows(plane, row..rows.min(row + 2), columns);
-                }
-            }
-            Way::Down => {
-                for row in 1..rows {
-                    self.filter_row(plane, row, columns);
-                }
-            }
+        (
+            units(size.coded_width, self.shifts.0),
+            units(size.height, self.shifts.1),
+        )
+    }
+
+    /// Filters `count` rows of units, but for the edge above them. Edges of one direction are so far
+    /// apart that their order does not matter.
+    fn filter(&self, plane: &mut Rows<'_>, count: usize) {
+        let first = plane.first / 4;
+        let (columns, rows) = self.units();
+        let end = rows.min(first + count);
+        for row in (first..end).step_by(2) {
+            self.filter_rows(plane, row..end.min(row + 2), columns);
+        }
+        for row in first + 1..end {
+            self.filter_row(plane, row, columns);
         }
     }
 
     /// Filters the vertical edges of one or two rows of units, from the left to the right.
-    fn filter_rows(&self, plane: &mut Plane, rows: Range<usize>, columns: usize) {
+    fn filter_rows(&self, plane: &mut Rows<'_>, rows: Range<usize>, columns: usize) {
         // where the next edge of each row is
         let mut next = [columns; 2];
         next[..rows.len()].fill(0);
@@ -130,7 +160,7 @@ impl Edges<'_> {
     }
 
     /// Filters the horizontal edges above a row of units.
-    fn filter_row(&self, plane: &mut Plane, row: usize, columns: usize) {
+    fn filter_row(&self, plane: &mut Rows<'_>, row: usize, columns: usize) {
         for column in (0..columns).step_by(2) {
             let places = [(column, row), (column + 1, row)];
             let edge = |place: (usize, usize)| {
@@ -144,7 +174,7 @@ impl Edges<'_> {
     /// Filters two edges in a line, at once when they are alike.
     fn filter_two(
         &self,
-        plane: &mut Plane,
+        plane: &mut Rows<'_>,
         way: Way,
         places: [(usize, usize); 2],
         edges: [Option<Edge>; 2],
@@ -195,7 +225,7 @@ impl Edges<'_> {
     /// Filters an edge that is 4 samples long for each of `levels`.
     fn filter_edge(
         &self,
-        plane: &mut Plane,
+        plane: &mut Rows<'_>,
         way: Way,
         (column, row): (usize, usize),
         reach: Reach,
@@ -213,8 +243,8 @@ impl Edges<'_> {
         };
         let mut line = Line {
             stride: plane.stride,
-            at: 4 * row * plane.stride + 4 * column,
-            samples: &mut plane.samples[..],
+            at: (4 * row - plane.first) * plane.stride + 4 * column,
+            samples: &mut *plane.samples,
             count: 4 * levels.len(),
         };
         match (reach, way) {

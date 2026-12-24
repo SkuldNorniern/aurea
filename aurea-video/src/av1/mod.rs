@@ -372,7 +372,7 @@ impl Open {
             ..
         } = self;
         let header = &settings.header;
-        deblock::deblock(&settings, &mut frame);
+        deblock::deblock(&settings, &mut frame)?;
         if header.restoration.is_some() {
             let mut before = frame.planes.clone();
             directional::filter(&settings, &mut frame)?;

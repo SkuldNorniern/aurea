@@ -2,10 +2,12 @@
 //! enhancement filter (7.15 of the specification).
 
 use alloc::vec::Vec;
+use core::ops::Range;
 
-use super::frame::{Frame, Settings};
+use super::crew::each;
+use super::frame::{Cell, Frame, Grid, Settings};
 use super::header::CdefStrength;
-use super::picture::Plane;
+use super::picture::{Plane, Rows};
 use crate::Error;
 
 /// Stands for a sample out of the frame. So far from all others that it changes nothing.
@@ -36,46 +38,107 @@ struct Band {
 }
 
 impl Band {
-    fn new(plane: &Plane, height: usize) -> Result<Self, Error> {
+    fn new(stride: usize, height: usize) -> Result<Self, Error> {
         Ok(Self {
-            plane: Plane::new(plane.stride, height + 2 * BEFORE)?,
+            plane: Plane::new(stride, height + 2 * BEFORE)?,
             height,
         })
     }
 
     /// Goes to the blocks at `y`. Those above are filtered already, so their rows are kept.
-    fn load(&mut self, plane: &Plane, y: usize) {
-        let stride = plane.stride;
-        let kept = 2 * BEFORE;
+    fn load(&mut self, part: &Part<'_>, y: usize) {
+        let stride = part.rows.stride;
         let rows = &mut self.plane.samples;
         rows.copy_within(self.height * stride.., 0);
-        // the first two are not kept from anywhere
-        let first = if y == 0 { BEFORE } else { kept };
-        let from = &plane.samples[(y + first - BEFORE) * stride..];
+        let mut first = 2 * BEFORE;
+        if y == part.rows.first {
+            rows[..part.above.len()].copy_from_slice(&part.above);
+            first = BEFORE;
+        }
+        let from = &part.rows.samples[(y + first - BEFORE - part.rows.first) * stride..];
         let out = &mut rows[first * stride..];
-        let len = out.len().min(from.len());
-        out[..len].copy_from_slice(&from[..len]);
+        let (out, rest) = out.split_at_mut(from.len().min(out.len()));
+        out.copy_from_slice(&from[..out.len()]);
+        let len = rest.len().min(part.below.len());
+        rest[..len].copy_from_slice(&part.below[..len]);
+    }
+}
+
+/// Rows of a plane that are filtered by one thread, and two above and below as they were before.
+struct Part<'a> {
+    rows: Rows<'a>,
+    above: Vec<u16>,
+    below: Vec<u16>,
+}
+
+impl<'a> Part<'a> {
+    fn all(plane: &'a mut Plane, height: usize) -> Vec<Self> {
+        let around = BEFORE * plane.stride;
+        let rows = plane.samples.chunks(height * plane.stride);
+        let ends = rows.map(|rows| {
+            let last = rows.len().saturating_sub(around);
+            (
+                rows[..around.min(rows.len())].to_vec(),
+                rows[last..].to_vec(),
+            )
+        });
+        let (firsts, lasts): (Vec<_>, Vec<_>) = ends.unzip();
+        let above = [Vec::new()].into_iter().chain(lasts);
+        let below = firsts.into_iter().skip(1).chain([Vec::new()]);
+        let parts = plane.cut(height, height).into_iter();
+        let parts = parts.zip(above.zip(below));
+        parts
+            .map(|(rows, (above, below))| Self { rows, above, below })
+            .collect()
     }
 }
 
 /// Filters `frame`.
 pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error> {
+    if settings.header.cdef.is_none() {
+        return Ok(());
+    }
+    let threads = settings.threads();
+    // units of all planes in each part
+    let height = settings.rows.div_ceil(threads).next_multiple_of(16);
+    let planes = frame.planes.iter_mut().enumerate();
+    let mut planes: Vec<_> = planes
+        .map(|(at, plane)| Part::all(plane, (4 * height) >> settings.shifts(at).1).into_iter())
+        .collect();
+    let jobs = (0..settings.rows).step_by(height).map(|row| {
+        let parts: Vec<_> = planes.iter_mut().filter_map(Iterator::next).collect();
+        (row..settings.rows.min(row + height), parts)
+    });
+    let jobs = jobs.collect();
+    each(jobs, threads, |(rows, mut parts)| {
+        filter_rows(settings, &frame.directional, &frame.cells, rows, &mut parts)
+    })?;
+    Ok(())
+}
+
+/// Filters the blocks in `rows` of units.
+fn filter_rows(
+    settings: &Settings,
+    sets: &Grid<Option<u8>>,
+    cells: &Grid<Cell>,
+    rows: Range<usize>,
+    parts: &mut [Part<'_>],
+) -> Result<(), Error> {
     let Some(cdef) = settings.header.cdef else {
         return Ok(());
     };
     let depth = settings.sequence.depth;
-    let planes = frame.planes.iter().enumerate();
-    let bands = planes.map(|(at, plane)| Band::new(plane, 8 >> settings.shifts(at).1));
+    let bands = parts.iter().enumerate();
+    let bands = bands.map(|(at, part)| Band::new(part.rows.stride, 8 >> settings.shifts(at).1));
     let mut bands = bands.collect::<Result<Vec<_>, _>>()?;
-    for row in (0..settings.rows).step_by(2) {
-        for (band, plane) in bands.iter_mut().zip(&frame.planes) {
-            band.load(plane, row / 2 * band.height);
+    for row in rows.step_by(2) {
+        for (band, part) in bands.iter_mut().zip(&*parts) {
+            band.load(part, row / 2 * band.height);
         }
         for column in (0..settings.columns).step_by(2) {
-            let Some(set) = *frame.directional.at(column / 16, row / 16) else {
+            let Some(set) = *sets.at(column / 16, row / 16) else {
                 continue;
             };
-            let cells = &frame.cells;
             let skipped = [(0, 0), (1, 0), (0, 1), (1, 1)]
                 .iter()
                 .all(|(x, y)| cells.at(column + x, row + y).skip);
@@ -104,7 +167,7 @@ pub(super) fn filter(settings: &Settings, frame: &mut Frame) -> Result<(), Error
                     height: 8 >> shifts.1,
                 };
                 let near = block.near(&band.plane, (4 * columns, 4 * rows));
-                block.filter(&mut frame.planes[at], &near, strength);
+                block.filter(&mut parts[at].rows, &near, strength);
             }
         }
     }
@@ -179,7 +242,7 @@ impl Block {
         near
     }
 
-    fn filter(&self, plane: &mut Plane, near: &Near, strength: Strength) {
+    fn filter(&self, plane: &mut Rows<'_>, near: &Near, strength: Strength) {
         /// From one sample to the two further ones, for each direction.
         const STEPS: [[isize; 2]; 8] = {
             const DOWN: isize = SIDE as isize;

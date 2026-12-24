@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 
+use super::crew::{each, threads};
 use super::lane::{Lane, Samples, Short};
 use super::picture::filled;
 use super::{Color, Layout, Still};
@@ -93,13 +94,32 @@ pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> 
     let len = width * height * 4;
     pixels.clear();
     pixels.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
+    pixels.resize(len, 0);
+    let threads = threads(width as u64 * height as u64);
+    let rows = height.div_ceil(threads).max(1);
+    let jobs = pixels.chunks_mut(rows * width * 4).enumerate().collect();
+    each(jobs, threads, |(at, pixels)| {
+        convert_rows(still, &factors, at * rows, pixels)
+    })?;
+    Ok(())
+}
+
+/// Converts the rows from `first` on, as many as `pixels` has.
+fn convert_rows(
+    still: &Still,
+    factors: &Factors,
+    first: usize,
+    pixels: &mut [u8],
+) -> Result<(), Error> {
+    let (width, _) = still.plane_size(0);
     // eight at once, and what is over is cut off
     let whole = width.next_multiple_of(8);
     let mut line = filled(whole, [0; 4])?;
     let mut luma = filled(whole, 0)?;
     let more = DEPTH - still.depth;
     let mut chroma = [Upsampled::new(still)?, Upsampled::new(still)?];
-    for y in 0..height {
+    for (at, out) in pixels.chunks_mut(4 * width).enumerate() {
+        let y = first + at;
         for (at, chroma) in chroma.iter_mut().enumerate() {
             chroma.fill(still, at + 1, y);
         }
@@ -111,7 +131,7 @@ pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> 
         for (pixels, (luma, (cb, cr))) in line.as_chunks_mut().0.iter_mut().zip(samples) {
             factors.rgba([luma, cb, cr].map(Short::load), pixels);
         }
-        pixels.extend_from_slice(line[..width].as_flattened());
+        out.copy_from_slice(line[..width].as_flattened());
     }
     Ok(())
 }

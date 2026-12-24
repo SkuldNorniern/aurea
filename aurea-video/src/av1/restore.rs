@@ -2,8 +2,9 @@
 
 use alloc::vec::Vec;
 
-use super::frame::{Frame, Settings, Unit};
-use super::picture::{Plane, filled};
+use super::crew::each;
+use super::frame::{Frame, Grid, Settings, Unit};
+use super::picture::{Plane, Rows, filled};
 use crate::Error;
 
 /// Samples around a part its filters read.
@@ -48,52 +49,86 @@ pub(super) fn restore(
     let Some(restoration) = &settings.header.restoration else {
         return Ok(());
     };
-    let mut buffers = Buffers::new()?;
+    let threads = settings.threads();
     for (at, before) in before.iter().enumerate() {
         let units = &frame.units[at];
         if units.values.iter().all(|&unit| unit == Unit::None) {
             continue;
         }
-        let unit = restoration.units[at] as usize;
-        let (width, height) = settings.size(at);
+        let size = settings.size(at);
         let down = settings.shifts(at).1;
         let from = frame.planes[at].clone();
         // rows of 64 of luma, 8 higher than those of blocks
-        let stripe = HIGHEST >> down;
-        let offset = 8 >> down;
-        for (number, end) in (stripe - offset..height + stripe)
-            .step_by(stripe)
-            .enumerate()
-        {
-            let top = end.saturating_sub(stripe);
-            let part = Part {
-                before,
-                from: &from,
-                size: (width, height),
-                rows: [top, end.min(height)],
-                stripe: [end as isize - stripe as isize, end as isize],
-            };
-            if top >= height {
+        let stripes = Stripes {
+            settings,
+            units,
+            unit: restoration.units[at] as usize,
+            before,
+            from: &from,
+            size,
+            height: HIGHEST >> down,
+            offset: 8 >> down,
+        };
+        let count = size.1.div_ceil(stripes.height * threads).max(1);
+        let rows = count * stripes.height;
+        let jobs = frame.planes[at].cut(rows - stripes.offset, rows);
+        each(jobs, threads, |mut rows| stripes.restore(&mut rows))?;
+    }
+    Ok(())
+}
+
+/// What is known about the rows of a plane that are restored together.
+struct Stripes<'a> {
+    settings: &'a Settings,
+    units: &'a Grid<Unit>,
+    /// Samples along a unit.
+    unit: usize,
+    before: &'a Plane,
+    from: &'a Plane,
+    size: (usize, usize),
+    height: usize,
+    /// How much less the first one has.
+    offset: usize,
+}
+
+impl Stripes<'_> {
+    /// Restores `rows`, which start with a stripe and end with one or the plane.
+    fn restore(&self, rows: &mut Rows<'_>) -> Result<(), Error> {
+        let mut buffers = Buffers::new()?;
+        let (width, height) = self.size;
+        let bottom = height.min(rows.first + rows.samples.len() / rows.stride);
+        let first = (rows.first + self.offset) / self.height;
+        for number in first.. {
+            let end = (number + 1) * self.height - self.offset;
+            let top = end.saturating_sub(self.height);
+            if top >= bottom {
                 break;
             }
-            let row = (number * stripe / unit).min(units.rows() - 1);
+            let part = Part {
+                before: self.before,
+                from: self.from,
+                size: self.size,
+                rows: [top, end.min(height)],
+                stripe: [end as isize - self.height as isize, end as isize],
+            };
+            let units = self.units;
+            let row = (number * self.height / self.unit).min(units.rows() - 1);
             for column in 0..units.columns {
-                let left = column * unit;
+                let left = column * self.unit;
                 let right = if column + 1 == units.columns {
                     width
                 } else {
-                    left + unit
+                    left + self.unit
                 };
                 let unit = *units.at(column, row);
                 if unit != Unit::None {
                     part.load(&mut buffers, [left, right]);
-                    let out = &mut frame.planes[at];
-                    buffers.filter(unit, settings, out, (left, top));
+                    buffers.filter(unit, self.settings, rows, (left, top));
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Rows that are restored together.
@@ -167,7 +202,7 @@ impl Buffers {
         })
     }
 
-    fn filter(&mut self, unit: Unit, settings: &Settings, out: &mut Plane, at: (usize, usize)) {
+    fn filter(&mut self, unit: Unit, settings: &Settings, out: &mut Rows<'_>, at: (usize, usize)) {
         let depth = settings.sequence.depth;
         match unit {
             Unit::None => {}
@@ -190,7 +225,7 @@ impl Buffers {
         down: [i32; 7],
         across: [i32; 7],
         depth: u8,
-        out: &mut Plane,
+        out: &mut Rows<'_>,
         (x, y): (usize, usize),
     ) {
         let (first, second) = if depth == 12 { (5, 9) } else { (3, 11) };
@@ -331,7 +366,7 @@ impl Buffers {
         guides: [u32; 2],
         weights: [i32; 2],
         most: i32,
-        out: &mut Plane,
+        out: &mut Rows<'_>,
         (x, y): (usize, usize),
     ) {
         let last = 128 - weights[0] - weights[1];
