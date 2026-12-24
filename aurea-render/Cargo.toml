@@ -19,7 +19,7 @@ workspace = true
 default = ["std", "effects", "system-fonts"]
 # Threads for row bands, OS font lookup, files, env vars, timings and the GPU backends. Off:
 # `no_std` with `alloc`; registered fonts and the built-in face only, drawn on the caller's thread.
-std = ["aurea-foundation/std", "aurea-font/std", "harfrust/std", "skrifa/std"]
+std = ["aurea-foundation/std", "aurea-font/std", "aurea-image/threads", "harfrust/std", "skrifa/std"]
 # Float math for the font crates when `std` is off: turn it on with `--no-default-features`. It
 # goes through `core_maths`, which the workspace patches to Aurea's own (aurea-math/core_maths); a
 # workspace without that patch gets the `libm` crate.

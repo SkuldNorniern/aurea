@@ -81,7 +81,7 @@ aurea-ffi = { path = "aurea-ffi", version = "0.1.0" }
 aurea-render = { path = "aurea-render", version = "0.1.0", default-features = false, features = ["std"] }
 aurea-runtime = { path = "aurea-runtime", version = "0.1.0" }
 log = "0.4.29"
-aurea-image = { path = "aurea-image", version = "0.1.0" }
+aurea-image = { path = "aurea-image", version = "0.1.0", features = ["threads"] }
 aurea-audio = { path = "aurea-audio", version = "0.1.0", features = ["aurea"], optional = true }
 aurea-media = { path = "aurea-media", version = "0.1.0", features = ["std", "aurea"], optional = true }
 aurea-video = { path = "aurea-video", version = "0.1.0", optional = true }
