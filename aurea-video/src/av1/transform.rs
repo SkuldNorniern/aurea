@@ -1,13 +1,27 @@
 //! Turns coefficients into differences and adds them to the samples (7.13 of the specification).
 
+use core::array;
+
+use super::lane::{Lane, round};
 use super::mode::{Kernel, Kernels};
 use super::picture::Plane;
 use super::sizes::Transform;
 
-/// The same value of 8 rows or columns.
-type Lane = [i32; 8];
+/// Room for a transform while it is done.
+pub(super) struct Room<T> {
+    /// Rows that are done, in parts 8 wide.
+    middle: [[T; 32]; 8],
+    lanes: [T; 64],
+}
 
-const ZERO: Lane = [0; 8];
+impl<T: Lane> Room<T> {
+    pub(super) fn new() -> Self {
+        Self {
+            middle: [[T::zero(); 32]; 8],
+            lanes: [T::zero(); 64],
+        }
+    }
+}
 
 /// Where the samples of a transform are, and what they can be.
 #[derive(Clone, Copy)]
@@ -43,81 +57,96 @@ impl Target {
         1 << (i32::from(self.depth) + 5).max(15)
     }
 
-    fn most(self) -> i32 {
+    fn most(self) -> u16 {
         (1 << self.depth) - 1
     }
 }
 
 /// Adds what `coefficients` stand for: rows of the transform's width, 32 at most.
-pub(super) fn add(plane: &mut Plane, target: Target, kernels: Kernels, coefficients: &[i32]) {
-    let width = target.transform.width();
-    let stride = width.min(32);
-    let mut middle = [0; 64 * 32];
-    for (rows, out) in coefficients
-        .chunks(8 * stride)
-        .zip(middle.chunks_mut(8 * width))
-    {
-        target.across(kernels.across, rows, out);
+pub(super) fn add<T: Lane>(
+    plane: &mut Plane,
+    target: Target,
+    kernels: Kernels,
+    coefficients: &[i32],
+    room: &mut Room<T>,
+) {
+    let stride = target.transform.width().min(32);
+    for (at, rows) in coefficients.chunks(8 * stride).enumerate() {
+        target.across(kernels.across, rows, 8 * at, room);
     }
     let used = coefficients.len() / stride;
-    for left in (0..width).step_by(8) {
-        target.down(plane, kernels, &middle[..used * width], left);
+    for part in 0..target.transform.width().div_ceil(8) {
+        target.down(plane, kernels.down, part, used, room);
     }
 }
 
 impl Target {
-    /// Turns up to 8 rows of coefficients into rows of the transform's width.
-    fn across(self, kernel: Kernel, rows: &[i32], out: &mut [i32]) {
+    /// Transforms up to 8 rows of coefficients, the first of them `top`.
+    fn across<T: Lane>(self, kernel: Kernel, rows: &[i32], top: usize, room: &mut Room<T>) {
         let width = self.transform.width();
         let stride = width.min(32);
-        let mut lanes = [ZERO; 64];
-        for (at, row) in rows.chunks_exact(stride).enumerate() {
-            for (lane, &value) in lanes.iter_mut().zip(row) {
-                lane[at] = value;
+        let lanes = &mut room.lanes;
+        for (part, lanes) in lanes[..width].chunks_mut(8).enumerate() {
+            let mut read = [T::zero(); 8];
+            for (lane, row) in read.iter_mut().zip(rows.chunks_exact(stride)) {
+                let values = row.get(8 * part..).unwrap_or_default();
+                *lane = match values.first_chunk::<8>() {
+                    Some(values) => T::new(*values),
+                    None => T::new(array::from_fn(|at| values.get(at).copied().unwrap_or(0))),
+                };
             }
+            lanes.copy_from_slice(&T::turned(read)[..lanes.len()]);
         }
         if self.is_oblong() {
             for lane in &mut lanes[..stride] {
-                *lane = lane.map(|value| scale(value, 2896));
+                *lane = lane.mix(2896, T::zero(), 0);
             }
         }
         let range = i32::from(self.depth) + 8;
-        inverse(&mut lanes, self.transform.across, kernel, range);
-        let shift = self.row_shift();
-        let limit = self.between();
-        for (at, row) in out.chunks_exact_mut(width).enumerate() {
-            for (value, lane) in row.iter_mut().zip(&lanes) {
-                *value = round(lane[at], shift).clamp(-limit, limit - 1);
-            }
+        inverse(lanes, self.transform.across, kernel, range);
+        if kernel == Kernel::Flipped {
+            lanes[..width].reverse();
+        }
+        let (shift, limit) = (self.row_shift(), self.between());
+        let parts = lanes[..width].chunks(8).zip(&mut room.middle);
+        for (lanes, out) in parts {
+            let lane = |at: usize| {
+                lanes
+                    .get(at)
+                    .map_or(T::zero(), |lane| lane.round(shift, limit))
+            };
+            out[top..top + 8].copy_from_slice(&T::turned(array::from_fn(lane)));
         }
     }
 
-    /// Turns up to 8 columns of those rows into differences, and adds them.
-    fn down(self, plane: &mut Plane, kernels: Kernels, rows: &[i32], left: usize) {
+    /// Transforms 8 columns of the `used` rows there are, and adds them.
+    fn down<T: Lane>(
+        self,
+        plane: &mut Plane,
+        kernel: Kernel,
+        part: usize,
+        used: usize,
+        room: &mut Room<T>,
+    ) {
         let (width, height) = (self.transform.width(), self.transform.height());
-        let len = width.min(8);
-        let mut lanes = [ZERO; 64];
-        for (lane, row) in lanes.iter_mut().zip(rows.chunks_exact(width)) {
-            lane[..len].copy_from_slice(&row[left..left + len]);
-        }
+        let lanes = &mut room.lanes;
+        lanes[..used].copy_from_slice(&room.middle[part][..used]);
+        lanes[used..height].fill(T::zero());
         let range = (i32::from(self.depth) + 6).max(16);
-        inverse(&mut lanes, self.transform.down, kernels.down, range);
-        let lanes = &mut lanes[..height];
-        if kernels.down == Kernel::Flipped {
-            lanes.reverse();
+        inverse(lanes, self.transform.down, kernel, range);
+        if kernel == Kernel::Flipped {
+            lanes[..height].reverse();
         }
-        let mut x = self.x + left;
-        if kernels.across == Kernel::Flipped {
-            for lane in lanes.iter_mut() {
-                lane[..len].reverse();
-            }
-            x = self.x + width - len - left;
-        }
-        for (at, lane) in lanes.iter().enumerate() {
-            let row = plane.row_mut(x, self.y + at, len);
-            for (out, &value) in row.iter_mut().zip(lane) {
-                let sum = i32::from(*out) + round(value, 4);
-                *out = sum.clamp(0, self.most()) as u16;
+        let most = self.most();
+        for (at, lane) in lanes[..height].iter().enumerate() {
+            let row = plane.row_mut(self.x + 8 * part, self.y + at, width.min(8));
+            if let Some(row) = row.first_chunk_mut::<8>() {
+                lane.add_to(row, most);
+            } else {
+                let mut whole = [0; 8];
+                whole[..4].copy_from_slice(row);
+                lane.add_to(&mut whole, most);
+                row.copy_from_slice(&whole[..4]);
             }
         }
     }
@@ -134,7 +163,7 @@ pub(super) fn add_flat(plane: &mut Plane, target: Target, coefficient: i32) {
     let value = round(scale(value, 2896), 4);
     for row in 0..target.transform.height() {
         for out in plane.row_mut(target.x, target.y + row, target.transform.width()) {
-            *out = (i32::from(*out) + value).clamp(0, target.most()) as u16;
+            *out = (i32::from(*out) + value).clamp(0, target.most().into()) as u16;
         }
     }
 }
@@ -154,7 +183,7 @@ pub(super) fn add_lossless(plane: &mut Plane, target: Target, coefficients: &[i3
     for (at, row) in values.iter().enumerate() {
         let out = plane.row_mut(target.x, target.y + at, 4);
         for (out, &value) in out.iter_mut().zip(row) {
-            *out = (i32::from(*out).wrapping_add(value)).clamp(0, target.most()) as u16;
+            *out = (i32::from(*out).wrapping_add(value)).clamp(0, target.most().into()) as u16;
         }
     }
 }
@@ -166,11 +195,6 @@ fn hadamard([a, c, d, b]: [i32; 4]) -> [i32; 4] {
     [a.wrapping_sub(b), b, c, d.wrapping_add(c)]
 }
 
-#[inline(always)]
-fn round(value: i32, shift: u32) -> i32 {
-    value.wrapping_add((1 << shift) >> 1) >> shift
-}
-
 /// `value` times a factor of 4096ths.
 #[inline(always)]
 fn scale(value: i32, factor: i32) -> i32 {
@@ -178,7 +202,7 @@ fn scale(value: i32, factor: i32) -> i32 {
 }
 
 /// One direction of 8 rows or columns, `size` a power of two over 4, clamped to `range` bits.
-fn inverse(lanes: &mut [Lane; 64], size: u8, kernel: Kernel, range: i32) {
+fn inverse<T: Lane>(lanes: &mut [T; 64], size: u8, kernel: Kernel, range: i32) {
     let mut steps = Steps {
         lanes,
         most: (1 << (range - 1)) - 1,
@@ -189,43 +213,10 @@ fn inverse(lanes: &mut [Lane; 64], size: u8, kernel: Kernel, range: i32) {
         (Kernel::Dct, 2) => steps.dct::<4>(),
         (Kernel::Dct, 3) => steps.dct::<5>(),
         (Kernel::Dct, _) => steps.dct::<6>(),
-        (Kernel::Identity, _) => identity(lanes, size),
-        (_, 0) => adst_4(lanes),
+        (Kernel::Identity, _) => steps.identity(size),
+        (_, 0) => steps.adst_4(),
         (_, 1) => steps.adst_8(),
         _ => steps.adst_16(),
-    }
-}
-
-fn identity(lanes: &mut [Lane; 64], size: u8) {
-    let lanes = &mut lanes[..4 << size];
-    for lane in lanes {
-        *lane = lane.map(|value| match size {
-            // times the root of 2, and twice that, with the whole part apart to stay in range
-            0 => value.wrapping_add(scale(value, 1697)),
-            1 => value.wrapping_mul(2),
-            2 => value.wrapping_mul(2).wrapping_add(scale(value, 3394)),
-            _ => value.wrapping_mul(4),
-        });
-    }
-}
-
-fn adst_4(lanes: &mut [Lane; 64]) {
-    const SINES: [i32; 4] = [1321, 2482, 3344, 3803];
-    for at in 0..8 {
-        let [a, b, c, d] = [0, 1, 2, 3].map(|lane| lanes[lane][at]);
-        let times = |value: i32, sine: usize| value.wrapping_mul(SINES[sine]);
-        let first = times(a, 0)
-            .wrapping_add(times(c, 3))
-            .wrapping_add(times(d, 1));
-        let second = times(a, 1)
-            .wrapping_sub(times(c, 0))
-            .wrapping_sub(times(d, 3));
-        let third = times(b, 2);
-        let sum = times(a.wrapping_sub(c).wrapping_add(d), 2);
-        lanes[0][at] = round(first.wrapping_add(third), 12);
-        lanes[1][at] = round(second.wrapping_add(third), 12);
-        lanes[2][at] = round(sum, 12);
-        lanes[3][at] = round(first.wrapping_add(second).wrapping_sub(third), 12);
     }
 }
 
@@ -255,28 +246,19 @@ const fn reversed(bits: u32, value: usize) -> usize {
 }
 
 /// The steps transforms are made of.
-struct Steps<'a> {
-    lanes: &'a mut [Lane; 64],
+struct Steps<'a, T> {
+    lanes: &'a mut [T; 64],
     most: i32,
 }
 
-impl Steps<'_> {
+impl<T: Lane> Steps<'_, T> {
     /// Turns two values by an angle.
     #[inline(always)]
     fn turn(&mut self, a: usize, b: usize, angle: i32) {
         let (cosine, sine) = (cosine(angle), cosine(angle - 64));
         let (first, second) = (self.lanes[a], self.lanes[b]);
-        for at in 0..8 {
-            let (x, y) = (first[at], second[at]);
-            self.lanes[a][at] = round(
-                x.wrapping_mul(cosine).wrapping_sub(y.wrapping_mul(sine)),
-                12,
-            );
-            self.lanes[b][at] = round(
-                x.wrapping_mul(sine).wrapping_add(y.wrapping_mul(cosine)),
-                12,
-            );
-        }
+        self.lanes[a] = first.mix(cosine, second, -sine);
+        self.lanes[b] = first.mix(sine, second, cosine);
     }
 
     /// [`turn`](Self::turn), then swaps them.
@@ -290,12 +272,8 @@ impl Steps<'_> {
     #[inline(always)]
     fn sum(&mut self, a: usize, b: usize) {
         let (first, second) = (self.lanes[a], self.lanes[b]);
-        let most = self.most;
-        for at in 0..8 {
-            let (x, y) = (first[at], second[at]);
-            self.lanes[a][at] = x.wrapping_add(y).clamp(-most - 1, most);
-            self.lanes[b][at] = x.wrapping_sub(y).clamp(-most - 1, most);
-        }
+        self.lanes[a] = first.sum(second, self.most);
+        self.lanes[b] = first.difference(second, self.most);
     }
 
     /// [`sum`](Self::sum), the other way around if `over`.
@@ -460,7 +438,7 @@ impl Steps<'_> {
                 (bit(0) ^ bit(1)) << 3 | (bit(1) ^ bit(2)) << 2 | (bit(2) ^ bit(3)) << 1 | bit(3);
             *lane = from[place >> (4 - bits)];
             if at & 1 == 1 {
-                *lane = lane.map(i32::wrapping_neg);
+                *lane = T::zero().difference(*lane, self.most);
             }
         }
     }
@@ -473,6 +451,33 @@ impl Steps<'_> {
                 self.sum(at, at + by);
             }
         }
+    }
+
+    fn identity(&mut self, size: u8) {
+        // sums are not clamped here
+        let most = i32::MAX / 2;
+        for lane in &mut self.lanes[..4 << size] {
+            let more = |by| lane.mix(by, T::zero(), 0);
+            let double = lane.sum(*lane, most);
+            *lane = match size {
+                // times the root of 2, and twice that, with the whole part apart to stay in range
+                0 => lane.sum(more(1697), most),
+                1 => double,
+                2 => double.sum(more(3394), most),
+                _ => double.sum(double, most),
+            };
+        }
+    }
+
+    fn adst_4(&mut self) {
+        const SINES: [i32; 4] = [1321, 2482, 3344, 3803];
+        let [first, second, third, fourth] = SINES;
+        let [a, b, c, d, ..] = *self.lanes;
+        let of = |by| T::mix_4([a, b, c, d], by);
+        self.lanes[0] = of([first, third, fourth, second]);
+        self.lanes[1] = of([second, third, -first, -fourth]);
+        self.lanes[2] = of([third, 0, -third, third]);
+        self.lanes[3] = of([first + second, -third, fourth - first, second - fourth]);
     }
 
     fn adst_8(&mut self) {

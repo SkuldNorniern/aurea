@@ -15,6 +15,7 @@ mod directional;
 mod frame;
 mod grain;
 mod header;
+mod lane;
 mod mode;
 mod obu;
 mod palette;

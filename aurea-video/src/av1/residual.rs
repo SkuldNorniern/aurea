@@ -5,6 +5,7 @@ use alloc::boxed::Box;
 use core::mem::take;
 
 use super::block::Current;
+use super::lane::{Long, Short};
 use super::mode::{Class, Kernels, Mode, Set};
 use super::predict::{Area, Direction, Predictor, signed_round};
 use super::quantize::Steps;
@@ -12,7 +13,7 @@ use super::sizes::{Block, Transform};
 use super::symbols::Symbols;
 use super::tables::{Order, scan};
 use super::tile::Tile;
-use super::transform::{Target, add, add_flat, add_lossless};
+use super::transform::{Room, Target, add, add_flat, add_lossless};
 use crate::Error;
 
 /// Room after each row and the last one for values read past their ends.
@@ -24,6 +25,9 @@ pub(super) struct Levels {
     sizes: [u8; (32 + PAD) * (32 + PAD)],
     /// What they stand for, in rows of the width.
     values: [i32; 32 * 32],
+    /// For samples of 8 bits, and for others.
+    room: Room<Short>,
+    wide_room: Room<Long>,
 }
 
 impl Levels {
@@ -31,6 +35,8 @@ impl Levels {
         Box::new(Self {
             sizes: [0; (32 + PAD) * (32 + PAD)],
             values: [0; 32 * 32],
+            room: Room::new(),
+            wide_room: Room::new(),
         })
     }
 }
@@ -332,13 +338,21 @@ impl Tile<'_> {
         let plane = &mut self.frame.planes[part.plane];
         // all of them without loss
         let rows = if work.current.lossless { 4 } else { read.rows };
-        let values = &mut self.levels.values[..rows * part.transform.coded().width()];
+        let Levels {
+            values,
+            room,
+            wide_room,
+            ..
+        } = &mut *self.levels;
+        let values = &mut values[..rows * part.transform.coded().width()];
         if work.current.lossless {
             add_lossless(plane, target, values);
         } else if read.count == 1 && read.kernels == Kernels::default() {
             add_flat(plane, target, values[0]);
+        } else if target.depth == 8 {
+            add(plane, target, read.kernels, values, room);
         } else {
-            add(plane, target, read.kernels, values);
+            add(plane, target, read.kernels, values, wide_room);
         }
         values.fill(0);
     }
@@ -486,7 +500,7 @@ impl Tile<'_> {
         let shift = coded.across + 2;
         let stride = coded.width() + PAD;
         let steps = steps.of(part.transform, kernels);
-        let Levels { sizes, values } = &mut *self.levels;
+        let Levels { sizes, values, .. } = &mut *self.levels;
         let (mut sum, mut sign, mut rows) = (0_u32, 0, 0);
         for (at, &spot) in places.iter().enumerate() {
             let (row, column) = place(spot, shift);
