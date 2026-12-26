@@ -639,6 +639,19 @@ mod tests {
         draw(&mut rig, &mut text);
         let edit = rig.state.text_edit(1, 0).expect("edit");
         assert_eq!(edit.selected(&text), "hello");
+        // grey now: the last row that can be picked is Delete
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        rig.key_with(KeyCode::F10, shift);
+        draw(&mut rig, &mut text);
+        for key in [KeyCode::End, KeyCode::Enter] {
+            rig.key(key);
+            draw(&mut rig, &mut text);
+        }
+        draw(&mut rig, &mut text);
+        assert_eq!(text, "");
     }
 
     fn right_click(rig: &mut Rig, x: f64) {

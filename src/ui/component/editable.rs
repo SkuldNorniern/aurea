@@ -800,7 +800,7 @@ pub enum EditRow {
     Paste,
     /// Removes the selection.
     Delete,
-    /// Select all.
+    /// Select all. Grey when all is selected, or there is no text.
     SelectAll,
 }
 
@@ -835,6 +835,8 @@ impl EditRow {
 #[derive(Clone, Copy)]
 pub(crate) struct EditFlags {
     selection: bool,
+    /// Whether some text is not selected.
+    rest: bool,
     undo: bool,
     redo: bool,
     room: bool,
@@ -844,6 +846,7 @@ impl EditFlags {
     pub(crate) fn of(edit: &TextEdit, text: &str, rules: Rules<'_>) -> Self {
         Self {
             selection: edit.has_selection(),
+            rest: edit.selection() != (0..text.len()),
             undo: edit.can_undo(),
             redo: edit.can_redo(),
             room: edit.has_room(text, rules),
@@ -897,6 +900,7 @@ pub(crate) fn open_edit_menu<Id: WidgetId>(
     let writes = !rules.read_only;
     let EditFlags {
         selection,
+        rest,
         undo,
         redo,
         room,
@@ -908,7 +912,7 @@ pub(crate) fn open_edit_menu<Id: WidgetId>(
         selection && copies,
         writes && room && clipboard::has_text(),
         writes && selection,
-        true,
+        rest,
     ];
     let keys = MENU.map(Chord::label);
     let labels = mem::take(&mut ui.state.edit_labels);
