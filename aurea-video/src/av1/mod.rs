@@ -14,7 +14,6 @@ mod crew;
 mod deblock;
 mod decoder;
 mod directional;
-mod eight;
 mod frame;
 mod grain;
 mod header;
@@ -38,8 +37,10 @@ mod symbols;
 #[rustfmt::skip]
 mod tables;
 mod tile;
+mod tone;
 mod transform;
 mod window;
+mod yuv;
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -227,10 +228,16 @@ impl Still {
     /// allocation when it is large enough. [`Error::Unsupported`] when [`Color::matrix`] is not
     /// one this crate reads.
     ///
-    /// Only the matrix and range of [`color`](Self::color) are applied, not its primaries nor its
-    /// transfer.
+    /// HDR ([`Color::transfer`] 16 and 18) is brought to the light and colours of sRGB. For other
+    /// pictures only the matrix and range of [`color`](Self::color) are applied, not its primaries
+    /// nor its transfer.
     pub fn to_rgba(&self, pixels: &mut Vec<u8>) -> Result<(), Error> {
         rgba::convert(self, pixels)
+    }
+
+    /// [`to_rgba`](Self::to_rgba) into pixels of its size.
+    pub(crate) fn write_rgba(&self, pixels: &mut [u8]) -> Result<(), Error> {
+        rgba::convert_into(self, pixels)
     }
 
     /// Samples across and down of a plane.

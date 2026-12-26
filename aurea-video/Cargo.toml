@@ -16,6 +16,9 @@ workspace = true
 # Large AV1 pictures are decoded on several threads. Needs `std`.
 threads = []
 
+[dependencies]
+aurea-math = { path = "../aurea-math", version = "0.1.0" }
+
 [dev-dependencies]
 aurea-media = { path = "../aurea-media" }
 

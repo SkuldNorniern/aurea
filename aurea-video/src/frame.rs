@@ -1,6 +1,7 @@
 //! A decoded picture: a luma plane and two chroma planes of half the size.
 
-use crate::{Error, YuvColors, rgba};
+use crate::av1::Still;
+use crate::{Error, YuvColors, YuvTransfer, rgba};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -12,6 +13,8 @@ pub(crate) struct Planes {
     pub v: Vec<u8>,
     pub y_stride: usize,
     pub uv_stride: usize,
+    /// Whether a sample has two bytes.
+    pub deep: bool,
 }
 
 impl Planes {
@@ -23,6 +26,7 @@ impl Planes {
             v: zeroed(uv_stride * mb_rows * 8)?,
             y_stride,
             uv_stride,
+            deep: false,
         })
     }
 }
@@ -38,13 +42,14 @@ fn zeroed(len: usize) -> Result<Vec<u8>, Error> {
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Plane<'a> {
-    /// The samples, with whatever lies between the rows.
+    /// The samples, with whatever lies between the rows. One has a byte, or two in a
+    /// [deep](Frame::is_deep) picture.
     pub data: &'a [u8],
-    /// Bytes from one row to the next, at least the plane's width.
+    /// Bytes from one row to the next, at least those of the plane's width.
     pub stride: usize,
 }
 
-/// A decoded picture in YUV 4:2:0, eight bits a sample. Clones share the samples.
+/// A decoded picture in YUV 4:2:0, of 8 bits a sample or more. Clones share the samples.
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub(crate) planes: Arc<Planes>,
@@ -61,12 +66,33 @@ impl Frame {
     /// [`Error::Damaged`] when a side is 0, a row is longer than its stride, or a plane has fewer
     /// than all its rows, the last of which can end with its samples.
     pub fn from_planes(
+        size: (u32, u32),
+        planes: [Vec<u8>; 3],
+        strides: (usize, usize),
+    ) -> Result<Self, Error> {
+        Self::new(size, planes, strides, false)
+    }
+
+    /// As [`from_planes`](Self::from_planes), with samples of 10 bits as P010 has them: two bytes
+    /// each, the low one first, and the bits are the highest of the 16. Deeper ones go in the same
+    /// way.
+    pub fn from_deep_planes(
+        size: (u32, u32),
+        planes: [Vec<u8>; 3],
+        strides: (usize, usize),
+    ) -> Result<Self, Error> {
+        Self::new(size, planes, strides, true)
+    }
+
+    fn new(
         (width, height): (u32, u32),
         [y, u, v]: [Vec<u8>; 3],
         (y_stride, uv_stride): (usize, usize),
+        deep: bool,
     ) -> Result<Self, Error> {
         let holds = |plane: &[u8], stride: usize, width: u32, height: u32| {
-            let (width, height) = (width as usize, height as usize);
+            let width = width as usize * if deep { 2 } else { 1 };
+            let height = height as usize;
             // the last row can end with its samples
             let needed = height
                 .checked_sub(1)
@@ -86,6 +112,7 @@ impl Frame {
             v,
             y_stride,
             uv_stride,
+            deep,
         });
         Ok(Self {
             planes,
@@ -103,6 +130,12 @@ impl Frame {
     /// How its samples give colours.
     pub fn colors(&self) -> YuvColors {
         self.colors
+    }
+
+    /// Whether its samples have two bytes, as [`from_deep_planes`](Self::from_deep_planes) takes
+    /// them.
+    pub fn is_deep(&self) -> bool {
+        self.planes.deep
     }
 
     /// Width in pixels.
@@ -155,6 +188,9 @@ impl Frame {
     /// `pixels`. [`Error::TooLarge`] when it has fewer.
     pub fn write_rgba(&self, pixels: &mut [u8]) -> Result<(), Error> {
         let pixels = pixels.get_mut(..self.rgba_len()).ok_or(Error::TooLarge)?;
+        if self.is_deep() || self.colors.transfer != YuvTransfer::Sdr {
+            return Still::from_frame(self)?.write_rgba(pixels);
+        }
         let (width, height) = (self.width as usize, self.height as usize);
         rgba::convert(&self.planes, self.colors, (width, height), pixels);
         Ok(())

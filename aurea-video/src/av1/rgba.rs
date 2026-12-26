@@ -5,16 +5,21 @@ use alloc::vec::Vec;
 use super::crew::{each, threads};
 use super::lane::{Lane, Samples, Short};
 use super::picture::{filled, zeroed};
+use super::tone::Tone;
 use super::{Color, Layout, Still};
-use crate::{Error, YuvMatrix};
+use crate::{Error, YuvMatrix, YuvTransfer};
 
 /// Bits of the samples when they are turned to colours, whatever the picture has.
 const DEPTH: u8 = 12;
 /// What the factors of [`Factors::add`] are for.
 const ADDED: i16 = 1024;
 
-/// Factors in 65536ths of luma, Cb, Cr and [`ADDED`], for red, green and blue.
-struct Factors([[i16; 4]; 3]);
+/// Factors of luma, Cb, Cr and 1 to red, green and blue from 0 to 255.
+struct Factors {
+    exact: [[f32; 4]; 3],
+    /// In 65536ths, the last one of [`ADDED`].
+    fixed: [[i16; 4]; 3],
+}
 
 /// The parts of red and blue in luma.
 fn luma_parts(color: Color) -> Result<(f32, f32), Error> {
@@ -69,27 +74,34 @@ impl Factors {
         cr = cr.map(|factor: f32| factor * 255.0 / chroma_range);
         let fixed = |value: f32| (value * 65536.0 + if value < 0.0 { -0.5 } else { 0.5 }) as i16;
         let scale = f32::from(1_u16 << (DEPTH - still.depth));
-        Ok(Self([0, 1, 2].map(|at| {
+        let exact = [0, 1, 2].map(|at| {
             let add = -luma[at] * black - (cb[at] + cr[at]) * grey;
-            [
-                fixed(luma[at] / scale),
-                fixed(cb[at] / scale),
-                fixed(cr[at] / scale),
-                fixed(add / f32::from(ADDED)),
-            ]
-        })))
+            [luma[at] / scale, cb[at] / scale, cr[at] / scale, add]
+        });
+        Ok(Self {
+            exact,
+            fixed: exact
+                .map(|[luma, cb, cr, add]| [luma, cb, cr, add / f32::from(ADDED)].map(fixed)),
+        })
     }
 
     #[inline(always)]
     fn rgba(&self, [luma, cb, cr]: [Short; 3], pixels: &mut [[u8; 4]; 8]) {
         let samples = [luma, cb, cr, Short::all(ADDED)];
         let color = |by: [i16; 4]| Short::weigh(samples, by).within(Short::zero(), Short::all(255));
-        Short::rgba(self.0.map(color), pixels);
+        Short::rgba(self.fixed.map(color), pixels);
+    }
+
+    /// Red, green and blue from 0 to 1.
+    #[inline]
+    fn exact(&self, samples: [u16; 3]) -> [f32; 3] {
+        let [luma, cb, cr] = samples.map(f32::from);
+        self.exact
+            .map(|by| (by[0] * luma + by[1] * cb + by[2] * cr + by[3]) / 255.0)
     }
 }
 
 pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> {
-    let factors = Factors::new(still)?;
     let (width, height) = still.plane_size(0);
     let len = width * height * 4;
     if pixels.capacity() < len {
@@ -97,11 +109,20 @@ pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> 
     }
     // all of it is written over
     pixels.resize(len, 0);
+    convert_into(still, pixels)
+}
+
+/// Converts into pixels of the picture's size.
+pub(super) fn convert_into(still: &Still, pixels: &mut [u8]) -> Result<(), Error> {
+    let factors = Factors::new(still)?;
+    let color = still.color;
+    let tone = Tone::new(YuvTransfer::from_code(color.transfer), color.primaries)?;
+    let (width, height) = still.plane_size(0);
     let threads = threads(width as u64 * height as u64);
     let rows = height.div_ceil(threads).max(1);
     let jobs = pixels.chunks_mut(rows * width * 4).enumerate().collect();
     each(jobs, threads, |(at, pixels)| {
-        convert_rows(still, &factors, at * rows, pixels)
+        convert_rows(still, (&factors, tone.as_ref()), at * rows, pixels)
     })?;
     Ok(())
 }
@@ -109,7 +130,7 @@ pub(super) fn convert(still: &Still, pixels: &mut Vec<u8>) -> Result<(), Error> 
 /// Converts the rows from `first` on, as many as `pixels` has.
 fn convert_rows(
     still: &Still,
-    factors: &Factors,
+    (factors, tone): (&Factors, Option<&Tone>),
     first: usize,
     pixels: &mut [u8],
 ) -> Result<(), Error> {
@@ -131,7 +152,14 @@ fn convert_rows(
         let [cb, cr] = [&chroma[0].row, &chroma[1].row].map(|row| row.as_chunks().0);
         let samples = luma.as_chunks().0.iter().zip(cb.iter().zip(cr));
         for (pixels, (luma, (cb, cr))) in line.as_chunks_mut().0.iter_mut().zip(samples) {
-            factors.rgba([luma, cb, cr].map(Short::load), pixels);
+            let Some(tone) = tone else {
+                factors.rgba([luma, cb, cr].map(Short::load), pixels);
+                continue;
+            };
+            let samples = luma.iter().zip(cb.iter().zip(cr));
+            for (pixel, (&luma, (&cb, &cr))) in pixels.iter_mut().zip(samples) {
+                *pixel = tone.pixel(factors.exact([luma, cb, cr]));
+            }
         }
         out.copy_from_slice(line[..width].as_flattened());
     }

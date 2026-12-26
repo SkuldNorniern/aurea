@@ -39,6 +39,7 @@ impl Steps {
             green_u,
             green_v,
             blue_u,
+            ..
         } = colors.weights();
         let step = |weight: f32| (weight * 16384.0 + 0.5) as i32;
         let [luma, red_v, green_u, green_v, blue_u] =

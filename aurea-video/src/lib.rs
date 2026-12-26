@@ -24,7 +24,7 @@ pub mod vp8;
 use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
-pub use colors::{YuvColors, YuvMatrix, YuvWeights};
+pub use colors::{YuvColors, YuvMatrix, YuvTransfer, YuvWeights};
 pub use frame::{Frame, Plane};
 
 /// Why a packet was not read.
