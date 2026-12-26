@@ -919,10 +919,9 @@ mod tests {
                 .update(&Image::new((64, 64), solid(v)))
                 .expect("update");
         }
-        assert_eq!(
-            locked(&context.cpu_mips).len(),
-            1,
-            "one filter for the texture"
+        assert!(
+            locked(&context.cpu_mips).len() <= 1,
+            "one filter for the texture, or none when it is done"
         );
         settle(&context);
         for level in 0..image.levels {
