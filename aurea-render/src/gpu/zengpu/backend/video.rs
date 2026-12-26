@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::size::Size;
-use aurea_video::{Frame, YuvColors, YuvMatrix};
+use aurea_video::{Frame, YuvColors, YuvMatrix, YuvTransfer};
 use zengpu::{
     FilterMode, Format, GpuDevice, GpuError, SamplerDesc, SamplerHandle, TexDim, TextureDesc,
     TextureHandle, TextureRead, TextureRegion, TextureUsage, VideoCodec, VideoDecoderHandle,
-    VideoInfo, VideoMatrix, VideoPlanes,
+    VideoInfo, VideoMatrix, VideoPlanes, VideoTransfer,
 };
 
 use super::context::{ZenGpuContext, locked};
@@ -25,7 +25,8 @@ const READ_TIME: Duration = Duration::from_secs(5);
 /// Decodes H.264, VP9 or AV1 on the GPU of a [`ZenGpuContext`]. Renderers on that context draw the
 /// pictures where they are, and others read them back first.
 ///
-/// Progressive 8-bit 4:2:0 video, on a GPU that decodes it. Anything else is
+/// 4:2:0 video, on a GPU that decodes it: progressive 8-bit H.264, and VP9 and AV1 of 8 or 10 bits.
+/// Anything else is
 /// [`AureaError::CodecUnsupported`].
 ///
 /// ```no_run
@@ -72,7 +73,7 @@ impl ZenGpuVideoDecoder {
             .map_err(|error| video_err(codec, error))?;
         let pool = device
             .video_info(decoder)
-            .and_then(|info| Pool::new(context, info));
+            .and_then(|info| Pool::new(context, info, YuvTransfer::Sdr));
         match pool {
             Ok(pool) => Ok(Self {
                 decoder,
@@ -84,6 +85,15 @@ impl ZenGpuVideoDecoder {
                 Err(video_err(codec, error))
             }
         }
+    }
+
+    /// Takes the light of video that does not tell it as following `transfer`, which its file may
+    /// have. For a new decoder: pictures decoded before keep theirs.
+    pub fn with_transfer(mut self, transfer: YuvTransfer) -> AureaResult<Self> {
+        let context = &self.pool.context;
+        let pool = Pool::new(context, self.pool.info, transfer);
+        self.pool = Arc::new(pool.map_err(|error| video_err(self.codec, error))?);
+        Ok(self)
     }
 
     /// Decodes one picture, from its NAL units in decoding order or one VP9 or AV1 packet. It does
@@ -101,7 +111,8 @@ impl ZenGpuVideoDecoder {
         if info == self.pool.info {
             return Err(error);
         }
-        self.pool = Arc::new(Pool::new(&self.pool.context, info).map_err(failed)?);
+        self.pool =
+            Arc::new(Pool::new(&self.pool.context, info, self.pool.transfer).map_err(failed)?);
         let planes = self.pool.take().map_err(failed)?;
         self.submit(units, planes)
     }
@@ -164,6 +175,12 @@ fn video_err(codec: VideoCodec, error: GpuError) -> AureaError {
     }
 }
 
+/// Whether textures of `format` are drawn smooth.
+pub(super) fn filters(context: &ZenGpuContext, format: Format) -> bool {
+    let caps = context.device().format_caps(format);
+    caps.sampled && caps.filterable
+}
+
 /// The textures of one picture, bound to slots.
 #[derive(Clone, Copy)]
 struct Planes {
@@ -177,11 +194,21 @@ struct Pool {
     context: Arc<ZenGpuContext>,
     sampler: SamplerHandle,
     info: VideoInfo,
+    /// Where the video does not tell.
+    transfer: YuvTransfer,
     free: Mutex<Vec<Planes>>,
 }
 
 impl Pool {
-    fn new(context: &Arc<ZenGpuContext>, info: VideoInfo) -> Result<Self, GpuError> {
+    fn new(
+        context: &Arc<ZenGpuContext>,
+        info: VideoInfo,
+        transfer: YuvTransfer,
+    ) -> Result<Self, GpuError> {
+        let formats = info.plane_formats();
+        if !formats.iter().all(|&format| filters(context, format)) {
+            return Err(GpuError::Unsupported("textures of 16 bits".into()));
+        }
         let sampler = context.device().create_sampler(SamplerDesc {
             min_filter: FilterMode::Linear,
             mag_filter: FilterMode::Linear,
@@ -191,6 +218,7 @@ impl Pool {
             context: Arc::clone(context),
             sampler,
             info,
+            transfer,
             free: Mutex::default(),
         })
     }
@@ -200,8 +228,9 @@ impl Pool {
             return Ok(planes);
         }
         let device = self.context.device();
-        let luma = self.texture(Format::R8Unorm, (self.info.width, self.info.height))?;
-        let chroma = match self.texture(Format::Rg8Unorm, self.info.chroma_size()) {
+        let [luma, chroma] = self.info.plane_formats();
+        let luma = self.texture(luma, (self.info.width, self.info.height))?;
+        let chroma = match self.texture(chroma, self.info.chroma_size()) {
             Ok(chroma) => chroma,
             Err(error) => {
                 device.destroy_texture(luma);
@@ -247,7 +276,17 @@ impl Pool {
             _ if self.info.height <= SD_ROWS => YuvMatrix::Bt601,
             _ => YuvMatrix::Bt709,
         };
-        YuvColors::new(matrix, self.info.full_range)
+        let transfer = match self.info.transfer {
+            VideoTransfer::Pq => YuvTransfer::Pq,
+            VideoTransfer::Hlg => YuvTransfer::Hlg,
+            VideoTransfer::Unspecified => self.transfer,
+            _ => YuvTransfer::Sdr,
+        };
+        YuvColors::new(matrix, self.info.full_range).with_transfer(transfer)
+    }
+
+    fn is_deep(&self) -> bool {
+        self.info.depth > 8
     }
 }
 
@@ -286,6 +325,10 @@ impl DevicePicture {
         self.pool.colors()
     }
 
+    pub(crate) fn is_deep(&self) -> bool {
+        self.pool.is_deep()
+    }
+
     /// The slots of luma and chroma, when it is on `context`.
     pub(super) fn slots_on(&self, context: &ZenGpuContext) -> Option<[u32; 2]> {
         let same = Arc::as_ptr(&self.pool.context) == &raw const *context;
@@ -306,6 +349,11 @@ impl DevicePicture {
         Ok(read.insert(frame).clone())
     }
 
+    /// Of a sample.
+    fn bytes(&self) -> usize {
+        if self.is_deep() { 2 } else { 1 }
+    }
+
     fn read_back(&self) -> AureaResult<Frame> {
         let (width, height) = (self.pool.info.width, self.pool.info.height);
         let (half_width, half_height) = self.pool.info.chroma_size();
@@ -322,26 +370,47 @@ impl DevicePicture {
             ])
             .map_err(gpu_err)?;
         pixels.wait(READ_TIME).map_err(gpu_err)?;
-        let mut luma = vec![0; width as usize * height as usize];
+        let bytes = self.bytes();
+        let mut luma = vec![0; width as usize * height as usize * bytes];
         pixels.read_into(0, &mut luma).map_err(gpu_err)?;
-        let mut chroma = vec![0; half_width as usize * half_height as usize * 2];
+        let mut chroma = vec![0; half_width as usize * half_height as usize * 2 * bytes];
         pixels.read_into(1, &mut chroma).map_err(gpu_err)?;
-        let half = |first: usize| chroma.iter().skip(first).step_by(2).copied().collect();
+        let half = |at: usize| {
+            let pairs = chroma.chunks_exact(2 * bytes);
+            pairs
+                .flat_map(|pair| &pair[at * bytes..][..bytes])
+                .copied()
+                .collect()
+        };
         self.wrap([luma, half(0), half(1)])
     }
 
     fn black(&self) -> AureaResult<Frame> {
         let (width, height) = self.pool.info.chroma_size();
-        let half = vec![128; width as usize * height as usize];
-        let luma = self.pool.info.width as usize * self.pool.info.height as usize;
+        // the low byte of deep samples is 0
+        let plane = |sample, width: u32, height: u32| {
+            let mut plane = vec![0; width as usize * height as usize * self.bytes()];
+            let samples = plane.iter_mut().skip(self.bytes() - 1);
+            samples.step_by(self.bytes()).for_each(|out| *out = sample);
+            plane
+        };
+        let half = plane(128, width, height);
         let darkest = if self.pool.info.full_range { 0 } else { 16 };
-        self.wrap([vec![darkest; luma], half.clone(), half])
+        let luma = plane(darkest, self.pool.info.width, self.pool.info.height);
+        self.wrap([luma, half.clone(), half])
     }
 
     fn wrap(&self, planes: [Vec<u8>; 3]) -> AureaResult<Frame> {
         let info = self.pool.info;
-        let strides = (info.width as usize, info.chroma_size().0 as usize);
-        Frame::from_planes((info.width, info.height), planes, strides)
+        let stride = |width: u32| width as usize * self.bytes();
+        let strides = (stride(info.width), stride(info.chroma_size().0));
+        let size = (info.width, info.height);
+        let frame = if self.is_deep() {
+            Frame::from_deep_planes(size, planes, strides)
+        } else {
+            Frame::from_planes(size, planes, strides)
+        };
+        frame
             .map(|frame| frame.with_colors(self.colors()))
             .map_err(|_| AureaError::RenderingFailed)
     }

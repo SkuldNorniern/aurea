@@ -96,6 +96,19 @@ impl YuvImage {
             .map_err(|_| AureaError::ElementOperationFailed)
     }
 
+    /// As [`from_planes`](Self::from_planes), with samples of 10 bits as P010 has them: two bytes
+    /// each, the low one first, and the bits are the highest of the 16.
+    pub fn from_deep_planes(
+        size: impl Into<Size<u32>>,
+        planes: [Vec<u8>; 3],
+        strides: (usize, usize),
+    ) -> AureaResult<Self> {
+        let Size { width, height } = size.into();
+        Frame::from_deep_planes((width, height), planes, strides)
+            .map(Self::from)
+            .map_err(|_| AureaError::ElementOperationFailed)
+    }
+
     /// Width and height in pixels.
     pub fn size(&self) -> Size<u32> {
         match &self.samples {
@@ -120,6 +133,15 @@ impl YuvImage {
             Samples::Memory(frame) => frame.colors(),
             #[cfg(feature = "zengpu")]
             Samples::Device(picture) => picture.colors(),
+        }
+    }
+
+    /// Whether its samples have two bytes.
+    pub(crate) fn is_deep(&self) -> bool {
+        match &self.samples {
+            Samples::Memory(frame) => frame.is_deep(),
+            #[cfg(feature = "zengpu")]
+            Samples::Device(picture) => picture.is_deep(),
         }
     }
 

@@ -470,7 +470,7 @@ mod yuv {
     use crate::gpu::zengpu::ZenGpuVideoDecoder;
     use aurea_media::mp4::Reader;
     use aurea_media::{Codec, Track};
-    use aurea_video::{YuvColors, YuvMatrix};
+    use aurea_video::{YuvColors, YuvMatrix, YuvTransfer};
 
     /// A picture of odd sides whose colours change slowly, `shift` samples along.
     fn picture((width, height): (u32, u32), shift: u32) -> YuvImage {
@@ -525,6 +525,40 @@ mod yuv {
                     return;
                 };
                 assert!(worst(&got, &want) <= 3, "{colors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ten_bits_and_hdr_match_the_cpu() {
+        let plane = |width: u16, height: u16, step: u16, base: u16| {
+            let rows = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+            let samples = rows.map(|(x, y)| (base + x * step + y * 5) << 6);
+            samples.flat_map(u16::to_le_bytes).collect::<Vec<u8>>()
+        };
+        let planes = || {
+            [
+                plane(32, 20, 22, 90),
+                plane(16, 10, 9, 420),
+                plane(16, 10, 5, 440),
+            ]
+        };
+        for transfer in [YuvTransfer::Sdr, YuvTransfer::Pq, YuvTransfer::Hlg] {
+            for full_range in [false, true] {
+                let colors = YuvColors::new(YuvMatrix::Bt2020, full_range).with_transfer(transfer);
+                let image = YuvImage::from_deep_planes((32, 20), planes(), (64, 32)).unwrap();
+                let image = image.with_colors(colors);
+                let Some((got, want)) = frames(1.0, |ctx| {
+                    ctx.draw_yuv(&image, Rect::new(0.0, 0.0, 32.0, 20.0))
+                        .unwrap();
+                }) else {
+                    return;
+                };
+                assert!(
+                    worst(&got, &want) <= 3,
+                    "{colors:?}: {}",
+                    worst(&got, &want)
+                );
             }
         }
     }

@@ -2,12 +2,13 @@
 //! Y. One the GPU decoded has a texture for Y and one for U and V.
 
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_video::{Plane, YuvColors, YuvWeights};
+use aurea_video::{YuvColors, YuvTransfer, YuvWeights};
 use zengpu::{
     Format, GpuDevice, Scalar, TexDim, TextureDesc, TextureHandle, TextureRegion, TextureUsage,
     TextureWrite,
 };
 
+use super::video::filters;
 use super::{ZenGpuBackend, gpu_err};
 use crate::yuv::YuvImage;
 
@@ -20,11 +21,18 @@ pub(super) struct YuvLook {
     /// The slot of its chroma, the picture's own when all is in one texture.
     pub(super) chroma: u32,
     colors: YuvColors,
+    /// Whether samples have 16 bits.
+    deep: bool,
 }
 
 impl YuvLook {
-    /// The factors to RGB, as the shader takes them.
-    pub(super) fn scalars(self) -> [Scalar; 6] {
+    /// The factors to RGB, as the shader takes them, and the kind of HDR.
+    pub(super) fn scalars(self) -> [Scalar; 8] {
+        let weights = if self.deep {
+            self.colors.deep_weights()
+        } else {
+            self.colors.weights()
+        };
         let YuvWeights {
             black,
             luma,
@@ -32,18 +40,35 @@ impl YuvLook {
             green_u,
             green_v,
             blue_u,
+            grey,
             ..
-        } = self.colors.weights();
-        [black, luma, red_v, green_u, green_v, blue_u].map(Scalar::F32)
+        } = weights;
+        let hdr = match self.colors.transfer {
+            YuvTransfer::Pq => 1,
+            YuvTransfer::Hlg => 2,
+            _ => 0,
+        };
+        let [a, b, c, d, e, f, g] =
+            [black, luma, red_v, green_u, green_v, blue_u, grey].map(Scalar::F32);
+        [a, b, c, d, e, f, g, Scalar::U32(hdr)]
     }
 }
 
 impl ZenGpuBackend {
     pub(super) fn find_device_yuv(&mut self, image: &YuvImage) -> Option<u32> {
         let [slot, chroma] = image.device_picture()?.slots_on(&self.context)?;
-        let colors = image.colors();
-        self.yuv_looks.insert(slot, YuvLook { chroma, colors });
+        let look = YuvLook {
+            chroma,
+            colors: image.colors(),
+            deep: image.is_deep(),
+        };
+        self.yuv_looks.insert(slot, look);
         Some(slot | YUV_BIT)
+    }
+
+    /// Whether `image` is drawn with all bits of its samples.
+    fn draws_deep(&self, image: &YuvImage) -> bool {
+        image.is_deep() && filters(&self.context, Format::R16Unorm)
     }
 
     pub(super) fn make_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {
@@ -55,7 +80,11 @@ impl ZenGpuBackend {
                 width: size.width.div_ceil(2) * 2,
                 height: size.height + size.height.div_ceil(2),
                 depth: 1,
-                format: Format::R8Unorm,
+                format: if self.draws_deep(image) {
+                    Format::R16Unorm
+                } else {
+                    Format::R8Unorm
+                },
                 usage: TextureUsage::SAMPLED | TextureUsage::TRANSFER_DST,
                 samples: 1,
                 dimension: TexDim::D2,
@@ -77,10 +106,10 @@ impl ZenGpuBackend {
     }
 
     fn look_plain(&mut self, slot: u32, image: &YuvImage) {
-        let colors = image.colors();
         let look = YuvLook {
             chroma: slot,
-            colors,
+            colors: image.colors(),
+            deep: self.draws_deep(image),
         };
         self.yuv_looks.insert(slot, look);
     }
@@ -97,27 +126,35 @@ impl ZenGpuBackend {
         let (width, height) = (frame.width(), frame.height());
         let (half_width, half_height) = (width.div_ceil(2), height.div_ceil(2));
         let half = |x| TextureRegion::rect(x, height, half_width, half_height);
-        let writes = [
-            plane_write(texture, frame.y(), TextureRegion::rect(0, 0, width, height))?,
-            plane_write(texture, frame.u(), half(0))?,
-            plane_write(texture, frame.v(), half(half_width))?,
+        let planes = [frame.y(), frame.u(), frame.v()];
+        // the high bytes alone are the samples of 8 bits
+        let cut = frame.is_deep() && !self.draws_deep(image);
+        let high = planes.map(|plane| {
+            let bytes = plane.data.iter().skip(1).step_by(2);
+            bytes.take_while(|_| cut).copied().collect::<Vec<u8>>()
+        });
+        let regions = [
+            TextureRegion::rect(0, 0, width, height),
+            half(0),
+            half(half_width),
         ];
+        let mut writes = Vec::with_capacity(planes.len());
+        for ((plane, high), region) in planes.iter().zip(&high).zip(regions) {
+            let (data, stride) = if cut {
+                (&high[..], plane.stride / 2)
+            } else {
+                (plane.data, plane.stride)
+            };
+            writes.push(TextureWrite {
+                texture,
+                region,
+                data,
+                bytes_per_row: u32::try_from(stride).map_err(|_| AureaError::RenderingFailed)?,
+            });
+        }
         self.context.collect_uploads().map_err(gpu_err)?;
         self.context
             .queue_writes([texture], &writes)
             .map_err(gpu_err)
     }
-}
-
-fn plane_write(
-    texture: TextureHandle,
-    plane: Plane<'_>,
-    region: TextureRegion,
-) -> AureaResult<TextureWrite<'_>> {
-    Ok(TextureWrite {
-        texture,
-        region,
-        data: plane.data,
-        bytes_per_row: u32::try_from(plane.stride).map_err(|_| AureaError::RenderingFailed)?,
-    })
 }

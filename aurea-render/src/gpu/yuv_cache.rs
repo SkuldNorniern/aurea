@@ -15,6 +15,11 @@ struct Entry {
     frame: u64,
 }
 
+/// Whether one picture fits the texture of the other.
+fn is_alike(one: &YuvImage, other: &YuvImage) -> bool {
+    one.size() == other.size() && one.is_deep() == other.is_deep()
+}
+
 /// One texture for each YUV picture on screen.
 #[derive(Default)]
 pub struct YuvCache {
@@ -51,7 +56,7 @@ impl YuvCache {
         let free = self
             .entries
             .iter_mut()
-            .find(|e| e.frame != frame && e.image.size() == image.size());
+            .find(|e| e.frame != frame && is_alike(&e.image, image));
         if let Some(entry) = free {
             backend.write_yuv(entry.slot, image)?;
             entry.image = image.clone();

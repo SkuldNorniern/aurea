@@ -393,9 +393,10 @@ pub const IMAGE_ARRAY_FRAG: ZslShader = zsl!(
 
 /// Draws a YUV picture: Y at `pc.slot`, and U and V in the texture at `pc.chroma`, or when that is
 /// the same one, side by side under Y. `sampling.zw` are the texels a pixel covers. Its samples are
-/// averaged when more than one, up to eight a side. The factors are those of `YuvWeights`.
+/// averaged when more than one, up to eight a side. The factors are those of `YuvWeights`. With
+/// `hdr` 1 (PQ) and 2 (HLG) the light is brought to that of a usual screen, as `aurea_video` does.
 pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, black: f32, luma: f32, red_v: f32, green_u: f32, green_v: f32, blue_u: f32, mask_slot: u32, slot: u32, chroma: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, black: f32, luma: f32, red_v: f32, green_u: f32, green_v: f32, blue_u: f32, grey: f32, hdr: u32, mask_slot: u32, slot: u32, chroma: u32 }
     fragment image_yuv_fs(
         @location(0) uv: f32x2,
         @location(1) tint: f32x4,
@@ -439,10 +440,38 @@ pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
         }
         let count = taps.x * taps.y
         let luma = (y / count - pc.black) * pc.luma
-        let cb = u / count - 0.5019608
-        let cr = v / count - 0.5019608
+        let cb = u / count - pc.grey
+        let cr = v / count - pc.grey
         let color = f32x3(luma + pc.red_v * cr, luma - pc.green_u * cb - pc.green_v * cr, luma + pc.blue_u * cb)
-        let rgb = clamp(color, f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0)) * tint.rgb
+        let shown = clamp(color, f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0))
+        if pc.hdr != 0 {
+            // light, where 1 is 1000 nits
+            let light = f32x3(0.0, 0.0, 0.0)
+            if pc.hdr == 1 {
+                let root = pow(shown, f32x3(0.012683313, 0.012683313, 0.012683313))
+                light = 10.0 * pow(max(root - 0.8359375, f32x3(0.0, 0.0, 0.0)) / (18.851563 - 18.6875 * root), f32x3(6.277395, 6.277395, 6.277395))
+            } else {
+                let high = (exp((shown - 0.5599107) / 0.17883277) + 0.28466892) / 12.0
+                light = mix(shown * shown / 3.0, high, step(f32x3(0.5, 0.5, 0.5), shown))
+                light = light * pow(max(dot(light, f32x3(0.2627, 0.678, 0.0593)), 0.000001), 0.2)
+            }
+            // the brightest of three brought up to white of 203 nits (BT.2390)
+            let most = max(max(max(light.r, light.g), light.b), 0.000001)
+            let root = pow(most * 0.1, 0.15930176)
+            let signal = pow((0.8359375 + 18.851563 * root) / (1.0 + 18.6875 * root), 78.84375) / 0.7518271
+            let to = most
+            if signal > 0.65855 {
+                let t = min((signal - 0.65855) / 0.34145, 1.0)
+                let bent = (2.0 * t * t * t - 3.0 * t * t + 1.0) * 0.65855 + (t * t * t - 2.0 * t * t + t) * 0.34145 + (3.0 * t * t - 2.0 * t * t * t) * 0.7723667
+                let back = pow(bent * 0.7518271, 0.012683313)
+                to = min(10.0 * pow(max(back - 0.8359375, 0.0) / (18.851563 - 18.6875 * back), 6.277395), 0.203)
+            }
+            let wide = light * (to / most / 0.203)
+            // BT.2020 to BT.709
+            let narrow = clamp(f32x3(dot(wide, f32x3(1.6605, 0.0 - 0.5876, 0.0 - 0.0728)), dot(wide, f32x3(0.0 - 0.1246, 1.1329, 0.0 - 0.0083)), dot(wide, f32x3(0.0 - 0.0182, 0.0 - 0.1006, 1.1187))), f32x3(0.0, 0.0, 0.0), f32x3(1.0, 1.0, 1.0))
+            shown = mix(narrow * 12.92, 1.055 * pow(narrow, f32x3(0.41666666, 0.41666666, 0.41666666)) - 0.055, step(f32x3(0.0031308, 0.0031308, 0.0031308), narrow))
+        }
+        let rgb = shown * tint.rgb
         if pc.linear != 0 {
             rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
         }

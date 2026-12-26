@@ -66,7 +66,7 @@ mod yuv;
 pub mod internal;
 
 pub use aurea_raster::raster::blend::BlendSpace;
-pub use aurea_video::{YuvColors, YuvMatrix};
+pub use aurea_video::{YuvColors, YuvMatrix, YuvTransfer};
 pub use capabilities::{Fallback, GpuFeatures};
 pub use cpu::{CommandKind, CpuRasterizer, FrameCounters, KindTiming, RgbaPixels};
 pub use effect::{BackdropFilter, BackdropPixels, Effect};
