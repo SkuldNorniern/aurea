@@ -50,20 +50,23 @@ functions!(Pulse {
     close: c"pa_simple_free" fn(*mut c_void),
 });
 
-/// Takes the place of what prints every error of ALSA.
+/// `snd_local_error_handler_t`: gets the errors of ALSA on one thread in place of what prints them.
+/// The last is a `va_list`, passed as a pointer is.
+type Handler =
+    extern "C" fn(*const c_char, c_int, *const c_char, c_int, *const c_char, *mut c_void);
+
 extern "C" fn say_nothing(
     _: *const c_char,
     _: c_int,
     _: *const c_char,
     _: c_int,
     _: *const c_char,
+    _: *mut c_void,
 ) {
 }
 
 functions!(Alsa {
-    set_print: c"snd_lib_error_set_handler" fn(
-        Option<extern "C" fn(*const c_char, c_int, *const c_char, c_int, *const c_char)>
-    ) -> c_int,
+    set_print: c"snd_lib_error_set_local" fn(Option<Handler>) -> Option<Handler>,
     open: c"snd_pcm_open" fn(*mut *mut c_void, *const c_char, c_int, c_int) -> c_int,
     set: c"snd_pcm_set_params" fn(
         *mut c_void,
@@ -134,9 +137,9 @@ fn open_alsa() -> Option<Speaker> {
     // SAFETY: the device is written to `device`, and closed when it is not used.
     unsafe {
         // a machine without a sound card is no error
-        (alsa.set_print)(Some(say_nothing));
+        let print = (alsa.set_print)(Some(say_nothing));
         let status = (alsa.open)(&mut device, c"default".as_ptr(), 0, 0);
-        (alsa.set_print)(None);
+        (alsa.set_print)(print);
         if status < 0 {
             return None;
         }
