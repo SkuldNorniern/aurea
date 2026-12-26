@@ -3,6 +3,7 @@
 use core::slice::{Iter, IterMut};
 
 use super::super::header::FrameSize;
+use super::super::lane::{Lane, Samples, Short};
 use super::super::picture::Plane;
 use super::super::tables::{BENT, BETWEEN};
 use super::warp::{Matrix, Shear};
@@ -13,6 +14,8 @@ const PRECISION: u32 = 14;
 /// Bits below a sample that places have.
 const PLACE: u32 = 10;
 const TAPS: usize = 8;
+/// Values that go together.
+pub(super) const LANE: usize = 8;
 /// Samples before the one a filter is for.
 const BEFORE: i32 = 3;
 /// Most samples across and down of what is made, and rows it takes from a reference of twice the
@@ -69,6 +72,8 @@ pub(super) struct Rounding {
     down: u32,
     /// Bits below a sample that are left.
     pub(super) rest: u32,
+    /// What values are less than they should be, so that 16 bits are enough.
+    pub(super) bias: i16,
 }
 
 impl Rounding {
@@ -80,6 +85,7 @@ impl Rounding {
             across,
             down,
             rest: 14 - across - down,
+            bias: if two { 1 << 13 } else { 0 },
         }
     }
 }
@@ -152,98 +158,148 @@ impl Source<'_> {
 /// Room that a block takes after it is filtered across.
 pub(super) const MIDDLE: usize = ROWS * SIDE;
 
-/// Makes the samples of a block, rows of `SIDE`. `middle` has room for [`MIDDLE`] values.
+/// Eight values of a row from `at` on.
+#[inline(always)]
+pub(super) fn load(row: &[u16], at: usize) -> Short {
+    row[at..].first_chunk().map_or(Short::zero(), Short::load)
+}
+
+#[inline(always)]
+pub(super) fn store(lane: Short, row: &mut [u16], at: usize) {
+    if let Some(row) = row[at..].first_chunk_mut() {
+        lane.store(row);
+    }
+}
+
+/// Makes the samples of a block, rows of `SIDE` that are filled up to a multiple of 8. `middle` has
+/// room for [`MIDDLE`] values.
 pub(super) fn sample(
     source: Source<'_>,
-    (across, down): (Side, Side),
+    ways: (Side, Side),
     scale: Option<Scale>,
     rounding: Rounding,
-    middle: &mut [i16],
-    out: &mut [i32],
+    middle: &mut [u16],
+    out: &mut [u16],
 ) {
-    let factors = scale.unwrap_or(Scale::SAME);
-    let (x, step) = across.start(factors.across);
-    let (y, step_down) = down.start(factors.down);
+    if let Some(scale) = scale {
+        return stretch(source, ways, scale, rounding, middle, out);
+    }
+    let (across, down) = ways;
+    let (x, _) = across.start(Scale::SAME.across);
+    let (y, _) = down.start(Scale::SAME.down);
+    let place = (x >> PLACE, y >> PLACE);
+    let width = across.len.next_multiple_of(LANE);
+    let taps = Some(part(x)).filter(|&part| part > 0);
+    let taps = taps.map(|part| &across.taps()[part]);
+    if part(y) == 0 {
+        let rows = lines_mut(out).take(down.len);
+        return filter_across(source, place, taps, (rounding, true), width, rows);
+    }
+    let rows = lines_mut(middle).take(down.len + TAPS - 1);
+    let place = (place.0, place.1 - BEFORE);
+    filter_across(source, place, taps, (rounding, false), width, rows);
+    let taps = &down.taps()[part(y)];
+    for (row, out) in lines_mut(out).take(down.len).enumerate() {
+        filter_down(
+            &middle[row * SIDE..],
+            taps,
+            rounding.down,
+            &mut out[..width],
+        );
+    }
+}
+
+/// Filters rows from a place on, or only takes them. They are `whole` when nothing comes after.
+#[inline]
+fn filter_across<'a>(
+    source: Source<'_>,
+    (x, y): (i32, i32),
+    taps: Option<&[i16; TAPS]>,
+    (rounding, whole): (Rounding, bool),
+    width: usize,
+    rows: impl Iterator<Item = &'a mut [u16; SIDE]>,
+) {
+    let bias = Short::all(rounding.bias);
+    let last = if whole { rounding.down - 7 } else { 0 };
+    let done = |lane: Short| lane.round(last, 1 << 15).minus(bias);
+    let mut room = [0; SIDE + TAPS];
+    let Some(taps) = taps else {
+        let factor = 1 << (7 - rounding.across);
+        for (y, out) in (y..).zip(rows) {
+            let row = source.row(x, y, &mut room[..width]);
+            for at in (0..width).step_by(LANE) {
+                store(done(load(row, at).times(factor)), out, at);
+            }
+        }
+        return;
+    };
+    for (y, out) in (y..).zip(rows) {
+        let row = source.row(x - BEFORE, y, &mut room[..width + TAPS - 1]);
+        for at in (0..width).step_by(LANE) {
+            let near = [0, 1, 2, 3, 4, 5, 6, 7].map(|tap| load(row, at + tap));
+            store(done(Short::weigh_8(near, *taps, rounding.across)), out, at);
+        }
+    }
+}
+
+/// Filters eight rows that are `SIDE` apart to one.
+#[inline]
+fn filter_down(from: &[u16], taps: &[i16; TAPS], shift: u32, out: &mut [u16]) {
+    let width = out.len();
+    let rows = [0, 1, 2, 3, 4, 5, 6, 7].map(|row| &from[row * SIDE..][..width]);
+    for at in (0..width).step_by(LANE) {
+        let near = rows.map(|row| load(row, at));
+        store(Short::weigh_8(near, *taps, shift), out, at);
+    }
+}
+
+/// [`sample`] of a reference of another size.
+fn stretch(
+    source: Source<'_>,
+    (across, down): (Side, Side),
+    scale: Scale,
+    rounding: Rounding,
+    middle: &mut [u16],
+    out: &mut [u16],
+) {
+    const PART: i32 = (1 << PLACE) - 1;
+    let (x, step) = across.start(scale.across);
+    let (y, step_down) = down.start(scale.down);
     let first = (x >> PLACE) - BEFORE;
     let top = (y >> PLACE) - BEFORE;
-    let y = y & ((1 << PLACE) - 1);
-    let rows = (((down.len as i32 - 1) * step_down + y) >> PLACE) as usize + TAPS;
+    let (x, y) = (x & PART, y & PART);
+    let end = |len: usize, step: i32, start: i32| {
+        (((len as i32 - 1) * step + start) >> PLACE) as usize + TAPS
+    };
+    let len = end(across.len, step, x);
+    let rows = end(down.len, step_down, y);
     let taps = across.taps();
-    let width = across.len;
     let mut room = [0; ROWS + 1];
-    let middles = lines_mut(middle).take(rows);
-    if scale.is_none() {
-        let taps = &taps[part(x)];
-        for (y, out) in (top..).zip(middles) {
-            let row = source.row(first, y, &mut room[..width + TAPS - 1]);
-            let lines = [0, 1, 2, 3, 4, 5, 6, 7].map(|at| &row[at..at + width]);
-            weigh(lines, taps, rounding.across, &mut out[..width]);
-        }
-    } else {
-        let x = x & ((1 << PLACE) - 1);
-        let len = (((width as i32 - 1) * step + x) >> PLACE) as usize + TAPS;
-        for (y, out) in (top..).zip(middles) {
-            let row = source.row(first, y, &mut room[..len]);
-            for (at, out) in out[..width].iter_mut().enumerate() {
-                let place = x + at as i32 * step;
-                let near = &row[(place >> PLACE) as usize..][..TAPS];
-                let sum = near.iter().zip(&taps[part(place)]);
-                let sum: i32 = sum
-                    .map(|(&near, &tap)| i32::from(near) * i32::from(tap))
-                    .sum();
-                *out = round(sum, rounding.across) as i16;
-            }
+    for (y, out) in (top..).zip(lines_mut(middle).take(rows)) {
+        let row = source.row(first, y, &mut room[..len]);
+        for (at, out) in out[..across.len].iter_mut().enumerate() {
+            let place = x + at as i32 * step;
+            let near = &row[(place >> PLACE) as usize..][..TAPS];
+            let sum = near.iter().zip(&taps[part(place)]);
+            let sum: i32 = sum
+                .map(|(&near, &tap)| i32::from(near) * i32::from(tap))
+                .sum();
+            *out = kept(round(sum, rounding.across), rounding.bias);
         }
     }
     let taps = down.taps();
+    let width = across.len.next_multiple_of(LANE);
     for (at, out) in lines_mut(out).take(down.len).enumerate() {
         let place = y + at as i32 * step_down;
         let from = &middle[(place >> PLACE) as usize * SIDE..];
-        let lines = [0, 1, 2, 3, 4, 5, 6, 7].map(|row| &from[row * SIDE..][..width]);
-        weigh(lines, &taps[part(place)], rounding.down, &mut out[..width]);
+        filter_down(from, &taps[part(place)], rounding.down, &mut out[..width]);
     }
 }
 
-/// Eight lines weighed by the taps, without the lowest `shift` bits.
-#[inline]
-fn weigh<T, R>(lines: [&[T]; TAPS], taps: &[i16; TAPS], shift: u32, out: &mut [R])
-where
-    T: Copy + Into<i32>,
-    R: Value,
-{
-    let len = out.len();
-    let [a, b, c, d, e, f, g, h] = lines.map(|line| &line[..len]);
-    let taps = taps.map(i32::from);
-    for (at, out) in out.iter_mut().enumerate() {
-        let sum = a[at].into() * taps[0]
-            + b[at].into() * taps[1]
-            + c[at].into() * taps[2]
-            + d[at].into() * taps[3]
-            + e[at].into() * taps[4]
-            + f[at].into() * taps[5]
-            + g[at].into() * taps[6]
-            + h[at].into() * taps[7];
-        *out = R::from_sum(round(sum, shift));
-    }
-}
-
-/// What filtered values are kept as.
-trait Value {
-    fn from_sum(sum: i32) -> Self;
-}
-
-impl Value for i16 {
-    #[inline(always)]
-    fn from_sum(sum: i32) -> Self {
-        sum as Self
-    }
-}
-
-impl Value for i32 {
-    #[inline(always)]
-    fn from_sum(sum: i32) -> Self {
-        sum
-    }
+/// A value of 16 bits with a sign, as [`Short`] stores it.
+#[inline(always)]
+fn kept(value: i32, bias: i16) -> u16 {
+    (value - i32::from(bias)) as u16
 }
 
 #[inline(always)]
@@ -257,7 +313,7 @@ pub(super) fn bend(
     (across, down): (Side, Side),
     (matrix, shear): (&Matrix, Shear),
     rounding: Rounding,
-    out: &mut [i32],
+    out: &mut [u16],
 ) {
     const WARP: u32 = super::super::header::PRECISION;
     const HALF: i64 = 4;
@@ -298,7 +354,7 @@ pub(super) fn bend(
                         .zip(taps)
                         .map(|(near, &tap)| near * i32::from(tap))
                         .sum();
-                    *out = round(sum, rounding.down);
+                    *out = kept(round(sum, rounding.down), rounding.bias);
                 }
             }
         }

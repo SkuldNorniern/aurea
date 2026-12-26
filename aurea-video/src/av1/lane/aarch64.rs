@@ -216,6 +216,23 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn blend([a, b]: [Self; 2], [by_a, by_b]: [Self; 2], more: i32, shift: u32) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe {
+            let more = vdupq_n_s32(more);
+            let shift = vdupq_n_s32(-(shift as i32));
+            let low = vmlal_s16(more, vget_low_s16(a.0), vget_low_s16(by_a.0));
+            let low = vmlal_s16(low, vget_low_s16(b.0), vget_low_s16(by_b.0));
+            let high = vmlal_s16(more, vget_high_s16(a.0), vget_high_s16(by_a.0));
+            let high = vmlal_s16(high, vget_high_s16(b.0), vget_high_s16(by_b.0));
+            vcombine_s16(
+                vqmovn_s32(vrshlq_s32(low, shift)),
+                vqmovn_s32(vrshlq_s32(high, shift)),
+            )
+        })
+    }
+
+    #[inline(always)]
     fn times(self, by: i16) -> Self {
         // SAFETY: NEON is part of the target.
         Self(unsafe { vmulq_n_s16(self.0, by) })

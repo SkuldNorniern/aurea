@@ -6,13 +6,14 @@ use core::mem::take;
 use super::super::block::Current;
 use super::super::frame::{Cell, Settings};
 use super::super::header::Motion;
+use super::super::lane::{Lane, Samples, Short};
 use super::super::mode::Mode;
 use super::super::picture::filled;
 use super::super::predict::{Area, Direction, Predictor};
 use super::super::sizes::{Block, Transform};
 use super::super::tile::Tile;
 use super::blend::{self, Blend};
-use super::sample::{MIDDLE, Rounding, SIDE, Side, bend, lines, sample};
+use super::sample::{LANE, MIDDLE, Rounding, SIDE, Side, bend, lines, load, sample, store};
 use super::warp::{Matrix, Shear};
 use super::{Shape, Vector};
 use crate::Error;
@@ -20,10 +21,10 @@ use crate::Error;
 /// Room for the predictions of a block. Rows are [`SIDE`] apart.
 #[derive(Default)]
 pub(in super::super) struct Room {
-    predictions: [Vec<i32>; 2],
-    middle: Vec<i16>,
+    predictions: [Vec<u16>; 2],
+    middle: Vec<u16>,
     /// The weight of the first prediction for each sample of luma, of 64.
-    mask: Vec<u8>,
+    mask: Vec<u16>,
 }
 
 impl Room {
@@ -193,11 +194,11 @@ impl Tile<'_> {
     /// Makes the samples of a part.
     fn fetch(
         &self,
-        middle: &mut [i16],
+        middle: &mut [u16],
         part: Part,
         origin: &Origin,
         rounding: Rounding,
-        out: &mut [i32],
+        out: &mut [u16],
     ) {
         let settings: &Settings = self.settings;
         let Some(source) = settings.source(origin.reference, part.plane) else {
@@ -227,12 +228,12 @@ impl Tile<'_> {
     }
 
     /// Puts whole samples in their place.
-    fn put(&mut self, part: Part, from: &[i32]) {
-        let most = self.settings.most();
+    fn put(&mut self, part: Part, from: &[u16]) {
+        let most = Short::all(self.settings.most() as i16);
         let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
         for (row, from) in rows.zip(lines(from)).take(part.height) {
-            for (out, &sample) in row[..part.width].iter_mut().zip(from) {
-                *out = sample.clamp(0, most) as u16;
+            for (out, from) in row[..part.width].chunks_mut(LANE).zip(from.chunks(LANE)) {
+                store_some(load(from, 0).within(Short::zero(), most), out);
             }
         }
     }
@@ -253,7 +254,7 @@ impl Tile<'_> {
             _ => {}
         }
         if matches!(inter.blend, Blend::Wedge { .. } | Blend::Difference { .. }) {
-            self.blend_masked(room, part, rounding.rest);
+            self.blend_masked(room, part, rounding);
             return;
         }
         let settings = self.settings;
@@ -262,36 +263,34 @@ impl Tile<'_> {
         } else {
             [8; 2]
         };
-        let most = settings.most();
+        let most = Short::all(settings.most() as i16);
         let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
         let from = lines(first).zip(lines(second));
-        let shift = rounding.rest + 4;
-        let half = 1 << (shift - 1);
+        let by = [by_first, by_second].map(Short::all);
+        let bias = i32::from(rounding.bias) << 4;
         for (row, (first, second)) in rows.zip(from).take(part.height) {
-            let samples = first.iter().zip(second);
-            for (out, (first, second)) in row[..part.width].iter_mut().zip(samples) {
-                let sum = by_first * first + by_second * second;
-                *out = ((sum + half) >> shift).clamp(0, most) as u16;
+            for (at, out) in row[..part.width].chunks_mut(LANE).enumerate() {
+                let both = [first, second].map(|row| load(row, at * LANE));
+                let sample = Short::blend(both, by, bias, rounding.rest + 4);
+                store_some(sample.within(Short::zero(), most), out);
             }
         }
     }
 
-    /// Puts two predictions together, each sample as the mask tells. `rest` are the bits they have
-    /// below a sample.
-    fn blend_masked(&mut self, room: &Room, part: Part, rest: u32) {
+    /// Puts two predictions together, each sample as the mask tells.
+    fn blend_masked(&mut self, room: &Room, part: Part, rounding: Rounding) {
         let [first, second] = &room.predictions;
-        let (most, shifts) = (self.settings.most(), self.settings.shifts(part.plane));
+        let most = Short::all(self.settings.most() as i16);
+        let shifts = self.settings.shifts(part.plane);
         let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
         let from = lines(first).zip(lines(second));
-        let shift = rest + 6;
-        let half = 1 << (shift - 1);
+        let bias = i32::from(rounding.bias) << 6;
         for (y, (row, (first, second))) in rows.zip(from).take(part.height).enumerate() {
-            let samples = first.iter().zip(second);
-            let row = row[..part.width].iter_mut().zip(samples);
-            for (x, (out, (first, second))) in row.enumerate() {
-                let weight = blend::weight(&room.mask, shifts, x, y);
-                let sum = weight * first + (64 - weight) * second;
-                *out = ((sum + half) >> shift).clamp(0, most) as u16;
+            for (at, out) in row[..part.width].chunks_mut(LANE).enumerate() {
+                let both = [first, second].map(|row| load(row, at * LANE));
+                let by = parts(blend::weights(&room.mask, shifts, at * LANE, y));
+                let sample = Short::blend(both, by, bias, rounding.rest + 6);
+                store_some(sample.within(Short::zero(), most), out);
             }
         }
     }
@@ -332,18 +331,23 @@ impl Tile<'_> {
         if let Some(index) = wedge.filter(|_| part.plane == 0) {
             blend::wedge(&mut room.mask, current.block, index, false);
         }
-        let most = settings.most();
+        let most = Short::all(settings.most() as i16);
         let rows = plane.below_mut(part.x, part.y);
         let from = lines(&room.predictions[0]);
         for (y, (row, from)) in rows.zip(from).take(part.height).enumerate() {
-            for (x, (out, moved)) in row[..part.width].iter_mut().zip(from).enumerate() {
-                let weight = if wedge.is_some() {
-                    blend::weight(&room.mask, shifts, x, y)
+            for (at, out) in row[..part.width].chunks_mut(LANE).enumerate() {
+                let x = at * LANE;
+                let weights = if wedge.is_some() {
+                    blend::weights(&room.mask, shifts, x, y)
                 } else {
-                    blend::fading(mode, (part.width, part.height), x, y)
+                    let size = (part.width, part.height);
+                    let mut weights = [0; LANE];
+                    for (x, weight) in (x..part.width).zip(&mut weights) {
+                        *weight = blend::fading(mode, size, x, y);
+                    }
+                    Short::load(&weights)
                 };
-                let sum = weight * i32::from(*out) + (64 - weight) * moved.clamp(&0, &most);
-                *out = ((sum + 32) >> 6) as u16;
+                mix_in(out, load(from, x), weights, most);
             }
         }
     }
@@ -406,21 +410,60 @@ impl Tile<'_> {
         let [out, _] = &mut room.predictions;
         let rounding = self.rounding(false);
         self.fetch(&mut room.middle, part, &Origin::of(cell), rounding, out);
-        let most = self.settings.most();
+        let most = Short::all(self.settings.most() as i16);
         let weights = keeps(if above { part.height } else { part.width });
         let rows = self.frame.planes[part.plane].below_mut(part.x, part.y);
         for (y, (row, from)) in rows.zip(lines(out)).take(part.height).enumerate() {
-            for (x, (out, other)) in row[..part.width].iter_mut().zip(from).enumerate() {
-                let own = i32::from(weights[if above { y } else { x }]);
-                let sum = own * i32::from(*out) + (64 - own) * other.clamp(&0, &most);
-                *out = ((sum + 32) >> 6) as u16;
+            for (at, out) in row[..part.width].chunks_mut(LANE).enumerate() {
+                let weights = if above {
+                    Short::all(weights[y] as i16)
+                } else {
+                    load_some(&weights[at * LANE..])
+                };
+                mix_in(out, load(from, at * LANE), weights, most);
             }
         }
     }
 }
 
+/// Up to eight samples.
+#[inline(always)]
+fn load_some(samples: &[u16]) -> Short {
+    if let Some(samples) = samples.first_chunk() {
+        return Short::load(samples);
+    }
+    let mut all = [0; LANE];
+    all[..samples.len()].copy_from_slice(samples);
+    Short::load(&all)
+}
+
+/// As many as there is room for in `out`, eight at most.
+#[inline(always)]
+fn store_some(lane: Short, out: &mut [u16]) {
+    if out.len() == LANE {
+        return store(lane, out, 0);
+    }
+    let mut all = [0; LANE];
+    lane.store(&mut all);
+    let len = out.len();
+    out.copy_from_slice(&all[..len]);
+}
+
+/// The weights of the first of two, and of the other, that make 64 together.
+#[inline(always)]
+fn parts(weights: Short) -> [Short; 2] {
+    [weights, Short::all(64).minus(weights)]
+}
+
+/// Mixes up to eight others into samples, whose own `weights` are of 64.
+#[inline(always)]
+fn mix_in(samples: &mut [u16], others: Short, weights: Short, most: Short) {
+    let both = [load_some(samples), others.within(Short::zero(), most)];
+    store_some(Short::blend(both, parts(weights), 0, 6), samples);
+}
+
 /// How much of a block's own prediction is kept, of 64, from its edge on.
-fn keeps(len: usize) -> &'static [u8] {
+fn keeps(len: usize) -> &'static [u16] {
     match len {
         ..=2 => &[45, 64],
         3..=4 => &[39, 50, 59, 64],

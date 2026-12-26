@@ -2,9 +2,10 @@
 
 use core::cmp::Ordering;
 
+use super::super::lane::{Lane, Samples, Short};
 use super::super::mode::Mode;
 use super::super::sizes::Block;
-use super::sample::{SIDE, lines, lines_mut};
+use super::sample::{LANE, SIDE, lines, lines_mut, load, store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Blend {
@@ -131,7 +132,7 @@ fn line(block: Block, index: u8) -> (Line, [usize; 2]) {
 }
 
 /// Weights of the first prediction, of 64, for a block parted by a line.
-pub(super) fn wedge(mask: &mut [u8], block: Block, index: u8, other: bool) {
+pub(super) fn wedge(mask: &mut [u16], block: Block, index: u8, other: bool) {
     let (width, height) = (4 * block.columns(), 4 * block.rows());
     let (line, [x, y]) = line(block, index);
     let (left, top) = (32 - ((x * width) >> 3), 32 - ((y * height) >> 3));
@@ -143,7 +144,7 @@ pub(super) fn wedge(mask: &mut [u8], block: Block, index: u8, other: bool) {
     let flipped = (across + down + count / 2) / count < 32;
     for (y, row) in lines_mut(mask).take(height).enumerate() {
         for (x, out) in row[..width].iter_mut().enumerate() {
-            let weight = weight(x, y);
+            let weight = u16::from(weight(x, y));
             *out = if flipped == other {
                 weight
             } else {
@@ -156,26 +157,31 @@ pub(super) fn wedge(mask: &mut [u8], block: Block, index: u8, other: bool) {
 /// Weights that are higher where two predictions differ. `shift` is how much finer than 8 bits they
 /// are.
 pub(super) fn difference(
-    mask: &mut [u8],
-    predictions: [&[i32]; 2],
+    mask: &mut [u16],
+    predictions: [&[u16]; 2],
     (width, height): (usize, usize),
     shift: u32,
     other: bool,
 ) {
+    const MOST: i32 = i16::MAX as i32;
     let [first, second] = predictions.map(lines);
     let rows = lines_mut(mask).zip(first.zip(second));
     for (mask, (first, second)) in rows.take(height) {
-        let samples = first[..width].iter().zip(&second[..width]);
-        for (out, (first, second)) in mask.iter_mut().zip(samples) {
-            let apart = ((first - second).abs() + ((1 << shift) >> 1)) >> shift;
-            let weight = (38 + apart / 16).min(64) as u8;
-            *out = if other { 64 - weight } else { weight };
+        for at in (0..width).step_by(LANE) {
+            let (first, second) = (load(first, at), load(second, at));
+            // more than 16 bits are far above what makes 64
+            let apart = first.difference(second, MOST);
+            let apart = apart.most(second.difference(first, MOST));
+            let weight = apart.round(shift, MOST + 1).right::<4>();
+            let weight = weight.plus(Short::all(38)).least(Short::all(64));
+            let left = Short::all(64).minus(weight);
+            store(if other { left } else { weight }, mask, at);
         }
     }
 }
 
 /// How much a sample has of a prediction from the samples around it, of 64.
-pub(super) fn fading(mode: Mode, (width, height): (usize, usize), x: usize, y: usize) -> i32 {
+pub(super) fn fading(mode: Mode, (width, height): (usize, usize), x: usize, y: usize) -> u16 {
     #[rustfmt::skip]
     static FADING: [u8; 128] = [
         60, 58, 56, 54, 52, 50, 48, 47, 45, 44, 42, 41, 39, 38, 37, 35, 34, 33, 32, 31, 30, 29,
@@ -193,25 +199,33 @@ pub(super) fn fading(mode: Mode, (width, height): (usize, usize), x: usize, y: u
     FADING[at * (SIDE / width.max(height))].into()
 }
 
-/// The weight of a sample of a plane that has so much less than luma, whose weights are in `mask`.
+/// Eight weights from `x` on, for a plane that has so much less samples than luma, whose weights are
+/// in `mask`.
 #[inline]
-pub(super) fn weight(mask: &[u8], (across, down): (u8, u8), x: usize, y: usize) -> i32 {
-    let mut sum = 0;
-    for row in 0..1 << down {
-        let from = ((y << down) + row) * SIDE + (x << across);
-        for &weight in &mask[from..from + (1 << across)] {
-            sum += i32::from(weight);
-        }
+pub(super) fn weights(mask: &[u16], (across, down): (u8, u8), x: usize, y: usize) -> Short {
+    let row = &mask[(y << down) * SIDE..];
+    if across == 0 {
+        return load(row, x);
     }
-    let bits = across + down;
-    (sum + ((1 << bits) >> 1)) >> bits
+    let sums = |at: usize| {
+        let first = load(row, at);
+        let sums = if down == 0 {
+            first
+        } else {
+            first.plus(load(row, at + SIDE))
+        };
+        sums.paired()
+    };
+    let [second, _] = sums(2 * x + LANE).moved(LANE / 2);
+    let sums = sums(2 * x).or(second);
+    sums.round(u32::from(across + down), 1 << 15)
 }
 
 /// The weights of two predictions, of 16, by how many frames away their references are.
-pub(super) fn by_distance(frames: [i32; 2]) -> [i32; 2] {
+pub(super) fn by_distance(frames: [i32; 2]) -> [i16; 2] {
     const FARTHEST: i32 = 31;
     const STEPS: [[i32; 2]; 3] = [[2, 3], [2, 5], [2, 7]];
-    const WEIGHTS: [[i32; 2]; 4] = [[9, 7], [11, 5], [12, 4], [13, 3]];
+    const WEIGHTS: [[i16; 2]; 4] = [[9, 7], [11, 5], [12, 4], [13, 3]];
     let [first, second] = frames.map(|frames| frames.abs().min(FARTHEST));
     // the farther one, by which the weights are ordered
     let order = usize::from(second <= first);

@@ -153,6 +153,15 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn blend([a, b]: [Self; 2], [by_a, by_b]: [Self; 2], more: i32, shift: u32) -> Self {
+        array::from_fn(|at| {
+            let first = i32::from(a[at]) * i32::from(by_a[at]);
+            let sum = first + i32::from(b[at]) * i32::from(by_b[at]) + more;
+            round(sum, shift).clamp(i16::MIN.into(), i16::MAX.into()) as i16
+        })
+    }
+
+    #[inline(always)]
     fn times(self, by: i16) -> Self {
         self.map(|value| value.wrapping_mul(by))
     }

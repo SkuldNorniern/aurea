@@ -109,6 +109,9 @@ pub(super) trait Samples: Lane {
     /// The sum of eight times their factors, without the lowest `shift` bits, rounded.
     fn weigh_8(lanes: [Self; 8], by: [i16; 8], shift: u32) -> Self;
 
+    /// The sum of both times their own factors and `more`, without the lowest `shift` bits, rounded.
+    fn blend(lanes: [Self; 2], by: [Self; 2], more: i32, shift: u32) -> Self;
+
     fn times(self, by: i16) -> Self;
 
     fn least(self, other: Self) -> Self;
@@ -229,7 +232,7 @@ mod tests {
     }
 
     /// What the steps on samples give on the same ones.
-    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 36] {
+    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 37] {
         let [a, b, c, d] = samples.map(|samples| T::load(&samples));
         let meant = a.above(b);
         let sums = [a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d];
@@ -270,6 +273,7 @@ mod tests {
             halves(0),
             halves(4),
             T::weigh_8(eight, factors, 11),
+            T::blend([a, b], [c, d], 5000, 9),
             a.times(-3),
             a.least(b),
             a.most(b),

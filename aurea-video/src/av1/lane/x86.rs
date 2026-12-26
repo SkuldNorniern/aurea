@@ -247,6 +247,27 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn blend([a, b]: [Self; 2], [by_a, by_b]: [Self; 2], more: i32, shift: u32) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            let more = _mm_set1_epi32(more + ((1 << shift) >> 1));
+            let shift = _mm_cvtsi32_si128(shift as i32);
+            let low = _mm_madd_epi16(
+                _mm_unpacklo_epi16(a.0, b.0),
+                _mm_unpacklo_epi16(by_a.0, by_b.0),
+            );
+            let high = _mm_madd_epi16(
+                _mm_unpackhi_epi16(a.0, b.0),
+                _mm_unpackhi_epi16(by_a.0, by_b.0),
+            );
+            Self(_mm_packs_epi32(
+                _mm_sra_epi32(_mm_add_epi32(low, more), shift),
+                _mm_sra_epi32(_mm_add_epi32(high, more), shift),
+            ))
+        }
+    }
+
+    #[inline(always)]
     fn times(self, by: i16) -> Self {
         // SAFETY: SSE2 is there, or this module is not.
         Self(unsafe { _mm_mullo_epi16(self.0, _mm_set1_epi16(by)) })
