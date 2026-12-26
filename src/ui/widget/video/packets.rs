@@ -37,6 +37,12 @@ pub(super) trait Packets: Send + 'static {
     /// Goes to the last key frame at or before `time`.
     fn seek(&mut self, time: Duration) -> Result<(), Error>;
 
+    /// As [`seek`](Self::seek), but stays when the packets from here lead to `time` as well. Gives
+    /// whether it went.
+    fn seek_ahead(&mut self, time: Duration) -> Result<bool, Error> {
+        self.seek(time).map(|()| true)
+    }
+
     fn duration(&self) -> Option<Duration>;
 
     fn quarter_turns(&self) -> u8;
@@ -85,6 +91,10 @@ impl Packets for InFile<mp4::Reader<Input>> {
         self.reader.seek(time)
     }
 
+    fn seek_ahead(&mut self, time: Duration) -> Result<bool, Error> {
+        self.reader.seek_ahead(time)
+    }
+
     fn duration(&self) -> Option<Duration> {
         self.reader.duration()
     }
@@ -114,6 +124,10 @@ impl Packets for InFile<webm::Reader<Input>> {
 
     fn seek(&mut self, time: Duration) -> Result<(), Error> {
         self.reader.seek(time)
+    }
+
+    fn seek_ahead(&mut self, time: Duration) -> Result<bool, Error> {
+        self.reader.seek_ahead(time)
     }
 
     fn duration(&self) -> Option<Duration> {

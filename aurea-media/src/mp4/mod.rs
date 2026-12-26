@@ -238,6 +238,19 @@ impl<S: Source> Reader<S> {
             Ok(())
         }
     }
+
+    /// Goes where [`seek`](Self::seek) does when that is after the next packet, and stays when the
+    /// packets from here lead to `time` as well. Gives whether it went. A file in fragments always
+    /// does.
+    pub fn seek_ahead(&mut self, time: Duration) -> Result<bool, Error> {
+        let was = self.next;
+        self.seek(time)?;
+        let is_ahead = self.fragments.is_some() || self.next > was;
+        if !is_ahead {
+            self.next = was;
+        }
+        Ok(is_ahead)
+    }
 }
 
 /// What a file tells of a track, but for its packets.

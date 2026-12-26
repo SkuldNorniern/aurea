@@ -114,7 +114,7 @@ pub(super) struct Decoded {
     goal: Option<Duration>,
     found: Option<Picture>,
     /// The last picture given since a seek.
-    last: Option<Duration>,
+    last: Option<Picture>,
     /// Where it is.
     at: Duration,
     /// Why the last packet did not decode, until one does.
@@ -185,7 +185,7 @@ impl Decoded {
     /// Whether `picture` is the one to show next. One up to the goal of a seek waits for a better
     /// one, and one that was shown is dropped.
     fn pick(&mut self, picture: Picture) -> Option<Picture> {
-        if self.last.is_some_and(|last| picture.0 <= last) {
+        if self.last.as_ref().is_some_and(|last| picture.0 <= last.0) {
             return None;
         }
         if self.goal.is_some_and(|goal| picture.0 <= goal) {
@@ -229,13 +229,22 @@ impl Decoded {
     }
 
     fn go(&mut self, time: Duration) -> AureaResult<()> {
-        self.packets.seek(time)?;
+        self.goal = Some(time);
+        self.at = time;
+        match &self.last {
+            // decoding goes on to there, unless a later key frame is closer
+            Some(last) if last.0 <= time => {
+                if !self.packets.seek_ahead(time)? {
+                    self.found = Some(last.clone());
+                    return Ok(());
+                }
+            }
+            _ => self.packets.seek(time)?,
+        }
         self.held.clear();
         self.found = None;
         self.last = None;
         self.error = None;
-        self.goal = Some(time);
-        self.at = time;
         match &mut self.decoder {
             Some((_, _, Decoder::Gpu(decoder))) => decoder.reset(),
             _ => Ok(()),
@@ -255,12 +264,13 @@ impl Frames for Decoded {
     fn next(&mut self, waker: &Waker) -> AureaResult<Next<VideoFrame>> {
         let mut next = self.next_picture(waker);
         if self.renew()? {
+            self.last = None;
             self.go(self.at)?;
             next = self.next_picture(waker);
         }
         Ok(match next? {
             Next::Some((time, image)) => {
-                self.last = Some(time);
+                self.last = Some((time, image.clone()));
                 self.at = time;
                 Next::Some(VideoFrame::new(time, image))
             }
@@ -272,6 +282,7 @@ impl Frames for Decoded {
     fn seek(&mut self, time: Duration) -> AureaResult<()> {
         let gone = self.go(time);
         if self.renew()? {
+            self.last = None;
             return self.go(time);
         }
         gone
@@ -342,11 +353,25 @@ mod tests {
         clip.seek(Duration::ZERO)?;
         let played = rest(clip)?;
         assert!(played.is_sorted_by(|(a, _), (b, _)| a < b));
-        for ms in [900, 0, 433, 9000] {
+        let shown = |ms| {
             let time = Duration::from_millis(ms);
-            clip.seek(time)?;
             let at = played.partition_point(|(at, _)| *at <= time) - 1;
-            assert!(same(&rest(clip)?, &played[at..]), "at {ms} ms");
+            (time, &played[at..])
+        };
+        for ms in [900, 0, 433, 9000] {
+            let (time, expected) = shown(ms);
+            clip.seek(time)?;
+            assert!(same(&rest(clip)?, expected), "at {ms} ms");
+        }
+        // on from a frame without a jump back, also to the same one
+        for ms in [100, 110, 433, 433, 700, 200, 9000, 9000] {
+            let (time, expected) = shown(ms);
+            clip.seek(time)?;
+            let frame = next(clip)?.expect("a frame");
+            assert!(
+                same(&[(frame.time, rgba(&frame)?)], &expected[..1]),
+                "at {ms} ms"
+            );
         }
         Ok(())
     }

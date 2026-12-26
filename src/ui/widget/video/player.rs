@@ -21,12 +21,22 @@ const FRAME: Duration = Duration::from_millis(33);
 /// How often the worker looks after the sound.
 const WATCH: Duration = Duration::from_millis(100);
 
+/// Less than any frame stays.
+const TICK: Duration = Duration::from_nanos(1);
+
 struct Queued {
     /// When it shows, on the clock. This runs on over a loop, unlike the time in the file.
     at: Duration,
     /// When it shows, in the file.
     time: Duration,
     picture: VideoPicture,
+}
+
+impl Queued {
+    /// Whether it is the first of another play of the file, and `before` the last of this one.
+    fn starts_over(&self, before: &Self) -> bool {
+        self.time < before.time
+    }
 }
 
 pub(super) struct State {
@@ -188,13 +198,11 @@ impl State {
             self.since = Some(now);
         }
         while !self.stale && self.queue.get(1).is_some_and(|next| next.at <= self.clock) {
-            let over = self.queue.pop_front().map(|over| over.time);
-            let front = self.queue.front().map(|front| front.time);
-            if let (Some(track), Some(time)) = (&self.track, front)
-                && over > front
+            let over = self.queue.pop_front();
+            if let (Some(track), Some(over), Some(front)) = (&self.track, over, self.queue.front())
+                && front.starts_over(&over)
             {
-                // it started over
-                track.seek(time);
+                track.seek(front.time);
             }
         }
     }
@@ -236,26 +244,57 @@ impl State {
     }
 
     pub(super) fn play(&mut self) {
-        self.paused = false;
         if self.is_ended() {
             self.seek(Duration::ZERO);
         }
+        self.paused = false;
     }
 
     pub(super) fn seek(&mut self, time: Duration) {
-        self.clock = self.duration.map_or(time, |end| time.min(end));
+        // one that is over stands still, and so it does elsewhere
+        self.paused |= self.is_ended();
+        let time = self.duration.map_or(time, |end| time.min(end));
         self.since = None;
-        self.end = None;
-        self.starved = false;
-        self.seek = Some(self.clock);
-        // the frame shown stays until the first one from there
-        self.queue.truncate(1);
-        self.stale = true;
+        if !self.seek_in_queue(time) {
+            self.clock = time;
+            self.end = None;
+            self.starved = false;
+            self.seek = Some(time);
+            // the frame shown stays until the first one from there
+            self.queue.truncate(1);
+            self.stale = true;
+        }
         if let Some(track) = &self.track {
             // it goes on with the first frame from there
             track.hold();
-            track.seek(self.clock);
+            track.seek(time);
         }
+    }
+
+    /// Goes to `time` when the frame there is in the queue.
+    fn seek_in_queue(&mut self, time: Duration) -> bool {
+        let is_early = self.queue.front().is_none_or(|front| time < front.time);
+        if self.stale || is_early {
+            return false;
+        }
+        let pairs = self.queue.iter().zip(self.queue.iter().skip(1));
+        let over = pairs.take_while(|(frame, next)| !next.starts_over(frame) && next.time <= time);
+        let over = over.count();
+        // the last one may be over by then
+        let Some(until) = self.queue.get(over + 1).map(|next| next.at).or(self.end) else {
+            return false;
+        };
+        self.queue.drain(..over);
+        if let Some(front) = self.queue.front() {
+            self.clock = front.at + (time - front.time);
+        }
+        self.stop_before_next(until);
+        true
+    }
+
+    /// Keeps the clock from the next frame, which shows at `at`.
+    fn stop_before_next(&mut self, at: Duration) {
+        self.clock = self.clock.min(at.saturating_sub(TICK));
     }
 }
 
@@ -336,22 +375,29 @@ impl Shared {
         }
     }
 
-    fn push(&self, frame: Queued) {
+    /// Adds a frame to the queue. `is_first` of those from where a seek went.
+    fn push(&self, frame: Queued, is_first: bool) {
         let mut state = self.lock();
-        if state.seek.is_some() {
+        let is_late = state.seek.is_some();
+        if is_late && !is_first {
             return;
         }
         if state.stale {
             state.queue.clear();
-            state.stale = false;
+            // shows until the one of the next seek
+            state.stale = is_late;
         }
         state.queue.push_back(frame);
         // after a seek, the frames before the one asked for
-        while state
-            .queue
-            .get(1)
-            .is_some_and(|next| next.at <= state.clock)
+        while let (Some(front), Some(next)) = (state.queue.front(), state.queue.get(1))
+            && next.at <= state.clock
         {
+            if next.starts_over(front) {
+                // it stays on its last frame until it plays
+                let at = next.at;
+                state.stop_before_next(at);
+                break;
+            }
             state.queue.pop_front();
         }
         wake(&mut state, false);
@@ -481,6 +527,7 @@ impl Reel {
             Err(error) => return Err(error),
         };
         if let Some(frame) = frame {
+            let is_first = self.last.is_none();
             let at = (self.start + frame.time).max(self.last.unwrap_or_default());
             self.stay = self.last.map(|last| at - last).or(self.stay);
             self.last = Some(at);
@@ -490,11 +537,12 @@ impl Reel {
             {
                 image.image()?;
             }
-            shared.push(Queued {
+            let queued = Queued {
                 at,
                 time: frame.time,
                 picture: frame.picture,
-            });
+            };
+            shared.push(queued, is_first);
             return Ok(Step::More);
         }
         let over = self.last.unwrap_or_default() + self.stay.unwrap_or(FRAME);

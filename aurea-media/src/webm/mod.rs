@@ -308,6 +308,18 @@ impl<S: Source> Reader<S> {
         Ok(())
     }
 
+    /// Goes where [`seek`](Self::seek) does when that is after the next packet, and stays when the
+    /// packets from here lead to `time` as well. Gives whether it went.
+    pub fn seek_ahead(&mut self, time: Duration) -> Result<bool, Error> {
+        let was = self.place;
+        let gone = self.seek(time);
+        let is_ahead = gone.is_ok() && self.place.at > was.at;
+        if !is_ahead {
+            self.place = was;
+        }
+        gone.map(|()| is_ahead)
+    }
+
     fn time(&self, ticks: u64) -> Duration {
         Duration::from_nanos(ticks.saturating_mul(self.scale))
     }

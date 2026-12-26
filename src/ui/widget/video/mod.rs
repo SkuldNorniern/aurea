@@ -386,14 +386,14 @@ impl Video {
     }
 
     /// Goes to `time`, or to the end when that is earlier. The frame it shows stays until the one
-    /// there is decoded. [Pause](Self::pause) while a slider that seeks is held: a playing video
+    /// there is decoded. One that is [over](Self::is_ended) is paused there. [Pause](Self::pause) while a slider that seeks is held: a playing video
     /// moves on from under it.
     pub fn seek(&self, time: Duration) {
         self.shared().lock().seek(time);
         self.shared().notify();
     }
 
-    /// Whether [`pause`](Self::pause) stopped it.
+    /// Whether [`pause`](Self::pause) stopped it, or a [`seek`](Self::seek) once it was over.
     pub fn is_paused(&self) -> bool {
         self.shared().lock().paused
     }
@@ -617,6 +617,51 @@ mod tests {
     }
 
     #[test]
+    fn a_seek_leaves_one_that_is_over_paused() {
+        let mut rig = Rig::new((100, 100));
+        let video = steps(8);
+        video.seek(STAY * 9);
+        shows(&mut rig, &video, 8);
+        settle(&video);
+        clock::advance(STAY);
+        draw(&mut rig, &video);
+        assert!(video.is_ended());
+        video.seek(STAY * 2);
+        shows(&mut rig, &video, 3);
+        settle(&video);
+        clock::advance(STAY * 2);
+        draw(&mut rig, &video);
+        assert_eq!(video.position(), STAY * 2);
+        video.play();
+        draw(&mut rig, &video);
+        clock::advance(STAY);
+        draw(&mut rig, &video);
+        assert_eq!(video.position(), STAY * 3);
+    }
+
+    #[test]
+    fn a_paused_looping_one_stays_on_its_last_frame() {
+        let mut rig = Rig::new((100, 100));
+        let video = steps(8).looping(true);
+        video.pause();
+        shows(&mut rig, &video, 1);
+        // out of the queue and in it
+        for time in [STAY * 9, STAY * 7, STAY * 9] {
+            video.seek(time);
+            shows(&mut rig, &video, 8);
+            settle(&video);
+            draw(&mut rig, &video);
+            assert_eq!(video.size().map(|size| size.width), Some(8));
+            assert!(video.position() >= STAY * 7);
+        }
+        video.play();
+        draw(&mut rig, &video);
+        clock::advance(STAY / 2);
+        draw(&mut rig, &video);
+        assert_eq!(video.size().map(|size| size.width), Some(1));
+    }
+
+    #[test]
     fn a_looping_one_starts_over() {
         let mut rig = Rig::new((100, 100));
         let video = steps(3).looping(true);
@@ -691,6 +736,32 @@ mod tests {
 
     #[cfg(feature = "sound")]
     #[test]
+    fn the_sound_starts_over_with_the_picture() -> AureaResult<()> {
+        let sound = Sound::from_samples(vec![0.0; 48_000], 48_000, 1)?;
+        let mut rig = Rig::new((100, 100));
+        let video = steps(10).looping(true).with_sound(sound);
+        video.pause();
+        shows(&mut rig, &video, 1);
+        video.seek(STAY * 20);
+        shows(&mut rig, &video, 10);
+        settle(&video);
+        video.play();
+        let end = Instant::now() + Duration::from_secs(10);
+        let is_heard = || {
+            let state = video.shared().lock();
+            state.track.as_ref().and_then(Track::position) > Some(STAY)
+        };
+        while !(is_heard() && video.position() < STAY * 9) {
+            assert!(Instant::now() < end, "silent");
+            draw(&mut rig, &video);
+            clock::advance(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "sound")]
+    #[test]
     fn the_picture_follows_the_sound() {
         const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/sound.webm");
         let mut rig = Rig::new((100, 100));
@@ -741,6 +812,8 @@ mod tests {
             while !is_so() {
                 assert!(Instant::now() < end, "never: {video:?}");
                 draw(rig, &video);
+                // the picture goes by the clock once the sound is over
+                clock::advance(Duration::from_millis(1));
                 thread::sleep(Duration::from_millis(1));
             }
         };
