@@ -118,6 +118,7 @@ pub struct EditableText<'v> {
     commit_on_blur: bool,
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
+    caret: bool,
     context_menu: bool,
     menu_rows: &'v [EditRow],
     text_color: Option<Color>,
@@ -136,6 +137,7 @@ impl<'v> EditableText<'v> {
             commit_on_blur: false,
             pass_vertical_keys: false,
             select_all_on_focus: false,
+            caret: true,
             context_menu: false,
             menu_rows: &EditRow::ALL,
             text_color: None,
@@ -183,6 +185,12 @@ impl<'v> EditableText<'v> {
     /// Selects everything when focus starts editing.
     pub fn select_all_on_focus(mut self, select: bool) -> Self {
         self.select_all_on_focus = select;
+        self
+    }
+
+    /// Whether the caret shows. Selectable text that reads as a label may leave it out.
+    pub fn caret(mut self, shown: bool) -> Self {
+        self.caret = shown;
         self
     }
 
@@ -303,13 +311,19 @@ impl<'v> EditableText<'v> {
 
     /// [`Self::start_editing`] on one line, which showed its start until now.
     fn take_over<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, key: Key<Id>) {
-        self.start_editing(ui, key);
+        self.start_editing(ui, key, true);
         if !ui.state.editing.get(&key).is_some_and(|s| s.focused) {
             ui.state.edit.scroll = 0.0;
         }
     }
 
-    pub(crate) fn start_editing<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, key: Key<Id>) {
+    /// With `selects`, the keyboard getting here selects all. Else the caret stays where it was.
+    pub(crate) fn start_editing<Id: WidgetId>(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        key: Key<Id>,
+        selects: bool,
+    ) {
         let state = &mut *ui.state;
         if state.edit_for != Some(key) {
             if let Some(previous) = state.edit_for.take() {
@@ -318,7 +332,7 @@ impl<'v> EditableText<'v> {
             let cached = state.edits.remove(&key);
             let fresh = cached.is_none();
             state.edit = cached.unwrap_or_default();
-            if state.focus_visible && state.focus == Some(key) {
+            if selects && state.focus_visible && state.focus == Some(key) {
                 state.edit.select_all(self.text);
             } else if fresh {
                 state.edit.set_caret(self.text, self.text.len(), false);
@@ -468,7 +482,7 @@ impl<'v> EditableText<'v> {
             ui.text_clipped(self.placeholder, rect, font, faint, Align::Start)
                 .and_then(|_| {
                     if editing {
-                        caret_at(ui, rect, font, rect.x)
+                        caret_at(ui, rect, font, rect.x, self.caret)
                     } else {
                         Ok(())
                     }
@@ -565,17 +579,23 @@ impl<'v> EditableText<'v> {
             ui.ctx.draw_rect(under, &underline)?;
         }
         if editing {
-            caret_at(ui, rect, font, x0 + caret_x)?;
+            caret_at(ui, rect, font, x0 + caret_x, self.caret)?;
         }
         ui.ctx.restore()
     }
 }
 
-fn caret_at<Id: WidgetId>(ui: &mut Ui<'_, Id>, rect: Rect, font: &Font, x: f32) -> AureaResult<()> {
+fn caret_at<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    rect: Rect,
+    font: &Font,
+    x: f32,
+    shown: bool,
+) -> AureaResult<()> {
     let h = font.size * 1.3;
     let bar = Rect::new(x.round() - 0.5, rect.y + (rect.height - h) / 2.0, 1.5, h);
     ui.state.ime_area = Some(bar);
-    let on = caret_on(ui.theme.caret_blink, clock::since(ui.state.blink_from));
+    let on = shown && caret_on(ui.theme.caret_blink, clock::since(ui.state.blink_from));
     if !on || (ui.state.edit.has_selection() && ui.state.edit.preedit().is_empty()) {
         return Ok(());
     }

@@ -1287,8 +1287,9 @@ impl<Id: WidgetId> UiState<Id> {
         held && self.window_focused
     }
 
-    /// Gives the keyboard to part `part` of widget `id`, as if Tab had got there: a text field
-    /// selects all of its text. Its ring shows only when the keyboard was the last thing used, so
+    /// Gives the keyboard to part `part` of widget `id`, as if Tab had got there: a
+    /// [`TextField`](crate::ui::TextField) selects all of its text, and a text area keeps its
+    /// caret. Its ring shows only when the keyboard was the last thing used, so
     /// a finger or a click opening a card leaves none.
     pub fn focus(&mut self, id: Id, part: u16) {
         let key = Key::new(id, part);

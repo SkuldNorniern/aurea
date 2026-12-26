@@ -86,6 +86,7 @@ struct Editing<'v> {
     commit_on_blur: bool,
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
+    caret: bool,
     context_menu: bool,
     menu_rows: &'v [EditRow],
     text_color: Option<Color>,
@@ -119,6 +120,7 @@ pub struct TextField<'v> {
     commit_on_blur: bool,
     pass_vertical_keys: bool,
     select_all_on_focus: bool,
+    caret: bool,
     clearable: bool,
     clear_label: &'v str,
     keeps_tab: bool,
@@ -143,6 +145,7 @@ impl<'v> TextField<'v> {
             commit_on_blur: false,
             pass_vertical_keys: false,
             select_all_on_focus: false,
+            caret: true,
             clearable: false,
             clear_label: "Clear",
             keeps_tab: false,
@@ -263,7 +266,13 @@ impl<'v> TextField<'v> {
         self
     }
 
-    /// Selects all text when the field gains focus.
+    /// Whether the caret shows. Selectable text that reads as a label may leave it out.
+    pub fn caret(mut self, shown: bool) -> Self {
+        self.caret = shown;
+        self
+    }
+
+    /// Selects all text when a click gives the field focus too, as Tab does.
     pub fn select_all_on_focus(mut self, select: bool) -> Self {
         self.select_all_on_focus = select;
         self
@@ -369,6 +378,7 @@ impl<'v> TextField<'v> {
                     commit_on_blur: self.commit_on_blur,
                     pass_vertical_keys: self.pass_vertical_keys,
                     select_all_on_focus: self.select_all_on_focus,
+                    caret: self.caret,
                     context_menu: self.context_menu,
                     menu_rows: self.menu_rows,
                     text_color: self.text_color,
@@ -420,6 +430,7 @@ impl Look<TextFieldParts<'_>> {
             .commit_on_blur(edit.commit_on_blur)
             .pass_vertical_keys(edit.pass_vertical_keys)
             .select_all_on_focus(edit.select_all_on_focus)
+            .caret(edit.caret)
             .context_menu(edit.context_menu)
             .menu_rows(edit.menu_rows)
             .nav(nav.as_mut())

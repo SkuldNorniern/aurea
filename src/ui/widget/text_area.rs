@@ -129,6 +129,8 @@ struct Editing<'a> {
     line_height: f32,
     line_px: Option<f32>,
     commit_on_blur: bool,
+    select_all_on_focus: bool,
+    caret: bool,
     context_menu: bool,
     menu_rows: &'a [EditRow],
     text_color: Option<Color>,
@@ -154,6 +156,8 @@ pub struct TextArea<'a> {
     style: Option<FieldStyle>,
     enabled: bool,
     commit_on_blur: bool,
+    select_all_on_focus: bool,
+    caret: bool,
     wrap: bool,
     line_height: f32,
     line_px: Option<f32>,
@@ -177,6 +181,8 @@ impl<'a> TextArea<'a> {
             style: None,
             enabled: true,
             commit_on_blur: false,
+            select_all_on_focus: false,
+            caret: true,
             wrap: true,
             line_height: 1.2,
             line_px: None,
@@ -234,6 +240,19 @@ impl<'a> TextArea<'a> {
     /// Emit `committed` when dirty text loses focus.
     pub fn commit_on_blur(mut self, commit: bool) -> Self {
         self.commit_on_blur = commit;
+        self
+    }
+
+    /// Whether the caret shows. Selectable text that reads as a label may leave it out.
+    pub fn caret(mut self, shown: bool) -> Self {
+        self.caret = shown;
+        self
+    }
+
+    /// Selects all text when Tab or [`UiState::focus`](crate::ui::UiState::focus) gives the field
+    /// focus. Off by default: the caret and the selection stay as they were.
+    pub fn select_all_on_focus(mut self, select: bool) -> Self {
+        self.select_all_on_focus = select;
         self
     }
 
@@ -322,6 +341,8 @@ impl<'a> TextArea<'a> {
                     line_height: self.line_height,
                     line_px: self.line_px,
                     commit_on_blur: self.commit_on_blur,
+                    select_all_on_focus: self.select_all_on_focus,
+                    caret: self.caret,
                     context_menu: self.context_menu,
                     menu_rows: self.menu_rows,
                     text_color: self.text_color,
@@ -355,7 +376,8 @@ impl Editing<'_> {
         let editing =
             input.enabled && (input.focused || ui.state.typed_targets.contains(&Some(key)));
         if editing {
-            EditableText::new(self.text).start_editing(ui, key);
+            let selects = self.select_all_on_focus;
+            EditableText::new(self.text).start_editing(ui, key, selects);
         }
         let mut edit = if ui.state.edit_for == Some(key) {
             mem::take(&mut ui.state.edit)
@@ -499,7 +521,7 @@ impl Editing<'_> {
                 rect,
                 (edit, view),
                 (font, caret, composition),
-                (input, self.text_color),
+                (input, self.text_color, self.caret),
             )
         })?;
         self.offer_text(ui, input, edit);
@@ -829,7 +851,7 @@ fn draw<Id: WidgetId>(
     rect: Rect,
     (edit, view): (&TextEdit, &EditorView),
     (font, index, composition): (&Font, usize, Range<usize>),
-    (input, color): (Interaction, Option<Color>),
+    (input, color, shows_caret): (Interaction, Option<Color>, bool),
 ) -> AureaResult<()> {
     let layout = view.layout();
     let origin = Point::new(rect.x - edit.scroll, rect.y - view.scroll_y);
@@ -868,7 +890,7 @@ fn draw<Id: WidgetId>(
             caret.height,
         );
         ui.state.ime_area = Some(bar);
-        let on = caret_on(ui.theme.caret_blink, clock::since(ui.state.blink_from));
+        let on = shows_caret && caret_on(ui.theme.caret_blink, clock::since(ui.state.blink_from));
         if on && (!edit.has_selection() || !composition.is_empty()) {
             ui.fill(bar, ui.theme.palette.accent)?;
         }
@@ -956,6 +978,35 @@ mod tests {
                 ..Modifiers::default()
             },
         });
+    }
+
+    #[test]
+    fn focus_leaves_the_caret_where_it_was_unless_asked() {
+        for selects in [false, true] {
+            let mut rig = Rig::new((150, 80));
+            let mut text = "abc".to_string();
+            let mut draw = |rig: &mut Rig| {
+                rig.frame(|ui| {
+                    let area = TextArea::new(&mut text).select_all_on_focus(selects);
+                    let at = Rect::new(0.0, 0.0, 150.0, 80.0);
+                    area.show(ui, 1, at).expect("draw");
+                    TextField::new(&mut String::new())
+                        .show(ui, 2, Rect::new(0.0, 60.0, 150.0, 20.0))
+                        .expect("draw");
+                });
+            };
+            draw(&mut rig);
+            rig.state.focus(1, 0);
+            draw(&mut rig);
+            rig.key(KeyCode::Home);
+            draw(&mut rig);
+            for id in [2, 1] {
+                rig.state.focus(id, 0);
+                draw(&mut rig);
+            }
+            assert_eq!(rig.state.edit.has_selection(), selects);
+            assert!(selects || rig.state.edit.caret() == 0);
+        }
     }
 
     #[test]
