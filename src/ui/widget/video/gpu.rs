@@ -6,7 +6,8 @@ use aurea_media::Codec;
 use aurea_media::h264::Config;
 use aurea_render::ZenGpuVideoDecoder;
 
-use crate::render::{DefaultGpu, YuvImage, ZenGpuContext};
+use super::packets::Packet;
+use crate::render::{DefaultGpu, YuvImage, YuvTransfer, ZenGpuContext};
 use crate::{AureaError, AureaResult};
 
 /// The device to decode on.
@@ -36,27 +37,35 @@ enum Start {
 }
 
 impl Start {
-    fn open(&self, context: &Arc<ZenGpuContext>) -> AureaResult<ZenGpuVideoDecoder> {
-        match self {
+    fn open(
+        &self,
+        context: &Arc<ZenGpuContext>,
+        transfer: YuvTransfer,
+    ) -> AureaResult<ZenGpuVideoDecoder> {
+        let decoder = match self {
             Self::H264(config) => {
                 let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
                 ZenGpuVideoDecoder::h264(context, &sets)
             }
             Self::Vp9(first) => ZenGpuVideoDecoder::vp9(context, first),
             Self::Av1 { header, first } => ZenGpuVideoDecoder::av1(context, header, first),
-        }
+        }?;
+        decoder.with_transfer(transfer)
     }
 }
 
 pub(super) struct Decoder {
     decoder: ZenGpuVideoDecoder,
     start: Start,
+    /// What the file tells, for a stream that does not.
+    transfer: YuvTransfer,
 }
 
 impl Decoder {
-    /// A decoder for the stream that starts with the packet `first`.
-    pub(super) fn new(gpu: Gpu, codec: &Codec, first: &[u8]) -> AureaResult<Self> {
-        let start = match codec {
+    /// A decoder for the stream that starts with `packet`.
+    pub(super) fn new(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Self> {
+        let first = packet.data;
+        let start = match packet.codec {
             Codec::H264(config) => Start::H264(config.clone()),
             Codec::Vp9 => Start::Vp9(first.to_vec()),
             Codec::Av1(header) => Start::Av1 {
@@ -68,12 +77,17 @@ impl Decoder {
         let context = gpu.0.and_then(DefaultGpu::wait);
         let none = || AureaError::GpuUnavailable("the canvas draws without one".into());
         let context = context.ok_or_else(none)?;
+        let transfer = YuvTransfer::from_code(packet.transfer);
         let decoder = if context.is_lost() {
-            start.open(&context.replacement()?)?
+            start.open(&context.replacement()?, transfer)?
         } else {
-            start.open(&context)?
+            start.open(&context, transfer)?
         };
-        Ok(Self { decoder, start })
+        Ok(Self {
+            decoder,
+            start,
+            transfer,
+        })
     }
 
     pub(super) fn decode(&mut self, packet: &[u8]) -> AureaResult<YuvImage> {
@@ -106,7 +120,7 @@ impl Decoder {
         let lost = self.is_lost();
         if lost {
             let replacement = self.decoder.context().replacement()?;
-            self.decoder = self.start.open(&replacement)?;
+            self.decoder = self.start.open(&replacement, self.transfer)?;
         }
         Ok(lost)
     }

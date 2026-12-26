@@ -23,6 +23,8 @@ pub(super) struct Packet<'a> {
     pub(super) data: &'a [u8],
     pub(super) codec: &'a Codec,
     pub(super) size: (u32, u32),
+    /// How light follows the samples, as the file codes it.
+    pub(super) transfer: u8,
 }
 
 pub(super) trait Packets: Send + 'static {
@@ -80,6 +82,7 @@ impl Packets for InFile<mp4::Reader<Input>> {
             data: &self.packet,
             codec: self.reader.codec(),
             size: self.reader.size(),
+            transfer: self.reader.transfer(),
         }))
     }
 
@@ -114,6 +117,7 @@ impl Packets for InFile<webm::Reader<Input>> {
             data: &self.packet,
             codec: self.reader.codec(),
             size: self.reader.size(),
+            transfer: self.reader.transfer(),
         }))
     }
 
@@ -172,6 +176,7 @@ impl Packets for InStream {
             data: &self.packet,
             codec: &format.codec,
             size: format.size,
+            transfer: format.transfer,
         }))
     }
 

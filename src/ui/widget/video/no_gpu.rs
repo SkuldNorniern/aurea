@@ -2,6 +2,7 @@
 
 use aurea_media::Codec;
 
+use super::packets::Packet;
 use crate::render::YuvImage;
 use crate::{AureaError, AureaResult};
 
@@ -17,8 +18,8 @@ impl Gpu {
 pub(super) enum Decoder {}
 
 impl Decoder {
-    pub(super) fn new(_: Gpu, codec: &Codec, _: &[u8]) -> AureaResult<Self> {
-        let what = match codec {
+    pub(super) fn new(_: Gpu, packet: &Packet<'_>) -> AureaResult<Self> {
+        let what = match packet.codec {
             Codec::H264(_) => "H.264 video",
             Codec::Vp9 => "VP9 video",
             Codec::Av1(_) => "AV1 video",

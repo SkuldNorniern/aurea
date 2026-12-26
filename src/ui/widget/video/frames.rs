@@ -80,7 +80,7 @@ impl Decoder {
         if let Codec::Vp8 = codec {
             return Ok(Self::Vp8(vp8::Decoder::new(MAX_PIXELS)));
         }
-        match (gpu::Decoder::new(gpu, codec, packet.data), codec) {
+        match (gpu::Decoder::new(gpu, packet), codec) {
             (Err(_), Codec::Av1(header)) => {
                 let mut decoder = av1::Decoder::new(MAX_PIXELS);
                 decoder.decode(header).map_err(av1_error)?;
@@ -128,6 +128,20 @@ fn decode_error(error: DecodeError, what: &'static str) -> AureaError {
     }
 }
 
+/// A decoder and the format it is for.
+struct Open {
+    codec: Codec,
+    size: (u32, u32),
+    transfer: u8,
+    decoder: Decoder,
+}
+
+impl Open {
+    fn fits(&self, packet: &Packet<'_>) -> bool {
+        self.codec == *packet.codec && self.size == packet.size && self.transfer == packet.transfer
+    }
+}
+
 type Picture = (Duration, YuvImage);
 
 /// The frames decoded from packets.
@@ -136,7 +150,7 @@ pub(super) struct Decoded {
     /// The device to decode on.
     gpu: Gpu,
     /// From the first packet on, with what it is for.
-    decoder: Option<(Codec, (u32, u32), Decoder)>,
+    decoder: Option<Open>,
     /// Pictures for later.
     held: Vec<Picture>,
     /// Where a seek goes, until its picture is given, and the best one so far.
@@ -174,17 +188,19 @@ impl Decoded {
             Next::Waiting => return Ok(Next::Waiting),
             Next::End => return Ok(Next::End),
         };
-        let fits = |(codec, size, _): &(Codec, (u32, u32), Decoder)| {
-            codec == packet.codec && *size == packet.size
-        };
-        if !self.decoder.as_ref().is_some_and(fits) {
-            if let Some((_, _, Decoder::Gpu(old))) = self.decoder.take() {
+        if !self.decoder.as_ref().is_some_and(|open| open.fits(&packet)) {
+            if let Some(Decoder::Gpu(old)) = self.decoder.take().map(|open| open.decoder) {
                 self.gpu = old.gpu();
             }
             let decoder = Decoder::new(self.gpu.clone(), &packet)?;
-            self.decoder = Some((packet.codec.clone(), packet.size, decoder));
+            self.decoder = Some(Open {
+                codec: packet.codec.clone(),
+                size: packet.size,
+                transfer: packet.transfer,
+                decoder,
+            });
         }
-        let Some((_, _, decoder)) = &mut self.decoder else {
+        let Some(Open { decoder, .. }) = &mut self.decoder else {
             return Ok(Next::Some(()));
         };
         match decoder.decode(packet.data) {
@@ -270,7 +286,10 @@ impl Decoded {
         self.last = None;
         self.error = None;
         match &mut self.decoder {
-            Some((_, _, Decoder::Gpu(decoder))) => decoder.reset(),
+            Some(Open {
+                decoder: Decoder::Gpu(decoder),
+                ..
+            }) => decoder.reset(),
             _ => Ok(()),
         }
     }
@@ -278,7 +297,10 @@ impl Decoded {
     /// Whether the device was lost, and decoding goes on with another.
     fn renew(&mut self) -> AureaResult<bool> {
         match &mut self.decoder {
-            Some((_, _, Decoder::Gpu(decoder))) => decoder.renew(),
+            Some(Open {
+                decoder: Decoder::Gpu(decoder),
+                ..
+            }) => decoder.renew(),
             _ => Ok(false),
         }
     }
@@ -471,7 +493,11 @@ mod tests {
             for _ in 0..5 {
                 last = next(&mut clip)?.expect("a frame").time;
             }
-            if let Some((_, _, Decoder::Gpu(decoder))) = &clip.decoder {
+            if let Some(Open {
+                decoder: Decoder::Gpu(decoder),
+                ..
+            }) = &clip.decoder
+            {
                 decoder.context().device().simulate_loss();
             }
             assert_eq!(next(&mut clip)?.expect("a frame").time, last);
