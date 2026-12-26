@@ -5,6 +5,7 @@ use aurea_media::Codec;
 use crate::render::YuvImage;
 use crate::{AureaError, AureaResult};
 
+#[derive(Clone)]
 pub(super) struct Gpu;
 
 impl Gpu {

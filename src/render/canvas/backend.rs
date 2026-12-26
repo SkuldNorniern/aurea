@@ -189,6 +189,7 @@ pub(super) fn replace_default(lost: &ZenGpuContext) -> AureaResult<Arc<ZenGpuCon
 
 /// The default device of a UI thread, for another thread to take.
 #[cfg(all(feature = "zengpu", feature = "ui-video"))]
+#[derive(Clone)]
 pub(crate) enum DefaultGpu {
     Open(Arc<ZenGpuContext>),
     Opening(Arc<GpuWarmup>),

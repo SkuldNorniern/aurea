@@ -4,10 +4,10 @@ use std::task::Waker;
 use std::time::Duration;
 
 use aurea_media::Codec;
-use aurea_video::{Error as DecodeError, vp8};
+use aurea_video::{Error as DecodeError, av1, vp8};
 
 use super::gpu::{self, Gpu};
-use super::packets::{Next, Packets};
+use super::packets::{Next, Packet, Packets};
 use super::{VideoFrame, VideoSource};
 use crate::image::limit_error;
 use crate::render::YuvImage;
@@ -68,16 +68,41 @@ impl Frames for Given {
 
 enum Decoder {
     Vp8(vp8::Decoder),
+    Av1(av1::Decoder),
     Gpu(gpu::Decoder),
 }
 
 impl Decoder {
+    /// A decoder for the stream that starts with `packet`. AV1 is decoded in software where the GPU
+    /// does not.
+    fn new(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Self> {
+        let codec = packet.codec;
+        if let Codec::Vp8 = codec {
+            return Ok(Self::Vp8(vp8::Decoder::new(MAX_PIXELS)));
+        }
+        match (gpu::Decoder::new(gpu, codec, packet.data), codec) {
+            (Err(_), Codec::Av1(header)) => {
+                let mut decoder = av1::Decoder::new(MAX_PIXELS);
+                decoder.decode(header).map_err(av1_error)?;
+                Ok(Self::Av1(decoder))
+            }
+            (decoder, _) => decoder.map(Self::Gpu),
+        }
+    }
+
     /// The picture of `packet`, `None` when it shows none.
     fn decode(&mut self, packet: &[u8]) -> AureaResult<Option<YuvImage>> {
         match self {
             Self::Vp8(decoder) => {
-                let frame = decoder.decode(packet).map_err(decode_error)?;
+                let frame = decoder
+                    .decode(packet)
+                    .map_err(|error| decode_error(error, "VP8 video"))?;
                 Ok(frame.map(YuvImage::from))
+            }
+            Self::Av1(decoder) => {
+                let still = decoder.decode(packet).map_err(av1_error)?;
+                let frame = still.map(|still| still.to_frame()).transpose();
+                Ok(frame.map_err(av1_error)?.map(YuvImage::from))
             }
             Self::Gpu(decoder) => decoder.decode(packet).map(Some),
         }
@@ -85,16 +110,20 @@ impl Decoder {
 
     fn is_lost(&self) -> bool {
         match self {
-            Self::Vp8(_) => false,
+            Self::Vp8(_) | Self::Av1(_) => false,
             Self::Gpu(decoder) => decoder.is_lost(),
         }
     }
 }
 
-fn decode_error(error: DecodeError) -> AureaError {
+fn av1_error(error: DecodeError) -> AureaError {
+    decode_error(error, "AV1 video")
+}
+
+fn decode_error(error: DecodeError, what: &'static str) -> AureaError {
     match error {
         DecodeError::TooLarge => limit_error(),
-        DecodeError::Unsupported => AureaError::CodecUnsupported("VP8 video"),
+        DecodeError::Unsupported => AureaError::CodecUnsupported(what),
         _ => AureaError::ElementOperationFailed,
     }
 }
@@ -104,8 +133,8 @@ type Picture = (Duration, YuvImage);
 /// The frames decoded from packets.
 pub(super) struct Decoded {
     packets: Box<dyn Packets>,
-    /// The device to decode on, until a decoder has it.
-    gpu: Option<Gpu>,
+    /// The device to decode on.
+    gpu: Gpu,
     /// From the first packet on, with what it is for.
     decoder: Option<(Codec, (u32, u32), Decoder)>,
     /// Pictures for later.
@@ -125,7 +154,7 @@ impl Decoded {
     pub(super) fn new(packets: Box<dyn Packets>, gpu: Gpu) -> Self {
         Self {
             packets,
-            gpu: Some(gpu),
+            gpu,
             decoder: None,
             held: Vec::new(),
             goal: None,
@@ -150,14 +179,9 @@ impl Decoded {
         };
         if !self.decoder.as_ref().is_some_and(fits) {
             if let Some((_, _, Decoder::Gpu(old))) = self.decoder.take() {
-                self.gpu = Some(old.gpu());
+                self.gpu = old.gpu();
             }
-            let decoder = if let Codec::Vp8 = packet.codec {
-                Decoder::Vp8(vp8::Decoder::new(MAX_PIXELS))
-            } else {
-                let gpu = self.gpu.take().unwrap_or_else(Gpu::of_this_thread);
-                Decoder::Gpu(gpu::Decoder::new(gpu, packet.codec, packet.data)?)
-            };
+            let decoder = Decoder::new(self.gpu.clone(), &packet)?;
             self.decoder = Some((packet.codec.clone(), packet.size, decoder));
         }
         let Some((_, _, decoder)) = &mut self.decoder else {
@@ -311,7 +335,6 @@ mod tests {
     const VP8: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.webm");
     #[cfg(feature = "zengpu")]
     const VP9: &[u8] = include_bytes!("../../../../aurea-video/tests/vp9.webm");
-    #[cfg(feature = "zengpu")]
     const AV1: &[u8] = include_bytes!("../../../../aurea-video/tests/av1.webm");
     #[cfg(feature = "zengpu")]
     const H264: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.mp4");
@@ -344,8 +367,8 @@ mod tests {
         one.len() == other.len() && both.all(|((a, x), (b, y))| a == b && x.data[..] == y.data[..])
     }
 
-    fn vp8() -> AureaResult<Decoded> {
-        let packets = packets::open(Input::Bytes(VP8.into()))?;
+    fn in_software(file: &[u8]) -> AureaResult<Decoded> {
+        let packets = packets::open(Input::Bytes(file.into()))?;
         Ok(Decoded::new(packets, Gpu::of_this_thread()))
     }
 
@@ -378,12 +401,13 @@ mod tests {
 
     #[test]
     fn a_seek_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
-        seeks_as_it_plays(&mut vp8()?)
+        seeks_as_it_plays(&mut in_software(VP8)?)?;
+        seeks_as_it_plays(&mut in_software(AV1)?)
     }
 
     #[test]
     fn a_stream_plays_as_the_file_does() -> AureaResult<()> {
-        let played = rest(&mut vp8()?)?;
+        let played = rest(&mut in_software(VP8)?)?;
         let source = MediaSource::new();
         let buffer = source.add_buffer();
         let packets = Box::new(InStream::new(&source));
@@ -400,7 +424,7 @@ mod tests {
 
     #[test]
     fn a_part_that_took_the_place_of_another_plays_no_frame_twice() -> AureaResult<()> {
-        let played = rest(&mut vp8()?)?;
+        let played = rest(&mut in_software(VP8)?)?;
         let source = MediaSource::new();
         let buffer = source.add_buffer();
         buffer.append(VP8)?;

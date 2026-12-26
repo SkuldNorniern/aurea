@@ -208,8 +208,9 @@ impl Drop for Handle {
 /// - Those as a stream, from a [`MediaSource`].
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
-/// All but VP8 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
-/// it they fail as [`AureaError::MissingFeature`], and on a GPU that cannot decode them as
+/// With the `zengpu` feature the GPU decodes all but VP8, progressive and 8-bit. Where it does not,
+/// AV1 is decoded in software, in any depth. H.264 and VP9 need it: without the feature they fail
+/// as [`AureaError::MissingFeature`], and on a GPU that cannot decode them as
 /// [`AureaError::CodecUnsupported`].
 ///
 /// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture

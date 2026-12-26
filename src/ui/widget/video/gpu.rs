@@ -10,6 +10,7 @@ use crate::render::{DefaultGpu, YuvImage, ZenGpuContext};
 use crate::{AureaError, AureaResult};
 
 /// The device to decode on.
+#[derive(Clone)]
 pub(super) struct Gpu(Option<DefaultGpu>);
 
 impl Gpu {

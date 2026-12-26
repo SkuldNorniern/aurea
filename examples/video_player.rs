@@ -1,4 +1,4 @@
-//! Plays a WebM or MP4 file, or a stream. H.264, VP9 and AV1 need `--features zengpu`.
+//! Plays a WebM or MP4 file, or a stream. H.264 and VP9 need `--features zengpu`.
 //! Run with `cargo run --release --example video_player -- clip.webm`, or the address of an
 //! HLS or DASH stream, which is loaded with `curl`.
 
