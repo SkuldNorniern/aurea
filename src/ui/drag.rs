@@ -340,8 +340,9 @@ impl<Id: WidgetId> Drag<Id> {
 
 impl<Id: WidgetId> Ui<'_, Id> {
     /// Starts dragging `payload` from that part, once the press on it is held. Call it where
-    /// [`Ui::press_drag`] returns `Drag`. Does nothing while another drag is going.
-    /// Returns whether it started.
+    /// [`Ui::press_drag`] returns `Drag`. Does nothing while another drag is going,
+    /// or was let go over another window that has not said yet whether it took it. Returns whether
+    /// it started.
     ///
     /// A target in another of the app's windows can take it too, where both windows call
     /// [`UiState::sync_window`](crate::ui::UiState::sync_window) after each frame, as
@@ -361,10 +362,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
     /// ```
     pub fn start_drag<T: Any>(&mut self, id: Id, part: u16, payload: T) -> bool {
         let key = Key::new(id, part);
-        let going = self.state.drag.session.as_ref();
-        if going.is_some_and(|session| session.phase != Phase::Handed)
-            || self.state.active != Some(key)
-        {
+        if self.state.drag.session.is_some() || self.state.active != Some(key) {
             return false;
         }
         self.state.drag.session = Some(Session {
@@ -679,6 +677,23 @@ mod tests {
         assert_eq!(seen.dropped, Some(7));
         assert_eq!(frame(&mut pair.source, false).ended, Some(DragEnd::Dropped));
         assert!(!frame(&mut pair.target, true).over_number);
+    }
+
+    #[test]
+    fn a_second_drag_waits_for_the_other_window_to_answer() {
+        let mut pair = Pair::dragging();
+        let at = Point::new(120.0, 20.0);
+        pair.over(at);
+        pair.source.button(300, 20, false);
+        frame(&mut pair.source, false);
+        pair.source.state.drag.carry(Some((SECOND, at)));
+        pair.source.button(20, 20, true);
+        frame(&mut pair.source, false);
+        pair.source.drag_to(60, 20);
+        assert!(!frame(&mut pair.source, false).started);
+        assert_eq!(frame(&mut pair.target, true).dropped, Some(7));
+        let seen = frame(&mut pair.source, false);
+        assert_eq!(seen.ended, Some(DragEnd::Dropped));
     }
 
     #[test]
