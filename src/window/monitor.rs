@@ -298,8 +298,19 @@ mod tests {
     #[cfg(target_os = "linux")]
     mod linux {
         use super::*;
+        use crate::ffi::ng_platform_window_get_wayland_handle;
         use crate::window::WindowPlacement;
         use std::process::Command;
+        use std::ptr::null_mut;
+
+        fn is_on_wayland(window: &Window) -> bool {
+            let (mut surface, mut display) = (null_mut(), null_mut());
+            // SAFETY: the window is open, and both are written to.
+            let found = unsafe {
+                ng_platform_window_get_wayland_handle(window.handle, &mut surface, &mut display)
+            };
+            found != 0
+        }
 
         fn pump(window: &Window, ms: u64) -> Vec<WindowEvent> {
             let mut events = Vec::new();
@@ -384,6 +395,10 @@ mod tests {
             );
             assert!(!window.placement()?.maximized);
             assert_eq!(window.size(), (420, 300));
+            if is_on_wayland(&window) {
+                // which tells no window where it is
+                return Ok(());
+            }
             assert!(
                 near(window.position().into(), want),
                 "{:?} not {want:?}",
