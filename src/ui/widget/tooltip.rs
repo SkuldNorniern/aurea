@@ -26,6 +26,7 @@ pub struct TooltipOptions {
     fade: Duration,
     widest: f32,
     linger: Duration,
+    keep_out: Option<Rect>,
 }
 
 impl Default for TooltipOptions {
@@ -35,6 +36,7 @@ impl Default for TooltipOptions {
             fade: Duration::from_millis(120),
             widest: 320.0,
             linger: Duration::from_millis(1500),
+            keep_out: None,
         }
     }
 }
@@ -70,6 +72,14 @@ impl TooltipOptions {
     #[must_use]
     pub fn linger(mut self, linger: Duration) -> Self {
         self.linger = linger;
+        self
+    }
+
+    /// An area tips keep off, such as a status bar. One that would cover some of it under its
+    /// widget goes above.
+    #[must_use]
+    pub fn keep_out(mut self, area: Rect) -> Self {
+        self.keep_out = Some(area);
         self
     }
 
@@ -330,12 +340,16 @@ fn place<Id: WidgetId>(
         picture_h + title_h + body_h + pad * 1.2,
     );
     let x = (anchor.center().x - w / 2.0).clamp(gap, (canvas.right() - w - gap).max(gap));
-    let y = if anchor.bottom() + gap + h <= canvas.bottom() {
-        anchor.bottom() + gap
+    let under = Rect::new(x, anchor.bottom() + gap, w, h);
+    let above = Rect::new(x, anchor.y - gap - h, w, h);
+    let keep_out = ui.state.tip.options.keep_out;
+    let is_free = |at: Rect| keep_out.is_none_or(|area| !at.intersects(area));
+    let fits_above = above.y >= gap && is_free(above);
+    let rect = if under.bottom() <= canvas.bottom() && (is_free(under) || !fits_above) {
+        under
     } else {
-        (anchor.y - gap - h).max(gap)
+        Rect::new(x, above.y.max(gap), w, h)
     };
-    let rect = Rect::new(x, y, w, h);
     card(ui.theme).fade(alpha).paint(ui, rect)?;
     let (left, mut top) = (rect.x + pad, rect.y + pad * 0.6);
     if let Some((image, width, height)) = picture {
@@ -375,6 +389,7 @@ fn wrap(label: Label<'_>, full: f32, widest: f32, line: f32) -> (Label<'_>, f32)
 mod tests {
     use super::*;
     use crate::WindowEvent;
+    use crate::render::Color;
     use crate::ui::rig::Rig;
     use crate::ui::{Button, Response};
 
@@ -406,6 +421,30 @@ mod tests {
         assert!(rig.state.tip.anchor.is_none(), "not hovered any more");
         assert!(rig.state.tip.since.is_some(), "still showing");
         assert!(rig.state.next_frame_at().is_some(), "and wakes to leave");
+    }
+
+    #[test]
+    fn it_keeps_off_an_area_when_it_fits_above() {
+        let bar = Rect::new(0.0, 172.0, 200.0, 28.0);
+        let options = TooltipOptions::new().delay(Duration::ZERO);
+        let options = options.fade(Duration::ZERO).keep_out(bar);
+        let mut rig: Rig = Rig::new((200, 200)).still();
+        let mut draw = |tip: bool| {
+            rig.frame(|ui| {
+                ui.set_tooltip_options(options);
+                ui.fill(bar, Color::rgb(255, 0, 255)).expect("fill");
+                if tip {
+                    ui.tooltip_at(Point::new(100.0, 160.0), "Save the file");
+                }
+            });
+            rig.raster.pixels().to_vec()
+        };
+        let without = draw(false);
+        draw(true);
+        let with = draw(true);
+        let row = 200 * 172;
+        assert!(with[..row] != without[..row], "it shows");
+        assert!(with[row..] == without[row..], "off the bar");
     }
 
     #[test]
