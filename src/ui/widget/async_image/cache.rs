@@ -261,9 +261,10 @@ fn read_file(path: &Path) -> Result<Vec<u8>, AureaError> {
     let mut bytes = Vec::new();
     let read = File::open(path).and_then(|file| {
         let len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
-        if len <= MAX_BYTES {
-            bytes.try_reserve_exact(len)?;
+        if len > MAX_BYTES {
+            return Ok(len);
         }
+        bytes.try_reserve_exact(len)?;
         // a file can grow, or not tell its length
         file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)
     });
