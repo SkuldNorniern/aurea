@@ -40,7 +40,7 @@ pub enum ImageState {
 /// handle holds it and for a while after, up to a budget of pixel bytes. PNG, JPEG, GIF, WebP, AVIF
 /// and BMP are read, told apart by their signatures. A photo is turned as its EXIF data says.
 ///
-/// An animated GIF, PNG or WebP plays, as often as the file asks, and asks for frames only while it
+/// An animated GIF, PNG, WebP or AVIF plays, as often as the file asks, and asks for frames only while it
 /// is drawn. Reduced motion does not stop it, as in browsers; [`animated`](Self::animated) does.
 /// Every frame is held decoded, so give a large one a [`fit`](Self::fit); one over 512 MiB of
 /// pixels shows its first frame only.

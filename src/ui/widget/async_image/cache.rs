@@ -248,7 +248,10 @@ fn decode(source: &Source, options: Options, entry: &Entry) -> Result<Reel, Aure
         }
         Source::Bytes(bytes) => bytes,
     };
-    let can_move = matches!(sniff(bytes), Some(Format::Gif | Format::Png | Format::WebP));
+    let can_move = matches!(
+        sniff(bytes),
+        Some(Format::Gif | Format::Png | Format::WebP | Format::Avif)
+    );
     if options.animated && can_move {
         return decode_frames(bytes, options.fit, entry);
     }
