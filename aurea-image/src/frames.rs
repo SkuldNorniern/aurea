@@ -1,6 +1,7 @@
 //! The frames of an animated file, decoded one at a time.
 
-use crate::{Error, Format, Frame, Limits, decode, gif, png, sniff, webp};
+use crate::{Error, Format, Frame, Limits, avif, decode, gif, png, sniff, webp};
+use alloc::boxed::Box;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::mem::replace;
 
@@ -8,11 +9,12 @@ enum Reader<'a> {
     Gif(gif::Reader<'a>),
     Png(png::Reader<'a>),
     WebP(webp::Reader<'a>),
+    Avif(Box<avif::Reader<'a>>),
     Still(&'a [u8]),
     Done,
 }
 
-/// Decodes a GIF, APNG or animated WebP a frame at a time, in display order. Each [`Frame`] is the
+/// Decodes a GIF, APNG, animated WebP or AVIF a frame at a time, in display order. Each [`Frame`] is the
 /// whole canvas. A still image is one frame with a delay of zero.
 ///
 /// It ends after the last frame or the first error, so a file cut short still gives the frames
@@ -62,6 +64,9 @@ impl<'a> Frames<'a> {
             Format::WebP if webp::is_animated(bytes) => {
                 Reader::WebP(webp::Reader::new(bytes, limits)?)
             }
+            Format::Avif if avif::is_animated(bytes) => {
+                Reader::Avif(Box::new(avif::Reader::new(bytes, limits)?))
+            }
             _ => Reader::Still(bytes),
         };
         Ok(Self {
@@ -84,6 +89,7 @@ impl<'a> Frames<'a> {
             Reader::Gif(gif) => gif.next_frame()?,
             Reader::Png(png) => png.next_frame()?,
             Reader::WebP(webp) => webp.next_frame()?,
+            Reader::Avif(avif) => avif.next_frame()?,
             Reader::Still(bytes) => {
                 let image = decode(bytes, &self.limits)?;
                 self.reader = Reader::Done;
@@ -95,6 +101,7 @@ impl<'a> Frames<'a> {
             Reader::Gif(gif) => gif.loop_count,
             Reader::Png(png) => png.loop_count(),
             Reader::WebP(webp) => webp.loop_count(),
+            Reader::Avif(avif) => avif.loop_count(),
             Reader::Still(_) | Reader::Done => self.loop_count,
         };
         if frame.is_some() {

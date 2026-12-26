@@ -1,19 +1,23 @@
 //! AVIF: pictures of AV1 in an ISO media file. This finds the picture, puts the cells of a grid
 //! together, and adds its alpha.
 
+mod animation;
 mod boxes;
 mod items;
 mod place;
+mod track;
 
-use self::boxes::Reader;
+use self::boxes::Reader as Boxes;
 use self::items::{Items, Property};
 use crate::{Error, Limits};
 use alloc::vec::Vec;
-use aurea_video::av1::{Still, decode_still, decode_stills};
+use aurea_video::av1::{Selection, Still, decode_selected, decode_stills};
+
+pub(crate) use animation::Reader;
 
 /// Whether the file says it is AVIF, first of all or among others.
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
-    let Ok(Some((b"ftyp", mut brands))) = Reader(bytes).next_box() else {
+    let Ok(Some((b"ftyp", mut brands))) = Boxes(bytes).next_box() else {
         return false;
     };
     let is_avif = |brand: &[u8]| matches!(brand, b"avif" | b"avis");
@@ -29,14 +33,24 @@ pub(crate) fn sniff(bytes: &[u8]) -> bool {
                 .any(|brand| is_avif(brand)))
 }
 
+/// Whether the file has pictures to show one after another.
+pub(crate) fn is_animated(bytes: &[u8]) -> bool {
+    matches!(animation::tracks(bytes), Ok(Some(_)))
+}
+
 pub(crate) fn decode(
     bytes: &[u8],
     limits: &Limits,
     pixels: &mut Vec<u8>,
 ) -> Result<(u32, u32), Error> {
+    let Some(items) = find_items(bytes)? else {
+        // only an animation
+        let mut reader = Reader::new(bytes, limits)?;
+        return reader.read(pixels)?.ok_or(Error::Damaged);
+    };
     let file = File {
         bytes,
-        items: find_items(bytes)?,
+        items,
         limits,
     };
     let item = file.items.primary();
@@ -46,26 +60,17 @@ pub(crate) fn decode(
         let scaled = file.items.references(b"prem", item).contains(&alpha);
         add_alpha(pixels, &still, &file.still(alpha)?, scaled)?;
     }
-    let (width, height) = still.size();
-    let mut size = (width as usize, height as usize);
-    for property in file.items.properties(item)? {
-        if let Property::Place(place) = property {
-            size = place.apply(pixels, size)?;
-        }
-    }
-    let side = |len: usize| u32::try_from(len).map_err(|_| Error::TooLarge);
-    Ok((side(size.0)?, side(size.1)?))
+    place::apply_all(&file.items.properties(item)?, pixels, still.size())
 }
 
-fn find_items(bytes: &[u8]) -> Result<Items<'_>, Error> {
-    let mut boxes = Reader(bytes);
+fn find_items(bytes: &[u8]) -> Result<Option<Items<'_>>, Error> {
+    let mut boxes = Boxes(bytes);
     while let Some((kind, content)) = boxes.next_box()? {
         if kind == b"meta" {
-            return Items::read(content);
+            return Items::read(content).map(Some);
         }
     }
-    // only a sequence of pictures
-    Err(Error::Unsupported)
+    Ok(None)
 }
 
 struct File<'a> {
@@ -112,12 +117,24 @@ impl File<'_> {
     fn coded(&self, item: u32) -> Result<Still, Error> {
         let size = self.size(item)?;
         let data = self.items.data(item, self.bytes)?;
-        sized(decode_still(&data, self.limits.max_pixels)?, size)
+        let mut selection = Selection::default();
+        for property in self.items.properties(item)? {
+            match property {
+                Property::Point(point) => selection.point = point,
+                // one there is not stands for all of them, one after the other
+                Property::Layer(layer) => selection.layer = u8::try_from(layer).ok(),
+                _ => {}
+            }
+        }
+        sized(
+            decode_selected(&data, selection, self.limits.max_pixels)?,
+            size,
+        )
     }
 
     fn grid(&self, item: u32) -> Result<Still, Error> {
         let data = self.items.data(item, self.bytes)?;
-        let mut data = Reader(&data);
+        let mut data = Boxes(&data);
         let _version = data.u8()?;
         let wide = data.u8()? & 1 == 1;
         let [rows, columns] = [data.u8()?, data.u8()?].map(|less| usize::from(less) + 1);
@@ -156,8 +173,7 @@ impl File<'_> {
 /// `still` if it has the size the file gives it.
 fn sized(still: Still, size: (u32, u32)) -> Result<Still, Error> {
     if still.size() != size {
-        // a layer smaller than the picture, those after it are not read
-        return Err(Error::Unsupported);
+        return Err(Error::Damaged);
     }
     Ok(still)
 }

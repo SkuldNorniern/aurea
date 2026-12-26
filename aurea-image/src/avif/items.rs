@@ -45,6 +45,10 @@ pub(super) enum Property<'a> {
     /// What an auxiliary picture is for.
     Role(&'a [u8]),
     Place(Place),
+    /// Which of its layers it is.
+    Layer(u16),
+    /// The set of layers it is the last of.
+    Point(u8),
     /// Known, and nothing to do for.
     Known,
     Unknown,
@@ -243,25 +247,30 @@ impl<'a> Items<'a> {
 
     /// The item with the alpha of another.
     pub(super) fn alpha_of(&self, item: u32) -> Option<u32> {
-        const ROLES: [&[u8]; 2] = [
-            b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
-            b"urn:mpeg:hevc:2015:auxid:1",
-        ];
-        let is_alpha = |from: u32| {
+        let has_alpha = |from: u32| {
             let own = self.associations.iter().filter(|(id, ..)| *id == from);
             own.filter_map(|&(_, place, _)| self.properties.get(place.checked_sub(1)?))
-                .any(|property| matches!(property, Property::Role(role) if ROLES.contains(role)))
+                .any(is_alpha)
         };
         self.references
             .iter()
             .filter(|reference| reference.kind == b"auxl" && reference.to.contains(&item))
             .map(|reference| reference.from)
-            .find(|&from| is_alpha(from))
+            .find(|&from| has_alpha(from))
     }
 }
 
+/// Whether a property tells that a picture is alpha.
+pub(super) fn is_alpha(property: &Property<'_>) -> bool {
+    const ROLES: [&[u8]; 2] = [
+        b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
+        b"urn:mpeg:hevc:2015:auxid:1",
+    ];
+    matches!(property, Property::Role(role) if ROLES.contains(role))
+}
+
 impl<'a> Property<'a> {
-    fn read(kind: &[u8], mut content: Reader<'a>) -> Result<Self, Error> {
+    pub(super) fn read(kind: &[u8], mut content: Reader<'a>) -> Result<Self, Error> {
         Ok(match kind {
             b"ispe" => {
                 content.version()?;
@@ -292,9 +301,9 @@ impl<'a> Property<'a> {
             b"imir" => Self::Place(Place::Mirrored {
                 across: content.u8()? & 1 == 1,
             }),
-            b"av1C" | b"pixi" | b"pasp" | b"a1op" | b"a1lx" | b"lsel" | b"clli" | b"mdcv" => {
-                Self::Known
-            }
+            b"lsel" => Self::Layer(content.u16()?),
+            b"a1op" => Self::Point(content.u8()?),
+            b"av1C" | b"pixi" | b"pasp" | b"a1lx" | b"clli" | b"mdcv" => Self::Known,
             _ => Self::Unknown,
         })
     }

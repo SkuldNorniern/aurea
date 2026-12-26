@@ -3,7 +3,7 @@
 use crate::Error;
 
 /// Reads big-endian numbers from the front of `bytes`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Reader<'a>(pub(super) &'a [u8]);
 
 impl<'a> Reader<'a> {

@@ -1,6 +1,7 @@
 //! What is done to a decoded picture before it is shown: cut, turned or mirrored.
 
 use super::boxes::Reader;
+use super::items::Property;
 use crate::Error;
 use crate::turn::{mirror, turned};
 use alloc::vec::Vec;
@@ -66,6 +67,22 @@ impl Place {
             }
         }
     }
+}
+
+/// Does all that `properties` tell to `pixels`, and gives the new size.
+pub(super) fn apply_all(
+    properties: &[Property<'_>],
+    pixels: &mut Vec<u8>,
+    (width, height): (u32, u32),
+) -> Result<(u32, u32), Error> {
+    let mut size = (width as usize, height as usize);
+    for property in properties {
+        if let Property::Place(place) = property {
+            size = place.apply(pixels, size)?;
+        }
+    }
+    let side = |len: usize| u32::try_from(len).map_err(|_| Error::TooLarge);
+    Ok((side(size.0)?, side(size.1)?))
 }
 
 /// Where a cut of `size` starts and how long it is, in a side of `len`.

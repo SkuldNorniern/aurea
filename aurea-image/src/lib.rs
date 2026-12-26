@@ -2,8 +2,8 @@
 //! into straight RGBA8 under caps the caller states.
 //!
 //! [`decode`] reads a still image, [`decode_upright`] also turns a photo as its EXIF data says,
-//! [`decode_animation`] reads every frame of a GIF, APNG or
-//! animated WebP, [`Frames`] reads them one at a time, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
+//! [`decode_animation`] reads every frame of a GIF, APNG,
+//! animated WebP or AVIF, [`Frames`] reads them one at a time, [`decode_icon_entries`] reads every image of an ICO or CUR, and [`encode_png`]
 //! and [`encode_bmp`] write an [`Image`] back out. Set the caps in [`Limits`].
 //!
 //! Sizes are checked against [`Limits`] before memory is reserved for them, so a file cannot
@@ -256,7 +256,7 @@ pub struct Animation {
     /// Frames in display order. A still image is one frame with a delay of zero.
     pub frames: Vec<Frame>,
     /// Times the animation repeats after its first play, from the GIF NETSCAPE2.0 (or ANIMEXTS1.0)
-    /// extension, the APNG `acTL` play count or the WebP `ANIM` loop count. `Some(0)` loops
+    /// extension, the APNG `acTL` play count, the WebP `ANIM` loop count or the AVIF edit list. `Some(0)` loops
     /// forever. `None` means the file plays once.
     pub loop_count: Option<u16>,
 }
@@ -277,8 +277,8 @@ pub enum Format {
     /// of an animation; [`decode_animation`] reads all.
     WebP,
     /// AVIF: 8, 10 and 12 bits, grids and alpha. [`decode`] reads the still image, turned and cut as
-    /// the file asks. An animation is not read past it, nor the layers of an image that build on
-    /// others. HDR is not mapped to what a screen shows.
+    /// the file asks, or the first frame when there is only an animation; [`decode_animation`]
+    /// reads all. HDR is not mapped to what a screen shows.
     Avif,
     /// Windows or OS/2 bitmap: palette, 16, 24 and 32-bit, bit masks, RLE8 and RLE4. [`encode_bmp`]
     /// writes it.
@@ -378,7 +378,7 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, Error> {
 }
 
 /// Decodes `bytes` into a new [`Image`]. For a GIF or animated WebP this is the first frame, and
-/// for an APNG the default image. The frames after it are not read, so damage there shows only in
+/// for an APNG or animated AVIF the default image. The frames after it are not read, so damage there shows only in
 /// [`decode_animation`].
 ///
 /// Errors are the same as [`decode_into`].
@@ -459,7 +459,7 @@ pub fn decode_into(
     }
 }
 
-/// Decodes every frame of `bytes`. A GIF, APNG or animated WebP gives one [`Frame`] for each
+/// Decodes every frame of `bytes`. A GIF, APNG, animated WebP or AVIF gives one [`Frame`] for each
 /// frame in the file, the whole canvas after blending and disposal. A still image is one frame
 /// with a delay of zero. A frame that clears its area leaves it transparent black, not the
 /// file's background colour. An APNG's default image is skipped when it is not its first frame.
