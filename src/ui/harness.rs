@@ -36,6 +36,7 @@ use super::widget::scroll::wheel_line_pixels;
 use super::{Theme, Ui, UiState, WidgetId};
 use crate::Size;
 use crate::clock;
+use crate::dispatch;
 use crate::render::{CpuRasterizer, Renderer, SurfaceInfo};
 use crate::ui::accessibility::{AccessibilityTree, AccessibleNode, Action, ActionData, Role};
 use crate::ui::clipboard;
@@ -175,6 +176,13 @@ impl<Id: WidgetId> Harness<Id> {
         drop(ctx);
         self.raster.end_frame().expect("end");
         out
+    }
+
+    /// Runs the UI thread's calls and tasks that are ready, as an app's loop does before each frame,
+    /// so an [`AsyncImage`](crate::ui::AsyncImage) can finish loading. The calls of
+    /// [`on_ui_thread`](crate::task::on_ui_thread) may be those of a test on another thread.
+    pub fn run_tasks(&mut self) {
+        dispatch::drain();
     }
 
     /// The time the UI reads: it moves only with [`Self::advance`]. Hand it to
@@ -402,7 +410,16 @@ mod tests {
 
     use crate::input::keymap::{Chord, Dispatch, Keymap};
     use crate::render::{Point, Rect};
+    use crate::task;
     use crate::ui::{Button, MenuItem, TextField};
+
+    #[test]
+    fn a_task_finishes_once_tasks_run() {
+        let mut h = Harness::<u8>::new((20, 20));
+        let task = task::spawn(async { 42 });
+        h.run_tasks();
+        assert_eq!(task.try_take(), Some(42));
+    }
 
     #[cfg(feature = "accessibility")]
     #[test]
