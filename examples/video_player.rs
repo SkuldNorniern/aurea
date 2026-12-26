@@ -100,7 +100,8 @@ fn seek_bar(
     if slider.changed {
         video.seek(Duration::from_secs_f32(place));
     }
-    if !slider.held && take(resume) {
+    // let go at the end, it stays there
+    if !slider.held && take(resume) && !video.is_ended() && place < length.as_secs_f32() - 0.05 {
         video.play();
     }
     Ok(())
