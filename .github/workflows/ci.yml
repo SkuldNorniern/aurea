@@ -64,6 +64,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Build a part of the widgets alone
+        run: cargo clippy -p aurea --no-default-features --features ui-core -- -D warnings
+
   old-os:
     name: Old OS floor (${{ matrix.name }})
     runs-on: ${{ matrix.os }}

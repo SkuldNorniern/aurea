@@ -39,7 +39,7 @@ mod weak;
 
 #[cfg(all(feature = "zengpu", feature = "ui-video"))]
 pub(crate) use backend::DefaultGpu;
-#[cfg(feature = "ui")]
+#[cfg(feature = "ui-core")]
 pub(crate) use driver::draw_again;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) use lifecycle::register_host_canvas;

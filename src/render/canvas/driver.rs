@@ -27,7 +27,7 @@ thread_local! {
 
 /// Has the draw callback draw this frame once more before it is shown, for a widget that finds out
 /// where things go only while it draws them.
-#[cfg(feature = "ui")]
+#[cfg(feature = "ui-core")]
 pub(crate) fn draw_again() {
     AGAIN.set(true);
 }
