@@ -310,6 +310,18 @@ impl Fonts {
     }
 }
 
+/// Whether a press asks for a context menu. On macOS Ctrl and a click does too.
+fn is_secondary(button: MouseButton, modifiers: Modifiers) -> bool {
+    let Modifiers {
+        ctrl,
+        shift,
+        alt,
+        meta,
+    } = modifiers;
+    let with_ctrl = cfg!(target_os = "macos") && ctrl && !shift && !alt && !meta;
+    button == MouseButton::Right || with_ctrl && button == MouseButton::Left
+}
+
 /// Keys kept for the next frame.
 #[derive(Clone, Copy, Debug, Default)]
 struct Late {
@@ -894,6 +906,19 @@ impl<Id: WidgetId> UiState<Id> {
                 mem::take(&mut self.hot).is_some() || crossed || self.active.is_some()
             }
             WindowEvent::MouseButton {
+                button,
+                pressed: true,
+                x,
+                y,
+                modifiers,
+                ..
+            } if is_secondary(*button, *modifiers) => {
+                let at = point(*x, *y);
+                self.pointer = Some(at);
+                self.queue_pointer(Pointer::Secondary(at));
+                true
+            }
+            WindowEvent::MouseButton {
                 button: MouseButton::Left,
                 pressed,
                 x,
@@ -914,18 +939,6 @@ impl<Id: WidgetId> UiState<Id> {
                     Pointer::Release(at, self.press_moved, clock::now())
                 };
                 self.queue_pointer(event);
-                true
-            }
-            WindowEvent::MouseButton {
-                button: MouseButton::Right,
-                pressed: true,
-                x,
-                y,
-                ..
-            } => {
-                let at = point(*x, *y);
-                self.pointer = Some(at);
-                self.queue_pointer(Pointer::Secondary(at));
                 true
             }
             WindowEvent::MouseButton {
@@ -2367,6 +2380,22 @@ mod tests {
         draw(&mut rig);
         assert!(rig.state.drag_from.is_none());
         assert!(rig.state.active.is_none());
+    }
+
+    #[test]
+    fn ctrl_and_a_click_is_the_secondary_click_of_macos() {
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        let command = Modifiers { meta: true, ..ctrl };
+        assert!(is_secondary(MouseButton::Right, ctrl));
+        assert_eq!(
+            is_secondary(MouseButton::Left, ctrl),
+            cfg!(target_os = "macos")
+        );
+        assert!(!is_secondary(MouseButton::Left, command));
+        assert!(!is_secondary(MouseButton::Left, Modifiers::default()));
     }
 
     #[test]
