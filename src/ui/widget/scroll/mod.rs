@@ -3,6 +3,7 @@
 
 use crate::keyboard::keyboard_height;
 use std::fmt;
+use std::mem;
 use std::ops::Range;
 use std::thread;
 use std::time::Duration;
@@ -311,11 +312,30 @@ impl<'v> ScrollArea<'v> {
     /// inside pulls the area while the pointer is past an edge. A widget inside that pulls too
     /// checks [`crate::ui::Ui::is_scroll_pulling`] and skips its own pull while it is true.
     pub fn begin<'u, 'a, Id: WidgetId>(
-        mut self,
+        self,
         ui: &'u mut Ui<'a, Id>,
         id: Id,
         rect: Rect,
     ) -> AureaResult<Scroll<'u, 'a, 'v, Id>> {
+        let (begun, offset, across) = self.begin_apart(ui, id, rect)?;
+        Ok(Scroll {
+            ui,
+            offset,
+            across,
+            begun,
+            ended: false,
+        })
+    }
+
+    /// [`Self::begin`] without keeping the [`Ui`], for a widget that has it. It gives back the
+    /// offsets too, which [`Begun::end`] takes.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn begin_apart<Id: WidgetId>(
+        mut self,
+        ui: &mut Ui<'_, Id>,
+        id: Id,
+        rect: Rect,
+    ) -> AureaResult<(Begun<Id>, &'v mut f32, Option<&'v mut f32>)> {
         let style = self.style.unwrap_or_else(|| ScrollStyle::new(ui.theme));
         let start = ui.state.scroll_begin();
         let key = Key::new(id, self.part);
@@ -342,20 +362,18 @@ impl<'v> ScrollArea<'v> {
             Some((offset, width)) => Axis::ACROSS.pulled(rect, *width, offset, pull_x),
             None => false,
         };
-        let (x, width) = match self.sideways {
+        let (x, across, width) = match self.sideways {
             Some((offset, width)) => {
                 let x = Axis::ACROSS.begin(ui, key, rect, width, offset, ease && !pulled_x);
-                (Some((x, offset)), width.max(rect.width))
+                (Some(x), Some(offset), width.max(rect.width))
             }
-            None => (None, rect.width),
+            None => (None, None, rect.width),
         };
-        let shown_x = x.as_ref().map_or(0.0, |(x, _)| x.shown);
+        let shown_x = x.as_ref().map_or(0.0, |x| x.shown);
         let content = Rect::new(rect.x - shown_x, rect.y - y.shown, width, self.content);
         let outer = ui.push_clip(rect)?;
-        Ok(Scroll {
-            ui,
-            offset: self.offset,
-            outer: Some(outer),
+        let begun = Begun {
+            outer,
             key,
             rect,
             content,
@@ -371,7 +389,8 @@ impl<'v> ScrollArea<'v> {
             start,
             y,
             x,
-        })
+        };
+        Ok((begun, self.offset, across))
     }
 }
 
@@ -418,8 +437,15 @@ impl<'u, 'a, 'v, Id: WidgetId> ScrollMeasure<'u, 'a, 'v, Id> {
 pub struct Scroll<'u, 'a, 'v, Id: WidgetId = u32> {
     ui: &'u mut Ui<'a, Id>,
     offset: &'v mut f32,
-    /// The clip from before; `None` once ended.
-    outer: Option<Option<Rect>>,
+    across: Option<&'v mut f32>,
+    begun: Begun<Id>,
+    ended: bool,
+}
+
+/// A scroll area that has begun, without what it borrows.
+pub(crate) struct Begun<Id> {
+    /// The clip from before.
+    outer: Option<Rect>,
     key: Key<Id>,
     rect: Rect,
     content: Rect,
@@ -435,7 +461,7 @@ pub struct Scroll<'u, 'a, 'v, Id: WidgetId = u32> {
     scrolls: bool,
     start: usize,
     y: Scrolled,
-    x: Option<(Scrolled, &'v mut f32)>,
+    x: Option<Scrolled>,
 }
 
 impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
@@ -446,12 +472,12 @@ impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
 
     /// The content's rect, moved by the offsets.
     pub fn content(&self) -> Rect {
-        self.content
+        self.begun.content
     }
 
     /// The area's rect, which the content shows through.
     pub fn view(&self) -> Rect {
-        self.rect
+        self.begun.rect
     }
 
     /// Ends the area. `changed` is set when it scrolled.
@@ -460,34 +486,33 @@ impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
     }
 
     fn finish(&mut self) -> AureaResult<Response> {
+        if mem::replace(&mut self.ended, true) {
+            return Ok(Response::new(self.begun.rect, self.begun.input));
+        }
+        let across = self.across.as_deref_mut();
+        self.begun.end(self.ui, self.offset, across)
+    }
+}
+
+impl<Id: WidgetId> Begun<Id> {
+    pub(crate) fn content(&self) -> Rect {
+        self.content
+    }
+
+    /// Routes the wheel, draws the bar and lifts the clip.
+    pub(crate) fn end(
+        &mut self,
+        ui: &mut Ui<'_, Id>,
+        offset: &mut f32,
+        across: Option<&mut f32>,
+    ) -> AureaResult<Response> {
         let mut response = Response::new(self.rect, self.input);
-        let Some(outer) = self.outer.take() else {
-            return Ok(response);
-        };
-        let Self {
-            ui,
-            offset,
-            x,
-            y,
-            key,
-            rect,
-            content,
-            style,
-            reveal,
-            over,
-            wheel_here,
-            smooth_input,
-            touched,
-            pulled: (pulled_y, pulled_x),
-            scrolls,
-            start,
-            ..
-        } = self;
-        let (key, rect) = (*key, *rect);
-        ui.pop_clip(outer)?;
+        let (key, rect, style) = (self.key, self.rect, self.style);
+        let (pulled_y, pulled_x) = self.pulled;
+        ui.pop_clip(self.outer)?;
         let canvas = ui.ctx.height() as f32;
         if let Some(by) = ui.state.keyboard_lift(rect, canvas, keyboard_height()) {
-            **offset += by;
+            *offset += by;
             ui.keep_animating();
         }
         let step = if style.step == f32::INFINITY {
@@ -495,21 +520,24 @@ impl<'a, Id: WidgetId> Scroll<'_, 'a, '_, Id> {
         } else {
             style.step
         };
-        if *wheel_here && step.is_finite() && step > 0.0 {
-            scroll_both(ui, key, (step, *smooth_input), (y, offset), x.as_mut());
+        if self.wheel_here && step.is_finite() && step > 0.0 {
+            let x = self.x.as_mut().zip(across);
+            scroll_both(ui, key, (step, self.smooth_input), (&mut self.y, offset), x);
         }
-        y.end(ui, key, rect, content.height, *over, *style, *reveal)?;
-        response.changed = y.moved || *pulled_y || *touched;
-        response.held = y.dragged || *touched;
-        if let Some((x, _)) = x {
-            x.end(ui, key, rect, content.width, *over, *style, *reveal)?;
-            response.changed |= x.moved || *pulled_x;
+        let (content, over, reveal) = (self.content, self.over, self.reveal);
+        let y = &self.y;
+        y.end(ui, key, rect, content.height, over, style, reveal)?;
+        response.changed = y.moved || pulled_y || self.touched;
+        response.held = y.dragged || self.touched;
+        if let Some(x) = &self.x {
+            x.end(ui, key, rect, content.width, over, style, reveal)?;
+            response.changed |= x.moved || pulled_x;
             response.held |= x.dragged;
         }
-        if *scrolls {
-            ui.state.scroll_end(key, *start);
+        if self.scrolls {
+            ui.state.scroll_end(key, self.start);
         }
-        if *pulled_y || *pulled_x {
+        if pulled_y || pulled_x {
             ui.keep_animating();
         }
         Ok(response)
@@ -525,8 +553,8 @@ impl<Id: WidgetId> fmt::Debug for Scroll<'_, '_, '_, Id> {
 impl<Id: WidgetId> Drop for Scroll<'_, '_, '_, Id> {
     fn drop(&mut self) {
         if thread::panicking() {
-            if let Some(outer) = self.outer.take() {
-                let _ = self.ui.pop_clip(outer);
+            if !self.ended {
+                let _ = self.ui.pop_clip(self.begun.outer);
             }
         } else if let Err(e) = self.finish() {
             log::warn!("scroll area: {e}");
@@ -801,7 +829,7 @@ fn scroll_both<Id: WidgetId>(
     key: Key<Id>,
     (step, smooth_input): (f32, bool),
     (y, y_offset): (&mut Scrolled, &mut f32),
-    x: Option<&mut (Scrolled, &mut f32)>,
+    x: Option<(&mut Scrolled, &mut f32)>,
 ) {
     let delta = ui.scroll_delta_stepped(Point::new(step, step));
     let (px, py) = (delta.x, delta.y);
@@ -810,7 +838,7 @@ fn scroll_both<Id: WidgetId>(
     if let Some((x, offset)) = x {
         dx = x.wheel(offset, -px);
         if smooth_input && dx != 0.0 {
-            ui.set_animated(key.id, key.part, x.axis.offset, **offset);
+            ui.set_animated(key.id, key.part, x.axis.offset, *offset);
         }
     }
     let used = |moved: f32, had: f32| if had == 0.0 { 0.0 } else { moved / had };
@@ -1153,7 +1181,7 @@ impl<'v> ListView<'v> {
             .pointer()
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
         let area = area.begin(ui, id, rect)?;
-        let seen = visible_rows(area.content, rect, height, rows);
+        let seen = visible_rows(area.content(), rect, height, rows);
         let mut list = RowList::new(area, selected, press, pointer, ring, input);
         (list.changed, list.activated) = (changed, activated);
         Ok(ListRows {
@@ -1196,7 +1224,7 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
             area.ui
                 .state
                 .clicked
-                .contains(&Key::new(area.key.id, 0))
+                .contains(&Key::new(area.begun.key.id, 0))
                 .then_some(area.ui.state.click_at)
                 .flatten()
                 .map(|at| (at, 1, Modifiers::default()))
@@ -1224,7 +1252,7 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
             picked: self.selected.contains(index),
             hovered: self
                 .pointer
-                .is_some_and(|p| self.area.rect.contains(p) && at.contains(p)),
+                .is_some_and(|p| self.area.begun.rect.contains(p) && at.contains(p)),
         }
     }
 
@@ -1241,13 +1269,12 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
     }
 
     fn is_open(&self) -> bool {
-        self.area.outer.is_some()
+        !self.area.ended
     }
 
     /// Takes the click, after the area ended.
     fn pick(&mut self, mut response: Response) -> AureaResult<Response> {
-        let id = self.area.key.id;
-        let rect = self.area.rect;
+        let (id, rect) = (self.area.begun.key.id, self.area.begun.rect);
         let ui = &mut *self.area.ui;
         ui.state.track_rows(Key::new(id, 0), self.under);
         FocusRing::new(ui.theme, ui.theme.radius, self.ring).paint(ui, rect)?;
@@ -1308,7 +1335,7 @@ impl<'a, Id: WidgetId> ListRows<'_, 'a, '_, Id> {
         }
         let index = self.next;
         self.next += 1;
-        let content = self.list.area.content;
+        let content = self.list.area.content();
         #[allow(clippy::cast_precision_loss)]
         let width = content.width / self.columns as f32;
         #[allow(clippy::cast_precision_loss)]

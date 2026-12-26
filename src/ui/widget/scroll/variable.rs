@@ -513,8 +513,8 @@ impl<'v> VariableList<'v> {
             .pointer()
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
         let area = area.begin(ui, id, rect)?;
-        let first = heights.index_at((rect.y - area.content.y).max(0.0));
-        let y = area.content.y + heights.offset_of(first);
+        let first = heights.index_at((rect.y - area.content().y).max(0.0));
+        let y = area.content().y + heights.offset_of(first);
         let mut list = RowList::new(area, selected, press, pointer, ring, input);
         (list.changed, list.activated) = (keyed.changed, keyed.activated);
         Ok(VariableRows {
@@ -576,15 +576,15 @@ impl<'a, Id: WidgetId> VariableRows<'_, 'a, '_, Id> {
     pub fn next_row(&mut self) -> Option<(&mut Ui<'a, Id>, ListRow)> {
         self.place();
         let area = &self.list.area;
-        if self.next >= self.heights.len() || self.y >= area.rect.bottom() {
+        if self.next >= self.heights.len() || self.y >= area.begun.rect.bottom() {
             return None;
         }
         let index = self.next;
         self.next += 1;
         let at = Rect::new(
-            area.content.x,
+            area.content().x,
             self.y,
-            area.content.width,
+            area.content().width,
             self.heights.height(index),
         );
         let row = self.list.row(index, at);
@@ -631,7 +631,7 @@ impl<'a, Id: WidgetId> VariableRows<'_, 'a, '_, Id> {
         self.place();
         let response = self.list.area.finish()?;
         let area = &mut self.list.area;
-        let height = area.rect.height;
+        let height = area.begun.rect.height;
         // Rows measured above the one in view move it; the offset follows, by the scroll only.
         self.measured |= keep_place(
             area.ui,

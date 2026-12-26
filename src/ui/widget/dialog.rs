@@ -12,17 +12,17 @@ use crate::ui::component::card;
 use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::{Component, IconMark, Label, Overflow};
 use crate::ui::state::{Channel, Key, Sense, WidgetId};
-use crate::ui::widget::button::{Button, ButtonParts};
+use crate::ui::widget::button::{Button, ButtonParts, Tone};
 use crate::ui::widget::look::Look;
-use crate::ui::widget::scroll::ScrollArea;
+use crate::ui::widget::scroll::{Begun, ScrollArea};
 use crate::{AureaError, AureaResult};
 
 const BACKDROP: u16 = 0xEF00;
 const CARD: u16 = 0xEF01;
 const TITLE: u16 = 0xEF02;
 const MESSAGE: u16 = 0xEF03;
-const MESSAGE_SCROLL: u16 = 0xEF05;
-/// The offset of a message that scrolls, kept between frames under the scroll's own id.
+const BODY_SCROLL: u16 = 0xEF05;
+/// The offset of a body that scrolls, kept between frames under the scroll's own id.
 const SCROLL: Channel = Channel::Custom(0xEF04);
 const WIDTH: f32 = 380.0;
 /// The clear space kept above and below the card.
@@ -137,6 +137,7 @@ pub struct Dialog<'t> {
     buttons: &'t [&'t str],
     kind: DialogKind,
     icon: Option<&'t VectorImage>,
+    main: Tone,
     dismiss_outside: bool,
 }
 
@@ -149,6 +150,7 @@ impl<'t> Dialog<'t> {
             buttons: &["OK"],
             kind: DialogKind::Plain,
             icon: None,
+            main: Tone::Primary,
             dismiss_outside: false,
         }
     }
@@ -178,6 +180,13 @@ impl<'t> Dialog<'t> {
         self
     }
 
+    /// The tone of the last button, [`Tone::Primary`] by default. [`Tone::Danger`] suits one that
+    /// deletes something.
+    pub const fn main_tone(mut self, tone: Tone) -> Self {
+        self.main = tone;
+        self
+    }
+
     /// Whether a click outside the card dismisses the dialog, as Escape does. Off by default.
     pub const fn dismiss_on_click_outside(mut self, on: bool) -> Self {
         self.dismiss_outside = on;
@@ -196,9 +205,16 @@ impl<'t> Dialog<'t> {
         dialog.say(ui, id_of)
     }
 
-    /// Begins it with a body where the message goes, in a strip `body_height` tall, cut short
-    /// when the card would not fit the screen. Draw the body through [`DialogBody::ui`];
-    /// [`DialogBody::end`] draws the buttons and answers. `ids` is as for [`Self::ask`].
+    /// How wide its body gets on this canvas, to work out the height [`Self::begin`] takes. Set
+    /// the [buttons](Self::buttons) before, as a long row of them widens the card.
+    pub fn body_width<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>) -> f32 {
+        Foot::new(ui, self).inner_width(ui)
+    }
+
+    /// Begins it with a body `body_height` tall where the message goes. A body too tall for the
+    /// screen scrolls in the card, and one of `f32::INFINITY` takes the room there is. Draw it
+    /// through [`DialogBody::ui`]; [`DialogBody::end`] draws the buttons and answers. `ids` is as
+    /// for [`Self::ask`].
     ///
     /// The keyboard stays among the body and the buttons, so a field in the body keeps it. Enter
     /// in a field takes the last button, and Escape dismisses.
@@ -225,14 +241,14 @@ impl<'t> Dialog<'t> {
         body_height: f32,
     ) -> AureaResult<DialogBody<'u, 'a, 't, 'i, Id>> {
         let dialog = self.named(ids)?;
-        let foot = Foot::new(ui, dialog.buttons);
+        let foot = Foot::new(ui, &dialog);
         let opened = dialog.open(ui, ids[0], &foot, body_height)?;
         Ok(DialogBody {
             ui,
             dialog,
             ids,
-            foot: Some(foot),
-            opened,
+            foot,
+            opened: Some(opened),
         })
     }
 
@@ -267,7 +283,7 @@ impl<'t> Dialog<'t> {
         let message = self.message;
         let text = Label::new(message, ui.theme.palette.dim)
             .overflow(Overflow::Wrap(ui.theme.text_size * 1.4));
-        let foot = Foot::new(ui, self.buttons);
+        let foot = Foot::new(ui, &self);
         let width = foot.inner_width(ui);
         let full = if message.is_empty() {
             0.0
@@ -280,20 +296,9 @@ impl<'t> Dialog<'t> {
                 return Ok(());
             }
             ui.accessible_text(id, MESSAGE, rect, message);
-            if full <= rect.height {
-                let mut clip = ui.begin_clip(rect)?;
-                text.paint(clip.ui(), rect)?;
-                return clip.end();
-            }
-            let mut offset = ui.animated(id, MESSAGE, SCROLL).unwrap_or(0.0);
-            let mut area = ScrollArea::new(&mut offset, full)
-                .part(MESSAGE_SCROLL)
-                .begin(ui, id, rect)?;
-            let content = area.content();
-            text.paint(area.ui(), content)?;
-            area.end()?;
-            ui.set_animated(id, MESSAGE, SCROLL, offset);
-            Ok(())
+            let mut clip = ui.begin_clip(rect)?;
+            text.paint(clip.ui(), rect)?;
+            clip.end()
         })
     }
 
@@ -305,7 +310,7 @@ impl<'t> Dialog<'t> {
         body_height: f32,
         body: impl FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<()>,
     ) -> AureaResult<DialogAnswer> {
-        let foot = Foot::new(ui, self.buttons);
+        let foot = Foot::new(ui, &self);
         self.around(ui, &id_of, foot, body_height, body)
     }
 
@@ -326,8 +331,8 @@ impl<'t> Dialog<'t> {
         body: impl FnOnce(&mut Ui<'_, Id>, Rect) -> AureaResult<()>,
     ) -> AureaResult<DialogAnswer> {
         let opened = self.open(ui, id_of(0), &foot, body_height)?;
-        let drawn = body(ui, opened.at.body);
-        let answer = self.close(ui, id_of, &foot, &opened);
+        let drawn = body(ui, opened.body());
+        let answer = self.close(ui, id_of, &foot, opened);
         drawn?;
         answer
     }
@@ -339,7 +344,7 @@ impl<'t> Dialog<'t> {
         id: Id,
         foot: &Foot,
         body_height: f32,
-    ) -> AureaResult<Opened> {
+    ) -> AureaResult<Opened<Id>> {
         let first = ui.state.order.len();
         ui.state.text_submitted = false;
         ui.state.text_cancelled = false;
@@ -362,7 +367,13 @@ impl<'t> Dialog<'t> {
         Label::new(self.title, ui.theme.palette.text)
             .strong()
             .paint(ui, at.title)?;
-        Ok(Opened { at, first, outside })
+        let scroll = BodyScroll::begin(ui, id, at.body, body_height)?;
+        Ok(Opened {
+            at,
+            scroll,
+            first,
+            outside,
+        })
     }
 
     /// The buttons and the answer, after the body.
@@ -371,14 +382,20 @@ impl<'t> Dialog<'t> {
         ui: &mut Ui<'_, Id>,
         id_of: &impl Fn(usize) -> Id,
         foot: &Foot,
-        opened: &Opened,
+        opened: Opened<Id>,
     ) -> AureaResult<DialogAnswer> {
-        let Opened { at, first, outside } = opened;
+        let Opened {
+            at,
+            scroll,
+            first,
+            outside,
+        } = opened;
+        let scrolled = scroll.map_or(Ok(()), |scroll| scroll.end(ui, id_of(0)));
         let mut answer = DialogAnswer::Open;
         let last = self.buttons.len().saturating_sub(1);
         let cells = foot.cells(ui, at.foot);
-        for (i, (label, cell)) in self.buttons.iter().zip(cells).enumerate().rev() {
-            if button(label, i == last).show(ui, id_of(i), cell)?.clicked {
+        for (i, (button, cell)) in self.faces().zip(cells).enumerate().rev() {
+            if button.show(ui, id_of(i), cell)?.clicked {
                 answer = DialogAnswer::Button(i);
             }
         }
@@ -387,25 +404,68 @@ impl<'t> Dialog<'t> {
             answer = DialogAnswer::Button(last);
         }
         let cancelled = on_top && (ui.state.escaped || ui.state.text_cancelled);
-        if cancelled || (self.dismiss_outside && *outside) {
+        if cancelled || (self.dismiss_outside && outside) {
             answer = DialogAnswer::Dismissed;
         }
         // the keyboard stays here, not with what is under the dialog.
         let keyboard = (!self.buttons.is_empty()).then(|| Key::new(id_of(last), 0));
-        ui.state.trap(*first, keyboard);
+        ui.state.trap(first, keyboard);
         if answer != DialogAnswer::Open {
             ui.mark_changed();
         }
-        Ok(answer)
+        scrolled.map(|()| answer)
+    }
+
+    /// The buttons, left to right. The last is the main one.
+    fn faces(&self) -> impl DoubleEndedIterator<Item = Button<'t>> + ExactSizeIterator + use<'t> {
+        let (labels, main) = (self.buttons, self.main);
+        labels.iter().enumerate().map(move |(i, label)| {
+            let is_main = i + 1 == labels.len();
+            Button::new(label).tone(if is_main { main } else { Tone::Normal })
+        })
     }
 }
 
 /// What [`Dialog::open`] leaves for [`Dialog::close`].
-struct Opened {
+struct Opened<Id> {
     at: Layout,
+    /// When the body is taller than its strip.
+    scroll: Option<BodyScroll<Id>>,
     /// Where the dialog's keys begin in the keyboard order.
     first: usize,
     outside: bool,
+}
+
+impl<Id: WidgetId> Opened<Id> {
+    fn body(&self) -> Rect {
+        let scroll = self.scroll.as_ref();
+        scroll.map_or(self.at.body, |scroll| scroll.area.content())
+    }
+}
+
+/// The scroll area of a body taller than its strip.
+struct BodyScroll<Id> {
+    area: Begun<Id>,
+    offset: f32,
+}
+
+impl<Id: WidgetId> BodyScroll<Id> {
+    fn begin(ui: &mut Ui<'_, Id>, id: Id, strip: Rect, height: f32) -> AureaResult<Option<Self>> {
+        // laying the card out can round the strip down
+        if !height.is_finite() || height <= strip.height + 0.5 {
+            return Ok(None);
+        }
+        let mut offset = ui.animated(id, MESSAGE, SCROLL).unwrap_or(0.0);
+        let area = ScrollArea::new(&mut offset, height).part(BODY_SCROLL);
+        let (area, ..) = area.begin_apart(ui, id, strip)?;
+        Ok(Some(Self { area, offset }))
+    }
+
+    fn end(mut self, ui: &mut Ui<'_, Id>, id: Id) -> AureaResult<()> {
+        self.area.end(ui, &mut self.offset, None)?;
+        ui.set_animated(id, MESSAGE, SCROLL, self.offset);
+        Ok(())
+    }
 }
 
 /// A [`Dialog`] with a body being drawn, from [`Dialog::begin`]. Draw the body through
@@ -416,9 +476,9 @@ pub struct DialogBody<'u, 'a, 't, 'i, Id: WidgetId = u32> {
     ui: &'u mut Ui<'a, Id>,
     dialog: Dialog<'t>,
     ids: &'i [Id],
+    foot: Foot,
     /// `None` once ended.
-    foot: Option<Foot>,
-    opened: Opened,
+    opened: Option<Opened<Id>>,
 }
 
 impl<'a, Id: WidgetId> DialogBody<'_, 'a, '_, '_, Id> {
@@ -427,9 +487,11 @@ impl<'a, Id: WidgetId> DialogBody<'_, 'a, '_, '_, Id> {
         self.ui
     }
 
-    /// The strip the body goes in.
+    /// Where the body goes. One that scrolls has its whole height here, moved by the scrolling.
     pub fn content(&self) -> Rect {
-        self.opened.at.body
+        self.opened
+            .as_ref()
+            .map_or_else(Rect::default, Opened::body)
     }
 
     /// Draws the buttons and answers.
@@ -438,12 +500,12 @@ impl<'a, Id: WidgetId> DialogBody<'_, 'a, '_, '_, Id> {
     }
 
     fn finish(&mut self) -> AureaResult<DialogAnswer> {
-        let Some(foot) = self.foot.take() else {
+        let Some(opened) = self.opened.take() else {
             return Ok(DialogAnswer::Open);
         };
         let ids = self.ids;
         let id_of = |i: usize| ids[i.min(ids.len() - 1)];
-        self.dialog.close(self.ui, &id_of, &foot, &self.opened)
+        self.dialog.close(self.ui, &id_of, &self.foot, opened)
     }
 }
 
@@ -485,15 +547,6 @@ fn gap<Id: WidgetId>(ui: &Ui<'_, Id>, body: f32) -> f32 {
     if body > 0.0 { ui.theme.padding } else { 0.0 }
 }
 
-/// The last button is the primary one.
-fn button(label: &str, primary: bool) -> Button<'_> {
-    if primary {
-        Button::new(label).primary()
-    } else {
-        Button::new(label)
-    }
-}
-
 /// How the buttons sit at the foot of the card: in one row from the right, the card widened up to
 /// the canvas to fit it, else one to a line.
 struct Foot {
@@ -504,13 +557,8 @@ struct Foot {
 }
 
 impl Foot {
-    fn new<Id: WidgetId>(ui: &mut Ui<'_, Id>, labels: &[&str]) -> Self {
-        let last = labels.len().saturating_sub(1);
-        let widths: Vec<f32> = labels
-            .iter()
-            .enumerate()
-            .map(|(i, label)| button(label, i == last).width(ui))
-            .collect();
+    fn new<Id: WidgetId>(ui: &mut Ui<'_, Id>, dialog: &Dialog<'_>) -> Self {
+        let widths: Vec<f32> = dialog.faces().map(|button| button.width(ui)).collect();
         let gaps = widths.len().saturating_sub(1) as f32 * Self::gap(ui);
         let row = widths.iter().sum::<f32>() + gaps;
         let most = (ui.ctx.width() as f32 - MARGIN * 2.0).max(0.0);
@@ -528,7 +576,7 @@ impl Foot {
         ui.theme.padding / 2.0
     }
 
-    /// The width a message is set in: the card's, less its inset.
+    /// The width of the body: the card's, less its inset.
     fn inner_width<Id: WidgetId>(&self, ui: &Ui<'_, Id>) -> f32 {
         (self.card - inset(ui) * 2.0).max(0.0)
     }
@@ -633,9 +681,9 @@ pub struct DialogParts<'t, Id: WidgetId> {
     /// The whole canvas, which the shade covers.
     pub backdrop: Rect,
     /// The strip under the title for the app's body, the height it was given, or less when the
-    /// card would not fit the screen.
+    /// card would not fit the screen. A taller body needs a [`ScrollArea`] of the app's own.
     pub body: Rect,
-    /// The buttons, left to right, each as its own look. The last is the primary one.
+    /// The buttons, left to right, each as its own look. The last is the main one.
     pub buttons: Vec<Look<ButtonParts<'t>>>,
     /// The keyboard's fallback when nothing of the dialog has it: the last button, or what
     /// [`Look::keyboard_to`] names.
@@ -691,7 +739,7 @@ impl<'t> Dialog<'t> {
         ui.state.text_submitted = false;
         ui.state.text_cancelled = false;
         let mark = self.mark(&ui.theme.palette);
-        let foot = Foot::new(ui, self.buttons);
+        let foot = Foot::new(ui, &self);
         let at = layout(ui, &foot, body_height, mark.is_some());
         let outside = ui
             .interact(id, BACKDROP, at.canvas, Sense::Hover, true)
@@ -704,8 +752,8 @@ impl<'t> Dialog<'t> {
         let last = self.buttons.len().saturating_sub(1);
         let cells = foot.cells(ui, at.foot);
         let mut buttons = Vec::with_capacity(self.buttons.len());
-        for (i, (label, cell)) in self.buttons.iter().zip(cells).enumerate().rev() {
-            buttons.push(button(label, i == last).look(ui, id_of(i), cell));
+        for (i, (button, cell)) in self.faces().zip(cells).enumerate().rev() {
+            buttons.push(button.look(ui, id_of(i), cell));
         }
         buttons.reverse();
 
@@ -1190,6 +1238,39 @@ mod tests {
         let (answer, offset) = show_long(&mut rig);
         assert_eq!(answer, DialogAnswer::Open);
         assert!(offset > 0.0, "the wheel over the message moves it");
+    }
+
+    #[test]
+    fn a_body_taller_than_its_strip_scrolls() {
+        let mut rig = Rig::new((400, 300)).still();
+        let show_tall = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                let dialog = Dialog::new("Settings").buttons(&["Cancel", "Save"]);
+                let body = dialog.begin(ui, &[0, 1], 600.0).expect("draw");
+                let at = body.content();
+                (at, body.end().expect("draw"))
+            })
+        };
+        let (at, _) = show_tall(&mut rig);
+        assert_eq!(at.height, 600.0);
+        rig.wheel(200.0, 150.0, 0.0, -1.0);
+        let _ = show_tall(&mut rig);
+        assert!(show_tall(&mut rig).0.y < at.y);
+        rig.key(KeyCode::Escape);
+        assert_eq!(show_tall(&mut rig).1, DialogAnswer::Dismissed);
+    }
+
+    #[test]
+    fn the_body_width_is_told_before_it_begins() {
+        let mut rig = Rig::new((900, 300));
+        let labels = ["Cancel", "Save a copy", "Save and close", "Save and go on"];
+        rig.frame(|ui| {
+            let dialog = Dialog::new("Name?").buttons(&labels);
+            let width = dialog.body_width(ui);
+            let body = dialog.begin(ui, &[0, 1, 2, 3], 40.0).expect("draw");
+            assert_eq!(body.content().width, width);
+            assert!(width > WIDTH, "the buttons widen it");
+        });
     }
 
     fn show_outside(rig: &mut Rig, dismiss: bool) -> DialogAnswer {
