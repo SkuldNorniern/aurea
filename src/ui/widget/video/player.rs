@@ -197,7 +197,18 @@ impl State {
             self.clock = clock.min(self.end.unwrap_or(last)).max(self.clock);
             self.since = Some(now);
         }
-        while !self.stale && self.queue.get(1).is_some_and(|next| next.at <= self.clock) {
+        if !self.stale {
+            self.drop_over();
+        }
+    }
+
+    fn is_next_due(&self) -> bool {
+        self.queue.get(1).is_some_and(|next| next.at <= self.clock)
+    }
+
+    /// Drops the frames that are over. When it starts over, the sound does too.
+    fn drop_over(&mut self) {
+        while self.is_next_due() {
             let over = self.queue.pop_front();
             if let (Some(track), Some(over), Some(front)) = (&self.track, over, self.queue.front())
                 && front.starts_over(&over)
@@ -247,6 +258,11 @@ impl State {
         if self.is_ended() {
             self.seek(Duration::ZERO);
         }
+        if let Some(at) = self.start_over_at()
+            && self.clock + TICK >= at
+        {
+            self.clock = at;
+        }
         self.paused = false;
     }
 
@@ -280,16 +296,34 @@ impl State {
         let pairs = self.queue.iter().zip(self.queue.iter().skip(1));
         let over = pairs.take_while(|(frame, next)| !next.starts_over(frame) && next.time <= time);
         let over = over.count();
-        // the last one may be over by then
-        let Some(until) = self.queue.get(over + 1).map(|next| next.at).or(self.end) else {
+        let until = self.queue.get(over + 1).map(|next| next.at).or(self.end);
+        if until.is_none() && !self.is_near_last(time) {
             return false;
-        };
+        }
         self.queue.drain(..over);
         if let Some(front) = self.queue.front() {
             self.clock = front.at + (time - front.time);
         }
-        self.stop_before_next(until);
+        if let Some(until) = until {
+            self.stop_before_next(until);
+        }
         true
+    }
+
+    /// Whether the last frame of the queue likely shows at `time`. If not, the next ones come soon.
+    fn is_near_last(&self, time: Duration) -> bool {
+        let mut frames = self.queue.iter().rev();
+        let Some(last) = frames.next() else {
+            return false;
+        };
+        let stay = frames.next().map_or(Duration::ZERO, |one| last.at - one.at);
+        time <= last.time + stay
+    }
+
+    /// When the next frame shows, if it is the first of another play of the file.
+    fn start_over_at(&self) -> Option<Duration> {
+        let next = self.queue.get(1)?;
+        next.starts_over(self.queue.front()?).then_some(next.at)
     }
 
     /// Keeps the clock from the next frame, which shows at `at`.
@@ -389,16 +423,18 @@ impl Shared {
         }
         state.queue.push_back(frame);
         // after a seek, the frames before the one asked for
-        while let (Some(front), Some(next)) = (state.queue.front(), state.queue.get(1))
-            && next.at <= state.clock
-        {
-            if next.starts_over(front) {
-                // it stays on its last frame until it plays
-                let at = next.at;
-                state.stop_before_next(at);
-                break;
-            }
+        while state.is_next_due() && state.start_over_at().is_none() {
             state.queue.pop_front();
+        }
+        if let Some(at) = state.start_over_at()
+            && state.is_next_due()
+        {
+            if state.paused {
+                // it stays on its last frame until it plays
+                state.stop_before_next(at);
+            } else {
+                state.drop_over();
+            }
         }
         wake(&mut state, false);
     }
