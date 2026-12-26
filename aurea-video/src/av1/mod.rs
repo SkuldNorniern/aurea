@@ -1,4 +1,4 @@
-//! AV1: single pictures, as AVIF files have them.
+//! AV1: streams, and single pictures as AVIF files have them.
 // samples, coefficients and places all fit what they are turned into
 #![allow(
     clippy::cast_possible_truncation,
@@ -14,6 +14,7 @@ mod crew;
 mod deblock;
 mod decoder;
 mod directional;
+mod eight;
 mod frame;
 mod grain;
 mod header;
@@ -43,9 +44,10 @@ mod window;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use self::decoder::Decoder;
 use self::picture::Plane;
 use crate::Error;
+
+pub use decoder::Decoder;
 
 /// How the chroma of a picture is stored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -237,9 +239,33 @@ impl Still {
     }
 }
 
+/// Which picture of one in layers is decoded, each larger or better than the one before. The
+/// default is the last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Selection {
+    /// The operating point, a set of layers the stream names.
+    pub point: u8,
+    /// The spatial layer. `None` for the last of the point.
+    pub layer: Option<u8>,
+}
+
+impl Selection {
+    /// The picture of a spatial `layer`, or the last, of an operating `point`.
+    #[must_use]
+    pub const fn new(point: u8, layer: Option<u8>) -> Self {
+        Self { point, layer }
+    }
+}
+
 /// Decodes the picture in `data`, the last one when it comes in layers. One of more than `max_pixels` is [`Error::TooLarge`].
 pub fn decode_still(data: &[u8], max_pixels: u64) -> Result<Still, Error> {
-    decode(data, max_pixels, usize::MAX)
+    decode_selected(data, Selection::default(), max_pixels)
+}
+
+/// [`decode_still`] for another picture than the last of one in layers.
+pub fn decode_selected(data: &[u8], selection: Selection, max_pixels: u64) -> Result<Still, Error> {
+    Decoder::still(data, selection, max_pixels, usize::MAX)
 }
 
 /// [`decode_still`] for pictures that belong together, such as the parts of a larger one. Each may
@@ -254,15 +280,9 @@ pub fn decode_stills<T: AsRef<[u8]> + Sync>(
     let most = if threads > 1 { 1 } else { usize::MAX };
     let jobs = data.iter().enumerate().collect();
     let mut stills = crew::each(jobs, threads, |(at, data)| {
-        decode(data.as_ref(), max_pixels, most).map(|still| (at, still))
+        let still = Decoder::still(data.as_ref(), Selection::default(), max_pixels, most);
+        still.map(|still| (at, still))
     })?;
     stills.sort_unstable_by_key(|&(at, _)| at);
     Ok(stills.into_iter().map(|(_, still)| still).collect())
-}
-
-/// [`decode_still`] on no more than `threads`.
-fn decode(data: &[u8], max_pixels: u64, threads: usize) -> Result<Still, Error> {
-    let mut decoder = Decoder::new(max_pixels, threads);
-    decoder.read(data)?;
-    decoder.shown()
 }

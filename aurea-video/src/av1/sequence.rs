@@ -236,9 +236,12 @@ impl Sequence {
         Ok(())
     }
 
-    /// The layers shown.
-    pub(super) fn layers(&self) -> u16 {
-        self.points.first().map_or(0, |point| point.layers)
+    /// The layers shown at an operating point, the first one when there is no such.
+    pub(super) fn layers(&self, point: u8) -> u16 {
+        let point = self.points.get(usize::from(point));
+        point
+            .or(self.points.first())
+            .map_or(0, |point| point.layers)
     }
 
     /// Bits of the time a shown frame carries.

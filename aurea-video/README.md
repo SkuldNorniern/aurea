@@ -1,6 +1,6 @@
 # aurea-video
 
-Decodes VP8 in software. Frames are YUV 4:2:0, `Frame::to_rgba` converts them. `av1::decode_still` decodes the picture of an AVIF file.
+Decodes VP8 and AV1 in software. `vp8::Decoder` gives YUV 4:2:0 frames, `av1::Decoder` pictures in any layout and depth, `to_rgba` converts both. `av1::decode_still` decodes the picture of an AVIF file.
 
 ```rust
 use aurea_media::{Track, webm::Reader};
