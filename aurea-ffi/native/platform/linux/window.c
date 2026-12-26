@@ -1052,16 +1052,21 @@ static gboolean watch_fullscreen(gpointer data) {
         int width = 0, height = 0;
         if (target) gdk_monitor_get_geometry(target, &rect);
         gtk_window_get_size(gtk, &width, &height);
-        if (!target || (width == rect.width && height == rect.height)) {
-            /* the size fits and the monitor does not: a compositor that fills the window's own
-               monitor whatever is asked, which asking again does not change */
-            if (watch->monitor < 0 || gdk_display_get_monitor_at_window(display, gdk) == target) {
-                done = TRUE;
-            } else if (++watch->stale >= NG_LINUX_FULLSCREEN_STALE_TICKS) {
-                g_warning("fullscreen on monitor %d: the window manager filled another monitor", watch->monitor);
-                done = TRUE;
-            }
-        } else if (++watch->stale >= NG_LINUX_FULLSCREEN_STALE_TICKS) {
+        GdkMonitor* own = gdk_display_get_monitor_at_window(display, gdk);
+        GdkRectangle own_rect = {0};
+        if (own) gdk_monitor_get_geometry(own, &own_rect);
+        gboolean fits = width == rect.width && height == rect.height;
+        gboolean fits_own = width == own_rect.width && height == own_rect.height;
+        if (!target || (fits && own == target)) {
+            done = TRUE;
+        } else if (++watch->stale < NG_LINUX_FULLSCREEN_STALE_TICKS) {
+            return TRUE;
+        } else if (fits || fits_own) {
+            /* a window manager that fills the window's own monitor whatever is asked, which asking
+               again does not change */
+            g_warning("fullscreen on monitor %d: the window manager filled another monitor", watch->monitor);
+            done = TRUE;
+        } else {
             w->fullscreen_retry = TRUE;
             gtk_window_unfullscreen(gtk);
             watch->leaving = TRUE;
