@@ -141,6 +141,8 @@ pub struct Toasts {
     live: Vec<Showing>,
     widest: f32,
     margin: f32,
+    inset: f32,
+    most: Option<usize>,
     stay: Duration,
     top: bool,
 }
@@ -152,6 +154,8 @@ impl Default for Toasts {
             live: Vec::new(),
             widest: 420.0,
             margin: 16.0,
+            inset: 0.0,
+            most: None,
             stay: STAY,
             top: false,
         }
@@ -175,6 +179,21 @@ impl Toasts {
     #[must_use]
     pub fn margin(mut self, margin: f32) -> Self {
         self.margin = margin.max(0.0);
+        self
+    }
+
+    /// Space kept free at the edge they stack from, such as the height of a status bar there. The
+    /// margin comes on top.
+    #[must_use]
+    pub fn inset(mut self, inset: f32) -> Self {
+        self.inset = inset.max(0.0);
+        self
+    }
+
+    /// The most toasts up at once. One more takes the oldest down. No limit by default.
+    #[must_use]
+    pub fn most(mut self, most: usize) -> Self {
+        self.most = Some(most.max(1));
         self
     }
 
@@ -207,6 +226,12 @@ impl Toasts {
             shown: 0.0,
             lines: 1.0,
         });
+        if let Some(most) = self.most {
+            let staying = self.live.iter_mut().filter(|live| !live.leaving);
+            for live in staying.rev().skip(most) {
+                live.leaving = true;
+            }
+        }
         handle
     }
 
@@ -246,9 +271,9 @@ impl Toasts {
         let canvas = Rect::new(0.0, 0.0, ui.ctx.width() as f32, ui.ctx.height() as f32);
         let margin = self.margin;
         let mut edge = if self.top {
-            canvas.y + margin
+            canvas.y + self.inset + margin
         } else {
-            canvas.bottom() - margin
+            canvas.bottom() - self.inset - margin
         };
         for live in self.live.iter_mut().rev() {
             let part = part_of(live.handle);
@@ -616,6 +641,20 @@ mod tests {
         rig.click(card.right() - pad - 4.0, card.center().y);
         let seen = show(&mut rig, &mut toasts);
         assert_eq!(seen, Some(undo));
+    }
+
+    #[test]
+    fn one_too_many_takes_the_oldest_down_and_the_edge_stays_free() {
+        let mut rig = settled();
+        let mut toasts = Toasts::new().inset(28.0).most(2);
+        for text in ["One", "Two", "Three"] {
+            toasts.add(Toast::new(text).sticky());
+        }
+        show(&mut rig, &mut toasts);
+        show(&mut rig, &mut toasts);
+        let left: Vec<_> = toasts.live.iter().map(|live| &live.toast.text).collect();
+        assert_eq!(left, ["Two", "Three"]);
+        assert!(toasts.live.iter().all(|live| live.rect.bottom() <= 272.0));
     }
 
     #[test]
