@@ -108,7 +108,7 @@ impl From<Error> for AureaError {
             } => Self::file_not_found(path),
             Error::File { .. } => Self::PlatformError(-1),
             Error::Damaged => Self::ElementOperationFailed,
-            Error::Unsupported => Self::unsupported("sound_codec"),
+            Error::Unsupported => Self::CodecUnsupported("sound"),
         }
     }
 }

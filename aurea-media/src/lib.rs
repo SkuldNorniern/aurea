@@ -130,7 +130,7 @@ impl From<Error> for AureaError {
     fn from(error: Error) -> Self {
         match error {
             Error::Damaged | Error::NotLoaded | Error::NoKey => Self::ElementOperationFailed,
-            Error::Unsupported => Self::unsupported("media_codec"),
+            Error::Unsupported => Self::CodecUnsupported("media file"),
             Error::TooLarge => Self::ReadLimitExceeded,
         }
     }

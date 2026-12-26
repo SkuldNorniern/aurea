@@ -66,6 +66,16 @@ pub enum AureaError {
         /// The platform that lacks the operation.
         platform: Platform,
     },
+    /// Nothing here decodes this sound, video or file. Another device may. Holds what it is, such
+    /// as `"AV1 video"`.
+    CodecUnsupported(&'static str),
+    /// The app was built without the Cargo feature it needs.
+    MissingFeature {
+        /// What needs it, such as `"AV1 video"`.
+        what: &'static str,
+        /// The feature of `aurea`.
+        feature: &'static str,
+    },
     /// The native UI has to be brought up on the process main thread, and the thread asking for it
     /// is not that one.
     NotMainThread,
@@ -100,9 +110,13 @@ pub enum AureaError {
 pub type AureaResult<T> = StdResult<T, AureaError>;
 
 impl AureaError {
-    /// Whether the platform lacks the operation, instead of the operation failing.
+    /// Whether the platform, the device or the build lacks the operation, instead of the operation
+    /// failing.
     pub fn is_unsupported(&self) -> bool {
-        matches!(self, Self::Unsupported { .. })
+        matches!(
+            self,
+            Self::Unsupported { .. } | Self::CodecUnsupported(_) | Self::MissingFeature { .. }
+        )
     }
 
     /// An [`AureaError::FileNotFound`] for `path`.
@@ -187,6 +201,12 @@ impl Display for AureaError {
                 operation,
                 platform,
             } => write!(f, "{operation} is not implemented on {platform}"),
+            AureaError::CodecUnsupported(what) => {
+                write!(f, "This device cannot decode this {what}")
+            }
+            AureaError::MissingFeature { what, feature } => {
+                write!(f, "{what} needs the `{feature}` feature of aurea")
+            }
             AureaError::AbiVersionMismatch { expected, got } => {
                 write!(
                     f,

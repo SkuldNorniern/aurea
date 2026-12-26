@@ -62,10 +62,11 @@ impl Decoder {
                 header: header.clone(),
                 first: first.to_vec(),
             },
-            _ => return Err(AureaError::unsupported("video_codec")),
+            _ => return Err(AureaError::CodecUnsupported("video")),
         };
         let context = gpu.0.and_then(DefaultGpu::wait);
-        let context = context.ok_or(AureaError::unsupported("video_codec"))?;
+        let none = || AureaError::GpuUnavailable("the canvas draws without one".into());
+        let context = context.ok_or_else(none)?;
         let decoder = if context.is_lost() {
             start.open(&context.replacement()?)?
         } else {

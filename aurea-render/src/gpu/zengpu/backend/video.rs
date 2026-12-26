@@ -26,7 +26,7 @@ const READ_TIME: Duration = Duration::from_secs(5);
 /// pictures where they are, and others read them back first.
 ///
 /// Progressive 8-bit 4:2:0 video, on a GPU that decodes it. Anything else is
-/// [`AureaError::Unsupported`].
+/// [`AureaError::CodecUnsupported`].
 ///
 /// ```no_run
 /// use std::sync::Arc;
@@ -41,6 +41,7 @@ const READ_TIME: Duration = Duration::from_secs(5);
 /// ```
 pub struct ZenGpuVideoDecoder {
     decoder: VideoDecoderHandle,
+    codec: VideoCodec,
     pool: Arc<Pool>,
 }
 
@@ -68,18 +69,19 @@ impl ZenGpuVideoDecoder {
         let device = context.device();
         let decoder = device
             .create_video_decoder(codec, units)
-            .map_err(video_err)?;
+            .map_err(|error| video_err(codec, error))?;
         let pool = device
             .video_info(decoder)
             .and_then(|info| Pool::new(context, info));
         match pool {
             Ok(pool) => Ok(Self {
                 decoder,
+                codec,
                 pool: Arc::new(pool),
             }),
             Err(error) => {
                 device.destroy_video_decoder(decoder);
-                Err(video_err(error))
+                Err(video_err(codec, error))
             }
         }
     }
@@ -87,19 +89,20 @@ impl ZenGpuVideoDecoder {
     /// Decodes one picture, from its NAL units in decoding order or one VP9 or AV1 packet. It does
     /// not wait for the GPU, so a picture that fails there may be told by a later call.
     pub fn decode(&mut self, units: &[&[u8]]) -> AureaResult<YuvImage> {
-        let planes = self.pool.take().map_err(video_err)?;
+        let failed = |error| video_err(self.codec, error);
+        let planes = self.pool.take().map_err(failed)?;
         let first = self.submit(units, planes);
         let Err(error) = first else {
             return first;
         };
         // the stream may have gone on to another size or other colours
         let device = self.pool.context.device();
-        let info = device.video_info(self.decoder).map_err(video_err)?;
+        let info = device.video_info(self.decoder).map_err(failed)?;
         if info == self.pool.info {
             return Err(error);
         }
-        self.pool = Arc::new(Pool::new(&self.pool.context, info).map_err(video_err)?);
-        let planes = self.pool.take().map_err(video_err)?;
+        self.pool = Arc::new(Pool::new(&self.pool.context, info).map_err(failed)?);
+        let planes = self.pool.take().map_err(failed)?;
         self.submit(units, planes)
     }
 
@@ -117,14 +120,15 @@ impl ZenGpuVideoDecoder {
         };
         device
             .decode_video(self.decoder, units, target)
-            .map_err(video_err)?;
+            .map_err(|error| video_err(self.codec, error))?;
         Ok(YuvImage::on_device(picture))
     }
 
     /// Forgets the pictures decoded so far, for a jump to a key frame.
     pub fn reset(&mut self) -> AureaResult<()> {
         let device = self.pool.context.device();
-        device.reset_video_decoder(self.decoder).map_err(video_err)
+        let reset = device.reset_video_decoder(self.decoder);
+        reset.map_err(|error| video_err(self.codec, error))
     }
 
     /// The context it decodes on.
@@ -140,13 +144,17 @@ impl Drop for ZenGpuVideoDecoder {
     }
 }
 
-fn video_err(error: GpuError) -> AureaError {
+fn video_err(codec: VideoCodec, error: GpuError) -> AureaError {
     match error {
-        GpuError::Unsupported(what) => {
-            log::warn!("no video decoding on this GPU: {what}");
-            AureaError::unsupported("video_codec")
+        GpuError::Unsupported(_) | GpuError::UnsupportedFeatures(_) => {
+            log::warn!("this GPU cannot decode the video: {error}");
+            AureaError::CodecUnsupported(match codec {
+                VideoCodec::H264 => "H.264 video",
+                VideoCodec::Vp9 => "VP9 video",
+                VideoCodec::Av1 => "AV1 video",
+                _ => "video",
+            })
         }
-        GpuError::UnsupportedFeatures(_) => AureaError::unsupported("video_codec"),
         // common in damaged files
         GpuError::Video(what) => {
             log::debug!("video: {what}");

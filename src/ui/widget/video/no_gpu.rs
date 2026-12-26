@@ -16,8 +16,17 @@ impl Gpu {
 pub(super) enum Decoder {}
 
 impl Decoder {
-    pub(super) fn new(_: Gpu, _: &Codec, _: &[u8]) -> AureaResult<Self> {
-        Err(AureaError::unsupported("video_codec"))
+    pub(super) fn new(_: Gpu, codec: &Codec, _: &[u8]) -> AureaResult<Self> {
+        let what = match codec {
+            Codec::H264(_) => "H.264 video",
+            Codec::Vp9 => "VP9 video",
+            Codec::Av1(_) => "AV1 video",
+            _ => return Err(AureaError::CodecUnsupported("video")),
+        };
+        Err(AureaError::MissingFeature {
+            what,
+            feature: "zengpu",
+        })
     }
 
     pub(super) fn decode(&mut self, _: &[u8]) -> AureaResult<YuvImage> {

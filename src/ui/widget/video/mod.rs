@@ -209,7 +209,8 @@ impl Drop for Handle {
 /// - Frames of the app's own decoder, through [`VideoSource`].
 ///
 /// All but VP8 are decoded on the GPU: progressive and 8-bit, with the `zengpu` feature. Without
-/// it, or on a GPU that cannot decode them, they fail as [`AureaError::Unsupported`].
+/// it they fail as [`AureaError::MissingFeature`], and on a GPU that cannot decode them as
+/// [`AureaError::CodecUnsupported`].
 ///
 /// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture
 /// follows it.

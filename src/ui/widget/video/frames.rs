@@ -94,7 +94,7 @@ impl Decoder {
 fn decode_error(error: DecodeError) -> AureaError {
     match error {
         DecodeError::TooLarge => limit_error(),
-        DecodeError::Unsupported => AureaError::unsupported("video_codec"),
+        DecodeError::Unsupported => AureaError::CodecUnsupported("VP8 video"),
         _ => AureaError::ElementOperationFailed,
     }
 }
