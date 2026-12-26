@@ -8,7 +8,7 @@ use super::project::Projection;
 use super::scale::{Mapping, Range};
 use super::series::Series;
 
-/// Where a plot's legend sits, inside the plotting area.
+/// Where a plot's legend sits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LegendPlacement {
@@ -23,6 +23,20 @@ pub enum LegendPlacement {
     BottomRight,
     /// In the bottom left.
     BottomLeft,
+    /// In rows under the plot, which gets shorter. The cursors with a label are in it too.
+    Below,
+}
+
+/// A point of a named series, from [`Graph::nearest_point`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SeriesPoint<'g> {
+    /// The name of the series.
+    pub series: &'g str,
+    /// Its x value.
+    pub x: f64,
+    /// Its y value.
+    pub y: f64,
 }
 
 /// A plot with axes and any number of series.
@@ -145,11 +159,10 @@ impl Graph {
         Some((x_map.value_at(point.x)?, y_map.value_at(point.y)?))
     }
 
-    /// The visible, named series' point nearest `at` in pixels, within `reach`, with its name
-    /// and its data values.
-    pub(crate) fn nearest_named(&self, at: Point, reach: f32) -> Option<(&str, f64, f64)> {
+    /// The point nearest `at`, at most `reach` pixels away, of the visible series with a name.
+    pub fn nearest_point(&self, at: Point, reach: f32) -> Option<SeriesPoint<'_>> {
         let (x_map, y_map) = self.mappings();
-        let mut best: Option<(f32, &str, f64, f64)> = None;
+        let mut best: Option<(f32, SeriesPoint<'_>)> = None;
         for series in self
             .series
             .iter()
@@ -160,12 +173,13 @@ impl Graph {
                     continue;
                 };
                 let d = (px - at.x).hypot(py - at.y);
-                if d <= reach && best.is_none_or(|(b, ..)| d < b) {
-                    best = Some((d, &series.name, x, y));
+                if d <= reach && best.is_none_or(|(b, _)| d < b) {
+                    let series = &series.name;
+                    best = Some((d, SeriesPoint { series, x, y }));
                 }
             }
         }
-        best.map(|(_, name, x, y)| (name, x, y))
+        best.map(|(_, point)| point)
     }
 
     pub(crate) fn resolve(&mut self, area: Rect) {

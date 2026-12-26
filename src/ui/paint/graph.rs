@@ -494,15 +494,20 @@ impl<'t> LegendEntry<'t> {
 const SWATCH: f32 = 8.0;
 const LEGEND_PAD: f32 = 6.0;
 const LEGEND_EDGE: f32 = 6.0;
+/// Between a swatch and its name.
+const LEGEND_GAP: f32 = 6.0;
+/// Between two entries side by side.
+const LEGEND_BETWEEN: f32 = 14.0;
 
-/// The names of the series in a plotting area, one row each, in a corner of it.
+/// The names of the series in a plotting area, one row each, in a corner of it. With
+/// [`LegendPlacement::Below`] they go side by side from the area's top left, and wrap.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 #[must_use = "nothing is drawn until it is painted"]
 pub struct Legend<'t> {
     /// The rows, top to bottom.
     pub entries: &'t [LegendEntry<'t>],
-    /// Which corner; [`LegendPlacement::Off`] draws nothing.
+    /// Which corner, or `Below` for rows; [`LegendPlacement::Off`] draws nothing.
     pub corner: LegendPlacement,
     /// Text colour.
     pub text: Color,
@@ -523,6 +528,55 @@ impl<'t> Legend<'t> {
             clear_readout: false,
         }
     }
+
+    /// How tall its rows are in an area `width` wide, with [`LegendPlacement::Below`].
+    pub fn height<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, width: f32) -> f32 {
+        let pitch = line_pitch(&ui.fonts().small);
+        let last = self.flow(ui, Rect::new(0.0, 0.0, width, 0.0)).pop();
+        last.map_or(0.0, |at| at.y + pitch + LEGEND_PAD)
+    }
+
+    /// Where each entry goes, side by side in rows from the top left of `area`.
+    fn flow<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, area: Rect) -> Vec<Rect> {
+        let fonts = ui.fonts();
+        let pitch = line_pitch(&fonts.small);
+        let (mut x, mut y) = (area.x, area.y + LEGEND_PAD);
+        let mut places = Vec::with_capacity(self.entries.len());
+        for entry in self.entries {
+            let full = SWATCH + LEGEND_GAP + ui.text_width(entry.name, &fonts.small);
+            let width = full.min(area.width).max(0.0);
+            if x > area.x && x + width > area.right() {
+                (x, y) = (area.x, y + pitch);
+            }
+            places.push(Rect::new(x, y, width, pitch));
+            x += width + LEGEND_BETWEEN;
+        }
+        places
+    }
+
+    /// The swatch and the name of `entry` in `at`.
+    fn paint_entry<Id: WidgetId>(
+        &self,
+        ui: &mut Ui<'_, Id>,
+        entry: &LegendEntry<'_>,
+        at: Rect,
+    ) -> AureaResult<()> {
+        let (swatch, name) = at.split_left(SWATCH, LEGEND_GAP);
+        ui.fill(swatch.centered(SWATCH, SWATCH), entry.color)?;
+        Label::new(entry.name, self.text).small().paint(ui, name)
+    }
+
+    /// The rows in `area`, on a background if it has one.
+    fn paint_rows<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, area: Rect) -> AureaResult<()> {
+        if let Some(background) = self.background {
+            ui.round(area, 4.0, background.fade(0.85))?;
+        }
+        let places = self.flow(ui, area);
+        for (entry, at) in self.entries.iter().zip(places) {
+            self.paint_entry(ui, entry, at)?;
+        }
+        Ok(())
+    }
 }
 
 crate::ui::builders::builders!(Legend<'t> {
@@ -536,6 +590,9 @@ impl Component for Legend<'_> {
         if self.entries.is_empty() || self.corner == LegendPlacement::Off {
             return Ok(());
         }
+        if self.corner == LegendPlacement::Below {
+            return self.paint_rows(ui, area);
+        }
         let fonts = ui.fonts();
         let small = &fonts.small;
         let pitch = line_pitch(small);
@@ -543,8 +600,7 @@ impl Component for Legend<'_> {
         for entry in self.entries {
             names = names.max(ui.text_width(entry.name, small));
         }
-        let gap = 6.0;
-        let width = SWATCH + gap + names + LEGEND_PAD * 2.0;
+        let width = SWATCH + LEGEND_GAP + names + LEGEND_PAD * 2.0;
         let height = pitch * self.entries.len() as f32 + LEGEND_PAD * 2.0;
         let top = if self.clear_readout {
             small.size * 1.4 + 4.0
@@ -557,7 +613,9 @@ impl Component for Legend<'_> {
             LegendPlacement::TopLeft => (left, above),
             LegendPlacement::BottomLeft => (left, below),
             LegendPlacement::BottomRight => (right, below),
-            LegendPlacement::Off | LegendPlacement::TopRight => (right, above),
+            LegendPlacement::Off | LegendPlacement::Below | LegendPlacement::TopRight => {
+                (right, above)
+            }
         };
         let rect = Rect::new(x, y, width, height);
         if let Some(background) = self.background {
@@ -565,15 +623,9 @@ impl Component for Legend<'_> {
         }
         for (row, entry) in self.entries.iter().enumerate() {
             let row_top = rect.y + LEGEND_PAD + pitch * row as f32;
-            let swatch = Rect::new(
-                rect.x + LEGEND_PAD,
-                row_top + (pitch - SWATCH) / 2.0,
-                SWATCH,
-                SWATCH,
-            );
-            ui.fill(swatch, entry.color)?;
-            let text = Rect::new(swatch.right() + gap, row_top, names, pitch);
-            Label::new(entry.name, self.text).small().paint(ui, text)?;
+            let inner = width - LEGEND_PAD * 2.0;
+            let at = Rect::new(rect.x + LEGEND_PAD, row_top, inner, pitch);
+            self.paint_entry(ui, entry, at)?;
         }
         Ok(())
     }

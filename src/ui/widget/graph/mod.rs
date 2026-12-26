@@ -15,7 +15,7 @@ mod ticks;
 
 pub use axis::{Axis, Bounds, Cursor};
 pub use buffer::SampleBuffer;
-pub use plot::{Graph, LegendPlacement};
+pub use plot::{Graph, LegendPlacement, SeriesPoint};
 pub use project::Projection;
 pub(crate) use project::bar_width;
 pub use scale::{Mapping, Placed, Range, Scale};
@@ -24,6 +24,8 @@ pub use scope_view::{ScopeStyle, ScopeView};
 pub use series::{Plot, PointIter, Points, Series};
 pub(crate) use ticks::engineering;
 pub use ticks::{Tick, TickPlan};
+
+use std::borrow::Cow;
 
 use super::Widget;
 use crate::AureaResult;
@@ -220,6 +222,7 @@ impl GraphStyle {
 pub struct GraphView<'g> {
     graph: &'g mut Graph,
     style: Option<GraphStyle>,
+    readout: Option<&'g str>,
     bare: bool,
     enabled: bool,
 }
@@ -230,6 +233,7 @@ impl<'g> GraphView<'g> {
         Self {
             graph,
             style: None,
+            readout: None,
             bare: false,
             enabled: true,
         }
@@ -238,6 +242,25 @@ impl<'g> GraphView<'g> {
     /// Sets the look; defaults to the theme's.
     pub fn style(mut self, style: GraphStyle) -> Self {
         self.style = Some(style);
+        self
+    }
+
+    /// Writes `text` for the value under the pointer, in place of the axes' own numbers.
+    /// [`Graph::value_at`] and [`Graph::nearest_point`] tell what is there.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{GraphView, Ui, graph::Graph};
+    /// # fn f(ui: &mut Ui<'_, u8>, graph: &mut Graph) -> aurea::AureaResult<()> {
+    /// # let at = aurea::Rect::new(0.0, 0.0, 400.0, 200.0);
+    /// let value = ui.pointer().and_then(|at| graph.value_at(at));
+    /// let (x, y) = value.unwrap_or_default();
+    /// let text = format!("{:02}:{:02}, {y:.1} ms", x as u32 / 60, x as u32 % 60);
+    /// GraphView::new(graph).readout(&text).show(ui, 1, at)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn readout(mut self, text: &'g str) -> Self {
+        self.readout = Some(text);
         self
     }
 
@@ -279,7 +302,8 @@ impl<Id: WidgetId> Widget<Id> for GraphView<'_> {
     fn show(self, ui: &mut Ui<'_, Id>, id: Id, rect: Rect) -> AureaResult<Response> {
         let style = self.style_for(ui.theme);
         let graph = self.graph;
-        let area = plot_area(ui, &style, graph, rect);
+        let row = legend_row(ui, &style, graph, rect);
+        let area = plot_area(ui, &style, graph, rect, row);
         graph.resolve(area);
         let input = ui.interact(id, 0, area, Sense::Adjust, self.enabled);
         let mut response = Response::new(rect, input);
@@ -317,9 +341,9 @@ impl<Id: WidgetId> Widget<Id> for GraphView<'_> {
         ui.clipped(area, |ui| traces(ui, graph, &style, area))?;
         cursors(ui, graph, &style, area)?;
         if input.hovered {
-            crosshair(ui, graph, &style, area)?;
+            crosshair(ui, graph, &style, area, self.readout)?;
         }
-        legend(ui, graph, &style, area)?;
+        legend(ui, graph, &style, row.unwrap_or(area))?;
         axes(ui, graph, &style, area)?;
         if let Some(border) = style.border {
             ui.border(area, 0.0, border.width, border.color)?;
@@ -400,6 +424,7 @@ fn crosshair<Id: WidgetId>(
     graph: &Graph,
     style: &GraphStyle,
     area: Rect,
+    readout: Option<&str>,
 ) -> AureaResult<()> {
     let (Some(at), Some((x, y))) = (ui.pointer(), graph.view.hovered()) else {
         return Ok(());
@@ -418,7 +443,7 @@ fn crosshair<Id: WidgetId>(
     let Some(color) = style.readout else {
         return Ok(());
     };
-    let text = readout_label(graph, at, (x, y));
+    let text = readout.map_or_else(|| readout_label(graph, at, (x, y)).into(), Cow::Borrowed);
     let fonts = ui.fonts();
     let line = Rect::new(
         area.x,
@@ -429,11 +454,36 @@ fn crosshair<Id: WidgetId>(
     ui.text(&text, line, &fonts.small, color, Align::End)
 }
 
-/// The plotting area in `rect`: the margins, and a line more on the side of each axis that has
-/// a title, for the title to sit in.
-fn plot_area<Id: WidgetId>(ui: &Ui<'_, Id>, style: &GraphStyle, graph: &Graph, rect: Rect) -> Rect {
+/// The strip in `rect` of a legend under the plot.
+fn legend_row<Id: WidgetId>(
+    ui: &mut Ui<'_, Id>,
+    style: &GraphStyle,
+    graph: &Graph,
+    rect: Rect,
+) -> Option<Rect> {
+    let text = style.legend?;
+    if graph.legend != LegendPlacement::Below {
+        return None;
+    }
+    let entries = legend_entries(graph, style);
+    let inside = style.margin.inside(rect);
+    let legend = Legend::new(&entries, graph.legend, text);
+    let height = legend.height(ui, inside.width);
+    (height > 0.0).then(|| Rect::new(inside.x, rect.bottom() - height, inside.width, height))
+}
+
+/// The plotting area in `rect`: the margins, a line more on the side of each axis that has a
+/// title, for the title to sit in, and the `legend` under the plot.
+fn plot_area<Id: WidgetId>(
+    ui: &Ui<'_, Id>,
+    style: &GraphStyle,
+    graph: &Graph,
+    rect: Rect,
+    legend: Option<Rect>,
+) -> Rect {
     let line = line_pitch(&ui.fonts().small);
     let mut margin = style.margin;
+    margin.bottom += legend.map_or(0.0, |row| row.height);
     if titled(style.x_axis, &graph.x) {
         margin.bottom += line;
     }
@@ -511,7 +561,24 @@ fn titles<Id: WidgetId>(
     Ok(())
 }
 
-/// The legend of the named series, in the corner the graph asks for.
+/// What the legend lists: the named series, and under the plot the labelled cursors.
+fn legend_entries<'g>(graph: &'g Graph, style: &GraphStyle) -> Vec<LegendEntry<'g>> {
+    let named = graph.series.iter().enumerate();
+    let series = named
+        .filter(|(_, s)| s.visible && !s.name.is_empty())
+        .map(|(index, s)| {
+            let color = s.color.unwrap_or_else(|| style.palette_color(index));
+            LegendEntry::new(&s.name, color)
+        });
+    let has_cursors = graph.legend == LegendPlacement::Below;
+    let cursors = graph.cursors.iter();
+    let cursors = cursors
+        .filter(|cursor| has_cursors && !cursor.label.is_empty())
+        .map(|cursor| LegendEntry::new(&cursor.label, cursor.color.unwrap_or(style.marker)));
+    series.chain(cursors).collect()
+}
+
+/// The legend, in the place the graph asks for.
 fn legend<Id: WidgetId>(
     ui: &mut Ui<'_, Id>,
     graph: &Graph,
@@ -521,21 +588,14 @@ fn legend<Id: WidgetId>(
     let Some(text) = style.legend else {
         return Ok(());
     };
-    let entries: Vec<LegendEntry> = graph
-        .series
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.visible && !s.name.is_empty())
-        .map(|(index, s)| LegendEntry {
-            name: &s.name,
-            color: s.color.unwrap_or_else(|| style.palette_color(index)),
-        })
-        .collect();
+    let entries = legend_entries(graph, style);
     Legend {
         entries: &entries,
         corner: graph.legend,
         text,
-        background: style.plot_background,
+        background: style
+            .plot_background
+            .filter(|_| graph.legend != LegendPlacement::Below),
         clear_readout: style.readout.is_some(),
     }
     .paint(ui, area)
@@ -548,8 +608,11 @@ const SNAP: f32 = 24.0;
 /// pointer's values.
 fn readout_label(graph: &Graph, at: Point, hovered: (f64, f64)) -> String {
     let (x, y) = (&graph.x, &graph.y);
-    match graph.nearest_named(at, SNAP) {
-        Some((name, px, py)) => format!("{name}: {}, {}", readout(px, x), readout(py, y)),
+    match graph.nearest_point(at, SNAP) {
+        Some(near) => {
+            let (px, py) = (readout(near.x, x), readout(near.y, y));
+            format!("{}: {px}, {py}", near.series)
+        }
         None => format!("{}, {}", readout(hovered.0, x), readout(hovered.1, y)),
     }
 }
