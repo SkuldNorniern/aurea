@@ -274,7 +274,12 @@ impl Edges<'_> {
         let clip = |level: i16| level.clamp(0, 63);
         let level = clip(i16::from(filter.levels[at]) + i16::from(cell.filter[own]));
         let level = clip(level + header.segments.all[usize::from(cell.segment)].filter[at]);
-        clip(level + (filter.delta << (level >> 5))) as u8
+        let delta = if filter.uses_deltas {
+            i16::from(filter.deltas.references[0])
+        } else {
+            0
+        };
+        clip(level + (delta << (level >> 5))) as u8
     }
 }
 

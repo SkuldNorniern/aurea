@@ -37,10 +37,12 @@ mod tile;
 mod transform;
 mod window;
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use self::bits::Bits;
 use self::frame::{Frame, Settings};
+use self::header::{FrameHeader, Header, SLOTS};
 use self::obu::{Kind, Units};
 use self::picture::Plane;
 use self::sequence::Sequence;
@@ -264,6 +266,7 @@ fn decode(data: &[u8], max_pixels: u64, threads: usize) -> Result<Still, Error> 
         max_pixels,
         threads,
         sequence: None,
+        kept: [const { None }; SLOTS],
         open: None,
         shown: None,
     };
@@ -297,8 +300,14 @@ struct Decoder {
     max_pixels: u64,
     threads: usize,
     sequence: Option<Sequence>,
+    kept: [Option<Arc<Reference>>; SLOTS],
     open: Option<Open>,
     shown: Option<Still>,
+}
+
+/// A frame kept for others.
+struct Reference {
+    header: FrameHeader,
 }
 
 /// A frame whose tiles are still coming.
@@ -317,14 +326,19 @@ impl Decoder {
         }
         let sequence = self.sequence.as_ref().ok_or(Error::Damaged)?;
         let mut bits = Bits::new(data);
-        let Some(header) = header::read(&mut bits, sequence, layer)? else {
+        let known = self.kept.each_ref();
+        let known = known.map(|kept| kept.as_ref().map(|kept| &kept.header));
+        let Header::Frame(header) = header::read(&mut bits, sequence, layer, &known)? else {
             return Ok(data.len());
         };
+        if !header.is_intra() {
+            return Ok(data.len());
+        }
         let size = header.size;
         if u64::from(size.width) * u64::from(size.height) > self.max_pixels {
             return Err(Error::TooLarge);
         }
-        let settings = Settings::new(sequence.clone(), header, self.threads);
+        let settings = Settings::new(sequence.clone(), *header, self.threads);
         let frame = Frame::new(&settings)?;
         self.open = Some(Open {
             settings,
@@ -341,9 +355,18 @@ impl Decoder {
         };
         open.read_tiles(data)?;
         if open.next == open.settings.header.tiles.count() {
-            let still = self.open.take().map(Open::finish).transpose()?;
-            if let Some((still, true)) = still {
+            let Some((still, header)) = self.open.take().map(Open::finish).transpose()? else {
+                return Ok(());
+            };
+            if header.shown {
                 self.shown = Some(still);
+            }
+            let refresh = header.refresh;
+            let reference = Arc::new(Reference { header });
+            for (at, slot) in self.kept.iter_mut().enumerate() {
+                if refresh >> at & 1 == 1 {
+                    *slot = Some(Arc::clone(&reference));
+                }
             }
         }
         Ok(())
@@ -389,8 +412,8 @@ impl Open {
         Ok(())
     }
 
-    /// Filters the frame. Tells whether it is shown.
-    fn finish(self) -> Result<(Still, bool), Error> {
+    /// Filters the frame.
+    fn finish(self) -> Result<(Still, FrameHeader), Error> {
         let Self {
             settings,
             mut frame,
@@ -418,6 +441,6 @@ impl Open {
             color: settings.sequence.color,
             planes: frame.planes,
         };
-        Ok((still, settings.header.shown))
+        Ok((still, settings.header))
     }
 }

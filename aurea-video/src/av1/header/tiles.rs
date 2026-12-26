@@ -18,6 +18,8 @@ pub(in super::super) struct Tiles {
     pub(in super::super) rows: Cuts,
     /// Bytes of a tile's size, 0 for a single tile.
     pub(in super::super) size_bytes: usize,
+    /// The tile whose statistics later frames start from.
+    pub(in super::super) kept: usize,
 }
 
 /// Cuts in one direction.
@@ -148,10 +150,10 @@ impl Tiles {
             columns,
             rows,
             size_bytes: 0,
+            kept: 0,
         };
         if tiles.bits() > 0 {
-            // the tile whose statistics later frames start from
-            bits.skip(tiles.bits() as usize);
+            tiles.kept = bits.bits(tiles.bits())? as usize;
             tiles.size_bytes = usize::from(bits.byte(2)?) + 1;
         }
         Ok(tiles)

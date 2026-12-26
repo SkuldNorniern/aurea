@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 
 use super::super::Layout;
 use super::super::bits::Bits;
+use super::{Kind, Known, kept};
 use crate::Error;
 
 /// Strength of the grain at a brightness.
@@ -43,14 +44,24 @@ pub(in super::super) struct FilmGrain {
 }
 
 impl FilmGrain {
-    /// `None` when the frame has none.
-    pub(super) fn read(bits: &mut Bits<'_>, layout: Layout) -> Result<Option<Self>, Error> {
+    /// `None` when the frame has none. One of `kind` may have that of a frame in `known`.
+    pub(super) fn read(
+        bits: &mut Bits<'_>,
+        layout: Layout,
+        kind: Kind,
+        known: &Known<'_>,
+    ) -> Result<Option<Self>, Error> {
         if !bits.flag()? {
             return Ok(None);
         }
         let [low, high, ..] = bits.bits(16)?.to_le_bytes();
+        let seed = u16::from_le_bytes([low, high]);
+        if kind == Kind::Inter && !bits.flag()? {
+            let grain = kept(known, bits.byte(3)?)?.grain.clone();
+            return Ok(grain.map(|grain| Self { seed, ..grain }));
+        }
         let mut grain = Self {
-            seed: u16::from_le_bytes([low, high]),
+            seed,
             ..Self::default()
         };
         grain.read_points(bits, layout)?;

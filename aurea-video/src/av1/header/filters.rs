@@ -10,14 +10,43 @@ pub(in super::super) struct LoopFilter {
     /// Luma across and down, Cb, Cr.
     pub(in super::super) levels: [u8; 4],
     pub(in super::super) sharpness: u8,
-    /// Added for every block, as they all are without a reference.
-    pub(in super::super) delta: i16,
+    pub(in super::super) deltas: FilterDeltas,
+    /// Whether the deltas are added.
+    pub(in super::super) uses_deltas: bool,
+}
+
+/// What is added to the loop filter levels of a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) struct FilterDeltas {
+    /// For its reference, the first without one.
+    pub(in super::super) references: [i8; 8],
+    /// For its vector, being the global one or not.
+    pub(in super::super) modes: [i8; 2],
+}
+
+impl Default for FilterDeltas {
+    fn default() -> Self {
+        Self {
+            references: [1, 0, 0, 0, -1, 0, -1, -1],
+            modes: [0; 2],
+        }
+    }
+}
+
+impl FilterDeltas {
+    fn read(&mut self, bits: &mut Bits<'_>) -> Result<(), Error> {
+        for delta in self.references.iter_mut().chain(&mut self.modes) {
+            if bits.flag()? {
+                *delta = bits.signed(7)? as i8;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl LoopFilter {
-    fn read(bits: &mut Bits<'_>, chroma: bool) -> Result<Self, Error> {
-        const DEFAULT_DELTA: i16 = 1;
-        let mut filter = Self::default();
+    fn read(&mut self, bits: &mut Bits<'_>, chroma: bool) -> Result<(), Error> {
+        let filter = self;
         filter.levels[0] = bits.byte(6)?;
         filter.levels[1] = bits.byte(6)?;
         if chroma && filter.levels != [0; 4] {
@@ -25,24 +54,9 @@ impl LoopFilter {
             filter.levels[3] = bits.byte(6)?;
         }
         filter.sharpness = bits.byte(3)?;
-        if bits.flag()? {
-            filter.delta = DEFAULT_DELTA;
-            if bits.flag()? {
-                filter.read_deltas(bits)?;
-            }
-        }
-        Ok(filter)
-    }
-
-    fn read_deltas(&mut self, bits: &mut Bits<'_>) -> Result<(), Error> {
-        // of the references, the first of them without one, then of the modes
-        for at in 0..10 {
-            if bits.flag()? {
-                let delta = bits.signed(7)?;
-                if at == 0 {
-                    self.delta = delta;
-                }
-            }
+        filter.uses_deltas = bits.flag()?;
+        if filter.uses_deltas && bits.flag()? {
+            filter.deltas.read(bits)?;
         }
         Ok(())
     }
@@ -135,11 +149,13 @@ impl Restoration {
     }
 }
 
-/// All three. A lossless frame has none of them, nor one with blocks copied from itself.
+/// All three. A lossless frame has none of them, nor one with blocks copied from itself. `deltas`
+/// are those before this frame.
 pub(super) fn read(
     bits: &mut Bits<'_>,
     header: &mut FrameHeader,
     sequence: &Sequence,
+    deltas: FilterDeltas,
 ) -> Result<(), Error> {
     if header.block_copy {
         return Ok(());
@@ -147,7 +163,8 @@ pub(super) fn read(
     let chroma = sequence.layout.planes() > 1;
     let lossless = header.segments.is_lossless();
     if !lossless {
-        header.filter = LoopFilter::read(bits, chroma)?;
+        header.filter.deltas = deltas;
+        header.filter.read(bits, chroma)?;
         if sequence.cdef {
             header.cdef = Some(Cdef::read(bits, chroma)?);
         }

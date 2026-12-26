@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use super::bits::Bits;
+use super::header::Clock;
 use super::obu::Layer;
 use super::{Color, Layout};
 use crate::Error;
@@ -57,13 +58,25 @@ pub(super) struct Sequence {
     pub(super) max_size: (u32, u32),
     /// Bits of the number frames have, 0 without.
     pub(super) frame_id_bits: u32,
+    /// Bits of the difference to the number of a reference.
+    pub(super) id_delta_bits: u32,
     /// Superblocks of 128 pixels instead of 64.
     pub(super) large_blocks: bool,
     pub(super) recursive_intra: bool,
     pub(super) edge_filter: bool,
-    pub(super) order_hint_bits: u8,
+    /// Whether a predicted block may be blended with one that needs no reference.
+    pub(super) blended_intra: bool,
+    /// Whether two predictions may be blended by a mask.
+    pub(super) masks: bool,
+    pub(super) warped_motion: bool,
+    /// Whether samples are made in another way across than down.
+    pub(super) dual_filter: bool,
+    /// Whether two predictions may be weighed by how far away their frames are.
+    pub(super) distance_weights: bool,
+    pub(super) reference_motion: bool,
+    pub(super) clock: Clock,
     pub(super) screen_content: Choice,
-    integer_motion: Choice,
+    pub(super) integer_motion: Choice,
     pub(super) superres: bool,
     pub(super) cdef: bool,
     pub(super) restoration: bool,
@@ -146,24 +159,29 @@ impl Sequence {
         let (width, height) = self.size_bits;
         self.max_size = (bits.bits(width.into())? + 1, bits.bits(height.into())? + 1);
         if !self.reduced && bits.flag()? {
-            self.frame_id_bits = bits.bits(4)? + 2 + bits.bits(3)? + 1;
+            self.id_delta_bits = bits.bits(4)? + 2;
+            self.frame_id_bits = self.id_delta_bits + bits.bits(3)? + 1;
         }
         Ok(())
     }
 
-    /// The tools for frames predicted from others, passed over but for what still frames tell too.
+    /// The tools for frames predicted from others.
     fn read_motion(&mut self, bits: &mut Bits<'_>) -> Result<(), Error> {
-        bits.skip(4);
+        self.blended_intra = bits.flag()?;
+        self.masks = bits.flag()?;
+        self.warped_motion = bits.flag()?;
+        self.dual_filter = bits.flag()?;
         let ordered = bits.flag()?;
         if ordered {
-            bits.skip(2);
+            self.distance_weights = bits.flag()?;
+            self.reference_motion = bits.flag()?;
         }
         self.screen_content = Choice::read(bits)?;
         if self.screen_content != Choice::Always(false) {
             self.integer_motion = Choice::read(bits)?;
         }
         if ordered {
-            self.order_hint_bits = bits.byte(3)? + 1;
+            self.clock.bits = bits.byte(3)? + 1;
         }
         Ok(())
     }
@@ -216,11 +234,6 @@ impl Sequence {
         }
         self.separate_chroma_q = bits.flag()?;
         Ok(())
-    }
-
-    /// Whether whole-pixel motion is told by each frame.
-    pub(super) fn tells_integer_motion(&self) -> bool {
-        self.integer_motion == Choice::PerFrame
     }
 
     /// The layers shown.

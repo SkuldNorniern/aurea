@@ -56,8 +56,14 @@ pub(in super::super) struct Segment {
     quantizer: i16,
     /// Added to the loop filter levels.
     pub(in super::super) filter: [i16; 4],
+    /// The reference of its blocks, 0 for none.
+    pub(in super::super) reference: Option<i8>,
     pub(in super::super) skip: bool,
+    /// Whether its blocks move as the whole frame.
+    pub(in super::super) global: bool,
     pub(in super::super) lossless: bool,
+    /// Whether it has any settings.
+    used: bool,
 }
 
 impl Segment {
@@ -67,32 +73,34 @@ impl Segment {
         index.clamp(0, 255).to_le_bytes()[0]
     }
 
-    /// Reads the settings, and takes note in `segments` when this one, the `at`th, has any.
-    fn read(bits: &mut Bits<'_>, segments: &mut Segments, at: u8) -> Result<Self, Error> {
+    fn read(bits: &mut Bits<'_>) -> Result<Self, Error> {
         let mut segment = Self::default();
-        let mut told = |bits: &mut Bits<'_>, before_skip: bool| {
+        let mut used = false;
+        let mut told = |bits: &mut Bits<'_>| {
             let told = bits.flag()?;
-            if told {
-                segments.used = at + 1;
-                segments.before_skip |= before_skip;
-            }
+            used |= told;
             Ok(told)
         };
-        if told(bits, false)? {
+        if told(bits)? {
             segment.quantizer = signed(bits, 8, 255)?;
         }
         for filter in &mut segment.filter {
-            if told(bits, false)? {
+            if told(bits)? {
                 *filter = signed(bits, 6, 63)?;
             }
         }
-        // a reference, and whether motion is global
-        if told(bits, true)? {
-            bits.skip(3);
+        if told(bits)? {
+            segment.reference = Some(bits.byte(3)? as i8);
         }
-        segment.skip = told(bits, true)?;
-        told(bits, true)?;
+        segment.skip = told(bits)?;
+        segment.global = told(bits)?;
+        segment.used = used;
         Ok(segment)
+    }
+
+    /// Whether it tells something about how its blocks are predicted.
+    fn is_early(&self) -> bool {
+        self.reference.is_some() || self.skip || self.global
     }
 }
 
@@ -111,6 +119,10 @@ fn signed(bits: &mut Bits<'_>, count: u32, most: i16) -> Result<i16, Error> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in super::super) struct Segments {
     pub(in super::super) enabled: bool,
+    /// Whether blocks tell their segments. If not they have those of the frame before.
+    pub(in super::super) told: bool,
+    /// Whether blocks may have the segment the frame before had there.
+    pub(in super::super) from_before: bool,
     /// Whether a block tells its segment before whether it is skipped.
     pub(in super::super) before_skip: bool,
     /// One more than the last one with settings, or 1.
@@ -119,20 +131,36 @@ pub(in super::super) struct Segments {
 }
 
 impl Segments {
-    pub(super) fn read(bits: &mut Bits<'_>, quantizer: &Quantizer) -> Result<Self, Error> {
+    /// `before` are the ones of the frame this one starts from.
+    pub(super) fn read(
+        bits: &mut Bits<'_>,
+        quantizer: &Quantizer,
+        before: Option<&Self>,
+    ) -> Result<Self, Error> {
         let mut segments = Self {
             enabled: bits.flag()?,
             used: 1,
             ..Self::default()
         };
-        for at in 0..8 {
-            let mut segment = Segment::default();
-            if segments.enabled {
-                segment = Segment::read(bits, &mut segments, at)?;
+        if segments.enabled {
+            segments.told = before.is_none() || bits.flag()?;
+            segments.from_before = before.is_some() && segments.told && bits.flag()?;
+            match before {
+                Some(before) if !bits.flag()? => segments.all = before.all,
+                _ => {
+                    for segment in &mut segments.all {
+                        *segment = Segment::read(bits)?;
+                    }
+                }
             }
+        }
+        for (segment, count) in segments.all.iter_mut().zip(1..) {
             segment.lossless =
                 segment.quantizer(quantizer.base) == 0 && quantizer.deltas == [[0; 2]; 3];
-            segments.all[usize::from(at)] = segment;
+            if segment.used {
+                segments.used = count;
+                segments.before_skip |= segment.is_early();
+            }
         }
         Ok(segments)
     }
