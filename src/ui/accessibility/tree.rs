@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::iter;
 use std::mem;
+use std::ops::Range;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -215,6 +216,8 @@ pub(crate) struct Bridge<Id: WidgetId> {
     build: bool,
     /// The keys a modal dialog took this frame, once it is up; the tree shows only these.
     modal: Option<Vec<Key<Id>>>,
+    /// What of `draw_order` is an open popup card and in it.
+    card: Range<usize>,
 }
 
 impl<Id: WidgetId> fmt::Debug for Bridge<Id> {
@@ -243,6 +246,7 @@ impl<Id: WidgetId> Bridge<Id> {
             focus: ROOT,
             build: false,
             modal: None,
+            card: 0..0,
         }
     }
 
@@ -252,6 +256,7 @@ impl<Id: WidgetId> Bridge<Id> {
         self.menu_order.clear();
         self.menu_focus = None;
         self.modal = None;
+        self.card = 0..0;
         let active = self
             .live
             .as_ref()
@@ -360,6 +365,12 @@ impl<Id: WidgetId> Bridge<Id> {
         } else {
             entry.node.set_disabled();
         }
+    }
+
+    /// The keys of the popup card drawn this frame.
+    fn card_keys(&self) -> &[Key<Id>] {
+        let end = self.card.end.min(self.draw_order.len());
+        self.draw_order.get(self.card.start..end).unwrap_or(&[])
     }
 
     pub(crate) fn describe(&mut self, key: Key<Id>, role: Role, label: &str, value: Option<&str>) {
@@ -741,7 +752,14 @@ impl<Id: WidgetId> UiState<Id> {
     pub(crate) fn accessibility_finish(&mut self) {
         if let Some(bridge) = &mut self.accessibility {
             let dialog = bridge.modal.clone();
-            let popup = self.popup.is_open().then(|| self.popup.focus_order());
+            let card = bridge.card_keys().to_vec();
+            let popup = self.popup.is_open().then(|| {
+                if self.popup.is_card() {
+                    &card[..]
+                } else {
+                    self.popup.focus_order()
+                }
+            });
             let beside = self.beside.listed_owner().filter(|id| {
                 let mut keys = dialog.iter().flatten();
                 self.popup.card_holds(*id) || keys.any(|key| key.id == *id)
@@ -867,6 +885,20 @@ impl<Id: WidgetId> Ui<'_, Id> {
     pub(crate) fn accessible_modal(&mut self) {
         if let Some(bridge) = &mut self.state.accessibility {
             bridge.modal = Some(Vec::new());
+        }
+    }
+
+    /// Has the tree keep the popup card, which is registered next, and all in it up to
+    /// [`Self::accessible_card_end`].
+    pub(crate) fn accessible_card_begin(&mut self) {
+        if let Some(bridge) = &mut self.state.accessibility {
+            bridge.card = bridge.draw_order.len()..usize::MAX;
+        }
+    }
+
+    pub(crate) fn accessible_card_end(&mut self) {
+        if let Some(bridge) = &mut self.state.accessibility {
+            bridge.card.end = bridge.draw_order.len();
         }
     }
 
@@ -1118,6 +1150,36 @@ mod tests {
 
     use crate::ui::MenuItem;
     use crate::ui::widget::popup::MENU_PART;
+
+    #[test]
+    fn an_open_card_shows_its_text_and_name_and_hides_the_page() {
+        use crate::ui::rig::Rig;
+        let mut rig = Rig::<u8>::new((300, 200)).still();
+        rig.state.set_accessibility_snapshots(true);
+        rig.frame(|ui| {
+            Button::new("Page")
+                .show(ui, 1, Rect::new(0.0, 0.0, 80.0, 30.0))
+                .expect("draw");
+            ui.open_popup_card(2, Rect::new(50.0, 50.0, 200.0, 120.0));
+            let mut card = ui.begin_popup_card(2).expect("draw").expect("open");
+            card.accessible_name("Rename");
+            let at = card.content();
+            card.ui().accessible_text(3, 0, at, "Used everywhere");
+            Button::new("Save")
+                .show(card.ui(), 4, Rect::new(at.x, at.y + 40.0, 80.0, 30.0))
+                .expect("draw");
+            card.end().expect("draw");
+            ui.accessible_text(5, 0, Rect::new(0.0, 0.0, 80.0, 30.0), "After");
+        });
+        let tree = rig.state.accessibility_snapshot();
+        let shown: Vec<_> = tree.nodes().skip(1).map(|n| (n.role(), n.name())).collect();
+        let expected = [
+            (Role::Dialog, "Rename"),
+            (Role::Label, "Used everywhere"),
+            (Role::Button, "Save"),
+        ];
+        assert_eq!(shown, expected);
+    }
 
     #[test]
     fn assistive_menu_actions_reject_old_openings_and_disabled_leaves() {

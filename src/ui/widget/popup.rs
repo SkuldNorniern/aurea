@@ -11,7 +11,7 @@ use super::adorn::{Adornment, OwnedBadge, OwnedIcon, OwnedLeading, paint_leading
 use crate::AureaResult;
 use crate::clock;
 use crate::render::{Color, Point, Rect};
-use crate::ui::accessibility::Generation;
+use crate::ui::accessibility::{Generation, Role};
 use crate::ui::component::card;
 use crate::ui::fling::{Fling, Throw};
 use crate::ui::frame::{Align, Ui};
@@ -1370,6 +1370,13 @@ impl<'u, 'a, Id: WidgetId> PopupCard<'u, 'a, Id> {
         self.rect.inset(self.ui.theme.padding)
     }
 
+    /// What a screen reader calls the card. It has no name without this.
+    pub fn accessible_name(&mut self, name: &str) {
+        if let Some((owner, _)) = self.open.as_ref().and_then(|open| open.focus) {
+            self.ui.accessible_label(owner.id, CARD_PART, name);
+        }
+    }
+
     /// Ends the card.
     pub fn end(mut self) -> AureaResult<()> {
         self.finish()
@@ -1417,6 +1424,7 @@ impl<Id: WidgetId> OpenCard<Id> {
         let Some((owner, start)) = self.focus else {
             return restored;
         };
+        ui.accessible_card_end();
         let state = &mut *ui.state;
         let order = match state.popup.under_card(owner) {
             Some((_, order)) => order,
@@ -1551,7 +1559,9 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
             height,
         );
         card(self.theme).paint(self, rect)?;
+        self.accessible_card_begin();
         self.interact(id, CARD_PART, rect, Sense::Hover, true);
+        self.accessible_dialog(id, CARD_PART, Role::Dialog, "", "");
         OpenCard::clip(self, rect, Some(owner)).map(Some)
     }
 }

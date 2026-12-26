@@ -84,6 +84,12 @@ impl<Id: WidgetId> Ui<'_, Id> {
     pub(crate) fn accessible_modal(&mut self) {}
 
     #[inline]
+    pub(crate) fn accessible_card_begin(&mut self) {}
+
+    #[inline]
+    pub(crate) fn accessible_card_end(&mut self) {}
+
+    #[inline]
     pub(crate) fn accessible_dialog(&mut self, _: Id, _: u16, _: Role, _: &str, _: &str) {}
 }
 
