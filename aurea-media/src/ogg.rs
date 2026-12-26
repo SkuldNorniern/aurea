@@ -269,7 +269,7 @@ impl<S: Source> Reader<S> {
         if !self.packet(packet)? {
             return Ok(None);
         }
-        let time = self.now.time - self.delay;
+        let time = self.now.time.saturating_sub(self.delay);
         let len = self.lengths.of(packet);
         self.now.time = self.now.time.saturating_add_unsigned(len);
         self.early = time_of(time.min(0).unsigned_abs(), self.rate);
@@ -530,7 +530,7 @@ impl<S: Source> Reader<S> {
 
     fn read_headers(&mut self) -> Result<(), Error> {
         let first = self.header()?;
-        match first[0] {
+        match first.first().ok_or(Error::Damaged)? {
             b'O' => {
                 self.codec = read_opus(&first)?;
                 self.delay = u16::from_le_bytes([first[10], first[11]]).into();
@@ -593,7 +593,7 @@ impl<S: Source> Reader<S> {
             back *= 2;
         }
         self.duration = last
-            .and_then(|end| u64::try_from(end - self.delay).ok())
+            .and_then(|end| u64::try_from(end.saturating_sub(self.delay)).ok())
             .map(|end| time_of(end, self.rate));
         Ok(())
     }
@@ -653,4 +653,51 @@ fn read_modes(info: &[u8], setup: &[u8]) -> Result<Lengths, Error> {
         modes: (0..count).map(|mode| bit(start + mode * MODE)).collect(),
         last: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(flags: u8, end: i64, number: u32, sizes: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut page = [b"OggS\0", &[flags][..], &end.to_le_bytes()].concat();
+        page.extend(1_u32.to_le_bytes());
+        page.extend(number.to_le_bytes());
+        page.extend([0; 4]);
+        page.push(sizes.len().try_into().expect("a page"));
+        page.extend_from_slice(sizes);
+        page.extend_from_slice(data);
+        let sum = checksum(&page);
+        page[22..26].copy_from_slice(&sum.to_le_bytes());
+        page
+    }
+
+    const HEAD: &[u8; 19] = b"OpusHead\x01\x02\x38\x01\x80\xBB\0\0\0\0\0";
+
+    #[test]
+    fn a_stream_that_starts_with_an_empty_packet_is_damaged() {
+        let file = page(2, 0, 0, &[0, 19], HEAD);
+        assert!(matches!(Reader::new(file), Err(Error::Damaged)));
+    }
+
+    #[test]
+    fn a_page_far_before_the_start_has_no_time_there() -> Result<(), Error> {
+        let sound = [8, 0, 0, 0];
+        let file = |first: i64, last: i64| {
+            [
+                page(2, 0, 0, &[19], HEAD),
+                page(0, 0, 1, &[16], b"OpusTags\0\0\0\0\0\0\0\0"),
+                page(0, first, 2, &[4], &sound),
+                page(4, last, 3, &[4], &sound),
+            ]
+            .concat()
+        };
+        let mut packet = Vec::new();
+        let long = Duration::from_millis(40);
+        assert_eq!(Reader::new(file(1272, 2232))?.duration(), Some(long));
+        assert_eq!(Reader::new(file(1272, i64::MIN))?.duration(), None);
+        let mut reader = Reader::new(file(i64::MIN, 2232))?;
+        assert_eq!(reader.next_packet(&mut packet)?, Some(Duration::ZERO));
+        Ok(())
+    }
 }
