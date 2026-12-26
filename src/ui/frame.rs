@@ -1350,6 +1350,9 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
 
     /// `text` wrapped to `rect`'s width, from its top, lines `line_height` apart. Line breaks in
     /// `text` start new paragraphs, and an empty paragraph keeps its line. Returns the height drawn.
+    ///
+    /// Every line starts at the left. A [`Label`](super::Label) with
+    /// [`Overflow::Wrap`](super::Overflow) can centre them or set them right.
     pub fn text_wrapped(
         &mut self,
         text: &str,
@@ -1358,9 +1361,20 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
         color: Color,
         line_height: f32,
     ) -> AureaResult<f32> {
+        self.wrapped(text, rect, font, (color, Align::Start), line_height)
+    }
+
+    pub(crate) fn wrapped(
+        &mut self,
+        text: &str,
+        rect: Rect,
+        font: &Font,
+        look: (Color, Align),
+        line_height: f32,
+    ) -> AureaResult<f32> {
         let mut wrapped = mem::take(&mut self.state.scratch);
         self.wrap_into(text, font, rect.width, &mut wrapped);
-        let result = self.draw_wrapped(&wrapped, rect, font, color, line_height);
+        let result = self.draw_wrapped(&wrapped, rect, font, look, line_height);
         self.state.scratch = wrapped;
         result
     }
@@ -1371,7 +1385,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
         wrapped: &str,
         rect: Rect,
         font: &Font,
-        color: Color,
+        (color, align): (Color, Align),
         line_height: f32,
     ) -> AureaResult<f32> {
         let mut lines = 0;
@@ -1386,7 +1400,7 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
                 rect.width,
                 line_height,
             );
-            self.draw_line(&line, at, font, color, Align::Start)?;
+            self.draw_line(&line, at, font, color, align)?;
             lines += 1;
         }
         Ok(line_height * lines as f32)

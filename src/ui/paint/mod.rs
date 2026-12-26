@@ -218,7 +218,7 @@ pub enum Overflow {
     #[default]
     Ellipsis,
     /// Wrapped at spaces and after a hyphen or slash, lines this far apart, from the top of the
-    /// rect. A word wider than the rect is broken between characters, and only the whole lines
+    /// rect, each aligned as the label is. A word wider than the rect is broken between characters, and only the whole lines
     /// that fit are drawn.
     Wrap(f32),
     /// Drawn past the rect.
@@ -462,7 +462,7 @@ impl Component for Label<'_> {
                 .text_clipped(self.text, rect, font, self.color, self.align)
                 .map(drop),
             Overflow::Wrap(line) => ui
-                .text_wrapped(self.text, rect, font, self.color, line)
+                .wrapped(self.text, rect, font, (self.color, self.align), line)
                 .map(drop),
             Overflow::Visible => ui.text(self.text, rect, font, self.color, self.align),
         };
@@ -668,6 +668,34 @@ fn drawn(stroke: &[(f32, f32)], progress: f32, out: &mut [Point; 4]) -> usize {
 mod tests {
     use super::*;
     use crate::ui::rig::Rig;
+
+    #[test]
+    fn wrapped_lines_keep_the_alignment() {
+        /// The columns with ink in a line.
+        fn ink(rig: &Rig<u8>, line: u32) -> (u32, u32) {
+            let (rows, columns) = (line * 20..line * 20 + 20, 0..200);
+            let empty = rig.pixel(199, 99);
+            let inked = |x: &u32| rows.clone().any(|y| rig.pixel(*x, y) != empty);
+            let mut columns = columns.filter(inked);
+            let first = columns.next().expect("ink");
+            (first, columns.next_back().unwrap_or(first))
+        }
+        let place = |align| {
+            let mut rig = Rig::<u8>::new((200, 100)).still();
+            rig.frame(|ui| {
+                Label::new("MMMMMMMM MM", Color::rgb(255, 255, 255))
+                    .align(align)
+                    .overflow(Overflow::Wrap(20.0))
+                    .paint(ui, Rect::new(0.0, 0.0, 120.0, 40.0))
+                    .expect("draw");
+            });
+            [0, 1].map(|line| ink(&rig, line))
+        };
+        let [long, short] = place(Align::Center);
+        assert!((long.0 + long.1).abs_diff(short.0 + short.1) <= 4);
+        let [long, short] = place(Align::End);
+        assert!(long.0 < short.0 && long.1.abs_diff(short.1) <= 2);
+    }
 
     #[test]
     fn a_line_break_is_a_line_and_measures_as_one() {
