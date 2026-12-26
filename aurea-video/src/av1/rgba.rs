@@ -197,6 +197,7 @@ impl Upsampled {
 mod tests {
     use super::super::picture::Plane;
     use super::*;
+    use alloc::sync::Arc;
     use alloc::vec;
 
     /// A picture that has the same samples all over.
@@ -211,7 +212,7 @@ mod tests {
             depth,
             layout,
             color,
-            planes: planes.collect(),
+            planes: Arc::new(planes.collect()),
         }
     }
 

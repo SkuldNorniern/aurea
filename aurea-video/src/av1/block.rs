@@ -3,7 +3,8 @@
 
 use super::Layout;
 use super::cdf::Modes;
-use super::frame::{Cell, Vector};
+use super::frame::Cell;
+use super::inter::Inter;
 use super::mode::Mode;
 use super::sizes::{Block, Transform};
 use super::symbols::Symbols;
@@ -23,9 +24,12 @@ pub(super) struct Current {
     pub(super) left: [bool; 2],
     pub(super) skip: bool,
     pub(super) segment: u8,
+    /// Whether that is the one the frame before had there.
+    from_before: bool,
     pub(super) lossless: bool,
     pub(super) copied: bool,
-    pub(super) vector: Vector,
+    /// How it is, when it is copied.
+    pub(super) inter: Inter,
     /// Of luma, then chroma.
     pub(super) modes: [Mode; 2],
     /// Steps of 3 degrees from the mode's angle.
@@ -37,6 +41,34 @@ pub(super) struct Current {
     /// Colours of the palettes, 0 without.
     pub(super) palettes: [u8; 2],
     pub(super) transform: Transform,
+}
+
+impl Current {
+    /// What it leaves for others. `filter` is added to the loop filter's levels.
+    fn cell(&self, filter: [i8; 4]) -> Cell {
+        let inter = &self.inter;
+        Cell {
+            known: true,
+            block: self.block,
+            skip: self.skip,
+            copied: self.copied,
+            segment: self.segment,
+            from_before: self.from_before,
+            luma_mode: self.modes[0],
+            chroma_mode: self.modes[1],
+            palettes: self.palettes,
+            transform: Transform::T4,
+            filter,
+            references: inter.references,
+            vectors: inter.vectors,
+            filters: inter.filters,
+            global: inter.global,
+            new: inter.new,
+            silent: inter.silent,
+            masked: inter.masked,
+            even: inter.even,
+        }
+    }
 }
 
 impl Tile<'_> {
@@ -55,28 +87,16 @@ impl Tile<'_> {
         let current = &mut current;
         self.palettes.keep(current);
         self.read_palette_maps(current);
-        self.frame.cells.fill(
-            (column, row),
-            (block.columns(), block.rows()),
-            Cell {
-                known: true,
-                block,
-                skip: current.skip,
-                copied: current.copied,
-                segment: current.segment,
-                luma_mode: current.modes[0],
-                chroma_mode: current.modes[1],
-                palettes: current.palettes,
-                transform: Transform::T4,
-                filter: self.filter,
-                vector: current.vector,
-            },
-        );
+        let size = (block.columns(), block.rows());
+        let cell = current.cell(self.filter);
+        self.frame.cells.fill((column, row), size, cell);
         self.read_transforms(current);
         if current.skip {
             self.clear_edges(current);
         }
-        if current.copied {
+        if current.inter.references[0] > 0 {
+            self.predict_inter(current);
+        } else if current.copied {
             self.copy(current);
         }
         self.reconstruct(current)
@@ -115,10 +135,56 @@ impl Tile<'_> {
 
     fn read_modes(&mut self, current: &mut Current) {
         let header = &self.settings.header;
-        let segments = &header.segments;
-        if segments.before_skip {
+        if !header.is_intra() {
+            self.read_modes_inter(current);
+            return;
+        }
+        let before_skip = header.segments.before_skip;
+        if before_skip {
             self.read_segment(current);
         }
+        self.read_skip(current);
+        if !before_skip {
+            self.read_segment(current);
+        }
+        self.read_settings(current);
+        if header.block_copy && self.symbols.flag(&mut self.modes.copy) {
+            current.copied = true;
+            current.inter.vectors[0] = self.read_own_vector(current);
+        } else {
+            let [above, left] = self
+                .neighbours(current)
+                .map(|cell| cell.map_or(0, |cell| cell.luma_mode.context()));
+            let mode = self.symbols.read(&mut self.modes.luma_mode[above][left]);
+            self.read_prediction(current, Mode::ALL[mode]);
+        }
+    }
+
+    /// The same in a frame that is predicted from others.
+    fn read_modes_inter(&mut self, current: &mut Current) {
+        self.read_segment_inter(current, true);
+        self.read_silent(current);
+        if current.inter.silent {
+            current.skip = true;
+        } else {
+            self.read_skip(current);
+        }
+        if !self.settings.header.segments.before_skip {
+            self.read_segment_inter(current, false);
+        }
+        self.read_settings(current);
+        current.copied = self.read_is_copied(current);
+        if current.copied {
+            self.read_inter(current);
+        } else {
+            let group = usize::from(current.block.group());
+            let mode = self.symbols.read(&mut self.moves.mode[group]);
+            self.read_prediction(current, Mode::ALL[mode]);
+        }
+    }
+
+    fn read_skip(&mut self, current: &mut Current) {
+        let segments = &self.settings.header.segments;
         current.skip = if segments.before_skip && segments.all[usize::from(current.segment)].skip {
             true
         } else {
@@ -126,18 +192,54 @@ impl Tile<'_> {
             let context = near.iter().flatten().filter(|cell| cell.skip).count();
             self.symbols.flag(&mut self.modes.skip[context])
         };
-        if !segments.before_skip {
-            self.read_segment(current);
-        }
+    }
+
+    /// Reads what differs from the frame's settings.
+    fn read_settings(&mut self, current: &mut Current) {
+        let segments = &self.settings.header.segments;
         current.lossless = segments.all[usize::from(current.segment)].lossless;
         self.read_directional(current);
         self.read_changes(current);
-        if header.block_copy && self.symbols.flag(&mut self.modes.copy) {
-            current.copied = true;
-            current.vector = self.read_vector(current);
-        } else {
-            self.read_prediction(current);
+    }
+
+    /// Reads the segment in a frame that is predicted from others, before or after whether the
+    /// block is skipped.
+    fn read_segment_inter(&mut self, current: &mut Current, early: bool) {
+        let segments = &self.settings.header.segments;
+        if !segments.enabled {
+            return;
         }
+        let likely = self.segment_before(current);
+        if !segments.told {
+            current.segment = likely;
+            return;
+        }
+        if early && !segments.before_skip {
+            return;
+        }
+        if segments.from_before && !current.skip {
+            let near = self.neighbours(current);
+            let context = near.iter().flatten().filter(|cell| cell.from_before);
+            let cdf = &mut self.moves.segment_predicted[context.count()];
+            current.from_before = self.symbols.flag(cdf);
+            if current.from_before {
+                current.segment = likely;
+                return;
+            }
+        }
+        self.read_segment(current);
+    }
+
+    /// The segment the frame before had there, the lowest one.
+    fn segment_before(&self, current: &Current) -> u8 {
+        let Some(before) = &self.settings.segments else {
+            return 0;
+        };
+        let end = (current.column + current.block.columns()).min(before.columns);
+        let rows = before.values.chunks_exact(before.columns);
+        let rows = rows.skip(current.row).take(current.block.rows());
+        let segments = rows.flat_map(|row| &row[current.column..end]);
+        segments.min().copied().unwrap_or(0)
     }
 
     fn read_segment(&mut self, current: &mut Current) {
@@ -235,14 +337,10 @@ impl Tile<'_> {
         }
     }
 
-    /// Reads how a block is predicted from the samples around it.
-    fn read_prediction(&mut self, current: &mut Current) {
+    /// Reads how a block is predicted from the samples around it, after the mode of its luma.
+    fn read_prediction(&mut self, current: &mut Current, luma: Mode) {
         let block = current.block;
-        let [above, left] = self
-            .neighbours(current)
-            .map(|cell| cell.map_or(0, |cell| cell.luma_mode.context()));
         let (modes, symbols) = (&mut self.modes, &mut self.symbols);
-        let luma = Mode::ALL[symbols.read(&mut modes.luma_mode[above][left])];
         current.modes[0] = luma;
         current.angles[0] = read_angle(symbols, modes, block, luma);
         if current.chroma {

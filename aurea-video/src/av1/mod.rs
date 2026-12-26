@@ -1,4 +1,4 @@
-//! AV1: single pictures, as AVIF files have them. Frames predicted from others are not read.
+//! AV1: single pictures, as AVIF files have them.
 // samples, coefficients and places all fit what they are turned into
 #![allow(
     clippy::cast_possible_truncation,
@@ -12,10 +12,12 @@ mod cdf;
 mod copy;
 mod crew;
 mod deblock;
+mod decoder;
 mod directional;
 mod frame;
 mod grain;
 mod header;
+mod inter;
 mod lane;
 mod mode;
 mod obu;
@@ -23,6 +25,7 @@ mod palette;
 mod picture;
 mod predict;
 mod quantize;
+mod reference;
 mod residual;
 mod restore;
 mod rgba;
@@ -40,13 +43,8 @@ mod window;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use self::bits::Bits;
-use self::frame::{Frame, Settings};
-use self::header::{FrameHeader, Header, SLOTS};
-use self::obu::{Kind, Units};
+use self::decoder::Decoder;
 use self::picture::Plane;
-use self::sequence::Sequence;
-use self::tile::Tile;
 use crate::Error;
 
 /// How the chroma of a picture is stored.
@@ -81,6 +79,13 @@ impl Layout {
             Self::Yuv422 => (1, 0),
             Self::Mono | Self::Yuv420 => (1, 1),
         }
+    }
+
+    /// Samples across and down that a plane has of a picture.
+    fn plane_size(self, plane: usize, (width, height): (u32, u32)) -> (usize, usize) {
+        let (across, down) = if plane == 0 { (0, 0) } else { self.shifts() };
+        let width = width.div_ceil(1 << across) as usize;
+        (width, height.div_ceil(1 << down) as usize)
     }
 }
 
@@ -118,7 +123,7 @@ pub struct Still {
     depth: u8,
     layout: Layout,
     color: Color,
-    planes: Vec<Plane>,
+    planes: Arc<Vec<Plane>>,
 }
 
 impl Still {
@@ -194,9 +199,10 @@ impl Still {
         let mut joined = Self {
             width: size.0,
             height: size.1,
-            planes: Vec::new(),
+            planes: Arc::default(),
             ..*first
         };
+        let mut planes = Vec::new();
         for plane in 0..first.layout.planes() {
             let (width, height) = joined.plane_size(plane);
             let mut out = Plane::new(width, height)?;
@@ -209,8 +215,9 @@ impl Still {
                         .copy_from_slice(&from[..len]);
                 }
             }
-            joined.planes.push(out);
+            planes.push(out);
         }
+        joined.planes = Arc::new(planes);
         Ok(joined)
     }
 
@@ -226,18 +233,11 @@ impl Still {
 
     /// Samples across and down of a plane.
     fn plane_size(&self, plane: usize) -> (usize, usize) {
-        let (across, down) = if plane == 0 {
-            (0, 0)
-        } else {
-            self.layout.shifts()
-        };
-        let width = self.width.div_ceil(1 << across) as usize;
-        (width, self.height.div_ceil(1 << down) as usize)
+        self.layout.plane_size(plane, self.size())
     }
 }
 
-/// Decodes the picture in `data`. Where it comes in layers this is the last of those that do not
-/// build on another. One of more than `max_pixels` is [`Error::TooLarge`].
+/// Decodes the picture in `data`, the last one when it comes in layers. One of more than `max_pixels` is [`Error::TooLarge`].
 pub fn decode_still(data: &[u8], max_pixels: u64) -> Result<Still, Error> {
     decode(data, max_pixels, usize::MAX)
 }
@@ -262,185 +262,7 @@ pub fn decode_stills<T: AsRef<[u8]> + Sync>(
 
 /// [`decode_still`] on no more than `threads`.
 fn decode(data: &[u8], max_pixels: u64, threads: usize) -> Result<Still, Error> {
-    let mut decoder = Decoder {
-        max_pixels,
-        threads,
-        sequence: None,
-        kept: [const { None }; SLOTS],
-        open: None,
-        shown: None,
-    };
-    let mut units = Units(data);
-    while let Some(unit) = units.next()? {
-        let sequence = decoder.sequence.as_ref();
-        let layers = sequence.map_or(0, Sequence::layers);
-        if unit.layer.is_some_and(|layer| !layer.is_in(layers)) {
-            continue;
-        }
-        match unit.kind {
-            Kind::Sequence => decoder.sequence = Some(Sequence::read(unit.content)?),
-            Kind::FrameHeader | Kind::Frame => {
-                let len = decoder.start(unit.content, unit.layer.unwrap_or_default())?;
-                if unit.kind == Kind::Frame {
-                    decoder.read_tiles(&unit.content[len..])?;
-                }
-            }
-            Kind::TileGroup => decoder.read_tiles(unit.content)?,
-            Kind::Other => {}
-        }
-    }
-    decoder.shown.ok_or(if decoder.open.is_some() {
-        Error::Damaged
-    } else {
-        Error::Unsupported
-    })
-}
-
-struct Decoder {
-    max_pixels: u64,
-    threads: usize,
-    sequence: Option<Sequence>,
-    kept: [Option<Arc<Reference>>; SLOTS],
-    open: Option<Open>,
-    shown: Option<Still>,
-}
-
-/// A frame kept for others.
-struct Reference {
-    header: FrameHeader,
-}
-
-/// A frame whose tiles are still coming.
-struct Open {
-    settings: Settings,
-    frame: Frame,
-    next: usize,
-}
-
-impl Decoder {
-    /// Reads a frame's header, how many bytes it takes.
-    fn start(&mut self, data: &[u8], layer: obu::Layer) -> Result<usize, Error> {
-        if self.open.is_some() {
-            // the same header again
-            return Ok(0);
-        }
-        let sequence = self.sequence.as_ref().ok_or(Error::Damaged)?;
-        let mut bits = Bits::new(data);
-        let known = self.kept.each_ref();
-        let known = known.map(|kept| kept.as_ref().map(|kept| &kept.header));
-        let Header::Frame(header) = header::read(&mut bits, sequence, layer, &known)? else {
-            return Ok(data.len());
-        };
-        if !header.is_intra() {
-            return Ok(data.len());
-        }
-        let size = header.size;
-        if u64::from(size.width) * u64::from(size.height) > self.max_pixels {
-            return Err(Error::TooLarge);
-        }
-        let settings = Settings::new(sequence.clone(), *header, self.threads);
-        let frame = Frame::new(&settings)?;
-        self.open = Some(Open {
-            settings,
-            frame,
-            next: 0,
-        });
-        Ok(bits.bytes())
-    }
-
-    fn read_tiles(&mut self, data: &[u8]) -> Result<(), Error> {
-        let Some(open) = &mut self.open else {
-            // of a frame that is not read
-            return Ok(());
-        };
-        open.read_tiles(data)?;
-        if open.next == open.settings.header.tiles.count() {
-            let Some((still, header)) = self.open.take().map(Open::finish).transpose()? else {
-                return Ok(());
-            };
-            if header.shown {
-                self.shown = Some(still);
-            }
-            let refresh = header.refresh;
-            let reference = Arc::new(Reference { header });
-            for (at, slot) in self.kept.iter_mut().enumerate() {
-                if refresh >> at & 1 == 1 {
-                    *slot = Some(Arc::clone(&reference));
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Open {
-    fn read_tiles(&mut self, data: &[u8]) -> Result<(), Error> {
-        let tiles = &self.settings.header.tiles;
-        let mut bits = Bits::new(data);
-        let (mut first, mut last) = (0, tiles.count() - 1);
-        if last > 0 && bits.flag()? {
-            first = bits.bits(tiles.bits())? as usize;
-            last = bits.bits(tiles.bits())? as usize;
-        }
-        if first != self.next || last < first || last >= tiles.count() {
-            return Err(Error::Damaged);
-        }
-        let mut data = data.get(bits.bytes()..).ok_or(Error::Damaged)?;
-        let columns = tiles.columns.count();
-        let shares = self.frame.split(&self.settings);
-        let mut jobs = Vec::with_capacity(last - first + 1);
-        for (at, share) in shares.into_iter().enumerate().take(last + 1).skip(first) {
-            let mut tile = data;
-            if at < last {
-                let (size, rest) = data
-                    .split_at_checked(tiles.size_bytes)
-                    .ok_or(Error::Damaged)?;
-                let size = size.iter().rev();
-                let size = size.fold(0, |size, &byte| size << 8 | usize::from(byte)) + 1;
-                (tile, data) = rest.split_at_checked(size).ok_or(Error::Damaged)?;
-            }
-            jobs.push(((at % columns, at / columns), share, tile));
-        }
-        let settings = &self.settings;
-        let restored = crew::each(jobs, settings.threads, |(place, share, tile)| {
-            Tile::new(settings, share, place, tile)?.decode()
-        })?;
-        for (plane, (column, row), unit) in restored.into_iter().flatten() {
-            *self.frame.units[plane].at_mut(column, row) = unit;
-        }
-        self.next = last + 1;
-        Ok(())
-    }
-
-    /// Filters the frame.
-    fn finish(self) -> Result<(Still, FrameHeader), Error> {
-        let Self {
-            settings,
-            mut frame,
-            ..
-        } = self;
-        let header = &settings.header;
-        deblock::deblock(&settings, &mut frame)?;
-        if header.restoration.is_some() {
-            let mut before = frame.planes.clone();
-            directional::filter(&settings, &mut frame)?;
-            superres::widen(&settings, &mut before)?;
-            superres::widen(&settings, &mut frame.planes)?;
-            restore::restore(&settings, &before, &mut frame)?;
-        } else {
-            directional::filter(&settings, &mut frame)?;
-            superres::widen(&settings, &mut frame.planes)?;
-        }
-        grain::add(&settings, &mut frame.planes)?;
-        let size = settings.header.size;
-        let still = Still {
-            width: size.width,
-            height: size.height,
-            depth: settings.sequence.depth,
-            layout: settings.sequence.layout,
-            color: settings.sequence.color,
-            planes: frame.planes,
-        };
-        Ok((still, settings.header))
-    }
+    let mut decoder = Decoder::new(max_pixels, threads);
+    decoder.read(data)?;
+    decoder.shown()
 }

@@ -1,14 +1,19 @@
 //! What is known about a frame while its tiles are decoded.
 
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec::{self, Vec};
 
 use super::Layout;
+use super::cdf::Statistics;
 use super::crew::threads;
-use super::header::{FrameHeader, Tiles};
+use super::header::{FrameHeader, SLOTS, Tiles};
+use super::inter::field::{Path, field};
+use super::inter::{Scale, Source, Vector};
 use super::mode::Mode;
 use super::picture::{Plane, filled};
 use super::quantize::Weights;
+use super::reference::Reference;
 use super::sequence::Sequence;
 use super::sizes::{Block, Transform};
 use super::window::Window;
@@ -26,24 +31,106 @@ pub(super) struct Settings {
     pub(super) weights: [Option<Box<Weights>>; 3],
     /// How many threads work on the frame.
     pub(super) threads: usize,
+    /// What its tiles start from.
+    pub(super) statistics: Arc<Statistics>,
+    /// The segments of the frame it starts from, `None` when all are 0.
+    pub(super) segments: Option<Arc<Grid<u8>>>,
+    /// The seven it is predicted from, and how much larger they are.
+    references: Vec<(Arc<Reference>, Option<Scale>)>,
+    /// The paths of blocks in the references that go through it, when they are used.
+    pub(super) field: Option<Grid<Path>>,
 }
 
 impl Settings {
-    pub(super) fn new(sequence: Sequence, header: FrameHeader, most_threads: usize) -> Self {
+    /// `kept` are the frames it may be predicted from.
+    pub(super) fn new(
+        sequence: Sequence,
+        header: FrameHeader,
+        kept: &[Option<Arc<Reference>>; SLOTS],
+        most_threads: usize,
+    ) -> Result<Self, Error> {
+        let kept = |slot: u8| kept[usize::from(slot)].as_ref().ok_or(Error::Damaged);
+        let mut references = Vec::new();
+        if !header.is_intra() {
+            for &slot in &header.references {
+                let reference = Arc::clone(kept(slot)?);
+                let other = &reference.sequence;
+                if (other.layout, other.depth) != (sequence.layout, sequence.depth) {
+                    return Err(Error::Damaged);
+                }
+                let scale = Scale::new(header.size, reference.header.size)?;
+                references.push((reference, scale));
+            }
+        }
+        let primary = header.primary.map(kept).transpose()?;
         let size = header.size;
         let pixels = u64::from(size.coded_width) * u64::from(size.height);
         let units = |pixels: u32| 2 * pixels.div_ceil(8) as usize;
-        Self {
-            columns: units(header.size.coded_width),
-            rows: units(header.size.height),
+        let (columns, rows) = (units(size.coded_width), units(size.height));
+        let before = primary.and_then(|primary| primary.segments.as_ref());
+        let before = before.filter(|before| (before.columns, before.rows()) == (columns, rows));
+        let field = if header.motion.from_references {
+            let paths = field(&header, &references, sequence.clock, (columns, rows))?;
+            Some(paths)
+        } else {
+            None
+        };
+        Ok(Self {
+            columns,
+            rows,
             weights: [0, 1, 2].map(|plane| {
                 let levels = header.quantizer.matrices?;
                 Weights::new(levels[plane], plane)
             }),
             threads: threads(pixels).min(most_threads),
+            statistics: primary.map_or_else(
+                || Statistics::first(header.quantizer.base),
+                |primary| Arc::clone(&primary.statistics),
+            ),
+            segments: before.filter(|_| header.segments.enabled).cloned(),
+            references,
+            field,
             sequence,
             header,
-        }
+        })
+    }
+
+    /// How many frames before this one a reference is shown.
+    pub(super) fn since(&self, reference: i8) -> i32 {
+        let order = self.order(reference);
+        self.sequence.clock.distance(self.header.order, order)
+    }
+
+    /// Whether a reference is shown after this one.
+    pub(super) fn is_later(&self, reference: i8) -> bool {
+        let order = self.order(reference);
+        self.sequence.clock.distance(order, self.header.order) > 0
+    }
+
+    fn order(&self, reference: i8) -> u8 {
+        let own = self.header.order;
+        let at = usize::try_from(reference).ok().filter(|&at| at > 0);
+        at.map_or(own, |at| self.header.orders[at])
+    }
+
+    fn reference(&self, reference: i8) -> Option<&(Arc<Reference>, Option<Scale>)> {
+        self.references.get(usize::try_from(reference - 1).ok()?)
+    }
+
+    /// How much larger a reference is, `None` when it is not.
+    pub(super) fn scale(&self, reference: i8) -> Option<Scale> {
+        self.reference(reference)?.1
+    }
+
+    /// The samples of a reference.
+    pub(super) fn source(&self, reference: i8, plane: usize) -> Option<Source<'_>> {
+        let (reference, _) = self.reference(reference)?;
+        let (width, height) = reference.size(plane);
+        Some(Source {
+            plane: &reference.planes[plane],
+            width,
+            height,
+        })
     }
 
     pub(super) fn planes(&self) -> usize {
@@ -83,12 +170,8 @@ impl Settings {
     }
 
     fn plane_size(&self, plane: usize, width: u32) -> (usize, usize) {
-        let (across, down) = self.shifts(plane);
         let height = self.header.size.height;
-        (
-            width.div_ceil(1 << across) as usize,
-            height.div_ceil(1 << down) as usize,
-        )
+        self.sequence.layout.plane_size(plane, (width, height))
     }
 
     /// Restoration units of `plane`, across and down.
@@ -110,9 +193,11 @@ pub(super) struct Cell {
     pub(super) known: bool,
     pub(super) block: Block,
     pub(super) skip: bool,
-    /// Whether it is copied from elsewhere in the frame.
+    /// Whether it is copied from another frame, or elsewhere in its own.
     pub(super) copied: bool,
     pub(super) segment: u8,
+    /// Whether that is the one the frame before had there.
+    pub(super) from_before: bool,
     pub(super) luma_mode: Mode,
     pub(super) chroma_mode: Mode,
     /// Colours of the palettes of luma and chroma, 0 without.
@@ -120,14 +205,15 @@ pub(super) struct Cell {
     pub(super) transform: Transform,
     /// What is added to the loop filter's levels.
     pub(super) filter: [i8; 4],
-    pub(super) vector: Vector,
-}
-
-/// How far a copied block moved, in samples of luma.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Vector {
-    pub(super) down: i32,
-    pub(super) across: i32,
+    // as in `Inter`
+    pub(super) references: [i8; 2],
+    pub(super) vectors: [Vector; 2],
+    pub(super) filters: [u8; 2],
+    pub(super) global: bool,
+    pub(super) new: bool,
+    pub(super) silent: bool,
+    pub(super) masked: bool,
+    pub(super) even: bool,
 }
 
 /// How a unit is restored.
@@ -151,7 +237,7 @@ pub(super) struct Grid<T> {
 }
 
 impl<T: Copy> Grid<T> {
-    fn new((columns, rows): (usize, usize), value: T) -> Result<Self, Error> {
+    pub(super) fn new((columns, rows): (usize, usize), value: T) -> Result<Self, Error> {
         Ok(Self {
             values: filled(columns * rows, value)?,
             columns,

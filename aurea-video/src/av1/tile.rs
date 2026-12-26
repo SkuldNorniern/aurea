@@ -3,9 +3,10 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use super::cdf::{Coefficients, Modes};
+use super::cdf::{Coefficients, Modes, Moves, Statistics};
 use super::frame::{Restored, Settings, Share, Unit};
 use super::header::RestorationKind;
+use super::inter::Room;
 use super::mode::Kernels;
 use super::palette::Palettes;
 use super::picture::filled;
@@ -13,7 +14,6 @@ use super::residual::Levels;
 use super::restore::has_pass;
 use super::sizes::Block;
 use super::symbols::Symbols;
-use super::tables::{COEFFICIENTS, MODES};
 use crate::Error;
 
 /// What was read at the edges of blocks, for each 4 samples of a plane: how large the coefficients
@@ -29,6 +29,7 @@ pub(super) struct Tile<'a> {
     pub(super) frame: Share<'a>,
     pub(super) symbols: Symbols<'a>,
     pub(super) modes: Box<Modes>,
+    pub(super) moves: Box<Moves>,
     pub(super) coefficients: Box<Coefficients>,
     pub(super) columns: [usize; 2],
     pub(super) rows: [usize; 2],
@@ -44,6 +45,9 @@ pub(super) struct Tile<'a> {
     pub(super) changes: bool,
     pub(super) quantizer: u8,
     pub(super) filter: [i8; 4],
+    pub(super) room: Room,
+    /// Whether later frames start from its statistics.
+    kept: bool,
     /// What the next restoration unit of each plane differs from.
     restored: [Before; 3],
 }
@@ -100,8 +104,12 @@ impl<'a> Tile<'a> {
         data: &'a [u8],
     ) -> Result<Self, Error> {
         let header = &settings.header;
-        let base = header.quantizer.base;
-        let level = usize::from(base > 20) + usize::from(base > 60) + usize::from(base > 120);
+        let number = at.1 * header.tiles.columns.count() + at.0;
+        let Statistics {
+            modes,
+            moves,
+            coefficients,
+        } = (*settings.statistics).clone();
         let edge = |plane| -> Result<Vec<u8>, Error> {
             let columns = settings.columns.next_multiple_of(32);
             filled(columns >> settings.shifts(plane).0, 0)
@@ -110,8 +118,9 @@ impl<'a> Tile<'a> {
             settings,
             frame,
             symbols: Symbols::new(data, !header.disable_cdf_update),
-            modes: Box::new(MODES),
-            coefficients: Box::new(COEFFICIENTS[level].clone()),
+            modes,
+            moves,
+            coefficients,
             columns: header.tiles.columns.span(at.0),
             rows: header.tiles.rows.span(at.1),
             above: [edge(0)?, edge(1)?, edge(2)?],
@@ -121,14 +130,21 @@ impl<'a> Tile<'a> {
             levels: Levels::new(),
             kernels: Box::new([[Kernels::default(); 32]; 32]),
             changes: false,
-            quantizer: base,
+            quantizer: header.quantizer.base,
             filter: [0; 4],
+            room: if header.is_intra() {
+                Room::default()
+            } else {
+                Room::new()?
+            },
+            kept: header.keeps_statistics && number == header.tiles.kept,
             restored: [Before::START; 3],
         })
     }
 
-    /// Reads all blocks. Gives the restoration units that are in the tile.
-    pub(super) fn decode(mut self) -> Result<Vec<Restored>, Error> {
+    /// Reads all blocks. Gives the restoration units that are in the tile, and its statistics when
+    /// they are kept.
+    pub(super) fn decode(mut self) -> Result<(Vec<Restored>, Option<Statistics>), Error> {
         let block = self.superblock();
         for row in (self.rows[0]..self.rows[1]).step_by(block.rows()) {
             self.left = [[0; 32]; 3];
@@ -139,7 +155,12 @@ impl<'a> Tile<'a> {
                 self.read_part(column, row, block)?;
             }
         }
-        Ok(self.frame.units)
+        let statistics = self.kept.then_some(Statistics {
+            modes: self.modes,
+            moves: self.moves,
+            coefficients: self.coefficients,
+        });
+        Ok((self.frame.units, statistics))
     }
 
     pub(super) fn superblock(&self) -> Block {

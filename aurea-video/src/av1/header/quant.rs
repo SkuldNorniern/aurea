@@ -99,7 +99,7 @@ impl Segment {
     }
 
     /// Whether it tells something about how its blocks are predicted.
-    fn is_early(&self) -> bool {
+    pub(in super::super) fn is_early(&self) -> bool {
         self.reference.is_some() || self.skip || self.global
     }
 }

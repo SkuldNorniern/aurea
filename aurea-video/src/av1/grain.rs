@@ -2,9 +2,9 @@
 
 use alloc::vec::Vec;
 
-use super::frame::Settings;
-use super::header::{ChromaGrain, FilmGrain, GrainPoint};
+use super::header::{ChromaGrain, FilmGrain, FrameHeader, GrainPoint};
 use super::picture::{Plane, filled};
+use super::sequence::Sequence;
 use super::tables::NOISE;
 use crate::Error;
 
@@ -43,27 +43,36 @@ struct Look<'a> {
 }
 
 /// Puts the grain the header tells on the planes.
-pub(super) fn add(settings: &Settings, planes: &mut [Plane]) -> Result<(), Error> {
+pub(super) fn add(
+    sequence: &Sequence,
+    header: &FrameHeader,
+    planes: &mut [Plane],
+) -> Result<(), Error> {
     /// The matrix of pictures that are not YUV.
     const NO_MATRIX: u8 = 0;
-    let Some(grain) = &settings.header.grain else {
+    let Some(grain) = &header.grain else {
         return Ok(());
     };
-    let more = u32::from(settings.sequence.depth) - 8;
+    let more = u32::from(sequence.depth) - 8;
+    let most = (1 << sequence.depth) - 1;
+    let size = |plane| {
+        let size = (header.size.width, header.size.height);
+        sequence.layout.plane_size(plane, size)
+    };
     let range = if grain.clip {
-        let chroma = if settings.sequence.color.matrix == NO_MATRIX {
+        let chroma = if sequence.color.matrix == NO_MATRIX {
             235
         } else {
             240
         };
         [(16 << more, 235 << more), (16 << more, chroma << more)]
     } else {
-        [(0, settings.most()); 2]
+        [(0, most); 2]
     };
     let look = Look {
         grain,
         more,
-        shifts: settings.shifts(1),
+        shifts: sequence.layout.shifts(),
         range,
     };
     let luma_noise = look.luma_noise()?;
@@ -80,13 +89,13 @@ pub(super) fn add(settings: &Settings, planes: &mut [Plane]) -> Result<(), Error
         if !look.has(own) {
             continue;
         }
-        let image = look.image(&patches[at], settings.size(at + 1), look.shifts)?;
-        look.add_chroma(own, (plane, &image), luma, settings);
+        let image = look.image(&patches[at], size(at + 1), look.shifts)?;
+        look.add_chroma(own, (plane, &image), luma, (size(0).0, size(1)));
     }
     if !grain.luma_points.is_empty() {
-        let image = look.image(&luma_noise, settings.size(0), (0, 0))?;
+        let image = look.image(&luma_noise, size(0), (0, 0))?;
         let table = table(&grain.luma_points);
-        let (width, height) = settings.size(0);
+        let (width, height) = size(0);
         for row in 0..height {
             let samples = luma.row_mut(0, row, width);
             for (sample, &noise) in samples.iter_mut().zip(image.row(row)) {
@@ -284,7 +293,7 @@ impl Look<'_> {
         chroma: &ChromaGrain,
         (plane, image): (&mut Plane, &Patch),
         luma: &Plane,
-        settings: &Settings,
+        (luma_width, (width, height)): (usize, (usize, usize)),
     ) {
         let grain = self.grain;
         let table = table(if grain.chroma_from_luma {
@@ -293,8 +302,6 @@ impl Look<'_> {
             &chroma.points
         });
         let (across, down) = self.shifts;
-        let (width, height) = settings.size(1);
-        let (luma_width, _) = settings.size(0);
         for row in 0..height {
             let luma = luma.row(0, row << down, luma_width);
             let samples = plane.row_mut(0, row, width);
@@ -308,7 +315,7 @@ impl Look<'_> {
                 if !grain.chroma_from_luma {
                     let sum = near * chroma.luma_factor + i32::from(*sample) * chroma.factor;
                     let sum = (sum >> 6) + (chroma.offset << self.more);
-                    near = sum.clamp(0, settings.most());
+                    near = sum.clamp(0, (256 << self.more) - 1);
                 }
                 *sample = self.mix(*sample, self.strength(&table, near), noise, 1);
             }

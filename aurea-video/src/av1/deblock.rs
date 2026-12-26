@@ -201,6 +201,9 @@ impl Edges<'_> {
             Way::Down if !row.is_multiple_of(transform.rows()) => return None,
             Way::Down => (column, row.checked_sub(1)?),
         };
+        if !self.is_filtered((column, row), way) {
+            return None;
+        }
         let mut level = self.level((column, row), way);
         if level == 0 {
             level = self.level(before, way);
@@ -257,12 +260,28 @@ impl Edges<'_> {
         }
     }
 
+    /// The block a unit is in, the last one for chroma that several share.
+    fn cell(&self, (column, row): (usize, usize)) -> &Cell {
+        let last = |at: usize, shift: u8| at << shift | usize::from(shift);
+        let (column, row) = (last(column, self.shifts.0), last(row, self.shifts.1));
+        self.cells.at(column, row)
+    }
+
+    /// Whether the edge before a unit is filtered: not in a block that is as in another frame.
+    fn is_filtered(&self, place: (usize, usize), way: Way) -> bool {
+        let cell = self.cell(place);
+        let block = cell.block.on_plane(self.shifts);
+        !cell.skip
+            || cell.references[0] <= 0
+            || match way {
+                Way::Across => place.0.is_multiple_of(block.columns()),
+                Way::Down => place.1.is_multiple_of(block.rows()),
+            }
+    }
+
     /// How strongly the edges of a unit are filtered.
     fn level(&self, (column, row): (usize, usize), way: Way) -> u8 {
-        let last = |at: usize, shift: u8| at << shift | usize::from(shift);
-        let cell = self
-            .cells
-            .at(last(column, self.shifts.0), last(row, self.shifts.1));
+        let cell = self.cell((column, row));
         let header = &self.settings.header;
         let filter = &header.filter;
         let at = match (self.plane, way) {
@@ -274,11 +293,14 @@ impl Edges<'_> {
         let clip = |level: i16| level.clamp(0, 63);
         let level = clip(i16::from(filter.levels[at]) + i16::from(cell.filter[own]));
         let level = clip(level + header.segments.all[usize::from(cell.segment)].filter[at]);
-        let delta = if filter.uses_deltas {
-            i16::from(filter.deltas.references[0])
-        } else {
-            0
-        };
+        let mut delta = 0;
+        if filter.uses_deltas {
+            let reference = cell.references[0];
+            delta = i16::from(filter.deltas.references[usize::from(reference.unsigned_abs())]);
+            if reference > 0 {
+                delta += i16::from(filter.deltas.modes[usize::from(!cell.global)]);
+            }
+        }
         clip(level + (delta << (level >> 5))) as u8
     }
 }
