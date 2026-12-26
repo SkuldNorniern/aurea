@@ -890,6 +890,41 @@ mod tests {
     }
 
     #[test]
+    fn a_key_answers_one_dialog_when_their_number_changes() {
+        use DialogAnswer::{Button as Picked, Dismissed, Open};
+        let show = |rig: &mut Rig, top: bool| {
+            rig.frame(|ui| {
+                let ask = |ui: &mut Ui<'_, u8>, ids: [u8; 2]| {
+                    Dialog::new("Sure?")
+                        .buttons(&["No", "Yes"])
+                        .ask(ui, &ids)
+                        .expect("draw")
+                };
+                (ask(ui, [1, 2]), top.then(|| ask(ui, [3, 4])))
+            })
+        };
+        let mut rig = Rig::new((400, 300)).still();
+        rig.escape();
+        assert_eq!(show(&mut rig, true), (Open, Some(Open)), "seen by nobody");
+
+        let mut rig = Rig::new((400, 300)).still();
+        let _ = show(&mut rig, false);
+        rig.escape();
+        assert_eq!(show(&mut rig, true), (Dismissed, Some(Open)));
+
+        for (key, answer) in [(KeyCode::Escape, Dismissed), (KeyCode::Enter, Picked(1))] {
+            let mut rig = Rig::new((400, 300)).still();
+            let _ = show(&mut rig, true);
+            let _ = show(&mut rig, true);
+            rig.key(key);
+            assert_eq!(show(&mut rig, false), (Open, None));
+            assert!(rig.state.wants_frame());
+            assert_eq!(show(&mut rig, false), (answer, None));
+            assert_eq!(show(&mut rig, false), (Open, None), "once");
+        }
+    }
+
+    #[test]
     fn escape_dismisses_and_enter_takes_the_main_button() {
         let mut rig = Rig::new((400, 300));
         let _ = show(&mut rig);

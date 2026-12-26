@@ -310,6 +310,13 @@ impl Fonts {
     }
 }
 
+/// Keys kept for the next frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct Late {
+    escape: bool,
+    enter: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Tip {
     pub anchor: Option<Rect>,
@@ -412,6 +419,10 @@ pub struct UiState<Id: WidgetId = u32> {
     /// Modals drawn so far this frame, and in the last one.
     modals: usize,
     last_modals: usize,
+    /// Escape or Enter for a modal that went away, kept a frame for the one under it.
+    late: Late,
+    /// What had the keyboard when Enter came.
+    entered: Option<Key<Id>>,
     /// Extra space after each glyph of the text being measured and drawn, set by a spaced label.
     pub(crate) tracking: f32,
     hits: Vec<Hit<Id>>,
@@ -631,6 +642,8 @@ impl<Id: WidgetId> UiState<Id> {
             trap_to: None,
             modals: 0,
             last_modals: 0,
+            late: Late::default(),
+            entered: None,
             tracking: 0.0,
             ime_finish: false,
             ime_echo: None,
@@ -1670,6 +1683,9 @@ impl<Id: WidgetId> UiState<Id> {
             }
             KeyCode::Enter | KeyCode::Space if sense == Some(Sense::Click) => {
                 self.clicked.extend(self.focus);
+                if key == KeyCode::Enter {
+                    self.entered = self.focus;
+                }
                 true
             }
             KeyCode::Escape if !takes_text(sense) => {
@@ -1793,17 +1809,35 @@ impl<Id: WidgetId> UiState<Id> {
         self.trap_to = Some(fallback);
     }
 
-    /// Counts a modal drawn now, and says whether it is the topmost, going by the last frame:
-    /// Escape and Enter are for that one alone.
+    /// Counts a modal drawn now, and says whether Escape and Enter are for it: the topmost of the
+    /// last frame, which is what was seen when they were pressed.
     pub(crate) fn modal_on_top(&mut self) -> bool {
         self.modals += 1;
-        self.modals >= self.last_modals
+        let on_top = self.modals == self.last_modals;
+        if on_top {
+            let late = mem::take(&mut self.late);
+            self.escaped |= late.escape;
+            self.text_submitted |= late.enter;
+        }
+        on_top
+    }
+
+    /// Keeps the Escape or Enter pressed for a modal that is gone for the one it was over.
+    fn keep_late(&mut self, before: usize) {
+        let gone = (1..before).contains(&self.last_modals);
+        let lost = self.entered.is_some_and(|key| !self.order.contains(&key));
+        self.late = Late {
+            escape: gone && self.escaped,
+            enter: gone && lost,
+        };
+        self.changed |= self.late.escape || self.late.enter;
     }
 
     /// Puts the keyboard in the topmost modal, if one is up. In a sheet its first widget has it,
     /// or none.
     fn settle_trap(&mut self) {
-        self.last_modals = mem::take(&mut self.modals);
+        let before = mem::replace(&mut self.last_modals, mem::take(&mut self.modals));
+        self.keep_late(before);
         let sheet = mem::take(&mut self.trap_focus);
         if sheet {
             let first = self.order.first().copied();
@@ -1932,6 +1966,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.released_at = None;
         self.let_go = None;
         self.escaped = false;
+        self.entered = None;
         self.text_submitted = false;
         self.text_cancelled = false;
         self.press = None;
