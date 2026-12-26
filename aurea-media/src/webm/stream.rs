@@ -97,6 +97,7 @@ impl Stream {
                     codec: about.codec.clone(),
                     size: about.size,
                     quarter_turns: 0,
+                    transfer: about.transfer,
                 };
                 Found::Format(track, format)
             }));

@@ -145,6 +145,7 @@ impl Stream {
                         codec: about.codec,
                         size: about.size,
                         quarter_turns: about.quarter_turns,
+                        transfer: about.transfer,
                     },
                 ));
                 let locks = Lock::read_all(data_of, track)?;

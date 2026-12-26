@@ -423,6 +423,7 @@ mod tests {
             codec: Codec::Vp8,
             size: (width, 48),
             quarter_turns: 0,
+            transfer: 2,
         }
     }
 

@@ -31,6 +31,9 @@ pub struct Format {
     pub size: (u32, u32),
     /// How often to turn the pictures by 90 degrees clockwise to show them, 0 to 3.
     pub quarter_turns: u8,
+    /// How the light of the pictures follows their samples, a `transfer_characteristics` code point
+    /// of ITU-T H.273: 16 and 18 are HDR. 2 when the stream does not tell.
+    pub transfer: u8,
 }
 
 /// A packet of a [`Buffer`].

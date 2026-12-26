@@ -28,6 +28,18 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
     Ok(None)
 }
 
+/// The transfer that the description of a picture tells.
+pub(super) fn read_transfer(track: &[u8]) -> Option<u8> {
+    let kinds = find_in(track, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    let (_, data) = Boxes(kinds.get(8..)?).next()?;
+    let inner = inner_boxes(data, Track::Video).ok()?;
+    let told = find(inner, b"colr").filter(|colours| colours.starts_with(b"ncl"));
+    let Some(colours) = told else {
+        return find(inner, b"vpcC")?.get(8).copied();
+    };
+    u8::try_from(u16_at(colours, 6)?).ok()
+}
+
 fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {
     let inner = inner_boxes(data, Track::Video)?;
     let record = find(inner, b"avcC").ok_or(Error::Damaged)?;

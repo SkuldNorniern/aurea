@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Codec, Error, Track};
+use crate::{Codec, Error, Track, UNTOLD};
 use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
 use fragments::{Fragments, told_length};
 use samples::{Sample, Samples};
@@ -54,6 +54,7 @@ pub struct Reader<S> {
     codec: Codec,
     size: Size,
     quarter_turns: u8,
+    transfer: u8,
     duration: Option<Duration>,
     /// Those of the fragment being read, in a file that has some.
     samples: Samples,
@@ -147,6 +148,7 @@ impl<S: Source> Reader<S> {
                 codec: about.codec,
                 size: about.size,
                 quarter_turns: about.quarter_turns,
+                transfer: about.transfer,
                 duration,
                 samples,
                 fragments,
@@ -174,6 +176,12 @@ impl<S: Source> Reader<S> {
     /// upright video lying on its side.
     pub fn quarter_turns(&self) -> u8 {
         self.quarter_turns
+    }
+
+    /// How the light of the pictures follows their samples, a `transfer_characteristics` code point
+    /// of ITU-T H.273: 16 and 18 are HDR. 2 when the file does not tell.
+    pub fn transfer(&self) -> u8 {
+        self.transfer
     }
 
     /// How long the file plays, when it gives a duration.
@@ -258,6 +266,7 @@ struct Description {
     codec: Codec,
     size: Size,
     quarter_turns: u8,
+    transfer: u8,
     clock: Clock,
     /// The ticks of the file in a second.
     movie_rate: u32,
@@ -283,6 +292,7 @@ impl Description {
         Ok(Some(Self {
             codec,
             size,
+            transfer: codec::read_transfer(track).unwrap_or(UNTOLD),
             quarter_turns: find(track, b"tkhd").and_then(read_turns).unwrap_or(0),
             clock: Clock {
                 rate,

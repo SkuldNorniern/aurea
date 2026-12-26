@@ -4,7 +4,7 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use crate::stream::{Format, Found, Piece};
-use crate::{Codec, Track, mp3};
+use crate::{Codec, Track, UNTOLD, mp3};
 
 /// How the frames are cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +133,7 @@ impl Sound {
                     codec: head.codec,
                     size: (0, 0),
                     quarter_turns: 0,
+                    transfer: UNTOLD,
                 };
                 found.push_back(Found::Format(Track::Sound, format));
             }

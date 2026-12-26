@@ -11,7 +11,7 @@ use core::time::Duration;
 use crate::ogg::read_opus;
 use crate::seal::KeyId;
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Codec, Error, Track, av1};
+use crate::{Codec, Error, Track, UNTOLD, av1};
 
 #[cfg(feature = "std")]
 pub(crate) use cues::read_index;
@@ -33,6 +33,8 @@ const CODEC_PRIVATE: u32 = 0x63A2;
 const CODEC_DELAY: u32 = 0x56AA;
 const DEFAULT_DURATION: u32 = 0x23_E383;
 const VIDEO: u32 = 0xE0;
+const COLOUR: u32 = 0x55B0;
+const TRANSFER: u32 = 0x55BA;
 const WIDTH: u32 = 0xB0;
 const HEIGHT: u32 = 0xBA;
 pub(crate) const CLUSTER: u32 = 0x1F43_B675;
@@ -133,6 +135,7 @@ pub struct Reader<S> {
     track: u64,
     codec: Codec,
     size: (u32, u32),
+    transfer: u8,
     /// Nanoseconds in a tick.
     scale: u64,
     duration: Option<Duration>,
@@ -150,6 +153,7 @@ struct Description {
     track: u64,
     codec: Codec,
     size: (u32, u32),
+    transfer: u8,
     delay: Duration,
     /// Nanoseconds of a packet, 0 when not told.
     length: u64,
@@ -193,6 +197,7 @@ impl Description {
                     track,
                     codec,
                     size: (side(WIDTH), side(HEIGHT)),
+                    transfer: read_transfer(video).unwrap_or(UNTOLD),
                     delay: Duration::from_nanos(number(CODEC_DELAY)),
                     length: number(DEFAULT_DURATION),
                     key: child(ENCODINGS)
@@ -213,6 +218,7 @@ impl<S: Source> Reader<S> {
             track: 0,
             codec: Codec::Vp8,
             size: (0, 0),
+            transfer: UNTOLD,
             scale: 1_000_000,
             duration: None,
             delay: Duration::ZERO,
@@ -261,6 +267,12 @@ impl<S: Source> Reader<S> {
     /// Width and height in pixels, as the file describes the track. 0 for sound.
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// How the light of the pictures follows their samples, a `transfer_characteristics` code point
+    /// of ITU-T H.273: 16 and 18 are HDR. 2 when the file does not tell.
+    pub fn transfer(&self) -> u8 {
+        self.transfer
     }
 
     /// How long the file plays, when it gives a duration.
@@ -382,6 +394,7 @@ impl<S: Source> Reader<S> {
             self.track = about.track;
             self.codec = about.codec;
             self.size = about.size;
+            self.transfer = about.transfer;
             self.delay = about.delay;
         }
         Ok(())
@@ -560,6 +573,14 @@ fn read_vorbis(bytes: &[u8]) -> Option<Codec> {
         info: info.to_vec(),
         setup: setup.to_vec(),
     })
+}
+
+/// The transfer that a picture's description tells.
+fn read_transfer(video: &[u8]) -> Option<u8> {
+    let child = |data, wanted| Children(data).find(|(id, _)| *id == wanted);
+    let (_, colours) = child(video, COLOUR)?;
+    let (_, transfer) = child(colours, TRANSFER)?;
+    u8::try_from(uint(transfer)).ok()
 }
 
 /// The key in the encodings of a track. Others than encryption are not read.

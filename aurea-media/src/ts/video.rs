@@ -7,7 +7,7 @@ use core::mem::take;
 use super::MAX_PART;
 use crate::h264::Config;
 use crate::stream::{Format, Found, Piece};
-use crate::{Codec, Error, Track};
+use crate::{Codec, Error, Track, UNTOLD};
 
 /// The types of the units that matter here.
 const SLICE: u8 = 1;
@@ -169,6 +169,7 @@ impl Video {
                     size: config.size().unwrap_or_default(),
                     codec: Codec::H264(config),
                     quarter_turns: 0,
+                    transfer: UNTOLD,
                 };
                 found.push_back(Found::Format(Track::Video, format));
             }

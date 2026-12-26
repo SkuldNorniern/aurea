@@ -54,6 +54,9 @@ pub enum Track {
     Sound,
 }
 
+/// The code of [`stream::Format::transfer`] for one that is not told.
+pub(crate) const UNTOLD: u8 = 2;
+
 /// What the packets of a track hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
