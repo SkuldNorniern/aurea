@@ -886,7 +886,10 @@ fn scroll<Id: WidgetId>(
         .unwrap_or(0.0)
         .clamp(0.0, max);
     if let Some(cell) = to {
-        scroll_into_view(&mut offset, cell.x, cell.right(), rect.width);
+        // clear of the edge zones, which are over a row that goes on
+        let edge = EDGE.min((rect.width - cell.w) / 2.0).max(0.0);
+        scroll_into_view(&mut offset, cell.x - edge, cell.right() + edge, rect.width);
+        offset = offset.clamp(0.0, max);
     }
     if max > 0.0 {
         let delta = ui.take_scroll_delta_in(rect);
@@ -1430,6 +1433,7 @@ mod tests {
     /// What a frame of the bar showed.
     struct Drawn {
         tabs: Vec<Rect>,
+        edges: [Option<Rect>; 2],
         more: Option<Rect>,
         menu: bool,
     }
@@ -1441,6 +1445,7 @@ mod tests {
                 .look(ui, 1, BAR);
             Drawn {
                 tabs: look.parts.tabs.iter().map(|t| t.rect).collect(),
+                edges: look.parts.edges,
                 more: look.parts.more.map(|t| t.rect),
                 menu: ui.is_menu_open(1),
             }
@@ -1614,6 +1619,16 @@ mod tests {
             "{shown:?}"
         );
         assert!(shown.width > 0.0);
+        rig.key(KeyCode::Left);
+        draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        rig.key(KeyCode::Left);
+        let drawn = draw(&mut rig, &mut picked, TabOverflow::Scroll);
+        let [left, right] = drawn.edges.map(|edge| edge.expect("tabs on both sides"));
+        let shown = drawn.tabs[3];
+        assert!(
+            shown.x >= left.right() - 1e-3 && shown.right() <= right.x + 1e-3,
+            "{shown:?}"
+        );
     }
 
     #[test]
