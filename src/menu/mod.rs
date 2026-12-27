@@ -595,20 +595,6 @@ impl SubMenu {
         self.push(title, None, Kind::Plain, callback)
     }
 
-    /// Adds an item like [`Self::add_item`], with an image or a colour in front and a badge after.
-    pub fn add_item_with_adornment<F>(
-        &mut self,
-        title: &str,
-        adornment: MenuAdornment<'_>,
-        callback: F,
-    ) -> AureaResult<MenuItem>
-    where
-        F: Fn() + 'static,
-    {
-        let item = self.push(title, None, Kind::Plain, callback)?;
-        item.adorn(adornment)
-    }
-
     /// Add a clickable menu item at row `index`, counting separators, or last when past the end:
     /// a dynamic list such as open recent can stay in place among other rows.
     pub fn insert_item<F>(
@@ -620,23 +606,7 @@ impl SubMenu {
     where
         F: Fn() + 'static,
     {
-        self.insert_item_with_adornment(index, title, MenuAdornment::NONE, callback)
-    }
-
-    /// Like [`insert_item`](Self::insert_item), with an image or a colour in front and a badge
-    /// after.
-    pub fn insert_item_with_adornment<F>(
-        &mut self,
-        index: usize,
-        title: &str,
-        adornment: MenuAdornment<'_>,
-        callback: F,
-    ) -> AureaResult<MenuItem>
-    where
-        F: Fn() + 'static,
-    {
         let item = self.push(title, None, Kind::Plain, callback)?;
-        let item = item.adorn(adornment)?;
         self.move_last(item, index)
     }
 
@@ -669,42 +639,6 @@ impl SubMenu {
             Kind::Plain,
             callback,
         )
-    }
-
-    /// Adds an item that shows `sequence`, such as `Ctrl+K Ctrl+S`, where a shortcut goes. The text
-    /// only labels: see [`MenuItem::set_sequence`].
-    pub fn add_item_with_sequence<F>(
-        &mut self,
-        title: &str,
-        sequence: &str,
-        callback: F,
-    ) -> AureaResult<MenuItem>
-    where
-        F: Fn() + 'static,
-    {
-        let item = self.push(title, None, Kind::Plain, callback)?;
-        item.set_sequence(Some(sequence))?;
-        Ok(item)
-    }
-
-    /// Like [`Self::add_item_with_sequence`], with a check mark, `checked` to start with.
-    pub fn add_check_item_with_sequence<F>(
-        &mut self,
-        title: &str,
-        sequence: &str,
-        checked: bool,
-        callback: F,
-    ) -> AureaResult<MenuItem>
-    where
-        F: Fn() + 'static,
-    {
-        let kind = Kind::Check {
-            checked,
-            radio: false,
-        };
-        let item = self.push(title, None, kind, callback)?;
-        item.set_sequence(Some(sequence))?;
-        Ok(item)
     }
 
     /// Add an item with a check mark, `checked` to start with.
@@ -1436,7 +1370,8 @@ mod tests {
             let mut file = bar.add_submenu("File")?;
             let image = Image::new((1, 1), vec![255, 0, 0, 255]);
             let adornment = MenuAdornment::NONE.image(&image).badge("3");
-            let row = file.add_item_with_adornment("Inbox", adornment, || {})?;
+            let row = file.add_item("Inbox", || {})?;
+            row.set_adornment(adornment)?;
 
             let (text, bitmap) = read_row(file.handle(), row.id());
             assert_eq!(text, "Inbox (3)");
@@ -1453,7 +1388,7 @@ mod tests {
             assert_eq!(text, "Inbox");
             assert!(bitmap.is_null(), "a plain adornment clears the image");
 
-            assert!(row.set_badge(Some("a b")).is_err());
+            assert!(row.set_badge(Some("a\0b")).is_err());
             row.set_label("Outbox")?;
             assert_eq!(
                 read_row(file.handle(), row.id()).0,
@@ -1546,7 +1481,8 @@ mod tests {
             menu.add_item("Plain", || {})?;
             assert_eq!(padded(&menu), [false], "no icon anywhere, no room for one");
             let red = MenuAdornment::NONE.swatch(Color::rgb(255, 0, 0));
-            let marked = menu.add_item_with_adornment("Marked", red, || {})?;
+            let marked = menu.add_item("Marked", || {})?;
+            marked.set_adornment(red)?;
             menu.add_item("Later", || {})?;
             assert_eq!(padded(&menu), [true, false, true]);
             marked.set_adornment(MenuAdornment::NONE)?;
