@@ -1,6 +1,6 @@
 //! Paint: what a draw uses for colour, fill or stroke, dashes and blend mode.
 //!
-//! Build a [`Paint`](crate::paint::Paint) with its setters, then hand it to a draw call.
+//! Build a `Paint` with its setters, then hand it to a draw call.
 
 /// Colours and their hex and HSV forms.
 pub mod color;
