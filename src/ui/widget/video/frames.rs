@@ -473,7 +473,10 @@ mod tests {
         let packets = packets::open(Input::Bytes(file.into())).ok()?;
         let mut clip = Decoded::new(packets, gpu);
         clip.next(Waker::noop()).ok()?;
-        Some(clip)
+        // AV1 may be decoded in software
+        let is_there =
+            matches!(&clip.decoder, Some(open) if matches!(open.decoder, Decoder::Gpu(_)));
+        is_there.then_some(clip)
     }
 
     #[cfg(feature = "zengpu")]

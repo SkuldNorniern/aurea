@@ -1263,7 +1263,12 @@ mod tests {
     #[test]
     fn the_body_width_is_told_before_it_begins() {
         let mut rig = Rig::new((900, 300));
-        let labels = ["Cancel", "Save a copy", "Save and close", "Save and go on"];
+        let labels = [
+            "Cancel",
+            "Save a copy elsewhere",
+            "Save and close all",
+            "Save and go on",
+        ];
         rig.frame(|ui| {
             let dialog = Dialog::new("Name?").buttons(&labels);
             let width = dialog.body_width(ui);

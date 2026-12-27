@@ -683,10 +683,13 @@ mod tests {
         let place = |align| {
             let mut rig = Rig::<u8>::new((200, 100)).still();
             rig.frame(|ui| {
-                Label::new("MMMMMMMM MM", Color::rgb(255, 255, 255))
+                let white = Color::rgb(255, 255, 255);
+                // room for the first word alone, in any font
+                let width = Label::new("MMMMMMMM", white).width(ui) + 4.0;
+                Label::new("MMMMMMMM MM", white)
                     .align(align)
                     .overflow(Overflow::Wrap(20.0))
-                    .paint(ui, Rect::new(0.0, 0.0, 120.0, 40.0))
+                    .paint(ui, Rect::new(0.0, 0.0, width, 40.0))
                     .expect("draw");
             });
             [0, 1].map(|line| ink(&rig, line))
