@@ -39,10 +39,9 @@ pub(super) fn read(
     offset: i64,
     is_whole: bool,
 ) -> Vec<Cue> {
-    let is_text = data
-        .strip_prefix(b"\xEF\xBB\xBF")
-        .unwrap_or(data)
-        .starts_with(b"WEBVTT");
+    let begin = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
+    let begin = begin.trim_ascii_start();
+    let is_text = begin.starts_with(b"WEBVTT") || begin.starts_with(b"<");
     let (subtitles, offset) = if is_text {
         let text = String::from_utf8_lossy(data);
         let subtitles = Subtitles::read(&text).unwrap_or_default();

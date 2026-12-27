@@ -35,6 +35,7 @@ mod ts;
 mod url;
 pub mod wav;
 pub mod webm;
+mod xml;
 
 use alloc::vec::Vec;
 use core::error::Error as CoreError;

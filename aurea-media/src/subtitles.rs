@@ -1,5 +1,7 @@
-//! Subtitles: the text shown over a picture, from WebVTT and SubRip files or from a track of a
-//! media file.
+//! Subtitles: the text shown over a picture, from WebVTT, SubRip and TTML files or from a track of
+//! a media file.
+
+mod ttml;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -61,13 +63,16 @@ impl Subtitles {
         Self { cues }
     }
 
-    /// Reads the text of a WebVTT or SubRip file.
+    /// Reads the text of a WebVTT, SubRip or TTML file.
     ///
     /// # Errors
     ///
-    /// [`Error::Damaged`] when it is neither.
+    /// [`Error::Damaged`] when it is none of them.
     pub fn read(text: &str) -> Result<Self, Error> {
         let text = text.trim_start_matches('\u{feff}');
+        if text.trim_start().starts_with('<') {
+            return ttml::read(text).map(Self::new);
+        }
         let mut cues = Vec::new();
         let mut lines = text.lines();
         while let Some(line) = lines.next() {
@@ -112,11 +117,18 @@ impl Subtitles {
         let mut packet = Vec::new();
         let mut next = reader.next_packet(&mut packet)?;
         while let Some(start) = next {
+            // one that is damaged shows nothing
+            let timed = (format == Format::Ttml)
+                .then(|| ttml::read(&String::from_utf8_lossy(&packet)).unwrap_or_default());
             let texts = format.texts(&packet);
             next = reader.next_packet(&mut packet)?;
             // each shows until the next, which can be an empty one
             let end = next.unwrap_or(last);
             cues.extend(texts.iter().filter_map(|text| text.cue(start..end)));
+            for cue in timed.unwrap_or_default() {
+                let time = cue.time.start.max(start)..cue.time.end.min(end);
+                push_joined(&mut cues, Cue { time, ..cue });
+            }
         }
         Ok(Self::new(cues))
     }
@@ -179,6 +191,8 @@ pub enum Format {
     Mp4WebVtt,
     /// The timed text of 3GPP, which most MP4 files have.
     Mp4Text,
+    /// TTML, a whole document in each packet, with the times of its texts.
+    Ttml,
 }
 
 /// A text in a packet.
@@ -208,6 +222,8 @@ impl Format {
             top: read_top(settings),
         };
         match self {
+            // these have times of their own
+            Self::Ttml => Vec::new(),
             Self::Plain => Vec::from([plain(packet, "")]),
             Self::WebVtt => {
                 let mut parts = packet.splitn(3, |byte| *byte == b'\n').skip(1);
@@ -246,6 +262,20 @@ impl Format {
                 }])
             }
         }
+    }
+}
+
+/// Adds `cue`, which can go on with one that was cut where a packet ended.
+fn push_joined(cues: &mut Vec<Cue>, cue: Cue) {
+    let is_before = |old: &&mut Cue| {
+        old.time.end == cue.time.start && old.text == cue.text && old.top == cue.top
+    };
+    if cue.time.is_empty() {
+        return;
+    }
+    match cues.iter_mut().rev().take(8).find(is_before) {
+        Some(old) => old.time.end = cue.time.end,
+        None => cues.push(cue),
     }
 }
 

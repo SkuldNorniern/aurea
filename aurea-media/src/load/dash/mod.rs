@@ -2,7 +2,6 @@
 
 mod segments;
 mod time;
-mod xml;
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -12,10 +11,10 @@ use core::time::Duration;
 
 use super::line::Timed;
 use crate::hls::{Main, Part, Place, Rendition, Variant, is_playable, is_rare};
+use crate::xml::Element;
 use crate::{Error, Track, url};
 use segments::{FAR, Live, Planned, Segments, Span, nanoseconds};
 use time::{read_date, read_length};
-use xml::Element;
 
 /// A longer time without a part is a gap.
 const GAP: i128 = 50_000_000;
@@ -124,7 +123,7 @@ impl Manifest {
         let mut manifest = Self {
             is_live,
             update: length("minimumUpdatePeriod"),
-            location: location.map(|location| url::join(address, location.text())),
+            location: location.map(|location| url::join(address, &location.text())),
             clock: root
                 .all("UTCTiming")
                 .find_map(|clock| read_clock(clock, address)),
@@ -398,7 +397,7 @@ fn duration(time: i128) -> Duration {
 /// The address that those in `element` start from.
 fn base(address: &str, element: &Element<'_>) -> String {
     let base = element.child("BaseURL").map(Element::text);
-    url::join(address, base.unwrap_or_default())
+    url::join(address, &base.unwrap_or_default())
 }
 
 fn read_clock(clock: &Element<'_>, address: &str) -> Option<Clock> {
@@ -473,7 +472,11 @@ fn read_kind(told: &Element<'_>, set: &Element<'_>, at: usize, count: usize) -> 
     let get = |name| told.get(name).or_else(|| set.get(name));
     let kind = get("contentType").or_else(|| get("mimeType")?.split('/').next());
     let codecs = get("codecs").unwrap_or_default();
-    let is_text = get("mimeType") == Some("text/vtt") || codecs.starts_with("wvtt");
+    let is_file = matches!(get("mimeType"), Some("text/vtt" | "application/ttml+xml"));
+    // those of `im1i` are pictures
+    let is_text = is_file
+        || codecs.starts_with("wvtt")
+        || codecs.starts_with("stpp") && !codecs.contains("im1i");
     let track = match kind? {
         "video" => Track::Video,
         "audio" => Track::Sound,
@@ -487,7 +490,7 @@ fn read_kind(told: &Element<'_>, set: &Element<'_>, at: usize, count: usize) -> 
     let is_main = |role: &Element<'_>| role.get("value") == Some("main");
     let language = get("lang");
     let name = match set.child("Label") {
-        Some(label) => label.text().to_owned(),
+        Some(label) => label.text(),
         None => {
             let language = language.unwrap_or_default();
             // such as a commentary
@@ -566,8 +569,10 @@ mod tests {
             <AdaptationSet contentType="audio" lang="en"><Representation id="a"/></AdaptationSet>
             <AdaptationSet contentType="audio" lang="en"><Role value="commentary"/>
               <Representation id="b"/></AdaptationSet>
-            <AdaptationSet mimeType="application/ttml+xml" lang="de"><Representation id="s"/></AdaptationSet>
-            <AdaptationSet mimeType="text/vtt" lang="de"><Representation id="t"/></AdaptationSet>
+            <AdaptationSet mimeType="application/mp4" codecs="stpp.ttml.im1i" lang="de">
+              <Representation id="s"/></AdaptationSet>
+            <AdaptationSet mimeType="application/mp4" codecs="stpp.ttml.im1t" lang="de">
+              <Representation id="t"/></AdaptationSet>
             </Period></MPD>"#;
         let main = Manifest::read(text, AT).expect("a manifest").main();
         let all = main.renditions.iter().map(|one| (one.track, &*one.name));

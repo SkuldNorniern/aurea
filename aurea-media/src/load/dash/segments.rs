@@ -8,8 +8,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 
-use super::xml::Element;
 use crate::hls::Place;
+use crate::xml::Element;
 use crate::{Error, mp4, url, webm};
 
 /// More parts than any stream has. A short manifest can ask for more than fit in memory.

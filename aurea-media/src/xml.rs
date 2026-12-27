@@ -1,38 +1,45 @@
-//! XML, as much of it as a manifest has.
+//! XML, as much of it as manifests and subtitles have.
 
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::Error;
 
-/// More than any manifest has, one in the other.
+/// More than any of them has, one in the other.
 const DEEPEST: usize = 32;
 
 /// An element. Its name comes without the namespace.
 #[derive(Debug, Default)]
-pub(super) struct Element<'a> {
-    pub(super) name: &'a str,
+pub(crate) struct Element<'a> {
+    pub(crate) name: &'a str,
     attributes: Vec<(&'a str, String)>,
-    pub(super) children: Vec<Self>,
-    text: String,
+    /// What is in it, in order.
+    pub(crate) nodes: Vec<Node<'a>>,
+}
+
+#[derive(Debug)]
+pub(crate) enum Node<'a> {
+    Element(Element<'a>),
+    Text(Cow<'a, str>),
 }
 
 impl<'a> Element<'a> {
     /// The one that all of `text` is in.
-    pub(super) fn read(text: &'a str) -> Result<Self, Error> {
+    pub(crate) fn read(text: &'a str) -> Result<Self, Error> {
         let mut open: Vec<Self> = Vec::new();
         let mut rest = text;
         loop {
             let (before, after) = rest.split_once('<').ok_or(Error::Damaged)?;
             if let Some(top) = open.last_mut() {
-                push_plain(&mut top.text, before);
+                top.push_text(plain(before));
             }
             rest = after;
             let done = if let Some(data) = rest.strip_prefix("![CDATA[") {
                 let (data, after) = data.split_once("]]>").ok_or(Error::Damaged)?;
                 rest = after;
                 if let Some(top) = open.last_mut() {
-                    top.text.push_str(data);
+                    top.push_text(data.into());
                 }
                 None
             } else if rest.starts_with(['!', '?']) {
@@ -45,27 +52,54 @@ impl<'a> Element<'a> {
             };
             let Some(done) = done else { continue };
             match open.last_mut() {
-                Some(top) => top.children.push(done),
+                Some(top) => top.nodes.push(Node::Element(done)),
                 None => return Ok(done),
             }
         }
     }
 
-    pub(super) fn get(&self, name: &str) -> Option<&str> {
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
         let mut found = self.attributes.iter().filter(|(other, _)| *other == name);
         found.next().map(|(_, value)| value.as_str())
     }
 
-    pub(super) fn all<'b>(&'b self, name: &'b str) -> impl Iterator<Item = &'b Self> {
-        self.children.iter().filter(move |child| child.name == name)
+    /// As [`get`](Self::get), whatever namespace the name is in.
+    pub(crate) fn get_any(&self, name: &str) -> Option<&str> {
+        let mut all = self.attributes.iter();
+        let found = all.find(|(other, _)| without_namespace(other) == name);
+        found.map(|(_, value)| value.as_str())
     }
 
-    pub(super) fn child(&self, name: &str) -> Option<&Self> {
-        self.children.iter().find(|child| child.name == name)
+    /// The elements in it.
+    pub(crate) fn children(&self) -> impl Iterator<Item = &Self> {
+        self.nodes.iter().filter_map(|node| match node {
+            Node::Element(element) => Some(element),
+            Node::Text(_) => None,
+        })
     }
 
-    pub(super) fn text(&self) -> &str {
-        self.text.trim()
+    pub(crate) fn all<'b>(&'b self, name: &'b str) -> impl Iterator<Item = &'b Self> {
+        self.children().filter(move |child| child.name == name)
+    }
+
+    pub(crate) fn child(&self, name: &str) -> Option<&Self> {
+        self.children().find(|child| child.name == name)
+    }
+
+    /// The text right in it.
+    #[cfg(any(feature = "std", test))]
+    pub(crate) fn text(&self) -> String {
+        let texts = self.nodes.iter().filter_map(|node| match node {
+            Node::Text(text) => Some(&**text),
+            Node::Element(_) => None,
+        });
+        texts.collect::<String>().trim().into()
+    }
+
+    fn push_text(&mut self, text: Cow<'a, str>) {
+        if !text.is_empty() {
+            self.nodes.push(Node::Text(text));
+        }
     }
 }
 
@@ -144,16 +178,18 @@ fn read_attributes(text: &str) -> Result<Vec<(&str, String)>, Error> {
             .filter(|first| matches!(first, '"' | '\''));
         let quote = quote.ok_or(Error::Damaged)?;
         let (raw, after) = after[1..].split_once(quote).ok_or(Error::Damaged)?;
-        let mut value = String::new();
-        push_plain(&mut value, raw);
-        attributes.push((name.trim(), value));
+        attributes.push((name.trim(), plain(raw).into_owned()));
         rest = after.trim_start();
     }
     Ok(attributes)
 }
 
-/// Adds `raw`, with the characters that its `&` names stand for.
-fn push_plain(out: &mut String, raw: &str) {
+/// `raw`, with the characters that its `&` names stand for.
+fn plain(raw: &str) -> Cow<'_, str> {
+    if !raw.contains('&') {
+        return raw.into();
+    }
+    let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
     while let Some((before, after)) = rest.split_once('&') {
         out.push_str(before);
@@ -172,6 +208,7 @@ fn push_plain(out: &mut String, raw: &str) {
         }
     }
     out.push_str(rest);
+    out.into()
 }
 
 fn character(name: &str) -> Option<char> {
@@ -204,7 +241,7 @@ mod tests {
         assert_eq!(root.name, "b");
         assert_eq!(root.get("c"), Some("1 > 0"));
         assert_eq!(root.get("d"), Some("x&y"));
-        assert_eq!(root.children.len(), 1);
+        assert_eq!(root.children().count(), 1);
         assert_eq!(root.text(), "one & two <3");
     }
 
