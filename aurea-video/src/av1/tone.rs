@@ -5,7 +5,7 @@
 
 use alloc::vec::Vec;
 
-use aurea_math::{exp, powf, sqrt};
+use mantissa::{exp, powf, sqrt};
 
 use super::picture::filled;
 use crate::{Error, YuvTransfer};

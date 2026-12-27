@@ -17,8 +17,8 @@ use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::frame_plan::{FramePlan, GradientPlanEntry, ImagePlanEntry, TextPlanEntry};
 use crate::gpu::texture_cache::TextureCache;
 use crate::gpu::yuv_cache::YuvCache;
-use aurea_math::hypot;
 use aurea_raster::geometry::point::Point;
+use mantissa::hypot;
 
 /// Where [`resolve_frame`]'s time went, read only when asked for.
 #[derive(Clone, Copy, Default)]

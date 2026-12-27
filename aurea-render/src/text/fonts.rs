@@ -51,11 +51,11 @@ use std::sync::RwLock;
 
 use core::ops::RangeInclusive;
 
-use aurea_font::table::name::{
+use aurea_foundation::{AureaError, AureaResult};
+use calamus::table::name::{
     FAMILY, FULL, POSTSCRIPT, SUBFAMILY, TYPOGRAPHIC_FAMILY, TYPOGRAPHIC_SUBFAMILY,
 };
-use aurea_font::{Font as OurFont, Style, woff};
-use aurea_foundation::{AureaError, AureaResult};
+use calamus::{Font as OurFont, Style, woff};
 
 use crate::text::color::colored;
 use crate::text::glyph::{FaceData, FontBytes};

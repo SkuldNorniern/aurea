@@ -6,10 +6,10 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::opaque_debug;
-use aurea_math::{ceil, floor};
 use core::iter::repeat_n;
 use core::time::Duration;
 use log::{Level, log_enabled, trace};
+use mantissa::{ceil, floor};
 
 use aurea_foundation::{AureaError, AureaResult};
 

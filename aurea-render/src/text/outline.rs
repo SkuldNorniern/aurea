@@ -3,11 +3,11 @@
 use alloc::vec;
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
-use aurea_font::Memory;
-use aurea_font::{Font as OurFont, Pen};
-use aurea_math::{ceil, floor, sqrt};
+use calamus::Memory;
+use calamus::{Font as OurFont, Pen};
 #[cfg(feature = "std")]
 use core::cell::RefCell;
+use mantissa::{ceil, floor, sqrt};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
@@ -56,7 +56,7 @@ impl Pen for PathPen {
     }
 }
 
-/// skrifa draws what aurea-font can't yet: CFF2.
+/// skrifa draws what calamus can't yet: CFF2.
 impl OutlinePen for PathPen {
     fn move_to(&mut self, x: f32, y: f32) {
         Pen::move_to(self, x, y);

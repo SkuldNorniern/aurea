@@ -1,6 +1,6 @@
 //! Device-rasterized path coverage, shared by every draw under the same clip.
 
-use aurea_math::{ceil, floor};
+use mantissa::{ceil, floor};
 use std::mem::{size_of, size_of_val, take};
 use std::sync::Arc;
 

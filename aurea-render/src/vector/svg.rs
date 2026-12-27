@@ -3,7 +3,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
-use aurea_math::{round, sqrt};
+use mantissa::{round, sqrt};
 
 use super::path_data::{SvgError, append_path_data};
 use crate::drawing::DrawingContext;

@@ -1,7 +1,7 @@
 //! One channel of a packet, as sent.
 
-use aurea_math::cbrt;
 use core::f32::consts::SQRT_2;
+use mantissa::cbrt;
 
 use super::bands::Bands;
 use super::books;

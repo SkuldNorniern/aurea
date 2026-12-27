@@ -1593,7 +1593,6 @@ mod tests {
         use crate::renderer::{DrawingContext, Renderer};
         use crate::surface::{Surface, SurfaceInfo};
         use crate::types::{Image, Sampling};
-        use aurea_math::{floor, round};
         use aurea_raster::geometry::path::{Path, PathCommand};
         use aurea_raster::geometry::point::Point;
         use aurea_raster::geometry::rect::Rect;
@@ -1603,6 +1602,7 @@ mod tests {
         use aurea_raster::paint::color::Color;
         use aurea_raster::raster::pixel;
         use core::f32::consts::TAU;
+        use mantissa::{floor, round};
 
         fn frame_at(scale: f32, draw: impl FnOnce(&mut dyn DrawingContext)) -> CpuRasterizer {
             let mut r = CpuRasterizer::with_size((40, 40));

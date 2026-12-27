@@ -2,7 +2,7 @@
 
 use core::iter::zip;
 
-use aurea_math::sqrt;
+use mantissa::sqrt;
 
 use super::allocation::{BIT, int};
 use super::change::Change;

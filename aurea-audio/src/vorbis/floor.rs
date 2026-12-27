@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use aurea_math::double::powf;
+use mantissa::double::powf;
 
 use super::bits::Bits;
 use super::book::{Book, width};

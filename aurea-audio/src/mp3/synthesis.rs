@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use core::array::from_fn;
 use core::f64::consts::PI;
 
-use aurea_math::double::cos;
+use mantissa::double::cos;
 
 use super::hybrid::BANDS;
 use super::tables::WINDOW;

@@ -5,9 +5,9 @@ use alloc::sync::Arc;
 use core::fmt::Debug;
 use core::panic::{RefUnwindSafe, UnwindSafe};
 
-use aurea_math::round;
 use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::color::Color;
+use mantissa::round;
 
 /// One step a backdrop runs on what is drawn under its shape, in the order given.
 ///

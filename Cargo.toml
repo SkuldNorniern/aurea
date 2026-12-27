@@ -44,7 +44,7 @@ workspace = true
 
 [workspace]
 resolver = "3"
-members = ["aurea-audio", "aurea-compress", "aurea-foundation", "aurea-ffi", "aurea-font", "aurea-math", "aurea-math/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "aurea-unicode", "aurea-video", "aurea-cli"]
+members = ["aurea-audio", "aurea-compress", "aurea-foundation", "aurea-ffi", "calamus", "mantissa", "mantissa/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "aurea-unicode", "aurea-video", "aurea-cli"]
 exclude = ["ZenGPU"]
 
 # The published crates move together. They are one library split for build
@@ -396,10 +396,10 @@ required-features = ["ui", "widgets"]
 name = "window"
 required-features = ["widgets", "menu"]
 
-# Our core_maths (aurea-math/core_maths): skrifa, harfrust and read-fonts use it for float math
-# under their `libm` feature. It is backed by aurea-math instead of libm.
+# Our core_maths (mantissa/core_maths): skrifa, harfrust and read-fonts use it for float math
+# under their `libm` feature. It is backed by mantissa instead of libm.
 [patch.crates-io]
-core_maths = { path = "aurea-math/core_maths" }
+core_maths = { path = "mantissa/core_maths" }
 # zengpu 0.2.0 from git until it is on crates.io
 zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
 zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
@@ -411,8 +411,8 @@ zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc
 zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
 zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
 
-# aurea-font's tests check every installed font against skrifa; unoptimized they take minutes.
-[profile.dev.package.aurea-font]
+# calamus's tests check every installed font against skrifa; unoptimized they take minutes.
+[profile.dev.package.calamus]
 opt-level = 3
 
 [profile.dev.package.skrifa]

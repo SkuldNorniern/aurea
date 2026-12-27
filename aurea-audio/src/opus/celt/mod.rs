@@ -14,7 +14,7 @@ mod tables;
 use alloc::boxed::Box;
 use core::ops::Range as Span;
 
-use aurea_math::exp2;
+use mantissa::exp2;
 
 use super::range::Range;
 use crate::Error;

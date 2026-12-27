@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use aurea_math::cbrt;
+use mantissa::cbrt;
 
 use super::HALF;
 use super::bands::Bands;

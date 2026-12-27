@@ -4,9 +4,9 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_math::round;
 use aurea_raster::geometry::size::Size;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use mantissa::round;
 
 /// Platform-specific surface types.
 ///

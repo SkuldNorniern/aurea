@@ -6,7 +6,7 @@ use alloc::vec;
 use core::array::from_fn;
 use core::f64::consts::FRAC_PI_2;
 
-use aurea_math::double::sin;
+use mantissa::double::sin;
 
 use super::LEAST;
 use crate::mdct::Mdct;

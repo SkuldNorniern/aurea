@@ -11,7 +11,6 @@ use aurea_image::metafile::{
     Wrap,
 };
 use aurea_image::{Image as MetaImage, Limits};
-use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::{FillRule as RFillRule, Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
@@ -19,6 +18,7 @@ use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::color::Color;
 use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
 use aurea_raster::paint::{LineCap, LineJoin, Paint, PaintStyle};
+use mantissa::{ceil, floor, round, sqrt};
 
 /// The size of the file at 96 dpi, or `None` when `bytes` is not a WMF or EMF.
 ///

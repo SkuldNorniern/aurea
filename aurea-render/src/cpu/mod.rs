@@ -15,7 +15,7 @@ pub use rasterizer::{CpuRasterizer, RgbaPixels};
 #[cfg(test)]
 use crate::{Color, DrawingContext, Paint, PaintStyle, Renderer, Surface, SurfaceInfo};
 #[cfg(test)]
-use aurea_math::round;
+use mantissa::round;
 
 #[cfg(test)]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

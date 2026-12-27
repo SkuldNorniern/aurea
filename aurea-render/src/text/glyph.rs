@@ -5,8 +5,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::opaque_debug;
 
-use aurea_font::table::cmap::Cmap;
-use aurea_font::{Font as OurFont, Style};
+use calamus::table::cmap::Cmap;
+use calamus::{Font as OurFont, Style};
 use harfrust::font::{Blob, NormalizedCoord, Variation};
 use harfrust::{Font, Tag};
 use skrifa::instance::{LocationRef, Size};

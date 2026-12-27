@@ -3,7 +3,6 @@
 use crate::geometry::Transform;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::hit_test::path_extent;
-use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -13,6 +12,7 @@ use aurea_raster::paint::LineJoin;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use core::f32::consts::SQRT_2;
+use mantissa::{ceil, floor, round, sqrt};
 
 /// The rectangle a path traces, when it is one axis-aligned rectangle.
 pub(super) fn axis_aligned_rect(path: &Path) -> Option<Rect> {

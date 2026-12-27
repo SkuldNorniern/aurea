@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::f64::consts::PI;
 
-use aurea_math::double::{sin, sqrt};
+use mantissa::double::{sin, sqrt};
 
 use super::channel::{Blocks, FRAME, Layout, SHORT};
 use crate::mdct::Mdct;

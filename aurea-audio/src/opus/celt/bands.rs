@@ -4,7 +4,7 @@ use core::f32::consts::SQRT_2;
 use core::iter::zip;
 use core::ops::Range as Span;
 
-use aurea_math::{exp2, sqrt};
+use mantissa::{exp2, sqrt};
 
 use super::Frame;
 use super::allocation::{Allocation, BIT, int};

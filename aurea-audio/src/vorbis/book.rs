@@ -3,7 +3,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use aurea_math::double::powi;
+use mantissa::double::powi;
 
 use super::bits::Bits;
 use crate::Error;

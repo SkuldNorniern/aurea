@@ -1,7 +1,7 @@
 //! The shape of a band, as pulses in a few places, scaled so that its squares add up to one.
 
-use aurea_math::{cos, sqrt};
 use core::f32::consts::FRAC_PI_2;
+use mantissa::{cos, sqrt};
 
 use crate::opus::range::Range;
 

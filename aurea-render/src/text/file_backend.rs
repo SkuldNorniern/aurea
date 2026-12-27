@@ -15,9 +15,9 @@ use alloc::vec::Vec;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_math::round;
 use aurea_raster::numeric::f32_to_u8_clamped;
 use aurea_unicode::emoji::presentation;
+use mantissa::round;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FontKey {

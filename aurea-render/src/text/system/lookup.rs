@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
-use aurea_font::Font as OurFont;
+use calamus::Font as OurFont;
 
 use crate::collections::HashMap;
 use crate::text::color::has_color_table;

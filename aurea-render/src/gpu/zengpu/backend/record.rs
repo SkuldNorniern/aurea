@@ -8,8 +8,8 @@ use zengpu::RenderCommands;
 use zengpu::{Bindings, TargetHandle};
 
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_math::{ceil, floor};
 use aurea_raster::geometry::rect::Rect;
+use mantissa::{ceil, floor};
 use zengpu::native::NativeCommandList;
 use zengpu::{
     BufferHandle, ColorAttachment, LoadOp, PipelineHandle, Rect as HalRect, RenderPassDesc, Scalar,

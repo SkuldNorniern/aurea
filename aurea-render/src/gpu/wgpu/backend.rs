@@ -2,9 +2,9 @@
 
 use crate::surface::scale_or_one;
 use aurea_foundation::opaque_debug;
-use aurea_math::round;
 use aurea_raster::geometry::size::Size;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use mantissa::round;
 use std::collections::HashMap;
 use std::mem::{self, size_of};
 use std::sync::OnceLock;

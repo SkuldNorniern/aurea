@@ -37,8 +37,8 @@ pub mod geometry;
 #[doc(hidden)]
 pub mod id;
 pub mod image;
-/// Float math, from `aurea-math`.
-pub use aurea_math as math;
+/// Float math, from `mantissa`.
+pub use mantissa as math;
 /// Clamped float-to-integer conversions.
 // for the renderer, no stability promise
 #[doc(hidden)]

@@ -12,7 +12,6 @@ use crate::yuv::YuvImage;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::FastHasher;
-use aurea_math::{ceil, floor, round};
 use aurea_raster::geometry::path::{Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
@@ -30,6 +29,7 @@ use aurea_raster::raster::columns;
 use core::hash::{Hash, Hasher};
 use core::iter;
 use core::mem;
+use mantissa::{ceil, floor, round};
 
 /// One solid-colour rectangle, ready to upload as a GPU instance.
 #[derive(Debug, Clone, Copy, PartialEq)]

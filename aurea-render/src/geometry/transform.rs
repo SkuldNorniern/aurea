@@ -1,5 +1,5 @@
-use aurea_math::{cos, sin};
 use aurea_raster::geometry::point::Point;
+use mantissa::{cos, sin};
 
 /// A 2D transform: a 3x3 matrix on row vectors, `[x y 1] * M`. So `x' = m11 * x + m21 * y + m31`
 /// and `y' = m12 * x + m22 * y + m32`. The last column is always `0 0 1` for the transforms made

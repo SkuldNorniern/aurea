@@ -3,7 +3,7 @@
 use core::array::from_fn;
 use core::f64::consts::PI;
 
-use aurea_math::double::{cos, sin, sqrt};
+use mantissa::double::{cos, sin, sqrt};
 
 use super::HALF;
 use super::header::{Granule, Window};

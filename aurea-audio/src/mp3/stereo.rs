@@ -3,7 +3,7 @@
 use core::array::from_fn;
 use core::f32::consts::{FRAC_1_SQRT_2, PI};
 
-use aurea_math::{exp2, tan};
+use mantissa::{exp2, tan};
 
 use super::HALF;
 use super::bands::{Bands, Scales};

@@ -1,7 +1,7 @@
 //! Shapes the noise of coding in time: filters that run over the spectrum.
 
-use aurea_math::sin;
 use core::f32::consts::FRAC_PI_2;
+use mantissa::sin;
 
 use super::bands::Bands;
 use super::channel::{FRAME, Layout, SHORT};

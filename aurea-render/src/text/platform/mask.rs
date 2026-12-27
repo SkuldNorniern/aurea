@@ -8,9 +8,9 @@ use crate::types::GlyphMask;
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
-use aurea_math::{ceil, round};
 use aurea_raster::numeric::f32_to_i32_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use mantissa::{ceil, round};
 
 /// The most a run's mask may take; text larger than this draws nothing.
 const MAX_MASK_BYTES: usize = 1 << 28;

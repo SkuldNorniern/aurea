@@ -1,6 +1,6 @@
 //! What the channels of a pair take from each other, and the noise that stands in for some bands.
 
-use aurea_math::sqrt;
+use mantissa::sqrt;
 
 use super::bands::Bands;
 use super::channel::{Band, Channel, Layout, MAX_BANDS};

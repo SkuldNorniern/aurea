@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use core::f64::consts::PI;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
-use aurea_math::double::sin;
+use mantissa::double::sin;
 
 use crate::Error;
 use crate::mdct::Mdct;

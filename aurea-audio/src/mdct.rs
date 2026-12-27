@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::array::from_fn;
 use core::f64::consts::PI;
 
-use aurea_math::double::{cos, sin};
+use mantissa::double::{cos, sin};
 
 type Complex = [f32; 2];
 

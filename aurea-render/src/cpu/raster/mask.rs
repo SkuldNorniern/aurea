@@ -7,7 +7,6 @@ use crate::scene::display_list::DisplayItem;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
-use aurea_math::round;
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
@@ -19,6 +18,7 @@ use aurea_raster::raster::band::Band;
 use aurea_raster::raster::blend::LinearLuts;
 use aurea_raster::raster::fill::PathScratch;
 use core::ops::Range;
+use mantissa::round;
 
 /// Most runs a row keeps; a row with more becomes one run from its first to its last.
 const MAX_ROW_RUNS: usize = 8;

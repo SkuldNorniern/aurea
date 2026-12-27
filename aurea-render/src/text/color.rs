@@ -5,13 +5,13 @@ use crate::text::outline::outline_coverage;
 use crate::text::platform::PlatformTextRasterizer;
 use alloc::vec;
 use alloc::vec::Vec;
-use aurea_font::Font as OurFont;
-use aurea_font::table::colr::TEXT_COLOR;
 use aurea_foundation::AureaResult;
 use aurea_image::{Limits, decode};
-use aurea_math::ceil;
 use aurea_raster::image::Image;
 use aurea_raster::numeric::{f32_to_u8_clamped, f32_to_u32_clamped};
+use calamus::Font as OurFont;
+use calamus::table::colr::TEXT_COLOR;
+use mantissa::ceil;
 
 /// The most pixels a glyph picture may have; bigger ones are not drawn.
 const MAX_PIXELS: u64 = 1 << 22;

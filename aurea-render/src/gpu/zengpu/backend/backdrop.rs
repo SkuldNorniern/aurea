@@ -5,9 +5,9 @@ use super::present::padded;
 use zengpu::TargetHandle;
 
 use aurea_foundation::{AureaError, AureaResult};
-use aurea_math::{ceil, floor};
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
+use mantissa::{ceil, floor};
 use zengpu::native::{NativeDevice, NativeOffscreenTarget};
 use zengpu::{Format, SamplerHandle};
 

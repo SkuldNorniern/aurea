@@ -3,7 +3,7 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use aurea_font::table::name::{Name, NameId};
+use calamus::table::name::{Name, NameId};
 use std::sync::{Mutex, PoisonError};
 
 /// The English primary language.

@@ -27,7 +27,6 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::sync::LazyLock;
 use aurea_foundation::{AureaError, AureaResult, FastHasher};
-use aurea_math::{ceil, floor, hypot, round, sqrt};
 use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
@@ -51,6 +50,7 @@ use geom::{
     whole_pixels,
 };
 use key::{clip_paths_hash, command_key, under_clip};
+use mantissa::{ceil, floor, hypot, round, sqrt};
 
 static TEXT_RENDERER: LazyLock<TextRenderer> = LazyLock::new(TextRenderer::new);
 static DEFAULT_FONT: LazyLock<Font> =
@@ -1467,8 +1467,8 @@ impl DrawingContext for RecordingContext<'_> {
 
 #[cfg(test)]
 mod tests {
-    use aurea_math::{cos, sin};
     use core::f32::consts::{FRAC_PI_2, FRAC_PI_6};
+    use mantissa::{cos, sin};
 
     use crate::text::fonts;
     use std::thread::spawn;

@@ -2,7 +2,7 @@
 
 use core::array::from_fn;
 
-use aurea_math::exp2;
+use mantissa::exp2;
 
 use super::HALF;
 use super::header::{Granule, Header, Window};

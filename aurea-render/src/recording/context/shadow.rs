@@ -12,7 +12,6 @@ use crate::types::Sampling;
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::{AureaResult, FastHasher};
-use aurea_math::{ceil, floor, round, sqrt};
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::path::{Path, PathCommand};
 use aurea_raster::geometry::point::Point;
@@ -26,6 +25,7 @@ use aurea_raster::raster::band::Band;
 use aurea_raster::raster::fill::{PathScratch, fill_path};
 use core::hash::Hash;
 use core::mem::swap;
+use mantissa::{ceil, floor, round, sqrt};
 
 /// Under this sigma, in device pixels, the blur is not worth a pass: the edge is hard.
 const MIN_SIGMA: f32 = 0.3;
