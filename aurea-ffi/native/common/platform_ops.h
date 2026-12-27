@@ -46,6 +46,8 @@ typedef struct ng_platform_ops {
     int (*window_set_cursor_rgba)(NGHandle window, const unsigned char* rgba, unsigned int width, unsigned int height, unsigned int hot_x, unsigned int hot_y);
     int (*window_set_ime_cursor_area)(NGHandle window, float x, float y, float width, float height);
     int (*window_set_ime_allowed)(NGHandle window, int allowed);
+    int (*window_set_password_input)(NGHandle window, int mode);
+    unsigned int (*keyboard_state)(void);
     int (*window_end_ime_composition)(NGHandle window);
     int (*window_set_ime_text)(NGHandle window, const char* text, int length, int start, int end);
     int (*window_set_shortcuts)(NGHandle window, const unsigned int* keycodes, const unsigned int* modifiers, int count);

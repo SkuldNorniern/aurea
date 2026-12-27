@@ -1,4 +1,5 @@
 #include "utils.h"
+#include "keyboard.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
 #include "window.h"
@@ -180,6 +181,7 @@ int ng_linux_init(void) {
         gtk_initialized = TRUE;
         ng_linux_apply_native_font();
         ng_linux_watch_theme();
+        ng_linux_watch_keyboard();
         ng_linux_watch_signals();
         ng_linux_watch_memory();
     }

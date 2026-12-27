@@ -18,6 +18,9 @@ int ng_windows_window_set_ime_text(NGHandle window, const char* text, int length
 /* Handles WM_IME_ for a window. */
 int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LRESULT* result);
 
+/* Whether the input method of `hwnd` turns letter keys into its own script now. */
+BOOL ng_windows_ime_types_native(HWND hwnd);
+
 /* Commits what the input method is composing, as a press in a text box does. */
 void ng_windows_ime_complete(HWND hwnd);
 

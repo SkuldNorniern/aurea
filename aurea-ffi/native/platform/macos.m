@@ -1,5 +1,6 @@
 #import "macos.h"
 #import "macos/window.h"
+#import "macos/keyboard.h"
 #import "macos/menu.h"
 #import "common/errors.h"
 #import "common/rust_callbacks.h"
@@ -260,6 +261,7 @@ int ng_macos_init(void) {
         [NSApp setDelegate:app_delegate];
         ng_macos_menu_bar_install();
         ng_macos_watch_appearance();
+        ng_macos_watch_keyboard();
         ng_macos_watch_memory();
 
         [NSApp finishLaunching];

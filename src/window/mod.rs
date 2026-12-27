@@ -46,9 +46,9 @@ mod visibility;
 
 pub(crate) use crate::registry::window::push_window_event;
 pub use aurea_foundation::{
-    EventCallback, GesturePhase, KeyCode, Modifiers, MouseButton, MouseButtons, Occlusion,
-    PenPhase, PenSample, PenSampler, PenSampling, PenTapAction, PenTool, PointerKind, ScrollEvent,
-    ScrollPhase, ScrollSource, WindowEvent,
+    EventCallback, GesturePhase, KeyCode, KeyboardState, Modifiers, MouseButton, MouseButtons,
+    Occlusion, PenPhase, PenSample, PenSampler, PenSampling, PenTapAction, PenTool, PointerKind,
+    ScrollEvent, ScrollPhase, ScrollSource, WindowEvent,
 };
 pub use chrome::TitleBar;
 #[allow(deprecated)]

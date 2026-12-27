@@ -563,6 +563,16 @@ int ng_platform_window_set_cursor_icon(NGHandle window, int icon) {
     return NG_ERROR_PLATFORM_SPECIFIC;
 }
 
+int ng_platform_window_set_password_input(NGHandle window, int mode) {
+    (void)window;
+    (void)mode;
+    return NG_SUCCESS;
+}
+
+unsigned int ng_platform_keyboard_state(void) {
+    return 0;
+}
+
 int ng_platform_window_set_ime_allowed(NGHandle window, int allowed) {
     (void)window;
     (void)allowed;

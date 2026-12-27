@@ -107,6 +107,7 @@ GetDlgItem
 GetDoubleClickTime
 GetFocus
 GetForegroundWindow
+GetKeyboardLayout
 GetKeyState
 GetLastError
 GetLayeredWindowAttributes
@@ -184,6 +185,7 @@ LoadLibraryExW
 LoadLibraryW
 lstrcmpiW
 malloc
+MapVirtualKeyExW
 MapWindowPoints
 MessageBeep
 MessageBoxW
@@ -285,6 +287,7 @@ strtoul
 SystemParametersInfoW
 SysAllocString
 tolower
+ToUnicodeEx
 toupper
 towupper
 TrackMouseEvent

@@ -365,6 +365,32 @@ unsigned int ng_windows_modifiers(void) {
     return mods;
 }
 
+/* Whether some letter key types a Latin letter in `layout`, with no modifier held. */
+static BOOL ng_windows_types_latin(HKL layout) {
+    BYTE keys[256] = {0};
+    for (UINT vk = 'A'; vk <= 'Z'; vk++) {
+        wchar_t typed[4];
+        /* flag 4: leave the keyboard's own state, such as a dead key, alone */
+        int count = ToUnicodeEx(vk, MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC, layout), keys, typed, 4, 4, layout);
+        if (count > 0 && typed[0] >= 'a' && typed[0] <= 'z') return TRUE;
+    }
+    return FALSE;
+}
+
+unsigned int ng_windows_keyboard_state(void) {
+    static HKL known = NULL;
+    static BOOL latin = TRUE;
+    HKL layout = GetKeyboardLayout(0);
+    if (layout != known) {
+        latin = ng_windows_types_latin(layout);
+        known = layout;
+    }
+    unsigned int state = 0;
+    if (GetKeyState(VK_CAPITAL) & 1) state |= NG_KEYBOARD_CAPS_LOCK;
+    if (!latin || ng_windows_ime_types_native(GetFocus())) state |= NG_KEYBOARD_NON_LATIN;
+    return state;
+}
+
 static unsigned int ng_windows_keycode_from_vk(WPARAM vk) {
     if (vk >= 'A' && vk <= 'Z') {
         return NG_KEY_A + (unsigned int)(vk - 'A');
@@ -443,6 +469,8 @@ static unsigned int ng_windows_keycode_from_vk(WPARAM vk) {
         case VK_LWIN:
         case VK_RWIN:
             return NG_KEY_META;
+        case VK_CAPITAL:
+            return NG_KEY_CAPS_LOCK;
         case VK_OEM_MINUS:
             return NG_KEY_MINUS;
         case VK_OEM_PLUS:
@@ -686,6 +714,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
     switch (uMsg) {
         case WM_SETFOCUS:
             ng_invoke_focus_changed((void*)hwnd, 1);
+            ng_invoke_keyboard_changed();
             break;
         case WM_ACTIVATE:
             ng_windows_cursor_grab_activate((void*)hwnd, LOWORD(wParam) != WA_INACTIVE);
@@ -781,8 +810,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) 
         case WM_INPUT:
             ng_windows_raw_input(hwnd, lParam);
             break;
+        case WM_INPUTLANGCHANGE:
+            ng_invoke_keyboard_changed();
+            break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
+            if (wParam == VK_CAPITAL) ng_invoke_keyboard_changed();
             unsigned int keycode = ng_windows_keycode_from_vk(wParam);
             unsigned int modifiers = ng_windows_modifiers();
             int menu = ng_windows_menu_key_down(hwnd, uMsg, wParam, keycode, modifiers);

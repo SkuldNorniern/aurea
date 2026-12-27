@@ -87,6 +87,8 @@
 #define NG_KEY_PERIOD 76u
 #define NG_KEY_SLASH 77u
 
+#define NG_KEY_CAPS_LOCK 78u
+
 #define NG_KEY_UNKNOWN 0xFFFFFFFFu
 
 #define NG_MOD_SHIFT 0x1u
@@ -97,6 +99,15 @@
 /* Or'd into a mouse event's modifiers when a pen or a finger, not a mouse, moved the pointer. */
 #define NG_POINTER_PEN 0x10000u
 #define NG_POINTER_TOUCH 0x20000u
+
+/* Bits of ng_platform_keyboard_state. */
+#define NG_KEYBOARD_CAPS_LOCK 0x1u
+#define NG_KEYBOARD_NON_LATIN 0x2u
+
+/* What has the keyboard, for ng_platform_window_set_password_input. */
+#define NG_PASSWORD_NONE 0
+#define NG_PASSWORD_ANY_SOURCE 1
+#define NG_PASSWORD_LATIN 2
 
 /* Kinds of ng_invoke_gesture: a factor by which content grows, or radians it turns clockwise. */
 #define NG_GESTURE_MAGNIFY 0u

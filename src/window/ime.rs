@@ -1,10 +1,11 @@
-//! Input method: where its candidate window sits and whether it is on.
+//! Input method: where its candidate window sits and whether it is on. And what the keyboard
+//! types.
 
 use std::ops::Range;
 
-use super::Window;
+use super::{KeyboardState, Window};
 use crate::AureaResult;
-use crate::input::ime;
+use crate::input::{ime, keyboard};
 use crate::platform::ui_thread;
 use crate::render::Rect;
 
@@ -22,6 +23,14 @@ impl Window {
     pub fn set_ime_allowed(&self, allowed: bool) -> AureaResult<()> {
         ui_thread::check("Window::set_ime_allowed");
         ime::set_allowed(self.handle, allowed)
+    }
+
+    /// Whether Caps Lock is on and whether the keys type Latin letters, now. A change comes as
+    /// [`WindowEvent::KeyboardChanged`](crate::WindowEvent::KeyboardChanged). All off on iOS and
+    /// Android.
+    pub fn keyboard_state(&self) -> KeyboardState {
+        ui_thread::check("Window::keyboard_state");
+        keyboard::state()
     }
 
     /// Gives the input method `text`, the text around the caret without what is being composed, and
@@ -46,6 +55,48 @@ mod tests {
 
     #[cfg(all(test, windows))]
     mod win32 {
+        mod keyboard {
+            use crate::{AureaResult, Window, WindowEvent};
+            use std::os::raw::c_void;
+
+            const WM_KEYDOWN: u32 = 0x0100;
+            const VK_CAPITAL: usize = 0x14;
+
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn SendMessageW(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+                fn GetKeyboardState(keys: *mut u8) -> i32;
+                fn SetKeyboardState(keys: *const u8) -> i32;
+            }
+
+            #[test]
+            #[ignore = "creates a native window; run with --ignored"]
+            fn turning_caps_lock_on_or_off_tells_the_window() -> AureaResult<()> {
+                let window = Window::new("keyboard", (300, 200))?;
+                window.show();
+                let _ = window.poll_events();
+                let mut keys = [0_u8; 256];
+                unsafe { GetKeyboardState(keys.as_mut_ptr()) };
+                for _ in 0..2 {
+                    let on = !window.keyboard_state().caps_lock;
+                    // the lock is the low bit, kept for this thread alone
+                    keys[VK_CAPITAL] ^= 1;
+                    unsafe { SetKeyboardState(keys.as_ptr()) };
+                    unsafe { SendMessageW(window.handle(), WM_KEYDOWN, VK_CAPITAL, 0) };
+                    let told = window
+                        .poll_events()
+                        .into_iter()
+                        .find_map(|event| match event {
+                            WindowEvent::KeyboardChanged(state) => Some(state.caps_lock),
+                            _ => None,
+                        });
+                    assert_eq!(told, Some(on));
+                    assert_eq!(window.keyboard_state().caps_lock, on);
+                }
+                Ok(())
+            }
+        }
+
         #[cfg(all(test, windows, feature = "ime"))]
         mod ime {
             // Input method messages reach the application as preedit and text events.

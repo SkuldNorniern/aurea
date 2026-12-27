@@ -4,9 +4,10 @@
 use super::TextArea;
 use super::rig::Rig;
 use super::widget::scroll::wheel_line_pixels;
-use super::{Button, Response, ScrollArea, ScrollStyle, Slider, Stepper, TextField, Ui};
+use super::{Button, Response, ScrollArea, ScrollStyle, Slider, Stepper, TextField, Ui, UiState};
+use crate::input::keyboard::PasswordInput;
 use crate::render::{Point, Rect};
-use crate::window::{KeyCode, Modifiers, ScrollPhase, WindowEvent};
+use crate::window::{KeyCode, KeyboardState, Modifiers, ScrollPhase, WindowEvent};
 
 /// The rig these tests share: a 240 by 160 canvas.
 fn rig() -> Rig {
@@ -736,6 +737,48 @@ fn the_input_method_composes_only_in_a_focused_field_that_is_no_password() {
     rig.state.focus(2, 0);
     draw(&mut rig);
     assert!(!rig.state.is_ime_allowed(), "a password does not");
+}
+
+#[test]
+fn a_password_takes_latin_letters_unless_told_to_keep_the_input_source() {
+    let mut rig = rig();
+    let (mut name, mut secret) = (String::new(), String::new());
+    let mut draw = |rig: &mut Rig, latin: bool| {
+        rig.frame(|ui| {
+            TextField::new(&mut name)
+                .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 30.0))
+                .expect("name");
+            TextField::new(&mut secret)
+                .password(true)
+                .latin_input(latin)
+                .show(ui, 2, Rect::new(0.0, 40.0, 200.0, 30.0))
+                .expect("secret");
+        });
+        rig.state.password_input()
+    };
+    rig.state.focus(2, 0);
+    assert_eq!(draw(&mut rig, true), PasswordInput::Latin);
+    assert_eq!(draw(&mut rig, false), PasswordInput::AnySource);
+    rig.state.focus(1, 0);
+    assert_eq!(draw(&mut rig, true), PasswordInput::None);
+}
+
+#[test]
+fn the_ui_draws_again_when_caps_lock_changes() {
+    let mut state = UiState::<u8>::new();
+    let mut keys = KeyboardState::default();
+    keys.caps_lock = true;
+    assert!(
+        state
+            .handle_input(&WindowEvent::KeyboardChanged(keys))
+            .redraw
+    );
+    assert!(state.keyboard_state().caps_lock);
+    assert!(
+        !state
+            .handle_input(&WindowEvent::KeyboardChanged(keys))
+            .redraw
+    );
 }
 
 #[cfg(feature = "ui-text-edit")]

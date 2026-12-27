@@ -4,6 +4,7 @@
 #include "menu.h"
 #include "common/menu_table.h"
 #include "ime.h"
+#include "keyboard.h"
 #include "window_state.h"
 #include "chrome.h"
 #include "pen.h"
@@ -275,6 +276,8 @@ static unsigned int ng_linux_keycode_from_keyval(guint keyval) {
             return NG_KEY_F11;
         case GDK_KEY_F12:
             return NG_KEY_F12;
+        case GDK_KEY_Caps_Lock:
+            return NG_KEY_CAPS_LOCK;
         case GDK_KEY_Shift_L:
         case GDK_KEY_Shift_R:
             return NG_KEY_SHIFT;
@@ -310,6 +313,7 @@ static int ng_linux_mouse_button_from_event(guint button) {
 
 static gboolean on_key_press(GtkWidget* widget, GdkEventKey* event, gpointer data) {
     (void)data;
+    ng_linux_keyboard_key(event);
     unsigned int mods = ng_linux_modifiers(event->state);
     unsigned int keycode = ng_linux_keycode_from_keyval(event->keyval);
 
@@ -326,6 +330,7 @@ static gboolean on_key_press(GtkWidget* widget, GdkEventKey* event, gpointer dat
 
 static gboolean on_key_release(GtkWidget* widget, GdkEventKey* event, gpointer data) {
     (void)data;
+    ng_linux_keyboard_key(event);
     if (ng_linux_menu_key_release(widget, event)) return TRUE;
     unsigned int mods = ng_linux_modifiers(event->state);
     unsigned int keycode = ng_linux_keycode_from_keyval(event->keyval);
@@ -532,6 +537,7 @@ static gboolean on_focus_in(GtkWidget* widget, GdkEventFocus* event, gpointer da
     ng_linux_ime_focus(widget, 1);
     gtk_window_set_urgency_hint(GTK_WINDOW(widget), FALSE);
     ng_invoke_focus_changed((void*)widget, 1);
+    ng_invoke_keyboard_changed();
     return FALSE;
 }
 

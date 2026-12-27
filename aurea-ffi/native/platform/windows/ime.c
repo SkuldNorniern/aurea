@@ -99,6 +99,7 @@ int ng_windows_window_set_ime_allowed(NGHandle window, int allowed) {
         w->ime_saved = NULL;
     }
     w->ime_blocked = blocked;
+    ng_invoke_keyboard_changed();
     return NG_SUCCESS;
 }
 
@@ -266,6 +267,11 @@ int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LR
             ng_windows_ime_place(hwnd);
             *result = 0;
             return 1;
+        case WM_IME_NOTIFY:
+            if (wParam == IMN_SETCONVERSIONMODE || wParam == IMN_SETOPENSTATUS) {
+                ng_invoke_keyboard_changed();
+            }
+            return 0;
         case WM_IME_REQUEST:
             return ng_windows_ime_request(hwnd, wParam, lParam, result);
         case WM_IME_ENDCOMPOSITION:
@@ -275,6 +281,17 @@ int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LR
         default:
             return 0;
     }
+}
+
+BOOL ng_windows_ime_types_native(HWND hwnd) {
+    HIMC imc = hwnd ? ImmGetContext(hwnd) : NULL;
+    if (!imc) return FALSE;
+    DWORD conversion = 0;
+    DWORD sentence = 0;
+    BOOL native = ImmGetOpenStatus(imc) && ImmGetConversionStatus(imc, &conversion, &sentence) &&
+                  (conversion & IME_CMODE_NATIVE);
+    ImmReleaseContext(hwnd, imc);
+    return native;
 }
 
 void ng_windows_ime_complete(HWND hwnd) {

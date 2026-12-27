@@ -6,7 +6,7 @@ mod pointer;
 mod scroll;
 mod window;
 
-pub use key::{KeyCode, Modifiers};
+pub use key::{KeyCode, KeyboardState, Modifiers};
 pub use pen::{PenPhase, PenSample, PenTapAction, PenTool};
 pub use pointer::{MouseButton, MouseButtons, PointerKind};
 pub use scroll::{ScrollEvent, ScrollPhase, ScrollSource};

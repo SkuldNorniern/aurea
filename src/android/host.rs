@@ -559,6 +559,7 @@ fn key_code(code: i32) -> KeyCode {
         55 => 75,
         56 => 76,
         76 => 77,
+        115 => 78,
         _ => return KeyCode::Unknown(u32::try_from(code).unwrap_or(u32::MAX)),
     };
     KeyCode::from_raw(u32::try_from(raw).unwrap_or(u32::MAX))

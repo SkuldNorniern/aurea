@@ -189,6 +189,17 @@ int ng_platform_window_set_ime_allowed(NGHandle w, int allowed) {
                                                      : NG_SUCCESS;
 }
 
+int ng_platform_window_set_password_input(NGHandle w, int mode) {
+    ENTER();
+    return (g_ops && g_ops->window_set_password_input) ? g_ops->window_set_password_input(w, mode)
+                                                        : NG_SUCCESS;
+}
+
+unsigned int ng_platform_keyboard_state(void) {
+    ENTER();
+    return (g_ops && g_ops->keyboard_state) ? g_ops->keyboard_state() : 0;
+}
+
 int ng_platform_window_end_ime_composition(NGHandle w) {
     ENTER();
     return (g_ops && g_ops->window_end_ime_composition) ? g_ops->window_end_ime_composition(w)

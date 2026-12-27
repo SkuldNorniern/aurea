@@ -29,14 +29,15 @@ use super::widget::popup::Popup;
 use super::widget::scroll::wheel_line_pixels;
 use super::widget::tooltip::{Said, TooltipOptions};
 use crate::clock;
-use crate::input::ime;
+use crate::input::keyboard::PasswordInput;
 use crate::input::keymap::Scope;
+use crate::input::{ime, keyboard};
 use crate::platform::{double_click, is_touch, is_touch_active, is_ui_thread, reduced_motion};
 use crate::render::fonts;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::placement::under_pointer;
 use crate::window::{
-    CursorIcon, KeyCode, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
+    CursorIcon, KeyCode, KeyboardState, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
 };
 use ime_text::ImeText;
 use tab_places::TabPlaces;
@@ -517,6 +518,8 @@ pub struct UiState<Id: WidgetId = u32> {
     pub(crate) ime_area: Option<Rect>,
     /// The focused field hides what is typed: the input method stays out of it.
     pub(crate) ime_secure: bool,
+    /// That field takes only Latin input sources.
+    pub(crate) ime_latin: bool,
     /// The focused field is read-only: no composing, no on-screen keyboard.
     pub(crate) ime_read_only: bool,
     pub(crate) ime_text: ImeText,
@@ -529,6 +532,8 @@ pub struct UiState<Id: WidgetId = u32> {
     pub(crate) wants_frame: bool,
     pub(crate) wake_at: Option<Instant>,
     sent: (CursorIcon, Option<Rect>, Option<bool>),
+    sent_password: PasswordInput,
+    keyboard: Option<KeyboardState>,
     /// Whether easing follows the system's reduced motion setting, until the app sets its own.
     motion_follows_system: bool,
 }
@@ -646,6 +651,7 @@ impl<Id: WidgetId> UiState<Id> {
             cursor: CursorIcon::Default,
             ime_area: None,
             ime_secure: false,
+            ime_latin: false,
             ime_read_only: false,
             ime_text: ImeText::default(),
             trap_focus: false,
@@ -663,6 +669,8 @@ impl<Id: WidgetId> UiState<Id> {
             wants_frame: false,
             wake_at: None,
             sent: (CursorIcon::Default, None, None),
+            sent_password: PasswordInput::None,
+            keyboard: None,
             motion_follows_system: follow,
         }
     }
@@ -1007,6 +1015,7 @@ impl<Id: WidgetId> UiState<Id> {
                 self.follow_system_motion();
                 false
             }
+            WindowEvent::KeyboardChanged(keys) => self.keyboard.replace(*keys) != Some(*keys),
             WindowEvent::DragPassing => true,
             _ => false,
         }
@@ -1365,6 +1374,20 @@ impl<Id: WidgetId> UiState<Id> {
         self.is_ime_allowed()
     }
 
+    /// What the keyboard types now, as the window last told; all off before it did.
+    pub fn keyboard_state(&self) -> KeyboardState {
+        self.keyboard.unwrap_or_default()
+    }
+
+    /// What the focused field lets type, for the window.
+    pub(crate) fn password_input(&self) -> PasswordInput {
+        match (self.ime_secure, self.ime_latin) {
+            (false, _) => PasswordInput::None,
+            (true, false) => PasswordInput::AnySource,
+            (true, true) => PasswordInput::Latin,
+        }
+    }
+
     /// Tells `window` the pointer shape, the caret area for an input method and whether one may
     /// compose, the text around the caret, when any changed since the last call, and does what a
     /// [`WindowBar`](crate::ui::WindowBar) asked.
@@ -1385,6 +1408,7 @@ impl<Id: WidgetId> UiState<Id> {
         }
         self.ime_text.sync(window);
         self.sync_ime(window);
+        self.sync_keyboard(window);
         self.sync_bar(window);
         self.sync_drag(window);
     }
@@ -1411,6 +1435,24 @@ impl<Id: WidgetId> UiState<Id> {
             && let Err(e) = ime::end_composition(window.handle())
         {
             log::debug!("input method finish: {e}");
+        }
+    }
+
+    /// What the password field with focus takes, and the keyboard's state when no event told it yet.
+    fn sync_keyboard(&mut self, window: &Window) {
+        let input = self.password_input();
+        if self.sent_password != input {
+            match keyboard::set_password_input(window.handle(), input) {
+                Ok(()) => self.sent_password = input,
+                Err(e) => log::debug!("password input: {e}"),
+            }
+        }
+        if self.keyboard.is_none() {
+            // told to all windows when it is news, so that the next change is too
+            keyboard::changed();
+            let now = window.keyboard_state();
+            self.keyboard = Some(now);
+            self.wants_frame |= now != KeyboardState::default();
         }
     }
 
@@ -1516,6 +1558,7 @@ impl<Id: WidgetId> UiState<Id> {
         self.cursor = CursorIcon::Default;
         self.ime_area = None;
         self.ime_secure = false;
+        self.ime_latin = false;
         self.ime_read_only = false;
         self.ime_text.begin();
         self.tip.anchor = None;

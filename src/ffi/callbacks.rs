@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use crate::app::opened;
-use crate::input::{drop, gesture, ime, pen, raw, text, touch_mode};
+use crate::input::{drop, gesture, ime, keyboard, pen, raw, text, touch_mode};
 use crate::lifecycle::unregister_lifecycle_callback;
 use crate::platform::wheel_line_pixels;
 use crate::registry::custom::invoke_custom_callback;
@@ -325,6 +325,12 @@ pub extern "C" fn ng_invoke_focus_changed(window: *mut c_void, focused: c_int) {
         };
         push_window_event(window, event);
     });
+}
+
+/// Asks what the keyboard types now, and tells every window when that is news.
+#[unsafe(no_mangle)]
+pub extern "C" fn ng_invoke_keyboard_changed() {
+    guard("ng_invoke_keyboard_changed", keyboard::changed);
 }
 
 /// Tells every window the system switched between light and dark.

@@ -114,6 +114,7 @@ pub struct EditableText<'v> {
     text: &'v mut String,
     placeholder: &'v str,
     password: bool,
+    latin_input: bool,
     rules: Rules<'v>,
     commit_on_blur: bool,
     pass_vertical_keys: bool,
@@ -133,6 +134,7 @@ impl<'v> EditableText<'v> {
             text,
             placeholder: "",
             password: false,
+            latin_input: true,
             rules: Rules::default(),
             commit_on_blur: false,
             pass_vertical_keys: false,
@@ -161,6 +163,13 @@ impl<'v> EditableText<'v> {
     /// A dot for each character, and nothing copied out.
     pub fn password(mut self, password: bool) -> Self {
         self.password = password;
+        self
+    }
+
+    /// Whether a password takes only Latin input sources; see
+    /// [`TextField::latin_input`](crate::ui::TextField::latin_input).
+    pub fn latin_input(mut self, latin: bool) -> Self {
+        self.latin_input = latin;
         self
     }
 
@@ -467,6 +476,7 @@ impl<'v> EditableText<'v> {
         };
         // a password keeps the input method out, empty or not
         ui.state.ime_secure |= editing && self.password;
+        ui.state.ime_latin |= editing && self.latin_input;
         ui.state.ime_read_only |= editing && self.rules.read_only;
         if editing && !self.password && !self.rules.read_only {
             ui.state.ime_text.set(self.text, ui.state.edit.selection());

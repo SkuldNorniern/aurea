@@ -82,6 +82,7 @@ pub struct TextFieldParts<'v> {
 /// The text a field edits, and how: kept from [`TextField::look`] for [`Look::paint_text`].
 struct Editing<'v> {
     text: &'v mut String,
+    latin_input: bool,
     rules: Rules<'v>,
     commit_on_blur: bool,
     pass_vertical_keys: bool,
@@ -114,6 +115,7 @@ pub struct TextField<'v> {
     text: &'v mut String,
     placeholder: &'v str,
     password: bool,
+    latin_input: bool,
     rules: Rules<'v>,
     style: Option<FieldStyle>,
     enabled: bool,
@@ -139,6 +141,7 @@ impl<'v> TextField<'v> {
             text,
             placeholder: "",
             password: false,
+            latin_input: true,
             rules: Rules::default(),
             style: None,
             enabled: true,
@@ -220,6 +223,15 @@ impl<'v> TextField<'v> {
     /// kept out.
     pub fn password(mut self, password: bool) -> Self {
         self.password = password;
+        self
+    }
+
+    /// Whether a password takes only Latin letters, as the system's own password field does: on by
+    /// default. On macOS the person's input source is changed while the field has focus. Off keeps
+    /// it, and a Korean one then types loose letters, since nothing composes. Elsewhere a password
+    /// has the letters of the keyboard layout either way.
+    pub fn latin_input(mut self, latin: bool) -> Self {
+        self.latin_input = latin;
         self
     }
 
@@ -374,6 +386,7 @@ impl<'v> TextField<'v> {
                 style,
                 edit: Editing {
                     text: self.text,
+                    latin_input: self.latin_input,
                     rules: self.rules,
                     commit_on_blur: self.commit_on_blur,
                     pass_vertical_keys: self.pass_vertical_keys,
@@ -426,6 +439,7 @@ impl Look<TextFieldParts<'_>> {
         let outcome = field
             .placeholder(parts.placeholder)
             .password(parts.password)
+            .latin_input(edit.latin_input)
             .rules(edit.rules)
             .commit_on_blur(edit.commit_on_blur)
             .pass_vertical_keys(edit.pass_vertical_keys)

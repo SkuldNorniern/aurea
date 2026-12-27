@@ -375,6 +375,11 @@ unsafe extern "C" {
         hot_x: c_uint,
         hot_y: c_uint,
     ) -> c_int;
+    /// Tells whether a password field has the keyboard in `window`: 0 none, 1 one that keeps the
+    /// person's input source, 2 one that takes only Latin ones.
+    pub fn ng_platform_window_set_password_input(window: *mut c_void, mode: c_int) -> c_int;
+    /// What the keyboard types now: 1 Caps Lock is on, 2 the letter keys type no Latin letters.
+    pub fn ng_platform_keyboard_state() -> c_uint;
     /// Lets an input method compose in a window, or keeps it out.
     pub fn ng_platform_window_set_ime_allowed(window: *mut c_void, allowed: c_int) -> c_int;
     /// Drops the input method's composition in a window. The composed text is not committed.

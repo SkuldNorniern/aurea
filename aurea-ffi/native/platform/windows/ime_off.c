@@ -39,6 +39,11 @@ int ng_windows_ime_message(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, LR
     return 0;
 }
 
+BOOL ng_windows_ime_types_native(HWND hwnd) {
+    (void)hwnd;
+    return FALSE;
+}
+
 void ng_windows_ime_complete(HWND hwnd) {
     (void)hwnd;
 }

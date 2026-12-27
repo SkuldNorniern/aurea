@@ -1,5 +1,6 @@
 ﻿#import "window.h"
 #import "content_view.h"
+#import "keyboard.h"
 #import "pen.h"
 #import "raw.h"
 #import "gesture.h"
@@ -158,6 +159,8 @@ unsigned int ng_macos_keycode_from_event(unsigned short keycode) {
         case 55:
         case 54:
             return NG_KEY_META;
+        case 57:
+            return NG_KEY_CAPS_LOCK;
         case 114:
             return NG_KEY_INSERT;
         case 27: return NG_KEY_MINUS;
@@ -433,6 +436,14 @@ static int ng_macos_scroll_phase(NSEvent* event) {
     unsigned short rawCode = [event keyCode];
     unsigned int keycode = ng_macos_keycode_from_event(rawCode);
 
+    if (keycode == NG_KEY_CAPS_LOCK) {
+        /* told once for each turn on or off, never when the key is let go */
+        ng_invoke_keyboard_changed();
+        ng_invoke_key_event(self.windowHandle, keycode, 1, ng_macos_modifiers(event));
+        ng_invoke_key_event(self.windowHandle, keycode, 0, ng_macos_modifiers(event));
+        return;
+    }
+
     NSEventModifierFlags flag;
     unsigned int bit;
     switch (rawCode) {
@@ -506,6 +517,7 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
 }
 
 - (void)windowWillClose:(NSNotification*)notification {
+    ng_macos_window_set_password_input((__bridge NGHandle)[notification object], NG_PASSWORD_NONE);
     if (self.windowHandle) ng_invoke_window_closed(self.windowHandle);
 }
 
@@ -559,7 +571,9 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
     ng_macos_cursor_grab_focus([notification object], YES);
     if (self.windowHandle) {
         ng_invoke_focus_changed(self.windowHandle, 1);
+        ng_invoke_keyboard_changed();
     }
+    ng_macos_secure_input_update();
 }
 
 - (void)windowDidResignKey:(NSNotification*)notification {
@@ -572,6 +586,7 @@ static void ng_macos_center_on(NSWindow* window, NSScreen* screen) {
     if (self.windowHandle) {
         ng_invoke_focus_changed(self.windowHandle, 0);
     }
+    ng_macos_secure_input_update();
 }
 
 - (void)windowDidMove:(NSNotification *)notification {

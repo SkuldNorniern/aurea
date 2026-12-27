@@ -27,7 +27,7 @@ use crate::render::{
     layout_text,
 };
 use crate::screen::{Screen, screen};
-use crate::window::{CursorIcon, KeyCode, Modifiers, PointerKind};
+use crate::window::{CursorIcon, KeyCode, KeyboardState, Modifiers, PointerKind};
 
 /// What [`Ui::reach`] adds around a rect for a finger.
 const FINGER_REACH: f32 = 10.0;
@@ -843,6 +843,12 @@ impl<'a, Id: WidgetId> Ui<'a, Id> {
     /// Modifier keys held now, OR'd with the latched ones; see [`Self::set_sticky_modifiers`].
     pub fn modifiers(&self) -> Modifiers {
         self.state.merged_modifiers()
+    }
+
+    /// Whether Caps Lock is on and whether the keys type Latin letters, for a hint under a password
+    /// field. The UI draws again when it changes.
+    pub fn keyboard_state(&self) -> KeyboardState {
+        self.state.keyboard_state()
     }
 
     /// Latches `mods` as if held, for an on-screen modifier strip with no key to hold. They show in

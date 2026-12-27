@@ -34,8 +34,8 @@ pub use axis::Axis;
 pub use capability::{Capability, CapabilityChecker, Support};
 pub use error::{AureaError, AureaResult};
 pub use events::{
-    EventCallback, GesturePhase, KeyCode, Modifiers, MouseButton, MouseButtons, Occlusion,
-    PenPhase, PenSample, PenTapAction, PenTool, PointerKind, ScrollEvent, ScrollPhase,
+    EventCallback, GesturePhase, KeyCode, KeyboardState, Modifiers, MouseButton, MouseButtons,
+    Occlusion, PenPhase, PenSample, PenTapAction, PenTool, PointerKind, ScrollEvent, ScrollPhase,
     ScrollSource, WindowEvent,
 };
 #[doc(hidden)]

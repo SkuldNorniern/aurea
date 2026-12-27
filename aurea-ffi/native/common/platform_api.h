@@ -66,6 +66,11 @@ int ng_platform_window_set_ime_cursor_area(NGHandle window, float x, float y, fl
 /* Lets an input method compose in `window`, or keeps it out so keys type as they are: off where no
    text field has focus, and for a password. A system without it keeps the input method on. */
 int ng_platform_window_set_ime_allowed(NGHandle window, int allowed);
+/* Tells whether a password field has the keyboard in `window`: NG_PASSWORD_*. macOS then keeps other
+   programs from reading the keys, and with NG_PASSWORD_LATIN lets only Latin input sources in. */
+int ng_platform_window_set_password_input(NGHandle window, int mode);
+/* What the keyboard types now: NG_KEYBOARD_* bits. A change comes as ng_invoke_keyboard_changed. */
+unsigned int ng_platform_keyboard_state(void);
 /* Drops the input method's composition in `window`, without a result: the app has taken the text
    already. A system with no composition to drop does nothing. */
 int ng_platform_window_end_ime_composition(NGHandle window);

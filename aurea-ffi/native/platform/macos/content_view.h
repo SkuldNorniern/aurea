@@ -34,6 +34,10 @@
 @property (nonatomic, assign) NSRect imeArea;
 /* the input method stays out: keys type as they are, with nothing composed */
 @property (nonatomic, assign) BOOL imeBlocked;
+/* NG_PASSWORD_*: whether a password field has the keyboard */
+@property (nonatomic, assign) int passwordInput;
+/* while a password field takes only Latin input sources */
+@property (nonatomic, strong) NSTextInputContext* latinContext;
 @end
 
 /* NG_MOD_* of an event. */

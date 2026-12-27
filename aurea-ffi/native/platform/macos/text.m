@@ -48,8 +48,10 @@
     [[self inputContext] discardMarkedText];
 }
 
-/* no context while the input method is kept out, so nothing composes */
+/* no context while the input method is kept out, so nothing composes. The one of a password only
+   limits the input sources: interpretKey: still types the key's own characters */
 - (NSTextInputContext*)inputContext {
+    if (self.latinContext) return self.latinContext;
     return self.imeBlocked ? nil : [super inputContext];
 }
 

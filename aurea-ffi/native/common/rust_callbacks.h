@@ -58,6 +58,9 @@ void ng_invoke_ime_preedit(void* window, const char* text, int cursor);
    1 also deletes it. */
 void ng_invoke_ime_select(void* window, int from, int to, int remove);
 void ng_invoke_focus_changed(void* window, int focused);
+/* ng_platform_keyboard_state may have changed. Rust asks for it, and tells the app of real changes
+   only. */
+void ng_invoke_keyboard_changed(void);
 void ng_invoke_cursor_entered(void* window, int entered);
 void ng_invoke_raw_mouse_motion(void* window, double delta_x, double delta_y);
 void ng_invoke_pen(

@@ -1,7 +1,6 @@
 //! Window events, with the gesture phases and occlusion they carry.
 
-use super::key::KeyCode;
-use super::key::Modifiers;
+use super::key::{KeyCode, KeyboardState, Modifiers};
 use super::pen::{PenSample, PenTapAction};
 use super::pointer::{MouseButton, MouseButtons, PointerKind};
 use super::scroll::ScrollEvent;
@@ -298,6 +297,10 @@ pub enum WindowEvent {
         /// True when the system now prefers dark.
         dark: bool,
     },
+    /// Caps Lock turned on or off, or the keys now type other letters, as after a switch of the
+    /// input source. Sent to every window; see `Window::keyboard_state` for the current state.
+    /// Desktop only.
+    KeyboardChanged(KeyboardState),
     /// A drag from another of the app's windows came over this one, moved, left or was let go, or
     /// one of this window's was answered there. `UiState::handle_event` reads the rest: draw a
     /// frame.

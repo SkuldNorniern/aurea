@@ -74,6 +74,25 @@ impl Modifiers {
     }
 }
 
+/// What the keyboard types now, for a hint such as "Caps Lock is on" under a password field.
+///
+/// ```
+/// use aurea_foundation::KeyboardState;
+///
+/// let mut keys = KeyboardState::default();
+/// assert!(!keys.caps_lock && !keys.non_latin_input);
+/// keys.caps_lock = true;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub struct KeyboardState {
+    /// Caps Lock is on.
+    pub caps_lock: bool,
+    /// The letter keys type no Latin letters, as under a Korean or Russian input source. On Linux
+    /// this knows the keyboard layout, seen at the last key, and not what an input method does.
+    pub non_latin_input: bool,
+}
+
 /// A keyboard key.
 ///
 /// ```
@@ -242,6 +261,9 @@ pub enum KeyCode {
     Period,
     /// The / key.
     Slash,
+    /// The Caps Lock key. On macOS its press and release come together, each time it turns on or
+    /// off.
+    CapsLock,
     /// A key this list does not name, by its raw code.
     Unknown(u32),
 }
@@ -252,7 +274,7 @@ impl KeyCode {
         if matches!(self, Self::Unknown(_)) {
             return None;
         }
-        (0..=77).find(|&code| Self::from_raw(code) == self)
+        (0..=78).find(|&code| Self::from_raw(code) == self)
     }
 
     /// Reads a key from its raw code.
@@ -342,6 +364,7 @@ impl KeyCode {
             75 => Self::Comma,
             76 => Self::Period,
             77 => Self::Slash,
+            78 => Self::CapsLock,
             _ => Self::Unknown(code),
         }
     }
@@ -353,7 +376,7 @@ mod tests {
 
     #[test]
     fn raw_codes_round_trip() {
-        for code in 0..=77 {
+        for code in 0..=78 {
             assert_eq!(KeyCode::from_raw(code).to_raw(), Some(code));
         }
         assert_eq!(KeyCode::Unknown(500).to_raw(), None);

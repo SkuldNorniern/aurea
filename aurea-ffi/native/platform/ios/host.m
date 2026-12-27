@@ -316,6 +316,7 @@ static uint32_t ng_ios_key(long usage) {
         case 0x36: return NG_KEY_COMMA;
         case 0x37: return NG_KEY_PERIOD;
         case 0x38: return NG_KEY_SLASH;
+        case 0x39: return NG_KEY_CAPS_LOCK;
         case 0x49: return NG_KEY_INSERT;
         case 0x4A: return NG_KEY_HOME;
         case 0x4B: return NG_KEY_PAGE_UP;

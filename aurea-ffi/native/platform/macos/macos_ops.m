@@ -9,6 +9,7 @@
 #endif
 #import "common/errors.h"
 #import "window.h"
+#import "keyboard.h"
 #import "chrome.h"
 #ifdef NG_FEATURE_MENU
 #import "menu.h"
@@ -77,6 +78,8 @@ static const ng_platform_ops_t macos_ops = {
     .window_set_cursor_rgba = ng_macos_window_set_cursor_rgba,
     .window_set_ime_cursor_area = ng_macos_window_set_ime_cursor_area,
     .window_set_ime_allowed = ng_macos_window_set_ime_allowed,
+    .window_set_password_input = ng_macos_window_set_password_input,
+    .keyboard_state = ng_macos_keyboard_state,
     .window_end_ime_composition = ng_macos_window_end_ime_composition,
     .window_set_shortcuts = ng_macos_window_set_shortcuts,
     .window_get_content_view = ng_macos_window_get_content_view,

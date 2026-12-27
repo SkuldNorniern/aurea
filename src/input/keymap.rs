@@ -277,6 +277,7 @@ fn key_name(key: KeyCode) -> &'static str {
         KeyCode::Comma => ",",
         KeyCode::Period => ".",
         KeyCode::Slash => "/",
+        KeyCode::CapsLock => "Caps Lock",
         KeyCode::Shift | KeyCode::Control | KeyCode::Alt | KeyCode::Meta | KeyCode::Unknown(_) => {
             ""
         }

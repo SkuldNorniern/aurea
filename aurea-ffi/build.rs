@@ -210,6 +210,7 @@ fn main() {
         "native/platform/macos/text_off.m",
         "native/platform/macos/ime.m",
         "native/platform/macos/ime_off.m",
+        "native/platform/macos/keyboard.m",
         "native/platform/macos/clipboard.m",
         "native/platform/macos/menu.m",
         "native/platform/macos/menu_off.m",
@@ -252,6 +253,7 @@ fn main() {
         "native/platform/linux/monitor.c",
         "native/platform/linux/clipboard.c",
         "native/platform/linux/ime.c",
+        "native/platform/linux/keyboard.c",
         "native/platform/linux/menu.c",
         "native/platform/linux/dialog.c",
         "native/platform/linux/print.c",
@@ -526,6 +528,7 @@ fn link_clang_runtime(name: &str) {
 fn link_macos_frameworks() {
     for framework in [
         "Cocoa",
+        "Carbon",
         "CoreVideo",
         "IOSurface",
         "QuartzCore",
