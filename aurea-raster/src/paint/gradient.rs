@@ -132,12 +132,14 @@ impl LinearGradient {
 
     /// Takes the stops as they are, in `stops`; for reusing storage a gradient past four stops
     /// would allocate.
+    #[doc(hidden)]
     pub fn with_stop_vec(mut self, stops: Vec<GradientStop>) -> Self {
         self.stops = Stops::Heap(stops);
         self
     }
 
     /// Moves the stop storage out if it was on the heap, leaving no stops.
+    #[doc(hidden)]
     pub fn take_stop_vec(&mut self) -> Option<Vec<GradientStop>> {
         self.stops.take_vec()
     }
@@ -214,12 +216,14 @@ impl RadialGradient {
 
     /// Takes the stops as they are, in `stops`; for reusing storage a gradient past four stops
     /// would allocate.
+    #[doc(hidden)]
     pub fn with_stop_vec(mut self, stops: Vec<GradientStop>) -> Self {
         self.stops = Stops::Heap(stops);
         self
     }
 
     /// Moves the stop storage out if it was on the heap, leaving no stops.
+    #[doc(hidden)]
     pub fn take_stop_vec(&mut self) -> Option<Vec<GradientStop>> {
         self.stops.take_vec()
     }
