@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use aurea::elements::{Axis, Container, Stack};
-use aurea::platform::reduced_motion;
+use aurea::platform::is_motion_reduced;
 use aurea::render::{Canvas, RendererBackend, request_canvas_redraw, request_canvas_redraw_at};
 use aurea::ui::{Button, RowHeights, Theme, UiState, VariableList};
 use aurea::{AureaResult, Rect, Window, WindowEvent};
@@ -33,7 +33,7 @@ fn main() -> AureaResult<()> {
     let canvas = Canvas::new((520, 420), RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<u32>::new()));
-    state.borrow_mut().set_reduced_motion(reduced_motion());
+    state.borrow_mut().set_reduced_motion(is_motion_reduced());
     let results = Rc::new(RefCell::new(Results {
         offset: 0.0,
         heights: RowHeights::new(ROWS, LINE + 2.0 * PAD),

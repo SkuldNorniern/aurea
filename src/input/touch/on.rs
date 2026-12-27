@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "gestures")]
 use crate::input::gesture::{Pose, gesture, pose, scroll_edge, totals, wheel, wrap};
-use crate::input::press_on_hold;
+use crate::input::is_press_on_hold;
 #[cfg(feature = "gestures")]
 use crate::window::{GesturePhase, ScrollPhase};
 use crate::{Point, WindowEvent};
@@ -437,7 +437,7 @@ impl Touches {
     /// Moves on the fingers that have stayed still: after `HOLD` one becomes the mouse, and after
     /// `LONG_PRESS` it is a long press.
     pub(crate) fn tick(&mut self, now: Instant) -> Vec<WindowEvent> {
-        self.advance(now, press_on_hold())
+        self.advance(now, is_press_on_hold())
     }
 
     fn advance(&mut self, now: Instant, press_on_hold: bool) -> Vec<WindowEvent> {

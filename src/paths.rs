@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use aurea_runtime::DamageRegion as Damage;
+
 use crate::input::keymap as keys;
 use crate::render::{CanvasId, Font};
 use crate::{AureaResult, input, platform};
@@ -101,8 +103,6 @@ moved!(input, "moved to `aurea::input`", fns:
     fn pen_mode() -> PenMode;
     fn pen_source() -> PenSource;
     fn pen_status() -> PenStatus;
-    fn pointer_is_pencil() -> bool;
-    fn press_on_hold() -> bool;
     fn set_keyboard_follows_focus(on: bool);
     fn set_pen_mode(mode: PenMode);
     fn set_pen_prediction(on: bool);
@@ -112,6 +112,16 @@ moved!(input, "moved to `aurea::input`", fns:
 #[deprecated(since = "0.2.0", note = "use `aurea::input::is_keyboard_connected`")]
 pub fn keyboard_connected() -> bool {
     input::is_keyboard_connected()
+}
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `aurea::input::is_pointer_pencil`")]
+pub fn pointer_is_pencil() -> bool {
+    input::is_pointer_pencil()
+}
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `aurea::input::is_press_on_hold`")]
+pub fn press_on_hold() -> bool {
+    input::is_press_on_hold()
 }
 #[doc(hidden)]
 #[deprecated(since = "0.2.0", note = "use `aurea::input::is_pen_prediction_on`")]
@@ -142,7 +152,6 @@ moved!(platform, "moved to `aurea::platform`", fns:
     ) -> Support;
     fn is_touch_active() -> bool;
     fn prefers_dark() -> Option<bool>;
-    fn reduced_motion() -> bool;
     fn screen() -> Screen;
     fn set_high_frame_rate(high: bool) -> bool;
     fn simulate_screen(screen: Screen);
@@ -155,10 +164,20 @@ pub const fn is_touch() -> bool {
     platform::is_touch()
 }
 #[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "use `aurea::platform::is_motion_reduced`")]
+pub fn reduced_motion() -> bool {
+    platform::is_motion_reduced()
+}
+#[doc(hidden)]
 #[deprecated(since = "0.2.0", note = "use `aurea::platform::is_touch_active`")]
 pub fn touch_active() -> bool {
     platform::is_touch_active()
 }
+
+/// What a window keeps for itself.
+#[doc(hidden)]
+#[deprecated(since = "0.2.0", note = "an app has no use for it")]
+pub type DamageRegion = Damage;
 
 /// Moved to [`crate::render::fonts`].
 #[doc(hidden)]

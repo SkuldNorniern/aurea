@@ -47,7 +47,7 @@ pub use pen::{
     PenMode, PenSource, PenStatus, WintabError, is_pen_prediction_on, pen_mode, pen_source,
     pen_status, set_pen_mode, set_pen_prediction,
 };
-pub use pointer::{pointer_is_pencil, press_on_hold, set_press_on_hold};
+pub use pointer::{is_pointer_pencil, is_press_on_hold, set_press_on_hold};
 pub use touch_mode::TouchMode;
 
 /// An input feature, for [`supported`].

@@ -11,7 +11,7 @@ use std::rc::{Rc, Weak};
 
 use aurea::clipboard::ClipboardImage;
 use aurea::elements::{Axis, Container, Stack};
-use aurea::platform::reduced_motion;
+use aurea::platform::is_motion_reduced;
 use aurea::render::{
     Canvas, Color, Corners, CpuRasterizer, DrawingContext, Paint, PaintStyle, Path, Point,
     RadialGradient, Renderer, RendererBackend, request_canvas_redraw, request_canvas_redraw_at,
@@ -517,7 +517,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let canvas = Canvas::new((WIDTH, HEIGHT), RendererBackend::Cpu)?;
     let id = canvas.id();
     let state = Rc::new(RefCell::new(UiState::<Id>::new()));
-    state.borrow_mut().set_reduced_motion(reduced_motion());
+    state.borrow_mut().set_reduced_motion(is_motion_reduced());
     let model = Rc::new(RefCell::new(Model::default()));
     let theme = Theme::light();
     let window_ref: Rc<RefCell<Weak<Window>>> = Rc::new(RefCell::new(Weak::new()));

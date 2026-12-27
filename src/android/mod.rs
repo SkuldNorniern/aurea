@@ -171,8 +171,14 @@ pub fn canvas_id() -> CanvasId {
 
 /// Whether the mouse event currently being delivered came from a pen, such as an Apple Pencil or
 /// a stylus.
-pub fn pointer_is_pencil() -> bool {
+pub(crate) fn is_pointer_pencil() -> bool {
     host::POINTER_PENCIL.load(Ordering::Relaxed)
+}
+
+/// Old path of [`crate::input::is_pointer_pencil`].
+#[deprecated(since = "0.2.0", note = "use `aurea::input::is_pointer_pencil`")]
+pub fn pointer_is_pencil() -> bool {
+    is_pointer_pencil()
 }
 
 /// The app's private files folder, `Context.getFilesDir()`; `None` before the Activity is up.

@@ -19,6 +19,9 @@ pub use crate::elements::aliases::root::{
 #[allow(deprecated)]
 pub use crate::elements::aliases::root::{Divider, DividerOrientation, Orientation, Stack};
 pub use crate::elements::{Axis, Container, Element};
+#[doc(hidden)]
+#[allow(deprecated)]
+pub use crate::paths::DamageRegion;
 
 pub use crate::input::keymap::{Chord, Keymap, Scope};
 pub use crate::menu::{MenuBar, MenuShortcut, ShortcutKey, SubMenu};

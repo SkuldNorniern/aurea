@@ -370,8 +370,14 @@ pub fn canvas_id() -> CanvasId {
 }
 
 /// Whether the mouse event currently being delivered came from Apple Pencil.
-pub fn pointer_is_pencil() -> bool {
+pub(crate) fn is_pointer_pencil() -> bool {
     POINTER_PENCIL.get()
+}
+
+/// Old path of [`crate::input::is_pointer_pencil`].
+#[deprecated(since = "0.2.0", note = "use `aurea::input::is_pointer_pencil`")]
+pub fn pointer_is_pencil() -> bool {
+    is_pointer_pencil()
 }
 
 /// The screen's pixels per point: 2 or 3 on current devices, 1 before the host draws a frame.

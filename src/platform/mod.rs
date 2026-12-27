@@ -18,7 +18,7 @@ pub mod ui_thread;
 #[cfg(feature = "zengpu")]
 pub(crate) mod zengpu;
 
-pub use crate::appearance::{double_click, prefers_dark, reduced_motion};
+pub use crate::appearance::{double_click, is_motion_reduced, prefers_dark};
 pub use crate::device::{Device, Thermal, device};
 pub use crate::screen::{Screen, screen, simulate_screen};
 pub use aurea_foundation::{

@@ -383,7 +383,7 @@ fn traces<Id: WidgetId>(
         for points in projection.runs() {
             Trace {
                 points,
-                envelope: projection.envelope(),
+                envelope: projection.is_envelope(),
                 plot: series.plot,
                 color,
                 width: series.width,

@@ -755,8 +755,8 @@ pub(crate) fn layout_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::cache_stats;
     use crate::text::fonts::TEST_GUARD;
+    use crate::text::text_cache_stats;
     use crate::types::Font;
 
     fn lay(text: &str, options: LayoutOptions) -> TextLayout {
@@ -925,9 +925,9 @@ mod tests {
         };
         let _still = TEST_GUARD.read();
         let first = r.layout(text, font, options).expect("layout");
-        let before = cache_stats().layout;
+        let before = text_cache_stats().layout;
         let second = r.layout(text, font, options).expect("layout");
-        let after = cache_stats().layout;
+        let after = text_cache_stats().layout;
         assert_eq!(first, second);
         assert_eq!(
             second,

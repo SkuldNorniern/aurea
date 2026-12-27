@@ -9,8 +9,8 @@ use crate::platform::ui_thread;
 /// Whether the user asked the system for less motion: Windows' "animation effects", macOS' "reduce
 /// motion", GTK's animation switch, iOS' "reduce motion", Android's animator scale at zero. False
 /// off the UI thread.
-pub fn reduced_motion() -> bool {
-    ui_thread::allowed("reduced_motion") && unsafe { ng_platform_reduced_motion() != 0 }
+pub fn is_motion_reduced() -> bool {
+    ui_thread::allowed("is_motion_reduced") && unsafe { ng_platform_reduced_motion() != 0 }
 }
 
 /// The longest gap between two clicks that still make a double click, and the furthest the second

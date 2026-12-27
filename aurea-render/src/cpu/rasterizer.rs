@@ -362,6 +362,7 @@ impl CpuRasterizer {
 
     /// The frame buffer as a raw pointer, its length in bytes, and its size in pixels. The
     /// pointer stays valid until the buffer is resized or released, or the rasterizer drops.
+    #[deprecated(since = "0.2.0", note = "use `pixels` and `pixel_size`")]
     pub fn get_buffer(&self) -> (*const u8, usize, u32, u32) {
         (
             self.frame_buffer.as_ptr() as *const u8,
@@ -1631,7 +1632,7 @@ mod tests {
                     ctx.draw_rect(Rect::new(10.0, 10.0, 20.0, 20.0), &Paint::new().color(red))
                         .unwrap();
                 });
-                let (_, _, w, h) = r.get_buffer();
+                let (w, h) = (r.width, r.height);
                 let side = f32_to_u32_clamped(round(40.0 * scale));
                 assert_eq!((w, h), (side, side), "buffer at {scale}");
                 let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
@@ -1670,7 +1671,7 @@ mod tests {
                         .stroke_width(4.0);
                     ctx.draw_line(0.0, 20.0, 40.0, 20.0, &paint).unwrap();
                 });
-                let (_, _, w, h) = r.get_buffer();
+                let (w, h) = (r.width, r.height);
                 let column: Vec<u32> = (0..h)
                     .map(|y| pixel::pixel_at(r.pixels(), w, w / 2, y))
                     .collect();
@@ -1704,7 +1705,7 @@ mod tests {
                         ctx.draw_rect(Rect::new(0.0, 33.3, 40.0, 0.4), &hair)
                             .unwrap();
                     });
-                    let (_, _, w, h) = r.get_buffer();
+                    let (w, h) = (r.width, r.height);
                     let column: Vec<u32> = (0..h)
                         .map(|y| {
                             pixel::pixel_at(r.pixels(), w, f32_to_u32_clamped(2.5 * scale), y)
@@ -1761,7 +1762,7 @@ mod tests {
                                 .unwrap();
                         }
                     });
-                    let (_, _, w, _) = r.get_buffer();
+                    let w = r.width;
                     let at = |logical: f32| f32_to_u32_clamped(floor(logical * scale));
                     let px = |x: f32, y: f32| pixel::pixel_at(r.pixels(), w, at(x), at(y));
                     let case = format!("at {scale}, zoomed {zoomed}");
@@ -1801,7 +1802,7 @@ mod tests {
             draw(&mut *ctx);
             drop(ctx);
             r.end_frame().unwrap();
-            let (_, _, w, _) = r.get_buffer();
+            let w = r.width;
             (0..size)
                 .flat_map(|y| (0..size).map(move |x| (x, y)))
                 .map(|(x, y)| (pixel::pixel_at(r.pixels(), w, x, y) & 0xFF) as u8)

@@ -628,7 +628,7 @@ impl Default for TextRenderer {
 mod tests {
     use super::*;
 
-    use crate::text::{cache_stats, fonts};
+    use crate::text::{fonts, text_cache_stats};
 
     #[test]
     fn a_fonts_own_synthetic_bold_is_kept_apart_in_the_caches() {
@@ -893,11 +893,11 @@ mod tests {
         let _still = fonts::TEST_GUARD.read();
         let r = TextRenderer::new();
         let f = font("");
-        let before = cache_stats();
+        let before = text_cache_stats();
         r.render_text_subpixel("cached", (&f).into()).expect("mask");
-        let once = cache_stats();
+        let once = text_cache_stats();
         r.render_text_subpixel("cached", (&f).into()).expect("mask");
-        let twice = cache_stats();
+        let twice = text_cache_stats();
         assert!(once.mask.misses > before.mask.misses);
         assert!(twice.mask.hits > once.mask.hits, "{once:?} then {twice:?}");
         assert!(twice.mask.entries >= 1);

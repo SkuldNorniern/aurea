@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use aurea::elements::{Axis, Container, Stack};
-use aurea::platform::reduced_motion;
+use aurea::platform::is_motion_reduced;
 use aurea::render::{
     Canvas, Hsv, RendererBackend, request_canvas_redraw, request_canvas_redraw_at,
 };
@@ -158,7 +158,7 @@ fn main() -> AureaResult<()> {
     let id = canvas.id();
 
     let state = Rc::new(RefCell::new(UiState::<Id>::new()));
-    state.borrow_mut().set_reduced_motion(reduced_motion());
+    state.borrow_mut().set_reduced_motion(is_motion_reduced());
     // VoiceOver, Narrator and Orca read the drawn widgets
     #[cfg(feature = "accessibility")]
     state

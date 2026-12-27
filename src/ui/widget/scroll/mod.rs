@@ -12,10 +12,10 @@ use std::time::Duration;
 use super::Widget;
 use crate::AureaResult;
 #[cfg(target_os = "android")]
-use crate::android::pointer_is_pencil;
+use crate::android::is_pointer_pencil;
 use crate::clock;
 #[cfg(target_os = "ios")]
-use crate::ios::pointer_is_pencil;
+use crate::ios::is_pointer_pencil;
 use crate::platform::{WheelScroll, wheel_scroll};
 use crate::render::{Color, Point, Rect};
 use crate::ui::accessibility::{Role, set_numeric};
@@ -576,7 +576,7 @@ fn touch_drag<Id: WidgetId>(
         return false;
     }
     #[cfg(any(target_os = "ios", target_os = "android"))]
-    if pointer_is_pencil() {
+    if is_pointer_pencil() {
         return false;
     }
     if ui.state.active == Some(Key::new(key.id, THUMB_PART)) {

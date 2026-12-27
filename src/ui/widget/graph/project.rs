@@ -39,8 +39,14 @@ impl Projection {
 
     /// Whether [`Self::points`] are column spans: one pair per pixel column, smaller y first,
     /// or one point where the column is flat.
-    pub fn envelope(&self) -> bool {
+    pub fn is_envelope(&self) -> bool {
         self.envelope
+    }
+
+    /// Old name of [`is_envelope`](Self::is_envelope).
+    #[deprecated(since = "0.2.0", note = "use `is_envelope`")]
+    pub fn envelope(&self) -> bool {
+        self.is_envelope()
     }
 
     /// Projects `data` (`len` points of it) for a `plot` drawn into `area`.
@@ -249,7 +255,7 @@ mod tests {
             .map(|i| (f64::from(i), if i == 2000 { f64::NAN } else { 1.0 }))
             .collect();
         let line = project(&points, Plot::Line, (0.0, 4000.0), (0.0, 2.0));
-        assert!(line.envelope());
+        assert!(line.is_envelope());
         assert_eq!(line.runs().count(), 2);
     }
 

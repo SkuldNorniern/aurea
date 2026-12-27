@@ -8,11 +8,19 @@ use std::time::Instant;
 
 use aurea_foundation::FastBuild;
 
+use crate::easing;
+
 const SNAP: f32 = 0.002;
 /// Longest step while moving: past this a stall shows as a jump rather than slow motion.
 const MAX_STEP: f32 = 1.0 / 10.0;
 /// First step after nothing moved, when the time since the last frame says nothing.
 const FIRST_STEP: f32 = 1.0 / 60.0;
+
+/// Old path of [`smoothstep`](crate::smoothstep).
+#[deprecated(since = "0.2.0", note = "moved to `aurea::animation::smoothstep`")]
+pub fn smoothstep(t: f32) -> f32 {
+    easing::smoothstep(t)
+}
 
 #[derive(Debug)]
 struct Value {
@@ -32,7 +40,7 @@ struct Value {
 /// tweens.frame();
 /// // The first frame has no time to move in, so the value starts at `start`.
 /// assert_eq!(tweens.from_to("panel", 0.0, 1.0, 8.0), 0.0);
-/// assert!(tweens.busy());
+/// assert!(tweens.is_busy());
 /// ```
 #[derive(Debug)]
 pub struct Tweens<K> {
@@ -72,7 +80,7 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     /// tweens.set_instant(true);
     /// tweens.frame();
     /// assert_eq!(tweens.from_to(1, 0.0, 1.0, 8.0), 1.0);
-    /// assert!(!tweens.busy());
+    /// assert!(!tweens.is_busy());
     /// ```
     pub fn set_instant(&mut self, instant: bool) {
         self.instant = instant;
@@ -118,8 +126,14 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     }
 
     /// Whether something moved this frame and wants another frame.
-    pub fn busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         self.busy
+    }
+
+    /// Old name of [`is_busy`](Self::is_busy).
+    #[deprecated(since = "0.2.0", note = "use `is_busy`")]
+    pub fn busy(&self) -> bool {
+        self.is_busy()
     }
 
     /// Asks for another frame, for effects driven by [`Tweens::time`] rather than a value. Does
@@ -130,9 +144,9 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     ///
     /// let mut tweens = Tweens::<u32>::new();
     /// tweens.frame();
-    /// assert!(!tweens.busy());
+    /// assert!(!tweens.is_busy());
     /// tweens.keep_busy();
-    /// assert!(tweens.busy());
+    /// assert!(tweens.is_busy());
     /// ```
     pub fn keep_busy(&mut self) {
         if !self.instant {
@@ -222,7 +236,7 @@ impl<K: Eq + Hash + Copy> Tweens<K> {
     ///
     /// let mut tweens = Tweens::<u32>::new();
     /// tweens.set(1, 0.5);
-    /// assert!(tweens.busy());
+    /// assert!(tweens.is_busy());
     /// assert_eq!(tweens.get(1), Some(0.5));
     /// ```
     pub fn set(&mut self, key: K, value: f32) {
@@ -259,13 +273,13 @@ mod tests {
         t.dt = 0.016;
         let first = t.to("bar", 2.0, 14.0);
         assert!(first > 0.0 && first < 2.0);
-        assert!(t.busy());
+        assert!(t.is_busy());
         for _ in 0..200 {
             t.busy = false;
             t.to("bar", 2.0, 14.0);
         }
         assert_eq!(t.to("bar", 2.0, 14.0), 2.0);
-        assert!(!t.busy());
+        assert!(!t.is_busy());
     }
 
     #[test]
@@ -278,7 +292,7 @@ mod tests {
         assert!(t.dt <= FIRST_STEP, "after idling {}", t.dt);
         t.dt = 0.016;
         t.to("x", 1.0, 10.0);
-        assert!(t.busy());
+        assert!(t.is_busy());
         t.last = Instant::now().checked_sub(Duration::from_millis(50));
         t.frame();
         assert!(t.dt >= 0.05 && t.dt <= MAX_STEP, "while moving {}", t.dt);
@@ -292,7 +306,7 @@ mod tests {
         t.dt = 0.016;
         let v = t.to("target", f32::NAN, 10.0);
         assert!(v.is_finite());
-        assert!(!t.busy(), "a NaN target asks for no frame");
+        assert!(!t.is_busy(), "a NaN target asks for no frame");
 
         t.to("rate", 0.0, 10.0);
         assert_eq!(t.to("rate", 1.0, f32::NAN), 1.0);
@@ -306,12 +320,12 @@ mod tests {
         let mut t = Tweens::new();
         t.frame();
         t.set("park", 0.5);
-        assert!(t.busy(), "a new value moves");
+        assert!(t.is_busy(), "a new value moves");
         t.frame();
         t.set("park", 0.5);
-        assert!(!t.busy(), "the same value parked again is not a move");
+        assert!(!t.is_busy(), "the same value parked again is not a move");
         t.frame();
         t.set("park", 0.6);
-        assert!(t.busy(), "a different value moves");
+        assert!(t.is_busy(), "a different value moves");
     }
 }

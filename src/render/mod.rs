@@ -14,10 +14,12 @@ pub(crate) use canvas::{
 
 #[doc(hidden)]
 pub use aurea_foundation::{AureaError, AureaResult};
+#[allow(deprecated)]
+pub use aurea_render::text::cache_stats;
 pub use aurea_render::text::{
     FaceData, FaceId, FontBytes, GlyphCoverage, LayoutLine, LayoutOptions, LinePiece, ShapedGlyph,
     ShapedText, Synthetic, TextAlign, TextCacheLimits, TextCacheStats, TextCacheStatsSet,
-    TextLayout, WordBreak, cache_stats, set_text_cache_limits, text_cache_limits,
+    TextLayout, WordBreak, set_text_cache_limits, text_cache_limits, text_cache_stats,
 };
 pub use aurea_render::vector::{Icon, SvgError, VectorImage, parse_path_data};
 pub use aurea_render::{

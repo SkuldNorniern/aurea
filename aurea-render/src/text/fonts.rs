@@ -563,9 +563,9 @@ pub fn set_synthetic_bold(family: &str, allowed: bool) {
 /// ```
 /// use aurea_render::text::fonts;
 ///
-/// assert!(fonts::synthetic_bold("Some Family"));
+/// assert!(fonts::allows_synthetic_bold("Some Family"));
 /// ```
-pub fn synthetic_bold(family: &str) -> bool {
+pub fn allows_synthetic_bold(family: &str) -> bool {
     !synthetic_bold_off(family)
 }
 

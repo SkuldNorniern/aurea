@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 ///     ctx.draw_text("Hi", Point::new(4.0, 20.0), &Paint::new().color(Color::rgb(0, 0, 0)))
 /// })?;
 /// internal::trim_caches();
-/// assert_eq!(text::cache_stats().mask.entries, 0);
+/// assert_eq!(text::text_cache_stats().mask.entries, 0);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
 pub fn trim_caches() {

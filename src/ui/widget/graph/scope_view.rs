@@ -172,7 +172,7 @@ fn traces<Id: WidgetId>(
         );
         result = Trace {
             points: projection.points(),
-            envelope: projection.envelope(),
+            envelope: projection.is_envelope(),
             plot: Plot::Line,
             color: channel
                 .color

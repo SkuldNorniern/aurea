@@ -50,7 +50,7 @@ pub(crate) fn render_scaled(scale: f32, draw: impl FnOnce(&mut dyn DrawingContex
     }
     r.end_frame().expect("end_frame");
 
-    assert_eq!(r.get_buffer().2, W, "unexpected buffer width");
+    assert_eq!(r.pixel_size().width, W, "unexpected buffer width");
     r.pixels().to_vec()
 }
 

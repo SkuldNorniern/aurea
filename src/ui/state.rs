@@ -32,7 +32,7 @@ use crate::clock;
 use crate::input::keyboard::PasswordInput;
 use crate::input::keymap::Scope;
 use crate::input::{ime, keyboard};
-use crate::platform::{double_click, is_touch, is_touch_active, is_ui_thread, reduced_motion};
+use crate::platform::{double_click, is_motion_reduced, is_touch, is_touch_active, is_ui_thread};
 use crate::render::fonts;
 use crate::render::{Font, Path, Point, Rect, TextMetrics};
 use crate::window::placement::under_pointer;
@@ -560,7 +560,7 @@ impl<Id: WidgetId> UiState<Id> {
         // tests ease the same on every machine, and headless drawing may be on any thread
         let follow = !cfg!(test) && is_ui_thread();
         let mut tweens = Tweens::new();
-        tweens.set_instant(follow && reduced_motion());
+        tweens.set_instant(follow && is_motion_reduced());
         let (double_click_time, double_click_slop) = if follow {
             double_click()
         } else {
@@ -678,7 +678,7 @@ impl<Id: WidgetId> UiState<Id> {
     }
 
     /// Values jump to their targets instead of easing. By default this follows
-    /// [`crate::platform::reduced_motion`], read again when the window gains focus or the system theme
+    /// [`crate::platform::is_motion_reduced`], read again when the window gains focus or the system theme
     /// changes; setting it here stops that.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.motion_follows_system = false;
@@ -730,7 +730,7 @@ impl<Id: WidgetId> UiState<Id> {
             return;
         }
         if self.motion_follows_system {
-            self.tweens.set_instant(reduced_motion());
+            self.tweens.set_instant(is_motion_reduced());
         }
         if self.double_click_follows_system {
             (self.double_click_time, self.double_click_slop) = double_click();
@@ -1979,7 +1979,7 @@ impl<Id: WidgetId> UiState<Id> {
             self.cursor = super::drag::cursor(accepted);
         }
         self.changed |= self.drag.finish_frame();
-        self.wants_frame |= self.tweens.busy() || self.changed || !self.clicked.is_empty();
+        self.wants_frame |= self.tweens.is_busy() || self.changed || !self.clicked.is_empty();
         self.clear_input();
         self.measures.retain(|_, (_, used)| mem::take(used));
     }

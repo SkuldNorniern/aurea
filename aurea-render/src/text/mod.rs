@@ -170,7 +170,7 @@ pub struct TextCacheStats {
     pub bytes: usize,
 }
 
-/// The stats of each text cache, from [`cache_stats`]. Counts cover every text renderer alive or
+/// The stats of each text cache, from [`text_cache_stats`]. Counts cover every text renderer alive or
 /// dropped in this process, so the hit and miss counts only grow.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -292,7 +292,7 @@ fn registry() -> MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Wraps `cache` in a shared lock and lists it for [`cache_stats`].
+/// Wraps `cache` in a shared lock and lists it for [`text_cache_stats`].
 pub(crate) fn shared<K, V>(kind: CacheKind, cache: LruCache<K, V>) -> Arc<Mutex<LruCache<K, V>>>
 where
     K: Eq + Hash + Clone + Send + 'static,
@@ -312,19 +312,25 @@ where
     cache
 }
 
+/// Old name of [`text_cache_stats`].
+#[deprecated(since = "0.2.0", note = "use `text_cache_stats`")]
+pub fn cache_stats() -> TextCacheStatsSet {
+    text_cache_stats()
+}
+
 /// Hits, misses, entries and bytes of each text cache, for the whole process.
 ///
 /// ```
-/// use aurea_render::text::cache_stats;
+/// use aurea_render::text::text_cache_stats;
 /// use aurea_render::{Font, measure_text};
 ///
 /// let font = Font::new("", 16.0);
 /// measure_text("Hi", &font)?;
 /// measure_text("Hi", &font)?;
-/// assert!(cache_stats().shape.hits >= 1);
+/// assert!(text_cache_stats().shape.hits >= 1);
 /// # Ok::<(), aurea_foundation::AureaError>(())
 /// ```
-pub fn cache_stats() -> TextCacheStatsSet {
+pub fn text_cache_stats() -> TextCacheStatsSet {
     let mut reg = registry();
     reg.prune();
     let mut out = [TextCacheStats::default(); KINDS];

@@ -634,7 +634,7 @@ impl Canvas {
         let id = self.id();
         self.set_draw_callback(move |ctx| {
             painter.paint(ctx)?;
-            if painter.animating() {
+            if painter.is_animating() {
                 request_canvas_redraw(id);
             }
             Ok(())

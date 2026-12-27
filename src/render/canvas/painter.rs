@@ -33,7 +33,7 @@ pub trait Painter: 'static {
     fn paint(&mut self, ctx: &mut dyn DrawingContext) -> AureaResult<()>;
 
     /// Whether another frame should follow this one.
-    fn animating(&self) -> bool {
+    fn is_animating(&self) -> bool {
         false
     }
 }
@@ -43,8 +43,8 @@ impl<P: Painter> Painter for Rc<RefCell<P>> {
         self.borrow_mut().paint(ctx)
     }
 
-    fn animating(&self) -> bool {
-        self.borrow().animating()
+    fn is_animating(&self) -> bool {
+        self.borrow().is_animating()
     }
 }
 
@@ -61,7 +61,7 @@ mod tests {
             Ok(())
         }
 
-        fn animating(&self) -> bool {
+        fn is_animating(&self) -> bool {
             self.0 < 2
         }
     }
@@ -72,9 +72,9 @@ mod tests {
         let mut painter: Box<dyn Painter> = Box::new(Rc::clone(&kept));
         let mut raster = CpuRasterizer::with_size((4, 4));
         painter.paint(&mut *raster.begin_frame()?)?;
-        assert!(painter.animating());
+        assert!(painter.is_animating());
         painter.paint(&mut *raster.begin_frame()?)?;
-        assert!(!painter.animating());
+        assert!(!painter.is_animating());
         assert_eq!(kept.borrow().0, 2);
         Ok(())
     }
