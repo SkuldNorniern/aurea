@@ -181,8 +181,8 @@ ui-dock = ["ui-core"]
 ui-color = ["ui-core"]
 # Multiline `TextArea`.
 ui-text-edit = ["ui-core"]
-# `Video`, with the VP8 decoder and the WebM and MP4 readers.
-ui-video = ["ui-core", "dep:aurea-media", "dep:aurea-video"]
+# `Video`, with the software decoders and the file readers, and with `zengpu` the GPU's decoders.
+ui-video = ["ui-core", "dep:aurea-media", "dep:aurea-video", "aurea-render/video"]
 # The whole canvas widget toolkit: `ui-core` and every part above.
 ui = ["ui-core", "ui-graph", "ui-dock", "ui-color", "ui-text-edit", "ui-video"]
 # Playing sound: `sound`, and the sound of `Video`.
@@ -401,15 +401,15 @@ required-features = ["widgets", "menu"]
 [patch.crates-io]
 core_maths = { path = "mantissa/core_maths" }
 # zengpu 0.2.0 from git until it is on crates.io
-zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-video = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
-zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0bb3b30fc5b0f7f4c64f4847f101808920e19e3c" }
+zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-video = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
+zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "a4901708c479658a9f56484ebbbe7981f361be80" }
 
 # calamus's tests check every installed font against skrifa; unoptimized they take minutes.
 [profile.dev.package.calamus]
