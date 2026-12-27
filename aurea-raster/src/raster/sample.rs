@@ -292,13 +292,21 @@ pub fn bilinear_row(image: &Image, columns: &[Taps], y: Taps, alpha: f32, out: &
 }
 
 /// The pixels `[u0, u1)` covers along one axis, clamped to `lo..=hi`, each with the length of it
-/// covered, as `area` weighs them.
+/// covered, as `area` weighs them. A span wholly past an end reads the pixel at that end.
 pub fn area_weights(
     u0: f32,
     u1: f32,
     lo: i32,
     hi: i32,
 ) -> impl Iterator<Item = (i32, f32)> + Clone {
+    let (first, end) = (lo as f32, hi as f32 + 1.0);
+    let (u0, u1) = if u1 <= first {
+        (first, first + 1.0)
+    } else if u0 >= end {
+        (end - 1.0, end)
+    } else {
+        (u0, u1)
+    };
     let xs = f32_to_i32_clamped(floor(u0)).max(lo)..=(f32_to_i32_clamped(ceil(u1)) - 1).min(hi);
     xs.map(move |x| (x, ((x + 1) as f32).min(u1) - (x as f32).max(u0)))
 }
@@ -512,6 +520,14 @@ fn area_with(
 mod tests {
     use super::*;
     use alloc::{vec, vec::Vec};
+
+    #[test]
+    fn a_span_past_an_end_reads_the_pixel_there() {
+        let read = |u0, u1| area_weights(u0, u1, 2, 5).collect::<Vec<_>>();
+        assert_eq!(read(-3.0, 1.5), [(2, 1.0)]);
+        assert_eq!(read(6.0, 9.0), [(5, 1.0)]);
+        assert_eq!(read(4.5, 7.0), [(4, 0.5), (5, 1.0)]);
+    }
 
     #[test]
     fn shrinking_row_by_row_stays_within_one_of_each_pixels_average() {
