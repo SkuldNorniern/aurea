@@ -95,6 +95,8 @@ pub(super) struct Store {
     packets: Vec<Stored>,
     /// Where what is missing never comes, in order.
     skipped: Vec<Range<i64>>,
+    /// What starts before this was there and was removed, so it can come again.
+    gone: i64,
     group: Option<Group>,
     /// The numbers given to runs and groups so far.
     runs: u64,
@@ -122,7 +124,6 @@ impl Store {
     }
 
     /// When the first one shows.
-    #[cfg(feature = "std")]
     pub(super) fn first(&self) -> Option<i64> {
         self.packets.iter().map(|packet| packet.show).min()
     }
@@ -239,6 +240,10 @@ impl Store {
     }
 
     pub(super) fn remove(&mut self, from: i64, to: i64) {
+        let is_start = self.first().is_some_and(|first| from <= first);
+        if let Some(last) = self.packets.last().filter(|_| is_start) {
+            self.gone = self.gone.max(to.min(last.end()));
+        }
         self.clear(from, to, None);
         if from < to {
             let left = self.skipped.iter().flat_map(|range| {
@@ -319,6 +324,7 @@ impl Store {
     }
 
     pub(super) fn next(&self, cursor: &mut Cursor, is_over: bool, keys: &Keys) -> Next {
+        let is_over = is_over && (cursor.last.is_some() || cursor.goal >= self.gone);
         let missing = if is_over { Next::End } else { Next::Waiting };
         let found = match &cursor.last {
             Some(last) => self.following(last, is_over),
@@ -526,6 +532,21 @@ mod tests {
         }
         add(&mut store, 2, 600, 3);
         assert_eq!(read(&store, &mut cursor), [(600, 2), (800, 2), (1000, 2)]);
+    }
+
+    #[test]
+    fn a_seek_before_what_is_left_waits_after_the_end_too() {
+        let mut store = Store::default();
+        add(&mut store, 1, 0, 9);
+        store.remove(0, 1200 * MS);
+        let next = |store: &Store, ms| {
+            let mut cursor = Cursor::at(time(ms));
+            store.next(&mut cursor, true, &Keys::default())
+        };
+        assert!(matches!(next(&store, 300), Next::Waiting));
+        assert!(matches!(next(&store, 1300), Next::Packet(_)));
+        add(&mut store, 1, 0, 6);
+        assert!(matches!(next(&store, 300), Next::Packet(_)));
     }
 
     #[test]
