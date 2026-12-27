@@ -5,13 +5,15 @@
 mod cues;
 mod stream;
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::ogg::read_opus;
 use crate::seal::KeyId;
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Codec, Error, Track, UNTOLD, av1};
+use crate::subtitles::{Format, Subtitles};
+use crate::{Codec, Error, Label, Track, UNTOLD, av1};
 
 #[cfg(feature = "std")]
 pub(crate) use cues::read_index;
@@ -44,6 +46,11 @@ const BLOCK: u32 = 0xA1;
 const SIMPLE_BLOCK: u32 = 0xA3;
 const REFERENCE: u32 = 0xFB;
 const DISCARD: u32 = 0x75A2;
+const BLOCK_DURATION: u32 = 0x9B;
+const NAME: u32 = 0x536E;
+const LANGUAGE: u32 = 0x22_B59C;
+const LONG_LANGUAGE: u32 = 0x22_B59D;
+const IS_DEFAULT: u32 = 0x88;
 const ENCODINGS: u32 = 0x6D80;
 const ENCODING: u32 = 0x6240;
 const ENCRYPTION: u32 = 0x5035;
@@ -146,6 +153,8 @@ pub struct Reader<S> {
     delay: Duration,
     early: Duration,
     late: Duration,
+    /// How long the last block shows, when told.
+    length: Duration,
     first_cluster: u64,
     place: Place,
 }
@@ -166,57 +175,89 @@ struct Description {
 }
 
 impl Description {
-    /// The first `wanted` track in a codec read here.
-    fn read(tracks: &[u8], wanted: Track) -> Result<Option<Self>, Error> {
-        for (_, track) in Children(tracks).filter(|(id, _)| *id == TRACK) {
-            let child = |wanted| Children(track).find(|(id, _)| *id == wanted);
-            let number = |wanted| child(wanted).map_or(0, |(_, data)| uint(data));
-            let name = child(CODEC).map(|(_, name)| name);
-            let codec = match (wanted, name) {
-                (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
-                (Track::Video, Some(b"V_VP9")) => Codec::Vp9,
-                (Track::Video, Some(b"V_AV1")) => {
-                    // the oldest files have none
-                    let header = child(CODEC_PRIVATE).map(|(_, config)| av1::header(config));
-                    Codec::Av1(header.unwrap_or(Some(Vec::new())).ok_or(Error::Damaged)?)
-                }
-                (Track::Sound, Some(b"A_OPUS")) => {
-                    let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
-                    read_opus(head.1)?
-                }
-                (Track::Sound, Some(b"A_VORBIS")) => {
-                    let headers = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
-                    read_vorbis(headers.1).ok_or(Error::Damaged)?
-                }
-                _ => continue,
-            };
-            let video = child(VIDEO).map_or(&[][..], |(_, data)| data);
-            let side = |wanted| {
-                let side = Children(video).find(|(id, _)| *id == wanted);
-                side.map_or(0, |(_, data)| u32::try_from(uint(data)).unwrap_or(0))
-            };
-            let track = number(TRACK_NUMBER);
-            if track != 0 {
-                return Ok(Some(Self {
-                    track,
-                    codec,
-                    size: (side(WIDTH), side(HEIGHT)),
-                    transfer: read_transfer(video).unwrap_or(UNTOLD),
-                    delay: Duration::from_nanos(number(CODEC_DELAY)),
-                    length: number(DEFAULT_DURATION),
-                    key: child(ENCODINGS)
-                        .map(|(_, data)| read_key(data))
-                        .transpose()?,
-                }));
+    /// The `wanted` track in a codec read here that comes after `before` others.
+    fn read(tracks: &[u8], wanted: Track, before: usize) -> Result<Option<Self>, Error> {
+        let tracks = Children(tracks).filter(|(id, _)| *id == TRACK);
+        let mut all = tracks.filter_map(|(_, track)| Self::read_one(track, wanted).transpose());
+        all.nth(before).transpose()
+    }
+
+    /// `None` for a track that is no `wanted` one in a codec read here.
+    fn read_one(track: &[u8], wanted: Track) -> Result<Option<Self>, Error> {
+        let child = |wanted| Children(track).find(|(id, _)| *id == wanted);
+        let number = |wanted| child(wanted).map_or(0, |(_, data)| uint(data));
+        let name = child(CODEC).map(|(_, name)| name);
+        let codec = match (wanted, name) {
+            (Track::Video, Some(b"V_VP8")) => Codec::Vp8,
+            (Track::Video, Some(b"V_VP9")) => Codec::Vp9,
+            (Track::Video, Some(b"V_AV1")) => {
+                // the oldest files have none
+                let header = child(CODEC_PRIVATE).map(|(_, config)| av1::header(config));
+                Codec::Av1(header.unwrap_or(Some(Vec::new())).ok_or(Error::Damaged)?)
             }
-        }
-        Ok(None)
+            (Track::Sound, Some(b"A_OPUS")) => {
+                let head = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
+                read_opus(head.1)?
+            }
+            (Track::Sound, Some(b"A_VORBIS")) => {
+                let headers = child(CODEC_PRIVATE).ok_or(Error::Damaged)?;
+                read_vorbis(headers.1).ok_or(Error::Damaged)?
+            }
+            (Track::Subtitles, Some(b"S_TEXT/UTF8" | b"S_TEXT/WEBVTT")) => {
+                Codec::Subtitles(Format::Plain)
+            }
+            (Track::Subtitles, Some(b"D_WEBVTT/SUBTITLES" | b"D_WEBVTT/CAPTIONS")) => {
+                Codec::Subtitles(Format::WebVtt)
+            }
+            _ => return Ok(None),
+        };
+        let video = child(VIDEO).map_or(&[][..], |(_, data)| data);
+        let side = |wanted| {
+            let side = Children(video).find(|(id, _)| *id == wanted);
+            side.map_or(0, |(_, data)| u32::try_from(uint(data)).unwrap_or(0))
+        };
+        let about = Self {
+            track: number(TRACK_NUMBER),
+            codec,
+            size: (side(WIDTH), side(HEIGHT)),
+            transfer: read_transfer(video).unwrap_or(UNTOLD),
+            delay: Duration::from_nanos(number(CODEC_DELAY)),
+            length: number(DEFAULT_DURATION),
+            key: child(ENCODINGS)
+                .map(|(_, data)| read_key(data))
+                .transpose()?,
+        };
+        Ok((about.track != 0).then_some(about))
     }
 }
 
 impl<S: Source> Reader<S> {
     /// Reads the file's description. [`Error::Unsupported`] when it has no such track.
     pub fn new(source: S, track: Track) -> Result<Self, Error> {
+        Self::nth(source, track, 0)
+    }
+
+    /// Reads another track than the first of its kind. `index` counts those that
+    /// [`Tracks::read`](crate::Tracks::read) lists.
+    pub fn nth(source: S, track: Track, index: usize) -> Result<Self, Error> {
+        let (mut reader, tracks) = Self::open(source)?;
+        let about = Description::read(&tracks, track, index)?.ok_or(Error::Unsupported)?;
+        // only a stream takes keys
+        if about.key.is_some() {
+            return Err(Error::NoKey);
+        }
+        reader.track = about.track;
+        reader.codec = about.codec;
+        reader.size = about.size;
+        reader.transfer = about.transfer;
+        reader.delay = about.delay;
+        // the times in the file count it too
+        reader.duration = reader.duration.map(|end| end.saturating_sub(about.delay));
+        Ok(reader)
+    }
+
+    /// One without a track, and what the file tells of those it has.
+    fn open(source: S) -> Result<(Self, Vec<u8>), Error> {
         let mut reader = Self {
             source,
             track: 0,
@@ -228,6 +269,7 @@ impl<S: Source> Reader<S> {
             delay: Duration::ZERO,
             early: Duration::ZERO,
             late: Duration::ZERO,
+            length: Duration::ZERO,
             first_cluster: 0,
             place: Place { at: 0, cluster: 0 },
         };
@@ -237,6 +279,7 @@ impl<S: Source> Reader<S> {
         }
         let mut at = first.end()?;
         let mut length = None;
+        let mut tracks = Vec::new();
         loop {
             let element = reader.element(at)?.ok_or(Error::Damaged)?;
             match element.id {
@@ -246,13 +289,10 @@ impl<S: Source> Reader<S> {
                 }
                 CLUSTER => break,
                 INFO => length = reader.read_info(element)?,
-                TRACKS => reader.read_tracks(element, track)?,
+                TRACKS if tracks.is_empty() => tracks = reader.description(element)?,
                 _ => {}
             }
             at = element.end()?;
-        }
-        if reader.track == 0 {
-            return Err(Error::Unsupported);
         }
         reader.first_cluster = at;
         reader.place.at = at;
@@ -261,9 +301,7 @@ impl<S: Source> Reader<S> {
             let seconds = ticks * reader.scale as f64 / 1e9;
             Duration::try_from_secs_f64(seconds).ok()
         });
-        // the times in the file count it too
-        reader.duration = reader.duration.map(|end| end.saturating_sub(reader.delay));
-        Ok(reader)
+        Ok((reader, tracks))
     }
 
     /// What the packets hold.
@@ -300,6 +338,7 @@ impl<S: Source> Reader<S> {
         let time = self.time(block.time);
         self.early = self.delay.saturating_sub(time);
         self.late = Duration::ZERO;
+        self.length = Duration::ZERO;
         if block.is_grouped {
             self.read_rest()?;
         }
@@ -398,22 +437,19 @@ impl<S: Source> Reader<S> {
         Ok(length)
     }
 
-    fn read_tracks(&mut self, element: Element, wanted: Track) -> Result<(), Error> {
-        let tracks = self.description(element)?;
-        if self.track == 0
-            && let Some(about) = Description::read(&tracks, wanted)?
-        {
-            // only a stream takes keys
-            if about.key.is_some() {
-                return Err(Error::NoKey);
-            }
-            self.track = about.track;
-            self.codec = about.codec;
-            self.size = about.size;
-            self.transfer = about.transfer;
-            self.delay = about.delay;
+    /// All cues of a track of text.
+    pub(crate) fn read_subtitles(&mut self) -> Result<Subtitles, Error> {
+        let Codec::Subtitles(format) = self.codec else {
+            return Err(Error::Unsupported);
+        };
+        let mut cues = Vec::new();
+        let mut packet = Vec::new();
+        while let Some(start) = self.next_packet(&mut packet)? {
+            let end = start.saturating_add(self.length);
+            let texts = format.texts(&packet);
+            cues.extend(texts.iter().filter_map(|text| text.cue(start..end)));
         }
-        Ok(())
+        Ok(Subtitles::new(cues))
     }
 
     /// Reads what the group of the last block tells after it.
@@ -421,6 +457,10 @@ impl<S: Source> Reader<S> {
         while let Some(element) = self.element(self.place.at)? {
             match element.id {
                 DISCARD => self.late = read_late(self.read_uint(element)?, element.len),
+                BLOCK_DURATION => {
+                    let ticks = self.read_uint(element)?;
+                    self.length = self.time(ticks);
+                }
                 SEGMENT | CLUSTER | BLOCK_GROUP | BLOCK | SIMPLE_BLOCK | TIMECODE => break,
                 _ => {}
             }
@@ -539,6 +579,41 @@ impl<S: Source> Reader<S> {
 fn read_late(value: u64, len: Option<u64>) -> Duration {
     let is_negative = len.is_some_and(|len| (1..=8).contains(&len) && value >> (len * 8 - 1) == 1);
     Duration::from_nanos(if is_negative { 0 } else { value })
+}
+
+/// Whether `source` starts as such a file does.
+pub(crate) fn is_in(source: &mut impl Source) -> Result<bool, Error> {
+    let mut head = [0; START.len()];
+    source.read_at(0, &mut head)?;
+    Ok(head == START)
+}
+
+/// Tells the tracks that [`Reader::nth`] counts from others.
+pub(crate) fn labels(source: &mut impl Source, wanted: Track) -> Result<Vec<Label>, Error> {
+    let (_, tracks) = Reader::open(source)?;
+    let mut labels = Vec::new();
+    for (id, track) in Children(&tracks) {
+        // each alone
+        if id == TRACK && Description::read_one(track, wanted)?.is_some() {
+            labels.push(read_label(track));
+        }
+    }
+    Ok(labels)
+}
+
+fn read_label(track: &[u8]) -> Label {
+    let text = |wanted| {
+        let found = Children(track).find(|(id, _)| *id == wanted);
+        found.map(|(_, data)| String::from_utf8_lossy(data).trim_end_matches('\0').into())
+    };
+    let flag = Children(track).find(|(id, _)| *id == IS_DEFAULT);
+    let language: Option<String> = text(LONG_LANGUAGE).or_else(|| text(LANGUAGE));
+    Label {
+        name: text(NAME).unwrap_or_default(),
+        // English when it is not there
+        language: Some(language.unwrap_or_else(|| "eng".into())).filter(|name| name != "und"),
+        is_default: flag.is_none_or(|(_, data)| uint(data) != 0),
+    }
 }
 
 /// Whether the packet of `codec` that starts with `first` holds a key frame.

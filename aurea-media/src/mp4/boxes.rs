@@ -21,7 +21,7 @@ pub(super) fn header(bytes: &[u8]) -> Option<(Name, usize, Option<u64>)> {
 }
 
 /// The boxes in the data of another, up to the first damaged one.
-pub(super) struct Boxes<'a>(pub(super) &'a [u8]);
+pub(crate) struct Boxes<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Iterator for Boxes<'a> {
     type Item = (Name, &'a [u8]);
@@ -36,7 +36,7 @@ impl<'a> Iterator for Boxes<'a> {
 }
 
 /// The data of the first box called `name` in `data`.
-pub(super) fn find<'a>(data: &'a [u8], name: &Name) -> Option<&'a [u8]> {
+pub(crate) fn find<'a>(data: &'a [u8], name: &Name) -> Option<&'a [u8]> {
     let mut found = Boxes(data).filter(|(at, _)| at == name);
     found.next().map(|(_, data)| data)
 }

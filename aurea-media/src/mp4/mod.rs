@@ -1,7 +1,7 @@
 //! MP4: the packets of a track and when each plays. The description is read at once, the packets as
 //! they play.
 
-mod boxes;
+pub(crate) mod boxes;
 mod codec;
 mod fragments;
 #[cfg(feature = "std")]
@@ -10,12 +10,13 @@ mod samples;
 mod seal;
 mod stream;
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
 use crate::source::{MAX_PACKET, Source, load};
-use crate::{Codec, Error, Track, UNTOLD};
-use boxes::{Boxes, HEADER, entries, find, find_in, header, u32_at, u64_at};
+use crate::{Codec, Error, Label, Track, UNTOLD};
+use boxes::{Boxes, HEADER, entries, find, find_in, header, u16_at, u32_at, u64_at};
 use fragments::{Fragments, told_length};
 use samples::{Sample, Samples};
 use seal::Lock;
@@ -114,7 +115,14 @@ fn span(ticks: u64, rate: u32) -> Duration {
 
 impl<S: Source> Reader<S> {
     /// Reads the file's description. [`Error::Unsupported`] when it has no such track.
-    pub fn new(mut source: S, wanted: Track) -> Result<Self, Error> {
+    pub fn new(source: S, wanted: Track) -> Result<Self, Error> {
+        Self::nth(source, wanted, 0)
+    }
+
+    /// Reads another track than the first of its kind. `index` counts those that
+    /// [`Tracks::read`](crate::Tracks::read) lists.
+    pub fn nth(mut source: S, wanted: Track, index: usize) -> Result<Self, Error> {
+        let mut before = index;
         let movie = read_movie(&mut source)?;
         let rate = find(&movie.data, b"mvhd").and_then(read_rate);
         let rate = rate.map(|(rate, _)| rate);
@@ -125,6 +133,10 @@ impl<S: Source> Reader<S> {
             let Some(about) = Description::read(track, wanted, rate)? else {
                 continue;
             };
+            if before > 0 {
+                before -= 1;
+                continue;
+            }
             // only a stream takes keys
             if Lock::read_all(track, wanted)?.iter().any(Option::is_some) {
                 return Err(Error::NoKey);
@@ -262,6 +274,56 @@ impl<S: Source> Reader<S> {
         }
         Ok(is_ahead)
     }
+}
+
+/// Tells the tracks that [`Reader::nth`] counts from others.
+pub(crate) fn labels(source: &mut impl Source, wanted: Track) -> Result<Vec<Label>, Error> {
+    let movie = read_movie(source)?;
+    let mut labels = Vec::new();
+    for (_, track) in Boxes(&movie.data).filter(|(name, _)| name == b"trak") {
+        if codec::read(track, wanted)?.is_some() {
+            labels.push(read_label(track));
+        }
+    }
+    Ok(labels)
+}
+
+fn read_label(track: &[u8]) -> Label {
+    /// What most writers put where the name goes.
+    const HANDLER: &str = "Handler";
+    let media = find(track, b"mdia").unwrap_or_default();
+    let code = find(media, b"mdhd").and_then(|data| {
+        let at = if data.first() == Some(&1) { 32 } else { 20 };
+        read_language(u16_at(data, at)?)
+    });
+    let long = find(media, b"elng").and_then(|data| data.get(4..));
+    let name = find_in(track, &[b"udta", b"name"]);
+    let handler = find(media, b"hdlr").and_then(|data| data.get(24..));
+    let handler = handler
+        .map(read_text)
+        .filter(|name| !name.ends_with(HANDLER));
+    let flags = find(track, b"tkhd").and_then(|data| u32_at(data, 0));
+    Label {
+        name: name.map(read_text).or(handler).unwrap_or_default(),
+        language: long.map(read_text).or(code),
+        // the lowest bit is for one that is on
+        is_default: flags.is_some_and(|flags| flags & 1 == 1),
+    }
+}
+
+/// The text up to a zero.
+fn read_text(bytes: &[u8]) -> String {
+    let text = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
+    String::from_utf8_lossy(text).trim().into()
+}
+
+/// Three letters of five bits each. `None` for the code of one that is not told.
+fn read_language(code: u16) -> Option<String> {
+    let letter =
+        |shift: u16| u8::try_from(code >> shift & 0x1F).map_or('?', |at| char::from(at + 0x60));
+    let language: String = [10, 5, 0].map(letter).iter().collect();
+    let is_told = language.bytes().all(|letter| letter.is_ascii_lowercase()) && language != "und";
+    is_told.then_some(language)
 }
 
 /// What a file tells of a track, but for its packets.

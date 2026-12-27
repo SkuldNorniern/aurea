@@ -5,8 +5,9 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use super::{
-    BLOCK, BLOCK_GROUP, BlockHead, CLUSTER, Children, DISCARD, Description, INFO, REFERENCE,
-    SEGMENT, SIMPLE_BLOCK, TIMECODE, TIMECODE_SCALE, TRACKS, header, is_key, read_late, uint,
+    BLOCK, BLOCK_DURATION, BLOCK_GROUP, BlockHead, CLUSTER, Children, DISCARD, Description, INFO,
+    REFERENCE, SEGMENT, SIMPLE_BLOCK, TIMECODE, TIMECODE_SCALE, TRACKS, header, is_key, read_late,
+    uint,
 };
 use crate::seal::{KeyId, Mode, Seal};
 use crate::stream::{Format, Found, Piece, Step};
@@ -18,16 +19,39 @@ const HEADER: usize = 12;
 /// The tracks of a stream, and the time of the cluster being read.
 #[derive(Debug)]
 pub(crate) struct Stream {
-    follow: [Option<Description>; 2],
+    follow: [Option<Description>; Track::ALL.len()],
     /// Nanoseconds in a tick.
     scale: u64,
     cluster: u64,
 }
 
+/// What a group tells of the block in it.
+#[derive(Default)]
+struct Group {
+    /// It needs no other.
+    is_key: bool,
+    /// How much of its end is not played.
+    late: Duration,
+    /// How many ticks it shows.
+    length: Option<u64>,
+}
+
+impl Group {
+    fn read(data: &[u8]) -> Self {
+        let child = |wanted| Children(data).find(|(id, _)| *id == wanted);
+        let late = child(DISCARD).map(|(_, data)| read_late(uint(data), Some(data.len() as u64)));
+        Self {
+            is_key: child(REFERENCE).is_none(),
+            late: late.unwrap_or_default(),
+            length: child(BLOCK_DURATION).map(|(_, data)| uint(data)),
+        }
+    }
+}
+
 impl Default for Stream {
     fn default() -> Self {
         Self {
-            follow: [None, None],
+            follow: [None, None, None],
             scale: 1_000_000,
             cluster: 0,
         }
@@ -79,23 +103,19 @@ impl Stream {
             TRACKS => self.read_tracks(data, found)?,
             TIMECODE => self.cluster = uint(data),
             BLOCK_GROUP => {
-                let is_key = !Children(data).any(|(id, _)| id == REFERENCE);
-                let late = Children(data).find(|(id, _)| *id == DISCARD);
-                let late = late.map(|(_, data)| read_late(uint(data), Some(data.len() as u64)));
-                let late = late.unwrap_or_default();
+                let group = Group::read(data);
                 for (_, block) in Children(data).filter(|(id, _)| *id == BLOCK) {
-                    self.read_block(block, is_key, late, found)?;
+                    self.read_block(block, &group, found)?;
                 }
             }
-            _ => self.read_block(data, false, Duration::ZERO, found)?,
+            _ => self.read_block(data, &Group::default(), found)?,
         }
         Ok(Step::Used(end))
     }
 
     fn read_tracks(&mut self, data: &[u8], found: &mut VecDeque<Found>) -> Result<(), Error> {
-        let tracks = [Track::Video, Track::Sound];
-        for (follow, track) in self.follow.iter_mut().zip(tracks) {
-            *follow = Description::read(data, track)?;
+        for (follow, track) in self.follow.iter_mut().zip(Track::ALL) {
+            *follow = Description::read(data, track, 0)?;
             found.extend(follow.as_ref().map(|about| {
                 let format = Format {
                     codec: about.codec.clone(),
@@ -114,16 +134,14 @@ impl Stream {
         Ok(())
     }
 
-    /// `needs_none` tells of a block in a group that it needs no other, and `late` how much of
-    /// its end is not played.
+    /// `group` is what is told around it.
     fn read_block(
         &self,
         data: &[u8],
-        needs_none: bool,
-        late: Duration,
+        group: &Group,
         found: &mut VecDeque<Found>,
     ) -> Result<(), Error> {
-        for (follow, track) in self.follow.iter().zip([Track::Video, Track::Sound]) {
+        for (follow, track) in self.follow.iter().zip(Track::ALL) {
             let Some(about) = follow else {
                 continue;
             };
@@ -142,20 +160,21 @@ impl Stream {
             let nanos = i64::try_from(ticks.saturating_mul(self.scale)).unwrap_or(i64::MAX);
             let delay = i64::try_from(about.delay.as_nanos()).unwrap_or(i64::MAX);
             let show = nanos.saturating_sub(delay);
+            let length = group.length.map(|ticks| ticks.saturating_mul(self.scale));
             let first = packet.first().copied();
             let piece = Piece {
                 decode: show,
                 show,
-                length: i64::try_from(about.length)
+                length: i64::try_from(length.unwrap_or(about.length))
                     .ok()
                     .filter(|&length| length > 0),
                 is_key: if seal.is_some() {
-                    needs_none || head.is_key || track == Track::Sound
+                    group.is_key || head.is_key || track != Track::Video
                 } else {
                     first.is_some_and(|first| is_key(&about.codec, first))
                 },
                 data: packet.into(),
-                late,
+                late: group.late,
                 seal,
             };
             found.push_back(Found::Packet(track, piece));

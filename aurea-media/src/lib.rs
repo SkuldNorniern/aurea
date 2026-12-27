@@ -29,6 +29,8 @@ pub mod pcm;
 mod seal;
 mod source;
 pub mod stream;
+pub mod subtitles;
+mod tracks;
 mod ts;
 mod url;
 pub mod wav;
@@ -44,14 +46,22 @@ use aurea_foundation::AureaError;
 #[cfg(feature = "std")]
 pub use load::{Loader, Quality, Request, Response, Stream};
 pub use source::Source;
+pub use tracks::{Label, Tracks};
 
 /// Which track of a file a reader follows: the first of its kind in a codec this crate knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Track {
     /// The picture.
     Video,
     /// The sound.
     Sound,
+    /// The text shown over the picture.
+    Subtitles,
+}
+
+impl Track {
+    pub(crate) const ALL: [Self; 3] = [Self::Video, Self::Sound, Self::Subtitles];
 }
 
 /// The code of [`stream::Format::transfer`] for one that is not told.
@@ -96,6 +106,8 @@ pub enum Codec {
     Flac([u8; 34]),
     /// Sound that is not compressed.
     Pcm(pcm::Layout),
+    /// Text to show over the picture.
+    Subtitles(subtitles::Format),
 }
 
 /// Why a file was not read.

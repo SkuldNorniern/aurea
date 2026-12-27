@@ -26,7 +26,7 @@ struct Follow {
 /// The tracks of a stream, and what is known of the fragment being read.
 #[derive(Debug, Default)]
 pub(crate) struct Stream {
-    follow: [Option<Follow>; 2],
+    follow: [Option<Follow>; Track::ALL.len()],
     /// Those to come, in the order they lie in, with the place in `follow` of their track.
     packets: VecDeque<(usize, Packet, Option<Seal>)>,
     /// Where the data being read ends.
@@ -134,8 +134,8 @@ impl Stream {
         let rate = find(data, b"mvhd")
             .and_then(read_rate)
             .map(|(rate, _)| rate);
-        let mut follow = [None, None];
-        for (place, track) in [Track::Video, Track::Sound].into_iter().enumerate() {
+        let mut follow = [None, None, None];
+        for (place, track) in Track::ALL.into_iter().enumerate() {
             for (_, data_of) in Boxes(data).filter(|(name, _)| name == b"trak") {
                 let Some(about) = Description::read(data_of, track, rate)? else {
                     continue;

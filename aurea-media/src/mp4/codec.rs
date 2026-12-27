@@ -3,6 +3,7 @@
 use super::Size;
 use super::boxes::{Boxes, find, find_in, u16_at};
 use super::seal::plain_name;
+use crate::subtitles::Format::{self, Mp4Text, Mp4WebVtt};
 use crate::{Codec, Error, Track, av1, h264};
 
 /// The codec and size of a track, `None` when it is not a `wanted` one in a codec read here.
@@ -21,6 +22,8 @@ pub(super) fn read(track: &[u8], wanted: Track) -> Result<Option<(Codec, Size)>,
                     return Ok(Some((Codec::Aac(config.to_vec()), (0, 0))));
                 }
             }
+            (Track::Subtitles, b"tx3g") => return Ok(Some(text(Mp4Text))),
+            (Track::Subtitles, b"wvtt") => return Ok(Some(text(Mp4WebVtt))),
             (Track::Sound, b"Opus") => return Ok(Some((read_opus(data)?, (0, 0)))),
             _ => {}
         }
@@ -38,6 +41,10 @@ pub(super) fn read_transfer(track: &[u8]) -> Option<u8> {
         return find(inner, b"vpcC")?.get(8).copied();
     };
     u8::try_from(u16_at(colours, 6)?).ok()
+}
+
+const fn text(format: Format) -> (Codec, Size) {
+    (Codec::Subtitles(format), (0, 0))
 }
 
 fn read_h264(data: &[u8]) -> Result<(Codec, Size), Error> {

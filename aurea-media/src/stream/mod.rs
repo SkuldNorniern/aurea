@@ -153,11 +153,17 @@ impl Buffer {
     fn store(&mut self) -> Result<(), Error> {
         while let Some(found) = self.parts.next()? {
             match found {
-                Found::Format(track, format) => self.track_mut(track).set_format(format),
+                Found::Format(track, format) => {
+                    if let Some(store) = self.track_mut(track) {
+                        store.set_format(format);
+                    }
+                }
                 Found::Key(id) => self.keys.want(id),
                 Found::Packet(track, packet) => {
                     let offset = self.offset;
-                    self.track_mut(track).push(packet, offset)?;
+                    if let Some(store) = self.track_mut(track) {
+                        store.push(packet, offset)?;
+                    }
                 }
             }
         }
@@ -224,7 +230,7 @@ impl Buffer {
 
     /// What there is of a track, in order. Empty before its first packet.
     pub fn buffered(&self, track: Track) -> Vec<Range<Duration>> {
-        self.track(track).buffered()
+        self.track(track).map(Store::buffered).unwrap_or_default()
     }
 
     /// The earliest that anything shows, in nanoseconds. It can be before 0.
@@ -246,7 +252,7 @@ impl Buffer {
 
     /// The format of the last start that was added, `None` when no such track was in it.
     pub fn format(&self, track: Track) -> Option<&Arc<Format>> {
-        self.track(track).format()
+        self.track(track)?.format()
     }
 
     /// The packet after the last one read at `cursor`, in the order to decode.
@@ -254,26 +260,32 @@ impl Buffer {
     /// After a change to what was read, it is the key frame before that packet: pictures from
     /// there up to it have been seen.
     pub fn next(&self, track: Track, cursor: &mut Cursor) -> Next {
-        self.track(track).next(cursor, self.is_over, &self.keys)
+        match self.track(track) {
+            Some(store) => store.next(cursor, self.is_over, &self.keys),
+            None => Next::End,
+        }
     }
 
     /// The earliest time that packets not read yet may have. A picture that shows before can be
     /// shown. `None` when there are no more.
     pub fn earliest(&self, track: Track, cursor: &Cursor) -> Option<Duration> {
-        self.track(track).earliest(cursor, self.is_over)
+        self.track(track)?.earliest(cursor, self.is_over)
     }
 
-    fn track(&self, track: Track) -> &Store {
+    /// `None` for subtitles, which it does not keep.
+    fn track(&self, track: Track) -> Option<&Store> {
         match track {
-            Track::Video => &self.video,
-            Track::Sound => &self.sound,
+            Track::Video => Some(&self.video),
+            Track::Sound => Some(&self.sound),
+            Track::Subtitles => None,
         }
     }
 
-    fn track_mut(&mut self, track: Track) -> &mut Store {
+    fn track_mut(&mut self, track: Track) -> Option<&mut Store> {
         match track {
-            Track::Video => &mut self.video,
-            Track::Sound => &mut self.sound,
+            Track::Video => Some(&mut self.video),
+            Track::Sound => Some(&mut self.sound),
+            Track::Subtitles => None,
         }
     }
 }
