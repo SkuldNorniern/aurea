@@ -1,6 +1,8 @@
 //! Plays a WebM or MP4 file, or a stream. H.264 and VP9 need `--features zengpu`.
 //! Run with `cargo run --release --example video_player -- clip.webm`, or the address of an
 //! HLS or DASH stream, which is loaded with `curl`.
+//!
+//! S shows the next subtitles in the file, and L plays the sound in the next language.
 
 use std::env;
 use std::mem::take;
@@ -12,7 +14,7 @@ use aurea::app::{self, App, WindowOptions};
 use aurea::media::{Error, Loader, Request, Response, Stream};
 use aurea::task::Task;
 use aurea::ui::{Button, Label, Slider, Ui, Video, VideoState};
-use aurea::{AureaResult, Rect, files};
+use aurea::{AureaResult, KeyCode, Rect, files};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Id {
@@ -72,6 +74,13 @@ impl App<Id> for Player {
             let at = Rect::new(216.0, row, area.width - 330.0, tall);
             seek_bar(ui, at, video, length, &mut self.resume)?;
         }
+        for (key, _) in ui.keys() {
+            match key {
+                KeyCode::S => next_subtitles(video),
+                KeyCode::L => next_language(video),
+                _ => {}
+            }
+        }
         let mut volume = video.volume();
         let at = Rect::new(area.width - 102.0, row, 90.0, tall);
         let slider = Slider::new(&mut volume, 0.0..=1.0);
@@ -79,6 +88,21 @@ impl App<Id> for Player {
             video.set_volume(volume);
         }
         Ok(())
+    }
+}
+
+/// The next track of subtitles, and none after the last.
+fn next_subtitles(video: &Video) {
+    let next = video.subtitle_track().map_or(0, |index| index + 1);
+    let is_there = next < video.tracks().subtitles.len();
+    video.set_subtitle_track(is_there.then_some(next));
+}
+
+/// The sound in the next language.
+fn next_language(video: &Video) {
+    let count = video.tracks().sounds.len();
+    if count > 1 {
+        video.set_sound_track((video.sound_track() + 1) % count);
     }
 }
 

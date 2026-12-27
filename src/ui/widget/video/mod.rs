@@ -14,6 +14,7 @@ mod sound;
 #[cfg(not(feature = "sound"))]
 #[path = "no_sound.rs"]
 mod sound;
+mod subtitles;
 
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -23,7 +24,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::clock;
-use crate::media::MediaSource;
+use crate::media::{MediaSource, Subtitles, Tracks};
 #[cfg(feature = "zengpu")]
 use crate::render::ZenGpuContext;
 use crate::render::{Image, Rect, Size, YuvImage};
@@ -35,7 +36,7 @@ use crate::ui::frame::{Response, Ui};
 use crate::ui::paint::{Component, IconMark, Mark, MarkShape, Spinner, fitted};
 use crate::ui::state::{Key, WidgetId};
 use crate::{AureaError, AureaResult};
-use file::Input;
+use file::Place;
 use frames::{Decoded, Frames};
 use gpu::Gpu;
 use packets::InStream;
@@ -158,8 +159,7 @@ pub enum VideoState {
 }
 
 enum Origin {
-    Path(PathBuf),
-    Bytes(Arc<[u8]>),
+    File(Place),
     Media(MediaSource),
     Source(Box<dyn VideoSource>),
 }
@@ -167,8 +167,7 @@ enum Origin {
 impl Origin {
     fn open(self, gpu: Gpu) -> AureaResult<Box<dyn Frames>> {
         let packets = match self {
-            Self::Path(path) => packets::open(Input::file(&path)?)?,
-            Self::Bytes(bytes) => packets::open(Input::Bytes(bytes))?,
+            Self::File(file) => packets::open(file.open()?)?,
             Self::Media(source) => Box::new(InStream::new(&source)),
             Self::Source(source) => return Ok(Box::new(frames::Given::new(source))),
         };
@@ -179,6 +178,13 @@ impl Origin {
     fn media(&self) -> Option<MediaSource> {
         match self {
             Self::Media(source) => Some(source.clone()),
+            _ => None,
+        }
+    }
+
+    fn file(&self) -> Option<Place> {
+        match self {
+            Self::File(file) => Some(file.clone()),
             _ => None,
         }
     }
@@ -216,6 +222,9 @@ impl Drop for Handle {
 /// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture
 /// follows it.
 ///
+/// Subtitles come from the file, by [`set_subtitle_track`](Self::set_subtitle_track), or from the
+/// app, by [`set_subtitles`](Self::set_subtitles).
+///
 /// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not
 /// decoded in time, one with sound skips some and one without plays slower. Clones are the same
 /// video.
@@ -248,12 +257,12 @@ impl Debug for Video {
 impl Video {
     /// A video read from the file at `path`, a part at a time.
     pub fn from_path(path: impl Into<PathBuf>) -> Self {
-        Self::new(Origin::Path(path.into()))
+        Self::new(Origin::File(Place::Path(path.into())))
     }
 
     /// A video in `bytes`, a whole file.
     pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Self {
-        Self::new(Origin::Bytes(bytes.into()))
+        Self::new(Origin::File(Place::Bytes(bytes.into())))
     }
 
     /// A video that plays while the app adds to `source`. Where a part is missing it waits for it.
@@ -336,8 +345,12 @@ impl Video {
         let started = worker.spawn(move || {
             let media = origin.media().filter(|_| sound.is_none());
             let track = Track::open(sound, &origin);
+            let file = origin.file();
+            if let Some(Ok(input)) = file.as_ref().map(Place::open) {
+                shared.lock().tracks = Tracks::read(input).unwrap_or_default();
+            }
             match origin.open(gpu) {
-                Ok(frames) => shared.run(frames, track, media),
+                Ok(frames) => shared.run(frames, track, media, file),
                 Err(error) => shared.fail(error),
             }
         });
@@ -438,6 +451,39 @@ impl Video {
         self.shared().lock().set_volume(volume);
     }
 
+    /// The tracks of sound and subtitles in its file, to choose from. Empty until it was read.
+    pub fn tracks(&self) -> Tracks {
+        self.shared().lock().tracks.clone()
+    }
+
+    /// Which of the [tracks](Self::tracks) of sound plays. The first at the start.
+    pub fn sound_track(&self) -> usize {
+        self.shared().lock().choice.sound
+    }
+
+    /// Plays another track of sound of its file, as in another language, on from where it is.
+    pub fn set_sound_track(&self, index: usize) {
+        self.shared().lock().pick_sound(index);
+        self.shared().notify();
+    }
+
+    /// Which of the [tracks](Self::tracks) of subtitles shows. None at the start.
+    pub fn subtitle_track(&self) -> Option<usize> {
+        self.shared().lock().choice.subtitles
+    }
+
+    /// Shows a track of subtitles of its file over the picture, or none.
+    pub fn set_subtitle_track(&self, index: Option<usize>) {
+        self.shared().lock().pick_subtitles(index);
+        self.shared().notify();
+    }
+
+    /// Shows `subtitles` over the picture, such as those of a file of their own, in place of the
+    /// ones before. [`Subtitles::default`] has none.
+    pub fn set_subtitles(&self, subtitles: Subtitles) {
+        self.shared().lock().set_subtitles(subtitles);
+    }
+
     /// Draws the frame that is due, fitted and centred in `rect`. Before the first one: the surface
     /// colour with a spinner, or with a cross when it failed.
     pub fn show<Id: WidgetId>(
@@ -481,7 +527,15 @@ impl Video {
         }
         let palette = ui.theme.palette;
         if let Some(picture) = &look.picture {
-            return picture.paint(ui, turns, rect);
+            picture.paint(ui, turns, rect)?;
+            let size = picture.size();
+            let size = if turns.is_multiple_of(2) {
+                size
+            } else {
+                Size::new(size.height, size.width)
+            };
+            let cues = look.subtitles.at(look.position);
+            return subtitles::paint(ui, cues, fitted(size, rect));
         }
         ui.fill(rect, palette.surface)?;
         let side = rect.width.min(rect.height);
@@ -498,6 +552,7 @@ impl Video {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::Cue;
     use crate::ui::rig::Rig;
     use std::mem;
     use std::time::Instant;
@@ -706,6 +761,65 @@ mod tests {
         assert_eq!((at(25, 5), at(25, 45)), (0xFF_0000, 0x00_00FF));
         assert_eq!(at(16, 5), 0xFF_0000, "it fills its half of the width");
         assert_ne!(at(8, 5), 0xFF_0000, "and no more");
+    }
+
+    #[test]
+    fn subtitles_show_in_their_time() {
+        let mut rig = Rig::new((200, 200));
+        let video = steps(5);
+        video.pause();
+        shows(&mut rig, &video, 1);
+        let picture = rig.pixels().map(|(pixels, ..)| pixels.to_vec());
+        video.set_subtitles(Subtitles::new([
+            Cue::new(STAY / 2..STAY, "Hello"),
+            Cue::new(STAY * 3..STAY * 4, "later"),
+        ]));
+        draw(&mut rig, &video);
+        assert_eq!(rig.pixels().map(|(pixels, ..)| pixels.to_vec()), picture);
+        video.seek(STAY / 2);
+        shows(&mut rig, &video, 1);
+        assert_ne!(rig.pixels().map(|(pixels, ..)| pixels.to_vec()), picture);
+        video.set_subtitles(Subtitles::default());
+        draw(&mut rig, &video);
+        assert_eq!(rig.pixels().map(|(pixels, ..)| pixels.to_vec()), picture);
+    }
+
+    #[test]
+    fn the_tracks_of_a_file_are_picked() {
+        const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/tracks.webm");
+        let mut rig = Rig::new((100, 100));
+        let video = Video::from_bytes(CLIP);
+        video.set_volume(0.0);
+        video.pause();
+        video.set_sound_track(1);
+        video.set_subtitle_track(Some(0));
+        let is_told = || {
+            video
+                .shared()
+                .lock()
+                .look(clock::now())
+                .subtitles
+                .cues()
+                .len()
+                == 1
+        };
+        let end = Instant::now() + Duration::from_secs(10);
+        while !is_told() {
+            assert!(Instant::now() < end, "never read");
+            draw(&mut rig, &video);
+            thread::sleep(Duration::from_millis(1));
+        }
+        let tracks = video.tracks();
+        let languages: Vec<_> = tracks
+            .sounds
+            .iter()
+            .map(|it| it.language.as_deref())
+            .collect();
+        assert_eq!(languages, [Some("eng"), Some("kor")]);
+        assert_eq!(tracks.subtitles.len(), 1);
+        assert_eq!((video.sound_track(), video.subtitle_track()), (1, Some(0)));
+        video.set_subtitle_track(None);
+        assert!(!is_told() && video.subtitle_track().is_none());
     }
 
     #[test]

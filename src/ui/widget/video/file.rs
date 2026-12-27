@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aurea_media::{Error, Source};
@@ -10,13 +10,29 @@ use aurea_media::{Error, Source};
 use crate::AureaResult;
 use crate::image::file_error;
 
+/// Where a file is, to be opened for each of its tracks.
+#[derive(Clone)]
+pub(super) enum Place {
+    Path(PathBuf),
+    Bytes(Arc<[u8]>),
+}
+
+impl Place {
+    pub(super) fn open(&self) -> AureaResult<Input> {
+        match self {
+            Self::Path(path) => Input::file(path),
+            Self::Bytes(bytes) => Ok(Input::Bytes(Arc::clone(bytes))),
+        }
+    }
+}
+
 pub(super) enum Input {
     File(File),
     Bytes(Arc<[u8]>),
 }
 
 impl Input {
-    pub(super) fn file(path: &Path) -> AureaResult<Self> {
+    fn file(path: &Path) -> AureaResult<Self> {
         let file = File::open(path).map_err(|error| file_error(path, &error))?;
         Ok(Self::File(file))
     }

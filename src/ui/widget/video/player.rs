@@ -2,16 +2,19 @@
 //! they are shown by.
 
 use std::collections::VecDeque;
+use std::mem::take;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Wake, Waker};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::VideoPicture;
+use super::file::Place;
 use super::frames::Frames;
 use super::packets::Next;
 use super::sound::Track;
 use crate::AureaError;
-use crate::media::MediaSource;
+use crate::media::{MediaSource, Subtitles, Tracks};
 use crate::task::WakeHandle;
 
 /// Frames kept, the one shown among them.
@@ -70,6 +73,22 @@ pub(super) struct State {
     /// The sound of the file, when it has one.
     pub(super) track: Option<Track>,
     volume: f32,
+    /// What there is to choose from in the file.
+    pub(super) tracks: Tracks,
+    pub(super) choice: Choice,
+    subtitles: Arc<Subtitles>,
+}
+
+/// The tracks that were picked.
+#[derive(Default)]
+pub(super) struct Choice {
+    pub(super) sound: usize,
+    pub(super) subtitles: Option<usize>,
+    /// Whether the worker has not begun with each.
+    is_sound_new: bool,
+    is_text_new: bool,
+    /// Whether the subtitles are still being read.
+    is_reading: bool,
 }
 
 /// What a draw needs.
@@ -77,8 +96,11 @@ pub(super) struct Look {
     pub(super) picture: Option<VideoPicture>,
     /// How long until the next one, `None` when there is nothing to wait for.
     pub(super) next: Option<Duration>,
-    /// Whether the next frame is still being decoded.
+    /// Whether the next frame, or the subtitles, are still being decoded.
     pub(super) waiting: bool,
+    /// Where it is in the file, and what is told there.
+    pub(super) position: Duration,
+    pub(super) subtitles: Arc<Subtitles>,
 }
 
 impl State {
@@ -104,6 +126,9 @@ impl State {
             arrived: false,
             track: None,
             volume: 1.0,
+            tracks: Tracks::default(),
+            choice: Choice::default(),
+            subtitles: Arc::default(),
         }
     }
 
@@ -160,6 +185,25 @@ impl State {
         if let Some(track) = &self.track {
             track.set_volume(self.volume);
         }
+    }
+
+    pub(super) fn pick_sound(&mut self, index: usize) {
+        self.choice.is_sound_new |= self.choice.sound != index;
+        self.choice.sound = index;
+    }
+
+    /// Shows the subtitles of a track of the file, once they are read.
+    pub(super) fn pick_subtitles(&mut self, index: Option<usize>) {
+        self.set_subtitles(Subtitles::default());
+        self.choice.subtitles = index;
+        self.choice.is_text_new = index.is_some();
+    }
+
+    pub(super) fn set_subtitles(&mut self, subtitles: Subtitles) {
+        self.subtitles = Arc::new(subtitles);
+        self.choice.subtitles = None;
+        self.choice.is_text_new = false;
+        self.choice.is_reading = false;
     }
 
     /// Starts or stops the sound with the picture.
@@ -233,6 +277,9 @@ impl State {
         self.watch();
         let until = self.queue.get(1).map(|next| next.at).or(self.end);
         let due = until.map(|at| at.saturating_sub(self.clock));
+        let position = self.position();
+        let change = self.subtitles.change_after(position);
+        let change = change.map(|at| at.saturating_sub(position));
         // a paused one still waits for its first frame, or the one a seek goes to
         self.waiting = self.end.is_none()
             && if runs {
@@ -242,8 +289,12 @@ impl State {
             };
         Look {
             picture: self.picture().cloned(),
-            next: due.filter(|due| runs && !due.is_zero()),
-            waiting: self.waiting,
+            next: due
+                .filter(|due| runs && !due.is_zero())
+                .map(|due| change.map_or(due, |change| due.min(change))),
+            waiting: self.waiting || self.choice.is_reading,
+            position,
+            subtitles: Arc::clone(&self.subtitles),
         }
     }
 
@@ -340,6 +391,8 @@ pub(super) struct Shared {
 /// What the worker does next.
 enum Job {
     Seek(Duration),
+    Sound(usize),
+    Subtitles(usize),
     Frame,
     Close,
 }
@@ -390,6 +443,15 @@ impl Shared {
         loop {
             if state.closed {
                 return Job::Close;
+            }
+            if take(&mut state.choice.is_sound_new) {
+                return Job::Sound(state.choice.sound);
+            }
+            if take(&mut state.choice.is_text_new)
+                && let Some(index) = state.choice.subtitles
+            {
+                state.choice.is_reading = true;
+                return Job::Subtitles(index);
             }
             if let Some(time) = state.seek.take() {
                 return Job::Seek(time);
@@ -464,13 +526,34 @@ impl Shared {
         state.set_volume(volume);
     }
 
-    /// Plays `frames` until the handle is gone, with `track` or the sound that `media` gets. Runs
-    /// on a thread of its own.
+    /// Reads a track of subtitles on a thread of its own: in WebM they are all over the file.
+    fn read_subtitles(self: &Arc<Self>, file: Place, index: usize) {
+        let shared = Arc::clone(self);
+        let read = move || {
+            let input = file.open().ok();
+            let read = input.and_then(|input| Subtitles::from_file(input, index).ok());
+            let mut state = shared.lock();
+            // another may be picked by now
+            if state.choice.subtitles == Some(index) && !state.choice.is_text_new {
+                state.subtitles = Arc::new(read.unwrap_or_default());
+                state.choice.is_reading = false;
+                wake(&mut state, true);
+            }
+        };
+        let thread = thread::Builder::new().name("aurea-subtitles".into());
+        if thread.spawn(read).is_err() {
+            self.lock().choice.is_reading = false;
+        }
+    }
+
+    /// Plays `frames` until the handle is gone, with `track` or the sound that `media` gets, and
+    /// the tracks that are picked of `file`. Runs on a thread of its own.
     pub(super) fn run(
         self: &Arc<Self>,
         mut frames: Box<dyn Frames>,
         track: Option<Track>,
         mut media: Option<MediaSource>,
+        file: Option<Place>,
     ) {
         if let Some(track) = track {
             self.join(track);
@@ -490,6 +573,16 @@ impl Shared {
             }
             match self.job() {
                 Job::Close => return,
+                Job::Sound(index) => {
+                    let track = file.as_ref().and_then(|file| Track::of_file(file, index));
+                    if let Some(track) = track {
+                        self.join(track);
+                    }
+                }
+                Job::Subtitles(index) => match file.clone() {
+                    Some(file) => self.read_subtitles(file, index),
+                    None => self.lock().choice.is_reading = false,
+                },
                 Job::Seek(time) => {
                     reel = Reel::default();
                     if let Err(error) = frames.seek(time) {

@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use super::Origin;
+use super::file::Place;
 use crate::media::MediaSource;
 
 pub(super) type Given = Infallible;
@@ -12,6 +13,10 @@ pub(super) struct Track(Infallible);
 
 impl Track {
     pub(super) fn open(_: Option<Given>, _: &Origin) -> Option<Self> {
+        None
+    }
+
+    pub(super) fn of_file(_: &Place, _: usize) -> Option<Self> {
         None
     }
 

@@ -1,8 +1,10 @@
 //! The sound of a video file, which its picture follows.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::Origin;
+use super::file::Place;
 use crate::media::{self, MediaSource};
 use crate::sound::{Playback, Sound};
 
@@ -21,11 +23,25 @@ impl Track {
         if let Some(sound) = given {
             return Some(Self(sound.looping(false).prepare()));
         }
-        let sound = match origin {
-            Origin::Path(path) => Sound::from_path(path),
-            Origin::Bytes(bytes) => Sound::from_bytes(bytes.clone()),
-            Origin::Source(_) | Origin::Media(_) => return None,
+        match origin {
+            Origin::File(file) => Self::of_file(file, 0),
+            Origin::Source(_) | Origin::Media(_) => None,
+        }
+    }
+
+    /// The sound of a file, `index` counting its tracks of sound.
+    pub(super) fn of_file(file: &Place, index: usize) -> Option<Self> {
+        let sound = match file {
+            Place::Path(path) => Sound::from_path(path),
+            Place::Bytes(bytes) => Sound::from_bytes(Arc::clone(bytes)),
         };
+        let sound = sound.and_then(|sound| {
+            if index == 0 {
+                Ok(sound)
+            } else {
+                sound.track(index)
+            }
+        });
         sound.ok().map(|sound| Self(sound.prepare()))
     }
 
