@@ -66,7 +66,8 @@ impl<'a> Tracks<'a> {
     pub(super) fn read(mut moov: Reader<'a>) -> Result<Self, Error> {
         let mut tracks = Vec::new();
         while let Some((kind, content)) = moov.next_box()? {
-            if kind == b"trak" {
+            // sound and video are not read
+            if kind == b"trak" && matches!(read_handler(content), Some(b"pict" | b"auxv")) {
                 tracks.push(Track::read(content)?);
             }
         }
@@ -106,11 +107,7 @@ impl<'a> Track<'a> {
                 b"tref" => self.read_references(content)?,
                 b"elst" => self.read_edits(content)?,
                 b"mdhd" => self.scale = read_scale(content)?,
-                b"hdlr" => {
-                    let mut content = content;
-                    content.take(8)?;
-                    self.handler = content.take(4)?;
-                }
+                b"hdlr" => self.handler = after(content, 8)?.take(4)?,
                 b"stsd" => self.read_entry(content)?,
                 b"stts" => self.tables.times = after(content, 8)?,
                 b"stsc" => self.tables.runs = after(content, 8)?,
@@ -243,6 +240,31 @@ impl<'a> Track<'a> {
         }
         Ok(samples)
     }
+}
+
+/// Whether one of the tracks in `moov` has pictures to show.
+pub(super) fn has_pictures(mut moov: Reader<'_>) -> bool {
+    while let Ok(Some((kind, content))) = moov.next_box() {
+        if kind == b"trak" && read_handler(content) == Some(b"pict") {
+            return true;
+        }
+    }
+    false
+}
+
+/// What a track is for.
+fn read_handler(track: Reader<'_>) -> Option<&[u8]> {
+    let mut handler = after(find(find(track, b"mdia")?, b"hdlr")?, 8).ok()?;
+    handler.take(4).ok()
+}
+
+fn find<'a>(mut boxes: Reader<'a>, wanted: &[u8]) -> Option<Reader<'a>> {
+    while let Ok(Some((kind, content))) = boxes.next_box() {
+        if kind == wanted {
+            return Some(content);
+        }
+    }
+    None
 }
 
 /// What is in a box after so many bytes.

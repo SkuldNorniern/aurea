@@ -35,7 +35,7 @@ pub(crate) fn sniff(bytes: &[u8]) -> bool {
 
 /// Whether the file has pictures to show one after another.
 pub(crate) fn is_animated(bytes: &[u8]) -> bool {
-    matches!(animation::tracks(bytes), Ok(Some(_)))
+    matches!(animation::tracks(bytes), Ok(Some(tracks)) if track::has_pictures(tracks))
 }
 
 pub(crate) fn decode(

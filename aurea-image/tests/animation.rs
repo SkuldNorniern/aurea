@@ -29,6 +29,19 @@ fn an_animated_avif_gives_each_frame_with_its_alpha() {
     }
 }
 
+#[test]
+fn an_avif_image_beside_a_video_is_one_frame() {
+    let boxed = |kind: &[u8; 4], content: &[u8]| {
+        let len = u32::try_from(content.len() + 8).unwrap();
+        [&len.to_be_bytes(), &kind[..], content].concat()
+    };
+    let handler = boxed(b"hdlr", b"\0\0\0\0\0\0\0\0vide\0\0\0\0\0\0\0\0\0\0\0\0\0");
+    let video = boxed(b"moov", &boxed(b"trak", &boxed(b"mdia", &handler)));
+    let file = [include_bytes!("corpus/avif_420.avif"), &video[..]].concat();
+    let animation = decode_animation(&file, &Limits::default()).unwrap();
+    assert_eq!(animation.frames.len(), 1);
+}
+
 /// Two 1x1 frames, red then green, 50 ms each, with no end after them.
 const CUT: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\xff\x00\
     !\xf9\x04\x00\x05\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00\
