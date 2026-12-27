@@ -164,7 +164,7 @@ fn offsets(contour: &[Point], distance: f32, out: &mut Vec<Point>) {
     let unit = |from: Point, to: Point| {
         let (dx, dy) = (to.x - from.x, to.y - from.y);
         let len = sqrt(dx * dx + dy * dy);
-        (len > NEAR).then(|| (dx / len, dy / len))
+        (len > NEAR).then_some((dx / len, dy / len))
     };
     for i in 0..n {
         let p = contour[i];

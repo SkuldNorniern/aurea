@@ -66,40 +66,13 @@ impl<'a> FrameOutput<'a> {
     }
     /// The pixel bytes.
     pub fn bytes(&self) -> &'a [u8] {
-        // SAFETY: all u32 bytes are initialized, and the slice carries the
+        // SAFETY: these are all bytes of `words`, borrowed as long as that is
         unsafe { slice::from_raw_parts(self.words.as_ptr().cast(), size_of_val(self.words)) }
     }
 
     /// The borrowed ARGB words, without conversion or allocation.
     pub fn words(&self) -> &'a [u32] {
         self.words
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use core::ptr::null;
-
-    #[test]
-    fn pixels_are_borrowed_and_extents_are_checked() {
-        let pixels = [0xFF11_2233u32];
-        let frame = FrameOutput::new(&pixels, (1, 1)).expect("frame");
-        assert_eq!(frame.words().as_ptr(), pixels.as_ptr());
-        assert_eq!(frame.bytes(), pixels[0].to_ne_bytes());
-        assert!(FrameOutput::new(&pixels, (2, 1)).is_none());
-        assert!(FrameOutput::new(&pixels, (u32::MAX, u32::MAX)).is_none());
-        assert!(FrameOutput::new(&[], (0, 0)).is_none());
-    }
-
-    #[test]
-    fn presentation_metadata_cannot_invalidate_safe_pixel_access() {
-        let pixels = [123u32];
-        let mut frame = FrameOutput::new(&pixels, (1, 1)).expect("frame");
-        frame.pixels = null();
-        frame.size = usize::MAX;
-        assert_eq!(frame.words(), &pixels);
-        assert_eq!(frame.bytes(), pixels[0].to_ne_bytes());
     }
 }
 
@@ -133,5 +106,32 @@ impl FrameOutcome {
     /// Whether the frame still has to be drawn later.
     pub fn needs_redraw(self) -> bool {
         matches!(self, Self::Retry | Self::Recreate | Self::Suspended)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::ptr::null;
+
+    #[test]
+    fn pixels_are_borrowed_and_extents_are_checked() {
+        let pixels = [0xFF11_2233u32];
+        let frame = FrameOutput::new(&pixels, (1, 1)).expect("frame");
+        assert_eq!(frame.words().as_ptr(), pixels.as_ptr());
+        assert_eq!(frame.bytes(), pixels[0].to_ne_bytes());
+        assert!(FrameOutput::new(&pixels, (2, 1)).is_none());
+        assert!(FrameOutput::new(&pixels, (u32::MAX, u32::MAX)).is_none());
+        assert!(FrameOutput::new(&[], (0, 0)).is_none());
+    }
+
+    #[test]
+    fn presentation_metadata_cannot_invalidate_safe_pixel_access() {
+        let pixels = [123u32];
+        let mut frame = FrameOutput::new(&pixels, (1, 1)).expect("frame");
+        frame.pixels = null();
+        frame.size = usize::MAX;
+        assert_eq!(frame.words(), &pixels);
+        assert_eq!(frame.bytes(), pixels[0].to_ne_bytes());
     }
 }

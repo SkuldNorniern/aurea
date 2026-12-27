@@ -36,7 +36,7 @@ impl Window {
     /// when the system does not say.
     pub fn refresh_rate(&self) -> Option<f32> {
         let millihertz = unsafe { ng_platform_window_refresh_rate(self.handle) };
-        (millihertz > 0).then(|| millihertz as f32 / 1000.0)
+        (millihertz > 0).then_some(millihertz as f32 / 1000.0)
     }
 
     /// Asks the user to look at the window while it is in the background: Windows flashes its
