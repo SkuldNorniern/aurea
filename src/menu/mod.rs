@@ -20,8 +20,8 @@ mod pick;
 #[cfg(feature = "ui-core")]
 mod spec;
 
-#[cfg(feature = "tray")]
 use aurea_foundation::opaque_debug;
+#[cfg(feature = "tray")]
 pub(crate) use pick::pick;
 pub use pick::{MenuEntry, picked};
 #[cfg(feature = "ui-core")]
