@@ -277,6 +277,12 @@ fn is_upright_affine(t: Transform) -> bool {
         && (t.m33 - 1.0).abs() < 1e-6
 }
 
+/// Whether `src` takes in any of a picture of `size` texels. One that takes in none has nothing to
+/// draw.
+fn reads(src: Rect, (width, height): (u32, u32)) -> bool {
+    !src.is_empty() && src.intersects(Rect::new(0.0, 0.0, width as f32, height as f32))
+}
+
 fn fill_with(color: Color) -> Paint {
     Paint::new().color(color).style(PaintStyle::Fill)
 }
@@ -1276,7 +1282,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_image_region(&mut self, image: &Image, src: Rect, dest: Rect) -> AureaResult<()> {
-        if src.is_empty() {
+        if !reads(src, (image.width, image.height)) {
             return Ok(());
         }
         self.ensure_image_transform()?;
@@ -1317,7 +1323,7 @@ impl DrawingContext for RecordingContext<'_> {
     }
 
     fn draw_texture(&mut self, texture: GpuTexture, src: Rect, dest: Rect) -> AureaResult<()> {
-        if src.is_empty() {
+        if !reads(src, (texture.width, texture.height)) {
             return Ok(());
         }
         self.ensure_image_transform()?;
@@ -1489,6 +1495,19 @@ mod tests {
     use super::*;
     use crate::CpuRasterizer;
     use crate::scene::display_list::CacheKey;
+
+    #[test]
+    fn a_source_off_the_image_reads_nothing() {
+        let size = (16, 16);
+        assert!(reads(Rect::new(-4.0, 12.0, 8.0, 8.0), size));
+        for off in [
+            Rect::new(16.5, 1.0, 7.0, 30.0),
+            Rect::new(-8.0, 0.0, 8.0, 8.0),
+            Rect::new(4.0, 4.0, 0.0, 8.0),
+        ] {
+            assert!(!reads(off, size), "{off:?}");
+        }
+    }
 
     mod counting {
         use std::alloc::{GlobalAlloc, Layout, System};
