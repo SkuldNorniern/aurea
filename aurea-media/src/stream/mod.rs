@@ -92,7 +92,7 @@ impl Cursor {
 
     /// Starts this much earlier where that is there, for a decoder that takes a while to settle.
     #[must_use]
-    pub fn with_lead(mut self, lead: Duration) -> Self {
+    pub fn lead(mut self, lead: Duration) -> Self {
         self.lead = nanos(lead);
         self
     }

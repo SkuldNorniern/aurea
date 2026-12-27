@@ -50,7 +50,7 @@ impl Start {
             Self::Vp9(first) => ZenGpuVideoDecoder::vp9(context, first),
             Self::Av1 { header, first } => ZenGpuVideoDecoder::av1(context, header, first),
         }?;
-        decoder.with_transfer(transfer)
+        decoder.transfer(transfer)
     }
 }
 

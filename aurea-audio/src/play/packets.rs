@@ -26,7 +26,7 @@ pub(super) struct Packets {
 impl Packets {
     pub(super) fn new(source: &MediaSource) -> Self {
         Self {
-            reader: source.reader(Track::Sound).with_lead(SETTLE),
+            reader: source.reader(Track::Sound).lead(SETTLE),
             decoding: None,
             from: Duration::ZERO,
         }

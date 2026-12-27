@@ -307,7 +307,7 @@ impl Video {
     /// Decodes on `context`, for a canvas [made with it](crate::render::Canvas::with_gpu_context).
     /// Without this it is the device canvases share by default. Does nothing once it was shown.
     #[cfg(feature = "zengpu")]
-    pub fn with_gpu_context(self, context: Arc<ZenGpuContext>) -> Self {
+    pub fn gpu_context(self, context: Arc<ZenGpuContext>) -> Self {
         *self.gpu() = Some(Gpu::given(context));
         self
     }
@@ -317,12 +317,12 @@ impl Video {
     ///
     /// Its volume is the video's from then on, and it starts over when the video does.
     #[cfg(feature = "sound")]
-    pub fn with_sound(self, sound: Sound) -> Self {
-        *self.sound() = Some(sound);
+    pub fn sound(self, sound: Sound) -> Self {
+        *self.given() = Some(sound);
         self
     }
 
-    fn sound(&self) -> MutexGuard<'_, Option<Given>> {
+    fn given(&self) -> MutexGuard<'_, Option<Given>> {
         let sound = self.handle.sound.lock();
         sound.unwrap_or_else(PoisonError::into_inner)
     }
@@ -343,7 +343,7 @@ impl Video {
             return;
         };
         let gpu = self.gpu().take().unwrap_or_else(Gpu::of_this_thread);
-        let sound = self.sound().take();
+        let sound = self.given().take();
         let shared = Arc::clone(&self.handle.shared);
         let worker = thread::Builder::new().name("aurea-video".into());
         let started = worker.spawn(move || {
@@ -864,7 +864,7 @@ mod tests {
     fn a_source_plays_the_sound_given() -> AureaResult<()> {
         let sound = Sound::from_samples(vec![0.0; 48_000], 48_000, 1)?;
         let mut rig = Rig::new((100, 100));
-        let video = steps(10).with_sound(sound);
+        let video = steps(10).sound(sound);
         let end = Instant::now() + Duration::from_secs(10);
         while video.position() < STAY * 2 {
             assert!(Instant::now() < end, "it stands still");
@@ -881,7 +881,7 @@ mod tests {
     fn the_sound_starts_over_with_the_picture() -> AureaResult<()> {
         let sound = Sound::from_samples(vec![0.0; 48_000], 48_000, 1)?;
         let mut rig = Rig::new((100, 100));
-        let video = steps(10).looping(true).with_sound(sound);
+        let video = steps(10).looping(true).sound(sound);
         video.pause();
         shows(&mut rig, &video, 1);
         video.seek(STAY * 20);

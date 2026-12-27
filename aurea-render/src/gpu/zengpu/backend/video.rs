@@ -90,7 +90,7 @@ impl ZenGpuVideoDecoder {
 
     /// Takes the light of video that does not tell it as following `transfer`, which its file may
     /// have. For a new decoder: pictures decoded before keep theirs.
-    pub fn with_transfer(mut self, transfer: YuvTransfer) -> AureaResult<Self> {
+    pub fn transfer(mut self, transfer: YuvTransfer) -> AureaResult<Self> {
         let context = &self.pool.context;
         let pool = Pool::new(context, self.pool.info, transfer);
         self.pool = Arc::new(pool.map_err(|error| video_err(self.codec, error))?);
@@ -283,7 +283,7 @@ impl Pool {
             VideoTransfer::Unspecified => self.transfer,
             _ => YuvTransfer::Sdr,
         };
-        YuvColors::new(matrix, self.info.full_range).with_transfer(transfer)
+        YuvColors::new(matrix, self.info.full_range).transfer(transfer)
     }
 
     fn is_deep(&self) -> bool {

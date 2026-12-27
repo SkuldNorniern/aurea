@@ -165,7 +165,7 @@ impl Still {
             _ => return Err(Error::Unsupported),
         };
         let colors = YuvColors::new(matrix, self.color.full_range);
-        Ok(colors.with_transfer(YuvTransfer::from_code(self.color.transfer)))
+        Ok(colors.transfer(YuvTransfer::from_code(self.color.transfer)))
     }
 }
 

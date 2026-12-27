@@ -184,10 +184,11 @@ pub mod sound {
 /// DASH.
 #[cfg(any(feature = "sound", feature = "ui-video"))]
 pub mod media {
-    pub use aurea_media::stream::{MediaBuffer, MediaReader, MediaSource, Next, Packet};
+    pub use aurea_media::stream::{Format, MediaBuffer, MediaReader, MediaSource, Next, Packet};
     pub use aurea_media::subtitles::{Cue, Subtitles};
     pub use aurea_media::{
-        Body, Codec, Error, Label, Loader, Quality, Request, Response, Stream, Track, Tracks,
+        Body, Codec, Error, Label, Loader, Quality, Request, Response, Source, Stream, Track,
+        Tracks,
     };
 }
 

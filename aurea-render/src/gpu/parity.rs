@@ -545,7 +545,7 @@ mod yuv {
         };
         for transfer in [YuvTransfer::Sdr, YuvTransfer::Pq, YuvTransfer::Hlg] {
             for full_range in [false, true] {
-                let colors = YuvColors::new(YuvMatrix::Bt2020, full_range).with_transfer(transfer);
+                let colors = YuvColors::new(YuvMatrix::Bt2020, full_range).transfer(transfer);
                 let image = YuvImage::from_deep_planes((32, 20), planes(), (64, 32)).unwrap();
                 let image = image.with_colors(colors);
                 let Some((got, want)) = frames(1.0, |ctx| {

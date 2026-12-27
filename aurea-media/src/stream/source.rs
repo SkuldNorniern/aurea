@@ -398,7 +398,7 @@ impl MediaReader {
     /// Has a [`seek`](Self::seek) start this much earlier where that is there, for a decoder that
     /// takes a while to settle.
     #[must_use]
-    pub fn with_lead(mut self, lead: Duration) -> Self {
+    pub fn lead(mut self, lead: Duration) -> Self {
         self.lead = lead;
         self
     }
@@ -424,7 +424,7 @@ impl MediaReader {
 
     /// Reads on from the last key frame at or before `time`.
     pub fn seek(&mut self, time: Duration) {
-        self.cursor = Cursor::at(time).with_lead(self.lead);
+        self.cursor = Cursor::at(time).lead(self.lead);
         self.source.lock().places[place_of(self.track)] = Some(time);
         self.source.wake();
     }
