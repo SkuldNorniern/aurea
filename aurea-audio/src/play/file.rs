@@ -68,25 +68,32 @@ macro_rules! with {
 }
 
 impl Reader {
-    /// Reads the kind of the file from its first bytes.
-    fn new(mut bytes: Bytes) -> Result<Self, Error> {
+    /// Reads the kind of the file from its first bytes. `track` counts those of sound.
+    fn new(mut bytes: Bytes, track: usize) -> Result<Self, Error> {
         let mut head = [0; 8];
         bytes.read_at(0, &mut head)?;
-        Ok(match &head {
+        let sound = match &head {
             [b'R', b'I', b'F', b'F', ..] => Self::Wav(wav::Reader::new(bytes)?),
-            [0x1A, 0x45, 0xDF, 0xA3, ..] => Self::Webm(webm::Reader::new(bytes, Track::Sound)?),
+            [0x1A, 0x45, 0xDF, 0xA3, ..] => {
+                Self::Webm(webm::Reader::nth(bytes, Track::Sound, track)?)
+            }
             [b'f', b'L', b'a', b'C', ..] => Self::Flac(flac::Reader::new(bytes)?),
             [b'O', b'g', b'g', b'S', ..] => Self::Ogg(ogg::Reader::new(bytes)?),
             [_, _, _, _, b'f', b't', b'y', b'p'] => {
-                Self::Mp4(mp4::Reader::new(bytes, Track::Sound)?)
+                Self::Mp4(mp4::Reader::nth(bytes, Track::Sound, track)?)
             }
             // a tag of titles, which can be before both
             [b'I', b'D', b'3', ..] if flac::Reader::new(&mut bytes).is_ok() => {
                 Self::Flac(flac::Reader::new(bytes)?)
             }
             [b'I', b'D', b'3', ..] | [0xFF, 0xE0..=0xFF, ..] => Self::Mp3(mp3::Reader::new(bytes)?),
-            _ => Self::Mp4(mp4::Reader::new(bytes, Track::Sound)?),
-        })
+            _ => Self::Mp4(mp4::Reader::nth(bytes, Track::Sound, track)?),
+        };
+        // the others have one
+        if track > 0 && !matches!(sound, Self::Mp4(_) | Self::Webm(_)) {
+            return Err(Error::Unsupported);
+        }
+        Ok(sound)
     }
 
     fn codec(&self) -> &Codec {
@@ -142,14 +149,14 @@ pub(super) struct File {
 }
 
 impl File {
-    pub(super) fn open(input: &Input) -> Result<Self, Error> {
+    pub(super) fn open(input: &Input, track: usize) -> Result<Self, Error> {
         let bytes = match input {
             Input::Path(path) => {
                 Bytes::File(OsFile::open(path).map_err(|error| Error::file(path, &error))?)
             }
             Input::Bytes(bytes) => Bytes::Memory(Arc::clone(bytes)),
         };
-        let reader = Reader::new(bytes)?;
+        let reader = Reader::new(bytes, track)?;
         Ok(Self {
             decoding: Decoding::new(reader.codec(), reader.duration())?,
             reader,
@@ -214,10 +221,19 @@ mod tests {
     }
 
     #[test]
+    fn only_the_tracks_that_are_there_open() {
+        let two: &[u8] = include_bytes!("../../../aurea-video/tests/tracks.webm");
+        assert!(File::open(&Input::Bytes(two.into()), 1).is_ok());
+        for bytes in FILES.into_iter().chain([two]) {
+            assert!(File::open(&Input::Bytes(bytes.into()), 2).is_err());
+        }
+    }
+
+    #[test]
     fn it_starts_over_as_it_started_and_plays_no_padding() -> Result<(), Error> {
         let webm: &[u8] = include_bytes!("../../tests/tone.webm");
         for bytes in FILES.into_iter().chain([webm]) {
-            let mut file = File::open(&Input::Bytes(bytes.into()))?;
+            let mut file = File::open(&Input::Bytes(bytes.into()), 0)?;
             let whole = rest(&mut file)?;
             // half a second, but for what the change of rate holds back
             assert!((23_950..=24_000).contains(&whole.len()), "{}", whole.len());
@@ -231,7 +247,7 @@ mod tests {
     #[test]
     fn a_jump_leads_to_the_sound_that_plays_there() -> Result<(), Error> {
         for bytes in FILES {
-            let mut file = File::open(&Input::Bytes(bytes.into()))?;
+            let mut file = File::open(&Input::Bytes(bytes.into()), 0)?;
             let whole = rest(&mut file)?;
             file.converter().reset();
             file.go(Duration::from_millis(250))?;

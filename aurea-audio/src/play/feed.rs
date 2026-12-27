@@ -14,7 +14,8 @@ use super::{Error, Frame};
 /// What a sound is made of.
 #[derive(Clone)]
 pub(super) enum Origin {
-    File(Input),
+    /// A file, and how many of its tracks of sound come before the one that plays.
+    File(Input, usize),
     Samples {
         samples: Arc<[f32]>,
         rate: u32,
@@ -26,7 +27,7 @@ pub(super) enum Origin {
 impl Origin {
     pub(super) fn open(&self) -> Result<Feed, Error> {
         Ok(match self {
-            Self::File(input) => Feed::File(Box::new(File::open(input)?)),
+            Self::File(input, track) => Feed::File(Box::new(File::open(input, *track)?)),
             Self::Samples {
                 samples,
                 rate,

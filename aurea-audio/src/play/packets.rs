@@ -96,7 +96,7 @@ mod tests {
     const TONE: &[u8] = include_bytes!("../../tests/tone.webm");
 
     fn whole() -> Result<Vec<Frame>, Error> {
-        let mut file = File::open(&Input::Bytes(TONE.into()))?;
+        let mut file = File::open(&Input::Bytes(TONE.into()), 0)?;
         let mut frames = Vec::new();
         while file.next(&mut frames)? {}
         Ok(frames)

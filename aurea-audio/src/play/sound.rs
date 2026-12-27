@@ -44,14 +44,14 @@ impl Sound {
         let path = path.as_ref();
         let size = metadata(path).map_err(|error| Error::file(path, &error))?;
         if size.len() > SMALL {
-            return Self::new(Origin::File(Input::Path(path.into())));
+            return Self::new(Origin::File(Input::Path(path.into()), 0));
         }
         Self::from_bytes(read(path).map_err(|error| Error::file(path, &error))?)
     }
 
     /// The sound of a whole file in `bytes`.
     pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Result<Self, Error> {
-        Self::new(Origin::File(Input::Bytes(bytes.into())))
+        Self::new(Origin::File(Input::Bytes(bytes.into()), 0))
     }
 
     /// Samples from -1 to 1, one of each channel in turn, with `rate` of each in a second. For
@@ -87,6 +87,24 @@ impl Sound {
             duration,
             volume: 1.0,
             is_looping: false,
+        })
+    }
+
+    /// Another track of an MP4 or WebM file than the first, as in another language. `index` counts
+    /// those that [`Tracks::read`](aurea_media::Tracks::read) lists.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] when there is no such track.
+    pub fn track(self, index: usize) -> Result<Self, Error> {
+        let Origin::File(input, _) = self.origin else {
+            return Err(Error::Unsupported);
+        };
+        let origin = Origin::File(input, index);
+        Ok(Self {
+            duration: origin.open()?.duration(),
+            origin,
+            ..self
         })
     }
 
