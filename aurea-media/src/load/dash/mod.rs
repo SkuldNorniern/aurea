@@ -21,6 +21,8 @@ use xml::Element;
 const GAP: i128 = 50_000_000;
 /// The group that all sound is in.
 const SOUND: &str = "sound";
+/// The one that all subtitles are in.
+const SUBTITLES: &str = "subtitles";
 
 /// Tells what time it is for the server.
 #[derive(Clone, Debug)]
@@ -205,17 +207,12 @@ impl Manifest {
         if track == Track::Video {
             main.renditions = of(Track::Sound)
                 .filter(|kind| !self.is_worse(kind))
-                .map(|kind| Rendition {
-                    track: Track::Sound,
-                    group: SOUND.into(),
-                    name: kind.name.clone(),
-                    language: kind.language.clone(),
-                    is_default: Some(kind.set) == sound,
-                    url: Some(kind.id.clone()),
-                })
+                .map(|kind| rendition(kind, SOUND, Some(kind.set) == sound))
                 .collect();
         }
         let has_sound = !main.renditions.is_empty();
+        let subtitles = of(Track::Subtitles).map(|kind| rendition(kind, SUBTITLES, false));
+        main.renditions.extend(subtitles);
         let variants = of(track).filter(|kind| Some(kind.set) == set);
         main.is_independent = variants.clone().all(|kind| kind.is_independent);
         main.variants = variants
@@ -225,6 +222,7 @@ impl Manifest {
                 size: kind.size,
                 codecs: kind.codecs.clone(),
                 sound: (has_sound && !kind.has_both).then(|| SOUND.into()),
+                subtitles: Some(SUBTITLES.into()),
             })
             .collect();
         main.variants.sort_by_key(|variant| variant.bandwidth);
@@ -312,6 +310,18 @@ impl Manifest {
             }
         }
         Ok(parts.parts)
+    }
+}
+
+fn rendition(kind: &Kind, group: &str, is_default: bool) -> Rendition {
+    Rendition {
+        track: kind.track,
+        group: group.into(),
+        name: kind.name.clone(),
+        language: kind.language.clone(),
+        is_default,
+        is_forced: false,
+        url: Some(kind.id.clone()),
     }
 }
 
@@ -444,11 +454,12 @@ fn read_period(period: &Element<'_>, address: &str) -> Result<Vec<Representation
         }
     }
     // what needs no key is better
-    let clear = [Track::Video, Track::Sound].map(|track| {
-        let mut of_track = all.iter().filter(|one| one.kind.track == track);
+    let clear = Track::ALL.into_iter().filter(|track| {
+        let mut of_track = all.iter().filter(|one| one.kind.track == *track);
         of_track.any(|one| !one.is_sealed)
     });
-    all.retain(|one| !one.is_sealed || !clear[usize::from(one.kind.track == Track::Sound)]);
+    let clear: Vec<_> = clear.collect();
+    all.retain(|one| !one.is_sealed || !clear.contains(&one.kind.track));
     Ok(all)
 }
 
@@ -466,19 +477,30 @@ fn is_plain(element: &Element<'_>) -> bool {
 fn read_kind(told: &Element<'_>, set: &Element<'_>, at: usize, count: usize) -> Option<Kind> {
     let get = |name| told.get(name).or_else(|| set.get(name));
     let kind = get("contentType").or_else(|| get("mimeType")?.split('/').next());
+    let codecs = get("codecs").unwrap_or_default();
+    let is_text = get("mimeType") == Some("text/vtt") || codecs.starts_with("wvtt");
     let track = match kind? {
         "video" => Track::Video,
         "audio" => Track::Sound,
+        "text" | "application" if is_text => Track::Subtitles,
         _ => return None,
     };
-    let codecs = get("codecs").unwrap_or_default();
     if !is_playable(codecs) {
         return None;
     }
     let size = get("width").zip(get("height"));
     let is_main = |role: &Element<'_>| role.get("value") == Some("main");
-    let name = set.child("Label").map(Element::text);
     let language = get("lang");
+    let name = match set.child("Label") {
+        Some(label) => label.text().to_owned(),
+        None => {
+            let language = language.unwrap_or_default();
+            // such as a commentary
+            let mut roles = set.all("Role").filter_map(|role| role.get("value"));
+            let role = roles.find(|role| !["main", "subtitle", "dub", "alternate"].contains(role));
+            role.map_or_else(|| language.into(), |role| format!("{language} ({role})"))
+        }
+    };
     Some(Kind {
         id: told
             .get("id")
@@ -492,7 +514,7 @@ fn read_kind(told: &Element<'_>, set: &Element<'_>, at: usize, count: usize) -> 
         size: size.and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))),
         codecs: codecs.to_owned(),
         language: language.map(ToOwned::to_owned),
-        name: name.or(language).unwrap_or_default().to_owned(),
+        name,
         is_main: set.all("Role").any(is_main),
         is_independent: matches!(get("startWithSAP"), Some("1" | "2")),
     })
@@ -540,6 +562,27 @@ mod tests {
         assert_eq!(told[0].0, "https://a.b/c/v/a-1");
         assert_eq!(told[2].0, "");
         assert_eq!(told[3].0, "https://a.b/c/v/near-102");
+    }
+
+    #[test]
+    fn it_tells_the_languages_of_sound_and_subtitles() {
+        let text = r#"<MPD mediaPresentationDuration="PT4S"><Period>
+            <AdaptationSet contentType="video"><Representation id="v"/></AdaptationSet>
+            <AdaptationSet contentType="audio" lang="en"><Representation id="a"/></AdaptationSet>
+            <AdaptationSet contentType="audio" lang="en"><Role value="commentary"/>
+              <Representation id="b"/></AdaptationSet>
+            <AdaptationSet mimeType="application/ttml+xml" lang="de"><Representation id="s"/></AdaptationSet>
+            <AdaptationSet mimeType="text/vtt" lang="de"><Representation id="t"/></AdaptationSet>
+            </Period></MPD>"#;
+        let main = Manifest::read(text, AT).expect("a manifest").main();
+        let all = main.renditions.iter().map(|one| (one.track, &*one.name));
+        let all: Vec<_> = all.collect();
+        let (sound, text) = (Track::Sound, Track::Subtitles);
+        assert_eq!(
+            all,
+            [(sound, "en"), (sound, "en (commentary)"), (text, "de")]
+        );
+        assert_eq!(main.renditions[2].url.as_deref(), Some("t"));
     }
 
     #[test]

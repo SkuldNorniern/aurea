@@ -100,7 +100,13 @@ impl Subtitles {
             let mut reader = webm::Reader::nth(source, Track::Subtitles, index)?;
             return reader.read_subtitles();
         }
+        Self::from_mp4(source, index, None)
+    }
+
+    /// `end` is that of the last one, when it is not that of the file.
+    fn from_mp4(source: impl Source, index: usize, end: Option<Duration>) -> Result<Self, Error> {
         let mut reader = mp4::Reader::nth(source, Track::Subtitles, index)?;
+        let last = end.or(reader.duration()).unwrap_or(Duration::MAX);
         let format = Format::of(reader.codec())?;
         let mut cues = Vec::new();
         let mut packet = Vec::new();
@@ -109,10 +115,35 @@ impl Subtitles {
             let texts = format.texts(&packet);
             next = reader.next_packet(&mut packet)?;
             // each shows until the next, which can be an empty one
-            let end = next.or(reader.duration()).unwrap_or(Duration::MAX);
+            let end = next.unwrap_or(last);
             cues.extend(texts.iter().filter_map(|text| text.cue(start..end)));
         }
         Ok(Self::new(cues))
+    }
+
+    /// Reads the fragments of an MP4 file, up to `end`.
+    #[cfg(feature = "std")]
+    pub(crate) fn from_fragments(bytes: &[u8], end: Duration) -> Result<Self, Error> {
+        Self::from_mp4(bytes, 0, Some(end))
+    }
+
+    /// Adds `cue`, unless it is there. One over the end of a part is in the next as well.
+    #[cfg(feature = "std")]
+    pub(crate) fn add(&mut self, cue: Cue) {
+        let start = cue.time.start;
+        let from = self.cues.partition_point(|other| other.time.start < start);
+        let mut same = self.cues[from..].iter();
+        let mut same = same.by_ref().take_while(|other| other.time.start == start);
+        if !same.any(|other| *other == cue) {
+            let at = self.cues.partition_point(|other| other.time.start <= start);
+            self.cues.insert(at, cue);
+        }
+    }
+
+    /// Drops what is over at `time`.
+    #[cfg(feature = "std")]
+    pub(crate) fn drop_before(&mut self, time: Duration) {
+        self.cues.retain(|cue| cue.time.end > time);
     }
 
     /// All cues.
@@ -303,6 +334,27 @@ fn read_time(text: &str) -> Option<Duration> {
     Some(Duration::from_secs(seconds).saturating_add(Duration::from_millis(millis)))
 }
 
+/// The nanoseconds that a WebVTT part of an HLS stream tells to add to its times, to have those of
+/// the MPEG-TS parts that play with it.
+#[cfg(feature = "std")]
+pub(crate) fn read_map(text: &str) -> Option<i64> {
+    let mut head = text.lines().take_while(|line| !line.trim().is_empty());
+    let map = head.find_map(|line| line.trim().strip_prefix("X-TIMESTAMP-MAP="))?;
+    let get = |name| {
+        let mut fields = map.split(',').filter_map(|field| field.split_once(':'));
+        fields.find(|(other, _)| other.trim() == name)
+    };
+    let (_, ticks) = get("MPEGTS")?;
+    let ticks: i64 = ticks.trim().parse().ok()?;
+    let (_, local) = get("LOCAL")?;
+    let local = i64::try_from(read_time(local)?.as_nanos()).ok()?;
+    // 90,000 in a second
+    ticks
+        .checked_mul(100_000)?
+        .checked_div(9)?
+        .checked_sub(local)
+}
+
 /// The place that the settings of a WebVTT cue give.
 fn read_top(settings: &str) -> Option<f32> {
     let mut settings = settings.split_whitespace();
@@ -343,6 +395,14 @@ mod tests {
         assert_eq!(subtitles.change_after(ms(0)), Some(ms(1000)));
         assert_eq!(subtitles.change_after(ms(2000)), Some(ms(2500)));
         assert_eq!(subtitles.change_after(ms(3_603_250)), None);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn a_map_tells_how_far_the_times_are_off() {
+        let map = "WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:01.000,MPEGTS:900000\n\n";
+        assert_eq!(read_map(map), Some(9_000_000_000));
+        assert_eq!(read_map("WEBVTT\n\n"), None);
     }
 
     #[test]

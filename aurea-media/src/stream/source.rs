@@ -10,6 +10,7 @@ use core::time::Duration;
 use std::sync::{Mutex, MutexGuard, PoisonError, Weak};
 
 use super::{Buffer, Cursor, Next};
+use crate::subtitles::Subtitles;
 use crate::{Error, Track};
 
 /// A stream that plays while the app adds to it, from any thread. Clones are the same one.
@@ -49,6 +50,9 @@ struct State {
     is_over: bool,
     /// Why no more comes.
     error: Option<Error>,
+    /// The buffer that the sound is read from, when it is not the first that has some.
+    sound: Option<usize>,
+    subtitles: Arc<Subtitles>,
     /// Where its readers are, that of the picture and that of the sound.
     places: [Option<Duration>; 2],
     /// Those that wait for a change.
@@ -172,6 +176,17 @@ impl MediaSource {
         self.lock().buffer(track).is_some()
     }
 
+    /// What is told over the picture.
+    pub fn subtitles(&self) -> Arc<Subtitles> {
+        Arc::clone(&self.lock().subtitles)
+    }
+
+    /// Shows `subtitles` over the picture, in place of those before.
+    pub fn set_subtitles(&self, subtitles: impl Into<Arc<Subtitles>>) {
+        self.lock().subtitles = subtitles.into();
+        self.wake();
+    }
+
     /// Reads a track from its start, for a decoder.
     pub fn reader(&self, track: Track) -> MediaReader {
         MediaReader {
@@ -203,12 +218,21 @@ impl MediaSource {
         place.unwrap_or_default()
     }
 
+    /// Reads the sound from the buffer that was added after `at` others from now on.
+    pub(crate) fn read_sound(&self, at: usize) {
+        let mut state = self.lock();
+        state.sound = Some(at);
+        state.is_over = false;
+        drop(state);
+        self.wake();
+    }
+
     pub(crate) fn is_finished(&self) -> bool {
         self.lock().is_over
     }
 
-    /// Wakes `waker` at the next change, or when a reader goes elsewhere.
-    pub(crate) fn wake_later(&self, waker: &Waker) {
+    /// Wakes `waker` once, at the next change or when a reader goes elsewhere.
+    pub fn wake_later(&self, waker: &Waker) {
         self.lock().wake_later(waker);
     }
 
@@ -239,9 +263,11 @@ impl State {
         }
     }
 
-    /// The first buffer with the track.
+    /// The first buffer with the track, or the one chosen for the sound.
     fn buffer(&self, track: Track) -> Option<&Buffer> {
-        let mut buffers = self.buffers.iter();
+        let chosen = self.sound.filter(|_| track == Track::Sound);
+        let chosen = chosen.and_then(|at| self.buffers.get(at));
+        let mut buffers = chosen.into_iter().chain(&self.buffers);
         buffers.find(|buffer| buffer.format(track).is_some())
     }
 

@@ -1,5 +1,7 @@
 //! Loads a stream as it plays.
 
+mod tracks;
+
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -16,10 +18,12 @@ use std::time::{Instant, SystemTime};
 
 use super::dash::{Clock, Manifest, read_now};
 use super::line::{Line, Timed, timed};
+use super::text::Text;
 use crate::hls::{Key, Main, Media, Part, Place, Playlist, Variant, is_playable, is_rare};
 use crate::seal::Aes;
 use crate::stream::{Buffer, MediaSource, WeakSource};
-use crate::{Error, Loader, Request, Response, Track};
+use crate::{Error, Loader, Request, Response, Track, Tracks};
+use tracks::Choice;
 
 /// How much is loaded ahead of where it plays, and kept behind.
 const AHEAD: Duration = Duration::from_secs(30);
@@ -45,7 +49,8 @@ const TELLING: usize = 32 << 10;
 /// It takes the best quality that the connection is fast enough for. A live stream starts near its
 /// end. It reads parts in fragmented MP4, WebM, MPEG-TS, AAC and MP3. They can be encrypted with keys
 /// that the playlist or the [`loader`](Loader::load_key) gives, not with those of Widevine,
-/// PlayReady or FairPlay, which only their own modules have.
+/// PlayReady or FairPlay, which only their own modules have. Subtitles are read in WebVTT, also in
+/// fragmented MP4.
 ///
 /// Loading goes on as long as there is a player or another clone of the [`source`](Self::source).
 ///
@@ -74,13 +79,17 @@ pub struct Stream {
     menu: Arc<Mutex<Menu>>,
 }
 
-/// The qualities, and what was picked.
+/// The qualities and tracks, and what was picked.
 #[derive(Debug, Default)]
 struct Menu {
     qualities: Vec<Quality>,
     /// `None` for what is best for the connection.
     picked: Option<usize>,
     current: usize,
+    tracks: Tracks,
+    /// The sound picked, `None` for what plays when nobody picks.
+    sound: Option<usize>,
+    text: Option<usize>,
 }
 
 /// A quality of a [`Stream`].
@@ -110,6 +119,10 @@ impl Stream {
             lines: Vec::new(),
             keys: Vec::new(),
             offsets: Vec::new(),
+            choice: Choice::default(),
+            text: None,
+            buffers: 0,
+            tries: FIRST_TRIES,
             speed: None,
             current: 0,
             failed: Vec::new(),
@@ -143,6 +156,34 @@ impl Stream {
     pub fn set_quality(&self, quality: Option<usize>) {
         lock(&self.menu).picked = quality;
     }
+
+    /// The sound and subtitles to choose from. Empty until the stream is open, and where it does not
+    /// tell of any.
+    pub fn tracks(&self) -> Tracks {
+        lock(&self.menu).tracks.clone()
+    }
+
+    /// Which of the [tracks](Self::tracks) of sound plays.
+    pub fn sound_track(&self) -> usize {
+        let menu = lock(&self.menu);
+        let default = || menu.tracks.sounds.iter().position(|label| label.is_default);
+        menu.sound.or_else(default).unwrap_or(0)
+    }
+
+    /// Plays this one, as in another language, once it is loaded.
+    pub fn set_sound_track(&self, index: usize) {
+        lock(&self.menu).sound = Some(index);
+    }
+
+    /// Which of the [tracks](Self::tracks) of subtitles shows. None at the start.
+    pub fn subtitle_track(&self) -> Option<usize> {
+        lock(&self.menu).text
+    }
+
+    /// Loads this one into the [`subtitles`](MediaSource::subtitles) of the source, or none.
+    pub fn set_subtitle_track(&self, index: Option<usize>) {
+        lock(&self.menu).text = index;
+    }
 }
 
 fn lock(menu: &Mutex<Menu>) -> MutexGuard<'_, Menu> {
@@ -164,8 +205,12 @@ struct Player {
     menu: Arc<Mutex<Menu>>,
     main: Main,
     dash: Option<Dash>,
-    /// The one for each buffer. The last is that of the variant.
+    /// That of the variant is the last. The one before it is the sound, when that has its own.
     lines: Vec<Line>,
+    /// How many buffers the source has.
+    buffers: usize,
+    choice: Choice,
+    text: Option<Text>,
     /// Keys loaded so far, and where from.
     keys: Vec<(String, [u8; 16])>,
     /// What is added to the times in the parts of an era.
@@ -177,6 +222,8 @@ struct Player {
     failed: Vec<usize>,
     /// When the playlists were loaded.
     looked: Instant,
+    /// How often something is asked for.
+    tries: u32,
 }
 
 /// A stream whose parts are told by one manifest.
@@ -277,6 +324,7 @@ impl Player {
         if self.main.variants.is_empty() {
             return Err(Error::Unsupported.into());
         }
+        self.choice = Choice::new(&self.main);
         // HLS puts the one to start with first
         let first = if self.dash.is_some() {
             let light = |variant: &&Variant| variant.bandwidth <= GUESS;
@@ -292,6 +340,8 @@ impl Player {
                 bandwidth: variant.bandwidth,
             });
             menu.qualities = qualities.collect();
+            menu.tracks = self.choice.tracks();
+            self.choice.sound = menu.sound;
             let last = menu.qualities.len() - 1;
             self.current = menu.picked.unwrap_or(first).min(last);
             menu.current = self.current;
@@ -307,11 +357,16 @@ impl Player {
             let sound = self.load_told(&url)?;
             self.lines.push(line(url, sound, first));
             source.add_buffer();
+            self.buffers = 1;
         }
         let url = self.main.variants[self.current].url.clone();
         let is_over = media.is_over();
-        self.lines.push(line(url, media, first));
+        let mut line = line(url, media, first);
+        line.buffer = self.buffers;
+        self.lines.push(line);
         source.add_buffer();
+        self.buffers += 1;
+        self.tries = TRIES;
         if is_over {
             let end = self.lines.last().and_then(|line| line.parts.last());
             source.set_duration(end.map(Timed::end));
@@ -350,6 +405,7 @@ impl Player {
                     size: None,
                     codecs: String::new(),
                     sound: None,
+                    subtitles: None,
                 });
                 Ok(Some(Told::Media(media)))
             }
@@ -404,22 +460,12 @@ impl Player {
         }
     }
 
-    /// The playlist with the sound of a variant, when it is not in its parts.
-    fn sound_url(&self, variant: usize) -> Option<String> {
-        let group = self.main.variants.get(variant)?.sound.as_ref()?;
-        let sounds = self
-            .main
-            .renditions
-            .iter()
-            .filter(|rendition| rendition.track == Track::Sound && rendition.group == *group);
-        let sound = sounds.max_by_key(|rendition| rendition.is_default)?;
-        sound.url.clone()
-    }
-
     /// Does what is needed most, and gives whether there was something.
     fn step(&mut self) -> Result<bool, Stop> {
         self.look_again()?;
+        self.change_tracks()?;
         let places = self.places()?;
+        let [_, picture] = places;
         let mut most = None;
         for (at, (line, place)) in self.lines.iter_mut().zip(places).enumerate() {
             let ahead = line.ahead(place);
@@ -430,6 +476,10 @@ impl Player {
             if is_needed && most.is_none_or(is_first) {
                 most = Some((at, ahead, place));
             }
+        }
+        let least = most.map_or(Duration::MAX, |(_, ahead, _)| ahead);
+        if self.load_subtitles(picture, least)? {
+            return Ok(true);
         }
         let Some((at, ahead, place)) = most else {
             let source = self.source()?;
@@ -448,7 +498,8 @@ impl Player {
         }
         let start = place.saturating_sub(BEHIND);
         if !start.is_zero() {
-            self.source()?.buffer(at).remove(Duration::ZERO..start);
+            let buffer = self.source()?.buffer(self.lines[at].buffer);
+            buffer.remove(Duration::ZERO..start);
             self.lines[at].drop_before(start);
         }
         Ok(true)
@@ -471,7 +522,7 @@ impl Player {
         let span = self.lines[at].reach(&next, place);
         if next.part.is_missing {
             self.lines[at].add(&span, slice::from_ref(&span), place);
-            self.source()?.buffer(at).skip(span);
+            self.source()?.buffer(self.lines[at].buffer).skip(span);
             return Ok(());
         }
         let is_new = self.lines[at].start != next.part.start;
@@ -483,7 +534,7 @@ impl Player {
         let data = self.load(&next.part.place)?;
         self.time(data.len(), begun.elapsed());
         let offset = self.offset(&next, start.as_deref().unwrap_or_default(), &data)?;
-        let buffer = self.source()?.buffer(at);
+        let buffer = self.source()?.buffer(self.lines[at].buffer);
         let line = &mut self.lines[at];
         if line.jumps() || is_new || line.offset != Some(offset) {
             buffer.abort();
@@ -496,7 +547,7 @@ impl Player {
         }
         drop(buffer);
         self.load_keys(next.part.place.key.as_ref())?;
-        let buffer = self.source()?.buffer(at);
+        let buffer = self.source()?.buffer(self.lines[at].buffer);
         let line = &mut self.lines[at];
         // a damaged part is a hole, and the next may be fine
         if buffer.append(&data).and_then(|()| buffer.end_part()) == Err(Error::Damaged) {
@@ -618,7 +669,7 @@ impl Player {
             self.lines[last].go_back(place);
         }
         if let Some(sound) = sound {
-            change(&mut self.lines[0], sound);
+            self.take_sound(sound, false)?;
         }
         self.current = best;
         lock(&self.menu).current = best;
@@ -631,7 +682,7 @@ impl Player {
         let url = self.main.variants[variant].url.clone();
         let picture = self.load_told(&url)?;
         let sound = self.sound_url(variant);
-        let is_new = |url: &String| self.lines.len() > 1 && self.lines[0].url != *url;
+        let is_new = |url: &String| self.lines.len() < 2 || self.lines[0].url != *url;
         let sound = match sound.filter(is_new) {
             Some(url) => Some((self.load_told(&url)?, url)),
             None => None,
@@ -668,6 +719,7 @@ impl Player {
                 self.offsets.clear();
             }
         }
+        self.renew_text()?;
         self.looked = Instant::now();
         Ok(())
     }
@@ -751,11 +803,6 @@ impl Player {
 
     /// Asks the app, again after a while when it fails.
     fn ask(&mut self, request: &Request) -> Result<Response, Stop> {
-        let most = if self.lines.is_empty() {
-            FIRST_TRIES
-        } else {
-            TRIES
-        };
         let mut tries = 0;
         loop {
             let error = match self.loader.load(request) {
@@ -763,7 +810,7 @@ impl Player {
                 Err(error) => error,
             };
             tries += 1;
-            if tries == most {
+            if tries >= self.tries {
                 return Err(error.into());
             }
             let end = Instant::now() + REST * (1 << (tries - 1));

@@ -4,6 +4,7 @@ mod dash;
 mod indexed;
 mod line;
 mod player;
+mod text;
 
 use alloc::string::String;
 use alloc::vec::Vec;

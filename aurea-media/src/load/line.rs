@@ -50,6 +50,8 @@ pub(super) fn timed(media: &Media, first: u64, start: Duration) -> Vec<Timed> {
 pub(super) struct Line {
     /// Where the playlist is.
     pub(super) url: String,
+    /// Which buffer of the source it fills.
+    pub(super) buffer: usize,
     pub(super) parts: Vec<Timed>,
     /// Whether no more parts follow.
     pub(super) is_over: bool,
@@ -166,6 +168,12 @@ impl Line {
                 self.loaded = (!self.is_late).then(|| part.clone());
             }
         }
+    }
+
+    /// Loads all from where it plays on again.
+    pub(super) fn again(&mut self) {
+        self.loaded = None;
+        self.is_late = false;
     }
 
     /// Loads the last part again when it does not play soon. In another quality it has the key

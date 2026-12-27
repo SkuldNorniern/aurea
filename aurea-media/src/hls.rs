@@ -45,13 +45,15 @@ pub struct Variant {
     pub codecs: String,
     /// The group of [`Rendition`]s its sound is in.
     pub sound: Option<String>,
+    /// The group its subtitles are in.
+    pub subtitles: Option<String>,
 }
 
 /// A track that goes with a [`Variant`], such as its sound in one language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Rendition {
-    /// The picture or the sound. Subtitles are not read.
+    /// The picture, the sound or the subtitles.
     pub track: Track,
     /// Variants name the group they go with.
     pub group: String,
@@ -61,6 +63,8 @@ pub struct Rendition {
     pub language: Option<String>,
     /// Whether it plays when nothing else is chosen.
     pub is_default: bool,
+    /// Whether it is no choice, but what is told in another language than that of the sound.
+    pub is_forced: bool,
     /// Where its [`Media`] is told. `None` when it is in the parts of the variant.
     pub url: Option<String>,
 }
@@ -341,10 +345,13 @@ pub(crate) fn is_playable(codecs: &str) -> bool {
         let mut fields = codec.split('.');
         fields.next() == Some("av01")
             && fields.next().is_none_or(|profile| profile == "0")
-            && fields.nth(1).is_none_or(|bits| bits == "08")
+            && fields
+                .nth(1)
+                .is_none_or(|bits| bits == "08" || bits == "10")
     }
-    const KNOWN: [&str; 8] = [
-        "avc1", "avc3", "vp09", "vp9", "mp4a", "opus", "Opus", "vorbis",
+    // subtitles are no reason to leave out the rest
+    const KNOWN: [&str; 10] = [
+        "avc1", "avc3", "vp09", "vp9", "mp4a", "opus", "Opus", "vorbis", "wvtt", "stpp",
     ];
     let mut codecs = codecs.split(',').map(str::trim);
     codecs.all(|codec| {
@@ -359,6 +366,7 @@ fn read_variant(value: &str) -> Variant {
         size: None,
         codecs: String::new(),
         sound: None,
+        subtitles: None,
     };
     for (name, value) in attributes(value) {
         match name {
@@ -369,13 +377,14 @@ fn read_variant(value: &str) -> Variant {
             }
             "CODECS" => variant.codecs = value.into(),
             "AUDIO" => variant.sound = Some(value.into()),
+            "SUBTITLES" => variant.subtitles = Some(value.into()),
             _ => {}
         }
     }
     variant
 }
 
-/// `None` for one that is neither picture nor sound.
+/// `None` for one that is in the pictures, as closed captions are.
 fn read_rendition(value: &str, base: &str) -> Option<Rendition> {
     let mut track = None;
     let mut rendition = Rendition {
@@ -384,16 +393,19 @@ fn read_rendition(value: &str, base: &str) -> Option<Rendition> {
         name: String::new(),
         language: None,
         is_default: false,
+        is_forced: false,
         url: None,
     };
     for (name, value) in attributes(value) {
         match name {
             "TYPE" if value == "AUDIO" => track = Some(Track::Sound),
             "TYPE" if value == "VIDEO" => track = Some(Track::Video),
+            "TYPE" if value == "SUBTITLES" => track = Some(Track::Subtitles),
             "GROUP-ID" => rendition.group = value.into(),
             "NAME" => rendition.name = value.into(),
             "LANGUAGE" => rendition.language = Some(value.into()),
             "DEFAULT" => rendition.is_default = value == "YES",
+            "FORCED" => rendition.is_forced = value == "YES",
             "URI" => rendition.url = Some(url::join(base, value)),
             _ => {}
         }
@@ -450,10 +462,11 @@ mod tests {
 
     #[cfg(feature = "std")]
     #[test]
-    fn av1_is_played_with_8_bits_only() {
+    fn av1_is_played_with_10_bits_at_most() {
         assert!(is_playable("av01.0.04M.08, mp4a.40.2"));
         assert!(is_playable("av01.0.04M.08.0.110"));
-        assert!(!is_playable("av01.0.04M.10"));
+        assert!(is_playable("av01.0.04M.10"));
+        assert!(!is_playable("av01.2.04M.12"));
         assert!(!is_playable("av01.1.04M.08"));
     }
 
@@ -476,7 +489,7 @@ mod tests {
         assert_eq!((video.bandwidth, video.size), (1_280_000, Some((640, 360))));
         assert_eq!(video.codecs, "avc1.4d401e,mp4a.40.2");
         assert_eq!(sound.url, "https://example.com/sound.m3u8");
-        let [german] = &main.renditions[..] else {
+        let [german, text] = &main.renditions[..] else {
             panic!("{:?}", main.renditions);
         };
         assert_eq!(Some(&german.group), video.sound.as_ref());
@@ -485,6 +498,7 @@ mod tests {
             Some("https://example.com/live/de/a.m3u8")
         );
         assert!(german.is_default);
+        assert_eq!(text.track, Track::Subtitles);
     }
 
     #[test]
