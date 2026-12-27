@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
+use std::time::Instant;
 
 use super::line::{Line, Timed};
 use crate::hls::Place;
@@ -16,11 +17,17 @@ pub(super) struct Text {
     pub(super) line: Line,
     /// What comes before its parts in MP4.
     pub(super) start: Option<(Arc<Place>, Vec<u8>)>,
+    /// When its playlist was loaded.
+    pub(super) looked: Instant,
 }
 
 impl Text {
     pub(super) fn new(line: Line) -> Self {
-        Self { line, start: None }
+        Self {
+            line,
+            start: None,
+            looked: Instant::now(),
+        }
     }
 }
 
@@ -91,18 +98,15 @@ mod tests {
             range: None,
             key: None,
         };
-        Timed {
-            start: Duration::from_secs(start),
-            part: Part {
-                number: 0,
-                duration: Duration::from_secs(4),
-                place,
-                start: None,
-                era: 0,
-                is_missing: false,
-            },
-            offset: None,
-        }
+        let part = Part {
+            number: 0,
+            duration: Duration::from_secs(4),
+            place,
+            start: None,
+            era: 0,
+            is_missing: false,
+        };
+        Timed::new(Duration::from_secs(start), part)
     }
 
     #[test]

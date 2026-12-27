@@ -81,6 +81,23 @@ pub struct Media {
     pub is_over: bool,
     /// Whether it tells that every part starts with a key frame.
     pub is_independent: bool,
+    /// What the last parts are made of, in order. Those of the next part are there before all of
+    /// it is.
+    pub pieces: Vec<Piece>,
+    /// Whether the server answers a request for a playlist with more only when there is more.
+    pub can_wait: bool,
+    /// How far from the end of a live stream it should play at least, when told.
+    pub distance: Option<Duration>,
+}
+
+/// A piece of a part of a live stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Piece {
+    /// Where it is and how long it plays. The number is that of the part it is in.
+    pub part: Part,
+    /// Whether it starts with a key frame.
+    pub is_independent: bool,
 }
 
 /// A part of a stream.
@@ -188,6 +205,8 @@ struct Reader<'a> {
     range: Option<(u64, Option<u64>)>,
     /// Where the last range ended, and in which file.
     last: Option<(String, u64)>,
+    /// The same for the pieces.
+    last_piece: Option<(String, u64)>,
     key: Option<KeyTag>,
     /// Whether that was told after the last part. Others can tell the same one in their way.
     is_key_new: bool,
@@ -218,6 +237,8 @@ impl Reader<'_> {
             "#EXT-X-GAP" => self.is_missing = true,
             "#EXTINF" => self.duration = Some(duration(value).ok_or(Error::Damaged)?),
             "#EXT-X-BYTERANGE" => self.range = Some(range(value).ok_or(Error::Damaged)?),
+            "#EXT-X-SERVER-CONTROL" => self.read_control(value),
+            "#EXT-X-PART" => self.read_piece(value)?,
             "#EXT-X-KEY" => self.read_key(value)?,
             "#EXT-X-MAP" => self.start = Some(self.read_start(value)?),
             // many tags are for others
@@ -238,37 +259,84 @@ impl Reader<'_> {
         let Some(duration) = self.duration.take() else {
             return Ok(());
         };
+        let range = match self.range.take() {
+            Some(range) => Some(follow(range, &address, &mut self.last)?),
+            None => None,
+        };
+        let part = self.part(address, range, duration)?;
+        self.media.parts.push(Part {
+            is_missing: self.is_missing,
+            ..part
+        });
+        self.number = self.number.checked_add(1).ok_or(Error::Damaged)?;
+        self.is_missing = false;
+        Ok(())
+    }
+
+    /// What is at `url`, with what the lines before tell of it.
+    fn part(
+        &mut self,
+        url: String,
+        range: Option<Range<u64>>,
+        duration: Duration,
+    ) -> Result<Part, Error> {
         self.is_key_new = false;
         let is_sealed = self.key.as_ref().is_some_and(|key| key.is_for_packets);
         // MPEG-TS and AAC have another way for that
         if is_sealed && self.start.is_none() {
             return Err(Error::Unsupported);
         }
-        let range = match self.range.take() {
-            Some((len, at)) => {
-                let last = self.last.take().filter(|(url, _)| *url == address);
-                let at = at.or(last.map(|(_, end)| end)).ok_or(Error::Damaged)?;
-                let end = at.checked_add(len).ok_or(Error::Damaged)?;
-                self.last = Some((address.clone(), end));
-                Some(at..end)
-            }
-            None => None,
-        };
-        self.media.parts.push(Part {
+        Ok(Part {
             number: self.number,
             duration,
             place: Place {
-                url: address,
+                url,
                 range,
                 key: self.key.as_ref().map(|key| key.of(self.number)),
             },
             start: self.start.clone(),
             era: self.era,
-            is_missing: self.is_missing,
+            is_missing: false,
+        })
+    }
+
+    fn read_piece(&mut self, value: &str) -> Result<(), Error> {
+        let get = |name| {
+            let found = attributes(value).find(|(other, _)| *other == name);
+            found.map(|(_, value)| value)
+        };
+        let address = url::join(self.url, get("URI").ok_or(Error::Damaged)?);
+        let length = get("DURATION").and_then(duration).ok_or(Error::Damaged)?;
+        let bytes = match get("BYTERANGE") {
+            Some(text) => {
+                let told = range(text).ok_or(Error::Damaged)?;
+                Some(follow(told, &address, &mut self.last_piece)?)
+            }
+            None => None,
+        };
+        let part = self.part(address, bytes, length)?;
+        self.media.pieces.push(Piece {
+            part: Part {
+                is_missing: get("GAP") == Some("YES"),
+                ..part
+            },
+            is_independent: get("INDEPENDENT") == Some("YES"),
         });
-        self.number = self.number.checked_add(1).ok_or(Error::Damaged)?;
-        self.is_missing = false;
         Ok(())
+    }
+
+    fn read_control(&mut self, value: &str) {
+        let mut far = None;
+        let mut near = None;
+        for (name, value) in attributes(value) {
+            match name {
+                "CAN-BLOCK-RELOAD" => self.media.can_wait = value == "YES",
+                "HOLD-BACK" => far = duration(value),
+                "PART-HOLD-BACK" => near = duration(value),
+                _ => {}
+            }
+        }
+        self.media.distance = near.or(far);
     }
 
     fn read_key(&mut self, value: &str) -> Result<(), Error> {
@@ -438,6 +506,20 @@ fn number(value: &str) -> Result<u64, Error> {
     value.trim().parse().map_err(|_| Error::Damaged)
 }
 
+/// The bytes that a length, and where it starts when told, are in the file at `url`. Else they come
+/// after the `last` ones.
+fn follow(
+    (len, at): (u64, Option<u64>),
+    url: &str,
+    last: &mut Option<(String, u64)>,
+) -> Result<Range<u64>, Error> {
+    let before = last.take().filter(|(other, _)| other == url);
+    let at = at.or(before.map(|(_, end)| end)).ok_or(Error::Damaged)?;
+    let end = at.checked_add(len).ok_or(Error::Damaged)?;
+    *last = Some((url.into(), end));
+    Ok(at..end)
+}
+
 /// The seconds before the title of a part.
 fn duration(value: &str) -> Option<Duration> {
     let (seconds, _) = value.split_once(',').unwrap_or((value, ""));
@@ -533,5 +615,34 @@ mod tests {
         assert_eq!(media.parts[1].place.key, None);
         let key = media.parts[2].place.key.as_ref();
         assert_eq!(key.map(|key| u128::from_be_bytes(key.start)), Some(9));
+    }
+
+    #[test]
+    fn a_live_playlist_tells_the_pieces_of_its_last_parts() {
+        let text = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:7\n\
+            #EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,HOLD-BACK=12,PART-HOLD-BACK=1.5\n\
+            #EXTINF:4,\n7.mp4\n\
+            #EXT-X-PART:DURATION=2,URI=\"8.mp4\",BYTERANGE=\"50@0\",INDEPENDENT=YES\n\
+            #EXT-X-PART:DURATION=2,URI=\"8.mp4\",BYTERANGE=\"60\"\n\
+            #EXTINF:4,\n8.mp4\n\
+            #EXT-X-PART:DURATION=2,URI=\"9.0.mp4\",GAP=YES\n\
+            #EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"9.1.mp4\"\n";
+        let Ok(Playlist::Media(media)) = Playlist::read(text, BASE) else {
+            panic!("no media playlist");
+        };
+        assert!(media.can_wait);
+        assert_eq!(media.distance, Some(Duration::from_millis(1500)));
+        assert_eq!(media.parts.len(), 2);
+        let pieces = media.pieces.iter().map(|piece| {
+            let Part { number, place, .. } = &piece.part;
+            (*number, place.range.clone(), piece.is_independent)
+        });
+        let wanted = [
+            (8, Some(0..50), true),
+            (8, Some(50..110), false),
+            (9, None, false),
+        ];
+        assert_eq!(pieces.collect::<Vec<_>>(), wanted);
+        assert!(media.pieces[2].part.is_missing);
     }
 }

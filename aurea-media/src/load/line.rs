@@ -21,29 +21,76 @@ pub(super) struct Timed {
     pub(super) part: Part,
     /// What to add to the times in its packets, when that is told.
     pub(super) offset: Option<i64>,
+    /// Whether it can be the first one loaded.
+    pub(super) is_key: bool,
 }
 
 impl Timed {
+    pub(super) fn new(start: Duration, part: Part) -> Self {
+        Self {
+            start,
+            part,
+            offset: None,
+            is_key: true,
+        }
+    }
+
     pub(super) fn end(&self) -> Duration {
         self.start.saturating_add(self.part.duration)
     }
 }
 
 /// The parts of `media`, when the one with the number `first` starts at `start`. Those before it
-/// are left out.
+/// are left out, and those told in pieces are these.
 pub(super) fn timed(media: &Media, first: u64, start: Duration) -> Vec<Timed> {
+    let mut all: Vec<Timed> = Vec::new();
     let mut start = start;
-    let parts = media.parts.iter().filter(|part| part.number >= first);
-    let timed = parts.map(|part| {
-        let timed = Timed {
-            start,
-            part: part.clone(),
-            offset: None,
-        };
-        start = timed.end();
-        timed
-    });
-    timed.collect()
+    let add_pieces = |all: &mut Vec<Timed>, number: u64, start: Duration| {
+        let had = all.len();
+        let mut next = start;
+        let pieces = media.pieces.iter();
+        for piece in pieces.filter(|piece| piece.part.number == number) {
+            let mut timed = Timed::new(next, piece.part.clone());
+            timed.is_key = piece.is_independent || all.len() == had;
+            next = timed.end();
+            all.push(timed);
+        }
+        all.len() > had
+    };
+    for part in media.parts.iter().filter(|part| part.number >= first) {
+        let end = start.saturating_add(part.duration);
+        if add_pieces(&mut all, part.number, start) {
+            // the times of pieces are rounded
+            if let Some(last) = all.last_mut() {
+                last.part.duration = end.saturating_sub(last.start);
+            }
+        } else {
+            all.push(Timed::new(start, part.clone()));
+        }
+        start = end;
+    }
+    if let Some((number, _)) = unfinished(media).filter(|(number, _)| *number >= first) {
+        add_pieces(&mut all, number, start);
+    }
+    all
+}
+
+/// The numbers of the parts there are, and of the one that is not whole.
+pub(super) fn numbers(media: &Media) -> impl Iterator<Item = u64> {
+    let next = unfinished(media).filter(|(_, pieces)| *pieces > 0);
+    let parts = media.parts.iter().map(|part| part.number);
+    parts.chain(next.map(|(number, _)| number))
+}
+
+/// The number of the part that comes after the last whole one, and how many pieces of it there
+/// are. `None` for an empty playlist.
+pub(super) fn unfinished(media: &Media) -> Option<(u64, usize)> {
+    let pieces = media.pieces.iter().map(|piece| piece.part.number);
+    let next = match media.parts.last() {
+        Some(last) => last.number.saturating_add(1),
+        None => pieces.clone().next()?,
+    };
+    Some((next, pieces.filter(|number| *number == next).count()))
 }
 
 #[derive(Debug, Default)]
@@ -59,11 +106,16 @@ pub(super) struct Line {
     pub(super) is_whole: bool,
     /// What was loaded, without a hole.
     loaded: Option<Range<Duration>>,
+    /// Where it played when it was loaded from the start of that on.
+    goal: Duration,
     /// Whether the first part loaded after a jump did not reach back to where it plays.
     is_late: bool,
     /// What the packets of its buffer are for.
     pub(super) start: Option<Arc<Place>>,
     pub(super) offset: Option<i64>,
+    /// What to add to the address for a playlist with more than now, when the server waits for
+    /// that.
+    pub(super) more: Option<String>,
 }
 
 impl Line {
@@ -90,16 +142,19 @@ impl Line {
     /// told yet.
     pub(super) fn next(&mut self, place: Duration) -> Option<&Timed> {
         let has = |loaded: &Range<Duration>| {
-            loaded.start <= place + OFF && place <= loaded.end.saturating_add(OFF)
+            let end = loaded.end.max(self.goal).saturating_add(OFF);
+            loaded.start <= place.saturating_add(OFF) && place <= end
         };
         let at = if let Some(loaded) = self.loaded.clone().filter(has) {
             self.at(loaded.end)?
         } else {
             self.loaded = None;
+            self.goal = place;
             // one behind what there is goes on with the first
             let first = self.parts.first()?.start;
             let at = self.at(place.max(first))?;
-            at.saturating_sub(usize::from(self.is_late))
+            let mut keys = (0..=at).rev().filter(|at| self.parts[*at].is_key);
+            keys.nth(usize::from(self.is_late)).unwrap_or(0)
         };
         self.parts.get(at)
     }
@@ -157,14 +212,17 @@ impl Line {
         match &mut self.loaded {
             Some(loaded) => loaded.end = part.end,
             None => {
-                let covers =
-                    |range: &Range<Duration>| range.start <= place + OFF * 2 && range.end > place;
+                let covers = |range: &Range<Duration>| {
+                    range.start <= place.saturating_add(OFF * 2) && range.end > place
+                };
                 let is_first = self
                     .parts
                     .first()
                     .is_none_or(|first| first.start >= part.start);
                 // the times of parts are rounded, so the one before may have the start
-                self.is_late = !self.is_late && !is_first && !there.iter().any(covers);
+                // the pieces up to where it plays are still to come
+                let is_there = part.end <= place || there.iter().any(covers);
+                self.is_late = !self.is_late && !is_first && !is_there;
                 self.loaded = (!self.is_late).then(|| part.clone());
             }
         }
@@ -183,8 +241,11 @@ impl Line {
             return;
         };
         let end = loaded.end.saturating_sub(OFF);
-        let last = self.parts.iter().rfind(|part| part.start < end);
-        if let Some(last) = last.filter(|last| last.start > place.max(loaded.start) + SOON) {
+        let mut parts = self.parts.iter();
+        let last = parts.rfind(|part| part.is_key && part.start < end);
+        if let Some(last) =
+            last.filter(|last| last.start.saturating_sub(SOON) > place.max(loaded.start))
+        {
             loaded.end = last.start;
         }
     }
@@ -202,6 +263,12 @@ impl Line {
         self.start = None;
         self.offset = None;
     }
+
+    /// Whether the server tells of the next part as soon as it is there, and nothing else is to be
+    /// loaded.
+    pub(super) fn waits(&mut self, place: Duration) -> bool {
+        self.more.is_some() && self.next(place).is_none()
+    }
 }
 
 #[cfg(test)]
@@ -209,16 +276,16 @@ mod tests {
     use core::slice;
 
     use super::*;
+    use crate::hls::Piece;
 
     fn secs(time: u64) -> Duration {
         Duration::from_secs(time)
     }
 
-    /// Ten parts of 4 s.
-    fn line() -> Line {
-        let parts = (0..10).map(|number| Part {
+    fn part(number: u64, duration: u64) -> Part {
+        Part {
             number,
-            duration: secs(4),
+            duration: secs(duration),
             place: Place {
                 url: String::new(),
                 range: None,
@@ -227,9 +294,13 @@ mod tests {
             start: None,
             era: 0,
             is_missing: false,
-        });
+        }
+    }
+
+    /// Ten parts of 4 s.
+    fn line() -> Line {
         let media = Media {
-            parts: parts.collect(),
+            parts: (0..10).map(|number| part(number, 4)).collect(),
             ..Media::default()
         };
         Line::new(String::new(), timed(&media, 0, secs(0)), true)
@@ -265,5 +336,33 @@ mod tests {
         line.add(&range, &[secs(9)..secs(12)], secs(8));
         assert_eq!(load(&mut line, secs(8)), Some(1));
         assert_eq!(load(&mut line, secs(8)), Some(2));
+    }
+
+    #[test]
+    fn pieces_load_from_a_key_frame_up_to_the_last() {
+        let pieces = [(1, false), (1, false), (2, false), (2, true), (2, false)];
+        let pieces = pieces.map(|(number, is_independent)| Piece {
+            part: part(number, 2),
+            is_independent,
+        });
+        let media = Media {
+            parts: [part(0, 4), part(1, 4)].into(),
+            pieces: pieces.into(),
+            ..Media::default()
+        };
+        let starts = |line: &mut Line, place| {
+            let mut starts = Vec::new();
+            while let Some(part) = line.next(place).cloned() {
+                let range = part.start..part.end();
+                line.add(&range, &[], place);
+                starts.push(range.start.as_secs());
+            }
+            starts
+        };
+        let line = || Line::new(String::new(), timed(&media, 0, secs(0)), false);
+        // 7 s is in the second piece of its part, and only the first is known to start with one
+        assert_eq!(starts(&mut line(), secs(7)), [4, 6, 8, 10, 12]);
+        assert_eq!(starts(&mut line(), secs(13)), [10, 12]);
+        assert_eq!(unfinished(&media), Some((2, 3)));
     }
 }

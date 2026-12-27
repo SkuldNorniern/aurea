@@ -5,10 +5,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 use core::{mem, slice};
+use std::time::Instant;
 
-use super::{AHEAD, BEHIND, Other, Player, Stop, Told, change, lock, renew};
+use super::{AHEAD, BEHIND, Other, Player, Stop, Told, change, lock, more, renew};
 use crate::hls::{Main, Rendition};
-use crate::load::line::{Line, Timed, timed};
+use crate::load::line::{Line, Timed, numbers, timed};
 use crate::load::text::{self, Text};
 use crate::subtitles::{Cue, Subtitles};
 use crate::{Label, Track, Tracks};
@@ -225,6 +226,12 @@ impl Player {
         };
         let source = self.source()?;
         let start = place.saturating_sub(BEHIND);
+        let played = self.played(&(start..start)).start;
+        let cues = cues.into_iter().map(|cue| Cue {
+            time: self.played(&cue.time),
+            ..cue
+        });
+        let cues: Vec<_> = cues.filter(|cue| !cue.time.is_empty()).collect();
         if let Some(text) = &mut self.text {
             text.line.add(&span, slice::from_ref(&span), place);
             text.line.drop_before(start);
@@ -232,7 +239,7 @@ impl Player {
         if !cues.is_empty() {
             let mut subtitles = source.subtitles();
             let all = Arc::make_mut(&mut subtitles);
-            all.drop_before(start);
+            all.drop_before(played);
             cues.into_iter().for_each(|cue| all.add(cue));
             source.set_subtitles(subtitles);
         }
@@ -255,15 +262,18 @@ impl Player {
         Ok(cues)
     }
 
-    /// Looks for new subtitles in a live stream.
-    pub(super) fn renew_text(&mut self) -> Result<(), Stop> {
-        let Some(url) = self.text.as_ref().map(|text| text.line.url.clone()) else {
+    /// Looks for new subtitles in a live stream, when the last look is this long ago.
+    pub(super) fn renew_text(&mut self, wait: Duration) -> Result<(), Stop> {
+        let text = self.text.as_ref();
+        let Some(text) = text.filter(|text| text.looked.elapsed() >= wait) else {
             return Ok(());
         };
+        let url = text.line.url.clone();
         match self.once(|player| player.load_told(&url)) {
             Ok(told) => {
                 if let Some(text) = &mut self.text {
                     renew(&mut text.line, told);
+                    text.looked = Instant::now();
                 }
                 Ok(())
             }
@@ -273,7 +283,10 @@ impl Player {
     }
 
     /// Does `load` without asking again for what does not come: the picture is more important.
-    fn once<T>(&mut self, load: impl FnOnce(&mut Self) -> Result<T, Stop>) -> Result<T, Stop> {
+    pub(super) fn once<T>(
+        &mut self,
+        load: impl FnOnce(&mut Self) -> Result<T, Stop>,
+    ) -> Result<T, Stop> {
         let tries = mem::replace(&mut self.tries, 1);
         let loaded = load(self);
         self.tries = tries;
@@ -294,11 +307,12 @@ fn beside(other: &Line, url: String, told: Told) -> Line {
             let mut parts = other.parts.iter();
             parts.find(|part| part.part.number == number)
         };
-        let mut numbers = media.parts.iter().map(|part| part.number);
-        let shared = numbers.find_map(|number| Some((number, start(number)?.start)));
-        let first = media.parts.first().map_or(0, |part| part.number);
+        let shared = numbers(&media).find_map(|number| Some((number, start(number)?.start)));
+        let first = numbers(&media).next().unwrap_or(0);
         let (first, start) = shared.unwrap_or((first, other.end()));
         timed(&media, first, start)
     };
-    Line::new(url, parts, media.is_over)
+    let mut line = Line::new(url, parts, media.is_over);
+    line.more = more(&media);
+    line
 }

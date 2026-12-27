@@ -373,14 +373,9 @@ impl Parts {
 
     fn add(&mut self, span: &Span, part: Part) {
         let start = duration(span.start);
-        self.parts.push(Timed {
-            start,
-            part: Part {
-                duration: duration(span.end).saturating_sub(start),
-                ..part
-            },
-            offset: None,
-        });
+        let duration = duration(span.end).saturating_sub(start);
+        self.parts
+            .push(Timed::new(start, Part { duration, ..part }));
         self.end = Some(span.end);
     }
 }
