@@ -1,5 +1,6 @@
 //! One line of editable text: the inside of a text field, without its box.
 
+use aurea_foundation::opaque_debug;
 use std::mem;
 
 use crate::AureaResult;
@@ -1090,6 +1091,10 @@ fn shortcut(
         KeyCode::Y => Typing::changed(edit.redo(text)),
         _ => Typing::default(),
     }
+}
+
+opaque_debug! {
+    [] EditableText<'_>, "EditableText" { password }
 }
 
 #[cfg(test)]

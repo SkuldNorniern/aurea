@@ -80,36 +80,42 @@ impl Graph {
     }
 
     /// Sets the x axis.
+    #[must_use]
     pub fn x(mut self, axis: Axis) -> Self {
         self.x = axis;
         self
     }
 
     /// Old name of [`x`](Self::x).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `x`")]
     pub fn with_x(self, axis: Axis) -> Self {
         self.x(axis)
     }
 
     /// Sets the y axis.
+    #[must_use]
     pub fn y(mut self, axis: Axis) -> Self {
         self.y = axis;
         self
     }
 
     /// Old name of [`y`](Self::y).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `y`")]
     pub fn with_y(self, axis: Axis) -> Self {
         self.y(axis)
     }
 
     /// Sets where the legend sits; [`LegendPlacement::Off`] hides it.
+    #[must_use]
     pub fn legend(mut self, legend: LegendPlacement) -> Self {
         self.legend = legend;
         self
     }
 
     /// Old name of [`legend`](Self::legend).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `legend`")]
     pub fn with_legend(self, legend: LegendPlacement) -> Self {
         self.legend(legend)

@@ -298,6 +298,7 @@ impl Theme {
     /// let theme = Theme::light().touch();
     /// assert!(theme.control_height >= 44.0);
     /// ```
+    #[must_use]
     pub fn touch(mut self) -> Self {
         self.control_height = self.control_height.max(44.0);
         self.sizes = Sizes {
@@ -333,6 +334,7 @@ impl Theme {
     /// assert_eq!(theme.palette.accent, accent);
     /// assert_eq!(theme.palette.focus.with_alpha(255), accent);
     /// ```
+    #[must_use]
     pub fn accent(mut self, accent: Color, on_accent: Color) -> Self {
         self.palette.accent = accent;
         self.palette.on_accent = on_accent;
@@ -342,6 +344,7 @@ impl Theme {
     }
 
     /// Old name of [`accent`](Self::accent).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `accent`")]
     pub fn with_accent(self, accent: Color, on_accent: Color) -> Self {
         self.accent(accent, on_accent)

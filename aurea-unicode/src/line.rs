@@ -69,6 +69,7 @@ pub fn closing(c: char) -> bool {
 
 /// The iterator [`breaks`] returns. It reads each character once, and further ahead only where a
 /// rule looks there.
+#[derive(Debug)]
 pub struct Breaks<'a> {
     text: &'a [u8],
     /// The next character to read.
@@ -140,7 +141,7 @@ impl Iterator for Breaks<'_> {
 
 /// A character with the marks that join it: the table byte of the character, its class in the
 /// low six bits and the East Asian and pictographic flags above, and [`JOINER`].
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Unit(u16);
 
 /// The unit's last character is a zero width joiner (LB8a).

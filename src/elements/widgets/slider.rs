@@ -2,6 +2,7 @@ use crate::elements::native::{CallbackWatch, NativeElement};
 use crate::elements::traits::Element;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::cmp::Ordering;
 
 /// A slider over a range of numbers.
@@ -123,6 +124,10 @@ impl Element for Slider {
     fn native(&self) -> &NativeElement {
         &self.handle
     }
+}
+
+opaque_debug! {
+    [] Slider, "Slider" { handle }
 }
 
 #[cfg(test)]

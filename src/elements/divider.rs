@@ -5,6 +5,7 @@ use super::traits::Element;
 use crate::AureaResult;
 use crate::elements::Axis;
 use crate::render::{Canvas, Color, Paint, PaintStyle, Rect, RendererBackend};
+use aurea_foundation::opaque_debug;
 
 /// A 1px gray line, `length` long.
 ///
@@ -72,4 +73,8 @@ impl Element for Divider {
     fn native(&self) -> &NativeElement {
         self.canvas.native()
     }
+}
+
+opaque_debug! {
+    [] Divider, "Divider" { canvas }
 }

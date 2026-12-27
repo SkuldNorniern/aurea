@@ -5,6 +5,7 @@ use crate::surface::{frame_len, scale_or_one};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use aurea_foundation::opaque_debug;
 use aurea_math::{ceil, floor};
 use core::iter::repeat_n;
 use core::time::Duration;
@@ -995,6 +996,10 @@ fn recover(outcome: AureaResult<FrameOutcome>) -> AureaResult<FrameOutcome> {
         Err(AureaError::DeviceLost) => Ok(FrameOutcome::Recreate),
         other => other,
     }
+}
+
+opaque_debug! {
+    [B: Gpu2dBackend] Gpu2dRenderer<B>, "Gpu2dRenderer" { logical_width, logical_height, scale_factor }
 }
 
 #[cfg(test)]

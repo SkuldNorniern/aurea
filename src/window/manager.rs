@@ -3,6 +3,7 @@
 
 use crate::AureaResult;
 use crate::window::{Window, WindowEvent, WindowId};
+use aurea_foundation::opaque_debug;
 use std::cell::RefCell;
 use std::os::raw::c_void;
 use std::rc::Rc;
@@ -111,4 +112,8 @@ impl Default for WindowManager {
     fn default() -> Self {
         Self::new()
     }
+}
+
+opaque_debug! {
+    [] WindowManager, "WindowManager" { windows }
 }

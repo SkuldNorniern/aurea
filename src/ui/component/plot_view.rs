@@ -50,6 +50,7 @@ const KEY_ZOOM: f32 = 1.25;
 impl PlotView {
     /// The plain wheel scrolls along x, and Ctrl or Cmd with it zooms about the pointer, as a
     /// timeline does. By default the wheel always zooms.
+    #[must_use]
     pub fn wheel_scrolls(mut self) -> Self {
         self.wheel_scrolls = true;
         self
@@ -78,12 +79,14 @@ impl PlotView {
     ///
     /// On a logarithmic axis the span counts in decades when zooming, so the range stays above
     /// zero. `set_x` knows no axis and widens linearly: leave the limit off for log axes there.
+    #[must_use]
     pub fn min_span_x(mut self, span: f64) -> Self {
         self.min_x = Some(span).filter(|span| span.is_finite() && *span > 0.0);
         self
     }
 
     /// Like [`Self::min_span_x`], for y.
+    #[must_use]
     pub fn min_span_y(mut self, span: f64) -> Self {
         self.min_y = Some(span).filter(|span| span.is_finite() && *span > 0.0);
         self
@@ -91,12 +94,14 @@ impl PlotView {
 
     /// Zoom and pan stay within each axis's bounds: zooming out stops at them, and a drag stops
     /// at their ends.
+    #[must_use]
     pub fn within_bounds(mut self) -> Self {
         self.within_bounds = true;
         self
     }
 
     /// Only x moves: for a time series, where y is better left to the data.
+    #[must_use]
     pub fn x_only(mut self) -> Self {
         self.zoom_y = false;
         self

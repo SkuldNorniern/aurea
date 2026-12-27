@@ -1,5 +1,6 @@
 //! A canvas handle that does not keep the canvas alive, for its own callbacks.
 
+use aurea_foundation::opaque_debug;
 use std::cell::RefCell;
 use std::os::raw::c_void;
 use std::rc::{Rc, Weak};
@@ -82,4 +83,8 @@ mod tests {
         drop(canvas);
         assert!(weak.upgrade().is_none(), "nothing kept it alive");
     }
+}
+
+opaque_debug! {
+    [] WeakCanvas, "WeakCanvas" { handle, backend }
 }

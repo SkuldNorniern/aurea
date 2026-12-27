@@ -1,5 +1,6 @@
 //! Video decoded on the GPU into textures its renderers draw as they are.
 
+use aurea_foundation::opaque_debug;
 use std::mem;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -414,4 +415,8 @@ impl DevicePicture {
             .map(|frame| frame.with_colors(self.colors()))
             .map_err(|_| AureaError::RenderingFailed)
     }
+}
+
+opaque_debug! {
+    [] ZenGpuVideoDecoder, "ZenGpuVideoDecoder" { codec }
 }

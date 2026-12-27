@@ -347,6 +347,7 @@ impl Toasts {
 
 /// One live toast as [`Toasts::look`] works it out: where it is drawn, its tone and text, and
 /// its action button's look while it is up enough to take a press.
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct ToastLook<'t> {
     /// The toast's handle, as [`Toasts::add`] gave it.
@@ -381,6 +382,7 @@ crate::ui::builders::builders!(ToastLook<'t> {
 
 /// What [`Toasts::look`] works out for the frame, one [`ToastLook`] for each live toast, newest
 /// first.
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct ToastsParts<'t> {
     /// The live toasts, the newest first; each is drawn in turn.

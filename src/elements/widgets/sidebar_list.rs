@@ -9,6 +9,7 @@ use crate::registry::elements::{
 };
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 
 /// A list of items under section headers, one item selected. Indices count items only, not
 /// headers.
@@ -328,4 +329,8 @@ mod selection {
         assert_eq!(list.selected(), None);
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] SidebarList, "SidebarList" { handle }
 }

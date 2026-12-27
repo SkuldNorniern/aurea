@@ -2,6 +2,7 @@ use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use aurea_runtime::{FrameInfo, FrameScheduler, TickerId};
 use std::sync::PoisonError;
 use std::{
@@ -285,6 +286,10 @@ impl Drop for ProgressBar {
     fn drop(&mut self) {
         self.stop_ticker();
     }
+}
+
+opaque_debug! {
+    [] ProgressBar, "ProgressBar" { handle }
 }
 
 #[cfg(test)]

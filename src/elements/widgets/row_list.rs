@@ -8,6 +8,7 @@ use crate::registry::elements::{
 };
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::any::Any;
 use std::boxed::Box as StdBox;
 use std::cell::RefCell;
@@ -474,4 +475,8 @@ mod tests {
             Ok(())
         }
     }
+}
+
+opaque_debug! {
+    [] RowList, "RowList" { handle, rows }
 }

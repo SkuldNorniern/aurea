@@ -11,6 +11,7 @@ mod tables;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::array::from_fn;
+use core::fmt::{Debug, Formatter, Result as FmtResult};
 use core::mem::take;
 
 use crate::Error;
@@ -55,6 +56,12 @@ pub struct Decoder {
     scales: [Scales; 2],
     /// The end of the packets before, then the sound of this one.
     data: Vec<u8>,
+}
+
+impl Debug for Decoder {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Decoder").finish_non_exhaustive()
+    }
 }
 
 impl Decoder {

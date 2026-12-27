@@ -1,6 +1,7 @@
 //! Editing one line of text: a caret, a selection, what an input method is still composing, and
 //! undo.
 
+use aurea_foundation::opaque_debug;
 use aurea_unicode::grapheme;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -732,6 +733,10 @@ pub(crate) fn floor_boundary(text: &str, at: usize) -> usize {
         at -= 1;
     }
     at
+}
+
+opaque_debug! {
+    [] Rules<'_>, "Rules" { max_chars, multiline, read_only }
 }
 
 #[cfg(test)]

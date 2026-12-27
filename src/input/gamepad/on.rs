@@ -1,6 +1,7 @@
 //! Pads on Windows, Linux, macOS, iOS and Android: the platform source reads each pad's state, and
 //! [`Hub`] turns the changes into events.
 
+use aurea_foundation::opaque_debug;
 use std::collections::BTreeSet;
 use std::os::raw::c_void;
 use std::rc::Rc;
@@ -131,6 +132,10 @@ impl Default for Pads {
     fn default() -> Pads {
         Pads::new()
     }
+}
+
+opaque_debug! {
+    [] Pads, "Pads" {}
 }
 
 #[cfg(test)]

@@ -91,30 +91,35 @@ impl Default for LayoutOptions {
 
 impl LayoutOptions {
     /// Sets [`max_width`](Self::max_width).
+    #[must_use]
     pub fn max_width(mut self, max_width: Option<f32>) -> Self {
         self.max_width = max_width;
         self
     }
 
     /// Sets [`align`](Self::align).
+    #[must_use]
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = align;
         self
     }
 
     /// Sets [`line_height`](Self::line_height).
+    #[must_use]
     pub fn line_height(mut self, line_height: f32) -> Self {
         self.line_height = line_height;
         self
     }
 
     /// Sets [`word_break`](Self::word_break).
+    #[must_use]
     pub fn word_break(mut self, word_break: WordBreak) -> Self {
         self.word_break = word_break;
         self
     }
 
     /// Sets [`letter_spacing`](Self::letter_spacing).
+    #[must_use]
     pub fn letter_spacing(mut self, letter_spacing: f32) -> Self {
         self.letter_spacing = letter_spacing;
         self

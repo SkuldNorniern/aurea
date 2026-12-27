@@ -123,6 +123,7 @@ impl Frame {
     }
 
     /// The picture with its samples taken as `colors`.
+    #[must_use]
     pub fn with_colors(self, colors: YuvColors) -> Self {
         Self { colors, ..self }
     }

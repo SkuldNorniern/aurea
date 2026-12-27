@@ -5,6 +5,7 @@ use super::{TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_view;
 use crate::window::require_ui;
+use aurea_foundation::opaque_debug;
 
 /// Several lines of text, wrapped at the edge: for prose, notes and logs.
 ///
@@ -218,4 +219,8 @@ mod tests {
             Ok(())
         }
     }
+}
+
+opaque_debug! {
+    [] TextView, "TextView" { base }
 }

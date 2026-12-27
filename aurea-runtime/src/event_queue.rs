@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// let events = queue.pop_all();
 /// assert_eq!(events.len(), 1);
 /// ```
+#[derive(Debug)]
 pub struct EventQueue {
     events: Mutex<Vec<WindowEvent>>,
     pen_batch_size: AtomicUsize,

@@ -22,82 +22,119 @@
 /// `aurea-math`.
 pub trait CoreFloat: Sized + Copy {
     /// Largest integer less than or equal to `self`.
+    #[must_use]
     fn floor(self) -> Self;
     /// Smallest integer greater than or equal to `self`.
+    #[must_use]
     fn ceil(self) -> Self;
     /// Nearest integer, halves away from zero.
+    #[must_use]
     fn round(self) -> Self;
     /// Integer part of `self`, rounded toward zero.
+    #[must_use]
     fn trunc(self) -> Self;
     /// Fractional part of `self`, with the sign of `self`.
+    #[must_use]
     fn fract(self) -> Self;
     /// Absolute value.
+    #[must_use]
     fn abs(self) -> Self;
     /// `1.0` with the sign of `self`, `NaN` for `NaN`.
+    #[must_use]
     fn signum(self) -> Self;
     /// Magnitude of `self` with the sign of `sign`.
+    #[must_use]
     fn copysign(self, sign: Self) -> Self;
     /// `self * a + b`, with one rounding of the product sum on the f32 path (see `aurea-math`).
+    #[must_use]
     fn mul_add(self, a: Self, b: Self) -> Self;
     /// Quotient rounded so that the remainder is never negative.
+    #[must_use]
     fn div_euclid(self, rhs: Self) -> Self;
     /// Remainder of `self / rhs`, never negative.
+    #[must_use]
     fn rem_euclid(self, rhs: Self) -> Self;
     /// `self` raised to the integer power `n`.
+    #[must_use]
     fn powi(self, n: i32) -> Self;
     /// `self` raised to the power `n`.
+    #[must_use]
     fn powf(self, n: Self) -> Self;
     /// Square root.
+    #[must_use]
     fn sqrt(self) -> Self;
     /// `e` raised to `self`.
+    #[must_use]
     fn exp(self) -> Self;
     /// `2` raised to `self`.
+    #[must_use]
     fn exp2(self) -> Self;
     /// Natural logarithm.
+    #[must_use]
     fn ln(self) -> Self;
     /// Logarithm in base `base`.
+    #[must_use]
     fn log(self, base: Self) -> Self;
     /// Base-2 logarithm.
+    #[must_use]
     fn log2(self) -> Self;
     /// Base-10 logarithm.
+    #[must_use]
     fn log10(self) -> Self;
     /// Cube root.
+    #[must_use]
     fn cbrt(self) -> Self;
     /// Length of the vector `(self, other)`, without overflow.
+    #[must_use]
     fn hypot(self, other: Self) -> Self;
     /// Sine of `self` radians.
+    #[must_use]
     fn sin(self) -> Self;
     /// Cosine of `self` radians.
+    #[must_use]
     fn cos(self) -> Self;
     /// Tangent of `self` radians.
+    #[must_use]
     fn tan(self) -> Self;
     /// Arc sine, in radians.
+    #[must_use]
     fn asin(self) -> Self;
     /// Arc cosine, in radians.
+    #[must_use]
     fn acos(self) -> Self;
     /// Arc tangent, in radians.
+    #[must_use]
     fn atan(self) -> Self;
     /// Angle of the point `(other, self)` from the positive x axis, in radians.
+    #[must_use]
     fn atan2(self, other: Self) -> Self;
     /// `(sin(self), cos(self))`, from one argument reduction.
     fn sin_cos(self) -> (Self, Self) {
         (self.sin(), self.cos())
     }
     /// `e^self - 1`, accurate for small `self`.
+    #[must_use]
     fn exp_m1(self) -> Self;
     /// `ln(1 + self)`, accurate for small `self`.
+    #[must_use]
     fn ln_1p(self) -> Self;
     /// Hyperbolic sine.
+    #[must_use]
     fn sinh(self) -> Self;
     /// Hyperbolic cosine.
+    #[must_use]
     fn cosh(self) -> Self;
     /// Hyperbolic tangent.
+    #[must_use]
     fn tanh(self) -> Self;
     /// Inverse hyperbolic sine.
+    #[must_use]
     fn asinh(self) -> Self;
     /// Inverse hyperbolic cosine.
+    #[must_use]
     fn acosh(self) -> Self;
     /// Inverse hyperbolic tangent.
+    #[must_use]
     fn atanh(self) -> Self;
 }
 

@@ -1,5 +1,6 @@
 //! A plain multiline editor over a caller-owned string.
 
+use aurea_foundation::opaque_debug;
 use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
@@ -106,6 +107,7 @@ impl EditorView {
 
 /// What a [`TextArea`] draws, from [`TextArea::look`]: the chrome, which the app may draw itself,
 /// then the text, which [`Look::paint_text`] edits and draws after it.
+#[derive(Debug)]
 pub struct TextAreaParts<'a> {
     /// Whether it has focus, after this frame's input.
     pub focused: bool,
@@ -942,6 +944,12 @@ fn selection<Id: WidgetId>(
         ui.fill(band, ink)?;
     }
     Ok(())
+}
+
+opaque_debug! {
+    [] TextArea<'_>, "TextArea" { enabled, wrap }
+    // without the text, which may be a password
+    [] Editing<'_>, "Editing" {}
 }
 
 #[cfg(test)]

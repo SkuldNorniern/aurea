@@ -1,6 +1,7 @@
 //! The wgpu device side of the GPU renderer.
 
 use crate::surface::scale_or_one;
+use aurea_foundation::opaque_debug;
 use aurea_math::round;
 use aurea_raster::geometry::size::Size;
 use aurea_raster::numeric::f32_to_u32_clamped;
@@ -878,6 +879,10 @@ fn generate_mips(
         );
     }
     queue.submit([encoder.finish()]);
+}
+
+opaque_debug! {
+    [] WgpuBackend<'_>, "WgpuBackend" { lost }
 }
 
 #[cfg(test)]

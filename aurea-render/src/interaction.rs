@@ -8,6 +8,7 @@ use crate::types::InteractiveId;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
+use aurea_foundation::opaque_debug;
 use aurea_foundation::sync::Mutex;
 use aurea_foundation::sync::PoisonError;
 use aurea_raster::geometry::point::Point;
@@ -242,6 +243,10 @@ impl Default for InteractionRegistry {
     fn default() -> Self {
         Self::new()
     }
+}
+
+opaque_debug! {
+    [] InteractionRegistry, "InteractionRegistry" {}
 }
 
 #[cfg(test)]

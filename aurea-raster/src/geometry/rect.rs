@@ -153,6 +153,7 @@ impl Rect {
     /// assert_eq!(a.union(Rect::default()), a);
     /// assert_eq!(Rect::default().union(a), a);
     /// ```
+    #[must_use]
     pub fn union(self, other: Self) -> Self {
         if self.is_empty() {
             return other;
@@ -189,6 +190,7 @@ impl Rect {
     /// assert_eq!(r.inset(2.0), Rect::new(2.0, 2.0, 6.0, 6.0));
     /// assert_eq!(r.inset(8.0).width, 0.0, "never below zero");
     /// ```
+    #[must_use]
     pub fn inset(self, by: f32) -> Self {
         self.inset_xy(by, by)
     }
@@ -207,6 +209,7 @@ impl Rect {
     /// let safe = screen.deflate(Insets::new(0.0, 40.0, 0.0, 30.0));
     /// assert_eq!(safe, Rect::new(0.0, 40.0, 100.0, 130.0));
     /// ```
+    #[must_use]
     pub fn deflate(self, insets: Insets) -> Self {
         Self::new(
             self.x + insets.left,
@@ -224,6 +227,7 @@ impl Rect {
     /// let r = Rect::new(0.0, 0.0, 10.0, 20.0).inset_xy(1.0, 5.0);
     /// assert_eq!(r, Rect::new(1.0, 5.0, 8.0, 10.0));
     /// ```
+    #[must_use]
     pub fn inset_xy(self, x: f32, y: f32) -> Self {
         Self::new(
             self.x + x,
@@ -310,6 +314,7 @@ impl Rect {
     /// let row = Rect::new(10.0, 0.0, 100.0, 20.0);
     /// assert_eq!(row.column(1, 3, 5.0), Rect::new(45.0, 0.0, 30.0, 20.0));
     /// ```
+    #[must_use]
     pub fn column(self, index: usize, count: usize, gap: f32) -> Self {
         let count = count.max(1);
         #[allow(clippy::cast_precision_loss)]
@@ -326,6 +331,7 @@ impl Rect {
     /// let page = Rect::new(0.0, 0.0, 10.0, 10.0);
     /// assert_eq!(page.centered(4.0, 2.0), Rect::new(3.0, 4.0, 4.0, 2.0));
     /// ```
+    #[must_use]
     pub fn centered(self, width: f32, height: f32) -> Self {
         let c = self.center();
         Self::new(c.x - width / 2.0, c.y - height / 2.0, width, height)

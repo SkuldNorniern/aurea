@@ -6,6 +6,7 @@ use crate::registry::elements::{
 };
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 
 /// A push button.
 ///
@@ -86,6 +87,10 @@ impl Drop for Button {
     fn drop(&mut self) {
         unregister_button_callback(self.id);
     }
+}
+
+opaque_debug! {
+    [] Button, "Button" { handle }
 }
 
 #[cfg(test)]

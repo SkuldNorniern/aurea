@@ -7,6 +7,7 @@ use crate::ffi::c_title;
 use crate::registry::elements::{next_tab_id, register_tab_callbacks, unregister_tab_callbacks};
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::rc::Rc;
 
 /// A row of tabs, one selected.
@@ -429,4 +430,8 @@ mod selection {
         assert_eq!(bar.selected(), Some(1));
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] TabBar, "TabBar" { handle }
 }

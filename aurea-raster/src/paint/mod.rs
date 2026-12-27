@@ -125,6 +125,7 @@ impl Dash {
     /// let dash = Dash::new(&[4.0, 2.0], 1.0).unwrap().scaled(2.0);
     /// assert_eq!(dash.lengths(), [8.0, 4.0]);
     /// ```
+    #[must_use]
     pub fn scaled(mut self, factor: f32) -> Self {
         for length in &mut self.lengths {
             *length = Self::bounded(*length * factor);
@@ -141,6 +142,7 @@ impl Dash {
     /// Going left or up the pattern is mirrored about its first dash, so that dash keeps its
     /// place on the grid and the pattern still reads forward along the edge. That is for edges
     /// along an axis; a slanted edge carries the pattern on as it is.
+    #[must_use]
     pub fn anchored(mut self) -> Self {
         self.anchored = true;
         self
@@ -151,6 +153,7 @@ impl Dash {
     /// the same screen places whichever way an edge runs, and a longer pattern reads forward
     /// along each edge (mirrored about that dash going left or up), so a selection outline's
     /// dashes line up on all four sides and march together when `offset` moves.
+    #[must_use]
     pub fn along_edges(mut self) -> Self {
         self.along_edges = true;
         self

@@ -6,6 +6,7 @@ use crate::ffi::{
 };
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult};
+use aurea_foundation::opaque_debug;
 
 /// A number the user types or steps with arrows. On iOS it is a stepper with no text, so show the
 /// value beside it; Android has none, and creating one is an error there.
@@ -118,4 +119,8 @@ mod tests {
         assert_eq!(heard.get(), 0);
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] SpinBox, "SpinBox" { handle }
 }

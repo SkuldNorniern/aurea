@@ -2,6 +2,7 @@ use std::os::raw::{c_char, c_int, c_uint, c_void};
 
 /// Clipboard entry: a format name and its bytes. `ng_platform_clipboard_write` copies both, so
 /// they only need to live for the call.
+#[derive(Debug)]
 #[repr(C)]
 pub struct RawClipboardEntry {
     /// NUL-terminated format name.
@@ -15,6 +16,7 @@ pub struct RawClipboardEntry {
 /// The app side of the iOS host; see `native/platform/ios/host.h`.
 #[cfg(target_os = "ios")]
 #[allow(missing_docs)]
+#[derive(Debug)]
 #[repr(C)]
 pub struct NGIosHost {
     pub frame: unsafe extern "C" fn(
@@ -141,7 +143,7 @@ unsafe extern "C" {
 /// What the print dialog reads out; see `native/common/print.h`.
 #[cfg(all(feature = "print", not(any(target_os = "ios", target_os = "android"))))]
 #[repr(C)]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct NGPrintInfo {
     pub printer: [u8; 256],
@@ -157,7 +159,7 @@ pub struct NGPrintInfo {
 /// Where a page can be drawn, in the job's device units.
 #[cfg(all(feature = "print", not(any(target_os = "ios", target_os = "android"))))]
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 #[allow(missing_docs)]
 pub struct NGPrintArea {
     pub x: f64,

@@ -3,6 +3,7 @@ use crate::elements::traits::Element;
 use crate::ffi::c_text;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 
 /// Font style for a label. Sizes come from the platform's UI font.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -218,4 +219,8 @@ mod tests {
             Ok(())
         }
     }
+}
+
+opaque_debug! {
+    [] Label, "Label" { handle }
 }

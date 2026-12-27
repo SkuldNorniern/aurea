@@ -7,6 +7,7 @@ use crate::ffi::*;
 use crate::render::Size;
 #[cfg(target_os = "macos")]
 use crate::window::require_ui;
+use aurea_foundation::opaque_debug;
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 #[cfg(target_os = "macos")]
@@ -75,4 +76,8 @@ impl Element for SwiftUIHost {
     fn native(&self) -> &NativeElement {
         &self.handle
     }
+}
+
+opaque_debug! {
+    [] SwiftUIHost, "SwiftUIHost" { handle }
 }

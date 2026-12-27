@@ -110,6 +110,7 @@ impl GpuFeatures {
     };
 
     /// What `needed` asks for that this set does not have.
+    #[must_use]
     pub const fn missing(self, needed: Self) -> Self {
         Self {
             gradients: needed.gradients && !self.gradients,
@@ -129,6 +130,7 @@ impl GpuFeatures {
     }
 
     /// Both sets together.
+    #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self {
             gradients: self.gradients || other.gradients,

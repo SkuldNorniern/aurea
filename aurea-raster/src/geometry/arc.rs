@@ -15,6 +15,7 @@ use core::f32::consts::{FRAC_PI_2, PI, TAU};
 /// let quarter = arc.cubics(Point::new(10.0, 0.0), Point::new(0.0, 10.0));
 /// assert_eq!(quarter.len(), 1);
 /// ```
+#[derive(Debug)]
 pub struct Arc {
     /// Horizontal and vertical radii. Negative values count as positive. Radii too small to
     /// reach `to` are scaled up.

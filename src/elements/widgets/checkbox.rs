@@ -3,6 +3,7 @@ use crate::elements::traits::Element;
 use crate::ffi::c_title;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 
 /// A checkbox with a label.
 ///
@@ -120,4 +121,8 @@ impl Element for Checkbox {
     fn native(&self) -> &NativeElement {
         &self.handle
     }
+}
+
+opaque_debug! {
+    [] Checkbox, "Checkbox" { handle }
 }

@@ -111,6 +111,7 @@ struct Ticker {
 ///
 /// FrameScheduler::unregister_frame_callback(id);
 /// ```
+#[derive(Debug)]
 pub struct FrameScheduler;
 
 impl FrameScheduler {

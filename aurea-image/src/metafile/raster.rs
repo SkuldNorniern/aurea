@@ -35,6 +35,7 @@ use core::mem::take;
 /// Clips that are pixel-aligned rectangles cost nothing; any other clip keeps a coverage mask
 /// and each draw goes through a scratch layer, which only the box of the draw is cleared and
 /// composed in.
+#[derive(Debug)]
 pub struct RasterTarget {
     width: u32,
     height: u32,

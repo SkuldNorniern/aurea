@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 
 #[derive(Default)]
 /// The buffers an image draw reuses from one draw to the next.
+#[derive(Debug)]
 pub struct ImageScratch {
     /// A premultiplied copy of the source, kept while the image stays the same.
     pub premul: sample::PremulCache,

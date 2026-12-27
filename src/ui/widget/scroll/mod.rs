@@ -2,6 +2,7 @@
 //! rows of a long list that are in sight.
 
 use crate::keyboard::keyboard_height;
+use aurea_foundation::opaque_debug;
 use std::fmt;
 use std::mem;
 use std::ops::Range;
@@ -1408,6 +1409,11 @@ impl<Id: WidgetId> Widget<Id> for ScrollArea<'_> {
     fn show(self, ui: &mut Ui<'_, Id>, id: Id, rect: Rect) -> AureaResult<Response> {
         ScrollArea::show(self, ui, id, rect, |_, _, _| Ok(())).map(|(r, ())| r)
     }
+}
+
+opaque_debug! {
+    [] ScrollArea<'_>, "ScrollArea" { offset, content }
+    [] ListView<'_>, "ListView" { offset, count, row }
 }
 
 #[cfg(test)]

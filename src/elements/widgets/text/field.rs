@@ -9,6 +9,7 @@ use crate::ffi::{
     ng_platform_text_set_placeholder, status,
 };
 use crate::window::require_ui;
+use aurea_foundation::opaque_debug;
 
 /// One line of editable text: a native EDIT, GtkEntry, NSTextField or UITextField.
 ///
@@ -91,6 +92,10 @@ impl TextField {
     pub fn with_content(content: &str) -> AureaResult<Self> {
         Self::new()?.initial_content(content)
     }
+}
+
+opaque_debug! {
+    [] TextField, "TextField" { base }
 }
 
 #[cfg(test)]

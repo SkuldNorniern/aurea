@@ -119,6 +119,7 @@ impl YuvImage {
     }
 
     /// The picture with its samples taken as `colors`. One a GPU decoded keeps its own.
+    #[must_use]
     pub fn with_colors(self, colors: YuvColors) -> Self {
         match self.samples {
             Samples::Memory(frame) => frame.with_colors(colors).into(),

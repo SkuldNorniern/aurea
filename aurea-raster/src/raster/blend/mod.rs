@@ -82,7 +82,7 @@ pub fn linear_to_srgb_u8(c: f32) -> u32 {
 /// let srgb = LinearLuts::get(BlendSpace::Srgb);
 /// assert_eq!(srgb.linear(200), 200);
 /// ```
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct LinearLuts {
     space: BlendSpace,
     to_linear: &'static [u16; 256],
@@ -140,7 +140,7 @@ impl LinearLuts {
 /// src.over_span(&mut row);
 /// assert_eq!(row, [0xff80_8080; 3]);
 /// ```
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ConstSrc {
     space: BlendSpace,
     rgb: u32,

@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 /// Premultiplied copy of one image, kept while the image stays the same. Only for images up to
 /// 256 by 256 pixels, and only when a draw reads at least two texels per pixel on average.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct PremulCache {
     source: Option<Image>,
     pixels: Vec<[f32; 4]>,
@@ -55,7 +55,7 @@ impl PremulCache {
 
 /// The source pixels a draw may read: its source rect, clamped to the image. All four are
 /// inclusive pixel indices.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Bounds {
     /// First column.
     pub x0: i32,
@@ -119,7 +119,7 @@ pub fn nearest(image: &Image, b: Bounds, u: f32, v: f32, alpha: f32) -> u32 {
 }
 
 /// The two pixels a bilinear read blends along one axis, and how far toward the second it sits.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Taps {
     lo: i32,
     hi: i32,
@@ -322,7 +322,7 @@ pub fn area(
 
 /// [`area`] for a whole draw, row by row. A source row is averaged across once and kept while the
 /// next output rows still read it, so the cost follows source rows, not their reads per pixel.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Shrink {
     /// Each output column's source columns, from `starts[i]` to `starts[i + 1]`.
     columns: Vec<(i32, f32)>,

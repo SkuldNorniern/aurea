@@ -29,6 +29,7 @@ use core::time::Duration;
 /// assert_eq!(anim.tick(Duration::from_secs(1)), Some(1.0));
 /// assert_eq!(anim.tick(Duration::from_secs(1)), None);
 /// ```
+#[derive(Debug)]
 pub struct Animation {
     duration: Duration,
     easing: EaseMode,
@@ -51,6 +52,7 @@ impl Animation {
     }
 
     /// Sets the easing curve applied to the progress.
+    #[must_use]
     pub fn ease(mut self, mode: EaseMode) -> Self {
         self.easing = mode;
         self
@@ -67,6 +69,7 @@ impl Animation {
     /// assert_eq!(spin.tick(Duration::from_millis(1500)), Some(0.5));
     /// assert!(!spin.is_done());
     /// ```
+    #[must_use]
     pub fn looping(mut self, looping: bool) -> Self {
         self.looping = looping;
         self

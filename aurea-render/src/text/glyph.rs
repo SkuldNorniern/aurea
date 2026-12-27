@@ -3,6 +3,7 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use aurea_foundation::opaque_debug;
 
 use aurea_font::table::cmap::Cmap;
 use aurea_font::{Font as OurFont, Style};
@@ -301,6 +302,10 @@ pub struct GlyphCoverage {
     pub top: i32,
     /// One byte per pixel, row by row from the top.
     pub coverage: Vec<u8>,
+}
+
+opaque_debug! {
+    [] FaceData, "FaceData" { index, weight, synthetic }
 }
 
 #[cfg(test)]

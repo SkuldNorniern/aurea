@@ -87,36 +87,42 @@ impl Trigger {
     }
 
     /// Sets what is drawn when the trigger does not fire.
+    #[must_use]
     pub fn mode(mut self, mode: TriggerMode) -> Self {
         self.mode = mode;
         self
     }
 
     /// Old name of [`mode`](Self::mode).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `mode`")]
     pub fn with_mode(self, mode: TriggerMode) -> Self {
         self.mode(mode)
     }
 
     /// Sets the channel watched, by index.
+    #[must_use]
     pub fn source(mut self, source: usize) -> Self {
         self.source = source;
         self
     }
 
     /// Old name of [`source`](Self::source).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `source`")]
     pub fn with_source(self, source: usize) -> Self {
         self.source(source)
     }
 
     /// Where the trigger point sits across the window, 0 to 1.
+    #[must_use]
     pub fn position(mut self, position: f64) -> Self {
         self.position = position.clamp(0.0, 1.0);
         self
     }
 
     /// Old name of [`position`](Self::position).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `position`")]
     pub fn with_position(self, position: f64) -> Self {
         self.position(position)
@@ -225,48 +231,56 @@ impl Channel {
     }
 
     /// Sets the volts per vertical division.
+    #[must_use]
     pub fn volts_per_division(mut self, volts: f64) -> Self {
         self.volts_per_division = volts;
         self
     }
 
     /// Old name of [`volts_per_division`](Self::volts_per_division).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `volts_per_division`")]
     pub fn with_volts_per_division(self, volts: f64) -> Self {
         self.volts_per_division(volts)
     }
 
     /// Sets the vertical offset, in volts.
+    #[must_use]
     pub fn offset(mut self, offset: f64) -> Self {
         self.offset = offset;
         self
     }
 
     /// Old name of [`offset`](Self::offset).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `offset`")]
     pub fn with_offset(self, offset: f64) -> Self {
         self.offset(offset)
     }
 
     /// Sets an explicit colour.
+    #[must_use]
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
     /// Old name of [`color`](Self::color).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `color`")]
     pub fn with_color(self, color: Color) -> Self {
         self.color(color)
     }
 
     /// Sets whether the channel is drawn.
+    #[must_use]
     pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
     }
 
     /// Old name of [`visible`](Self::visible).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `visible`")]
     pub fn with_visible(self, visible: bool) -> Self {
         self.visible(visible)

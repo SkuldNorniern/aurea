@@ -28,6 +28,7 @@
 
 use crate::ffi::{c_text, c_title};
 use crate::menu::{MenuEntry, pick};
+use aurea_foundation::opaque_debug;
 use std::os::raw::c_void;
 use std::ptr;
 
@@ -183,6 +184,10 @@ impl Drop for TrayIcon {
             ng_platform_destroy_tray(self.handle);
         }
     }
+}
+
+opaque_debug! {
+    [] TrayIcon, "TrayIcon" { handle }
 }
 
 #[cfg(test)]

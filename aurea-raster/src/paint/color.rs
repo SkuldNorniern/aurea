@@ -61,6 +61,7 @@ impl Color {
     }
 
     /// This colour with alpha `a`.
+    #[must_use]
     pub const fn with_alpha(self, a: u8) -> Self {
         Self { a, ..self }
     }
@@ -74,6 +75,7 @@ impl Color {
     /// assert_eq!(color.fade(0.0).a, 0);
     /// assert_eq!(color.fade(2.0), color, "kept to 1");
     /// ```
+    #[must_use]
     pub fn fade(self, factor: f32) -> Self {
         Self {
             a: lerp_u8(0, self.a, factor),
@@ -89,6 +91,7 @@ impl Color {
     /// let mid = Color::rgb(0, 0, 0).mix(Color::rgb(200, 100, 0), 0.5);
     /// assert_eq!(mid, Color::rgb(100, 50, 0));
     /// ```
+    #[must_use]
     pub fn mix(self, other: Self, t: f32) -> Self {
         Self {
             r: lerp_u8(self.r, other.r, t),

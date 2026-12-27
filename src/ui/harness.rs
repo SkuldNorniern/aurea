@@ -29,6 +29,7 @@
 //! assert!(draw(&mut h));
 //! ```
 
+use aurea_foundation::opaque_debug;
 use std::time::{Duration, Instant};
 
 pub use super::state::DuplicateId;
@@ -400,6 +401,10 @@ impl<Id: WidgetId> Harness<Id> {
         let frame = self.raster.frame_output()?;
         Some((frame.words(), frame.width, frame.height))
     }
+}
+
+opaque_debug! {
+    [Id: WidgetId] Harness<Id>, "Harness" {}
 }
 
 #[cfg(test)]

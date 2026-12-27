@@ -91,36 +91,42 @@ impl Axis {
     }
 
     /// Sets the scale.
+    #[must_use]
     pub fn scale(mut self, scale: Scale) -> Self {
         self.scale = scale;
         self
     }
 
     /// Old name of [`scale`](Self::scale).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `scale`")]
     pub fn with_scale(self, scale: Scale) -> Self {
         self.scale(scale)
     }
 
     /// Sets the tick plan.
+    #[must_use]
     pub fn ticks(mut self, ticks: TickPlan) -> Self {
         self.ticks = ticks;
         self
     }
 
     /// Old name of [`ticks`](Self::ticks).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `ticks`")]
     pub fn with_ticks(self, ticks: TickPlan) -> Self {
         self.ticks(ticks)
     }
 
     /// Sets the label.
+    #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
     /// Old name of [`label`](Self::label).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `label`")]
     pub fn with_label(self, label: impl Into<String>) -> Self {
         self.label(label)
@@ -128,12 +134,14 @@ impl Axis {
 
     /// Fixes the decimal places of the value under the pointer. The readout also takes the tick
     /// labels' suffix and engineering prefix.
+    #[must_use]
     pub fn readout_decimals(mut self, decimals: usize) -> Self {
         self.readout_decimals = Some(decimals);
         self
     }
 
     /// Old name of [`readout_decimals`](Self::readout_decimals).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `readout_decimals`")]
     pub fn with_readout_decimals(self, decimals: usize) -> Self {
         self.readout_decimals(decimals)
@@ -226,24 +234,28 @@ impl Cursor {
     }
 
     /// Sets the colour.
+    #[must_use]
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
     /// Old name of [`color`](Self::color).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `color`")]
     pub fn with_color(self, color: Color) -> Self {
         self.color(color)
     }
 
     /// Sets the label.
+    #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
 
     /// Old name of [`label`](Self::label).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `label`")]
     pub fn with_label(self, label: impl Into<String>) -> Self {
         self.label(label)

@@ -13,6 +13,7 @@ use crate::ffi::{
 };
 use crate::ffi::{c_text, status};
 use crate::{AureaError, AureaResult};
+use aurea_foundation::opaque_debug;
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::os::raw::{c_int, c_void};
@@ -220,4 +221,8 @@ impl TextBase {
         drop(old); // after the borrow ends: what it held may reach this control again
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] TextBase, "TextBase" { native, multiline, features }
 }

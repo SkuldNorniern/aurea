@@ -111,6 +111,7 @@ impl Points {
 }
 
 /// The points of a [`Points`], in drawing order.
+#[derive(Debug)]
 pub enum PointIter<'p> {
     /// A rolling series, walked in order.
     Rolling {
@@ -211,84 +212,98 @@ impl Series {
     }
 
     /// Sets how the points are drawn.
+    #[must_use]
     pub fn plot(mut self, plot: Plot) -> Self {
         self.plot = plot;
         self
     }
 
     /// Old name of [`plot`](Self::plot).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `plot`")]
     pub fn with_plot(self, plot: Plot) -> Self {
         self.plot(plot)
     }
 
     /// Sets an explicit colour instead of the palette's next one.
+    #[must_use]
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
         self
     }
 
     /// Old name of [`color`](Self::color).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `color`")]
     pub fn with_color(self, color: Color) -> Self {
         self.color(color)
     }
 
     /// Sets the line width in pixels.
+    #[must_use]
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
     }
 
     /// Old name of [`width`](Self::width).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `width`")]
     pub fn with_width(self, width: f32) -> Self {
         self.width(width)
     }
 
     /// Sets whether a mark is drawn at each point.
+    #[must_use]
     pub fn points_shown(mut self, shown: bool) -> Self {
         self.show_points = shown;
         self
     }
 
     /// Old name of [`points_shown`](Self::points_shown).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `points_shown`")]
     pub fn with_points_shown(self, shown: bool) -> Self {
         self.points_shown(shown)
     }
 
     /// Sets the level that areas and bars fill down to.
+    #[must_use]
     pub fn baseline(mut self, baseline: f64) -> Self {
         self.baseline = baseline;
         self
     }
 
     /// Old name of [`baseline`](Self::baseline).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `baseline`")]
     pub fn with_baseline(self, baseline: f64) -> Self {
         self.baseline(baseline)
     }
 
     /// Sets the area's fill opacity, clamped to 0 to 1.
+    #[must_use]
     pub fn fill_alpha(mut self, alpha: f32) -> Self {
         self.fill_alpha = alpha.clamp(0.0, 1.0);
         self
     }
 
     /// Old name of [`fill_alpha`](Self::fill_alpha).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `fill_alpha`")]
     pub fn with_fill_alpha(self, alpha: f32) -> Self {
         self.fill_alpha(alpha)
     }
 
     /// Sets whether the series is drawn.
+    #[must_use]
     pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
         self
     }
 
     /// Old name of [`visible`](Self::visible).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `visible`")]
     pub fn with_visible(self, visible: bool) -> Self {
         self.visible(visible)

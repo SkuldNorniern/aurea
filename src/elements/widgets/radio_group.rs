@@ -6,6 +6,7 @@ use crate::ffi::{
     ng_platform_create_radio,
 };
 use crate::{AureaError, AureaResult};
+use aurea_foundation::opaque_debug;
 use std::cell::Cell;
 use std::os::raw::c_void;
 use std::ptr::null_mut;
@@ -179,4 +180,8 @@ mod tests {
         assert!(heard.borrow().is_empty());
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] RadioGroup, "RadioGroup" { stack, picked }
 }

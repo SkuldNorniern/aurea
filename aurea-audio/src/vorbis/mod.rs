@@ -10,6 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::f64::consts::PI;
+use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 use aurea_math::double::sin;
 
@@ -95,6 +96,12 @@ fn places(channels: u8) -> &'static [usize] {
         6 => &[0, 2, 1, 4, 5, 3],
         7 => &[0, 2, 1, 5, 6, 4, 3],
         _ => &[0, 2, 1, 6, 7, 4, 5, 3],
+    }
+}
+
+impl Debug for Decoder {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Decoder").finish_non_exhaustive()
     }
 }
 

@@ -1,6 +1,7 @@
 //! Images on a ZenGPU context: their textures, plain batch uploads and updates.
 
 use super::gpu_err;
+use aurea_foundation::opaque_debug;
 use std::sync::Arc;
 
 use aurea_foundation::{AureaError, AureaResult};
@@ -388,6 +389,10 @@ impl ZenGpuBackend {
         self.slot_textures.insert(slot, texture);
         Ok(slot)
     }
+}
+
+opaque_debug! {
+    [] ZenGpuImage, "ZenGpuImage" { texture }
 }
 
 #[cfg(test)]

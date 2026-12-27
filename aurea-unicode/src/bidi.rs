@@ -168,6 +168,7 @@ impl Run {
 /// assert_eq!(order, ["abc ", "אבג", " def"]);
 /// assert!(runs[1].rtl());
 /// ```
+#[derive(Debug)]
 pub struct Bidi {
     /// The level of each byte; a character's bytes share it.
     levels: Vec<u8>,

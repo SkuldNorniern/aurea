@@ -49,12 +49,14 @@ impl Range {
     }
 
     /// Grows the interval by `fraction` of its span on both sides, reversed or not.
+    #[must_use]
     pub fn padded(self, fraction: f64) -> Self {
         let pad = self.span() * fraction;
         Self::new(self.min - pad, self.max + pad)
     }
 
     /// Widens a flat interval so a constant signal still has somewhere to sit.
+    #[must_use]
     pub fn or_widened(self, minimum_span: f64) -> Self {
         if !self.is_degenerate() {
             return self;
@@ -65,6 +67,7 @@ impl Range {
     }
 
     /// The smallest interval holding both.
+    #[must_use]
     pub fn union(self, other: Self) -> Self {
         Self::new(self.min.min(other.min), self.max.max(other.max))
     }

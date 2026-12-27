@@ -5,6 +5,7 @@ mod residual;
 
 use alloc::vec::Vec;
 use core::array::from_fn;
+use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 use crate::Error;
 use crate::bits::Bits;
@@ -45,6 +46,12 @@ enum Joined {
     LeftSide,
     SideRight,
     MidSide,
+}
+
+impl Debug for Decoder {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Decoder").finish_non_exhaustive()
+    }
 }
 
 impl Decoder {

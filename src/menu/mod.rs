@@ -21,6 +21,7 @@ mod pick;
 mod spec;
 
 #[cfg(feature = "tray")]
+use aurea_foundation::opaque_debug;
 pub(crate) use pick::pick;
 pub use pick::{MenuEntry, picked};
 #[cfg(feature = "ui-core")]
@@ -1133,6 +1134,12 @@ impl Drop for MenuBar {
             }
         }
     }
+}
+
+opaque_debug! {
+    [] MenuBar, "MenuBar" { handle }
+    [] SubMenu, "SubMenu" { handle }
+    [] MenuItem, "MenuItem" { id }
 }
 
 #[cfg(test)]

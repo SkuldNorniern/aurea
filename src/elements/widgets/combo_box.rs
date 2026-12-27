@@ -4,6 +4,7 @@ use crate::elements::traits::Element;
 use crate::ffi::c_text;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 
 /// A drop-down list of text items, one of them selected.
 ///
@@ -201,4 +202,8 @@ mod tests {
         assert_eq!(combo.selected(), None);
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] ComboBox, "ComboBox" { handle }
 }

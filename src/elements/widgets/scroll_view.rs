@@ -2,6 +2,7 @@ use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::any::Any;
 use std::boxed::Box as StdBox;
 
@@ -95,6 +96,10 @@ impl Element for ScrollView {
     fn native(&self) -> &NativeElement {
         &self.handle
     }
+}
+
+opaque_debug! {
+    [] ScrollView, "ScrollView" { handle }
 }
 
 #[cfg(test)]

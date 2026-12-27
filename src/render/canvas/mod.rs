@@ -8,6 +8,7 @@ use crate::platform::handles::{NativeWindowHandle, native_handle_from_canvas_ptr
 use crate::registry::handle_key;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult};
+use aurea_foundation::opaque_debug;
 use aurea_render::{
     BlendSpace, ClickCallback, Color, CpuRasterizer, DisplayItem, DrawingContext, GpuCacheLimits,
     GpuCacheStats, GpuFeatures, GpuFrameTimings, HoverCallback, InteractionRegistry, InteractiveId,
@@ -862,6 +863,10 @@ mod size_limits {
             assert!(matches!(made, Err(AureaError::RenderingFailed)));
         }
     }
+}
+
+opaque_debug! {
+    [] Canvas, "Canvas" { handle, backend }
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use crate::menu::{MenuAdornment, MenuBar, MenuItem, SubMenu};
 use crate::render::Color;
 use crate::ui::{OwnedAdornment, OwnedBadge, OwnedIcon, OwnedLeading, OwnedMenuItem, Ui, WidgetId};
 use crate::{AureaResult, Point};
+use aurea_foundation::opaque_debug;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -457,6 +458,10 @@ fn rows_as_items<C: Clone + PartialEq>(
             }
         })
         .collect()
+}
+
+opaque_debug! {
+    [] NativeMenus, "NativeMenus" {}
 }
 
 #[cfg(test)]

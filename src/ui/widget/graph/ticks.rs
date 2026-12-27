@@ -56,72 +56,84 @@ impl Default for TickPlan {
 
 impl TickPlan {
     /// Aims for `target` major ticks.
+    #[must_use]
     pub fn target(mut self, target: usize) -> Self {
         self.target = target;
         self
     }
 
     /// Old name of [`target`](Self::target).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `target`")]
     pub fn with_target(self, target: usize) -> Self {
         self.target(target)
     }
 
     /// Puts `count` minor ticks between major ones.
+    #[must_use]
     pub fn minor(mut self, count: usize) -> Self {
         self.minor_per_major = count;
         self
     }
 
     /// Old name of [`minor`](Self::minor).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `minor`")]
     pub fn with_minor(self, count: usize) -> Self {
         self.minor(count)
     }
 
     /// Fixes how many decimals every label carries.
+    #[must_use]
     pub fn decimals(mut self, decimals: usize) -> Self {
         self.decimals = Some(decimals);
         self
     }
 
     /// Old name of [`decimals`](Self::decimals).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `decimals`")]
     pub fn with_decimals(self, decimals: usize) -> Self {
         self.decimals(decimals)
     }
 
     /// Appends `suffix` to every label.
+    #[must_use]
     pub fn suffix(mut self, suffix: impl Into<String>) -> Self {
         self.suffix = suffix.into();
         self
     }
 
     /// Old name of [`suffix`](Self::suffix).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `suffix`")]
     pub fn with_suffix(self, suffix: impl Into<String>) -> Self {
         self.suffix(suffix)
     }
 
     /// Divides the range into `count` even parts, the way a graticule is ruled.
+    #[must_use]
     pub fn even_divisions(mut self, count: usize) -> Self {
         self.even_divisions = Some(count);
         self
     }
 
     /// Old name of [`even_divisions`](Self::even_divisions).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `even_divisions`")]
     pub fn with_even_divisions(self, count: usize) -> Self {
         self.even_divisions(count)
     }
 
     /// Writes labels with an engineering prefix (n, µ, m, k, M, G).
+    #[must_use]
     pub fn engineering(mut self, engineering: bool) -> Self {
         self.engineering = engineering;
         self
     }
 
     /// Old name of [`engineering`](Self::engineering).
+    #[must_use]
     #[deprecated(since = "0.2.0", note = "use `engineering`")]
     pub fn with_engineering(self, engineering: bool) -> Self {
         self.engineering(engineering)

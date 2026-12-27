@@ -3,6 +3,7 @@
 use super::native::{CallbackWatch, NativeElement, watch_destroy};
 use super::traits::Element;
 use crate::{AureaError, AureaResult};
+use aurea_foundation::opaque_debug;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::rc::Rc;
 
@@ -116,4 +117,8 @@ impl<T: Element> Element for Shared<T> {
     fn request_layout(&self) {
         self.0.element.borrow().request_layout();
     }
+}
+
+opaque_debug! {
+    [T: Element] Shared<T>, "Shared" {}
 }

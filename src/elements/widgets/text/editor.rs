@@ -5,6 +5,7 @@ use super::{TextFeatures, text_widget};
 use crate::AureaResult;
 use crate::ffi::ng_platform_create_text_editor;
 use crate::window::require_ui;
+use aurea_foundation::opaque_debug;
 
 /// Source text: a fixed-width face, lines running on, undo.
 ///
@@ -61,4 +62,8 @@ impl TextEditor {
     pub fn with_content(content: &str) -> AureaResult<Self> {
         Self::new()?.initial_content(content)
     }
+}
+
+opaque_debug! {
+    [] TextEditor, "TextEditor" { base }
 }

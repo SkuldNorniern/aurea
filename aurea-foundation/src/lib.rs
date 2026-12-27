@@ -13,6 +13,7 @@ extern crate std;
 
 mod axis;
 pub mod capability;
+mod debug;
 /// Error type and result alias.
 pub mod error;
 pub mod events;

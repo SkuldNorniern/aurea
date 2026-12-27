@@ -21,6 +21,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::FastHasher;
+use aurea_foundation::opaque_debug;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::clip::ClipBox;
 use aurea_raster::geometry::rect::Rect;
@@ -720,6 +721,10 @@ impl CpuRasterizer {
         self.history.remember(self.display_list.items());
         FrameOutcome::Unchanged
     }
+}
+
+opaque_debug! {
+    [] CpuRasterizer, "CpuRasterizer" { width, height, scale_factor }
 }
 
 #[cfg(test)]

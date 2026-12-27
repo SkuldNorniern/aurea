@@ -1,6 +1,7 @@
 //! A list whose rows differ in height: [`RowHeights`] keeps what is known of them and
 //! [`VariableList`] draws the rows in sight.
 
+use aurea_foundation::opaque_debug;
 use std::fmt;
 use std::iter::repeat_n;
 use std::ops::Range;
@@ -664,6 +665,10 @@ impl<Id: WidgetId> Drop for VariableRows<'_, '_, '_, Id> {
             log::warn!("list: {e}");
         }
     }
+}
+
+opaque_debug! {
+    [] VariableList<'_>, "VariableList" { offset }
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! The ZenGPU instance and device, with the upload jobs and pipeline sets kept on it.
 
+use aurea_foundation::opaque_debug;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::sync::atomic::AtomicU64;
@@ -669,6 +670,11 @@ impl Drop for SharedPipelines {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         pipelines.destroy(self.context.device());
     }
+}
+
+opaque_debug! {
+    [] ZenGpuContext, "ZenGpuContext" { info }
+    [] PreparedPipelines, "PreparedPipelines" {}
 }
 
 #[cfg(test)]

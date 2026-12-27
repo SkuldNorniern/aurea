@@ -3,6 +3,7 @@ use super::traits::{Container, Element};
 use crate::elements::Axis;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::any::Any;
 use std::os::raw::c_int;
 
@@ -114,6 +115,10 @@ impl Container for Stack {
         self.children.push(Box::new(element));
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] Stack, "Stack" { handle }
 }
 
 #[cfg(test)]

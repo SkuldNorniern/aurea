@@ -9,6 +9,7 @@ use crate::registry::elements::{
 };
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::cell::RefCell;
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
@@ -513,4 +514,8 @@ mod tests {
         assert_eq!(opened.borrow().as_slice(), [42]);
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] Table, "Table" { handle, columns, rows }
 }

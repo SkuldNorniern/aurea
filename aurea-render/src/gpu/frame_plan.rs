@@ -10,7 +10,7 @@ use aurea_raster::geometry::path::Path;
 use aurea_raster::geometry::rect::Rect;
 
 /// A gradient to draw, with its colour table's texture slot.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct GradientPlanEntry {
     /// Destination rectangle, `[x, y, width, height]` in physical pixels.
     pub rect: [f32; 4],
@@ -23,7 +23,7 @@ pub struct GradientPlanEntry {
 }
 
 /// An image to draw, with its texture slot. Its UV rect is in 0 to 1.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct ImagePlanEntry {
     /// Skew of a quad draw: the y term of the x edge, then the x term of the y edge. Zero for a
     /// plain rect.
@@ -42,7 +42,7 @@ pub struct ImagePlanEntry {
 }
 
 /// A text run to draw, with its coverage mask's texture slot.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct TextPlanEntry {
     /// Destination rectangle, `[x, y, width, height]` in physical pixels.
     pub rect: [f32; 4],
@@ -58,7 +58,7 @@ pub struct TextPlanEntry {
 
 /// One frame, resolved and ready for a backend to draw. Rects and shapes are not here: the
 /// backend gets them beside the plan.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct FramePlan {
     /// Gradient instances, with their colour table slots.
     pub gradients: Vec<GradientPlanEntry>,

@@ -12,6 +12,7 @@ use crate::ui::state::WidgetId;
 use crate::ui::widget::Widget;
 use crate::ui::widget::popup::OpenCard;
 use crate::{AureaError, AureaResult};
+use aurea_foundation::opaque_debug;
 use std::{fmt, mem, thread};
 
 pub(super) enum Change<P> {
@@ -588,4 +589,8 @@ pub(super) fn note_widths<P: Copy + PartialEq>(layout: &DockLayout<P>, widths: &
             }
         }
     }
+}
+
+opaque_debug! {
+    [P, T, C] DockView<'_, P, T, C>, "DockView" { tear_off, close_buttons }
 }

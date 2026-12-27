@@ -13,6 +13,7 @@ use crate::ui::text_edit::Rules;
 use crate::ui::theme::Theme;
 use crate::ui::widget::beside::MAX_ROWS;
 use crate::ui::widget::popup::PopupStyle;
+use aurea_foundation::opaque_debug;
 
 /// How a text field looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +55,7 @@ impl FieldStyle {
 
 /// What a [`TextField`] draws, from [`TextField::look`]: the chrome and the clear button, which the
 /// app draws, then the text, which [`Look::paint_text`] edits and draws after them.
+#[derive(Debug)]
 pub struct TextFieldParts<'v> {
     /// Whether it has focus, after this frame's input.
     pub focused: bool,
@@ -542,6 +544,12 @@ impl<Id: WidgetId> Widget<Id> for TextField<'_> {
         look.paint_text(ui, id)?;
         Ok(look.response)
     }
+}
+
+opaque_debug! {
+    [] TextField<'_>, "TextField" { enabled, password }
+    // without the text, which may be a password
+    [] Editing<'_>, "Editing" {}
 }
 
 #[cfg(test)]

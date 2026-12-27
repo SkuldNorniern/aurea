@@ -4,6 +4,7 @@ use crate::elements::native::NativeElement;
 use crate::elements::traits::{Container, Element};
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 use std::any::Any;
 use std::boxed::Box as StdBox;
 use std::os::raw::c_int;
@@ -104,6 +105,10 @@ impl Container for SplitView {
         self.children.push(StdBox::new(element));
         Ok(())
     }
+}
+
+opaque_debug! {
+    [] SplitView, "SplitView" { handle }
 }
 
 #[cfg(test)]

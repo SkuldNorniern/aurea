@@ -78,14 +78,14 @@ const OPEN: i32 = 1 << 20;
 
 /// One row of a cached circle: its spans as [`row_spans`] gives them, and where its edge
 /// coverage starts in [`Shape::covs`] (the left edge, then the right).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct CachedRow {
     spans: [i32; 4],
     start: usize,
 }
 
 /// A circle's edge coverage, worked out once with the centre `(fx, fy)` inside pixel `(0, 0)`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Shape {
     key: [u32; 3],
     first_row: i32,
@@ -120,7 +120,7 @@ impl Shape {
 /// Remembers the edge coverage of recently drawn filled circles for [`draw_cached`]. Coverage
 /// depends only on the radius and the centre's offset inside its pixel, not on the clip or the
 /// whole-pixel position, so a repeated circle shape is a lookup.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EdgeCache {
     shapes: Vec<Shape>,
     next: usize,

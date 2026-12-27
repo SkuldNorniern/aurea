@@ -45,6 +45,7 @@ mod types;
 mod visibility;
 
 pub(crate) use crate::registry::window::push_window_event;
+use aurea_foundation::opaque_debug;
 pub use aurea_foundation::{
     EventCallback, GesturePhase, KeyCode, KeyboardState, Modifiers, MouseButton, MouseButtons,
     Occlusion, PenPhase, PenSample, PenSampler, PenSampling, PenTapAction, PenTool, PointerKind,
@@ -173,4 +174,8 @@ impl From<bool> for CloseAnswer {
     fn from(close: bool) -> Self {
         if close { Self::Close } else { Self::Keep }
     }
+}
+
+opaque_debug! {
+    [] Window, "Window" { id, window_type }
 }

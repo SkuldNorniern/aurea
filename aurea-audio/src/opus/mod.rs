@@ -6,6 +6,7 @@ mod range;
 mod silk;
 
 use alloc::vec::Vec;
+use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 use crate::Error;
 use celt::{Frame, LEAST, Window, window};
@@ -91,6 +92,12 @@ fn read_extra<'a>(range: &mut Range<'a>, mode: Mode) -> Result<Option<Extra<'a>>
         return Err(Error::Damaged);
     }
     Ok(Some(Extra { data, is_before }))
+}
+
+impl Debug for Decoder {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Decoder").finish_non_exhaustive()
+    }
 }
 
 impl Decoder {

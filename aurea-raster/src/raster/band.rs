@@ -21,6 +21,7 @@ use crate::raster::blend::BlendSpace;
 /// }
 /// assert_eq!(buf[5], 0xff11_2233);
 /// ```
+#[derive(Debug)]
 pub struct Band<'a> {
     data: &'a mut [u32],
     start: usize,
@@ -57,6 +58,7 @@ impl<'a> Band<'a> {
     /// let band = Band::whole(&mut buf).in_space(BlendSpace::Linear);
     /// assert_eq!(band.space(), BlendSpace::Linear);
     /// ```
+    #[must_use]
     pub fn in_space(self, space: BlendSpace) -> Self {
         Self { space, ..self }
     }

@@ -12,6 +12,7 @@ mod tiles;
 mod video;
 mod yuv;
 
+use aurea_foundation::opaque_debug;
 pub use context::{GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext};
 pub use image::ZenGpuImage;
 pub use renderer::ZenGpuRenderer;
@@ -463,4 +464,8 @@ fn reset_vec<T>(items: &mut Vec<T>, needed: usize) {
 
 pub(super) fn as_bytes<T: Copy>(slice: &[T]) -> &[u8] {
     unsafe { from_raw_parts(slice.as_ptr() as *const u8, size_of_val(slice)) }
+}
+
+opaque_debug! {
+    [] ZenGpuBackend, "ZenGpuBackend" { context }
 }

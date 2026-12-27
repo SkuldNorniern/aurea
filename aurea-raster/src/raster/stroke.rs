@@ -56,7 +56,7 @@ impl StrokeStyle {
 }
 
 /// Work buffers for [`outline_path`], reused from one stroke to the next.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct StrokeScratch {
     /// The points of every run, back to back.
     points: Vec<Point>,
@@ -72,6 +72,7 @@ pub struct StrokeScratch {
 
 /// A run of points from one `MoveTo` to the next, with whether it closed. Its points are
 /// `StrokeScratch::points[start..end]`.
+#[derive(Debug)]
 struct Run {
     start: usize,
     end: usize,
@@ -415,7 +416,7 @@ fn fan(out: &mut Out<'_>, center: Point, radius: f32, from: f32, sweep: f32) {
 
 /// The dashed runs of one subpath: their points back to back, and where each run starts and ends
 /// in `points`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct DashRuns {
     points: Vec<Point>,
     starts: Vec<usize>,

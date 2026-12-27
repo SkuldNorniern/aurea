@@ -52,6 +52,7 @@ impl ClipBox {
 
     /// Narrows to `rect` (physical pixels), snapping its edges to the nearest pixel. Never
     /// widens the box.
+    #[must_use]
     pub fn intersect(self, rect: Rect) -> Self {
         let snap = |v: f32| f32_to_u32_clamped(floor(v + 0.5).max(0.0));
         Self {
@@ -72,6 +73,7 @@ impl ClipBox {
     /// let clip = surface.intersect_opt(Some(Rect::new(0.0, 0.0, 10.0, 10.0)));
     /// assert_eq!((clip.x1, clip.y1), (10, 10));
     /// ```
+    #[must_use]
     pub fn intersect_opt(self, rect: Option<Rect>) -> Self {
         match rect {
             Some(rect) => self.intersect(rect),

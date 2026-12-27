@@ -4,6 +4,7 @@ use super::Label;
 use crate::AureaResult;
 use crate::elements::native::NativeElement;
 use crate::elements::traits::Element;
+use aurea_foundation::opaque_debug;
 
 /// An empty element that takes the free room in a stack, by its weight.
 ///
@@ -36,4 +37,8 @@ impl Element for Spacer {
     fn native(&self) -> &NativeElement {
         self.inner.native()
     }
+}
+
+opaque_debug! {
+    [] Spacer, "Spacer" { inner }
 }

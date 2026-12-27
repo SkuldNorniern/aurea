@@ -61,6 +61,7 @@ repository = "https://github.com/SkuldNorniern/aurea"
 missing_docs = "warn"
 # a public type an app holds but can't name
 unnameable_types = "warn"
+missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 absolute_paths = "deny"
@@ -70,6 +71,7 @@ panic = "deny"
 cast_possible_truncation = "deny"
 cast_sign_loss = "deny"
 cast_lossless = "deny"
+return_self_not_must_use = "deny"
 
 [lib]
 name = "aurea"

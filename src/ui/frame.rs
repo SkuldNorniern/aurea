@@ -3,6 +3,7 @@
 use crate::ui::clip::Clip;
 use crate::ui::paint::Label;
 use crate::ui::text_edit::TextEdit;
+use aurea_foundation::opaque_debug;
 use aurea_unicode::grapheme;
 use std::borrow::Cow;
 use std::fmt::{self, Write};
@@ -1724,6 +1725,10 @@ fn share(used: f32, have: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+opaque_debug! {
+    [Id: WidgetId] Ui<'_, Id>, "Ui" {}
 }
 
 #[cfg(test)]

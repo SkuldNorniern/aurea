@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 const NO_COVERAGE: f32 = 0.5 / 255.0;
 
 /// Work buffers for [`fill_path`], reused from one path to the next.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct PathScratch {
     edges: Vec<Edge>,
     active: Vec<usize>,

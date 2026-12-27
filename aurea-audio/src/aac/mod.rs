@@ -11,6 +11,7 @@ mod shaping;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 use crate::Error;
 use crate::bits::Bits;
@@ -58,6 +59,12 @@ fn places(channels: u8) -> &'static [usize] {
         5 => &[2, 0, 1, 3, 4],
         6 => &[2, 0, 1, 4, 5, 3],
         _ => &[2, 0, 1, 6, 7, 4, 5, 3],
+    }
+}
+
+impl Debug for Decoder {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Decoder").finish_non_exhaustive()
     }
 }
 

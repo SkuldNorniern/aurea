@@ -101,12 +101,14 @@ impl ScopedId {
     }
 
     /// The part numbered `index` of this scope.
+    #[must_use]
     pub const fn child(self, index: u64) -> Self {
         let mixed = (self.0 ^ index.wrapping_add(0x9E37_79B9_7F4A_7C15)).wrapping_mul(Self::PRIME);
         Self(mixed ^ (mixed >> 29))
     }
 
     /// The scope named `name` under this one.
+    #[must_use]
     pub const fn scope(self, name: &str) -> Self {
         self.child(Self::new(name).0)
     }

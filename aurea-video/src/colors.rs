@@ -72,6 +72,7 @@ impl YuvColors {
     }
 
     /// The same with light that follows `transfer`.
+    #[must_use]
     pub const fn with_transfer(self, transfer: YuvTransfer) -> Self {
         Self { transfer, ..self }
     }

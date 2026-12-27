@@ -47,6 +47,7 @@ impl NullContext {
     }
 
     /// The same context at `scale_factor` device pixels per logical pixel.
+    #[must_use]
     pub fn with_scale_factor(mut self, scale_factor: f32) -> Self {
         self.scale_factor = scale_factor;
         self

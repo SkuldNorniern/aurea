@@ -4,6 +4,7 @@ use crate::ffi::c_text;
 use crate::render::Size;
 use crate::window::require_ui;
 use crate::{AureaError, AureaResult, ffi::*};
+use aurea_foundation::opaque_debug;
 
 /// How an image is scaled to fit its view.
 #[derive(Debug, Clone, Copy)]
@@ -142,6 +143,10 @@ impl Element for ImageView {
     fn native(&self) -> &NativeElement {
         &self.handle
     }
+}
+
+opaque_debug! {
+    [] ImageView, "ImageView" { handle }
 }
 
 #[cfg(test)]
