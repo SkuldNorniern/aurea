@@ -3,12 +3,14 @@
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::ops::Range;
 use core::time::Duration;
 use core::{mem, slice};
 use std::time::Instant;
 
-use super::{AHEAD, BEHIND, Other, Player, Stop, Told, change, lock, more, renew};
+use super::{AHEAD, BEHIND, Other, Player, Stop, TEXT, Told, change, lock, more, renew};
 use crate::hls::{Main, Rendition};
+use crate::load::job::{Job, News};
 use crate::load::line::{Line, Timed, numbers, timed};
 use crate::load::text::{self, Text};
 use crate::subtitles::{Cue, Subtitles};
@@ -146,6 +148,7 @@ impl Player {
         if self.lines.len() > 1 {
             change(&mut self.lines[0], sound);
             if is_other {
+                self.lines[0].cancel();
                 self.lines[0].again();
             }
             return Ok(());
@@ -192,38 +195,135 @@ impl Player {
         Ok(())
     }
 
-    /// Loads the next subtitles, unless the picture or the sound has less than them ahead. Gives
-    /// whether it did.
+    /// Loads the next subtitles, unless the picture or the sound has less than them ahead, when
+    /// `least` tells that. Gives whether it did something.
     pub(super) fn load_subtitles(
         &mut self,
         place: Duration,
-        least: Duration,
+        least: Option<Duration>,
     ) -> Result<bool, Stop> {
         let Some(line) = self.text.as_mut().map(|text| &mut text.line) else {
             return Ok(false);
         };
+        if !line.keeps(place) {
+            line.cancel();
+        }
+        if line.job.is_some() {
+            return self.take_text(place);
+        }
         let ahead = line.ahead(place);
-        let next = line.next(place).filter(|_| ahead < AHEAD && ahead <= least);
+        let is_first = least.is_none_or(|least| ahead <= least);
+        let next = line.next(place).filter(|_| ahead < AHEAD && is_first);
         let Some(next) = next.cloned() else {
             return Ok(false);
         };
         let span = line.reach(&next, place);
-        let is_whole = line.is_whole;
+        // the first part of the picture tells it
+        if self.text_offset(&next).is_none() {
+            return Ok(false);
+        }
+        if next.part.is_missing || !self.load_text_start(&next)? {
+            self.show(Vec::new(), &span, place)?;
+            return Ok(true);
+        }
+        // asked for once: the picture is more important
+        let (job, order) = Job::new(next, span, self.source.clone(), 1);
+        if let Some(text) = &mut self.text {
+            text.line.job = Some(job);
+        }
+        self.run_order(TEXT, order);
+        self.take_text(place)?;
+        Ok(true)
+    }
+
+    fn text_offset(&self, next: &Timed) -> Option<i64> {
         let known = self.offsets.iter().find(|(era, _)| *era == next.part.era);
         let known = known.or(self.offsets.last()).map(|(_, offset)| *offset);
-        // the first part of the picture tells it
-        let Some(offset) = next.offset.or(known) else {
-            return Ok(false);
+        next.offset.or(known)
+    }
+
+    /// Loads what comes before the packets of `next`, when it has something else than the last. Gives
+    /// whether it is there.
+    fn load_text_start(&mut self, next: &Timed) -> Result<bool, Stop> {
+        let old = self.text.as_ref().and_then(|text| text.start.as_ref());
+        let Some(place) = &next.part.start else {
+            return Ok(true);
         };
-        let cues = if next.part.is_missing {
-            Vec::new()
-        } else {
-            match self.once(|player| player.load_cues(&next, offset, is_whole)) {
-                // it plays without them
-                Err(Stop::Failed(_)) => Vec::new(),
-                cues => cues?,
+        if old.is_some_and(|(old, _)| old == place) {
+            return Ok(true);
+        }
+        match self.once(|player| player.load(place)) {
+            Ok(bytes) => {
+                if let Some(text) = &mut self.text {
+                    text.start = Some((Arc::clone(place), bytes));
+                }
+                Ok(true)
             }
+            // it plays without them
+            Err(Stop::Failed(_)) => Ok(false),
+            Err(stop) => Err(stop),
+        }
+    }
+
+    /// Takes what came of the subtitles that load. Gives whether something did.
+    fn take_text(&mut self, place: Duration) -> Result<bool, Stop> {
+        let mut has_news = false;
+        loop {
+            let line = self.text.as_mut().map(|text| &mut text.line);
+            let Some(line) = line else { break };
+            let Some(news) = line.job.as_ref().and_then(Job::hear) else {
+                break;
+            };
+            has_news = true;
+            let is_there = match news {
+                News::Bytes(bytes, _) => {
+                    if let Some(job) = &mut line.job {
+                        job.kept.extend(bytes);
+                    }
+                    continue;
+                }
+                News::Again => continue,
+                News::Done(_) => true,
+                News::Failed(_) => false,
+            };
+            let Some(job) = line.job.take() else { break };
+            let span = job.span.clone();
+            let cues = if is_there {
+                self.read_cues(job)?
+            } else {
+                Vec::new()
+            };
+            self.show(cues, &span, place)?;
+        }
+        Ok(has_news)
+    }
+
+    fn read_cues(&mut self, job: Job) -> Result<Vec<Cue>, Stop> {
+        let place = &job.next.part.place;
+        let data = match self.once(|player| player.unseal(place, job.kept)) {
+            Err(Stop::Failed(_)) => return Ok(Vec::new()),
+            data => data?,
         };
+        let offset = self.text_offset(&job.next).unwrap_or_default();
+        let Some(text) = &self.text else {
+            return Ok(Vec::new());
+        };
+        let start = text
+            .start
+            .as_ref()
+            .filter(|_| job.next.part.start.is_some());
+        let start = start.map_or(&[][..], |(_, bytes)| bytes);
+        let is_whole = text.line.is_whole;
+        Ok(text::read(&job.next, start, &data, offset, is_whole))
+    }
+
+    /// Adds `cues`, all there are in `span`.
+    fn show(
+        &mut self,
+        cues: Vec<Cue>,
+        span: &Range<Duration>,
+        place: Duration,
+    ) -> Result<(), Stop> {
         let source = self.source()?;
         let start = place.saturating_sub(BEHIND);
         let played = self.played(&(start..start)).start;
@@ -233,7 +333,7 @@ impl Player {
         });
         let cues: Vec<_> = cues.filter(|cue| !cue.time.is_empty()).collect();
         if let Some(text) = &mut self.text {
-            text.line.add(&span, slice::from_ref(&span), place);
+            text.line.add(span, slice::from_ref(span), place);
             text.line.drop_before(start);
         }
         if !cues.is_empty() {
@@ -243,23 +343,7 @@ impl Player {
             cues.into_iter().for_each(|cue| all.add(cue));
             source.set_subtitles(subtitles);
         }
-        Ok(true)
-    }
-
-    fn load_cues(&mut self, next: &Timed, offset: i64, is_whole: bool) -> Result<Vec<Cue>, Stop> {
-        let mut start = self.text.as_mut().and_then(|text| text.start.take());
-        if let Some(place) = &next.part.start
-            && start.as_ref().is_none_or(|(old, _)| old != place)
-        {
-            start = Some((Arc::clone(place), self.load(place)?));
-        }
-        let data = self.load(&next.part.place)?;
-        let head = start.as_ref().map_or(&[][..], |(_, bytes)| bytes);
-        let cues = text::read(next, head, &data, offset, is_whole);
-        if let Some(text) = &mut self.text {
-            text.start = start;
-        }
-        Ok(cues)
+        Ok(())
     }
 
     /// Looks for new subtitles in a live stream, when the last look is this long ago.

@@ -41,7 +41,11 @@ pub(super) struct Manifest {
     pub(super) location: Option<String>,
     pub(super) clock: Option<Clock>,
     /// When a live stream began, since the start of 1970.
-    begun: Duration,
+    pub(super) begun: Duration,
+    /// How far from its end it should play, when told.
+    pub(super) latency: Option<Duration>,
+    /// Whether parts are told that are still made, when the server sends them as that goes on.
+    pub(super) takes_open: bool,
     end: Option<Duration>,
     /// How long parts of a live stream stay.
     window: Option<Duration>,
@@ -65,6 +69,13 @@ struct Representation {
     segments: Segments,
     /// Whether it needs a key.
     is_sealed: bool,
+}
+
+impl Representation {
+    /// Whether it helps to have the start of a part. Subtitles are read as a whole.
+    fn takes_open(&self) -> bool {
+        self.kind.track != Track::Subtitles
+    }
 }
 
 /// What tells a representation from others.
@@ -131,6 +142,8 @@ impl Manifest {
                 .get("availabilityStartTime")
                 .and_then(read_date)
                 .unwrap_or_default(),
+            latency: read_latency(&root),
+            takes_open: false,
             end,
             window: length("timeShiftBufferDepth"),
             periods: Vec::new(),
@@ -152,7 +165,7 @@ impl Manifest {
             next = length.map(|length| start + nanoseconds(length));
             manifest.periods.push(Period {
                 span: start..next.unwrap_or(FAR),
-                representations: read_period(period, &base)?,
+                representations: read_period(period, &root, &base)?,
             });
         }
         if let (Some(last), Some(end)) = (manifest.periods.last_mut(), end) {
@@ -176,6 +189,7 @@ impl Manifest {
 
     /// A newer one takes over from `old`, so what was chosen stays that.
     pub(super) fn follow(&mut self, old: Self) {
+        self.takes_open = old.takes_open;
         self.known = old.known;
         self.loaded = old.loaded;
     }
@@ -282,6 +296,17 @@ impl Manifest {
         !self.is_live || self.update.is_none() && self.end.is_some_and(is_past)
     }
 
+    /// How long before it is whole a part of the representation `id` can be loaded, when it comes
+    /// as it is made.
+    pub(super) fn early(&self, id: &str) -> Option<Duration> {
+        if !self.takes_open || !self.is_live {
+            return None;
+        }
+        let last = self.chosen(id).into_iter().rev().find_map(|(_, one)| one)?;
+        let early = last.segments.open.filter(|_| last.takes_open())?;
+        Some(duration(early))
+    }
+
     /// The parts of the representation called `id` that there are at `now`, since the start of
     /// 1970. What it does not have is a missing part.
     pub(super) fn parts(&self, id: &str, now: Duration) -> Result<Vec<Timed>, Error> {
@@ -300,6 +325,14 @@ impl Manifest {
             parts.fill(period.span.start);
             if let Some(chosen) = chosen {
                 let segments = &chosen.segments;
+                let open = segments
+                    .open
+                    .filter(|_| self.takes_open && chosen.takes_open());
+                let early = segments.early + open.unwrap_or(0);
+                let live = live.map(|live| Live {
+                    now: live.now + early,
+                    ..live
+                });
                 for planned in segments.plan(&period.span, live, |place| self.loaded(place))? {
                     parts.push(planned, &period.span, segments);
                 }
@@ -400,6 +433,13 @@ fn base(address: &str, element: &Element<'_>) -> String {
     url::join(address, &base.unwrap_or_default())
 }
 
+/// How far from the end of a live stream it should play.
+fn read_latency(root: &Element<'_>) -> Option<Duration> {
+    let mut all = root.all("ServiceDescription");
+    let target = all.find_map(|service| service.child("Latency")?.get("target"));
+    Some(Duration::from_millis(target?.parse().ok()?))
+}
+
 fn read_clock(clock: &Element<'_>, address: &str) -> Option<Clock> {
     let value = clock.get("value")?;
     match clock
@@ -426,7 +466,11 @@ fn is_sealed(element: &Element<'_>) -> bool {
     element.child("ContentProtection").is_some()
 }
 
-fn read_period(period: &Element<'_>, address: &str) -> Result<Vec<Representation>, Error> {
+fn read_period(
+    period: &Element<'_>,
+    root: &Element<'_>,
+    address: &str,
+) -> Result<Vec<Representation>, Error> {
     let address = base(address, period);
     let mut all: Vec<Representation> = Vec::new();
     for (at, set) in period.all("AdaptationSet").enumerate() {
@@ -438,7 +482,7 @@ fn read_period(period: &Element<'_>, address: &str) -> Result<Vec<Representation
             let Some(kind) = read_kind(told, set, at, all.len()) else {
                 continue;
             };
-            let path = [told, set, period];
+            let path = [told, set, period, root];
             let segments = Segments::read(&path, &base(&address, told), kind.bandwidth)?;
             all.push(Representation {
                 kind,
@@ -599,6 +643,29 @@ mod tests {
         assert_eq!(told.first().expect("a part").1, 8);
         assert_eq!(told.last().expect("a part").1, 16);
         assert!(!manifest.is_over(Duration::from_secs(1000)));
+    }
+
+    #[test]
+    fn parts_come_early_when_the_server_sends_them_as_they_are_made() {
+        let text = r#"<MPD type="dynamic" availabilityStartTime="1970-01-01T00:00:00Z">
+            <ServiceDescription><Latency target="3000"/></ServiceDescription><Period start="PT0S">
+            <AdaptationSet contentType="video">
+              <SegmentTemplate media="$Number$" duration="4" availabilityTimeOffset="3"
+                availabilityTimeComplete="false"/>
+              <Representation id="open"/>
+              <Representation id="whole"><SegmentTemplate availabilityTimeComplete="true"/></Representation>
+            </AdaptationSet></Period></MPD>"#;
+        let mut manifest = Manifest::read(text, AT).expect("a manifest");
+        let count = |manifest: &Manifest, id, now| parts(manifest, id, now).len();
+        assert_eq!(count(&manifest, "open", 9), 2, "it takes whole parts only");
+        assert_eq!(manifest.early("open"), None);
+        manifest.takes_open = true;
+        assert_eq!(count(&manifest, "open", 8), 2);
+        assert_eq!(count(&manifest, "open", 9), 3);
+        assert_eq!(count(&manifest, "whole", 9), 3);
+        assert_eq!(manifest.early("open"), Some(Duration::from_secs(3)));
+        assert_eq!(manifest.early("whole"), None);
+        assert_eq!(manifest.latency, Some(Duration::from_secs(3)));
     }
 
     #[test]

@@ -2,10 +2,12 @@
 
 mod dash;
 mod indexed;
+mod job;
 mod line;
 mod player;
 mod text;
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -13,6 +15,7 @@ use core::ops::Range;
 use crate::Error;
 
 pub(crate) use indexed::Indexed;
+pub use job::Body;
 pub use player::{Quality, Stream};
 
 /// Bytes to load.
@@ -71,6 +74,24 @@ pub trait Loader: Send + 'static {
     ///
     /// [`Error::NotLoaded`] when it cannot.
     fn load(&mut self, request: &Request) -> Result<Response, Error>;
+
+    /// Loads a part, and gives its bytes to `body` as they come. Without this function, it
+    /// [loads](Self::load) all of it first. In low-latency DASH the server sends a part while it is
+    /// made.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotLoaded`] when it cannot, and the error of [`Body::push`].
+    fn load_into(&mut self, request: &Request, body: &mut Body) -> Result<(), Error> {
+        body.take(self.load(request)?.data)
+    }
+
+    /// Another loader like this one, for a thread of its own. With it the picture, the sound and the
+    /// subtitles load at once. Without this function, one part loads after the other, and
+    /// low-latency DASH plays as other live streams do.
+    fn another(&mut self) -> Option<Box<dyn Loader>> {
+        None
+    }
 
     /// Gives the key called `id`, for parts that are encrypted and do not tell where it is. An app
     /// that may play them has it, or asks the one who gives out the keys.

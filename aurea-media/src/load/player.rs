@@ -1,5 +1,6 @@
 //! Loads a stream as it plays.
 
+mod parts;
 mod tracks;
 
 use alloc::borrow::ToOwned;
@@ -9,21 +10,22 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::convert::Infallible;
+use core::mem;
 use core::ops::Range;
 use core::task::Waker;
 use core::time::Duration;
-use core::{mem, slice};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::Wake;
 use std::thread::{self, Thread};
 use std::time::{Instant, SystemTime};
 
 use super::dash::{Clock, Manifest, read_now};
+use super::job::{LOOK, REST, Worker};
 use super::line::{Line, Timed, numbers, timed, unfinished};
 use super::text::Text;
 use crate::hls::{Key, Main, Media, Place, Playlist, Variant, is_playable, is_rare};
 use crate::seal::Aes;
-use crate::stream::{Buffer, MediaSource, WeakSource};
+use crate::stream::{MediaSource, WeakSource};
 use crate::{Error, Loader, Request, Response, Track, Tracks};
 use tracks::Choice;
 
@@ -32,15 +34,15 @@ const AHEAD: Duration = Duration::from_secs(30);
 const BEHIND: Duration = Duration::from_secs(20);
 /// What has to be ahead for a better quality.
 const SAFE: Duration = Duration::from_secs(10);
-/// How often it looks at where it plays.
-const LOOK: Duration = Duration::from_millis(250);
+/// How soon it looks again for a part that should be there.
+const SOON: Duration = Duration::from_millis(100);
 /// The parts from the end that a live stream starts at.
 const LIVE: usize = 3;
-/// How often something is asked for before it plays and after that, and how long it waits after
-/// the first time.
+/// How often something is asked for before it plays and after that.
 const FIRST_TRIES: u32 = 3;
 const TRIES: u32 = 6;
-const REST: Duration = Duration::from_millis(500);
+/// The worker of the subtitles. Those before it are for the two buffers.
+const TEXT: usize = 2;
 /// The bits a second that a connection is thought to have at first.
 const GUESS: u64 = 1_500_000;
 /// The bytes that tell how fast loading is.
@@ -49,10 +51,13 @@ const TELLING: usize = 32 << 10;
 /// A stream that loads as it plays, from the address of an HLS playlist or a DASH manifest.
 ///
 /// It takes the best quality that the connection is fast enough for. A live stream starts near its
-/// end, in low-latency HLS a second or two before it. It reads parts in fragmented MP4, WebM,
-/// MPEG-TS, AAC and MP3. They can be encrypted with keys that the playlist or the
-/// [`loader`](Loader::load_key) gives, not with those of Widevine, PlayReady or FairPlay, which only
-/// their own modules have. Subtitles are read in WebVTT, also in fragmented MP4.
+/// end, in low-latency HLS a second or two before it. Low-latency DASH does so too with a loader
+/// that has [`load_into`](Loader::load_into) and [`another`](Loader::another).
+///
+/// It reads parts in fragmented MP4, WebM, MPEG-TS, AAC and MP3. They can be encrypted with keys
+/// that the playlist or the [`loader`](Loader::load_key) gives, not with those of Widevine,
+/// PlayReady or FairPlay, which only their own modules have. Subtitles are read in WebVTT and TTML,
+/// also in fragmented MP4.
 ///
 /// Loading goes on as long as there is a player or another clone of the [`source`](Self::source).
 ///
@@ -89,8 +94,9 @@ struct Menu {
     picked: Option<usize>,
     current: usize,
     tracks: Tracks,
-    /// Where a live stream is near its end.
-    live: Option<Duration>,
+    /// Where a live stream is near its end, and when that was. Without a time it is there until
+    /// the next part.
+    live: Option<(Duration, Option<Instant>)>,
     /// The sound picked, `None` for what plays when nobody picks.
     sound: Option<usize>,
     text: Option<usize>,
@@ -129,6 +135,7 @@ impl Stream {
             has_news: false,
             choice: Choice::default(),
             text: None,
+            workers: Vec::new(),
             buffers: 0,
             tries: FIRST_TRIES,
             speed: None,
@@ -168,7 +175,9 @@ impl Stream {
     /// Where a live stream plays when it is as near to its end as it can be without waiting for
     /// parts. A player that fell behind, as after a pause, goes there. `None` when it is not live.
     pub fn live(&self) -> Option<Duration> {
-        lock(&self.menu).live
+        let (place, when) = lock(&self.menu).live?;
+        let gone = when.map_or(Duration::ZERO, |when| when.elapsed());
+        Some(place.saturating_add(gone))
     }
 
     /// The sound and subtitles to choose from. Empty until the stream is open, and where it does not
@@ -225,6 +234,9 @@ struct Player {
     buffers: usize,
     choice: Choice,
     text: Option<Text>,
+    /// Those that load the parts for each buffer, and one for the subtitles. Empty when the app has
+    /// just one loader.
+    workers: Vec<Worker>,
     /// Keys loaded so far, and where from.
     keys: Vec<(String, [u8; 16])>,
     /// What is added to the times in the parts of an era, for the clock of the lines.
@@ -261,6 +273,12 @@ struct Dash {
 impl Dash {
     fn now(&self) -> Duration {
         self.clock.0 + self.clock.1.elapsed()
+    }
+
+    /// How long until `time` in the stream, for the server.
+    fn until(&self, time: Duration) -> Duration {
+        let time = self.manifest.begun.saturating_add(time);
+        time.saturating_sub(self.now())
     }
 }
 
@@ -343,11 +361,17 @@ impl Player {
 
     fn play(&mut self, url: &str) -> Result<Infallible, Stop> {
         let waker = Waker::from(Arc::new(Unpark(thread::current())));
+        let workers = (0..=TEXT).map_while(|_| Worker::new(self.loader.another()?));
+        self.workers = workers.collect();
+        if self.workers.len() <= TEXT {
+            self.workers.clear();
+        }
         self.open(url)?;
         loop {
             self.source()?.wake_later(&waker);
             if !self.step()? {
-                thread::park_timeout(LOOK);
+                let next = self.next_part().unwrap_or(LOOK);
+                thread::park_timeout(next.clamp(SOON / 10, LOOK));
             }
         }
     }
@@ -417,13 +441,55 @@ impl Player {
     /// Tells the app where a live stream is near its end.
     fn tell_live(&self) {
         let line = self.lines.last().filter(|line| !line.is_over);
+        if let Some((edge, distance)) = line.and_then(|line| self.edge(&line.url)) {
+            let place = edge.saturating_sub(distance).saturating_sub(self.base);
+            lock(&self.menu).live = Some((place, Some(Instant::now())));
+            return;
+        }
         let live = line.and_then(|line| {
             let end = line.parts.last()?.end();
             let near = line.parts.get(line.parts.len().saturating_sub(LIVE))?;
             let distance = self.distance.unwrap_or(end.saturating_sub(near.start));
-            Some(end.saturating_sub(distance).saturating_sub(self.base))
+            Some((end.saturating_sub(distance).saturating_sub(self.base), None))
         });
         lock(&self.menu).live = live;
+    }
+
+    /// Where a stream is made whose parts load before they are whole, as the representation `id`,
+    /// and how far from there it plays.
+    fn edge(&self, id: &str) -> Option<(Duration, Duration)> {
+        let dash = self.dash.as_ref()?;
+        let early = dash.manifest.early(id)?;
+        let line = self.lines.iter().find(|line| line.url == id);
+        let last = line.and_then(|line| line.parts.last());
+        // a few of the pieces that a part is made of
+        let guess = || {
+            let piece = last.map_or(REST, |last| last.part.duration.saturating_sub(early));
+            (piece * 3).max(REST * 2)
+        };
+        let distance = self.distance.or(dash.manifest.latency);
+        let edge = dash.now().saturating_sub(dash.manifest.begun);
+        Some((edge, distance.unwrap_or_else(guess)))
+    }
+
+    /// How long until the server has the next part, when that is known.
+    fn next_part(&self) -> Option<Duration> {
+        let dash = self.dash.as_ref()?;
+        let next = self.lines.iter().filter(|line| !line.is_over);
+        let next = next.filter_map(|line| {
+            let early = dash.manifest.early(&line.url)?;
+            let last = line.parts.last()?;
+            let end = last.end().saturating_add(last.part.duration);
+            Some(dash.until(end.saturating_sub(early)))
+        });
+        next.min()
+    }
+
+    /// How long until all of `part` is made, of the representation `id`.
+    fn made_after(&self, id: &str, part: &Timed) -> Duration {
+        let dash = self.dash.as_ref();
+        let dash = dash.filter(|dash| dash.manifest.early(id).is_some());
+        dash.map_or(Duration::ZERO, |dash| dash.until(part.end()))
     }
 
     /// Loads what is at `url` and learns what there is to choose from. Gives the parts when there
@@ -431,7 +497,8 @@ impl Player {
     fn open_main(&mut self, url: &str) -> Result<Option<Told>, Stop> {
         let (text, url) = self.load_text(url)?;
         if Manifest::is_in(&text) {
-            let manifest = Manifest::read(&text, &url)?;
+            let mut manifest = Manifest::read(&text, &url)?;
+            manifest.takes_open = !self.workers.is_empty();
             self.main = manifest.main();
             let clock = self.load_clock(manifest.clock.as_ref())?;
             self.dash = Some(Dash {
@@ -481,6 +548,14 @@ impl Player {
     fn begin(&mut self, told: &Told) -> u64 {
         match told {
             Told::Timed(parts, is_over) => {
+                let id = &self.main.variants[self.current].url;
+                let edge = self.edge(id).filter(|_| !is_over);
+                if let (Some((edge, distance)), Some(first)) = (edge, parts.first()) {
+                    let end = parts.last().map_or(Duration::ZERO, Timed::end);
+                    self.base = edge.saturating_sub(distance).min(end).max(first.start);
+                    self.distance = Some(distance);
+                    return told.first();
+                }
                 let start = self.dash.as_ref().map(|dash| dash.manifest.start());
                 let near = parts.get(parts.len().saturating_sub(LIVE));
                 let near = near.map(|part| part.start).filter(|_| !is_over);
@@ -524,46 +599,56 @@ impl Player {
         self.look_again()?;
         self.change_tracks()?;
         let places = self.line_places()?;
-        let [_, picture] = places;
-        let mut most = None;
+        let mut has_news = false;
+        for (at, place) in (0..self.lines.len()).zip(places) {
+            let taken = self.take_part(at, place);
+            has_news |= self.or_pass_over(place, taken)?;
+        }
+        let mut needed = Vec::new();
         for (at, (line, place)) in self.lines.iter_mut().zip(places).enumerate() {
             let ahead = line.ahead(place);
-            let is_needed = line.next(place).is_some() && ahead < AHEAD;
-            // with about as much ahead of both, the one that is behind comes first
-            let order = |ahead: Duration, place| (ahead.as_secs(), place);
-            let is_first = |(_, least, first)| order(ahead, place) < order(least, first);
-            if is_needed && most.is_none_or(is_first) {
-                most = Some((at, ahead, place));
+            if line.job.is_none() && ahead < AHEAD && line.next(place).is_some() {
+                needed.push((at, ahead, place));
             }
         }
-        let least = most.map_or(Duration::MAX, |(_, ahead, _)| ahead);
-        if self.load_subtitles(picture, least)? {
-            return Ok(true);
+        let is_alone = self.workers.is_empty();
+        if is_alone {
+            // with about as much ahead of both, the one that is behind comes first
+            needed.sort_by_key(|(_, ahead, place)| (ahead.as_secs(), *place));
+            needed.truncate(1);
         }
-        let Some((at, ahead, place)) = most else {
+        let least = needed.first().map_or(Duration::MAX, |(_, ahead, _)| *ahead);
+        if self.load_subtitles(places[1], is_alone.then_some(least))? {
+            has_news = true;
+            if is_alone {
+                return Ok(true);
+            }
+        }
+        if needed.is_empty() {
             let source = self.source()?;
             if !source.is_finished() && self.lines.iter().all(Line::is_full) {
                 source.finish();
             }
-            return Ok(false);
-        };
-        // the next pieces of a part need those before them
-        let is_key = |part: &Timed| part.is_key;
-        if at + 1 == self.lines.len() && self.lines[at].next(place).is_some_and(is_key) {
-            self.change_quality(place, ahead)?;
+            return Ok(has_news);
         }
-        match self.load_part(at, place) {
-            Ok(()) => {}
-            Err(Stop::Failed(error)) => self.pass_over_variant(place, error)?,
-            Err(stop) => return Err(stop),
-        }
-        let start = place.saturating_sub(BEHIND);
-        if !start.is_zero() {
-            let buffer = self.source()?.buffer(self.lines[at].buffer);
-            buffer.remove(self.played(&(Duration::ZERO..start)));
-            self.lines[at].drop_before(start);
+        for (at, ahead, place) in needed {
+            // the next pieces of a part need those before them
+            let is_key = |part: &Timed| part.is_key;
+            if at + 1 == self.lines.len() && self.lines[at].next(place).is_some_and(is_key) {
+                self.change_quality(place, ahead)?;
+            }
+            let started = self.start_part(at, place).map(|()| true);
+            self.or_pass_over(place, started)?;
         }
         Ok(true)
+    }
+
+    /// Goes on with another variant when a part failed.
+    fn or_pass_over(&mut self, place: Duration, done: Result<bool, Stop>) -> Result<bool, Stop> {
+        match done {
+            Err(Stop::Failed(error)) => self.pass_over_variant(place, error).map(|()| true),
+            done => done,
+        }
     }
 
     /// Where the player is in each line. The sound can be behind the picture when each has its own.
@@ -581,63 +666,6 @@ impl Player {
         Ok(places.map(|place| place.saturating_add(self.base)))
     }
 
-    /// Loads the next part of a line.
-    fn load_part(&mut self, at: usize, place: Duration) -> Result<(), Stop> {
-        let Some(next) = self.lines[at].next(place).cloned() else {
-            return Ok(());
-        };
-        let span = self.lines[at].reach(&next, place);
-        if next.part.is_missing {
-            self.lines[at].add(&span, slice::from_ref(&span), place);
-            self.source()?
-                .buffer(self.lines[at].buffer)
-                .skip(self.played(&span));
-            return Ok(());
-        }
-        let is_new = self.lines[at].start != next.part.start;
-        let start = match &next.part.start {
-            Some(start) if is_new || !self.has_offset(&next) => Some(self.load(start)?),
-            _ => None,
-        };
-        let begun = Instant::now();
-        let data = self.load(&next.part.place)?;
-        self.time(data.len(), begun.elapsed());
-        let offset = self.offset(&next, start.as_deref().unwrap_or_default(), &data)?;
-        let buffer = self.source()?.buffer(self.lines[at].buffer);
-        let line = &mut self.lines[at];
-        if line.jumps() || is_new || line.offset != Some(offset) {
-            buffer.abort();
-            buffer.set_offset(offset.saturating_sub(nanos(self.base)));
-            line.offset = Some(offset);
-        }
-        if let Some(start) = start.filter(|_| is_new) {
-            buffer.append(&start)?;
-            line.start.clone_from(&next.part.start);
-        }
-        drop(buffer);
-        self.load_keys(next.part.place.key.as_ref())?;
-        let buffer = self.source()?.buffer(self.lines[at].buffer);
-        let line = &mut self.lines[at];
-        // a damaged part is a hole, and the next may be fine
-        if buffer.append(&data).and_then(|()| buffer.end_part()) == Err(Error::Damaged) {
-            buffer.abort();
-        }
-        let track = [Track::Video, Track::Sound].into_iter();
-        let there = track
-            .map(|track| buffer.buffered(track))
-            .find(|there| !there.is_empty());
-        let there = there.unwrap_or_default().into_iter();
-        let there: Vec<_> = there
-            .map(|range| range.start + self.base..range.end + self.base)
-            .collect();
-        line.add(&span, &there, place);
-        if !line.jumps() {
-            // pictures before the first key frame are not there after a change of quality
-            buffer.skip(self.played(&span));
-        }
-        Ok(())
-    }
-
     /// Loads the keys that the packets of a part need, from where the playlist tells, or from the
     /// app.
     fn load_keys(&mut self, key: Option<&Key>) -> Result<(), Stop> {
@@ -651,30 +679,6 @@ impl Player {
             self.source()?.add_key(id, secret);
         }
         Ok(())
-    }
-
-    fn has_offset(&self, part: &Timed) -> bool {
-        let is_known = |(era, _): &(u64, i64)| *era == part.part.era;
-        part.offset.is_some() || self.offsets.iter().any(is_known)
-    }
-
-    /// What to add to the times in a part, the same for all parts of an era.
-    fn offset(&mut self, next: &Timed, start: &[u8], data: &[u8]) -> Result<i64, Stop> {
-        if let Some(offset) = next.offset {
-            return Ok(offset);
-        }
-        let known = self.offsets.iter().find(|(era, _)| *era == next.part.era);
-        if let Some((_, offset)) = known {
-            return Ok(*offset);
-        }
-        let mut buffer = Buffer::new();
-        buffer.append(start)?;
-        buffer.append(data)?;
-        buffer.end_part()?;
-        let first = buffer.start().ok_or(Error::Damaged)?;
-        let offset = nanos(next.start).saturating_sub(first);
-        self.offsets.push((next.part.era, offset));
-        Ok(offset)
     }
 
     /// Learns how fast loading is.
@@ -789,14 +793,23 @@ impl Player {
             return Ok(());
         }
         let places = self.line_places()?;
+        // while it waits, it does not take what comes
+        let is_idle = self.lines.iter().all(|line| line.job.is_none());
         let waits = self.lines.iter_mut().zip(places);
         let waits = waits.map(|(line, place)| line.waits(place) && line.ahead(place) < AHEAD);
         // one that tells nothing new did not wait
-        let waits: Vec<bool> = waits.map(|waits| waits && self.has_news).collect();
+        let waits: Vec<bool> = waits
+            .map(|waits| waits && self.has_news && is_idle)
+            .collect();
         let is_waiting = waits.contains(&true);
         let last = self.lines.last().and_then(|line| line.parts.last());
         let wait = last.map_or(REST, |last| last.part.duration.max(REST * 2) / 2);
-        if !is_waiting && self.looked.elapsed() < wait {
+        let looked = self.looked.elapsed();
+        let is_due = match self.next_part() {
+            Some(left) => left.is_zero() && looked >= SOON,
+            None => looked >= wait,
+        };
+        if !is_waiting && !is_due {
             return Ok(());
         }
         self.renew_manifest()?;
@@ -839,7 +852,7 @@ impl Player {
         let due = self.dash.as_ref().and_then(|dash| {
             let wait = dash.manifest.update?;
             let url = dash.manifest.location.as_ref().unwrap_or(&dash.url);
-            (dash.loaded.elapsed() >= wait).then(|| url.clone())
+            (dash.loaded.elapsed() >= wait.max(REST)).then(|| url.clone())
         });
         let Some(url) = due else {
             return Ok(());
@@ -887,12 +900,16 @@ impl Player {
 
     /// The bytes at `place`, decrypted.
     fn load(&mut self, place: &Place) -> Result<Vec<u8>, Stop> {
-        let mut data = self
-            .ask(&Request {
-                url: place.url.clone(),
-                range: place.range.clone(),
-            })?
-            .data;
+        let request = Request {
+            url: place.url.clone(),
+            range: place.range.clone(),
+        };
+        let data = self.ask(&request)?.data;
+        self.unseal(place, data)
+    }
+
+    /// Decrypts `data` from `place`, when all of it is encrypted.
+    fn unseal(&mut self, place: &Place, mut data: Vec<u8>) -> Result<Vec<u8>, Stop> {
         if let Some(key) = place.key.as_ref().filter(|key| !key.is_for_packets) {
             let secret = self.load_secret(&key.url)?;
             Aes::new(secret).decrypt(key.start, &mut data)?;

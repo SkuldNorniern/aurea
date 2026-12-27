@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 
+use super::job::Job;
 use crate::hls::{Media, Part, Place};
 
 /// Parts told to follow each other may be this far off.
@@ -116,6 +117,8 @@ pub(super) struct Line {
     /// What to add to the address for a playlist with more than now, when the server waits for
     /// that.
     pub(super) more: Option<String>,
+    /// The part that loads now.
+    pub(super) job: Option<Job>,
 }
 
 impl Line {
@@ -141,11 +144,8 @@ impl Line {
     /// The part to load when it plays at `place`. `None` when it has the last, or the next is not
     /// told yet.
     pub(super) fn next(&mut self, place: Duration) -> Option<&Timed> {
-        let has = |loaded: &Range<Duration>| {
-            let end = loaded.end.max(self.goal).saturating_add(OFF);
-            loaded.start <= place.saturating_add(OFF) && place <= end
-        };
-        let at = if let Some(loaded) = self.loaded.clone().filter(has) {
+        let loaded = self.loaded.clone().filter(|_| self.keeps(place));
+        let at = if let Some(loaded) = loaded {
             self.at(loaded.end)?
         } else {
             self.loaded = None;
@@ -157,6 +157,25 @@ impl Line {
             keys.nth(usize::from(self.is_late)).unwrap_or(0)
         };
         self.parts.get(at)
+    }
+
+    /// Whether what is loaded, and what loads now, is for playing at `place`.
+    pub(super) fn keeps(&self, place: Duration) -> bool {
+        let coming = self.job.as_ref().map(|job| &job.span);
+        let start = match (&self.loaded, coming) {
+            (Some(loaded), _) => loaded.start,
+            (None, Some(coming)) => coming.start.min(self.goal),
+            (None, None) => return true,
+        };
+        let ends = [self.loaded.as_ref(), coming].into_iter().flatten();
+        let end = ends.map(|range| range.end).fold(self.goal, Duration::max);
+        start <= place.saturating_add(OFF) && place <= end.saturating_add(OFF)
+    }
+
+    /// Lets go of the part that loads. What came of it stays, and the next starts anew.
+    pub(super) fn cancel(&mut self) {
+        self.job = None;
+        self.offset = None;
     }
 
     /// Whether the next part does not follow the last one loaded.

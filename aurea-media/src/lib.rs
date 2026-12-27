@@ -45,7 +45,7 @@ use core::fmt::{Display, Formatter, Result as FmtResult};
 use aurea_foundation::AureaError;
 
 #[cfg(feature = "std")]
-pub use load::{Loader, Quality, Request, Response, Stream};
+pub use load::{Body, Loader, Quality, Request, Response, Stream};
 pub use source::Source;
 pub use tracks::{Label, Tracks};
 

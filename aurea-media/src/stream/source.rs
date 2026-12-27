@@ -247,6 +247,7 @@ impl MediaSource {
 }
 
 /// A [`MediaSource`] that others have.
+#[derive(Clone)]
 pub(crate) struct WeakSource(Weak<Mutex<State>>);
 
 impl WeakSource {

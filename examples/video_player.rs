@@ -5,13 +5,14 @@
 //! S shows the next subtitles, and L plays the sound in the next language.
 
 use std::env;
+use std::io::Read;
 use std::mem::take;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use aurea::app::{self, App, WindowOptions};
-use aurea::media::{Error, Loader, Request, Response, Stream, Tracks};
+use aurea::media::{Body, Error, Loader, Request, Response, Stream, Tracks};
 use aurea::task::Task;
 use aurea::ui::{Button, Label, Slider, Ui, Video, VideoState};
 use aurea::{AureaResult, KeyCode, Rect, files};
@@ -144,18 +145,52 @@ fn seek_bar(
 
 struct Curl;
 
-impl Loader for Curl {
-    fn load(&mut self, request: &Request) -> Result<Response, Error> {
+impl Curl {
+    fn command(request: &Request) -> Command {
         let mut curl = Command::new("curl");
-        curl.args(["--silent", "--fail", "--max-time", "20"]);
+        curl.args(["--silent", "--fail", "--no-buffer", "--max-time", "20"]);
         if let Some(range) = &request.range {
             curl.arg("--range")
                 .arg(format!("{}-{}", range.start, range.end - 1));
         }
-        let output = curl.arg("--url").arg(&request.url).output();
-        match output {
+        curl.arg("--url").arg(&request.url);
+        curl
+    }
+}
+
+impl Loader for Curl {
+    fn load(&mut self, request: &Request) -> Result<Response, Error> {
+        match Self::command(request).output() {
             Ok(output) if output.status.success() => Ok(Response::new(output.stdout)),
             _ => Err(Error::NotLoaded),
+        }
+    }
+
+    fn load_into(&mut self, request: &Request, body: &mut Body) -> Result<(), Error> {
+        let curl = Self::command(request).stdout(Stdio::piped()).spawn();
+        let mut curl = curl.map_err(|_| Error::NotLoaded)?;
+        let copied = curl.stdout.take().map(|output| copy(output, body));
+        if !matches!(copied, Some(Ok(()))) {
+            let _ = curl.kill();
+        }
+        match curl.wait() {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err(Error::NotLoaded),
+        }
+    }
+
+    fn another(&mut self) -> Option<Box<dyn Loader>> {
+        Some(Box::new(Self))
+    }
+}
+
+fn copy(mut from: impl Read, body: &mut Body) -> Result<(), Error> {
+    let mut bytes = vec![0; 1 << 16];
+    loop {
+        match from.read(&mut bytes) {
+            Ok(0) => return Ok(()),
+            Ok(count) => body.push(&bytes[..count])?,
+            Err(_) => return Err(Error::NotLoaded),
         }
     }
 }

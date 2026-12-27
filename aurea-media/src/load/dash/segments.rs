@@ -56,6 +56,10 @@ pub(super) struct Segments {
     pub(super) start: Option<Arc<Place>>,
     first: u64,
     last: Option<u64>,
+    /// How long before their time parts are there, whole.
+    pub(super) early: i128,
+    /// How long before they are whole their first bytes are there.
+    pub(super) open: Option<i128>,
     runs: Vec<Run>,
     files: Files,
 }
@@ -90,7 +94,7 @@ enum Files {
 }
 
 impl Segments {
-    /// `path` is the representation and what it is in, the nearest first.
+    /// `path` is the representation and all that it is in, the nearest first.
     pub(super) fn read(path: &[&Element<'_>], base: &str, bandwidth: u64) -> Result<Self, Error> {
         let kinds = ["SegmentTemplate", "SegmentList", "SegmentBase"];
         let found = kinds.map(|kind| -> Vec<_> {
@@ -128,6 +132,13 @@ impl Segments {
                 place(address, start.get("range").and_then(range))
             }),
         };
+        let bases = path.iter().filter_map(|element| element.child("BaseURL"));
+        let bases: Vec<_> = bases.collect();
+        let early = told.early() + bases.iter().map(|base| read_early(base)).sum::<i128>();
+        let is_whole = told
+            .get("availabilityTimeComplete")
+            .or_else(|| Told(&bases).get("availabilityTimeComplete"))
+            != Some("false");
         let scale = told.get("timescale").map_or(Ok(1), str::parse::<u32>);
         let scale = scale.ok().filter(|scale| *scale > 0);
         Ok(Self {
@@ -136,6 +147,8 @@ impl Segments {
             start: start.map(Arc::new),
             first: told.number("startNumber").unwrap_or(1),
             last: told.number("endNumber"),
+            early: if is_whole { early } else { 0 },
+            open: (!is_whole && early > 0).then_some(early),
             runs,
             files,
         })
@@ -300,6 +313,13 @@ impl<'a> Told<'a> {
         self.get(name)?.parse().ok()
     }
 
+    /// How early parts are there, in nanoseconds.
+    fn early(self) -> i128 {
+        let mut all = self.0.iter();
+        let told = all.find(|element| element.get("availabilityTimeOffset").is_some());
+        told.map_or(0, |element| read_early(element))
+    }
+
     fn child(self, name: &str) -> Option<&'a Element<'a>> {
         self.0.iter().find_map(|element| element.child(name))
     }
@@ -344,6 +364,14 @@ fn read_list(told: Told<'_>, base: &str, has_no_length: bool) -> Files {
     } else {
         Files::List(places)
     }
+}
+
+/// The `availabilityTimeOffset` of `element`. One that is always there, `INF`, tells nothing.
+fn read_early(element: &Element<'_>) -> i128 {
+    let seconds = element.get("availabilityTimeOffset");
+    let seconds = seconds.and_then(|text| text.trim().parse::<f64>().ok());
+    let time = seconds.and_then(|seconds| Duration::try_from_secs_f64(seconds).ok());
+    time.map_or(0, nanoseconds)
 }
 
 fn is_webm(path: &[&Element<'_>]) -> bool {
