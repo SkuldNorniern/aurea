@@ -354,6 +354,7 @@ impl<'a> MenuAdornment<'a> {
         self
     }
 
+    #[cfg(feature = "ui-core")]
     fn is_plain(&self) -> bool {
         matches!(self.leading, Leading::None) && self.badge.is_none()
     }
@@ -937,6 +938,7 @@ impl MenuItem {
 
     /// Gives an item made with an adornment the adornment, or takes it back out again when the
     /// platform refuses it.
+    #[cfg(feature = "ui-core")]
     fn adorn(self, adornment: MenuAdornment<'_>) -> AureaResult<Self> {
         if adornment.is_plain() {
             return Ok(self);

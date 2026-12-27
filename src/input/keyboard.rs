@@ -1,21 +1,23 @@
 //! Whether a real keyboard is there, and what it types.
 
+#[cfg(feature = "ui-core")]
+mod password;
+
 use std::cell::Cell;
-use std::os::raw::{c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::AureaResult;
 #[cfg(target_os = "android")]
 use crate::android;
-use crate::ffi::{ng_platform_keyboard_state, ng_platform_window_set_password_input};
+use crate::ffi::ng_platform_keyboard_state;
 #[cfg(target_os = "ios")]
 use crate::ios;
 use crate::platform::is_touch;
 use crate::registry::window::push_event_to_all_windows;
 #[cfg(any(test, target_os = "ios", target_os = "android"))]
 use crate::render::Rect;
-use crate::window::native::plain_status;
 use crate::window::{KeyboardState, WindowEvent};
+#[cfg(feature = "ui-core")]
+pub(crate) use password::{PasswordInput, set_password_input};
 
 thread_local! {
     /// What windows were last told, on the UI thread.
@@ -37,22 +39,6 @@ pub(crate) fn changed() {
     if TOLD.replace(Some(now)) != Some(now) {
         push_event_to_all_windows(WindowEvent::KeyboardChanged(now));
     }
-}
-
-/// Which input sources may type into the focused field, for the native side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PasswordInput {
-    /// No password field has the keyboard.
-    None = 0,
-    /// A password field that keeps the person's input source.
-    AnySource = 1,
-    /// A password field that takes only Latin ones.
-    Latin = 2,
-}
-
-/// Tells `window` whether a password field has the keyboard, and what it takes.
-pub(crate) fn set_password_input(window: *mut c_void, input: PasswordInput) -> AureaResult<()> {
-    plain_status(unsafe { ng_platform_window_set_password_input(window, input as c_int) })
 }
 
 static CONNECTED: AtomicBool = AtomicBool::new(!is_touch());
