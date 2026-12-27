@@ -93,7 +93,7 @@ struct Edit {
 /// assert!(edit.undo(&mut text));
 /// assert_eq!(text, "");
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TextEdit {
     caret: usize,
     anchor: usize,
@@ -113,6 +113,11 @@ pub struct TextEdit {
     // Only `TextArea` reads it, and it is absent without `ui-text-edit`.
     #[allow(dead_code)]
     pub(crate) multiline: Option<Box<super::widget::Multiline>>,
+}
+
+opaque_debug! {
+    // without the undo steps, which may hold a password
+    [] TextEdit, "TextEdit" { caret, anchor, scroll }
 }
 
 impl Default for TextEdit {
