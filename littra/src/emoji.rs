@@ -8,7 +8,7 @@ use crate::tables::grapheme::PICTOGRAPHIC;
 /// Emoji_Presentation. Text should draw it from a color emoji font when there is one.
 ///
 /// ```
-/// use aurea_unicode::emoji::presentation;
+/// use littra::emoji::presentation;
 ///
 /// assert!(presentation('😀') && presentation('⌚'));
 /// // a smiley that shows as text unless U+FE0F follows
@@ -25,7 +25,7 @@ pub fn presentation(c: char) -> bool {
 /// Whether `c` may be part of an emoji: Extended_Pictographic. Digits and skin tones are not.
 ///
 /// ```
-/// use aurea_unicode::emoji::pictographic;
+/// use littra::emoji::pictographic;
 ///
 /// assert!(pictographic('😀') && pictographic('☝') && pictographic('♂'));
 /// assert!(!pictographic('1') && !pictographic('A'));

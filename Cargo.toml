@@ -44,7 +44,7 @@ workspace = true
 
 [workspace]
 resolver = "3"
-members = ["aurea-audio", "aurea-compress", "aurea-foundation", "aurea-ffi", "calamus", "mantissa", "mantissa/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "aurea-unicode", "aurea-video", "aurea-cli"]
+members = ["aurea-audio", "presso", "aurea-foundation", "aurea-ffi", "calamus", "mantissa", "mantissa/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "littra", "aurea-video", "aurea-cli"]
 exclude = ["ZenGPU"]
 
 # The published crates move together. They are one library split for build
@@ -87,7 +87,7 @@ aurea-image = { path = "aurea-image", version = "0.1.0", features = ["threads"] 
 aurea-audio = { path = "aurea-audio", version = "0.1.0", features = ["aurea"], optional = true }
 aurea-media = { path = "aurea-media", version = "0.1.0", features = ["std", "aurea"], optional = true }
 aurea-video = { path = "aurea-video", version = "0.1.0", optional = true }
-aurea-unicode = { path = "aurea-unicode", version = "0.1.0" }
+littra = { path = "littra", version = "0.1.0" }
 accesskit = { version = "0.25", optional = true }
 aurea-animation = { path = "aurea-animation", version = "0.1.0", optional = true }
 raw-window-handle = { version = "0.6", optional = true }

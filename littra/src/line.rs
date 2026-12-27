@@ -21,7 +21,7 @@ pub enum Break {
 /// always comes last, as [`Break::Mandatory`]; the start never comes.
 ///
 /// ```
-/// use aurea_unicode::line::{Break, breaks};
+/// use littra::line::{Break, breaks};
 ///
 /// let found: Vec<_> = breaks("one two\nthree").collect();
 /// assert_eq!(
@@ -46,7 +46,7 @@ pub fn breaks(text: &str) -> Breaks<'_> {
 /// `“안녕”이라고`.
 ///
 /// ```
-/// use aurea_unicode::line::closing;
+/// use littra::line::closing;
 ///
 /// assert!(closing('”') && closing(')') && closing('」') && closing('"'));
 /// assert!(!closing('“') && !closing('(') && !closing('가'));

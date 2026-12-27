@@ -16,7 +16,7 @@ use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::numeric::f32_to_u8_clamped;
-use aurea_unicode::emoji::presentation;
+use littra::emoji::presentation;
 use mantissa::round;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

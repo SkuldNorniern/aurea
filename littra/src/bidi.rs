@@ -79,7 +79,7 @@ const CLASSES: [Class; 23] = [
 /// The Bidi_Class of `c`.
 ///
 /// ```
-/// use aurea_unicode::bidi::{Class, class};
+/// use littra::bidi::{Class, class};
 ///
 /// assert_eq!(class('a'), Class::LeftToRight);
 /// assert_eq!(class('א'), Class::RightToLeft);
@@ -103,7 +103,7 @@ fn raw(c: char) -> u8 {
 /// or `None` where it has none.
 ///
 /// ```
-/// use aurea_unicode::bidi::{Direction, base_direction};
+/// use littra::bidi::{Direction, base_direction};
 ///
 /// assert_eq!(base_direction("123 שלום abc"), Some(Direction::Rtl));
 /// assert_eq!(base_direction("\u{2067}שלום\u{2069} abc"), Some(Direction::Ltr));
@@ -159,7 +159,7 @@ impl Run {
 /// The resolved levels of a text, by paragraph.
 ///
 /// ```
-/// use aurea_unicode::bidi::Bidi;
+/// use littra::bidi::Bidi;
 ///
 /// let text = "abc אבג def";
 /// let bidi = Bidi::new(text, None);

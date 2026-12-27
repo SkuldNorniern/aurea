@@ -32,8 +32,8 @@ mod turn;
 mod webp;
 
 use alloc::vec::Vec;
-use aurea_compress::Error as Compress;
 use aurea_video::Error as Video;
+use presso::Error as Compress;
 
 pub use frames::Frames;
 pub use ico::IconEntry;

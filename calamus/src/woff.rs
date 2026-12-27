@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::{error, fmt};
 
-use aurea_compress::zlib::{MAX_RATIO, inflate};
+use presso::zlib::{MAX_RATIO, inflate};
 
 use crate::data::Data;
 

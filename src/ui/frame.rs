@@ -4,7 +4,7 @@ use crate::ui::clip::Clip;
 use crate::ui::paint::Label;
 use crate::ui::text_edit::TextEdit;
 use aurea_foundation::opaque_debug;
-use aurea_unicode::grapheme;
+use littra::grapheme;
 use std::borrow::Cow;
 use std::fmt::{self, Write};
 use std::mem;

@@ -1,9 +1,9 @@
 //! The Unicode test files, from the database version the tables come from. They are not in the
 //! repository: set `AUREA_UCD` to a folder holding `LineBreakTest.txt` and the others named below.
 
-use aurea_unicode::bidi::{Bidi, Class, Direction, class};
-use aurea_unicode::grapheme::ends;
-use aurea_unicode::line::breaks;
+use littra::bidi::{Bidi, Class, Direction, class};
+use littra::grapheme::ends;
+use littra::line::breaks;
 use std::env;
 use std::fs;
 use std::path::PathBuf;

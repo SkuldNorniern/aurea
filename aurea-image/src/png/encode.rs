@@ -2,7 +2,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use aurea_compress::zlib::deflate;
+use presso::zlib::deflate;
 
 use super::filter::filter_rgba;
 

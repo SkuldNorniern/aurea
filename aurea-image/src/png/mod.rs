@@ -16,8 +16,8 @@ pub use encode::encode;
 
 use crate::{Error, Limits};
 use alloc::vec::Vec;
-use aurea_compress::zlib::inflate;
 use core::{array, mem};
+use presso::zlib::inflate;
 
 #[derive(Clone, Copy)]
 struct Header {

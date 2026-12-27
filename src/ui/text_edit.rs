@@ -2,7 +2,7 @@
 //! undo.
 
 use aurea_foundation::opaque_debug;
-use aurea_unicode::grapheme;
+use littra::grapheme;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::mem;

@@ -1,9 +1,9 @@
-# aurea-compress
+# presso
 
-zlib and DEFLATE, both ways. `no_std` with `alloc`.
+zlib and DEFLATE, both ways. `no_std` with `alloc`. Written for [Aurea](https://docs.rs/aurea).
 
 ```rust
-use aurea_compress::zlib::{deflate, inflate};
+use presso::zlib::{deflate, inflate};
 
 let mut packed = Vec::new();
 deflate(b"hello hello hello", &mut packed);

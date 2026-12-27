@@ -89,7 +89,7 @@ impl State {
 /// The byte offsets where clusters of `text` end, in order; the last is `text.len()`.
 ///
 /// ```
-/// use aurea_unicode::grapheme::ends;
+/// use littra::grapheme::ends;
 ///
 /// // a family is one cluster, and so is 한 written as three letters
 /// let family = "👨\u{200D}👩\u{200D}👧";

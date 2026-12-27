@@ -10,7 +10,7 @@ use crate::text::{color, fonts};
 use crate::types::{FontStyle, FontVariation, FontWeight};
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::{AureaError, AureaResult, FastHasher};
-use aurea_unicode::emoji::presentation;
+use littra::emoji::presentation;
 use std::collections::HashMap;
 use std::iter::once;
 use std::path::PathBuf;

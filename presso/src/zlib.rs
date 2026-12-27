@@ -249,7 +249,7 @@ pub const MAX_RATIO: usize = 1032;
 /// output. Memory is capped by the input, so a `size` the stream can't reach fails as `Damaged`.
 ///
 /// ```
-/// use aurea_compress::{Error, zlib};
+/// use presso::{Error, zlib};
 ///
 /// // zlib stream with one stored block holding "hi"
 /// let stream = [

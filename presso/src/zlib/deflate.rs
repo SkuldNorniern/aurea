@@ -32,7 +32,7 @@ const END_OF_BLOCK: usize = 256;
 /// Appends `data` to `out` as a zlib stream (RFC 1950) that [`inflate`](super::inflate) reads.
 ///
 /// ```
-/// use aurea_compress::zlib;
+/// use presso::zlib;
 ///
 /// let text = b"hello hello hello hello".repeat(20);
 /// let mut packed = Vec::new();

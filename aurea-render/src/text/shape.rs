@@ -3,9 +3,9 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use aurea_unicode::bidi::{self, Bidi, Class, class};
-use aurea_unicode::emoji::pictographic;
 use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShaperFont, Tag, shape};
+use littra::bidi::{self, Bidi, Class, class};
+use littra::emoji::pictographic;
 
 use crate::text::glyph::FaceId;
 use crate::text::platform::{FontRef, PlatformTextRasterizer};

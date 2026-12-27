@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 use core::ops::Range;
 
-use aurea_unicode::bidi::{self, Bidi, Direction, base_direction};
-use aurea_unicode::line::{Break, breaks, closing};
+use littra::bidi::{self, Bidi, Direction, base_direction};
+use littra::line::{Break, breaks, closing};
 
 use crate::text::font::Font;
 use crate::text::platform::{FontRef, TextRenderer};
