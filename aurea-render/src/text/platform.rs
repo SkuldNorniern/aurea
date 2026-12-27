@@ -632,7 +632,8 @@ mod tests {
 
     #[test]
     fn a_fonts_own_synthetic_bold_is_kept_apart_in_the_caches() {
-        let _still = fonts::TEST_GUARD.read();
+        let _only_one = fonts::TEST_GUARD.write();
+        fonts::register(include_bytes!("../../fonts/Tuffy.ttf")).expect("Tuffy");
         let renderer = TextRenderer::new();
         let made = Font::new("Tuffy", 16.0).weight(FontWeight::Bold);
         let plain = made.clone().synthetic_bold(false);
