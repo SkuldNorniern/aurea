@@ -183,12 +183,14 @@ impl Decoding {
         Duration::from_nanos(at.saturating_mul(1_000_000_000) / u64::from(self.rate))
     }
 
-    /// Adds the frames of `packet` to `out`. It shows at `time`, and `early` of it is not played.
+    /// Adds the frames of `packet` to `out`. It shows at `time`, and `early` of its
+    /// start and `late` of its end are not played.
     pub(super) fn decode(
         &mut self,
         packet: &[u8],
         time: Duration,
         early: Duration,
+        late: Duration,
         out: &mut Vec<Frame>,
     ) -> Result<(), Error> {
         let len = self.samples.len();
@@ -199,7 +201,10 @@ impl Decoding {
             Err(_) => self.samples.resize(len, 0.0),
         }
         let early = usize::try_from(frame_at(early, self.rate)).unwrap_or(usize::MAX);
-        let samples = skip(&self.samples, early, self.channels);
+        let late = usize::try_from(frame_at(late, self.rate)).unwrap_or(usize::MAX);
+        let len = self.samples.len();
+        let heard = len.saturating_sub(late.saturating_mul(self.channels));
+        let samples = skip(&self.samples[..heard], early, self.channels);
         let count = (samples.len() / self.channels) as u64;
         let start = self.at.unwrap_or_else(|| frame_at(time, self.rate));
         // the first packet of some codecs only prepares the next, which tells the time then

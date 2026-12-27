@@ -2,6 +2,7 @@
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use super::boxes::{Boxes, HEADER, find, header};
 use super::fragments::{Layout, MAX_SAMPLES, Packet};
@@ -118,6 +119,7 @@ impl Stream {
                 length: (end > start).then(|| end - start),
                 is_key: packet.is_key,
                 data: data.into(),
+                late: Duration::ZERO,
                 seal: seal.take(),
             };
             found.push_back(Found::Packet(follow.track, piece));

@@ -235,16 +235,19 @@ impl<S: Source> Reader<S> {
 
     /// Goes to the last key frame at or before `time`, or to the first frame. The packets from
     /// there up to `time` have to be decoded, though not played. In sound each packet is a key
-    /// frame.
+    /// frame, but it goes to the one before: a decoder of AAC gives the start of a packet only
+    /// after that.
     pub fn seek(&mut self, time: Duration) -> Result<(), Error> {
         let tick = self.clock.tick(time);
         if let Some(fragments) = &mut self.fragments {
             (self.samples, self.next) = fragments.seek(&mut self.source, tick)?;
-            self.refill()
         } else {
             self.next = self.samples.key_before(tick);
-            Ok(())
         }
+        if matches!(self.codec, Codec::Aac(_) | Codec::Opus { .. }) {
+            self.next = self.next.saturating_sub(1);
+        }
+        self.refill()
     }
 
     /// Goes where [`seek`](Self::seek) does when that is after the next packet, and stays when the

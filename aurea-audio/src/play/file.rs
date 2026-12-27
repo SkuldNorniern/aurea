@@ -112,6 +112,14 @@ impl Reader {
         }
     }
 
+    /// How much of the last packet is not played at its end.
+    fn late(&self) -> Duration {
+        match self {
+            Self::Webm(reader) => reader.late(),
+            _ => Duration::ZERO,
+        }
+    }
+
     fn seek(&mut self, time: Duration) -> Result<(), MediaError> {
         match self {
             Self::Mp4(reader) => reader.seek(time),
@@ -170,7 +178,8 @@ impl File {
             };
         };
         let early = self.reader.early();
-        self.decoding.decode(&self.packet, time, early, out)?;
+        let late = self.reader.late();
+        self.decoding.decode(&self.packet, time, early, late, out)?;
         Ok(true)
     }
 
@@ -202,6 +211,21 @@ mod tests {
         let mut frames = Vec::new();
         while file.next(&mut frames)? {}
         Ok(frames)
+    }
+
+    #[test]
+    fn it_starts_over_as_it_started_and_plays_no_padding() -> Result<(), Error> {
+        let webm: &[u8] = include_bytes!("../../tests/tone.webm");
+        for bytes in FILES.into_iter().chain([webm]) {
+            let mut file = File::open(&Input::Bytes(bytes.into()))?;
+            let whole = rest(&mut file)?;
+            // half a second, but for what the change of rate holds back
+            assert!((23_950..=24_000).contains(&whole.len()), "{}", whole.len());
+            file.converter().reset();
+            file.go(Duration::ZERO)?;
+            assert!(rest(&mut file)? == whole);
+        }
+        Ok(())
     }
 
     #[test]

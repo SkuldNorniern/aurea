@@ -4,6 +4,7 @@ use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem::discriminant;
+use core::time::Duration;
 
 use super::Format;
 use crate::seal::{KeyId, Seal};
@@ -18,6 +19,8 @@ pub(crate) struct Piece {
     pub(crate) length: Option<i64>,
     pub(crate) is_key: bool,
     pub(crate) data: Arc<[u8]>,
+    /// How much of its end is not played.
+    pub(crate) late: Duration,
     /// How the data is encrypted, when it is.
     pub(crate) seal: Option<Seal>,
 }

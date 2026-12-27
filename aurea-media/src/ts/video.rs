@@ -3,6 +3,7 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::mem::take;
+use core::time::Duration;
 
 use super::MAX_PART;
 use crate::h264::Config;
@@ -184,6 +185,7 @@ impl Video {
                 length: None,
                 is_key: picture.is_key,
                 data: picture.data.into(),
+                late: Duration::ZERO,
             };
             found.push_back(Found::Packet(Track::Video, piece));
         }

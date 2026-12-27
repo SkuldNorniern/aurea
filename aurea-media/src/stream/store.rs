@@ -42,6 +42,7 @@ struct Stored {
     group: u64,
     data: Arc<[u8]>,
     seal: Option<Seal>,
+    late: Duration,
     format: Arc<Format>,
 }
 
@@ -67,6 +68,7 @@ impl Stored {
         Some(Packet {
             time: duration(self.show),
             early: duration(self.show.saturating_neg()),
+            late: self.late,
             is_key: self.is_key,
             data,
             format: Arc::clone(&self.format),
@@ -192,6 +194,7 @@ impl Store {
                 run: self.runs,
                 group: id,
                 data: piece.data,
+                late: piece.late,
                 seal: piece.seal,
                 format,
             },
@@ -438,6 +441,7 @@ mod tests {
                 length: Some(200 * MS),
                 is_key: nth % 3 == 0,
                 data: vec![0; 10].into(),
+                late: Duration::ZERO,
             };
             store.push(piece, 0).expect("room");
         }

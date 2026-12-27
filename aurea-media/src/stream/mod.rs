@@ -44,6 +44,8 @@ pub struct Packet {
     pub time: Duration,
     /// How much of it comes before the start. It is decoded for what follows, not played.
     pub early: Duration,
+    /// How much of its end is not played either.
+    pub late: Duration,
     /// Whether decoding can start at it.
     pub is_key: bool,
     /// The packet.

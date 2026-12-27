@@ -2,6 +2,7 @@
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use crate::stream::{Format, Found, Piece};
 use crate::{Codec, Track, UNTOLD, mp3};
@@ -151,6 +152,7 @@ impl Sound {
                     length: Some(nanos(head.len.into())),
                     is_key: true,
                     data: frame[head.head..].into(),
+                    late: Duration::ZERO,
                 },
             ));
             self.count += u64::from(head.len);

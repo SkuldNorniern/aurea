@@ -66,7 +66,7 @@ impl Packets {
             // a part is missing, or one was heard already
             decoding.go(due.max(packet.time));
         }
-        decoding.decode(&packet.data, packet.time, packet.early, out)?;
+        decoding.decode(&packet.data, packet.time, packet.early, packet.late, out)?;
         Ok(if is_late {
             Part::Jump(packet.time)
         } else {
@@ -122,9 +122,7 @@ mod tests {
             Part::Over
         ));
         let whole = whole()?;
-        // a file tells how much of its last packet to leave out
-        assert!(frames.len() >= whole.len());
-        assert!(frames[..whole.len()] == whole[..]);
+        assert!(frames == whole);
         Ok(())
     }
 

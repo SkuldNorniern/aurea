@@ -43,6 +43,7 @@ const BLOCK_GROUP: u32 = 0xA0;
 const BLOCK: u32 = 0xA1;
 const SIMPLE_BLOCK: u32 = 0xA3;
 const REFERENCE: u32 = 0xFB;
+const DISCARD: u32 = 0x75A2;
 const ENCODINGS: u32 = 0x6D80;
 const ENCODING: u32 = 0x6240;
 const ENCRYPTION: u32 = 0x5035;
@@ -81,6 +82,8 @@ struct Block {
     time: u64,
     data: u64,
     len: u64,
+    /// Whether more is told of it after it.
+    is_grouped: bool,
 }
 
 /// The start of a block.
@@ -142,6 +145,7 @@ pub struct Reader<S> {
     /// What the packets start with that is not played.
     delay: Duration,
     early: Duration,
+    late: Duration,
     first_cluster: u64,
     place: Place,
 }
@@ -223,6 +227,7 @@ impl<S: Source> Reader<S> {
             duration: None,
             delay: Duration::ZERO,
             early: Duration::ZERO,
+            late: Duration::ZERO,
             first_cluster: 0,
             place: Place { at: 0, cluster: 0 },
         };
@@ -256,6 +261,8 @@ impl<S: Source> Reader<S> {
             let seconds = ticks * reader.scale as f64 / 1e9;
             Duration::try_from_secs_f64(seconds).ok()
         });
+        // the times in the file count it too
+        reader.duration = reader.duration.map(|end| end.saturating_sub(reader.delay));
         Ok(reader)
     }
 
@@ -292,6 +299,10 @@ impl<S: Source> Reader<S> {
         }
         let time = self.time(block.time);
         self.early = self.delay.saturating_sub(time);
+        self.late = Duration::ZERO;
+        if block.is_grouped {
+            self.read_rest()?;
+        }
         Ok(Some(time.saturating_sub(self.delay)))
     }
 
@@ -299,6 +310,11 @@ impl<S: Source> Reader<S> {
     /// follows, not played.
     pub fn early(&self) -> Duration {
         self.early
+    }
+
+    /// How much of the end of the last packet is not played, as the last one of a file has it.
+    pub fn late(&self) -> Duration {
+        self.late
     }
 
     /// Goes to the last key frame at or before `time`, or to the first frame. The packets from
@@ -400,6 +416,19 @@ impl<S: Source> Reader<S> {
         Ok(())
     }
 
+    /// Reads what the group of the last block tells after it.
+    fn read_rest(&mut self) -> Result<(), Error> {
+        while let Some(element) = self.element(self.place.at)? {
+            match element.id {
+                DISCARD => self.late = read_late(self.read_uint(element)?, element.len),
+                SEGMENT | CLUSTER | BLOCK_GROUP | BLOCK | SIMPLE_BLOCK | TIMECODE => break,
+                _ => {}
+            }
+            self.place.at = element.end()?;
+        }
+        Ok(())
+    }
+
     /// The next block of the track, moving past it.
     fn next_block(&mut self) -> Result<Option<Block>, Error> {
         while let Some(element) = self.element(self.place.at)? {
@@ -443,6 +472,7 @@ impl<S: Source> Reader<S> {
         };
         Ok(Some(Block {
             time: self.place.cluster.saturating_add_signed(head.offset.into()),
+            is_grouped: element.id == BLOCK,
             data: element.data + head.used,
             len: len.checked_sub(head.used).ok_or(Error::Damaged)?,
         }))
@@ -503,6 +533,12 @@ impl<S: Source> Reader<S> {
         }
         Ok(found)
     }
+}
+
+/// The nanoseconds told by `len` bytes with a sign. Less than 0 would be at the start.
+fn read_late(value: u64, len: Option<u64>) -> Duration {
+    let is_negative = len.is_some_and(|len| (1..=8).contains(&len) && value >> (len * 8 - 1) == 1);
+    Duration::from_nanos(if is_negative { 0 } else { value })
 }
 
 /// Whether the packet of `codec` that starts with `first` holds a key frame.

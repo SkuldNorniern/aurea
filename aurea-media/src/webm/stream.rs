@@ -2,10 +2,11 @@
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::time::Duration;
 
 use super::{
-    BLOCK, BLOCK_GROUP, BlockHead, CLUSTER, Children, Description, INFO, REFERENCE, SEGMENT,
-    SIMPLE_BLOCK, TIMECODE, TIMECODE_SCALE, TRACKS, header, is_key, uint,
+    BLOCK, BLOCK_GROUP, BlockHead, CLUSTER, Children, DISCARD, Description, INFO, REFERENCE,
+    SEGMENT, SIMPLE_BLOCK, TIMECODE, TIMECODE_SCALE, TRACKS, header, is_key, read_late, uint,
 };
 use crate::seal::{KeyId, Mode, Seal};
 use crate::stream::{Format, Found, Piece, Step};
@@ -79,11 +80,14 @@ impl Stream {
             TIMECODE => self.cluster = uint(data),
             BLOCK_GROUP => {
                 let is_key = !Children(data).any(|(id, _)| id == REFERENCE);
+                let late = Children(data).find(|(id, _)| *id == DISCARD);
+                let late = late.map(|(_, data)| read_late(uint(data), Some(data.len() as u64)));
+                let late = late.unwrap_or_default();
                 for (_, block) in Children(data).filter(|(id, _)| *id == BLOCK) {
-                    self.read_block(block, is_key, found)?;
+                    self.read_block(block, is_key, late, found)?;
                 }
             }
-            _ => self.read_block(data, false, found)?,
+            _ => self.read_block(data, false, Duration::ZERO, found)?,
         }
         Ok(Step::Used(end))
     }
@@ -110,11 +114,13 @@ impl Stream {
         Ok(())
     }
 
-    /// `needs_none` tells of a block in a group that it needs no other.
+    /// `needs_none` tells of a block in a group that it needs no other, and `late` how much of
+    /// its end is not played.
     fn read_block(
         &self,
         data: &[u8],
         needs_none: bool,
+        late: Duration,
         found: &mut VecDeque<Found>,
     ) -> Result<(), Error> {
         for (follow, track) in self.follow.iter().zip([Track::Video, Track::Sound]) {
@@ -149,6 +155,7 @@ impl Stream {
                     first.is_some_and(|first| is_key(&about.codec, first))
                 },
                 data: packet.into(),
+                late,
                 seal,
             };
             found.push_back(Found::Packet(track, piece));
@@ -218,6 +225,7 @@ mod tests {
                         panic!("nothing at {time:?}");
                     };
                     assert_eq!((found.time, found.early), (time, reader.early()));
+                    assert_eq!(found.late, reader.late());
                     assert_eq!(found.data[..], packet[..]);
                 }
                 assert!(matches!(buffer.next(track, &mut cursor), Next::End));
