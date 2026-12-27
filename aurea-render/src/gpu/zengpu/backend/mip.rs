@@ -892,11 +892,10 @@ mod tests {
         let rgba = vec![90u8; 256 * 256 * 4];
         let _image = cpu_mip_image(&context, 256, 256, &rgba);
         let started = Instant::now();
-        while !context.wants_frame() {
+        while !context.wants_frame() || woken.load(Ordering::SeqCst) == 0 {
             assert!(started.elapsed() < Duration::from_secs(20), "never done");
             thread::sleep(Duration::from_millis(1));
         }
-        assert!(woken.load(Ordering::SeqCst) >= 1);
         context.poll_uploads().expect("poll");
         assert!(!context.wants_frame(), "the frame queued the mips");
     }
