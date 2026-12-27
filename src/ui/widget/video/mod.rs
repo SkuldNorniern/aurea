@@ -20,6 +20,7 @@ use std::f32::consts::FRAC_PI_2;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Waker;
 use std::thread;
 use std::time::Duration;
 
@@ -193,6 +194,8 @@ impl Origin {
 /// Stops the worker when the last [`Video`] of it is dropped.
 struct Handle {
     shared: Arc<Shared>,
+    /// The stream it plays, for its subtitles.
+    media: Option<MediaSource>,
     /// Taken when the worker starts.
     origin: Mutex<Option<Origin>>,
     /// The device to decode on, when the app gave one.
@@ -222,8 +225,8 @@ impl Drop for Handle {
 /// Files play their sound, AAC in MP4 and Opus or Vorbis in WebM, with the `sound` feature. The picture
 /// follows it.
 ///
-/// Subtitles come from the file, by [`set_subtitle_track`](Self::set_subtitle_track), or from the
-/// app, by [`set_subtitles`](Self::set_subtitles).
+/// Subtitles come from the file, by [`set_subtitle_track`](Self::set_subtitle_track), from the app,
+/// by [`set_subtitles`](Self::set_subtitles), or with a [`MediaSource`].
 ///
 /// It plays from the first [`show`](Self::show) on, and only while it is drawn. When frames are not
 /// decoded in time, one with sound skips some and one without plays slower. Clones are the same
@@ -279,6 +282,7 @@ impl Video {
         Self {
             handle: Arc::new(Handle {
                 shared: Arc::new(Shared::new()),
+                media: origin.media(),
                 origin: Mutex::new(Some(origin)),
                 gpu: Mutex::new(None),
                 sound: Mutex::new(None),
@@ -451,7 +455,8 @@ impl Video {
         self.shared().lock().set_volume(volume);
     }
 
-    /// The tracks of sound and subtitles in its file, to choose from. Empty until it was read.
+    /// The tracks of sound and subtitles in its file, to choose from. Empty until it was read. A
+    /// [`Stream`](crate::media::Stream) has its own.
     pub fn tracks(&self) -> Tracks {
         self.shared().lock().tracks.clone()
     }
@@ -509,10 +514,15 @@ impl Video {
 
     fn show_frame<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>, rect: Rect) -> AureaResult<()> {
         let now = clock::now();
+        let media = self.handle.media.as_ref();
+        if let Some(media) = media.filter(|_| self.is_paused()) {
+            media.wake_later(&Waker::from(Arc::clone(&self.handle.shared)));
+        }
+        let told = media.map(MediaSource::subtitles);
         let (look, turns, failed, has_wake) = {
             let mut state = self.shared().lock();
             (
-                state.look(now),
+                state.look(now, told),
                 state.quarter_turns,
                 state.error.is_some(),
                 state.wake.is_some(),
@@ -785,6 +795,22 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_brings_its_subtitles() {
+        let source = MediaSource::new();
+        let video = Video::from_media(&source);
+        source.set_subtitles(Subtitles::new([Cue::new(STAY..STAY * 2, "Hello")]));
+        let count = || {
+            let told = video.handle.media.as_ref().map(MediaSource::subtitles);
+            let look = video.shared().lock().look(clock::now(), told);
+            look.subtitles.cues().len()
+        };
+        assert_eq!(count(), 1);
+        let own = ["one", "two"].map(|text| Cue::new(STAY..STAY * 2, text));
+        video.set_subtitles(Subtitles::new(own));
+        assert_eq!(count(), 2, "those of the app come first");
+    }
+
+    #[test]
     fn the_tracks_of_a_file_are_picked() {
         const CLIP: &[u8] = include_bytes!("../../../../aurea-video/tests/tracks.webm");
         let mut rig = Rig::new((100, 100));
@@ -797,7 +823,7 @@ mod tests {
             video
                 .shared()
                 .lock()
-                .look(clock::now())
+                .look(clock::now(), None)
                 .subtitles
                 .cues()
                 .len()

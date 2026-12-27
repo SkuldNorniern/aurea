@@ -76,7 +76,8 @@ pub(super) struct State {
     /// What there is to choose from in the file.
     pub(super) tracks: Tracks,
     pub(super) choice: Choice,
-    subtitles: Arc<Subtitles>,
+    /// Those of the app or of a track of the file. Without them it shows what a stream has.
+    subtitles: Option<Arc<Subtitles>>,
 }
 
 /// The tracks that were picked.
@@ -128,7 +129,7 @@ impl State {
             volume: 1.0,
             tracks: Tracks::default(),
             choice: Choice::default(),
-            subtitles: Arc::default(),
+            subtitles: None,
         }
     }
 
@@ -200,7 +201,7 @@ impl State {
     }
 
     pub(super) fn set_subtitles(&mut self, subtitles: Subtitles) {
-        self.subtitles = Arc::new(subtitles);
+        self.subtitles = (!subtitles.cues().is_empty()).then(|| Arc::new(subtitles));
         self.choice.subtitles = None;
         self.choice.is_text_new = false;
         self.choice.is_reading = false;
@@ -262,8 +263,9 @@ impl State {
         }
     }
 
-    /// Moves on to `now`, starting the clock when it stands, for a draw.
-    pub(super) fn look(&mut self, now: Instant) -> Look {
+    /// Moves on to `now`, starting the clock when it stands, for a draw. `told` is what a stream has
+    /// for subtitles.
+    pub(super) fn look(&mut self, now: Instant, told: Option<Arc<Subtitles>>) -> Look {
         let runs = !self.paused && self.has_frame();
         if runs && self.since.is_none() {
             self.since = Some(now);
@@ -278,7 +280,8 @@ impl State {
         let until = self.queue.get(1).map(|next| next.at).or(self.end);
         let due = until.map(|at| at.saturating_sub(self.clock));
         let position = self.position();
-        let change = self.subtitles.change_after(position);
+        let subtitles = self.subtitles.clone().or(told).unwrap_or_default();
+        let change = subtitles.change_after(position);
         let change = change.map(|at| at.saturating_sub(position));
         // a paused one still waits for its first frame, or the one a seek goes to
         self.waiting = self.end.is_none()
@@ -294,7 +297,7 @@ impl State {
                 .map(|due| change.map_or(due, |change| due.min(change))),
             waiting: self.waiting || self.choice.is_reading,
             position,
-            subtitles: Arc::clone(&self.subtitles),
+            subtitles,
         }
     }
 
@@ -535,7 +538,7 @@ impl Shared {
             let mut state = shared.lock();
             // another may be picked by now
             if state.choice.subtitles == Some(index) && !state.choice.is_text_new {
-                state.subtitles = Arc::new(read.unwrap_or_default());
+                state.subtitles = read.map(Arc::new);
                 state.choice.is_reading = false;
                 wake(&mut state, true);
             }
@@ -612,6 +615,10 @@ impl Wake for Shared {
         let mut state = self.lock();
         state.arrived = true;
         state.starved = false;
+        // it can be subtitles for the picture that stands
+        if state.paused {
+            wake(&mut state, true);
+        }
         drop(state);
         self.notify();
     }

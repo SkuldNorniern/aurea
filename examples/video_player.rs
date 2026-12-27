@@ -2,7 +2,7 @@
 //! Run with `cargo run --release --example video_player -- clip.webm`, or the address of an
 //! HLS or DASH stream, which is loaded with `curl`.
 //!
-//! S shows the next subtitles in the file, and L plays the sound in the next language.
+//! S shows the next subtitles, and L plays the sound in the next language.
 
 use std::env;
 use std::mem::take;
@@ -11,7 +11,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use aurea::app::{self, App, WindowOptions};
-use aurea::media::{Error, Loader, Request, Response, Stream};
+use aurea::media::{Error, Loader, Request, Response, Stream, Tracks};
 use aurea::task::Task;
 use aurea::ui::{Button, Label, Slider, Ui, Video, VideoState};
 use aurea::{AureaResult, KeyCode, Rect, files};
@@ -28,6 +28,8 @@ enum Id {
 #[derive(Default)]
 struct Player {
     video: Option<Video>,
+    /// What the video plays, when that is a stream.
+    stream: Option<Stream>,
     picking: Option<Task<Vec<PathBuf>>>,
     /// Plays on when the slider is let go.
     resume: bool,
@@ -44,6 +46,7 @@ impl App<Id> for Player {
         {
             if let Some(path) = paths.first() {
                 self.video = Some(Video::from_path(path));
+                self.stream = None;
             }
             self.picking = None;
         }
@@ -76,8 +79,8 @@ impl App<Id> for Player {
         }
         for (key, _) in ui.keys() {
             match key {
-                KeyCode::S => next_subtitles(video),
-                KeyCode::L => next_language(video),
+                KeyCode::S => self.next_subtitles(video),
+                KeyCode::L => self.next_language(video),
                 _ => {}
             }
         }
@@ -91,18 +94,26 @@ impl App<Id> for Player {
     }
 }
 
-/// The next track of subtitles, and none after the last.
-fn next_subtitles(video: &Video) {
-    let next = video.subtitle_track().map_or(0, |index| index + 1);
-    let is_there = next < video.tracks().subtitles.len();
-    video.set_subtitle_track(is_there.then_some(next));
-}
+impl Player {
+    /// The next track of subtitles, and none after the last.
+    fn next_subtitles(&self, video: &Video) {
+        let next = |now: Option<usize>, tracks: &Tracks| {
+            let next = now.map_or(0, |index| index + 1);
+            (next < tracks.subtitles.len()).then_some(next)
+        };
+        match &self.stream {
+            Some(it) => it.set_subtitle_track(next(it.subtitle_track(), &it.tracks())),
+            None => video.set_subtitle_track(next(video.subtitle_track(), &video.tracks())),
+        }
+    }
 
-/// The sound in the next language.
-fn next_language(video: &Video) {
-    let count = video.tracks().sounds.len();
-    if count > 1 {
-        video.set_sound_track((video.sound_track() + 1) % count);
+    /// The sound in the next language.
+    fn next_language(&self, video: &Video) {
+        let next = |now: usize, tracks: &Tracks| (now + 1) % tracks.sounds.len().max(1);
+        match &self.stream {
+            Some(it) => it.set_sound_track(next(it.sound_track(), &it.tracks())),
+            None => video.set_sound_track(next(video.sound_track(), &video.tracks())),
+        }
     }
 }
 
@@ -150,12 +161,17 @@ impl Loader for Curl {
 }
 
 fn main() -> AureaResult<()> {
-    let video = env::args_os().nth(1).map(|name| match name.to_str() {
-        Some(url) if url.contains("://") => Video::from_media(Stream::open(url, Curl).source()),
-        _ => Video::from_path(name),
-    });
+    let name = env::args_os().nth(1);
+    let url = name.as_ref().and_then(|name| name.to_str());
+    let url = url.filter(|url| url.contains("://"));
+    let stream = url.map(|url| Stream::open(url, Curl));
+    let video = match &stream {
+        Some(stream) => Some(Video::from_media(stream.source())),
+        None => name.map(Video::from_path),
+    };
     app::run(Player {
         video,
+        stream,
         picking: None,
         resume: false,
     })
