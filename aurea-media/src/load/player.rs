@@ -205,6 +205,9 @@ enum Told {
     Timed(Vec<Timed>, bool),
 }
 
+/// Parts, and the address they were told at.
+type Other = (Told, String);
+
 impl Told {
     fn is_over(&self) -> bool {
         match self {
@@ -598,46 +601,53 @@ impl Player {
         if best == self.current {
             return Ok(());
         }
-        let url = self.main.variants[best].url.clone();
-        let changed = self
-            .change_line(self.lines.len() - 1, url, place)
-            .and_then(|()| match self.sound_url(best) {
-                Some(url) if self.lines.len() > 1 && self.lines[0].url != url => {
-                    self.change_line(0, url, place)
-                }
-                _ => Ok(()),
-            });
-        match changed {
-            Ok(()) => {
-                self.current = best;
-                lock(&self.menu).current = best;
-                Ok(())
-            }
+        let (picture, sound) = match self.load_variant(best) {
+            Ok(told) => told,
             // it stays with what it has
             Err(Stop::Failed(_)) => {
-                self.failed.push(best);
-                Ok(())
+                self.set_failed(best);
+                return Ok(());
             }
-            Err(stop) => Err(stop),
+            Err(stop) => return Err(stop),
+        };
+        let last = self.lines.len() - 1;
+        let is_independent = picture.0.is_independent() || self.main.is_independent;
+        change(&mut self.lines[last], picture);
+        // every packet of sound is a key frame
+        if !is_independent {
+            self.lines[last].go_back(place);
         }
+        if let Some(sound) = sound {
+            change(&mut self.lines[0], sound);
+        }
+        self.current = best;
+        lock(&self.menu).current = best;
+        Ok(())
     }
 
-    /// Takes the parts of a line from the playlist at `url` from now on.
-    fn change_line(&mut self, at: usize, url: String, place: Duration) -> Result<(), Stop> {
-        let told = self.load_told(&url)?;
-        let is_independent = told.is_independent() || self.main.is_independent;
-        self.lines[at].change(url);
-        renew(&mut self.lines[at], told);
-        // every packet of sound is a key frame
-        if at + 1 == self.lines.len() && !is_independent {
-            self.lines[at].go_back(place);
+    /// The parts of a variant, and of its sound when that is another than now, with the addresses
+    /// of both.
+    fn load_variant(&mut self, variant: usize) -> Result<(Other, Option<Other>), Stop> {
+        let url = self.main.variants[variant].url.clone();
+        let picture = self.load_told(&url)?;
+        let sound = self.sound_url(variant);
+        let is_new = |url: &String| self.lines.len() > 1 && self.lines[0].url != *url;
+        let sound = match sound.filter(is_new) {
+            Some(url) => Some((self.load_told(&url)?, url)),
+            None => None,
+        };
+        Ok(((picture, url), sound))
+    }
+
+    fn set_failed(&mut self, variant: usize) {
+        if !self.failed.contains(&variant) {
+            self.failed.push(variant);
         }
-        Ok(())
     }
 
     /// Loading failed with `error`. Goes on with another variant when there is one.
     fn pass_over_variant(&mut self, place: Duration, error: Error) -> Result<(), Stop> {
-        self.failed.push(self.current);
+        self.set_failed(self.current);
         if self.failed.len() >= self.main.variants.len() {
             return Err(error.into());
         }
@@ -801,6 +811,12 @@ fn line(url: String, told: Told, first: u64) -> Line {
     Line::new(url, timed(&media, first, Duration::ZERO), media.is_over)
 }
 
+/// Takes the parts of a line from another playlist from now on.
+fn change(line: &mut Line, (told, url): Other) {
+    line.change(url);
+    renew(line, told);
+}
+
 /// Takes the parts that are `told` now, which can be of another quality. Gives `false`
 /// when some that are not loaded are gone, and the first one there is now follows what is loaded.
 fn renew(line: &mut Line, told: Told) -> bool {
@@ -854,7 +870,8 @@ fn keep_playable(variants: &mut Vec<Variant>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+    use alloc::format;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 
     /// Has the playlist, but no part of it.
     struct Broken(Sender<()>);
@@ -868,6 +885,54 @@ mod tests {
             }
             self.0.send(()).ok();
             Err(Error::NotLoaded)
+        }
+    }
+
+    /// Has two qualities, the second without its sound. Tells which picture parts it is asked for,
+    /// and waits before each.
+    struct Silent(Sender<String>, Receiver<()>);
+
+    impl Loader for Silent {
+        fn load(&mut self, request: &Request) -> Result<Response, Error> {
+            const MAIN: &str = "#EXTM3U\n\
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"a\",URI=\"s0.m3u8\"\n\
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"b\",NAME=\"b\",URI=\"s1.m3u8\"\n\
+                #EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nv0.m3u8\n\
+                #EXT-X-STREAM-INF:BANDWIDTH=2,AUDIO=\"b\"\nv1.m3u8\n";
+            let name = request.url.rsplit('/').next().unwrap_or_default();
+            if name == "main.m3u8" {
+                return Ok(Response::new(MAIN));
+            }
+            if name == "s1.m3u8" {
+                return Ok(Response::new("no playlist"));
+            }
+            if let Some(name) = name.strip_suffix(".m3u8") {
+                let parts = (0..5).map(|n| format!("#EXTINF:4,\n{name}-{n}.aac\n"));
+                let parts: String = parts.collect();
+                let text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n{parts}#EXT-X-ENDLIST\n");
+                return Ok(Response::new(text));
+            }
+            if name.starts_with('v') {
+                self.0.send(name.into()).ok();
+                self.1.recv().ok();
+            }
+            // 4 s of AAC
+            Ok(Response::new(
+                [0xFF, 0xF1, 0x4C, 0x80, 0x01, 0x1F, 0xFC, 0x00].repeat(188),
+            ))
+        }
+    }
+
+    #[test]
+    fn a_quality_without_its_sound_changes_nothing() {
+        let ((asked, asks), (go, wait)) = (channel(), channel());
+        let stream = Stream::open("https://host/main.m3u8", Silent(asked, wait));
+        assert_eq!(asks.recv().as_deref(), Ok("v0-0.aac"));
+        stream.set_quality(Some(1));
+        for next in ["v0-1.aac", "v0-2.aac"] {
+            go.send(()).expect("it waits");
+            assert_eq!(asks.recv().as_deref(), Ok(next));
+            assert_eq!(stream.quality(), 0);
         }
     }
 
