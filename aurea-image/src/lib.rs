@@ -401,6 +401,42 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
     })
 }
 
+/// [`decode`] for PNG alone, so an app that reads nothing else does not carry the other decoders.
+/// Gives [`Error::NotAnImage`] for any other format.
+///
+/// ```
+/// use aurea_image::{decode_png, encode_png, Error, Image, Limits};
+///
+/// let image = Image::new((1, 1), vec![0, 0, 255, 255]);
+/// let png = encode_png(&image).unwrap();
+/// assert_eq!(decode_png(&png, &Limits::default()).unwrap(), image);
+/// assert_eq!(decode_png(b"GIF89a", &Limits::default()), Err(Error::NotAnImage));
+/// ```
+pub fn decode_png(bytes: &[u8], limits: &Limits) -> Result<Image, Error> {
+    let mut pixels = Vec::new();
+    let (width, height) = decode_png_into(bytes, limits, &mut pixels)?;
+    Ok(Image {
+        width,
+        height,
+        pixels,
+    })
+}
+
+/// [`decode_into`] for PNG alone, as [`decode_png`].
+pub fn decode_png_into(
+    bytes: &[u8],
+    limits: &Limits,
+    pixels: &mut Vec<u8>,
+) -> Result<(u32, u32), Error> {
+    if bytes.len() > limits.max_bytes {
+        return Err(Error::TooLarge);
+    }
+    if sniff(bytes) != Some(Format::Png) {
+        return Err(Error::NotAnImage);
+    }
+    png::decode(bytes, limits, pixels)
+}
+
 /// Decodes `bytes` like [`decode`], then turns the image as the [`Orientation`] in its EXIF data
 /// says. For photos from a phone or camera.
 ///
