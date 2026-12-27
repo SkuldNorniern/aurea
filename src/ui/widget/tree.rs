@@ -9,6 +9,7 @@ use std::thread;
 use super::look::Look;
 use crate::AureaResult;
 use crate::render::{Color, Point, Rect};
+use crate::ui::component::FocusRing;
 use crate::ui::frame::{Eased, Response, Ui};
 use crate::ui::paint::{Component, Label, Mark, MarkShape};
 use crate::ui::state::WidgetId;
@@ -93,6 +94,8 @@ pub struct TreeRowParts<'t> {
     pub row: TreeRow<'t>,
     /// It is the tree's pick.
     pub picked: bool,
+    /// The keys are at this row, and the tree has the keyboard.
+    pub cursor: bool,
     /// The pointer is over the row.
     pub hovered: bool,
     /// It is open, when it can open.
@@ -142,6 +145,32 @@ pub fn tree_rows<'t, N>(
     out
 }
 
+/// Closes every branch, for a "collapse all" button or key. A cursor or pick at `at` inside one goes
+/// to the root it is under. `rows` are those shown so far.
+///
+/// ```
+/// use std::collections::HashSet;
+/// use aurea::ui::{TreeRow, collapse_all};
+/// let rows = [
+///     TreeRow::new(1, 0, "src", true),
+///     TreeRow::new(2, 1, "main.rs", false),
+///     TreeRow::new(3, 0, "docs", false),
+/// ];
+/// let mut open = HashSet::from([1]);
+/// let mut at = Some(2);
+/// collapse_all(&rows, &mut open, &mut at);
+/// assert!(open.is_empty());
+/// assert_eq!(at, Some(1));
+/// ```
+pub fn collapse_all(rows: &[TreeRow<'_>], expanded: &mut HashSet<u64>, at: &mut Option<u64>) {
+    expanded.clear();
+    if let Some(i) = rows.iter().position(|row| Some(row.key) == *at)
+        && let Some(root) = rows[..=i].iter().rfind(|row| row.depth == 0)
+    {
+        *at = Some(root.key);
+    }
+}
+
 /// A list of [`TreeRow`]s: a click on a chevron, a double click, or the left and right arrows open
 /// and close them. [`Response::activated`] is a leaf being opened.
 ///
@@ -178,6 +207,7 @@ pub struct TreeView<'v, 't> {
     rows: &'v [TreeRow<'t>],
     expanded: &'v mut HashSet<u64>,
     selected: Option<&'v mut Option<u64>>,
+    cursor: Option<&'v mut Option<u64>>,
     style: Option<TreeStyle>,
 }
 
@@ -193,6 +223,7 @@ impl<'v, 't> TreeView<'v, 't> {
             rows,
             expanded,
             selected: None,
+            cursor: None,
             style: None,
         }
     }
@@ -200,6 +231,14 @@ impl<'v, 't> TreeView<'v, 't> {
     /// Sets the variable that holds the pick, by key.
     pub fn selected(mut self, selected: &'v mut Option<u64>) -> Self {
         self.selected = Some(selected);
+        self
+    }
+
+    /// Keeps the node the keys are at in `cursor`, apart from the pick: the arrows move the cursor
+    /// and the pick stays, also while its row is folded away. Enter picks a leaf and opens or
+    /// closes a branch, Space picks either, and a click on a chevron leaves the pick.
+    pub fn cursor(mut self, cursor: &'v mut Option<u64>) -> Self {
+        self.cursor = Some(cursor);
         self
     }
 
@@ -222,24 +261,24 @@ impl<'v, 't> TreeView<'v, 't> {
             rows,
             expanded,
             selected,
+            cursor,
             style,
         } = self;
         let style = style.unwrap_or_else(|| TreeStyle::new(ui.theme));
-        let picked = selected
-            .as_deref()
-            .copied()
-            .flatten()
-            .and_then(|key| rows.iter().position(|r| r.key == key));
+        let row_of = |key: Option<u64>| rows.iter().position(|r| Some(r.key) == key);
+        let picked = selected.as_deref().and_then(|key| row_of(*key));
+        let at = cursor.as_deref().map(|key| row_of(*key));
         // The press's place decides chevron or row. Read it before the list takes it.
         let press = ui.press(id, 0).map(|p| p.at).or(ui.state.click_at);
         let list = ListView::new(offset, rows.len(), style.row)
-            .own_pick(picked)
+            .own_pick(picked, at)
             .begin(ui, id, rect)?;
         Ok(TreeRows {
             list,
             rows,
             expanded,
             selected,
+            cursor,
             style,
             press,
             chevron_hit: false,
@@ -312,6 +351,7 @@ pub struct TreeRows<'u, 'a, 'v, 't, Id: WidgetId = u32> {
     rows: &'v [TreeRow<'t>],
     expanded: &'v mut HashSet<u64>,
     selected: Option<&'v mut Option<u64>>,
+    cursor: Option<&'v mut Option<u64>>,
     style: TreeStyle,
     press: Option<Point>,
     chevron_hit: bool,
@@ -343,6 +383,7 @@ impl<'a, 't, Id: WidgetId> TreeRows<'_, 'a, '_, 't, Id> {
             parts: TreeRowParts {
                 row,
                 picked: state.picked,
+                cursor: state.cursor,
                 hovered: state.hovered,
                 expanded: self.expanded.contains(&row.key),
                 style: self.style,
@@ -358,8 +399,12 @@ impl<'a, 't, Id: WidgetId> TreeRows<'_, 'a, '_, 't, Id> {
 
     fn finish(&mut self) -> AureaResult<Response> {
         self.done = true;
+        if self.chevron_hit {
+            self.list.only_move_cursor();
+        }
         let mut response = self.list.finish()?;
-        let mut picked = self.list.picked_index();
+        let before = self.list.cursor_index();
+        let mut at = before;
         let rows = self.rows;
         let mut toggled = false;
         if let Some(i) = response.row_clicked
@@ -370,21 +415,36 @@ impl<'a, 't, Id: WidgetId> TreeRows<'_, 'a, '_, 't, Id> {
             toggled |= flip(self.expanded, row.key);
         }
         if response.focused {
-            toggled |= tree_keys(
-                self.list.ui(),
-                rows,
-                self.expanded,
-                &mut picked,
-                &mut response,
-            );
+            toggled |= tree_keys(self.list.ui(), rows, self.expanded, &mut at);
         }
-        response.activated &= picked.and_then(|i| rows.get(i)).is_some_and(|r| !r.branch);
+        if at != before
+            && let Some(at) = at
+        {
+            self.list.reveal(at);
+            self.list.ui().mark_changed();
+        }
+        let node = |i: Option<usize>| i.and_then(|i| rows.get(i));
+        response.activated &= node(at).is_some_and(|row| !row.branch);
+        // the cursor picks what it comes to, or is apart and picks what Enter opens
+        let is_apart = self.cursor.is_some();
+        let picked = if !is_apart || response.activated {
+            response.changed |= at != self.list.picked_index();
+            at
+        } else {
+            self.list.picked_index()
+        };
         response.changed |= toggled;
         if response.changed {
             self.list.ui().mark_changed();
         }
-        if let Some(selected) = self.selected.as_deref_mut() {
-            *selected = picked.and_then(|i| rows.get(i)).map(|r| r.key);
+        if let Some(cursor) = self.cursor.as_deref_mut() {
+            *cursor = node(at).map(|row| row.key);
+        }
+        // a pick apart from the cursor stays while a closed branch hides it
+        if let Some(selected) = self.selected.as_deref_mut()
+            && (picked.is_some() || !is_apart)
+        {
+            *selected = node(picked).map(|row| row.key);
         }
         Ok(response)
     }
@@ -409,9 +469,13 @@ impl<Id: WidgetId> Drop for TreeRows<'_, '_, '_, '_, Id> {
 }
 
 impl Look<TreeRowParts<'_>> {
-    /// The row's own look: its fill, then its chevron.
+    /// The row's own look: its fill, a ring at the cursor when it is not the pick, its chevron.
     pub fn paint_default<Id: WidgetId>(&self, ui: &mut Ui<'_, Id>) -> AureaResult<()> {
         self.paint_fill(ui)?;
+        if self.parts.cursor && !self.parts.picked {
+            let ring = FocusRing::new(ui.theme, 0.0, 1.0);
+            ring.paint(ui, self.rect.inset(ring.gap + ring.width))?;
+        }
         self.paint_chevron(ui)
     }
 
@@ -476,27 +540,24 @@ fn tree_keys<Id: WidgetId>(
     ui: &Ui<'_, Id>,
     rows: &[TreeRow<'_>],
     expanded: &mut HashSet<u64>,
-    picked: &mut Option<usize>,
-    response: &mut Response,
+    at: &mut Option<usize>,
 ) -> bool {
     let mut toggled = false;
     for (key, _) in ui.keys() {
-        let Some(i) = *picked else { continue };
+        let Some(i) = *at else { continue };
         let Some(row) = rows.get(i) else { continue };
         let open = expanded.contains(&row.key);
         match key {
             KeyCode::Right if row.branch && !open => toggled |= flip(expanded, row.key),
             KeyCode::Right if row.branch => {
                 if rows.get(i + 1).is_some_and(|next| next.depth > row.depth) {
-                    *picked = Some(i + 1);
-                    response.changed = true;
+                    *at = Some(i + 1);
                 }
             }
             KeyCode::Left if row.branch && open => toggled |= flip(expanded, row.key),
             KeyCode::Left => {
                 if let Some(parent) = rows[..i].iter().rposition(|r| r.depth < row.depth) {
-                    *picked = Some(parent);
-                    response.changed = true;
+                    *at = Some(parent);
                 }
             }
             KeyCode::Enter if row.branch => toggled |= flip(expanded, row.key),
@@ -547,6 +608,8 @@ mod tests {
         expanded: HashSet<u64>,
         offset: f32,
         selected: Option<u64>,
+        /// Where the keys are, in a tree that keeps it apart.
+        cursor: Option<Option<u64>>,
     }
 
     impl Tree {
@@ -557,6 +620,7 @@ mod tests {
                 expanded: HashSet::new(),
                 offset: 0.0,
                 selected: None,
+                cursor: None,
             }
         }
 
@@ -564,12 +628,19 @@ mod tests {
             let rows = rows(&self.forest, &self.expanded);
             let (offset, expanded, selected) =
                 (&mut self.offset, &mut self.expanded, &mut self.selected);
+            let cursor = self.cursor.as_mut();
             self.rig.frame(|ui| {
-                TreeView::new(offset, &rows, expanded)
-                    .selected(selected)
-                    .show(ui, 1, AREA)
-                    .expect("draw")
+                let mut tree = TreeView::new(offset, &rows, expanded).selected(selected);
+                if let Some(cursor) = cursor {
+                    tree = tree.cursor(cursor);
+                }
+                tree.show(ui, 1, AREA).expect("draw")
             })
+        }
+
+        fn key(&mut self, key: KeyCode) -> Response {
+            self.rig.key(key);
+            self.frame()
         }
 
         fn row(&self) -> f32 {
@@ -664,6 +735,65 @@ mod tests {
         tree.rig.key(KeyCode::Left);
         tree.frame();
         assert!(!tree.expanded.contains(&1));
+    }
+
+    /// With a cursor of its own, `src` open and `lib.rs` picked.
+    fn tree_with_cursor(cursor: Option<u64>) -> Tree {
+        let mut tree = Tree::new();
+        tree.cursor = Some(cursor);
+        tree.expanded.insert(1);
+        tree.selected = Some(4);
+        tree.frame();
+        tree
+    }
+
+    #[test]
+    fn a_cursor_walks_and_folds_apart_from_the_pick() {
+        let mut tree = tree_with_cursor(None);
+        // below the last row: the keyboard comes, at the pick
+        let y = tree.row() * 6.5;
+        tree.rig.click(100, y);
+        tree.frame();
+        assert_eq!((tree.selected, tree.cursor), (Some(4), Some(Some(4))));
+        tree.key(KeyCode::Left);
+        assert_eq!((tree.selected, tree.cursor), (Some(4), Some(Some(1))));
+        tree.key(KeyCode::Enter);
+        assert!(tree.expanded.is_empty(), "Enter closes the branch");
+        tree.frame();
+        assert_eq!(tree.selected, Some(4), "still the pick, folded away");
+        let response = tree.key(KeyCode::Down);
+        assert!(!response.changed);
+        let response = tree.key(KeyCode::Enter);
+        assert!(response.changed && response.activated);
+        assert_eq!(tree.selected, Some(5));
+    }
+
+    #[test]
+    fn a_chevron_leaves_the_pick_and_space_picks_a_branch() {
+        let mut tree = tree_with_cursor(Some(4));
+        let y = tree.row() / 2.0;
+        tree.rig.click(y, y);
+        tree.frame();
+        assert!(tree.expanded.is_empty());
+        assert_eq!((tree.selected, tree.cursor), (Some(4), Some(Some(1))));
+        tree.key(KeyCode::Space);
+        assert_eq!(tree.selected, Some(1));
+        assert!(tree.expanded.is_empty(), "Space does not open it");
+    }
+
+    #[test]
+    fn stepping_out_scrolls_to_the_parent() {
+        let mut tree = Tree::new();
+        let leaves = (10..60).map(|key| node(key, "leaf", vec![])).collect();
+        tree.forest = vec![node(1, "src", leaves)];
+        tree.expanded.insert(1);
+        tree.selected = Some(1);
+        tree.rig.state.focus(1, 1);
+        tree.frame();
+        tree.key(KeyCode::End);
+        assert!(tree.offset > 0.0);
+        tree.key(KeyCode::Left);
+        assert_eq!((tree.selected, tree.offset), (Some(1), 0.0));
     }
 
     #[test]

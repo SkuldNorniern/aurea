@@ -110,7 +110,8 @@ pub struct Response {
     pub committed: bool,
     /// A list's pick was opened: double-clicked, or Enter pressed on it.
     pub activated: bool,
-    /// A list row was pressed: its index, even when it was already the pick.
+    /// A list row was pressed, or taken with Enter or Space in a list with a
+    /// [`cursor`](crate::ui::ListView::cursor): its index, even when it was already the pick.
     pub row_clicked: Option<usize>,
     /// A text field's suggestion was picked, by Enter or a click: its index.
     pub suggestion_picked: Option<usize>,

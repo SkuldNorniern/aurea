@@ -25,11 +25,13 @@ use crate::ui::paint::Component;
 use crate::ui::state::ScrollDrag;
 use crate::ui::state::{Channel, Interaction, Key, Sense, WidgetId};
 use crate::ui::theme::Theme;
-use crate::window::{KeyCode, Modifiers};
+use crate::window::Modifiers;
 
+mod chosen;
 mod picks;
 mod variable;
 
+use chosen::{Chosen, Keyed, Layout};
 pub use picks::Picks;
 pub use variable::{RowHeights, VariableList, VariableRows};
 
@@ -943,6 +945,9 @@ pub struct ListRow {
     pub rect: Rect,
     /// It is the list's pick.
     pub picked: bool,
+    /// The keys are at this row, and the list has the keyboard. Worth drawing on its own in a list
+    /// with [`ListView::cursor`].
+    pub cursor: bool,
     /// The pointer is over the row.
     pub hovered: bool,
 }
@@ -970,82 +975,9 @@ pub struct ListView<'v> {
     count: usize,
     row: f32,
     cell_width: Option<f32>,
-    selected: Pick<'v>,
+    chosen: Chosen<'v>,
     style: Option<ScrollStyle>,
     reveal: Reveal,
-}
-
-/// Where a [`ListView`] keeps what is picked.
-enum Pick<'v> {
-    None,
-    One(&'v mut Option<usize>),
-    /// One pick the list holds itself, for a guard that maps it to something else.
-    Own(Option<usize>),
-    Many(&'v mut Picks),
-}
-
-impl Pick<'_> {
-    fn contains(&self, index: usize) -> bool {
-        match self {
-            Self::None => false,
-            Self::One(picked) => **picked == Some(index),
-            Self::Own(picked) => *picked == Some(index),
-            Self::Many(picks) => picks.contains(index),
-        }
-    }
-
-    fn cursor(&self) -> Option<usize> {
-        match self {
-            Self::None => None,
-            Self::One(picked) => **picked,
-            Self::Own(picked) => *picked,
-            Self::Many(picks) => picks.cursor(),
-        }
-    }
-
-    /// A list that shrank: the pick goes to its last row, or none.
-    fn keep_below(&mut self, count: usize) {
-        match self {
-            Self::One(picked) if picked.is_some_and(|at| at >= count) => {
-                **picked = count.checked_sub(1);
-            }
-            Self::Own(picked) if picked.is_some_and(|at| at >= count) => {
-                *picked = count.checked_sub(1);
-            }
-            Self::Many(picks) => picks.keep_below(count),
-            _ => {}
-        }
-    }
-
-    /// Follows the keys; true if the pick changed.
-    fn keys<Id: WidgetId>(&mut self, ui: &Ui<'_, Id>, layout: Layout) -> bool {
-        match self {
-            Self::None => false,
-            Self::One(picked) => list_keys(ui, picked, layout),
-            Self::Own(picked) => list_keys(ui, picked, layout),
-            Self::Many(picks) => many_keys(ui, picks, layout),
-        }
-    }
-
-    /// Follows a click on `index`; true if the pick changed.
-    fn click(&mut self, index: usize, modifiers: Modifiers) -> bool {
-        match self {
-            Self::None => false,
-            Self::One(picked) => picked.replace(index) != Some(index),
-            Self::Own(picked) => picked.replace(index) != Some(index),
-            Self::Many(picks) => {
-                let before = picks.clone();
-                if modifiers.shift {
-                    picks.extend_to(index);
-                } else if modifiers.command() {
-                    picks.toggle(index);
-                } else {
-                    picks.pick(index);
-                }
-                **picks != before
-            }
-        }
-    }
 }
 
 impl<'v> ListView<'v> {
@@ -1062,7 +994,7 @@ impl<'v> ListView<'v> {
                 1.0
             },
             cell_width: None,
-            selected: Pick::None,
+            chosen: Chosen::none(),
             style: None,
             reveal: Reveal::default(),
         }
@@ -1089,20 +1021,53 @@ impl<'v> ListView<'v> {
 
     /// Sets the variable that holds the pick.
     pub fn selected(mut self, selected: &'v mut Option<usize>) -> Self {
-        self.selected = Pick::One(selected);
+        self.chosen.one(selected);
         self
     }
 
-    /// [`Self::selected`] with the pick held by the list, read with [`ListRows::picked_index`].
-    pub(super) fn own_pick(mut self, picked: Option<usize>) -> Self {
-        self.selected = Pick::Own(picked);
+    /// [`Self::selected`] with the pick held by the list, read with [`ListRows::picked_index`],
+    /// and the cursor too when it is apart. The guard takes Enter.
+    pub(super) fn own_pick(mut self, picked: Option<usize>, cursor: Option<Option<usize>>) -> Self {
+        self.chosen = Chosen::own(picked, cursor);
+        self
+    }
+
+    /// Keeps the row the keys are at in `cursor`, apart from the pick: the arrows move the cursor
+    /// and the pick stays, Enter and Space pick the row it is at, and a click does both. Space adds
+    /// or takes out a row of [`Self::multi_select`]. Draw it where [`ListRow::cursor`] is set.
+    ///
+    /// Without a pick this is a checklist: [`Response::row_clicked`] is the row to tick, by mouse
+    /// or by key.
+    ///
+    /// ```rust,no_run
+    /// # use aurea::ui::{Component, FocusRing, ListView, Ui};
+    /// # fn f(ui: &mut Ui<'_>, offset: &mut f32, at: &mut Option<usize>, done: &mut [bool]) -> aurea::AureaResult<()> {
+    /// let view = aurea::Rect::new(0.0, 0.0, 200.0, 300.0);
+    /// let mut rows = ListView::new(offset, done.len(), 24.0).cursor(at).begin(ui, 1, view)?;
+    /// while let Some((ui, row)) = rows.next_row() {
+    ///     if done[row.index] {
+    ///         ui.fill(row.rect, ui.theme.palette.selection)?;
+    ///     }
+    ///     if row.cursor {
+    ///         FocusRing::new(ui.theme, 4.0, 1.0).paint(ui, row.rect.inset(3.0))?;
+    ///     }
+    /// }
+    /// if let Some(row) = rows.end()?.row_clicked {
+    ///     done[row] = !done[row];
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn cursor(mut self, cursor: &'v mut Option<usize>) -> Self {
+        self.chosen.apart(cursor);
         self
     }
 
     /// Picks several rows into `picks`: a click picks one, shift a range, ctrl or command adds or
-    /// takes out one; the arrow keys move with shift, and ctrl or command with A picks all.
+    /// takes out one; the arrow keys move with shift, and ctrl or command with A picks all. Ctrl
+    /// with the arrows moves without picking, and ctrl with Space adds or takes out the row there.
     pub fn multi_select(mut self, picks: &'v mut Picks) -> Self {
-        self.selected = Pick::Many(picks);
+        self.chosen.many(picks);
         self
     }
 
@@ -1140,26 +1105,27 @@ impl<'v> ListView<'v> {
             count,
             row: height,
             cell_width,
-            mut selected,
+            mut chosen,
             style,
             reveal,
         } = self;
         let columns = columns(cell_width, rect.width).min(count.max(1));
         let rows = count.div_ceil(columns);
-        selected.keep_below(count);
-        let input = ui.interact(id, 1, rect, Sense::Adjust, !matches!(selected, Pick::None));
-        let mut changed = false;
-        let mut activated = false;
-        if input.focused && !matches!(selected, Pick::None) {
-            let layout = Layout {
-                count,
-                columns,
-                page: rect.height / height,
-            };
-            changed |= selected.keys(ui, layout);
-            let cursor = selected.cursor();
-            activated |= cursor.is_some() && ui.keys().any(|(k, _)| k == KeyCode::Enter);
-            if changed && let Some(at) = cursor {
+        chosen.keep_below(count);
+        let input = ui.interact(id, 1, rect, Sense::Adjust, chosen.takes_keys());
+        let mut keyed = Keyed::default();
+        if input.focused && chosen.takes_keys() {
+            keyed = chosen.keys(
+                ui,
+                Layout {
+                    count,
+                    columns,
+                    page: rect.height / height,
+                },
+            );
+            if (keyed.changed || keyed.moved)
+                && let Some(at) = chosen.cursor()
+            {
                 #[allow(clippy::cast_precision_loss)]
                 let top = (at / columns) as f32 * height;
                 scroll_into_view(offset, top, top + height, rect.height);
@@ -1182,8 +1148,7 @@ impl<'v> ListView<'v> {
             .filter(|at| ui.state.hovers(Key::new(id, 0), *at));
         let area = area.begin(ui, id, rect)?;
         let seen = visible_rows(area.content(), rect, height, rows);
-        let mut list = RowList::new(area, selected, press, pointer, ring, input);
-        (list.changed, list.activated) = (changed, activated);
+        let list = RowList::new(area, (chosen, keyed, count), press, pointer, ring, input);
         Ok(ListRows {
             list,
             columns,
@@ -1197,7 +1162,12 @@ impl<'v> ListView<'v> {
 /// What the two lists' row guards share: the area, the pick and the press to match to a row.
 struct RowList<'u, 'a, 'v, Id: WidgetId> {
     area: Scroll<'u, 'a, 'v, Id>,
-    selected: Pick<'v>,
+    chosen: Chosen<'v>,
+    keyed: Keyed,
+    /// How many rows there are.
+    count: usize,
+    /// A click only moves a cursor that is apart from the pick.
+    only_cursor: bool,
     /// Where the press landed, its click count and modifiers.
     press: Option<(Point, u8, Modifiers)>,
     pointer: Option<Point>,
@@ -1206,14 +1176,12 @@ struct RowList<'u, 'a, 'v, Id: WidgetId> {
     /// The row under the pointer.
     under: Option<Rect>,
     clicked: Option<(usize, u8, Modifiers)>,
-    changed: bool,
-    activated: bool,
 }
 
 impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
     fn new(
         area: Scroll<'u, 'a, 'v, Id>,
-        selected: Pick<'v>,
+        (chosen, keyed, count): (Chosen<'v>, Keyed, usize),
         press: Option<PressAt>,
         pointer: Option<Point>,
         ring: f32,
@@ -1233,15 +1201,16 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
         };
         Self {
             area,
-            selected,
+            chosen,
+            keyed,
+            count,
+            only_cursor: false,
             press,
             pointer,
             ring,
             input,
             under: None,
             clicked: None,
-            changed: false,
-            activated: false,
         }
     }
 
@@ -1249,7 +1218,8 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
         ListRow {
             index,
             rect: at,
-            picked: self.selected.contains(index),
+            picked: self.chosen.contains(index),
+            cursor: self.input.focused && self.chosen.cursor() == Some(index),
             hovered: self
                 .pointer
                 .is_some_and(|p| self.area.begun.rect.contains(p) && at.contains(p)),
@@ -1278,20 +1248,28 @@ impl<'u, 'a, 'v, Id: WidgetId> RowList<'u, 'a, 'v, Id> {
         let ui = &mut *self.area.ui;
         ui.state.track_rows(Key::new(id, 0), self.under);
         FocusRing::new(ui.theme, ui.theme.radius, self.ring).paint(ui, rect)?;
-        let row_clicked = self.clicked.map(|(i, ..)| i);
-        if let Some((i, clicks, modifiers)) = self.clicked
-            && !matches!(self.selected, Pick::None)
-        {
-            self.changed |= self.selected.click(i, modifiers);
-            self.activated |= clicks >= 2;
+        let keyed = &mut self.keyed;
+        // a press past the last row leaves the pick and takes the keyboard
+        if self.press.is_some() && self.chosen.takes_keys() {
+            if let Some((i, clicks, modifiers)) = self.clicked {
+                keyed.changed |= if self.only_cursor {
+                    self.chosen.touch(i, modifiers)
+                } else {
+                    self.chosen.click(i, modifiers)
+                };
+                keyed.moved = true;
+                keyed.activated |= clicks >= 2;
+            } else {
+                keyed.moved |= self.chosen.settle(self.count);
+            }
             ui.state.give_focus(Some(Key::new(id, 1)));
         }
-        response.row_clicked = row_clicked;
-        if self.changed {
+        response.row_clicked = self.clicked.map(|(i, ..)| i).or(keyed.taken);
+        if keyed.changed || keyed.moved {
             ui.mark_changed();
         }
-        response.changed |= self.changed;
-        response.activated = self.activated;
+        response.changed |= keyed.changed;
+        response.activated = keyed.activated;
         response.focused = self.input.focused;
         Ok(response)
     }
@@ -1366,7 +1344,25 @@ impl<'a, Id: WidgetId> ListRows<'_, 'a, '_, Id> {
 
     /// The pick of an [`ListView::own_pick`] list.
     pub(super) fn picked_index(&self) -> Option<usize> {
-        self.list.selected.cursor()
+        self.list.chosen.picked()
+    }
+
+    /// Where the keys are.
+    pub(super) fn cursor_index(&self) -> Option<usize> {
+        self.list.chosen.cursor()
+    }
+
+    /// A click only moves a cursor that is apart from the pick.
+    pub(super) fn only_move_cursor(&mut self) {
+        self.list.only_cursor = true;
+    }
+
+    /// Scrolls row `index` in, for a cursor the guard moved.
+    pub(super) fn reveal(&mut self, index: usize) {
+        #[allow(clippy::cast_precision_loss)]
+        let top = (index / self.columns) as f32 * self.height;
+        let area = &mut self.list.area;
+        scroll_into_view(area.offset, top, top + self.height, area.begun.rect.height);
     }
 }
 
@@ -1388,97 +1384,12 @@ impl<Id: WidgetId> Drop for ListRows<'_, '_, '_, Id> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Layout {
-    count: usize,
-    columns: usize,
-    page: f32,
-}
-
 fn columns(cell_width: Option<f32>, width: f32) -> usize {
     match cell_width {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         Some(cell) => ((width / cell).floor() as usize).max(1),
         None => 1,
     }
-}
-
-fn list_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picked: &mut Option<usize>, layout: Layout) -> bool {
-    let Layout {
-        count,
-        columns,
-        page,
-    } = layout;
-    if count == 0 {
-        return false;
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let page = (page.floor() as usize).max(1).saturating_mul(columns);
-    let before = *picked;
-    for (key, _) in ui.keys() {
-        step_key(key, picked, columns, page, count - 1);
-    }
-    *picked != before
-}
-
-/// Moves the cursor for `key`. Returns whether the key moves a list cursor at all.
-fn step_key(
-    key: KeyCode,
-    picked: &mut Option<usize>,
-    columns: usize,
-    page: usize,
-    last: usize,
-) -> bool {
-    let at = picked.unwrap_or(0);
-    *picked = Some(match key {
-        KeyCode::Down | KeyCode::Right if picked.is_none() => 0,
-        KeyCode::Down => at.saturating_add(columns).min(last),
-        KeyCode::Up => at.saturating_sub(columns),
-        KeyCode::Right if columns > 1 => (at + 1).min(last),
-        KeyCode::Left if columns > 1 => at.saturating_sub(1),
-        KeyCode::PageDown => at.saturating_add(page).min(last),
-        KeyCode::PageUp => at.saturating_sub(page),
-        KeyCode::Home => 0,
-        KeyCode::End => last,
-        _ => return false,
-    });
-    true
-}
-
-/// The keys of a list that picks several: the arrows move the cursor, picking it alone or, with
-/// shift, the rows from the last click to it.
-fn many_keys<Id: WidgetId>(ui: &Ui<'_, Id>, picks: &mut Picks, layout: Layout) -> bool {
-    let before = picks.clone();
-    if ui
-        .keys()
-        .any(|(key, modifiers)| key == KeyCode::A && modifiers.command())
-    {
-        picks.pick_all(layout.count);
-    }
-    let Layout {
-        count,
-        columns,
-        page,
-    } = layout;
-    if count == 0 {
-        return *picks != before;
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let page = (page.floor() as usize).max(1).saturating_mul(columns);
-    let mut cursor = picks.cursor();
-    // Each key picks its row, also when the cursor stays, with its own shift.
-    for (key, modifiers) in ui.keys() {
-        if step_key(key, &mut cursor, columns, page, count - 1)
-            && let Some(at) = cursor
-        {
-            if ui.state.with_sticky(modifiers).shift {
-                picks.extend_to(at);
-            } else {
-                picks.pick(at);
-            }
-        }
-    }
-    *picks != before
 }
 
 /// The rows of a list `height` apart, its top at `content`, that meet `view`.
@@ -1737,7 +1648,7 @@ mod tests {
     }
 
     use crate::Rect;
-    use crate::ui::rig::{Rig, mouse_move};
+    use crate::ui::rig::{Rig, key_down, mouse_move};
     use crate::ui::{Button, ListView, ScrollArea, ScrollStyle};
     use crate::window::{KeyCode, Modifiers, MouseButton, PointerKind, WindowEvent};
 
@@ -1795,6 +1706,92 @@ mod tests {
             self.rig.key(key);
             self.frame();
         }
+    }
+
+    #[test]
+    fn a_cursor_moves_apart_from_the_pick_until_a_key_takes_its_row() {
+        let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let (mut rig, mut offset) = (Rig::new((200, 100)), 0.0);
+        let (mut picked, mut at) = (Some(1), None);
+        let mut frame = |rig: &mut Rig, picked: &mut Option<usize>, at: &mut Option<usize>| {
+            let mut shown = None;
+            let response = rig.frame(|ui| {
+                ListView::new(&mut offset, 3, ROW)
+                    .selected(picked)
+                    .cursor(at)
+                    .show(ui, 1, area, |_, row| {
+                        shown = row.cursor.then_some(row.index).or(shown);
+                        Ok(())
+                    })
+                    .expect("list")
+            });
+            (response, shown)
+        };
+        frame(&mut rig, &mut picked, &mut at);
+        // on no row
+        rig.click(50.0, 90.0);
+        frame(&mut rig, &mut picked, &mut at);
+        assert_eq!((picked, at), (Some(1), Some(1)));
+        rig.key(KeyCode::Down);
+        let (response, shown) = frame(&mut rig, &mut picked, &mut at);
+        assert_eq!((picked, at, shown), (Some(1), Some(2), Some(2)));
+        assert!(!response.changed);
+        rig.key(KeyCode::Space);
+        let (response, _) = frame(&mut rig, &mut picked, &mut at);
+        assert_eq!((picked, response.changed), (Some(2), true));
+        rig.key(KeyCode::Up);
+        rig.key(KeyCode::Enter);
+        let (response, _) = frame(&mut rig, &mut picked, &mut at);
+        assert_eq!((picked, response.activated), (Some(1), true));
+    }
+
+    #[test]
+    fn a_checklist_ticks_the_row_of_its_cursor() {
+        let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let (mut rig, mut offset, mut at) = (Rig::new((200, 100)), 0.0, None);
+        let mut frame = |rig: &mut Rig| {
+            rig.frame(|ui| {
+                ListView::new(&mut offset, 3, ROW)
+                    .cursor(&mut at)
+                    .show(ui, 1, area, |_, _| Ok(()))
+                    .expect("list")
+                    .row_clicked
+            })
+        };
+        frame(&mut rig);
+        rig.key(KeyCode::Tab);
+        frame(&mut rig);
+        rig.key(KeyCode::Down);
+        assert_eq!(frame(&mut rig), None);
+        rig.key(KeyCode::Space);
+        assert_eq!(frame(&mut rig), Some(1), "Tab put it on the first row");
+    }
+
+    #[test]
+    fn ctrl_moves_among_several_picks_and_toggles() {
+        let (mut rig, mut offset, mut picks) = (Rig::new((200, 100)), 0.0, Picks::new());
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        rig.state.focus(1, 1);
+        picks.pick(0);
+        for (key, modifiers) in [
+            (KeyCode::Down, ctrl),
+            (KeyCode::Down, ctrl),
+            (KeyCode::Space, ctrl),
+            (KeyCode::Down, ctrl),
+        ] {
+            rig.send(key_down(key, modifiers));
+            rig.frame(|ui| {
+                ListView::new(&mut offset, 10, ROW)
+                    .multi_select(&mut picks)
+                    .show(ui, 1, Rect::new(0.0, 0.0, 200.0, 100.0), |_, _| Ok(()))
+                    .expect("list");
+            });
+        }
+        assert_eq!(picks.ranges(), [0..1, 2..3]);
+        assert_eq!(picks.cursor(), Some(3));
     }
 
     #[test]
@@ -2278,6 +2275,7 @@ mod guard_tests {
     use crate::AureaError;
     use crate::ui::rig::Rig;
     use crate::ui::{Button, RowHeights, TreeRow, TreeView, VariableList};
+    use crate::window::KeyCode;
     use std::collections::HashSet;
 
     const INK: Color = Color::rgb(0, 200, 0);

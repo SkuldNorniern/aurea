@@ -71,6 +71,11 @@ impl Picks {
         self.anchor = Some(index);
     }
 
+    /// Moves the cursor to `index` and leaves what is picked, as an arrow key with ctrl does.
+    pub fn move_to(&mut self, index: usize) {
+        self.cursor = Some(index);
+    }
+
     /// Adds `index` or takes it out, as a click with ctrl or command does.
     pub fn toggle(&mut self, index: usize) {
         if self.contains(index) {
@@ -83,8 +88,9 @@ impl Picks {
     }
 
     /// Picks the rows from the last plain or toggled pick to `index`, as a click with shift does.
+    /// Before any pick they start at the cursor.
     pub fn extend_to(&mut self, index: usize) {
-        let anchor = self.anchor.unwrap_or(index);
+        let anchor = self.anchor.or(self.cursor).unwrap_or(index);
         self.ranges.clear();
         self.ranges.push(anchor.min(index)..anchor.max(index) + 1);
         self.cursor = Some(index);

@@ -7,13 +7,13 @@ use std::ops::Range;
 use std::thread;
 use std::time::Duration;
 
-use super::{Layout, ListRow, Pick, Reveal, RowList, ScrollArea, ScrollStyle, scroll_into_view};
+use super::chosen::{Chosen, Keyed, Layout};
+use super::{ListRow, Reveal, RowList, ScrollArea, ScrollStyle, scroll_into_view};
 use crate::AureaResult;
 use crate::render::{Rect, draw_again};
 use crate::ui::frame::{Response, Ui};
 use crate::ui::state::{Key, Sense, WidgetId};
 use crate::ui::widget::scroll::Picks;
-use crate::window::KeyCode;
 
 /// Height changes smaller than this are not changes.
 const SAME: f32 = 0.01;
@@ -359,32 +359,23 @@ fn keep_place<Id: WidgetId>(
     shifted
 }
 
-#[derive(Default)]
-struct Steered {
-    changed: bool,
-    activated: bool,
-}
-
-/// Follows the keys over the rows; a pick that moved is asked to be revealed.
+/// Follows the keys over the rows; a cursor that moved is asked to be revealed.
 fn steer<Id: WidgetId>(
     ui: &Ui<'_, Id>,
     heights: &mut RowHeights,
-    selected: &mut Pick<'_>,
+    chosen: &mut Chosen<'_>,
     view: f32,
-) -> Steered {
-    if matches!(selected, Pick::None) || heights.is_empty() {
-        return Steered::default();
+) -> Keyed {
+    if !chosen.takes_keys() || heights.is_empty() {
+        return Keyed::default();
     }
-    let layout = heights.key_layout(selected.cursor(), view);
-    let changed = selected.keys(ui, layout);
-    let cursor = selected.cursor();
-    if changed && let Some(at) = cursor {
+    let keyed = chosen.keys(ui, heights.key_layout(chosen.cursor(), view));
+    if (keyed.changed || keyed.moved)
+        && let Some(at) = chosen.cursor()
+    {
         heights.reveal(at);
     }
-    Steered {
-        changed,
-        activated: cursor.is_some() && ui.keys().any(|(k, _)| k == KeyCode::Enter),
-    }
+    keyed
 }
 
 /// A long list of rows of differing heights, only those in sight drawn. [`RowHeights`] keeps the
@@ -407,7 +398,7 @@ fn steer<Id: WidgetId>(
 pub struct VariableList<'v> {
     offset: &'v mut f32,
     heights: &'v mut RowHeights,
-    selected: Pick<'v>,
+    chosen: Chosen<'v>,
     style: Option<ScrollStyle>,
     reveal: Reveal,
 }
@@ -418,7 +409,7 @@ impl<'v> VariableList<'v> {
         Self {
             offset,
             heights,
-            selected: Pick::None,
+            chosen: Chosen::none(),
             style: None,
             reveal: Reveal::default(),
         }
@@ -438,13 +429,20 @@ impl<'v> VariableList<'v> {
 
     /// Sets the variable that holds the pick.
     pub fn selected(mut self, selected: &'v mut Option<usize>) -> Self {
-        self.selected = Pick::One(selected);
+        self.chosen.one(selected);
+        self
+    }
+
+    /// Keeps the row the keys are at in `cursor`, apart from the pick, as
+    /// [`super::ListView::cursor`].
+    pub fn cursor(mut self, cursor: &'v mut Option<usize>) -> Self {
+        self.chosen.apart(cursor);
         self
     }
 
     /// Picks several rows into `picks`, as [`super::ListView::multi_select`].
     pub fn multi_select(mut self, picks: &'v mut Picks) -> Self {
-        self.selected = Pick::Many(picks);
+        self.chosen.many(picks);
         self
     }
 
@@ -480,22 +478,22 @@ impl<'v> VariableList<'v> {
         let Self {
             offset,
             heights,
-            mut selected,
+            mut chosen,
             style,
             reveal,
         } = self;
         let count = heights.len();
-        selected.keep_below(count);
+        chosen.keep_below(count);
         let held = heights.held_anchor(*offset);
         if let Some(target) = heights.anchored(*offset) {
             ScrollArea::shift(ui, id, offset, target - *offset);
         }
         let started = *offset;
-        let input = ui.interact(id, 1, rect, Sense::Adjust, !matches!(selected, Pick::None));
+        let input = ui.interact(id, 1, rect, Sense::Adjust, chosen.takes_keys());
         let keyed = if input.focused {
-            steer(ui, heights, &mut selected, rect.height)
+            steer(ui, heights, &mut chosen, rect.height)
         } else {
-            Steered::default()
+            Keyed::default()
         };
         let wanted = heights.reveal.filter(|r| *r < count);
         if let Some(at) = wanted {
@@ -515,8 +513,7 @@ impl<'v> VariableList<'v> {
         let area = area.begin(ui, id, rect)?;
         let first = heights.index_at((rect.y - area.content().y).max(0.0));
         let y = area.content().y + heights.offset_of(first);
-        let mut list = RowList::new(area, selected, press, pointer, ring, input);
-        (list.changed, list.activated) = (keyed.changed, keyed.activated);
+        let list = RowList::new(area, (chosen, keyed, count), press, pointer, ring, input);
         Ok(VariableRows {
             list,
             heights,
@@ -673,6 +670,7 @@ impl<Id: WidgetId> Drop for VariableRows<'_, '_, '_, Id> {
 mod tests {
     use super::*;
     use crate::ui::rig::Rig;
+    use crate::window::KeyCode;
 
     /// Heights from a fixed pseudo-random walk, 12 to 91.
     fn spread(n: usize) -> Vec<f32> {

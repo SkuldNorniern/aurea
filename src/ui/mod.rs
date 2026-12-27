@@ -95,7 +95,9 @@ pub use widget::toggle::{
     Checkbox, CheckboxParts, CheckboxStyle, Toggle, ToggleParts, ToggleStyle,
 };
 pub use widget::tooltip::{Tooltip, TooltipOptions};
-pub use widget::tree::{TreeRow, TreeRowParts, TreeRows, TreeStyle, TreeView, tree_rows};
+pub use widget::tree::{
+    TreeRow, TreeRowParts, TreeRows, TreeStyle, TreeView, collapse_all, tree_rows,
+};
 #[cfg(feature = "ui-video")]
 pub use widget::video::{Video, VideoFrame, VideoPicture, VideoSource, VideoState};
 pub use widget::window_bar::{WindowBar, WindowBarSpace, WindowBarStyle};
