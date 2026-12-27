@@ -7,7 +7,7 @@ use std::io;
 use std::path::Path;
 
 use crate::{AureaError, AureaResult, Size};
-use aurea_image::{Error as ImageError, Format, Limits, decode_into, sniff};
+use aurea_image::{Error as ImageError, Limits, decode_into, decode_png_into};
 
 // Windows puts clipboard images in DIB; tests check it everywhere.
 #[cfg(all(feature = "clipboard", any(windows, test)))]
@@ -118,10 +118,7 @@ fn decode_png_pixels(
     max_bytes: usize,
     rgba: &mut Vec<u8>,
 ) -> AureaResult<(u32, u32)> {
-    if sniff(bytes) != Some(Format::Png) {
-        return Err(AureaError::ElementOperationFailed);
-    }
-    decode_pixels(bytes, max_bytes, rgba)
+    decode_png_into(bytes, &limits(max_bytes), rgba).map_err(image_error)
 }
 
 pub(crate) fn image_error(error: ImageError) -> AureaError {

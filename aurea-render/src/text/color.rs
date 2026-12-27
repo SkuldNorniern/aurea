@@ -6,7 +6,7 @@ use crate::text::platform::PlatformTextRasterizer;
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
-use aurea_image::{Limits, decode};
+use aurea_image::{Limits, decode_png};
 use aurea_raster::image::Image;
 use aurea_raster::numeric::{f32_to_u8_clamped, f32_to_u32_clamped};
 use calamus::Font as OurFont;
@@ -40,7 +40,7 @@ pub(crate) fn color_glyph(face: &FaceData, glyph: u16, size: f32) -> Option<Colo
         return layered(face, &font, glyph, size);
     };
     let limits = Limits::default().max_pixels(MAX_PIXELS);
-    let decoded = decode(bitmap.png, &limits).ok()?;
+    let decoded = decode_png(bitmap.png, &limits).ok()?;
     let scale = size / f32::from(bitmap.ppem);
     let width = decoded.width as f32 * scale;
     let height = decoded.height as f32 * scale;
