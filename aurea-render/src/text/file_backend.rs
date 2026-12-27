@@ -248,12 +248,13 @@ impl FontFileRasterizer {
         }
         Some(id)
     }
-    /// The first installed fallback face, if the system has one.
+    /// The first installed fallback face for text. An emoji font has no letters.
     fn system_fallback(&self) -> Option<FaceId> {
         self.system
             .fallbacks()
             .iter()
-            .find_map(|path| self.load_file(path))
+            .filter_map(|path| self.load_file(path))
+            .find(|&face| self.has_glyph(face, 'a'))
     }
 
     /// The first installed fallback face that draws `ch`.
@@ -556,6 +557,8 @@ fn lcd_filter(acc: &[f32], sub_w: usize, dev_h: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "system-fonts")]
+    use crate::text::system::fallback_stems;
     use crate::text::{KINDS, Measured, Registered, Registry, trim_registry};
     use crate::types::Font;
     #[cfg(feature = "std")]
@@ -769,6 +772,27 @@ mod tests {
             replace(b"prop", b"sbix", &[1 << 16, 0]);
         }
         font
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn an_emoji_font_alone_leaves_letters_to_the_embedded_face() {
+        let root = temp_dir().join(format!("aurea-only-emoji-{}", id()));
+        create_dir_all(&root).expect("create font dir");
+        for stem in fallback_stems() {
+            write(root.join(format!("{stem}.ttf")), symbol_font(&['⌚'], true)).expect("write");
+        }
+        let r = FontFileRasterizer {
+            system: Box::leak(Box::new(Installed::in_dir(root.clone()))),
+            ..FontFileRasterizer::new()
+        };
+        let font = Font::new("", 14.0);
+        let face = r.face((&font).into()).expect("a face");
+        let watch = r.face_for_emoji((&font).into(), face, '⌚');
+        let color = r.has_color(watch);
+        remove_dir_all(&root).expect("remove");
+        assert!(r.has_glyph(face, 'M'));
+        assert!(color, "the emoji still come from it");
     }
 
     #[cfg(feature = "system-fonts")]

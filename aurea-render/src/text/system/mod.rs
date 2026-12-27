@@ -22,6 +22,8 @@ mod on;
 
 #[cfg(feature = "system-fonts")]
 pub(crate) use lookup::Installed;
+#[cfg(all(test, feature = "system-fonts"))]
+pub(crate) use lookup::fallback_stems;
 #[cfg(not(feature = "system-fonts"))]
 pub(crate) use none::Installed;
 

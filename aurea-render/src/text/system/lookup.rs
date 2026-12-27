@@ -93,7 +93,7 @@ fn font_search_dirs() -> Vec<PathBuf> {
     Vec::new()
 }
 
-fn fallback_stems() -> &'static [&'static str] {
+pub(crate) fn fallback_stems() -> &'static [&'static str] {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         &[
