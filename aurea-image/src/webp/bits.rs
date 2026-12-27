@@ -1,7 +1,11 @@
 //! The least-significant-bit-first reader that WebP's lossless bitstream uses.
 
+use super::huffman::Peeked;
 use crate::Error;
 use crate::webp::wrap::Low;
+
+/// The bits that are there after a look at the next ones.
+pub(crate) const PEEKED: u32 = 57;
 
 pub(crate) struct BitReader<'a> {
     data: &'a [u8],
@@ -41,6 +45,23 @@ impl<'a> BitReader<'a> {
             return Err(Error::Damaged);
         }
         Ok(())
+    }
+
+    #[inline(always)]
+    pub(crate) fn peeked(&self) -> Peeked {
+        Peeked {
+            bits: self.peek(),
+            used: 0,
+        }
+    }
+
+    /// Goes on by what was used. [`Error::Damaged`] when that is more than there was.
+    #[inline(always)]
+    pub(crate) fn take(&mut self, peeked: &Peeked) -> Result<(), Error> {
+        if peeked.used > PEEKED {
+            return Err(Error::Damaged);
+        }
+        self.skip(peeked.used)
     }
 
     /// The next `n` bits (at most 32), first bit in the least significant place.

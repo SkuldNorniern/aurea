@@ -38,4 +38,4 @@ macro_rules! low {
     )*};
 }
 
-low!(u16, i32, u32, i64, u64, usize);
+low!(i16, u16, i32, u32, i64, u64, usize);

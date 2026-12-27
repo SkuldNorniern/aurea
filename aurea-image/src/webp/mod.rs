@@ -11,6 +11,7 @@ mod animation;
 mod bits;
 mod huffman;
 mod lossless;
+mod transform;
 mod wrap;
 
 pub(crate) use animation::Reader;

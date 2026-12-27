@@ -4,8 +4,9 @@
 use crate::webp::wrap::Low;
 use alloc::vec::Vec;
 
-use super::bits::BitReader;
-use super::huffman::{Code, read_code};
+use super::bits::{BitReader, PEEKED};
+use super::huffman::{Code, Peeked, read_code};
+use super::transform::{Blocks, Coded, Palette, Transform, add_argb};
 use crate::{Error, filled};
 
 /// A prefix code for each of the five symbol streams of one entropy group.
@@ -15,29 +16,8 @@ struct Group {
     blue: Code,
     alpha: Code,
     distance: Code,
-}
-
-/// A transform as the bitstream gave it, with the widths it works on.
-enum Transform {
-    Predictor {
-        bits: u32,
-        data: Vec<u32>,
-        width: usize,
-    },
-    CrossColor {
-        bits: u32,
-        data: Vec<u32>,
-        width: usize,
-    },
-    SubtractGreen,
-    ColorIndexing {
-        palette: Vec<u32>,
-        width_bits: u32,
-        /// The width of the packed indices this transform reads.
-        coded_width: usize,
-        /// The width of the picture it restores.
-        width: usize,
-    },
+    /// The colour without its green, when only that is coded.
+    rest: Option<u32>,
 }
 
 /// Decodes a VP8L payload (starting at its signature byte) whose size the container gave as
@@ -55,37 +35,31 @@ pub(crate) fn decode(
     if header_width != width || header_height != height || reader.bits(3)? != 0 {
         return Err(Error::Damaged);
     }
-    let argb = decode_argb(&mut reader, width as usize, height as usize)?;
-    pixels.clear();
+    let (width, height) = (width as usize, height as usize);
+    let coded = read_coded(&mut reader, width, height)?;
+    let len = width * height * 4;
+    pixels.truncate(len);
     pixels
-        .try_reserve_exact(argb.len() * 4)
+        .try_reserve_exact(len - pixels.len())
         .map_err(|_| Error::TooLarge)?;
-    for px in &argb {
-        pixels.extend_from_slice(&[
-            (px >> 16).low_u8(),
-            (px >> 8).low_u8(),
-            px.low_u8(),
-            (px >> 24) as u8,
-        ]);
-    }
-    Ok(())
+    pixels.resize(len, 0);
+    let (out, _) = pixels.as_chunks_mut();
+    // the alpha goes from the first byte to the last
+    coded.undo(out, |px| px.rotate_left(8).to_be_bytes())
 }
 
 /// The green channel of a bare VP8L image of `width` by `height` (no signature or header), as
 /// WebP's alpha chunk stores it.
 pub(crate) fn decode_green(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, Error> {
-    let mut reader = BitReader::new(data);
-    let argb = decode_argb(&mut reader, width, height)?;
-    let mut green = Vec::new();
-    green
-        .try_reserve_exact(argb.len())
-        .map_err(|_| Error::TooLarge)?;
-    green.extend(argb.iter().map(|px| (px >> 8).low_u8()));
+    let coded = read_coded(&mut BitReader::new(data), width, height)?;
+    let mut green = filled(width * height, 0)?;
+    let (out, _) = green.as_chunks_mut();
+    coded.undo(out, |px| [(px >> 8).low_u8()])?;
     Ok(green)
 }
 
-/// The ARGB pixels of an image of `width` by `height` after the transforms its stream names.
-fn decode_argb(reader: &mut BitReader<'_>, width: usize, height: usize) -> Result<Vec<u32>, Error> {
+/// Reads an image of `width` by `height` and the transforms its stream names.
+fn read_coded(reader: &mut BitReader<'_>, width: usize, height: usize) -> Result<Coded, Error> {
     let mut transforms: Vec<Transform> = Vec::new();
     let mut seen = [false; 4];
     let mut xsize = width;
@@ -98,24 +72,20 @@ fn decode_argb(reader: &mut BitReader<'_>, width: usize, height: usize) -> Resul
         transforms.push(match kind {
             0 | 1 => {
                 let bits = reader.bits(3)? + 2;
-                let data = decode_entropy(
-                    reader,
-                    subsample(xsize, bits),
-                    subsample(height, bits),
-                    true,
-                )?;
+                let (columns, rows) = (subsample(xsize, bits), subsample(height, bits));
+                let data = decode_entropy(reader, columns, rows, true)?;
+                let blocks = Blocks {
+                    bits,
+                    columns,
+                    data,
+                };
                 if kind == 0 {
                     Transform::Predictor {
-                        bits,
-                        data,
-                        width: xsize,
+                        blocks,
+                        above: filled(xsize + 1, 0)?,
                     }
                 } else {
-                    Transform::CrossColor {
-                        bits,
-                        data,
-                        width: xsize,
-                    }
+                    Transform::CrossColor(blocks)
                 }
             }
             2 => Transform::SubtractGreen,
@@ -131,49 +101,22 @@ fn decode_argb(reader: &mut BitReader<'_>, width: usize, height: usize) -> Resul
                     5..=16 => 1,
                     _ => 0,
                 };
-                let coded_width = subsample(xsize, width_bits);
-                let out_width = xsize;
-                xsize = coded_width;
-                Transform::ColorIndexing {
-                    palette,
+                let width = xsize;
+                xsize = subsample(xsize, width_bits);
+                Transform::ColorIndexing(Palette {
+                    colors: palette,
                     width_bits,
-                    coded_width,
-                    width: out_width,
-                }
+                    width,
+                })
             }
         });
     }
 
-    let mut argb = decode_entropy(reader, xsize, height, false)?;
-    for transform in transforms.iter().rev() {
-        argb = match transform {
-            Transform::Predictor { bits, data, width } => {
-                unpredict(&mut argb, *width, height, *bits, data);
-                argb
-            }
-            Transform::CrossColor { bits, data, width } => {
-                uncross_colors(&mut argb, *width, height, *bits, data);
-                argb
-            }
-            Transform::SubtractGreen => {
-                for px in argb.iter_mut() {
-                    let green = (*px >> 8) & 0xFF;
-                    let red = ((*px >> 16) + green) & 0xFF;
-                    let blue = ((*px & 0xFF) + green) & 0xFF;
-                    *px = (*px & 0xFF00_FF00) | (red << 16) | blue;
-                }
-                argb
-            }
-            Transform::ColorIndexing {
-                palette,
-                width_bits,
-                coded_width,
-                width,
-            } => expand_indices(&argb, *coded_width, *width, height, *width_bits, palette)?,
-        };
-    }
-
-    Ok(argb)
+    Ok(Coded {
+        pixels: decode_entropy(reader, xsize, height, false)?,
+        width: xsize,
+        transforms,
+    })
 }
 
 /// `size` divided into blocks of `1 << bits`, rounded up.
@@ -227,18 +170,16 @@ fn decode_entropy(
         .try_reserve_exact(groups)
         .map_err(|_| Error::TooLarge)?;
     for _ in 0..groups {
-        codes.push(Group {
-            green: read_code(reader, 256 + 24 + cache_size)?,
-            red: read_code(reader, 256)?,
-            blue: read_code(reader, 256)?,
-            alpha: read_code(reader, 256)?,
-            distance: read_code(reader, 40)?,
-        });
+        codes.push(Group::read(reader, cache_size)?);
     }
 
     let total = width.checked_mul(height).ok_or(Error::TooLarge)?;
     let mut out = filled(total, 0u32)?;
-    let mut cache = filled(cache_size, 0u32)?;
+    let mut cache = Cache {
+        colors: filled(cache_size, 0u32)?,
+        bits: cache_bits,
+        end: 0,
+    };
     let mut i = 0;
     let mut group = codes.first().ok_or(Error::Damaged)?;
     // where the group was looked up last ends
@@ -251,42 +192,117 @@ fn decode_entropy(
             let end = ((x >> meta_bits) + 1) << meta_bits;
             until = i - x + end.min(width);
         }
-        let symbol = usize::from(group.green.read(reader)?);
+        let mut peeked = reader.peeked();
+        let symbol = usize::from(group.green.next(&mut peeked));
         if symbol < 256 {
-            let red = u32::from(group.red.read(reader)?);
-            let blue = u32::from(group.blue.read(reader)?);
-            let alpha = u32::from(group.alpha.read(reader)?);
-            let px = (alpha << 24) | (red << 16) | (symbol.low_u32() << 8) | blue;
-            out[i] = px;
-            if cache_bits > 0 {
-                cache[cache_index(px, cache_bits)] = px;
-            }
+            out[i] = group.color(reader, peeked, symbol)?;
             i += 1;
-        } else if symbol < 280 {
+            continue;
+        }
+        reader.take(&peeked)?;
+        if symbol < 280 {
             let length = prefix_value(reader, symbol - 256)?;
             let distance_symbol = usize::from(group.distance.read(reader)?);
             let distance = plane_distance(prefix_value(reader, distance_symbol)?, width)?;
             if distance > i || i + length > total {
                 return Err(Error::Damaged);
             }
-            for k in 0..length {
-                let px = out[i + k - distance];
-                out[i + k] = px;
-                if cache_bits > 0 {
-                    cache[cache_index(px, cache_bits)] = px;
-                }
-            }
+            repeat(&mut out[i - distance..i + length], distance);
             i += length;
         } else {
-            let px = *cache.get(symbol - 280).ok_or(Error::Damaged)?;
-            out[i] = px;
-            if cache_bits > 0 {
-                cache[cache_index(px, cache_bits)] = px;
-            }
+            cache.add(&out[..i]);
+            out[i] = *cache.colors.get(symbol - 280).ok_or(Error::Damaged)?;
             i += 1;
         }
     }
     Ok(out)
+}
+
+impl Group {
+    fn read(reader: &mut BitReader<'_>, cache_size: usize) -> Result<Self, Error> {
+        let mut group = Self {
+            green: read_code(reader, 256 + 24 + cache_size)?,
+            red: read_code(reader, 256)?,
+            blue: read_code(reader, 256)?,
+            alpha: read_code(reader, 256)?,
+            distance: read_code(reader, 40)?,
+            rest: None,
+        };
+        let rest = [&group.alpha, &group.red, &group.blue].map(Code::only);
+        if let [Some(alpha), Some(red), Some(blue)] = rest {
+            group.rest = Some(color([alpha, red, 0, blue]));
+        }
+        Ok(group)
+    }
+
+    /// The colour whose green is `green`, the rest of which follows what was `peeked`.
+    #[inline(always)]
+    fn color(
+        &self,
+        reader: &mut BitReader<'_>,
+        mut peeked: Peeked,
+        green: usize,
+    ) -> Result<u32, Error> {
+        let green = green.low_u16();
+        if let Some(rest) = self.rest {
+            reader.take(&peeked)?;
+            return Ok(rest | u32::from(green) << 8);
+        }
+        let red = self.red.next(&mut peeked);
+        let blue = self.blue.next(&mut peeked);
+        // three codes of 15 bits leave too few for a fourth
+        if peeked.used > PEEKED - 15 {
+            reader.take(&peeked)?;
+            peeked = reader.peeked();
+        }
+        let alpha = self.alpha.next(&mut peeked);
+        reader.take(&peeked)?;
+        Ok(color([alpha, red, green, blue]))
+    }
+}
+
+/// A pixel from its alpha, red, green and blue.
+#[inline(always)]
+fn color(channels: [u16; 4]) -> u32 {
+    channels
+        .into_iter()
+        .fold(0, |px, channel| px << 8 | u32::from(channel))
+}
+
+/// The colours seen lately, by a hash of them.
+struct Cache {
+    colors: Vec<u32>,
+    bits: u32,
+    /// How many pixels it has seen.
+    end: usize,
+}
+
+impl Cache {
+    /// Takes in what is new in `pixels`, all of the picture so far.
+    #[inline(always)]
+    fn add(&mut self, pixels: &[u32]) {
+        if self.bits > 0 {
+            for px in &pixels[self.end..] {
+                self.colors[cache_index(*px, self.bits)] = *px;
+            }
+        }
+        self.end = pixels.len();
+    }
+}
+
+/// Fills `pixels` with copies of the first `distance` of them.
+fn repeat(pixels: &mut [u32], distance: usize) {
+    let length = pixels.len() - distance;
+    if distance == 1 {
+        let first = pixels[0];
+        pixels.fill(first);
+    } else if length <= distance {
+        pixels.copy_within(..length, distance);
+    } else {
+        for at in distance..pixels.len() {
+            pixels[at] = pixels[at - distance];
+        }
+    }
 }
 
 fn cache_index(px: u32, bits: u32) -> usize {
@@ -328,156 +344,3 @@ const PLANE_CODES: [u8; 120] = [
     0x00, 0x74, 0x7c, 0x41, 0x4f, 0x10, 0x20, 0x62, 0x6e, 0x30, 0x73, 0x7d, 0x51, 0x5f, 0x40, 0x72,
     0x7e, 0x61, 0x6f, 0x50, 0x71, 0x7f, 0x60, 0x70,
 ];
-
-/// Channel-wise addition of two ARGB pixels, modulo 256 per channel.
-fn add_argb(a: u32, b: u32) -> u32 {
-    let alpha_green = (a & 0xFF00_FF00).wrapping_add(b & 0xFF00_FF00) & 0xFF00_FF00;
-    let red_blue = (a & 0x00FF_00FF).wrapping_add(b & 0x00FF_00FF) & 0x00FF_00FF;
-    alpha_green | red_blue
-}
-
-/// Channel-wise floor average of two ARGB pixels.
-fn average2(a: u32, b: u32) -> u32 {
-    (((a ^ b) & 0xFEFE_FEFE) >> 1) + (a & b)
-}
-
-fn channel(px: u32, shift: u32) -> i32 {
-    ((px >> shift) & 0xFF) as i32
-}
-
-fn pack(channels: [i32; 4]) -> u32 {
-    let mut px = 0u32;
-    for (i, value) in channels.iter().enumerate() {
-        px |= u32::from(value.low_u8()) << (24 - 8 * i.low_u32());
-    }
-    px
-}
-
-/// The predicted pixel for a predictor mode, from its neighbours.
-fn predict(mode: u32, left: u32, top: u32, top_right: u32, top_left: u32) -> u32 {
-    match mode {
-        1 => left,
-        2 => top,
-        3 => top_right,
-        4 => top_left,
-        5 => average2(average2(left, top_right), top),
-        6 => average2(left, top_left),
-        7 => average2(left, top),
-        8 => average2(top_left, top),
-        9 => average2(top, top_right),
-        10 => average2(average2(left, top_left), average2(top, top_right)),
-        11 => {
-            // Whichever of left and top is closer to the gradient left + top - top_left.
-            let (mut to_top, mut to_left) = (0, 0);
-            for shift in [0, 8, 16, 24] {
-                let (l, t, tl) = (
-                    channel(left, shift),
-                    channel(top, shift),
-                    channel(top_left, shift),
-                );
-                to_top += (t - tl).abs();
-                to_left += (l - tl).abs();
-            }
-            if to_top < to_left { left } else { top }
-        }
-        12 => {
-            let mut out = [0i32; 4];
-            for (i, shift) in [24, 16, 8, 0].into_iter().enumerate() {
-                out[i] = (channel(left, shift) + channel(top, shift) - channel(top_left, shift))
-                    .clamp(0, 255);
-            }
-            pack(out)
-        }
-        13 => {
-            let average = average2(left, top);
-            let mut out = [0i32; 4];
-            for (i, shift) in [24, 16, 8, 0].into_iter().enumerate() {
-                let a = channel(average, shift);
-                let b = channel(top_left, shift);
-                out[i] = (a + (a - b) / 2).clamp(0, 255);
-            }
-            pack(out)
-        }
-        // Mode 0 and the unused modes 14 and 15 predict opaque black.
-        _ => 0xFF00_0000,
-    }
-}
-
-/// Undoes the predictor transform in place: each pixel holds its residual from its prediction.
-fn unpredict(pixels: &mut [u32], width: usize, height: usize, bits: u32, data: &[u32]) {
-    let blocks = subsample(width, bits);
-    for y in 0..height {
-        for x in 0..width {
-            let i = y * width + x;
-            let prediction = if y == 0 {
-                if x == 0 { 0xFF00_0000 } else { pixels[i - 1] }
-            } else if x == 0 {
-                pixels[i - width]
-            } else {
-                let mode = (data[(y >> bits) * blocks + (x >> bits)] >> 8) & 0xF;
-                // On the right edge, the top-right pixel is the first pixel of the current row.
-                predict(
-                    mode,
-                    pixels[i - 1],
-                    pixels[i - width],
-                    pixels[i - width + 1],
-                    pixels[i - width - 1],
-                )
-            };
-            pixels[i] = add_argb(pixels[i], prediction);
-        }
-    }
-}
-
-/// Undoes the cross-colour transform in place. Each block's element holds the coefficients for
-/// predicting red from green, and blue from green and red.
-fn uncross_colors(pixels: &mut [u32], width: usize, height: usize, bits: u32, data: &[u32]) {
-    let blocks = subsample(width, bits);
-    for y in 0..height {
-        for x in 0..width {
-            let element = data[(y >> bits) * blocks + (x >> bits)];
-            let green_to_red = i32::from(element.low_i8());
-            let green_to_blue = i32::from((element >> 8).low_i8());
-            let red_to_blue = i32::from((element >> 16).low_i8());
-            let i = y * width + x;
-            let px = pixels[i];
-            let green = i32::from((px >> 8).low_i8());
-            let red = (px >> 16) & 0xFF;
-            let blue = px & 0xFF;
-            let new_red =
-                (red.cast_signed() + ((green_to_red * green) >> 5)).cast_unsigned() & 0xFF;
-            let new_red_signed = i32::from(new_red.low_i8());
-            let new_blue = (blue.cast_signed()
-                + ((green_to_blue * green) >> 5)
-                + ((red_to_blue * new_red_signed) >> 5))
-                .cast_unsigned()
-                & 0xFF;
-            pixels[i] = (px & 0xFF00_FF00) | (new_red << 16) | new_blue;
-        }
-    }
-}
-
-/// Expands packed palette indices back into colours. `coded_width` is the packed picture's width,
-/// `width` the restored one; indices past the palette are transparent black.
-fn expand_indices(
-    packed: &[u32],
-    coded_width: usize,
-    width: usize,
-    height: usize,
-    width_bits: u32,
-    palette: &[u32],
-) -> Result<Vec<u32>, Error> {
-    let per_pixel_bits = 8 >> width_bits;
-    let mask = (1u32 << per_pixel_bits) - 1;
-    let within = (1usize << width_bits) - 1;
-    let mut out = filled(width * height, 0u32)?;
-    for y in 0..height {
-        for x in 0..width {
-            let index_word = packed[y * coded_width + (x >> width_bits)];
-            let shift = per_pixel_bits * (x & within).low_u32();
-            let index = (((index_word >> 8) & 0xFF) >> shift) & mask;
-            out[y * width + x] = palette.get(index as usize).copied().unwrap_or(0);
-        }
-    }
-    Ok(out)
-}
