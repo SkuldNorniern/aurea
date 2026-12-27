@@ -9,7 +9,7 @@ use super::modes::{B_PRED, MbInfo, Modes, Motion};
 use crate::frame::Planes;
 
 /// Samples across an edge, four on each side, for `N` places along it.
-type Lanes<const N: usize> = [[i16; N]; 8];
+type Lanes<const N: usize> = [[u8; N]; 8];
 
 /// Which way an edge runs.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,46 +26,60 @@ impl Edge {
         let mut lanes = [[0; N]; 8];
         if self == Self::Level {
             for (lane, line) in lanes.iter_mut().zip(block.chunks(stride)) {
-                *lane = widen(line);
+                lane.copy_from_slice(&line[..N]);
             }
             return lanes;
         }
-        for (n, line) in block.chunks(stride).take(N).enumerate() {
-            for (lane, sample) in lanes.iter_mut().zip(&line[..8]) {
-                lane[n] = i16::from(*sample);
-            }
+        let (rows, _) = lanes.as_flattened_mut().as_chunks_mut::<8>();
+        for (row, line) in rows.iter_mut().zip(block.chunks(stride)) {
+            row.copy_from_slice(&line[..8]);
         }
-        lanes
+        // `N` rows of eight become eight rows of `N`
+        turned(lanes, N.ilog2())
     }
 
     #[inline(always)]
-    fn scatter<const N: usize>(self, lanes: &Lanes<N>, block: &mut [u8], stride: usize) {
+    fn scatter<const N: usize>(self, lanes: Lanes<N>, block: &mut [u8], stride: usize) {
         if self == Self::Level {
             for (lane, line) in lanes.iter().zip(block.chunks_mut(stride)) {
-                for (sample, value) in line.iter_mut().zip(lane) {
-                    *sample = *value as u8;
-                }
+                line[..N].copy_from_slice(lane);
             }
             return;
         }
-        for (n, line) in block.chunks_mut(stride).take(N).enumerate() {
-            for (lane, sample) in lanes.iter().zip(&mut line[..8]) {
-                *sample = lane[n] as u8;
-            }
+        let lanes = turned(lanes, 3);
+        let (rows, _) = lanes.as_flattened().as_chunks::<8>();
+        for (row, line) in rows.iter().zip(block.chunks_mut(stride)) {
+            line[..8].copy_from_slice(row);
         }
     }
+}
+
+/// The rows and columns swapped, for `1 << bits` rows. Each step interleaves the two halves, which
+/// moves a sample from place `n` to `2 * n`, round the end.
+#[inline(always)]
+fn turned<const N: usize>(mut lanes: Lanes<N>, bits: u32) -> Lanes<N> {
+    for _ in 0..bits {
+        let mut next = [[0; N]; 8];
+        let (first, second) = lanes.as_flattened().split_at(4 * N);
+        let (pairs, _) = next.as_flattened_mut().as_chunks_mut::<2>();
+        for (pair, (a, b)) in pairs.iter_mut().zip(first.iter().zip(second)) {
+            *pair = [*a, *b];
+        }
+        lanes = next;
+    }
+    lanes
 }
 
 /// How strongly a macroblock's edges are filtered (section 15.4).
 #[derive(Clone, Copy)]
 struct Strength {
     /// The largest step across an edge of the macroblock, and across one inside it.
-    outer: i16,
-    inner: i16,
+    outer: u8,
+    inner: u8,
     /// The largest step between the samples on one side.
-    interior: i16,
+    interior: u8,
     /// The step beside the edge that counts as detail.
-    detail: i16,
+    detail: u8,
     simple: bool,
 }
 
@@ -110,9 +124,9 @@ fn strength(carried: &Carried, info: &MbInfo, key: bool) -> Option<Strength> {
         _ => 0,
     };
     Some(Strength {
-        outer: ((level + 2) * 2 + interior) as i16,
-        inner: (level * 2 + interior) as i16,
-        interior: interior as i16,
+        outer: ((level + 2) * 2 + interior) as u8,
+        inner: (level * 2 + interior) as u8,
+        interior: interior as u8,
         detail,
         simple: carried.filter.simple,
     })
@@ -194,47 +208,51 @@ impl Strength {
         } else {
             self.inner(&mut lanes);
         }
-        edge.scatter(&lanes, block, stride);
+        edge.scatter(lanes, block, stride);
     }
 
     #[inline(always)]
-    fn step(p1: i16, p0: i16, q0: i16, q1: i16) -> i16 {
-        (p0 - q0).abs() * 2 + ((p1 - q1).abs() >> 1)
+    fn step(p1: u8, p0: u8, q0: u8, q1: u8) -> u8 {
+        let near = p0.abs_diff(q0);
+        // no limit is as high as 255
+        near.saturating_add(near)
+            .saturating_add(p1.abs_diff(q1) >> 1)
     }
 
     /// Whether place `n` is smooth enough on both sides to be filtered.
     #[inline(always)]
-    fn smooth<const N: usize>(self, lanes: &Lanes<N>, n: usize, limit: i16) -> bool {
+    fn smooth<const N: usize>(self, lanes: &Lanes<N>, n: usize, limit: u8) -> bool {
         // written out: a closure over the lanes is not always inlined, and then none of this is
         // done for many places at once
         let [p3, p2, p1, p0, q0, q1, q2, q3] = lanes;
         let (p3, p2, p1, p0) = (p3[n], p2[n], p1[n], p0[n]);
         let (q0, q1, q2, q3) = (q0[n], q1[n], q2[n], q3[n]);
-        let most = (p3 - p2)
-            .abs()
-            .max((p2 - p1).abs())
-            .max((p1 - p0).abs())
-            .max((q3 - q2).abs())
-            .max((q2 - q1).abs())
-            .max((q1 - q0).abs());
+        let most = (p3.abs_diff(p2))
+            .max(p2.abs_diff(p1))
+            .max(p1.abs_diff(p0))
+            .max(q3.abs_diff(q2))
+            .max(q2.abs_diff(q1))
+            .max(q1.abs_diff(q0));
         (most <= self.interior) & (Self::step(p1, p0, q0, q1) <= limit)
     }
 
     #[inline(always)]
     fn detailed<const N: usize>(self, lanes: &Lanes<N>, n: usize) -> bool {
-        let (p, q) = (lanes[2][n] - lanes[3][n], lanes[5][n] - lanes[4][n]);
-        p.abs().max(q.abs()) > self.detail
+        let (p, q) = (
+            lanes[2][n].abs_diff(lanes[3][n]),
+            lanes[5][n].abs_diff(lanes[4][n]),
+        );
+        p.max(q) > self.detail
     }
 
     fn simple<const N: usize>(self, lanes: &mut Lanes<N>, outer: bool) {
         let limit = if outer { self.outer } else { self.inner };
         for n in 0..N {
-            let (p1, p0, q0, q1) = (lanes[2][n], lanes[3][n], lanes[4][n], lanes[5][n]);
-            let on = Self::step(p1, p0, q0, q1) <= limit;
-            let by = only(on, sat8(sat8(p1 - q1) + 3 * (q0 - p0)));
-            let (up, down) = halves(by);
-            lanes[3][n] = sat_u8(p0 + up);
-            lanes[4][n] = sat_u8(q0 - down);
+            let on = Self::step(lanes[2][n], lanes[3][n], lanes[4][n], lanes[5][n]) <= limit;
+            let [p1, p0, q0, q1] = [2, 3, 4, 5].map(|lane: usize| signed(lanes[lane][n]));
+            let (up, down) = halves(only(on, across(p1.saturating_sub(q1), p0, q0)));
+            lanes[3][n] = unsigned(p0.saturating_add(up));
+            lanes[4][n] = unsigned(q0.saturating_sub(down));
         }
     }
 
@@ -243,20 +261,29 @@ impl Strength {
         for n in 0..N {
             let on = self.smooth(lanes, n, self.outer);
             let detailed = self.detailed(lanes, n);
-            let (p2, p1, p0) = (lanes[1][n], lanes[2][n], lanes[3][n]);
-            let (q0, q1, q2) = (lanes[4][n], lanes[5][n], lanes[6][n]);
-            let by = only(on, sat8(sat8(p1 - q1) + 3 * (q0 - p0)));
+            let (p2, p1, p0) = (
+                signed(lanes[1][n]),
+                signed(lanes[2][n]),
+                signed(lanes[3][n]),
+            );
+            let (q0, q1, q2) = (
+                signed(lanes[4][n]),
+                signed(lanes[5][n]),
+                signed(lanes[6][n]),
+            );
+            let by = only(on, across(p1.saturating_sub(q1), p0, q0));
+            // one of the two is zero
             let (up, down) = halves(only(detailed, by));
-            let wide = only(!detailed, by);
-            let near = (27 * wide + 63) >> 7;
-            let mid = (18 * wide + 63) >> 7;
-            let far = (9 * wide + 63) >> 7;
-            lanes[1][n] = sat_u8(p2 + far);
-            lanes[2][n] = sat_u8(p1 + mid);
-            lanes[3][n] = sat_u8(p0 + near + up);
-            lanes[4][n] = sat_u8(q0 - near - down);
-            lanes[5][n] = sat_u8(q1 - mid);
-            lanes[6][n] = sat_u8(q2 - far);
+            let wide = i16::from(only(!detailed, by));
+            let near = ((27 * wide + 63) >> 7) as i8;
+            let mid = ((18 * wide + 63) >> 7) as i8;
+            let far = ((9 * wide + 63) >> 7) as i8;
+            lanes[1][n] = unsigned(p2.saturating_add(far));
+            lanes[2][n] = unsigned(p1.saturating_add(mid));
+            lanes[3][n] = unsigned(p0.saturating_add(near + up));
+            lanes[4][n] = unsigned(q0.saturating_sub(near + down));
+            lanes[5][n] = unsigned(q1.saturating_sub(mid));
+            lanes[6][n] = unsigned(q2.saturating_sub(far));
         }
     }
 
@@ -265,43 +292,47 @@ impl Strength {
         for n in 0..N {
             let on = self.smooth(lanes, n, self.inner);
             let detailed = self.detailed(lanes, n);
-            let (p1, p0, q0, q1) = (lanes[2][n], lanes[3][n], lanes[4][n], lanes[5][n]);
-            let by = only(on, sat8(only(detailed, sat8(p1 - q1)) + 3 * (q0 - p0)));
-            let (up, down) = halves(by);
+            let (p1, p0) = (signed(lanes[2][n]), signed(lanes[3][n]));
+            let (q0, q1) = (signed(lanes[4][n]), signed(lanes[5][n]));
+            let beyond = only(detailed, p1.saturating_sub(q1));
+            let (up, down) = halves(only(on, across(beyond, p0, q0)));
             let beside = only(on & !detailed, (down + 1) >> 1);
-            lanes[2][n] = sat_u8(p1 + beside);
-            lanes[3][n] = sat_u8(p0 + up);
-            lanes[4][n] = sat_u8(q0 - down);
-            lanes[5][n] = sat_u8(q1 - beside);
+            lanes[2][n] = unsigned(p1.saturating_add(beside));
+            lanes[3][n] = unsigned(p0.saturating_add(up));
+            lanes[4][n] = unsigned(q0.saturating_sub(down));
+            lanes[5][n] = unsigned(q1.saturating_sub(beside));
         }
     }
 }
 
-fn widen<const N: usize>(line: &[u8]) -> [i16; N] {
-    let mut out = [0; N];
-    for (value, sample) in out.iter_mut().zip(line) {
-        *value = i16::from(*sample);
-    }
-    out
+/// `beyond` and three times the step from `p0` to `q0`.
+#[inline(always)]
+fn across(beyond: i8, p0: i8, q0: i8) -> i8 {
+    let step = q0.saturating_sub(p0);
+    beyond
+        .saturating_add(step)
+        .saturating_add(step)
+        .saturating_add(step)
 }
 
 /// What the sample before an edge gains and the one after it loses.
 #[inline(always)]
-fn halves(by: i16) -> (i16, i16) {
-    ((by + 3).min(127) >> 3, (by + 4).min(127) >> 3)
+fn halves(by: i8) -> (i8, i8) {
+    (by.saturating_add(3) >> 3, by.saturating_add(4) >> 3)
 }
 
 #[inline(always)]
-fn only(on: bool, value: i16) -> i16 {
+fn only(on: bool, value: i8) -> i8 {
     if on { value } else { 0 }
 }
 
+/// A sample with grey at zero.
 #[inline(always)]
-fn sat8(value: i16) -> i16 {
-    value.clamp(-128, 127)
+fn signed(sample: u8) -> i8 {
+    (sample ^ 0x80).cast_signed()
 }
 
 #[inline(always)]
-fn sat_u8(value: i16) -> i16 {
-    value.clamp(0, 255)
+fn unsigned(value: i8) -> u8 {
+    value.cast_unsigned() ^ 0x80
 }
