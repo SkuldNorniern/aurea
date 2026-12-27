@@ -165,6 +165,7 @@ pub fn open_many(extensions: &[&str], parent: Option<&Window>) -> AureaResult<Ta
 
 /// The closure form of [`open_one`] and [`open_many`]. On the desktop `done` runs before this
 /// returns.
+#[deprecated(since = "0.2.0", note = "use `open_one` or `open_many`")]
 pub fn open(
     extensions: &[&str],
     multiple: bool,
@@ -203,7 +204,7 @@ fn check_extensions(extensions: &[&str]) -> AureaResult<()> {
     Ok(())
 }
 
-/// [`open`] that answers on a later turn of the loop, everywhere.
+/// Answers on a later turn of the loop, everywhere.
 fn ask_files(
     extensions: &[&str],
     multiple: bool,
@@ -284,7 +285,10 @@ pub fn save_as(
 ) -> AureaResult<Task<AureaResult<Option<PathBuf>>>> {
     let (answer, task) = later();
     #[cfg(any(target_os = "ios", target_os = "android"))]
-    save(name, bytes, parent, |went| answer.give(Ok(went)))?;
+    {
+        let _ = parent;
+        export_bytes(name, bytes, |went| answer.give(Ok(went)))?;
+    }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         let bytes = bytes.to_vec();
@@ -307,6 +311,7 @@ fn write_first(paths: Vec<PathBuf>, bytes: &[u8]) -> AureaResult<Option<PathBuf>
 
 /// The closure form of [`save_as`]. On the desktop `done` runs before this returns, and a failed
 /// write is returned here instead.
+#[deprecated(since = "0.2.0", note = "use `save_as`")]
 pub fn save(
     name: &str,
     bytes: &[u8],
@@ -316,17 +321,7 @@ pub fn save(
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
         let _ = parent;
-        let staged = stage(name, bytes).map_err(failed)?;
-        let copy = staged.clone();
-        let answered = move |went: Vec<PathBuf>| {
-            done(went.into_iter().next());
-            unstage(&copy);
-        };
-        let shown = host::export_files(slice::from_ref(&staged), answered);
-        if shown.is_err() {
-            unstage(&staged);
-        }
-        shown
+        export_bytes(name, bytes, done)
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
@@ -336,6 +331,26 @@ pub fn save(
         done(write_first(picked, bytes)?);
         Ok(())
     }
+}
+
+/// Has the person pick where a copy of `bytes` goes.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn export_bytes(
+    name: &str,
+    bytes: &[u8],
+    done: impl FnOnce(Option<PathBuf>) + 'static,
+) -> AureaResult<()> {
+    let staged = stage(name, bytes).map_err(failed)?;
+    let copy = staged.clone();
+    let answered = move |went: Vec<PathBuf>| {
+        done(went.into_iter().next());
+        unstage(&copy);
+    };
+    let shown = host::export_files(slice::from_ref(&staged), answered);
+    if shown.is_err() {
+        unstage(&staged);
+    }
+    shown
 }
 
 /// The system's share sheet for `bytes` as a file called `name`. `from` is what an iPad's sheet
@@ -358,12 +373,22 @@ pub fn save(
 /// reports when it cannot show.
 pub fn share_file(name: &str, bytes: &[u8], from: Option<Rect>) -> AureaResult<Task<bool>> {
     let (answer, task) = later();
-    share(name, bytes, from, |went| answer.give(went))?;
+    share_bytes(name, bytes, from, |went| answer.give(went))?;
     Ok(task)
 }
 
 /// The closure form of [`share_file`].
+#[deprecated(since = "0.2.0", note = "use `share_file`")]
 pub fn share(
+    name: &str,
+    bytes: &[u8],
+    from: Option<Rect>,
+    done: impl FnOnce(bool) + 'static,
+) -> AureaResult<()> {
+    share_bytes(name, bytes, from, done)
+}
+
+fn share_bytes(
     name: &str,
     bytes: &[u8],
     from: Option<Rect>,

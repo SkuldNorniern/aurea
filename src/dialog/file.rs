@@ -151,7 +151,7 @@ impl FileDialog {
         if !built() || cfg!(any(target_os = "ios", target_os = "android")) {
             return Err(AureaError::unsupported("file_dialog"));
         }
-        // a window cannot leave the UI thread, but `files::open` may name none
+        // a window cannot leave the UI thread, but `files::open_one` may name none
         require_ui()?;
         self.texts().map(drop)
     }
