@@ -664,12 +664,12 @@ impl Axis {
         linger: Channel::Custom(0xE006),
     };
 
-    /// The view's length and start along the axis.
+    /// The view's length and start along the axis. A view squeezed past nothing is 0 long.
     fn span(self, rect: Rect) -> (f32, f32) {
         if self.vertical {
-            (rect.height, rect.y)
+            (rect.height.max(0.0), rect.y)
         } else {
-            (rect.width, rect.x)
+            (rect.width.max(0.0), rect.x)
         }
     }
 
@@ -927,12 +927,12 @@ impl Scrolled {
 }
 
 /// Brings `item`, a span of the content from `top` to `bottom`, into a view `height` tall, moving
-/// `offset` as little as it can.
+/// `offset` as little as it can. One taller than the view shows its top.
 pub fn scroll_into_view(offset: &mut f32, top: f32, bottom: f32, height: f32) {
     if top < *offset {
         *offset = top;
     } else if bottom > *offset + height {
-        *offset = bottom - height;
+        *offset = (bottom - height).min(top);
     }
 }
 
@@ -1420,6 +1420,32 @@ opaque_debug! {
 mod tests {
     use super::*;
     use crate::ui::Slider;
+
+    #[test]
+    fn a_view_with_no_room_comes_to_rest() {
+        for size in [0.0, -30.0] {
+            let mut rig = Rig::new((200, 100));
+            let mut offset = 60.0;
+            for _ in 0..30 {
+                rig.advance(Duration::from_millis(100));
+                rig.frame(|ui| {
+                    ScrollArea::new(&mut offset, 500.0)
+                        .show(ui, 1, Rect::new(0.0, 0.0, 200.0, size), |_, _, _| Ok(()))
+                        .expect("scroll");
+                });
+            }
+            assert!(!rig.state.wants_frame(), "{size}");
+        }
+    }
+
+    #[test]
+    fn an_item_taller_than_the_view_stays_at_its_top() {
+        let mut offset = 0.0;
+        for _ in 0..3 {
+            scroll_into_view(&mut offset, 100.0, 150.0, 20.0);
+            assert_eq!(offset, 100.0);
+        }
+    }
 
     struct Touch {
         rig: Rig,
