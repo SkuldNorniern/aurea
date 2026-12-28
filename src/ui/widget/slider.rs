@@ -284,11 +284,7 @@ impl<'v> Slider<'v> {
         let before = *self.value;
         self.accessibility(ui, id, (lo, hi));
         let groove = self.groove(area, r);
-        if input.held {
-            if let Some(at) = ui.pointer() {
-                self.pointer(ui, id, groove, (lo, span), at);
-            }
-        } else {
+        if !input.held {
             // a release that came with the last move, before this frame
             if self.enabled
                 && let Some(at) = ui.let_go_at(id, 0)
@@ -301,6 +297,12 @@ impl<'v> Slider<'v> {
             self.keys(ui, span);
         }
         self.wheel(ui, input, (lo, hi));
+        // last, so no key moves a knob the pointer holds
+        if input.held
+            && let Some(at) = ui.pointer()
+        {
+            self.pointer(ui, id, groove, (lo, span), at);
+        }
         *self.value = snap(*self.value, lo, hi, self.step);
         self.describe_accessibility(ui, id, (lo, hi));
         if (*self.value - before).abs() > f32::EPSILON {
@@ -726,6 +728,23 @@ mod tests {
             pointer: PointerKind::Mouse,
             time: Default::default(),
         });
+    }
+
+    #[test]
+    fn a_key_does_not_move_a_held_knob() {
+        let (mut raster, mut state, mut value) =
+            (CpuRasterizer::with_size((218, 24)), UiState::new(), 55.0);
+        frame(&mut raster, &mut state, &mut value);
+        button(&mut state, 150.0, true, 1);
+        frame(&mut raster, &mut state, &mut value);
+        let held = value;
+        state.handle(&WindowEvent::KeyInput {
+            key: KeyCode::PageDown,
+            pressed: true,
+            modifiers: Modifiers::default(),
+        });
+        frame(&mut raster, &mut state, &mut value);
+        assert_eq!(value, held);
     }
 
     #[test]

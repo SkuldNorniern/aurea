@@ -469,6 +469,7 @@ pub(super) fn follow_square<Id: WidgetId>(
     {
         value.s = fraction(p.x - rect.x, rect.width);
         value.v = 1.0 - fraction(p.y - rect.y, rect.height);
+        return;
     }
     if !input.focused {
         return;
@@ -496,6 +497,7 @@ fn follow_strip<Id: WidgetId>(
         && let Some(p) = ui.pointer()
     {
         *value = fraction(p.y - rect.y, rect.height) * span;
+        return;
     }
     if !input.focused {
         return;

@@ -390,7 +390,8 @@ fn moved<Id: WidgetId>(
         ui.set_animated(id, 0, GRAB, off);
         let far = threshold <= 0.0 || ui.dragged_past(id, 0, input, threshold);
         if far && let Some(p) = ui.pointer() {
-            at = along(p.x, p.y, stacked) - origin - off;
+            // no keys: the line would jump back to the pointer next frame
+            return along(p.x, p.y, stacked) - origin - off;
         }
     }
     if !input.focused {

@@ -268,6 +268,7 @@ fn follow_ring<Id: WidgetId>(
         && let Some(p) = ui.pointer()
     {
         value.h = at.hue_at(p);
+        return;
     }
     if !input.focused {
         return;
