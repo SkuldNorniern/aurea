@@ -164,10 +164,6 @@ pub(super) fn track_upload(
 pub(super) struct SharedWork(pub(super) Arc<Submission>);
 
 impl GpuSubmission for SharedWork {
-    fn cycle_id(&self) -> u64 {
-        self.0.cycle_id()
-    }
-
     fn poll(&self) -> Result<SubmissionStatus, GpuError> {
         self.0.poll()
     }
@@ -764,9 +760,6 @@ mod tests {
         use zengpu::GpuSubmission;
         struct HeldUpload(Arc<AtomicBool>);
         impl GpuSubmission for HeldUpload {
-            fn cycle_id(&self) -> u64 {
-                0
-            }
             fn poll(&self) -> Result<SubmissionStatus, GpuError> {
                 Ok(if self.0.load(Ordering::Acquire) {
                     SubmissionStatus::Complete

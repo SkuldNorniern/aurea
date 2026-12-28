@@ -317,7 +317,6 @@ impl ClipMasks {
             }
         };
         let work = match device.submit(
-            0,
             pipeline,
             Bindings {
                 buffers: &[edges.index()],

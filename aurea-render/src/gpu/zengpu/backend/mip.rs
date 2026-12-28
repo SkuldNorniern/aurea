@@ -460,7 +460,7 @@ fn build_mip_batch(
             grid: *grid,
         })
         .collect();
-    device.submit_batch(0, &ops)
+    device.submit_batch(&ops)
 }
 
 /// Upload level 0 without a host wait, then build all dependent levels in one batch.
@@ -513,7 +513,7 @@ fn gpu_mip_chain(
             grid: *grid,
         })
         .collect();
-    let work = device.submit_batch(0, &ops)?;
+    let work = device.submit_batch(&ops)?;
     Ok(PendingMip {
         dependencies: upload.into_iter().collect(),
         ..PendingMip::new(work)
