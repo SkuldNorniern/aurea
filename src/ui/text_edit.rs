@@ -275,7 +275,12 @@ impl TextEdit {
             }
             Pressed::All => {}
         }
-        (self.anchor, self.caret) != before
+        let moved = (self.anchor, self.caret) != before;
+        if moved {
+            // as a press does: the selection it would replace is another now
+            self.cancel_composition();
+        }
+        moved
     }
 
     /// Selects the characters `from` to `to`, counted from the end of the selection and negative
@@ -919,9 +924,12 @@ mod tests {
         let text = "one two three";
         let mut edit = TextEdit::new();
         edit.press(text, 5, 2, false);
+        edit.set_preedit(&mut text.to_string(), "x", None);
         assert!(!edit.drag(text, 5), "held still keeps the word");
+        assert_eq!(edit.preedit(), "x");
         assert_eq!(edit.selected(text), "two");
         edit.drag(text, 10);
+        assert_eq!(edit.preedit(), "", "a drag ends the composition");
         assert_eq!(edit.selected(text), "two three");
         edit.drag(text, 1);
         assert_eq!(edit.selected(text), "one two");
