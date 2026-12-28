@@ -1000,7 +1000,12 @@ impl DrawingContext for RecordingContext<'_> {
         if self.snapping() {
             (rect, paint.stroke_width) = snap_rect(rect, &paint);
         }
-        self.add_command(DrawCommand::DrawRoundRect(rect, self.s(radius), paint));
+        self.add_command(if rect.is_empty() {
+            // too thin to keep a width in pixels: as an empty one above
+            DrawCommand::DrawRect(rect, paint)
+        } else {
+            DrawCommand::DrawRoundRect(rect, self.s(radius), paint)
+        });
         Ok(())
     }
 
