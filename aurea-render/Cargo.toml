@@ -21,7 +21,7 @@ default = ["std", "effects", "system-fonts"]
 # `no_std` with `alloc`; registered fonts and the built-in face only, drawn on the caller's thread.
 std = ["aurea-foundation/std", "calamus/std", "aurea-image/threads", "harfrust/std", "skrifa/std"]
 # Float math for the font crates when `std` is off: turn it on with `--no-default-features`. It
-# goes through `core_maths`, which the workspace patches to Aurea's own (mantissa/core_maths); a
+# goes through `core_maths`, which the workspace patches to Aurea's own; a
 # workspace without that patch gets the `libm` crate.
 no-std-math = ["harfrust/libm", "skrifa/libm"]
 # Backdrop blur, saturate, brightness and tint on the CPU. Off: backdrop commands draw nothing.
@@ -42,7 +42,7 @@ wgpu = ["std", "dep:wgpu"]
 aurea-raster = { path = "../aurea-raster", version = "0.2.0" }
 aurea-foundation = { path = "../aurea-foundation", version = "0.2.0", default-features = false }
 calamus = { path = "../calamus", version = "0.1.0", default-features = false, features = ["alloc"] }
-mantissa = { path = "../mantissa", version = "0.1.0" }
+mantissa = "0.1.0"
 littra = { path = "../littra", version = "0.1.0" }
 # The PNGs color glyphs are kept in, and WMF and EMF files drawn by `metafile`.
 aurea-image = { path = "../aurea-image", version = "0.2.0", features = ["metafile"] }

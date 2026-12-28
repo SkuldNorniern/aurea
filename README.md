@@ -111,7 +111,7 @@ Frames measured 2026-12-03, launch 2026-12-14 at `be33d8de` (median of 5), the r
 | Game controllers | Windows, macOS, Linux, iOS, Android | no |
 | Layout | native stacks; rects, flex, grid and docks on a canvas | flexbox (taffy) |
 | App model | immediate-mode canvas UI, retained native widgets | retained views with entities |
-| `no_std` crates | `mantissa` (math), `calamus` (fonts), `littra` (Unicode), `presso` (zlib), animation, audio, foundation, image, media, raster, render, runtime, video | no |
+| `no_std` crates | `calamus` (fonts), `littra` (Unicode), `presso` (zlib), animation, audio, foundation, image, media, raster, render, runtime, video | no |
 
 ## Features
 

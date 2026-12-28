@@ -17,7 +17,7 @@ workspace = true
 threads = []
 
 [dependencies]
-mantissa = { path = "../mantissa", version = "0.1.0" }
+mantissa = "0.1.0"
 
 [dev-dependencies]
 aurea-media = { path = "../aurea-media" }

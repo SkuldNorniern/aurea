@@ -13,7 +13,7 @@ description = "Float extension trait for no_std, backed by mantissa instead of l
 publish = false
 
 [dependencies]
-mantissa = { path = ".." }
+mantissa = "0.1.0"
 
 [lints]
 workspace = true

@@ -30,7 +30,7 @@ jobs:
           import json, os, subprocess
           metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"], text=True))
           members = set(metadata["workspace_members"])
-          # mantissa, calamus, littra, presso and core_maths have their own versions
+          # calamus, littra, presso and core_maths have their own versions
           expected = os.environ["RELEASE_TAG"].removeprefix("v")
           mismatches = [f"{p['name']}={p['version']}" for p in metadata["packages"] if p["id"] in members and p["name"].split("-")[0] == "aurea" and p["version"] != expected]
           if mismatches:
