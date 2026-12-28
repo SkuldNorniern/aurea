@@ -75,29 +75,55 @@ fn to32_pairs(ps: &[(f64, f64)]) -> Vec<(f32, f32)> {
     ps.iter().map(|&(x, y)| (x as f32, y as f32)).collect()
 }
 
-fn unary32(name: &str, xs: &[f64], ours: fn(f32) -> f32, std_fn: fn(f32) -> f32) {
+fn unary32(name: &str, xs: &[f64], ours: impl Fn(f32) -> f32, std_fn: impl Fn(f32) -> f32) {
     let xs = to32(xs);
     let a = ns_per_call(&xs, |x| u64::from(ours(x).to_bits()));
     let s = ns_per_call(&xs, |x| u64::from(std_fn(x).to_bits()));
     report(name, a, s);
 }
 
-fn binary32(name: &str, ps: &[(f64, f64)], ours: fn(f32, f32) -> f32, std_fn: fn(f32, f32) -> f32) {
+fn binary32(
+    name: &str,
+    ps: &[(f64, f64)],
+    ours: impl Fn(f32, f32) -> f32,
+    std_fn: impl Fn(f32, f32) -> f32,
+) {
     let ps = to32_pairs(ps);
     let a = ns_per_call(&ps, |(x, y)| u64::from(ours(x, y).to_bits()));
     let s = ns_per_call(&ps, |(x, y)| u64::from(std_fn(x, y).to_bits()));
     report(name, a, s);
 }
 
-fn unary64(name: &str, xs: &[f64], ours: fn(f64) -> f64, std_fn: fn(f64) -> f64) {
+fn unary64(name: &str, xs: &[f64], ours: impl Fn(f64) -> f64, std_fn: impl Fn(f64) -> f64) {
     let a = ns_per_call(xs, |x| ours(x).to_bits());
     let s = ns_per_call(xs, |x| std_fn(x).to_bits());
     report(name, a, s);
 }
 
-fn binary64(name: &str, ps: &[(f64, f64)], ours: fn(f64, f64) -> f64, std_fn: fn(f64, f64) -> f64) {
+fn binary64(
+    name: &str,
+    ps: &[(f64, f64)],
+    ours: impl Fn(f64, f64) -> f64,
+    std_fn: impl Fn(f64, f64) -> f64,
+) {
     let a = ns_per_call(ps, |(x, y)| ours(x, y).to_bits());
     let s = ns_per_call(ps, |(x, y)| std_fn(x, y).to_bits());
+    report(name, a, s);
+}
+
+/// One `f32` function over a whole slice, where the loop can vectorize.
+fn slice32(name: &str, xs: &[f64], ours: impl Fn(f32) -> f32, std_fn: impl Fn(f32) -> f32) {
+    let xs = to32(xs);
+    let mut out = vec![0.0f32; SAMPLES];
+    let mut time = |f: &dyn Fn(&mut [f32])| {
+        let start = Instant::now();
+        for _ in 0..ROUNDS {
+            f(black_box(&mut out));
+        }
+        start.elapsed().as_secs_f64() * 1e9 / (f64::from(ROUNDS) * SAMPLES as f64)
+    };
+    let a = time(&|out| out.iter_mut().zip(&xs).for_each(|(o, &x)| *o = ours(x)));
+    let s = time(&|out| out.iter_mut().zip(&xs).for_each(|(o, &x)| *o = std_fn(x)));
     report(name, a, s);
 }
 
@@ -168,6 +194,19 @@ fn main() {
     unary32("asinh", &hyp, m::asinh, f32::asinh);
     unary32("acosh", &big_pos, m::acosh, f32::acosh);
     unary32("atanh", &small, m::atanh, f32::atanh);
+
+    println!("{:-<64}", "");
+    println!("f32 over a slice");
+    slice32("exp", &exps, m::exp, f32::exp);
+    slice32("exp2", &exps, m::exp2, f32::exp2);
+    slice32("exp_m1", &small, m::exp_m1, f32::exp_m1);
+    slice32("ln", &positive, m::ln, f32::ln);
+    slice32("log2", &positive, m::log2, f32::log2);
+    slice32("tanh", &hyp, m::tanh, f32::tanh);
+    slice32("sin", &angles, m::sin, f32::sin);
+    slice32("atan", &angles, m::atan, f32::atan);
+    slice32("cbrt", &wide, m::cbrt, f32::cbrt);
+    slice32("powf(2.4)", &transfer, |x| m::powf(x, 2.4), |x| x.powf(2.4));
 
     println!("{:-<64}", "");
     println!("f64 (mantissa::double::*)");

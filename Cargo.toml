@@ -412,6 +412,9 @@ zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "deb25c54
 zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "deb25c54836868478255904258acbd78b014ff7d" }
 
 # calamus's tests check every installed font against skrifa; unoptimized they take minutes.
+[profile.dev.package.mantissa]
+opt-level = 3
+
 [profile.dev.package.calamus]
 opt-level = 3
 

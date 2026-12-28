@@ -6,6 +6,7 @@ use core::f64::consts::LN_2;
 
 use super::narrow;
 use crate::exp::double::{exp, exp_m1, ln, ln_1p};
+use crate::exp::{expm1_short, ln_short, ln1p_short};
 use crate::round::sqrt64;
 
 /// Below this, `sinh x` and `tanh x` round to `x`, and `cosh x` to 1.
@@ -68,7 +69,7 @@ fn tanh64(x: f64) -> f64 {
 }
 
 #[inline]
-fn asinh64(x: f64) -> f64 {
+fn asinh_by(x: f64, ln: fn(f64) -> f64, ln_1p: fn(f64) -> f64) -> f64 {
     let a = x.abs();
     if a.is_nan() {
         return x;
@@ -85,7 +86,7 @@ fn asinh64(x: f64) -> f64 {
 }
 
 #[inline]
-fn acosh64(x: f64) -> f64 {
+fn acosh_by(x: f64, ln: fn(f64) -> f64, ln_1p: fn(f64) -> f64) -> f64 {
     if x.is_nan() || x < 1.0 {
         return f64::NAN;
     }
@@ -103,7 +104,7 @@ fn acosh64(x: f64) -> f64 {
 }
 
 #[inline]
-fn atanh64(x: f64) -> f64 {
+fn atanh_by(x: f64, ln_1p: fn(f64) -> f64) -> f64 {
     let a = x.abs();
     if a.is_nan() || a > 1.0 {
         return f64::NAN;
@@ -127,31 +128,37 @@ fn atanh64(x: f64) -> f64 {
 /// ```
 #[inline]
 pub fn sinh(x: f32) -> f32 {
-    narrow(sinh64(f64::from(x)))
+    let t = expm1_short(f64::from(super::abs(x)));
+    super::copysign(narrow(0.5 * (t + t / (t + 1.0))), x)
 }
 
 /// Hyperbolic cosine. Within 1 ulp of `f32::cosh` (tested against `std`).
 #[inline]
 pub fn cosh(x: f32) -> f32 {
-    narrow(cosh64(f64::from(x)))
+    let t = 1.0 + expm1_short(f64::from(super::abs(x)));
+    narrow(0.5 * (t + 1.0 / t))
 }
 
 /// Hyperbolic tangent. Within 1 ulp of `f32::tanh` (tested against `std`).
 #[inline]
 pub fn tanh(x: f32) -> f32 {
-    narrow(tanh64(f64::from(x)))
+    // past 10 the result rounds to 1
+    let a = super::abs(x);
+    let a = if a > 10.0 { 10.0 } else { a };
+    let t = expm1_short(2.0 * f64::from(a));
+    super::copysign(narrow(t / (t + 2.0)), x)
 }
 
 /// Inverse hyperbolic sine. Within 2 ulp of `f32::asinh` (tested against `std`).
 #[inline]
 pub fn asinh(x: f32) -> f32 {
-    narrow(asinh64(f64::from(x)))
+    narrow(asinh_by(f64::from(x), ln_short, ln1p_short))
 }
 
 /// Inverse hyperbolic cosine. NaN below 1. Within 2 ulp of `f32::acosh` (tested against `std`).
 #[inline]
 pub fn acosh(x: f32) -> f32 {
-    narrow(acosh64(f64::from(x)))
+    narrow(acosh_by(f64::from(x), ln_short, ln1p_short))
 }
 
 /// Inverse hyperbolic tangent. `NaN` outside [-1, 1], `inf` at +-1. Within 1 ulp of `f64::atanh`
@@ -159,45 +166,45 @@ pub fn acosh(x: f32) -> f32 {
 /// can be off by 24 ulp.
 #[inline]
 pub fn atanh(x: f32) -> f32 {
-    narrow(atanh64(f64::from(x)))
+    narrow(atanh_by(f64::from(x), ln1p_short))
 }
 
 /// `f64` versions of the functions in this file.
 pub mod double {
-    /// Hyperbolic sine. Within 8 ulp of `f64::sinh` (tested against `std`).
+    /// Hyperbolic sine. Within 4 ulp of `f64::sinh` (tested against `std`).
     #[inline]
     pub fn sinh(x: f64) -> f64 {
         super::sinh64(x)
     }
 
-    /// Hyperbolic cosine. Within 8 ulp of `f64::cosh` (tested against `std`).
+    /// Hyperbolic cosine. Within 4 ulp of `f64::cosh` (tested against `std`).
     #[inline]
     pub fn cosh(x: f64) -> f64 {
         super::cosh64(x)
     }
 
-    /// Hyperbolic tangent. Within 8 ulp of `f64::tanh` (tested against `std`).
+    /// Hyperbolic tangent. Within 4 ulp of `f64::tanh` (tested against `std`).
     #[inline]
     pub fn tanh(x: f64) -> f64 {
         super::tanh64(x)
     }
 
-    /// Inverse hyperbolic sine. Within 8 ulp of `f64::asinh` (tested against `std`).
+    /// Inverse hyperbolic sine. Within 4 ulp of `f64::asinh` (tested against `std`).
     #[inline]
     pub fn asinh(x: f64) -> f64 {
-        super::asinh64(x)
+        super::asinh_by(x, super::ln, super::ln_1p)
     }
 
-    /// Inverse hyperbolic cosine. NaN below 1. Within 8 ulp of `f64::acosh` (tested).
+    /// Inverse hyperbolic cosine. NaN below 1. Within 4 ulp of `f64::acosh` (tested).
     #[inline]
     pub fn acosh(x: f64) -> f64 {
-        super::acosh64(x)
+        super::acosh_by(x, super::ln, super::ln_1p)
     }
 
     /// Inverse hyperbolic tangent. NaN outside [-1, 1]. Within 32 ulp of `f64::atanh`
     /// for |x| < 0.99 (tested).
     #[inline]
     pub fn atanh(x: f64) -> f64 {
-        super::atanh64(x)
+        super::atanh_by(x, super::ln_1p)
     }
 }

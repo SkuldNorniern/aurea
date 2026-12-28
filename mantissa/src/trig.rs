@@ -7,14 +7,13 @@
 //! every finite `f64` is covered.
 //!
 //! Constants are computed with 150-digit arithmetic, not copied. `PIO2_*` split pi/2.
-//! `TWO_OVER_PI` is floor(2/pi * 2^1280) as little-endian 64-bit limbs. `SIN_COEFFS` and
-//! `COS_COEFFS` are the Taylor series of sin(r)/r and cos(r) in r^2, truncated where the next
-//! term is below 2^-54 on |r| <= pi/4. `ATAN_COEFFS` is a degree-9 Chebyshev-node interpolant of
-//! atan(t)/t in t^2 on [0, (sqrt2 - 1)^2], with relative error 2^-49.9.
+//! `TWO_OVER_PI` is floor(2/pi * 2^1280) as little-endian 64-bit limbs. The
+//! polynomials are Remez fits, a short set for `f32` and a longer one for `f64`.
 
 use core::f64::consts::{FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, PI};
+use core::ops::Range;
 
-use super::{narrow, poly};
+use super::{narrow, pick, poly};
 
 /// 1.5 * 2^52, see `exp.rs`.
 const MAGIC: f64 = 6_755_399_441_055_744.0;
@@ -48,39 +47,96 @@ const TWO_OVER_PI: [u64; 20] = [
     0xfc27_57d1_f534_ddc0,
     0xa2f9_836e_4e44_1529,
 ];
-const SIN_COEFFS: [f64; 8] = [
-    1.0,
-    -0.16666666666666666,
-    0.008333333333333333,
-    -0.0001984126984126984,
-    2.7557319223985893e-06,
-    -2.505210838544172e-08,
-    1.6059043836821613e-10,
-    -7.647163731819816e-13,
+/// `P` in `sin r = r (1 + r^2 P(r^2))` on |r| <= pi/4, relative error 2^-47.6.
+const SIN32: [f64; 5] = [
+    -0.16666666666631608,
+    0.008333333325273985,
+    -0.00019841263824066341,
+    2.755535796978309e-06,
+    -2.476166688990557e-08,
 ];
-const COS_COEFFS: [f64; 9] = [
-    1.0,
+/// As `SIN32`, relative error 2^-58.
+const SIN64: [f64; 6] = [
+    -0.16666666666666632,
+    0.008333333333322418,
+    -0.00019841269829812313,
+    2.755731369355535e-06,
+    -2.5050758382251443e-08,
+    1.589681169738674e-10,
+];
+/// `P` in `cos r = 1 + r^2 P(r^2)` on |r| <= pi/4, relative error 2^-43.6.
+const COS32: [f64; 5] = [
+    -0.4999999999948912,
+    0.04166666655338089,
+    -0.0013888880656903314,
+    2.4798960198753962e-05,
+    -2.717475104054353e-07,
+];
+/// As `COS32`, relative error 2^-64.5.
+const COS64: [f64; 7] = [
     -0.5,
-    0.041666666666666664,
-    -0.001388888888888889,
-    2.48015873015873e-05,
-    -2.755731922398589e-07,
-    2.08767569878681e-09,
-    -1.1470745597729725e-11,
-    4.779477332387385e-14,
+    0.04166666666666647,
+    -0.0013888888888861986,
+    2.4801587284087476e-05,
+    -2.755731311542644e-07,
+    2.0875581888490065e-09,
+    -1.1353269360193271e-11,
 ];
-const ATAN_COEFFS: [f64; 10] = [
-    0.999999999999999,
-    -0.3333333333322143,
-    0.19999999978392663,
-    -0.14285712661684793,
-    0.11111048853751296,
-    -0.09089529956562307,
-    0.07673535428183285,
-    -0.0650598296717084,
-    0.05024762118940128,
-    -0.025316479573776477,
+/// `P` in `atan t = t + t^3 P(t^2)` on |t| <= sqrt2 - 1, relative error 2^-45.1.
+const ATAN32: [f64; 8] = [
+    -0.3333333333169727,
+    0.19999999685640532,
+    -0.1428569359725796,
+    0.1111045002132674,
+    -0.09079138225806735,
+    0.07568545390998345,
+    -0.05891081899632172,
+    0.03089510922831568,
 ];
+/// As `ATAN32`, relative error 2^-59.5.
+const ATAN64: [f64; 11] = [
+    -0.333333333333332,
+    0.19999999999954085,
+    -0.14285714280248754,
+    0.1111111078614798,
+    -0.09090897836699327,
+    0.07692061641050264,
+    -0.06663120424290271,
+    0.058480091862620036,
+    -0.0503984664346879,
+    0.03807834798658219,
+    -0.01792230732045719,
+];
+/// `P` in `asin t = t + t^3 P(t^2)` on |t| <= 1/2, relative error 2^-43.9.
+const ASIN32: [f64; 9] = [
+    0.16666666669695757,
+    0.07499999525595694,
+    0.04464311247030908,
+    0.030375233205075926,
+    0.022471303049238417,
+    0.016477794659596066,
+    0.01863008960758965,
+    -0.0028574824347684757,
+    0.031958516330247065,
+];
+/// As `ASIN32`, relative error 2^-59.8.
+const ASIN64: [f64; 13] = [
+    0.16666666666666763,
+    0.07499999999970258,
+    0.04464285717512345,
+    0.030381942683512922,
+    0.02237221566275458,
+    0.017351600055021694,
+    0.013980961818688582,
+    0.01139777350682629,
+    0.010786540404051451,
+    0.003683007549059966,
+    0.021763564784529517,
+    -0.021077362227207012,
+    0.032676920679235534,
+];
+/// What the `f64` pi/2 is short of pi/2.
+const PIO2_TAIL: f64 = 6.123233995736766e-17;
 /// tan(pi/8) = sqrt2 - 1.
 const TAN_PI_8: f64 = 0.414_213_562_373_095_03;
 /// tan(3pi/8) = sqrt2 + 1.
@@ -91,13 +147,13 @@ const LIMB_SCALE: f64 = 5.421_010_862_427_522e-20;
 const PRODUCT_LIMBS: usize = 21;
 
 /// Reduces `x` to `r` in [-pi/4, pi/4] (up to rounding) and a quadrant `q`, so `x = q * pi/2 + r`.
-/// `q` is kept as an `i64` and only its low two bits are used.
-#[allow(clippy::cast_possible_truncation)]
+/// Only the low two bits of `q` count.
 #[inline]
-fn reduce_fast(x: f64) -> (f64, i64) {
-    let kf = (x * FRAC_2_PI + MAGIC) - MAGIC;
+fn reduce_fast(x: f64) -> (f64, u64) {
+    let shifted = x * FRAC_2_PI + MAGIC;
+    let kf = shifted - MAGIC;
     let r = (((x - kf * PIO2_1) - kf * PIO2_2) - kf * PIO2_3) - kf * PIO2_4;
-    (r, kf as i64)
+    (r, shifted.to_bits())
 }
 
 /// `bits [pos, pos + 64)` of the little-endian multi-limb integer `limbs`.
@@ -117,7 +173,10 @@ fn take64(limbs: &[u64], pos: u32) -> u64 {
 /// product `m * TWO_OVER_PI` has the integer part of `x * 2/pi` above bit `1280 - s`; the bits
 /// below it are the fraction, and the top 192 of those give the residual.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn reduce_large(x: f64) -> (f64, i64) {
+fn reduce_large(x: f64) -> (f64, u64) {
+    if !x.is_finite() {
+        return (f64::NAN, 0);
+    }
     let bits = x.to_bits();
     let biased = ((bits >> 52) & 0x7ff) as i64;
     let m = (bits & ((1 << 52) - 1)) | (1 << 52);
@@ -134,7 +193,7 @@ fn reduce_large(x: f64) -> (f64, i64) {
 
     let b = (TWO_OVER_PI_BITS - s) as u32;
     let mut frac = [take64(&p, b - 192), take64(&p, b - 128), take64(&p, b - 64)];
-    let mut quadrant = (take64(&p, b) & 3) as i64;
+    let mut quadrant = take64(&p, b) & 3;
     let mut negative = false;
     if frac[2] >> 63 == 1 {
         // Nearest integer is one above: the residual is F - 1, so negate the fraction.
@@ -157,14 +216,14 @@ fn reduce_large(x: f64) -> (f64, i64) {
         r = -r;
     }
     if x.is_sign_negative() {
-        (-r, -quadrant)
+        (-r, quadrant.wrapping_neg())
     } else {
         (r, quadrant)
     }
 }
 
 #[inline]
-fn reduce(x: f64) -> (f64, i64) {
+fn reduce(x: f64) -> (f64, u64) {
     if x.abs() <= FAST_LIMIT {
         reduce_fast(x)
     } else {
@@ -173,20 +232,15 @@ fn reduce(x: f64) -> (f64, i64) {
 }
 
 #[inline]
-fn sin_kernel(r: f64) -> f64 {
-    r * poly(r * r, &SIN_COEFFS)
+fn sin_kernel<const N: usize>(r: f64, coeffs: &[f64; N]) -> f64 {
+    let z = r * r;
+    r * (1.0 + z * poly(z, coeffs))
 }
 
 #[inline]
-fn cos_kernel(r: f64) -> f64 {
-    poly(r * r, &COS_COEFFS)
-}
-
-/// Chooses `b` when `use_b`, else `a`, on the bit pattern so the quadrant needs no branch.
-#[inline]
-fn pick(a: f64, b: f64, use_b: bool) -> f64 {
-    let m = 0u64.wrapping_sub(u64::from(use_b));
-    f64::from_bits((a.to_bits() & !m) | (b.to_bits() & m))
+fn cos_kernel<const N: usize>(r: f64, coeffs: &[f64; N]) -> f64 {
+    let z = r * r;
+    1.0 + z * poly(z, coeffs)
 }
 
 /// Negates `v` when `flag`, by flipping the sign bit.
@@ -195,86 +249,135 @@ fn flip(v: f64, flag: bool) -> f64 {
     f64::from_bits(v.to_bits() ^ (u64::from(flag) << 63))
 }
 
-/// `(sin x, cos x)` for finite `x`, in `f64`. The quadrant only selects and signs the two
-/// kernels, so it is applied without branches (random quadrants would mispredict).
+/// `(sin x, cos x)`, `NaN` for infinite `x`. The quadrant only selects and signs the two kernels,
+/// so it is applied without branches (random quadrants would mispredict).
 #[inline]
-fn sin_cos64(x: f64) -> (f64, f64) {
+fn sin_cos_by<const S: usize, const C: usize>(
+    x: f64,
+    sin: &[f64; S],
+    cos: &[f64; C],
+) -> (f64, f64) {
     let (r, q) = reduce(x);
-    let (s, c) = (sin_kernel(r), cos_kernel(r));
+    let (s, c) = (sin_kernel(r, sin), cos_kernel(r, cos));
     let odd = q & 1 == 1;
     (
         flip(pick(s, c, odd), q & 2 == 2),
-        flip(pick(c, s, odd), (q + 1) & 2 == 2),
+        flip(pick(c, s, odd), q.wrapping_add(1) & 2 == 2),
     )
 }
 
 #[inline]
-fn sin64(x: f64) -> f64 {
-    if !x.is_finite() {
-        return f64::NAN;
-    }
-    sin_cos64(x).0
+fn sin_cos_short(x: f32) -> (f64, f64) {
+    sin_cos_by(f64::from(x), &SIN32, &COS32)
 }
 
 #[inline]
-fn cos64(x: f64) -> f64 {
-    if !x.is_finite() {
-        return f64::NAN;
-    }
-    sin_cos64(x).1
+fn sin_cos64(x: f64) -> (f64, f64) {
+    sin_cos_by(x, &SIN64, &COS64)
+}
+
+/// Splits the angle of `y / x`, both from 0 up, into `quarters * pi/4 + atan(t)` with |t| at most
+/// tan(pi/8). Divides once: the numerator and divisor are picked first.
+#[inline]
+fn atan_ratio(y: f64, x: f64) -> (f64, f64) {
+    let steep = y > TAN_3PI_8 * x;
+    let middle = !steep && y > TAN_PI_8 * x;
+    let num = pick(pick(y, y - x, middle), -x, steep);
+    let den = pick(pick(x, y + x, middle), y, steep);
+    let quarters = pick(pick(0.0, 1.0, middle), 2.0, steep);
+    (quarters, num / den)
 }
 
 #[inline]
-fn tan64(x: f64) -> f64 {
-    if !x.is_finite() {
-        return f64::NAN;
-    }
-    let (s, c) = sin_cos64(x);
-    s / c
-}
-
-/// atan(t) for |t| <= tan(pi/8).
-#[inline]
-fn atan_small(t: f64) -> f64 {
-    t * poly(t * t, &ATAN_COEFFS)
-}
-
-#[inline]
-fn atan_nonnegative(z: f64) -> f64 {
-    if z > TAN_3PI_8 {
-        FRAC_PI_2 - atan_small(1.0 / z)
-    } else if z > TAN_PI_8 {
-        FRAC_PI_4 + atan_small((z - 1.0) / (z + 1.0))
+fn atan2_by<const N: usize>(y: f64, x: f64, coeffs: &[f64; N]) -> f64 {
+    let (quarters, t) = atan_ratio(y.abs(), x.abs());
+    let z = t * t;
+    let (quarters, t) = if x.is_sign_negative() {
+        (4.0 - quarters, -t)
     } else {
-        atan_small(z)
-    }
+        (quarters, t)
+    };
+    let rest = t * z * poly(z, coeffs) + quarters * (0.5 * PIO2_TAIL);
+    let a = quarters * FRAC_PI_4 + (t + rest);
+    if y.is_sign_negative() { -a } else { a }
 }
 
-#[inline]
-fn atan2_64(y: f64, x: f64) -> f64 {
+/// `atan2` where the ratio is not a number: both zero, both infinite, or `NaN`.
+fn atan2_edge(y: f64, x: f64) -> f64 {
     if x.is_nan() || y.is_nan() {
         return f64::NAN;
     }
-    let z = if x.is_infinite() && y.is_infinite() {
-        1.0
-    } else if y == 0.0 {
-        0.0
-    } else {
-        (y / x).abs()
+    let a = match (y == 0.0, x.is_sign_negative()) {
+        (true, false) => 0.0,
+        (true, true) => PI,
+        (false, false) => FRAC_PI_4,
+        (false, true) => 3.0 * FRAC_PI_4,
     };
-    let a = atan_nonnegative(z);
-    let a = if x.is_sign_negative() { PI - a } else { a };
     if y.is_sign_negative() { -a } else { a }
 }
 
 #[inline]
-fn asin64(x: f64) -> f64 {
-    atan2_64(x, super::round::sqrt64((1.0 - x) * (1.0 + x)))
+fn is_edge(y: f64, x: f64) -> bool {
+    let (sum, both) = (y.abs() + x.abs(), y.abs() == x.abs());
+    sum.is_nan() || (both && (sum == 0.0 || sum.is_infinite()))
 }
 
 #[inline]
-fn acos64(x: f64) -> f64 {
-    atan2_64(super::round::sqrt64((1.0 - x) * (1.0 + x)), x)
+fn atan2_64(y: f64, x: f64) -> f64 {
+    /// The sums and products in `atan_ratio` stay finite and normal for sides in this range.
+    const SAFE: Range<f64> = 1e-290..1e290;
+    if is_edge(y, x) {
+        return atan2_edge(y, x);
+    }
+    if SAFE.contains(&y.abs()) && SAFE.contains(&x.abs()) {
+        return atan2_by(y, x, &ATAN64);
+    }
+    // the angle only needs the ratio
+    let z = y.abs() / x.abs();
+    atan2_by(
+        super::round::double::copysign(z, y),
+        super::round::double::copysign(1.0, x),
+        &ATAN64,
+    )
+}
+
+/// `atan x`, with 1 as the other side.
+#[inline]
+fn atan_by<const N: usize>(x: f64, coeffs: &[f64; N]) -> f64 {
+    atan2_by(x, 1.0, coeffs)
+}
+
+/// The arc sine of `a` up to 1/2. Above that, `true` and the arc sine of `sqrt((1 - a) / 2)`, as
+/// `asin a = pi/2 - 2 asin(sqrt((1 - a) / 2))`.
+#[inline]
+fn asin_near<const N: usize>(a: f64, coeffs: &[f64; N]) -> (bool, f64) {
+    let far = a > 0.5;
+    let half = 0.5 * (1.0 - a);
+    let z = pick(a * a, half, far);
+    let t = pick(a, super::round::sqrt64(half), far);
+    (far, t + t * z * poly(z, coeffs))
+}
+
+#[inline]
+fn asin_by<const N: usize>(x: f64, coeffs: &[f64; N]) -> f64 {
+    let (far, near) = asin_near(x.abs(), coeffs);
+    let a = if far {
+        FRAC_PI_2 - (2.0 * near - PIO2_TAIL)
+    } else {
+        near
+    };
+    super::round::double::copysign(a, x)
+}
+
+#[inline]
+fn acos_by<const N: usize>(x: f64, coeffs: &[f64; N]) -> f64 {
+    let (far, near) = asin_near(x.abs(), coeffs);
+    match (far, x.is_sign_negative()) {
+        (true, false) => 2.0 * near,
+        (true, true) => PI - (2.0 * near - 2.0 * PIO2_TAIL),
+        (false, false) => FRAC_PI_2 - (near - PIO2_TAIL),
+        (false, true) => FRAC_PI_2 + (near + PIO2_TAIL),
+    }
 }
 
 /// Sine of `x` radians. Within 1 ulp of `f32::sin` on every finite input (tested against `std`).
@@ -286,21 +389,22 @@ fn acos64(x: f64) -> f64 {
 /// ```
 #[inline]
 pub fn sin(x: f32) -> f32 {
-    narrow(sin64(f64::from(x)))
+    narrow(sin_cos_short(x).0)
 }
 
 /// Cosine of `x` radians. Within 1 ulp of `f32::cos` on every finite input (tested against `std`).
 /// `NaN` for infinite `x`.
 #[inline]
 pub fn cos(x: f32) -> f32 {
-    narrow(cos64(f64::from(x)))
+    narrow(sin_cos_short(x).1)
 }
 
 /// Tangent of `x` radians. Within 1 ulp of `f32::tan` on every finite input (tested against `std`).
 /// `NaN` for infinite `x`.
 #[inline]
 pub fn tan(x: f32) -> f32 {
-    narrow(tan64(f64::from(x)))
+    let (s, c) = sin_cos_short(x);
+    narrow(s / c)
 }
 
 /// Sine and cosine of `x` radians, from one reduction. Each within 1 ulp of `std`.
@@ -312,10 +416,7 @@ pub fn tan(x: f32) -> f32 {
 /// ```
 #[inline]
 pub fn sin_cos(x: f32) -> (f32, f32) {
-    if !x.is_finite() {
-        return (f32::NAN, f32::NAN);
-    }
-    let (s, c) = sin_cos64(f64::from(x));
+    let (s, c) = sin_cos_short(x);
     (narrow(s), narrow(c))
 }
 
@@ -328,82 +429,85 @@ pub fn sin_cos(x: f32) -> (f32, f32) {
 /// ```
 #[inline]
 pub fn atan2(y: f32, x: f32) -> f32 {
-    narrow(atan2_64(f64::from(y), f64::from(x)))
+    let (y, x) = (f64::from(y), f64::from(x));
+    narrow(if is_edge(y, x) {
+        atan2_edge(y, x)
+    } else {
+        atan2_by(y, x, &ATAN32)
+    })
 }
 
 /// Arc sine, in radians. Within 1 ulp of `f32::asin` on [-1, 1] (tested against `std`). `NaN`
 /// outside [-1, 1].
 #[inline]
 pub fn asin(x: f32) -> f32 {
-    narrow(asin64(f64::from(x)))
+    narrow(asin_by(f64::from(x), &ASIN32))
 }
 
 /// Arc cosine, in radians. Within 1 ulp of `f32::acos` on [-1, 1] (tested against `std`). `NaN`
 /// outside [-1, 1].
 #[inline]
 pub fn acos(x: f32) -> f32 {
-    narrow(acos64(f64::from(x)))
+    narrow(acos_by(f64::from(x), &ASIN32))
 }
 
 /// Arc tangent, in radians. Within 1 ulp of `f32::atan` (tested against `std`).
 #[inline]
 pub fn atan(x: f32) -> f32 {
-    narrow(atan2_64(f64::from(x), 1.0))
+    narrow(atan_by(f64::from(x), &ATAN32))
 }
 
 /// `f64` versions of the functions in this file.
 pub mod double {
-    use super::{acos64, asin64, atan2_64, cos64, sin_cos64, sin64, tan64};
+    use super::{ASIN64, ATAN64, acos_by, asin_by, atan_by, atan2_64, sin_cos64};
 
-    /// Sine of `x` radians. Within 8 ulp of `f64::sin` on every finite input (tested).
+    /// Sine of `x` radians. Within 4 ulp of `f64::sin` on every finite input (tested).
     #[inline]
     pub fn sin(x: f64) -> f64 {
-        sin64(x)
+        sin_cos64(x).0
     }
 
-    /// Cosine of `x` radians. Within 8 ulp of `f64::cos` on every finite input (tested).
+    /// Cosine of `x` radians. Within 4 ulp of `f64::cos` on every finite input (tested).
     #[inline]
     pub fn cos(x: f64) -> f64 {
-        cos64(x)
+        sin_cos64(x).1
     }
 
-    /// Tangent of `x` radians. Within 8 ulp of `f64::tan` on every finite input (tested).
+    /// Tangent of `x` radians. Within 4 ulp of `f64::tan` on every finite input (tested).
     #[inline]
     pub fn tan(x: f64) -> f64 {
-        tan64(x)
+        let (s, c) = sin_cos64(x);
+        s / c
     }
 
-    /// Sine and cosine of `x` radians, from one reduction. Each within 8 ulp of `std`.
+    /// Sine and cosine of `x` radians, from one reduction. Each within 4 ulp of `std`.
     #[inline]
     pub fn sin_cos(x: f64) -> (f64, f64) {
-        if !x.is_finite() {
-            return (f64::NAN, f64::NAN);
-        }
         sin_cos64(x)
     }
 
-    /// Angle of the point `(x, y)` from the positive x axis, in radians. Within 8 ulp of
+    /// Angle of the point `(x, y)` from the positive x axis, in radians. Within 3 ulp of
     /// `f64::atan2` (tested against `std`).
     #[inline]
     pub fn atan2(y: f64, x: f64) -> f64 {
         atan2_64(y, x)
     }
 
-    /// Arc sine, in radians. Within 16 ulp of `f64::asin` on [-1, 1] (tested against `std`).
+    /// Arc sine, in radians. Within 3 ulp of `f64::asin` on [-1, 1] (tested against `std`).
     #[inline]
     pub fn asin(x: f64) -> f64 {
-        asin64(x)
+        asin_by(x, &ASIN64)
     }
 
-    /// Arc cosine, in radians. Within 16 ulp of `f64::acos` on [-1, 1] (tested against `std`).
+    /// Arc cosine, in radians. Within 3 ulp of `f64::acos` on [-1, 1] (tested against `std`).
     #[inline]
     pub fn acos(x: f64) -> f64 {
-        acos64(x)
+        acos_by(x, &ASIN64)
     }
 
-    /// Arc tangent, in radians. Within 16 ulp of `f64::atan` (tested against `std`).
+    /// Arc tangent, in radians. Within 3 ulp of `f64::atan` (tested against `std`).
     #[inline]
     pub fn atan(x: f64) -> f64 {
-        atan2_64(x, 1.0)
+        atan_by(x, &ATAN64)
     }
 }

@@ -8,6 +8,13 @@ use crate::rem::rem32;
 const SIGN32: u32 = 0x8000_0000;
 const SIGN64: u64 = 0x8000_0000_0000_0000;
 
+/// `v` when `on`, else 0. A mask, as the condition follows the data and a branch would mispredict.
+/// Subtracting it keeps a `-0.0`.
+#[inline]
+fn when(on: bool, v: f32) -> f32 {
+    f32::from_bits(v.to_bits() & 0u32.wrapping_sub(u32::from(on)))
+}
+
 /// Truncates toward zero. Exact.
 #[inline]
 pub fn trunc(x: f32) -> f32 {
@@ -26,14 +33,14 @@ pub fn trunc(x: f32) -> f32 {
 #[inline]
 pub fn floor(x: f32) -> f32 {
     let t = trunc(x);
-    if x < t { t - 1.0 } else { t }
+    t - when(x < t, 1.0)
 }
 
 /// Rounds up to the nearest integer. Exact.
 #[inline]
 pub fn ceil(x: f32) -> f32 {
     let t = trunc(x);
-    if x > t { t + 1.0 } else { t }
+    t - when(x > t, -1.0)
 }
 
 /// Rounds to the nearest integer, halves away from zero. Exact.
@@ -46,14 +53,7 @@ pub fn ceil(x: f32) -> f32 {
 #[inline]
 pub fn round(x: f32) -> f32 {
     let t = trunc(x);
-    let frac = x - t;
-    if frac >= 0.5 {
-        t + 1.0
-    } else if frac <= -0.5 {
-        t - 1.0
-    } else {
-        t
-    }
+    t - when(abs(x - t) >= 0.5, -copysign(1.0, x))
 }
 
 /// The part after the decimal point, with the sign of `x`. Exact.
@@ -110,7 +110,7 @@ pub fn div_euclid(x: f32, rhs: f32) -> f32 {
 #[inline]
 pub fn rem_euclid(x: f32, rhs: f32) -> f32 {
     let r = rem32(x, rhs);
-    if r < 0.0 { r + abs(rhs) } else { r }
+    r - when(r < 0.0, -abs(rhs))
 }
 
 /// `x` raised to the integer `n`, by repeated squaring in `f64`. Negative `n` gives the
@@ -264,49 +264,53 @@ fn powi64(x: f64, n: i32) -> f64 {
 
 /// `f64` versions of the functions in this file.
 pub mod double {
+    const TWO_52: f64 = 4_503_599_627_370_496.0;
+
     use super::{SIGN64, powi64};
     use crate::rem::rem64;
+
+    /// As [`super::when`].
+    #[inline]
+    fn when(on: bool, v: f64) -> f64 {
+        f64::from_bits(v.to_bits() & 0u64.wrapping_sub(u64::from(on)))
+    }
+
+    /// `|x|` rounded to an integer, for |x| < 2^52. The sum has no bits left below 1.
+    #[inline]
+    fn nearest(x: f64) -> f64 {
+        (abs(x) + TWO_52) - TWO_52
+    }
 
     /// Truncates toward zero. Exact.
     #[inline]
     pub fn trunc(x: f64) -> f64 {
-        let bits = x.to_bits();
-        let biased = (bits >> 52) & 0x7ff;
-        if biased < 1023 {
-            return f64::from_bits(bits & SIGN64);
+        if abs(x) < TWO_52 {
+            let n = nearest(x);
+            copysign(n - when(n > abs(x), 1.0), x)
+        } else {
+            x
         }
-        if biased >= 1075 {
-            return x;
-        }
-        f64::from_bits(bits & !((1u64 << (1075 - biased)) - 1))
     }
 
     /// Rounds down to the nearest integer. Exact.
     #[inline]
     pub fn floor(x: f64) -> f64 {
         let t = trunc(x);
-        if x < t { t - 1.0 } else { t }
+        t - when(x < t, 1.0)
     }
 
     /// Rounds up to the nearest integer. Exact.
     #[inline]
     pub fn ceil(x: f64) -> f64 {
         let t = trunc(x);
-        if x > t { t + 1.0 } else { t }
+        t - when(x > t, -1.0)
     }
 
     /// Rounds to the nearest integer, halves away from zero. Exact.
     #[inline]
     pub fn round(x: f64) -> f64 {
         let t = trunc(x);
-        let frac = x - t;
-        if frac >= 0.5 {
-            t + 1.0
-        } else if frac <= -0.5 {
-            t - 1.0
-        } else {
-            t
-        }
+        t - when(abs(x - t) >= 0.5, -copysign(1.0, x))
     }
 
     /// The part after the decimal point, with the sign of `x`. Exact.
@@ -357,7 +361,7 @@ pub mod double {
     #[inline]
     pub fn rem_euclid(x: f64, rhs: f64) -> f64 {
         let r = rem64(x, rhs);
-        if r < 0.0 { r + abs(rhs) } else { r }
+        r - when(r < 0.0, -abs(rhs))
     }
 
     /// `x` raised to the integer `n`, by binary powering. Within 64 ulp of `f64::powi` for
@@ -393,7 +397,7 @@ pub mod double {
 }
 
 /// Square root of an `f64`, correctly rounded. Hardware where the target has a double-precision
-/// square root instruction; otherwise [`sqrt64_soft`].
+/// square root instruction; otherwise `sqrt64_soft`.
 #[cfg(target_arch = "x86_64")]
 #[inline]
 #[allow(unsafe_code)]

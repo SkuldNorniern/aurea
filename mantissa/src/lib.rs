@@ -18,6 +18,7 @@
 
 mod exp;
 mod hyp;
+mod pow;
 mod rem;
 mod round;
 mod trig;
@@ -25,8 +26,9 @@ mod trig;
 #[cfg(test)]
 mod tests;
 
-pub use exp::{cbrt, exp, exp_m1, exp2, ln, ln_1p, log, log2, log10, powf};
+pub use exp::{cbrt, exp, exp_m1, exp2, ln, ln_1p, log, log2, log10};
 pub use hyp::{acosh, asinh, atanh, cosh, sinh, tanh};
+pub use pow::powf;
 pub use round::{
     abs, ceil, copysign, div_euclid, floor, fract, hypot, mul_add, powi, rem_euclid, round, signum,
     sqrt, trunc,
@@ -45,8 +47,9 @@ use round::{sqrt_soft, sqrt64_soft};
 /// assert!((double::exp(1.0) - core::f64::consts::E).abs() < 1e-14);
 /// ```
 pub mod double {
-    pub use crate::exp::double::{cbrt, exp, exp_m1, exp2, ln, ln_1p, log, log2, log10, powf};
+    pub use crate::exp::double::{cbrt, exp, exp_m1, exp2, ln, ln_1p, log, log2, log10};
     pub use crate::hyp::double::{acosh, asinh, atanh, cosh, sinh, tanh};
+    pub use crate::pow::double::powf;
     pub use crate::round::double::{
         abs, ceil, copysign, div_euclid, floor, fract, hypot, mul_add, powi, rem_euclid, round,
         signum, sqrt, trunc,
@@ -61,6 +64,13 @@ fn narrow(x: f64) -> f32 {
     x as f32
 }
 
+/// Chooses `b` when `use_b`, else `a`, on the bit pattern so there is no branch.
+#[inline]
+fn pick(a: f64, b: f64, use_b: bool) -> f64 {
+    let m = 0u64.wrapping_sub(u64::from(use_b));
+    f64::from_bits((a.to_bits() & !m) | (b.to_bits() & m))
+}
+
 /// Evaluates `c[0] + c[1] u + ... + c[N-1] u^(N-1)` by Estrin's scheme: pairs are combined with
 /// powers `u, u^2, u^4, ...`, so the dependency chain is about log2(N) multiplies long.
 #[inline]
@@ -71,9 +81,11 @@ fn poly<const N: usize>(u: f64, c: &[f64; N]) -> f64 {
     while n > 1 {
         let half = n.div_ceil(2);
         for i in 0..half {
-            let lo = v[2 * i];
-            let hi = if 2 * i + 1 < n { v[2 * i + 1] } else { 0.0 };
-            v[i] = lo + p * hi;
+            v[i] = if 2 * i + 1 < n {
+                v[2 * i] + p * v[2 * i + 1]
+            } else {
+                v[2 * i]
+            };
         }
         n = half;
         p *= p;
