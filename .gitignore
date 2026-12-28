@@ -29,6 +29,7 @@ Cargo.lock
 
 # Android build output
 mobile/android/.gradle/
+aurea-cli/templates/android/.gradle/
 mobile/android/build/
 mobile/android/local.properties
 mobile/android/app/build/
