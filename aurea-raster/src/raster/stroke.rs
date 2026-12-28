@@ -49,6 +49,19 @@ impl StrokeStyle {
         }
     }
 
+    /// How far the stroke of a line goes from it.
+    fn reach(&self) -> f32 {
+        self.half * self.miter_limit.max(2.0)
+    }
+
+    /// The most points one dash is outlined with, corners aside.
+    fn dash_points(&self) -> f32 {
+        match self.cap {
+            LineCap::Butt | LineCap::Square => 4.0,
+            LineCap::Round => 4.0 + 2.0 * (fan_steps(self.half, PI) + 2.0),
+        }
+    }
+
     #[cfg(test)]
     fn solid(width: f32) -> Self {
         Self::of(&Paint::new().stroke_width(width))
@@ -159,8 +172,7 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
         LineCap::Butt => style.dash,
         LineCap::Round | LineCap::Square => style.dash.map(Dash::with_dots),
     };
-    // how far the stroke of a line goes from it
-    let reach = style.half * style.miter_limit.max(2.0);
+    let reach = style.reach();
     for r in runs.iter() {
         let run_points = &points[r.start..r.end];
         if run_points.len() < 2 {
@@ -169,7 +181,7 @@ fn stroke(path: &Path, style: &StrokeStyle, s: &mut StrokeScratch, sink: &mut dy
             }
             continue;
         }
-        match dash.filter(|d| dashes_fit(run_points, r.closed, d, reach)) {
+        match dash.filter(|d| dashes_fit(run_points, r.closed, d, style)) {
             Some(pattern) => {
                 dashes(run_points, r.closed, &pattern, reach, dashed);
                 for piece in dashed.iter() {
@@ -395,9 +407,14 @@ fn push_dot(out: &mut Out<'_>, at: Point, style: &StrokeStyle) {
     }
 }
 
-fn fan(out: &mut Out<'_>, center: Point, radius: f32, from: f32, sweep: f32) {
+/// How many lines a fan of `radius` turns through `sweep` in.
+fn fan_steps(radius: f32, sweep: f32) -> f32 {
     let step = 2.0 * acos(1.0 - (0.05 / radius.max(0.05)).min(1.0));
-    let steps = ceil(sweep.abs() / step.max(1e-3)).clamp(4.0, 256.0);
+    ceil(sweep.abs() / step.max(1e-3)).clamp(4.0, 256.0)
+}
+
+fn fan(out: &mut Out<'_>, center: Point, radius: f32, from: f32, sweep: f32) {
+    let steps = fan_steps(radius, sweep);
     let ring = &mut *out.ring;
     ring.clear();
     ring.push(center);
@@ -441,6 +458,9 @@ impl DashRuns {
 /// The most pattern repeats dashed along one subpath.
 const MAX_DASH_REPEATS: f32 = 100_000.0;
 
+/// The most points the dashes of one subpath are outlined with: wide round caps take hundreds each.
+const MAX_DASH_POINTS: f32 = 4_000_000.0;
+
 /// No picture is wider or taller, so nothing outside `0..SIDE` is seen. The same for each part of a
 /// picture, so its parts agree.
 const SIDE: f32 = 65_536.0;
@@ -474,7 +494,8 @@ fn seen(a: Point, b: Point, length: f32, reach: f32) -> (f32, f32) {
 }
 
 /// Whether `points` is short enough to dash with `dash`; otherwise it strokes solid.
-fn dashes_fit(points: &[Point], closed: bool, dash: &Dash, reach: f32) -> bool {
+fn dashes_fit(points: &[Point], closed: bool, dash: &Dash, style: &StrokeStyle) -> bool {
+    let reach = style.reach();
     let period: f32 = dash.lengths().iter().sum();
     let edge = |(a, b): (&Point, &Point)| {
         let (enter, leave) = seen(*a, *b, hypot(b.x - a.x, b.y - a.y), reach);
@@ -482,7 +503,9 @@ fn dashes_fit(points: &[Point], closed: bool, dash: &Dash, reach: f32) -> bool {
     };
     let open: f32 = points.iter().zip(&points[1..]).map(edge).sum();
     let last = closed.then(|| edge((&points[points.len() - 1], &points[0])));
-    (open + last.unwrap_or(0.0)) / period <= MAX_DASH_REPEATS
+    let repeats = (open + last.unwrap_or(0.0)) / period;
+    let dashes = dash.lengths().len().div_ceil(2) as f32;
+    repeats <= MAX_DASH_REPEATS && repeats * dashes * style.dash_points() <= MAX_DASH_POINTS
 }
 
 /// Splits `points` into the on-runs of `dash` into `runs`, which is cleared first.
@@ -1016,6 +1039,26 @@ mod tests {
             let worst = worst.map(|(a, b)| (a >> 24).abs_diff(b >> 24)).max();
             assert!(worst.is_some_and(|worst| worst < 4), "{far}: {worst:?}");
         }
+    }
+
+    #[test]
+    fn wide_round_dashes_stay_within_their_points() {
+        let mut line = Path::new();
+        line.commands
+            .push(PathCommand::MoveTo(Point::new(0.0, 0.0)));
+        line.commands
+            .push(PathCommand::LineTo(Point::new(60_000.0, 0.0)));
+        let paint = Paint::new()
+            .stroke_width(4000.0)
+            .line_cap(LineCap::Round)
+            .dash(&[1.0, 1.0], 0.0);
+        let outline = outline_path(
+            &line,
+            &StrokeStyle::of(&paint),
+            Vec::new(),
+            &mut StrokeScratch::default(),
+        );
+        assert!((outline.commands.len() as f32) < MAX_DASH_POINTS);
     }
 
     #[test]
