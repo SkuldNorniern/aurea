@@ -880,8 +880,17 @@ impl<'list> RecordingContext<'list> {
         drawn
     }
 
-    /// Narrows the clip rect to `rect`, which is in physical pixels.
+    /// Narrows the clip rect to `rect`, which is in physical pixels. One that is not a number leaves
+    /// nothing.
     fn narrow_clip(&mut self, rect: Rect) {
+        let known = ![rect.x, rect.y, rect.width, rect.height]
+            .iter()
+            .any(|v| v.is_nan());
+        let rect = if known {
+            rect
+        } else {
+            Rect::new(0.0, 0.0, 0.0, 0.0)
+        };
         self.state.clip_rect = Some(match self.state.clip_rect {
             Some(current) => intersect_rects(current, rect),
             None => rect,
@@ -2103,6 +2112,29 @@ mod tests {
         }
         let items = list.items();
         assert_ne!(items[0].cache_key, items[1].cache_key);
+    }
+
+    #[test]
+    fn a_clip_that_is_not_a_number_leaves_nothing() {
+        for outer in [None, Some(Rect::new(0.0, 0.0, 5.0, 5.0))] {
+            let mut list = DisplayList::new();
+            {
+                let mut ctx = ctx_with(&mut list, 1.0);
+                if let Some(outer) = outer {
+                    ctx.clip_rect(outer).expect("clip_rect");
+                }
+                ctx.clip_rect(Rect::new(1.0, f32::NAN, 3.0, 3.0))
+                    .expect("clip_rect");
+                ctx.clear(Color::rgb(1, 2, 3)).expect("clear");
+            }
+            let items = list.items();
+            assert!(
+                items
+                    .iter()
+                    .all(|item| item.clip.is_some_and(Rect::is_empty)),
+                "{outer:?}"
+            );
+        }
     }
 
     /// Keys of the items drawn by `record`, which runs against a fresh context at scale 1.
