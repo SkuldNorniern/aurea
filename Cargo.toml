@@ -47,11 +47,12 @@ resolver = "3"
 members = ["aurea-audio", "presso", "aurea-foundation", "aurea-ffi", "calamus", "mantissa", "mantissa/core_maths", "aurea-raster", "aurea-render", "aurea-runtime", "aurea-animation", "aurea-build", "aurea-image", "aurea-media", "littra", "aurea-video", "aurea-cli"]
 exclude = ["ZenGPU"]
 
-# The published crates move together. They are one library split for build
+# The published `aurea` crates move together. They are one library split for build
 # times and optional backends, not five independently versioned things, and a
 # crate depending on a stale sibling is how a release breaks after it is cut.
+# mantissa, calamus, littra and presso stand alone and keep their own versions.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.90"
 license = "Apache-2.0"
@@ -78,18 +79,18 @@ name = "aurea"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-aurea-foundation = { path = "aurea-foundation", version = "0.1.0" }
-aurea-ffi = { path = "aurea-ffi", version = "0.1.0" }
-aurea-render = { path = "aurea-render", version = "0.1.0", default-features = false, features = ["std"] }
-aurea-runtime = { path = "aurea-runtime", version = "0.1.0" }
+aurea-foundation = { path = "aurea-foundation", version = "0.2.0" }
+aurea-ffi = { path = "aurea-ffi", version = "0.2.0" }
+aurea-render = { path = "aurea-render", version = "0.2.0", default-features = false, features = ["std"] }
+aurea-runtime = { path = "aurea-runtime", version = "0.2.0" }
 log = "0.4.29"
-aurea-image = { path = "aurea-image", version = "0.1.0", features = ["threads"] }
-aurea-audio = { path = "aurea-audio", version = "0.1.0", features = ["aurea"], optional = true }
-aurea-media = { path = "aurea-media", version = "0.1.0", features = ["std", "aurea"], optional = true }
-aurea-video = { path = "aurea-video", version = "0.1.0", optional = true }
+aurea-image = { path = "aurea-image", version = "0.2.0", features = ["threads"] }
+aurea-audio = { path = "aurea-audio", version = "0.2.0", features = ["aurea"], optional = true }
+aurea-media = { path = "aurea-media", version = "0.2.0", features = ["std", "aurea"], optional = true }
+aurea-video = { path = "aurea-video", version = "0.2.0", optional = true }
 littra = { path = "littra", version = "0.1.0" }
 accesskit = { version = "0.25", optional = true }
-aurea-animation = { path = "aurea-animation", version = "0.1.0", optional = true }
+aurea-animation = { path = "aurea-animation", version = "0.2.0", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 wgpu = { version = "29.0.1", optional = true }
 

@@ -126,7 +126,7 @@ Most features are on by default and can be turned off one by one, see the [API d
 | `mobile` | iOS and Android hosts. |
 
 ```toml
-aurea = { version = "0.1", features = ["zengpu"] }
+aurea = { version = "0.2", features = ["zengpu"] }
 ```
 
 ## Examples

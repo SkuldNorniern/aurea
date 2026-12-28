@@ -10,7 +10,7 @@ icon = "brand/myapp"
 version = "auto"
 
 [build-dependencies]
-aurea-build = "0.1"
+aurea-build = "0.2"
 ```
 
 Call `aurea_build::identity()` from `build.rs`. Missing keys fall back to the package.

@@ -20,8 +20,8 @@ threads = ["aurea-video/threads"]
 
 [dependencies]
 presso = { path = "../presso", version = "0.1.0" }
-aurea-video = { path = "../aurea-video", version = "0.1.0" }
-aurea-raster = { path = "../aurea-raster", version = "0.1.0", optional = true }
+aurea-video = { path = "../aurea-video", version = "0.2.0" }
+aurea-raster = { path = "../aurea-raster", version = "0.2.0", optional = true }
 
 [[bench]]
 name = "decode"
