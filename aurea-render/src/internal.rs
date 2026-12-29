@@ -23,8 +23,8 @@ pub fn trim_caches() {
     text::trim_caches();
 }
 
-/// The registered fonts that go by the name `family`, each file once. They stay registered, so
-/// their bytes stay where they are.
+/// The registered fonts that go by the name `family`, each file once. The bytes stay where they are
+/// while they are held.
 pub fn registered_fonts(family: &str) -> Vec<FontBytes> {
     text::fonts::registered(family)
 }

@@ -72,7 +72,7 @@ impl Synthetic {
 }
 
 /// What a request asks of a face, for [`FaceData::synthetic_for`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Want {
     weight: u16,
     italic: bool,

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::ptr::{NonNull, from_ref, null, null_mut, read_unaligned};
 use std::slice::from_raw_parts;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
 use super::dwrite_sys::{
     AxisValue, Bool, DWriteCreateFactory, E_FAIL, E_NOINTERFACE, FACTORY_TYPE_SHARED,
@@ -25,6 +25,7 @@ use super::dwrite_sys::{
 
 use crate::text::glyph::FontBytes;
 use crate::text::platform::SubpixelGlyph;
+use crate::text::system::WeakBytes;
 use crate::types::FontVariation;
 
 /// An owned reference to a COM object.
@@ -166,7 +167,7 @@ impl FontFamily {
             }
         })?;
         // SAFETY: `out` receives a face reference.
-        Com::created(|out| unsafe { font.create_font_face(out) }).map(FontFace)
+        Com::created(|out| unsafe { font.create_font_face(out) }).map(|face| FontFace(face, None))
     }
 
     fn name(&self) -> Option<String> {
@@ -193,15 +194,15 @@ impl FontFamily {
     }
 }
 
-/// One font face.
+/// One font face, and the bytes it reads when its font is in memory.
 #[derive(Clone)]
-pub(super) struct FontFace(Com<IDWriteFontFace>);
+pub(super) struct FontFace(Com<IDWriteFontFace>, Option<FontBytes>);
 
 impl FontFace {
     /// The face at `index` of a font file held in memory.
     pub(super) fn from_bytes(bytes: FontBytes, index: u32) -> Option<Self> {
         let factory = factory()?;
-        let file = memory_file(factory, bytes)?;
+        let file = memory_file(factory, &bytes)?;
         let (mut supported, mut file_type, mut face_type, mut faces): (Bool, u32, u32, u32) =
             (0, 0, 0, 0);
         // SAFETY: the outputs are valid.
@@ -221,7 +222,7 @@ impl FontFace {
             // SAFETY: `files` holds the one file it says, alive through the call.
             unsafe { factory.create_font_face(face_type, 1, files.as_ptr(), index, out) }
         })
-        .map(Self)
+        .map(|face| Self(face, Some(bytes)))
     }
 
     /// This face at `variations`, when it has variable axes and the system can vary them.
@@ -255,7 +256,7 @@ impl FontFace {
             // SAFETY: `axes` holds `count` values for the call and `out` receives a face reference.
             unsafe { resource.create_font_face(axes.as_ptr(), count, out) }
         })?;
-        varied.cast().map(Self)
+        varied.cast().map(|face| Self(face, self.1.clone()))
     }
 
     /// Ascent, descent and units per em.
@@ -464,15 +465,37 @@ impl Drop for FileView {
     }
 }
 
-/// Fonts held in memory, by the key DirectWrite asks for them under. The fonts that come here are
-/// registered ones, which stay until the app exits, so this does not grow past them.
-static MEMORY_FONTS: LazyLock<Mutex<HashMap<u64, FontBytes>>> = LazyLock::new(Mutex::default);
+/// Fonts held in memory, while a face reads them.
+#[derive(Default)]
+struct MemoryFonts {
+    /// By the key DirectWrite asks for them under.
+    by_key: HashMap<u64, WeakBytes>,
+    /// The key of the next font. Never reused: DirectWrite may still know a font that is gone.
+    next: u64,
+}
+
+impl MemoryFonts {
+    /// The key of `bytes`, the same while they are alive.
+    fn key(&mut self, bytes: &FontBytes) -> u64 {
+        let weak = Arc::downgrade(bytes);
+        self.by_key.retain(|_, held| held.strong_count() > 0);
+        if let Some((&key, _)) = self.by_key.iter().find(|(_, held)| held.ptr_eq(&weak)) {
+            return key;
+        }
+        let key = self.next;
+        self.next += 1;
+        self.by_key.insert(key, weak);
+        key
+    }
+}
+
+static MEMORY_FONTS: LazyLock<Mutex<MemoryFonts>> = LazyLock::new(Mutex::default);
 
 /// The size of those keys.
 const KEY_SIZE: u32 = u64::BITS / 8;
 
 /// A DirectWrite font file reading `bytes`.
-fn memory_file(factory: &Com<IDWriteFactory>, bytes: FontBytes) -> Option<Com<IDWriteFontFile>> {
+fn memory_file(factory: &Com<IDWriteFactory>, bytes: &FontBytes) -> Option<Com<IDWriteFontFile>> {
     static LOADER_ADDED: OnceLock<bool> = OnceLock::new();
     let loader = from_ref(&MEMORY_LOADER).cast_mut().cast();
     let added = *LOADER_ADDED.get_or_init(|| {
@@ -482,12 +505,10 @@ fn memory_file(factory: &Com<IDWriteFactory>, bytes: FontBytes) -> Option<Com<ID
     if !added {
         return None;
     }
-    let contents: &[u8] = (*bytes).as_ref();
-    let key = contents.as_ptr() as u64;
-    MEMORY_FONTS
+    let key = MEMORY_FONTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(key, bytes);
+        .key(bytes);
     Com::created(|out| {
         // SAFETY: the key is copied by the call and the loader is registered.
         unsafe {
@@ -552,8 +573,9 @@ unsafe extern "system" fn loader_open(
     let Some(bytes) = MEMORY_FONTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .by_key
         .get(&key)
-        .cloned()
+        .and_then(Weak::upgrade)
     else {
         return E_FAIL;
     };
@@ -672,7 +694,6 @@ unsafe extern "system" fn stream_write_time(_: *mut c_void, time: *mut u64) -> H
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     const TUFFY: &[u8] = include_bytes!("../../../fonts/Tuffy.ttf");
 
@@ -748,6 +769,19 @@ mod tests {
         let file = face.file().expect("its file");
         assert!(file.path().is_none());
         assert_eq!(file.bytes().expect("bytes"), TUFFY);
+    }
+
+    #[test]
+    fn a_font_in_memory_is_freed_with_its_last_face() {
+        let bytes: FontBytes = Arc::new(TUFFY.to_vec());
+        let held = Arc::downgrade(&bytes);
+        let face = FontFace::from_bytes(bytes, 0).expect("a face");
+        assert!(face.subpixel_glyph(40, 24.0).is_some());
+        let copy = face.clone();
+        drop(face);
+        assert!(held.upgrade().is_some());
+        drop(copy);
+        assert!(held.upgrade().is_none());
     }
 
     #[test]

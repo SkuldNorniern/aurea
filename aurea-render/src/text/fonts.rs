@@ -19,6 +19,7 @@
 //!
 //! After that `Font::new("Tuffy", 14.0)` draws it, and any text a font has no glyph for looks here
 //! before the system's fallbacks. A variable font with a `wght` axis gives every weight.
+//! [`unregister`] takes a family out again and frees it.
 //!
 //! Without the `system-fonts` feature there are no system fallbacks: only registered fonts and
 //! the built-in one draw.
@@ -41,7 +42,7 @@ pub use source::{FontFile, fallback_file, file_of};
 
 use alloc::borrow::{Cow, ToOwned};
 use alloc::string::{String, ToString};
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use aurea_foundation::sync::PoisonError;
 use aurea_foundation::sync::{LazyLock, Mutex};
@@ -354,6 +355,8 @@ impl Face {
 #[derive(Default)]
 struct Registry {
     faces: Vec<Arc<Face>>,
+    /// The id of the next face. Never reused, so a face taken out is not mistaken for a later one.
+    next: u32,
     default: Option<String>,
     /// Normalised families whose bold is never made up from a lighter face.
     plain_bold: Vec<String>,
@@ -372,11 +375,10 @@ impl Registry {
         let mut families = Vec::new();
         let mut added = Vec::new();
         for index in 0.. {
-            let id = u32::try_from(self.faces.len() + added.len())
-                .map_err(|_| AureaError::InvalidFont)?;
-            let Some(mut face) = Face::read(id, bytes, index) else {
+            let Some(mut face) = Face::read(self.next, bytes, index) else {
                 break;
             };
+            self.next = self.next.checked_add(1).ok_or(AureaError::InvalidFont)?;
             face.path = path.cloned();
             for name in [Some(&face.info.family), face.info.legacy.as_ref()]
                 .into_iter()
@@ -393,6 +395,22 @@ impl Registry {
         }
         self.faces.append(&mut added);
         Ok(families)
+    }
+
+    /// Takes out the faces of the family `want`, normalised, and gives their ids.
+    fn remove(&mut self, want: &str) -> Vec<u32> {
+        let mut gone = Vec::new();
+        self.faces.retain(|face| {
+            let mut families = [Some(&face.info.family), face.info.legacy.as_ref()]
+                .into_iter()
+                .flatten();
+            let keep = !families.any(|name| normalise(name) == want);
+            if !keep {
+                gone.push(face.id);
+            }
+            keep
+        });
+        gone
     }
 
     fn find(&self, font: FontRef) -> Option<Arc<Face>> {
@@ -458,12 +476,27 @@ pub(crate) fn normalise(name: &str) -> String {
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
+static KEEPERS: Mutex<Vec<Weak<dyn Keeper>>> = Mutex::new(Vec::new());
+
+/// What holds faces built from registered fonts, one per rasterizer.
+pub(crate) trait Keeper: Send + Sync {
+    /// Drops what was built from the registered faces `gone`. They are out of the registry by now.
+    fn forget(&self, gone: &[u32]);
+}
+
+/// Has `keeper` told of the faces that go, while it lives.
+pub(crate) fn watch<K: Keeper + 'static>(keeper: &Arc<K>) {
+    let weak = Arc::downgrade(keeper);
+    let mut keepers = KEEPERS.lock().unwrap_or_else(PoisonError::into_inner);
+    keepers.retain(|keeper| keeper.strong_count() > 0);
+    keepers.push(weak);
+}
 
 /// Adds a font from its bytes: `.ttf`, `.otf`, `.ttc` or `.woff`. `include_bytes!` is not copied,
 /// WOFF is unpacked once. Returns the family names it holds, for
 /// [`Font::new`](crate::types::Font::new). A face goes by its typographic family (name id 16) and
 /// its legacy one (id 1) when they differ, "Aptos" and "Aptos Display"; both are returned and
-/// either finds it. From any thread; registered fonts stay until the app exits.
+/// either finds it. From any thread; registered fonts stay until [`unregister`].
 ///
 /// System fonts only promise letters and common punctuation. A symbol like `☷` or `≡`
 /// falls back to whatever the device has, and may draw as a box or nothing on a phone, so
@@ -484,6 +517,57 @@ static GENERATION: AtomicUsize = AtomicUsize::new(0);
 /// [`AureaError::InvalidFont`] when the bytes hold no font.
 pub fn register(data: impl Into<Cow<'static, [u8]>>) -> AureaResult<Vec<String>> {
     add(&(Arc::new(data.into()) as FontBytes), None)
+}
+
+/// Takes out every registered face of `family`, one of the names [`register`] returned, and frees
+/// its memory. Returns whether there were any. From any thread. Changes [`generation`]: text in the
+/// family draws in what [`Font::new`](crate::types::Font::new) finds next, an installed font or a
+/// fallback, and a [`FaceId`](crate::text::FaceId) of the family gives errors.
+///
+/// A file with other families too stays in memory until they go as well. So does one
+/// [`face_data`](crate::face_data) gave out, until that is dropped, and one native widgets were set
+/// to, for good.
+///
+/// ```
+/// use aurea_render::text::fonts;
+///
+/// let bytes = std::fs::read("fonts/Tuffy.ttf").expect("Tuffy");
+/// for family in fonts::register(bytes)? {
+///     assert!(fonts::unregister(&family));
+/// }
+/// assert!(!fonts::unregister("Tuffy"));
+/// # Ok::<(), aurea_foundation::AureaError>(())
+/// ```
+pub fn unregister(family: &str) -> bool {
+    let gone = REGISTRY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&normalise(family));
+    if gone.is_empty() {
+        return false;
+    }
+    // before the faces go, so whoever misses one sees that the fonts changed
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+    let keepers = KEEPERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    for keeper in keepers.iter().filter_map(Weak::upgrade) {
+        keeper.forget(&gone);
+    }
+    true
+}
+
+/// `make`, again when it fails while the fonts change: another thread may take out a font between
+/// the shaping and the drawing of a run.
+pub(crate) fn steady<T>(make: impl Fn() -> AureaResult<T>) -> AureaResult<T> {
+    loop {
+        let before = generation();
+        let made = make();
+        if made.is_ok() || generation() == before {
+            return made;
+        }
+    }
 }
 
 /// The files of the registered faces called `family`.
@@ -695,12 +779,10 @@ pub fn generation() -> u64 {
 }
 
 pub(crate) fn get(id: u32) -> Option<Arc<Face>> {
-    REGISTRY
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .faces
-        .get(id as usize)
-        .cloned()
+    let registry = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+    // ids only grow
+    let at = registry.faces.binary_search_by_key(&id, |face| face.id);
+    registry.faces.get(at.ok()?).cloned()
 }
 
 pub(crate) fn find(font: FontRef) -> Option<Arc<Face>> {
@@ -740,6 +822,9 @@ pub(crate) static TEST_GUARD: RwLock<()> = RwLock::new(());
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::text::file_backend::FontFileRasterizer;
+    use crate::text::glyph::FaceId;
+    use crate::text::platform::PlatformTextRasterizer;
     use crate::types::{Font, FontWeight};
 
     const TUFFY: &[u8] = include_bytes!("../../fonts/Tuffy.ttf");
@@ -933,12 +1018,57 @@ pub(crate) mod tests {
                 assert!(data.bytes() == bytes, "in {family:?}");
             }
         }
-        REGISTRY
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .faces
-            .pop();
-        GENERATION.fetch_add(1, Ordering::Relaxed);
+        assert!(unregister("Smile"));
+    }
+
+    /// The face `raster` drew 😀 of `font` in.
+    fn drawn_in(raster: &dyn PlatformTextRasterizer, font: &Font) -> FaceId {
+        let face = raster.face(font.into()).expect("a face");
+        let glyph = raster.face_data(face).expect("data").glyph_index('😀');
+        let drawn = raster.rasterize_subpixel(face, glyph, 24.0);
+        assert!(drawn.is_ok());
+        face
+    }
+
+    #[test]
+    fn a_font_taken_out_is_freed_and_no_longer_found() {
+        let _only_one = TEST_GUARD.write();
+        let bytes: FontBytes = Arc::new(color_font(b"Going"));
+        let held = Arc::downgrade(&bytes);
+        assert_eq!(add(&bytes, None).expect("a font"), ["Going"]);
+        drop(bytes);
+        let font = Font::new("Going", 24.0);
+        let bold = font.clone().weight(FontWeight::Bold);
+        let backends: [Box<dyn PlatformTextRasterizer>; 2] = [
+            get_platform_rasterizer(),
+            Box::new(FontFileRasterizer::new()),
+        ];
+        let faces = backends
+            .each_ref()
+            .map(|raster| [&font, &bold].map(|font| drawn_in(raster.as_ref(), font)));
+        assert!(held.upgrade().is_some());
+
+        let before = generation();
+        assert!(unregister(" going"));
+        assert_ne!(generation(), before);
+        assert!(held.upgrade().is_none(), "something still holds the font");
+        for (raster, faces) in backends.iter().zip(faces) {
+            assert!(faces.iter().all(|&face| raster.face_data(face).is_err()));
+            let next = raster.face((&font).into()).expect("a fallback");
+            assert!(!faces.contains(&next) && raster.face_data(next).is_ok());
+        }
+    }
+
+    #[test]
+    fn taking_a_family_out_leaves_the_ids_of_the_others() {
+        let mut registry = Registry::default();
+        let smile: FontBytes = Arc::new(color_font(b"Smile"));
+        registry.add(&smile, None).expect("first");
+        registry.add(&tuffy(), None).expect("second");
+        assert_eq!(registry.remove("smile"), [0]);
+        registry.add(&smile, None).expect("third");
+        let ids: Vec<u32> = registry.faces.iter().map(|face| face.id).collect();
+        assert_eq!(ids, [1, 2]);
     }
 
     #[test]
@@ -968,12 +1098,7 @@ pub(crate) mod tests {
                 count(|c| matches!(c, DrawCommand::DrawImageQuad(..))),
             )
         };
-        REGISTRY
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .faces
-            .pop();
-        GENERATION.fetch_add(1, Ordering::Relaxed);
+        assert!(unregister("Smile"));
         assert_eq!((outlines, pictures), (0, 1));
     }
 

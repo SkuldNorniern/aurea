@@ -434,6 +434,13 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
             .insert(k, (v, self.clock, bytes, FRAMES.load(Ordering::Relaxed)));
     }
 
+    /// Drops the entry under `k`, if there is one.
+    pub(crate) fn remove(&mut self, k: &K) {
+        if let Some((_, _, bytes, _)) = self.map.remove(k) {
+            self.bytes -= bytes;
+        }
+    }
+
     /// Drops every entry. Hit and miss counts are kept.
     pub(crate) fn clear(&mut self) {
         self.map = HashMap::default();

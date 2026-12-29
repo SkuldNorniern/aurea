@@ -6,6 +6,7 @@ mod mask;
 
 use crate::text::color::{ColorGlyph, color_glyph, draws_picture};
 use crate::text::file_backend::FontFileRasterizer;
+use crate::text::fonts::steady;
 use crate::text::glyph::{FaceData, FaceId, GlyphCoverage, GlyphKey, Synthetic};
 use crate::text::layout::{
     LayoutOptions, TextLayout, layout_runs, layout_text, normalize_runs, owned,
@@ -281,7 +282,8 @@ impl TextRenderer {
         if let Some(hit) = self.shaped.get(id, text) {
             return Ok(hit);
         }
-        let shaped = Arc::new(shape_line(text, font, rtl, self.rasterizer.as_ref())?);
+        let shaped = steady(|| shape_line(text, font, rtl, self.rasterizer.as_ref()))?;
+        let shaped = Arc::new(shaped);
         let bytes = shaped.glyphs.len() * size_of::<ShapedGlyph>();
         self.shaped.put(id, text, shaped.clone(), bytes);
         Ok(shaped)
@@ -344,8 +346,10 @@ impl TextRenderer {
         if let Some(hit) = self.masks.get(id, text) {
             return Ok(hit);
         }
-        let shaped = self.shape_tracked(text, font, rtl, spacing)?;
-        let run = mask::draw_run(self.rasterizer.as_ref(), &shaped)?;
+        let run = steady(|| {
+            let shaped = self.shape_tracked(text, font, rtl, spacing)?;
+            mask::draw_run(self.rasterizer.as_ref(), &shaped)
+        })?;
         self.masks.put(id, text, run.clone(), run.0.coverage.len());
         Ok(run)
     }
@@ -408,7 +412,15 @@ impl TextRenderer {
         if let Some(hit) = self.colors.get(id, text) {
             return Ok(hit);
         }
-        let shaped = self.shape_tracked(text, font, rtl, spacing)?;
+        let placed =
+            steady(|| self.place_pictures(&*self.shape_tracked(text, font, rtl, spacing)?))?;
+        let bytes = placed.len() * size_of::<PlacedColorGlyph>();
+        self.colors.put(id, text, placed.clone(), bytes);
+        Ok(placed)
+    }
+
+    /// The glyphs of `shaped` drawn from pictures.
+    fn place_pictures(&self, shaped: &ShapedText) -> AureaResult<Arc<[PlacedColorGlyph]>> {
         let mut placed = Vec::new();
         for (pen, glyph) in shaped.pen_positions() {
             let Some(c) = self.color_glyph(glyph.face, glyph.id, shaped.size)? else {
@@ -427,10 +439,7 @@ impl TextRenderer {
                 rect: Rect::new(x, y, c.width, c.height),
             });
         }
-        let placed: Arc<[PlacedColorGlyph]> = placed.into();
-        let bytes = placed.len() * size_of::<PlacedColorGlyph>();
-        self.colors.put(id, text, placed.clone(), bytes);
-        Ok(placed)
+        Ok(placed.into())
     }
 
     /// Whether `glyph` of `face` is drawn as a color picture, and not from its outline.
@@ -463,9 +472,9 @@ impl TextRenderer {
 
     /// `font`'s own metrics at its size; ascent and descent are the ones text measures with.
     pub fn font_metrics(&self, font: FontRef) -> AureaResult<FontMetrics> {
-        let face = self.rasterizer.face(font)?;
+        let (face, data) = self.primary(font)?;
         let (ascent, descent) = self.rasterizer.face_metrics(face, font.size);
-        let metrics = self.rasterizer.face_data(face)?.metrics(font.size);
+        let metrics = data.metrics(font.size);
         Ok(FontMetrics {
             ascent,
             descent,
@@ -475,8 +484,15 @@ impl TextRenderer {
 
     /// Whether `font`'s own face draws `ch`; when not, text falls back to another face for it.
     pub fn font_covers(&self, font: FontRef, ch: char) -> AureaResult<bool> {
-        let face = self.rasterizer.face(font)?;
-        Ok(self.rasterizer.face_data(face)?.has_char(ch))
+        Ok(self.primary(font)?.1.has_char(ch))
+    }
+
+    /// `font`'s own face and its data.
+    fn primary(&self, font: FontRef) -> AureaResult<(FaceId, Arc<FaceData>)> {
+        steady(|| {
+            let face = self.rasterizer.face(font)?;
+            Ok((face, self.rasterizer.face_data(face)?))
+        })
     }
 
     /// Measure text dimensions, from the same shaping drawing uses. See [`TextMetrics`].
@@ -613,8 +629,7 @@ impl TextRenderer {
     /// What `font`'s own face is made of, without drawing: bold when it asks for a weight the
     /// family has no face near, oblique when it asks for italic and the family has none.
     pub fn font_synthetic(&self, font: FontRef) -> AureaResult<Synthetic> {
-        let face = self.rasterizer.face(font)?;
-        self.synthetic(face)
+        Ok(self.primary(font)?.1.synthetic())
     }
 }
 

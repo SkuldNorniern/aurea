@@ -2,9 +2,10 @@
 
 use super::dwrite::{FontCollection, FontFace, FontFile};
 use crate::text::file_backend::outline_subpixel;
+use crate::text::fonts::Keeper;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphKey, Synthetic, Want};
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph};
-use crate::text::system::{Installed, file_bytes};
+use crate::text::system::{Installed, WeakBytes, file_bytes};
 use crate::text::{CacheKind, GLYPH_BYTES, GLYPH_CAP, LruCache, budget, shared};
 use crate::text::{color, fonts};
 use crate::types::{FontStyle, FontVariation, FontWeight};
@@ -23,7 +24,6 @@ struct FaceKey {
     style: FontStyle,
     variations: u64,
     synthetic_bold: bool,
-    generation: u64,
 }
 
 impl FaceKey {
@@ -38,7 +38,6 @@ impl FaceKey {
             style: font.style,
             variations: font.variation_hash(),
             synthetic_bold: font.synthetic_bold,
-            generation: fonts::generation(),
         }
     }
 }
@@ -84,13 +83,48 @@ fn first_choice(ch: char) -> Option<&'static str> {
 /// Entries kept in the char-to-face cache before it starts over.
 const CHAR_FACE_CAP: usize = 4096;
 
-/// A font file's bytes, while anything still reads them.
-type WeakBytes = Weak<dyn AsRef<[u8]> + Send + Sync>;
+/// What a face is built from: the registered face, or `None` for the system's, and the request.
+type Source = (Option<u32>, FaceKey, Want);
+
+/// The faces built so far.
+#[derive(Default)]
+struct Faces {
+    /// By id. `None` once the registered font it was built from is taken out.
+    entries: Vec<Option<Arc<FaceEntry>>>,
+    known: HashMap<Source, FaceId>,
+    /// The face of each request at `generation`.
+    by_key: HashMap<FaceKey, FaceId>,
+    generation: u64,
+}
+
+impl Faces {
+    /// The id of `key` at `generation`. Drops what was found at any other.
+    fn at(&mut self, key: &FaceKey, generation: u64) -> Option<FaceId> {
+        if self.generation != generation {
+            self.by_key.clear();
+            self.generation = generation;
+        }
+        self.by_key.get(key).copied()
+    }
+}
+
+impl Keeper for Mutex<Faces> {
+    fn forget(&self, gone: &[u32]) {
+        let mut faces = self.lock().unwrap_or_else(PoisonError::into_inner);
+        let Faces { entries, known, .. } = &mut *faces;
+        known.retain(|(registered, ..), face| {
+            let keep = registered.is_none_or(|id| !gone.contains(&id));
+            if !keep && let Some(entry) = entries.get_mut(face.0 as usize) {
+                *entry = None;
+            }
+            keep
+        });
+    }
+}
 
 pub struct DirectWriteRasterizer {
     collection: FontCollection,
-    faces: Mutex<Vec<Arc<FaceEntry>>>,
-    by_key: Mutex<HashMap<FaceKey, FaceId>>,
+    faces: Arc<Mutex<Faces>>,
     glyphs: Arc<Mutex<LruCache<GlyphKey, Arc<SubpixelGlyph>>>>,
     /// Chosen face per (primary face, char, generation). A primary face already fixes the weight,
     /// style and variations the fallbacks are resolved with, so the pair fully determines the
@@ -102,10 +136,11 @@ pub struct DirectWriteRasterizer {
 
 impl DirectWriteRasterizer {
     pub fn new() -> AureaResult<Self> {
+        let faces = Arc::default();
+        fonts::watch(&faces);
         Ok(Self {
             collection: FontCollection::system().ok_or(AureaError::RenderingFailed)?,
-            faces: Mutex::new(Vec::new()),
-            by_key: Mutex::new(HashMap::new()),
+            faces,
             glyphs: shared(
                 CacheKind::Glyph,
                 LruCache::with_budget(GLYPH_CAP, budget(CacheKind::Glyph, GLYPH_BYTES)),
@@ -137,8 +172,10 @@ impl DirectWriteRasterizer {
         self.faces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .entries
             .get(face.0 as usize)
             .cloned()
+            .flatten()
             .ok_or(AureaError::RenderingFailed)
     }
 
@@ -175,16 +212,43 @@ impl DirectWriteRasterizer {
         Some(entry)
     }
 
-    fn registered(face: &fonts::Face, font: FontRef) -> Option<FaceEntry> {
-        let native = FontFace::from_bytes(face.bytes.clone(), face.index)?;
-        let mut entry = entry(
-            native,
-            face.info.variations(font),
-            Some(face.bytes.clone()),
-            Want::of(font),
-        );
-        entry.registered_file = face.path.clone().map(|path| (path, face.index));
-        Some(entry)
+    /// The registered `face` as `font` asks for it, unless DirectWrite does not take it.
+    fn registered(&self, face: &fonts::Face, key: FaceKey, font: FontRef) -> Option<FaceId> {
+        let want = Want::of(font);
+        let build = || {
+            let native = FontFace::from_bytes(face.bytes.clone(), face.index)
+                .ok_or(AureaError::InvalidFont)?;
+            let bytes = Some(face.bytes.clone());
+            let mut entry = entry(native, face.info.variations(font), bytes, want);
+            entry.registered_file = face.path.clone().map(|path| (path, face.index));
+            Ok(entry)
+        };
+        self.built((Some(face.id), key, want), build).ok()
+    }
+
+    /// The face of `source`, from `build` when it is new.
+    fn built(
+        &self,
+        source: Source,
+        build: impl FnOnce() -> AureaResult<FaceEntry>,
+    ) -> AureaResult<FaceId> {
+        let lock = || self.faces.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(&id) = lock().known.get(&source) {
+            return Ok(id);
+        }
+        let entry = build()?;
+        let mut faces = lock();
+        if let Some(&id) = faces.known.get(&source) {
+            return Ok(id);
+        }
+        // asked under the lock `forget` takes, so a font taken out meanwhile does not come back in
+        if source.0.is_some_and(|id| fonts::get(id).is_none()) {
+            return Err(AureaError::RenderingFailed);
+        }
+        let id = u32::try_from(faces.entries.len()).map_err(|_| AureaError::RenderingFailed)?;
+        faces.entries.push(Some(Arc::new(entry)));
+        faces.known.insert(source, FaceId(id));
+        Ok(FaceId(id))
     }
 
     fn has_glyph(&self, face: FaceId, ch: char) -> bool {
@@ -263,25 +327,20 @@ impl PlatformTextRasterizer for DirectWriteRasterizer {
 
     fn face(&self, font: FontRef) -> AureaResult<FaceId> {
         let key = FaceKey::from_font(font);
-        if let Some(&id) = self
-            .by_key
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-        {
+        let generation = fonts::generation();
+        let lock = || self.faces.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(id) = lock().at(&key, generation) {
             return Ok(id);
         }
-        let entry = match fonts::find(font).and_then(|f| Self::registered(&f, font)) {
-            Some(entry) => entry,
-            None => self.resolve(font)?,
+        let registered = fonts::find(font);
+        let id = match registered.and_then(|face| self.registered(&face, key, font)) {
+            Some(id) => id,
+            None => self.built((None, key, Want::of(font)), || self.resolve(font))?,
         };
-        let mut faces = self.faces.lock().unwrap_or_else(PoisonError::into_inner);
-        let id = FaceId(u32::try_from(faces.len()).map_err(|_| AureaError::RenderingFailed)?);
-        faces.push(Arc::new(entry));
-        self.by_key
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, id);
+        let mut faces = lock();
+        if faces.at(&key, generation).is_none() {
+            faces.by_key.insert(key, id);
+        }
         Ok(id)
     }
 

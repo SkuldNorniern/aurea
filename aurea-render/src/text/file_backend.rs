@@ -1,6 +1,7 @@
 //! Font files found on disk, drawn from their outlines: the backend everywhere but Windows.
 
 use crate::collections::HashMap;
+use crate::text::fonts::Keeper;
 use crate::text::glyph::{FaceData, FaceId, FontBytes, GlyphCoverage, GlyphKey, Synthetic, Want};
 use crate::text::outline::outline_coverage;
 use crate::text::platform::{FontRef, PlatformTextRasterizer, SubpixelGlyph, variation_hash};
@@ -77,15 +78,36 @@ struct Ids {
     recipes: Vec<Recipe>,
 }
 
-pub struct FontFileRasterizer {
-    /// The installed fonts. Read on the first family asked for by name, or the first emoji asked
-    /// for as text that no fallback has; other text never pays for it.
-    system: &'static Installed,
+/// The faces built so far. Locked in the order of the fields.
+struct Faces {
     ids: Mutex<Ids>,
     /// Faces without variations. Few, and fallbacks rely on them, so they are never evicted.
     pinned: Mutex<HashMap<FaceId, Arc<FaceData>>>,
     /// Faces with variations, the least recently used built again when next needed.
     varied: Arc<Mutex<LruCache<FaceId, Arc<FaceData>>>>,
+}
+
+impl Keeper for Faces {
+    fn forget(&self, gone: &[u32]) {
+        let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut pinned = self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut varied = self.varied.lock().unwrap_or_else(PoisonError::into_inner);
+        ids.by_key.retain(|(source, ..), face| {
+            let keep = !matches!(source, FaceSource::Registered(id) if gone.contains(id));
+            if !keep {
+                pinned.remove(face);
+                varied.remove(face);
+            }
+            keep
+        });
+    }
+}
+
+pub struct FontFileRasterizer {
+    /// The installed fonts. Read on the first family asked for by name, or the first emoji asked
+    /// for as text that no fallback has; other text never pays for it.
+    system: &'static Installed,
+    faces: Arc<Faces>,
     /// Font file bytes by file. Weak, so the last face using a file frees it.
     file_bytes: Mutex<HashMap<PathBuf, WeakBytes>>,
     /// The face of each file asked for as a fallback, or `None` when it did not load.
@@ -99,11 +121,15 @@ static EMBEDDED: LazyLock<Arc<Vec<u8>>> =
 
 impl FontFileRasterizer {
     pub fn new() -> Self {
-        Self {
-            system: Installed::shared(),
+        let faces = Arc::new(Faces {
             ids: Mutex::new(Ids::default()),
             pinned: Mutex::new(HashMap::default()),
             varied: shared(CacheKind::Face, LruCache::new(VARIED_FACES)),
+        });
+        fonts::watch(&faces);
+        Self {
+            system: Installed::shared(),
+            faces,
             file_bytes: Mutex::new(HashMap::default()),
             file_faces: Mutex::new(HashMap::default()),
             font_cache: Mutex::new(LruCache::new(32)),
@@ -116,6 +142,7 @@ impl FontFileRasterizer {
 
     fn get(&self, face: FaceId) -> AureaResult<Arc<FaceData>> {
         if let Some(pinned) = self
+            .faces
             .pinned
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -124,6 +151,7 @@ impl FontFileRasterizer {
             return Ok(pinned.clone());
         }
         if let Some(hit) = self
+            .faces
             .varied
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -133,14 +161,17 @@ impl FontFileRasterizer {
             return Ok(hit);
         }
         let (source, variations, synthetic) = self.recipe(face)?;
+        // held while building, so a font taken out meanwhile does not come back in
+        let mut varied = self
+            .faces
+            .varied
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let built = self
             .build(&source, &variations, synthetic)
             .ok_or(AureaError::RenderingFailed)?;
         let built = Arc::new(built);
-        self.varied
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(face, built.clone());
+        varied.insert(face, built.clone());
         Ok(built)
     }
 
@@ -175,7 +206,11 @@ impl FontFileRasterizer {
     }
 
     fn recipe(&self, face: FaceId) -> AureaResult<(FaceSource, Vec<FontVariation>, Synthetic)> {
-        let ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        let ids = self
+            .faces
+            .ids
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let recipe = ids
             .recipes
             .get(face.0 as usize)
@@ -219,7 +254,12 @@ impl FontFileRasterizer {
         synthetic: Synthetic,
     ) -> Option<FaceId> {
         let key = (source, variation_hash(variations), synthetic);
-        let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        // held to the end, so a font taken out meanwhile does not come back in
+        let mut ids = self
+            .faces
+            .ids
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(&id) = ids.by_key.get(&key) {
             return Some(id);
         }
@@ -236,12 +276,14 @@ impl FontFileRasterizer {
         });
         ids.by_key.insert(key, id);
         if variations.is_empty() {
-            self.pinned
+            self.faces
+                .pinned
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(id, face);
         } else {
-            self.varied
+            self.faces
+                .varied
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(id, face);
@@ -611,7 +653,8 @@ mod tests {
                 .expect("varied face");
             assert_ne!(id, first, "ids are not reused");
             assert!(
-                r.varied
+                r.faces
+                    .varied
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .len()
@@ -619,7 +662,8 @@ mod tests {
             );
         }
         assert!(
-            r.varied
+            r.faces
+                .varied
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .get(&first)
@@ -643,7 +687,8 @@ mod tests {
             "plain faces are never evicted"
         );
         assert!(
-            r.pinned
+            r.faces
+                .pinned
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .contains_key(&plain)
@@ -688,12 +733,13 @@ mod tests {
         let h = r.get(face).expect("face").glyph_index('H');
         let before = r.rasterize_gray(face, h, 24.0).expect("coverage");
         let tally = r
+            .faces
             .varied
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .tally
             .clone();
-        let source = Arc::downgrade(&r.varied);
+        let source = Arc::downgrade(&r.faces.varied);
         let weak: Weak<Mutex<dyn Measured + Send>> = source;
         let reg = Registry {
             caches: vec![Registered {
@@ -705,7 +751,8 @@ mod tests {
         };
         trim_registry(&reg);
         assert_eq!(
-            r.varied
+            r.faces
+                .varied
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .len(),

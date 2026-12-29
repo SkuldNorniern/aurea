@@ -17,6 +17,7 @@ use crate::renderer::DrawingContext;
 use crate::scene::command::{DrawCommand, quad_bounds};
 use crate::scene::display_list::{DisplayIndex, DisplayItem, DisplayList};
 use crate::scene::hit_test::hit_test_path;
+use crate::text::fonts::steady;
 use crate::text::{
     FaceData, FaceId, FontRef, GlyphCoverage, LayoutOptions, ShapedText, Synthetic, TextLayout,
     TextRenderer, frame_begun,
@@ -158,6 +159,44 @@ pub fn face_synthetic(face: FaceId) -> AureaResult<Synthetic> {
 /// [`face_synthetic`] per glyph.
 pub fn font_synthetic(font: &Font) -> AureaResult<Synthetic> {
     TEXT_RENDERER.font_synthetic(FontRef::with_size(font, font.size))
+}
+
+/// The outlines of `text`, pictures left out, with the pen starting at `point`.
+fn text_outlines(
+    text: &str,
+    point: Point,
+    font: &Font,
+    rtl: Option<bool>,
+    spacing: f32,
+) -> AureaResult<Path> {
+    let shaped =
+        TEXT_RENDERER.shape_tracked(text, FontRef::with_size(font, font.size), rtl, spacing)?;
+    let mut path = Path::new();
+    for (pen, glyph) in shaped.pen_positions() {
+        if TEXT_RENDERER.draws_picture(glyph.face, glyph.id)? {
+            continue;
+        }
+        let Some(outline) = TEXT_RENDERER.glyph_outline(glyph.face, glyph.id, shaped.size)? else {
+            continue;
+        };
+        // the glyph's origin, placed as the run's mask places it
+        let (dx, dy) = if shaped.vertical {
+            (shaped.size / 2.0 + glyph.offset_x, pen + glyph.offset_y)
+        } else {
+            (pen + glyph.offset_x, glyph.offset_y)
+        };
+        let at = |p: Point| Point::new(point.x + dx + p.x, point.y + dy + p.y);
+        for command in outline.commands {
+            path.commands.push(match command {
+                PathCommand::MoveTo(p) => PathCommand::MoveTo(at(p)),
+                PathCommand::LineTo(p) => PathCommand::LineTo(at(p)),
+                PathCommand::QuadTo(c, p) => PathCommand::QuadTo(at(c), at(p)),
+                PathCommand::CubicTo(c0, c1, p) => PathCommand::CubicTo(at(c0), at(c1), at(p)),
+                PathCommand::Close => PathCommand::Close,
+            });
+        }
+    }
+    Ok(path)
 }
 
 /// Drawing state that `save` and `restore` cover.
@@ -771,34 +810,7 @@ impl<'list> RecordingContext<'list> {
         rtl: Option<bool>,
         spacing: f32,
     ) -> AureaResult<()> {
-        let shaped =
-            TEXT_RENDERER.shape_tracked(text, FontRef::with_size(font, font.size), rtl, spacing)?;
-        let mut path = Path::new();
-        for (pen, glyph) in shaped.pen_positions() {
-            if TEXT_RENDERER.draws_picture(glyph.face, glyph.id)? {
-                continue;
-            }
-            let Some(outline) = TEXT_RENDERER.glyph_outline(glyph.face, glyph.id, shaped.size)?
-            else {
-                continue;
-            };
-            // the glyph's origin, placed as the run's mask places it
-            let (dx, dy) = if shaped.vertical {
-                (shaped.size / 2.0 + glyph.offset_x, pen + glyph.offset_y)
-            } else {
-                (pen + glyph.offset_x, glyph.offset_y)
-            };
-            let at = |p: Point| Point::new(point.x + dx + p.x, point.y + dy + p.y);
-            for command in outline.commands {
-                path.commands.push(match command {
-                    PathCommand::MoveTo(p) => PathCommand::MoveTo(at(p)),
-                    PathCommand::LineTo(p) => PathCommand::LineTo(at(p)),
-                    PathCommand::QuadTo(c, p) => PathCommand::QuadTo(at(c), at(p)),
-                    PathCommand::CubicTo(c0, c1, p) => PathCommand::CubicTo(at(c0), at(c1), at(p)),
-                    PathCommand::Close => PathCommand::Close,
-                });
-            }
-        }
+        let path = steady(|| text_outlines(text, point, font, rtl, spacing))?;
         self.draw_path(&path, &Paint::new().color(paint.color))?;
         // pictures are drawn as images, which take the transform
         let size = FontRef::with_size(font, font.size);
