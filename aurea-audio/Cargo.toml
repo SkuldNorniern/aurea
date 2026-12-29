@@ -19,7 +19,7 @@ play = ["dep:aurea-media", "aurea-media/std", "dep:windows"]
 aurea = ["play", "dep:aurea-foundation"]
 
 [dependencies]
-mantissa = "0.1.0"
+mantissa = "0.1.1"
 aurea-foundation = { path = "../aurea-foundation", version = "0.2.0", optional = true }
 aurea-media = { path = "../aurea-media", version = "0.2.0", optional = true }
 
