@@ -235,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-unknown-none, thumbv7em-none-eabihf, riscv32imac-unknown-none-elf]
+        target: [x86_64-unknown-none, aarch64-unknown-none, aarch64-unknown-none-softfloat, thumbv7em-none-eabihf, riscv32imac-unknown-none-elf]
     steps:
       - uses: actions/checkout@v7.0.1
 
