@@ -5,7 +5,7 @@
 #[allow(unsafe_code)]
 mod x86;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 #[allow(unsafe_code)]
 mod aarch64;
 
@@ -35,11 +35,11 @@ pub(crate) fn over_scalar(dst: u32, rgb: u32, alpha: u32) -> u32 {
 pub(crate) fn over_const(pixels: &mut [u32], rgb: u32, alpha: u8) {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     x86::over_const(pixels, rgb, alpha);
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     aarch64::over_const(pixels, rgb, alpha);
     #[cfg(not(any(
         all(target_arch = "x86_64", target_feature = "sse2"),
-        target_arch = "aarch64"
+        all(target_arch = "aarch64", target_feature = "neon")
     )))]
     {
         for p in pixels {

@@ -8,7 +8,7 @@
 #[allow(unsafe_code)]
 mod x86;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 #[allow(unsafe_code)]
 mod aarch64;
 
@@ -33,7 +33,7 @@ impl Adler {
     pub(crate) fn update(&mut self, bytes: &[u8]) {
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         let bytes = x86::update(self, bytes);
-        #[cfg(target_arch = "aarch64")]
+        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
         let bytes = aarch64::update(self, bytes);
         self.scalar(bytes);
     }
@@ -71,7 +71,7 @@ impl Adler {
     /// beyond `len` times the old `a`. All in u64, reduced once.
     #[cfg(any(
         all(target_arch = "x86_64", target_feature = "sse2"),
-        target_arch = "aarch64"
+        all(target_arch = "aarch64", target_feature = "neon")
     ))]
     #[allow(clippy::cast_possible_truncation)] // both are below 65521 after the reduction
     fn fold(&mut self, len: usize, sum: u64, weighted: u64) {

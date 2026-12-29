@@ -1,13 +1,13 @@
 //! Eight samples or coefficients that go through the same steps together.
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 #[allow(unsafe_code)]
 mod aarch64;
 #[cfg(any(
     test,
     not(any(
         all(target_arch = "x86_64", target_feature = "sse2"),
-        target_arch = "aarch64"
+        all(target_arch = "aarch64", target_feature = "neon")
     ))
 ))]
 mod plain;
@@ -15,11 +15,11 @@ mod plain;
 #[allow(unsafe_code)]
 mod x86;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 pub(super) use aarch64::Lane;
 #[cfg(not(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
-    target_arch = "aarch64"
+    all(target_arch = "aarch64", target_feature = "neon")
 )))]
 pub(super) use plain::Lane;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]

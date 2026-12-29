@@ -61,7 +61,7 @@ unsafe fn mix16(
     ia: uint16x8_t,
     round: uint16x8_t,
 ) -> uint16x8_t {
-    // SAFETY: NEON is part of the aarch64 baseline, so these intrinsics are available.
+    // SAFETY: NEON is part of the target.
     unsafe {
         let t = vaddq_u16(vaddq_u16(vmulq_u16(src, a), vmulq_u16(dst, ia)), round);
         vshrq_n_u16::<8>(vaddq_u16(vaddq_u16(t, vdupq_n_u16(1)), vshrq_n_u16::<8>(t)))

@@ -1,13 +1,13 @@
 //! Eight values that transforms go through together, one of each row or column.
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 #[allow(unsafe_code)]
 mod aarch64;
 #[cfg(any(
     test,
     not(any(
         all(target_arch = "x86_64", target_feature = "sse2"),
-        target_arch = "aarch64"
+        all(target_arch = "aarch64", target_feature = "neon")
     ))
 ))]
 mod plain;
@@ -18,11 +18,11 @@ mod x86;
 use core::array;
 
 /// Values of 16 bits, enough for the transforms of 8-bit samples.
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 pub(super) use aarch64::{Short, four};
 #[cfg(not(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
-    target_arch = "aarch64"
+    all(target_arch = "aarch64", target_feature = "neon")
 )))]
 pub(super) use plain::{Short, four};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
