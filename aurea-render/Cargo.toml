@@ -42,7 +42,7 @@ wgpu = ["std", "dep:wgpu"]
 aurea-raster = { path = "../aurea-raster", version = "0.2.0" }
 aurea-foundation = { path = "../aurea-foundation", version = "0.2.0", default-features = false }
 calamus = { path = "../calamus", version = "0.1.0", default-features = false, features = ["alloc"] }
-mantissa = "0.1.1"
+mantissa = "0.1.2"
 littra = { path = "../littra", version = "0.1.0" }
 # The PNGs color glyphs are kept in, and WMF and EMF files drawn by `metafile`.
 aurea-image = { path = "../aurea-image", version = "0.2.0", features = ["metafile"] }

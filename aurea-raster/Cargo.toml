@@ -10,7 +10,7 @@ keywords = ["raster", "rasterizer", "no_std", "graphics"]
 categories = ["graphics", "rendering", "no-std"]
 
 [dependencies]
-mantissa = "0.1.1"
+mantissa = "0.1.2"
 
 [lints]
 workspace = true
