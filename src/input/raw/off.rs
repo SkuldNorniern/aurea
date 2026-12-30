@@ -2,4 +2,4 @@
 
 use std::os::raw::c_void;
 
-pub(crate) fn deliver(_: *mut c_void, _: f64, _: f64) {}
+pub(crate) fn deliver(_: *mut c_void, _: f64, _: f64, _: f64) {}

@@ -7,5 +7,6 @@ void ng_macos_raw_motion(AureaContentView* view, NSEvent* event) {
         view.rawSuppress = NO;
         return;
     }
-    ng_invoke_raw_mouse_motion(view.windowHandle, (double)[event deltaX], (double)[event deltaY]);
+    double age = [[NSProcessInfo processInfo] systemUptime] - event.timestamp;
+    ng_invoke_raw_mouse_motion(view.windowHandle, (double)[event deltaX], (double)[event deltaY], age);
 }

@@ -32,6 +32,7 @@ void ng_windows_raw_input(HWND hwnd, LPARAM lParam) {
         ng_invoke_raw_mouse_motion(
             (void*)hwnd,
             (double)raw.data.mouse.lLastX,
-            (double)raw.data.mouse.lLastY);
+            (double)raw.data.mouse.lLastY,
+            0.0);
     }
 }

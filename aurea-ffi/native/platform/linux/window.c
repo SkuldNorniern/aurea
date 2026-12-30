@@ -185,6 +185,13 @@ static void ng_linux_fit_work_area(int* width, int* height) {
     if (work.height > 0 && *height > work.height) *height = work.height;
 }
 
+double ng_linux_event_age(GdkEvent* event) {
+    guint32 stamp = gdk_event_get_time(event);
+    if (stamp == GDK_CURRENT_TIME) return 0.0;
+    guint32 now = (guint32)(g_get_monotonic_time() / 1000);
+    return (double)(guint32)(now - stamp) / 1000.0;
+}
+
 unsigned int ng_linux_modifiers(GdkModifierType state) {
     unsigned int mods = 0;
     if (state & GDK_SHIFT_MASK) mods |= NG_MOD_SHIFT;

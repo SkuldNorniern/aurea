@@ -12,10 +12,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// ```
 /// use aurea_foundation::WindowEvent;
 /// use aurea_runtime::EventQueue;
+/// use std::time::Duration;
 ///
 /// let queue = EventQueue::new();
-/// queue.push(WindowEvent::RawMouseMotion { delta_x: 1.0, delta_y: 0.0 });
-/// queue.push(WindowEvent::RawMouseMotion { delta_x: 2.0, delta_y: -1.0 });
+/// let time = Duration::ZERO;
+/// queue.push(WindowEvent::RawMouseMotion { delta_x: 1.0, delta_y: 0.0, time });
+/// queue.push(WindowEvent::RawMouseMotion { delta_x: 2.0, delta_y: -1.0, time });
 /// // Raw motion adds up, so the loop gets one event.
 /// let events = queue.pop_all();
 /// assert_eq!(events.len(), 1);
@@ -109,15 +111,21 @@ impl EventQueue {
                     return;
                 }
             }
-            WindowEvent::RawMouseMotion { delta_x, delta_y } => {
+            WindowEvent::RawMouseMotion {
+                delta_x,
+                delta_y,
+                time,
+            } => {
                 if let Some(WindowEvent::RawMouseMotion {
                     delta_x: last_x,
                     delta_y: last_y,
+                    time: last_time,
                 }) = trailing_motion(&mut events)
                     .find(|e| matches!(e, WindowEvent::RawMouseMotion { .. }))
                 {
                     *last_x += delta_x;
                     *last_y += delta_y;
+                    *last_time = *time;
                     return;
                 }
             }
@@ -334,7 +342,26 @@ mod tests {
         WindowEvent::RawMouseMotion {
             delta_x: dx,
             delta_y: 0.0,
+            time: Default::default(),
         }
+    }
+
+    #[test]
+    fn merged_raw_motion_has_the_last_time() {
+        let q = EventQueue::new();
+        for at in [1, 2] {
+            q.push(WindowEvent::RawMouseMotion {
+                delta_x: 1.0,
+                delta_y: 0.0,
+                time: Duration::from_millis(at),
+            });
+        }
+        let events = q.pop_all();
+        assert!(
+            matches!(events[..], [WindowEvent::RawMouseMotion { delta_x, time, .. }]
+                if delta_x > 1.5 && time == Duration::from_millis(2)),
+            "{events:?}"
+        );
     }
 
     #[test]

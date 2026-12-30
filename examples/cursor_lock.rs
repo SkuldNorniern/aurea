@@ -18,7 +18,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let last_log_for_events = Rc::clone(&last_motion_log);
 
     window.on_event(move |event| match event {
-        WindowEvent::RawMouseMotion { delta_x, delta_y } => {
+        WindowEvent::RawMouseMotion {
+            delta_x, delta_y, ..
+        } => {
             handle_raw_motion(&locked_for_events, &last_log_for_events, *delta_x, *delta_y);
         }
         WindowEvent::KeyInput { key, pressed, .. } => {

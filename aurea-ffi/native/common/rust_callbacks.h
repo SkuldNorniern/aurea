@@ -62,7 +62,8 @@ void ng_invoke_focus_changed(void* window, int focused);
    only. */
 void ng_invoke_keyboard_changed(void);
 void ng_invoke_cursor_entered(void* window, int entered);
-void ng_invoke_raw_mouse_motion(void* window, double delta_x, double delta_y);
+/* `age`: seconds since it moved, 0 when the platform's clock is too coarse to say. */
+void ng_invoke_raw_mouse_motion(void* window, double delta_x, double delta_y, double age);
 void ng_invoke_pen(
     void* window,
     double x,

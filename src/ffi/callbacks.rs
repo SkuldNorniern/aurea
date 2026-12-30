@@ -374,11 +374,16 @@ pub extern "C" fn ng_invoke_cursor_entered(window: *mut c_void, entered: c_int) 
     });
 }
 
-/// Queues a raw mouse delta for `window`.
+/// Queues a raw mouse delta for `window`, moved `age` seconds ago.
 #[unsafe(no_mangle)]
-pub extern "C" fn ng_invoke_raw_mouse_motion(window: *mut c_void, delta_x: f64, delta_y: f64) {
+pub extern "C" fn ng_invoke_raw_mouse_motion(
+    window: *mut c_void,
+    delta_x: f64,
+    delta_y: f64,
+    age: f64,
+) {
     guard("ng_invoke_raw_mouse_motion", || {
-        raw::deliver(window, delta_x, delta_y);
+        raw::deliver(window, delta_x, delta_y, age);
     });
 }
 

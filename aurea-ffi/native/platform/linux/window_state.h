@@ -90,5 +90,7 @@ NgLinuxWindow* ng_linux_window_state(GtkWidget* window);
 NgLinuxWindow* ng_linux_window_find(GtkWidget* window);
 /* The NG_MOD_* bits for a GDK modifier state. */
 unsigned int ng_linux_modifiers(GdkModifierType state);
+/* Seconds since the event happened. */
+double ng_linux_event_age(GdkEvent* event);
 
 #endif

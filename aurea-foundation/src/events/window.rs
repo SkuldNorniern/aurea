@@ -114,6 +114,8 @@ pub enum WindowEvent {
         delta_x: f64,
         /// Vertical movement.
         delta_y: f64,
+        /// When the event happened. Moves that queued up add into one, with the time of the last.
+        time: Duration,
     },
     /// A button went down or up, at the same kind of position as [`WindowEvent::MouseMove`].
     MouseButton {

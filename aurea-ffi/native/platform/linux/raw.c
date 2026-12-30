@@ -12,7 +12,8 @@ void ng_linux_raw_motion(GtkWidget* widget, GdkEventMotion* event) {
     double x = event->x_root;
     double y = event->y_root;
     if (w->mouse_known && (x != w->mouse_x || y != w->mouse_y)) {
-        ng_invoke_raw_mouse_motion((void*)widget, x - w->mouse_x, y - w->mouse_y);
+        ng_invoke_raw_mouse_motion((void*)widget, x - w->mouse_x, y - w->mouse_y,
+                                   ng_linux_event_age((GdkEvent*)event));
     }
     w->mouse_known = TRUE;
     w->mouse_x = x;
