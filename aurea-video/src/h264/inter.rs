@@ -328,46 +328,60 @@ pub(super) struct Mix {
 pub(super) fn mix_both<S: Sample>(
     room: &Room<S>,
     look: Look,
-    (out, spot): (&mut [S], Spot),
+    out: (&mut [S], Spot),
     mix: Option<Mix>,
     depth: u8,
 ) {
     let [first, second] = &room.both;
-    let lines = first.chunks(STRIDE).zip(second.chunks(STRIDE));
+    let lane = |samples: &[S], row: usize, at: usize| {
+        let samples = samples[row * STRIDE + at..].first_chunk();
+        samples.map_or(Short::zero(), S::load)
+    };
     let Some(Mix { by, more, shift }) = mix else {
-        for (out, (first, second)) in rows(out, spot, look).zip(lines) {
-            for (at, out) in out.chunks_mut(8).enumerate() {
-                let lane = |row: &[S]| row[8 * at..].first_chunk().map_or(Short::zero(), S::load);
-                let sum = lane(first).plus(lane(second)).plus(Short::all(1));
-                let mut whole = [S::default(); 8];
-                S::store(sum.part::<1>(), &mut whole);
-                copy(&whole, out);
-            }
-        }
+        change(look, out, |_, row, at| {
+            let sum = lane(first, row, at).plus(lane(second, row, at));
+            sum.plus(Short::all(1)).part::<1>()
+        });
         return;
     };
-    let most = i32::from(S::most(depth));
-    for (out, (first, second)) in rows(out, spot, look).zip(lines) {
-        for (out, (first, second)) in out.iter_mut().zip(first.iter().zip(second)) {
-            let sum = first.value() * by[0] + second.value() * by[1];
-            let value = ((sum + (1 << shift)) >> (shift + 1)) + more;
-            *out = S::of(value.clamp(0, most));
-        }
-    }
+    let by = by.map(|by| Short::all(by as i16));
+    let (more, most) = (Short::all(more as i16), Short::all(S::most(depth) as i16));
+    change(look, out, |_, row, at| {
+        let both = [lane(first, row, at), lane(second, row, at)];
+        let sum = Short::blend(both, by, 0, shift + 1);
+        sum.sum(more, i16::MAX.into()).within(Short::zero(), most)
+    });
 }
 
 /// Changes a prediction by `mix`.
 pub(super) fn weigh<S: Sample>(
     look: Look,
-    (out, spot): (&mut [S], Spot),
+    out: (&mut [S], Spot),
     Mix { by, more, shift }: Mix,
     depth: u8,
 ) {
-    let most = i32::from(S::most(depth));
-    for row in rows(out, spot, look) {
-        for sample in row {
-            let value = ((sample.value() * by[0] + (1 << shift >> 1)) >> shift) + more;
-            *sample = S::of(value.clamp(0, most));
+    let by = [Short::all(by[0] as i16), Short::zero()];
+    let (more, most) = (Short::all(more as i16), Short::all(S::most(depth) as i16));
+    change(look, out, |samples, _, _| {
+        let value = Short::blend([samples, Short::zero()], by, 0, shift);
+        value.sum(more, i16::MAX.into()).within(Short::zero(), most)
+    });
+}
+
+/// Puts what `of` gives for the samples there, a row and a column, for each eight of a block.
+#[inline(always)]
+fn change<S: Sample>(
+    look: Look,
+    (out, spot): (&mut [S], Spot),
+    of: impl Fn(Short, usize, usize) -> Short,
+) {
+    for (row, out) in rows(out, spot, look).enumerate() {
+        for (at, out) in out.chunks_mut(8).enumerate() {
+            let mut whole = [S::default(); 8];
+            copy(out, &mut whole[..out.len()]);
+            let there = S::load(&whole);
+            S::store(of(there, row, 8 * at), &mut whole);
+            copy(&whole, out);
         }
     }
 }
