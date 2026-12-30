@@ -1184,7 +1184,8 @@ mod tests {
         }
     }
 
-    #[cfg(test)]
+    // libtest is off the main thread, which Apple needs
+    #[cfg(not(target_vendor = "apple"))]
     #[cfg(feature = "menu")]
     mod ownership {
         #[cfg(any(windows, target_os = "linux"))]

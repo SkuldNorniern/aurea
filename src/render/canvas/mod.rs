@@ -869,14 +869,14 @@ opaque_debug! {
     [] Canvas, "Canvas" { handle, backend }
 }
 
-#[cfg(test)]
+// libtest is off the main thread, which Apple needs
+#[cfg(all(test, not(target_vendor = "apple")))]
 mod tests {
 
     #[cfg(all(test, feature = "zengpu"))]
     mod gpu {
         use super::super::*;
         use crate::Window;
-        #[cfg(not(target_vendor = "apple"))]
         use std::cell::Cell;
 
         #[test]
@@ -900,7 +900,6 @@ mod tests {
             assert_eq!(pixel & 0xFF, 128, "mixed in sRGB: {pixel:#x}");
         }
 
-        #[cfg(not(target_vendor = "apple"))]
         #[test]
         #[ignore = "creates native elements and needs a GPU; run with --ignored"]
         fn a_lost_context_is_replaced() {
@@ -944,7 +943,6 @@ mod tests {
             assert!(Arc::ptr_eq(&canvas.gpu_context().unwrap(), &installed));
         }
 
-        #[cfg(not(target_vendor = "apple"))]
         #[test]
         #[ignore = "creates native canvases and needs a GPU; run with --ignored"]
         fn default_canvases_share_their_replacement_after_device_loss() {

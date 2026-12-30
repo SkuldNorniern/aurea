@@ -93,7 +93,8 @@ opaque_debug! {
     [] Button, "Button" { handle }
 }
 
-#[cfg(test)]
+// libtest is off the main thread, which Apple needs
+#[cfg(all(test, not(target_vendor = "apple")))]
 mod tests {
 
     use crate::registry::elements::invoke_button_callback;

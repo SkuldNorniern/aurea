@@ -201,7 +201,7 @@ impl Error for WindowClosed {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     use crate::AureaResult;
     use std::os::raw::c_void;
     use std::sync::Arc;
@@ -308,7 +308,7 @@ mod tests {
         clear_for(second);
     }
 
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_call_dispatched_under_run_runs() -> AureaResult<()> {
@@ -330,7 +330,7 @@ mod tests {
 
     /// The presenter and the show: a window opened under `run` hears its events, draws its
     /// canvas, runs its calls and goes when it closes, and the first one goes on.
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     #[test]
     #[ignore = "creates native windows; run with --ignored"]
     fn a_window_kept_open_under_run_lives_until_it_closes() -> AureaResult<()> {

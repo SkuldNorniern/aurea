@@ -411,7 +411,8 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+// libtest is off the main thread, which Apple needs
+#[cfg(all(test, not(any(target_vendor = "apple", target_os = "android"))))]
 mod selection {
     use super::*;
     use crate::Window;

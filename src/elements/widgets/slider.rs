@@ -133,6 +133,7 @@ opaque_debug! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(target_vendor = "apple"))]
     use crate::Window;
     #[cfg(windows)]
     use std::os::raw::c_void;
@@ -146,6 +147,8 @@ mod tests {
         assert!(Slider::new(f64::NAN, 1.0).is_err());
     }
 
+    // libtest is off the main thread, which Apple needs
+    #[cfg(not(target_vendor = "apple"))]
     #[test]
     #[ignore = "creates a native widget; run with --ignored"]
     fn a_nan_value_leaves_the_slider_where_it_was() -> AureaResult<()> {

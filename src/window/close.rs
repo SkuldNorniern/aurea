@@ -145,7 +145,7 @@ impl CloseFlags {
         self.waiting.store(waiting, Ordering::Release);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(target_vendor = "apple")))]
     pub(super) fn is_forced(&self) -> bool {
         self.forced.load(Ordering::Acquire)
     }

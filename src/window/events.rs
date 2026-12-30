@@ -232,13 +232,16 @@ impl Window {
 mod tests {
     use super::*;
     use crate::registry::window::unregister_event_callbacks;
-    use crate::window::CloseAnswer;
     use std::cell::RefCell;
     use std::os::raw::c_void;
 
+    // libtest is off the main thread, which Apple needs
+    #[cfg(not(target_vendor = "apple"))]
     #[test]
     #[ignore = "creates a native window; run with --ignored"]
     fn a_waiting_close_is_not_asked_again_until_it_is_answered() -> AureaResult<()> {
+        use crate::window::CloseAnswer;
+
         let window = Window::new("test", (200, 100))?;
         let asked = Rc::new(RefCell::new(0));
         let count = Rc::clone(&asked);

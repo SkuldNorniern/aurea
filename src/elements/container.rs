@@ -121,7 +121,8 @@ opaque_debug! {
     [] Stack, "Stack" { handle }
 }
 
-#[cfg(test)]
+// libtest is off the main thread, which Apple needs
+#[cfg(all(test, not(target_vendor = "apple")))]
 mod tests {
     #[allow(unused_imports)]
     use super::*;

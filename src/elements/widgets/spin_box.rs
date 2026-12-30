@@ -84,7 +84,8 @@ impl Element for SpinBox {
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+// libtest is off the main thread, which Apple needs
+#[cfg(all(test, not(any(target_vendor = "apple", target_os = "android"))))]
 mod tests {
     use super::*;
     use crate::Window;
