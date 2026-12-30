@@ -280,8 +280,8 @@ fn gradient<Id: WidgetId>(
             color,
         };
     }
-    ui.ctx
-        .fill_linear_gradient_stops(start, end, &stops[..count], rect)
+    let paint = ui.state.ramp((start, end), &stops[..count]);
+    ui.ctx.draw_rect(rect, &paint)
 }
 
 #[allow(clippy::cast_precision_loss)]

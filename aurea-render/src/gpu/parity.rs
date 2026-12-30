@@ -16,8 +16,11 @@ use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
+use aurea_raster::paint::brush::Brush;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
+use aurea_raster::paint::gradient::{
+    ConicGradient, GradientSpread, GradientStop, LinearGradient, RadialGradient,
+};
 use aurea_raster::raster::blend::BlendSpace;
 use core::f32::consts::FRAC_PI_2;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -148,8 +151,9 @@ mod opaque {
         ] {
             let Some((got, want)) = frames(1.0, |ctx| {
                 bg(ctx);
-                ctx.fill_radial_gradient(&radial(14.0), rect).unwrap();
-                ctx.fill_linear_gradient(&linear(Point::new(52.0, 36.0)), rect)
+                ctx.draw_rect(rect, &Paint::new().brush(radial(14.0)))
+                    .unwrap();
+                ctx.draw_rect(rect, &Paint::new().brush(linear(Point::new(52.0, 36.0))))
                     .unwrap();
             }) else {
                 return;
@@ -198,8 +202,11 @@ mod opaque {
         for scale in [1.25, 1.5] {
             let Some((got, want)) = frames(scale, |ctx| {
                 bg(ctx);
-                ctx.fill_radial_gradient(&radial(10.0), Rect::new(6.0, 4.0, 30.1, 14.6))
-                    .unwrap();
+                ctx.draw_rect(
+                    Rect::new(6.0, 4.0, 30.1, 14.6),
+                    &Paint::new().brush(radial(10.0)),
+                )
+                .unwrap();
             }) else {
                 return;
             };
@@ -212,6 +219,39 @@ mod opaque {
     }
 
     #[test]
+    fn every_brush_matches_on_shapes_strokes_and_text() {
+        let middle = Point::new(32.0, 24.0);
+        let turn = Transform::rotate(0.4);
+        let brushes = [
+            Brush::from(linear(Point::new(30.0, 16.0)).spread(GradientSpread::Reflect)),
+            Brush::from(radial(9.0).transform(turn).spread(GradientSpread::Repeat)),
+            Brush::from(radial(20.0).start_circle(Point::new(26.0, 18.0), 3.0)),
+            Brush::from(radial(4.0).start_circle(Point::new(12.0, 24.0), 9.0)),
+            Brush::from(ConicGradient::new(middle, 0.6).with_stops(&two_stops())),
+        ];
+        for brush in brushes {
+            let paint = Paint::new().brush(brush.clone());
+            let line = paint.clone().style(PaintStyle::Stroke).stroke_width(5.0);
+            let Some((got, want)) = frames(1.0, |ctx| {
+                bg(ctx);
+                ctx.draw_round_rect(Rect::new(3.5, 3.0, 40.0, 30.0), 9.0, &paint)
+                    .unwrap();
+                ctx.set_alpha(0.6).unwrap();
+                ctx.draw_circle(middle, 18.0, &line).unwrap();
+                ctx.draw_text("ab", Point::new(38.0, 40.0), &paint).unwrap();
+            }) else {
+                return;
+            };
+            // an edge between two colours may fall on either side of a pixel
+            let off = got
+                .iter()
+                .zip(&want)
+                .filter(|(a, b)| worst(&[**a], &[**b]) > 2);
+            assert!(off.count() <= 4, "{brush:?}: {}", worst(&got, &want));
+        }
+    }
+
+    #[test]
     fn rotated_and_clipped_gradients_match() {
         let Some((got, want)) = frames(1.0, |ctx| {
             bg(ctx);
@@ -219,14 +259,17 @@ mod opaque {
             ctx.translate(32.0, 24.0).unwrap();
             ctx.rotate(FRAC_PI_2).unwrap();
             ctx.translate(-32.0, -24.0).unwrap();
-            ctx.fill_radial_gradient(&radial(14.0), Rect::new(10.0, 8.0, 40.1, 20.6))
-                .unwrap();
+            ctx.draw_rect(
+                Rect::new(10.0, 8.0, 40.1, 20.6),
+                &Paint::new().brush(radial(14.0)),
+            )
+            .unwrap();
             ctx.restore().unwrap();
             ctx.save().unwrap();
             ctx.clip_rect(Rect::new(20.0, 30.0, 30.0, 10.0)).unwrap();
-            ctx.fill_linear_gradient(
-                &linear(Point::new(52.0, 36.0)),
+            ctx.draw_rect(
                 Rect::new(14.5, 28.5, 40.2, 14.3),
+                &Paint::new().brush(linear(Point::new(52.0, 36.0))),
             )
             .unwrap();
             ctx.restore().unwrap();
@@ -264,13 +307,16 @@ mod degenerate {
     #[test]
     fn zero_length_linear_paints_nothing() {
         let same = Point::new(12.0, 10.0);
-        unchanged(|ctx| ctx.fill_linear_gradient(&linear(same), FILL).unwrap());
+        unchanged(|ctx| {
+            ctx.draw_rect(FILL, &Paint::new().brush(linear(same)))
+                .unwrap()
+        });
     }
 
     #[test]
     fn zero_and_negative_radius_paint_nothing() {
         for r in [0.0, -3.0] {
-            unchanged(|ctx| ctx.fill_radial_gradient(&radial(r), FILL).unwrap());
+            unchanged(|ctx| ctx.draw_rect(FILL, &Paint::new().brush(radial(r))).unwrap());
         }
     }
 
@@ -278,7 +324,7 @@ mod degenerate {
     fn a_collapsing_transform_paints_nothing() {
         unchanged(|ctx| {
             ctx.scale(0.0, 1.0).unwrap();
-            ctx.fill_linear_gradient(&linear(Point::new(52.0, 36.0)), FILL)
+            ctx.draw_rect(FILL, &Paint::new().brush(linear(Point::new(52.0, 36.0))))
                 .unwrap();
         });
     }
@@ -287,10 +333,13 @@ mod degenerate {
     fn near_degenerate_gradients_still_render() {
         let Some((got, want)) = frames(1.0, |ctx| {
             ctx.clear(Color::rgb(30, 35, 60)).unwrap();
-            ctx.fill_linear_gradient(&linear(Point::new(12.0, 11.0)), FILL)
+            ctx.draw_rect(FILL, &Paint::new().brush(linear(Point::new(12.0, 11.0))))
                 .unwrap();
-            ctx.fill_radial_gradient(&radial(1.0), Rect::new(24.0, 16.0, 16.0, 16.0))
-                .unwrap();
+            ctx.draw_rect(
+                Rect::new(24.0, 16.0, 16.0, 16.0),
+                &Paint::new().brush(radial(1.0)),
+            )
+            .unwrap();
         }) else {
             return;
         };
@@ -448,9 +497,9 @@ mod srgb_space {
                     .unwrap();
                 ctx.draw_circle(Point::new(48.0, 12.0), 6.0, &layer(30, 30, 230, 90))
                     .unwrap();
-                ctx.fill_linear_gradient(
-                    &linear(Point::new(52.0, 36.0)),
+                ctx.draw_rect(
                     Rect::new(4.0, 30.0, 40.0, 14.0),
+                    &Paint::new().brush(linear(Point::new(52.0, 36.0))),
                 )
                 .unwrap();
                 ctx.draw_image_rect(&image, Rect::new(44.0, 26.0, 16.0, 16.0))

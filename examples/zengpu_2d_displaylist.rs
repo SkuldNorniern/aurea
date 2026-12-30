@@ -104,18 +104,22 @@ fn main() -> Result<(), Box<dyn Error>> {
         ctx.draw_circle(Point::new(240.0, 440.0), 60.0, &paint(255, 120, 160, 255))?;
         ctx.draw_circle(Point::new(440.0, 440.0), 80.0, &paint(120, 220, 255, 200))?;
         ctx.draw_rect(Rect::new(420.0, 420.0, 55.0, 55.0), &paint(35, 35, 48, 255))?;
-        ctx.fill_linear_gradient(
-            &LinearGradient::new(Point::new(560.0, 360.0), Point::new(760.0, 360.0))
-                .stop(0.0, Color::rgb(230, 60, 60))
-                .stop(0.5, Color::rgb(70, 220, 120))
-                .stop(1.0, Color::rgb(60, 90, 230)),
+        ctx.draw_rect(
             Rect::new(560.0, 360.0, 200.0, 180.0),
+            &Paint::new().brush(
+                LinearGradient::new(Point::new(560.0, 360.0), Point::new(760.0, 360.0))
+                    .stop(0.0, Color::rgb(230, 60, 60))
+                    .stop(0.5, Color::rgb(70, 220, 120))
+                    .stop(1.0, Color::rgb(60, 90, 230)),
+            ),
         )?;
-        ctx.fill_radial_gradient(
-            &RadialGradient::new(Point::new(120.0, 450.0), 90.0)
-                .stop(0.0, Color::rgb(250, 240, 140))
-                .stop(1.0, Color::rgb(40, 40, 60)),
+        ctx.draw_rect(
             Rect::new(30.0, 360.0, 180.0, 180.0),
+            &Paint::new().brush(
+                RadialGradient::new(Point::new(120.0, 450.0), 90.0)
+                    .stop(0.0, Color::rgb(250, 240, 140))
+                    .stop(1.0, Color::rgb(40, 40, 60)),
+            ),
         )?;
         ctx.draw_image_rect(&image, Rect::new(300.0, 390.0, 128.0, 128.0))?;
         ctx.draw_image_region(

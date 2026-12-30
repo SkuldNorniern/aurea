@@ -14,3 +14,5 @@ pub mod point;
 pub mod rect;
 /// Widths and heights.
 pub mod size;
+/// Moves, scales, turns and skews.
+pub mod transform;

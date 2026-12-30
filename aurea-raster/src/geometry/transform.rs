@@ -1,12 +1,12 @@
-use aurea_raster::geometry::point::Point;
-use mantissa::{cos, sin};
+use crate::geometry::point::Point;
+use crate::math::{cos, sin};
 
 /// A 2D transform: a 3x3 matrix on row vectors, `[x y 1] * M`. So `x' = m11 * x + m21 * y + m31`
 /// and `y' = m12 * x + m22 * y + m32`. The last column is always `0 0 1` for the transforms made
 /// here.
 ///
 /// ```
-/// use aurea_render::{Point, Transform};
+/// use aurea_raster::geometry::{point::Point, transform::Transform};
 ///
 /// let t = Transform::scale(2.0, 2.0).multiply(Transform::translate(10.0, 0.0));
 /// // scaled first, then moved
@@ -37,7 +37,7 @@ pub struct Transform {
 
 impl Transform {
     /// Identity transform.
-    pub fn identity() -> Self {
+    pub const fn identity() -> Self {
         Self {
             m11: 1.0,
             m12: 0.0,
@@ -52,7 +52,7 @@ impl Transform {
     }
 
     /// Moves by `(x, y)`.
-    pub fn translate(x: f32, y: f32) -> Self {
+    pub const fn translate(x: f32, y: f32) -> Self {
         Self {
             m11: 1.0,
             m12: 0.0,
@@ -67,7 +67,7 @@ impl Transform {
     }
 
     /// Scales by `(sx, sy)` around the origin.
-    pub fn scale(sx: f32, sy: f32) -> Self {
+    pub const fn scale(sx: f32, sy: f32) -> Self {
         Self {
             m11: sx,
             m12: 0.0,

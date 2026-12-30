@@ -23,7 +23,7 @@ use aurea_raster::geometry::rect::Rect;
 use super::buffer::InstanceBuffer;
 use super::shaders::{GRADIENT_SHADER, IMAGE_SHADER, RECT_SHADER, SHAPE_SHADER, TEXT_SHADER};
 
-const GRADIENT_INSTANCE_STRIDE: usize = size_of::<f32>() * 12;
+const GRADIENT_INSTANCE_STRIDE: usize = size_of::<f32>() * 20;
 const IMAGE_INSTANCE_STRIDE: usize = size_of::<f32>() * 20;
 const TEXT_INSTANCE_STRIDE: usize = size_of::<f32>() * 8;
 
@@ -203,6 +203,15 @@ impl<'w> WgpuBackend<'w> {
             bind_group_layouts: &[Some(&viewport_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
+        let masked_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("aurea-wgpu2d-masked-layout"),
+            bind_group_layouts: &[
+                Some(&viewport_layout),
+                Some(&texture_layout),
+                Some(&texture_layout),
+            ],
+            immediate_size: 0,
+        });
 
         let rect_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aurea-wgpu2d-rect"),
@@ -278,10 +287,12 @@ impl<'w> WgpuBackend<'w> {
             |label: &str, source: &str, attrs: &[wgpu::VertexAttribute], stride: usize| {
                 textured_pipeline(&device, &tex_layout, format, (label, source), attrs, stride)
             };
-        let gradient_pipeline = textured(
-            "aurea-wgpu2d-gradient",
-            GRADIENT_SHADER,
-            &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
+        let gradient_pipeline = textured_pipeline(
+            &device,
+            &masked_layout,
+            format,
+            ("aurea-wgpu2d-gradient", GRADIENT_SHADER),
+            &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4],
             GRADIENT_INSTANCE_STRIDE,
         );
         let image_pipeline = textured(
@@ -448,7 +459,9 @@ impl<'w> WgpuBackend<'w> {
             .upload(&self.device, &self.queue, cast_bytes(shapes));
         self.packed.clear();
         for g in &plan.gradients {
-            for v in [&g.rect, &g.a, &g.b] {
+            let cover = g.cover.and_then(|i| plan.texts.get(i as usize));
+            let uv = cover.map_or([0.0; 4], |mask| mask.uv);
+            for v in [&g.rect, &g.across, &g.down, &g.args, &uv] {
                 self.packed.extend_from_slice(cast_bytes(v.as_ref()));
             }
         }
@@ -487,9 +500,17 @@ impl<'w> WgpuBackend<'w> {
                 pass.draw(0..6, idx..idx + 1);
             }
             DrawRef::Gradient(idx) => {
-                let slot = plan.gradients.get(idx as usize).map(|g| g.slot);
+                let Some(g) = plan.gradients.get(idx as usize) else {
+                    return;
+                };
+                let cover = g.cover.and_then(|i| plan.texts.get(i as usize));
+                let slot = cover.map_or(g.slot, |mask| mask.slot);
+                let Some(mask) = self.slot_resources.get(&slot) else {
+                    return;
+                };
+                pass.set_bind_group(2, &mask.bind_group, &[]);
                 let kind = (&self.gradient_pipeline, &self.gradient_buf);
-                self.textured_draw(pass, kind, slot, idx);
+                self.textured_draw(pass, kind, Some(g.slot), idx);
             }
             DrawRef::Image(idx) => {
                 let slot = plan.images.get(idx as usize).map(|i| i.slot);

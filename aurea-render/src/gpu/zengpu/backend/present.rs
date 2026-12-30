@@ -196,12 +196,18 @@ impl ZenGpuBackend {
 
         reset_vec(&mut self.gradient_instances, plan.gradients.len());
         self.gradient_instances
-            .extend(plan.gradients.iter().map(|g| GradientInstance {
-                rect: g.rect,
-                a: g.a,
-                b: g.b,
-                slot: g.slot,
-                _pad: [0; 3],
+            .extend(plan.gradients.iter().map(|g| {
+                let cover = g.cover.and_then(|i| plan.texts.get(i as usize));
+                GradientInstance {
+                    rect: g.rect,
+                    across: g.across,
+                    down: g.down,
+                    args: g.args,
+                    uv: cover.map_or([0.0; 4], |mask| mask.uv),
+                    slot: g.slot,
+                    cover: cover.map_or(g.slot, |mask| mask.slot),
+                    _pad: [0; 2],
+                }
             }));
         reset_vec(&mut self.image_instances, plan.images.len());
         self.image_instances.extend(plan.images.iter().map(|i| {
@@ -596,9 +602,10 @@ mod tests {
                 Color::rgb(0, 0, 0),
             )
             .unwrap();
-            ctx.fill_radial_gradient(
-                &RadialGradient::new(Point::new(8.0, 36.0), 8.0).with_stops(&stops),
+            ctx.draw_rect(
                 Rect::new(0.0, 28.0, 16.0, 16.0),
+                &Paint::new()
+                    .brush(RadialGradient::new(Point::new(8.0, 36.0), 8.0).with_stops(&stops)),
             )
             .unwrap();
             ctx.restore().unwrap();
@@ -744,8 +751,11 @@ mod tests {
                 let gradient = LinearGradient::new(Point::new(0.0, 0.0), Point::new(64.0, 0.0))
                     .stop(0.0, Color::rgb(10, 200, 90))
                     .stop(1.0, Color::rgb(240, 30, 160));
-                ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 64.0, 40.0))
-                    .unwrap();
+                ctx.draw_rect(
+                    Rect::new(0.0, 0.0, 64.0, 40.0),
+                    &Paint::new().brush(gradient.clone()),
+                )
+                .unwrap();
                 ctx.save().unwrap();
                 ctx.set_blend_mode(mode).unwrap();
                 ctx.draw_circle(

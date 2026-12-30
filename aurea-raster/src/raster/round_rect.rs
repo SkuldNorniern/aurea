@@ -53,11 +53,11 @@ pub fn draw(
     bw: u32,
     clip: ClipBox,
 ) {
-    if clip.is_empty() || rect.width <= 0.0 || rect.height <= 0.0 || paint.color.a == 0 {
+    if clip.is_empty() || rect.width <= 0.0 || rect.height <= 0.0 || paint.brush.color().a == 0 {
         return;
     }
     let shape = Shape::new(rect, radius);
-    let mut px = Pixels::new(buf, bw, clip, paint.color, mode);
+    let mut px = Pixels::new(buf, bw, clip, paint.brush.color(), mode);
     match paint.style {
         PaintStyle::Fill => fill(&shape, &mut px),
         PaintStyle::Stroke if paint.stroke_width > 0.0 => {

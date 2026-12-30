@@ -2,10 +2,11 @@
 
 use super::{Component, Shadow};
 use crate::AureaResult;
-use crate::render::{Color, Corners, Effect, GradientStop, Paint, Path, Point, Rect};
+use crate::render::{Brush, Color, Corners, Effect, GradientStop, Paint, Path, Point, Rect};
 use crate::ui::frame::Ui;
-use crate::ui::state::WidgetId;
+use crate::ui::state::{UiState, WidgetId};
 use crate::ui::{Shape, Tokens};
+use std::sync::Arc;
 
 /// Most shadows a panel stacks, such as a tight one and a wide soft one.
 const SHADOWS: usize = 3;
@@ -167,28 +168,27 @@ impl Panel {
     }
 }
 
-fn stop(offset: f32, color: Color) -> GradientStop {
-    GradientStop { offset, color }
+impl<Id: WidgetId> UiState<Id> {
+    /// A gradient of `stops` along the line, for one draw.
+    pub(super) fn ramp(&mut self, (start, end): (Point, Point), stops: &[GradientStop]) -> Paint {
+        let ramp = Arc::make_mut(&mut self.ramp);
+        ramp.start = start;
+        ramp.end = end;
+        ramp.set_stops(stops);
+        Paint::new().brush(Brush::Linear(Arc::clone(&self.ramp)))
+    }
 }
 
-/// The ends of the line and its two stops, or the colour of a solid fill.
-fn gradient(rect: Rect, fill: Fill) -> Result<((Point, Point), [GradientStop; 2]), Color> {
-    let (start, end, a, b) = match fill {
-        Fill::Solid(color) => return Err(color),
-        Fill::Vertical(a, b) => (
-            Point::new(rect.x, rect.y),
-            Point::new(rect.x, rect.bottom()),
-            a,
-            b,
-        ),
-        Fill::Horizontal(a, b) => (
-            Point::new(rect.x, rect.y),
-            Point::new(rect.right(), rect.y),
-            a,
-            b,
-        ),
+/// What `fill` paints over `rect`.
+fn paint_of<Id: WidgetId>(ui: &mut Ui<'_, Id>, rect: Rect, fill: Fill) -> Paint {
+    let start = Point::new(rect.x, rect.y);
+    let (end, a, b) = match fill {
+        Fill::Solid(color) => return Paint::new().color(color),
+        Fill::Vertical(a, b) => (Point::new(rect.x, rect.bottom()), a, b),
+        Fill::Horizontal(a, b) => (Point::new(rect.right(), rect.y), a, b),
     };
-    Ok(((start, end), [stop(0.0, a), stop(1.0, b)]))
+    let stops = [GradientStop::new(0.0, a), GradientStop::new(1.0, b)];
+    ui.state.ramp((start, end), &stops)
 }
 
 /// Fills `path` with `fill`, a gradient spanning `rect`.
@@ -198,11 +198,11 @@ fn fill_path<Id: WidgetId>(
     rect: Rect,
     fill: Fill,
 ) -> AureaResult<()> {
-    match gradient(rect, fill) {
-        Ok((line, stops)) => ui.ctx.fill_path_linear_gradient_stops(path, line, &stops),
-        Err(color) if color.a > 0 => ui.ctx.draw_path(path, &Paint::new().color(color)),
-        Err(_) => Ok(()),
+    if matches!(fill, Fill::Solid(color) if color.a == 0) {
+        return Ok(());
     }
+    let paint = paint_of(ui, rect, fill);
+    ui.ctx.draw_path(path, &paint)
 }
 
 impl Component for Panel {
@@ -279,14 +279,10 @@ impl Panel {
         ];
         ui.ctx.save()?;
         let painted = ui.ctx.clip_path(shape).and_then(|()| {
-            bands
-                .into_iter()
-                .try_for_each(|(band, fill)| match gradient(band, fill) {
-                    Ok(((start, end), stops)) => {
-                        ui.ctx.fill_linear_gradient_stops(start, end, &stops, band)
-                    }
-                    Err(_) => Ok(()),
-                })
+            bands.into_iter().try_for_each(|(band, fill)| {
+                let paint = paint_of(ui, band, fill);
+                ui.ctx.draw_rect(band, &paint)
+            })
         });
         ui.ctx.restore()?;
         painted

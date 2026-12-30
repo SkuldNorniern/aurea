@@ -68,10 +68,15 @@ fn is_next_draw(first: DrawRef, next: DrawRef, n: u32) -> bool {
 }
 
 impl ZenGpuBackend {
-    fn gradient_slot(&self, idx: u32) -> u32 {
-        self.gradient_instances
-            .get(idx as usize)
-            .map_or(0, |g| g.slot)
+    /// The mask's slot of a gradient, 0 for any other draw.
+    fn cover_slot(&self, draw: DrawRef) -> u32 {
+        match draw {
+            DrawRef::Gradient(i) => self
+                .gradient_instances
+                .get(i as usize)
+                .map_or(0, |g| g.cover),
+            _ => 0,
+        }
     }
 
     /// The slot an image samples, with [`TILE_BIT`] set for the array table's and [`YUV_BIT`] for
@@ -165,16 +170,17 @@ impl ZenGpuBackend {
             }
 
             let first = order[i];
-            let slot = self.draw_slot(first);
+            let (slot, cover) = (self.draw_slot(first), self.cover_slot(first));
             let count = coalesce_run(order, clips, i, |next, n| {
                 is_next_draw(first, *next, n)
                     && self.draw_slot(*next) == slot
+                    && self.cover_slot(*next) == cover
                     && self.clip_masks.bindings.get(i + n as usize) == Some(&binding)
             });
             let (pipeline, buffer, width) = match first {
                 DrawRef::Rect(_) => (pipelines.rect, buffers.rect, 1),
                 DrawRef::Shape(_) => (pipelines.shape, buffers.shape, 1),
-                DrawRef::Gradient(_) => (pipelines.gradient, buffers.gradient, 2),
+                DrawRef::Gradient(_) => (pipelines.gradient, buffers.gradient, 3),
                 DrawRef::Image(_) if slot & TILE_BIT != 0 => {
                     (pipelines.image_array, buffers.image, 2)
                 }
@@ -192,19 +198,20 @@ impl ZenGpuBackend {
             // Rects and shapes take only the clip mask; the other kinds also take their texture.
             let own = slot & !(TILE_BIT | YUV_BIT);
             let look = (slot & YUV_BIT != 0).then(|| self.yuv_looks.get(&own));
-            let (scalars, chroma) = match look.flatten() {
+            // a gradient's mask, or a YUV picture's chroma
+            let (scalars, third) = match look.flatten() {
                 Some(look) => (
                     &[&viewport_scalars[..], &look.scalars()].concat()[..],
                     look.chroma,
                 ),
-                None => (&viewport_scalars[..], own),
+                None => (&viewport_scalars[..], cover),
             };
             Self::draw_run(
                 cmd,
                 pipeline,
                 buffer,
                 scalars,
-                &[binding.slot, own, chroma][..width],
+                &[binding.slot, own, third][..width],
                 start,
                 count,
             );
@@ -217,7 +224,10 @@ impl ZenGpuBackend {
     fn draw_slot(&self, draw: DrawRef) -> u32 {
         match draw {
             DrawRef::Rect(_) | DrawRef::Shape(_) => 0,
-            DrawRef::Gradient(i) => self.gradient_slot(i),
+            DrawRef::Gradient(i) => self
+                .gradient_instances
+                .get(i as usize)
+                .map_or(0, |g| g.slot),
             DrawRef::Image(i) => self.image_slot(i),
             DrawRef::Text(i) => self.text_slot(i),
             DrawRef::Backdrop(i) => self.backdrop_slots.get(i as usize).copied().unwrap_or(0),
@@ -444,11 +454,13 @@ mod tests {
             match kind {
                 0 => ctx.draw_rect(rect, &paint),
                 1 => ctx.draw_round_rect(Rect::new(1.0, 1.0, 61.0, 61.0), 12.0, &paint),
-                2 => ctx.fill_linear_gradient(
-                    &LinearGradient::new(Point::new(0.0, 0.0), Point::new(64.0, 0.0))
-                        .stop(0.0, Color::rgb(240, 90, 40))
-                        .stop(1.0, Color::rgba(60, 210, 150, 160)),
+                2 => ctx.draw_rect(
                     rect,
+                    &Paint::new().brush(
+                        LinearGradient::new(Point::new(0.0, 0.0), Point::new(64.0, 0.0))
+                            .stop(0.0, Color::rgb(240, 90, 40))
+                            .stop(1.0, Color::rgba(60, 210, 150, 160)),
+                    ),
                 ),
                 3 => ctx.draw_image_rect(&image, rect),
                 4 => ctx.draw_texture(texture.texture(), Rect::new(0.0, 0.0, 1.0, 1.0), rect),

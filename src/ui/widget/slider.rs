@@ -373,19 +373,17 @@ impl<'v> Slider<'v> {
     ///
     /// ```rust,no_run
     /// # use aurea::ui::{Slider, Ui};
-    /// # use aurea::render::{Color, LinearGradient, Point, Rect};
+    /// # use aurea::render::{Color, LinearGradient, Paint, Point, Rect};
     /// # fn hue(ui: &mut Ui<'_>, value: &mut f32) -> aurea::AureaResult<()> {
     /// let at = Rect::new(0.0, 0.0, 200.0, 24.0);
     /// let look = Slider::new(value, 0.0..=1.0).look(ui, 1, at);
     /// let bar = look.parts.bar;
     /// let mut clip = ui.begin_clip(bar)?;
     /// clip.ui().ctx.set_alpha(look.state.enabled)?;
-    /// clip.ui().ctx.fill_linear_gradient(
-    ///     &LinearGradient::new(Point::new(bar.x, bar.y), Point::new(bar.right(), bar.y))
-    ///         .stop(0.0, Color::rgb(255, 0, 0))
-    ///         .stop(1.0, Color::rgb(0, 0, 255)),
-    ///     bar,
-    /// )?;
+    /// let ramp = LinearGradient::new(Point::new(bar.x, bar.y), Point::new(bar.right(), bar.y))
+    ///     .stop(0.0, Color::rgb(255, 0, 0))
+    ///     .stop(1.0, Color::rgb(0, 0, 255));
+    /// clip.ui().ctx.draw_rect(bar, &Paint::new().brush(ramp))?;
     /// clip.end()?;
     /// look.paint_knob(ui)?;
     /// look.paint_readout(ui)?;

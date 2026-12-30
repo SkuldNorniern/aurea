@@ -11,5 +11,5 @@ pub(crate) struct ImageScratch {
     pub(crate) draw: DrawScratch,
     pub(crate) clip: ClipScratch,
     pub(crate) effect: EffectScratch,
-    pub(crate) ramp: Vec<usize>,
+    pub(crate) places: Vec<u16>,
 }

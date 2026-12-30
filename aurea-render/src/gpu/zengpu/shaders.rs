@@ -206,45 +206,89 @@ pub const GRADIENT_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex gradient_vs(
         @location(0) rect: f32x4,
-        @location(1) a: f32x4,
-        @location(2) b: f32x4,
+        @location(1) across: f32x4,
+        @location(2) down: f32x4,
+        @location(3) args: f32x4,
+        @location(4) uv: f32x4,
         vi: vertex_index,
         pc: Pc,
-    ) -> (f32x4, f32x2, f32x4, f32x4) {
+    ) -> (f32x4, f32x2, f32x4, f32x4, f32x4, f32x2) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw
-        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), px, a, b)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), px, across, down, args, mix(uv.xy, uv.zw, corner))
     }
 );
 
+/// The offset at a pixel as the CPU's `Shade` finds it, then its colour in the table.
 pub const GRADIENT_FRAG: ZslShader = zsl_shader!(
-    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
+    push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32, cover: u32 }
     fragment gradient_fs(
         @location(0) px: f32x2,
-        @location(1) a: f32x4,
-        @location(2) b: f32x4,
-        lut: textures,
+        @location(1) across: f32x4,
+        @location(2) down: f32x4,
+        @location(3) args: f32x4,
+        @location(4) uv: f32x2,
+        tex: textures,
         pc: Pc,
     ) -> f32x4 {
-        let clip_cov = 1.0
+        let alpha = down.w
         if pc.mask_on != 0 {
-            clip_cov = lut[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
+            alpha = alpha * tex[pc.mask_slot].sample_level((px - pc.mask_origin) / pc.mask_size, 0.0).a
         }
-        if clip_cov <= 0.0 { discard }
-        let t = 0.0
-        if a.w < 0.5 {
-            let d = b.xy - a.xy
-            t = dot(px - a.xy, d) / max(dot(d, d), 1e-6)
-        } else {
-            t = length(px - a.xy) / max(a.z, 1e-6)
+        let code = u32(across.w + 0.5)
+        if code >= 32 {
+            alpha = alpha * tex[pc.cover].sample_level(uv, 0.0).r
         }
-        let u = (clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 256.0
-        let color = lut[pc.slot].sample(f32x2(u, 0.5))
+        if alpha <= 0.0 { discard }
+        let q = f32x2(dot(across.xy, px) + across.z, dot(down.xy, px) + down.z)
+        let kind = code & 3
+        let t = q.x
+        if kind == 1 {
+            t = length(q) * args.x + args.y
+        }
+        if kind == 2 {
+            let turn = atan2(q.y, q.x) / 6.28318531
+            if turn < 0.0 { turn = turn + 1.0 }
+            t = turn * args.x
+        }
+        if kind == 3 {
+            let a = dot(args.xy, args.xy) - args.w * args.w
+            let b = dot(q, args.xy) + args.z * args.w
+            let c = dot(q, q) - args.z * args.z
+            let under = b * b - a * c
+            if under < 0.0 { discard }
+            let root = sqrt(under)
+            if b < 0.0 { root = -root }
+            let sum = b + root
+            let one = 0.0
+            if sum != 0.0 { one = c / sum }
+            let other = one
+            if abs(a) > 0.000001 { other = sum / a }
+            t = max(one, other)
+            if args.z + args.w * t < 0.0 {
+                t = min(one, other)
+                if args.z + args.w * t < 0.0 { discard }
+            }
+        }
+        let spread = (code >> 2) & 3
+        if spread == 0 {
+            t = clamp(t, 0.0, 1.0)
+        }
+        if spread == 1 {
+            t = t - floor(t)
+        }
+        if spread == 2 {
+            let turned = t * 0.5
+            t = 1.0 - abs(2.0 * (turned - floor(turned)) - 1.0)
+        }
+        let steps = 256.0
+        if ((code >> 4) & 1) == 1 { steps = 1024.0 }
+        let color = tex[pc.slot].sample_level(f32x2((floor(t * (steps - 1.0) + 0.5) + 0.5) / steps, 0.5), 0.0)
         let rgb = color.rgb
         if pc.linear != 0 {
             rgb = mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, f32x3(2.4, 2.4, 2.4)), step(f32x3(0.04045, 0.04045, 0.04045), rgb))
         }
-        f32x4(rgb, color.a * clip_cov)
+        f32x4(rgb, color.a * alpha)
     }
 );
 

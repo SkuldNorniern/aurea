@@ -2,11 +2,14 @@
 //!
 //! Build a `Paint` with its setters, then hand it to a draw call.
 
+/// A colour or a gradient to paint with.
+pub mod brush;
 /// Colours and their hex and HSV forms.
 pub mod color;
-/// Linear and radial gradients.
+/// Linear, radial and conic gradients.
 pub mod gradient;
 
+use self::brush::Brush;
 use self::color::Color;
 
 /// Paint style for drawing operations.
@@ -160,7 +163,7 @@ impl Dash {
     }
 }
 
-/// What a draw uses: colour, fill or stroke, and stroke shape.
+/// What a draw uses: colour or gradient, fill or stroke, and stroke shape.
 ///
 /// Starts as a black fill. The setters take and return `self`, so they chain.
 ///
@@ -180,8 +183,8 @@ impl Dash {
 #[derive(Debug, Clone)]
 #[must_use]
 pub struct Paint {
-    /// Fill or stroke colour.
-    pub color: Color,
+    /// What the fill or stroke is painted with.
+    pub brush: Brush,
     /// Fill or stroke.
     pub style: PaintStyle,
     /// Stroke width in pixels. Only used when `style` is [`PaintStyle::Stroke`].
@@ -200,7 +203,7 @@ impl Paint {
     /// A black fill, 1 pixel wide, with butt caps and miter joins.
     pub fn new() -> Self {
         Self {
-            color: Color::rgb(0, 0, 0),
+            brush: Brush::Solid(Color::rgb(0, 0, 0)),
             style: PaintStyle::Fill,
             stroke_width: 1.0,
             line_cap: LineCap::Butt,
@@ -251,9 +254,28 @@ impl Paint {
                 || self.line_join != LineJoin::Miter)
     }
 
-    /// Sets the colour.
+    /// Paints with one colour.
     pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
+        self.brush = Brush::Solid(color);
+        self
+    }
+
+    /// Paints with a colour or a gradient. A gradient lies where its points say, not in the shape.
+    ///
+    /// ```
+    /// use aurea_raster::geometry::point::Point;
+    /// use aurea_raster::paint::Paint;
+    /// use aurea_raster::paint::color::Color;
+    /// use aurea_raster::paint::gradient::LinearGradient;
+    ///
+    /// let sky = LinearGradient::new(Point::new(0.0, 0.0), Point::new(0.0, 200.0))
+    ///     .stop(0.0, Color::rgb(20, 60, 160))
+    ///     .stop(1.0, Color::rgb(200, 220, 250));
+    /// let paint = Paint::new().brush(sky);
+    /// assert_eq!(paint.brush.color(), Color::rgb(20, 60, 160));
+    /// ```
+    pub fn brush(mut self, brush: impl Into<Brush>) -> Self {
+        self.brush = brush.into();
         self
     }
 

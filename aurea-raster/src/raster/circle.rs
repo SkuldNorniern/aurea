@@ -292,10 +292,10 @@ fn fill_circle_region(
         clip,
         paint,
         mode,
-        c_full: pixel::color_to_u32(paint.color),
-        opaque_fast: mode == BlendMode::Normal && paint.color.a == 255,
+        c_full: pixel::color_to_u32(paint.brush.color()),
+        opaque_fast: mode == BlendMode::Normal && paint.brush.color().a == 255,
         const_src: (mode == BlendMode::Normal)
-            .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space())),
+            .then(|| ConstSrc::new(pixel::color_to_u32(paint.brush.color()), buf.space())),
     };
 
     if let Some(cache) = cache
@@ -418,14 +418,14 @@ fn fill_circle_edge_span(
         }
         match ctx.const_src {
             Some(src) if ctx.clip.contains(x, y as i32) => {
-                let alpha = f32_to_u32_clamped(round(f32::from(ctx.paint.color.a) * cov));
+                let alpha = f32_to_u32_clamped(round(f32::from(ctx.paint.brush.color().a) * cov));
                 if let Some(p) = buf.get_mut((y * bw) as usize + x.unsigned_abs() as usize) {
                     *p = src.over_at_alpha(*p, alpha);
                 }
             }
             Some(_) => {}
             None => {
-                let c = pixel::color_to_u32_with_coverage(ctx.paint.color, cov);
+                let c = pixel::color_to_u32_with_coverage(ctx.paint.brush.color(), cov);
                 pixel::put(buf, bw, ctx.clip, x, y as i32, c, ctx.mode);
             }
         }
@@ -529,7 +529,7 @@ fn stroke_circle_span(
             (half_plane_area(ctx.outer - d, n) - half_plane_area(ctx.inner - d, n)).max(0.0)
         };
         if cov > 0.0 {
-            let c = pixel::color_to_u32_with_coverage(ctx.paint.color, cov);
+            let c = pixel::color_to_u32_with_coverage(ctx.paint.brush.color(), cov);
             pixel::put(buf, bw, ctx.clip, x, y as i32, c, ctx.mode);
         }
     }

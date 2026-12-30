@@ -209,7 +209,10 @@ fn main() -> AureaResult<()> {
         })
     })?;
     run("gradient", &|c| {
-        c.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32))
+        c.draw_rect(
+            Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
+            &Paint::new().brush(gradient.clone()),
+        )
     })?;
     run("image tiles 1:1", &|c| {
         grid(512.0).try_for_each(|(x, y)| {

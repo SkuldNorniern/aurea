@@ -961,7 +961,7 @@ mod tests {
                         LinearGradient::new(Point::new(-16.0, 0.0), Point::new(16.0, 0.0))
                             .stop(0.0, black)
                             .stop(1.0, black);
-                    ctx.fill_linear_gradient(&gradient, square)
+                    ctx.draw_rect(square, &Paint::new().brush(gradient.clone()))
                         .expect("gradient");
                 } else {
                     ctx.clip_rect(square).expect("clip");
@@ -1019,8 +1019,11 @@ mod tests {
                 let gradient = LinearGradient::new(Point::new(4.0, 0.0), Point::new(60.0, 0.0))
                     .stop(0.0, Color::rgb(0, 0, 0))
                     .stop(1.0, Color::rgb(255, 255, 255));
-                ctx.fill_linear_gradient(&gradient, Rect::new(4.0, 4.0, 56.0, 20.0))
-                    .expect("gradient");
+                ctx.draw_rect(
+                    Rect::new(4.0, 4.0, 56.0, 20.0),
+                    &Paint::new().brush(gradient.clone()),
+                )
+                .expect("gradient");
                 let mut outline = Path::new();
                 outline
                     .commands
@@ -1046,10 +1049,10 @@ mod tests {
         let mut r = rasterizer();
         render(&mut r, 200);
         let shown = r.pixels().to_vec();
-        assert!(!r.scratch.row.ramp.is_empty());
+        assert!(!r.scratch.row.places.is_empty());
         r.trim_memory();
         assert_eq!(r.pixels(), &shown[..], "the frame buffer is kept");
-        assert!(r.scratch.row.ramp.capacity() == 0);
+        assert!(r.scratch.row.places.capacity() == 0);
         assert!(r.scratch.dirty.capacity() == 0 && r.scratch.covered.capacity() == 0);
 
         render(&mut r, 90);
@@ -1474,7 +1477,7 @@ mod tests {
             );
             assert_eq!(
                 pixel::pixel_at(&r.frame_buffer, bw, 304, 8),
-                pixel::color_to_u32(kept.color)
+                pixel::color_to_u32(kept.brush.color())
             );
         }
 
@@ -2033,14 +2036,17 @@ mod tests {
                 .stroke_width(2.5)
                 .dash(&[6.0, 4.0], 1.5);
             ctx.draw_path(&star, &dashed)?;
-            ctx.fill_linear_gradient(
-                &LinearGradient::new(Point::new(0.0, 150.0), Point::new(180.0, 190.0))
-                    .with_stops(&stops),
+            ctx.draw_rect(
                 Rect::new(0.0, 150.0, 180.0, 40.0),
+                &Paint::new().brush(
+                    LinearGradient::new(Point::new(0.0, 150.0), Point::new(180.0, 190.0))
+                        .with_stops(&stops),
+                ),
             )?;
-            ctx.fill_radial_gradient(
-                &RadialGradient::new(Point::new(160.0, 60.0), 40.0).with_stops(&stops),
+            ctx.draw_rect(
                 Rect::new(120.0, 20.0, 80.0, 80.0),
+                &Paint::new()
+                    .brush(RadialGradient::new(Point::new(160.0, 60.0), 40.0).with_stops(&stops)),
             )?;
             ctx.draw_image_rect(&image, Rect::new(5.0, 60.0, 50.0, 70.0))?;
             ctx.set_sampling(Sampling::Smooth)?;

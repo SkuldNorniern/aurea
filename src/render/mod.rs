@@ -23,15 +23,16 @@ pub use aurea_render::text::{
 };
 pub use aurea_render::vector::{Icon, SvgError, VectorImage, parse_path_data};
 pub use aurea_render::{
-    BackdropFilter, BackdropPixels, BlendMode, BlendSpace, CacheKey, ClickCallback, Color,
-    CommandKind, Corners, CpuRasterizer, Dash, DisplayIndex, DisplayItem, DisplayList, DrawCommand,
-    DrawingContext, Effect, Fallback, FillRule, Font, FontFeature, FontMetrics, FontStyle,
-    FontVariation, FontWeight, FrameCounters, FrameOutcome, FrameOutput, FrameWaker, GlyphMask,
-    GpuCacheLimits, GpuCacheStats, GpuFeatures, GpuFrameTimings, GpuTexture, GradientStop, Hex,
-    HoverCallback, Hsv, Image, ImageSet, Insets, InteractionRegistry, InteractiveId, KindTiming,
-    LineCap, LineJoin, LinearGradient, NullContext, Paint, PaintStyle, Path, PathCommand, Point,
-    PresentMode, RadialGradient, Rect, Renderer, RendererBackend, Sampling, Size, Surface,
-    SurfaceInfo, TextMetrics, Transform, Viewport, YuvColors, YuvImage, YuvMatrix, YuvTransfer,
+    BackdropFilter, BackdropPixels, BlendMode, BlendSpace, Brush, CacheKey, ClickCallback, Color,
+    CommandKind, ConicGradient, Corners, CpuRasterizer, Dash, DisplayIndex, DisplayItem,
+    DisplayList, DrawCommand, DrawingContext, Effect, Fallback, FillRule, Font, FontFeature,
+    FontMetrics, FontStyle, FontVariation, FontWeight, FrameCounters, FrameOutcome, FrameOutput,
+    FrameWaker, GlyphMask, GpuCacheLimits, GpuCacheStats, GpuFeatures, GpuFrameTimings, GpuTexture,
+    GradientSpread, GradientStop, Hex, HoverCallback, Hsv, Image, ImageSet, Insets,
+    InteractionRegistry, InteractiveId, KindTiming, LineCap, LineJoin, LinearGradient, NullContext,
+    Paint, PaintStyle, Path, PathCommand, Point, PresentMode, RadialGradient, Rect, Renderer,
+    RendererBackend, Sampling, Size, Surface, SurfaceInfo, TextMetrics, Transform, Viewport,
+    YuvColors, YuvImage, YuvMatrix, YuvTransfer,
 };
 pub use aurea_render::{Picture, RgbaPixels};
 pub use aurea_render::{

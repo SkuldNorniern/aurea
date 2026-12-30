@@ -64,6 +64,13 @@ fn near_value(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
 }
 
+/// Whether `rect` covers only whole pixels.
+pub(super) fn on_pixel_grid(rect: Rect) -> bool {
+    [rect.x, rect.y, rect.right(), rect.bottom()]
+        .iter()
+        .all(|v| near_value(*v, round(*v)))
+}
+
 /// The corners of `r`, clockwise from its top left.
 pub(super) fn corners(r: Rect) -> [Point; 4] {
     [
@@ -313,9 +320,8 @@ fn painted_box(command: &DrawCommand) -> Rect {
         DrawCommand::DrawGlyphMask(mask, origin, _) => {
             Rect::new(origin.x, origin.y, mask.width as f32, mask.height as f32)
         }
-        DrawCommand::FillLinearGradient(_, rect) | DrawCommand::FillRadialGradient(_, rect) => {
-            *rect
-        }
+        DrawCommand::ShadeRect(rect, _) => *rect,
+        DrawCommand::ShadePath(path, _) => path_box(path),
         DrawCommand::DrawPath(path, paint) => {
             let bounds = path_box(path);
             if paint.style == PaintStyle::Stroke && paint.stroke_width > 0.0 {

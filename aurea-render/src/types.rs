@@ -12,8 +12,11 @@ pub use aurea_raster::geometry::path::{FillRule, Path, PathCommand};
 pub use aurea_raster::geometry::point::Point;
 pub use aurea_raster::geometry::rect::Rect;
 pub use aurea_raster::geometry::size::Size;
+pub use aurea_raster::paint::brush::Brush;
 pub use aurea_raster::paint::color::{Color, Hex, Hsv};
-pub use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
+pub use aurea_raster::paint::gradient::{
+    ConicGradient, GradientSpread, GradientStop, LinearGradient, RadialGradient,
+};
 pub use aurea_raster::paint::{BlendMode, Dash, LineCap, LineJoin, Paint, PaintStyle};
 
 /// Which renderer draws a canvas. Non-exhaustive: `ZenGpu` exists only with the `zengpu` feature,

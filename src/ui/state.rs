@@ -8,6 +8,7 @@ use std::hash::{Hash, Hasher};
 use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long a field out of the frame keeps its undo and editing state.
@@ -34,7 +35,7 @@ use crate::input::keymap::Scope;
 use crate::input::{ime, keyboard};
 use crate::platform::{double_click, is_motion_reduced, is_touch, is_touch_active, is_ui_thread};
 use crate::render::fonts;
-use crate::render::{Font, Path, Point, Rect, TextMetrics};
+use crate::render::{Font, LinearGradient, Path, Point, Rect, TextMetrics};
 use crate::window::placement::under_pointer;
 use crate::window::{
     CursorIcon, KeyCode, KeyboardState, Modifiers, MouseButton, PointerKind, Window, WindowEvent,
@@ -510,6 +511,8 @@ pub struct UiState<Id: WidgetId = u32> {
     pub(crate) step_carry: StepCarry,
     pub(crate) path: Path,
     pub(crate) scratch: String,
+    /// Filled again for each gradient drawn, so none allocates.
+    pub(crate) ramp: Arc<LinearGradient>,
     pub(crate) probe: String,
     measures: HashMap<u64, (TextMetrics, bool), FastBuild>,
     pub(crate) fonts: Option<Rc<Fonts>>,
@@ -644,6 +647,7 @@ impl<Id: WidgetId> UiState<Id> {
             step_carry: StepCarry::default(),
             path: Path::new(),
             scratch: String::new(),
+            ramp: Arc::new(LinearGradient::new(Point::default(), Point::default())),
             probe: String::new(),
             measures: HashMap::default(),
             fonts: None,

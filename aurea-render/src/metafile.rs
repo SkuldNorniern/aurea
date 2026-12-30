@@ -15,10 +15,11 @@ use aurea_raster::geometry::path::{FillRule as RFillRule, Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::geometry::size::Size;
+use aurea_raster::paint::brush::Brush;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::{GradientStop, RadialGradient};
+use aurea_raster::paint::gradient::{GradientSpread, GradientStop, LinearGradient, RadialGradient};
 use aurea_raster::paint::{LineCap, LineJoin, Paint, PaintStyle};
-use mantissa::{ceil, floor, round, sqrt};
+use mantissa::{ceil, floor, round};
 
 /// The size of the file at 96 dpi, or `None` when `bytes` is not a WMF or EMF.
 ///
@@ -82,94 +83,18 @@ struct Canvas<'a> {
     error: Option<AureaError>,
 }
 
-/// Most periods a repeating gradient is unrolled into stops.
-const MAX_PERIODS: i64 = 128;
-/// Furthest first period of the unrolled stops, within what an `f32` counts exactly.
-const MAX_FIRST: i64 = 1 << 23;
-
-/// The stops of a ramp repeated or reflected over the periods `first..last`, offsets scaled to
-/// 0 to 1 across them.
-fn unrolled(g: &Gradient<'_>, first: i64, last: i64) -> Vec<GradientStop> {
-    let span = (last - first) as f32;
-    let mut out = Vec::new();
-    for period in first..last {
-        let flip = g.wrap == Wrap::Reflect && period.rem_euclid(2) == 1;
-        let at = |t: f32| (period as f32 - first as f32 + if flip { 1.0 - t } else { t }) / span;
-        let mut one: Vec<GradientStop> = g
-            .stops
-            .iter()
-            .map(|(t, c)| GradientStop {
-                offset: at(*t),
-                color: color(*c),
-            })
-            .collect();
-        if flip {
-            one.reverse();
-        }
-        out.extend(one);
-    }
-    out
-}
-
 impl Canvas<'_> {
-    /// Fills `path` with a ramp. The ramp is drawn in a space where its axes are the unit
-    /// vectors, mapped onto the canvas, so a skewed or elliptic ramp is exact.
+    /// Fills `path` with a ramp, which runs along the unit axes and is mapped onto its own.
     fn gradient(&mut self, path: &Path, g: &Gradient<'_>) {
-        let (Some(bounds), false) = (path.bounds(), g.stops.is_empty()) else {
-            return;
-        };
         let (ax, ay, bx, by) = (g.axis_x.x, g.axis_x.y, g.axis_y.x, g.axis_y.y);
-        let det = ax * by - bx * ay;
-        if det.abs() < 1e-9 {
-            return;
+        let mut stops = Vec::with_capacity(g.stops.len());
+        for (offset, c) in g.stops.iter() {
+            stops.push(GradientStop::new(*offset, color(*c)));
         }
-        let unit = |x: f32, y: f32| {
-            let (dx, dy) = (x - g.origin.x, y - g.origin.y);
-            ((dx * by - dy * bx) / det, (ax * dy - ay * dx) / det)
-        };
-        let corners = [
-            unit(bounds.x, bounds.y),
-            unit(bounds.right(), bounds.y),
-            unit(bounds.x, bounds.bottom()),
-            unit(bounds.right(), bounds.bottom()),
-        ];
-        let lo = corners
-            .iter()
-            .fold((f32::MAX, f32::MAX), |m, c| (m.0.min(c.0), m.1.min(c.1)));
-        let hi = corners
-            .iter()
-            .fold((f32::MIN, f32::MIN), |m, c| (m.0.max(c.0), m.1.max(c.1)));
-        let rect = Rect::new(lo.0, lo.1, hi.0 - lo.0, hi.1 - lo.1);
-        let radial = g.kind == GradientKind::Radial;
-        let reach = if radial {
-            corners
-                .iter()
-                .map(|c| sqrt(c.0 * c.0 + c.1 * c.1))
-                .fold(0.0, f32::max)
-        } else {
-            hi.0
-        };
-        #[allow(clippy::cast_possible_truncation)]
-        let (first, last) = if g.wrap == Wrap::Pad {
-            (0, 1)
-        } else if radial {
-            (0, (ceil(reach) as i64).clamp(1, MAX_PERIODS))
-        } else {
-            // the stops start where the shape does; `a` stays where an f32 holds every integer
-            let a = (floor(lo.0) as i64).clamp(-MAX_FIRST, MAX_FIRST);
-            let b = (ceil(hi.0) as i64).clamp(a + 1, a + 2 * MAX_PERIODS);
-            (a, b)
-        };
-        let stops = if g.wrap == Wrap::Pad {
-            g.stops
-                .iter()
-                .map(|(t, c)| GradientStop {
-                    offset: *t,
-                    color: color(*c),
-                })
-                .collect()
-        } else {
-            unrolled(g, first, last)
+        let spread = match g.wrap {
+            Wrap::Repeat => GradientSpread::Repeat,
+            Wrap::Reflect => GradientSpread::Reflect,
+            _ => GradientSpread::Pad,
         };
         let map = {
             let mut t = Transform::identity();
@@ -177,27 +102,15 @@ impl Canvas<'_> {
             (t.m31, t.m32) = (g.origin.x, g.origin.y);
             t
         };
-        let (first, last) = (first as f32, last as f32);
-        self.run(|ctx| {
-            ctx.save()?;
-            let drawn = ctx.clip_path(path).and_then(|()| ctx.transform(map));
-            let drawn = drawn.and_then(|()| {
-                if radial {
-                    let gradient =
-                        RadialGradient::new(Point::new(0.0, 0.0), last).with_stops(&stops);
-                    ctx.fill_radial_gradient(&gradient, rect)
-                } else {
-                    ctx.fill_linear_gradient_stops(
-                        Point::new(first, 0.0),
-                        Point::new(last, 0.0),
-                        &stops,
-                        rect,
-                    )
-                }
-            });
-            ctx.restore()?;
-            drawn
-        });
+        let from = Point::new(0.0, 0.0);
+        let brush = if g.kind == GradientKind::Radial {
+            let ramp = RadialGradient::new(from, 1.0).with_stops(&stops);
+            Brush::from(ramp.spread(spread).transform(map))
+        } else {
+            let ramp = LinearGradient::new(from, Point::new(1.0, 0.0)).with_stops(&stops);
+            Brush::from(ramp.spread(spread).transform(map))
+        };
+        self.run(|ctx| ctx.draw_path(path, &Paint::new().brush(brush)));
     }
 
     fn run(&mut self, step: impl FnOnce(&mut dyn DrawingContext) -> AureaResult<()>) {

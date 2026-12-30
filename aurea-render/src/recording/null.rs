@@ -15,7 +15,6 @@ use aurea_raster::geometry::size::Size;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::{GradientStop, LinearGradient, RadialGradient};
 
 /// A [`DrawingContext`] that draws and records nothing, for timing or counting what a draw
 /// callback allocates on its own. Text measures as the renderers measure it.
@@ -183,42 +182,7 @@ impl DrawingContext for NullContext {
         Ok(())
     }
 
-    fn fill_linear_gradient(&mut self, _: &LinearGradient, _: Rect) -> AureaResult<()> {
-        Ok(())
-    }
-
-    fn fill_linear_gradient_stops(
-        &mut self,
-        _: Point,
-        _: Point,
-        _: &[GradientStop],
-        _: Rect,
-    ) -> AureaResult<()> {
-        Ok(())
-    }
-
-    fn fill_path_linear_gradient_stops(
-        &mut self,
-        _: &Path,
-        _: (Point, Point),
-        _: &[GradientStop],
-    ) -> AureaResult<()> {
-        Ok(())
-    }
-
-    fn fill_radial_gradient(&mut self, _: &RadialGradient, _: Rect) -> AureaResult<()> {
-        Ok(())
-    }
-
     fn backdrop(&mut self, _: &Path, _: &[Effect]) -> AureaResult<()> {
-        Ok(())
-    }
-
-    fn fill_path_linear_gradient(&mut self, _: &Path, _: &LinearGradient) -> AureaResult<()> {
-        Ok(())
-    }
-
-    fn fill_path_radial_gradient(&mut self, _: &Path, _: &RadialGradient) -> AureaResult<()> {
         Ok(())
     }
 

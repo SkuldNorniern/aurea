@@ -13,7 +13,6 @@ use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::GradientStop;
 use aurea_raster::paint::gradient::LinearGradient;
 use aurea_raster::paint::gradient::RadialGradient;
 
@@ -284,49 +283,17 @@ pub trait DrawingContext: sealed::Sealed {
     /// Sets the blend mode of what is drawn next.
     fn set_blend_mode(&mut self, mode: BlendMode) -> AureaResult<()>;
 
-    /// Fills `rect` with a linear gradient.
-    fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()>;
-
-    /// Fills `rect` with a linear gradient from `start` to `end` over `stops`, which stay with the
-    /// caller. Up to four stops cost no allocation.
-    fn fill_linear_gradient_stops(
-        &mut self,
-        start: Point,
-        end: Point,
-        stops: &[GradientStop],
-        rect: Rect,
-    ) -> AureaResult<()> {
-        self.fill_linear_gradient(&LinearGradient::new(start, end).with_stops(stops), rect)
+    /// Old way to fill `rect` with a linear gradient.
+    #[deprecated(since = "0.2.0", note = "use `draw_rect` with `Paint::brush`")]
+    fn fill_linear_gradient(&mut self, gradient: &LinearGradient, rect: Rect) -> AureaResult<()> {
+        self.draw_rect(rect, &Paint::new().brush(gradient.clone()))
     }
 
-    /// Fills `path` with a linear gradient from `start` to `end` over `stops`, clipped to its
-    /// outline.
-    fn fill_path_linear_gradient_stops(
-        &mut self,
-        path: &Path,
-        (start, end): (Point, Point),
-        stops: &[GradientStop],
-    ) -> AureaResult<()> {
-        let Some(bounds) = path.bounds() else {
-            return Ok(());
-        };
-        let bounds = self.around(bounds);
-        self.save()?;
-        let filled = self
-            .clip_path(path)
-            .and_then(|()| self.fill_linear_gradient_stops(start, end, stops, bounds));
-        self.restore()?;
-        filled
+    /// Old way to fill `rect` with a radial gradient.
+    #[deprecated(since = "0.2.0", note = "use `draw_rect` with `Paint::brush`")]
+    fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()> {
+        self.draw_rect(rect, &Paint::new().brush(gradient.clone()))
     }
-
-    /// `rect` with room for the soft edge of a shape in it.
-    #[doc(hidden)]
-    fn around(&self, rect: Rect) -> Rect {
-        rect
-    }
-
-    /// Fills `rect` with a radial gradient.
-    fn fill_radial_gradient(&mut self, gradient: &RadialGradient, rect: Rect) -> AureaResult<()>;
 
     /// Runs `effects` on what is already drawn under `shape`: blur and tint it for glass. A
     /// backend that cannot does nothing, so the shape shows what is under it as it is.
@@ -335,31 +302,24 @@ pub trait DrawingContext: sealed::Sealed {
         Ok(())
     }
 
-    /// Fills `path` with a linear gradient, clipped to its outline.
+    /// Old way to fill `path` with a linear gradient.
+    #[deprecated(since = "0.2.0", note = "use `draw_path` with `Paint::brush`")]
     fn fill_path_linear_gradient(
         &mut self,
         path: &Path,
         gradient: &LinearGradient,
     ) -> AureaResult<()> {
-        self.fill_path_linear_gradient_stops(path, (gradient.start, gradient.end), gradient.stops())
+        self.draw_path(path, &Paint::new().brush(gradient.clone()))
     }
 
-    /// Fills `path` with a radial gradient, clipped to its outline.
+    /// Old way to fill `path` with a radial gradient.
+    #[deprecated(since = "0.2.0", note = "use `draw_path` with `Paint::brush`")]
     fn fill_path_radial_gradient(
         &mut self,
         path: &Path,
         gradient: &RadialGradient,
     ) -> AureaResult<()> {
-        let Some(bounds) = path.bounds() else {
-            return Ok(());
-        };
-        let bounds = self.around(bounds);
-        self.save()?;
-        let filled = self
-            .clip_path(path)
-            .and_then(|()| self.fill_radial_gradient(gradient, bounds));
-        self.restore()?;
-        filled
+        self.draw_path(path, &Paint::new().brush(gradient.clone()))
     }
 
     /// Whether a fill of `path` covers `point`, by the path's fill rule.

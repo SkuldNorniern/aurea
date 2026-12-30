@@ -234,7 +234,10 @@ fn item_hit(item: &DisplayItem, point: Point) -> bool {
         DrawCommand::DrawCircle(center, radius, _) => {
             hit_test::hit_test_circle(*center, *radius, point)
         }
-        DrawCommand::DrawPath(path, _) => hit_test::hit_test_path(path, point),
+        DrawCommand::DrawPath(path, _) | DrawCommand::ShadePath(path, _) => {
+            hit_test::hit_test_path(path, point)
+        }
+        DrawCommand::ShadeRect(rect, _) => hit_test::hit_test_rect(*rect, point),
         _ => false,
     }
 }

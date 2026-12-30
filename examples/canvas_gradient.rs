@@ -1,9 +1,9 @@
-//! Linear and radial gradients on the CPU canvas, with `fill_linear_gradient` and
-//! `fill_radial_gradient`. Run with `cargo run --example canvas_gradient`.
+//! Linear and radial gradients on the CPU canvas, as a paint's brush. Run with `cargo run --example canvas_gradient`.
 
 use aurea::elements::{Axis, Stack};
 use aurea::render::{
-    Canvas, Color, DrawingContext, LinearGradient, Point, RadialGradient, Rect, RendererBackend,
+    Canvas, Color, DrawingContext, LinearGradient, Paint, Point, RadialGradient, Rect,
+    RendererBackend,
 };
 use aurea::{AureaResult, Container, Window};
 
@@ -31,13 +31,19 @@ fn draw_gradient_scene(ctx: &mut dyn DrawingContext) -> AureaResult<()> {
         .stop(0.0, Color::rgb(255, 100, 100))
         .stop(0.5, Color::rgb(255, 255, 150))
         .stop(1.0, Color::rgb(100, 100, 255));
-    ctx.fill_linear_gradient(&linear, Rect::new(20.0, 20.0, 260.0, 260.0))?;
+    ctx.draw_rect(
+        Rect::new(20.0, 20.0, 260.0, 260.0),
+        &Paint::new().brush(linear.clone()),
+    )?;
 
     let radial = RadialGradient::new(Point::new(450.0, 150.0), 100.0)
         .stop(0.0, Color::rgb(200, 255, 200))
         .stop(0.6, Color::rgb(80, 180, 80))
         .stop(1.0, Color::rgb(20, 80, 20));
-    ctx.fill_radial_gradient(&radial, Rect::new(350.0, 20.0, 200.0, 260.0))?;
+    ctx.draw_rect(
+        Rect::new(350.0, 20.0, 200.0, 260.0),
+        &Paint::new().brush(radial.clone()),
+    )?;
 
     Ok(())
 }

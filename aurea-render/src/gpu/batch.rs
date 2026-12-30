@@ -16,19 +16,16 @@ use aurea_raster::geometry::path::{Path, PathCommand};
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_i32_clamped;
-use aurea_raster::numeric::f32_to_u8_clamped;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use aurea_raster::paint::BlendMode;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::GradientStop;
-use aurea_raster::paint::gradient::LinearGradient;
-use aurea_raster::paint::gradient::RadialGradient;
+use aurea_raster::paint::gradient::GradientSpread;
 use aurea_raster::raster::columns;
+use aurea_raster::raster::gradient::{Shade, ShadeKind};
 use core::hash::{Hash, Hasher};
 use core::iter;
-use core::mem;
 use mantissa::{ceil, floor, round};
 
 /// One solid-colour rectangle, ready to upload as a GPU instance.
@@ -98,48 +95,54 @@ fn corner(rect: Rect, radius: f32) -> f32 {
     radius.min(rect.width / 2.0).min(rect.height / 2.0).max(0.0)
 }
 
-/// One gradient fill over a rect, sampled from a 256-entry colour table.
+/// One gradient fill over a rect, or over the part of it that a mask covers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GradientInstance {
     /// Fill area `[x, y, w, h]` in physical pixels.
     pub rect: [f32; 4],
-    /// Linear: start point `x, y`. Radial: centre `x, y`, radius, then 1.0.
-    pub a: [f32; 4],
-    /// Linear end point `x, y`. Unused for radial.
-    pub b: [f32; 4],
-    /// Colour table, 256 RGBA entries.
-    pub lut: Arc<[u8]>,
+    /// Pixel to the x of the gradient's axes: factors of x and y, then what is added. Last,
+    /// [`gradient_code`].
+    pub across: [f32; 4],
+    /// Pixel to the y of the gradient's axes, as `across`. Last, the opacity.
+    pub down: [f32; 4],
+    /// The [`Shade`]'s arguments.
+    pub args: [f32; 4],
+    /// Colour table, straight RGBA entries.
+    pub table: Arc<[u8]>,
+    /// Index into `texts` of the coverage mask.
+    pub cover: Option<u32>,
+}
+
+/// A shade's kind, spread and table size in one number, for the shaders: `kind + 4 * spread + 16 *
+/// fine`, a fine table being 1024 colours, not 256. A mask adds 32.
+fn gradient_code(shade: &Shade, covered: bool) -> f32 {
+    let kind = match shade.kind {
+        ShadeKind::Linear => 0,
+        ShadeKind::Radial => 1,
+        ShadeKind::Conic => 2,
+        ShadeKind::Cone => 3,
+    };
+    let spread = match shade.spread {
+        GradientSpread::Repeat => 4,
+        GradientSpread::Reflect => 8,
+        _ => 0,
+    };
+    let fine = if shade.table.len() > 256 { 16 } else { 0 };
+    let code: u8 = kind + spread + fine + if covered { 32 } else { 0 };
+    f32::from(code)
 }
 
 impl GradientInstance {
-    /// `None` where the CPU paints nothing: an axis shorter than the CPU's cutoff, or no pixel
-    /// centre inside `rect`.
-    fn linear(rect: Rect, grad: &LinearGradient, lut: Arc<[u8]>) -> Option<Self> {
-        let (start, end) = grad.pixel_axis();
-        let (dx, dy) = (end.x - start.x, end.y - start.y);
-        if dx * dx + dy * dy < 1e-10 {
-            return None;
+    fn new(rect: [f32; 4], shade: &Shade, opacity: f32, cover: Option<u32>) -> Self {
+        let m = shade.map;
+        Self {
+            rect,
+            across: [m[0], m[1], m[2], gradient_code(shade, cover.is_some())],
+            down: [m[3], m[4], m[5], opacity],
+            args: shade.args,
+            table: Arc::clone(shade.table.rgba()),
+            cover,
         }
-        Some(Self {
-            rect: covered(rect)?,
-            a: [start.x, start.y, 0.0, 0.0],
-            b: [end.x, end.y, 0.0, 0.0],
-            lut,
-        })
-    }
-
-    /// `None` where the CPU paints nothing: a radius of zero or less, or no pixel centre inside
-    /// `rect`.
-    fn radial(rect: Rect, grad: &RadialGradient, lut: Arc<[u8]>) -> Option<Self> {
-        if grad.radius <= 0.0 {
-            return None;
-        }
-        Some(Self {
-            rect: covered(rect)?,
-            a: [grad.center.x, grad.center.y, grad.radius, 1.0],
-            b: [0.0, 0.0, 0.0, 0.0],
-            lut,
-        })
     }
 }
 
@@ -159,59 +162,6 @@ fn color_f32(c: Color) -> [f32; 4] {
         f32::from(c.b) / 255.0,
         f32::from(c.a) / 255.0,
     ]
-}
-
-fn gradient_lut_key(stops: &[GradientStop]) -> u64 {
-    let mut hasher = FastHasher::default();
-    stops.len().hash(&mut hasher);
-    for stop in stops {
-        stop.offset.to_bits().hash(&mut hasher);
-        [stop.color.r, stop.color.g, stop.color.b, stop.color.a].hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-fn gradient_color_at(stops: &[GradientStop], t: f32) -> Color {
-    if stops.is_empty() {
-        return Color::rgba(0, 0, 0, 0);
-    }
-    if stops.len() == 1 {
-        return stops[0].color;
-    }
-    for pair in stops.windows(2) {
-        let (a, b) = (pair[0].offset, pair[1].offset);
-        if t >= a && t <= b {
-            let s = if (b - a).abs() < 1e-6 {
-                1.0
-            } else {
-                (t - a) / (b - a)
-            };
-            let lerp = |a: u8, b: u8| {
-                f32_to_u8_clamped(round(f32::from(a) + (f32::from(b) - f32::from(a)) * s))
-            };
-            let (c0, c1) = (pair[0].color, pair[1].color);
-            return Color::rgba(
-                lerp(c0.r, c1.r),
-                lerp(c0.g, c1.g),
-                lerp(c0.b, c1.b),
-                lerp(c0.a, c1.a),
-            );
-        }
-    }
-    if t <= stops[0].offset {
-        stops[0].color
-    } else {
-        stops.last().expect("non-empty gradient stops").color
-    }
-}
-
-fn build_gradient_lut(stops: &[GradientStop]) -> Arc<[u8]> {
-    let mut lut = Vec::with_capacity(256 * 4);
-    for i in 0..256 {
-        let color = gradient_color_at(stops, i as f32 / 255.0);
-        lut.extend_from_slice(&[color.r, color.g, color.b, color.a]);
-    }
-    lut.into()
 }
 
 /// An image to draw. `dest` is where it goes in physical pixels, `src` the part of the source
@@ -313,8 +263,13 @@ fn needs_of(item: &DisplayItem) -> GpuFeatures {
             text: true,
             ..GpuFeatures::NONE
         },
-        DrawCommand::FillLinearGradient(..) | DrawCommand::FillRadialGradient(..) => GpuFeatures {
+        DrawCommand::ShadeRect(..) => GpuFeatures {
             gradients: true,
+            ..GpuFeatures::NONE
+        },
+        DrawCommand::ShadePath(..) => GpuFeatures {
+            gradients: true,
+            text: true,
             ..GpuFeatures::NONE
         },
     };
@@ -474,11 +429,12 @@ pub struct RenderBatches {
     pub clear: Option<Color>,
     /// Solid-colour rectangles in submission (painter's-algorithm) order.
     pub rects: Vec<RectInstance>,
-    /// LUT-sampled gradient fills in submission order.
+    /// Gradient fills in submission order.
     pub gradients: Vec<GradientInstance>,
     /// Images to blit in submission order.
     pub images: Vec<ImageDraw>,
-    /// Text runs, as coverage masks, in submission order.
+    /// Text runs, as coverage masks, in submission order. Also the masks of gradients, which no
+    /// draw in [`Self::order`] names.
     pub texts: Vec<TextDraw>,
     /// Rounded boxes, circles and shadows in submission order.
     pub shapes: Vec<ShapeInstance>,
@@ -505,11 +461,8 @@ pub struct RenderBatches {
     /// The kinds of drawing this frame uses. Checked against what a backend supports before the
     /// frame is drawn.
     pub needs: GpuFeatures,
-    gradient_lut_cache: MaskCache,
     path_masks: MaskCache,
     text_mask_cache: MaskCache,
-    /// Gradient stops with the item's opacity applied, reused from one gradient to the next.
-    faded_stops: Vec<GradientStop>,
 }
 
 /// Cached conversions by key, each with the lowerings since one last used it.
@@ -653,7 +606,6 @@ impl RenderBatches {
             self.path_clips
                 .resize(self.order.len(), item.clip_paths.clone());
         }
-        sweep(&mut self.gradient_lut_cache);
         sweep(&mut self.text_mask_cache);
         sweep(&mut self.path_masks);
     }
@@ -689,7 +641,7 @@ impl RenderBatches {
     }
 
     fn lower_rect(&mut self, rect: Rect, paint: &Paint, alpha: f32) {
-        let color = fade(paint.color, alpha);
+        let color = fade(paint.brush.color(), alpha);
         match paint.style {
             PaintStyle::Fill if on_pixel_grid(rect) => self.push_rect(rect, color),
             PaintStyle::Fill => self.push_shape(ShapeInstance::rounded(rect, 0.0, 0.0, color)),
@@ -760,15 +712,23 @@ impl RenderBatches {
             }
             DrawCommand::DrawCircle(center, radius, paint) => {
                 if let Some(stroke) = shape_stroke(paint) {
-                    let shape =
-                        ShapeInstance::circle(*center, *radius, stroke, fade(paint.color, alpha));
+                    let shape = ShapeInstance::circle(
+                        *center,
+                        *radius,
+                        stroke,
+                        fade(paint.brush.color(), alpha),
+                    );
                     self.push_shape(shape);
                 }
             }
             DrawCommand::DrawRoundRect(rect, radius, paint) => {
                 if let Some(stroke) = shape_stroke(paint) {
-                    let shape =
-                        ShapeInstance::rounded(*rect, *radius, stroke, fade(paint.color, alpha));
+                    let shape = ShapeInstance::rounded(
+                        *rect,
+                        *radius,
+                        stroke,
+                        fade(paint.brush.color(), alpha),
+                    );
                     self.push_shape(shape);
                 }
             }
@@ -776,16 +736,21 @@ impl RenderBatches {
                 let shape = ShapeInstance::shadow(*rect, *radius, *blur, fade(*color, alpha));
                 self.push_shape(shape);
             }
-            DrawCommand::FillLinearGradient(grad, rect) => {
-                let lut = self.faded_gradient_lut(grad.stops(), alpha);
-                if let Some(g) = GradientInstance::linear(*rect, grad, lut) {
-                    self.push_gradient(g);
+            DrawCommand::ShadeRect(rect, shade) => {
+                if let Some(rect) = covered(*rect) {
+                    self.push_gradient(GradientInstance::new(rect, shade, alpha, None));
                 }
             }
-            DrawCommand::FillRadialGradient(grad, rect) => {
-                let lut = self.faded_gradient_lut(grad.stops(), alpha);
-                if let Some(g) = GradientInstance::radial(*rect, grad, lut) {
-                    self.push_gradient(g);
+            DrawCommand::ShadePath(path, shade) => {
+                if let Some((mask, rect)) = self.path_mask(item.bounds, path, &Paint::new()) {
+                    let cover = Some(batch_index(self.texts.len()));
+                    self.texts.push(TextDraw {
+                        mask,
+                        rect,
+                        color: Color::rgb(255, 255, 255),
+                    });
+                    let rect = [rect.x, rect.y, rect.width, rect.height];
+                    self.push_gradient(GradientInstance::new(rect, shade, alpha, cover));
                 }
             }
             DrawCommand::DrawGlyphMask(mask, origin, color) => {
@@ -802,7 +767,12 @@ impl RenderBatches {
                     });
                 }
             }
-            DrawCommand::DrawPath(path, paint) => self.lower_path(item, path, paint, alpha),
+            DrawCommand::DrawPath(path, paint) => {
+                if let Some((mask, rect)) = self.path_mask(item.bounds, path, paint) {
+                    let color = fade(paint.brush.color(), alpha);
+                    self.push_text(TextDraw { mask, rect, color });
+                }
+            }
             command => match image_draw(command, alpha, self.yuv) {
                 Some(image) => self.push_image(image),
                 None => self.dropped += 1,
@@ -810,22 +780,22 @@ impl RenderBatches {
         }
     }
 
-    fn lower_path(&mut self, item: &DisplayItem, path: &Path, paint: &Paint, alpha: f32) {
-        let b = item.bounds;
+    /// The coverage of `path` drawn as `paint` says, and where it goes. `None` when none shows.
+    fn path_mask(&mut self, b: Rect, path: &Path, paint: &Paint) -> Option<(Arc<[u8]>, Rect)> {
         let (mut x0, mut y0) = (floor(b.x), floor(b.y));
         let (mut x1, mut y1) = (ceil(b.x + b.width), ceil(b.y + b.height));
         if let Some((width, height)) = self.size {
             (x0, x1) = in_view(x0, x1, width as f32);
             (y0, y1) = in_view(y0, y1, height as f32);
             if x0 >= x1 || y0 >= y1 {
-                return;
+                return None;
             }
         }
         let (w, h) = (f32_to_u32_clamped(x1 - x0), f32_to_u32_clamped(y1 - y0));
         let too_large = self.size.is_none() && u64::from(w) * u64::from(h) > MAX_PATH_PIXELS;
         if w == 0 || h == 0 || too_large {
             self.dropped += 1;
-            return;
+            return None;
         }
         let origin = Point::new(x0, y0);
         let key = path_mask_key(path, paint, origin, (w, h));
@@ -834,40 +804,13 @@ impl RenderBatches {
             None => {
                 let Ok(mask) = coverage::of_path(path, paint, origin, (w, h)) else {
                     self.dropped += 1;
-                    return;
+                    return None;
                 };
                 self.path_masks.insert(key, (Arc::clone(&mask), 0));
                 mask
             }
         };
-        self.push_text(TextDraw {
-            mask,
-            rect: Rect::new(x0, y0, x1 - x0, y1 - y0),
-            color: fade(paint.color, alpha),
-        });
-    }
-
-    /// The LUT for `stops` with `alpha` applied to each colour, built through a reused buffer.
-    fn faded_gradient_lut(&mut self, stops: &[GradientStop], alpha: f32) -> Arc<[u8]> {
-        let mut faded = mem::take(&mut self.faded_stops);
-        faded.clear();
-        faded.extend(stops.iter().map(|stop| GradientStop {
-            color: fade(stop.color, alpha),
-            ..*stop
-        }));
-        let lut = self.gradient_lut(&faded);
-        self.faded_stops = faded;
-        lut
-    }
-
-    fn gradient_lut(&mut self, stops: &[GradientStop]) -> Arc<[u8]> {
-        let key = gradient_lut_key(stops);
-        if let Some(lut) = touch(&mut self.gradient_lut_cache, key) {
-            return lut;
-        }
-        let lut = build_gradient_lut(stops);
-        self.gradient_lut_cache.insert(key, (Arc::clone(&lut), 0));
-        lut
+        Some((mask, Rect::new(x0, y0, x1 - x0, y1 - y0)))
     }
 
     fn text_mask(&mut self, mask: &GlyphMask) -> Option<Arc<[u8]>> {

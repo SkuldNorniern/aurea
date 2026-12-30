@@ -122,8 +122,8 @@ fn fill_rect_region(
     x1: u32,
     y1: u32,
 ) {
-    if paint.color.a == 255 && mode == BlendMode::Normal && on_pixel_grid(rect) {
-        let c = pixel::color_to_u32(paint.color);
+    if paint.brush.color().a == 255 && mode == BlendMode::Normal && on_pixel_grid(rect) {
+        let c = pixel::color_to_u32(paint.brush.color());
         for y in y0..y1 {
             let start = (y * bw + x0) as usize;
             let end = (y * bw + x1) as usize;
@@ -169,15 +169,15 @@ fn fill_rect_region_translucent(
         .unsigned_abs();
 
     let const_src = (mode == BlendMode::Normal)
-        .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space()));
+        .then(|| ConstSrc::new(pixel::color_to_u32(paint.brush.color()), buf.space()));
     let ctx = RectFillCtx {
         clip,
         paint,
         mode,
         xl,
         xr,
-        c_full: pixel::color_to_u32(paint.color),
-        opaque_fast: mode == BlendMode::Normal && paint.color.a == 255,
+        c_full: pixel::color_to_u32(paint.brush.color()),
+        opaque_fast: mode == BlendMode::Normal && paint.brush.color().a == 255,
         const_src,
     };
 
@@ -256,7 +256,7 @@ fn blend_span_at(
         if y < clip.y0 || y >= clip.y1 || sa >= sb {
             return;
         }
-        let alpha = f32_to_u32_clamped(round(f32::from(ctx.paint.color.a) * cov));
+        let alpha = f32_to_u32_clamped(round(f32::from(ctx.paint.brush.color().a) * cov));
         let row_start = (y * bw) as usize;
         if let Some(pixels) = buf.get_mut(row_start + sa as usize..row_start + sb as usize) {
             src.over_span_at_alpha(pixels, alpha);
@@ -269,7 +269,7 @@ fn blend_span_at(
 }
 
 fn blend_at(buf: &mut Band<'_>, bw: u32, ctx: &RectFillCtx, x: u32, y: u32, cov: f32) {
-    let alpha = f32_to_u32_clamped(round(f32::from(ctx.paint.color.a) * cov));
+    let alpha = f32_to_u32_clamped(round(f32::from(ctx.paint.brush.color().a) * cov));
     match ctx.const_src {
         Some(src) => {
             if !ctx.clip.contains(x as i32, y as i32) {
@@ -282,7 +282,7 @@ fn blend_at(buf: &mut Band<'_>, bw: u32, ctx: &RectFillCtx, x: u32, y: u32, cov:
             buf[idx] = src.over_at_alpha(buf[idx], alpha);
         }
         None => {
-            let c = pixel::color_to_u32_with_coverage(ctx.paint.color, cov);
+            let c = pixel::color_to_u32_with_coverage(ctx.paint.brush.color(), cov);
             pixel::put(buf, bw, ctx.clip, x as i32, y as i32, c, ctx.mode);
         }
     }
@@ -340,15 +340,15 @@ fn stroke_rect_region(
         return fill_rect_region(&outer, &fill, mode, buf, bw, clip, x0, y0, x1, y1);
     }
     let const_src = (mode == BlendMode::Normal)
-        .then(|| ConstSrc::new(pixel::color_to_u32(paint.color), buf.space()));
+        .then(|| ConstSrc::new(pixel::color_to_u32(paint.brush.color()), buf.space()));
     let ctx = RectFillCtx {
         clip,
         paint,
         mode,
         xl: outer.x,
         xr: outer.right(),
-        c_full: pixel::color_to_u32(paint.color),
-        opaque_fast: mode == BlendMode::Normal && paint.color.a == 255,
+        c_full: pixel::color_to_u32(paint.brush.color()),
+        opaque_fast: mode == BlendMode::Normal && paint.brush.color().a == 255,
         const_src,
     };
     let band = |from: f32, to: f32| {

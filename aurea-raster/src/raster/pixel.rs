@@ -6,6 +6,7 @@ use crate::numeric::f32_to_u8_clamped;
 use crate::numeric::f32_to_u32_clamped;
 use crate::paint::BlendMode;
 use crate::paint::Paint;
+use crate::paint::brush::Brush;
 use crate::paint::color::Color;
 use crate::raster::band::Band;
 use crate::raster::blend::blend_pixel;
@@ -126,7 +127,7 @@ pub fn fade_color(c: Color, alpha: f32) -> Color {
     }
 }
 
-/// `paint` with its colour faded by `alpha`.
+/// `paint` in its one colour, faded by `alpha`.
 ///
 /// ```
 /// use aurea_raster::paint::Paint;
@@ -134,14 +135,14 @@ pub fn fade_color(c: Color, alpha: f32) -> Color {
 /// use aurea_raster::raster::pixel::fade_paint;
 ///
 /// let paint = Paint::new().color(Color::rgba(0, 0, 0, 200));
-/// assert_eq!(fade_paint(&paint, 0.0).color.a, 0);
+/// assert_eq!(fade_paint(&paint, 0.0).brush.color().a, 0);
 /// ```
 pub fn fade_paint(paint: &Paint, alpha: f32) -> Paint {
     if alpha >= 1.0 {
         return paint.clone();
     }
     let mut faded = paint.clone();
-    faded.color = fade_color(paint.color, alpha);
+    faded.brush = Brush::Solid(fade_color(paint.brush.color(), alpha));
     faded
 }
 

@@ -14,12 +14,17 @@ use aurea_raster::geometry::rect::Rect;
 pub struct GradientPlanEntry {
     /// Destination rectangle, `[x, y, width, height]` in physical pixels.
     pub rect: [f32; 4],
-    /// Linear: start point `x, y`. Radial: centre `x, y`, radius, then 1.0.
-    pub a: [f32; 4],
-    /// Linear end point `x, y`. Unused for radial.
-    pub b: [f32; 4],
-    /// Slot of the 256-entry colour table.
+    /// As the batch's `GradientInstance`: pixel to the gradient's x, then kind, spread and table
+    /// size in one number.
+    pub across: [f32; 4],
+    /// Pixel to the gradient's y, then the opacity.
+    pub down: [f32; 4],
+    /// The arguments of its kind.
+    pub args: [f32; 4],
+    /// Slot of the colour table.
     pub slot: u32,
+    /// Index into `texts` of the coverage mask.
+    pub cover: Option<u32>,
 }
 
 /// An image to draw, with its texture slot. Its UV rect is in 0 to 1.
@@ -64,7 +69,7 @@ pub struct FramePlan {
     pub gradients: Vec<GradientPlanEntry>,
     /// Image instances, with their texture slots.
     pub images: Vec<ImagePlanEntry>,
-    /// Text instances, with their mask texture slots.
+    /// Text instances, with their mask texture slots. Also the masks of gradients.
     pub texts: Vec<TextPlanEntry>,
     /// Backdrops, which `order` names by index.
     pub backdrops: Vec<BackdropDraw>,

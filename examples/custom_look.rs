@@ -112,7 +112,7 @@ fn wallpaper(ui: &mut Ui<'_, Id>, area: Rect) -> AureaResult<()> {
         let glow = RadialGradient::new(center, radius)
             .stop(0.0, color)
             .stop(1.0, color.with_alpha(0));
-        ui.ctx.fill_radial_gradient(&glow, area)?;
+        ui.ctx.draw_rect(area, &Paint::new().brush(glow.clone()))?;
     }
     // sharp lines and letters, so the frost shows
     let mut x = area.x;

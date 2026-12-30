@@ -47,9 +47,7 @@ impl CommandKind {
             | DrawCommand::DrawImageRegion(..)
             | DrawCommand::DrawImageQuad(..)
             | DrawCommand::DrawYuv(..) => Self::Image,
-            DrawCommand::FillLinearGradient(..) | DrawCommand::FillRadialGradient(..) => {
-                Self::Gradient
-            }
+            DrawCommand::ShadeRect(..) | DrawCommand::ShadePath(..) => Self::Gradient,
             DrawCommand::DrawShadow(..) => Self::Shadow,
             DrawCommand::Backdrop(..) => Self::Image,
             DrawCommand::DrawTexture(..) | DrawCommand::DrawTextureQuad(..) => Self::Other,

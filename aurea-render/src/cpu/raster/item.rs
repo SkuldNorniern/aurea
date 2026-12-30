@@ -18,7 +18,7 @@ use aurea_raster::raster::circle;
 use aurea_raster::raster::columns;
 use aurea_raster::raster::fill::{self, PathScratch};
 use aurea_raster::raster::glyph;
-use aurea_raster::raster::gradient;
+use aurea_raster::raster::gradient::{self, Over};
 use aurea_raster::raster::image;
 use aurea_raster::raster::pixel;
 use aurea_raster::raster::rect;
@@ -191,33 +191,21 @@ pub(crate) fn render(
                 clip,
             );
         }
-        DrawCommand::FillLinearGradient(grad, rect) => {
-            let faded;
-            let grad = if alpha < 1.0 {
-                faded = gradient::fade_linear(grad, alpha);
-                &faded
-            } else {
-                grad
-            };
-            gradient::fill_linear(
-                grad,
-                *rect,
-                item.blend_mode,
+        DrawCommand::ShadeRect(rect, shade) => {
+            let (mode, places) = (item.blend_mode, &mut scratch_row.places);
+            gradient::fill_rect(shade, *rect, Over { alpha, mode }, buf, bw, clip, places);
+        }
+        DrawCommand::ShadePath(path, shade) => {
+            let mode = item.blend_mode;
+            gradient::fill_path(
+                shade,
+                path,
+                Over { alpha, mode },
                 buf,
                 bw,
                 clip,
-                &mut scratch_row.ramp,
+                scratch_path,
             );
-        }
-        DrawCommand::FillRadialGradient(grad, rect) => {
-            let faded;
-            let grad = if alpha < 1.0 {
-                faded = gradient::fade_radial(grad, alpha);
-                &faded
-            } else {
-                grad
-            };
-            gradient::fill_radial(grad, *rect, item.blend_mode, buf, bw, clip);
         }
         _ => {}
     }
@@ -259,7 +247,7 @@ fn fill_path(
     bw: u32,
     clip: ClipBox,
 ) -> AureaResult<()> {
-    fill::fill_path(path, paint.color, mode, buf, bw, clip, scratch_path);
+    fill::fill_path(path, paint.brush.color(), mode, buf, bw, clip, scratch_path);
     Ok(())
 }
 
@@ -338,8 +326,11 @@ mod tests {
 
         let buf = render(|ctx| {
             ctx.translate(16.0, 8.0).expect("translate");
-            ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 8.0, 8.0))
-                .expect("gradient");
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 8.0, 8.0),
+                &Paint::new().brush(gradient.clone()),
+            )
+            .expect("gradient");
         });
 
         assert_ne!(
@@ -371,8 +362,11 @@ mod tests {
 
         let buf = render(|ctx| {
             ctx.translate(12.0, 12.0).expect("translate");
-            ctx.fill_radial_gradient(&gradient, Rect::new(0.0, 0.0, 8.0, 8.0))
-                .expect("gradient");
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 8.0, 8.0),
+                &Paint::new().brush(gradient.clone()),
+            )
+            .expect("gradient");
         });
 
         let centre = px(&buf, 16, 16);
@@ -482,8 +476,11 @@ mod tests {
         let gradient = red_to_blue(start, end);
         let buf = render(|ctx| {
             ctx.scale(2.0, 1.0).expect("scale");
-            ctx.fill_linear_gradient(&gradient, Rect::new(0.0, 0.0, 15.0, 30.0))
-                .expect("gradient");
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 15.0, 30.0),
+                &Paint::new().brush(gradient.clone()),
+            )
+            .expect("gradient");
         });
         let (dx, dy) = (end.x - start.x, end.y - start.y);
         for (x, y) in [
@@ -512,8 +509,11 @@ mod tests {
             .with_stops(red_to_blue(Point::default(), Point::default()).stops());
         let buf = render(|ctx| {
             ctx.scale(2.0, 1.0).expect("scale");
-            ctx.fill_radial_gradient(&gradient, Rect::new(0.0, 0.0, 16.0, 32.0))
-                .expect("gradient");
+            ctx.draw_rect(
+                Rect::new(0.0, 0.0, 16.0, 32.0),
+                &Paint::new().brush(gradient.clone()),
+            )
+            .expect("gradient");
         });
         // the same local distance along x and y gives the same value; the pixels are not equal
         // distances from the centre in the device
@@ -547,10 +547,13 @@ mod tests {
                 .expect("circle");
             ctx.draw_round_rect(area, 4.0, &paint).expect("round rect");
             ctx.draw_shadow(area, 4.0, 3.0, RED).expect("shadow");
-            ctx.fill_linear_gradient(&gradient, area).expect("linear");
-            ctx.fill_radial_gradient(
-                &RadialGradient::new(Point::new(8.0, 8.0), 8.0).with_stops(gradient.stops()),
+            ctx.draw_rect(area, &Paint::new().brush(gradient.clone()))
+                .expect("linear");
+            ctx.draw_rect(
                 area,
+                &Paint::new().brush(
+                    RadialGradient::new(Point::new(8.0, 8.0), 8.0).with_stops(gradient.stops()),
+                ),
             )
             .expect("radial");
         });

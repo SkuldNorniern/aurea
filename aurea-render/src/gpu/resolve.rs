@@ -53,7 +53,7 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     // Pin the entire cached working set before the first upload. Otherwise a
     // cache above its soft limits evicts not-yet-resolved tiles from this frame.
     for g in &batches.gradients {
-        cache.pin(&g.lut, 256, 1, frame);
+        cache.pin(&g.table, table_width(&g.table), 1, frame);
     }
     for draw in &batches.images {
         match &draw.source {
@@ -99,6 +99,11 @@ pub fn resolve_frame<B: Gpu2dBackend>(
     Ok(times)
 }
 
+/// Colours in a gradient's table of RGBA bytes.
+fn table_width(table: &[u8]) -> u32 {
+    u32::try_from(table.len() / 4).unwrap_or(0)
+}
+
 fn resolve_gradients<B: Gpu2dBackend>(
     gradients: &[BatchGradient],
     cache: &mut TextureCache,
@@ -107,12 +112,15 @@ fn resolve_gradients<B: Gpu2dBackend>(
     out: &mut Vec<GradientPlanEntry>,
 ) -> AureaResult<()> {
     for g in gradients {
-        let slot = cache.resolve(&g.lut, (256, 1), false, backend, frame)?;
+        let size = (table_width(&g.table), 1);
+        let slot = cache.resolve(&g.table, size, false, backend, frame)?;
         out.push(GradientPlanEntry {
             rect: g.rect,
-            a: g.a,
-            b: g.b,
+            across: g.across,
+            down: g.down,
+            args: g.args,
             slot,
+            cover: g.cover,
         });
     }
     Ok(())

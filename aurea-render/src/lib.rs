@@ -85,11 +85,11 @@ pub use scene::command::DrawCommand;
 pub use scene::display_list::{CacheKey, DisplayIndex, DisplayItem, DisplayList};
 pub use surface::{Surface, SurfaceInfo};
 pub use types::{
-    BlendMode, Color, Corners, Dash, FillRule, Font, FontFeature, FontMetrics, FontStyle,
-    FontVariation, FontWeight, GlyphMask, GpuTexture, GradientStop, Hex, Hsv, Image, ImageSet,
-    Insets, InteractiveId, LineCap, LineJoin, LinearGradient, Paint, PaintStyle, Path, PathCommand,
-    Point, PresentMode, RadialGradient, Rect, RendererBackend, Sampling, Size, TextMetrics,
-    Transform,
+    BlendMode, Brush, Color, ConicGradient, Corners, Dash, FillRule, Font, FontFeature,
+    FontMetrics, FontStyle, FontVariation, FontWeight, GlyphMask, GpuTexture, GradientSpread,
+    GradientStop, Hex, Hsv, Image, ImageSet, Insets, InteractiveId, LineCap, LineJoin,
+    LinearGradient, Paint, PaintStyle, Path, PathCommand, Point, PresentMode, RadialGradient, Rect,
+    RendererBackend, Sampling, Size, TextMetrics, Transform,
 };
 pub use viewport::Viewport;
 pub use yuv::YuvImage;

@@ -98,7 +98,7 @@ pub(crate) const RED: Color = Color {
 #[cfg(test)]
 pub(crate) fn fill(color: Color) -> Paint {
     let mut p = Paint::new();
-    p.color = color;
+    p = p.color(color);
     p
 }
 

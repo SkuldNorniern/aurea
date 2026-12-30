@@ -30,15 +30,20 @@ pub struct ShapeInstance {
     pub shape: [f32; 4],
 }
 
-/// One gradient-filled rectangle.
+/// One gradient-filled rectangle, or the part of it a mask covers.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct GradientInstance {
     pub rect: [f32; 4],
-    pub a: [f32; 4],
-    pub b: [f32; 4],
+    pub across: [f32; 4],
+    pub down: [f32; 4],
+    pub args: [f32; 4],
+    /// The mask's rect in its texture, min x, min y, max x, max y, in 0 to 1.
+    pub uv: [f32; 4],
     pub slot: u32,
-    pub _pad: [u32; 3],
+    /// The mask's slot, the colour table's again without one.
+    pub cover: u32,
+    pub _pad: [u32; 2],
 }
 
 /// One textured image quad.
@@ -77,7 +82,7 @@ pub struct TextInstance {
 
 const _: () = assert!(size_of::<RectInstance>() == 32);
 const _: () = assert!(size_of::<ShapeInstance>() == 48);
-const _: () = assert!(size_of::<GradientInstance>() == 64);
+const _: () = assert!(size_of::<GradientInstance>() == 96);
 const _: () = assert!(size_of::<ImageInstance>() == 96);
 const _: () = assert!(size_of::<TextInstance>() == 64);
 
@@ -91,7 +96,13 @@ const fn float4(location: u32, offset: u32) -> VertexAttribute {
 
 const RECT_ATTRS: [VertexAttribute; 2] = [float4(0, 0), float4(1, 16)];
 const SHAPE_ATTRS: [VertexAttribute; 3] = [float4(0, 0), float4(1, 16), float4(2, 32)];
-const GRADIENT_ATTRS: [VertexAttribute; 3] = [float4(0, 0), float4(1, 16), float4(2, 32)];
+const GRADIENT_ATTRS: [VertexAttribute; 5] = [
+    float4(0, 0),
+    float4(1, 16),
+    float4(2, 32),
+    float4(3, 48),
+    float4(4, 64),
+];
 const IMAGE_ATTRS: [VertexAttribute; 5] = [
     float4(0, 0),
     float4(1, 16),
@@ -133,7 +144,7 @@ const SHAPE_LAYOUT: VertexLayout = VertexLayout {
     step_mode: StepMode::Instance,
 };
 const GRADIENT_LAYOUT: VertexLayout = VertexLayout {
-    stride: 64,
+    stride: 96,
     attributes: &GRADIENT_ATTRS,
     step_mode: StepMode::Instance,
 };

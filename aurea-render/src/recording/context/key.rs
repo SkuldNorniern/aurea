@@ -11,7 +11,6 @@ use aurea_raster::geometry::path::PathCommand;
 use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::Paint;
-use aurea_raster::paint::gradient::GradientStop;
 use core::hash::{Hash, Hasher};
 
 /// The key of `command` recorded under `state` at `scale`.
@@ -125,19 +124,15 @@ fn hash_command(command: &DrawCommand, h: &mut impl Hasher) {
             hash_rect(*src, h);
             hash_quad(quad, h);
         }
-        DrawCommand::FillLinearGradient(grad, rect) => {
-            "FillLinearGradient".hash(h);
-            hash_point(grad.start, h);
-            hash_point(grad.end, h);
+        DrawCommand::ShadeRect(rect, shade) => {
+            "ShadeRect".hash(h);
             hash_rect(*rect, h);
-            hash_stops(grad.stops(), h);
+            shade.hash_into(h);
         }
-        DrawCommand::FillRadialGradient(grad, rect) => {
-            "FillRadialGradient".hash(h);
-            hash_point(grad.center, h);
-            grad.radius.to_bits().hash(h);
-            hash_rect(*rect, h);
-            hash_stops(grad.stops(), h);
+        DrawCommand::ShadePath(path, shade) => {
+            "ShadePath".hash(h);
+            hash_path(path, h);
+            shade.hash_into(h);
         }
         DrawCommand::DrawColumns(x, wide, spans, color) => {
             "DrawColumns".hash(h);
@@ -182,16 +177,9 @@ fn hash_quad(quad: &[Point; 3], h: &mut impl Hasher) {
     }
 }
 
-fn hash_stops(stops: &[GradientStop], h: &mut impl Hasher) {
-    for stop in stops {
-        stop.offset.to_bits().hash(h);
-        stop.color.hash(h);
-    }
-}
-
 /// Everything a stroke or fill paints with, so no two styles share a key.
 fn hash_paint(paint: &Paint, h: &mut impl Hasher) {
-    paint.color.hash(h);
+    paint.brush.color().hash(h);
     paint.style.hash(h);
     paint.stroke_width.to_bits().hash(h);
     paint.line_cap.hash(h);

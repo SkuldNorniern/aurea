@@ -32,6 +32,8 @@ pub struct PathScratch {
     pub stroke: StrokeScratch,
     /// Edge coverage of recent circles, reused when a circle shape repeats.
     pub circles: EdgeCache,
+    /// A row's places on a gradient.
+    pub(crate) places: Vec<u16>,
 }
 
 /// Fills `path` in `color` into `buf`, inside `clip`. The fill rule is `path.fill_rule`. Edges

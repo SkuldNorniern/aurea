@@ -145,27 +145,34 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// Computes a gradient parameter `t` per pixel and samples a 256x1 LUT texture (group 1).
+/// Finds a pixel's offset as the CPU's `Shade` does, then its colour in the table (group 1), under
+/// the mask (group 2) when it has one.
 pub const GRADIENT_SHADER: &str = r#"
 struct Viewport {
     size: vec2<f32>,
     _pad: vec2<f32>,
 };
 @group(0) @binding(0) var<uniform> viewport: Viewport;
-@group(1) @binding(0) var lut_tex: texture_2d<f32>;
-@group(1) @binding(1) var lut_sampler: sampler;
+@group(1) @binding(0) var table_tex: texture_2d<f32>;
+@group(1) @binding(1) var table_sampler: sampler;
+@group(2) @binding(0) var mask_tex: texture_2d<f32>;
+@group(2) @binding(1) var mask_sampler: sampler;
 
 struct Instance {
     @location(0) rect: vec4<f32>,
-    @location(1) a: vec4<f32>,
-    @location(2) b: vec4<f32>,
+    @location(1) across: vec4<f32>,
+    @location(2) down: vec4<f32>,
+    @location(3) args: vec4<f32>,
+    @location(4) uv: vec4<f32>,
 };
 
 struct VsOut {
     @builtin(position) position: vec4<f32>,
     @location(0) px: vec2<f32>,
-    @location(1) a: vec4<f32>,
-    @location(2) b: vec4<f32>,
+    @location(1) @interpolate(flat) across: vec4<f32>,
+    @location(2) @interpolate(flat) down: vec4<f32>,
+    @location(3) @interpolate(flat) args: vec4<f32>,
+    @location(4) uv: vec2<f32>,
 };
 
 const CORNERS = array<vec2<f32>, 6>(
@@ -181,22 +188,81 @@ fn vs_main(@builtin(vertex_index) vidx: u32, instance: Instance) -> VsOut {
     var out: VsOut;
     out.position = vec4<f32>(ndc.x, -ndc.y, 0.0, 1.0);
     out.px = px;
-    out.a = instance.a;
-    out.b = instance.b;
+    out.across = instance.across;
+    out.down = instance.down;
+    out.args = instance.args;
+    out.uv = mix(instance.uv.xy, instance.uv.zw, corner);
     return out;
+}
+
+// The larger t whose circle goes through q. The second is 0 for none.
+fn on_cone(q: vec2<f32>, args: vec4<f32>) -> vec2<f32> {
+    let a = dot(args.xy, args.xy) - args.w * args.w;
+    let b = dot(q, args.xy) + args.z * args.w;
+    let c = dot(q, q) - args.z * args.z;
+    let under = b * b - a * c;
+    if (under < 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let sum = b + select(sqrt(under), -sqrt(under), b < 0.0);
+    var one = 0.0;
+    if (sum != 0.0) {
+        one = c / sum;
+    }
+    var other = one;
+    if (abs(a) > 0.000001) {
+        other = sum / a;
+    }
+    let high = max(one, other);
+    if (args.z + args.w * high >= 0.0) {
+        return vec2<f32>(high, 1.0);
+    }
+    let low = min(one, other);
+    return vec2<f32>(low, select(0.0, 1.0, args.z + args.w * low >= 0.0));
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    var t: f32;
-    if (in.a.w < 0.5) {
-        let d = in.b.xy - in.a.xy;
-        t = dot(in.px - in.a.xy, d) / max(dot(d, d), 1e-6);
-    } else {
-        t = length(in.px - in.a.xy) / max(in.a.z, 1e-6);
+    let code = u32(in.across.w + 0.5);
+    var alpha = in.down.w;
+    if (code >= 32u) {
+        alpha = alpha * textureSampleLevel(mask_tex, mask_sampler, in.uv, 0.0).a;
     }
-    let u = (clamp(t, 0.0, 1.0) * 255.0 + 0.5) / 256.0;
-    return textureSample(lut_tex, lut_sampler, vec2<f32>(u, 0.5));
+    let q = vec2<f32>(dot(in.across.xy, in.px) + in.across.z, dot(in.down.xy, in.px) + in.down.z);
+    var t = q.x;
+    switch (code & 3u) {
+        case 1u: {
+            t = length(q) * in.args.x + in.args.y;
+        }
+        case 2u: {
+            let turn = atan2(q.y, q.x) / 6.28318531;
+            t = select(turn, turn + 1.0, turn < 0.0) * in.args.x;
+        }
+        case 3u: {
+            let found = on_cone(q, in.args);
+            t = found.x;
+            alpha = alpha * found.y;
+        }
+        default: {}
+    }
+    if (alpha <= 0.0) {
+        discard;
+    }
+    switch ((code >> 2u) & 3u) {
+        case 1u: {
+            t = t - floor(t);
+        }
+        case 2u: {
+            t = 1.0 - abs(2.0 * (t * 0.5 - floor(t * 0.5)) - 1.0);
+        }
+        default: {
+            t = clamp(t, 0.0, 1.0);
+        }
+    }
+    let steps = select(256.0, 1024.0, ((code >> 4u) & 1u) == 1u);
+    let u = (floor(t * (steps - 1.0) + 0.5) + 0.5) / steps;
+    let color = textureSampleLevel(table_tex, table_sampler, vec2<f32>(u, 0.5), 0.0);
+    return vec4<f32>(color.rgb, color.a * alpha);
 }
 "#;
 

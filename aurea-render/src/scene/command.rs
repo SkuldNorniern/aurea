@@ -11,8 +11,7 @@ use aurea_raster::geometry::point::Point;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::color::Color;
-use aurea_raster::paint::gradient::LinearGradient;
-use aurea_raster::paint::gradient::RadialGradient;
+use aurea_raster::raster::gradient::Shade;
 
 /// A single drawing operation.
 #[derive(Debug, Clone)]
@@ -22,7 +21,7 @@ pub enum DrawCommand {
     Clear(Color),
     /// What is drawn under the item's clip path, inside this box, run through these effects.
     Backdrop(Rect, Arc<[Effect]>),
-    /// Rect filled or stroked with a paint.
+    /// Rect filled or stroked with a paint of one colour, as every paint here is.
     DrawRect(Rect, Paint),
     /// A rect with corners of the given radius; a stroke is centred on the outline.
     DrawRoundRect(Rect, f32, Paint),
@@ -49,14 +48,14 @@ pub enum DrawCommand {
     DrawYuv(YuvImage, Rect, Option<[Point; 3]>),
     /// Subpixel-antialiased text: coverage mask, top-left position, text colour.
     DrawGlyphMask(GlyphMask, Point, Color),
-    /// Linear gradient filling a rect.
-    FillLinearGradient(LinearGradient, Rect),
-    /// Radial gradient filling a rect.
-    FillRadialGradient(RadialGradient, Rect),
+    /// Whole pixels filled with a gradient.
+    ShadeRect(Rect, Shade),
+    /// Path filled with a gradient. A stroke comes as its outline.
+    ShadePath(Path, Shade),
 }
 
-// Keeps the largest variant (DrawPath: Path + Paint) from growing the enum.
-const _: () = assert!(size_of::<DrawCommand>() <= 96);
+// Keeps the largest variants (a path with its paint or shade) from growing the enum.
+const _: () = assert!(size_of::<DrawCommand>() <= 104);
 
 pub(crate) fn quad_bounds(q: &[Point; 3]) -> Rect {
     let fourth = Point::new(q[1].x + q[2].x - q[0].x, q[1].y + q[2].y - q[0].y);
