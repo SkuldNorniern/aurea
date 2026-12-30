@@ -67,6 +67,14 @@ jobs:
       - name: Build a part of the widgets alone
         run: cargo clippy -p aurea --no-default-features --features ui-core -- -D warnings
 
+      - name: Build a new app
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/new-app"
+          (cd "$RUNNER_TEMP" && cargo run --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" -p aurea-cli -- new new-app --aurea-path "$GITHUB_WORKSPACE")
+          sed -n '/^\[patch/p; /^zengpu.* git = /p' Cargo.toml >> "$app/Cargo.toml"
+          cargo clippy --manifest-path "$app/Cargo.toml" --target-dir target -- -D warnings
+
   old-os:
     name: Old OS floor (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
