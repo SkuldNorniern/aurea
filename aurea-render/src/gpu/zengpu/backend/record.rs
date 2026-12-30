@@ -5,7 +5,7 @@ use std::mem::discriminant;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 use zengpu::hal::RenderCommands;
-use zengpu::hal::{Bindings, TargetHandle};
+use zengpu::hal::{Bindings, Target};
 
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::rect::Rect;
@@ -243,7 +243,7 @@ impl ZenGpuBackend {
         draw: &BackdropDraw,
         clip: Option<Rect>,
         src: u32,
-        ping: [(TargetHandle, u32); 2],
+        ping: [(Target, u32); 2],
         (vw, vh): (f32, f32),
         (tw, th): (f32, f32),
         srgb: bool,
@@ -263,7 +263,6 @@ impl ZenGpuBackend {
                     target,
                     load: LoadOp::Load,
                     store: true,
-                    sample_after: true,
                 }],
                 depth: None,
             });
@@ -293,8 +292,8 @@ impl ZenGpuBackend {
         cmd: &mut NativeCommandList,
         run: &BlendRun,
         plan: &FramePlan,
-        (scene, scene_after, scene_slot): (TargetHandle, bool, u32),
-        ping: [(TargetHandle, u32); 2],
+        (scene, scene_slot): (Target, u32),
+        ping: [(Target, u32); 2],
         (copy, composite): (PipelineHandle, PipelineHandle),
         buffers: &FrameBuffers,
         pipelines: Pipelines,
@@ -320,19 +319,18 @@ impl ZenGpuBackend {
         if region.width <= 0.0 || region.height <= 0.0 {
             return Ok(());
         }
-        let pass = |cmd: &mut NativeCommandList, target, load, sample_after| {
+        let pass = |cmd: &mut NativeCommandList, target, load| {
             cmd.begin_render_pass(&RenderPassDesc {
                 color: &[ColorAttachment {
                     target,
                     load,
                     store: true,
-                    sample_after,
                 }],
                 depth: None,
             });
         };
         let ((layer, layer_slot), (under, under_slot)) = (ping[0], ping[1]);
-        pass(cmd, layer, LoadOp::Clear([0.0; 4]), true);
+        pass(cmd, layer, LoadOp::Clear([0.0; 4]));
         self.record_ordered_draws(
             cmd,
             start..end,
@@ -345,7 +343,7 @@ impl ZenGpuBackend {
         )?;
         cmd.end_render_pass();
         // what the item covers, copied, since the scene cannot be read while drawn to
-        pass(cmd, under, LoadOp::Load, true);
+        pass(cmd, under, LoadOp::Load);
         Self::set_scissor(cmd, (vw, vh), Some(region));
         let scalars: Vec<Scalar> = [tw, th, 0.0, 0.0, vw, vh, 1.0, 0.0]
             .into_iter()
@@ -356,7 +354,7 @@ impl ZenGpuBackend {
             .collect();
         Self::draw_run(cmd, copy, None, &scalars, &[scene_slot], 0, 1);
         cmd.end_render_pass();
-        pass(cmd, scene, LoadOp::Load, scene_after);
+        pass(cmd, scene, LoadOp::Load);
         Self::set_scissor(cmd, (vw, vh), Some(region));
         let scalars = [
             Scalar::F32(tw),

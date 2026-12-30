@@ -1,5 +1,6 @@
 //! Where a frame goes: a window swapchain, or an offscreen texture read back after each frame.
 
+use super::color::ColorTexture;
 use super::gpu_err;
 use std::mem::size_of_val;
 use std::slice::from_raw_parts_mut;
@@ -9,7 +10,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use zengpu::hal::{
     BufferDesc, BufferHandle, BufferUsage, Format, GpuDevice, MemoryUsage, TextureRegion,
 };
-use zengpu::native::{NativeDevice, NativeOffscreenTarget, NativeSurface};
+use zengpu::native::{NativeDevice, NativeSurface};
 
 use crate::memory::smaller_buffer;
 use aurea_raster::geometry::rect::Rect;
@@ -28,7 +29,7 @@ pub(super) enum Target {
 }
 
 pub(super) struct Offscreen {
-    pub(super) target: NativeOffscreenTarget,
+    pub(super) target: ColorTexture,
     pub(super) readback: Option<(BufferHandle, u64)>,
     pub(super) pixels: Vec<u32>,
     /// Whether `pixels` holds the last frame, so a partial frame can patch it.
@@ -37,7 +38,7 @@ pub(super) struct Offscreen {
 }
 
 impl Offscreen {
-    pub(super) fn new(target: NativeOffscreenTarget) -> Self {
+    pub(super) fn new(target: ColorTexture) -> Self {
         Self {
             target,
             readback: None,
@@ -90,7 +91,7 @@ impl Offscreen {
             let count = (w as usize) * (h as usize);
             let copied = device
                 .copy_texture_region_to_buffer(
-                    self.target.texture_handle(),
+                    self.target.handle(),
                     TextureRegion::rect(x0, y0, w, h),
                     buffer,
                     0,
@@ -143,7 +144,7 @@ impl Offscreen {
         };
         let copied = device
             .copy_texture_region_to_buffer(
-                self.target.texture_handle(),
+                self.target.handle(),
                 TextureRegion::rect(0, 0, width, height),
                 buffer,
                 0,

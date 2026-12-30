@@ -127,9 +127,6 @@ fn run() -> Result<()> {
         mip_levels: 1,
         array_layers: 1,
     })?;
-    let offscreen_target = device
-        .register_color_target(offscreen_tex)
-        .ok_or_else(|| GpuError::Backend("register_color_target: stale handle".into()))?;
 
     let sampler = device.create_sampler(SamplerDesc {
         min_filter: FilterMode::Linear,
@@ -168,10 +165,9 @@ fn run() -> Result<()> {
 
         list.begin_render_pass(&RenderPassDesc {
             color: &[ColorAttachment {
-                target: offscreen_target,
+                target: offscreen_tex.into(),
                 load: LoadOp::clear_rgb(0.05, 0.05, 0.12),
                 store: true,
-                sample_after: true,
             }],
             depth: None,
         });
@@ -188,7 +184,6 @@ fn run() -> Result<()> {
                 target: frame.target(),
                 load: LoadOp::clear_rgb(0.0, 0.0, 0.0),
                 store: true,
-                sample_after: false,
             }],
             depth: None,
         });
@@ -200,7 +195,7 @@ fn run() -> Result<()> {
         list.draw(0..6, 0..1);
         list.end_render_pass();
 
-        surface.present(frame, list)?;
+        surface.present(frame, list, &[])?;
     }
 
     Ok(())

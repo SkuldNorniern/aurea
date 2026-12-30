@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use zengpu::hal::{GpuDevice, Surface};
-use zengpu::native::NativeOffscreenTarget;
 
 use aurea_foundation::AureaResult;
 use zengpu::hal::{FilterMode, SamplerDesc, WindowHandles};
 
+use super::color::ColorTexture;
 use super::context::ZenGpuContext;
 use super::target::{OFFSCREEN_FORMAT, Offscreen, Target};
 use super::{ZenGpuBackend, gpu_err};
@@ -89,8 +89,7 @@ impl ZenGpuRenderer {
         let scale = scale_or_one(scale_factor);
         let (pw, ph) = pixel_size(width, height, scale, None);
         frame_len((pw, ph))?;
-        let target = NativeOffscreenTarget::new(context.device(), OFFSCREEN_FORMAT, pw, ph)
-            .map_err(gpu_err)?;
+        let target = ColorTexture::new(&context, OFFSCREEN_FORMAT, (pw, ph))?;
         let offscreen = Offscreen::new(target);
         Self::on_target(Target::Offscreen(offscreen), context, width, height, scale)
     }

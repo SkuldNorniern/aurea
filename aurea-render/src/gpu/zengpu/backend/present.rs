@@ -2,6 +2,7 @@
 
 use super::super::pipelines::{GradientInstance, ImageInstance, Pipelines, TextInstance};
 use super::backdrop::BackdropTargets;
+use super::color::ColorTexture;
 use super::record::FrameBuffers;
 use super::{as_bytes, gpu_err, reset_vec};
 use std::mem::size_of_val;
@@ -11,7 +12,7 @@ use aurea_foundation::{AureaError, AureaResult};
 use zengpu::hal::{
     Acquire, ColorAttachment, LoadOp, RenderPassDesc, Scalar, Viewport, ViewportScissor,
 };
-use zengpu::hal::{Frame, GraphicsDevice, RenderCommands, Surface, TargetHandle};
+use zengpu::hal::{Frame, GraphicsDevice, RenderCommands, Surface, Target as DrawTarget};
 
 use super::ZenGpuBackend;
 use super::target::Target;
@@ -21,7 +22,6 @@ use crate::gpu::backend::Gpu2dBackend;
 use crate::gpu::batch::{DrawRef, RectInstance, ShapeInstance};
 use crate::gpu::{FramePlan, PixelFormat};
 use crate::renderer::FrameOutcome;
-use zengpu::native::NativeOffscreenTarget;
 
 /// A CPU frame shown through a texture slot, reused while its size and format hold.
 pub(super) struct CpuFrame {
@@ -92,7 +92,7 @@ impl ZenGpuBackend {
         keep: bool,
         window: bool,
         size: (u32, u32),
-    ) -> AureaResult<Option<(TargetHandle, bool, Option<u32>)>> {
+    ) -> AureaResult<Option<(DrawTarget, Option<u32>)>> {
         if !keep {
             if window {
                 self.kept = None;
@@ -100,7 +100,6 @@ impl ZenGpuBackend {
             }
             return Ok(None);
         }
-        let device = self.context.device();
         let format = self.pipelines.format;
         // padded, so a live resize keeps the texture inside a block
         let alloc = padded(size);
@@ -115,17 +114,14 @@ impl ZenGpuBackend {
         if !fits {
             self.kept = None;
             self.kept_valid = false;
-            let kept =
-                NativeOffscreenTarget::new(device, format, alloc.0, alloc.1).map_err(gpu_err)?;
-            let slot = device
-                .bind_texture(kept.texture_handle(), self.sampler)
-                .ok_or(AureaError::RenderingFailed)?;
+            let kept = ColorTexture::new(&self.context, format, alloc)?;
+            let slot = kept.bind(self.sampler)?;
             self.kept = Some((kept, slot));
         }
         Ok(self
             .kept
             .as_ref()
-            .map(|(kept, slot)| (kept.target_handle(), true, Some(*slot))))
+            .map(|(kept, slot)| (kept.target(), Some(*slot))))
     }
 
     /// Makes the backdrop targets a frame needs, and returns the size of the texture its scene is
@@ -148,7 +144,7 @@ impl ZenGpuBackend {
             {
                 self.backdrop_targets = None;
                 self.backdrop_targets = Some(BackdropTargets::new(
-                    self.context.device(),
+                    &self.context,
                     self.sampler,
                     format,
                     size,
@@ -347,12 +343,10 @@ impl ZenGpuBackend {
                 .as_ref()
                 .ok_or(AureaError::RenderingFailed)?;
             scene = Some(match (&targets.scene, &self.target) {
-                (Some((t, slot)), _) => (t.target_handle(), true, Some(*slot)),
+                (Some((t, slot)), _) => (t.target(), Some(*slot)),
                 (None, Target::Offscreen(offscreen)) => {
-                    let slot = device
-                        .bind_texture(offscreen.target.texture_handle(), self.sampler)
-                        .ok_or(AureaError::RenderingFailed)?;
-                    (offscreen.target.target_handle(), true, Some(slot))
+                    let slot = offscreen.target.bind(self.sampler)?;
+                    (offscreen.target.target(), Some(slot))
                 }
                 (None, Target::Window(_)) => return Err(AureaError::RenderingFailed),
             });
@@ -364,12 +358,10 @@ impl ZenGpuBackend {
             },
             Target::Offscreen(_) => None,
         };
-        let (scene_target, scene_after, scene_slot) = match (scene, &frame, &self.target) {
+        let (scene_target, scene_slot) = match (scene, &frame, &self.target) {
             (Some(scene), ..) => scene,
-            (None, Some(frame), _) => (frame.target(), false, None),
-            (None, None, Target::Offscreen(offscreen)) => {
-                (offscreen.target.target_handle(), true, None)
-            }
+            (None, Some(frame), _) => (frame.target(), None),
+            (None, None, Target::Offscreen(offscreen)) => (offscreen.target.target(), None),
             (None, None, Target::Window(_)) => return Ok(FrameOutcome::Retry),
         };
         let box_blur = pipelines.box_blur;
@@ -401,7 +393,6 @@ impl ZenGpuBackend {
                     target: scene_target,
                     load,
                     store: true,
-                    sample_after: scene_after,
                 }],
                 depth: None,
             });
@@ -442,7 +433,7 @@ impl ZenGpuBackend {
                     &mut cmd,
                     run,
                     plan,
-                    (scene_target, scene_after, under),
+                    (scene_target, under),
                     ping,
                     (copy, composite),
                     &buffers,
@@ -484,7 +475,6 @@ impl ZenGpuBackend {
                     target: frame.target(),
                     load: LoadOp::DontCare,
                     store: true,
-                    sample_after: false,
                 }],
                 depth: None,
             });
@@ -501,7 +491,7 @@ impl ZenGpuBackend {
         }
         match (&mut self.target, frame) {
             (Target::Window(surface), Some(frame)) => {
-                if let Err(e) = surface.present(frame, cmd) {
+                if let Err(e) = surface.present(frame, cmd, &[]) {
                     // the scene texture may hold a half-drawn frame
                     self.kept_valid = false;
                     return Err(gpu_err(e));
@@ -509,7 +499,8 @@ impl ZenGpuBackend {
             }
             (Target::Offscreen(offscreen), _) => {
                 let device = self.context.device();
-                device.submit_and_wait(cmd).map_err(gpu_err)?;
+                // the readback waits for it
+                device.submit_list(cmd, &[]).map_err(gpu_err)?;
                 offscreen.read_back(device, &plan.damage)?;
             }
             (Target::Window(_), None) => return Ok(FrameOutcome::Retry),

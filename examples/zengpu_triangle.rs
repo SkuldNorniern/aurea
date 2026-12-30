@@ -99,7 +99,6 @@ fn run() -> Result<()> {
                 target: frame.target(),
                 load: LoadOp::clear_rgb(0.02, 0.02, 0.02),
                 store: true,
-                sample_after: false,
             }],
             depth: None,
         });
@@ -107,7 +106,7 @@ fn run() -> Result<()> {
         list.draw(0..3, 0..1);
         list.end_render_pass();
 
-        surface.present(frame, list)?;
+        surface.present(frame, list, &[])?;
     }
 
     Ok(())

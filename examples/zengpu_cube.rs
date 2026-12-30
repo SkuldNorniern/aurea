@@ -15,10 +15,10 @@ use {
             CompareFn, DepthAttachment, DepthState, DeviceRequest, Format, Frame, GpuAdapter,
             GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, IndexFormat, LoadOp,
             MemoryUsage, PresentMode, PrimitiveTopology, RasterState, RenderCommands,
-            RenderPassDesc, Result, Scalar, Surface, SurfaceConfig, VertexAttribute, VertexFormat,
-            VertexLayout,
+            RenderPassDesc, Result, Scalar, Surface, SurfaceConfig, TexDim, TextureDesc,
+            TextureHandle, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
         },
-        native::{NativeInstance, shader},
+        native::{NativeDevice, NativeInstance, shader},
     },
 };
 
@@ -133,6 +133,20 @@ fn as_bytes<T: Copy>(slice: &[T]) -> &[u8] {
     unsafe { from_raw_parts(slice.as_ptr() as *const u8, size_of_val(slice)) }
 }
 
+fn depth_texture(device: &NativeDevice, width: u32, height: u32) -> Result<TextureHandle> {
+    device.create_texture(TextureDesc {
+        width: width.max(1),
+        height: height.max(1),
+        depth: 1,
+        format: Format::Depth32Float,
+        usage: TextureUsage::DEPTH_STENCIL,
+        samples: 1,
+        dimension: TexDim::D2,
+        mip_levels: 1,
+        array_layers: 1,
+    })
+}
+
 fn run() -> Result<()> {
     let window = Window::new("ZenGPU: 3D Cube", (800, 600))
         .map_err(|e| GpuError::Backend(format!("window: {e}")))?;
@@ -212,8 +226,8 @@ fn run() -> Result<()> {
     })?;
     device.write_buffer(index_buf, 0, ibytes)?;
 
-    let mut depth = device.create_depth_target(w.max(1), h.max(1))?;
-    let mut depth_target = device.register_depth_target(&depth);
+    let mut depth = depth_texture(&device, w, h)?;
+    let mut depth_size = (w, h);
 
     let start = Instant::now();
 
@@ -233,10 +247,10 @@ fn run() -> Result<()> {
         }
 
         let (sw, sh) = surface.size();
-        if depth.extent() != (sw, sh) {
-            device.unregister_render_target(depth_target);
-            depth = device.create_depth_target(sw.max(1), sh.max(1))?;
-            depth_target = device.register_depth_target(&depth);
+        if depth_size != (sw, sh) {
+            device.destroy_texture(depth);
+            depth = depth_texture(&device, sw, sh)?;
+            depth_size = (sw, sh);
         }
 
         let frame = match surface.acquire()? {
@@ -257,10 +271,9 @@ fn run() -> Result<()> {
                 target: frame.target(),
                 load: LoadOp::clear_rgb(0.02, 0.02, 0.05),
                 store: true,
-                sample_after: false,
             }],
             depth: Some(DepthAttachment {
-                target: depth_target,
+                target: depth.into(),
                 load: LoadOp::clear_depth(1.0),
                 store: false,
             }),
@@ -279,7 +292,7 @@ fn run() -> Result<()> {
         );
         list.end_render_pass();
 
-        surface.present(frame, list)?;
+        surface.present(frame, list, &[])?;
     }
 
     Ok(())

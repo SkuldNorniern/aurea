@@ -1,15 +1,16 @@
 //! Backdrops: the scratch targets, and the region and passes that frost what is under a shape.
 
-use super::gpu_err;
-use super::present::padded;
-use zengpu::hal::TargetHandle;
+use std::sync::Arc;
 
-use aurea_foundation::{AureaError, AureaResult};
+use super::color::ColorTexture;
+use super::context::ZenGpuContext;
+use super::present::padded;
+
+use aurea_foundation::AureaResult;
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use mantissa::{ceil, floor};
-use zengpu::hal::{Format, SamplerHandle};
-use zengpu::native::{NativeDevice, NativeOffscreenTarget};
+use zengpu::hal::{Format, SamplerHandle, Target};
 
 use crate::gpu::batch::BackdropDraw;
 use crate::gpu::batch::BackdropStep;
@@ -17,24 +18,22 @@ use crate::gpu::batch::BackdropStep;
 /// What a frame with backdrops draws through. The scene is kept only for a window, which cannot
 /// be sampled. Two ping textures take turns for the blur passes. Each pairs a target with its slot.
 pub(super) struct BackdropTargets {
-    pub(super) scene: Option<(NativeOffscreenTarget, u32)>,
-    pub(super) ping: [(NativeOffscreenTarget, u32); 2],
+    pub(super) scene: Option<(ColorTexture, u32)>,
+    pub(super) ping: [(ColorTexture, u32); 2],
 }
 
 impl BackdropTargets {
     pub(super) fn new(
-        device: &NativeDevice,
+        context: &Arc<ZenGpuContext>,
         sampler: SamplerHandle,
         format: Format,
         size: (u32, u32),
         window: bool,
     ) -> AureaResult<Self> {
-        let (w, h) = Self::alloc(size, window);
-        let make = || -> AureaResult<(NativeOffscreenTarget, u32)> {
-            let target = NativeOffscreenTarget::new(device, format, w, h).map_err(gpu_err)?;
-            let slot = device
-                .bind_texture(target.texture_handle(), sampler)
-                .ok_or(AureaError::RenderingFailed)?;
+        let alloc = Self::alloc(size, window);
+        let make = || -> AureaResult<(ColorTexture, u32)> {
+            let target = ColorTexture::new(context, format, alloc)?;
+            let slot = target.bind(sampler)?;
             Ok((target, slot))
         };
         Ok(Self {
@@ -61,10 +60,8 @@ impl BackdropTargets {
         self.ping[0].0.extent()
     }
 
-    pub(super) fn ping(&self) -> [(TargetHandle, u32); 2] {
-        self.ping
-            .each_ref()
-            .map(|(t, slot)| (t.target_handle(), *slot))
+    pub(super) fn ping(&self) -> [(Target, u32); 2] {
+        self.ping.each_ref().map(|(t, slot)| (t.target(), *slot))
     }
 }
 

@@ -1,6 +1,7 @@
 //! The ZenGPU device side of the GPU renderer, and the contexts, images and renderers around it.
 
 mod backdrop;
+mod color;
 mod context;
 mod image;
 mod mip;
@@ -30,9 +31,10 @@ use zengpu::hal::{
     Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface, SurfaceError,
     TextureHandle,
 };
-use zengpu::native::{NativeDevice, NativeOffscreenTarget};
+use zengpu::native::NativeDevice;
 
 use self::backdrop::BackdropTargets;
+use self::color::ColorTexture;
 use self::context::SharedPipelines;
 use self::image::write_page;
 use self::mip::{Mips, mip_levels, upload_levels};
@@ -84,7 +86,7 @@ pub struct ZenGpuBackend {
     /// Where backdrops start in the image instances.
     backdrop_base: u32,
     /// A window's last frame, kept for the next to redraw only its damage, then copied out.
-    kept: Option<(NativeOffscreenTarget, u32)>,
+    kept: Option<(ColorTexture, u32)>,
     /// The frame size the kept texture holds, which is smaller than the texture, padded to blocks.
     kept_size: (u32, u32),
     /// Whether the kept frame, or an offscreen target, holds the last frame drawn.
@@ -170,10 +172,9 @@ impl Gpu2dBackend for ZenGpuBackend {
                 surface.format()
             }
             Target::Offscreen(o) => {
-                let (w, h) = o.target.extent();
+                let size = o.target.extent();
                 o.release(device);
-                let target = NativeOffscreenTarget::new(device, wanted, w, h).map_err(gpu_err)?;
-                *o = Offscreen::new(target);
+                *o = Offscreen::new(ColorTexture::new(&context, wanted, size)?);
                 wanted
             }
         };
@@ -221,10 +222,9 @@ impl Gpu2dBackend for ZenGpuBackend {
                 if offscreen.target.extent() == size {
                     return Ok(());
                 }
-                offscreen
-                    .target
-                    .resize(self.context.device(), size.0, size.1)
-                    .map_err(gpu_err)
+                let format = offscreen.target.format();
+                offscreen.target = ColorTexture::new(&self.context, format, size)?;
+                Ok(())
             }
         }
     }
