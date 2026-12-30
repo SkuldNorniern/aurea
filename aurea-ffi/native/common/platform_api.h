@@ -136,9 +136,10 @@ int ng_platform_window_monitor(NGHandle window);
 /* How many monitors are connected; 0 when the platform can not list them. */
 int ng_platform_monitor_count(void);
 /* Monitor `index`: `rects` gets its x y width height and then its work area's x y width height, in
- * screen units; `scale` its pixels per unit; `name` its UTF-8 name, or empty. Returns bit 0 set for
+ * screen units; `scale` its pixels per unit; `millihertz` its
+ * refresh rate, 0 when unknown; `name` its UTF-8 name, or empty. Returns bit 0 set for
  * the primary one, or a negative error. A change of the list is lifecycle event 17. */
-int ng_platform_monitor_get(int index, int* rects, float* scale, char* name, int name_cap);
+int ng_platform_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap);
 void ng_platform_window_set_position(NGHandle window, int x, int y);
 void ng_platform_window_get_position(NGHandle window, int* x, int* y);
 int ng_platform_window_get_xcb_handle(NGHandle window, uint32_t* xcb_window, void** xcb_connection);

@@ -417,10 +417,11 @@ int ng_platform_monitor_count(void) {
     return 0;
 }
 
-int ng_platform_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
+int ng_platform_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap) {
     (void)index;
     (void)rects;
     (void)scale;
+    (void)millihertz;
     (void)name;
     (void)name_cap;
     return NG_ERROR_UNSUPPORTED;

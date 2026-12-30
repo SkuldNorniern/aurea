@@ -9,6 +9,8 @@ HMONITOR ng_windows_monitor_at(int index);
 /* The index of `monitor` in that order, or -1. */
 int ng_windows_monitor_index(HMONITOR monitor);
 int ng_windows_monitor_count(void);
-int ng_windows_monitor_get(int index, int* rects, float* scale, char* name, int name_cap);
+/* In millihertz, 0 when unknown. */
+int ng_windows_monitor_refresh(HMONITOR monitor);
+int ng_windows_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap);
 
 #endif

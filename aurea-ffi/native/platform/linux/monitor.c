@@ -54,6 +54,7 @@ static void watch_monitor(GdkMonitor* monitor) {
     g_object_set_data(G_OBJECT(monitor), key, GINT_TO_POINTER(1));
     g_signal_connect(monitor, "notify::geometry", G_CALLBACK(on_monitor_notify), NULL);
     g_signal_connect(monitor, "notify::scale-factor", G_CALLBACK(on_monitor_notify), NULL);
+    g_signal_connect(monitor, "notify::refresh-rate", G_CALLBACK(on_monitor_notify), NULL);
 }
 
 static void on_monitor_added(GdkDisplay* display, GdkMonitor* monitor, gpointer data) {
@@ -81,9 +82,9 @@ int ng_linux_monitor_count(void) {
     return display ? gdk_display_get_n_monitors(display) : 0;
 }
 
-int ng_linux_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
+int ng_linux_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap) {
     GdkDisplay* display = display_of();
-    if (!display || !rects || !scale || index < 0 || index >= gdk_display_get_n_monitors(display)) {
+    if (!display || !rects || !scale || !millihertz || index < 0 || index >= gdk_display_get_n_monitors(display)) {
         return NG_ERROR_INVALID_PARAMETER;
     }
     GdkMonitor* monitor = gdk_display_get_monitor(display, index);
@@ -100,6 +101,7 @@ int ng_linux_monitor_get(int index, int* rects, float* scale, char* name, int na
     rects[6] = work.width;
     rects[7] = work.height;
     *scale = (float)gdk_monitor_get_scale_factor(monitor);
+    *millihertz = gdk_monitor_get_refresh_rate(monitor);
     if (name && name_cap > 0) {
         const char* model = gdk_monitor_get_model(monitor);
         g_strlcpy(name, model ? model : "", (gsize)name_cap);

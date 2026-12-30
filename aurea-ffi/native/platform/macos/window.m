@@ -1024,9 +1024,7 @@ void ng_macos_window_get_position(NGHandle window, int* x, int* y) {
 
 int ng_macos_window_refresh_rate(NGHandle window) {
     if (!window) return 0;
-    NSScreen* screen = [(__bridge NSWindow*)window screen] ?: [NSScreen mainScreen];
-    if (@available(macOS 12.0, *)) return (int)[screen maximumFramesPerSecond] * 1000;
-    return 0;
+    return ng_macos_screen_refresh([(__bridge NSWindow*)window screen] ?: [NSScreen mainScreen]);
 }
 
 int ng_macos_window_request_attention(NGHandle window, int critical) {

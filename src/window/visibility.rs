@@ -1,5 +1,6 @@
 //! Showing, hiding, focus, attention and occlusion.
 
+use super::monitor::hertz;
 use super::{Attention, Occlusion, Window};
 use crate::AureaResult;
 use crate::ffi::*;
@@ -35,8 +36,7 @@ impl Window {
     /// The refresh rate of the screen the window is on, in hertz, such as 60, 120 or 144; `None`
     /// when the system does not say.
     pub fn refresh_rate(&self) -> Option<f32> {
-        let millihertz = unsafe { ng_platform_window_refresh_rate(self.handle) };
-        (millihertz > 0).then_some(millihertz as f32 / 1000.0)
+        hertz(unsafe { ng_platform_window_refresh_rate(self.handle) })
     }
 
     /// Asks the user to look at the window while it is in the background: Windows flashes its

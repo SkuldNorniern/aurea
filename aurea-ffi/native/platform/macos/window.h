@@ -68,6 +68,11 @@ NGHandle ng_macos_window_under_pointer(double* x, double* y);
 int ng_macos_window_get_placement(NGHandle window, int* rect);
 int ng_macos_window_request_attention(NGHandle window, int critical);
 int ng_macos_window_refresh_rate(NGHandle window);
+#ifdef __OBJC__
+@class NSScreen;
+/* In millihertz, 0 when unknown. */
+int ng_macos_screen_refresh(NSScreen* screen);
+#endif
 int ng_macos_window_set_placement(NGHandle window, const int* rect, int maximized);
 int ng_macos_window_set_fullscreen(NGHandle window, int on, int monitor);
 int ng_macos_window_is_fullscreen(NGHandle window);
@@ -77,7 +82,7 @@ void ng_macos_send_monitors_changed(void);
 int ng_macos_fullscreen_busy(void);
 void ng_macos_observe_screens(void);
 int ng_macos_monitor_count(void);
-int ng_macos_monitor_get(int index, int* rects, float* scale, char* name, int name_cap);
+int ng_macos_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap);
 NGHandle ng_macos_window_get_content_view(NGHandle window);
 int ng_macos_window_use_metal_layer(NGHandle window);
 int ng_macos_window_set_hide_on_close(NGHandle window, int hide);

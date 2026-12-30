@@ -507,11 +507,12 @@ unsafe extern "C" {
     pub fn ng_platform_window_monitor(window: *mut c_void) -> c_int;
     /// How many monitors there are.
     pub fn ng_platform_monitor_count() -> c_int;
-    /// Writes a monitor's rects, scale and name; returns bit 0 for the primary one.
+    /// Writes a monitor's rects, scale, refresh rate and name; returns bit 0 for the primary one.
     pub fn ng_platform_monitor_get(
         index: c_int,
         rects: *mut c_int,
         scale: *mut f32,
+        millihertz: *mut c_int,
         name: *mut c_char,
         name_cap: c_int,
     ) -> c_int;

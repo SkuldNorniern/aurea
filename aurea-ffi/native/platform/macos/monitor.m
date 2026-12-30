@@ -52,15 +52,20 @@ void ng_macos_observe_screens(void) {
     });
 }
 
+int ng_macos_screen_refresh(NSScreen* screen) {
+    if (@available(macOS 12.0, *)) return (int)[screen maximumFramesPerSecond] * 1000;
+    return 0;
+}
+
 int ng_macos_monitor_count(void) {
     ng_macos_observe_screens();
     return (int)[[NSScreen screens] count];
 }
 
-int ng_macos_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
+int ng_macos_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap) {
     ng_macos_observe_screens();
     NSArray<NSScreen*>* screens = [NSScreen screens];
-    if (index < 0 || (NSUInteger)index >= [screens count] || !rects || !scale) {
+    if (index < 0 || (NSUInteger)index >= [screens count] || !rects || !scale || !millihertz) {
         return NG_ERROR_INVALID_PARAMETER;
     }
     NSScreen* screen = [screens objectAtIndex:(NSUInteger)index];
@@ -68,6 +73,7 @@ int ng_macos_monitor_get(int index, int* rects, float* scale, char* name, int na
     ng_macos_rect_out([screen frame], top, rects);
     ng_macos_rect_out([screen visibleFrame], top, rects + 4);
     *scale = (float)[screen backingScaleFactor];
+    *millihertz = ng_macos_screen_refresh(screen);
     if (name && name_cap > 0) {
         name[0] = 0;
         if (@available(macOS 10.15, *)) {

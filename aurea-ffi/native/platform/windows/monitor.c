@@ -45,9 +45,23 @@ int ng_windows_monitor_count(void) {
     return all.count;
 }
 
-int ng_windows_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
+static int refresh_of(const WCHAR* device) {
+    DEVMODEW mode = {0};
+    mode.dmSize = sizeof mode;
+    if (!EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &mode)) return 0;
+    /* 0 and 1 mean the hardware default */
+    return mode.dmDisplayFrequency > 1 ? (int)mode.dmDisplayFrequency * 1000 : 0;
+}
+
+int ng_windows_monitor_refresh(HMONITOR monitor) {
+    MONITORINFOEXW info;
+    info.cbSize = sizeof info;
+    return GetMonitorInfoW(monitor, (MONITORINFO*)&info) ? refresh_of(info.szDevice) : 0;
+}
+
+int ng_windows_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap) {
     HMONITOR monitor = ng_windows_monitor_at(index);
-    if (!monitor || !rects || !scale) return NG_ERROR_INVALID_PARAMETER;
+    if (!monitor || !rects || !scale || !millihertz) return NG_ERROR_INVALID_PARAMETER;
     MONITORINFOEXW info;
     info.cbSize = sizeof info;
     if (!GetMonitorInfoW(monitor, (MONITORINFO*)&info)) return NG_ERROR_PLATFORM_SPECIFIC;
@@ -67,6 +81,8 @@ int ng_windows_monitor_get(int index, int* rects, float* scale, char* name, int 
     if (monitor_dpi && monitor_dpi(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0) {
         *scale = (float)dpi_x / 96.0f;
     }
+
+    *millihertz = refresh_of(info.szDevice);
 
     /* the monitor's own name hangs off its adapter name */
     if (name && name_cap > 0) {

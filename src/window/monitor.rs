@@ -47,6 +47,8 @@ pub struct Monitor {
     pub work_area: ScreenRect,
     /// Physical pixels a screen unit takes on it.
     pub scale_factor: f32,
+    /// Its refresh rate in hertz, such as 60, 120 or 144; `None` when the system does not say.
+    pub refresh_rate: Option<f32>,
     /// Whether it holds the taskbar or menu bar the system treats as the main one.
     pub primary: bool,
 }
@@ -75,6 +77,7 @@ impl Monitor {
     fn get(index: c_int) -> Option<Monitor> {
         let mut rects = [0; 8];
         let mut scale = 1.0_f32;
+        let mut millihertz = 0;
         const NAME_CAP: c_int = 256;
         let mut name = [0 as c_char; 256];
         let flags = unsafe {
@@ -82,6 +85,7 @@ impl Monitor {
                 index,
                 rects.as_mut_ptr(),
                 &mut scale,
+                &mut millihertz,
                 name.as_mut_ptr(),
                 NAME_CAP,
             )
@@ -105,9 +109,16 @@ impl Monitor {
             } else {
                 1.0
             },
+            refresh_rate: hertz(millihertz),
             primary: flags & 1 != 0,
         })
     }
+}
+
+/// A native refresh rate; 0 is unknown.
+#[allow(clippy::cast_precision_loss)]
+pub(super) fn hertz(millihertz: c_int) -> Option<f32> {
+    (millihertz > 0).then_some(millihertz as f32 / 1000.0)
 }
 
 pub(super) fn is_fullscreen(handle: *mut c_void) -> bool {

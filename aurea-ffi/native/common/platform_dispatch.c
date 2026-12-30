@@ -329,8 +329,8 @@ int ng_platform_monitor_count(void) {
     DISPATCH_INIT(int, monitor_count);
 }
 
-int ng_platform_monitor_get(int index, int* rects, float* scale, char* name, int name_cap) {
-    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, monitor_get, index, rects, scale, name, name_cap);
+int ng_platform_monitor_get(int index, int* rects, float* scale, int* millihertz, char* name, int name_cap) {
+    DISPATCH_INIT_DEFAULT(int, NG_ERROR_UNSUPPORTED, monitor_get, index, rects, scale, millihertz, name, name_cap);
 }
 
 void ng_platform_window_set_position(NGHandle w, int x, int y) {
