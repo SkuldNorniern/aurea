@@ -5,7 +5,6 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
-use super::bits::Bits;
 use super::cdf::Statistics;
 use super::frame::{Frame, Settings};
 use super::header::{self, Header, Kind as FrameKind, SLOTS};
@@ -15,6 +14,7 @@ use super::sequence::Sequence;
 use super::tile::Tile;
 use super::{Selection, Still, deblock, directional, restore, superres};
 use crate::Error;
+use crate::common::bits::Bits;
 use crate::common::crew;
 
 /// Decodes an AV1 stream a packet at a time, in the order they are stored.

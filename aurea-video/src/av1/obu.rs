@@ -1,7 +1,7 @@
 //! The units a picture is made of (5.3 of the specification).
 
-use super::bits::Bits;
 use crate::Error;
+use crate::common::bits::Bits;
 
 /// What a unit holds, of what is read here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

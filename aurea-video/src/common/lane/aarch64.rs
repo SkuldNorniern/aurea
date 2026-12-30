@@ -216,6 +216,35 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn weigh_bytes([a, b, c, d, e, f, g, h]: [Self; 8], by: [i16; 8]) -> Self {
+        // SAFETY: NEON is part of the target.
+        unsafe {
+            let around = vmulq_n_s16(a.0, by[0]);
+            let around = vmlaq_n_s16(around, b.0, by[1]);
+            let around = vmlaq_n_s16(around, c.0, by[2]);
+            let around = vmlaq_n_s16(around, f.0, by[5]);
+            let around = vmlaq_n_s16(around, g.0, by[6]);
+            let around = vmlaq_n_s16(around, h.0, by[7]);
+            // beyond the end only where the whole sum is
+            let sum = vqaddq_s16(around, vmulq_n_s16(d.0, by[3]));
+            let sum = vqaddq_s16(sum, vmulq_n_s16(e.0, by[4]));
+            Self(vreinterpretq_s16_u16(vmovl_u8(vqrshrun_n_s16::<7>(sum))))
+        }
+    }
+
+    #[inline(always)]
+    fn load_bytes(samples: &[u8; 8]) -> Self {
+        // SAFETY: `samples` are 8 bytes to read.
+        Self(unsafe { vreinterpretq_s16_u16(vmovl_u8(vld1_u8(samples.as_ptr()))) })
+    }
+
+    #[inline(always)]
+    fn store_bytes(self, samples: &mut [u8; 8]) {
+        // SAFETY: `samples` are 8 bytes to write.
+        unsafe { vst1_u8(samples.as_mut_ptr(), vqmovun_s16(self.0)) }
+    }
+
+    #[inline(always)]
     fn blend([a, b]: [Self; 2], [by_a, by_b]: [Self; 2], more: i32, shift: u32) -> Self {
         // SAFETY: NEON is part of the target.
         Self(unsafe {

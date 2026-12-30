@@ -1,8 +1,8 @@
 //! When frames are shown, and what that tells of their references (5.9.3, 5.9.22 and 7.8).
 
-use super::super::bits::Bits;
 use super::{Known, References, SLOTS};
 use crate::Error;
+use crate::common::bits::Bits;
 
 /// The part of a frame's place in the stream that it tells, in some bits. None without.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

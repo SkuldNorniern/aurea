@@ -39,6 +39,10 @@ pub(crate) struct Found {
 /// Values of 32 bits, for deeper samples.
 pub(crate) type Long = [i32; 8];
 
+/// [`Long`] with products of 64 bits.
+#[derive(Clone, Copy)]
+pub(crate) struct Wide([i32; 8]);
+
 /// The steps of a transform on eight values. Those that do not fit are from a damaged file, and what
 /// comes of them is any value.
 pub(crate) trait Lane: Copy {
@@ -108,6 +112,15 @@ pub(crate) trait Samples: Lane {
 
     /// The sum of eight times their factors, without the lowest `shift` bits, rounded.
     fn weigh_8(lanes: [Self; 8], by: [i16; 8], shift: u32) -> Self;
+
+    /// The sum of eight times their factors of 128ths, rounded, from 0 to 255 as the samples are. The
+    /// two factors in the middle are not below 0, and all others together are small.
+    fn weigh_bytes(lanes: [Self; 8], by: [i16; 8]) -> Self;
+
+    fn load_bytes(samples: &[u8; 8]) -> Self;
+
+    /// Stores each, 0 or 255 for those beyond.
+    fn store_bytes(self, samples: &mut [u8; 8]);
 
     /// The sum of both times their own factors and `more`, without the lowest `shift` bits, rounded.
     fn blend(lanes: [Self; 2], by: [Self; 2], more: i32, shift: u32) -> Self;
@@ -207,6 +220,65 @@ impl Lane for Long {
     }
 }
 
+impl Lane for Wide {
+    #[inline(always)]
+    fn zero() -> Self {
+        Self([0; 8])
+    }
+
+    #[inline(always)]
+    fn new(values: [i32; 8]) -> Self {
+        Self(values)
+    }
+
+    #[inline(always)]
+    fn sum(self, other: Self, _: i32) -> Self {
+        Self(array::from_fn(|at| self.0[at].wrapping_add(other.0[at])))
+    }
+
+    #[inline(always)]
+    fn difference(self, other: Self, _: i32) -> Self {
+        Self(array::from_fn(|at| self.0[at].wrapping_sub(other.0[at])))
+    }
+
+    #[inline(always)]
+    fn mix<const N: i32>(self, by: i32, other: Self, other_by: i32) -> Self {
+        Self::mix_4::<N>(
+            [self, other, Self::zero(), Self::zero()],
+            [by, other_by, 0, 0],
+        )
+    }
+
+    #[inline(always)]
+    fn mix_4<const N: i32>(lanes: [Self; 4], by: [i32; 4]) -> Self {
+        Self(array::from_fn(|at| {
+            let parts = lanes.iter().zip(by);
+            let sum: i64 = parts
+                .map(|(lane, by)| i64::from(lane.0[at]) * i64::from(by))
+                .sum();
+            ((sum + (1 << N >> 1)) >> N) as i32
+        }))
+    }
+
+    #[inline(always)]
+    fn round(self, shift: u32, limit: i32) -> Self {
+        Self(self.0.round(shift, limit))
+    }
+
+    #[inline(always)]
+    fn add_to<const N: i32>(self, samples: &mut [u16; 8], most: u16) {
+        for (out, value) in samples.iter_mut().zip(self.0) {
+            let sum = i32::from(*out).saturating_add(round(value, N as u32));
+            *out = sum.clamp(0, most.into()) as u16;
+        }
+    }
+
+    #[inline(always)]
+    fn turned(lanes: [Self; 8]) -> [Self; 8] {
+        Long::turned(lanes.map(|lane| lane.0)).map(Self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,7 +307,7 @@ mod tests {
     }
 
     /// What the steps on samples give on the same ones.
-    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 37] {
+    fn sample_steps<T: Samples>(samples: [[u16; 8]; 4], by: [i16; 4]) -> [[u16; 8]; 39] {
         let [a, b, c, d] = samples.map(|samples| T::load(&samples));
         let meant = a.above(b);
         let sums = [a, b, c, d, a, b, c, d, a, b, c, d, a, b, c, d];
@@ -259,6 +331,22 @@ mod tests {
         let moved: [[T; 2]; 8] = array::from_fn(|by| a.moved(by));
         let [m0, m1, m2, m3, m4, m5, m6, m7] = moved;
         let eight = [a, b, c, d, a, b, c, d];
+        let bytes = samples.map(|samples| samples.map(|sample| sample as u8));
+        let bytes = [0, 1, 2, 3, 3, 2, 1, 0].map(|at| T::load_bytes(&bytes[at]));
+        // as filters have them: most from the two in the middle
+        let middle = (by[0] & 127) + 1;
+        let small = [
+            by[1] >> 11,
+            by[2] >> 11,
+            by[3] >> 9,
+            middle,
+            128 - middle,
+            -9,
+            3,
+            0,
+        ];
+        let mut bytes_out = [0; 8];
+        a.minus(b).store_bytes(&mut bytes_out);
         let factors = [by[0], by[1], by[2], by[3], 5, -7, 128, 3].map(|by| by >> 5);
         let done = [
             a.plus(b),
@@ -298,6 +386,8 @@ mod tests {
             m7[1],
             a.reversed(),
             a.paired(),
+            T::weigh_bytes(bytes, small),
+            T::load_bytes(&bytes_out),
         ];
         done.map(|lane| {
             let mut out = [0; 8];

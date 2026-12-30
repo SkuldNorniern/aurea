@@ -1,12 +1,34 @@
 //! Decode time per frame. `cargo bench -p aurea-video -- file.webm` measures another file.
 
-use aurea_media::Track;
 use aurea_media::webm::Reader;
-use aurea_video::vp8::Decoder;
+use aurea_media::{Codec, Track};
+use aurea_video::{Error as DecodeError, Frame, vp8, vp9};
 use std::env::args;
 use std::error::Error;
 use std::fs::read;
 use std::time::{Duration, Instant};
+
+enum Decoder {
+    Vp8(vp8::Decoder),
+    Vp9(vp9::Decoder),
+}
+
+impl Decoder {
+    fn new(codec: &Codec) -> Self {
+        const MOST: u64 = 1 << 26;
+        match codec {
+            Codec::Vp9 => Self::Vp9(vp9::Decoder::new(MOST)),
+            _ => Self::Vp8(vp8::Decoder::new(MOST)),
+        }
+    }
+
+    fn decode(&mut self, packet: &[u8]) -> Result<Option<Frame>, DecodeError> {
+        match self {
+            Self::Vp8(decoder) => decoder.decode(packet),
+            Self::Vp9(decoder) => decoder.decode(packet),
+        }
+    }
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let file = match args().skip(1).find(|arg| !arg.starts_with('-')) {
@@ -19,7 +41,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(3) {
         reader.seek(Duration::ZERO)?;
-        let mut decoder = Decoder::new(1 << 26);
+        let mut decoder = Decoder::new(reader.codec());
         while reader.next_packet(&mut packet)?.is_some() {
             let start = Instant::now();
             let frame = decoder.decode(&packet)?;

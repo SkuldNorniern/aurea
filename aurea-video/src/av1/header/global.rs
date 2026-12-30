@@ -1,8 +1,8 @@
 //! Motion of whole frames (5.9.24 to 5.9.29).
 
-use super::super::bits::Bits;
 use super::FrameHeader;
 use crate::Error;
+use crate::common::bits::Bits;
 
 /// Bits below 1 in a [`Global`].
 pub(in super::super) const PRECISION: u32 = 16;

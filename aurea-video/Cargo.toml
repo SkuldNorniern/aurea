@@ -1,19 +1,19 @@
 [package]
 name = "aurea-video"
-description = "VP8 video and AV1 still decoding in software, no_std with alloc"
+description = "VP8, VP9 and AV1 decoding in software, no_std with alloc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["video", "vp8", "av1", "decoder", "no_std"]
+keywords = ["video", "vp8", "vp9", "av1", "no_std"]
 categories = ["multimedia::video", "no-std"]
 
 [lints]
 workspace = true
 
 [features]
-# Large AV1 pictures are decoded on several threads. Needs `std`.
+# Large VP9 and AV1 pictures are decoded on several threads. Needs `std`.
 threads = []
 
 [dependencies]

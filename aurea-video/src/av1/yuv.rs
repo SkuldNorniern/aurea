@@ -4,42 +4,12 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use super::{Color, Layout, Still};
-use crate::common::picture::{Plane, filled};
+use crate::common::pack::{Packer, halved};
+use crate::common::picture::Plane;
 use crate::{Error, Frame, YuvColors, YuvMatrix, YuvTransfer};
 
 /// Bits of the samples in a deep [`Frame`], wherever it is from.
 const DEEP: u8 = 10;
-
-/// Writes samples of `depth` bits, `sums` of so many as a power of two, in one byte or two.
-struct Packer {
-    deep: bool,
-    /// To the left in two bytes, or to the right in one.
-    shift: u32,
-}
-
-impl Packer {
-    fn new(depth: u8, sums: u8) -> Self {
-        let bits = u32::from(depth + sums);
-        let deep = depth > 8;
-        Self {
-            deep,
-            shift: if deep { 16 - bits } else { bits - 8 },
-        }
-    }
-
-    const fn bytes(&self) -> usize {
-        if self.deep { 2 } else { 1 }
-    }
-
-    #[inline(always)]
-    fn put(&self, out: &mut [u8], sum: u32) {
-        if self.deep {
-            out.copy_from_slice(&((sum << self.shift) as u16).to_le_bytes());
-        } else {
-            out[0] = ((sum + ((1 << self.shift) >> 1)) >> self.shift).min(255) as u8;
-        }
-    }
-}
 
 impl Still {
     /// The picture in 4:2:0, with chroma of more samples averaged. One of more than 8 bits is
@@ -49,16 +19,10 @@ impl Still {
         let colors = self.frame_colors()?;
         let (width, height) = self.plane_size(0);
         let packer = Packer::new(self.depth, 0);
-        let stride = width * packer.bytes();
-        let mut luma = filled(stride * height, 0)?;
-        for (out, row) in luma.chunks_exact_mut(stride).zip(self.rows(0)) {
-            for (out, &sample) in out.chunks_exact_mut(packer.bytes()).zip(row) {
-                packer.put(out, sample.into());
-            }
-        }
+        let luma = packer.plane(self.rows(0), (width, height))?;
         let planes = [luma, self.chroma(1)?, self.chroma(2)?];
-        let strides = (stride, width.div_ceil(2) * packer.bytes());
-        let frame = if packer.deep {
+        let strides = (width * packer.bytes(), width.div_ceil(2) * packer.bytes());
+        let frame = if packer.is_deep() {
             Frame::from_deep_planes(self.size(), planes, strides)
         } else {
             Frame::from_planes(self.size(), planes, strides)
@@ -76,36 +40,12 @@ impl Still {
             Layout::Yuv422 => (0, 1),
             Layout::Yuv444 => (1, 1),
         };
-        let packer = Packer::new(self.depth, across + down);
-        let stride = width * packer.bytes();
-        let mut out = filled(stride * height, 0)?;
         let Some(plane) = self.planes.get(plane) else {
-            let grey = 1 << (self.depth - 1);
-            for out in out.chunks_exact_mut(packer.bytes()) {
-                packer.put(out, grey);
-            }
-            return Ok(out);
+            return Packer::new(self.depth, 0).grey((width, height));
         };
-        let (whole_width, whole_height) = self.plane_size(1);
-        for (y, out) in out.chunks_exact_mut(stride).enumerate() {
-            let first = y << down;
-            let second = (first + (1 << down) - 1).min(whole_height - 1);
-            let rows = [first, second].map(|y| plane.row(0, y, whole_width));
-            let rows = &rows[..1 << down];
-            for (x, out) in out.chunks_exact_mut(packer.bytes()).enumerate() {
-                let first = x << across;
-                let second = (first + (1 << across) - 1).min(whole_width - 1);
-                let mut sum = 0;
-                for row in rows {
-                    sum += u32::from(row[first]);
-                    if across > 0 {
-                        sum += u32::from(row[second]);
-                    }
-                }
-                packer.put(out, sum);
-            }
-        }
-        Ok(out)
+        let whole = self.plane_size(1);
+        let row = |y: usize| plane.row(0, y, whole.0);
+        halved(row, whole, (width, height), (across, down), self.depth)
     }
 
     /// The picture of a player's `frame`, for its colours.
@@ -154,14 +94,11 @@ impl Still {
     }
 
     fn frame_colors(&self) -> Result<YuvColors, Error> {
-        /// Most rows of video that is not HD.
-        const SD_ROWS: u32 = 576;
         let matrix = match self.color.matrix {
             1 => YuvMatrix::Bt709,
             4..=6 => YuvMatrix::Bt601,
             9 | 10 => YuvMatrix::Bt2020,
-            2 if self.height <= SD_ROWS => YuvMatrix::Bt601,
-            2 => YuvMatrix::Bt709,
+            2 => YuvMatrix::of_height(self.height),
             _ => return Err(Error::Unsupported),
         };
         let colors = YuvColors::new(matrix, self.color.full_range);

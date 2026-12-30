@@ -1,9 +1,9 @@
 //! Quantizers and segments (5.9.12 to 5.9.18).
 
-use super::super::bits::Bits;
 use super::super::sequence::Sequence;
 use super::FrameHeader;
 use crate::Error;
+use crate::common::bits::Bits;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in super::super) struct Quantizer {

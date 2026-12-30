@@ -1,16 +1,17 @@
 //! A decoded picture: a luma plane and two chroma planes of half the size.
 
 use crate::av1::Still;
+use crate::common::picture::zeroed;
 use crate::{Error, YuvColors, YuvTransfer, rgba};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-/// The samples of a picture, both sides rounded up to whole macroblocks of 16.
+/// The samples of a picture, both sides rounded up to whole blocks.
 #[derive(Debug)]
-pub(crate) struct Planes {
-    pub y: Vec<u8>,
-    pub u: Vec<u8>,
-    pub v: Vec<u8>,
+pub(crate) struct Planes<S = u8> {
+    pub y: Vec<S>,
+    pub u: Vec<S>,
+    pub v: Vec<S>,
     pub y_stride: usize,
     pub uv_stride: usize,
     /// Whether a sample has two bytes.
@@ -18,24 +19,42 @@ pub(crate) struct Planes {
 }
 
 impl Planes {
+    /// Of 4:2:0, for macroblocks of 16.
     pub fn new(mb_cols: usize, mb_rows: usize) -> Result<Self, Error> {
-        let (y_stride, uv_stride) = (mb_cols * 16, mb_cols * 8);
-        Ok(Self {
-            y: zeroed(y_stride * mb_rows * 16)?,
-            u: zeroed(uv_stride * mb_rows * 8)?,
-            v: zeroed(uv_stride * mb_rows * 8)?,
-            y_stride,
-            uv_stride,
-            deep: false,
-        })
+        Self::sized((mb_cols * 16, mb_rows * 16), (mb_cols * 8, mb_rows * 8))
     }
 }
 
-fn zeroed(len: usize) -> Result<Vec<u8>, Error> {
-    let mut out = Vec::new();
-    out.try_reserve_exact(len).map_err(|_| Error::TooLarge)?;
-    out.resize(len, 0);
-    Ok(out)
+impl<S: Clone + Default> Planes<S> {
+    /// With so many samples across and down in luma and in chroma.
+    pub fn sized(luma: (usize, usize), chroma: (usize, usize)) -> Result<Self, Error> {
+        Ok(Self {
+            y: zeroed(luma.0 * luma.1)?,
+            u: zeroed(chroma.0 * chroma.1)?,
+            v: zeroed(chroma.0 * chroma.1)?,
+            y_stride: luma.0,
+            uv_stride: chroma.0,
+            deep: size_of::<S>() > 1,
+        })
+    }
+
+    /// The samples of a plane, and how many are from one row to the next.
+    pub fn plane(&self, plane: usize) -> (&[S], usize) {
+        match plane {
+            0 => (&self.y, self.y_stride),
+            1 => (&self.u, self.uv_stride),
+            _ => (&self.v, self.uv_stride),
+        }
+    }
+
+    /// The samples of all planes, and how many are from one row to the next in each.
+    pub fn all_mut(&mut self) -> [(&mut [S], usize); 3] {
+        [
+            (&mut self.y, self.y_stride),
+            (&mut self.u, self.uv_stride),
+            (&mut self.v, self.uv_stride),
+        ]
+    }
 }
 
 /// One plane of a [`Frame`]: rows of samples, `stride` bytes apart, top row first.

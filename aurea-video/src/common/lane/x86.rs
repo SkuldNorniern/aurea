@@ -247,6 +247,44 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn weigh_bytes([a, b, c, d, e, f, g, h]: [Self; 8], by: [i16; 8]) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        unsafe {
+            let times = |lane: Self, by: i16| _mm_mullo_epi16(lane.0, _mm_set1_epi16(by));
+            let ab = _mm_add_epi16(times(a, by[0]), times(b, by[1]));
+            let gh = _mm_add_epi16(times(g, by[6]), times(h, by[7]));
+            let cf = _mm_add_epi16(times(c, by[2]), times(f, by[5]));
+            let around = _mm_add_epi16(_mm_add_epi16(ab, gh), cf);
+            // beyond the end only where the whole sum is
+            let sum = _mm_adds_epi16(_mm_adds_epi16(around, times(d, by[3])), times(e, by[4]));
+            let sum = _mm_srai_epi16::<7>(_mm_adds_epi16(sum, _mm_set1_epi16(64)));
+            Self(_mm_max_epi16(sum, _mm_setzero_si128()))
+        }
+    }
+
+    #[inline(always)]
+    fn load_bytes(samples: &[u8; 8]) -> Self {
+        // SAFETY: `samples` are 8 bytes to read, at any address.
+        Self(unsafe {
+            _mm_unpacklo_epi8(
+                _mm_loadl_epi64(samples.as_ptr().cast()),
+                _mm_setzero_si128(),
+            )
+        })
+    }
+
+    #[inline(always)]
+    fn store_bytes(self, samples: &mut [u8; 8]) {
+        // SAFETY: `samples` are 8 bytes to write, at any address.
+        unsafe {
+            _mm_storel_epi64(
+                samples.as_mut_ptr().cast(),
+                _mm_packus_epi16(self.0, self.0),
+            )
+        }
+    }
+
+    #[inline(always)]
     fn blend([a, b]: [Self; 2], [by_a, by_b]: [Self; 2], more: i32, shift: u32) -> Self {
         // SAFETY: SSE2 is there, or this module is not.
         unsafe {

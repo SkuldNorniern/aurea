@@ -3,9 +3,9 @@
 use alloc::vec::Vec;
 
 use super::super::Layout;
-use super::super::bits::Bits;
 use super::{Kind, Known, kept};
 use crate::Error;
+use crate::common::bits::Bits;
 
 /// Strength of the grain at a brightness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

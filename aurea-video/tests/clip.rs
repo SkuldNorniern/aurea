@@ -1,9 +1,9 @@
 //! Reads and decodes `clip.webm`: 45 frames of 178 by 130 at 30 a second.
 
-use aurea_media::Track;
 use aurea_media::webm::Reader;
+use aurea_media::{Codec, Track};
 use aurea_video::vp8::{Decoder, is_key};
-use aurea_video::{Error, Frame};
+use aurea_video::{Error, Frame, vp9};
 use std::error::Error as StdError;
 use std::time::Duration;
 
@@ -11,6 +11,9 @@ const CLIP: &[u8] = include_bytes!("clip.webm");
 const FRAMES: usize = 45;
 /// FNV-1a of the luma of every frame, as libvpx decodes the clip.
 const LUMA: u64 = 0x0092_779A_4B6D_BA34;
+const VP9: &[u8] = include_bytes!("vp9.webm");
+const VP9_FRAMES: usize = 30;
+const VP9_LUMA: u64 = 0xA9F6_8E1E_23A7_6EF3;
 
 fn luma(frame: &Frame) -> impl Iterator<Item = &[u8]> {
     let y = frame.y();
@@ -21,21 +24,35 @@ fn luma(frame: &Frame) -> impl Iterator<Item = &[u8]> {
         .map(move |l| &l[..width])
 }
 
-#[test]
-fn every_frame_matches_libvpx() -> Result<(), Box<dyn StdError>> {
-    let mut reader = Reader::new(CLIP, Track::Video)?;
-    assert_eq!(reader.size(), (178, 130));
-    let mut decoder = Decoder::new(1 << 20);
+/// How many frames a file shows, and the FNV-1a of their luma.
+fn shown(
+    file: &'static [u8],
+    mut decode: impl FnMut(&[u8]) -> Result<Option<Frame>, Error>,
+) -> Result<(usize, u64), Box<dyn StdError>> {
+    let mut reader = Reader::new(file, Track::Video)?;
     let (mut packet, mut count) = (Vec::new(), 0);
     let mut sum = 0xCBF2_9CE4_8422_2325_u64;
     while reader.next_packet(&mut packet)?.is_some() {
-        let frame = decoder.decode(&packet)?.ok_or(Error::Damaged)?;
+        let Some(frame) = decode(&packet)? else {
+            continue;
+        };
         for byte in luma(&frame).flatten() {
             sum = (sum ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01B3);
         }
         count += 1;
     }
-    assert_eq!((count, sum), (FRAMES, LUMA));
+    Ok((count, sum))
+}
+
+#[test]
+fn every_frame_matches_libvpx() -> Result<(), Box<dyn StdError>> {
+    assert_eq!(Reader::new(CLIP, Track::Video)?.size(), (178, 130));
+    let mut decoder = Decoder::new(1 << 20);
+    let played = shown(CLIP, |packet| decoder.decode(packet))?;
+    assert_eq!(played, (FRAMES, LUMA));
+    let mut decoder = vp9::Decoder::new(1 << 20);
+    let played = shown(VP9, |packet| decoder.decode(packet))?;
+    assert_eq!(played, (VP9_FRAMES, VP9_LUMA));
     Ok(())
 }
 
@@ -87,12 +104,17 @@ fn play(file: &[u8]) {
     let _ = reader.seek(Duration::from_millis(700));
     let _ = reader.seek(Duration::ZERO);
     let mut decoder = Decoder::new(1 << 16);
+    let mut other = vp9::Decoder::new(1 << 16);
     let mut packet = Vec::new();
     for _ in 0..5 {
         if !matches!(reader.next_packet(&mut packet), Ok(Some(_))) {
             return;
         }
-        let _ = decoder.decode(&packet);
+        if matches!(reader.codec(), Codec::Vp9) {
+            let _ = other.decode(&packet);
+        } else {
+            let _ = decoder.decode(&packet);
+        }
     }
 }
 
@@ -106,14 +128,15 @@ fn damaged_files_never_panic() {
         usize::try_from(seed % bound as u64).unwrap_or(0)
     };
     // the description and the first frames
-    let start = CLIP.len() / 8;
-    for round in 0..400 {
-        let mut file = CLIP[..start].to_vec();
-        let reach = if round % 2 == 0 { 600 } else { start };
-        for _ in 0..=below(6) {
-            file[below(reach)] = below(256).to_le_bytes()[0];
+    for start in [&CLIP[..CLIP.len() / 8], VP9] {
+        for round in 0..400 {
+            let mut file = start.to_vec();
+            let reach = if round % 2 == 0 { 600 } else { start.len() };
+            for _ in 0..=below(6) {
+                file[below(reach)] = below(256).to_le_bytes()[0];
+            }
+            play(&file);
+            play(&start[..below(start.len())]);
         }
-        play(&file);
-        play(&CLIP[..below(start)]);
     }
 }

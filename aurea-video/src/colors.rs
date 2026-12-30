@@ -14,6 +14,13 @@ pub enum YuvMatrix {
 }
 
 impl YuvMatrix {
+    /// That of video of so many rows that does not tell.
+    pub(crate) const fn of_height(rows: u32) -> Self {
+        /// Most rows of video that is not HD.
+        const SD: u32 = 576;
+        if rows <= SD { Self::Bt601 } else { Self::Bt709 }
+    }
+
     /// The parts of red and blue in luma.
     pub(crate) const fn luma_parts(self) -> (f32, f32) {
         match self {

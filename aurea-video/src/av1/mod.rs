@@ -6,7 +6,6 @@
     clippy::cast_lossless
 )]
 
-mod bits;
 mod block;
 mod cdf;
 mod copy;

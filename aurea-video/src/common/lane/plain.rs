@@ -156,6 +156,23 @@ impl Samples for Short {
     }
 
     #[inline(always)]
+    fn weigh_bytes(lanes: [Self; 8], by: [i16; 8]) -> Self {
+        Self::weigh_8(lanes, by, 7).map(|value| value.clamp(0, 255))
+    }
+
+    #[inline(always)]
+    fn load_bytes(samples: &[u8; 8]) -> Self {
+        <Self as Samples>::load(&samples.map(u16::from))
+    }
+
+    #[inline(always)]
+    fn store_bytes(self, samples: &mut [u8; 8]) {
+        let mut all = [0; 8];
+        self.store(&mut all);
+        *samples = all.map(|sample| sample.cast_signed().clamp(0, 255) as u8);
+    }
+
+    #[inline(always)]
     fn blend([a, b]: [Self; 2], [by_a, by_b]: [Self; 2], more: i32, shift: u32) -> Self {
         array::from_fn(|at| {
             let first = i32::from(a[at]) * i32::from(by_a[at]);

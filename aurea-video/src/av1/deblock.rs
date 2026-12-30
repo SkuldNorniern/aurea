@@ -8,6 +8,7 @@ use super::frame::{Cell, Frame, Settings};
 use super::sizes::Transform;
 use crate::Error;
 use crate::common::crew::each;
+use crate::common::edge::{Limits, is_kept, is_steep, limits, narrow, smooth};
 use crate::common::grid::Grid;
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::picture::Rows;
@@ -75,20 +76,6 @@ struct Edges<'a> {
     shifts: (u8, u8),
     /// Of each level.
     limits: [[u16; 3]; 64],
-}
-
-/// How much samples may differ beside each other, across the edge, and where they are not smoothed
-/// further.
-fn limits(level: u8, sharpness: u8, depth: u8) -> [u16; 3] {
-    let shift = match sharpness {
-        0 => 0,
-        1..=4 => 1,
-        _ => 2,
-    };
-    let most = if sharpness > 0 { 9 - sharpness } else { 63 };
-    let near = (level >> shift).clamp(1, most);
-    let edge = 2 * (level + 2) + near;
-    [near, edge, level >> 4].map(|limit| u16::from(limit) << (depth - 8))
 }
 
 /// An edge 4 samples long.
@@ -236,15 +223,7 @@ impl Edges<'_> {
         levels: &[u8],
     ) {
         let level = |at: usize| usize::from(levels[at / 4 % levels.len()]);
-        let limit = |of: usize| Short::load(&array::from_fn(|at| self.limits[level(at)][of]));
-        let depth = self.settings.sequence.depth;
-        let limits = Limits {
-            near: limit(0),
-            edge: limit(1),
-            high: limit(2),
-            flat: Short::all(1 << (depth - 8)),
-            depth,
-        };
+        let limits = Limits::new(|at| self.limits[level(at)], self.settings.sequence.depth);
         let mut line = Line {
             stride: plane.stride,
             at: (4 * row - plane.first) * plane.stride + 4 * column,
@@ -304,19 +283,6 @@ impl Edges<'_> {
         }
         clip(level + (delta << (level >> 5))) as u8
     }
-}
-
-/// How much samples may differ, for each of 8 places along an edge.
-struct Limits {
-    /// Beside each other.
-    near: Short,
-    /// Across the edge.
-    edge: Short,
-    /// Where they are not smoothed further.
-    high: Short,
-    /// Where they are flat.
-    flat: Short,
-    depth: u8,
 }
 
 /// Up to 8 lines of samples that cross an edge.
@@ -416,7 +382,7 @@ fn filter<const N: usize>(near: &mut [Short; N], reach: Reach, limits: &Limits) 
         blend(&smooth_3(near), steep, middle - 2..middle + 2);
     }
     if matches!(reach, Reach::Four | Reach::Seven) && !steep.or(kept).every() {
-        blend(&smooth_4(near), steep, middle - 3..middle + 3);
+        blend(&smooth::<N, 3, 3>(near), steep, middle - 3..middle + 3);
         if reach == Reach::Seven {
             let steep = steep.or(is_steep(near, 4..7, limits));
             if !steep.or(kept).every() {
@@ -430,63 +396,6 @@ fn filter<const N: usize>(near: &mut [Short; N], reach: Reach, limits: &Limits) 
     changed
 }
 
-/// Where samples differ so much that the edge is from the picture.
-#[inline(always)]
-fn is_kept<const N: usize>(near: &[Short; N], sides: usize, limits: &Limits) -> Short {
-    let [b, a, x, y] = beside(near);
-    let across = a.apart(x);
-    let far = across.plus(across).plus(b.apart(y).part::<1>());
-    (1..sides).fold(far.above(limits.edge), |kept, at| {
-        let before = near[N / 2 - at].apart(near[N / 2 - at - 1]);
-        let after = near[N / 2 + at].apart(near[N / 2 + at - 1]);
-        kept.or(before.above(limits.near))
-            .or(after.above(limits.near))
-    })
-}
-
-/// Where samples, by how far they are from the edge, are not like the one at it.
-#[inline(always)]
-fn is_steep<const N: usize>(near: &[Short; N], places: Range<usize>, limits: &Limits) -> Short {
-    let [_, a, x, _] = beside(near);
-    places.fold(Short::zero(), |steep, at| {
-        let before = near[N / 2 - 1 - at].apart(a);
-        let after = near[N / 2 + at].apart(x);
-        steep
-            .or(before.above(limits.flat))
-            .or(after.above(limits.flat))
-    })
-}
-
-/// The two samples before the edge and those after it.
-#[inline(always)]
-fn beside<const N: usize>(near: &[Short; N]) -> [Short; 4] {
-    array::from_fn(|at| near[N / 2 - 2 + at])
-}
-
-/// Moves the two samples beside the edge together, and the next ones where all are alike.
-#[inline(always)]
-fn narrow<const N: usize>(near: &mut [Short; N], limits: &Limits) {
-    let half = 1 << (limits.depth - 1);
-    let clip = |value: Short| value.within(Short::all(-half), Short::all(half - 1));
-    let sample = |value: Short| value.within(Short::zero(), Short::all(2 * half - 1));
-    let [b, a, x, y] = beside(near);
-    let uneven = b.apart(a).above(limits.high);
-    let uneven = uneven.or(y.apart(x).above(limits.high));
-    let outer = uneven.pick(clip(b.minus(y)), Short::zero());
-    let by = x.minus(a);
-    let by = clip(outer.plus(by).plus(by).plus(by));
-    let after = clip(by.plus(Short::all(4))).right::<3>();
-    let before = clip(by.plus(Short::all(3))).right::<3>();
-    let more = after.plus(Short::all(1)).right::<1>();
-    let done = [
-        uneven.pick(b, sample(b.plus(more))),
-        sample(a.plus(before)),
-        sample(x.minus(after)),
-        uneven.pick(y, sample(y.minus(more))),
-    ];
-    near[N / 2 - 2..N / 2 + 2].copy_from_slice(&done);
-}
-
 /// The means of five samples around each of the inner four, those in the middle twice.
 #[inline(always)]
 fn smooth_3<const N: usize>(near: &[Short; N]) -> [Short; N] {
@@ -497,21 +406,6 @@ fn smooth_3<const N: usize>(near: &[Short; N]) -> [Short; N] {
         let inner = sample(at + 1).plus(sample(at + 2)).plus(sample(at + 3));
         let sum = inner.plus(inner).plus(sample(at)).plus(sample(at + 4));
         out[first + at + 1] = sum.plus(Short::all(4)).part::<3>();
-    }
-    out
-}
-
-/// The means of seven samples around each of the inner six, itself twice.
-#[inline(always)]
-fn smooth_4<const N: usize>(near: &[Short; N]) -> [Short; N] {
-    let first = N / 2 - 4;
-    let sample = |place: usize| near[first + (place.max(2) - 2).min(7)];
-    let mut out = *near;
-    let mut sum = (1..7).fold(sample(0), |sum, place| sum.plus(sample(place)));
-    for at in 0..6 {
-        let own = near[first + at + 1];
-        out[first + at + 1] = sum.plus(own).plus(Short::all(4)).part::<3>();
-        sum = sum.plus(sample(at + 7)).minus(sample(at));
     }
     out
 }

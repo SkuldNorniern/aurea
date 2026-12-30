@@ -9,10 +9,10 @@ mod tiles;
 
 use alloc::boxed::Box;
 
-use super::bits::Bits;
 use super::obu::Layer;
 use super::sequence::Sequence;
 use crate::Error;
+use crate::common::bits::Bits;
 
 pub(super) use filters::{
     Cdef, CdefStrength, FilterDeltas, LoopFilter, Restoration, RestorationKind,

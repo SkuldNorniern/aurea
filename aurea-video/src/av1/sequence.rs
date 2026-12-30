@@ -2,11 +2,11 @@
 
 use alloc::vec::Vec;
 
-use super::bits::Bits;
 use super::header::Clock;
 use super::obu::Layer;
 use super::{Color, Layout};
 use crate::Error;
+use crate::common::bits::Bits;
 
 /// A choice made for the whole stream, or left to each frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

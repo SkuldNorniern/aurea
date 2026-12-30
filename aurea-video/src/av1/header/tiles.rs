@@ -3,8 +3,8 @@
 use alloc::vec;
 use alloc::vec::{IntoIter, Vec};
 
-use super::super::bits::Bits;
 use crate::Error;
+use crate::common::bits::Bits;
 use crate::common::window::Window;
 
 /// Most tiles across, and down.

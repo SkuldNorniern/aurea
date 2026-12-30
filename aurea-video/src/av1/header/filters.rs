@@ -1,9 +1,9 @@
 //! What is done to a frame after its blocks (5.9.11, 5.9.19 and 5.9.20).
 
-use super::super::bits::Bits;
 use super::super::sequence::Sequence;
 use super::FrameHeader;
 use crate::Error;
+use crate::common::bits::Bits;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in super::super) struct LoopFilter {

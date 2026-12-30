@@ -1,18 +1,18 @@
-//! Bits of a header, the highest of each byte first (4.10 of the AV1 specification).
+//! Bits of a header, the highest of each byte first.
 
 use crate::Error;
 
-pub(super) struct Bits<'a> {
+pub(crate) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
 }
 
 impl<'a> Bits<'a> {
-    pub(super) fn new(data: &'a [u8]) -> Self {
+    pub(crate) fn new(data: &'a [u8]) -> Self {
         Self { data, at: 0 }
     }
 
-    pub(super) fn flag(&mut self) -> Result<bool, Error> {
+    pub(crate) fn flag(&mut self) -> Result<bool, Error> {
         let byte = self.data.get(self.at / 8).ok_or(Error::Damaged)?;
         let bit = byte >> (7 - self.at % 8) & 1;
         self.at += 1;
@@ -20,7 +20,7 @@ impl<'a> Bits<'a> {
     }
 
     /// `count` bits, 32 at most.
-    pub(super) fn bits(&mut self, count: u32) -> Result<u32, Error> {
+    pub(crate) fn bits(&mut self, count: u32) -> Result<u32, Error> {
         let mut value = 0;
         for _ in 0..count {
             value = value << 1 | u32::from(self.flag()?);
@@ -29,23 +29,29 @@ impl<'a> Bits<'a> {
     }
 
     /// `count` bits, 8 at most.
-    pub(super) fn byte(&mut self, count: u32) -> Result<u8, Error> {
+    pub(crate) fn byte(&mut self, count: u32) -> Result<u8, Error> {
         Ok(self.bits(count)?.to_le_bytes()[0])
     }
 
-    pub(super) fn skip(&mut self, count: usize) {
+    pub(crate) fn skip(&mut self, count: usize) {
         self.at += count;
     }
 
     /// `count` bits, 8 at most, the highest of them the sign.
-    pub(super) fn signed(&mut self, count: u32) -> Result<i16, Error> {
+    pub(crate) fn signed(&mut self, count: u32) -> Result<i16, Error> {
         let value = i16::from(self.byte(count)?);
         let sign = 1 << (count - 1);
         Ok((value & (sign - 1)) - (value & sign))
     }
 
+    /// `count` bits, 8 at most, then the sign.
+    pub(crate) fn sized(&mut self, count: u32) -> Result<i16, Error> {
+        let value = i16::from(self.byte(count)?);
+        Ok(if self.flag()? { -value } else { value })
+    }
+
     /// A value below `end`, in as few bits as it takes.
-    pub(super) fn below(&mut self, end: u32) -> Result<u32, Error> {
+    pub(crate) fn below(&mut self, end: u32) -> Result<u32, Error> {
         let width = 32 - end.leading_zeros();
         let short = (1 << width) - end;
         let value = self.bits(width - 1)?;
@@ -56,7 +62,7 @@ impl<'a> Bits<'a> {
     }
 
     /// Passes a value behind as many zeros as it has bits.
-    pub(super) fn skip_long(&mut self) -> Result<(), Error> {
+    pub(crate) fn skip_long(&mut self) -> Result<(), Error> {
         let mut zeros = 0;
         while !self.flag()? {
             zeros += 1;
@@ -68,7 +74,7 @@ impl<'a> Bits<'a> {
     }
 
     /// The bytes read so far, the last one maybe in part.
-    pub(super) fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         self.at.div_ceil(8)
     }
 }

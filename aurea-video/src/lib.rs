@@ -1,6 +1,7 @@
-//! Decodes VP8 and AV1 in software.
+//! Decodes VP8, VP9 and AV1 in software.
 //!
-//! [`vp8::Decoder`] turns packets into [`Frame`]s, YUV 4:2:0, and [`Frame::to_rgba`] converts them.
+//! [`vp8::Decoder`] and [`vp9::Decoder`] turn packets into [`Frame`]s, YUV 4:2:0, and
+//! [`Frame::to_rgba`] converts them.
 //! [`av1::Decoder`] gives [`av1::Still`]s, in any layout and depth, and [`av1::decode_still`] reads
 //! the picture of an AVIF file, which `aurea-image` opens. `aurea-media` takes the packets out of a
 //! WebM or MP4 file.
@@ -21,6 +22,7 @@ mod common;
 mod frame;
 mod rgba;
 pub mod vp8;
+pub mod vp9;
 
 use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
