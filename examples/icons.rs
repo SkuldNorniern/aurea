@@ -11,8 +11,8 @@ const BADGE: &str = r##"<svg viewBox="0 0 32 32">
 </svg>"##;
 
 fn main() -> AureaResult<()> {
-    let mut window = Window::new("Icons", (800, 300))?;
-    let canvas = Canvas::new((800, 300), RendererBackend::Cpu)?;
+    let mut window = Window::new("Icons", (800, 360))?;
+    let canvas = Canvas::new((800, 360), RendererBackend::Cpu)?;
     canvas.set_background_color(Color::rgb(250, 250, 252));
     let badge = VectorImage::parse(BADGE).expect("badge svg");
     canvas.set_draw_callback(move |ctx: &mut dyn DrawingContext| {
@@ -24,9 +24,12 @@ fn main() -> AureaResult<()> {
                 icon.draw(ctx, Rect::new(x, y, size, size), ink)?;
             }
         }
-        for (i, icon) in Icon::ALL.iter().enumerate().skip(14) {
-            let x = 16.0 + (i - 14) as f32 * 52.0;
-            icon.draw(ctx, Rect::new(x, 230.0, 24.0, 24.0), ink)?;
+        for (row, icons) in Icon::ALL[14..].chunks(14).enumerate() {
+            let y = 230.0 + row as f32 * 44.0;
+            for (i, icon) in icons.iter().enumerate() {
+                let x = 16.0 + i as f32 * 52.0;
+                icon.draw(ctx, Rect::new(x, y, 24.0, 24.0), ink)?;
+            }
         }
         badge.draw(ctx, Rect::new(748.0, 222.0, 40.0, 40.0), ink)
     })?;
