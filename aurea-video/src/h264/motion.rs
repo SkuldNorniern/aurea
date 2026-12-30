@@ -341,10 +341,8 @@ impl<C: Coder> Reader<'_, C> {
     fn side(&self, list: usize) -> Side {
         let mut side = Side::default();
         let is_field = self.cell.is_field;
-        let from = |spot: Option<Spot>, column: usize| {
-            spot.map_or(From::default(), |(cell, row)| {
-                scaled(&self.out.motion[cell], list, 4 * row + column, is_field)
-            })
+        let from = |(cell, row): Spot, column: usize| {
+            scaled(&self.out.motion[cell], list, 4 * row + column, is_field)
         };
         let steps = |cell: usize, at: usize| {
             let cell = &self.out.cells[cell];
@@ -366,23 +364,29 @@ impl<C: Coder> Reader<'_, C> {
         if let Some(left) = self.near.left {
             for row in 0..4 {
                 let spot = left.spot(row);
-                side.left[row] = from(Some(spot), 3);
+                side.left[row] = from(spot, 3);
                 side.left_steps[row] = steps(spot.0, 4 + spot.1);
                 if row % 2 == 0 {
                     side.far[0][row / 2] = is_far(spot.0, 1 + spot.1 / 2 * 2);
                 }
             }
-            side.corners = [0, 1, 2].map(|row| from(Some(left.last_of(row)), 3));
+            for (row, corner) in side.corners.iter_mut().enumerate() {
+                *corner = from(left.last_of(row), 3);
+            }
         }
         if let Some(top) = self.near.top {
             for column in 0..4 {
-                side.top[column] = from(Some((top, 3)), column);
+                side.top[column] = from((top, 3), column);
                 side.top_steps[column] = steps(top, column);
             }
-            side.far[1] = [2, 3].map(|part| is_far(top, part));
+            side.far[1] = [is_far(top, 2), is_far(top, 3)];
         }
-        side.right = from(self.near.right.map(|cell| (cell, 3)), 0);
-        side.corner = from(self.near.corner, 3);
+        if let Some(right) = self.near.right {
+            side.right = from((right, 3), 0);
+        }
+        if let Some(corner) = self.near.corner {
+            side.corner = from(corner, 3);
+        }
         side
     }
 

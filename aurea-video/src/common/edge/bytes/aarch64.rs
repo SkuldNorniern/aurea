@@ -39,6 +39,13 @@ impl Bytes {
         })
     }
 
+    /// Eight samples and eight zeros.
+    #[inline(always)]
+    pub(crate) fn low(samples: &[u8; 8]) -> Self {
+        // SAFETY: `samples` are 8 bytes to read.
+        Self(unsafe { vcombine_u8(vld1_u8(samples.as_ptr()), vdup_n_u8(0)) })
+    }
+
     #[inline(always)]
     pub(crate) fn load(samples: &[u8; 16]) -> Self {
         // SAFETY: `samples` are 16 bytes to read.
@@ -75,6 +82,53 @@ impl Bytes {
     pub(super) fn of_halves([low, high]: [Short; 2]) -> Self {
         // SAFETY: NEON is part of the target.
         Self(unsafe { vqmovun_high_s16(vqmovun_s16(low.into()), high.into()) })
+    }
+
+    /// The means, rounded up.
+    #[inline(always)]
+    pub(crate) fn mean(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vrhaddq_u8(self.0, other.0) })
+    }
+
+    /// The sums, 255 at most.
+    #[inline(always)]
+    pub(crate) fn plus(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vqaddq_u8(self.0, other.0) })
+    }
+
+    /// The differences, 0 at least.
+    #[inline(always)]
+    pub(crate) fn less(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vqsubq_u8(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn least(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vminq_u8(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn most(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vmaxq_u8(self.0, other.0) })
+    }
+
+    /// 1 where one is odd and the other is not.
+    #[inline(always)]
+    pub(crate) fn odd(self, other: Self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vandq_u8(veorq_u8(self.0, other.0), vdupq_n_u8(1)) })
+    }
+
+    /// 255 less the samples.
+    #[inline(always)]
+    pub(crate) fn inverse(self) -> Self {
+        // SAFETY: NEON is part of the target.
+        Self(unsafe { vmvnq_u8(self.0) })
     }
 }
 

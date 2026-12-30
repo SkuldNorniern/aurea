@@ -67,6 +67,14 @@ fn smooth_halves<L: Near, const N: usize, const R: usize, const SHIFT: i32>(
 }
 
 impl Bytes {
+    /// Four times each, or twice each in the first eight places and any others behind them.
+    #[inline(always)]
+    pub(crate) fn repeated([a, b, c, d]: [u8; 4], is_twice: bool) -> Self {
+        let all = [a, b, c, d, 0, 0, 0, 0];
+        let twice = Self::of_two(all, all);
+        if is_twice { twice } else { twice.mix(twice)[0] }
+    }
+
     /// The columns of 16 rows of 8.
     #[inline(always)]
     pub(crate) fn columns_8(rows: impl Fn(usize) -> [u8; 8]) -> [Self; 8] {
@@ -85,6 +93,21 @@ impl Bytes {
             lanes = mixed(lanes);
         }
         lanes
+    }
+
+    /// The rows of 4 columns.
+    #[inline(always)]
+    pub(crate) fn rows_4(mut lanes: [Self; 4]) -> [[[u8; 4]; 4]; 4] {
+        for _ in 0..2 {
+            lanes = mixed(lanes);
+        }
+        lanes.map(|lane| {
+            let [a, b] = lane.two().map(|half| {
+                let [a, b, c, d, e, f, g, h] = half;
+                [[a, b, c, d], [e, f, g, h]]
+            });
+            [a[0], a[1], b[0], b[1]]
+        })
     }
 
     /// Rows of 16 become columns.
@@ -111,6 +134,22 @@ fn mixed<const N: usize>(lanes: [Bytes; N]) -> [Bytes; N] {
 mod tests {
     use super::*;
     use crate::common::edge::{is_kept, is_steep, narrow};
+
+    /// What each step on two of them gives.
+    macro_rules! pairs {
+        ($one:expr, $other:expr) => {
+            [
+                $one.mean($other),
+                $one.plus($other),
+                $one.less($other),
+                $one.least($other),
+                $one.most($other),
+                $one.odd($other),
+                $one.inverse(),
+            ]
+            .map(|lane| lane.two())
+        };
+    }
 
     /// What each step gives on the same samples.
     fn steps<L: Near>(near: [L; 16], limits: &Limits<L>) -> [L; 48] {
@@ -168,6 +207,10 @@ mod tests {
                 },
             );
             assert_eq!(own.map(Bytes::two), want.map(plain::Bytes::two));
+            let [one, other] = [&samples[0], &samples[1]];
+            let own = pairs!(Bytes::load(one), Bytes::load(other));
+            let want = pairs!(plain::Bytes::load(one), plain::Bytes::load(other));
+            assert_eq!(own, want);
         }
     }
 
@@ -180,7 +223,11 @@ mod tests {
         let first = |row: usize| array::from_fn(|at| rows[row][at]);
         let columns = Bytes::columns_8(first);
         assert_eq!(columns.map(Bytes::two), array::from_fn(column));
+        assert_eq!(Bytes::low(&first(3)).two(), [first(3), [0; 8]]);
         let two = |at: usize| [first(2 * at), first(2 * at + 1)];
+        let four = Bytes::rows_4([columns[2], columns[3], columns[4], columns[5]]);
+        let part = |row: usize| array::from_fn(|at| rows[row][2 + at]);
+        assert!(four.into_iter().flatten().eq((0..16).map(part)));
         assert_eq!(Bytes::rows_8(columns).map(Bytes::two), array::from_fn(two));
     }
 }

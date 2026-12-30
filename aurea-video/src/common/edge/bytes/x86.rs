@@ -43,6 +43,13 @@ impl Bytes {
         }
     }
 
+    /// Eight samples and eight zeros.
+    #[inline(always)]
+    pub(crate) fn low(samples: &[u8; 8]) -> Self {
+        // SAFETY: `samples` are 8 bytes to read, at any address.
+        Self(unsafe { _mm_loadl_epi64(samples.as_ptr().cast()) })
+    }
+
     #[inline(always)]
     pub(crate) fn load(samples: &[u8; 16]) -> Self {
         // SAFETY: `samples` are 16 bytes to read, at any address.
@@ -83,6 +90,53 @@ impl Bytes {
     pub(super) fn of_halves([low, high]: [Short; 2]) -> Self {
         // SAFETY: SSE2 is there, or this module is not.
         Self(unsafe { _mm_packus_epi16(low.into(), high.into()) })
+    }
+
+    /// The means, rounded up.
+    #[inline(always)]
+    pub(crate) fn mean(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_avg_epu8(self.0, other.0) })
+    }
+
+    /// The sums, 255 at most.
+    #[inline(always)]
+    pub(crate) fn plus(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_adds_epu8(self.0, other.0) })
+    }
+
+    /// The differences, 0 at least.
+    #[inline(always)]
+    pub(crate) fn less(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_subs_epu8(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn least(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_min_epu8(self.0, other.0) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn most(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_max_epu8(self.0, other.0) })
+    }
+
+    /// 1 where one is odd and the other is not.
+    #[inline(always)]
+    pub(crate) fn odd(self, other: Self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_and_si128(_mm_xor_si128(self.0, other.0), _mm_set1_epi8(1)) })
+    }
+
+    /// 255 less the samples.
+    #[inline(always)]
+    pub(crate) fn inverse(self) -> Self {
+        // SAFETY: SSE2 is there, or this module is not.
+        Self(unsafe { _mm_xor_si128(self.0, _mm_set1_epi8(-1)) })
     }
 }
 

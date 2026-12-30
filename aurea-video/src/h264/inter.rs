@@ -124,7 +124,7 @@ pub(super) fn luma<S: Sample>(
     if (look.across, look.down) == (0, 0) {
         let (samples, stride) = from.around(look, (0, 0), edge);
         for (out, row) in rows(out, spot, look).zip(samples.chunks(stride)) {
-            copy(&row[..look.width], out);
+            copy(row, out);
         }
         return;
     }
@@ -178,11 +178,21 @@ pub(super) fn luma<S: Sample>(
     }
 }
 
+/// Copies 16 samples or fewer. Those of so many are copied without a call.
 #[inline(always)]
 fn copy<S: Sample>(from: &[S], out: &mut [S]) {
-    match (from.first_chunk::<16>(), out.first_chunk_mut::<16>()) {
-        (Some(from), Some(out)) => *out = *from,
-        _ => out.copy_from_slice(from),
+    #[inline(always)]
+    fn some<S: Sample, const N: usize>(from: &[S], out: &mut [S]) {
+        if let (Some(from), Some(out)) = (from.first_chunk::<N>(), out.first_chunk_mut::<N>()) {
+            *out = *from;
+        }
+    }
+    match out.len() {
+        16 => some::<_, 16>(from, out),
+        8 => some::<_, 8>(from, out),
+        4 => some::<_, 4>(from, out),
+        2 => some::<_, 2>(from, out),
+        _ => out.copy_from_slice(&from[..out.len()]),
     }
 }
 
@@ -271,7 +281,7 @@ pub(super) fn chroma<S: Sample>(
     let (samples, stride) = from.around(look, (0, 1), &mut room.edge);
     if (look.across, look.down) == (0, 0) {
         for (out, row) in rows(out, spot, look).zip(samples.chunks(stride)) {
-            out.copy_from_slice(&row[..look.width]);
+            copy(row, out);
         }
         return;
     }
@@ -300,7 +310,7 @@ pub(super) fn chroma<S: Sample>(
         let value = sum.plus(Short::all(32)).part::<6>();
         let mut whole = [S::default(); 8];
         S::store(value, &mut whole);
-        out.copy_from_slice(&whole[..out.len()]);
+        copy(&whole, out);
     }
 }
 
@@ -331,7 +341,7 @@ pub(super) fn mix_both<S: Sample>(
                 let sum = lane(first).plus(lane(second)).plus(Short::all(1));
                 let mut whole = [S::default(); 8];
                 S::store(sum.part::<1>(), &mut whole);
-                out.copy_from_slice(&whole[..out.len()]);
+                copy(&whole, out);
             }
         }
         return;

@@ -101,6 +101,11 @@ pub(crate) trait Sample: Copy + Default + Into<u32> + Send + Sync + 'static {
         in_lanes(lines, taps, how, out);
     }
 
+    /// The samples, if they are bytes.
+    fn bytes(_samples: &mut [Self]) -> Option<&mut [u8]> {
+        None
+    }
+
     fn widened(samples: &[Self; 8]) -> [u16; 8];
 
     fn value(self) -> i32;
@@ -149,6 +154,11 @@ impl Sample for u8 {
         if weigh::bytes(lines, taps, how.mean, &mut out).is_none() {
             in_lanes(lines, taps, how, out);
         }
+    }
+
+    #[inline(always)]
+    fn bytes(samples: &mut [Self]) -> Option<&mut [u8]> {
+        Some(samples)
     }
 
     #[inline(always)]

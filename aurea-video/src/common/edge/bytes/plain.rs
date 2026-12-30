@@ -32,6 +32,12 @@ impl Bytes {
         [0, 8].map(|from| array::from_fn(|at| self.0[from + at]))
     }
 
+    /// Eight samples and eight zeros.
+    #[inline(always)]
+    pub(crate) fn low(samples: &[u8; 8]) -> Self {
+        Self(array::from_fn(|at| if at < 8 { samples[at] } else { 0 }))
+    }
+
     #[inline(always)]
     pub(crate) fn load(samples: &[u8; 16]) -> Self {
         Self(*samples)
@@ -62,6 +68,46 @@ impl Bytes {
             out
         });
         Self(array::from_fn(|at| halves[at / 8][at % 8]))
+    }
+
+    /// The means, rounded up.
+    #[inline(always)]
+    pub(crate) fn mean(self, other: Self) -> Self {
+        self.with(other, |one, other| (one | other) - ((one ^ other) >> 1))
+    }
+
+    /// The sums, 255 at most.
+    #[inline(always)]
+    pub(crate) fn plus(self, other: Self) -> Self {
+        self.with(other, u8::saturating_add)
+    }
+
+    /// The differences, 0 at least.
+    #[inline(always)]
+    pub(crate) fn less(self, other: Self) -> Self {
+        self.with(other, u8::saturating_sub)
+    }
+
+    #[inline(always)]
+    pub(crate) fn least(self, other: Self) -> Self {
+        self.with(other, u8::min)
+    }
+
+    #[inline(always)]
+    pub(crate) fn most(self, other: Self) -> Self {
+        self.with(other, u8::max)
+    }
+
+    /// 1 where one is odd and the other is not.
+    #[inline(always)]
+    pub(crate) fn odd(self, other: Self) -> Self {
+        self.with(other, |one, other| (one ^ other) & 1)
+    }
+
+    /// 255 less the samples.
+    #[inline(always)]
+    pub(crate) fn inverse(self) -> Self {
+        Self(self.0.map(|sample| !sample))
     }
 }
 

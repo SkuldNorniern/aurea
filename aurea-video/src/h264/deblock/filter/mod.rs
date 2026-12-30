@@ -1,5 +1,7 @@
 //! Smooths the lines of an edge, eight at once (8.7.2.3 and 8.7.2.4).
 
+mod bytes;
+
 use core::array;
 
 use super::line;
@@ -73,6 +75,12 @@ pub(super) fn filter<S: Sample>(
         1..MOST => limits.most[usize::from(strength)] as i16,
         _ => 0,
     });
+    if strengths[0] < MOST
+        && let Some(samples) = S::bytes(samples)
+    {
+        bytes::filter(samples, line, lines, move_by, limits);
+        return;
+    }
     for first in (0..4 * lines).step_by(8) {
         let by: [u16; 8] = array::from_fn(|at| move_by[(first + at) / lines].cast_unsigned());
         let how = Eight {
@@ -268,17 +276,25 @@ mod tests {
                     across,
                     along,
                 };
+                let single = |samples: &mut [u16]| {
+                    for at in 0..4 * lines {
+                        let line = Line {
+                            at: line.at + at * along,
+                            ..line
+                        };
+                        line::smooth(samples, line, strengths[at / lines], limits);
+                    }
+                };
                 let mut own = samples;
                 filter(&mut own, line, lines, strengths, limits);
                 let mut want = samples;
-                for at in 0..4 * lines {
-                    let line = Line {
-                        at: line.at + at * along,
-                        ..line
-                    };
-                    line::smooth(&mut want, line, strengths[at / lines], limits);
-                }
+                single(&mut want);
                 assert_eq!(own, want);
+                if depth == 8 {
+                    let mut own = samples.map(|sample| sample as u8);
+                    filter(&mut own, line, lines, strengths, limits);
+                    assert_eq!(own.map(u16::from), want);
+                }
             }
         }
     }
