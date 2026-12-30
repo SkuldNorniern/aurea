@@ -3,8 +3,64 @@
 use alloc::sync::Arc;
 
 use super::picture::Picture;
+use super::transform::by_eight;
 use crate::common::lane::{Lane, Samples, Short, Wide};
+use crate::common::weigh::{self, Lines};
 use crate::frame::Planes;
+
+/// How sums are stored.
+#[derive(Clone, Copy)]
+pub(super) struct How {
+    /// The mean with what is there.
+    pub(super) mean: bool,
+    pub(super) depth: u8,
+}
+
+/// Does [`between`](Sample::between) with eight samples at once.
+#[inline]
+fn in_lanes<'a, S: Sample>(
+    lines: Lines<'_, S>,
+    taps: [i16; 8],
+    how: How,
+    out: impl Iterator<Item = &'a mut [S]>,
+) {
+    let Lines {
+        samples,
+        stride,
+        step,
+    } = lines;
+    for (row, out) in out.enumerate() {
+        let line = &samples[row * stride..];
+        for (at, out) in out.chunks_mut(8).enumerate() {
+            let line = &line[8 * at..];
+            let lane = |tap: usize| {
+                line[tap * step..]
+                    .first_chunk()
+                    .map_or(Short::zero(), S::load)
+            };
+            let lanes = [
+                lane(0),
+                lane(1),
+                lane(2),
+                lane(3),
+                lane(4),
+                lane(5),
+                lane(6),
+                lane(7),
+            ];
+            let sum = S::weigh(lanes, taps, how.depth);
+            by_eight(out, |out| {
+                let sum = if how.mean {
+                    let both = sum.plus(S::load(out)).plus(Short::all(1));
+                    both.part::<1>()
+                } else {
+                    sum
+                };
+                S::store(sum, out);
+            });
+        }
+    }
+}
 
 pub(super) trait Sample: Copy + Default + Into<u32> + Send + Sync + 'static {
     /// What the coefficients of such samples are transformed in.
@@ -17,6 +73,18 @@ pub(super) trait Sample: Copy + Default + Into<u32> + Send + Sync + 'static {
 
     /// Eight times eight samples times 128ths, rounded, with what is no sample brought back.
     fn weigh(lanes: [Short; 8], by: [i16; 8], depth: u8) -> Short;
+
+    /// Puts the sums of samples times 128ths in the rows of `out`. They have 4 samples or whole eights,
+    /// and `lines` have eights.
+    #[inline]
+    fn between<'a>(
+        lines: Lines<'_, Self>,
+        taps: [i16; 8],
+        how: How,
+        out: impl Iterator<Item = &'a mut [Self]>,
+    ) {
+        in_lanes(lines, taps, how, out);
+    }
 
     fn widened(samples: &[Self; 8]) -> [u16; 8];
 
@@ -54,6 +122,18 @@ impl Sample for u8 {
     #[inline(always)]
     fn weigh(lanes: [Short; 8], by: [i16; 8], _: u8) -> Short {
         Short::weigh_bytes(lanes, by)
+    }
+
+    #[inline]
+    fn between<'a>(
+        lines: Lines<'_, Self>,
+        taps: [i16; 8],
+        how: How,
+        mut out: impl Iterator<Item = &'a mut [Self]>,
+    ) {
+        if weigh::bytes(lines, taps, how.mean, &mut out).is_none() {
+            in_lanes(lines, taps, how, out);
+        }
     }
 
     #[inline(always)]

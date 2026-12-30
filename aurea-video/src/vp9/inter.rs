@@ -5,10 +5,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::block::{Cell, Vector};
-use super::sample::Sample;
+use super::sample::{How, Sample};
 use super::tables::taps::TAPS;
-use super::transform::by_eight;
-use crate::common::lane::{Samples, Short};
+use crate::common::weigh::Lines;
 use crate::common::window::Window;
 use crate::frame::Planes;
 
@@ -117,6 +116,15 @@ struct Look {
     depth: u8,
     /// The second prediction, which is averaged with the first.
     second: bool,
+}
+
+impl Look {
+    const fn how(self) -> How {
+        How {
+            mean: self.second,
+            depth: self.depth,
+        }
+    }
 }
 
 /// Predicts an area from one reference. `second` for the mean with what is there.
@@ -229,44 +237,47 @@ fn plain<S: Sample>(
         (0, 0)
     };
     let (x, y) = (look.x - left as i32, look.y - above as i32);
-    let (across, rows) = (width + left + right, area.height + above + below);
-    let inside = x >= 0
-        && y >= 0
-        && x + across as i32 - 1 <= from.last.0
-        && y + rows as i32 - 1 <= from.last.1;
+    let (len, rows) = (width + left + right, area.height + above + below);
+    let inside =
+        x >= 0 && y >= 0 && x + len as i32 - 1 <= from.last.0 && y + rows as i32 - 1 <= from.last.1;
     let (samples, stride) = if inside {
         (
             &from.samples[y as usize * from.stride + x as usize..],
             from.stride,
         )
     } else {
-        copy_edge(from, (x, y), (across, rows), edge);
+        copy_edge(from, (x, y), (len, rows), edge);
         (&edge[..], STRIDE)
     };
     let taps = &TAPS[usize::from(look.filter)];
     let (taps_across, taps_down) = (taps[look.across], taps[look.down]);
-    let lines = samples.chunks(stride).map(|line| &line[..across]);
+    let across = Lines {
+        samples,
+        stride,
+        step: 1,
+    };
+    let down = |samples, stride| Lines {
+        samples,
+        stride,
+        step: stride,
+    };
+    let out = out_rows(out, area);
     match (look.across > 0, look.down > 0) {
         (false, false) => {
-            for (out, line) in out_rows(out, area).zip(lines) {
+            for (out, line) in out.zip(samples.chunks(stride)) {
                 copy(line, look, out);
             }
         }
-        (true, false) => {
-            for (out, line) in out_rows(out, area).zip(lines) {
-                filter_across(line, taps_across, look, out);
-            }
-        }
-        (false, true) => filter_down((samples, stride), taps_down, look, area, out),
+        (true, false) => S::between(across, taps_across, look.how(), out),
+        (false, true) => S::between(down(samples, stride), taps_down, look.how(), out),
         (true, true) => {
-            let once = Look {
-                second: false,
-                ..look
+            let once = How {
+                mean: false,
+                ..look.how()
             };
-            for (line, out) in lines.zip(middle.chunks_mut(STRIDE)).take(rows) {
-                filter_across(line, taps_across, once, &mut out[..width]);
-            }
-            filter_down((middle, STRIDE), taps_down, look, area, out);
+            let rows = middle.chunks_mut(STRIDE).take(rows);
+            S::between(across, taps_across, once, rows.map(|row| &mut row[..width]));
+            S::between(down(middle, STRIDE), taps_down, look.how(), out);
         }
     }
 }
@@ -308,64 +319,6 @@ fn copy_edge<S: Sample>(
             out[before..before + inside].copy_from_slice(&line[first..first + inside]);
         }
         out[before + inside..width].fill(line[last_x as usize]);
-    }
-}
-
-/// Stores a lane, or its mean with what is there.
-#[inline(always)]
-fn put<S: Sample>(lane: Short, second: bool, out: &mut [S]) {
-    by_eight(out, |out| {
-        let lane = if second {
-            lane.plus(S::load(out)).plus(Short::all(1)).part::<1>()
-        } else {
-            lane
-        };
-        S::store(lane, out);
-    });
-}
-
-#[inline(always)]
-fn eight<S: Sample>(samples: &[S], at: usize) -> Short {
-    samples[at..].first_chunk().map_or(Short::all(0), S::load)
-}
-
-/// Filters between the samples of a row. `line` starts [`BEFORE`] the first one.
-#[inline(always)]
-fn filter_across<S: Sample>(line: &[S], taps: [i16; 8], look: Look, out: &mut [S]) {
-    for (at, out) in out.chunks_mut(8).enumerate() {
-        let line = &line[8 * at..][..15];
-        let lanes = [0, 1, 2, 3, 4, 5, 6, 7].map(|by| eight(line, by));
-        put(S::weigh(lanes, taps, look.depth), look.second, out);
-    }
-}
-
-/// Filters between rows, the first of them [`BEFORE`] that of the area.
-#[inline(always)]
-fn filter_down<S: Sample>(
-    (samples, stride): (&[S], usize),
-    taps: [i16; 8],
-    look: Look,
-    area: Area,
-    out: &mut Window<'_, S>,
-) {
-    for x in (0..area.width).step_by(8) {
-        let mut rows = samples[x..].chunks(stride).map(|row| eight(row, 0));
-        let mut next = || rows.next().unwrap_or(Short::all(0));
-        let mut lanes = [(); 8].map(|()| Short::all(0));
-        for lane in &mut lanes[1..] {
-            *lane = next();
-        }
-        let rows = out.below_mut(area.x + x, area.y).take(area.height);
-        for row in rows {
-            let [_, a, b, c, d, e, f, g] = lanes;
-            lanes = [a, b, c, d, e, f, g, next()];
-            let end = (area.width - x).min(8);
-            put(
-                S::weigh(lanes, taps, look.depth),
-                look.second,
-                &mut row[..end],
-            );
-        }
     }
 }
 
