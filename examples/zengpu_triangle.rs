@@ -2,15 +2,16 @@
 //! Run with `cargo run --example zengpu_triangle --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult};
-use zengpu::hal::RasterState;
-use zengpu::zsl;
+use zengpu::shader::{ZslShader, zsl};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
-        Acquire, ColorAttachment, ColorTargetState, DepthState, DeviceRequest, Format, Frame,
-        GpuAdapter, GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, LoadOp, PresentMode,
-        PrimitiveTopology, RenderCommands, RenderPassDesc, Result, Surface, SurfaceConfig,
-        Viewport, ViewportScissor, ZslShader,
+        hal::{
+            Acquire, ColorAttachment, ColorTargetState, DepthState, DeviceRequest, Format, Frame,
+            GpuAdapter, GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, LoadOp,
+            PresentMode, PrimitiveTopology, RasterState, RenderCommands, RenderPassDesc, Result,
+            Surface, SurfaceConfig, Viewport, ViewportScissor,
+        },
         native::{NativeInstance, shader},
     },
 };

@@ -4,17 +4,17 @@ use super::backdrop::{backdrop_passes, backdrop_region};
 use std::mem::discriminant;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
-use zengpu::RenderCommands;
-use zengpu::{Bindings, TargetHandle};
+use zengpu::hal::RenderCommands;
+use zengpu::hal::{Bindings, TargetHandle};
 
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::rect::Rect;
 use mantissa::{ceil, floor};
-use zengpu::native::NativeCommandList;
-use zengpu::{
+use zengpu::hal::{
     BufferHandle, ColorAttachment, LoadOp, PipelineHandle, Rect as HalRect, RenderPassDesc, Scalar,
     Viewport, ViewportScissor,
 };
+use zengpu::native::NativeCommandList;
 
 use super::super::pipelines::Pipelines;
 use super::ZenGpuBackend;

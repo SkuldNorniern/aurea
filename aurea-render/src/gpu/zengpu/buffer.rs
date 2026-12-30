@@ -2,8 +2,10 @@
 //! is reused once the device says its buffer is idle, the set grows when none is. Each buffer
 //! doubles to fit the largest stream seen so far. Buffers are host visible (`MemoryUsage::CpuToGpu`).
 
+use zengpu::hal::{
+    BufferDesc, BufferHandle, BufferUsage, GpuDevice, GpuError, MemoryUsage, Result,
+};
 use zengpu::native::NativeDevice;
-use zengpu::{BufferDesc, BufferHandle, BufferUsage, GpuDevice, GpuError, MemoryUsage, Result};
 
 const MAX_SLOTS: usize = 8;
 

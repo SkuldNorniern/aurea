@@ -1,7 +1,9 @@
 //! Creates the window surface the ZenGPU renderer presents to.
 
+use zengpu::hal::{
+    Format, GraphicsDevice, PresentMode, Result, Surface, SurfaceConfig, WindowHandles,
+};
 use zengpu::native::{NativeDevice, NativeSurface};
-use zengpu::{Format, GraphicsDevice, PresentMode, Result, Surface, SurfaceConfig, WindowHandles};
 
 use crate::types::PresentMode as Wait;
 use aurea_raster::raster::blend::BlendSpace;

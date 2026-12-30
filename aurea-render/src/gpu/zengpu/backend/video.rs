@@ -8,7 +8,7 @@ use std::time::Duration;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::size::Size;
 use aurea_video::{Frame, YuvColors, YuvMatrix, YuvTransfer};
-use zengpu::{
+use zengpu::hal::{
     FilterMode, Format, GpuDevice, GpuError, SamplerDesc, SamplerHandle, TexDim, TextureDesc,
     TextureHandle, TextureRead, TextureRegion, TextureUsage, VideoCodec, VideoDecoderHandle,
     VideoInfo, VideoMatrix, VideoPlanes, VideoTransfer,

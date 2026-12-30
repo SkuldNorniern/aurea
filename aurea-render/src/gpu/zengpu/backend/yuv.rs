@@ -3,7 +3,7 @@
 
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_video::{YuvColors, YuvTransfer, YuvWeights};
-use zengpu::{
+use zengpu::hal::{
     Format, GpuDevice, Scalar, TexDim, TextureDesc, TextureHandle, TextureRegion, TextureUsage,
     TextureWrite,
 };

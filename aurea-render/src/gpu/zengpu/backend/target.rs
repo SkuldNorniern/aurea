@@ -6,10 +6,10 @@ use std::slice::from_raw_parts_mut;
 use std::time::Duration;
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::native::{NativeDevice, NativeOffscreenTarget, NativeSurface};
-use zengpu::{
+use zengpu::hal::{
     BufferDesc, BufferHandle, BufferUsage, Format, GpuDevice, MemoryUsage, TextureRegion,
 };
+use zengpu::native::{NativeDevice, NativeOffscreenTarget, NativeSurface};
 
 use crate::memory::smaller_buffer;
 use aurea_raster::geometry::rect::Rect;

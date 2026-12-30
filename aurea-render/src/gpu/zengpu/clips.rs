@@ -4,12 +4,12 @@ use mantissa::{ceil, floor};
 use std::mem::{size_of, size_of_val, take};
 use std::sync::Arc;
 
-use zengpu::native::NativeDevice;
-use zengpu::{
+use zengpu::hal::{
     Bindings, BufferDesc, BufferHandle, BufferUsage, FilterMode, Format, GpuDevice, GpuError,
     MemoryUsage, PipelineHandle, Result, SamplerDesc, SamplerHandle, Scalar, Submission,
     SubmissionStatus, TexDim, TextureDesc, TextureHandle, TextureUsage,
 };
+use zengpu::native::NativeDevice;
 
 use crate::gpu::FramePlan;
 use aurea_raster::geometry::path::FillRule;
@@ -415,7 +415,7 @@ mod tests {
     use crate::gpu::zengpu::{ZenGpuContext, pipelines::Pipelines};
     use aurea_raster::geometry::point::Point;
     use aurea_raster::paint::Paint;
-    use zengpu::TextureRegion;
+    use zengpu::hal::TextureRegion;
 
     #[test]
     #[allow(clippy::cognitive_complexity)] // Geometry, coverage oracle, and cache lifetime in one fixture.

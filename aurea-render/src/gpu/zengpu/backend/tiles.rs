@@ -3,11 +3,11 @@
 //! their layer, which the GPU kernel builds on views of that layer.
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::native::NativeDevice;
-use zengpu::{
+use zengpu::hal::{
     Format, GpuDevice, SamplerHandle, TexDim, TextureDesc, TextureHandle, TextureRegion,
     TextureUsage, TextureWrite,
 };
+use zengpu::native::NativeDevice;
 
 use super::ZenGpuBackend;
 use super::context::PendingMip;
@@ -424,7 +424,7 @@ impl ZenGpuBackend {
 mod tests {
     use std::sync::Arc;
 
-    use zengpu::GpuDevice;
+    use zengpu::hal::GpuDevice;
 
     use super::super::{ZenGpuContext, ZenGpuRenderer};
     use crate::cpu::CpuRasterizer;

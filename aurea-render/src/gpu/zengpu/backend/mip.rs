@@ -11,11 +11,11 @@ use std::thread;
 use std::time::Duration;
 
 use aurea_raster::image::downsample::area_downsample;
-use zengpu::native::NativeDevice;
-use zengpu::{
+use zengpu::hal::{
     Bindings, DispatchOp, GpuDevice, GpuError, PipelineHandle, Scalar, Submission, TextureHandle,
     TextureRegion, TextureWrite,
 };
+use zengpu::native::NativeDevice;
 
 use super::context::{PendingMip, SharedWork, ZenGpuContext, locked, track_upload};
 
@@ -534,7 +534,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
     use std::time::Instant;
-    use zengpu::Format;
+    use zengpu::hal::Format;
 
     #[test]
     fn area_mips_cover_odd_edges_without_darkening_clear_texels() {
@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn smooth_images_carry_area_filtered_mips() {
-        use zengpu::{BufferDesc, BufferUsage, MemoryUsage};
+        use zengpu::hal::{BufferDesc, BufferUsage, MemoryUsage};
         let Ok(context) = ZenGpuContext::new() else {
             return;
         };
@@ -616,7 +616,7 @@ mod tests {
         w: u32,
         h: u32,
     ) -> Vec<u8> {
-        use zengpu::{BufferDesc, BufferUsage, MemoryUsage};
+        use zengpu::hal::{BufferDesc, BufferUsage, MemoryUsage};
         let len = u64::from(w) * u64::from(h) * 4;
         let buffer = device
             .create_buffer(BufferDesc {

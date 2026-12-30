@@ -3,13 +3,13 @@
 use std::mem::size_of;
 
 use crate::gpu::batch::DrawRef;
-use zengpu::ZslShader;
-use zengpu::native::{NativeDevice, shader};
-use zengpu::{
+use zengpu::hal::{
     BlendMode, BlendState, ColorTargetState, ComputePipelineDesc, DepthState, Format, GpuDevice,
     GraphicsDevice, GraphicsPipelineDesc, PipelineHandle, PrimitiveTopology, RasterState, Result,
     StepMode, VertexAttribute, VertexFormat, VertexLayout,
 };
+use zengpu::native::{NativeDevice, shader};
+use zengpu::shader::ZslShader;
 
 use super::shaders::*;
 

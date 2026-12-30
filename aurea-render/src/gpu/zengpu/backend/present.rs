@@ -8,8 +8,10 @@ use std::mem::size_of_val;
 use std::sync::atomic::Ordering;
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::{Acquire, ColorAttachment, LoadOp, RenderPassDesc, Scalar, Viewport, ViewportScissor};
-use zengpu::{Frame, GraphicsDevice, RenderCommands, Surface, TargetHandle};
+use zengpu::hal::{
+    Acquire, ColorAttachment, LoadOp, RenderPassDesc, Scalar, Viewport, ViewportScissor,
+};
+use zengpu::hal::{Frame, GraphicsDevice, RenderCommands, Surface, TargetHandle};
 
 use super::ZenGpuBackend;
 use super::target::Target;

@@ -6,17 +6,18 @@ use std::mem::{size_of, size_of_val};
 use std::slice::from_raw_parts;
 use std::time::Instant;
 use std::{error::Error, result::Result as StdResult};
-use zengpu::hal::IndexFormat;
-use zengpu::zsl;
+use zengpu::shader::{ZslShader, zsl};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
-        Acquire, Bindings, BufferDesc, BufferUsage, ColorAttachment, ColorTargetState,
-        DepthAttachment, DepthState, DeviceRequest, Format, Frame, GpuAdapter, GpuDevice, GpuError,
-        GraphicsDevice, GraphicsPipelineDesc, LoadOp, MemoryUsage, PresentMode, PrimitiveTopology,
-        Rect, RenderCommands, RenderPassDesc, Result, Scalar, Surface, SurfaceConfig,
-        VertexAttribute, VertexFormat, VertexLayout, Viewport, ViewportScissor, ZslShader,
-        hal::{CompareFn, RasterState},
+        hal::{
+            Acquire, Bindings, BufferDesc, BufferUsage, ColorAttachment, ColorTargetState,
+            CompareFn, DepthAttachment, DepthState, DeviceRequest, Format, Frame, GpuAdapter,
+            GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, IndexFormat, LoadOp,
+            MemoryUsage, PresentMode, PrimitiveTopology, RasterState, Rect, RenderCommands,
+            RenderPassDesc, Result, Scalar, Surface, SurfaceConfig, VertexAttribute, VertexFormat,
+            VertexLayout, Viewport, ViewportScissor,
+        },
         native::{NativeInstance, shader},
     },
 };

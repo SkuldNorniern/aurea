@@ -8,11 +8,11 @@ use aurea_raster::geometry::size::Size;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use zengpu::hal::{GpuDevice, Surface};
 use zengpu::native::NativeOffscreenTarget;
-use zengpu::{GpuDevice, Surface};
 
 use aurea_foundation::AureaResult;
-use zengpu::{FilterMode, SamplerDesc, WindowHandles};
+use zengpu::hal::{FilterMode, SamplerDesc, WindowHandles};
 
 use super::context::ZenGpuContext;
 use super::target::{OFFSCREEN_FORMAT, Offscreen, Target};

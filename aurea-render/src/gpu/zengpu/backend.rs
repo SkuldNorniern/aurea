@@ -26,11 +26,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::native::{NativeDevice, NativeOffscreenTarget};
-use zengpu::{
+use zengpu::hal::{
     Format, GpuDevice, GpuError, GraphicsDevice, SamplerHandle, Surface, SurfaceError,
     TextureHandle,
 };
+use zengpu::native::{NativeDevice, NativeOffscreenTarget};
 
 use self::backdrop::BackdropTargets;
 use self::context::SharedPipelines;

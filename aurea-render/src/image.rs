@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_image::{Format, Limits, decode, sniff};
 #[cfg(feature = "zengpu")]
-use zengpu::TextureHandle;
+use zengpu::hal::TextureHandle;
 
 /// One picture at several sizes, for art that should stay on the pixel grid.
 ///
@@ -118,7 +118,7 @@ mod tests {
 
         #[test]
         fn gpu_texture_preserves_the_complete_backend_handle() {
-            use zengpu::{SlotMap, marker::Texture};
+            use zengpu::hal::{SlotMap, marker::Texture};
             let mut first = SlotMap::<Texture, ()>::new();
             let mut second = SlotMap::<Texture, ()>::new();
             for handle in [first.insert(()), second.insert(())] {

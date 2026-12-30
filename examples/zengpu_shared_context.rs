@@ -7,7 +7,8 @@ use aurea::{
     render::{GpuTexture, Rect, Renderer, ZenGpuContext},
 };
 use std::{error::Error, sync::Arc};
-use zengpu::{Format, native::NativeOffscreenTarget as OffscreenTarget};
+use zengpu::hal::Format;
+use zengpu::native::NativeOffscreenTarget as OffscreenTarget;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let window = Window::new("Aurea - shared ZenGPU context", (1280, 720))?;

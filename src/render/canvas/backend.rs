@@ -41,7 +41,7 @@ use super::lifecycle::request_canvas_redraw;
 #[cfg(feature = "zengpu")]
 use super::state::CanvasId;
 #[cfg(feature = "zengpu")]
-use zengpu::WindowHandles;
+use zengpu::hal::WindowHandles;
 
 #[cfg(feature = "zengpu")]
 use super::state::surface_info;

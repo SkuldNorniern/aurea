@@ -2,16 +2,17 @@
 //! Vulkan elsewhere. Run with `cargo run --example zengpu_textured_quad --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult};
-use zengpu::zsl;
+use zengpu::shader::{ZslShader, zsl};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
-        Acquire, Bindings, ColorAttachment, ColorTargetState, DepthState, DeviceRequest,
-        FilterMode, Format, Frame, GpuAdapter, GpuDevice, GpuError, GraphicsDevice,
-        GraphicsPipelineDesc, LoadOp, PresentMode, PrimitiveTopology, RenderCommands,
-        RenderPassDesc, Result, SamplerDesc, Surface, SurfaceConfig, TextureDesc, TextureUsage,
-        Viewport, ViewportScissor, ZslShader,
-        hal::{RasterState, TexDim},
+        hal::{
+            Acquire, Bindings, ColorAttachment, ColorTargetState, DepthState, DeviceRequest,
+            FilterMode, Format, Frame, GpuAdapter, GpuDevice, GpuError, GraphicsDevice,
+            GraphicsPipelineDesc, LoadOp, PresentMode, PrimitiveTopology, RasterState,
+            RenderCommands, RenderPassDesc, Result, SamplerDesc, Surface, SurfaceConfig, TexDim,
+            TextureDesc, TextureUsage, Viewport, ViewportScissor,
+        },
         native::{NativeInstance, shader},
     },
 };

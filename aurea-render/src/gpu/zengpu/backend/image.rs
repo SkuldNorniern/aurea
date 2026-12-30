@@ -5,7 +5,7 @@ use aurea_foundation::opaque_debug;
 use std::sync::Arc;
 
 use aurea_foundation::{AureaError, AureaResult};
-use zengpu::{
+use zengpu::hal::{
     Format, GpuDevice, GpuError, PipelineHandle, TexDim, TextureDesc, TextureHandle, TextureRegion,
     TextureUsage, TextureWrite,
 };
@@ -404,7 +404,7 @@ mod tests {
     use crate::types::Sampling;
     use aurea_raster::geometry::rect::Rect;
     use std::sync::Arc;
-    use zengpu::{GpuDevice, SamplerDesc};
+    use zengpu::hal::{GpuDevice, SamplerDesc};
     #[test]
     fn owned_shared_images_update_and_release_their_native_texture() {
         let Ok(context) = ZenGpuContext::new() else {

@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use aurea_foundation::{AureaError, AureaResult};
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
-use zengpu::DeviceContext;
-use zengpu::native::{NativeAdapter, NativeDevice, NativeInstance};
-use zengpu::{
+use zengpu::hal::{
     DeviceRequest, DeviceType, Features, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
     TextureHandle, TextureWrite,
 };
-use zengpu::{GpuSubmission, Submission, SubmissionStatus};
+use zengpu::hal::{GpuSubmission, Submission, SubmissionStatus};
+use zengpu::native::{NativeAdapter, NativeDevice, NativeInstance};
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+use zengpu::vulkan::DeviceContext;
 
 use super::super::pipelines::{Pipelines, create_mip_down};
 use super::super::surface::WINDOW_FORMAT;
@@ -677,7 +677,7 @@ opaque_debug! {
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
-    use zengpu::SamplerDesc;
+    use zengpu::hal::SamplerDesc;
     #[test]
     fn renderers_share_pipelines_without_retaining_the_device_forever() {
         let Ok(context) = ZenGpuContext::new() else {
@@ -757,7 +757,7 @@ mod tests {
     #[test]
     fn pending_image_drop_and_polling_never_wait_for_its_submission() {
         use std::sync::atomic::AtomicBool;
-        use zengpu::GpuSubmission;
+        use zengpu::hal::GpuSubmission;
         struct HeldUpload(Arc<AtomicBool>);
         impl GpuSubmission for HeldUpload {
             fn poll(&self) -> Result<SubmissionStatus, GpuError> {

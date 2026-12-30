@@ -6,7 +6,7 @@ use crate::platform::zengpu::window_handles;
 use crate::render::{ZenGpuContext, ZenGpuRenderer};
 use crate::{AureaError, AureaResult};
 use std::sync::Arc;
-use zengpu::WindowHandles;
+use zengpu::hal::WindowHandles;
 
 impl Window {
     /// Makes a ZenGPU 2D renderer that presents to this window, on a new GPU context. Use

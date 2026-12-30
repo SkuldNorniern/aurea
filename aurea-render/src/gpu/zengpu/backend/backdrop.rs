@@ -2,14 +2,14 @@
 
 use super::gpu_err;
 use super::present::padded;
-use zengpu::TargetHandle;
+use zengpu::hal::TargetHandle;
 
 use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::rect::Rect;
 use aurea_raster::numeric::f32_to_u32_clamped;
 use mantissa::{ceil, floor};
+use zengpu::hal::{Format, SamplerHandle};
 use zengpu::native::{NativeDevice, NativeOffscreenTarget};
-use zengpu::{Format, SamplerHandle};
 
 use crate::gpu::batch::BackdropDraw;
 use crate::gpu::batch::BackdropStep;

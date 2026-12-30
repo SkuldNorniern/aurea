@@ -1012,7 +1012,7 @@ mod tests {
     use aurea_raster::paint::Paint;
     use aurea_raster::paint::color::Color;
     #[cfg(feature = "zengpu")]
-    use zengpu::TextureHandle;
+    use zengpu::hal::TextureHandle;
 
     struct Probe {
         resized: Vec<(u32, u32)>,
