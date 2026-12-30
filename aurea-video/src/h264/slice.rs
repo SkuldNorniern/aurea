@@ -2,9 +2,9 @@
 
 use alloc::vec::Vec;
 
-use super::bits::Bits;
 use super::sets::{Chroma, Order, Sequence, Settings};
 use crate::Error;
+use crate::common::nal::Bits;
 
 /// Which rows of a frame a picture has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

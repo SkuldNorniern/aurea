@@ -9,15 +9,16 @@ const AFTER: usize = 8;
 
 /// The bytes of a unit after its header, without those that keep start codes out of it.
 #[derive(Debug, Default)]
-pub(super) struct Payload {
+pub(crate) struct Payload {
     bytes: Vec<u8>,
     /// Without the zeros at the end.
     len: usize,
 }
 
 impl Payload {
-    pub(super) fn new(unit: &[u8]) -> Result<Self, Error> {
-        let mut rest = unit.get(1..).unwrap_or_default();
+    /// `head` tells how many bytes its header has.
+    pub(crate) fn new(unit: &[u8], head: usize) -> Result<Self, Error> {
+        let mut rest = unit.get(head..).unwrap_or_default();
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(rest.len() + AFTER)
@@ -35,7 +36,7 @@ impl Payload {
         Ok(Self { bytes, len })
     }
 
-    pub(super) fn bits(&self) -> Bits<'_> {
+    pub(crate) fn bits(&self) -> Bits<'_> {
         let last = self.len.checked_sub(1).map_or(0, |last| self.bytes[last]);
         Bits {
             bytes: &self.bytes,
@@ -45,7 +46,7 @@ impl Payload {
     }
 
     /// Its bytes from a place on, with zeros after them.
-    pub(super) fn from(&self, at: usize) -> &[u8] {
+    pub(crate) fn from(&self, at: usize) -> &[u8] {
         self.bytes.get(at..).unwrap_or_default()
     }
 }
@@ -67,7 +68,7 @@ fn next_escape(bytes: &[u8]) -> Option<usize> {
 
 /// Reads bits, the highest of each byte first. Zeros come after the end.
 #[derive(Clone, Debug)]
-pub(super) struct Bits<'a> {
+pub(crate) struct Bits<'a> {
     bytes: &'a [u8],
     at: usize,
     /// Where the bit is that ends the unit.
@@ -77,33 +78,33 @@ pub(super) struct Bits<'a> {
 impl Bits<'_> {
     /// The next 32, without passing them.
     #[inline(always)]
-    pub(super) fn peek(&self) -> u32 {
+    pub(crate) fn peek(&self) -> u32 {
         let bytes = self.bytes.get(self.at / 8..).unwrap_or_default();
         let bytes = bytes.first_chunk().copied().unwrap_or_default();
         ((u64::from_be_bytes(bytes) << (self.at % 8)) >> 32) as u32
     }
 
     #[inline(always)]
-    pub(super) fn skip(&mut self, count: u32) {
+    pub(crate) fn skip(&mut self, count: u32) {
         self.at += count as usize;
     }
 
     /// `count` bits, from 1 to 32.
     #[inline(always)]
-    pub(super) fn bits(&mut self, count: u32) -> u32 {
+    pub(crate) fn bits(&mut self, count: u32) -> u32 {
         let value = self.peek() >> (32 - count);
         self.skip(count);
         value
     }
 
     #[inline(always)]
-    pub(super) fn flag(&mut self) -> bool {
+    pub(crate) fn flag(&mut self) -> bool {
         self.bits(1) == 1
     }
 
     /// A value with as many zeros before it as it has bits after the first.
     #[inline(always)]
-    pub(super) fn long(&mut self) -> u32 {
+    pub(crate) fn long(&mut self) -> u32 {
         let next = self.peek();
         let zeros = next.leading_zeros();
         if zeros < 16 {
@@ -120,14 +121,14 @@ impl Bits<'_> {
 
     /// The same, from 0 to 1, -1, 2, -2 and so on.
     #[inline(always)]
-    pub(super) fn signed(&mut self) -> i32 {
+    pub(crate) fn signed(&mut self) -> i32 {
         let value = self.long();
         let half = value.div_ceil(2) as i32;
         if value % 2 == 1 { half } else { -half }
     }
 
     /// [`long`](Self::long) up to `most`.
-    pub(super) fn up_to(&mut self, most: u32) -> Result<u32, Error> {
+    pub(crate) fn up_to(&mut self, most: u32) -> Result<u32, Error> {
         let value = self.long();
         if value > most {
             return Err(Error::Damaged);
@@ -136,7 +137,7 @@ impl Bits<'_> {
     }
 
     /// [`signed`](Self::signed) that is no further from 0 than `most`.
-    pub(super) fn within(&mut self, most: i32) -> Result<i32, Error> {
+    pub(crate) fn within(&mut self, most: i32) -> Result<i32, Error> {
         let value = self.signed();
         if value.unsigned_abs() > most.unsigned_abs() {
             return Err(Error::Damaged);
@@ -146,13 +147,13 @@ impl Bits<'_> {
 
     /// Whether there is more than what ends the unit.
     #[inline(always)]
-    pub(super) fn is_more(&self) -> bool {
+    pub(crate) fn is_more(&self) -> bool {
         self.at < self.end
     }
 
     /// [`Error::Damaged`] when more was read than there is.
     #[inline(always)]
-    pub(super) fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
         if self.at > self.end {
             return Err(Error::Damaged);
         }
@@ -160,12 +161,12 @@ impl Bits<'_> {
     }
 
     /// The next whole byte, as its place.
-    pub(super) fn byte(&self) -> usize {
+    pub(crate) fn byte(&self) -> usize {
         self.at.div_ceil(8)
     }
 
     /// Goes on with the next whole byte.
-    pub(super) fn align(&mut self) {
+    pub(crate) fn align(&mut self) {
         self.at = 8 * self.byte();
     }
 }
@@ -180,7 +181,7 @@ mod tests {
     fn values_come_back_and_the_end_is_known() {
         // 0, 1, -1, 2, then the bit that ends it
         let unit = [0x65, 0b1010_0110, 0b0100_1000];
-        let payload = Payload::new(&unit).unwrap();
+        let payload = Payload::new(&unit, 1).unwrap();
         let mut bits = payload.bits();
         assert_eq!(bits.long(), 0);
         assert_eq!([bits.signed(), bits.signed()], [1, -1]);
@@ -194,7 +195,7 @@ mod tests {
     #[test]
     fn threes_after_two_zeros_are_left_out() {
         let unit = [0x65, 0, 0, 3, 1, 0, 0, 3, 0, 0, 3, 3, 0, 3, 9, 0, 0];
-        let payload = Payload::new(&unit).unwrap();
+        let payload = Payload::new(&unit, 1).unwrap();
         assert_eq!(payload.len, 11);
         assert_eq!(
             payload.from(0),

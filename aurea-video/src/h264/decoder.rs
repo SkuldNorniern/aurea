@@ -5,7 +5,6 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
-use super::bits::{Bits, Payload};
 use super::cell::Cell;
 use super::picture::{Kept, show};
 use super::pool::Pool;
@@ -14,6 +13,7 @@ use super::sets::Sequence;
 use super::slice::{Header, Kind, Unit, settings_of};
 use super::store::{Active, Sets};
 use super::work::{Start, Work};
+use crate::common::nal::{Bits, Payload};
 use crate::common::picture::filled;
 use crate::{Error, Frame};
 
@@ -129,7 +129,7 @@ impl Decoder {
 
     /// Reads a slice. Gives the picture before it if it begins another one.
     fn slice(&mut self, unit: &[u8], of: Unit) -> Result<Option<Frame>, Error> {
-        let payload = Payload::new(unit)?;
+        let payload = Payload::new(unit, 1)?;
         let mut bits = payload.bits();
         let active = self.sets.active(settings_of(bits.clone())?)?.clone();
         let header = Header::read(&mut bits, of, &active.sequence, &active.settings)?;

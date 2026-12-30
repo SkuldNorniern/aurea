@@ -1,6 +1,5 @@
 //! Macroblocks in codes of different lengths (9.1 and 9.2 of the specification).
 
-use super::bits::Bits;
 use super::coder::{Beside, Block, Coded, Coder, Of};
 use super::levels::Levels;
 use super::slice::Kind;
@@ -8,6 +7,7 @@ use super::tables::codes::{
     CODED, Codes, DC_ZEROS, LUMA_CODED, RUNS, TALL_DC_ZEROS, TOKENS, ZEROS,
 };
 use crate::Error;
+use crate::common::nal::Bits;
 
 pub(super) struct Cavlc<'a> {
     bits: Bits<'a>,

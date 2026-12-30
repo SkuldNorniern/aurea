@@ -3,7 +3,6 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use super::bits::{Bits, Payload};
 use super::cabac::Cabac;
 use super::cavlc::Cavlc;
 use super::cell::{Cell, Shape};
@@ -19,6 +18,7 @@ use super::store::Active;
 use super::unit::{Parts, Slice};
 use super::wave::Wave;
 use crate::Error;
+use crate::common::nal::{Bits, Payload};
 use crate::common::sample::{Picture, Sample};
 
 /// A field or a frame.

@@ -3,8 +3,8 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use super::bits::Bits;
 use super::tables::scans;
+use crate::common::nal::Bits;
 use crate::{Error, YuvColors, YuvMatrix, YuvTransfer};
 
 /// How chroma is stored.

@@ -7,7 +7,6 @@
     clippy::cast_lossless
 )]
 
-mod bits;
 mod cabac;
 mod cavlc;
 mod cell;

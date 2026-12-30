@@ -1,138 +1,14 @@
 //! Macroblocks in arithmetic coding (9.3 of the specification).
 
-use super::bits::Payload;
 use super::coder::{Beside, Block, Coded, Coder, Of};
 use super::levels::Levels;
 use super::slice::Kind;
-use super::tables::arithmetic::{IS_LAST, IS_THERE, IS_THERE_IN_FIELDS, LESS, PARTS};
+use super::tables::arithmetic::{IS_LAST, IS_THERE, IS_THERE_IN_FIELDS};
 use super::tables::contexts::{SAME, START};
 use crate::Error;
+use crate::common::nal::{Arithmetic, Payload, context};
 
 const CONTEXTS: usize = 1024;
-
-/// The next state of a context, after the less likely value and after the other one.
-const NEXT: [[u8; 128]; 2] = {
-    let mut next = [[0; 128]; 2];
-    let mut state = 0;
-    while state < 64 {
-        let mut likely = 0;
-        while likely < 2 {
-            let at = 2 * state + likely;
-            let more = if state < 62 { state + 1 } else { state };
-            next[0][at] = (2 * more + likely) as u8;
-            let turned = if state == 0 { 1 - likely } else { likely };
-            next[1][at] = 2 * LESS[state] + turned as u8;
-            likely += 1;
-        }
-        state += 1;
-    }
-    next
-};
-
-/// Reads values that were stored by how likely they are.
-#[derive(Clone, Copy)]
-struct Arithmetic<'a> {
-    bytes: &'a [u8],
-    at: usize,
-    /// What was read, with `spare` bits more than the range has.
-    value: u64,
-    spare: i32,
-    range: u32,
-}
-
-impl<'a> Arithmetic<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        let mut reader = Self {
-            bytes,
-            at: 0,
-            value: 0,
-            spare: -9,
-            range: 510,
-        };
-        reader.fill();
-        reader
-    }
-
-    #[inline(always)]
-    fn fill(&mut self) {
-        let next = self.bytes.get(self.at..).and_then(<[u8]>::first_chunk);
-        self.value =
-            self.value << 32 | u64::from(u32::from_be_bytes(next.copied().unwrap_or_default()));
-        self.at += 4;
-        self.spare += 32;
-    }
-
-    #[inline(always)]
-    fn read(&mut self, context: &mut u8) -> bool {
-        // no value takes more
-        if self.spare < 8 {
-            self.fill();
-        }
-        let state = usize::from(*context & 127);
-        let part = u32::from(PARTS[state / 2][(self.range >> 6 & 3) as usize]);
-        let rest = self.range - part;
-        let limit = u64::from(rest) << self.spare;
-        let is_less = self.value >= limit;
-        self.range = if is_less { part } else { rest };
-        self.value -= if is_less { limit } else { 0 };
-        *context = NEXT[usize::from(is_less)][state];
-        let shift = self.range.leading_zeros() - 23;
-        self.range <<= shift;
-        self.spare -= shift as i32;
-        (state & 1 == 1) != is_less
-    }
-
-    /// A value that is as likely as the other.
-    #[inline(always)]
-    fn even(&mut self) -> bool {
-        if self.spare < 8 {
-            self.fill();
-        }
-        self.spare -= 1;
-        let limit = u64::from(self.range) << self.spare;
-        let is_above = self.value >= limit;
-        self.value -= if is_above { limit } else { 0 };
-        is_above
-    }
-
-    /// A value behind the first ones of a level or a vector, from the lowest of `bits` bits on.
-    fn far(&mut self, mut bits: u32) -> Result<i32, Error> {
-        let mut value = 0;
-        while self.even() {
-            value += 1 << bits;
-            bits += 1;
-            if bits > 24 {
-                return Err(Error::Damaged);
-            }
-        }
-        for bit in (0..bits).rev() {
-            value += i32::from(self.even()) << bit;
-        }
-        Ok(value)
-    }
-
-    /// Whether the slice, or this part of it, ends.
-    fn end(&mut self) -> bool {
-        if self.spare < 8 {
-            self.fill();
-        }
-        self.range -= 2;
-        let is_end = self.value >= u64::from(self.range) << self.spare;
-        if !is_end {
-            let shift = self.range.leading_zeros() - 23;
-            self.range <<= shift;
-            self.spare -= shift as i32;
-        }
-        is_end
-    }
-
-    /// Bytes that were read, the last one maybe in part.
-    fn bytes(&self) -> usize {
-        (8 * self.at)
-            .saturating_sub(self.spare.max(0) as usize)
-            .div_ceil(8)
-    }
-}
 
 pub(super) struct Cabac<'a> {
     payload: &'a Payload,
@@ -185,16 +61,7 @@ impl<'a> Cabac<'a> {
     /// Reads the macroblocks from a byte of a slice on. `start` tells the first contexts.
     pub(super) fn new(payload: &'a Payload, from: usize, start: usize, quantizer: i32) -> Self {
         let mut contexts = [0; CONTEXTS];
-        let quantizer = quantizer.clamp(0, 51);
-        let state = |(slope, offset): (i8, i8)| {
-            let value = ((i32::from(slope) * quantizer) >> 4) + i32::from(offset);
-            let value = value.clamp(1, 126);
-            (if value < 64 {
-                2 * (63 - value)
-            } else {
-                2 * (value - 64) + 1
-            }) as u8
-        };
+        let state = |(slope, offset): (i8, i8)| context(slope.into(), offset.into(), quantizer);
         let start = &START[start];
         for (context, &pair) in contexts.iter_mut().zip(&start[..460]) {
             *context = state(pair);

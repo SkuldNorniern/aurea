@@ -3,9 +3,9 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use super::bits::Payload;
 use super::sets::{Scales, Sequence, Settings};
 use crate::Error;
+use crate::common::nal::Payload;
 
 /// The settings of a slice with all they build on.
 #[derive(Clone, Debug)]
@@ -41,7 +41,7 @@ fn put<T>(sets: &mut Vec<Stored<T>>, set: Stored<T>) -> bool {
 
 impl Sets {
     pub(super) fn add_sequence(&mut self, unit: &[u8]) -> Result<(), Error> {
-        let (id, sequence) = Sequence::read(Payload::new(unit)?.bits())?;
+        let (id, sequence) = Sequence::read(Payload::new(unit, 1)?.bits())?;
         let is_new = put(
             &mut self.sequences,
             Stored {
@@ -61,7 +61,7 @@ impl Sets {
 
     /// Settings are read when a slice uses them, as their sequence may come later.
     pub(super) fn add_settings(&mut self, unit: &[u8]) -> Result<(), Error> {
-        let (id, _) = Settings::ids(&mut Payload::new(unit)?.bits())?;
+        let (id, _) = Settings::ids(&mut Payload::new(unit, 1)?.bits())?;
         put(
             &mut self.settings,
             Stored {
@@ -77,7 +77,7 @@ impl Sets {
         let stored = self.settings.iter_mut().find(|set| set.id == id);
         let stored = stored.ok_or(Error::Damaged)?;
         if stored.read.is_none() {
-            let payload = Payload::new(&stored.unit)?;
+            let payload = Payload::new(&stored.unit, 1)?;
             let (_, sequence) = Settings::ids(&mut payload.bits())?;
             let sequence = self.sequences.iter().find(|set| set.id == sequence);
             let sequence = sequence.and_then(|set| set.read.clone());
