@@ -1,10 +1,13 @@
 //! A small SVG reader for icons and simple vector art.
 
+mod gradient;
+
 use alloc::vec;
 use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
 use mantissa::{round, sqrt};
 
+use self::gradient::{Gradients, Ground, Placed, tight_bounds};
 use super::color;
 use super::path_data::{SvgError, append_path_data};
 use crate::drawing::DrawingContext;
@@ -20,6 +23,7 @@ use aurea_raster::paint::LineCap;
 use aurea_raster::paint::LineJoin;
 use aurea_raster::paint::Paint;
 use aurea_raster::paint::PaintStyle;
+use aurea_raster::paint::brush::Brush;
 use aurea_raster::paint::color::Color;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,17 +32,34 @@ enum Ink {
     Color(Color),
     /// Whatever the image is drawn in.
     Current,
+    /// One of the file's gradients, and what stands in where it paints nothing.
+    Gradient(usize, Otherwise),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Otherwise {
+    None,
+    Color(Color),
+    Current,
+}
+
+/// What a fill or stroke is painted with, opacity counted in.
+#[derive(Debug, Clone)]
+enum Coat {
+    Brush(Brush),
+    /// Whatever the image is drawn in, at this opacity.
+    Current(f32),
+    /// A gradient with stops in that colour, at this opacity.
+    Follows(Placed, f32),
 }
 
 #[derive(Debug, Clone)]
 struct Shape {
     path: Path,
-    fill: Ink,
-    stroke: Ink,
+    fill: Option<Coat>,
+    stroke: Option<Coat>,
     stroke_width: f32,
     line: Line,
-    fill_opacity: f32,
-    stroke_opacity: f32,
 }
 
 /// How a stroke ends, turns and dashes.
@@ -64,8 +85,9 @@ impl Default for Line {
 /// An SVG read into shapes, drawn scaled to fit any rect.
 ///
 /// Reads `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon`, with
-/// `fill`, `stroke`, the stroke and dash properties, `opacity` and `transform`. Gradients, text,
-/// images and clip paths are not supported. `currentColor` takes the colour given to
+/// `fill`, `stroke`, the stroke and dash properties, `opacity` and `transform`, painted in colours
+/// or with a `linearGradient` or `radialGradient`. Patterns, text, images, `use` and clip paths are
+/// not supported. `currentColor` takes the colour given to
 /// [`draw`](Self::draw).
 ///
 /// ```
@@ -119,14 +141,15 @@ impl Default for Style {
 impl VectorImage {
     /// Reads SVG text. Unknown elements are skipped. Malformed markup or values are an error, and
     /// so is a translucent group whose shapes overlap, or a translucent shape with both a fill and
-    /// a stroke: drawing those exactly needs a separate layer.
+    /// a stroke: drawing those exactly needs a separate layer. A `url(#..)` that names no gradient
+    /// is one as well, unless a colour to fall back on follows it.
     pub fn parse(svg: &str) -> Result<Self, SvgError> {
         Self::read(svg, false)
     }
 
     /// Like [`parse`](Self::parse), but opacity is folded into each fill and
     /// stroke even where they overlap, so overlaps come out
-    /// darker than in an isolated group. For web content, where drawing an
+    /// darker than in an isolated group, and a `url(..)` it can't read paints nothing. For web content, where drawing an
     /// approximation beats drawing nothing.
     pub fn parse_approximate(svg: &str) -> Result<Self, SvgError> {
         Self::read(svg, true)
@@ -140,15 +163,16 @@ impl VectorImage {
         let mut stack: Vec<Style> = vec![Style::default()];
         // For each open group: where its shapes start, if it is translucent.
         let mut groups: Vec<Option<(usize, usize)>> = vec![None];
+        let gradients = Gradients::read(svg)?;
         let mut tags = Tags { s: svg, i: 0 };
-        while let Some(tag) = tags.next()? {
+        while let Some(tag) = &tags.next_drawn()? {
             let Tag {
                 name,
                 attrs,
                 closing,
                 empty,
                 at,
-            } = tag;
+            } = *tag;
             if closing {
                 if matches!(name, "g" | "svg") && stack.len() > 1 {
                     stack.pop();
@@ -157,14 +181,14 @@ impl VectorImage {
                 continue;
             }
             let parent = *stack.last().unwrap_or(&Style::default());
-            let style = apply_style(parent, attrs, at)?;
+            let style = apply_style(parent, attrs, at, &gradients, approximate)?;
             let translucent = matches!(name, "svg" | "g") && style.opacity != parent.opacity;
             match name {
                 "svg" => {
                     image.view_box = view_box(attrs, at)?;
                 }
                 "g" => {}
-                _ => image.add_shape(name, attrs, style, at, approximate)?,
+                _ => image.add_shape(tag, style, &gradients, approximate)?,
             }
             if matches!(name, "g" | "svg") && !empty {
                 stack.push(style);
@@ -198,13 +222,13 @@ impl VectorImage {
 
     fn add_shape(
         &mut self,
-        name: &str,
-        attrs: &str,
+        tag: &Tag<'_>,
         style: Style,
-        at: usize,
+        gradients: &Gradients<'_>,
         approximate: bool,
     ) -> Result<(), SvgError> {
-        let Some(path) = shape_path(name, attrs, at)? else {
+        let at = tag.at;
+        let Some(path) = shape_path(tag.name, tag.attrs, at)? else {
             return Ok(());
         };
         if !approximate
@@ -218,8 +242,7 @@ impl VectorImage {
                 reason: "isolated SVG object opacity is unsupported",
             });
         }
-        self.push(path, style);
-        Ok(())
+        self.push(path, style, gradients)
     }
 
     /// An image that draws nothing.
@@ -257,12 +280,10 @@ impl VectorImage {
             view_box,
             shapes: vec![Shape {
                 path,
-                fill: Ink::Current,
-                stroke: Ink::None,
+                fill: Some(Coat::Current(1.0)),
+                stroke: None,
                 stroke_width: 0.0,
                 line: Line::default(),
-                fill_opacity: 1.0,
-                stroke_opacity: 1.0,
             }],
         })
     }
@@ -286,8 +307,8 @@ impl VectorImage {
     pub fn stroked_path_data(d: &str, view_box: Rect, width: f32) -> Result<Self, SvgError> {
         let mut image = Self::from_path_data(d, view_box)?;
         if let Some(shape) = image.shapes.first_mut() {
-            shape.fill = Ink::None;
-            shape.stroke = Ink::Current;
+            shape.fill = None;
+            shape.stroke = Some(Coat::Current(1.0));
             shape.stroke_width = width;
         }
         Ok(image)
@@ -314,13 +335,13 @@ impl VectorImage {
 
     fn draw_shapes(&self, ctx: &mut dyn DrawingContext, color: Color) -> AureaResult<()> {
         for shape in &self.shapes {
-            if let Some(c) = resolve(shape.fill, color, shape.fill_opacity) {
-                ctx.draw_path(&shape.path, &Paint::new().color(c))?;
+            if let Some(brush) = shape.fill.as_ref().map(|coat| coat.brush(color)) {
+                ctx.draw_path(&shape.path, &Paint::new().brush(brush))?;
             }
-            if let Some(c) = resolve(shape.stroke, color, shape.stroke_opacity) {
+            if let Some(brush) = shape.stroke.as_ref().map(|coat| coat.brush(color)) {
                 let line = shape.line;
                 let mut paint = Paint::new()
-                    .color(c)
+                    .brush(brush)
                     .style(PaintStyle::Stroke)
                     .stroke_width(shape.stroke_width)
                     .line_cap(line.cap)
@@ -333,9 +354,26 @@ impl VectorImage {
         Ok(())
     }
 
-    fn push(&mut self, mut path: Path, style: Style) {
+    fn push(
+        &mut self,
+        mut path: Path,
+        style: Style,
+        gradients: &Gradients<'_>,
+    ) -> Result<(), SvgError> {
         path.fill_rule = style.fill_rule;
         let t = style.transform;
+        let gradient = |ink| matches!(ink, Ink::Gradient(..));
+        let ground = Ground {
+            bounds: (gradient(style.fill) || gradient(style.stroke))
+                .then(|| tight_bounds(&path))
+                .flatten(),
+            view_box: self.view_box,
+            transform: t,
+        };
+        let fill_opacity = style.fill_opacity * style.opacity;
+        let stroke_opacity = style.stroke_opacity * style.opacity;
+        let fill = coat(style.fill, fill_opacity, gradients, ground)?;
+        let stroke = coat(style.stroke, stroke_opacity, gradients, ground)?;
         if t != Transform::identity() {
             for c in &mut path.commands {
                 *c = map_command(*c, &|p| t.map_point(p));
@@ -346,14 +384,60 @@ impl VectorImage {
         line.dash = line.dash.map(|dash| dash.scaled(sqrt(det)));
         self.shapes.push(Shape {
             path,
-            fill: style.fill,
-            stroke: style.stroke,
+            fill,
+            stroke,
             stroke_width: style.stroke_width * sqrt(det),
             line,
-            fill_opacity: style.fill_opacity * style.opacity,
-            stroke_opacity: style.stroke_opacity * style.opacity,
         });
+        Ok(())
     }
+}
+
+impl Coat {
+    fn brush(&self, current: Color) -> Brush {
+        match self {
+            Self::Brush(brush) => brush.clone(),
+            Self::Current(opacity) => fade(current, *opacity).into(),
+            Self::Follows(gradient, opacity) => gradient.brush(current, *opacity),
+        }
+    }
+}
+
+/// What `ink` paints on `ground`. None when nothing shows.
+fn coat(
+    ink: Ink,
+    opacity: f32,
+    gradients: &Gradients<'_>,
+    ground: Ground,
+) -> Result<Option<Coat>, SvgError> {
+    let ink = match ink {
+        Ink::Gradient(index, otherwise) => match gradients.place(index, ground)? {
+            Some(placed) if placed.follows_current() => {
+                return Ok(Some(Coat::Follows(placed, opacity)));
+            }
+            Some(placed) => {
+                let brush = placed.brush(Color::rgba(0, 0, 0, 0), opacity);
+                return Ok(Some(Coat::Brush(brush)));
+            }
+            None => otherwise.ink(),
+        },
+        ink => ink,
+    };
+    Ok(match ink {
+        Ink::Color(color) => Some(fade(color, opacity))
+            .filter(|color| color.a > 0)
+            .map(|color| Coat::Brush(color.into())),
+        Ink::Current if opacity > 0.0 => Some(Coat::Current(opacity)),
+        Ink::None | Ink::Current | Ink::Gradient(..) => None,
+    })
+}
+
+/// Elements that only hold what others refer to.
+fn holds_unseen(name: &str) -> bool {
+    matches!(
+        name,
+        "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern"
+    )
 }
 
 /// Whether any two shapes' painted bounds overlap.
@@ -369,7 +453,7 @@ fn overlapping(shapes: &[Shape]) -> bool {
             let b = shape.path.bounds()?;
             // Strokes reach half their width outside the path, and
             // anti-aliasing a pixel further.
-            let pad = if shape.stroke == Ink::None {
+            let pad = if shape.stroke.is_none() {
                 0.0
             } else {
                 shape.stroke_width / 2.0
@@ -399,14 +483,10 @@ fn map_command(c: PathCommand, f: &impl Fn(Point) -> Point) -> PathCommand {
     }
 }
 
-fn resolve(ink: Ink, current: Color, opacity: f32) -> Option<Color> {
-    let c = match ink {
-        Ink::None => return None,
-        Ink::Color(c) => c,
-        Ink::Current => current,
-    };
-    let a = round(f32::from(c.a) * opacity.clamp(0.0, 1.0));
-    (a > 0.0).then(|| Color::rgba(c.r, c.g, c.b, f32_to_u8_clamped(a)))
+fn fade(c: Color, opacity: f32) -> Color {
+    c.with_alpha(f32_to_u8_clamped(round(
+        f32::from(c.a) * opacity.clamp(0.0, 1.0),
+    )))
 }
 
 struct Tag<'a> {
@@ -423,6 +503,23 @@ struct Tags<'a> {
 }
 
 impl<'a> Tags<'a> {
+    /// The next tag outside elements that only hold what others refer to.
+    fn next_drawn(&mut self) -> Result<Option<Tag<'a>>, SvgError> {
+        let mut depth = 0_usize;
+        while let Some(tag) = self.next()? {
+            if holds_unseen(tag.name) {
+                if tag.closing {
+                    depth = depth.saturating_sub(1);
+                } else if !tag.empty {
+                    depth += 1;
+                }
+            } else if depth == 0 {
+                return Ok(Some(tag));
+            }
+        }
+        Ok(None)
+    }
+
     fn next(&mut self) -> Result<Option<Tag<'a>>, SvgError> {
         loop {
             let Some(open) = self.s[self.i..].find('<') else {
@@ -546,14 +643,24 @@ fn view_box(attrs: &str, at: usize) -> Result<Rect, SvgError> {
     Ok(Rect::new(0.0, 0.0, w, h))
 }
 
-fn apply_style(parent: Style, attrs: &str, at: usize) -> Result<Style, SvgError> {
+fn apply_style(
+    parent: Style,
+    attrs: &str,
+    at: usize,
+    gradients: &Gradients<'_>,
+    approximate: bool,
+) -> Result<Style, SvgError> {
     let mut s = parent;
     let bad = |reason| SvgError { at, reason };
+    let paint = |v: &str| {
+        let unread = approximate && v.trim_start().starts_with("url(");
+        paint(v, gradients).or(unread.then_some(Ink::None))
+    };
     if let Some(v) = property(attrs, "fill") {
-        s.fill = ink(v).ok_or(bad("bad fill"))?;
+        s.fill = paint(v).ok_or(bad("bad fill"))?;
     }
     if let Some(v) = property(attrs, "stroke") {
-        s.stroke = ink(v).ok_or(bad("bad stroke"))?;
+        s.stroke = paint(v).ok_or(bad("bad stroke"))?;
     }
     if let Some(v) = property(attrs, "stroke-width") {
         s.stroke_width = length(v).ok_or(bad("bad stroke-width"))?;
@@ -631,6 +738,47 @@ fn apply_line(line: &mut Line, attrs: &str, at: usize) -> Result<(), SvgError> {
         }
     }
     Ok(())
+}
+
+impl Otherwise {
+    const fn ink(self) -> Ink {
+        match self {
+            Self::None => Ink::None,
+            Self::Color(color) => Ink::Color(color),
+            Self::Current => Ink::Current,
+        }
+    }
+}
+
+/// A colour, or `url(#id)` with maybe a colour after it to fall back on.
+fn paint(v: &str, gradients: &Gradients<'_>) -> Option<Ink> {
+    let Some((target, after)) = v
+        .trim()
+        .strip_prefix("url(")
+        .and_then(|v| v.split_once(')'))
+    else {
+        return ink(v);
+    };
+    let after = after.trim();
+    let otherwise = if after.is_empty() {
+        None
+    } else {
+        Some(ink(after)?)
+    };
+    let id = target
+        .trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
+        .strip_prefix('#')?;
+    match gradients.find(id) {
+        Some(index) => Some(Ink::Gradient(
+            index,
+            match otherwise {
+                Some(Ink::Color(color)) => Otherwise::Color(color),
+                Some(Ink::Current) => Otherwise::Current,
+                _ => Otherwise::None,
+            },
+        )),
+        None => otherwise,
+    }
 }
 
 fn ink(v: &str) -> Option<Ink> {
@@ -817,11 +965,16 @@ mod tests {
         }
     }
 
+    fn color_of(coat: &Option<Coat>) -> Option<Color> {
+        coat.as_ref()
+            .map(|coat| coat.brush(Color::rgb(0, 0, 0)).color())
+    }
+
     #[test]
     fn groups_pass_styles_and_transforms_down() {
         let img = VectorImage::parse(ICON).unwrap();
         let circle = &img.shapes[0];
-        assert_eq!((circle.fill, circle.stroke), (Ink::None, Ink::Current));
+        assert!(circle.fill.is_none() && matches!(circle.stroke, Some(Coat::Current(_))));
         assert_eq!(circle.stroke_width, 2.0);
         assert_eq!(starts_at(circle), Some(Point::new(20.0, 12.0)));
     }
@@ -829,8 +982,7 @@ mod tests {
     #[test]
     fn style_attributes_override_presentation_ones() {
         let line = &VectorImage::parse(ICON).unwrap().shapes[1];
-        assert_eq!(line.stroke, Ink::Color(Color::rgb(255, 0, 0)));
-        assert_eq!(line.stroke_opacity, 0.5);
+        assert_eq!(color_of(&line.stroke), Some(Color::rgba(255, 0, 0, 128)));
         assert_eq!(starts_at(line), Some(Point::new(8.0, 12.0)));
     }
 
@@ -848,7 +1000,15 @@ mod tests {
             "<svg viewBox='0 0 9 9'><rect width='4' height='4' stroke='red' opacity='.5'/></svg>";
         assert!(VectorImage::parse(svg).is_err());
         let shape = &VectorImage::parse_approximate(svg).unwrap().shapes[0];
-        assert_eq!((shape.fill_opacity, shape.stroke_opacity), (0.5, 0.5));
+        assert_eq!(color_of(&shape.fill), Some(Color::rgba(0, 0, 0, 128)));
+        assert_eq!(color_of(&shape.stroke), Some(Color::rgba(255, 0, 0, 128)));
+    }
+
+    #[test]
+    fn what_defs_hold_is_not_drawn() {
+        let svg = "<svg viewBox='0 0 9 9'><defs><g><path d='M0 0H9V9'/></g></defs>\
+                   <path d='M0 0H9'/></svg>";
+        assert_eq!(VectorImage::parse(svg).unwrap().shapes.len(), 1);
     }
 
     #[test]
