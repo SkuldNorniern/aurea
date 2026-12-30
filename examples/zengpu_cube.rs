@@ -14,9 +14,9 @@ use {
             Acquire, Bindings, BufferDesc, BufferUsage, ColorAttachment, ColorTargetState,
             CompareFn, DepthAttachment, DepthState, DeviceRequest, Format, Frame, GpuAdapter,
             GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, IndexFormat, LoadOp,
-            MemoryUsage, PresentMode, PrimitiveTopology, RasterState, Rect, RenderCommands,
+            MemoryUsage, PresentMode, PrimitiveTopology, RasterState, RenderCommands,
             RenderPassDesc, Result, Scalar, Surface, SurfaceConfig, VertexAttribute, VertexFormat,
-            VertexLayout, Viewport, ViewportScissor,
+            VertexLayout,
         },
         native::{NativeInstance, shader},
     },
@@ -266,22 +266,6 @@ fn run() -> Result<()> {
             }),
         });
         list.set_pipeline(pipeline);
-        list.set_viewport_scissor(ViewportScissor {
-            viewport: Viewport {
-                x: 0.0,
-                y: sh as f32,
-                width: sw as f32,
-                height: -(sh as f32),
-                min_depth: 0.0,
-                max_depth: 1.0,
-            },
-            scissor: Some(Rect {
-                x: 0.0,
-                y: 0.0,
-                width: sw as f32,
-                height: sh as f32,
-            }),
-        });
         list.bind(Bindings {
             scalars: &scalars,
             ..Default::default()

@@ -70,7 +70,7 @@ pub const RECT_VERT: ZslShader = zsl_shader!(
     ) -> (f32x4, f32x4, f32x2) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), color, px)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), color, px)
     }
 );
 
@@ -103,7 +103,7 @@ pub const SHAPE_VERT: ZslShader = zsl_shader!(
         let half_size = rect.zw * 0.5
         let local = corner * (half_size + (shape.y * 0.5 + 1.0 + shape.z * 3.0))
         let px = rect.xy + half_size + local
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), local, color, half_size, shape.xyz, px)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), local, color, half_size, shape.xyz, px)
     }
 );
 
@@ -213,7 +213,7 @@ pub const GRADIENT_VERT: ZslShader = zsl_shader!(
     ) -> (f32x4, f32x2, f32x4, f32x4) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), px, a, b)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), px, a, b)
     }
 );
 
@@ -261,7 +261,7 @@ pub const IMAGE_VERT: ZslShader = zsl_shader!(
     ) -> (f32x4, f32x2, f32x4, f32x4, f32x2, f32, f32x4) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw + f32x2(corner.y * affine.y, corner.x * affine.x)
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z, uv)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z, uv)
     }
 );
 
@@ -332,7 +332,7 @@ pub const IMAGE_ARRAY_VERT: ZslShader = zsl_shader!(
     ) -> (f32x4, f32x2, f32x4, f32x4, f32x2, f32, f32x4, f32) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw + f32x2(corner.y * affine.y, corner.x * affine.x)
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z, uv, layer)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), mix(uv.xy, uv.zw, corner), tint, sampling, px, affine.z, uv, layer)
     }
 );
 
@@ -491,7 +491,7 @@ pub const TEXT_VERT: ZslShader = zsl_shader!(
     ) -> (f32x4, f32x2, f32x4, f32x2, f32) {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         let px = rect.xy + corner * rect.zw
-        (f32x4(px / pc.viewport * 2.0 - 1.0, 0.0, 1.0), mix(uv.xy, uv.zw, corner), color, px, mono)
+        (f32x4((px / pc.viewport * 2.0 - 1.0) * f32x2(1.0, -1.0), 0.0, 1.0), mix(uv.xy, uv.zw, corner), color, px, mono)
     }
 );
 

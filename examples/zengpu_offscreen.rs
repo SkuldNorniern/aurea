@@ -23,7 +23,7 @@ const OFF_SIZE: u32 = 512;
 const OFF_VERT_ZSL: ZslShader = zsl_shader!(
     push Pc { angle: f32 }
     vertex vs(vi: vertex_index, pc: Pc) -> (f32x4, f32x3) {
-        let pos = [f32x2(-0.6, 0.6), f32x2(0.6, 0.6), f32x2(0.0, -0.6)]
+        let pos = [f32x2(-0.6, -0.6), f32x2(0.6, -0.6), f32x2(0.0, 0.6)]
         let col = [f32x3(1.0, 0.0, 0.0), f32x3(0.0, 1.0, 0.0), f32x3(0.0, 0.0, 1.0)]
         let c = cos(pc.angle)
         let s = sin(pc.angle)
@@ -45,7 +45,7 @@ const SCR_VERT_ZSL: ZslShader = zsl_shader!(
             f32x2(-1.0, 1.0), f32x2(1.0, -1.0), f32x2(1.0, 1.0),
         ]
         let p = pos[vi]
-        (f32x4(p, 0.0, 1.0), p * 0.5 + 0.5)
+        (f32x4(p, 0.0, 1.0), p * f32x2(0.5, -0.5) + 0.5)
     }
 );
 

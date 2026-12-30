@@ -18,7 +18,7 @@ use {
 
 const VERT_ZSL: ZslShader = zsl_shader!(
     vertex vs(vi: vertex_index) -> f32x4 {
-        let pos = [f32x2(-0.5, 0.5), f32x2(0.5, 0.5), f32x2(0.0, -0.5)]
+        let pos = [f32x2(-0.5, -0.5), f32x2(0.5, -0.5), f32x2(0.0, 0.5)]
         f32x4(pos[vi], 0.0, 1.0)
     }
 );

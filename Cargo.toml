@@ -402,15 +402,15 @@ required-features = ["widgets", "menu"]
 [patch.crates-io]
 core_maths = { path = "core_maths" }
 # zengpu 0.2.0 from git until it is on crates.io
-zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-video = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
-zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "0e28916fdb19d5da6325d9c1f98740aaec728b9a" }
+zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-video = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
+zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "3fb89cd25b7b1e1ec865ed072243ec5d1b9443ee" }
 
 # calamus's tests check every installed font against skrifa; unoptimized they take minutes.
 [profile.dev.package.mantissa]
