@@ -5,7 +5,7 @@
     clippy::cast_sign_loss
 )]
 
-use super::lane::{Found, four};
+use crate::common::lane::{Found, four};
 
 /// Reads the values of a tile.
 #[derive(Clone)]
@@ -146,7 +146,7 @@ fn last_bytes(data: &[u8]) -> u64 {
 
 /// Finds the value at `value` of the range, with room for where the parts of all start.
 #[inline(always)]
-pub(super) fn find(cdf: &[u16], starts: &mut [u32], range: u32, value: u32) -> Found {
+pub(crate) fn find(cdf: &[u16], starts: &mut [u32], range: u32, value: u32) -> Found {
     let count = cdf.len() - 1;
     let scale = range >> 8;
     // the end of the first one before
@@ -168,7 +168,7 @@ pub(super) fn find(cdf: &[u16], starts: &mut [u32], range: u32, value: u32) -> F
 
 /// Moves the statistics towards a value that was read.
 #[inline(always)]
-pub(super) fn adapt(cdf: &mut [u16], symbol: usize) {
+pub(crate) fn adapt(cdf: &mut [u16], symbol: usize) {
     let count = cdf.len() - 1;
     let (chances, seen) = cdf.split_at_mut(count);
     let speed = 3 + u32::from(seen[0] > 15) + u32::from(seen[0] > 31) + count.ilog2().min(2);

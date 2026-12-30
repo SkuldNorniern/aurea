@@ -3,8 +3,8 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use super::picture::{Plane, filled};
 use super::{Color, Layout, Still};
+use crate::common::picture::{Plane, filled};
 use crate::{Error, Frame, YuvColors, YuvMatrix, YuvTransfer};
 
 /// Bits of the samples in a deep [`Frame`], wherever it is from.

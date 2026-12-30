@@ -5,7 +5,7 @@ use core::arch::aarch64::*;
 use super::{Found, Lane, Samples};
 
 #[derive(Clone, Copy)]
-pub(in super::super) struct Short(int16x8_t);
+pub(crate) struct Short(int16x8_t);
 
 /// The sums of both times their factors, the first four and the last.
 #[inline(always)]
@@ -72,15 +72,15 @@ impl Lane for Short {
     }
 
     #[inline(always)]
-    fn mix(self, by: i32, other: Self, other_by: i32) -> Self {
+    fn mix<const N: i32>(self, by: i32, other: Self, other_by: i32) -> Self {
         let (low, high) = products(self, by, other, other_by);
-        joined::<12>(low, high)
+        joined::<N>(low, high)
     }
 
     #[inline(always)]
-    fn mix_4(lanes: [Self; 4], by: [i32; 4]) -> Self {
+    fn mix_4<const N: i32>(lanes: [Self; 4], by: [i32; 4]) -> Self {
         let (low, high) = products_4(lanes, by);
-        joined::<12>(low, high)
+        joined::<N>(low, high)
     }
 
     #[inline(always)]
@@ -90,11 +90,11 @@ impl Lane for Short {
     }
 
     #[inline(always)]
-    fn add_to(self, samples: &mut [u16; 8], most: u16) {
+    fn add_to<const N: i32>(self, samples: &mut [u16; 8], most: u16) {
         // SAFETY: `samples` are 16 bytes to read and write.
         unsafe {
             let samples = samples.as_mut_ptr().cast::<i16>();
-            let sum = vqaddq_s16(vld1q_s16(samples), vrshrq_n_s16::<4>(self.0));
+            let sum = vqaddq_s16(vld1q_s16(samples), vrshrq_n_s16::<N>(self.0));
             let sum = vmaxq_s16(sum, vdupq_n_s16(0));
             vst1q_s16(samples, vminq_s16(sum, vdupq_n_s16(most.cast_signed())));
         }
@@ -333,7 +333,7 @@ impl Samples for Short {
 
 /// Finds which of four values with the statistics `cdf` is at `value` of the range.
 #[inline(always)]
-pub(in super::super) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
+pub(crate) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
     const LAST: [u16; 4] = [12, 8, 4, 0];
     let mut bounds = [0; 5];
     bounds[0] = range as u16;

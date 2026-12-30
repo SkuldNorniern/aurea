@@ -4,13 +4,14 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use super::cdf::Statistics;
-use super::frame::{Frame, Grid, Settings};
+use super::frame::{Frame, Settings};
 use super::header::FrameHeader;
 use super::inter::field::{Path, paths};
-use super::picture::Plane;
 use super::sequence::Sequence;
 use super::{Still, grain};
 use crate::Error;
+use crate::common::grid::Grid;
+use crate::common::picture::Plane;
 
 /// A decoded frame, without its grain.
 #[derive(Debug)]

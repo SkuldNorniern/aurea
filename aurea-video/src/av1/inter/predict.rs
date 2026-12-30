@@ -6,9 +6,7 @@ use core::mem::take;
 use super::super::block::Current;
 use super::super::frame::{Cell, Settings};
 use super::super::header::Motion;
-use super::super::lane::{Lane, Samples, Short};
 use super::super::mode::Mode;
-use super::super::picture::filled;
 use super::super::predict::{Area, Direction, Predictor};
 use super::super::sizes::{Block, Transform};
 use super::super::tile::Tile;
@@ -17,6 +15,8 @@ use super::sample::{LANE, MIDDLE, Rounding, SIDE, Side, bend, lines, load, sampl
 use super::warp::{Matrix, Shear};
 use super::{Shape, Vector};
 use crate::Error;
+use crate::common::lane::{Lane, Samples, Short};
+use crate::common::picture::filled;
 
 /// Room for the predictions of a block. Rows are [`SIDE`] apart.
 #[derive(Default)]

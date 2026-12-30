@@ -2,10 +2,10 @@
 
 use core::array;
 
-use super::lane::{Lane, round};
 use super::mode::{Kernel, Kernels};
 use super::sizes::Transform;
-use super::window::Window;
+use crate::common::lane::{Lane, round};
+use crate::common::window::Window;
 
 /// Room for a transform while it is done.
 pub(super) struct Room<T> {
@@ -99,7 +99,7 @@ impl Target {
         }
         if self.is_oblong() {
             for lane in &mut lanes[..stride] {
-                *lane = lane.mix(2896, T::zero(), 0);
+                *lane = lane.mix::<12>(2896, T::zero(), 0);
             }
         }
         let range = i32::from(self.depth) + 8;
@@ -141,11 +141,11 @@ impl Target {
         for (at, lane) in lanes[..height].iter().enumerate() {
             let row = plane.row_mut(self.x + 8 * part, self.y + at, width.min(8));
             if let Some(row) = row.first_chunk_mut::<8>() {
-                lane.add_to(row, most);
+                lane.add_to::<4>(row, most);
             } else {
                 let mut whole = [0; 8];
                 whole[..4].copy_from_slice(row);
-                lane.add_to(&mut whole, most);
+                lane.add_to::<4>(&mut whole, most);
                 row.copy_from_slice(&whole[..4]);
             }
         }
@@ -257,8 +257,8 @@ impl<T: Lane> Steps<'_, T> {
     fn turn(&mut self, a: usize, b: usize, angle: i32) {
         let (cosine, sine) = (cosine(angle), cosine(angle - 64));
         let (first, second) = (self.lanes[a], self.lanes[b]);
-        self.lanes[a] = first.mix(cosine, second, -sine);
-        self.lanes[b] = first.mix(sine, second, cosine);
+        self.lanes[a] = first.mix::<12>(cosine, second, -sine);
+        self.lanes[b] = first.mix::<12>(sine, second, cosine);
     }
 
     /// [`turn`](Self::turn), then swaps them.
@@ -457,7 +457,7 @@ impl<T: Lane> Steps<'_, T> {
         // sums are not clamped here
         let most = i32::MAX / 2;
         for lane in &mut self.lanes[..4 << size] {
-            let more = |by| lane.mix(by, T::zero(), 0);
+            let more = |by| lane.mix::<12>(by, T::zero(), 0);
             let double = lane.sum(*lane, most);
             *lane = match size {
                 // times the root of 2, and twice that, with the whole part apart to stay in range
@@ -473,7 +473,7 @@ impl<T: Lane> Steps<'_, T> {
         const SINES: [i32; 4] = [1321, 2482, 3344, 3803];
         let [first, second, third, fourth] = SINES;
         let [a, b, c, d, ..] = *self.lanes;
-        let of = |by| T::mix_4([a, b, c, d], by);
+        let of = |by| T::mix_4::<12>([a, b, c, d], by);
         self.lanes[0] = of([first, third, fourth, second]);
         self.lanes[1] = of([second, third, -first, -fourth]);
         self.lanes[2] = of([third, 0, -third, third]);

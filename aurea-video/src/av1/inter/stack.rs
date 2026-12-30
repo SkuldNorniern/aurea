@@ -6,8 +6,8 @@ use super::super::header::{Global, Motion, PRECISION};
 use super::super::predict::signed_round;
 use super::super::sizes::Block;
 use super::super::tile::Tile;
-use super::super::window::Window;
 use super::vector::Vector;
+use crate::common::window::Window;
 
 /// The vectors for both references. Blocks with one use the first.
 type Pair = [Vector; 2];

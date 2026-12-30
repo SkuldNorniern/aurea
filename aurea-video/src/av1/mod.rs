@@ -10,7 +10,6 @@ mod bits;
 mod block;
 mod cdf;
 mod copy;
-mod crew;
 mod deblock;
 mod decoder;
 mod directional;
@@ -18,11 +17,9 @@ mod frame;
 mod grain;
 mod header;
 mod inter;
-mod lane;
 mod mode;
 mod obu;
 mod palette;
-mod picture;
 mod predict;
 mod quantize;
 mod reference;
@@ -32,21 +29,21 @@ mod rgba;
 mod sequence;
 mod sizes;
 mod superres;
-mod symbols;
+pub(crate) mod symbols;
 // rows as the specification lays them out
 #[rustfmt::skip]
 mod tables;
 mod tile;
 mod tone;
 mod transform;
-mod window;
 mod yuv;
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use self::picture::Plane;
 use crate::Error;
+use crate::common::crew;
+use crate::common::picture::Plane;
 
 pub use decoder::Decoder;
 

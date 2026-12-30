@@ -5,7 +5,7 @@ use core::arch::x86_64::*;
 use super::{Found, Lane, Samples};
 
 #[derive(Clone, Copy)]
-pub(in super::super) struct Short(__m128i);
+pub(crate) struct Short(__m128i);
 
 /// Two factors for each pair of values.
 #[inline(always)]
@@ -81,15 +81,15 @@ impl Lane for Short {
     }
 
     #[inline(always)]
-    fn mix(self, by: i32, other: Self, other_by: i32) -> Self {
+    fn mix<const N: i32>(self, by: i32, other: Self, other_by: i32) -> Self {
         let (low, high) = products(self, other, factors(by, other_by));
-        joined::<12>(low, high)
+        joined::<N>(low, high)
     }
 
     #[inline(always)]
-    fn mix_4(lanes: [Self; 4], by: [i32; 4]) -> Self {
+    fn mix_4<const N: i32>(lanes: [Self; 4], by: [i32; 4]) -> Self {
         let (low, high) = products_4(lanes, by);
-        joined::<12>(low, high)
+        joined::<N>(low, high)
     }
 
     #[inline(always)]
@@ -107,8 +107,8 @@ impl Lane for Short {
     }
 
     #[inline(always)]
-    fn add_to(self, samples: &mut [u16; 8], most: u16) {
-        let by = self.round(4, 0);
+    fn add_to<const N: i32>(self, samples: &mut [u16; 8], most: u16) {
+        let by = self.round(N as u32, 0);
         // SAFETY: `samples` are 16 bytes to read and write, at any address.
         unsafe {
             let sum = _mm_adds_epi16(_mm_loadu_si128(samples.as_ptr().cast()), by.0);
@@ -371,7 +371,7 @@ impl Samples for Short {
 
 /// Finds which of four values with the statistics `cdf` is at `value` of the range.
 #[inline(always)]
-pub(in super::super) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
+pub(crate) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
     let mut bounds = [0; 9];
     bounds[0] = range as u16;
     let seen = cdf[4];

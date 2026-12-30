@@ -17,6 +17,7 @@ extern crate std;
 
 pub mod av1;
 mod colors;
+mod common;
 mod frame;
 mod rgba;
 pub mod vp8;

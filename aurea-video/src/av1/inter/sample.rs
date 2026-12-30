@@ -3,11 +3,11 @@
 use core::slice::{Iter, IterMut};
 
 use super::super::header::FrameSize;
-use super::super::lane::{Lane, Samples, Short};
-use super::super::picture::Plane;
 use super::super::tables::{BENT, BETWEEN};
 use super::warp::{Matrix, Shear};
 use crate::Error;
+use crate::common::lane::{Lane, Samples, Short};
+use crate::common::picture::Plane;
 
 /// Bits below 1 of a [`Scale`].
 const PRECISION: u32 = 14;

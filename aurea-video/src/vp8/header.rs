@@ -3,11 +3,11 @@
 
 use alloc::vec::Vec;
 
-use super::bool::BoolDecoder;
 use super::tables::{
     COEFF_UPDATE_PROBS, DEFAULT_COEFF_PROBS, MV_PROBS, MV_UPDATE_PROBS, UV_MODE_PROBS, YMODE_PROBS,
 };
 use crate::Error;
+use crate::common::bool::BoolDecoder;
 
 const START_CODE: [u8; 3] = [0x9D, 0x01, 0x2A];
 

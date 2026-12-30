@@ -19,29 +19,29 @@ use core::array;
 
 /// Values of 16 bits, enough for the transforms of 8-bit samples.
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-pub(super) use aarch64::{Short, four};
+pub(crate) use aarch64::{Short, four};
 #[cfg(not(any(
     all(target_arch = "x86_64", target_feature = "sse2"),
     all(target_arch = "aarch64", target_feature = "neon")
 )))]
-pub(super) use plain::{Short, four};
+pub(crate) use plain::{Short, four};
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-pub(super) use x86::{Short, four};
+pub(crate) use x86::{Short, four};
 
 /// One of four values that was read, by where its part of the range is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct Found {
-    pub(super) symbol: usize,
-    pub(super) low: u32,
-    pub(super) high: u32,
+pub(crate) struct Found {
+    pub(crate) symbol: usize,
+    pub(crate) low: u32,
+    pub(crate) high: u32,
 }
 
 /// Values of 32 bits, for deeper samples.
-pub(super) type Long = [i32; 8];
+pub(crate) type Long = [i32; 8];
 
 /// The steps of a transform on eight values. Those that do not fit are from a damaged file, and what
 /// comes of them is any value.
-pub(super) trait Lane: Copy {
+pub(crate) trait Lane: Copy {
     fn zero() -> Self;
 
     fn new(values: [i32; 8]) -> Self;
@@ -51,17 +51,17 @@ pub(super) trait Lane: Copy {
 
     fn difference(self, other: Self, most: i32) -> Self;
 
-    /// The sum of both times a factor of 4096ths.
-    fn mix(self, by: i32, other: Self, other_by: i32) -> Self;
+    /// The sum of both times their factors, without the lowest `N` bits, rounded.
+    fn mix<const N: i32>(self, by: i32, other: Self, other_by: i32) -> Self;
 
     /// [`mix`](Self::mix) of four.
-    fn mix_4(lanes: [Self; 4], by: [i32; 4]) -> Self;
+    fn mix_4<const N: i32>(lanes: [Self; 4], by: [i32; 4]) -> Self;
 
     /// Without the lowest `shift` bits, rounded, from `-limit` up to below `limit`.
     fn round(self, shift: u32, limit: i32) -> Self;
 
-    /// Adds the values, 16ths, to samples that are `most` at most.
-    fn add_to(self, samples: &mut [u16; 8], most: u16);
+    /// Adds the values, without their lowest `N` bits, to samples that are `most` at most.
+    fn add_to<const N: i32>(self, samples: &mut [u16; 8], most: u16);
 
     /// Rows become columns.
     fn turned(lanes: [Self; 8]) -> [Self; 8];
@@ -69,7 +69,7 @@ pub(super) trait Lane: Copy {
 
 /// More steps on eight samples, of 12 bits at most, or on what tells which of them are meant: all bits
 /// or none.
-pub(super) trait Samples: Lane {
+pub(crate) trait Samples: Lane {
     fn load(samples: &[u16; 8]) -> Self;
 
     fn store(self, samples: &mut [u16; 8]);
@@ -142,7 +142,7 @@ pub(super) trait Samples: Lane {
 
 /// `value` without the lowest `shift` bits, rounded.
 #[inline(always)]
-pub(super) fn round(value: i32, shift: u32) -> i32 {
+pub(crate) fn round(value: i32, shift: u32) -> i32 {
     value.wrapping_add((1 << shift) >> 1) >> shift
 }
 
@@ -168,21 +168,24 @@ impl Lane for Long {
     }
 
     #[inline(always)]
-    fn mix(self, by: i32, other: Self, other_by: i32) -> Self {
+    fn mix<const N: i32>(self, by: i32, other: Self, other_by: i32) -> Self {
         array::from_fn(|at| {
             let part = self[at].wrapping_mul(by);
-            round(part.wrapping_add(other[at].wrapping_mul(other_by)), 12)
+            round(
+                part.wrapping_add(other[at].wrapping_mul(other_by)),
+                N as u32,
+            )
         })
     }
 
     #[inline(always)]
-    fn mix_4(lanes: [Self; 4], by: [i32; 4]) -> Self {
+    fn mix_4<const N: i32>(lanes: [Self; 4], by: [i32; 4]) -> Self {
         array::from_fn(|at| {
             let parts = lanes.iter().zip(by);
             let sum = parts.fold(0_i32, |sum, (lane, by)| {
                 sum.wrapping_add(lane[at].wrapping_mul(by))
             });
-            round(sum, 12)
+            round(sum, N as u32)
         })
     }
 
@@ -192,9 +195,9 @@ impl Lane for Long {
     }
 
     #[inline(always)]
-    fn add_to(self, samples: &mut [u16; 8], most: u16) {
+    fn add_to<const N: i32>(self, samples: &mut [u16; 8], most: u16) {
         for (out, value) in samples.iter_mut().zip(self) {
-            *out = (i32::from(*out) + round(value, 4)).clamp(0, most.into()) as u16;
+            *out = (i32::from(*out) + round(value, N as u32)).clamp(0, most.into()) as u16;
         }
     }
 
@@ -216,8 +219,8 @@ mod tests {
         let done = [
             a.sum(b, MOST),
             a.difference(b, MOST),
-            c.mix(by[0], d, by[1]),
-            T::mix_4([a, b, c, d], by),
+            c.mix::<12>(by[0], d, by[1]),
+            T::mix_4::<12>([a, b, c, d], by),
             e.round(0, MOST + 1),
             f.round(1, MOST + 1),
             g.round(2, MOST + 1),
@@ -226,7 +229,7 @@ mod tests {
         // in parts, as samples have fewer bits
         done.map(|lane| {
             let mut out = [128; 8];
-            lane.round(3, MOST + 1).add_to(&mut out, 255);
+            lane.round(3, MOST + 1).add_to::<4>(&mut out, 255);
             out
         })
     }

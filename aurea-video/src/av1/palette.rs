@@ -8,10 +8,10 @@ use super::block::Current;
 use super::cdf::Modes;
 use super::frame::Settings;
 use super::mode::Mode;
-use super::picture::filled;
 use super::symbols::Symbols;
 use super::tile::Tile;
 use crate::Error;
+use crate::common::picture::filled;
 
 /// Samples across the largest block with a palette.
 const SIDE: usize = 64;

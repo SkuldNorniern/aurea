@@ -4,12 +4,13 @@ use alloc::vec::Vec;
 use core::array;
 use core::ops::Range;
 
-use super::crew::each;
-use super::frame::{Cell, Frame, Grid, Settings};
-use super::lane::{Lane, Samples, Short};
-use super::picture::Rows;
+use super::frame::{Cell, Frame, Settings};
 use super::sizes::Transform;
 use crate::Error;
+use crate::common::crew::each;
+use crate::common::grid::Grid;
+use crate::common::lane::{Lane, Samples, Short};
+use crate::common::picture::Rows;
 
 /// The direction edges are crossed in.
 #[derive(Clone, Copy, PartialEq, Eq)]

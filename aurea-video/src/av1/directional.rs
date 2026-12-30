@@ -5,12 +5,13 @@ use alloc::vec::Vec;
 use core::array;
 use core::ops::Range;
 
-use super::crew::each;
-use super::frame::{Cell, Frame, Grid, Settings};
+use super::frame::{Cell, Frame, Settings};
 use super::header::CdefStrength;
-use super::lane::{Lane, Samples, Short};
-use super::picture::{Plane, Rows, filled};
 use crate::Error;
+use crate::common::crew::each;
+use crate::common::grid::Grid;
+use crate::common::lane::{Lane, Samples, Short};
+use crate::common::picture::{Plane, Rows, filled};
 
 /// Stands for a sample out of the frame. So far from all others that it changes nothing.
 const NONE: u16 = 1 << 14;

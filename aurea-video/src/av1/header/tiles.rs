@@ -1,10 +1,11 @@
 //! Tiles of a frame (5.9.15).
 
 use alloc::vec;
-use alloc::vec::Vec;
+use alloc::vec::{IntoIter, Vec};
 
 use super::super::bits::Bits;
 use crate::Error;
+use crate::common::window::Window;
 
 /// Most tiles across, and down.
 const MOST: u32 = 64;
@@ -113,6 +114,20 @@ impl Cuts {
 }
 
 impl Tiles {
+    /// The part of each tile in `values`, a row of `stride` after the other. A value is for as many
+    /// samples as a power of two tells, both ways. The last tiles have all that is over.
+    pub(in super::super) fn windows<'a, T>(
+        &self,
+        values: &'a mut [T],
+        stride: usize,
+        shifts: (u8, u8),
+    ) -> IntoIter<Window<'a, T>> {
+        let height = values.len().checked_div(stride).unwrap_or(0);
+        let columns = self.columns.places(shifts.0, stride);
+        let rows = self.rows.places(shifts.1, height);
+        Window::split(values, stride, &columns, &rows).into_iter()
+    }
+
     pub(in super::super) fn count(&self) -> usize {
         self.columns.count() * self.rows.count()
     }

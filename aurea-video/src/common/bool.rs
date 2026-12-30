@@ -2,7 +2,7 @@
 
 /// Reads bools coded at a probability of `prob / 256` of being zero. Reading past the end of the
 /// partition yields zeros, as the reference decoder does.
-pub(super) struct BoolDecoder<'a> {
+pub(crate) struct BoolDecoder<'a> {
     input: &'a [u8],
     /// `bits + 8` bits of the partition, the next ones at the top.
     value: u64,

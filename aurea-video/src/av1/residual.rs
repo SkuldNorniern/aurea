@@ -5,7 +5,6 @@ use alloc::boxed::Box;
 use core::mem::take;
 
 use super::block::Current;
-use super::lane::{Long, Short};
 use super::mode::{Class, Kernels, Mode, Set};
 use super::predict::{Area, Direction, Predictor, signed_round};
 use super::quantize::Steps;
@@ -15,6 +14,7 @@ use super::tables::{Order, scan};
 use super::tile::Tile;
 use super::transform::{Room, Target, add, add_flat, add_lossless};
 use crate::Error;
+use crate::common::lane::{Long, Short};
 
 /// Cells from one row of sizes to the next: the longest one and 4 more, which are read past its end.
 const STRIDE: usize = 32 + 4;

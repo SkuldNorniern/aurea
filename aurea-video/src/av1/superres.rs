@@ -1,8 +1,8 @@
 //! Widens a frame that was coded in less samples across (7.16 of the specification).
 
 use super::frame::Settings;
-use super::picture::Plane;
 use crate::Error;
+use crate::common::picture::Plane;
 
 /// Bits below a sample in places, and those of them no filter is picked by.
 const BITS: u32 = 14;

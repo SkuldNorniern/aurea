@@ -1,7 +1,6 @@
 //! VP8: intra and motion-predicted macroblocks with DCT residuals and a loop filter (RFC 6386).
 //! Its key frames are also WebP's lossy images.
 
-mod bool;
 mod filter;
 mod header;
 mod inter;

@@ -2,10 +2,10 @@
 
 use core::cmp::Ordering;
 
-use super::super::lane::{Lane, Samples, Short};
 use super::super::mode::Mode;
 use super::super::sizes::Block;
 use super::sample::{LANE, SIDE, lines, lines_mut, load, store};
+use crate::common::lane::{Lane, Samples, Short};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Blend {

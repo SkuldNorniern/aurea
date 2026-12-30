@@ -2,11 +2,12 @@
 
 use alloc::vec::Vec;
 
-use super::crew::each;
-use super::frame::{Frame, Grid, Settings, Unit};
-use super::lane::{Lane, Samples, Short};
-use super::picture::{Plane, Rows, filled};
+use super::frame::{Frame, Settings, Unit};
 use crate::Error;
+use crate::common::crew::each;
+use crate::common::grid::Grid;
+use crate::common::lane::{Lane, Samples, Short};
+use crate::common::picture::{Plane, Rows, filled};
 
 /// Samples around a part its filters read.
 const AROUND: usize = 3;

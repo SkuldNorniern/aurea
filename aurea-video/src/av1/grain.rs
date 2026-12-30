@@ -3,10 +3,10 @@
 use alloc::vec::Vec;
 
 use super::header::{ChromaGrain, FilmGrain, FrameHeader, GrainPoint};
-use super::picture::{Plane, filled};
 use super::sequence::Sequence;
 use super::tables::NOISE;
 use crate::Error;
+use crate::common::picture::{Plane, filled};
 
 /// Samples of a patch of noise, and across each piece cut from it.
 const PATCH: (usize, usize) = (82, 73);

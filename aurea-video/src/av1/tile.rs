@@ -9,12 +9,12 @@ use super::header::RestorationKind;
 use super::inter::Room;
 use super::mode::Kernels;
 use super::palette::Palettes;
-use super::picture::filled;
 use super::residual::Levels;
 use super::restore::has_pass;
 use super::sizes::Block;
 use super::symbols::Symbols;
 use crate::Error;
+use crate::common::picture::filled;
 
 /// What was read at the edges of blocks, for each 4 samples of a plane: how large the coefficients
 /// were, and in the highest two bits the sign of the first.

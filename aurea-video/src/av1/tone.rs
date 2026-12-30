@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use mantissa::{exp, powf, sqrt};
 
-use super::picture::filled;
+use crate::common::picture::filled;
 use crate::{Error, YuvTransfer};
 
 /// Entries of a table.

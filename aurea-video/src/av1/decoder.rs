@@ -13,8 +13,9 @@ use super::obu::{Kind, Layer, Units};
 use super::reference::{Reference, still};
 use super::sequence::Sequence;
 use super::tile::Tile;
-use super::{Selection, Still, crew, deblock, directional, restore, superres};
+use super::{Selection, Still, deblock, directional, restore, superres};
 use crate::Error;
+use crate::common::crew;
 
 /// Decodes an AV1 stream a packet at a time, in the order they are stored.
 ///

@@ -2,10 +2,10 @@
 
 use core::array;
 
-use super::super::symbols::{adapt, find};
 use super::{Found, Lane, Samples, round};
+use crate::av1::symbols::{adapt, find};
 
-pub(in super::super) type Short = [i16; 8];
+pub(crate) type Short = [i16; 8];
 
 impl Lane for Short {
     #[inline(always)]
@@ -29,18 +29,21 @@ impl Lane for Short {
     }
 
     #[inline(always)]
-    fn mix(self, by: i32, other: Self, other_by: i32) -> Self {
+    fn mix<const N: i32>(self, by: i32, other: Self, other_by: i32) -> Self {
         array::from_fn(|at| {
             let sum = i32::from(self[at]) * by + i32::from(other[at]) * other_by;
-            round(sum, 12) as i16
+            round(sum, N as u32) as i16
         })
     }
 
     #[inline(always)]
-    fn mix_4(lanes: [Self; 4], by: [i32; 4]) -> Self {
+    fn mix_4<const N: i32>(lanes: [Self; 4], by: [i32; 4]) -> Self {
         array::from_fn(|at| {
             let parts = lanes.iter().zip(by);
-            round(parts.map(|(lane, by)| i32::from(lane[at]) * by).sum(), 12) as i16
+            round(
+                parts.map(|(lane, by)| i32::from(lane[at]) * by).sum(),
+                N as u32,
+            ) as i16
         })
     }
 
@@ -50,9 +53,9 @@ impl Lane for Short {
     }
 
     #[inline(always)]
-    fn add_to(self, samples: &mut [u16; 8], most: u16) {
+    fn add_to<const N: i32>(self, samples: &mut [u16; 8], most: u16) {
         for (out, value) in samples.iter_mut().zip(self) {
-            *out = (i32::from(*out) + round(value.into(), 4)).clamp(0, most.into()) as u16;
+            *out = (i32::from(*out) + round(value.into(), N as u32)).clamp(0, most.into()) as u16;
         }
     }
 
@@ -228,7 +231,7 @@ impl Samples for Short {
 }
 
 /// Finds which of four values with the statistics `cdf` is at `value` of the range.
-pub(in super::super) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
+pub(crate) fn four(cdf: &mut [u16; 5], range: u32, value: u32, adapts: bool) -> Found {
     let found = find(cdf, &mut [0; 5], range, value);
     if adapts {
         adapt(cdf, found.symbol);

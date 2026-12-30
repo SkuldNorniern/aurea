@@ -1,12 +1,13 @@
 //! Where the blocks of the references were going at the time of a frame (7.9 and 7.19 of the
 //! specification).
 
-use super::super::frame::{Cell, Grid};
+use super::super::frame::Cell;
 use super::super::header::{Clock, FrameHeader};
 use super::super::reference::Reference;
 use super::Scale;
 use super::vector::Vector;
 use crate::Error;
+use crate::common::grid::Grid;
 use alloc::sync::Arc;
 
 /// Most frames a vector is scaled for.

@@ -4,13 +4,13 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::bool::BoolDecoder;
 use super::header::{Carried, Header, Probs, RefProbs};
 use super::tables::{
     BMODE_PROBS, BMODE_TREE, KF_BMODE_PROBS, KF_UV_MODE_PROBS, KF_YMODE_PROBS, KF_YMODE_TREE,
     MB_SEGMENT_TREE, MODE_CONTEXTS, SHORT_MV_TREE, SPLIT_PROBS, SPLIT_TREE, SPLITS, SUB_MV_PROBS,
     UV_MODE_TREE, YMODE_TREE,
 };
+use crate::common::bool::BoolDecoder;
 
 /// Whole-macroblock luma modes. `B_PRED` splits the macroblock into sixteen subblocks.
 pub(super) const DC_PRED: u8 = 0;

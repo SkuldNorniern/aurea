@@ -6,7 +6,7 @@ use crate::Error;
 
 /// How many threads a picture of so many pixels is worth, 1 without the feature `threads`.
 #[cfg(feature = "threads")]
-pub(super) fn threads(pixels: u64) -> usize {
+pub(crate) fn threads(pixels: u64) -> usize {
     use std::thread::available_parallelism;
 
     /// Pixels that take longer than it takes to start a thread.
@@ -20,13 +20,13 @@ pub(super) fn threads(pixels: u64) -> usize {
 }
 
 #[cfg(not(feature = "threads"))]
-pub(super) const fn threads(_pixels: u64) -> usize {
+pub(crate) const fn threads(_pixels: u64) -> usize {
     1
 }
 
 /// Does all `jobs`, in any order, on up to so many threads. Gives what they give, in any order too.
 #[cfg(feature = "threads")]
-pub(super) fn each<T: Send, R: Send>(
+pub(crate) fn each<T: Send, R: Send>(
     jobs: Vec<T>,
     threads: usize,
     work: impl Fn(T) -> Result<R, Error> + Sync,
@@ -68,7 +68,7 @@ pub(super) fn each<T: Send, R: Send>(
 }
 
 #[cfg(not(feature = "threads"))]
-pub(super) fn each<T, R>(
+pub(crate) fn each<T, R>(
     jobs: Vec<T>,
     _threads: usize,
     work: impl Fn(T) -> Result<R, Error>,

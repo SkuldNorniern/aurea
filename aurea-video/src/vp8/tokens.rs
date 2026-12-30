@@ -1,9 +1,9 @@
 //! DCT coefficient tokens: the probability-coded residuals of one macroblock, dequantized and
 //! placed in zigzag order (RFC 6386 sections 13 and 14.1).
 
-use super::bool::BoolDecoder;
 use super::header::{CoeffProbs, Quant, Segmentation};
 use super::tables::{AC_QUANT, COEFF_BANDS, DC_QUANT, EXTRA_BITS, ZIGZAG};
+use crate::common::bool::BoolDecoder;
 
 /// Index of the Y2 block, which holds the luma DC values.
 pub(super) const Y2_BLOCK: usize = 24;

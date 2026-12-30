@@ -2,11 +2,11 @@
 
 use alloc::vec::Vec;
 
-use super::crew::{each, threads};
-use super::lane::{Lane, Samples, Short};
-use super::picture::{filled, zeroed};
 use super::tone::Tone;
 use super::{Color, Layout, Still};
+use crate::common::crew::{each, threads};
+use crate::common::lane::{Lane, Samples, Short};
+use crate::common::picture::{filled, zeroed};
 use crate::{Error, YuvMatrix, YuvTransfer};
 
 /// Bits of the samples when they are turned to colours, whatever the picture has.
@@ -223,8 +223,8 @@ impl Upsampled {
 
 #[cfg(test)]
 mod tests {
-    use super::super::picture::Plane;
     use super::*;
+    use crate::common::picture::Plane;
     use alloc::sync::Arc;
     use alloc::vec;
 

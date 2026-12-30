@@ -2,22 +2,23 @@
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
-use alloc::vec::{self, Vec};
+use alloc::vec::Vec;
 
 use super::Layout;
 use super::cdf::Statistics;
-use super::crew::threads;
-use super::header::{FrameHeader, SLOTS, Tiles};
+use super::header::{FrameHeader, SLOTS};
 use super::inter::field::{Path, field};
 use super::inter::{Scale, Source, Vector};
 use super::mode::Mode;
-use super::picture::{Plane, filled};
 use super::quantize::Weights;
 use super::reference::Reference;
 use super::sequence::Sequence;
 use super::sizes::{Block, Transform};
-use super::window::Window;
 use crate::Error;
+use crate::common::crew::threads;
+use crate::common::grid::Grid;
+use crate::common::picture::Plane;
+use crate::common::window::Window;
 
 /// What the headers tell.
 #[derive(Debug)]
@@ -229,41 +230,6 @@ pub(super) enum Unit {
     },
 }
 
-/// Values for each unit of 4 samples, or larger ones.
-#[derive(Debug, Default)]
-pub(super) struct Grid<T> {
-    pub(super) values: Vec<T>,
-    pub(super) columns: usize,
-}
-
-impl<T: Copy> Grid<T> {
-    pub(super) fn new((columns, rows): (usize, usize), value: T) -> Result<Self, Error> {
-        Ok(Self {
-            values: filled(columns * rows, value)?,
-            columns,
-        })
-    }
-
-    #[inline(always)]
-    pub(super) fn at(&self, column: usize, row: usize) -> &T {
-        &self.values[row * self.columns + column]
-    }
-
-    #[inline(always)]
-    pub(super) fn at_mut(&mut self, column: usize, row: usize) -> &mut T {
-        &mut self.values[row * self.columns + column]
-    }
-
-    /// The part of each tile. A value is for as many samples as a power of two tells, both ways.
-    fn split(&mut self, tiles: &Tiles, shifts: (u8, u8)) -> vec::IntoIter<Window<'_, T>> {
-        Window::split(&mut self.values, self.columns, tiles, shifts).into_iter()
-    }
-
-    pub(super) fn rows(&self) -> usize {
-        self.values.len().checked_div(self.columns).unwrap_or(0)
-    }
-}
-
 /// What the tiles leave.
 #[derive(Debug)]
 pub(super) struct Frame {
@@ -298,14 +264,18 @@ impl Frame {
         let mut planes: Vec<_> = planes
             .map(|(at, plane)| {
                 let shifts = settings.shifts(at);
-                Window::split(&mut plane.samples, plane.stride, tiles, shifts).into_iter()
+                tiles.windows(&mut plane.samples, plane.stride, shifts)
             })
             .collect();
         let [luma, below] = &mut self.transforms;
-        let luma = luma.split(tiles, (2, 2));
-        let below = below.split(tiles, (2 + chroma.0, 2 + chroma.1));
-        let grids = self.cells.split(tiles, (2, 2)).zip(luma.zip(below));
-        let shares = grids.zip(self.directional.split(tiles, (6, 6)));
+        let luma = tiles.windows(&mut luma.values, luma.columns, (2, 2));
+        let shifts = (2 + chroma.0, 2 + chroma.1);
+        let below = tiles.windows(&mut below.values, below.columns, shifts);
+        let cells = tiles.windows(&mut self.cells.values, self.cells.columns, (2, 2));
+        let grids = cells.zip(luma.zip(below));
+        let directional = &mut self.directional;
+        let directional = tiles.windows(&mut directional.values, directional.columns, (6, 6));
+        let shares = grids.zip(directional);
         shares
             .map(|((cells, (luma, below)), directional)| Share {
                 planes: planes.iter_mut().filter_map(Iterator::next).collect(),

@@ -2,7 +2,7 @@
 
 use super::mode::Mode;
 use super::sizes::Transform;
-use super::window::Window;
+use crate::common::window::Window;
 
 /// Where the samples beside the first are in an [`Edge`]. There are some before it.
 const START: usize = 16;
