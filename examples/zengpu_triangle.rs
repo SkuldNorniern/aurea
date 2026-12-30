@@ -2,7 +2,7 @@
 //! Run with `cargo run --example zengpu_triangle --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult};
-use zengpu::shader::{ZslShader, zsl};
+use zengpu::shader::{ZslShader, zsl_shader};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
@@ -16,14 +16,14 @@ use {
     },
 };
 
-const VERT_ZSL: ZslShader = zsl!(
+const VERT_ZSL: ZslShader = zsl_shader!(
     vertex vs(vi: vertex_index) -> f32x4 {
         let pos = [f32x2(-0.5, 0.5), f32x2(0.5, 0.5), f32x2(0.0, -0.5)]
         f32x4(pos[vi], 0.0, 1.0)
     }
 );
 
-const FRAG_ZSL: ZslShader = zsl!(
+const FRAG_ZSL: ZslShader = zsl_shader!(
     fragment fs() -> f32x4 {
         f32x4(0.1, 0.6, 1.0, 1.0)
     }

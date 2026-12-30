@@ -3,7 +3,7 @@
 //! Run with `cargo run --example zengpu_offscreen --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult, time::Instant};
-use zengpu::shader::{ZslShader, zsl};
+use zengpu::shader::{ZslShader, zsl_shader};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
@@ -20,7 +20,7 @@ use {
 
 const OFF_SIZE: u32 = 512;
 
-const OFF_VERT_ZSL: ZslShader = zsl!(
+const OFF_VERT_ZSL: ZslShader = zsl_shader!(
     push Pc { angle: f32 }
     vertex vs(vi: vertex_index, pc: Pc) -> (f32x4, f32x3) {
         let pos = [f32x2(-0.6, 0.6), f32x2(0.6, 0.6), f32x2(0.0, -0.6)]
@@ -32,13 +32,13 @@ const OFF_VERT_ZSL: ZslShader = zsl!(
     }
 );
 
-const OFF_FRAG_ZSL: ZslShader = zsl!(
+const OFF_FRAG_ZSL: ZslShader = zsl_shader!(
     fragment fs(@location(0) color: f32x3) -> f32x4 {
         color.extend(1.0)
     }
 );
 
-const SCR_VERT_ZSL: ZslShader = zsl!(
+const SCR_VERT_ZSL: ZslShader = zsl_shader!(
     vertex vs(vi: vertex_index) -> (f32x4, f32x2) {
         let pos = [
             f32x2(-1.0, -1.0), f32x2(1.0, -1.0), f32x2(-1.0, 1.0),
@@ -49,7 +49,7 @@ const SCR_VERT_ZSL: ZslShader = zsl!(
     }
 );
 
-const SCR_FRAG_ZSL: ZslShader = zsl!(
+const SCR_FRAG_ZSL: ZslShader = zsl_shader!(
     push Pc { tex_index: u32 }
     fragment fs(@location(0) uv: f32x2, tex: textures, pc: Pc) -> f32x4 {
         tex[pc.tex_index].sample(uv)

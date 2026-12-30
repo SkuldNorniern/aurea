@@ -8,16 +8,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SendError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 
 use aurea_raster::image::downsample::area_downsample;
 use zengpu::hal::{
-    Bindings, DispatchOp, GpuDevice, GpuError, PipelineHandle, Scalar, Submission, TextureHandle,
-    TextureRegion, TextureWrite,
+    Bindings, DispatchOp, GpuDevice, GpuError, Op, PipelineHandle, Point, Queue, Scalar,
+    TextureHandle, TextureRegion, TextureWrite,
 };
 use zengpu::native::NativeDevice;
 
-use super::context::{PendingMip, SharedWork, ZenGpuContext, locked, track_upload};
+use super::context::{PendingMip, Work, ZenGpuContext, locked, track_upload};
 
 /// Who builds an image's mips: the CPU, or the GPU kernel with its pipeline.
 #[derive(Clone, Copy)]
@@ -353,10 +352,7 @@ pub(super) fn upload_levels_batch(
 
 /// Writes the base levels of `run`. Builds are compute work, which does not flush the queue,
 /// so the writes go out now.
-fn write_bases(
-    context: &ZenGpuContext,
-    run: &[MipJob<'_>],
-) -> Result<Option<Arc<Submission>>, GpuError> {
+fn write_bases(context: &ZenGpuContext, run: &[MipJob<'_>]) -> Result<Option<Work>, GpuError> {
     context.collect_uploads()?;
     let writes: Vec<TextureWrite<'_>> = run
         .iter()
@@ -372,13 +368,15 @@ fn write_bases(
         .collect();
     let device = context.device();
     device.queue_texture_writes(&writes)?;
-    Ok(device.flush_texture_writes()?.map(Arc::new))
+    Ok(device
+        .flush_texture_writes()?
+        .map(|work| Work::Transfer(Arc::new(work))))
 }
 
 /// Waits for every pending upload, then releases what they held.
 fn drain_uploads(context: &ZenGpuContext) -> Result<(), GpuError> {
     for job in locked(&context.mip_jobs).values() {
-        job.work.wait(Duration::MAX)?;
+        job.work.wait(context.device())?;
     }
     context.collect_uploads().map(drop)
 }
@@ -388,7 +386,7 @@ fn build_run(
     context: &ZenGpuContext,
     pipeline: PipelineHandle,
     run: &[MipJob<'_>],
-    upload: Option<&Arc<Submission>>,
+    upload: Option<&Work>,
 ) -> Result<(), GpuError> {
     context.collect_uploads()?;
     let device = context.device();
@@ -396,11 +394,11 @@ fn build_run(
     let mut jobs = locked(&context.mip_jobs);
     let built = build_mip_batch(device, pipeline, run);
     let work = match built {
-        Ok(work) => Arc::new(work),
+        Ok(point) => Work::Kernels(point),
         Err(e) => {
             // the write must be done before the caller destroys the textures
             if let Some(upload) = upload {
-                let _ = upload.wait(Duration::MAX);
+                let _ = upload.wait(device);
             }
             return Err(e);
         }
@@ -409,11 +407,8 @@ fn build_run(
     let mut tracked = HashSet::new();
     for image in run.iter().filter(|image| tracked.insert(image.texture)) {
         let job = PendingMip {
-            dependencies: upload
-                .map(|upload| Box::new(SharedWork(Arc::clone(upload))) as Submission)
-                .into_iter()
-                .collect(),
-            ..PendingMip::new(Box::new(SharedWork(Arc::clone(&work))))
+            dependencies: upload.cloned().into_iter().collect(),
+            ..PendingMip::new(work.clone())
         };
         track_upload(&mut jobs, image.texture, job);
     }
@@ -421,7 +416,7 @@ fn build_run(
         run.iter()
             .filter(|job| job.pooled)
             .map(|job| (job.texture, job.layer)),
-        &work,
+        work,
     );
     Ok(())
 }
@@ -430,7 +425,7 @@ fn build_mip_batch(
     device: &NativeDevice,
     pipeline: PipelineHandle,
     batch: &[MipJob<'_>],
-) -> Result<Submission, GpuError> {
+) -> Result<Point, GpuError> {
     let mut levels_to_build = Vec::new();
     for job in batch {
         let (mut w, mut h) = (job.width, job.height);
@@ -450,17 +445,19 @@ fn build_mip_batch(
     }
     let ops: Vec<_> = levels_to_build
         .iter()
-        .map(|(images, scalars, grid)| DispatchOp {
-            pipeline,
-            bindings: Bindings {
-                images,
-                scalars,
-                ..Default::default()
-            },
-            grid: *grid,
+        .map(|(images, scalars, grid)| {
+            Op::Dispatch(DispatchOp {
+                pipeline,
+                bindings: Bindings {
+                    images,
+                    scalars,
+                    ..Default::default()
+                },
+                grid: *grid,
+            })
         })
         .collect();
-    device.submit_batch(&ops)
+    device.submit(Queue::Main, &ops, &[])
 }
 
 /// Upload level 0 without a host wait, then build all dependent levels in one batch.
@@ -476,12 +473,13 @@ fn gpu_mip_chain(
     levels: u32,
 ) -> Result<PendingMip, GpuError> {
     let upload = if device.capabilities().transfers.texture_region_write {
-        Some(device.write_textures(&[TextureWrite {
+        let written = device.write_textures(&[TextureWrite {
             texture,
             region: TextureRegion::rect(0, 0, width, height),
             data: rgba,
             bytes_per_row: width * 4,
-        }])?)
+        }])?;
+        Some(Work::Transfer(Arc::new(written)))
     } else {
         device.upload_texture_data(texture, rgba)?;
         None
@@ -503,20 +501,22 @@ fn gpu_mip_chain(
     }
     let ops: Vec<_> = levels_to_build
         .iter()
-        .map(|(images, scalars, grid)| DispatchOp {
-            pipeline,
-            bindings: Bindings {
-                images,
-                scalars,
-                ..Default::default()
-            },
-            grid: *grid,
+        .map(|(images, scalars, grid)| {
+            Op::Dispatch(DispatchOp {
+                pipeline,
+                bindings: Bindings {
+                    images,
+                    scalars,
+                    ..Default::default()
+                },
+                grid: *grid,
+            })
         })
         .collect();
-    let work = device.submit_batch(&ops)?;
+    let work = device.submit(Queue::Main, &ops, &[])?;
     Ok(PendingMip {
         dependencies: upload.into_iter().collect(),
-        ..PendingMip::new(work)
+        ..PendingMip::new(Work::Kernels(work))
     })
 }
 
@@ -533,7 +533,7 @@ mod tests {
     use aurea_raster::image::downsample::area_downsample;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
     use zengpu::hal::Format;
 
     #[test]

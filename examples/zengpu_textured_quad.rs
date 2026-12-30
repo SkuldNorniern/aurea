@@ -2,7 +2,7 @@
 //! Vulkan elsewhere. Run with `cargo run --example zengpu_textured_quad --features zengpu`.
 
 use std::{error::Error, result::Result as StdResult};
-use zengpu::shader::{ZslShader, zsl};
+use zengpu::shader::{ZslShader, zsl_shader};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
@@ -20,7 +20,7 @@ use {
 const TEX_SIZE: u32 = 256;
 const CELL: u32 = 32;
 
-const VERT_ZSL: ZslShader = zsl!(
+const VERT_ZSL: ZslShader = zsl_shader!(
     vertex vs(vi: vertex_index) -> (f32x4, f32x2) {
         let x = f32((vi << 1) & 2)
         let y = f32(vi & 2)
@@ -28,7 +28,7 @@ const VERT_ZSL: ZslShader = zsl!(
     }
 );
 
-const FRAG_ZSL: ZslShader = zsl!(
+const FRAG_ZSL: ZslShader = zsl_shader!(
     push Pc { tex_index: u32 }
     fragment fs(@location(0) uv: f32x2, tex: textures, pc: Pc) -> f32x4 {
         tex[pc.tex_index].sample(uv)

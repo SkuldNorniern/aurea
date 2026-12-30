@@ -6,7 +6,7 @@ use std::mem::{size_of, size_of_val};
 use std::slice::from_raw_parts;
 use std::time::Instant;
 use std::{error::Error, result::Result as StdResult};
-use zengpu::shader::{ZslShader, zsl};
+use zengpu::shader::{ZslShader, zsl_shader};
 use {
     aurea::{Window, WindowEvent},
     zengpu::{
@@ -116,14 +116,14 @@ fn perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     m
 }
 
-const VERT_ZSL: ZslShader = zsl!(
+const VERT_ZSL: ZslShader = zsl_shader!(
     push Pc { mvp: mat4x4<f32> }
     vertex vs(@location(0) pos: f32x3, @location(1) color: f32x3, pc: Pc) -> (f32x4, f32x3) {
         (pc.mvp * pos.extend(1.0), color)
     }
 );
 
-const FRAG_ZSL: ZslShader = zsl!(
+const FRAG_ZSL: ZslShader = zsl_shader!(
     fragment fs(@location(0) color: f32x3) -> f32x4 {
         color.extend(1.0)
     }

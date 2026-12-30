@@ -5,9 +5,9 @@ use std::mem::{size_of, size_of_val, take};
 use std::sync::Arc;
 
 use zengpu::hal::{
-    Bindings, BufferDesc, BufferHandle, BufferUsage, FilterMode, Format, GpuDevice, GpuError,
-    MemoryUsage, PipelineHandle, Result, SamplerDesc, SamplerHandle, Scalar, Submission,
-    SubmissionStatus, TexDim, TextureDesc, TextureHandle, TextureUsage,
+    Bindings, BufferDesc, BufferHandle, BufferUsage, DispatchOp, FilterMode, Format, GpuDevice,
+    GpuError, MemoryUsage, Op, PipelineHandle, Point as GpuPoint, Queue, Result, SamplerDesc,
+    SamplerHandle, Scalar, TexDim, TextureDesc, TextureHandle, TextureUsage,
 };
 use zengpu::native::NativeDevice;
 
@@ -53,7 +53,7 @@ struct Mask {
     texture: TextureHandle,
     slot: u32,
     edges: Option<BufferHandle>,
-    work: Option<Submission>,
+    work: Option<GpuPoint>,
     frame: u64,
 }
 
@@ -72,8 +72,8 @@ impl Mask {
     }
 
     fn poll(&mut self, device: &NativeDevice) -> Result<bool> {
-        if let Some(work) = &self.work {
-            if work.poll()? == SubmissionStatus::Pending {
+        if let Some(work) = self.work {
+            if !device.is_done(work)? {
                 return Ok(false);
             }
             self.work = None;
@@ -317,18 +317,22 @@ impl ClipMasks {
             }
         };
         let work = match device.submit(
-            pipeline,
-            Bindings {
-                buffers: &[edges.index()],
-                images: &[texture.index()],
-                scalars: &[Scalar::U32(u32::try_from(paths.len()).unwrap_or(u32::MAX))],
-                ..Default::default()
-            },
-            [
-                f32_to_u32_clamped(rect.width).div_ceil(8),
-                f32_to_u32_clamped(rect.height).div_ceil(8),
-                1,
-            ],
+            Queue::Main,
+            &[Op::Dispatch(DispatchOp {
+                pipeline,
+                bindings: Bindings {
+                    buffers: &[edges.index()],
+                    images: &[texture.index()],
+                    scalars: &[Scalar::U32(u32::try_from(paths.len()).unwrap_or(u32::MAX))],
+                    ..Default::default()
+                },
+                grid: [
+                    f32_to_u32_clamped(rect.width).div_ceil(8),
+                    f32_to_u32_clamped(rect.height).div_ceil(8),
+                    1,
+                ],
+            })],
+            &[],
         ) {
             Ok(work) => work,
             Err(error) => {

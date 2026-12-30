@@ -11,9 +11,8 @@ use std::time::Duration;
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::hal::{
     DeviceRequest, DeviceType, Features, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
-    TextureHandle, TextureWrite,
+    Point, Submission, SubmissionStatus, TextureHandle, TextureWrite,
 };
-use zengpu::hal::{GpuSubmission, Submission, SubmissionStatus};
 use zengpu::native::{NativeAdapter, NativeDevice, NativeInstance};
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 use zengpu::vulkan::DeviceContext;
@@ -122,19 +121,19 @@ impl Wakers {
 /// The `(texture, layer)` pairs one mip build made level views for.
 struct LayerViews {
     layers: Vec<(TextureHandle, u32)>,
-    work: Arc<Submission>,
+    work: Work,
 }
 
 pub(super) struct PendingMip {
-    pub(super) work: Submission,
+    pub(super) work: Work,
     // Keep base uploads and superseded updates owned until the newest update is
     // done. This also avoids backend orphan collection under compute-table locks.
-    pub(super) dependencies: Vec<Submission>,
+    pub(super) dependencies: Vec<Work>,
     pub(super) destroy: bool,
 }
 
 impl PendingMip {
-    pub(super) fn new(work: Submission) -> Self {
+    pub(super) fn new(work: Work) -> Self {
         Self {
             work,
             dependencies: Vec::new(),
@@ -160,16 +159,27 @@ pub(super) fn track_upload(
     jobs.insert(texture, job);
 }
 
-/// One submission that several textures track, since a submission cannot be cloned.
-pub(super) struct SharedWork(pub(super) Arc<Submission>);
+/// Something the GPU was given that must be done before what it uses goes.
+#[derive(Clone)]
+pub(super) enum Work {
+    /// Texture writes and copies.
+    Transfer(Arc<Submission>),
+    Kernels(Point),
+}
 
-impl GpuSubmission for SharedWork {
-    fn poll(&self) -> Result<SubmissionStatus, GpuError> {
-        self.0.poll()
+impl Work {
+    pub(super) fn is_done(&self, device: &NativeDevice) -> Result<bool, GpuError> {
+        match self {
+            Self::Transfer(work) => Ok(work.poll()? == SubmissionStatus::Complete),
+            Self::Kernels(point) => device.is_done(*point),
+        }
     }
 
-    fn wait(&self, timeout: Duration) -> Result<(), GpuError> {
-        self.0.wait(timeout)
+    pub(super) fn wait(&self, device: &NativeDevice) -> Result<(), GpuError> {
+        match self {
+            Self::Transfer(work) => work.wait(Duration::MAX),
+            Self::Kernels(point) => device.wait(*point, Duration::MAX),
+        }
     }
 }
 
@@ -257,14 +267,11 @@ impl ZenGpuContext {
     pub(super) fn hold_layer_views(
         &self,
         layers: impl IntoIterator<Item = (TextureHandle, u32)>,
-        work: &Arc<Submission>,
+        work: Work,
     ) {
         let layers: Vec<_> = layers.into_iter().collect();
         if !layers.is_empty() {
-            locked(&self.layer_views).push(LayerViews {
-                layers,
-                work: Arc::clone(work),
-            });
+            locked(&self.layer_views).push(LayerViews { layers, work });
         }
     }
 
@@ -273,12 +280,12 @@ impl ZenGpuContext {
         let mut held = locked(&self.layer_views);
         let mut done = Vec::new();
         let mut error = None;
-        held.retain(|views| match views.work.poll() {
-            Ok(SubmissionStatus::Complete) => {
+        held.retain(|views| match views.work.is_done(&self.device) {
+            Ok(true) => {
                 done.extend_from_slice(&views.layers);
                 false
             }
-            Ok(SubmissionStatus::Pending) => true,
+            Ok(false) => true,
             Err(e) => {
                 error = Some(e);
                 true
@@ -298,8 +305,8 @@ impl ZenGpuContext {
         let layer_error = self.release_layer_views();
         let mut jobs = locked(&self.mip_jobs);
         let mut error = layer_error;
-        jobs.retain(|&texture, job| match job.work.poll() {
-            Ok(SubmissionStatus::Complete) => {
+        jobs.retain(|&texture, job| match job.work.is_done(&self.device) {
+            Ok(true) => {
                 if let Err(e) = self.device.release_storage_levels(texture) {
                     error = Some(e);
                     return true;
@@ -309,7 +316,7 @@ impl ZenGpuContext {
                 }
                 false
             }
-            Ok(SubmissionStatus::Pending) => true,
+            Ok(false) => true,
             Err(e) => {
                 error = Some(e);
                 true
@@ -342,11 +349,10 @@ impl ZenGpuContext {
         let Some(work) = self.device.flush_texture_writes()? else {
             return Ok(());
         };
-        let work = Arc::new(work);
+        let work = Work::Transfer(Arc::new(work));
         let mut jobs = locked(&self.mip_jobs);
         for texture in textures {
-            let shared = PendingMip::new(Box::new(SharedWork(Arc::clone(&work))));
-            track_upload(&mut jobs, texture, shared);
+            track_upload(&mut jobs, texture, PendingMip::new(work.clone()));
         }
         Ok(())
     }
@@ -785,7 +791,7 @@ mod tests {
         context.mip_jobs.lock().expect("jobs").insert(
             texture,
             PendingMip {
-                work: Box::new(HeldUpload(Arc::clone(&done))),
+                work: Work::Transfer(Arc::new(Box::new(HeldUpload(Arc::clone(&done))))),
                 dependencies: Vec::new(),
                 destroy: false,
             },

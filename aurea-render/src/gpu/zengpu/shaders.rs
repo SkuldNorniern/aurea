@@ -1,11 +1,11 @@
 //! The painter's shaders, in ZSL.
 
-use zengpu::shader::{ZslShader, zsl};
+use zengpu::shader::{ZslShader, zsl_shader};
 
 /// Integrates flattened path edges over each pixel on the GPU. Each edge adds
 /// the area to its right; winding/even-odd coverage is then quantized per path,
 /// matching the CPU clip stack's order of intersections.
-pub const CLIP_MASK: ZslShader = zsl!(
+pub const CLIP_MASK: ZslShader = zsl_shader!(
     push P { paths: u32 }
     @workgroup_size(8, 8)
     kernel clip_mask(edges: device buffer<f32>, dst: image, p: P, id: global_id) {
@@ -60,7 +60,7 @@ pub const CLIP_MASK: ZslShader = zsl!(
     }
 );
 
-pub const RECT_VERT: ZslShader = zsl!(
+pub const RECT_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex rect_vs(
         @location(0) rect: f32x4,
@@ -74,7 +74,7 @@ pub const RECT_VERT: ZslShader = zsl!(
     }
 );
 
-pub const RECT_FRAG: ZslShader = zsl!(
+pub const RECT_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment rect_fs(@location(0) color: f32x4, @location(1) px: f32x2, tex: textures, pc: Pc) -> f32x4 {
         let clip_cov = 1.0
@@ -90,7 +90,7 @@ pub const RECT_FRAG: ZslShader = zsl!(
     }
 );
 
-pub const SHAPE_VERT: ZslShader = zsl!(
+pub const SHAPE_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex shape_vs(
         @location(0) rect: f32x4,
@@ -107,7 +107,7 @@ pub const SHAPE_VERT: ZslShader = zsl!(
     }
 );
 
-pub const SHAPE_FRAG: ZslShader = zsl!(
+pub const SHAPE_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment shape_fs(
         @location(0) local: f32x2,
@@ -202,7 +202,7 @@ pub const SHAPE_FRAG: ZslShader = zsl!(
     }
 );
 
-pub const GRADIENT_VERT: ZslShader = zsl!(
+pub const GRADIENT_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex gradient_vs(
         @location(0) rect: f32x4,
@@ -217,7 +217,7 @@ pub const GRADIENT_VERT: ZslShader = zsl!(
     }
 );
 
-pub const GRADIENT_FRAG: ZslShader = zsl!(
+pub const GRADIENT_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment gradient_fs(
         @location(0) px: f32x2,
@@ -248,7 +248,7 @@ pub const GRADIENT_FRAG: ZslShader = zsl!(
     }
 );
 
-pub const IMAGE_VERT: ZslShader = zsl!(
+pub const IMAGE_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex image_vs(
         @location(0) rect: f32x4,
@@ -265,7 +265,7 @@ pub const IMAGE_VERT: ZslShader = zsl!(
     }
 );
 
-pub const IMAGE_FRAG: ZslShader = zsl!(
+pub const IMAGE_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment image_fs(
         @location(0) uv: f32x2,
@@ -318,7 +318,7 @@ pub const IMAGE_FRAG: ZslShader = zsl!(
 );
 
 /// [`IMAGE_VERT`] for an instance with an array layer, which it hands on.
-pub const IMAGE_ARRAY_VERT: ZslShader = zsl!(
+pub const IMAGE_ARRAY_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex image_array_vs(
         @location(0) rect: f32x4,
@@ -337,7 +337,7 @@ pub const IMAGE_ARRAY_VERT: ZslShader = zsl!(
 );
 
 /// [`IMAGE_FRAG`] sampling a layer of the array texture at `pc.slot` in the array table.
-pub const IMAGE_ARRAY_FRAG: ZslShader = zsl!(
+pub const IMAGE_ARRAY_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment image_array_fs(
         @location(0) uv: f32x2,
@@ -395,7 +395,7 @@ pub const IMAGE_ARRAY_FRAG: ZslShader = zsl!(
 /// the same one, side by side under Y. `sampling.zw` are the texels a pixel covers. Its samples are
 /// averaged when more than one, up to eight a side. The factors are those of `YuvWeights`. With
 /// `hdr` 1 (PQ) and 2 (HLG) the light is brought to that of a usual screen, as `aurea_video` does.
-pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
+pub const IMAGE_YUV_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, black: f32, luma: f32, red_v: f32, green_u: f32, green_v: f32, blue_u: f32, grey: f32, hdr: u32, mask_slot: u32, slot: u32, chroma: u32 }
     fragment image_yuv_fs(
         @location(0) uv: f32x2,
@@ -479,7 +479,7 @@ pub const IMAGE_YUV_FRAG: ZslShader = zsl!(
     }
 );
 
-pub const TEXT_VERT: ZslShader = zsl!(
+pub const TEXT_VERT: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2 }
     vertex text_vs(
         @location(0) rect: f32x4,
@@ -495,7 +495,7 @@ pub const TEXT_VERT: ZslShader = zsl!(
     }
 );
 
-pub const TEXT_FRAG: ZslShader = zsl!(
+pub const TEXT_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment text_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, @location(3) mono: f32, tex: textures, pc: Pc) -> f32x4 {
         let clip_cov = 1.0
@@ -518,7 +518,7 @@ pub const TEXT_FRAG: ZslShader = zsl!(
     }
 );
 
-pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
+pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment text_lcd_fs(@location(0) uv: f32x2, @location(1) color: f32x4, @location(2) px: f32x2, @location(3) mono: f32, tex: textures, pc: Pc)
         -> (@location(0) @blend_src(0) f32x4, @location(0) @blend_src(1) f32x4)
@@ -545,7 +545,7 @@ pub const TEXT_DUAL_SOURCE_FRAG: ZslShader = zsl!(
 );
 
 /// A quad over the whole target. The viewport and scissor pick the part drawn.
-pub const BOX_VERT: ZslShader = zsl!(
+pub const BOX_VERT: ZslShader = zsl_shader!(
     vertex box_vs(vi: vertex_index) -> f32x4 {
         let corner = f32x2(f32((26 >> vi) & 1), f32((52 >> vi) & 1))
         f32x4(corner * 2.0 - 1.0, 0.0, 1.0)
@@ -557,7 +557,7 @@ pub const BOX_VERT: ZslShader = zsl!(
 /// coordinates. With `colour` set the result also goes through the backdrop's colour matrix. With
 /// `srgb` set the textures are sRGB, so taps are encoded first and the result decoded: the blur
 /// mixes stored values, as the CPU does.
-pub const BOX_FRAG: ZslShader = zsl!(
+pub const BOX_FRAG: ZslShader = zsl_shader!(
     push P {
         size_x: f32, size_y: f32, x0: f32, y0: f32, x1: f32, y1: f32, dir_x: f32, dir_y: f32,
         span: u32, colour: u32,
@@ -601,7 +601,7 @@ pub const BOX_FRAG: ZslShader = zsl!(
 
 /// A backdrop's result, which replaces what is under it as far as the clip covers: its colour and
 /// alpha as they are (premultiplied), and the cover as the second source.
-pub const BACKDROP_REPLACE_FRAG: ZslShader = zsl!(
+pub const BACKDROP_REPLACE_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment backdrop_replace_fs(@location(2) sampling: f32x4, @location(3) px: f32x2, tex: textures, pc: Pc)
         -> (@location(0) @blend_src(0) f32x4, @location(0) @blend_src(1) f32x4)
@@ -617,7 +617,7 @@ pub const BACKDROP_REPLACE_FRAG: ZslShader = zsl!(
 );
 
 /// As [`BACKDROP_REPLACE_FRAG`] with one source: it blends over, the same on an opaque frame.
-pub const BACKDROP_FRAG: ZslShader = zsl!(
+pub const BACKDROP_FRAG: ZslShader = zsl_shader!(
     push Pc { viewport: f32x2, mask_origin: f32x2, mask_size: f32x2, mask_on: u32, linear: u32, mask_slot: u32, slot: u32 }
     fragment backdrop_fs(@location(2) sampling: f32x4, @location(3) px: f32x2, tex: textures, pc: Pc) -> f32x4 {
         let cover = 1.0
@@ -633,7 +633,7 @@ pub const BACKDROP_FRAG: ZslShader = zsl!(
 /// An item drawn alone into `layer` (premultiplied), blended onto `under`, a copy of what it
 /// covers, with `mode`, as the CPU does: on stored sRGB values, the mode's result weighted by how
 /// much source and destination overlap. `mode` counts the blend modes after normal, from 1.
-pub const COMPOSITE_FRAG: ZslShader = zsl!(
+pub const COMPOSITE_FRAG: ZslShader = zsl_shader!(
     push P { size_x: f32, size_y: f32, mode: u32, srgb: u32, layer: u32, under: u32 }
     fragment composite_fs(pos: frag_coord, tex: textures, p: P) -> f32x4 {
         let uv = f32x2(pos.x / p.size_x, pos.y / p.size_y)
@@ -683,7 +683,7 @@ pub const COMPOSITE_FRAG: ZslShader = zsl!(
 
 /// One texel of the next mip level. Span weights and alpha-weighted sums run in the same order
 /// as `area_downsample`, so the rounding matches the CPU result. `src` is the level above `dst`.
-pub const MIP_DOWN: ZslShader = zsl!(
+pub const MIP_DOWN: ZslShader = zsl_shader!(
     push P { rx: f32, ry: f32 }
     @workgroup_size(8, 8)
     kernel mip_down(src: image, dst: image, p: P, id: global_id) {
