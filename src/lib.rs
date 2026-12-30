@@ -192,6 +192,14 @@ pub mod media {
     };
 }
 
+/// The decoders that [`Video`](ui::Video) plays with, for pictures of the app's own streams.
+#[cfg(feature = "ui-video")]
+pub mod video {
+    #[cfg(feature = "zengpu")]
+    pub use aurea_video::gpu;
+    pub use aurea_video::{Decoder, Error, Frame, Picture, Plane};
+}
+
 pub mod app;
 mod appearance;
 mod clock;

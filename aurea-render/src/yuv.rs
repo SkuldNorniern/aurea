@@ -10,10 +10,9 @@ use aurea_foundation::{AureaError, AureaResult};
 use aurea_raster::geometry::size::Size;
 use aurea_raster::id;
 use aurea_raster::image::Image;
-use aurea_video::{Frame, YuvColors};
-
 #[cfg(feature = "zengpu")]
-use crate::gpu::zengpu::DevicePicture;
+use aurea_video::{Error, gpu};
+use aurea_video::{Frame, Picture, YuvColors};
 
 /// A picture in YUV 4:2:0, drawn with [`DrawingContext::draw_yuv`]. ZenGPU converts it to RGB as it
 /// draws; for the other renderers it is converted to an [`Image`] once. Clones share both.
@@ -32,7 +31,7 @@ enum Samples {
     Memory(Frame),
     /// Decoded there, and read back only for a renderer that is not on that device.
     #[cfg(feature = "zengpu")]
-    Device(Arc<DevicePicture>),
+    Gpu(gpu::Picture),
 }
 
 #[derive(Default)]
@@ -57,6 +56,20 @@ impl From<Frame> for YuvImage {
     }
 }
 
+impl TryFrom<Picture> for YuvImage {
+    type Error = AureaError;
+
+    /// Fails for a picture that is in a place this version does not draw from.
+    fn try_from(picture: Picture) -> AureaResult<Self> {
+        match picture {
+            Picture::Frame(frame) => Ok(frame.into()),
+            #[cfg(feature = "zengpu")]
+            Picture::Gpu(picture) => Ok(Self::new(Samples::Gpu(picture))),
+            _ => Err(AureaError::ElementOperationFailed),
+        }
+    }
+}
+
 impl YuvImage {
     fn new(samples: Samples) -> Self {
         Self {
@@ -64,11 +77,6 @@ impl YuvImage {
             converted: Arc::default(),
             id: id::next(),
         }
-    }
-
-    #[cfg(feature = "zengpu")]
-    pub(crate) fn on_device(picture: DevicePicture) -> Self {
-        Self::new(Samples::Device(Arc::new(picture)))
     }
 
     /// A picture of `size` from its planes: `y` with a sample for each pixel, `u` and `v` with one
@@ -114,7 +122,7 @@ impl YuvImage {
         match &self.samples {
             Samples::Memory(frame) => Size::new(frame.width(), frame.height()),
             #[cfg(feature = "zengpu")]
-            Samples::Device(picture) => picture.size(),
+            Samples::Gpu(picture) => Size::new(picture.width(), picture.height()),
         }
     }
 
@@ -124,7 +132,7 @@ impl YuvImage {
         match self.samples {
             Samples::Memory(frame) => frame.with_colors(colors).into(),
             #[cfg(feature = "zengpu")]
-            Samples::Device(_) => self,
+            Samples::Gpu(_) => self,
         }
     }
 
@@ -133,7 +141,7 @@ impl YuvImage {
         match &self.samples {
             Samples::Memory(frame) => frame.colors(),
             #[cfg(feature = "zengpu")]
-            Samples::Device(picture) => picture.colors(),
+            Samples::Gpu(picture) => picture.colors(),
         }
     }
 
@@ -142,7 +150,7 @@ impl YuvImage {
         match &self.samples {
             Samples::Memory(frame) => frame.is_deep(),
             #[cfg(feature = "zengpu")]
-            Samples::Device(picture) => picture.is_deep(),
+            Samples::Gpu(picture) => picture.is_deep(),
         }
     }
 
@@ -151,15 +159,18 @@ impl YuvImage {
         match &self.samples {
             Samples::Memory(frame) => Ok(frame.clone()),
             #[cfg(feature = "zengpu")]
-            Samples::Device(picture) => picture.frame(),
+            Samples::Gpu(picture) => picture.frame().map_err(|error| match error {
+                Error::DeviceLost => AureaError::DeviceLost,
+                _ => AureaError::RenderingFailed,
+            }),
         }
     }
 
     #[cfg(feature = "zengpu")]
-    pub(crate) fn device_picture(&self) -> Option<&DevicePicture> {
+    pub(crate) fn gpu_picture(&self) -> Option<&gpu::Picture> {
         match &self.samples {
             Samples::Memory(_) => None,
-            Samples::Device(picture) => Some(picture),
+            Samples::Gpu(picture) => Some(picture),
         }
     }
 

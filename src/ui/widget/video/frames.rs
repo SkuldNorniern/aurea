@@ -4,9 +4,9 @@ use std::task::Waker;
 use std::time::Duration;
 
 use aurea_media::Codec;
-use aurea_video::{Error as DecodeError, YuvTransfer, av1, vp8, vp9};
+use aurea_video::{Decoder, Error as DecodeError, YuvTransfer};
 
-use super::gpu::{self, Gpu};
+use super::gpu::Gpu;
 use super::packets::{Next, Packet, Packets};
 use super::{VideoFrame, VideoSource};
 use crate::image::limit_error;
@@ -66,80 +66,34 @@ impl Frames for Given {
     }
 }
 
-enum Decoder {
-    Vp8(vp8::Decoder),
-    /// With the transfer the file tells, as the stream does not.
-    Vp9(vp9::Decoder, YuvTransfer),
-    Av1(av1::Decoder),
-    Gpu(gpu::Decoder),
+/// A decoder for the stream that starts with `packet`.
+fn open(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Decoder> {
+    let decoder = match packet.codec {
+        // no GPU decodes it
+        Codec::Vp8 => return Ok(Decoder::vp8(MAX_PIXELS)),
+        Codec::Vp9 => Decoder::vp9(MAX_PIXELS),
+        Codec::Av1(header) => Decoder::av1(MAX_PIXELS, header),
+        Codec::H264(config) => {
+            let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
+            Decoder::h264(MAX_PIXELS, &sets)
+        }
+        _ => return Err(AureaError::CodecUnsupported("video")),
+    };
+    let transfer = YuvTransfer::from_code(packet.transfer);
+    Ok(gpu.give(decoder.transfer(transfer)))
 }
 
-impl Decoder {
-    /// A decoder for the stream that starts with `packet`. VP9 and AV1 are decoded in software where
-    /// the GPU does not.
-    fn new(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Self> {
-        let codec = packet.codec;
-        if let Codec::Vp8 = codec {
-            return Ok(Self::Vp8(vp8::Decoder::new(MAX_PIXELS)));
-        }
-        match (gpu::Decoder::new(gpu, packet), codec) {
-            (Err(_), Codec::Vp9) => Ok(Self::Vp9(
-                vp9::Decoder::new(MAX_PIXELS),
-                YuvTransfer::from_code(packet.transfer),
-            )),
-            (Err(_), Codec::Av1(header)) => {
-                let mut decoder = av1::Decoder::new(MAX_PIXELS);
-                decoder.decode(header).map_err(av1_error)?;
-                Ok(Self::Av1(decoder))
-            }
-            (decoder, _) => decoder.map(Self::Gpu),
-        }
-    }
-
-    /// The picture of `packet`, `None` when it shows none.
-    fn decode(&mut self, packet: &[u8]) -> AureaResult<Option<YuvImage>> {
-        match self {
-            Self::Vp8(decoder) => {
-                let frame = decoder
-                    .decode(packet)
-                    .map_err(|error| decode_error(error, "VP8 video"))?;
-                Ok(frame.map(YuvImage::from))
-            }
-            Self::Vp9(decoder, transfer) => {
-                let frame = decoder
-                    .decode(packet)
-                    .map_err(|error| decode_error(error, "VP9 video"))?;
-                let colored = frame.map(|frame| {
-                    let colors = frame.colors().transfer(*transfer);
-                    frame.with_colors(colors)
-                });
-                Ok(colored.map(YuvImage::from))
-            }
-            Self::Av1(decoder) => {
-                let still = decoder.decode(packet).map_err(av1_error)?;
-                let frame = still.map(|still| still.to_frame()).transpose();
-                Ok(frame.map_err(av1_error)?.map(YuvImage::from))
-            }
-            Self::Gpu(decoder) => decoder.decode(packet).map(Some),
-        }
-    }
-
-    fn is_lost(&self) -> bool {
-        match self {
-            Self::Vp8(_) | Self::Vp9(..) | Self::Av1(_) => false,
-            Self::Gpu(decoder) => decoder.is_lost(),
-        }
-    }
-}
-
-fn av1_error(error: DecodeError) -> AureaError {
-    decode_error(error, "AV1 video")
-}
-
-fn decode_error(error: DecodeError, what: &'static str) -> AureaError {
+fn decode_error(error: DecodeError, codec: &Codec) -> AureaError {
     match error {
         DecodeError::TooLarge => limit_error(),
-        DecodeError::Unsupported => AureaError::CodecUnsupported(what),
+        DecodeError::DeviceLost => AureaError::DeviceLost,
+        DecodeError::Unsupported => AureaError::CodecUnsupported(match codec {
+            Codec::Vp8 => "VP8 video",
+            Codec::Vp9 => "VP9 video",
+            Codec::Av1(_) => "AV1 video",
+            Codec::H264(_) => "H.264 video",
+            _ => "video",
+        }),
         _ => AureaError::ElementOperationFailed,
     }
 }
@@ -153,6 +107,19 @@ struct Open {
 }
 
 impl Open {
+    /// The picture of `packet`, `None` when it shows none.
+    fn decode(&mut self, packet: &[u8]) -> AureaResult<Option<YuvImage>> {
+        let decoded = match &self.codec {
+            Codec::H264(config) => {
+                let units: Vec<&[u8]> = config.units(packet).collect();
+                self.decoder.decode(&units)
+            }
+            _ => self.decoder.decode(&[packet]),
+        };
+        let picture = decoded.map_err(|error| decode_error(error, &self.codec))?;
+        picture.map(YuvImage::try_from).transpose()
+    }
+
     fn fits(&self, packet: &Packet<'_>) -> bool {
         self.codec == *packet.codec && self.size == packet.size && self.transfer == packet.transfer
     }
@@ -205,10 +172,10 @@ impl Decoded {
             Next::End => return Ok(Next::End),
         };
         if !self.decoder.as_ref().is_some_and(|open| open.fits(&packet)) {
-            if let Some(Decoder::Gpu(old)) = self.decoder.take().map(|open| open.decoder) {
-                self.gpu = old.gpu();
+            if let Some(old) = self.decoder.take() {
+                self.gpu = self.gpu.clone().or_of(&old.decoder);
             }
-            let decoder = Decoder::new(self.gpu.clone(), &packet)?;
+            let decoder = open(self.gpu.clone(), &packet)?;
             self.decoder = Some(Open {
                 codec: packet.codec.clone(),
                 size: packet.size,
@@ -216,15 +183,15 @@ impl Decoded {
                 decoder,
             });
         }
-        let Some(Open { decoder, .. }) = &mut self.decoder else {
+        let Some(open) = &mut self.decoder else {
             return Ok(Next::Some(()));
         };
-        match decoder.decode(packet.data) {
+        match open.decode(packet.data) {
             Ok(image) => {
                 self.held.extend(image.map(|image| (packet.time, image)));
                 self.error = None;
             }
-            Err(error) if error.is_unsupported() || decoder.is_lost() => return Err(error),
+            Err(error) if error.is_unsupported() || open.decoder.is_lost() => return Err(error),
             Err(error) => self.error = Some(error),
         }
         Ok(Next::Some(()))
@@ -302,22 +269,22 @@ impl Decoded {
         self.last = None;
         self.error = None;
         match &mut self.decoder {
-            Some(Open {
-                decoder: Decoder::Gpu(decoder),
-                ..
-            }) => decoder.reset(),
-            _ => Ok(()),
+            Some(open) => {
+                let reset = open.decoder.reset();
+                reset.map_err(|error| decode_error(error, &open.codec))
+            }
+            None => Ok(()),
         }
     }
 
     /// Whether the device was lost, and decoding goes on with another.
     fn renew(&mut self) -> AureaResult<bool> {
         match &mut self.decoder {
-            Some(Open {
-                decoder: Decoder::Gpu(decoder),
-                ..
-            }) => decoder.renew(),
-            _ => Ok(false),
+            Some(open) => {
+                let renewed = open.decoder.renew();
+                renewed.map_err(|error| decode_error(error, &open.codec))
+            }
+            None => Ok(false),
         }
     }
 }
@@ -491,9 +458,8 @@ mod tests {
         let mut clip = Decoded::new(packets, gpu);
         clip.next(Waker::noop()).ok()?;
         // VP9 and AV1 may be decoded in software
-        let is_there =
-            matches!(&clip.decoder, Some(open) if matches!(open.decoder, Decoder::Gpu(_)));
-        is_there.then_some(clip)
+        let open = clip.decoder.as_ref()?;
+        open.decoder.is_on_gpu().then_some(clip)
     }
 
     #[cfg(feature = "zengpu")]
@@ -513,13 +479,9 @@ mod tests {
             for _ in 0..5 {
                 last = next(&mut clip)?.expect("a frame").time;
             }
-            if let Some(Open {
-                decoder: Decoder::Gpu(decoder),
-                ..
-            }) = &clip.decoder
-            {
-                decoder.context().device().simulate_loss();
-            }
+            let open = clip.decoder.as_ref().expect("a decoder");
+            let context = open.decoder.context().expect("a GPU");
+            context.device().simulate_loss();
             assert_eq!(next(&mut clip)?.expect("a frame").time, last);
             assert!(next(&mut clip)?.expect("a frame").time > last);
         }

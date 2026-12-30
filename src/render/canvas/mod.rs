@@ -523,9 +523,8 @@ impl Canvas {
     /// compare with [`ZenGpuImage::context`](crate::render::ZenGpuImage::context) each frame and
     /// upload again on a mismatch, as [`Self::on_gpu_lost`] shows.
     ///
-    /// `None` until its device is open, a few frames in. Hand it to a
-    /// [`ZenGpuVideoDecoder`](crate::render::ZenGpuVideoDecoder) and this canvas draws the pictures
-    /// where they were decoded.
+    /// `None` until its device is open, a few frames in. Hand it to `on_gpu` of a
+    /// `video::Decoder` and this canvas draws the pictures where they were decoded.
     #[cfg(feature = "zengpu")]
     pub fn gpu_context(&self) -> Option<Arc<ZenGpuContext>> {
         self.state.borrow().gpu_context.clone()

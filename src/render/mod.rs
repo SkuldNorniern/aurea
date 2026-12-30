@@ -54,8 +54,6 @@ pub mod metafile {
 #[cfg(feature = "wgpu")]
 pub use aurea_render::WgpuRenderer;
 #[cfg(feature = "zengpu")]
-pub use aurea_render::{
-    GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer, ZenGpuVideoDecoder,
-};
+pub use aurea_render::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
 #[cfg(all(feature = "zengpu", feature = "ui-video"))]
 pub(crate) use canvas::DefaultGpu;

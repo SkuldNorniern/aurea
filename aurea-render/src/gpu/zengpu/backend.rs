@@ -10,15 +10,12 @@ mod record;
 mod renderer;
 mod target;
 mod tiles;
-mod video;
 mod yuv;
 
 use aurea_foundation::opaque_debug;
 pub use context::{GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext};
 pub use image::ZenGpuImage;
 pub use renderer::ZenGpuRenderer;
-pub(crate) use video::DevicePicture;
-pub use video::ZenGpuVideoDecoder;
 
 use std::collections::HashMap;
 use std::mem::{self, size_of, size_of_val};

@@ -1,4 +1,7 @@
-//! Decodes VP8, VP9 and AV1 in software.
+//! Decodes VP8, VP9 and AV1 in software, and with the feature `zengpu` on the GPU, H.264 too.
+//!
+//! [`Decoder`] is for all of them, and picks who decodes a stream. The modules have the software
+//! decoders alone.
 //!
 //! [`vp8::Decoder`] and [`vp9::Decoder`] turn packets into [`Frame`]s, YUV 4:2:0, and
 //! [`Frame::to_rgba`] converts them.
@@ -13,13 +16,16 @@
 
 extern crate alloc;
 
-#[cfg(any(test, feature = "threads"))]
+#[cfg(any(test, feature = "threads", feature = "zengpu"))]
 extern crate std;
 
 pub mod av1;
 mod colors;
 mod common;
+mod decoder;
 mod frame;
+#[cfg(feature = "zengpu")]
+pub mod gpu;
 mod rgba;
 pub mod vp8;
 pub mod vp9;
@@ -28,6 +34,7 @@ use core::error::Error as CoreError;
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
 pub use colors::{YuvColors, YuvMatrix, YuvTransfer, YuvWeights};
+pub use decoder::{Decoder, Picture};
 pub use frame::{Frame, Plane};
 
 /// Why a packet was not read.
@@ -40,6 +47,8 @@ pub enum Error {
     Unsupported,
     /// Larger than the cap allows, or its memory could not be reserved.
     TooLarge,
+    /// The GPU it was decoded on is gone, after a driver reset or its removal.
+    DeviceLost,
 }
 
 impl Display for Error {
@@ -48,6 +57,7 @@ impl Display for Error {
             Self::Damaged => "damaged video",
             Self::Unsupported => "unsupported video",
             Self::TooLarge => "video too large",
+            Self::DeviceLost => "lost the GPU that decoded the video",
         })
     }
 }

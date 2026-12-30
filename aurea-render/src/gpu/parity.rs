@@ -516,10 +516,9 @@ mod srgb_space {
 
 mod yuv {
     use super::*;
-    use crate::gpu::zengpu::ZenGpuVideoDecoder;
     use aurea_media::mp4::Reader;
     use aurea_media::{Codec, Track};
-    use aurea_video::{YuvColors, YuvMatrix, YuvTransfer};
+    use aurea_video::{Decoder, YuvColors, YuvMatrix, YuvTransfer};
 
     /// A picture of odd sides whose colours change slowly, `shift` samples along.
     fn picture((width, height): (u32, u32), shift: u32) -> YuvImage {
@@ -620,14 +619,16 @@ mod yuv {
             return None;
         };
         let sets: Vec<&[u8]> = config.sets().iter().map(Vec::as_slice).collect();
-        let mut decoder = ZenGpuVideoDecoder::h264(context, &sets).ok()?;
+        let mut decoder = Decoder::h264(1 << 20, &sets).on_gpu(context.clone());
         let mut packet = Vec::new();
         let mut picture = || {
             reader.next_packet(&mut packet).expect("read");
             let units: Vec<_> = config.units(&packet).collect();
-            decoder.decode(&units).expect("decoded")
+            let picture = decoder.decode(&units).ok()??;
+            assert!(decoder.is_on_gpu());
+            YuvImage::try_from(picture).ok()
         };
-        Some((0..count).map(|_| picture()).collect())
+        (0..count).map(|_| picture()).collect()
     }
 
     #[test]

@@ -8,6 +8,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_video::Error as VideoError;
+use aurea_video::gpu::Context as VideoContext;
 use zengpu::hal::{
     DeviceRequest, DeviceType, Features, Format, GpuAdapter, GpuDevice, GpuError, PipelineHandle,
     Point, TextureHandle, TextureWrite,
@@ -67,6 +69,22 @@ pub struct ZenGpuContext {
     instance: NativeInstance,
     device: NativeDevice,
     info: GpuInfo,
+}
+
+impl VideoContext for ZenGpuContext {
+    fn device(&self) -> &NativeDevice {
+        &self.device
+    }
+
+    fn replacement(&self) -> Result<Arc<dyn VideoContext>, VideoError> {
+        match self.replacement() {
+            Ok(context) => Ok(context),
+            Err(error) => {
+                log::warn!("no GPU after the lost one: {error}");
+                Err(VideoError::DeviceLost)
+            }
+        }
+    }
 }
 
 impl Drop for ZenGpuContext {

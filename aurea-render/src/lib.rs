@@ -95,9 +95,7 @@ pub use viewport::Viewport;
 pub use yuv::YuvImage;
 
 #[cfg(feature = "zengpu")]
-pub use gpu::zengpu::{
-    GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer, ZenGpuVideoDecoder,
-};
+pub use gpu::zengpu::{GpuChoice, GpuInfo, ZenGpuContext, ZenGpuImage, ZenGpuRenderer};
 
 #[cfg(feature = "wgpu")]
 pub use gpu::wgpu::WgpuRenderer;

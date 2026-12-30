@@ -7,8 +7,6 @@ mod pipelines;
 mod shaders;
 mod surface;
 
-pub(crate) use backend::DevicePicture;
 pub use backend::{
     GpuChoice, GpuInfo, PreparedPipelines, ZenGpuContext, ZenGpuImage, ZenGpuRenderer,
-    ZenGpuVideoDecoder,
 };

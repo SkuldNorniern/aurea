@@ -1,6 +1,6 @@
 [package]
 name = "aurea-video"
-description = "VP8, VP9 and AV1 decoding in software, no_std with alloc"
+description = "VP8, VP9 and AV1 decoding in software or on the GPU, no_std with alloc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,9 +15,13 @@ workspace = true
 [features]
 # Large VP9 and AV1 pictures are decoded on several threads. Needs `std`.
 threads = []
+# `Decoder` hands H.264, VP9 and AV1 to a GPU that decodes them, with ZenGPU. Needs `std`.
+zengpu = ["dep:zengpu", "dep:log"]
 
 [dependencies]
 mantissa = "0.1.2"
+log = { version = "0.4", optional = true }
+zengpu = { version = "0.2.0", default-features = false, features = ["vulkan", "metal", "video"], optional = true }
 
 [dev-dependencies]
 aurea-media = { path = "../aurea-media" }

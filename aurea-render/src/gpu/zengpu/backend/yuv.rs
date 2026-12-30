@@ -2,13 +2,13 @@
 //! Y. One the GPU decoded has a texture for Y and one for U and V.
 
 use aurea_foundation::{AureaError, AureaResult};
+use aurea_video::gpu::is_smooth;
 use aurea_video::{YuvColors, YuvTransfer, YuvWeights};
 use zengpu::hal::{
     Format, GpuDevice, Scalar, TexDim, TextureDesc, TextureHandle, TextureRegion, TextureUsage,
     TextureWrite,
 };
 
-use super::video::filters;
 use super::{ZenGpuBackend, gpu_err};
 use crate::yuv::YuvImage;
 
@@ -56,7 +56,7 @@ impl YuvLook {
 
 impl ZenGpuBackend {
     pub(super) fn find_device_yuv(&mut self, image: &YuvImage) -> Option<u32> {
-        let [slot, chroma] = image.device_picture()?.slots_on(&self.context)?;
+        let [slot, chroma] = image.gpu_picture()?.slots_on(&*self.context)?;
         let look = YuvLook {
             chroma,
             colors: image.colors(),
@@ -68,7 +68,7 @@ impl ZenGpuBackend {
 
     /// Whether `image` is drawn with all bits of its samples.
     fn draws_deep(&self, image: &YuvImage) -> bool {
-        image.is_deep() && filters(&self.context, Format::R16Unorm)
+        image.is_deep() && is_smooth(self.context.device(), Format::R16Unorm)
     }
 
     pub(super) fn make_yuv(&mut self, image: &YuvImage) -> AureaResult<u32> {
