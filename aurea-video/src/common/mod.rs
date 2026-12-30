@@ -7,11 +7,13 @@
 )]
 
 pub(crate) mod bits;
+pub(crate) mod block;
 pub(crate) mod bool;
 pub(crate) mod crew;
 pub(crate) mod edge;
 pub(crate) mod grid;
 pub(crate) mod lane;
+pub(crate) mod layout;
 pub(crate) mod nal;
 pub(crate) mod pack;
 pub(crate) mod picture;

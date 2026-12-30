@@ -1,8 +1,9 @@
 //! How strongly the edges of blocks are smoothed (8.7.2.1).
 
 use super::filter::MOST;
+use crate::common::block::Vector;
 use crate::h264::cell::Cell;
-use crate::h264::picture::{Motion, Vector};
+use crate::h264::picture::Motion;
 
 /// How strongly each 4 samples of the edges in a macroblock are smoothed, 0 for not at all.
 pub(super) type Strengths = [[u8; 4]; 4];

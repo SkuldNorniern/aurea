@@ -4,9 +4,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use super::levels::Queue;
-use super::picture::{Kept, Motion, motion, planes};
+use super::picture::{Kept, Motion, motion};
 use super::sets::Sequence;
 use crate::Error;
+use crate::common::layout::Layout;
 use crate::common::sample::{Picture, Sample};
 use crate::frame::Planes;
 
@@ -60,7 +61,8 @@ impl Pool {
                 Err(picture) => self.pictures.push(picture),
             }
         }
-        planes(sequence)
+        let size = (16 * sequence.columns, 16 * sequence.rows);
+        Layout::planes(sequence.chroma, sequence.depth, size)
     }
 
     /// Motion of so many macroblocks, of any kind.

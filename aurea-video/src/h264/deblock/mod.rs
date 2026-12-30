@@ -11,10 +11,11 @@ use self::strength::{Outer, Side, Strengths};
 use super::cell::{Cell, Place, Shape};
 use super::near::{Left, Within};
 use super::picture::Motion;
-use super::sets::{Chroma, Sequence};
+use super::sets::Sequence;
 use super::slice::Smoothing;
 use super::transform::Spot;
 use super::unit::Slice;
+use crate::common::layout::Chroma;
 use crate::common::sample::Sample;
 
 /// A decoded picture before its edges are smoothed.

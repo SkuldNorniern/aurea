@@ -2,8 +2,9 @@
 
 use alloc::vec::Vec;
 
-use super::sets::{Chroma, Order, Sequence, Settings};
+use super::sets::{Order, Sequence, Settings};
 use crate::Error;
+use crate::common::layout::Chroma;
 use crate::common::nal::Bits;
 
 /// Which rows of a frame a picture has.

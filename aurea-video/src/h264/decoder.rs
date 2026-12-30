@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 use super::cell::Cell;
-use super::picture::{Kept, show};
+use super::picture::Kept;
 use super::pool::Pool;
 use super::references::References;
 use super::sets::Sequence;
@@ -220,7 +220,7 @@ impl Decoder {
             self.first = Some(Box::new(First { header, kept }));
             return Ok(None);
         }
-        show(&kept.picture, &sequence).map(Some)
+        sequence.layout()?.show(&kept.picture).map(Some)
     }
 }
 

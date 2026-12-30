@@ -6,10 +6,10 @@ use super::levels::{END, Levels, Queue};
 use super::motion::Around;
 use super::near::{Near, Within};
 use super::picture::Motion;
-use super::sets::Chroma;
 use super::slice::{Header, Kind as Of, Part};
 use super::unit::Slice;
 use crate::Error;
+use crate::common::layout::Chroma;
 
 /// What macroblocks are read into.
 pub(super) struct Cells<'a> {

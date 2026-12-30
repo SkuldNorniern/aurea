@@ -3,10 +3,11 @@
 use super::coder::Coder;
 use super::macroblock::Reader;
 use super::motion::From;
-use super::picture::{Kept, Vector, order};
+use super::picture::{Kept, order};
 use super::slice::Part;
 use super::unit::mode;
 use crate::Error;
+use crate::common::block::Vector;
 
 /// How the fields of a macroblock and of the one in the other picture go together.
 #[derive(Clone, Copy, PartialEq, Eq)]

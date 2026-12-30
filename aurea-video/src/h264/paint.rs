@@ -6,16 +6,17 @@ use core::mem::take;
 
 use super::cell::beside::{CORNER, RIGHT, TOP};
 use super::cell::{Cell, Kind};
-use super::inter::{self, From, Look, Mix, ROOM, Room};
+use super::inter::{self, Mix, ROOM, Room};
 use super::intra::{self, CHROMA_NEEDS, Has, WHOLE_NEEDS, is_possible};
 use super::levels::{Blocks, Queue, parts};
 use super::macroblock::place;
-use super::picture::{Motion, Vector};
-use super::sets::Chroma;
+use super::picture::Motion;
 use super::slice::Part;
 use super::transform::{self, Spot};
 use super::unit::Slice;
 use crate::Error;
+use crate::common::block::{Look, Source, Vector};
+use crate::common::layout::Chroma;
 use crate::common::sample::Sample;
 use crate::frame::Planes;
 
@@ -280,7 +281,7 @@ impl<'a, S: Sample> Painter<'a, S> {
         let (width, height) = self.size(plane);
         let shape = self.slice.shape;
         let size = (width * shape.columns, height * shape.rows);
-        let mut from = From {
+        let mut from = Source {
             samples,
             stride,
             size,

@@ -4,9 +4,10 @@ use super::cell::Cell;
 use super::coder::Coder;
 use super::macroblock::Reader;
 use super::near::Spot;
-use super::picture::{Motion, Vector};
+use super::picture::Motion;
 use super::slice::Kind;
 use crate::Error;
+use crate::common::block::Vector;
 
 /// A block beside one: the number of its reference and its vector.
 #[derive(Clone, Copy, Debug)]

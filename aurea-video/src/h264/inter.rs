@@ -4,6 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::transform::Spot;
+use crate::common::block::{Look, Source};
 use crate::common::lane::{Lane, Samples, Short};
 use crate::common::sample::{How, Sample, by_eight};
 use crate::common::weigh::Lines;
@@ -46,64 +47,6 @@ pub(super) const ROOM: Spot = Spot {
     stride: STRIDE,
 };
 
-/// A plane of a picture, or of one of its fields, to predict from.
-#[derive(Clone, Copy)]
-pub(super) struct From<'a, S> {
-    pub(super) samples: &'a [S],
-    pub(super) stride: usize,
-    /// Its columns and rows.
-    pub(super) size: (usize, usize),
-    pub(super) depth: u8,
-}
-
-/// Where the samples of a block are: whole ones, and parts of one behind them.
-#[derive(Clone, Copy)]
-pub(super) struct Look {
-    pub(super) x: i32,
-    pub(super) y: i32,
-    pub(super) across: usize,
-    pub(super) down: usize,
-    pub(super) width: usize,
-    pub(super) height: usize,
-}
-
-impl<'a, S: Sample> From<'a, S> {
-    /// The samples around a block, `before` and `after` it. Beyond the ends of the picture its last
-    /// ones go on.
-    #[inline(always)]
-    fn around<'b>(
-        &self,
-        look: Look,
-        (before, after): (usize, usize),
-        edge: &'b mut [S],
-    ) -> (&'b [S], usize)
-    where
-        'a: 'b,
-    {
-        let (x, y) = (look.x - before as i32, look.y - before as i32);
-        // whole lanes are read
-        let width = look.width.next_multiple_of(8) + before + after;
-        let height = look.height + before + after;
-        let fits = |at: i32, len: usize, end: usize| at >= 0 && at as usize + len <= end;
-        if fits(x, width, self.size.0) && fits(y, height, self.size.1) {
-            return (
-                &self.samples[y as usize * self.stride + x as usize..],
-                self.stride,
-            );
-        }
-        let clamped = |at: i32, by: usize, end: usize| {
-            at.saturating_add(by as i32).clamp(0, end as i32 - 1) as usize
-        };
-        for (row, out) in edge.chunks_mut(STRIDE).take(height).enumerate() {
-            let row = &self.samples[clamped(y, row, self.size.1) * self.stride..];
-            for (column, out) in out[..width].iter_mut().enumerate() {
-                *out = row[clamped(x, column, self.size.0)];
-            }
-        }
-        (edge, STRIDE)
-    }
-}
-
 /// The rows of a block.
 #[inline(always)]
 fn rows<S>(out: &mut [S], spot: Spot, look: Look) -> impl Iterator<Item = &mut [S]> {
@@ -113,7 +56,7 @@ fn rows<S>(out: &mut [S], spot: Spot, look: Look) -> impl Iterator<Item = &mut [
 
 /// Predicts luma, with vectors in quarters of samples.
 pub(super) fn luma<S: Sample>(
-    from: From<'_, S>,
+    from: Source<'_, S>,
     look: Look,
     (out, spot): (&mut [S], Spot),
     room: &mut Room<S>,
@@ -122,13 +65,13 @@ pub(super) fn luma<S: Sample>(
         edge, sums, lanes, ..
     } = room;
     if (look.across, look.down) == (0, 0) {
-        let (samples, stride) = from.around(look, (0, 0), edge);
+        let (samples, stride) = from.around(look, (0, 0), (edge, STRIDE));
         for (out, row) in rows(out, spot, look).zip(samples.chunks(stride)) {
             copy(row, out);
         }
         return;
     }
-    let (samples, stride) = from.around(look, (BEFORE, AROUND - BEFORE), edge);
+    let (samples, stride) = from.around(look, (BEFORE, AROUND - BEFORE), (edge, STRIDE));
     let own = BEFORE * stride + BEFORE;
     let lines = |at: usize, step: usize| Lines {
         samples: &samples[at..],
@@ -273,12 +216,12 @@ fn between_deep<S: Sample>(
 
 /// Predicts chroma, with vectors in eighths of samples.
 pub(super) fn chroma<S: Sample>(
-    from: From<'_, S>,
+    from: Source<'_, S>,
     look: Look,
     (out, spot): (&mut [S], Spot),
     room: &mut Room<S>,
 ) {
-    let (samples, stride) = from.around(look, (0, 1), &mut room.edge);
+    let (samples, stride) = from.around(look, (0, 1), (&mut room.edge, STRIDE));
     if (look.across, look.down) == (0, 0) {
         for (out, row) in rows(out, spot, look).zip(samples.chunks(stride)) {
             copy(row, out);

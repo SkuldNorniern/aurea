@@ -4,9 +4,9 @@ use super::cell::Kind;
 use super::coder::{Block, Coder, Of};
 use super::levels::Levels;
 use super::macroblock::{Reader, place};
-use super::sets::Chroma;
 use super::tables::scans::{FIELD_4, FIELD_8, FRAME_4, FRAME_8};
 use crate::Error;
+use crate::common::layout::Chroma;
 
 /// How coefficients are scaled.
 #[derive(Clone, Copy)]

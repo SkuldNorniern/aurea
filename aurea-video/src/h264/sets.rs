@@ -4,34 +4,9 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::tables::scans;
-use crate::common::nal::Bits;
-use crate::{Error, YuvColors, YuvMatrix, YuvTransfer};
-
-/// How chroma is stored.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Chroma {
-    None,
-    #[default]
-    Quarter,
-    Half,
-    Whole,
-}
-
-impl Chroma {
-    /// How many times fewer samples it has across and down, as powers of two.
-    pub(super) const fn shifts(self) -> (u8, u8) {
-        match self {
-            Self::None | Self::Quarter => (1, 1),
-            Self::Half => (1, 0),
-            Self::Whole => (0, 0),
-        }
-    }
-
-    /// Whether it has a part of its own in macroblocks, and is not like luma.
-    pub(super) const fn is_apart(self) -> bool {
-        matches!(self, Self::Quarter | Self::Half)
-    }
-}
+use crate::Error;
+use crate::common::layout::{Chroma, Layout};
+use crate::common::nal::{Bits, Codes};
 
 /// How the order of pictures is told.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +59,7 @@ pub(super) struct Sequence {
     pub(super) direct_of_corners: bool,
     /// The samples that are not shown at the left, right, top and bottom.
     pub(super) crop: [u32; 4],
-    colors: Option<(bool, [u8; 3])>,
+    colors: Codes,
 }
 
 const HAVE_CHROMA: [u32; 13] = [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135];
@@ -112,7 +87,7 @@ impl Sequence {
             mixed: false,
             direct_of_corners: false,
             crop: [0; 4],
-            colors: None,
+            colors: Codes::default(),
         };
         if HAVE_CHROMA.contains(&profile) {
             set.read_samples(bits)?;
@@ -124,18 +99,16 @@ impl Sequence {
         set.read_size(bits)?;
         bits.check()?;
         if bits.flag() {
-            set.colors = colors(bits);
+            let colors = Codes::read(bits);
+            if bits.check().is_ok() {
+                set.colors = colors;
+            }
         }
         Ok((id, set))
     }
 
     fn read_samples(&mut self, bits: &mut Bits<'_>) -> Result<(), Error> {
-        self.chroma = match bits.up_to(3)? {
-            0 => Chroma::None,
-            1 => Chroma::Quarter,
-            2 => Chroma::Half,
-            _ => Chroma::Whole,
-        };
+        self.chroma = Chroma::of(bits.up_to(3)?);
         if self.chroma == Chroma::Whole && bits.flag() {
             // three pictures of their own
             return Err(Error::Unsupported);
@@ -187,18 +160,17 @@ impl Sequence {
         )
     }
 
-    pub(super) fn colors(&self) -> Result<YuvColors, Error> {
-        let (full_range, [_, transfer, matrix]) = self.colors.unwrap_or((false, [2; 3]));
-        let matrix = match matrix {
-            // red, green and blue
-            0 => return Err(Error::Unsupported),
-            1 => YuvMatrix::Bt709,
-            4..=6 => YuvMatrix::Bt601,
-            9 | 10 => YuvMatrix::Bt2020,
-            _ => YuvMatrix::of_height(self.size().1),
-        };
-        let colors = YuvColors::new(matrix, full_range);
-        Ok(colors.transfer(YuvTransfer::from_code(transfer)))
+    /// What of its pictures is shown.
+    pub(super) fn layout(&self) -> Result<Layout, Error> {
+        let size = self.size();
+        Ok(Layout {
+            chroma: self.chroma,
+            depth: self.depth,
+            chroma_depth: self.chroma_depth,
+            size,
+            corner: (self.crop[0] as usize, self.crop[2] as usize),
+            colors: self.colors.colors(size.1)?,
+        })
     }
 
     /// Whether pictures of both fit in the same memory and follow each other.
@@ -227,30 +199,6 @@ fn order(bits: &mut Bits<'_>) -> Result<Order, Error> {
         }
         _ => Order::Stored,
     })
-}
-
-/// Whether samples have the full range, and the codes of their colours.
-fn colors(bits: &mut Bits<'_>) -> Option<(bool, [u8; 3])> {
-    /// A shape of pixels that follows.
-    const OWN_SHAPE: u32 = 255;
-    if bits.flag() && bits.bits(8) == OWN_SHAPE {
-        bits.skip(32);
-    }
-    if bits.flag() {
-        bits.skip(1);
-    }
-    if !bits.flag() {
-        return None;
-    }
-    bits.skip(3);
-    let full_range = bits.flag();
-    let codes = if bits.flag() {
-        [(); 3].map(|()| bits.bits(8).to_le_bytes()[0])
-    } else {
-        [2; 3]
-    };
-    bits.check().ok()?;
-    Some((full_range, codes))
 }
 
 fn lists(bits: &mut Bits<'_>, count: usize) -> Result<Box<Lists>, Error> {
