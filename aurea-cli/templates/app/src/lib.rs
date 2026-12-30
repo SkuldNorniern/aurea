@@ -1,31 +1,30 @@
 //! __TITLE__: the app, the same on the desktop, Android and iOS.
 
-use aurea::ui::{Align, Button, Theme, Ui};
+use aurea::app::App;
+use aurea::ui::{Align, Button, Ui};
 use aurea::{AureaResult, Rect};
 
-const TAP: u64 = 1;
-
-/// The look the app starts with.
-pub fn theme() -> Theme {
-    Theme::dark()
-}
+const TAP: u32 = 1;
 
 /// What the app keeps between frames.
 #[derive(Default)]
-pub struct App {
+pub struct Counter {
     taps: u32,
 }
 
-impl App {
-    /// Draws one frame, `width` by `height` logical pixels.
-    pub fn frame(&mut self, ui: &mut Ui<'_, u64>, width: f32, _height: f32) -> AureaResult<()> {
+impl App for Counter {
+    fn draw(&mut self, ui: &mut Ui<'_>, area: Rect) -> AureaResult<()> {
         let palette = ui.theme.palette;
         let fonts = ui.fonts();
-        let row = |y: f32, h: f32| Rect::new(20.0, y, (width - 40.0).max(160.0), h);
-        ui.text("__TITLE__", row(20.0, 32.0), &fonts.strong, palette.text, Align::Start)?;
+        let row = |y: f32, h: f32| {
+            Rect::new(area.x + 20.0, area.y + y, (area.width - 40.0).max(160.0), h)
+        };
+        let title = row(20.0, 32.0);
+        ui.text("__TITLE__", title, &fonts.strong, palette.text, Align::Start)?;
         let taps = format!("Tapped {} times", self.taps);
-        ui.text(&taps, row(64.0, 24.0), &fonts.text, palette.dim, Align::Start)?;
-        let button = Rect::new(20.0, 100.0, 160.0, 48.0);
+        let line = row(64.0, 24.0);
+        ui.text(&taps, line, &fonts.text, palette.dim, Align::Start)?;
+        let button = Rect::new(area.x + 20.0, area.y + 100.0, 160.0, 48.0);
         if Button::new("Tap").primary().show(ui, TAP, button)?.clicked {
             self.taps += 1;
         }

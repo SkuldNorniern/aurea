@@ -4,8 +4,5 @@
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "C" fn aurea_main() -> std::ffi::c_int {
-    use __LIB__::{App, theme};
-    let mut app = App::default();
-    aurea::android::run(theme(), move |ui, width, height| app.frame(ui, width, height));
-    0
+    aurea::app::run(__LIB__::Counter::default()).is_err().into()
 }
