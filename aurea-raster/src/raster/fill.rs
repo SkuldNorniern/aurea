@@ -14,10 +14,11 @@ use crate::raster::circle::EdgeCache;
 use crate::raster::path::{Edge, tessellate_path_into};
 use crate::raster::stroke::StrokeScratch;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 const NO_COVERAGE: f32 = 0.5 / 255.0;
 
-/// Work buffers for [`fill_path`], reused from one path to the next.
+/// Work buffers for [`fill_path`] and [`cover_path`], reused from one path to the next.
 #[derive(Debug, Default)]
 pub struct PathScratch {
     edges: Vec<Edge>,
@@ -73,46 +74,172 @@ pub fn fill_path(
     s: &mut PathScratch,
 ) {
     let space = buf.space();
-    fill_path_with(path, buf, bw, clip, s, |area, row, rule| {
-        composite_row(area, row, rule, color, mode, space);
-    });
+    let clip = ClipBox {
+        x1: clip.x1.min(bw),
+        ..clip
+    };
+    let mut rows = Rows::new(path, clip, s);
+    while let Some((y, columns)) = rows.advance() {
+        let row = y as usize * bw as usize + columns.start;
+        composite_row(
+            &rows.coverage[columns],
+            &mut buf[row..],
+            path.fill_rule,
+            color,
+            mode,
+            space,
+        );
+    }
 }
 
-/// [`fill_path`] with the per-row compositing supplied by `composite`.
-fn fill_path_with(
-    path: &Path,
-    buf: &mut Band<'_>,
-    bw: u32,
-    clip: ClipBox,
-    s: &mut PathScratch,
-    mut composite: impl FnMut(&[f32], &mut [u32], FillRule),
-) {
-    tessellate_path_into(path, &mut s.edges);
-    if s.edges.is_empty() || clip.is_empty() {
-        return;
+/// The coverage of `path` inside `clip`, row by row from the top, with `path.fill_rule` applied.
+/// For paint that [`fill_path`] doesn't have. A stroke is the fill of its
+/// [`outline_path`](crate::raster::stroke::outline_path).
+///
+/// ```
+/// use aurea_raster::clip::ClipBox;
+/// use aurea_raster::geometry::path::Path;
+/// use aurea_raster::geometry::rect::Rect;
+/// use aurea_raster::raster::fill::{PathScratch, cover_path};
+///
+/// let half = Path::rounded_rect(Rect::new(1.0, 0.0, 1.5, 1.0), 0.0);
+/// let mut scratch = PathScratch::default();
+/// let mut rows = cover_path(&half, ClipBox::surface(4, 4), &mut scratch);
+/// let row = rows.next_row().expect("one row");
+/// assert_eq!((row.x, row.y), (1, 0));
+/// assert_eq!(row.coverage[..2], [1.0, 0.5]);
+/// ```
+pub fn cover_path<'a>(path: &Path, clip: ClipBox, scratch: &'a mut PathScratch) -> CoverRows<'a> {
+    CoverRows {
+        rows: Rows::new(path, clip, scratch),
+        rule: path.fill_rule,
     }
-    s.edges.sort_unstable_by(|a, b| a.y_min.total_cmp(&b.y_min));
-    let y_min = s.edges[0].y_min;
-    let y_max = s.edges.iter().map(|e| e.y_max).fold(f32::MIN, f32::max);
-    let y_start = f32_to_u32_clamped(floor(y_min.max(clip.top()))).max(clip.y0);
-    let y_end = f32_to_u32_clamped(ceil(y_max.min(clip.bottom()))).min(clip.y1);
+}
 
-    let right_px = clip.x1.min(bw) as usize;
-    s.coverage.clear();
-    s.coverage.resize(right_px + 2, 0.0);
-    s.active.clear();
-    let (left, right) = (clip.left().max(0.0), right_px as f32);
-    let mut enter = 0;
-    for y in y_start..y_end {
-        let (top, bottom) = (y as f32, y as f32 + 1.0);
-        while enter < s.edges.len() && s.edges[enter].y_min < bottom {
-            s.active.push(enter);
-            enter += 1;
+/// A path's rows of coverage, from [`cover_path`].
+#[derive(Debug)]
+#[must_use]
+pub struct CoverRows<'a> {
+    rows: Rows<'a>,
+    rule: FillRule,
+}
+
+/// One row of a path's coverage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct CoverRow<'a> {
+    /// Where the first pixel of `coverage` is.
+    pub x: u32,
+    /// The row, from the top.
+    pub y: u32,
+    /// How much of each pixel the path covers, `0.0` to `1.0`. The rest of the row is not covered.
+    pub coverage: &'a [f32],
+}
+
+impl CoverRows<'_> {
+    /// The next row the path touches.
+    pub fn next_row(&mut self) -> Option<CoverRow<'_>> {
+        let (y, columns) = self.rows.advance()?;
+        #[allow(clippy::cast_possible_truncation)] // inside the clip
+        let x = columns.start as u32;
+        let coverage = &mut self.rows.coverage[columns];
+        let mut sum = 0.0;
+        for c in &mut *coverage {
+            sum += *c;
+            *c = rule_coverage(sum, self.rule);
         }
-        let edges = &s.edges;
-        s.active.retain(|&i| edges[i].y_max > top);
-        let mut touched = (usize::MAX, 0usize);
-        for &i in &s.active {
+        Some(CoverRow { x, y, coverage })
+    }
+}
+
+/// Walks the rows a path touches, leaving in `coverage` what each pixel adds to the one before.
+#[derive(Debug)]
+struct Rows<'a> {
+    edges: &'a [Edge],
+    active: &'a mut Vec<usize>,
+    coverage: &'a mut Vec<f32>,
+    /// The first edge not reached yet.
+    enter: usize,
+    y: u32,
+    y_end: u32,
+    left: f32,
+    /// The columns stop before it.
+    right: u32,
+    /// Columns written for the last row, both ends in.
+    touched: (usize, usize),
+}
+
+const UNTOUCHED: (usize, usize) = (usize::MAX, 0);
+
+impl<'a> Rows<'a> {
+    fn new(path: &Path, clip: ClipBox, s: &'a mut PathScratch) -> Self {
+        tessellate_path_into(path, &mut s.edges);
+        s.edges.sort_unstable_by(|a, b| a.y_min.total_cmp(&b.y_min));
+        let (mut y, mut y_end, mut right) = (0, 0, 0);
+        if let Some(first) = s.edges.first()
+            && !clip.is_empty()
+        {
+            let y_max = s.edges.iter().map(|e| e.y_max).fold(f32::MIN, f32::max);
+            let x_max = s
+                .edges
+                .iter()
+                .map(|e| e.x_at_y(e.y_min).max(e.x_at_y(e.y_max)))
+                .fold(f32::MIN, f32::max);
+            y = f32_to_u32_clamped(floor(first.y_min.max(clip.top()))).max(clip.y0);
+            y_end = f32_to_u32_clamped(ceil(y_max.min(clip.bottom()))).min(clip.y1);
+            // a wide clip takes no more columns than the path
+            right = f32_to_u32_clamped(ceil(x_max))
+                .saturating_add(1)
+                .min(clip.x1);
+            if right <= clip.x0 {
+                y_end = y;
+            }
+        }
+        s.coverage.clear();
+        s.coverage.resize(right as usize + 2, 0.0);
+        s.active.clear();
+        Self {
+            edges: &s.edges,
+            active: &mut s.active,
+            coverage: &mut s.coverage,
+            enter: 0,
+            y,
+            y_end,
+            left: clip.left().max(0.0),
+            right,
+            touched: UNTOUCHED,
+        }
+    }
+
+    /// The next row with anything on it, and its columns in `coverage`.
+    fn advance(&mut self) -> Option<(u32, Range<usize>)> {
+        while self.y < self.y_end {
+            let y = self.y;
+            self.y += 1;
+            self.add_edges(y as f32);
+            let (first, last) = self.touched;
+            let end = (last + 1).min(self.right as usize);
+            if first < end {
+                return Some((y, first..end));
+            }
+        }
+        None
+    }
+
+    fn add_edges(&mut self, top: f32) {
+        if self.touched.0 <= self.touched.1 {
+            self.coverage[self.touched.0..=self.touched.1].fill(0.0);
+        }
+        self.touched = UNTOUCHED;
+        let bottom = top + 1.0;
+        let edges = self.edges;
+        while edges.get(self.enter).is_some_and(|e| e.y_min < bottom) {
+            self.active.push(self.enter);
+            self.enter += 1;
+        }
+        self.active.retain(|&i| edges[i].y_max > top);
+        let sides = (self.left, self.right as f32);
+        for &i in self.active.iter() {
             let e = &edges[i];
             let (y0, y1) = (e.y_min.max(top), e.y_max.min(bottom));
             if y1 <= y0 {
@@ -120,21 +247,8 @@ fn fill_path_with(
             }
             let (x0, x1) = (e.x_at_y(y0), e.x_at_y(y1));
             let area = (y1 - y0) * e.dir as f32;
-            add_clipped_edge(x0, x1, area, (left, right), &mut s.coverage, &mut touched);
+            add_clipped_edge(x0, x1, area, sides, self.coverage, &mut self.touched);
         }
-        if touched.0 > touched.1 {
-            continue;
-        }
-        let last = touched.1.min(right_px.saturating_sub(1));
-        let row = y as usize * bw as usize;
-        if touched.0 <= last {
-            composite(
-                &s.coverage[touched.0..=last],
-                &mut buf[row + touched.0..],
-                path.fill_rule,
-            );
-        }
-        s.coverage[touched.0..=touched.1].fill(0.0);
     }
 }
 
@@ -335,6 +449,51 @@ mod tests {
         fill_sized(path, 16, 16)
     }
 
+    #[test]
+    fn covered_rows_sum_to_the_area_and_keep_the_rule() {
+        let clip = ClipBox::unbounded();
+        for (rule, area) in [(FillRule::NonZero, 64.0), (FillRule::EvenOdd, 48.0)] {
+            let mut path = Path::new();
+            path.fill_rule = rule;
+            square(&mut path, 2.25, 1.5, 8.0, true);
+            square(&mut path, 4.25, 3.5, 4.0, true);
+            let mut s = PathScratch::default();
+            let mut rows = cover_path(&path, clip, &mut s);
+            let mut sum = 0.0;
+            while let Some(row) = rows.next_row() {
+                assert!(row.coverage.iter().all(|c| (0.0..=1.0).contains(c)));
+                sum += row.coverage.iter().sum::<f32>();
+            }
+            assert!((sum - area).abs() < 0.01, "{sum}");
+        }
+    }
+
+    #[test]
+    fn covered_rows_stay_in_the_clip() {
+        let mut path = Path::new();
+        square(&mut path, -5.0, -5.0, 40.0, true);
+        let clip = ClipBox {
+            x0: 3,
+            y0: 2,
+            x1: 9,
+            y1: 6,
+        };
+        let mut s = PathScratch::default();
+        let mut rows = cover_path(&path, clip, &mut s);
+        for y in 2..6 {
+            let row = rows.next_row().expect("a row");
+            assert_eq!((row.x, row.y), (3, y));
+            assert_eq!(row.coverage, [1.0; 6]);
+        }
+        assert_eq!(rows.next_row(), None);
+        let beside = ClipBox {
+            x0: 50,
+            x1: 60,
+            ..clip
+        };
+        assert_eq!(cover_path(&path, beside, &mut s).next_row(), None);
+    }
+
     fn fill_sized(path: &Path, w: u32, h: u32) -> Vec<u32> {
         let mut buf = vec![0u32; (w * h) as usize];
         let mut s = PathScratch::default();
@@ -495,17 +654,21 @@ mod tests {
         }
     }
 
-    fn reference_composite(
+    /// [`fill_path`] one pixel at a time, from [`cover_path`].
+    fn fill_by_pixel(
+        path: &Path,
         color: Color,
         mode: BlendMode,
-    ) -> impl FnMut(&[f32], &mut [u32], FillRule) {
+        buf: &mut [u32],
+        (w, h): (u32, u32),
+    ) {
         let opaque = u32::from_be_bytes([color.a, color.r, color.g, color.b]);
         let solid = mode == BlendMode::Normal && color.a == 255;
-        move |area, row, rule| {
-            let mut sum = 0.0;
-            for (c, px) in area.iter().zip(row.iter_mut()) {
-                sum += c;
-                let cov = rule_coverage(sum, rule);
+        let mut s = PathScratch::default();
+        let mut rows = cover_path(path, ClipBox::surface(w, h), &mut s);
+        while let Some(row) = rows.next_row() {
+            let start = (row.y * w + row.x) as usize;
+            for (&cov, px) in row.coverage.iter().zip(&mut buf[start..]) {
                 if cov < NO_COVERAGE {
                     continue;
                 }
@@ -514,12 +677,8 @@ mod tests {
                     continue;
                 }
                 let a = f32_to_u32_clamped(round(f32::from(color.a) * cov));
-                *px = blend_pixel(
-                    (a << 24) | (opaque & 0x00FF_FFFF),
-                    *px,
-                    mode,
-                    BlendSpace::Srgb,
-                );
+                let src = (a << 24) | (opaque & 0x00FF_FFFF);
+                *px = blend_pixel(src, *px, mode, BlendSpace::Srgb);
             }
         }
     }
@@ -592,14 +751,7 @@ mod tests {
                             &mut PathScratch::default(),
                         );
                         let mut expected = backdrop.clone();
-                        fill_path_with(
-                            path,
-                            &mut Band::whole(&mut expected),
-                            w,
-                            ClipBox::surface(w, h),
-                            &mut PathScratch::default(),
-                            reference_composite(color, mode),
-                        );
+                        fill_by_pixel(path, color, mode, &mut expected, (w, h));
                         assert_ne!(
                             actual, backdrop,
                             "{w}x{h} {color:?} {mode:?} painted nothing"
