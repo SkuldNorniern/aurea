@@ -1,5 +1,7 @@
 //! What is kept of each macroblock for those beside it and to paint it.
 
+use core::ops::Range;
+
 /// How a macroblock is predicted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -92,6 +94,12 @@ pub(super) struct Place {
 }
 
 impl Shape {
+    /// The numbers of all macroblocks in some rows. When these take turns, `rows` has whole pairs.
+    pub(super) const fn numbers(&self, rows: &Range<usize>) -> Range<usize> {
+        let columns = self.columns;
+        rows.start / self.step * columns..rows.end / self.step * columns
+    }
+
     /// The place of a macroblock by its number in the picture.
     pub(super) fn place(&self, number: usize) -> Option<Place> {
         let (column, row) = if self.mixed {

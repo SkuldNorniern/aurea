@@ -4,6 +4,8 @@ mod filter;
 mod line;
 mod strength;
 
+use alloc::vec::Vec;
+
 use self::filter::{Limits, Line, filter};
 use self::strength::{Outer, Side, Strengths};
 use super::cell::{Cell, Place, Shape};
@@ -13,6 +15,8 @@ use super::sets::{Chroma, Sequence};
 use super::slice::Smoothing;
 use super::transform::Spot;
 use super::unit::Slice;
+use crate::Error;
+use crate::common::crew::each;
 use crate::common::sample::Sample;
 use crate::frame::Planes;
 
@@ -24,6 +28,9 @@ pub(super) struct Edges<'a> {
     pub(super) cells: &'a [Cell],
     pub(super) motion: &'a [Motion],
 }
+
+/// Macroblocks whose edges are looked at by one thread at a time.
+const PART: usize = 512;
 
 /// The edges of one macroblock.
 struct Work<'a> {
@@ -43,21 +50,39 @@ struct Work<'a> {
 }
 
 impl Edges<'_> {
-    pub(super) fn smooth<S: Sample>(&self, out: &mut Planes<S>) {
+    pub(super) fn smooth<S: Sample>(
+        &self,
+        out: &mut Planes<S>,
+        threads: usize,
+    ) -> Result<(), Error> {
         let shape = self.shape;
-        for place in (0..).map_while(|number| shape.place(number)) {
-            let Some(work) = self.work(place) else {
-                continue;
-            };
-            let planes = if self.sequence.chroma == Chroma::None {
-                1
-            } else {
-                3
-            };
-            for (plane, (samples, stride)) in out.all_mut().into_iter().enumerate().take(planes) {
-                self.plane(samples, stride, plane, &work);
-            }
+        let mut planes: Vec<_> = out.all_mut().into_iter().enumerate().collect();
+        if self.sequence.chroma == Chroma::None {
+            planes.truncate(1);
         }
+        let whole = shape.numbers(&(0..shape.rows));
+        if threads == 1 {
+            for work in whole.filter_map(|number| self.work(shape.place(number)?)) {
+                for (plane, (samples, stride)) in &mut planes {
+                    self.plane(samples, *stride, *plane, &work);
+                }
+            }
+            return Ok(());
+        }
+        let parts = whole.clone().step_by(PART).enumerate().collect();
+        let mut works = each(parts, threads, |(at, first)| {
+            let numbers = first..(first + PART).min(whole.end);
+            let works = numbers.filter_map(|number| self.work(shape.place(number)?));
+            Ok((at, works.collect::<Vec<_>>()))
+        })?;
+        works.sort_unstable_by_key(|(at, _)| *at);
+        each(planes, threads, |(plane, (samples, stride))| {
+            for work in works.iter().flat_map(|(_, works)| works) {
+                self.plane(samples, stride, plane, work);
+            }
+            Ok(())
+        })?;
+        Ok(())
     }
 
     /// How strong the edges of a macroblock are.

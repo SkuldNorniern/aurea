@@ -13,6 +13,16 @@ pub(crate) enum Picture {
     Deep(Arc<Planes<u16>>),
 }
 
+impl Picture {
+    /// Whether nobody else has it.
+    pub(crate) fn is_free(&self) -> bool {
+        1 == match self {
+            Self::Bytes(planes) => Arc::strong_count(planes),
+            Self::Deep(planes) => Arc::strong_count(planes),
+        }
+    }
+}
+
 /// How sums are stored.
 #[derive(Clone, Copy)]
 pub(crate) struct How {

@@ -7,7 +7,8 @@ use core::fmt::{Debug, Formatter, Result as FmtResult};
 
 use super::bits::{Bits, Payload};
 use super::cell::Cell;
-use super::picture::{Kept, motion, show};
+use super::picture::{Kept, show};
+use super::pool::Pool;
 use super::references::References;
 use super::sets::Sequence;
 use super::slice::{Header, Kind, Unit, settings_of};
@@ -40,6 +41,7 @@ pub struct Decoder {
     sets: Sets,
     references: References,
     cells: Vec<Cell>,
+    pool: Pool,
     work: Option<Box<Work>>,
     /// A field that waits for the other one.
     first: Option<Box<First>>,
@@ -70,6 +72,7 @@ impl Decoder {
             sets: Sets::default(),
             references: References::default(),
             cells: Vec::new(),
+            pool: Pool::default(),
             work: None,
             first: None,
             sequence: None,
@@ -152,7 +155,8 @@ impl Decoder {
         rest: (&Payload, Bits<'_>),
     ) -> Result<(), Error> {
         let work = self.work.as_mut().ok_or(Error::Damaged)?;
-        work.slice(header, active, &self.references, rest, &mut self.cells)
+        let into = (self.cells.as_mut_slice(), self.pool.queue());
+        work.slice(header, active, &self.references, rest, into)
     }
 
     /// Starts a picture.
@@ -170,6 +174,7 @@ impl Decoder {
             }
             self.references.clear();
             self.first = None;
+            self.pool.clear();
             self.cells = filled(count, Cell::default())?;
         }
         self.sequence = Some(Arc::clone(sequence));
@@ -185,8 +190,12 @@ impl Decoder {
             self.next_id
         };
         let motion = match &first {
-            Some(first) => first.kept.motion.to_vec(),
-            None => motion(count)?,
+            Some(first) => {
+                let mut motion = self.pool.motion(count)?;
+                motion.copy_from_slice(&first.kept.motion);
+                motion
+            }
+            None => self.pool.motion(count)?,
         };
         let start = Start {
             header: header.clone(),
@@ -206,7 +215,7 @@ impl Decoder {
         };
         let (header, sequence) = (work.header.clone(), Arc::clone(&work.sequence));
         let is_first = header.part.is_field() && !work.is_second();
-        let kept = work.done(&self.cells, &mut self.references)?;
+        let kept = work.done(&self.cells, &mut self.references, &mut self.pool)?;
         if is_first {
             self.first = Some(Box::new(First { header, kept }));
             return Ok(None);

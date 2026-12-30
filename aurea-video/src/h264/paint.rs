@@ -19,12 +19,17 @@ use crate::Error;
 use crate::common::sample::Sample;
 use crate::frame::Planes;
 
+/// Rows of macroblocks of each plane, and how many samples are from one row to the next.
+pub(super) type Rows<'a, S> = [(&'a mut [S], usize); 3];
+
 /// Paints the macroblocks of a slice.
 pub(super) struct Painter<'a, S> {
     slice: &'a Slice,
     queue: &'a Queue,
     /// The references of each list.
     references: [Vec<Arc<Planes<S>>>; 2],
+    /// The row of macroblocks that it paints from.
+    first: usize,
     room: Room<S>,
 }
 
@@ -47,7 +52,7 @@ struct Area {
 }
 
 impl<'a, S: Sample> Painter<'a, S> {
-    pub(super) fn new(slice: &'a Slice, queue: &'a Queue) -> Result<Self, Error> {
+    pub(super) fn new((slice, queue): (&'a Slice, &'a Queue), first: usize) -> Result<Self, Error> {
         let planes = |list: usize| -> Result<Vec<_>, Error> {
             let list = slice.lists[list].iter();
             list.map(|reference| {
@@ -61,6 +66,7 @@ impl<'a, S: Sample> Painter<'a, S> {
             slice,
             queue,
             references: [planes(0)?, planes(1)?],
+            first,
             room: Room::new(),
         })
     }
@@ -89,12 +95,12 @@ impl<'a, S: Sample> Painter<'a, S> {
     }
 
     fn spot(&self, target: Target<'_>, plane: usize, stride: usize) -> Spot {
-        let place = (target.column, target.row);
+        let place = (target.column, target.row - self.first);
         Spot::of(place, target.cell.is_field, self.size(plane), stride)
     }
 
     /// Paints a macroblock.
-    pub(super) fn paint(&mut self, out: &mut Planes<S>, target: Target<'_>) -> Result<(), Error> {
+    pub(super) fn paint(&mut self, out: &mut Rows<'_, S>, target: Target<'_>) -> Result<(), Error> {
         let slice = self.slice;
         let cell = target.cell;
         let mut blocks = Blocks::new(&self.queue.words, cell.queue);
@@ -107,8 +113,8 @@ impl<'a, S: Sample> Painter<'a, S> {
             self.inter(out, target);
         }
         let planes = if chroma == Chroma::Whole { 3 } else { 1 };
-        for (plane, (samples, stride)) in out.all_mut().into_iter().enumerate().take(planes) {
-            let spot = self.spot(target, plane, stride);
+        for (plane, (samples, stride)) in out.iter_mut().enumerate().take(planes) {
+            let spot = self.spot(target, plane, *stride);
             let depth = self.depth(plane);
             match cell.kind {
                 Kind::Small | Kind::Large => near(samples, spot, plane, cell, &mut blocks, depth),
@@ -136,7 +142,7 @@ impl<'a, S: Sample> Painter<'a, S> {
 
     fn chroma(
         &self,
-        out: &mut Planes<S>,
+        out: &mut Rows<'_, S>,
         target: Target<'_>,
         mut blocks: Blocks<'_>,
     ) -> Result<(), Error> {
@@ -147,8 +153,8 @@ impl<'a, S: Sample> Painter<'a, S> {
         if is_intra && !is_possible(CHROMA_NEEDS[usize::from(mode)], cell.beside) {
             return Err(Error::Damaged);
         }
-        for (plane, (samples, stride)) in out.all_mut().into_iter().enumerate().skip(1) {
-            let spot = self.spot(target, plane, stride);
+        for (plane, (samples, stride)) in out.iter_mut().enumerate().skip(1) {
+            let spot = self.spot(target, plane, *stride);
             let rows = self.size(plane).1;
             if is_intra {
                 intra::chroma(samples, spot, rows, (mode, cell.beside), depth);
@@ -173,12 +179,12 @@ impl<'a, S: Sample> Painter<'a, S> {
     }
 
     /// Samples that are stored as they are.
-    fn raw(&self, out: &mut Planes<S>, target: Target<'_>, blocks: Blocks<'_>) {
+    fn raw(&self, out: &mut Rows<'_, S>, target: Target<'_>, blocks: Blocks<'_>) {
         let mut words = blocks.raw().iter();
         let chroma = self.slice.sequence.chroma;
         let planes = if chroma == Chroma::None { 1 } else { 3 };
-        for (plane, (samples, stride)) in out.all_mut().into_iter().enumerate().take(planes) {
-            let spot = self.spot(target, plane, stride);
+        for (plane, (samples, stride)) in out.iter_mut().enumerate().take(planes) {
+            let spot = self.spot(target, plane, *stride);
             let (width, height) = self.size(plane);
             for row in samples[spot.at..].chunks_mut(spot.stride).take(height) {
                 for (sample, &word) in row[..width].iter_mut().zip(&mut words) {
@@ -188,15 +194,15 @@ impl<'a, S: Sample> Painter<'a, S> {
         }
     }
 
-    fn inter(&mut self, out: &mut Planes<S>, target: Target<'_>) {
+    fn inter(&mut self, out: &mut Rows<'_, S>, target: Target<'_>) {
         let (areas, count) = areas(target.motion);
         let planes = if self.slice.sequence.chroma == Chroma::None {
             1
         } else {
             3
         };
-        for (plane, (samples, stride)) in out.all_mut().into_iter().enumerate().take(planes) {
-            let spot = self.spot(target, plane, stride);
+        for (plane, (samples, stride)) in out.iter_mut().enumerate().take(planes) {
+            let spot = self.spot(target, plane, *stride);
             for area in &areas[..count] {
                 self.area(samples, spot, plane, target, *area);
             }

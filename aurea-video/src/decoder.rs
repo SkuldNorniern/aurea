@@ -1,5 +1,6 @@
 //! One decoder for all formats.
 
+use alloc::boxed::Box;
 #[cfg(feature = "zengpu")]
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -35,7 +36,7 @@ enum Software {
     Vp8(vp8::Decoder),
     Vp9(vp9::Decoder),
     Av1(av1::Decoder),
-    H264(h264::Decoder),
+    H264(Box<h264::Decoder>),
 }
 
 /// Who decodes the stream.
@@ -249,7 +250,7 @@ impl Decoder {
                 let sets: Vec<&[u8]> = sets.iter().map(Vec::as_slice).collect();
                 let mut decoder = h264::Decoder::new(self.max_pixels);
                 decoder.decode(&sets)?;
-                Software::H264(decoder)
+                Software::H264(Box::new(decoder))
             }
         })
     }

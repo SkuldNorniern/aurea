@@ -23,6 +23,7 @@ mod motion;
 mod near;
 mod paint;
 mod picture;
+mod pool;
 mod references;
 mod residual;
 mod sets;
