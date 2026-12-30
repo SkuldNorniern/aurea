@@ -27,8 +27,7 @@ const READ_TIME: Duration = Duration::from_secs(5);
 /// pictures where they are, and others read them back first.
 ///
 /// 4:2:0 video, on a GPU that decodes it: progressive 8-bit H.264, and VP9 and AV1 of 8 or 10 bits.
-/// Anything else is [`AureaError::CodecUnsupported`], and so is everything without the feature
-/// `video`, which is on with `ui-video` in `aurea`.
+/// Anything else is [`AureaError::CodecUnsupported`].
 ///
 /// ```no_run
 /// use std::sync::Arc;

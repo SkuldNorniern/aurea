@@ -71,6 +71,16 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo clippy -p aurea --no-default-features --features ui-video,sound --all-targets -- -D warnings
 
+      # A new app has none of the patches here, so all it locks must be on crates.io.
+      - name: Resolve an app without the patches
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/plain-app"
+          (cd "$RUNNER_TEMP" && cargo init --vcs none --name plain-app "$app")
+          echo "aurea = { path = \"$GITHUB_WORKSPACE\" }" >> "$app/Cargo.toml"
+          cargo generate-lockfile --manifest-path "$app/Cargo.toml"
+
       - name: Build a new app
         shell: bash
         run: |
