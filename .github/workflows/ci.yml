@@ -67,6 +67,10 @@ jobs:
       - name: Build a part of the widgets alone
         run: cargo clippy -p aurea --no-default-features --features ui-core -- -D warnings
 
+      - name: Clippy, video without a GPU
+        if: runner.os == 'Linux'
+        run: cargo clippy -p aurea --no-default-features --features ui-video,sound --all-targets -- -D warnings
+
       - name: Build a new app
         shell: bash
         run: |
