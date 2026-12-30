@@ -13,9 +13,8 @@ pub(crate) struct Packer {
 }
 
 impl Packer {
-    pub(crate) fn new(depth: u8, sums: u8) -> Self {
+    pub(crate) fn new(depth: u8, sums: u8, deep: bool) -> Self {
         let bits = u32::from(depth + sums);
-        let deep = depth > 8;
         Self {
             deep,
             shift: if deep { 16 - bits } else { bits - 8 },
@@ -67,15 +66,15 @@ impl Packer {
 }
 
 /// A plane of chroma with the mean of so many samples across and down, as powers of two up to 1.
-/// `row` gives those of a plane of `from`, the result is of `size`.
+/// `row` gives those of a plane of `from`, the result is of `size`. `packer` is for
+/// that many sums.
 pub(crate) fn halved<'a, S: Copy + Into<u32> + 'a>(
     row: impl Fn(usize) -> &'a [S],
     from: (usize, usize),
     size: (usize, usize),
     (across, down): (u8, u8),
-    depth: u8,
+    packer: &Packer,
 ) -> Result<Vec<u8>, Error> {
-    let packer = Packer::new(depth, across + down);
     let stride = size.0 * packer.bytes();
     let mut out = filled(stride * size.1, 0)?;
     for (y, out) in out.chunks_exact_mut(stride).enumerate() {

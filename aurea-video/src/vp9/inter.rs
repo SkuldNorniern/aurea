@@ -5,8 +5,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::block::{Cell, Vector};
-use super::sample::{How, Sample};
+use super::sample::Sample;
 use super::tables::taps::TAPS;
+use crate::common::sample::How;
 use crate::common::weigh::Lines;
 use crate::common::window::Window;
 use crate::frame::Planes;

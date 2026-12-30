@@ -18,7 +18,7 @@ impl Still {
     pub fn to_frame(&self) -> Result<Frame, Error> {
         let colors = self.frame_colors()?;
         let (width, height) = self.plane_size(0);
-        let packer = Packer::new(self.depth, 0);
+        let packer = Packer::new(self.depth, 0, self.depth > 8);
         let luma = packer.plane(self.rows(0), (width, height))?;
         let planes = [luma, self.chroma(1)?, self.chroma(2)?];
         let strides = (width * packer.bytes(), width.div_ceil(2) * packer.bytes());
@@ -41,11 +41,12 @@ impl Still {
             Layout::Yuv444 => (1, 1),
         };
         let Some(plane) = self.planes.get(plane) else {
-            return Packer::new(self.depth, 0).grey((width, height));
+            return Packer::new(self.depth, 0, self.depth > 8).grey((width, height));
         };
         let whole = self.plane_size(1);
         let row = |y: usize| plane.row(0, y, whole.0);
-        halved(row, whole, (width, height), (across, down), self.depth)
+        let packer = Packer::new(self.depth, across + down, self.depth > 8);
+        halved(row, whole, (width, height), (across, down), &packer)
     }
 
     /// The picture of a player's `frame`, for its colours.

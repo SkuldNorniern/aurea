@@ -10,12 +10,13 @@ use super::deblock::{Rim, deblock, levels};
 use super::header::Header;
 use super::inter::Reference;
 use super::mode::Settings;
-use super::picture::{Kept, Picture};
+use super::picture::Kept;
 use super::sample::Sample;
 use super::tile::{Column, Shared, steps};
 use crate::Error;
 use crate::common::crew::each;
 use crate::common::grid::Grid;
+use crate::common::sample::Picture;
 use crate::common::window::Window;
 use crate::frame::Planes;
 

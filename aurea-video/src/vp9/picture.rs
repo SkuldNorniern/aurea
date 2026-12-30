@@ -6,15 +6,9 @@ use alloc::vec::Vec;
 use super::header::{Format, RGB};
 use super::sample::Sample;
 use crate::common::pack::{self, Packer};
+use crate::common::sample::Picture;
 use crate::frame::Planes;
 use crate::{Error, Frame, YuvColors, YuvMatrix};
-
-/// The samples of a picture, of one byte or two.
-#[derive(Clone, Debug)]
-pub(super) enum Picture {
-    Bytes(Arc<Planes>),
-    Deep(Arc<Planes<u16>>),
-}
 
 /// A picture in one of the slots.
 #[derive(Clone, Debug)]
@@ -43,7 +37,7 @@ impl Kept {
     fn packed<S: Sample>(&self, planes: &Planes<S>) -> Result<Frame, Error> {
         let depth = self.format.depth;
         let (width, height) = (self.size.0 as usize, self.size.1 as usize);
-        let packer = Packer::new(depth, 0);
+        let packer = Packer::new(depth, 0, depth > 8);
         let (samples, stride) = planes.plane(0);
         let luma = packer.plane(samples.chunks(stride), (width, height))?;
         let (across, down) = self.format.shifts;
@@ -57,7 +51,7 @@ impl Kept {
                 size,
                 (width.div_ceil(2), height.div_ceil(2)),
                 sums,
-                depth,
+                &Packer::new(depth, sums.0 + sums.1, depth > 8),
             )
         };
         let planes: [Vec<u8>; 3] = [luma, chroma(1)?, chroma(2)?];

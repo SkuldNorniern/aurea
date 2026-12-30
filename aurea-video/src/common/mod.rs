@@ -13,5 +13,6 @@ pub(crate) mod grid;
 pub(crate) mod lane;
 pub(crate) mod pack;
 pub(crate) mod picture;
+pub(crate) mod sample;
 pub(crate) mod weigh;
 pub(crate) mod window;

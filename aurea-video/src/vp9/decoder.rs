@@ -8,9 +8,10 @@ use super::block::Motion;
 use super::chances::{self, Chances};
 use super::frame::{Before, decode};
 use super::header::{Carried, Header, Request, read};
-use super::picture::{Kept, Picture};
+use super::picture::Kept;
 use crate::common::crew;
 use crate::common::grid::Grid;
+use crate::common::sample::Picture;
 use crate::{Error, Frame};
 
 /// Pictures that later frames can be predicted from.

@@ -5,6 +5,7 @@ use core::array;
 use super::residual::{Extent, Kernel};
 use super::sample::Sample;
 use crate::common::lane::{Lane, Samples, Short};
+use crate::common::sample::by_eight;
 use crate::common::window::Window;
 
 /// Cosines and sines of 64ths of half a turn, from the 1st to the 32nd, times 16384.
@@ -339,19 +340,6 @@ pub(super) fn add<S: Sample>(
             };
             by_eight(row, add);
         }
-    }
-}
-
-/// Does `change` to 8 samples, or to 4 and any others.
-#[inline(always)]
-pub(super) fn by_eight<S: Sample>(row: &mut [S], change: impl FnOnce(&mut [S; 8])) {
-    if let Some(row) = row.first_chunk_mut::<8>() {
-        change(row);
-    } else if let Some(row) = row.first_chunk_mut::<4>() {
-        let mut whole = [S::default(); 8];
-        whole[..4].copy_from_slice(row);
-        change(&mut whole);
-        row.copy_from_slice(&whole[..4]);
     }
 }
 
