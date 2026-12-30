@@ -2,8 +2,6 @@
 //! texture, and a draw call, instead of one texture each. Images drawn smooth keep a mip chain in
 //! their layer, which the GPU kernel builds on views of that layer.
 
-use std::sync::Arc;
-
 use aurea_foundation::{AureaError, AureaResult};
 use zengpu::hal::{
     Format, GpuDevice, SamplerHandle, TexDim, TextureDesc, TextureHandle, TextureRegion,
@@ -12,7 +10,6 @@ use zengpu::hal::{
 use zengpu::native::NativeDevice;
 
 use super::ZenGpuBackend;
-use super::context::{PendingMip, Work};
 use super::gpu_err;
 use super::mip::{MipJob, Mips, mip_levels, upload_levels_batch};
 use crate::gpu::PixelFormat;
@@ -387,8 +384,7 @@ impl ZenGpuBackend {
             return false;
         };
         // the old texture goes when the copy has read it
-        self.context
-            .track_work(old_texture, PendingMip::new(Work::Transfer(Arc::new(copy))));
+        self.context.track_work(old_texture, copy);
         self.context.destroy_image(old_texture);
         let array = self.tiles.arrays[index].as_mut().expect("checked above");
         array.texture = texture;

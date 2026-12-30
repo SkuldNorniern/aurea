@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SendError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use aurea_raster::image::downsample::area_downsample;
 use zengpu::hal::{
@@ -16,7 +17,7 @@ use zengpu::hal::{
 };
 use zengpu::native::NativeDevice;
 
-use super::context::{PendingMip, Work, ZenGpuContext, locked, track_upload};
+use super::context::{ZenGpuContext, locked, track_upload};
 
 /// Who builds an image's mips: the CPU, or the GPU kernel with its pipeline.
 #[derive(Clone, Copy)]
@@ -336,14 +337,14 @@ pub(super) fn upload_levels_batch(
         let (run, tail) = rest.split_at(take);
         // a write per run lets the GPU take one run while the next is staged
         let upload = write_bases(context, run)?;
-        if build_run(context, pipeline, run, upload.as_ref()).is_err() {
+        if build_run(context, pipeline, run, upload).is_err() {
             // the views of earlier runs may fill the table: let them finish and retry
             drain_uploads(context)?;
             // the failed try may have made views no work holds
             for job in run {
                 job.release_views(context.device());
             }
-            build_run(context, pipeline, run, upload.as_ref())?;
+            build_run(context, pipeline, run, upload)?;
         }
         rest = tail;
     }
@@ -352,7 +353,7 @@ pub(super) fn upload_levels_batch(
 
 /// Writes the base levels of `run`. Builds are compute work, which does not flush the queue,
 /// so the writes go out now.
-fn write_bases(context: &ZenGpuContext, run: &[MipJob<'_>]) -> Result<Option<Work>, GpuError> {
+fn write_bases(context: &ZenGpuContext, run: &[MipJob<'_>]) -> Result<Point, GpuError> {
     context.collect_uploads()?;
     let writes: Vec<TextureWrite<'_>> = run
         .iter()
@@ -368,15 +369,13 @@ fn write_bases(context: &ZenGpuContext, run: &[MipJob<'_>]) -> Result<Option<Wor
         .collect();
     let device = context.device();
     device.queue_texture_writes(&writes)?;
-    Ok(device
-        .flush_texture_writes()?
-        .map(|work| Work::Transfer(Arc::new(work))))
+    device.flush_texture_writes()
 }
 
 /// Waits for every pending upload, then releases what they held.
 fn drain_uploads(context: &ZenGpuContext) -> Result<(), GpuError> {
     for job in locked(&context.mip_jobs).values() {
-        job.work.wait(context.device())?;
+        context.device().wait(job.work, Duration::MAX)?;
     }
     context.collect_uploads().map(drop)
 }
@@ -386,7 +385,7 @@ fn build_run(
     context: &ZenGpuContext,
     pipeline: PipelineHandle,
     run: &[MipJob<'_>],
-    upload: Option<&Work>,
+    upload: Point,
 ) -> Result<(), GpuError> {
     context.collect_uploads()?;
     let device = context.device();
@@ -394,23 +393,17 @@ fn build_run(
     let mut jobs = locked(&context.mip_jobs);
     let built = build_mip_batch(device, pipeline, run);
     let work = match built {
-        Ok(point) => Work::Kernels(point),
+        Ok(point) => point,
         Err(e) => {
             // the write must be done before the caller destroys the textures
-            if let Some(upload) = upload {
-                let _ = upload.wait(device);
-            }
+            let _ = device.wait(upload, Duration::MAX);
             return Err(e);
         }
     };
     // an array of tiles is tracked once, however many of its layers the run builds
     let mut tracked = HashSet::new();
     for image in run.iter().filter(|image| tracked.insert(image.texture)) {
-        let job = PendingMip {
-            dependencies: upload.cloned().into_iter().collect(),
-            ..PendingMip::new(work.clone())
-        };
-        track_upload(&mut jobs, image.texture, job);
+        track_upload(&mut jobs, image.texture, work);
     }
     context.hold_layer_views(
         run.iter()
@@ -471,19 +464,17 @@ fn gpu_mip_chain(
     height: u32,
     rgba: &[u8],
     levels: u32,
-) -> Result<PendingMip, GpuError> {
-    let upload = if device.capabilities().transfers.texture_region_write {
-        let written = device.write_textures(&[TextureWrite {
+) -> Result<Point, GpuError> {
+    if device.capabilities().transfers.texture_region_write {
+        device.write_textures(&[TextureWrite {
             texture,
             region: TextureRegion::rect(0, 0, width, height),
             data: rgba,
             bytes_per_row: width * 4,
         }])?;
-        Some(Work::Transfer(Arc::new(written)))
     } else {
         device.upload_texture_data(texture, rgba)?;
-        None
-    };
+    }
     let mut levels_to_build = Vec::with_capacity(levels.saturating_sub(1) as usize);
     let (mut w, mut h) = (width, height);
     for mip in 1..levels {
@@ -513,11 +504,7 @@ fn gpu_mip_chain(
             })
         })
         .collect();
-    let work = device.submit(Queue::Main, &ops, &[])?;
-    Ok(PendingMip {
-        dependencies: upload.into_iter().collect(),
-        ..PendingMip::new(Work::Kernels(work))
-    })
+    device.submit(Queue::Main, &ops, &[])
 }
 
 pub(super) fn mip_levels(width: u32, height: u32) -> u32 {
@@ -533,7 +520,7 @@ mod tests {
     use aurea_raster::image::downsample::area_downsample;
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     use zengpu::hal::Format;
 
     #[test]
@@ -575,7 +562,7 @@ mod tests {
                 mip_level,
                 ..TextureRegion::rect(0, 0, width, 1)
             };
-            device
+            let copied = device
                 .copy_texture_region_to_buffer(
                     owned.texture().zengpu(),
                     region,
@@ -583,9 +570,8 @@ mod tests {
                     0,
                     width * 4,
                 )
-                .expect("copy")
-                .wait(Duration::MAX)
-                .expect("wait");
+                .expect("copy");
+            device.wait(copied, Duration::MAX).expect("wait");
             device
                 .read_buffer(buffer, 0, u64::from(width) * 4)
                 .expect("read")
@@ -629,11 +615,10 @@ mod tests {
             mip_level: level,
             ..TextureRegion::rect(0, 0, w, h)
         };
-        device
+        let copied = device
             .copy_texture_region_to_buffer(texture, region, buffer, 0, w * 4)
-            .expect("copy")
-            .wait(Duration::MAX)
-            .expect("wait");
+            .expect("copy");
+        device.wait(copied, Duration::MAX).expect("wait");
         let bytes = device.read_buffer(buffer, 0, len).expect("read");
         device.destroy_buffer(buffer);
         bytes

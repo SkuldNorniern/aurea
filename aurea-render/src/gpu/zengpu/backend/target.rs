@@ -88,7 +88,7 @@ impl Offscreen {
         }
         for (x0, y0, w, h) in boxes {
             let count = (w as usize) * (h as usize);
-            device
+            let copied = device
                 .copy_texture_region_to_buffer(
                     self.target.texture_handle(),
                     TextureRegion::rect(x0, y0, w, h),
@@ -96,9 +96,8 @@ impl Offscreen {
                     0,
                     w * 4,
                 )
-                .map_err(gpu_err)?
-                .wait(Duration::MAX)
                 .map_err(gpu_err)?;
+            device.wait(copied, Duration::MAX).map_err(gpu_err)?;
             self.scratch.resize(count, 0);
             let bytes = unsafe {
                 from_raw_parts_mut(
@@ -142,7 +141,7 @@ impl Offscreen {
                 buffer
             }
         };
-        device
+        let copied = device
             .copy_texture_region_to_buffer(
                 self.target.texture_handle(),
                 TextureRegion::rect(0, 0, width, height),
@@ -150,9 +149,8 @@ impl Offscreen {
                 0,
                 row,
             )
-            .map_err(gpu_err)?
-            .wait(Duration::MAX)
             .map_err(gpu_err)?;
+        device.wait(copied, Duration::MAX).map_err(gpu_err)?;
         if let Some(compact) = smaller_buffer(self.pixels.capacity(), count) {
             self.pixels = compact;
         }

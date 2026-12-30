@@ -498,7 +498,7 @@ mod tests {
                     memory: MemoryUsage::Readback,
                 })
                 .unwrap();
-            device
+            let copied = device
                 .copy_texture_region_to_buffer(
                     mask.texture,
                     TextureRegion::rect(0, 0, w, h),
@@ -506,9 +506,8 @@ mod tests {
                     0,
                     w * 4,
                 )
-                .unwrap()
-                .wait(Duration::MAX)
                 .unwrap();
+            device.wait(copied, Duration::MAX).unwrap();
             let pixels = device.read_buffer(buffer, 0, u64::from(w * h * 4)).unwrap();
             device.destroy_buffer(buffer);
             let worst = pixels
