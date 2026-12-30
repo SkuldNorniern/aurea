@@ -30,6 +30,7 @@ const NEXT: [[u8; 128]; 2] = {
 };
 
 /// Reads values that were stored by how likely they are.
+#[derive(Clone, Copy)]
 struct Arithmetic<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -92,6 +93,22 @@ impl<'a> Arithmetic<'a> {
         let is_above = self.value >= limit;
         self.value -= if is_above { limit } else { 0 };
         is_above
+    }
+
+    /// A value behind the first ones of a level or a vector, from the lowest of `bits` bits on.
+    fn far(&mut self, mut bits: u32) -> Result<i32, Error> {
+        let mut value = 0;
+        while self.even() {
+            value += 1 << bits;
+            bits += 1;
+            if bits > 24 {
+                return Err(Error::Damaged);
+            }
+        }
+        for bit in (0..bits).rev() {
+            value += i32::from(self.even()) << bit;
+        }
+        Ok(value)
     }
 
     /// Whether the slice, or this part of it, ends.
@@ -248,55 +265,45 @@ impl<'a> Cabac<'a> {
             0
         }
     }
+}
 
-    /// A value behind the first ones of a level or a vector, from the lowest of `bits` bits on.
-    fn far(&mut self, mut bits: u32) -> Result<i32, Error> {
-        let mut value = 0;
-        while self.reader.even() {
-            value += 1 << bits;
-            bits += 1;
-            if bits > 24 {
-                return Err(Error::Damaged);
+/// Which coefficients there are, from the first on.
+#[inline(always)]
+fn places(
+    reader: &mut Arithmetic<'_>,
+    contexts: &mut [u8; CONTEXTS],
+    is_field: bool,
+    (block, first): (Block, &First),
+    places: &mut [u8; 64],
+) -> usize {
+    let field = usize::from(is_field);
+    let there = first.there[field][block.plane];
+    let last = first.last[field][block.plane];
+    let steps = if is_field {
+        &IS_THERE_IN_FIELDS
+    } else {
+        &IS_THERE
+    };
+    let mut count = 0;
+    for at in 0..block.most - 1 {
+        let (step, last_step) = match block.of {
+            Of::Large => (usize::from(steps[at]), usize::from(IS_LAST[at])),
+            Of::ChromaFlat => {
+                let step = (at / (block.most / 4)).min(2);
+                (step, step)
             }
-        }
-        for bit in (0..bits).rev() {
-            value += i32::from(self.reader.even()) << bit;
-        }
-        Ok(value)
-    }
-
-    /// Which coefficients there are, from the first on.
-    #[inline(always)]
-    fn places(&mut self, block: Block, first: &First, places: &mut [u8; 64]) -> usize {
-        let field = usize::from(self.is_field);
-        let there = first.there[field][block.plane];
-        let last = first.last[field][block.plane];
-        let steps = if self.is_field {
-            &IS_THERE_IN_FIELDS
-        } else {
-            &IS_THERE
+            _ => (at, at),
         };
-        let mut count = 0;
-        for at in 0..block.most - 1 {
-            let (step, last_step) = match block.of {
-                Of::Large => (usize::from(steps[at]), usize::from(IS_LAST[at])),
-                Of::ChromaFlat => {
-                    let step = (at / (block.most / 4)).min(2);
-                    (step, step)
-                }
-                _ => (at, at),
-            };
-            if self.read(there + step) {
-                places[count] = at as u8;
-                count += 1;
-                if self.read(last + last_step) {
-                    return count;
-                }
+        if reader.read(&mut contexts[(there + step) % CONTEXTS]) {
+            places[count] = at as u8;
+            count += 1;
+            if reader.read(&mut contexts[(last + last_step) % CONTEXTS]) {
+                return count;
             }
         }
-        places[count] = (block.most - 1) as u8;
-        count + 1
     }
+    places[count] = (block.most - 1) as u8;
+    count + 1
 }
 
 impl Coder for Cabac<'_> {
@@ -414,7 +421,7 @@ impl Coder for Cabac<'_> {
             value += 1;
         }
         if value == MOST {
-            value += self.far(3)?;
+            value += self.reader.far(3)?;
         }
         Ok(if self.reader.even() { -value } else { value })
     }
@@ -460,32 +467,39 @@ impl Coder for Cabac<'_> {
         if block.beside < 4 && !self.read(first.coded[block.plane] + block.beside) {
             return Ok(());
         }
-        let mut places = [0; 64];
-        let count = self.places(block, &first, &mut places);
+        // of its own, to stay in registers
+        let mut reader = self.reader;
+        let contexts = &mut self.contexts;
+        let mut found = [0; 64];
+        let count = places(
+            &mut reader,
+            contexts,
+            self.is_field,
+            (block, &first),
+            &mut found,
+        );
         let above = first.above[block.plane];
         let most = if block.of == Of::ChromaFlat { 3 } else { 4 };
         let (mut ones, mut larger) = (0, 0);
-        for &place in places[..count].iter().rev() {
+        for &place in found[..count].iter().rev() {
             let context = if larger > 0 { 0 } else { (1 + ones).min(4) };
             let mut value = 1;
-            if self.read(above + context) {
+            if reader.read(&mut contexts[(above + context) % CONTEXTS]) {
                 value = 2;
                 let context = above + 5 + larger.min(most);
-                while value < 15 && self.read(context) {
+                while value < 15 && reader.read(&mut contexts[context % CONTEXTS]) {
                     value += 1;
                 }
                 if value == 15 {
-                    value += self.far(0)?;
+                    value += reader.far(0)?;
                 }
                 larger += 1;
             } else {
                 ones += 1;
             }
-            out.push(
-                place.into(),
-                if self.reader.even() { -value } else { value },
-            );
+            out.push(place.into(), if reader.even() { -value } else { value });
         }
+        self.reader = reader;
         Ok(())
     }
 
