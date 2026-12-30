@@ -4,7 +4,7 @@ use std::task::Waker;
 use std::time::Duration;
 
 use aurea_media::Codec;
-use aurea_video::{Error as DecodeError, av1, vp8};
+use aurea_video::{Error as DecodeError, YuvTransfer, av1, vp8, vp9};
 
 use super::gpu::{self, Gpu};
 use super::packets::{Next, Packet, Packets};
@@ -68,19 +68,25 @@ impl Frames for Given {
 
 enum Decoder {
     Vp8(vp8::Decoder),
+    /// With the transfer the file tells, as the stream does not.
+    Vp9(vp9::Decoder, YuvTransfer),
     Av1(av1::Decoder),
     Gpu(gpu::Decoder),
 }
 
 impl Decoder {
-    /// A decoder for the stream that starts with `packet`. AV1 is decoded in software where the GPU
-    /// does not.
+    /// A decoder for the stream that starts with `packet`. VP9 and AV1 are decoded in software where
+    /// the GPU does not.
     fn new(gpu: Gpu, packet: &Packet<'_>) -> AureaResult<Self> {
         let codec = packet.codec;
         if let Codec::Vp8 = codec {
             return Ok(Self::Vp8(vp8::Decoder::new(MAX_PIXELS)));
         }
         match (gpu::Decoder::new(gpu, packet), codec) {
+            (Err(_), Codec::Vp9) => Ok(Self::Vp9(
+                vp9::Decoder::new(MAX_PIXELS),
+                YuvTransfer::from_code(packet.transfer),
+            )),
             (Err(_), Codec::Av1(header)) => {
                 let mut decoder = av1::Decoder::new(MAX_PIXELS);
                 decoder.decode(header).map_err(av1_error)?;
@@ -99,6 +105,16 @@ impl Decoder {
                     .map_err(|error| decode_error(error, "VP8 video"))?;
                 Ok(frame.map(YuvImage::from))
             }
+            Self::Vp9(decoder, transfer) => {
+                let frame = decoder
+                    .decode(packet)
+                    .map_err(|error| decode_error(error, "VP9 video"))?;
+                let colored = frame.map(|frame| {
+                    let colors = frame.colors().transfer(*transfer);
+                    frame.with_colors(colors)
+                });
+                Ok(colored.map(YuvImage::from))
+            }
             Self::Av1(decoder) => {
                 let still = decoder.decode(packet).map_err(av1_error)?;
                 let frame = still.map(|still| still.to_frame()).transpose();
@@ -110,7 +126,7 @@ impl Decoder {
 
     fn is_lost(&self) -> bool {
         match self {
-            Self::Vp8(_) | Self::Av1(_) => false,
+            Self::Vp8(_) | Self::Vp9(..) | Self::Av1(_) => false,
             Self::Gpu(decoder) => decoder.is_lost(),
         }
     }
@@ -355,7 +371,6 @@ mod tests {
     use crate::ui::widget::video::packets::{self, InStream};
 
     const VP8: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.webm");
-    #[cfg(feature = "zengpu")]
     const VP9: &[u8] = include_bytes!("../../../../aurea-video/tests/vp9.webm");
     const AV1: &[u8] = include_bytes!("../../../../aurea-video/tests/av1.webm");
     #[cfg(feature = "zengpu")]
@@ -423,8 +438,10 @@ mod tests {
 
     #[test]
     fn a_seek_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
-        seeks_as_it_plays(&mut in_software(VP8)?)?;
-        seeks_as_it_plays(&mut in_software(AV1)?)
+        for file in [VP8, VP9, AV1] {
+            seeks_as_it_plays(&mut in_software(file)?)?;
+        }
+        Ok(())
     }
 
     #[test]
@@ -473,7 +490,7 @@ mod tests {
         let packets = packets::open(Input::Bytes(file.into())).ok()?;
         let mut clip = Decoded::new(packets, gpu);
         clip.next(Waker::noop()).ok()?;
-        // AV1 may be decoded in software
+        // VP9 and AV1 may be decoded in software
         let is_there =
             matches!(&clip.decoder, Some(open) if matches!(open.decoder, Decoder::Gpu(_)));
         is_there.then_some(clip)

@@ -19,15 +19,12 @@ pub(super) enum Decoder {}
 
 impl Decoder {
     pub(super) fn new(_: Gpu, packet: &Packet<'_>) -> AureaResult<Self> {
-        let what = match packet.codec {
-            Codec::H264(_) => "H.264 video",
-            Codec::Vp9 => "VP9 video",
-            Codec::Av1(_) => "AV1 video",
-            _ => return Err(AureaError::CodecUnsupported("video")),
-        };
-        Err(AureaError::MissingFeature {
-            what,
-            feature: "zengpu",
+        Err(match packet.codec {
+            Codec::H264(_) => AureaError::MissingFeature {
+                what: "H.264 video",
+                feature: "zengpu",
+            },
+            _ => AureaError::CodecUnsupported("video"),
         })
     }
 
