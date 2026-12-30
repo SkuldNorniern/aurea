@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use super::block::{Cell, Motion};
 use super::chances::{self, Chances, Counts};
-use super::deblock::deblock;
+use super::deblock::{Rim, deblock, levels};
 use super::header::Header;
 use super::inter::Reference;
 use super::mode::Settings;
@@ -101,14 +101,16 @@ fn paint<S: Sample>(
     let header = settings.header;
     let mut planes = free::<S>(header, spares)?;
     let mut cells = Grid::new((settings.columns, settings.rows), Cell::default())?;
+    let mut rims = Grid::new((settings.columns, settings.rows), Rim::default())?;
     let references = references(header, before.slots);
     let shared = Shared {
         settings,
         references: &references,
         steps: &steps(settings),
+        levels: &levels(header),
     };
     let tiles = Tiles::new(settings, data)?;
-    let mut jobs = tiles.columns(&shared, &mut cells, &mut planes)?;
+    let mut jobs = tiles.columns(&shared, (&mut cells, &mut rims), &mut planes)?;
     // the last ones first, as they are often the largest
     jobs.reverse();
     let counts = each(jobs, before.threads, |(mut column, parts)| {
@@ -117,7 +119,7 @@ fn paint<S: Sample>(
         }
         Ok(Box::new(column.into_counts()))
     })?;
-    deblock(settings, &cells, &mut planes, before.threads)?;
+    deblock(settings, &rims, &mut planes, before.threads)?;
     let counts = counts.into_iter().reduce(|mut all, counts| {
         all.merge(&counts);
         all
@@ -207,12 +209,13 @@ impl<'a> Tiles<'a> {
     fn columns<S: Sample>(
         &self,
         shared: &'a Shared<'a, S>,
-        cells: &'a mut Grid<Cell>,
+        (cells, rims): (&'a mut Grid<Cell>, &'a mut Grid<Rim>),
         planes: &'a mut Planes<S>,
     ) -> Result<Vec<Job<'a, S>>, Error> {
         let (stride, height) = (cells.columns, cells.rows());
         let count = self.columns.len() - 1;
         let cells = Window::split(&mut cells.values, stride, &self.columns, &[0, height]);
+        let rims = Window::split(&mut rims.values, stride, &self.columns, &[0, height]);
         let shifts = shared.settings.header.format.shifts.0;
         let [y, u, v] = planes
             .all_mut()
@@ -225,7 +228,7 @@ impl<'a> Tiles<'a> {
         };
         let (mut y, mut u, mut v) = (split((y.0, y.1, 0)), split(u), split(v));
         let mut jobs = Vec::new();
-        for (at, cells) in cells.into_iter().enumerate() {
+        for (at, cells) in cells.into_iter().zip(rims).enumerate() {
             let (Some(y), Some(u), Some(v)) = (y.next(), u.next(), v.next()) else {
                 return Err(Error::Damaged);
             };

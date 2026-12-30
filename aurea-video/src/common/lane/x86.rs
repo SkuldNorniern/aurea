@@ -7,6 +7,20 @@ use super::{Found, Lane, Samples};
 #[derive(Clone, Copy)]
 pub(crate) struct Short(__m128i);
 
+impl From<__m128i> for Short {
+    #[inline(always)]
+    fn from(values: __m128i) -> Self {
+        Self(values)
+    }
+}
+
+impl From<Short> for __m128i {
+    #[inline(always)]
+    fn from(values: Short) -> Self {
+        values.0
+    }
+}
+
 /// Two factors for each pair of values.
 #[inline(always)]
 fn factors(by: i32, other: i32) -> __m128i {

@@ -298,7 +298,7 @@ struct Line<'a> {
 impl Line<'_> {
     /// Filters a horizontal edge by `N` rows, half of them above.
     #[inline(always)]
-    fn down<const N: usize>(&mut self, reach: Reach, limits: &Limits) {
+    fn down<const N: usize>(&mut self, reach: Reach, limits: &Limits<Short>) {
         let first = self.at - N / 2 * self.stride;
         let mut near = array::from_fn(|row| self.load(first + row * self.stride, self.count));
         let changed = filter::<N>(&mut near, reach, limits);
@@ -309,7 +309,7 @@ impl Line<'_> {
 
     /// Filters a vertical edge by `N` columns, half of them at the left.
     #[inline(always)]
-    fn across<const N: usize>(&mut self, reach: Reach, limits: &Limits) {
+    fn across<const N: usize>(&mut self, reach: Reach, limits: &Limits<Short>) {
         let first = self.at - N / 2;
         let mut near = [Short::zero(); N];
         for (part, near) in near.as_chunks_mut().0.iter_mut().enumerate() {
@@ -357,7 +357,11 @@ impl Line<'_> {
 
 /// Filters by `N` samples across an edge. Gives which of them may have changed.
 #[inline(always)]
-fn filter<const N: usize>(near: &mut [Short; N], reach: Reach, limits: &Limits) -> Range<usize> {
+fn filter<const N: usize>(
+    near: &mut [Short; N],
+    reach: Reach,
+    limits: &Limits<Short>,
+) -> Range<usize> {
     let middle = N / 2;
     let sides = match reach {
         Reach::Two => 2,
@@ -382,7 +386,7 @@ fn filter<const N: usize>(near: &mut [Short; N], reach: Reach, limits: &Limits) 
         blend(&smooth_3(near), steep, middle - 2..middle + 2);
     }
     if matches!(reach, Reach::Four | Reach::Seven) && !steep.or(kept).every() {
-        blend(&smooth::<N, 3, 3>(near), steep, middle - 3..middle + 3);
+        blend(&smooth::<_, N, 3, 3>(near), steep, middle - 3..middle + 3);
         if reach == Reach::Seven {
             let steep = steep.or(is_steep(near, 4..7, limits));
             if !steep.or(kept).every() {

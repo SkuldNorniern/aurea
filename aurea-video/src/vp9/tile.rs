@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 
 use super::block::{ACROSS, Cell, DOWN, SPLIT, Size};
 use super::chances::{Counts, start, trees};
+use super::deblock::{Levels, Rim};
 use super::inter::{self, Area, Place, Reference};
 use super::intra;
 use super::mode::{Block, Reader, Settings};
@@ -44,6 +45,7 @@ pub(super) struct Shared<'a, S> {
     pub(super) settings: &'a Settings<'a>,
     pub(super) references: &'a [Option<Reference<S>>; 3],
     pub(super) steps: &'a Steps,
+    pub(super) levels: &'a Levels,
 }
 
 /// The tiles below each other in a column of them.
@@ -51,6 +53,7 @@ pub(super) struct Column<'a, S> {
     shared: &'a Shared<'a, S>,
     reader: Reader<'a>,
     planes: [Window<'a, S>; 3],
+    rims: Window<'a, Rim>,
     /// Whether the blocks around had coefficients, for each 4 samples of a plane.
     above: [Vec<bool>; 3],
     left: [[bool; 16]; 3],
@@ -101,7 +104,7 @@ impl<'a, S: Sample> Column<'a, S> {
     pub(super) fn new(
         shared: &'a Shared<'a, S>,
         columns: [usize; 2],
-        cells: Window<'a, Cell>,
+        (cells, rims): (Window<'a, Cell>, Window<'a, Rim>),
         planes: [Window<'a, S>; 3],
     ) -> Result<Self, Error> {
         // whole squares
@@ -118,6 +121,7 @@ impl<'a, S: Sample> Column<'a, S> {
                 told_left: [false; 8],
             },
             planes,
+            rims,
             above: [zeroed(2 * len)?, zeroed(2 * len)?, zeroed(2 * len)?],
             left: [[false; 16]; 3],
             cut_above: zeroed(len)?,
@@ -228,6 +232,9 @@ impl<'a, S: Sample> Column<'a, S> {
         self.reader
             .cells
             .fill((column, row), size.cells(), block.cell);
+        let shifts = self.shared.settings.header.format.shifts;
+        let rim = Rim::new(&block.cell, self.shared.levels, shifts);
+        self.rims.fill((column, row), size.cells(), rim);
         Ok(())
     }
 

@@ -7,6 +7,20 @@ use super::{Found, Lane, Samples};
 #[derive(Clone, Copy)]
 pub(crate) struct Short(int16x8_t);
 
+impl From<int16x8_t> for Short {
+    #[inline(always)]
+    fn from(values: int16x8_t) -> Self {
+        Self(values)
+    }
+}
+
+impl From<Short> for int16x8_t {
+    #[inline(always)]
+    fn from(values: Short) -> Self {
+        values.0
+    }
+}
+
 /// The sums of both times their factors, the first four and the last.
 #[inline(always)]
 fn products(a: Short, by: i32, b: Short, other: i32) -> (int32x4_t, int32x4_t) {

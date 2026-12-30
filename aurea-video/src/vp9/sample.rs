@@ -2,6 +2,7 @@
 
 use alloc::sync::Arc;
 
+use super::deblock::{self, Line, Reach};
 use super::picture::Picture;
 use super::transform::by_eight;
 use crate::common::lane::{Lane, Samples, Short, Wide};
@@ -86,6 +87,11 @@ pub(super) trait Sample: Copy + Default + Into<u32> + Send + Sync + 'static {
         in_lanes(lines, taps, how, out);
     }
 
+    /// Smooths edges, with the limits of each.
+    fn smooth(line: Line<'_, Self>, reach: Reach, limits: [[u16; 3]; 2], depth: u8) {
+        deblock::smooth(line, reach, limits, depth);
+    }
+
     fn widened(samples: &[Self; 8]) -> [u16; 8];
 
     fn value(self) -> i32;
@@ -134,6 +140,10 @@ impl Sample for u8 {
         if weigh::bytes(lines, taps, how.mean, &mut out).is_none() {
             in_lanes(lines, taps, how, out);
         }
+    }
+
+    fn smooth(line: Line<'_, Self>, reach: Reach, limits: [[u16; 3]; 2], _: u8) {
+        deblock::smooth_bytes(line, reach, limits);
     }
 
     #[inline(always)]

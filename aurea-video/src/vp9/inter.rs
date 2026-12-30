@@ -291,7 +291,11 @@ fn out_rows<'a, S>(out: &'a mut Window<'_, S>, area: Area) -> impl Iterator<Item
 fn copy<S: Sample>(line: &[S], look: Look, out: &mut [S]) {
     let line = &line[..out.len()];
     if !look.second {
-        out.copy_from_slice(line);
+        // much faster than a copy of any length
+        let (wide, rest) = out.as_chunks_mut::<16>();
+        let (wide_line, rest_line) = line.as_chunks::<16>();
+        wide.copy_from_slice(wide_line);
+        rest.copy_from_slice(rest_line);
         return;
     }
     for (out, &sample) in out.iter_mut().zip(line) {
