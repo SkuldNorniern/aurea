@@ -10,7 +10,7 @@ use {
             Acquire, ColorAttachment, ColorTargetState, DepthState, DeviceRequest, Format, Frame,
             GpuAdapter, GpuDevice, GpuError, GraphicsDevice, GraphicsPipelineDesc, LoadOp,
             PresentMode, PrimitiveTopology, RasterState, RenderCommands, RenderPassDesc, Result,
-            Surface, SurfaceConfig, Viewport, ViewportScissor,
+            Surface, SurfaceConfig,
         },
         native::{NativeInstance, shader},
     },
@@ -104,18 +104,6 @@ fn run() -> Result<()> {
             depth: None,
         });
         list.set_pipeline(pipeline);
-        let (sw, sh) = surface.size();
-        list.set_viewport_scissor(ViewportScissor {
-            viewport: Viewport {
-                x: 0.0,
-                y: 0.0,
-                width: sw as f32,
-                height: sh as f32,
-                min_depth: 0.0,
-                max_depth: 1.0,
-            },
-            scissor: None,
-        });
         list.draw(0..3, 0..1);
         list.end_render_pass();
 

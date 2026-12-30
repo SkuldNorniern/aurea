@@ -12,7 +12,7 @@ use {
             FilterMode, Format, Frame, GpuAdapter, GpuDevice, GpuError, GraphicsDevice,
             GraphicsPipelineDesc, LoadOp, PresentMode, PrimitiveTopology, RasterState,
             RenderCommands, RenderPassDesc, Result, SamplerDesc, Scalar, Surface, SurfaceConfig,
-            TexDim, TextureDesc, TextureUsage, Viewport, ViewportScissor,
+            TexDim, TextureDesc, TextureUsage,
         },
         native::{NativeInstance, shader},
     },
@@ -162,7 +162,6 @@ fn run() -> Result<()> {
             Acquire::Skip => continue,
         };
 
-        let (sw, sh) = surface.size();
         let angle = start.elapsed().as_secs_f32();
 
         let mut list = device.create_command_list()?;
@@ -177,17 +176,6 @@ fn run() -> Result<()> {
             depth: None,
         });
         list.set_pipeline(off_pipeline);
-        list.set_viewport_scissor(ViewportScissor {
-            viewport: Viewport {
-                x: 0.0,
-                y: 0.0,
-                width: OFF_SIZE as f32,
-                height: OFF_SIZE as f32,
-                min_depth: 0.0,
-                max_depth: 1.0,
-            },
-            scissor: None,
-        });
         list.bind(Bindings {
             scalars: &[Scalar::F32(angle)],
             ..Default::default()
@@ -205,17 +193,6 @@ fn run() -> Result<()> {
             depth: None,
         });
         list.set_pipeline(scr_pipeline);
-        list.set_viewport_scissor(ViewportScissor {
-            viewport: Viewport {
-                x: 0.0,
-                y: 0.0,
-                width: sw as f32,
-                height: sh as f32,
-                min_depth: 0.0,
-                max_depth: 1.0,
-            },
-            scissor: None,
-        });
         list.bind(Bindings {
             textures: &[tex_index],
             ..Default::default()

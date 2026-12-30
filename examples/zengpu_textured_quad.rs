@@ -11,7 +11,7 @@ use {
             FilterMode, Format, Frame, GpuAdapter, GpuDevice, GpuError, GraphicsDevice,
             GraphicsPipelineDesc, LoadOp, PresentMode, PrimitiveTopology, RasterState,
             RenderCommands, RenderPassDesc, Result, SamplerDesc, Surface, SurfaceConfig, TexDim,
-            TextureDesc, TextureUsage, Viewport, ViewportScissor,
+            TextureDesc, TextureUsage,
         },
         native::{NativeInstance, shader},
     },
@@ -137,8 +137,6 @@ fn run() -> Result<()> {
             Acquire::Skip => continue,
         };
 
-        let (sw, sh) = surface.size();
-
         let mut list = device.create_command_list()?;
         list.begin_render_pass(&RenderPassDesc {
             color: &[ColorAttachment {
@@ -150,17 +148,6 @@ fn run() -> Result<()> {
             depth: None,
         });
         list.set_pipeline(pipeline);
-        list.set_viewport_scissor(ViewportScissor {
-            viewport: Viewport {
-                x: 0.0,
-                y: 0.0,
-                width: sw as f32,
-                height: sh as f32,
-                min_depth: 0.0,
-                max_depth: 1.0,
-            },
-            scissor: None,
-        });
         list.bind(Bindings {
             textures: &[tex_index],
             ..Default::default()
