@@ -17,13 +17,14 @@ pub(super) type Handle = *mut c_void;
 pub(super) enum Note {
     /// The drag is over this window, there.
     Over {
-        payload: Rc<dyn Any>,
+        payload: Weak<dyn Any>,
         label: String,
         at: Point,
         home: Handle,
     },
     Left,
-    LetGo(Point),
+    /// Let go there, with the payload to hand out.
+    LetGo(Point, Rc<dyn Any>),
     /// From the window under the pointer: whether it takes the drop.
     Answer(bool),
     Ended(DragEnd),

@@ -5,8 +5,7 @@ mod across;
 
 use std::any::Any;
 use std::fmt;
-use std::mem;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::AureaResult;
 use crate::CursorIcon;
@@ -56,11 +55,14 @@ enum Place<Id> {
         home: Handle,
         at: Point,
         told: bool,
+        lent: Weak<dyn Any>,
     },
 }
 
 struct Session<Id> {
-    payload: Rc<dyn Any>,
+    /// The window it began in owns it until it is let go. A guest holds it only while it draws a
+    /// frame, so whoever takes the drop has the only one.
+    payload: Option<Rc<dyn Any>>,
     place: Place<Id>,
     phase: Phase,
     taken: bool,
@@ -122,6 +124,20 @@ impl<Id: WidgetId> Drag<Id> {
         for note in self.link.take() {
             self.hear(note);
         }
+        self.borrow_payload();
+    }
+
+    /// Holds a guest's payload for this frame. The drag is gone if its window is.
+    fn borrow_payload(&mut self) {
+        if let Some(session) = &mut self.session
+            && let Place::Guest { lent, .. } = &session.place
+            && session.payload.is_none()
+        {
+            session.payload = lent.upgrade();
+            if session.payload.is_none() {
+                self.session = None;
+            }
+        }
     }
 
     fn hear(&mut self, note: Note) {
@@ -136,11 +152,12 @@ impl<Id: WidgetId> Drag<Id> {
                 None,
             ) => {
                 self.session = Some(Session {
-                    payload,
+                    payload: None,
                     place: Place::Guest {
                         home,
                         at,
                         told: false,
+                        lent: payload,
                     },
                     phase: Phase::Live,
                     taken: false,
@@ -159,8 +176,9 @@ impl<Id: WidgetId> Drag<Id> {
                     self.session = None;
                 }
             }
-            (Note::LetGo(at), Some(session)) => {
+            (Note::LetGo(at, payload), Some(session)) => {
                 if matches!(session.place, Place::Guest { .. }) {
+                    session.payload = Some(payload);
                     session.phase = Phase::Released(at);
                 }
             }
@@ -245,6 +263,7 @@ impl<Id: WidgetId> Drag<Id> {
         };
         match (&mut session.place, session.phase) {
             (Place::Guest { home, told, .. }, Phase::Live) => {
+                session.payload = None;
                 if *told != session.accepted {
                     *told = session.accepted;
                     across::send(*home, Note::Answer(session.accepted));
@@ -317,11 +336,11 @@ impl<Id: WidgetId> Drag<Id> {
             return let_go;
         };
         let moved = was.is_none_or(|was| was.window != away.window || was.at != away.at);
-        if moved {
+        if moved && let Some(payload) = &session.payload {
             across::send(
                 away.window,
                 Note::Over {
-                    payload: Rc::clone(&session.payload),
+                    payload: Rc::downgrade(payload),
                     label: session.label.clone(),
                     at: away.at,
                     home,
@@ -329,10 +348,10 @@ impl<Id: WidgetId> Drag<Id> {
             );
         }
         if let_go {
-            // the other window is to hold the only one, to hand it out
-            session.payload = Rc::new(());
             session.phase = Phase::Handed;
-            across::send(away.window, Note::LetGo(away.at));
+            if let Some(payload) = session.payload.take() {
+                across::send(away.window, Note::LetGo(away.at, payload));
+            }
         }
         false
     }
@@ -366,7 +385,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
             return false;
         }
         self.state.drag.session = Some(Session {
-            payload: Rc::new(payload),
+            payload: Some(Rc::new(payload)),
             place: Place::Home {
                 source: key,
                 away: None,
@@ -413,7 +432,7 @@ impl<Id: WidgetId> Ui<'_, Id> {
         if session.phase != Phase::Live {
             return None;
         }
-        session.payload.downcast_ref()
+        session.payload.as_ref()?.downcast_ref()
     }
 
     /// Where the drag going is in this window, also one that began in another of the app's windows,
@@ -461,12 +480,22 @@ impl<Id: WidgetId> Ui<'_, Id> {
             return None;
         };
         let elsewhere = matches!(session.place, Place::Home { away: Some(_), .. });
-        if elsewhere || session.taken || !rect.contains(at) || !session.payload.is::<T>() {
+        if elsewhere || !rect.contains(at) {
             return None;
         }
+        let payload = match session.payload.take()?.downcast().map(Rc::try_unwrap) {
+            Ok(Ok(payload)) => payload,
+            Ok(Err(shared)) => {
+                session.payload = Some(shared);
+                return None;
+            }
+            Err(other) => {
+                session.payload = Some(other);
+                return None;
+            }
+        };
         session.taken = true;
-        let payload = mem::replace(&mut session.payload, Rc::new(()));
-        payload.downcast().ok().and_then(Rc::into_inner)
+        Some(payload)
     }
 
     /// How a drag that began on that part ended, on the frame after it did: the source puts back
@@ -642,6 +671,7 @@ mod tests {
 
     const FIRST: Handle = 0x10 as Handle;
     const SECOND: Handle = 0x20 as Handle;
+    const THIRD: Handle = 0x30 as Handle;
 
     impl Pair {
         fn dragging() -> Self {
@@ -727,5 +757,33 @@ mod tests {
             frame(&mut pair.source, false).ended,
             Some(DragEnd::Cancelled)
         );
+    }
+
+    #[test]
+    fn a_drag_brought_back_home_is_taken_at_home() {
+        let mut pair = Pair::dragging();
+        assert!(pair.over(Point::new(120.0, 20.0)).over_number);
+        // let go at home before the other window draws again
+        pair.source.state.drag.carry(None);
+        pair.source.drag_to(120, 20);
+        frame(&mut pair.source, true);
+        pair.source.button(120, 20, false);
+        assert_eq!(frame(&mut pair.source, true).dropped, Some(7));
+        assert_eq!(frame(&mut pair.source, true).ended, Some(DragEnd::Dropped));
+    }
+
+    #[test]
+    fn a_drag_passed_on_to_a_third_window_is_taken_there() {
+        let mut pair = Pair::dragging();
+        let mut third = Rig::new((200, 60)).still();
+        third.state.drag.join(THIRD);
+        let at = Point::new(120.0, 20.0);
+        assert!(pair.over(at).over_number);
+        // let go over the third window before the second draws again
+        pair.source.button(300, 20, false);
+        frame(&mut pair.source, false);
+        pair.source.state.drag.carry(Some((THIRD, at)));
+        assert_eq!(frame(&mut third, true).dropped, Some(7));
+        assert_eq!(frame(&mut pair.source, false).ended, Some(DragEnd::Dropped));
     }
 }
