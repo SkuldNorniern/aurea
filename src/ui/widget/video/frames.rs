@@ -340,7 +340,6 @@ mod tests {
     const VP8: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.webm");
     const VP9: &[u8] = include_bytes!("../../../../aurea-video/tests/vp9.webm");
     const AV1: &[u8] = include_bytes!("../../../../aurea-video/tests/av1.webm");
-    #[cfg(feature = "zengpu")]
     const H264: &[u8] = include_bytes!("../../../../aurea-video/tests/clip.mp4");
 
     fn rgba(frame: &VideoFrame) -> AureaResult<Image> {
@@ -405,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_seek_gives_the_frame_that_playing_there_shows() -> AureaResult<()> {
-        for file in [VP8, VP9, AV1] {
+        for file in [VP8, VP9, AV1, H264] {
             seeks_as_it_plays(&mut in_software(file)?)?;
         }
         Ok(())
@@ -457,7 +456,7 @@ mod tests {
         let packets = packets::open(Input::Bytes(file.into())).ok()?;
         let mut clip = Decoded::new(packets, gpu);
         clip.next(Waker::noop()).ok()?;
-        // VP9 and AV1 may be decoded in software
+        // it may be decoded in software
         let open = clip.decoder.as_ref()?;
         open.decoder.is_on_gpu().then_some(clip)
     }

@@ -1,5 +1,5 @@
 //! H.264 as MP4 files hold it. This crate has no decoder for it: hand the units to one, such as
-//! the GPU's.
+//! that of `aurea-video`.
 
 mod size;
 
