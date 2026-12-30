@@ -38,6 +38,23 @@ impl<S: Clone + Default> Planes<S> {
         })
     }
 
+    /// The same samples in memory of their own.
+    pub fn copied(&self) -> Result<Self, Error> {
+        let of = |samples: &Vec<S>| {
+            let mut out = Vec::new();
+            out.try_reserve_exact(samples.len())
+                .map_err(|_| Error::TooLarge)?;
+            out.extend_from_slice(samples);
+            Ok(out)
+        };
+        Ok(Self {
+            y: of(&self.y)?,
+            u: of(&self.u)?,
+            v: of(&self.v)?,
+            ..*self
+        })
+    }
+
     /// The samples of a plane, and how many are from one row to the next.
     pub fn plane(&self, plane: usize) -> (&[S], usize) {
         match plane {

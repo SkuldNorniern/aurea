@@ -1,10 +1,10 @@
-//! Decodes VP8, VP9 and AV1 in software, and with the feature `zengpu` on the GPU, H.264 too.
+//! Decodes VP8, VP9, AV1 and H.264 in software, and with the feature `zengpu` on the GPU.
 //!
 //! [`Decoder`] is for all of them, and picks who decodes a stream. The modules have the software
 //! decoders alone.
 //!
-//! [`vp8::Decoder`] and [`vp9::Decoder`] turn packets into [`Frame`]s, YUV 4:2:0, and
-//! [`Frame::to_rgba`] converts them.
+//! [`vp8::Decoder`], [`vp9::Decoder`] and [`h264::Decoder`] turn packets into [`Frame`]s, YUV 4:2:0,
+//! and [`Frame::to_rgba`] converts them.
 //! [`av1::Decoder`] gives [`av1::Still`]s, in any layout and depth, and [`av1::decode_still`] reads
 //! the picture of an AVIF file, which `aurea-image` opens. `aurea-media` takes the packets out of a
 //! WebM or MP4 file.
@@ -26,6 +26,7 @@ mod decoder;
 mod frame;
 #[cfg(feature = "zengpu")]
 pub mod gpu;
+pub mod h264;
 mod rgba;
 pub mod vp8;
 pub mod vp9;

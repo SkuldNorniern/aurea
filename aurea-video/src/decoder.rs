@@ -10,7 +10,7 @@ use zengpu::hal::VideoCodec;
 
 #[cfg(feature = "zengpu")]
 use crate::gpu;
-use crate::{Error, Frame, YuvTransfer, av1, vp8, vp9};
+use crate::{Error, Frame, YuvTransfer, av1, h264, vp8, vp9};
 
 /// A decoded picture, where it was decoded.
 #[derive(Clone, Debug)]
@@ -27,20 +27,15 @@ pub enum Picture {
 enum Format {
     Vp8,
     Vp9,
-    Av1 {
-        header: Vec<u8>,
-    },
-    H264 {
-        // only a GPU decodes it so far
-        #[cfg_attr(not(feature = "zengpu"), expect(dead_code))]
-        sets: Vec<Vec<u8>>,
-    },
+    Av1 { header: Vec<u8> },
+    H264 { sets: Vec<Vec<u8>> },
 }
 
 enum Software {
     Vp8(vp8::Decoder),
     Vp9(vp9::Decoder),
     Av1(av1::Decoder),
+    H264(h264::Decoder),
 }
 
 /// Who decodes the stream.
@@ -160,6 +155,10 @@ impl Decoder {
         match &mut self.way {
             #[cfg(feature = "zengpu")]
             Way::Gpu(decoder) => decoder.reset(),
+            Way::Software(Software::H264(decoder)) => {
+                decoder.reset();
+                Ok(())
+            }
             // they start anew with a key frame
             Way::Open | Way::Software(_) => Ok(()),
         }
@@ -246,18 +245,23 @@ impl Decoder {
                 decoder.decode(header)?;
                 Software::Av1(decoder)
             }
-            Format::H264 { .. } => return Err(Error::Unsupported),
+            Format::H264 { sets } => {
+                let sets: Vec<&[u8]> = sets.iter().map(Vec::as_slice).collect();
+                let mut decoder = h264::Decoder::new(self.max_pixels);
+                decoder.decode(&sets)?;
+                Software::H264(decoder)
+            }
         })
     }
 
-    /// With what the file tells, for the formats that do not.
+    /// With what the file tells, where the stream does not.
     fn told(&self, frame: Frame) -> Frame {
         let colors = frame.colors();
         match (&self.format, self.transfer) {
-            (Format::Vp8 | Format::Vp9, Some(transfer)) => {
-                frame.with_colors(colors.transfer(transfer))
-            }
-            _ => frame,
+            (Format::Av1 { .. }, _) | (_, None) => frame,
+            // what the stream tells comes first
+            (Format::H264 { .. }, _) if colors.transfer != YuvTransfer::Sdr => frame,
+            (_, Some(transfer)) => frame.with_colors(colors.transfer(transfer)),
         }
     }
 }
@@ -274,6 +278,9 @@ impl Debug for Decoder {
 impl Software {
     /// The last picture that is shown.
     fn decode(&mut self, units: &[&[u8]]) -> Result<Option<Frame>, Error> {
+        if let Self::H264(decoder) = self {
+            return decoder.decode(units);
+        }
         let mut shown = None;
         for unit in units {
             let frame = match self {
@@ -283,6 +290,7 @@ impl Software {
                     let still = decoder.decode(unit)?;
                     still.map(|still| still.to_frame()).transpose()?
                 }
+                Self::H264(_) => None,
             };
             shown = frame.or(shown);
         }
