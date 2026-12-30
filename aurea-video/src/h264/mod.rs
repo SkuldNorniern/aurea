@@ -34,6 +34,7 @@ mod store;
 mod tables;
 mod transform;
 mod unit;
+mod wave;
 mod work;
 
 pub use decoder::Decoder;

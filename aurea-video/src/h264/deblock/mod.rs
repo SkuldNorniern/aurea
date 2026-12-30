@@ -1,12 +1,12 @@
 //! Smooths the edges between blocks (8.7 of the specification).
 
 mod filter;
+mod ground;
 mod line;
 mod strength;
 
-use alloc::vec::Vec;
-
 use self::filter::{Limits, Line, filter};
+pub(super) use self::ground::Ground;
 use self::strength::{Outer, Side, Strengths};
 use super::cell::{Cell, Place, Shape};
 use super::near::{Left, Within};
@@ -15,10 +15,7 @@ use super::sets::{Chroma, Sequence};
 use super::slice::Smoothing;
 use super::transform::Spot;
 use super::unit::Slice;
-use crate::Error;
-use crate::common::crew::each;
 use crate::common::sample::Sample;
-use crate::frame::Planes;
 
 /// A decoded picture before its edges are smoothed.
 pub(super) struct Edges<'a> {
@@ -28,9 +25,6 @@ pub(super) struct Edges<'a> {
     pub(super) cells: &'a [Cell],
     pub(super) motion: &'a [Motion],
 }
-
-/// Macroblocks whose edges are looked at by one thread at a time.
-const PART: usize = 512;
 
 /// The edges of one macroblock.
 struct Work<'a> {
@@ -50,39 +44,19 @@ struct Work<'a> {
 }
 
 impl Edges<'_> {
-    pub(super) fn smooth<S: Sample>(
-        &self,
-        out: &mut Planes<S>,
-        threads: usize,
-    ) -> Result<(), Error> {
-        let shape = self.shape;
-        let mut planes: Vec<_> = out.all_mut().into_iter().enumerate().collect();
-        if self.sequence.chroma == Chroma::None {
-            planes.truncate(1);
+    /// Smooths the edges of a macroblock, after those at the left and above.
+    pub(super) fn smooth<S: Sample>(&self, place: Place, planes: &mut [Ground<'_, S>; 3]) {
+        let Some(work) = self.work(place) else {
+            return;
+        };
+        let count = if self.sequence.chroma == Chroma::None {
+            1
+        } else {
+            3
+        };
+        for (plane, ground) in planes.iter_mut().enumerate().take(count) {
+            self.plane(ground, plane, &work);
         }
-        let whole = shape.numbers(&(0..shape.rows));
-        if threads == 1 {
-            for work in whole.filter_map(|number| self.work(shape.place(number)?)) {
-                for (plane, (samples, stride)) in &mut planes {
-                    self.plane(samples, *stride, *plane, &work);
-                }
-            }
-            return Ok(());
-        }
-        let parts = whole.clone().step_by(PART).enumerate().collect();
-        let mut works = each(parts, threads, |(at, first)| {
-            let numbers = first..(first + PART).min(whole.end);
-            let works = numbers.filter_map(|number| self.work(shape.place(number)?));
-            Ok((at, works.collect::<Vec<_>>()))
-        })?;
-        works.sort_unstable_by_key(|(at, _)| *at);
-        each(planes, threads, |(plane, (samples, stride))| {
-            for work in works.iter().flat_map(|(_, works)| works) {
-                self.plane(samples, stride, plane, work);
-            }
-            Ok(())
-        })?;
-        Ok(())
     }
 
     /// How strong the edges of a macroblock are.
@@ -141,11 +115,25 @@ impl Edges<'_> {
         Side::new(&self.cells[index], &self.motion[index])
     }
 
-    fn plane<S: Sample>(&self, samples: &mut [S], stride: usize, plane: usize, work: &Work<'_>) {
-        let chroma = self.sequence.chroma;
-        let shifts = if plane == 0 { (0, 0) } else { chroma.shifts() };
-        let size = (16 >> shifts.0, 16 >> shifts.1);
-        let place = (work.place.column, work.place.row);
+    /// The samples of a macroblock across and down.
+    pub(super) fn size(&self, plane: usize) -> (usize, usize) {
+        let shifts = self.shifts(plane);
+        (16 >> shifts.0, 16 >> shifts.1)
+    }
+
+    const fn shifts(&self, plane: usize) -> (u8, u8) {
+        if plane == 0 {
+            (0, 0)
+        } else {
+            self.sequence.chroma.shifts()
+        }
+    }
+
+    fn plane<S: Sample>(&self, ground: &mut Ground<'_, S>, plane: usize, work: &Work<'_>) {
+        let (chroma, shifts) = (self.sequence.chroma, self.shifts(plane));
+        let size = self.size(plane);
+        let stride = ground.stride;
+        let place = (work.place.column, work.place.row - ground.first);
         let spot = Spot::of(place, work.cell.is_field, size, stride);
         let own = work.cell.quantizers[plane];
         let limits = |other: i8| self.limits(own, other, plane, work.offsets);
@@ -163,15 +151,27 @@ impl Edges<'_> {
         if let Some(left) = work.left {
             if let Some(strengths) = work.mixed {
                 let limits = |cell: usize| limits(quantizer(cell));
-                self.mixed_edge(samples, line(0), size.1, (left, strengths), limits);
+                self.mixed_edge(ground.samples, line(0), size.1, (left, strengths), limits);
             } else {
                 let limits = limits(quantizer(left.cell()));
-                filter(samples, line(0), size.1 / 4, work.inside[0][0], limits);
+                filter(
+                    ground.samples,
+                    line(0),
+                    size.1 / 4,
+                    work.inside[0][0],
+                    limits,
+                );
             }
         }
         for edge in (1..size.0 / 4).filter(|&edge| !is_done(edge)) {
             let strengths = work.inside[0][edge << shifts.0];
-            filter(samples, line(4 * edge), size.1 / 4, strengths, inside);
+            filter(
+                ground.samples,
+                line(4 * edge),
+                size.1 / 4,
+                strengths,
+                inside,
+            );
         }
 
         let line = |y: usize| Line {
@@ -188,16 +188,37 @@ impl Edges<'_> {
                         across: 2 * stride,
                         along: 1,
                     };
-                    filter(samples, line, size.0 / 4, strengths, limits(quantizer(top)));
+                    filter(
+                        ground.samples,
+                        line,
+                        size.0 / 4,
+                        strengths,
+                        limits(quantizer(top)),
+                    );
                 }
+            } else if ground.is_apart(work.place.row) {
+                let limits = limits(quantizer(top));
+                ground.filter_first(spot.at, size.0, work.inside[1][0], limits);
             } else {
                 let limits = limits(quantizer(top));
-                filter(samples, line(0), size.0 / 4, work.inside[1][0], limits);
+                filter(
+                    ground.samples,
+                    line(0),
+                    size.0 / 4,
+                    work.inside[1][0],
+                    limits,
+                );
             }
         }
         for edge in (1..size.1 / 4).filter(|&edge| !is_done(edge)) {
             let strengths = work.inside[1][edge << shifts.1];
-            filter(samples, line(4 * edge), size.0 / 4, strengths, inside);
+            filter(
+                ground.samples,
+                line(4 * edge),
+                size.0 / 4,
+                strengths,
+                inside,
+            );
         }
     }
 

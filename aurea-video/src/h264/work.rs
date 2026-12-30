@@ -2,7 +2,6 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::ops::Range;
 
 use super::bits::{Bits, Payload};
 use super::cabac::Cabac;
@@ -11,7 +10,6 @@ use super::cell::{Cell, Shape};
 use super::deblock::Edges;
 use super::levels::Queue;
 use super::macroblock::{Cells, Reader};
-use super::paint::{Painter, Rows, Target};
 use super::picture::{Kept, Motion, order};
 use super::pool::Pool;
 use super::references::{References, anew};
@@ -19,16 +17,9 @@ use super::sets::Sequence;
 use super::slice::{Header, Part};
 use super::store::Active;
 use super::unit::{Parts, Slice};
+use super::wave::Wave;
 use crate::Error;
-use crate::common::crew;
 use crate::common::sample::{Picture, Sample};
-use crate::frame::Planes;
-
-/// Rows of macroblocks that are painted at once, whole pairs.
-const ROWS: usize = 4;
-
-/// Some rows of macroblocks, and which ones.
-type Strip<'a, S> = (Range<usize>, Rows<'a, S>);
 
 /// A field or a frame.
 pub(super) struct Work {
@@ -176,20 +167,6 @@ impl Work {
         if let Some(first) = &self.first {
             out.copy_from(S::planes(&first.picture).ok_or(Error::Damaged)?);
         }
-        let shape = self.shape;
-        let threads = crew::threads(256 * (shape.columns * shape.rows / shape.step) as u64);
-        if threads == 1 {
-            let whole = (0..shape.rows, out.all_mut());
-            self.paint(cells, whole, |_| true)?;
-        } else {
-            // those from the samples beside them come after all others
-            let strips = self.strips(&mut out, ROWS);
-            crew::each(strips, threads, |strip| {
-                self.paint(cells, strip, |cell| !cell.is_intra())
-            })?;
-            let whole = (0..shape.rows, out.all_mut());
-            self.paint(cells, whole, Cell::is_intra)?;
-        }
         let edges = Edges {
             shape: self.shape,
             sequence: &self.sequence,
@@ -197,56 +174,11 @@ impl Work {
             cells,
             motion: &self.motion,
         };
-        edges.smooth(&mut out, threads)?;
-        Ok(S::picture(Arc::new(out)))
-    }
-    /// The picture in parts of so many rows of macroblocks.
-    fn strips<'a, S: Sample>(&self, out: &'a mut Planes<S>, rows: usize) -> Vec<Strip<'a, S>> {
-        let down = self.sequence.chroma.shifts().1;
-        let [luma, u, v] = out.all_mut();
-        let cut = |(samples, stride): (&'a mut [S], usize), height: usize| {
-            let parts = samples.chunks_mut(rows * height * stride);
-            parts.map(move |part| (part, stride))
-        };
-        let chroma = cut(u, 16 >> down).zip(cut(v, 16 >> down));
-        let strips = cut(luma, 16).zip(chroma).enumerate();
-        strips
-            .map(|(at, (luma, (u, v)))| {
-                let first = at * rows;
-                (first..(first + rows).min(self.shape.rows), [luma, u, v])
-            })
-            .collect()
-    }
-
-    /// Paints the macroblocks in some rows that `is_meant` tells.
-    fn paint<S: Sample>(
-        &self,
-        cells: &[Cell],
-        (rows, mut out): Strip<'_, S>,
-        is_meant: impl Fn(&Cell) -> bool,
-    ) -> Result<(), Error> {
-        let painters = self.slices.iter().zip(&self.queues);
-        let painters = painters.map(|parts| Painter::<S>::new(parts, rows.start));
-        let mut painters = painters.collect::<Result<Vec<_>, _>>()?;
-        for place in self
-            .shape
-            .numbers(&rows)
-            .filter_map(|number| self.shape.place(number))
-        {
-            let cell = &cells[place.index];
-            if !is_meant(cell) {
-                continue;
-            }
-            let painter = usize::from(cell.slice).checked_sub(1);
-            let painter = painter.and_then(|at| painters.get_mut(at));
-            let target = Target {
-                cell,
-                motion: &self.motion[place.index],
-                column: place.column,
-                row: place.row,
-            };
-            painter.ok_or(Error::Damaged)?.paint(&mut out, target)?;
+        Wave {
+            edges,
+            queues: &self.queues,
         }
-        Ok(())
+        .paint(&mut out)?;
+        Ok(S::picture(Arc::new(out)))
     }
 }
