@@ -1,4 +1,4 @@
-use std::os::raw::{c_char, c_int, c_uint, c_void};
+use std::os::raw::{c_char, c_int, c_longlong, c_uint, c_void};
 
 /// Clipboard entry: a format name and its bytes. `ng_platform_clipboard_write` copies both, so
 /// they only need to live for the call.
@@ -243,7 +243,7 @@ unsafe extern "C" {
     /// Processes pending events without blocking.
     pub fn ng_platform_poll_events() -> c_int;
     /// Waits up to `timeout_ms` for events.
-    pub fn ng_platform_wait_events(timeout_ms: c_int) -> c_int;
+    pub fn ng_platform_wait_events(timeout_us: c_longlong) -> c_int;
     /// Requests a frame on the next loop iteration.
     pub fn ng_platform_request_frame();
     /// Marks the current frame as finished.

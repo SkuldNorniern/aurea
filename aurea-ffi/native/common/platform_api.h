@@ -37,7 +37,8 @@ int ng_platform_locales(char* buf, int cap);
 void ng_platform_cleanup(void);
 int ng_platform_run(void);
 int ng_platform_poll_events(void);
-int ng_platform_wait_events(int timeout_ms);
+/* Waits for events up to that many microseconds; negative waits without a limit. */
+int ng_platform_wait_events(long long timeout_us);
 void ng_platform_request_frame(void);
 void ng_platform_frame_idle(void);
 

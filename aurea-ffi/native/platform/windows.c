@@ -17,6 +17,7 @@
 
 static HANDLE g_frame_event = NULL;
 static HANDLE g_frame_timer = NULL;
+static HANDLE g_wait_timer = NULL;
 static BOOL g_timer_armed = FALSE;
 static BOOL g_frame_pending = FALSE;
 static BOOL g_in_frame = FALSE;
@@ -201,6 +202,14 @@ static void ng_windows_check_memory(void) {
     g_memory_low = low;
 }
 
+/* Auto-reset, and finer than a system tick where Windows has that. */
+static HANDLE ng_windows_timer(void) {
+    typedef HANDLE (WINAPI *TimerExFunc)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+    TimerExFunc timer_ex = (TimerExFunc)ng_windows_api("kernel32.dll", "CreateWaitableTimerExW");
+    HANDLE timer = timer_ex ? timer_ex(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) : NULL;
+    return timer ? timer : CreateWaitableTimerW(NULL, FALSE, NULL);
+}
+
 static void ng_windows_loop_init(void) {
     if (g_frame_event) return;
     LARGE_INTEGER freq;
@@ -212,10 +221,8 @@ static void ng_windows_loop_init(void) {
     g_frame_pending = FALSE;
 
     g_frame_event = CreateEventA(NULL, FALSE, FALSE, NULL);
-    typedef HANDLE (WINAPI *TimerExFunc)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
-    TimerExFunc timer_ex = (TimerExFunc)ng_windows_api("kernel32.dll", "CreateWaitableTimerExW");
-    g_frame_timer = timer_ex ? timer_ex(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) : NULL;
-    if (!g_frame_timer) g_frame_timer = CreateWaitableTimerW(NULL, FALSE, NULL);
+    g_frame_timer = ng_windows_timer();
+    g_wait_timer = ng_windows_timer();
     g_memory_notification = CreateMemoryResourceNotification(LowMemoryResourceNotification);
     g_memory_low = FALSE;
     SetEvent(g_frame_event);
@@ -230,6 +237,10 @@ static void ng_windows_loop_cleanup(void) {
         CancelWaitableTimer(g_frame_timer);
         CloseHandle(g_frame_timer);
         g_frame_timer = NULL;
+    }
+    if (g_wait_timer) {
+        CloseHandle(g_wait_timer);
+        g_wait_timer = NULL;
     }
     if (g_frame_event) {
         CloseHandle(g_frame_event);
@@ -251,16 +262,32 @@ static void ng_windows_settle(void) {
     ng_windows_wintab_sync();
 }
 
-static BOOL ng_windows_turn(DWORD timeout_ms) {
-    HANDLE handles[2] = { g_frame_event, g_frame_timer };
+/* Waits up to that many microseconds; negative waits without a limit. */
+static BOOL ng_windows_turn(long long timeout_us) {
+    HANDLE handles[3] = { g_frame_event, g_frame_timer };
     DWORD count = g_frame_timer ? 2 : 1;
+    DWORD timeout_ms = INFINITE;
+    BOOL timed = FALSE;
+    if (timeout_us == 0) {
+        timeout_ms = 0;
+    } else if (timeout_us > 0) {
+        /* the wait's own timeout takes whole milliseconds and ends on a system tick */
+        LARGE_INTEGER due;
+        due.QuadPart = timeout_us > LLONG_MAX / 10 ? -LLONG_MAX : -timeout_us * 10;
+        timed = g_wait_timer && SetWaitableTimer(g_wait_timer, &due, 0, NULL, NULL, FALSE);
+        if (timed) {
+            handles[count++] = g_wait_timer;
+        } else {
+            timeout_ms = timeout_us / 1000 >= INFINITE - 1 ? INFINITE - 1 : (DWORD)(timeout_us / 1000 + 1);
+        }
+    }
     DWORD result = MsgWaitForMultipleObjectsEx(
         count, handles,
         timeout_ms,
         QS_ALLINPUT,
         MWMO_ALERTABLE | MWMO_INPUTAVAILABLE);
 
-    if (result == WAIT_TIMEOUT) return TRUE;
+    if (result == WAIT_TIMEOUT || (timed && result == WAIT_OBJECT_0 + count - 1)) return TRUE;
     /* past the handles and the message queue: a failed wait */
     if (result > WAIT_OBJECT_0 + count && result != WAIT_IO_COMPLETION) return FALSE;
     /* the wait took the auto-reset handle it ended on */
@@ -276,15 +303,15 @@ static BOOL ng_windows_turn(DWORD timeout_ms) {
 
 int ng_windows_run(void) {
     ng_windows_loop_init();
-    while (ng_windows_turn(INFINITE)) {
+    while (ng_windows_turn(-1)) {
     }
     ng_windows_loop_cleanup();
     return NG_SUCCESS;
 }
 
-int ng_windows_wait_events(int timeout_ms) {
+int ng_windows_wait_events(long long timeout_us) {
     ng_windows_loop_init();
-    ng_windows_turn(timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms);
+    ng_windows_turn(timeout_us);
     return NG_SUCCESS;
 }
 

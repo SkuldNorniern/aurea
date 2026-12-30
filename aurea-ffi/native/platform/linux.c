@@ -5,7 +5,10 @@
 #include "linux/elements.h"
 #include "common/errors.h"
 #include "common/rust_callbacks.h"
+#include <glib-unix.h>
 #include <gtk/gtk.h>
+#include <sys/timerfd.h>
+#include <unistd.h>
 
 static guint g_frame_source_id = 0;
 static gint64 g_next_frame_us = 0;
@@ -84,22 +87,36 @@ int ng_linux_poll_events(void) {
     return NG_SUCCESS;
 }
 
-static gboolean ng_linux_wait_timed_out(gpointer user_data) {
-    *(gboolean*)user_data = TRUE;
-    return G_SOURCE_REMOVE;
+static gboolean ng_linux_wait_timed_out(gint fd, GIOCondition condition, gpointer user_data) {
+    (void)condition;
+    (void)user_data;
+    guint64 times;
+    ssize_t got = read(fd, &times, sizeof times);
+    (void)got;
+    return G_SOURCE_CONTINUE;
 }
 
-int ng_linux_wait_events(int timeout_ms) {
-    if (timeout_ms == 0) return ng_linux_poll_events();
-    gboolean timed_out = FALSE;
-    guint timer = 0;
-    if (timeout_ms > 0) {
-        timer = g_timeout_add_full(G_PRIORITY_DEFAULT, (guint)timeout_ms,
-            ng_linux_wait_timed_out, &timed_out, NULL);
+/* Sets the timer that ends a wait; 0 stops it. GLib's own timers wake on whole milliseconds. It
+ * stays for good: a source taken off GLib's loop ends the next wait at once. */
+static void ng_linux_wait_timer(long long timeout_us) {
+    static int timer = -1;
+    if (timer < 0) {
+        timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
+        if (timer < 0) return;
+        g_unix_fd_add(timer, G_IO_IN, ng_linux_wait_timed_out, NULL);
     }
+    struct itimerspec at = {0};
+    at.it_value.tv_sec = (time_t)(timeout_us / 1000000);
+    at.it_value.tv_nsec = (long)(timeout_us % 1000000) * 1000;
+    timerfd_settime(timer, 0, &at, NULL);
+}
+
+int ng_linux_wait_events(long long timeout_us) {
+    if (timeout_us == 0) return ng_linux_poll_events();
+    if (timeout_us > 0) ng_linux_wait_timer(timeout_us);
     g_main_context_iteration(NULL, TRUE);
     ng_linux_poll_events();
-    if (timer && !timed_out) g_source_remove(timer);
+    if (timeout_us > 0) ng_linux_wait_timer(0);
     return NG_SUCCESS;
 }
 

@@ -387,12 +387,12 @@ int ng_macos_poll_events(void) {
     return NG_SUCCESS;
 }
 
-int ng_macos_wait_events(int timeout_ms) {
-    if (timeout_ms == 0) return ng_macos_poll_events();
+int ng_macos_wait_events(long long timeout_us) {
+    if (timeout_us == 0) return ng_macos_poll_events();
     @autoreleasepool {
-        NSDate* until = timeout_ms < 0
+        NSDate* until = timeout_us < 0
             ? [NSDate distantFuture]
-            : [NSDate dateWithTimeIntervalSinceNow:timeout_ms / 1000.0];
+            : [NSDate dateWithTimeIntervalSinceNow:(double)timeout_us / 1e6];
         atomic_store(&s_waiting, 1);
         NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                             untilDate:until

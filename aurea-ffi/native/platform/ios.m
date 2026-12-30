@@ -100,8 +100,8 @@ int ng_platform_poll_events(void) {
     return NG_ERROR_UNSUPPORTED;
 }
 
-int ng_platform_wait_events(int timeout_ms) {
-    (void)timeout_ms;
+int ng_platform_wait_events(long long timeout_us) {
+    (void)timeout_us;
     return NG_ERROR_UNSUPPORTED;
 }
 

@@ -7,7 +7,7 @@ int ng_macos_init(void);
 void ng_macos_cleanup(void);
 int ng_macos_run(void);
 int ng_macos_poll_events(void);
-int ng_macos_wait_events(int timeout_ms);
+int ng_macos_wait_events(long long timeout_us);
 void ng_macos_request_frame(void);
 void ng_macos_frame_idle(void);
 

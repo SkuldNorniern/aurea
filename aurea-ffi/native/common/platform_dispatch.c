@@ -108,9 +108,9 @@ int ng_platform_poll_events(void) {
     return g_ops && g_ops->poll_events ? g_ops->poll_events() : NG_SUCCESS;
 }
 
-int ng_platform_wait_events(int timeout_ms) {
+int ng_platform_wait_events(long long timeout_us) {
     ENTER();
-    if (g_ops && g_ops->wait_events) return g_ops->wait_events(timeout_ms);
+    if (g_ops && g_ops->wait_events) return g_ops->wait_events(timeout_us);
     return g_ops && g_ops->poll_events ? g_ops->poll_events() : NG_SUCCESS;
 }
 

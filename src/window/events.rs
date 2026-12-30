@@ -11,7 +11,7 @@ use crate::registry::window::{
     take_unread,
 };
 use crate::{AureaError, AureaResult};
-use std::{os::raw::c_int, rc::Rc, time::Duration};
+use std::{os::raw::c_longlong, rc::Rc, time::Duration};
 
 impl Window {
     /// A `Send + Sync` handle for reaching this window from another thread.
@@ -163,10 +163,12 @@ impl Window {
     /// ```
     pub fn wait_events(&self, timeout: Option<Duration>) -> Vec<WindowEvent> {
         ui_thread::check("Window::wait_events");
-        let timeout_ms =
-            timeout.map_or(-1, |t| c_int::try_from(t.as_millis()).unwrap_or(c_int::MAX));
+        // up to the next microsecond: a short wait stays a wait
+        let timeout_us = timeout.map_or(-1, |t| {
+            c_longlong::try_from(t.as_nanos().div_ceil(1000)).unwrap_or(c_longlong::MAX)
+        });
         pump_for_reader(|| unsafe {
-            ng_platform_wait_events(timeout_ms);
+            ng_platform_wait_events(timeout_us);
         });
         self.drain_events()
     }
