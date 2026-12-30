@@ -251,6 +251,7 @@ fn main() {
         "native/platform/linux/window.c",
         "native/platform/linux/chrome.c",
         "native/platform/linux/monitor.c",
+        "native/platform/linux/occlusion.c",
         "native/platform/linux/clipboard.c",
         "native/platform/linux/ime.c",
         "native/platform/linux/keyboard.c",
@@ -773,6 +774,7 @@ fn configure_linux_build(build: &mut Build) {
     // Fontconfig and its part of Pango, which GTK draws with.
     include_gtk_part(build, "pangoft2");
     include_gtk_part(build, "fontconfig");
+    include_gtk_part(build, "x11");
     if feature_on("CARGO_FEATURE_PRINT") {
         // GtkPrintUnixDialog's header lives in its own pkg-config package.
         include_gtk_part(build, "gtk+-unix-print-3.0");

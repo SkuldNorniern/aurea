@@ -80,6 +80,8 @@ typedef struct {
     /* The file drag over the window: where it is, and whether it is being dropped. */
     gboolean drag_drop;
     int drag_x, drag_y;
+    /* As last told, visible at first. */
+    int occlusion;
     GtkGesture* zoom;
     GtkGesture* rotate;
 } NgLinuxWindow;

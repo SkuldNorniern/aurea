@@ -1,6 +1,7 @@
 ﻿#include "window.h"
 #include "utils.h"
 #include "monitor.h"
+#include "occlusion.h"
 #include "menu.h"
 #include "common/menu_table.h"
 #include "ime.h"
@@ -162,6 +163,7 @@ static gboolean on_window_state_event(GtkWidget* widget, GdkEventWindowState* ev
         ng_linux_lifecycle(widget, 7);
         ng_linux_lifecycle(widget, 10);
     }
+    ng_linux_check_occlusion(widget);
     return FALSE;
 }
 
@@ -860,13 +862,8 @@ int ng_linux_window_is_visible(NGHandle window) {
     return gtk_widget_get_visible((GtkWidget*)window) ? 1 : 0;
 }
 
-/* GTK says only whether the window is shown and not minimized; other windows over it are not
- * known, so a shown window reads as visible. */
 int ng_linux_window_occlusion(NGHandle window) {
-    if (!GTK_IS_WIDGET(window) || !gtk_widget_get_visible((GtkWidget*)window)) return 2;
-    GdkWindow* gdk = gtk_widget_get_window((GtkWidget*)window);
-    if (gdk && (gdk_window_get_state(gdk) & GDK_WINDOW_STATE_ICONIFIED)) return 2;
-    return 0;
+    return ng_linux_occlusion_of((GtkWidget*)window);
 }
 
 int ng_linux_set_window_content(NGHandle window_handle, NGHandle content_handle) {
@@ -907,6 +904,7 @@ void ng_linux_window_set_lifecycle_callback(NGHandle window) {
     NgLinuxWindow* w = ng_linux_window_state(widget);
     if (w->lifecycle) return;
     w->lifecycle = TRUE;
+    ng_linux_watch_stacking();
     gtk_window_get_position(GTK_WINDOW(widget), &w->x, &w->y);
     gtk_window_get_size(GTK_WINDOW(widget), &w->width, &w->height);
 }

@@ -25,8 +25,8 @@ impl Window {
     }
 
     /// How much of this window shows: other windows over it, minimized, off screen or on another
-    /// virtual desktop. Windows measures the covered part; macOS tells only visible or covered,
-    /// and Linux only shown or minimized.
+    /// virtual desktop. Windows and X11 measure the covered part; macOS tells only visible or
+    /// covered, and Wayland only shown or minimized.
     /// [`WindowEvent::OcclusionChanged`](crate::window::WindowEvent::OcclusionChanged) says when it
     /// changes.
     pub fn occlusion(&self) -> Occlusion {
