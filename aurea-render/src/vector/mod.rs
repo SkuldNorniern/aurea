@@ -1,5 +1,6 @@
 //! Vector images: SVG path data, a small SVG reader, and built-in icons.
 
+mod color;
 mod icons;
 pub(crate) mod path_data;
 mod svg;

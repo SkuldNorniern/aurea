@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use aurea_foundation::AureaResult;
 use mantissa::{round, sqrt};
 
+use super::color;
 use super::path_data::{SvgError, append_path_data};
 use crate::drawing::DrawingContext;
 use crate::types::Transform;
@@ -117,13 +118,14 @@ impl Default for Style {
 
 impl VectorImage {
     /// Reads SVG text. Unknown elements are skipped. Malformed markup or values are an error, and
-    /// so is a translucent group whose shapes overlap: drawing that exactly needs a separate layer.
+    /// so is a translucent group whose shapes overlap, or a translucent shape with both a fill and
+    /// a stroke: drawing those exactly needs a separate layer.
     pub fn parse(svg: &str) -> Result<Self, SvgError> {
         Self::read(svg, false)
     }
 
-    /// Like [`parse`](Self::parse), but a translucent group's opacity is
-    /// folded into its shapes even where they overlap, so overlaps come out
+    /// Like [`parse`](Self::parse), but opacity is folded into each fill and
+    /// stroke even where they overlap, so overlaps come out
     /// darker than in an isolated group. For web content, where drawing an
     /// approximation beats drawing nothing.
     pub fn parse_approximate(svg: &str) -> Result<Self, SvgError> {
@@ -162,7 +164,7 @@ impl VectorImage {
                     image.view_box = view_box(attrs, at)?;
                 }
                 "g" => {}
-                _ => image.add_shape(name, attrs, style, at)?,
+                _ => image.add_shape(name, attrs, style, at, approximate)?,
             }
             if matches!(name, "g" | "svg") && !empty {
                 stack.push(style);
@@ -200,11 +202,13 @@ impl VectorImage {
         attrs: &str,
         style: Style,
         at: usize,
+        approximate: bool,
     ) -> Result<(), SvgError> {
         let Some(path) = shape_path(name, attrs, at)? else {
             return Ok(());
         };
-        if style.opacity != 1.0
+        if !approximate
+            && style.opacity != 1.0
             && style.fill != Ink::None
             && style.stroke != Ink::None
             && style.stroke_width > 0.0
@@ -631,48 +635,13 @@ fn apply_line(line: &mut Line, attrs: &str, at: usize) -> Result<(), SvgError> {
 
 fn ink(v: &str) -> Option<Ink> {
     let v = v.trim();
-    if v == "none" || v == "transparent" {
+    if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("transparent") {
         return Some(Ink::None);
     }
-    if v == "currentColor" {
+    if v.eq_ignore_ascii_case("currentColor") {
         return Some(Ink::Current);
     }
-    if let Some(hex) = v.strip_prefix('#') {
-        let digit = |i: usize, n: usize| u8::from_str_radix(hex.get(i..i + n)?, 16).ok();
-        return match hex.len() {
-            3 => Some(Ink::Color(Color::rgb(
-                digit(0, 1)? * 17,
-                digit(1, 1)? * 17,
-                digit(2, 1)? * 17,
-            ))),
-            6 => Some(Ink::Color(Color::rgb(
-                digit(0, 2)?,
-                digit(2, 2)?,
-                digit(4, 2)?,
-            ))),
-            _ => None,
-        };
-    }
-    if let Some(args) = v.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
-        let n: Vec<f32> = numbers(args).collect();
-        let byte = |f: f32| f32_to_u8_clamped(round(f));
-        if let [r, g, b] = n[..] {
-            return Some(Ink::Color(Color::rgb(byte(r), byte(g), byte(b))));
-        }
-        return None;
-    }
-    let named = match v {
-        "black" => (0, 0, 0),
-        "white" => (255, 255, 255),
-        "red" => (255, 0, 0),
-        "green" => (0, 128, 0),
-        "blue" => (0, 0, 255),
-        "yellow" => (255, 255, 0),
-        "gray" | "grey" => (128, 128, 128),
-        "orange" => (255, 165, 0),
-        _ => return None,
-    };
-    Some(Ink::Color(Color::rgb(named.0, named.1, named.2)))
+    color::parse(v).map(Ink::Color)
 }
 
 fn transform(v: &str) -> Option<Transform> {
@@ -871,6 +840,15 @@ mod tests {
         assert_eq!(t.map_point(Point::new(1.0, 0.0)), Point::new(12.0, 0.0));
         assert!(transform(")(").is_none());
         assert!(transform("scale(2) )translate(1(").is_none());
+    }
+
+    #[test]
+    fn a_translucent_shape_with_fill_and_stroke_reads_only_approximately() {
+        let svg =
+            "<svg viewBox='0 0 9 9'><rect width='4' height='4' stroke='red' opacity='.5'/></svg>";
+        assert!(VectorImage::parse(svg).is_err());
+        let shape = &VectorImage::parse_approximate(svg).unwrap().shapes[0];
+        assert_eq!((shape.fill_opacity, shape.stroke_opacity), (0.5, 0.5));
     }
 
     #[test]

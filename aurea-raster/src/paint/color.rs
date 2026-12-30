@@ -127,8 +127,8 @@ impl Color {
         Hsv { h, s, v: max, a }
     }
 
-    /// Reads `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional. Spaces around it are ignored.
-    /// `None` for anything else.
+    /// Reads `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, the `#` optional. Spaces around it are
+    /// ignored. `None` for anything else.
     pub fn from_hex(text: &str) -> Option<Self> {
         let digits = text.trim().strip_prefix('#').unwrap_or(text.trim());
         if !digits.is_ascii() {
@@ -141,6 +141,7 @@ impl Color {
         };
         match digits.len() {
             3 => Some(Self::rgb(short(0)?, short(1)?, short(2)?)),
+            4 => Some(Self::rgba(short(0)?, short(1)?, short(2)?, short(3)?)),
             6 => Some(Self::rgb(byte(0)?, byte(2)?, byte(4)?)),
             8 => Some(Self::rgba(byte(0)?, byte(2)?, byte(4)?, byte(6)?)),
             _ => None,
